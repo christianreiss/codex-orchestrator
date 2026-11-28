@@ -77,6 +77,16 @@
           "type": "boolean",
           "description": "Credential-identity comparison against a failed selected head. Only explicit false proves the submitted candidate is distinct."
         },
+        "rejected_canonical_result": {
+          "type": "string",
+          "enum": [
+            "applied",
+            "already_failed",
+            "stale",
+            "declined"
+          ],
+          "description": "Answer to a Claude host's rejected_canonical report (cxx 0.9.218+): applied failed the account head now, already_failed means it was failed before, stale means the digest is not the account head, declined means the head did not qualify. Present only when the request carried the report."
+        },
         "engine": {
           "enum": [
             "codex",

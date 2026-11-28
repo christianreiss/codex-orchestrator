@@ -1171,6 +1171,23 @@ access JWT: a known-expired access token is launchable only when native Codex
 has a refresh token, while opaque tokens remain bounded by the normal 24-hour
 (or secure-host 7-day) cache window.
 
+**Rejected refresh: no host report (intentional delta from `clx`).** From cxx
+0.9.218 `clx` reports a canonical whose refresh the provider rejected
+(`rejected_canonical`, see `docs/interface-clx.md`), because Claude Code leaves a
+distinct on-disk state (both tokens blanked). Codex does not. Measured on
+2026-11-28 with Codex 0.172.0 (`codex exec`, a private `CODEX_HOME`, an expired
+synthetic access JWT and `CODEX_REFRESH_TOKEN_URL_OVERRIDE` pointing at a local
+stub answering 401 `refresh_token_reused`): Codex posted the refresh four times,
+printed "Your access token could not be refreshed because your refresh token was
+already used. Please log out and sign in again.", and left `auth.json`
+byte-identical (same SHA-256 before and after). Without a marker the wrapper
+could only guess from exit text, which is not a contract, so `cdx` sends no
+report. An idle Codex canonical with an expired access token is, like Claude's,
+not probed (probing would spend the shared refresh token), so it keeps its last
+`verified` verdict until a host uploads a new generation or an operator replaces
+the credentials. The console's neutral "Not re-checked while idle" note is
+Claude-only for now, because only Claude account rows carry `access_expires_at`.
+
 Explicit `cdx logout` records a nonce-bearing intent marker next to `auth.json`
 *before* starting the destructive native command. It takes exclusive session
 maintenance and the active-child writer; if any peer session already selected

@@ -131,6 +131,28 @@ Verification uses synthetic
 generations and controlled failure/concurrency tests, without deliberately
 replaying live fleet refresh tokens.
 
+When no other host won, nothing arrives: the canonical itself was spent or
+revoked. The server cannot see that on its own. A Claude login whose access
+token expired cannot be probed without spending the shared refresh token, so the
+verification worker leaves its last `verified` verdict in place while the login
+is idle. From cxx 0.9.218 the wrapper reports it. A dead-token clear that
+replaced the canonical the wrapper installed (the generation sidecar binds the
+installed native digest to the server's canonical digest) and is at least
+60 seconds old becomes one `rejected_canonical` report on the next `/auth`
+retrieve or `/sync/bootstrap`: the canonical digest, its `last_refresh` and the
+Claude account UUID, never a token. The delay gives a winning host time to
+upload, which turns the report `stale`. A deleted file (logout), damaged JSON,
+a logout intent or an unbound login is never reported. Each generation is
+reported once; the wrapper retries only until the server answers. The server
+fails the head only if it is still the account's exact verified head with an
+expired access token; then leases skip the account and the Accounts page shows
+"Login needs renewal" until a new login is uploaded.
+
+Codex has no equivalent: Codex 0.172.0 leaves `auth.json` byte-identical after
+the provider refuses a refresh (`refresh_token_reused`) and only prints a sign-in
+hint, so there is no on-disk state the wrapper could report
+([Codex contract](interface-cdx.md)).
+
 Kimi (`ckx`) also uses a central sole refresher, with rotating OAuth grants
 retained only on the server. Hosts and runner receive access-only projections
 in private `KIMI_CODE_HOME` scopes; see [the Kimi contract](interface-ckx.md).

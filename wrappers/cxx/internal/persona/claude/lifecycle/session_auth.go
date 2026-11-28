@@ -225,10 +225,14 @@ var ErrDeadTokenAwaitingCanonical = errors.New("local Claude credentials were cl
 // record), fenced on the exact dead generation. The native writer still
 // refuses over an explicit logout intent.
 func healDeadTokenClear(ctx context.Context, client *orchestrator.Client, logger *slog.Logger, snap claude.AuthSnapshot, boundBefore int64, result SessionAuthSyncResult) (SessionAuthSyncResult, error) {
-	resp, err := client.AuthRetrieve(ctx, "")
+	// A clear that outlived a lost refresh race names a head nobody replaced:
+	// the same retrieve reports it, and the server answers after failing it.
+	report := pendingRejectedCanonical(ctx, logger)
+	resp, err := client.AuthRetrieveReporting(ctx, "", report)
 	if err != nil {
 		return result, err
 	}
+	settleRejectedCanonical(ctx, logger, report, resp)
 	if resp == nil {
 		return result, ErrDeadTokenAwaitingCanonical
 	}

@@ -25,6 +25,7 @@ import { nowIso } from '../util/timestamp.js';
 import type { Engine } from '../util/engine.js';
 import { selectGrokCredential } from './grok-auth.js';
 import { credentialMetadata, inspectCredential } from './auth-generation.js';
+import { HOST_LOGIN_REJECTION_REASON, isHostLoginRejection } from './host-login-rejection.js';
 import { quotaWindowScore } from './account-selection.js';
 import { readAccountPolicy, selectForLaunch } from './account-policy.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -516,11 +517,18 @@ export class ProviderAccountsService {
           const usage = await this.usage(a.id, a.engine as Engine);
           let plan = 'plan' in usage ? usage.plan : providerPlan(null, 'claude_login', null);
           const body = a.engine === 'claude' && payload?.verificationState === 'verified' ? owner ? (await this.db.select({body:authPayloads.body}).from(authPayloads).where(eq(authPayloads.id,payload.id)))[0]?.body : ('body' in payload ? payload.body : null) : null;
+          let accessExpiresAt: string | null = null;
           if (a.engine === 'claude' && payload?.verificationState === 'verified' && typeof body === 'string' && body) {
             try {
-              plan = providerPlan(claudePlanName(JSON.parse(decrypt(body, this.keyring))), 'claude_login', payload.createdAt);
+              const auth = JSON.parse(decrypt(body, this.keyring)) as Record<string, unknown>;
+              plan = providerPlan(claudePlanName(auth), 'claude_login', payload.createdAt);
+              accessExpiresAt = inspectCredential(auth, 'claude')?.accessExpiresAt ?? null;
             } catch { /* Unreadable metadata stays unavailable; account listing still works. */ }
           }
+          // A host reported that the provider refused this login's refresh:
+          // only a new login repairs it, which is what `login_required` says.
+          const loginRejected =
+            a.engine === 'claude' && payload?.verificationState === 'failed' && isHostLoginRejection(payload.verificationReason);
           const refresh = a.engine === 'kimi' ? owner ? owner.state.snapshot().table('kimiAuthRefreshState').get(a.id) : (await this.db.select().from(kimiAuthRefreshState).where(eq(kimiAuthRefreshState.accountId, a.id)))[0] : a.engine === 'grok' ? owner ? owner.state.snapshot().table('grokAuthRefreshState').get(a.id) : (await this.db.select().from(grokAuthRefreshState).where(eq(grokAuthRefreshState.accountId, a.id)))[0] : null;
           return {
             id: a.id,
@@ -530,6 +538,10 @@ export class ProviderAccountsService {
             identity_known: !!a.identityKey && !a.identityKey.startsWith('credential:'),
             state: a.state,
             ...(['grok','kimi'].includes(a.engine) ? { refresh_state: refresh?.state ?? 'idle', refresh_error: refresh?.errorCode ?? null } : {}),
+            ...(loginRejected ? { refresh_state: 'login_required', refresh_error: HOST_LOGIN_REJECTION_REASON } : {}),
+            // Claude only, while verified: past it the stored verdict is the last
+            // confirmation (it cannot be re-probed without spending the refresh token).
+            ...(a.engine === 'claude' ? { access_expires_at: accessExpiresAt } : {}),
             verification_state: payload?.verificationState ?? 'pending',
             verification_reason: payload?.verificationReason ?? null,
             verification_checked_at: payload?.verificationCheckedAt ?? null,

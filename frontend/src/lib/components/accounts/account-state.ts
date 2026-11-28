@@ -212,13 +212,30 @@ export function poolCoveredIds(accounts: readonly ProviderAccount[]): Set<number
 
 export const loginNeedsRenewal = (account: ProviderAccount): boolean => account.refresh_state === "login_required";
 
+/** A host reported that the provider refused this login's refresh (Claude, cxx 0.9.218+). */
+export const loginRejectedOnHost = (account: ProviderAccount): boolean => loginNeedsRenewal(account) && account.refresh_error === "refresh_rejected";
+
+/**
+ * Verified, but its access token has expired: the server cannot re-check it without spending the
+ * shared refresh token, so the verdict is the last check's. Neutral: hosts refresh it when they use it.
+ */
+export function idleSinceLastCheck(account: ProviderAccount, now = Date.now()): boolean {
+  if (account.verification_state !== "verified" || !account.access_expires_at) return false;
+  const expires = Date.parse(account.access_expires_at);
+  return Number.isFinite(expires) && expires <= now;
+}
+
 export function needsAttention(account: ProviderAccount): boolean {
   return account.verification_state === "failed" || loginNeedsRenewal(account);
 }
 
 /** `poolCovered`: the account is high, but another usable account of its engine has headroom. */
-export function accountStatus(account: ProviderAccount, engineOn: boolean, loginCommand: string, poolCovered = false): AccountStatus {
+export function accountStatus(account: ProviderAccount, engineOn: boolean, loginCommand: string, poolCovered = false, now = Date.now()): AccountStatus {
   if (account.state === "removing") return { tone: "muted", label: "Removing", detail: "Waiting for active sessions to finish." };
+  if (loginRejectedOnHost(account)) {
+    const reason = account.verification_reason ?? "The provider rejected the refresh of this login";
+    return { tone: "danger", label: "Login needs renewal", detail: `${reason}. Sign in to this account again with ${loginCommand} accounts add, or use Replace credentials.` };
+  }
   if (loginNeedsRenewal(account)) {
     return { tone: "danger", label: "Login needs renewal", detail: `Run ${loginCommand} login, then replace the full login credentials.` };
   }
@@ -234,6 +251,7 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, login
   if (account.verification_state !== "verified") {
     return { tone: "warning", label: "Not verified yet", detail: account.verification_reason ?? undefined };
   }
+  if (idleSinceLastCheck(account, now)) return { tone: "ok", label: "Active", detail: "Not re-checked while idle" };
   return { tone: "ok", label: "Active" };
 }
 

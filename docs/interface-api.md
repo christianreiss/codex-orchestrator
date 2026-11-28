@@ -885,6 +885,40 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
   client generation for retry. Pending/failed history is quarantined and never
   returned; a failed explicit head is withheld rather than bypassed by an older
   historical row.
+- `rejected_canonical` (Claude only, cxx 0.9.218+; optional on `POST /auth`
+  retrieve and `POST /sync/bootstrap` without `auth_candidate`) reports that
+  Claude Code on the host could not refresh the canonical login the wrapper
+  installed: `{digest, reason:"refresh_rejected", last_refresh?, account_uuid?}`.
+  `digest` is the lowercase SHA-256 of the canonical the wrapper installed; no
+  credential material is sent. The field is validated strictly (422
+  `validation_failed` for a non-object, a bad digest, another `reason`, a
+  non-RFC3339 `last_refresh`, an empty or overlong `account_uuid`, or any engine
+  other than Claude); unknown keys inside it are ignored. The server acts only
+  when the digest is exactly the current head of a provider account, that head
+  is `verified`, it is a Claude OAuth login with a refresh token whose access
+  token has expired (Claude Code would not have refreshed a live one), and a
+  reported `account_uuid` matches the stored one. Then it marks that head
+  `failed` with the reason "Claude Code on <fqdn> could not refresh this login
+  (rejected by the provider) at <iso>" (under the account's store lock), writes
+  the audit action `provider_account.login_rejected` (`account_id`,
+  `payload_id`, `host_id`, `reason`, `canonical_last_refresh`,
+  `reported_last_refresh`), publishes `auth.invalidated {engine, account_id}`
+  and `accounts.updated {account_id}`, and re-runs the account policy so live
+  scopes are moved off the account. The server never refreshes or spends the
+  refresh token. The answer is the ordinary retrieve result for the now-failed
+  head plus `rejected_canonical_result`: `applied`, `already_failed` (a retry),
+  `stale` (the digest is not an account head, e.g. another host's newer upload
+  already replaced it; logged at debug) or `declined` (the head did not
+  qualify). The wrapper stops reporting the generation after any of the first
+  three. The engine-wide `auth_canonical_heads` row is not changed. Leases skip
+  the failed head (`ProviderAccountsService.acquire` and the owner picker need a
+  verified head); `GET /admin/accounts` shows the row with
+  `refresh_state:"login_required"` and `refresh_error:"refresh_rejected"`. A new
+  valid login of the account (`clx accounts add`, Replace credentials, or any
+  live-verifiable upload) becomes the verified head again. Claude account rows
+  also carry `access_expires_at` while verified (null otherwise), so the console
+  can say a verified login is idle and has not been re-checked since its access
+  token expired. Codex has no such report: see `docs/interface-cdx.md`.
 - `upload_required` is deliberately not a successful sync acknowledgement. The
   server records the presented digest/timestamp in the host's engine-specific
   drift fields for operators, but does not write `host_auth_states` or claim

@@ -908,6 +908,25 @@ responses use the same exact-generation and logout guards as retrieval. From cxx
 typically a refresh lost to another host) is the one unusable state that still
 retrieves: a fresh verified canonical of the same Claude account replaces it
 during the session (see [credential resilience](auth-resilience.md#canonical-verification-and-limits)).
+From cxx 0.9.218 a dead-token clear that replaced the canonical the wrapper
+installed is reported to the server once (`rejected_canonical` on `/auth`
+retrieve or `/sync/bootstrap`; see `docs/interface-api.md`). Detection:
+`~/.claude/.credentials.json` is the dead-token clear, no logout intent exists,
+and `~/.clx/auth/generation.json` binds a native digest other than the clear's
+to a canonical digest (`canonical_digest`). Upload reads no longer restamp the
+sidecar for a clear, so that binding survives. The report waits until the clear
+is 60 seconds old (its mtime), so a host that won the refresh race can upload
+first. State lives in `~/.clx/auth/rejected-canonical.json`
+(`canonical_digest`, `installed_digest`, `clear_digest`, `first_cleared_at`,
+`reported_at`; 0600, written under the auth lock). It is marked reported when
+the server answers `applied`, `already_failed` or `stale`; `declined`, an older
+server that ignores the field, or a transport error leave it pending for the
+next sync. A deleted credentials file (logout), damaged JSON, a usable login, a
+logout intent or an unbound login is never reported. The report rides the
+session watcher's digest-less retrieve, a bootstrap without a candidate, and
+after the Claude child exits a standalone retrieve; the post-run status then
+reads `login rejected` instead of a missing login. The wrapper never spends or
+sends a token.
 
 From cxx 0.9.82 the worker exists only on a persistent host
 ([host runtime policy](host-runtime-policy.md)); there the installer keeps it

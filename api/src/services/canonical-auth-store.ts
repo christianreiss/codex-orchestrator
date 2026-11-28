@@ -1,4 +1,10 @@
-import {persistAuditLog} from './audit-log.js';
+import { appendAuditLog, persistAuditLog } from './audit-log.js';
+import {
+  HOST_LOGIN_REJECTION_REASON,
+  hostLoginRejectionReason,
+  type HostLoginRejectionReport,
+  type HostLoginRejectionResult,
+} from './host-login-rejection.js';
 import { canonicalTransaction, canonicalContext, canonicalState, insertCanonicalPayload, patchCanonicalPayload, setOwnedGrokState, setOwnedKimiState } from '../control-plane/streams/canonical-state.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
@@ -193,6 +199,26 @@ export interface CanonicalAuthStoreService {
   recordKimiRefreshCandidate(auth: Record<string, unknown>, base: CanonicalPayloadRow): Promise<CanonicalPayloadRow>;
   promoteGrokRefreshCandidate(payloadId: number, base: CanonicalPayloadRow): Promise<boolean>;
   promoteKimiRefreshCandidate(payloadId: number, base: CanonicalPayloadRow): Promise<boolean>;
+  /**
+   * A host reports that Claude Code could not refresh the exact canonical it
+   * installed. Fails that account head only while it is still the verified
+   * head with that digest and an access token the refresh was due for.
+   */
+  recordHostLoginRejection(input: HostLoginRejectionInput): Promise<HostLoginRejectionOutcome>;
+}
+
+export interface HostLoginRejectionInput extends HostLoginRejectionReport {
+  engine: Engine;
+  hostId: number;
+  hostFqdn: string;
+}
+
+export interface HostLoginRejectionOutcome {
+  result: HostLoginRejectionResult;
+  /** Why the report was not applied (stale/declined), for the debug log. */
+  detail?: string;
+  accountId?: number;
+  payloadId?: number;
 }
 
 export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ownerAccountId?: number, ownerSourceHostId?: number): CanonicalAuthStoreService {
@@ -1462,7 +1488,59 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     return promotePendingQuarantine(payloadId, ENGINE_KIMI, base, nowIso(), base.accountId);
   }
 
-  return { storeCandidate, servedVerificationSnapshot, ensureServedVerification, recordGrokRefreshCandidate, promoteGrokRefreshCandidate, recordKimiRefreshCandidate, promoteKimiRefreshCandidate };
+  async function recordHostLoginRejection(input: HostLoginRejectionInput): Promise<HostLoginRejectionOutcome> {
+    const { engine, digest } = input;
+    if (engine !== ENGINE_CLAUDE) return { result: 'declined', detail: 'engine does not report login rejections' };
+    const accountId = await new ProviderAccountsService(db, keyring).accountOfDigest(engine, digest);
+    if (accountId === undefined) return { result: 'stale', detail: 'digest names no account payload' };
+    // The store's own lock: an upload of the same account orders wholly
+    // before (the head moved on, the report is stale) or after (it repairs).
+    return withEngineStoreLock(`${engine}:${accountId}`, async (): Promise<HostLoginRejectionOutcome> => {
+      const row = await runnerValidation.resolveCanonicalPayload(engine, accountId);
+      if (!row || row.sha256 !== digest || row.engine !== engine || row.accountId !== accountId)
+        return { result: 'stale', detail: 'digest is not the account head', accountId };
+      if (row.verificationState === 'failed') return { result: 'already_failed', accountId, payloadId: row.id };
+      if (row.verificationState !== 'verified')
+        return { result: 'declined', detail: `head is ${row.verificationState}`, accountId, payloadId: row.id };
+      const validated = runnerValidation.validateCanonicalPayload(row);
+      const identity = validated ? inspectCredential(validated.auth, engine) : null;
+      if (!validated || !identity || identity.kind !== 'claude_oauth' || identity.refresh === '')
+        return { result: 'declined', detail: 'head is not a refreshable OAuth login', accountId, payloadId: row.id };
+      // Claude Code refreshes only an access token that is (about to be)
+      // expired. A head still live for longer cannot be the one whose refresh
+      // failed, and the verification worker can probe it directly.
+      if (!accessCredentialExpired(identity, Date.now() + ACCESS_PROBE_MARGIN_MS))
+        return { result: 'declined', detail: 'head access token is not due for refresh', accountId, payloadId: row.id };
+      const headAccountUuid = claudeAccountUuid(validated.auth);
+      if (input.accountUuid && headAccountUuid && input.accountUuid !== headAccountUuid)
+        return { result: 'declined', detail: 'cleared login names another Claude account', accountId, payloadId: row.id };
+      const now = nowIso();
+      await patchCanonicalPayload(db, row.id, {
+        verificationState: 'failed',
+        verificationCheckedAt: now,
+        verificationReason: hostLoginRejectionReason(input.hostFqdn, now),
+      });
+      await appendAuditLog(db, {
+        hostId: input.hostId,
+        engine,
+        action: 'provider_account.login_rejected',
+        details: JSON.stringify({
+          account_id: accountId,
+          payload_id: row.id,
+          host_id: input.hostId,
+          reason: HOST_LOGIN_REJECTION_REASON,
+          canonical_last_refresh: row.lastRefresh,
+          reported_last_refresh: input.lastRefresh,
+        }),
+        createdAt: now,
+      });
+      wsPublisher.publish('auth.invalidated', { engine, account_id: accountId });
+      wsPublisher.publish('accounts.updated', { account_id: accountId });
+      return { result: 'applied', accountId, payloadId: row.id };
+    });
+  }
+
+  return { storeCandidate, servedVerificationSnapshot, ensureServedVerification, recordGrokRefreshCandidate, promoteGrokRefreshCandidate, recordKimiRefreshCandidate, promoteKimiRefreshCandidate, recordHostLoginRejection };
 }
 
 export async function touchHostAuthFields(
@@ -1639,6 +1717,12 @@ function sharesConsumableCredentialLineage(
     candidate.access === selected.access ||
     (candidate.refresh !== '' && selected.refresh !== '' && candidate.refresh === selected.refresh)
   );
+}
+
+function claudeAccountUuid(auth: Record<string, unknown>): string | null {
+  const oauth = isObjectRecord(auth.claudeAiOauth) ? auth.claudeAiOauth : null;
+  const value = typeof oauth?.accountUuid === 'string' ? oauth.accountUuid.trim() : '';
+  return value === '' ? null : value;
 }
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {

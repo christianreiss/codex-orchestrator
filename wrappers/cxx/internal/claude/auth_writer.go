@@ -683,6 +683,12 @@ func stableLastRefreshLocked(paths authFileSet, raw []byte, info os.FileInfo, di
 		trustPrevious = trustedGenerationState(previous)
 	}
 	stamp := stableTimestamp(info.ModTime().UTC(), previousStamp, trustPrevious)
+	if IsDeadTokenClear(raw) {
+		// A dead-token clear carries no token, so it is never uploaded. Keep
+		// the sidecar naming the canonical it replaced: that binding is what
+		// PendingRejectedCanonical reports.
+		return stamp, nil
+	}
 	stateRaw, err := json.Marshal(generationState{Version: generationStateVersion, Digest: digest, LastRefresh: stamp, AccountDigest: account})
 	if err != nil {
 		return "", err

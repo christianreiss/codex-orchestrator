@@ -35,6 +35,9 @@ type BundleRequest struct {
 	// IncludeContent false asks for the auth/host/version blocks only: a
 	// warm-cache launch takes content from the communicator's primed scope.
 	IncludeContent *bool `json:"include_content,omitempty"`
+	// RejectedCanonical reports the installed canonical Claude Code could not
+	// refresh; it rides only a bootstrap without an auth candidate.
+	RejectedCanonical *RejectedCanonicalReport `json:"rejected_canonical,omitempty"`
 }
 
 // CollectionFile is one auxiliary file in a directory-backed skill bundle.

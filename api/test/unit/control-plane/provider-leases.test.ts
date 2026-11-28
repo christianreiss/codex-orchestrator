@@ -18,6 +18,8 @@ import {
   releaseOwnedProvider,
 } from '../../../src/control-plane/streams/provider-leases.js';
 import { createDbFake } from '../../helpers/db-fake.js';
+import { bindOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
+import { patchCanonicalPayload } from '../../../src/control-plane/streams/canonical-state.js';
 const queues: DeadlineQueue[] = [];
 afterEach(() => {
   queues.splice(0).forEach((q) => q.close());
@@ -158,4 +160,19 @@ describe('durable provider ownership', () => {
     expect(h.select).not.toHaveBeenCalled();
   });
 
+  it('stops leasing an account once its head is marked failed through the owner (host-reported login rejection)', async () => {
+    const now = new Date().toISOString();
+    const h = harness({
+      providerAccounts: [1, 2].map((id) => ({ id, engine: 'claude', state: 'enabled', payloadId: id, lastSelectedAt: null, mergedIntoAccountId: null, createdAt: now, updatedAt: now })),
+      authPayloads: [1, 2].map((id) => ({ id, engine: 'claude', accountId: id, verificationState: 'verified' })),
+    });
+    bindOwnerRuntime(h.db, h.owner);
+    await patchCanonicalPayload(h.db as never, 1, { verificationState: 'failed', verificationCheckedAt: now, verificationReason: 'rejected' });
+    expect(h.state.snapshot().table('authPayloads').get(1)?.verificationState).toBe('failed');
+    expect(h.db.tables.get(schema.authPayloads)?.find((r) => r.id === 1)?.verificationState).toBe('failed');
+    for (const scope of ['s1', 's2', 's3']) {
+      const lease = await acquireOwnedProvider(h.owner, 1, 'claude', scope, randomUUID().replace(/-/g, ''), 100);
+      expect(lease.account.id).toBe(2);
+    }
+  });
 });

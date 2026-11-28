@@ -1039,7 +1039,14 @@ func bootstrapWithProgress(
 		resp                    *orchestrator.BundleResponse
 		failedHead              *orchestrator.BundleResponse
 		berr                    error
+		rejectedCanonical       *orchestrator.RejectedCanonicalReport
 	)
+	// Claude Code cleared the login this wrapper installed after the provider
+	// refused its refresh: report that exact canonical so this answer, and the
+	// account pool, stop offering it.
+	if includeAuth && !candidatePossible && claude.IsDeadTokenClear(authSnapshot.Raw) {
+		rejectedCanonical = pendingRejectedCanonical(ctx, logger)
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		releaseBundleUpload := func() {}
 		canonicalRetrieveOnly := false
@@ -1101,8 +1108,14 @@ func bootstrapWithProgress(
 			Home:           home,
 			Username:       username,
 			Artifacts:      reqArtifacts,
+			// Never beside a candidate: the report names the cleared file's
+			// predecessor, a candidate names a usable login.
+			RejectedCanonical: rejectedCanonicalWithout(candidate, rejectedCanonical),
 		})
 		progress.Clear()
+		if berr == nil && resp != nil && resp.Auth != nil {
+			settleRejectedCanonical(ctx, logger, rejectedCanonicalWithout(candidate, rejectedCanonical), resp.Auth)
+		}
 		if berr != nil {
 			syncSpan.Fail(berr)
 		} else if resp != nil && resp.Auth != nil {
@@ -1789,6 +1802,14 @@ func postRunAuthUploadAttemptWithError(ctx context.Context, client *orchestrator
 		logger.Warn("read post-run Claude credentials failed", "err", err)
 		return "credential read failed", ui.ToneFail, nil
 	}
+	if err == nil && claude.IsDeadTokenClear(current.Raw) {
+		// Not a logout: Claude Code could not refresh the login. Report the
+		// canonical this wrapper installed; the next launch repairs or logs in.
+		if _, reportErr := reportRejectedCanonical(ctx, client, logger); reportErr != nil {
+			logger.Debug("report rejected Claude login failed", "err", reportErr)
+		}
+		return "login rejected", ui.ToneWarn, nil
+	}
 	if err != nil || !current.Usable {
 		marked, markErr := claude.MarkLogoutIfCurrentContext(ctx, before)
 		if markErr != nil {
@@ -1940,4 +1961,13 @@ func caBundlePath(cfg *config.Config) string {
 func stripMemoryRouting(authPath string) error {
 	_, err := memoryrouting.Apply("claude", filepath.Dir(authPath), &memoryrouting.Bundle{Enabled: false}, nil)
 	return err
+}
+
+// rejectedCanonicalWithout drops a rejected-canonical report from a request
+// that offers an auth candidate.
+func rejectedCanonicalWithout(candidate []byte, report *orchestrator.RejectedCanonicalReport) *orchestrator.RejectedCanonicalReport {
+	if len(candidate) > 0 {
+		return nil
+	}
+	return report
 }

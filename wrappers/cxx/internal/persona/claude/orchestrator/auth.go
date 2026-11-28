@@ -59,6 +59,34 @@ type AuthRetrieveResponse struct {
 	CandidateRejectedDefinitive bool                 `json:"candidate_rejected_definitive,omitempty"`
 	CandidateCredentialRejected bool                 `json:"candidate_credential_rejected,omitempty"`
 	CandidateMatchesFailedHead  *bool                `json:"candidate_matches_failed_canonical,omitempty"`
+	// RejectedCanonicalResult answers a `rejected_canonical` report: applied,
+	// already_failed, stale or declined. Absent: a server that predates it.
+	RejectedCanonicalResult string `json:"rejected_canonical_result,omitempty"`
+}
+
+// RejectedCanonicalReport is the `rejected_canonical` request field: the exact
+// canonical generation the wrapper installed, which Claude Code could not
+// refresh (claude.PendingRejectedCanonical). It carries no token.
+type RejectedCanonicalReport struct {
+	Digest      string `json:"digest"`
+	LastRefresh string `json:"last_refresh,omitempty"`
+	AccountUUID string `json:"account_uuid,omitempty"`
+	Reason      string `json:"reason"`
+}
+
+// RejectedCanonicalAnswered reports a server answer that settles the report
+// for that generation: it failed the head now or before, or the head had
+// already moved on. Declined and absent answers leave it pending.
+func (r *AuthRetrieveResponse) RejectedCanonicalAnswered() bool {
+	if r == nil {
+		return false
+	}
+	switch r.RejectedCanonicalResult {
+	case "applied", "already_failed", "stale":
+		return true
+	default:
+		return false
+	}
 }
 
 // PresentedOtherAccount reports a server-identified login from a different
@@ -144,6 +172,13 @@ type HostInfo struct {
 }
 
 func (c *Client) AuthRetrieve(ctx context.Context, digest string) (*AuthRetrieveResponse, error) {
+	return c.AuthRetrieveReporting(ctx, digest, nil)
+}
+
+// AuthRetrieveReporting is AuthRetrieve carrying a rejected-canonical report.
+// The server settles the report before it answers, so the answer already
+// reflects a head it failed.
+func (c *Client) AuthRetrieveReporting(ctx context.Context, digest string, rejected *RejectedCanonicalReport) (*AuthRetrieveResponse, error) {
 	if c.Pool == nil {
 		c.Pool = c.loadAccountPool()
 	}
@@ -153,6 +188,9 @@ func (c *Client) AuthRetrieve(ctx context.Context, digest string) (*AuthRetrieve
 	}
 	if digest != "" {
 		body["digest"] = digest
+	}
+	if rejected != nil {
+		body["rejected_canonical"] = rejected
 	}
 	out := &AuthRetrieveResponse{}
 	if err := c.JSON(ctx, http.MethodPost, "/auth", body, out, 1); err != nil {

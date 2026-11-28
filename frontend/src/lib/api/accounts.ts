@@ -21,6 +21,10 @@ export interface ProviderAccount {
   verification_checked_at: string | null;
   generation: number | null;
   refresh_state?: "idle" | "refreshing" | "pending_verification" | "uncertain" | "login_required";
+  /** Why a refresh stopped; "refresh_rejected": a host reported the provider refused this Claude login's refresh. */
+  refresh_error?: string | null;
+  /** Claude, while verified: when the stored access token expires. Past it the account is idle and not re-checkable. */
+  access_expires_at?: string | null;
   plan?: {
     name: string | null;
     source: "chatgpt_usage" | "claude_login" | "grok_settings" | "kimi_userinfo";

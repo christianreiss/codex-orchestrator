@@ -28,6 +28,27 @@ describe("account status", () => {
     assert.equal(accountStatus(account({ id: 5, state: "removing" }), true, "clx").label, "Removing");
     assert.equal(accountStatus(account({ id: 6 }), true, "clx").label, "Active");
   });
+  it("reads a host-reported login rejection as a login to renew, with the host's reason", () => {
+    const reason = "Claude Code on mail.example could not refresh this login (rejected by the provider) at 2026-11-28T16:17:05Z";
+    const rejected = account({ id: 1, verification_state: "failed", verification_reason: reason, refresh_state: "login_required", refresh_error: "refresh_rejected" });
+    const status = accountStatus(rejected, true, "clx");
+    assert.equal(status.tone, "danger");
+    assert.equal(status.label, "Login needs renewal");
+    assert.ok(status.detail?.startsWith(reason));
+    assert.match(status.detail ?? "", /clx accounts add/);
+    assert.match(status.detail ?? "", /Replace credentials/);
+    assert.equal(needsAttention(rejected), true);
+    // Any other failed Claude head keeps the runner's verdict.
+    assert.equal(accountStatus(account({ id: 2, verification_state: "failed", verification_reason: "bad token" }), true, "clx").label, "Verification failed");
+  });
+  it("marks an idle verified login neutrally, never as a problem", () => {
+    const now = Date.parse("2026-11-28T18:00:00Z");
+    const idle = account({ id: 1, access_expires_at: "2026-11-26T17:25:00Z", verification_checked_at: "2026-11-26T13:28:00Z" });
+    assert.deepEqual(accountStatus(idle, true, "clx", false, now), { tone: "ok", label: "Active", detail: "Not re-checked while idle" });
+    assert.equal(needsAttention(idle), false);
+    assert.deepEqual(accountStatus(account({ id: 2, access_expires_at: "2026-11-28T20:00:00Z" }), true, "clx", false, now), { tone: "ok", label: "Active" });
+    assert.deepEqual(accountStatus(account({ id: 3, access_expires_at: null }), true, "clx", false, now), { tone: "ok", label: "Active" });
+  });
   it("flags near quota at 80% on either window", () => {
     assert.equal(isNearQuota(account({ id: 1 })), false);
     assert.equal(isNearQuota(account({ id: 2, usage: { ...account({ id: 2 }).usage, weekly_used_percent: 80 } })), true);

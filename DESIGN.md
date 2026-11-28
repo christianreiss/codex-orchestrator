@@ -897,3 +897,11 @@ Checked:
 
 Not run: other browsers, contrast tooling, a screen reader and 400 % zoom.
 
+
+### Rejected Claude login on Accounts (2026-11-28)
+
+An account whose login a host reported as refused by the provider uses the existing "Login needs renewal" status (danger tone, the word carries the meaning; VIS-4). The detail is the server's reason, which names the host and the report time, followed by the fix in words: sign in again with `clx accounts add`, or Replace credentials (INT-5: the fix beside the problem). The mapping keys on the server's `refresh_state: "login_required"` with `refresh_error: "refresh_rejected"`, never on the reason text. A verified Claude account whose access token expired while idle keeps "Active" in the ok tone with the neutral detail "Not re-checked while idle", because nothing is wrong with it (INT-6: stale is not current, but not a failure either). No new component, token or surface; `AccountRow` is unchanged.
+
+Rules checked: VIS-4, INT-5, INT-6 (the idle note). Open point: like every other verification reason, the rejection reason is server text, and its report time is a UTC ISO timestamp (zone shown as `Z`) rather than a `Timestamp`; the row's Verified column keeps the local `Timestamp`. No new exception.
+
+Checked: `npm run check` and the node tests (`account-state.test.ts`, two new cases). Not run: Playwright, screenshots, contrast tooling, a screen reader and 400 % zoom.

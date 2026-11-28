@@ -81,6 +81,7 @@ import {
 import { readFleetEngineState } from '../../services/engine-switch.js';
 import { inspectCredential } from '../../services/auth-generation.js';
 import { resolveAuthRequestEngine } from './engine-resolution.js';
+import { parseHostLoginRejection } from '../../services/host-login-rejection.js';
 import { resolveWrapperPlatform } from '../../util/wrapper-platform.js';
 import { suspendAgentMessagingRuntimeLocked } from '../../services/agent-messaging.js';
 
@@ -1027,6 +1028,26 @@ async function handleRetrieve(
   projectVersions: RequestVersionProjector,
   authStore: ReturnType<typeof createCanonicalAuthStoreService>,
 ): Promise<Record<string, unknown>> {
+  if (payload.rejected_canonical !== undefined) {
+    // Settle the report first, so this very answer (and the lease picker
+    // behind it) already treats a failed head as failed.
+    const report = parseHostLoginRejection(payload.rejected_canonical, engine);
+    const outcome = await authStore.recordHostLoginRejection({ ...report, engine, hostId: host.id, hostFqdn: host.fqdn });
+    if (outcome.result === 'applied') {
+      app.log.warn(
+        { host_id: host.id, account_id: outcome.accountId, payload_id: outcome.payloadId },
+        'host reported that the provider rejected the refresh of a canonical Claude login',
+      );
+      await new AccountSwitchService(ctx.db, ctx.keyring)
+        .evaluate(engine)
+        .catch((err) => app.log.warn({ err }, 'account policy evaluation failed'));
+    } else {
+      app.log.debug({ host_id: host.id, result: outcome.result, detail: outcome.detail }, 'rejected-canonical report not applied');
+    }
+    const { rejected_canonical: _report, ...rest } = payload;
+    const answer = await handleRetrieve(app, ctx, host, rest, engine, runnerValidation, projectVersions, authStore);
+    return { ...answer, rejected_canonical_result: outcome.result };
+  }
   if (engine === ENGINE_GROK) {
     if (payload.metadata_only === true) {
       // Startup must reach account selection even when the old/default head
