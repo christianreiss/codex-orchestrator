@@ -587,6 +587,10 @@ A version mismatch alone does not establish that stopping it is safe. This is a 
 `doctor` fail. The host's Operations tab shows
 live server connections and their users, versions and sync timestamps.
 
+From cxx 0.9.219, while the control connection is down, status carries
+`disconnected_since`, `last_attempt_at` and `failed_attempts` beside `last_error`; they
+disappear with the next connection.
+
 The Unix socket lives in a mode-0700 directory below `XDG_RUNTIME_DIR`. When a
 launcher drops that variable (Codex MCP servers, cron), the user's logind
 `/run/user/<uid>` directory is used if present, otherwise a private
@@ -905,6 +909,15 @@ WebSocket library and records the server's own verdict in `last_error` (for exam
 IP)`), and local `503 communicator_unavailable` replies carry that text in `message`, so a
 wrapper prints the same actionable diagnosis it would over direct HTTPS (an IP binding
 to release, a revoked key, the capability switched off) instead of "API offline".
+From cxx 0.9.219 a `503 communicator_unavailable` for a request that never reached the
+control channel also carries a top-level `connection` object beside `error`:
+`cause` (`handshake_rejected`, `handshake_timeout`, `connection_lost`, `owner_stopping`,
+`communicator_disabled`, or one of the connection causes above such as
+`dns_lookup_failed`, `connection_refused`, `timeout`; omitted when the failure is not
+recognized), `handshake_http_status` (only for `handshake_rejected`),
+`disconnected_since`, `last_attempt_at` and `failed_attempts`. It holds no text: the
+`message` can contain the first bytes of a proxy's error page, `connection` cannot. An
+unknown outcome (409) never carries it.
 
 A refusal that is a verdict on the host's own credentials keeps its status: `401`
 (`missing_api_key`, `invalid_api_key`, `ip_mismatch`, `reverse_dns_failed`, `host_expired`) and
@@ -950,6 +963,24 @@ the original idempotency or claim identifiers. Incomplete or miscorrelated repli
 also return a correlated unknown-outcome error. From cxx 0.9.91 the data also carries
 `retryable`. A local `503 communicator_unavailable` sets it to true for a request
 that never reached the control channel and says the request was not sent.
+From cxx 0.9.219 that answer also says why and since when, so a caller can tell a
+deploy's 502 from a lasting outage and decide between waiting and isolating
+(feedback 34e0c74b: three `git_join` calls answered only "reconnecting" for minutes
+while the handshake was refused with HTTP 502). The established sentence is followed
+by, for example, "Cause: the orchestrator currently answers the communicator handshake
+with HTTP 502 (its API is restarting or not reachable behind its proxy, as during a
+deploy); disconnected since 2026-11-28T16:06:02Z, last attempt 2026-11-28T16:09:58Z,
+14 failed attempts. The communicator keeps retrying on its own; `cxx communicator
+status` shows the current state." and the data gains `cause`,
+`handshake_http_status`, `disconnected_since`, `last_attempt_at` and
+`failed_attempts`. `code`, `http_status`, `outcome_unknown` and `retryable` are
+unchanged. The adapter forwards only the owner's `connection` values after validating
+each (an allowlisted cause, a status from 100 to 599, RFC 3339 timestamps, a bounded
+counter) and writes the sentence from fixed wording; the owner's `message` is never
+shown to the model. An owner older than 0.9.219 sends no `connection` object: the
+adapter then recognizes the owner's fixed phrases at the start of `message`
+(including the three status digits of a refused handshake), so the cause is named
+there too, without timing. An outage it cannot classify keeps the plain sentence.
 A gateway failure (HTTP 502, 503 or 504) also sets it for the existing MCP
 content-read allowlist, including `skill_list`, `skill_retrieve` and `skill://`
 resource reads. For a mixed batch, this hint applies to the individual read.

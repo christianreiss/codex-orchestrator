@@ -1712,6 +1712,9 @@ result verification before retrying with the original work identifiers. The stdi
 adapter never replays a call. From cxx 0.9.91 the data also carries `retryable`, true
 only for a local `503 communicator_unavailable` (the request provably never reached the
 orchestrator, e.g. while the control connection redials), so the caller may simply retry.
+From cxx 0.9.219 that error also names the cause and, when the owner reports it, since
+when (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
+`failed_attempts`), for example a handshake refused with HTTP 502 during a server deploy.
 
 Oversized replies preserve the same unknown-outcome contract. Only known reads
 may repeat over HTTPS; bootstrap must explicitly exclude auth, candidates and

@@ -339,9 +339,19 @@ func mcpFailure(request mcpRequest, status int, body []byte) []byte {
 	} else if retryRead {
 		message = "CoCo gateway unavailable; retry this read individually shortly."
 	}
+	data := map[string]any{"code": code, "http_status": status, "outcome_unknown": unknown, "retryable": notSent || retryRead}
+	if notSent {
+		// Say why and since when, so a caller can tell a deploy's 502 from a
+		// lasting outage (feedback 34e0c74b). Only validated typed values and
+		// fixed wording: the owner's error text is never forwarded.
+		outage := outageFromUnavailable(body)
+		if detail := outage.sentence(); detail != "" {
+			message += " " + detail
+		}
+		outage.data(data)
+	}
 	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": request.id, "error": map[string]any{
-		"code": -32000, "message": message,
-		"data": map[string]any{"code": code, "http_status": status, "outcome_unknown": unknown, "retryable": notSent || retryRead},
+		"code": -32000, "message": message, "data": data,
 	}})
 	return raw
 }
