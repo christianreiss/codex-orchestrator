@@ -1462,7 +1462,9 @@ func storeChangedAuthCandidate(ctx context.Context, client *orchestrator.Client)
 // nothing of the local login is left to upload: the server accepted it, holds
 // it under an account, or refused it for good. An unverified head, a pending
 // upload, an unavailable runner or a network error prove nothing; the upload
-// may yet succeed. The rule matches the relaxed flush of a live switch.
+// may yet succeed. This follows the relaxed flush of a live switch, and adds
+// runner_updated_auth_invalid: the launch already refuses that local pair as
+// possibly spent.
 func serverSettledLocalLogin(resp *orchestrator.AuthRetrieveResponse, uploadErr error) bool {
 	if resp.AuthCandidateAccepted() || resp.PresentedOtherAccount() {
 		return true
