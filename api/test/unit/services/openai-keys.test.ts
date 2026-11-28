@@ -119,8 +119,9 @@ describe('openai-models', () => {
     expect(resolveRequestedModel('gpt-6-astra')).toBe('gpt-6-astra');
     expect(resolveRequestedModel('gpt-6-sol')).toBe('gpt-6-sol');
     expect(resolveRequestedModel('gpt-6-luna')).toBe('gpt-6-luna');
-    expect(resolveRequestedModel('gpt-5.6-sol')).toBe('gpt-5.6-sol');
-    expect(resolveRequestedModel('gpt-5.6-terra')).toBe('gpt-5.6-terra');
+    // GPT-5.6 Sol/Terra are deprecated (retire 2026-12-23): they heal to the named successors.
+    expect(resolveRequestedModel('gpt-5.6-sol')).toBe('gpt-6.2-sol');
+    expect(resolveRequestedModel('gpt-5.6-terra')).toBe('gpt-6.1-terra');
     expect(resolveRequestedModel('gpt-5.6-luna')).toBe('gpt-5.6-luna');
     expect(resolveRequestedModel('gpt-5.5')).toBe('gpt-6.1-sol');
     // Retired upstream 2026-08-31: uses the current documented replacement.
@@ -144,8 +145,6 @@ describe('openai-models', () => {
       'gpt-6-astra',
       'gpt-6-sol',
       'gpt-6-luna',
-      'gpt-5.6-sol',
-      'gpt-5.6-terra',
       'gpt-5.6-luna',
     ]);
     for (const m of list.data) {

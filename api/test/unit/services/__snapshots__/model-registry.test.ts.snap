@@ -17,7 +17,6 @@ exports[`registry snapshot > records every model change for review 1`] = `
       "claude-sonnet-4-6 active tier 3 low|medium|high high",
       "claude-haiku-5-5 active tier 1 low|medium|high|xhigh medium cli>=2.1.293",
       "claude-opus-4-6 active tier 4 low|medium|high high",
-      "claude-opus-4-5-20251101 active tier 4 - -",
       "claude-haiku-4-5-20251001 active tier 1 - -",
     ],
     "upgrades": {
@@ -48,7 +47,8 @@ exports[`registry snapshot > records every model change for review 1`] = `
       "claude-opus-4-1": "claude-opus-4-8",
       "claude-opus-4-1-20250805": "claude-opus-4-8",
       "claude-opus-4-20250514": "claude-opus-4-8",
-      "claude-opus-4-5": "claude-opus-4-5-20251101",
+      "claude-opus-4-5": "claude-opus-5-5",
+      "claude-opus-4-5-20251101": "claude-opus-5-5",
       "claude-sonnet-4-0": "claude-sonnet-5-5",
       "claude-sonnet-4-20250514": "claude-sonnet-5-5",
       "claude-sonnet-4-5": "claude-sonnet-5-5",
@@ -67,8 +67,6 @@ exports[`registry snapshot > records every model change for review 1`] = `
       "gpt-6-astra active tier 5 low|medium|high|xhigh|max|ultra low",
       "gpt-6-sol active tier 3 low|medium|high|xhigh|max|ultra medium",
       "gpt-6-luna active tier 1 low|medium|high|xhigh|max medium",
-      "gpt-5.6-sol active tier 3 low|medium|high|xhigh|max|ultra low",
-      "gpt-5.6-terra active tier 2 low|medium|high|xhigh|max|ultra medium",
       "gpt-5.6-luna active tier 1 low|medium|high|xhigh|max medium",
     ],
     "upgrades": {
@@ -81,6 +79,8 @@ exports[`registry snapshot > records every model change for review 1`] = `
       "gpt-5.4": "gpt-6-sol",
       "gpt-5.4-mini": "gpt-6-luna",
       "gpt-5.5": "gpt-6.1-sol",
+      "gpt-5.6-sol": "gpt-6.2-sol",
+      "gpt-5.6-terra": "gpt-6.1-terra",
     },
   },
   "grok": {

@@ -6,6 +6,16 @@ tiers, upgrades or offers a model derives from it. Adding or changing a model is
 an edit to that file plus `npm run models:generate` (from `api/`) and the
 registry snapshot (`npx vitest run test/unit/services/model-registry.test.ts -u`).
 
+## Deprecations (2026-11-28)
+
+GPT-5.6 Sol/Terra (retire 2026-12-23, from one account's codex-cli 0.172.0 catalog) and
+Opus 4.5 (retire 2027-01-22, Claude API notice) were removed as entries and listed in
+`upgradesFrom` of `gpt-6.2-sol`, `gpt-6.1-terra` and `claude-opus-5-5`, the repo's
+shape for retired ids. The map applies to stored selections, signed catalogs and the
+emulated gateway; `source=upstream` forwards stay 1:1 (covered by
+`test/integration/gateway-upstream/forward.test.ts`). Tier placements stored for removed
+ids are ignored. No tier changes.
+
 ## Sol 6.2 (2026-11-18)
 
 The [official model reference](https://learn.chatgpt.com/docs/models) and native
