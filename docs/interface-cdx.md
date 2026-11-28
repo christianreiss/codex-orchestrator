@@ -2369,6 +2369,64 @@ This is agent-executed guidance shared by all four engines, adopted on the next
 sync/launch, not wrapper-enforced automation. See
 [Automatic repository delivery](interface-api.md#automatic-repository-delivery).
 
+## Native configuration maintenance (Codex 0.172.0)
+
+### Codex 0.172 scope update (2026-11-28)
+
+The Engines native-settings editor now validates the exact published 0.172.0
+schema (`rust-v0.172.0`, commit `3d86e43b075adeba2193ec5c22ac92f55afd82e6`,
+SHA-256 `52fb96b1ff79a51bf9ce31695a4a22d4e80f57591d91bad5747b657f4e612bac`,
+106 root fields). The 0.171 to 0.172 diff only adds fields, so no data migration
+is needed and every 0.171 path still validates. The `code_mode_host_grpc` feature
+retirement from `codex features list` is tracked separately.
+
+New fields require an **observed** 0.172.0 host, in root settings and in every
+profile sidecar, even when false or empty. A 0.171 host or one that reports no
+version is refused at render/sync time with the existing error; older fields keep
+their earlier floors.
+
+- `features.connector_tool_result_passthrough` and `features.realtime_frames_local`
+  (both "under development" in 0.172).
+- `apps.<app>.tools.<tool>.approvals_reviewer` (`user`, `auto_review`,
+  `guardian_subagent`). The app-level and link-level `approvals_reviewer` are older
+  and stay ungated.
+- The Guardian V3 table fields `features.guardianv3.housekeeper`
+  (`batch_timeout_ms`, `routing_instructions`), `reviewer`
+  (`retrieval_instructions`), `max_instruction_tokens` and
+  `message_board_in_memory`. Codex 0.171 fails to load any of them, even an empty
+  `housekeeper` table. `enabled` and the boolean form keep the 0.165 floor.
+- `tui.keymap.agents.next_group` and `previous_group`.
+- `permissions.<profile>.credentials`. 0.171 ignores it, so even an empty table is
+  gated: no older host can honour it, which is the same reasoning as the other
+  paths that 0.171 ignores.
+
+Two native load rules are enforced on root settings, each profile sidecar and
+the merged render document. A saved document that violates them stays readable
+with an editable `validation_error`, is never rewritten, and is not rendered for
+hosts until corrected:
+
+- **Guardian V3 instruction cap** (`resolve_guardian_v3_config`,
+  `codex-rs/core/src/config/mod.rs`): when `max_instruction_tokens` is set, each of
+  `housekeeper.routing_instructions` and `reviewer.retrieval_instructions` (checked
+  in that order) is estimated as the UTF-8 byte length of the text after Rust
+  `trim` (Unicode White_Space; a BOM is not trimmed), divided by 4 and rounded up.
+  More tokens than the cap fails config load, whether Guardian V3 is enabled or
+  not. With a cap of 0, only blank text passes. An omitted cap means uncapped, and
+  the boolean form has no instructions. The cap and the text may come from
+  different layers (structured features over native settings) and are checked once
+  merged.
+- **Credentials** (`CredentialPermissionsToml`): `config.toml` has no credential
+  policy settings yet. Any key, or a value that is not a table, fails 0.172 config
+  load ("there are no fields"), so only `credentials = {}` is accepted. The bundled
+  schema leaves permission profiles open, so this rule is checked explicitly.
+
+Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/config.schema.json)
+and [config resolver](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/config/mod.rs),
+audited 2026-11-28. Both rules were confirmed by probing the 0.171.0 and 0.172.0
+binaries with a throwaway home directory. The opt-in oracle in
+`codex-native-172.test.ts` (`CODEX_NATIVE_TEST_BIN`) loads the same case table
+and the rendered root and profile through the real 0.172 loader.
+
 ## Native configuration maintenance (Codex 0.171.0)
 
 ### Codex 0.171 scope update (2026-11-20)

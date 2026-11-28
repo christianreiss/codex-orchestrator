@@ -309,4 +309,19 @@ marketplace `auto_update`, new keymap actions, feature switches, asynchronous
 Guardian elastic sections and `transparent_tcp`) requires 0.171.0, in root
 settings and profile sidecars. `features.rollout_budget` accepts `limit_budget`
 as an alternative to `limit_tokens`; both together are rejected.
-See [current Codex maintenance](interface-cdx.md#native-configuration-maintenance-codex-01710).
+See [Codex 0.171 maintenance](interface-cdx.md#native-configuration-maintenance-codex-01710).
+
+### Codex 0.172 scope update (2026-11-28)
+
+Shared user defaults now cover the 0.172 schema. Everything new in 0.172 requires
+an observed 0.172.0 host, in root settings and profile sidecars, even when false
+or empty: the feature switches `connector_tool_result_passthrough` and
+`realtime_frames_local`, per-tool `approvals_reviewer` under `apps`, the
+Guardian V3 `housekeeper`, `reviewer`, `max_instruction_tokens` and
+`message_board_in_memory` fields, the agents keymap actions `next_group` and
+`previous_group`, and `permissions.<profile>.credentials`. Two native load rules
+are checked at save and render: each Guardian V3 instruction text must fit within
+`max_instruction_tokens` (UTF-8 bytes after trimming, divided by 4 and rounded
+up), even while Guardian V3 is disabled, and `credentials` must be an empty
+table.
+See [current Codex maintenance](interface-cdx.md#native-configuration-maintenance-codex-01720).

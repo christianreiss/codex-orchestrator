@@ -1,4 +1,4 @@
-/** Exact 0.164.0–0.171.0 field paths; map identifiers are never interpreted as paths. */
+/** Exact 0.164.0–0.172.0 field paths; map identifiers are never interpreted as paths. */
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -132,4 +132,19 @@ export function needsCodex171(value: Record<string, unknown>): boolean {
     || ['limit_budget', 'reminder_at_context_start'].some(key => Object.hasOwn(record(features.rollout_budget), key))
     || Object.hasOwn(record(features.network_proxy), 'transparent_tcp')
     || Object.values(record(value.permissions)).some(profile => Object.hasOwn(record(record(profile).network), 'transparent_tcp'));
+}
+
+const guardianV3Fields172 = ['housekeeper', 'reviewer', 'max_instruction_tokens', 'message_board_in_memory'];
+
+/** New 0.172 fields only (schema diff 0.171 to 0.172). New tables gate on presence,
+ * even when empty: `permissions.<profile>.credentials = {}` and the Guardian V3
+ * tables are ignored or refused by 0.171, so no older host can honour them. */
+export function needsCodex172(value: Record<string, unknown>): boolean {
+  const features = record(value.features);
+  return ['connector_tool_result_passthrough', 'realtime_frames_local'].some(key => Object.hasOwn(features, key))
+    || guardianV3Fields172.some(key => Object.hasOwn(record(features.guardianv3), key))
+    || ['next_group', 'previous_group'].some(key => Object.hasOwn(record(record(record(value.tui).keymap).agents), key))
+    || Object.values(record(value.apps)).some(app => Object.values(record(record(app).tools))
+      .some(tool => Object.hasOwn(record(tool), 'approvals_reviewer')))
+    || Object.values(record(value.permissions)).some(profile => Object.hasOwn(record(profile), 'credentials'));
 }
