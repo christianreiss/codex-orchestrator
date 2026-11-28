@@ -362,6 +362,12 @@ describe('the exceptions are exceptions, not holes', () => {
       'POST /admin/watchdogs',
       'POST /admin/watchdogs/:id/disable',
       'PUT /admin/hosts/:id/daemon',
+      // Console provider sign-in (`auth.login`): new, no legacy caller.
+      'POST /admin/accounts/logins',
+      'GET /admin/accounts/logins/:id',
+      'POST /admin/accounts/logins/:id/code',
+      'POST /admin/accounts/logins/:id/retry',
+      'DELETE /admin/accounts/logins/:id',
     ].sort());
   });
 });

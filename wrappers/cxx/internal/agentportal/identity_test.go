@@ -388,7 +388,8 @@ func TestIdentityContextOmitsTheRebindableAddress(t *testing.T) {
 		"your name is Helga;",
 		"your launch session ID is 557bb6a4-a9bf-4002-be32-4b98106be6d4;",
 		"engine is claude.",
-		"agent_self is the only source of your agent address",
+		"agent_self is the only source of your current agent name and address",
+		"If agent_self names you differently from Helga, use the agent_self name everywhere",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("identity context missing %q: %s", want, text)

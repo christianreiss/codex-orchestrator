@@ -561,7 +561,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
     ["1 temporary access window is open", "/admin/hosts?insecure=1"],
     ["1 engine fails login verification", "/admin/dashboard?tab=runner"],
     // claude-2 is at 92%, but claude-3 in the same pool has headroom: only the broken login waits on the operator.
-    ["1 account needs attention or is near quota 1 needs attention", "/admin/accounts"],
+    ["1 account needs attention or is near quota 1 needs attention", "/admin/accounts?login=1"], // its login needs renewal
     ["3 unclaimed feedback reports", "/admin/reports"],
   ]);
   // Provider usage groups the two Claude accounts under one pool header, collapsed by default.

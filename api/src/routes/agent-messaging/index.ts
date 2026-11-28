@@ -3,6 +3,7 @@ import { registerCoordinationRoutes } from './coordination.js';
 import { createWorkflowsService, registerWorkflowBridgeRoutes } from './workflows.js';
 import { registerRoleRoutes } from './roles.js';
 import { queuePolicySchema } from '../../services/agent-messaging/smart-queue.js';
+import { AGENT_DISCOVERY_FQDN_LIMIT } from '../../services/agent-messaging/discovery.js';
 import { RebootHandoffs } from '../../services/reboot-handoffs.js';
 import { taskResultSchema, type TaskResult } from '../../services/agent-messaging/task-execution.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -24,6 +25,8 @@ import { adminSpaHtmlPreHandler } from '../admin/pages/static.js';
 import type { RouteContext } from '../index.js';
 import { registerAgentGroupRoutes } from './groups.js';
 
+// RFC 1035 length plus room for one trailing root dot.
+const fqdnSchema = z.string().trim().min(1).max(254);
 const BRIDGE_TOKEN_HEADER = 'x-agent-bridge-token';
 const RELAY_TOKEN_HEADER = 'x-agent-relay-token';
 const JSON_OBJECT_SCHEMA = z.object({}).catchall(z.unknown());
@@ -236,6 +239,8 @@ export async function registerAgentMessagingRoutes(
         scope: z.enum(['fleet', 'directory', 'checkout', 'project']).optional(),
         engine: z.enum(['codex', 'claude', 'grok', 'kimi']).optional(),
         host_id: z.number().int().positive().optional(),
+        // One host name or a list; matched case-insensitively, trailing dot ignored.
+        fqdn: z.union([fqdnSchema, z.array(fqdnSchema).min(1).max(AGENT_DISCOVERY_FQDN_LIMIT)]).optional(),
         include_offline: z.boolean().optional(),
         name: z.string().trim().min(1).max(96).optional(),
         role: z.string().trim().min(1).max(64).optional(),
@@ -248,6 +253,7 @@ export async function registerAgentMessagingRoutes(
       scope: body.scope,
       engine: body.engine ? parseEngine(body.engine) : undefined,
       hostId: body.host_id,
+      fqdns: body.fqdn === undefined ? undefined : typeof body.fqdn === 'string' ? [body.fqdn] : body.fqdn,
       includeOffline: body.include_offline,
       name: body.name,
       role: body.role?.toLowerCase(),

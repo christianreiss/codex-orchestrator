@@ -152,7 +152,7 @@ test("Grok subscription accounts show unavailable quota and upload full OIDC cre
   await page.goto("/admin/accounts");
   const row = rowOf(page, /Grok Primary/);
   await expect(row).toContainText("Usage unavailable");
-  await expect(row).toContainText("cgx login");
+  await expect(row).toContainText("Sign in again to renew it.");
   await expect(row.getByRole("meter")).toHaveCount(0);
   await choose(page, row, "Grok Primary", "Replace credentials");
   const dialog = page.getByRole("dialog");

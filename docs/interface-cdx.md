@@ -1816,6 +1816,19 @@ are:
   no severity change). See `docs/interface-clx.md` → *Quota pace*. Codex pace
   rates come from the stored ChatGPT usage history.
 
+### Console sign-in (server-side, no wrapper change)
+
+Accounts → "Sign in here" adds or renews a Codex account without a host: the
+`auth-login` sidecar runs the runner image's pinned `codex login
+--device-auth -c cli_auth_credentials_store="file"` in a throwaway
+`CODEX_HOME`, the console shows `https://auth.openai.com/codex/device` and the
+one-time code, and the resulting `auth.json` is stored as an explicit new
+login (`source_kind: "web_login"`). Hosts pick the new head up through their
+normal `/auth` retrieve; a host still holding the old pair gets
+`historical_replay` and adopts it. Workspaces with device-code login disabled
+fail with `provider_error`; `cdx login` plus upload stays available. See
+`docs/interface-api.md` → *Console provider sign-in*.
+
 ## Wake / Cron and explicit persistent recovery
 
 The shared `wake-cron` Skill and `schedule_*` MCP tools support scheduled prompts and explicitly requested persistent native-session recovery. cxx 0.9.21 uses the per-user background worker, original cwd and engine-specific native resume adapter; from cxx 0.9.82 that worker runs only on a persistent host, and the API refuses persistent schedules for agents elsewhere (`schedule_host_not_persistent`, see [host runtime policy](host-runtime-policy.md)). A missing native transcript blocks recovery, without a fresh-session fallback. Linux supervision may terminate only its own child after a configured progress timeout and fresh policy/binding checks; active child tools and open operator prompts are protected. See [scheduling contract](interface-api.md#agent-wake--cron-schedules).
@@ -2085,7 +2098,7 @@ this host's signed config and calls `POST /host/agent-messaging/list` with the
 host key, printing a read-only host-scope inventory (`scope: "host"`) with
 presence, resumable session ids and live/accepted work counts. `--scope host`
 forces that path inside a lifecycle too. Only `--engine` and `--online` apply;
-`--scope fleet|directory|checkout|project`, `--host`, `--limit` and `--offset`
+`--scope fleet|directory|checkout|project`, `--host`, `--fqdn`, `--limit` and `--offset`
 are refused outside a lifecycle rather than silently dropped. Nothing is sent or
 claimed. When no signed config with messaging enabled is found the error names
 every searched path (under `sudo`, HOME/XDG_CONFIG_HOME select the install).
@@ -2101,6 +2114,13 @@ change between pages. `online: true` returns only live peers. Messaging
 `client_message_id` values must be UUIDs. Permanent request rejections no longer
 recommend retrying the unchanged payload; uncertain transport/server failures
 and HTTP 408/429 retain the original-UUID retry hint.
+
+`agent_list` also accepts `fqdn`: one host name or a list of up to 50, matched
+case-insensitively with trailing dots ignored, returning only agents on those
+hosts (`cxx agent list --fqdn a.example,b.example`, repeatable). The filter
+applies before paging and, like `--host`, narrows the population `coverage`
+describes; an unknown fqdn returns `total: 0`. Outside a managed lifecycle
+`--fqdn` is refused like `--host`.
 
 ### Recipient status and return notices (cxx 0.9.41)
 
@@ -2887,6 +2907,10 @@ From cxx 0.9.74, managed MCP errors preserve the original request ID and bounded
 result verification before retrying with the original work identifiers. The stdio
 adapter never replays a call. A local `503 communicator_unavailable` supplies
 `retryable: true` when the request provably never reached the control channel.
+From cxx 0.9.220 that error also names the cause and, when the owner reports it, since
+when (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
+`failed_attempts`; for example a handshake refused with HTTP 502 during a server
+deploy), from validated values and fixed wording only (`docs/communicator.md`).
 For approved idempotent content reads, the adapter also supplies a retry hint
 after a gateway failure. Retry an individual read if it was part of a batch.
 
@@ -3188,6 +3212,48 @@ count and `owned_by_you`; there is no value digest, for the reason the store kee
 none (a digest of a chosen password is offline-crackable). Server diagnostics are
 bounded and any echo of the value is redacted. Because storing an identical value
 again reports `unchanged`, an uncertain outcome may be retried with the same command.
+
+### Local command with fleet secrets in its environment (cxx 0.9.220)
+
+`cxx secret exec --env NAME=SLUG [--env NAME=SLUG]... -- COMMAND [ARGS...]` (also
+`cdx`/`clx`/`cgx`/`ckx secret exec`) runs a local command with fleet credentials in
+its environment without any value passing through model context. The wrapper reads
+each slug through the existing host-authenticated MCP `secret_get`, so the same
+module switch and visibility apply and every read writes the same `secret.read`
+audit row, once per distinct slug however many names use it. It then replaces its
+own process with `COMMAND` (`execve`, no shell and no child): the command keeps the
+process ID, the standard streams and the rest of the environment, so its exit
+status is its own and signals reach it directly, including an uncatchable kill
+from a harness timeout. The wrapper prints nothing on success, and a value is never
+written to stdout, stderr, a file or an argument.
+
+- `NAME` must match `[A-Za-z_][A-Za-z0-9_]*` and may be given once. A secret is a
+  single value: there is no field selector, and because slugs may contain dots,
+  `--env KEY=ops.release.key` names the slug `ops.release.key`.
+- A `NAME` already present in the environment, even empty, is refused before
+  anything is read. `--overwrite-env` replaces it; the command then sees exactly one
+  entry for that name.
+- Order of work: parse, resolve `COMMAND` on `PATH`, check the names, read every
+  secret, then start. A failed or malformed read of any slug starts nothing, so the
+  command never runs with part of its environment, and a mistyped command costs no
+  audited read.
+- Diagnostics go to stderr with the prefix `cxx secret exec:` and carry only fixed
+  wording plus the server's structured error code and message. Reply text that is
+  not understood is never quoted, because it may be the text that holds the value.
+- Exit status is `COMMAND`'s own once it started. Otherwise 125 means nothing was
+  started (usage, configuration, a refused name, a failed read), 126 that `COMMAND`
+  exists but cannot be executed (including an environment the kernel rejects as too
+  large: Linux caps one variable at 128 KiB), and 127 that it was not found.
+- Values with a NUL byte are refused, since an environment string ends there.
+  There is no stdin delivery; a command that reads a credential from stdin takes it
+  from the variable (`sh -c 'printf %s "$KEY" | gpg --import'`, written by the
+  caller, who never sees the value).
+- `--engine codex|claude|grok|kimi` selects the signed host configuration, as for
+  `secret store`. Windows cannot replace a process and reports that with status 125.
+
+The command, and anything it starts, can read and print its environment: the value
+stays out of model context only as long as the command does not echo it. Shell
+tracing (`set -x`) and `env` dumps in the command remain the caller's to avoid.
 
 A `/sync/bootstrap` 422 that specifically reports an unreported CLI version triggers
 one installed-native-version probe, `/cron/report`, and one identical bootstrap

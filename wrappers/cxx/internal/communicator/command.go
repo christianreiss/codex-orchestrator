@@ -53,7 +53,10 @@ func Command(args []string, in io.Reader, out, stderr io.Writer, version string)
 	}
 	if len(args) == 0 || args[0] == "status" || args[0] == "doctor" {
 		Configure(ctx)
-		failed := statusReport(out, version)
+		failed, warnings := statusReportWarnings(out, version)
+		for _, warning := range warnings {
+			fmt.Fprintln(stderr, "communicator: warning:", warning)
+		}
 		if failed && len(args) > 0 && args[0] == "doctor" {
 			return 1
 		}
@@ -339,9 +342,19 @@ func mcpFailure(request mcpRequest, status int, body []byte) []byte {
 	} else if retryRead {
 		message = "CoCo gateway unavailable; retry this read individually shortly."
 	}
+	data := map[string]any{"code": code, "http_status": status, "outcome_unknown": unknown, "retryable": notSent || retryRead}
+	if notSent {
+		// Say why and since when, so a caller can tell a deploy's 502 from a
+		// lasting outage (feedback 34e0c74b). Only validated typed values and
+		// fixed wording: the owner's error text is never forwarded.
+		outage := outageFromUnavailable(body)
+		if detail := outage.sentence(); detail != "" {
+			message += " " + detail
+		}
+		outage.data(data)
+	}
 	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": request.id, "error": map[string]any{
-		"code": -32000, "message": message,
-		"data": map[string]any{"code": code, "http_status": status, "outcome_unknown": unknown, "retryable": notSent || retryRead},
+		"code": -32000, "message": message, "data": data,
 	}})
 	return raw
 }
@@ -441,9 +454,15 @@ func canonicalRPCNumber(raw string) (string, bool) {
 // this cxx (version) gets a stale_owner warning with its remedy; it still runs,
 // so the warning alone does not fail doctor.
 func statusReport(out io.Writer, version string) bool {
+	failed, _ := statusReportWarnings(out, version)
+	return failed
+}
+
+// statusReportWarnings also returns, for stderr, one sentence per owner that
+// has been stale for long (see staleOwner).
+func statusReportWarnings(out io.Writer, version string) (failed bool, warnings []string) {
 	enc := json.NewEncoder(out)
 	count := 0
-	failed := false
 	// Every "not running" line names the runtime directory that was searched:
 	// under sudo without XDG_RUNTIME_DIR the owner usually listens elsewhere.
 	unreachable := func(record map[string]any) {
@@ -486,10 +505,11 @@ func statusReport(out io.Writer, version string) bool {
 			unreachable(map[string]any{"server": ep.base, "socket": ep.localSocket(), "error": oneLine(msg, 240)})
 			return true
 		}
-		if running, _ := status["version"].(string); OlderThan(running, version) {
-			mode, _ := status["mode"].(string)
-			pid, _ := status["pid"].(float64)
-			status["stale_owner"] = map[string]any{"current_version": version, "remedy": Owner{Version: running, PID: int(pid), Mode: mode}.Remedy()}
+		if stale, warning := staleOwner(status, version, statusNow()); stale != nil {
+			status["stale_owner"] = stale
+			if warning != "" {
+				warnings = append(warnings, warning)
+			}
 		}
 		enc.Encode(status)
 		if status["resident_error"] != "" && status["resident_error"] != nil {
@@ -526,5 +546,5 @@ func statusReport(out io.Writer, version string) bool {
 	if count == 0 {
 		enc.Encode(map[string]any{"enabled": false, "reason": "No signed communicator capability"})
 	}
-	return failed
+	return failed, warnings
 }

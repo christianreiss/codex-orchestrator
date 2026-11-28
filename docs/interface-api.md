@@ -1534,6 +1534,13 @@ All four engine config GET/store routes share the revision contract: `revision` 
   `head_observed_at`). For an unregistered path they are ignored and nothing is
   created. Rows registered before 0073 carry `registered_at` as their
   conservative `head_observed_at`.
+  When the call carries an authenticated native session (owner mode, bridge
+  proof), each listed worktree also carries `owned_by_you` (in `full` and
+  `summary` detail, and in `git_register`/`git_join` `peers`): true when the
+  registration belongs to that session. A native child shares its parent's
+  binding, so the parent's registration reads as its own. Without a proven
+  caller (host MCP without a bridge, the admin console, legacy mode) the field
+  is omitted, never reported false.
   `git_list` returns a compact **summary page** by default so a busy host does
   not overflow a client's tool-result window (one host measured 68k characters).
   Optional arguments: `detail` (`summary` | `full`), `limit` (1-100, default 20
@@ -2278,7 +2285,14 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   or null), canonical `cwd` when known, and `match_reason`
   (`fleet|same_directory|same_checkout|same_clone|same_repository`). No conversation content is returned.
   `name` (1–96 characters) matches a literal, case-insensitive substring of launch
-  name, alias or canonical address before paging. Each address carries a
+  name, alias or canonical address before paging. `fqdn` is one host name or an
+  array of 1–50 (each 1–254 characters) and keeps only addresses on those hosts;
+  both the argument and the stored host fqdn are compared lowercased with trailing
+  dots removed. An empty array, or a value that normalizes to nothing (`"."`), is
+  `422`, never the whole fleet; an unknown fqdn is an empty page with `total: 0`.
+  Like `host_id` it narrows the eligible population, so `coverage` then describes
+  only the named hosts: a `scope:"checkout"` listing filtered to another host is
+  always empty and never proves a checkout free. Each address carries a
   derived `presence` (`listening` | `online` | `resumable` | `offline` |
   `disabled`), computed from the bound session's heartbeat against
   `AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS`, not from the stored `readiness`
@@ -2959,6 +2973,200 @@ Admin mutations require `auth.manage`; listing requires `auth.metadata.read`. Al
 Before a launch reservation, a host's saved account ID is a discovery hint: a recognized login for another provider identity enrolls or refreshes that identity instead of overwriting the saved account. Active session IDs and explicit admin replacement targets remain strict. Opaque Claude refreshes without a different recognized identity retain the saved account.
 
 Selection runs once per native CLI launch. It prefers verified enabled accounts with lower short/weekly utilization below the configured quota threshold; readings within five percentage points share assignments by active session count, then least recent selection. Unknown/reset accounts get bounded trials to obtain usage. Stale utilization stays conservative until its reset; reset windows become unknown rather than fabricated zero usage. Active sessions retain their account, including overlapping launches sharing native files. If all known quotas are exhausted, existing hard-fail/warn and VIP behavior still governs the selected account. There is no cross-engine fallback or manual host pinning.
+
+### Console provider sign-in
+
+Accounts → "Sign in here" (the first method tab of the shared auth panel)
+signs a provider account in without a host: the server runs the vendor's own
+CLI login in the `auth-login` sidecar (`runner/login_app.py`,
+[auth-runner.md](auth-runner.md#auth-login-sidecar)), the operator finishes it
+in their browser, and the resulting credential is stored through the pooled
+canonical store exactly like an admin upload: live runner verification,
+identity matching, quarantine and generation/CAS all apply. Nothing is
+re-implemented under the vendors' OAuth client IDs.
+
+Engines: **Claude** (`claude auth login --claudeai [--email]`, the operator
+pastes the code the sign-in page shows) and **Codex** (`codex login
+--device-auth`, the operator enters a one-time code). **Grok** and **Kimi**
+report `available: false`, `reason: "not_available_yet"` until an attended
+console login has been observed (AGENTS.md, Engine parity); Upload and the
+one-time command remain their paths.
+
+Routes (admin session; every response carries `Cache-Control: no-store`):
+
+| Route | Capability | Body | Answer |
+|---|---|---|---|
+| `GET /admin/accounts/logins` | `auth.read_metadata` | — | `LoginOverview` |
+| `POST /admin/accounts/logins` | `auth.login` | `{mode: "renew", account_id, login_hint?}` or `{mode: "add", engine, label?, login_hint?}` | HTTP 201 `LoginAttempt` |
+| `GET /admin/accounts/logins/:id` | `auth.login` | — | `LoginAttempt` (starter only) |
+| `POST /admin/accounts/logins/:id/code` | `auth.login` | `{code}` | `LoginAttempt` (starter only) |
+| `POST /admin/accounts/logins/:id/retry` | `auth.login` | — | `LoginAttempt` (starter only) |
+| `DELETE /admin/accounts/logins/:id` | `auth.login` | — | `LoginAttempt` (any holder) |
+
+`auth.login` is held by `owner`, `admin` and `fleet_operator` and is on the
+always-enforced list (`api/src/security/authorization-mode.ts`), so
+`compatible` authorization does not relax it.
+
+`LoginOverview`:
+
+```json
+{
+  "service": { "configured": true, "reachable": true },
+  "engines": {
+    "codex":  { "available": true,  "reason": null, "cli_version": "0.171.0" },
+    "claude": { "available": true,  "reason": null, "cli_version": "2.1.330" },
+    "grok":   { "available": false, "reason": "not_available_yet", "cli_version": "1.0.92" },
+    "kimi":   { "available": false, "reason": "not_available_yet", "cli_version": "2.7.2" }
+  },
+  "limits": { "max_open_attempts": 4 },
+  "attempts": [
+    { "attempt_id": "…", "mode": "renew", "engine": "claude", "account_id": 3,
+      "state": "awaiting_user", "created_at": "…", "updated_at": "…",
+      "mine": true, "failure_code": null }
+  ]
+}
+```
+
+`reason` is one of `not_available_yet` (Grok, Kimi), `service_unavailable`
+(no `AUTH_LOGIN_URL`/`AUTH_LOGIN_SHARED_SECRET`, or the sidecar does not
+answer), `cli_missing` (the sidecar image lacks the CLI) or `engine_disabled`
+(the engine master switch is off), or `null` when available. The list carries
+no sign-in URL or code; `mine` marks the caller's own attempts.
+
+`LoginAttempt`:
+
+```json
+{
+  "attempt_id": "3f9a0c1d2e4b-6c1f…",
+  "mode": "renew",
+  "engine": "claude",
+  "account_id": 3,
+  "account_label": "ops@example.com",
+  "state": "awaiting_user",
+  "created_at": "2026-11-28T20:00:00.000Z",
+  "updated_at": "2026-11-28T20:00:01.000Z",
+  "deadline_at": "2026-11-28T20:15:00Z",
+  "retry_until": null,
+  "sign_in": {
+    "url": "https://claude.ai/oauth/authorize?z-…",
+    "user_code": null,
+    "needs_code": true,
+    "code_expires_at": null,
+    "login_hint": "ops@example.com"
+  },
+  "input_error": null,
+  "failure": null,
+  "result": null,
+  "transcript": ["Opening browser to sign in…", "If the browser didn't open, visit:", "https://claude.ai/oauth/authorize?z-…", "Paste code here if prompted >"]
+}
+```
+
+- `state`: `starting` → `awaiting_user` → `verifying` → `stored`, or one of
+  `failed`, `expired`, `cancelled`, `interrupted`. `verifying` covers the
+  provider exchange after a pasted code, the collect and the store with its
+  live runner probe. Success is `stored` only: the store answered
+  `status: "updated"`, `candidate_result: "accepted"` and
+  `verification_state: "verified"`; code acceptance alone is not success.
+- `sign_in` is present only in `awaiting_user`. Claude: `needs_code: true`,
+  `user_code: null`, `url` on `https://claude.ai/oauth/authorize` (or
+  `https://platform.claude.com/oauth/authorize`), `login_hint` the address
+  passed as `--email` (the `login_hint` body field, else a renewed account's
+  label when it is an email address). Codex: `needs_code: false`, `url`
+  `https://auth.openai.com/codex/device`, `user_code` like `ABCD-EF123`,
+  `code_expires_at` from the CLI's "expires in 15 minutes". The sidecar only
+  emits URLs on the engine's allowlist; anything else fails the attempt.
+- `deadline_at`: the operator has 15 minutes from the start; then `expired`.
+- `input_error: {code: "code_rejected", message}`: the Claude CLI refused the
+  shape of a pasted line (for example a code without its `#…` part) and keeps
+  waiting, so the operator pastes again in place. A code the provider refuses
+  ends the CLI instead: `failed` with `code_rejected` (not retryable; start a
+  new attempt for a new link).
+- `failure: {code, message, retryable, signed_in_as?}`. `signed_in_as` is the
+  address the provider reported for the signed-in account, when known.
+  `retryable: true` means `POST …/retry` re-runs the store from the credential
+  the sidecar still holds (until `retry_until`, 15 minutes after the CLI
+  finished), with no second browser sign-in; after that the attempt becomes
+  `expired`.
+
+| `failure.code` | retryable | Meaning |
+|---|---|---|
+| `login_service_unreachable` | when the credential is held | sidecar stopped answering (three failed polls) or did not hand over the credential |
+| `prompt_unrecognized` | no | the CLI printed output the adapter could not vouch for, ended without a prompt, or exited without a usable credential file; `transcript` shows the sanitized output |
+| `provider_error` | no | the CLI ended with a provider message, e.g. Codex "device code login is not enabled" for the account or workspace (Upload stays available) |
+| `code_rejected` | no | the provider refused the pasted Claude code |
+| `account_identity_mismatch` | no | renew: the login belongs to another provider account; nothing changed |
+| `account_identity_unavailable` | yes | the provider identity could not be proven right now |
+| `runner_unreachable` | yes | the auth runner could not verify the credential right now |
+| `verification_failed` | no (yes for `canonical_timestamp_exhausted`) | the live probe rejected the credential, the runner read back an unusable refresh (`runner_updated_auth_invalid`: never resubmitted), or the store kept it pending |
+| `engine_disabled` | no | the engine master switch went off during the attempt |
+| `superseded` | no (yes for a generation race) | the account already holds a newer credential, or was removed |
+| `interrupted` | no | the API or the sidecar restarted; nothing changed |
+
+- `result` (only in `stored`): `{account_id, account_label, account_created,
+  canonical_generation, verification_state: "verified"}`. `mode: "add"` with
+  a provider identity the pool already has refreshes that account and answers
+  `account_created: false` ("existing account refreshed"); `label` is applied
+  only to a newly created account. Kimi has no provider identity, so a Kimi
+  renewal could not detect a wrong account (relevant once Kimi is enabled).
+- `transcript`: at most 60 sanitized lines of the CLI's output. Only the
+  allowlisted URL and the one-time code survive verbatim; other links become
+  `[link removed]` and token-like runs (24+ opaque characters) `[redacted]`.
+
+Start errors (no attempt is created): 404 `not_found` (renew: unknown
+account), 409 `engine_disabled`, 422 `login_engine_unavailable` (`extra:
+{engine, reason}`), 422 `validation_failed` (`login_hint` must be an email
+address and is Claude-only), 503 `login_service_unreachable`, 409
+`login_in_progress` with `{attempt_id, mine}` (one open attempt per account
+for renew, one open `add` per engine), 409 `login_capacity` (four open
+attempts in total). An attempt is open while not final, and while a
+retryable failure still holds its credential.
+
+Per-attempt errors: 403 `login_not_creator` (`GET`, `code`, `retry` are for
+the admin who started it), 404 `login_not_found`, 409 `login_not_awaiting_code`
+(`state`), 409 `login_not_retryable` (`state`), 409 `interrupted` for an id
+from an earlier API process, 422 `validation_failed` for a code longer than
+4096 characters, empty, or containing control characters. `DELETE` is
+idempotent: a final attempt answers its final view, any open one is
+cancelled (the sidecar kills the CLI's process group and wipes its home).
+
+Restarts: attempts live in API memory only (no table). Attempt ids start with
+a per-process boot nonce; after an API restart `GET` or `DELETE` of an earlier
+id answers HTTP 200 with `state: "interrupted"` and `failure.code:
+"interrupted"` and every other field empty. The first overview after a
+restart asks the sidecar for its open attempts and cancels those this process
+does not know. A sidecar restart wipes every attempt home at startup; the API
+turns the lost attempt into `interrupted`. Finished attempts stay readable for
+30 minutes.
+
+Live updates: every change the console shows (state, sign-in link, user code,
+refused-code hint under `input_error`, failure, expiries) publishes
+`accounts.login.updated` with exactly `{attempt_id, account_id, state}` (never
+a URL or code), also when the state stays the same; CLI output alone (the
+transcript) does not. The console invalidates `["accounts", "logins"]` and
+re-reads `GET …/:id`, and does not poll. A stored login also publishes
+`accounts.updated` and `auth.canonical` as any store does. Closing the dialog
+does not stop the attempt (the API drives it in the background).
+
+Audit (`logs`, details `{attempt_id, mode, engine, account_id, actor, actor_id}`):
+`provider_account.login_started`, `provider_account.login_stored`
+(`account_created`, `canonical_generation`), `provider_account.login_failed`
+(`code`, `retryable`), `provider_account.login_cancelled`,
+`provider_account.login_expired`. The canonical store logs
+`account.credentials.web_login` (renew) or `account.enrolled.web_login` (add)
+with `source_kind: "web_login"`.
+
+Lineage: `web_login` is an explicit new login. For Claude and Codex a
+candidate whose refresh token differs from the head's passes the live gate
+even when the head carries a later `last_refresh` (a just-completed renewal or
+a future-stamped head) and is then restamped strictly after it, as Grok and
+Kimi already do for every login. Admin uploads keep the old rule (an older
+stamp returns the existing head). A host still replaying the old pair after
+a console renewal gets `historical_replay` and adopts the new head.
+
+Configuration: `AUTH_LOGIN_URL` (compose default `http://auth-login:8080`)
+and `AUTH_LOGIN_SHARED_SECRET` (one `.env` key mapped into both containers;
+`bin/install.sh` and `scripts/deploy.sh` generate it when empty). Either one
+unset means the service reports unavailable; the API still boots.
 
 ### Claude multiple accounts and live switching
 
@@ -5311,6 +5519,16 @@ selection for recovery, not a live observation after native `/model` switches.
 - `POST /admin/agent-supervisor/state` — set `{enabled:boolean}`. Requires `agent_messaging.manage`; disabling stops supervisor-owned future recovery.
 - `POST /admin/agent-supervisor/pause` — pause `{target,version}` with an optimistic work-state version. Requires `agent_messaging.manage`.
 - `POST /host/agent-sessions/{id}/agent-messaging/work-state` — current bridge only: `{}` reads state; `{state,task_key?,message_id?,reason?,waiting_for?,coordinator?,version?}` reports current work (`task_key` or `message_id` required; the key derives as `message:<id>` when omitted). See [the supervisor contract](agent-supervisor.md).
+
+Status reminders are bus notices from the server address (`kind: presence_notice`,
+`delivery_class: coordination`, `coalesce_key: "supervisor-reminder"`). An agent
+receives at most one per ten-minute interval, naming every reason due in that scan
+(its own task without progress, an agent waiting for its handoff, accepted work
+whose sender still waits). A work-state report by that agent cancels reminders its
+receiver has not claimed yet (`last_error_code: supervisor_reminder_answered`) and
+counts as progress even with an unchanged body while a reminder is outstanding.
+A handoff reminder is not due while the awaited agent showed progress in the
+interval; a worker that keeps reporting progress is deliberately not nudged.
 
 Native idle retires automatic native/turn observation only when no accepted or
 uncertain work, open question or workflow obligation remains. It is not an explicit

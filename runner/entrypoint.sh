@@ -19,6 +19,12 @@ if problems:
     sys.exit(1)
 '
 
+# `login` serves the auth-login sidecar (login_app.py) from the same image, so
+# console sign-in runs exactly the CLI versions the runner verifies with.
+if [ "${1:-}" = "login" ]; then
+  exec uvicorn login_app:app --host 0.0.0.0 --port 8080
+fi
+
 # Keep the service simple; all configuration flows through request payloads
 # or environment variables consumed by app.py.
 exec uvicorn app:app --host 0.0.0.0 --port 8080

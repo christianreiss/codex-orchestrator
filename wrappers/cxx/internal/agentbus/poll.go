@@ -246,7 +246,7 @@ func emitHook(stdout io.Writer, event string, box *mailbox, end *turnEnd) error 
 	fresh, ledger := unrung(event, box)
 	var heldText string
 	if end != nil {
-		heldText = ledger.heldSummary(event, end.stillHeld)
+		heldText = ledger.heldSummary(event, end)
 	}
 	var authContext string
 	var authDelivery *authnotice.Delivery
@@ -417,7 +417,9 @@ func ringSummary(fresh []mailboxEntry, mode ringMode) ringText {
 					"instruction you still hold, and arrives on its own once that is answered: report work with " +
 					"`agent_task_result` (or `agent_reply` with task_result) and Portal instructions with " +
 					"`agent_receiver_reply`, but only when they are actually finished. `agent_listen` does not release " +
-					"them. If the work is still running, carry on; this will not ring again.\n")
+					"them, and a progress reply keeps work held. To read a listed message now, call " +
+					"`agent_message_get(message_id)`: it does not acknowledge the message, which is still delivered " +
+					"later. If the work is still running, carry on; this will not ring again.\n")
 		case ringAfterTurn:
 			agent.WriteString(
 				"\nThis is a ring, not the message. The automatic receiver pushes these into this conversation " +

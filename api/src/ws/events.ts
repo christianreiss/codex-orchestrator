@@ -35,6 +35,8 @@ export const WS_EVENT_TYPES = [
   'quota.pace.updated',
   'accounts.updated',
   'quota.stops.changed',
+  // Console sign-in progress: attempt id, account id and state only.
+  'accounts.login.updated',
   'provider.scope.switch',
   'auth.canonical',
   'auth.invalidated',
