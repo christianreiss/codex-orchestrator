@@ -361,6 +361,7 @@ export class OwnedPortal {
             hostId: host.id,
             launchName: null,
             providerAccountId: null,
+            providerSessionId: null,
             engine: input.engine,
             username,
             cwd,

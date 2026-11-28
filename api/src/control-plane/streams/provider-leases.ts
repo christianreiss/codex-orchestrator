@@ -17,6 +17,7 @@ import { quotaWindowScore } from '../../services/account-selection.js';
 import { accountPolicyKey, encodeSwitchModes, parseStoredPolicy, selectForLaunch, type AcquireOptions } from '../../services/account-policy.js';
 import { DEFAULT_QUOTA_POLICY, quotaPolicySchema } from '../../services/quota-policy.js';
 import { ownedQuotaExhaustion } from '../../services/quota-exhaustion.js';
+import { grokPoolWindow } from '../../services/grok-usage.js';
 import type { Engine } from '../../util/engine.js';
 import type { Json } from '../commands.js';
 
@@ -192,13 +193,21 @@ function position(s: OwnerStateSnapshot, engine: Engine, id: number): { score: n
   // Unlimited quota never expires, so it has no reset to race.
   if (unlimited(s, engine, id)) return { score: 0, weeklyResetsAt: null };
   const now = Date.now();
-  if (engine === 'grok') return { score: null, weeklyResetsAt: null }; // Grok usage is display-only, as in existing selection.
   // The provider refused a turn on this account with its usage limit: a new
   // launch goes elsewhere while any other account has room.
   const exhausted = !!ownedQuotaExhaustion(s, id, now);
   let values: Array<number | null>;
   let weeklyResetsAt: string | null;
-  if (engine === 'kimi') {
+  if (engine === 'grok') {
+    // The billing window is the long window (operator decision 6), as in `poolPosition`.
+    const r = s.table('grokUsageSnapshots').get(id);
+    const billing = grokPoolWindow(
+      r?.usedPercent == null ? null : { used_percent: r.usedPercent, period: r.periodType === 'weekly' || r.periodType === 'monthly' ? r.periodType : null, resets_at: r.periodResetsAt },
+      now,
+    );
+    values = [billing.score];
+    weeklyResetsAt = billing.weekly_resets_at;
+  } else if (engine === 'kimi') {
     const r = s.table('kimiUsageSnapshots').get(id);
     values = r?.errorCode ? [] : [quotaWindowScore(r?.fiveHourUsedPercent ?? null, r?.fiveHourResetsAt ?? null, now), quotaWindowScore(r?.weeklyUsedPercent ?? null, r?.weeklyResetsAt ?? null, now)];
     weeklyResetsAt = r?.errorCode ? null : (r?.weeklyResetsAt ?? null);

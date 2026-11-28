@@ -38,7 +38,11 @@ const B = 'b'.repeat(32);
 const C = 'c'.repeat(32);
 const SCOPE = 's'.repeat(32);
 
-function harness(engine: 'claude' | 'codex' | 'grok' | 'kimi' = 'codex', settings: Record<string, string> = {}) {
+function harness(
+  engine: 'claude' | 'codex' | 'grok' | 'kimi' = 'codex',
+  settings: Record<string, string> = {},
+  extra: { accounts?: number; seed?: Record<string, unknown[]> } = {},
+) {
   const now = new Date().toISOString();
   const account = (id: number) => ({
     id,
@@ -52,14 +56,13 @@ function harness(engine: 'claude' | 'codex' | 'grok' | 'kimi' = 'codex', setting
     createdAt: now,
     updatedAt: now,
   });
+  const ids = Array.from({ length: extra.accounts ?? 2 }, (_, i) => i + 1);
   const seed = {
     hosts: [{ id: 1, fqdn: 'one.test' }],
-    providerAccounts: [account(1), account(2)],
-    authPayloads: [
-      { id: 1, engine, accountId: 1, verificationState: 'verified' },
-      { id: 2, engine, accountId: 2, verificationState: 'verified' },
-    ],
+    providerAccounts: ids.map(account),
+    authPayloads: ids.map((id) => ({ id, engine, accountId: id, verificationState: 'verified' })),
     versions: Object.entries(settings).map(([name, version]) => ({ name, version, updatedAt: now })),
+    ...extra.seed,
   };
   const tables = new Map<unknown, Record<string, unknown>[]>(
     Object.entries(seed).map(([name, values]) => [(schema as unknown as Record<string, unknown>)[name], structuredClone(values)]),
@@ -245,5 +248,77 @@ describe('leases with switch modes under the owner runtime', () => {
     expect(committed).toMatchObject({ previous_account_id: bound, account_id: target, binding_generation: requested.binding_generation + 1, replayed: false });
     expect(h.lease(B).accountId).toBe(target);
     expect(h.audits().map((a) => a.action)).toEqual(expect.arrayContaining(['provider_account.switch_requested', 'provider_account.switched']));
+  });
+});
+
+describe('Grok live switching (multi-account phase 2)', () => {
+  const fetched = new Date().toISOString();
+  const resets = new Date(Date.now() + 7 * 86_400_000).toISOString();
+  const reading = (accountId: number, used: number, plan: string | null, planFetchedAt = fetched) => ({
+    accountId, planName: plan, planFetchedAt, planErrorCode: null, usedPercent: used, periodType: 'monthly',
+    periodStartsAt: fetched, periodResetsAt: resets, shared: 0, fetchedAt: fetched, checkedAt: fetched, errorCode: null,
+  });
+  const grokPool = (readings: ReturnType<typeof reading>[]) =>
+    harness('grok', { [liveSwitchKey('grok')]: '1' }, { accounts: 3, seed: { grokUsageSnapshots: readings } });
+
+  it('selects a new launch by the billing window', async () => {
+    const h = grokPool([reading(1, 80, 'SuperGrok'), reading(2, 5, 'Premium'), reading(3, 40, 'SuperGrok Heavy')]);
+    const lease = (await acquireOwnedProvider(h.owner, 1, 'grok', 'y'.repeat(32), B, 90, undefined, 'connection', { switchModes: ['live'] })) as { account: { id: number } };
+    expect(lease.account.id).toBe(2);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    const pool = await service.pool('grok');
+    expect(pool.map((a) => [a.id, a.score, a.weekly_used_percent, a.plan])).toEqual([
+      [1, 80, null, 'SuperGrok'],
+      [2, 5, null, 'Premium'],
+      [3, 40, null, 'SuperGrok Heavy'],
+    ]);
+  });
+
+  it('moves a running Grok launch only to an equal or higher plan', async () => {
+    const h = grokPool([reading(1, 80, 'SuperGrok'), reading(2, 5, 'Premium'), reading(3, 40, 'SuperGrok Heavy')]);
+    await acquireOwnedProvider(h.owner, 1, 'grok', SCOPE, A, 90, undefined, 'connection', { switchModes: ['live'], prefer: 1 });
+    h.attach(A);
+    expect(h.lease(A).accountId).toBe(1);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    // The emptiest account is a lower plan: never chosen, never accepted.
+    await expect(service.requestSwitch({ hostId: 1, engine: 'grok', scopeId: SCOPE, target: 2, reason: 'host' })).rejects.toMatchObject({ code: 'account_switch_target_unavailable' });
+    const auto = await service.requestSwitch({ hostId: 1, engine: 'grok', scopeId: SCOPE, target: 'auto', reason: 'agent' });
+    expect(auto.account_switch).toMatchObject({ account_id: 3, mode: 'live' });
+  });
+
+  it('moves exactly the agent sessions of the switched launch, also beside another launch on the old account', async () => {
+    const agent = (id: string, providerSessionId: string | null) => ({
+      id, hostId: 1, engine: 'grok', providerAccountId: 1, providerSessionId, agentBusAddressId: `${id}-address`, endedAt: null, status: 'active',
+    });
+    const h = harness('grok', { [liveSwitchKey('grok')]: '1' }, {
+      accounts: 3,
+      seed: {
+        grokUsageSnapshots: [reading(1, 50, 'SuperGrok'), reading(2, 50, 'SuperGrok'), reading(3, 50, 'SuperGrok')],
+        agentSessions: [agent('agent-a', A), agent('agent-b', B), agent('agent-legacy', null)],
+      },
+    });
+    const other = 'y'.repeat(32);
+    await acquireOwnedProvider(h.owner, 1, 'grok', SCOPE, A, 90, undefined, 'connection', { switchModes: ['live'], prefer: 1 });
+    await acquireOwnedProvider(h.owner, 1, 'grok', other, B, 90, undefined, 'connection', { switchModes: ['live'], prefer: 1 });
+    h.attach(A);
+    h.attach(B);
+    expect([h.lease(A).accountId, h.lease(B).accountId]).toEqual([1, 1]);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    const requested = await service.requestSwitch({ hostId: 1, engine: 'grok', scopeId: SCOPE, target: 3, reason: 'host' });
+    await service.commitSwitch({ hostId: 1, engine: 'grok', sessionId: A, scopeId: SCOPE, accountId: 3, generation: requested.binding_generation, credentialsReady: true });
+    const rows = h.owner.state.snapshot().table('agentSessions');
+    expect(['agent-a', 'agent-b', 'agent-legacy'].map((id) => rows.get(id)?.providerAccountId)).toEqual([3, 1, 1]);
+    expect(h.lease(B).accountId).toBe(1);
+  });
+
+  it('lets a plan reading older than a day decide nothing', async () => {
+    const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const h = grokPool([reading(1, 80, 'SuperGrok'), reading(2, 5, 'Premium', old), reading(3, 40, 'SuperGrok Heavy')]);
+    await acquireOwnedProvider(h.owner, 1, 'grok', SCOPE, A, 90, undefined, 'connection', { switchModes: ['live'], prefer: 1 });
+    h.attach(A);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    expect((await service.pool('grok')).find((a) => a.id === 2)?.plan).toBeNull();
+    const requested = await service.requestSwitch({ hostId: 1, engine: 'grok', scopeId: SCOPE, target: 2, reason: 'host' });
+    expect(requested.account_switch).toMatchObject({ account_id: 2 });
   });
 });

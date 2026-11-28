@@ -1473,7 +1473,7 @@ async function handleBootstrapAuth(
   } catch (err) {
     if (
       !(err instanceof ValidationError) &&
-      !(err instanceof ApiError && (err.code === 'account_removed' || err.code === 'account_enroll_insecure_host' || err.code === 'account_enroll_required'))
+      !(err instanceof ApiError && (err.code === 'account_removed' || err.code === 'account_enroll_insecure_host' || err.code === 'account_enroll_required' || err.code === 'account_identity_missing'))
     )
       throw err;
     discoveryError = err;

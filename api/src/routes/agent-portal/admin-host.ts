@@ -198,7 +198,8 @@ export async function registerAgentPortalAdminHostRoutes(
         // A live account switch (binding generation > 1) legitimately moves the session's account.
         const moved=(lease?.bindingGeneration??1)>1;
         if(!registered||registered.hostId!==host.id||registered.engine!==engine||registered.endedAt||(registered.providerAccountId&&registered.providerAccountId!==providerLease.accountId&&!moved)||!lease||lease.hostId!==host.id||lease.engine!==engine||lease.accountId!==providerLease.accountId||(lease.ownershipMode!=='connection'&&Date.parse(lease.expiresAt)<=Date.now()))throw new ForbiddenError('Provider account binding changed');
-        if(registered.providerAccountId!==lease.accountId)stageUpdate(command,'agentSessions',sessionId,{providerAccountId:lease.accountId});
+        // The lease itself is recorded too (migration 0160): a live switch moves the sessions of the switched scope.
+        if(registered.providerAccountId!==lease.accountId||registered.providerSessionId!==lease.id)stageUpdate(command,'agentSessions',sessionId,{providerAccountId:lease.accountId,providerSessionId:lease.id});
         return null;
       }});
       else await ctx.db.transaction(async tx => {
@@ -207,7 +208,7 @@ export async function registerAgentPortalAdminHostRoutes(
         )).for('update');
         if (!registered || (registered.providerAccountId && registered.providerAccountId !== providerLease.accountId && (providerLease.bindingGeneration ?? 1) <= 1))
           throw new ForbiddenError('Provider account binding changed');
-        await tx.update(agentSessions).set({ providerAccountId: providerLease.accountId }).where(eq(agentSessions.id, sessionId));
+        await tx.update(agentSessions).set({ providerAccountId: providerLease.accountId, providerSessionId: providerLease.id }).where(eq(agentSessions.id, sessionId));
       });
     }
     const coordination = new AgentCoordination(ctx.db, ctx.env, ctx.keyring, messaging);

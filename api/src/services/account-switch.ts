@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { agentSessions, hosts, providerAccounts, providerAccountSessions } from '../db/schema.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '../http/errors.js';
@@ -12,6 +12,7 @@ import { appendAuditLog, persistAuditLog } from './audit-log.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { quotaWindowScore } from './account-selection.js';
 import { emulationBlocks } from './quota-emulation.js';
+import { grokPoolWindow, type GrokUsageWindow } from './grok-usage.js';
 import { ProviderAccountsService } from './provider-accounts.js';
 import { SettingsService } from './settings.js';
 import { AccountPauseRounds, type PauseReportState, type PauseScopeView } from './account-switch/pause.js';
@@ -89,6 +90,17 @@ export interface PoolAccount {
   last_selected_at: string | null;
   /** The provider refused a turn with its usage limit: full until then (absent or null: not marked). */
   exhausted_until?: string | null;
+  /** The provider plan's name while it is trusted for target rules (`SWITCH_TARGET_RULES`); null: unknown. */
+  plan?: string | null;
+}
+
+/** How long a plan reading keeps deciding target rules after its last successful fetch. */
+export const SWITCH_PLAN_TRUST_MS = 24 * 3_600_000;
+
+/** A listed plan's name while it is recent enough for a target rule; one failed poll does not discard it. */
+function trustedPlan(plan: { name: string | null; observed_at: string | null } | null | undefined, now: number): string | null {
+  const at = plan?.observed_at ? Date.parse(plan.observed_at) : NaN;
+  return plan?.name && Number.isFinite(at) && now - at <= SWITCH_PLAN_TRUST_MS ? plan.name : null;
 }
 
 /**
@@ -131,6 +143,8 @@ export interface PoolPosition {
 
 /** The fields of a `ProviderAccountsService.list()` row that decide its pool position. */
 export interface PoolPositionInput {
+  /** Grok scores its one billing window (`usage.current_window`); absent: the short and weekly fields. */
+  engine?: string;
   state: string;
   verification_state: string;
   usage: object;
@@ -153,8 +167,11 @@ export function poolPosition(account: PoolPositionInput, now: number): PoolPosit
   // for the policy: running scopes move away and nothing moves onto it.
   const blocked = !unlimited && emulationBlocks(account.quota_snapshot?.short);
   const short = quotaWindowScore(num(usage.short_used_percent), str(usage.short_resets_at), now);
-  const weekly = quotaWindowScore(num(usage.weekly_used_percent), str(usage.weekly_resets_at), now);
-  const scores = [short, weekly].filter((x): x is number => x !== null);
+  // Grok's billing window is its long window (operator decision 6); only a
+  // weekly period counts as the weekly one, a monthly one scores unlabelled.
+  const billing = account.engine === 'grok' ? grokPoolWindow(usage.current_window as GrokUsageWindow | null | undefined, now) : null;
+  const weekly = billing ? billing.weekly : quotaWindowScore(num(usage.weekly_used_percent), str(usage.weekly_resets_at), now);
+  const scores = [short, billing ? billing.score : weekly].filter((x): x is number => x !== null);
   // The provider refused a turn on this account with its usage limit. That
   // outranks every reading, which only repeats the last successful response.
   const until = account.quota_exhausted?.until;
@@ -313,6 +330,7 @@ export class AccountSwitchService {
       .map((a) => {
         const usage = a.usage as Record<string, unknown>;
         const position = poolPosition(a, now);
+        const billing = a.engine === 'grok' ? grokPoolWindow(usage.current_window as GrokUsageWindow | null | undefined, now) : null;
         return {
           id: a.id,
           label: a.label,
@@ -321,8 +339,8 @@ export class AccountSwitchService {
           verified: a.verification_state === 'verified',
           short_used_percent: num(usage.short_used_percent),
           short_resets_at: str(usage.short_resets_at),
-          weekly_used_percent: num(usage.weekly_used_percent),
-          weekly_resets_at: str(usage.weekly_resets_at),
+          weekly_used_percent: billing ? billing.weekly : num(usage.weekly_used_percent),
+          weekly_resets_at: billing ? billing.weekly_resets_at : str(usage.weekly_resets_at),
           fetched_at: str(usage.fetched_at),
           score: position.score,
           emulation_blocked: position.emulation_blocked,
@@ -330,6 +348,7 @@ export class AccountSwitchService {
           active_sessions: a.sessions.length,
           last_selected_at: a.last_selected_at,
           exhausted_until: position.exhausted_until,
+          plan: trustedPlan(a.plan, now),
         };
       });
   }
@@ -566,7 +585,7 @@ export class AccountSwitchService {
     let target: number | null;
     if (input.target === 'auto') {
       const policy = await readAccountPolicy(this.db, engine);
-      const candidates = this.candidates(pool);
+      const candidates = this.allowedCandidates(engine, first.accountId, modes, pool);
       const forced = rebalanceTarget(
         { ...policy, mode: 'auto', min_dwell_minutes: 0 },
         first.accountId,
@@ -581,7 +600,7 @@ export class AccountSwitchService {
     }
     if (target !== first.accountId && !this.usable(pool, target))
       throw new ConflictError('The target account is not enabled and verified', 'account_switch_target_unavailable');
-    if (target !== first.accountId && !this.targetAllowed(engine, first.accountId, target, modes))
+    if (target !== first.accountId && !this.targetAllowed(engine, first.accountId, target, modes, pool))
       throw new ConflictError('The target account cannot take over this running session', 'account_switch_target_unavailable');
     const generation = generationOf(first);
     if (target === first.accountId) {
@@ -761,13 +780,17 @@ export class AccountSwitchService {
 
   /**
    * Agent sessions record their provider account for quota notices and
-   * quota_get. They carry no scope, so they move only when no other live scope
-   * of this host and engine still uses the previous account; otherwise the
-   * session heals on its next registration.
+   * quota_get. One that registered with a lease of this scope
+   * (`provider_session_id`, migration 0160) moves with it. One without that
+   * record carries no scope, so it moves only when no other live scope of
+   * this host and engine still uses the previous account; otherwise it heals
+   * on its next registration.
    */
   private async moveAgentSessions(hostId: number, engine: Engine, scopeId: string, from: number, to: number): Promise<string[]> {
-    const others = (await this.leases({ hostId, engine })).filter((r) => r.scopeId !== scopeId && r.accountId === from);
-    if (others.length) return [];
+    const leases = await this.leases({ hostId, engine });
+    const scopeLeases = new Set(leases.filter((r) => r.scopeId === scopeId).map((r) => r.id));
+    const shared = leases.some((r) => r.scopeId !== scopeId && r.accountId === from);
+    const ours = (r: { providerSessionId?: string | null }) => (r.providerSessionId ? scopeLeases.has(r.providerSessionId) : !shared);
     const owner = ownerRuntimeFor(this.db);
     const moved: string[] = [];
     if (owner) {
@@ -778,7 +801,7 @@ export class AccountSwitchService {
           const rows = command.draft
             .table('agentSessions')
             .all()
-            .filter((r) => r.hostId === hostId && r.engine === engine && r.providerAccountId === from && !r.endedAt);
+            .filter((r) => r.hostId === hostId && r.engine === engine && r.providerAccountId === from && !r.endedAt && ours(r));
           moved.length = 0;
           for (const row of rows) {
             stageUpdate(command, 'agentSessions', row.id, { providerAccountId: to });
@@ -795,16 +818,24 @@ export class AccountSwitchService {
       eq(agentSessions.providerAccountId, from),
       isNull(agentSessions.endedAt),
     );
-    for (const row of await this.db.select({ address: agentSessions.agentBusAddressId }).from(agentSessions).where(where))
-      if (row.address) moved.push(row.address);
-    await this.db.update(agentSessions).set({ providerAccountId: to }).where(where);
+    const rows = (
+      await this.db.select({ id: agentSessions.id, address: agentSessions.agentBusAddressId, providerSessionId: agentSessions.providerSessionId }).from(agentSessions).where(where)
+    ).filter(ours);
+    if (!rows.length) return moved;
+    for (const row of rows) if (row.address) moved.push(row.address);
+    await this.db.update(agentSessions).set({ providerAccountId: to }).where(and(where, inArray(agentSessions.id, rows.map((r) => r.id))));
     return moved;
   }
 
   /** The engine's own rule whether a running scope may move between two accounts (`SWITCH_TARGET_RULES`). */
-  private targetAllowed(engine: Engine, from: number, to: number, modes: readonly SwitchMode[]): boolean {
+  private targetAllowed(engine: Engine, from: number, to: number, modes: readonly SwitchMode[], pool: PoolAccount[]): boolean {
     const rule = SWITCH_TARGET_RULES[engine];
-    return !rule || rule({ engine, from, to, modes });
+    return !rule || rule({ engine, from, to, modes, pool: pool.map((a) => ({ id: a.id, plan: a.plan ?? null })) });
+  }
+
+  /** Accounts a running scope on `from` may move to under the engine's rule (`from` itself stays a candidate). */
+  private allowedCandidates(engine: Engine, from: number, modes: readonly SwitchMode[], pool: PoolAccount[]) {
+    return this.candidates(pool).filter((c) => c.id === from || this.targetAllowed(engine, from, c.id, modes, pool));
   }
 
   private candidates(pool: PoolAccount[]) {
@@ -977,8 +1008,10 @@ export class AccountSwitchService {
       // Admin and agent requests stand; a policy request follows the readings.
       if (pending && pending.reason !== 'policy') continue;
       if (!scope.switch_modes.length) continue;
-      let target = rebalanceTarget(policy, scope.account_id, candidates, scope.bound_at, Date.now(), limitPercent);
-      if (target && !this.targetAllowed(engine, scope.account_id, target.id, scope.switch_modes)) target = null;
+      // The engine's rule filters before the policy picks: a vetoed favourite
+      // must not hide an allowed account behind it.
+      const allowed = SWITCH_TARGET_RULES[engine] ? this.allowedCandidates(engine, scope.account_id, scope.switch_modes, pool) : candidates;
+      let target = rebalanceTarget(policy, scope.account_id, allowed, scope.bound_at, Date.now(), limitPercent);
       // A scope that can only restart its backend is moved only when it
       // cannot carry on; a balancing move waits for the next launch.
       if (target && !scope.switch_modes.includes('live')) {

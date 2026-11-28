@@ -10,6 +10,8 @@ import { selectGrokCredential, GROK_AUTH_TARGET } from './grok-auth.js';
 import type { createGrokAuthOwner } from './grok-auth-owner.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { grokPlanName, providerPlan } from './provider-plan.js';
+import { quotaWindowScore } from './account-selection.js';
+import { reconcileQuotaExhaustion } from './quota-exhaustion.js';
 
 export const GROK_USAGE_URL = `https://${GROK_AUTH_TARGET}/v1/billing?format=credits`;
 export const GROK_SETTINGS_URL = `https://${GROK_AUTH_TARGET}/v1/settings`;
@@ -89,6 +91,23 @@ export function parseGrokUsage(body: unknown): GrokUsageWindow | null {
   };
 }
 
+/**
+ * Grok's billing window as the pool's long window (operator decision 6,
+ * 2026-11-28): its share used scores the account for launch selection and
+ * live switching, a passed reset is no reading (never 0 %). Only a weekly
+ * period is the weekly window; a monthly or untyped one scores but is never
+ * labelled weekly. Accounts on one unified (`shared`) budget read the same
+ * share, so the policy finds no headroom by moving between them.
+ */
+export function grokPoolWindow(
+  window: Pick<GrokUsageWindow, 'used_percent' | 'period' | 'resets_at'> | null | undefined,
+  now: number,
+): { score: number | null; weekly: number | null; weekly_resets_at: string | null } {
+  const score = window ? quotaWindowScore(window.used_percent, window.resets_at, now) : null;
+  const weekly = window?.period === 'weekly';
+  return { score, weekly: weekly ? score : null, weekly_resets_at: weekly ? window!.resets_at : null };
+}
+
 /** Auth-retrieve view of one stored reading. Display only: no enforcement fields. */
 export function grokUsageAuthFields(
   reading: {
@@ -145,8 +164,9 @@ export async function readGrokUsage(reader: Pick<Database, 'select'>, accountId:
       now - Date.parse(row.fetchedAt) > GROK_USAGE_STALE_MS ||
       (!!window.resets_at && Date.parse(window.resets_at) <= now),
     current_window: window,
-    // Dashboard observation only: do not silently introduce Grok quota enforcement
-    // or change account assignment/CLI contracts with this display feature.
+    // The billing window scores the pool through `grokPoolWindow` (selection
+    // and live switching); these Claude-shaped fields stay empty so a monthly
+    // period is never shown as a weekly one. No quota hard-fail for Grok.
     short_used_percent: null,
     short_resets_at: null,
     weekly_used_percent: null,
@@ -330,5 +350,10 @@ export class GrokUsageService {
       await recordEmulation(db, 'grok', { accountId, ...values });
     }
     if (changed) wsPublisher.publish('accounts.updated', { account_id: accountId });
+    // A reading of a new billing period ends the account's exhaustion marker
+    // (a provider refusal recorded by quota-continue); the policy worker
+    // evaluates the pool again within a minute.
+    if (window)
+      await reconcileQuotaExhaustion(db, 'grok', accountId, { short_resets_at: null, long_resets_at: window.resets_at }).catch(() => false);
   }
 }

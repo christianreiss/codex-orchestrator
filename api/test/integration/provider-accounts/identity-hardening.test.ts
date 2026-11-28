@@ -219,7 +219,24 @@ describe.skipIf(!handle)('provider identity rules for Codex, Grok and Kimi on My
     it('refuses a login without user_id in a pool of two', async () => {
       await enroll('grok', grok('user-one'));
       await enroll('grok', grok('user-two'));
-      await expect(host('grok', grok(''))).rejects.toMatchObject({ code: 'account_assignment_required' });
+      await expect(host('grok', grok(''))).rejects.toMatchObject({ status: 409, code: 'account_identity_missing' });
+    });
+
+    it('never files a login without user_id under the sole attributed account, nor enrolls it next to one', async () => {
+      const one = await enroll('grok', grok('user-one'));
+      await expect(host('grok', grok(''))).rejects.toMatchObject({ status: 409, code: 'account_identity_missing' });
+      // A host's account hint is no proof either.
+      await expect(host('grok', grok(''), { target: one, hint: true })).rejects.toMatchObject({ code: 'account_identity_missing' });
+      await expect(enroll('grok', grok(''))).rejects.toMatchObject({ status: 409, code: 'account_identity_missing' });
+      // An operator naming the account keeps the earlier rules.
+      expect((await accounts.resolveCandidateDetailed(grok(''), 'grok', one, null, false)).account.id).toBe(one);
+      expect((await db.select().from(providerAccounts)).length).toBe(1);
+    });
+
+    it('keeps filing an unnamed login under a sole legacy account without an identity', async () => {
+      const first = await host('grok', grok(''));
+      expect(first.created).toBe(true);
+      expect((await host('grok', grok(''))).account.id).toBe(first.account.id);
     });
   });
 

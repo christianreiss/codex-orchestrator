@@ -10,7 +10,7 @@ import { tickOwnedSchedules } from '../src/services/schedules/owner.js';
 import { tickOwnedWatchdogs } from '../src/services/schedules/watchdog-owner.js';
 import { AccountSwitchService } from '../src/services/account-switch.js';
 import { ProviderAccountsService } from '../src/services/provider-accounts.js';
-import { DEFAULT_ACCOUNT_POLICY } from '../src/services/account-policy.js';
+import { DEFAULT_ACCOUNT_POLICY, liveSwitchKey } from '../src/services/account-policy.js';
 import {
   parseQuotaExhaustion,
   quotaExhaustedKey,
@@ -50,6 +50,8 @@ interface PoolOptions {
   /** Leave the host without a resident daemon. */
   noDaemon?: boolean;
   quotaPolicy?: Record<string, unknown>;
+  /** Turn live switching on for a non-Claude engine, its lease advertising `live`. */
+  liveSwitch?: boolean;
 }
 
 /** Two accounts of one engine, one scope of the fixture host bound to A. */
@@ -71,6 +73,7 @@ function pool(options: PoolOptions = {}) {
   const versions = [
     { name: 'agent_messaging_enabled', version: '1', updatedAt: now },
     ...(options.mode ? [{ name: `account_policy_${engine}`, version: JSON.stringify({ ...DEFAULT_ACCOUNT_POLICY, mode: options.mode }), updatedAt: now }] : []),
+    ...(options.liveSwitch ? [{ name: liveSwitchKey(engine as 'grok'), version: '1', updatedAt: now }] : []),
     ...(options.quotaPolicy ? [{ name: `quota_policy_${engine}`, version: JSON.stringify({ unlimited: false, short_warn_percent: 85, long_warn_percent: 85, short_auto_resume: true, long_auto_resume: false, ...options.quotaPolicy }), updatedAt: now }] : []),
   ];
   const f = supervisorFixture(engine, {
@@ -84,7 +87,13 @@ function pool(options: PoolOptions = {}) {
     providerAccountSessions: [{
       id: 'lease-a', hostId: HOST, engine, scopeId: 'scope-1', accountId: A, ownershipMode: 'connection', expiresAt: at(HOUR), createdAt: now,
       bindingGeneration: 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt: at(-6 * HOUR),
+      switchModes: options.liveSwitch ? 'live' : null,
     }],
+    // Grok's billing window: A lags at 93 %, B has room (monthly periods).
+    grokUsageSnapshots: engine === 'grok'
+      ? [[A, 93], [B, 30]].map(([accountId, used]) => ({ accountId, planName: 'SuperGrok', planFetchedAt: now, planErrorCode: null, usedPercent: used,
+          periodType: 'monthly', periodStartsAt: at(-20 * 24 * HOUR), periodResetsAt: at(10 * 24 * HOUR), shared: 0, fetchedAt: now, checkedAt: now, errorCode: null }))
+      : [],
     claudeUsageSnapshots: engine === 'claude'
       ? [reading(1, A, options.a ?? { short: 93, weekly: 40 }), ...(options.b === null ? [] : [reading(2, B, options.b ?? { short: 20, weekly: 30 })])]
       : [],
@@ -279,6 +288,29 @@ describe('a provider usage limit marks the account exhausted', () => {
     expect(await reconcileQuotaExhaustion(f.db, 'claude', A, { short_resets_at: at(7 * HOUR), long_resets_at: set.long_resets_at })).toBe(true);
     expect(f.state.snapshot().setting(quotaExhaustedKey(A))).toBeFalsy();
     expect(f.fake.inserts.some((x) => (x.values as Record<string, unknown>).action === 'provider_account.quota_exhaustion_cleared')).toBe(true);
+  });
+});
+
+describe('a Grok credit exhaustion with live switching on (multi-account phase 2)', () => {
+  it('marks the account until its billing window resets and moves the launch scope', async () => {
+    const f = pool({ engine: 'grok', liveSwitch: true }), a = await idleOnA(f);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    const set = marker(f)!;
+    expect(set).toMatchObject({ host_id: HOST, session_id: a.id });
+    expect(set.long_resets_at).toBe(f.state.snapshot().table('grokUsageSnapshots').get(A)!.periodResetsAt);
+    expect((await new AccountSwitchService(f.db, f.keyring).pool('grok')).find((x) => x.id === A)).toMatchObject({ score: 100, exhausted_until: set.until });
+    expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: B });
+    // A reading of the next billing period ends it.
+    expect(await reconcileQuotaExhaustion(f.db, 'grok', A, { short_resets_at: null, long_resets_at: set.long_resets_at })).toBe(false);
+    expect(await reconcileQuotaExhaustion(f.db, 'grok', A, { short_resets_at: null, long_resets_at: at(40 * 24 * HOUR) })).toBe(true);
+    expect(f.state.snapshot().setting(quotaExhaustedKey(A))).toBeFalsy();
+  });
+
+  it('concludes nothing while the operator has live switching off', async () => {
+    const f = pool({ engine: 'grok' }), a = await idleOnA(f);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    expect(f.state.snapshot().setting(quotaExhaustedKey(A))).toBeFalsy();
+    expect(lease(f).desiredAccountId).toBeNull();
   });
 });
 
