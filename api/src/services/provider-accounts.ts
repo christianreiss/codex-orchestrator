@@ -394,24 +394,15 @@ export class ProviderAccountsService {
     }
     account ??= accounts.find((a) => a.id === matched?.accountId || a.payloadId === matched?.id);
     account ??= accounts.find((a) => a.identityKey === key);
-    if (target !== undefined) {
-      const requested = await this.get(target, engine);
-      const requestedIdentity = accountIdentity(requested);
-      const different =
-        (account && account.id !== requested.id) ||
-        (identityKey && requestedIdentity && identityKey !== requestedIdentity);
-      if (different && !targetIsHint) {
-        throw new ConflictError('Credentials belong to a different account', 'account_identity_mismatch');
-      }
-      if (!different) account = requested;
-    }
     // Grok names a subscription only by the login's `user_id`. A login without
     // one (native profile enrichment failed) may be another person's, and Grok
     // hosts never upload rotations (the server is the single refresher), so it
     // is not filed under the sole attributed account, nor enrolled as a new one
     // next to existing accounts. Retrying the same login cannot help: 409.
     // An operator's explicit target and a pool of unattributed legacy accounts
-    // keep the rules below; a host's account hint is no proof.
+    // keep the rules below. A host's account hint or session binding is no
+    // proof, so this runs before the target is applied; a known credential of
+    // the account (same lineage) still is.
     const operatorTarget = target !== undefined && sourceHostId == null && !targetIsHint;
     if (engine === 'grok' && !identityKey && !account && !operatorTarget) {
       const live = accounts.filter((a) => a.state !== 'removed');
@@ -422,6 +413,17 @@ export class ProviderAccountsService {
           'account_identity_missing',
         );
       }
+    }
+    if (target !== undefined) {
+      const requested = await this.get(target, engine);
+      const requestedIdentity = accountIdentity(requested);
+      const different =
+        (account && account.id !== requested.id) ||
+        (identityKey && requestedIdentity && identityKey !== requestedIdentity);
+      if (different && !targetIsHint) {
+        throw new ConflictError('Credentials belong to a different account', 'account_identity_mismatch');
+      }
+      if (!different) account = requested;
     }
     if (!account && !enrollAccount) {
       const existing = accounts.filter((a) => a.state !== 'removed' && a.state !== 'removing');
