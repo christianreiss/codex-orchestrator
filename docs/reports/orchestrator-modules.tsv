@@ -1386,6 +1386,7 @@
 "api/test/unit/services/claim-connection-error.test.ts"	"test / fixture"	"test / fixture"	""	""
 "api/test/unit/services/claude-323-settings.test.ts"	"test / fixture"	"test / fixture"	""	""
 "api/test/unit/services/claude-329-settings.test.ts"	"test / fixture"	"test / fixture"	""	""
+"api/test/unit/services/claude-332-settings.test.ts"	"test / fixture"	"test / fixture"	""	""
 "api/test/unit/services/claude-artifacts.test.ts"	"test / fixture"	"test / fixture"	""	""
 "api/test/unit/services/claude-fable52.test.ts"	"test / fixture"	"test / fixture"	""	""
 "api/test/unit/services/claude-fast-mode-retirement.test.ts"	"test / fixture"	"test / fixture"	""	""
