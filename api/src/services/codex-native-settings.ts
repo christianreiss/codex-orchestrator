@@ -1,8 +1,8 @@
 /**
- * Codex 0.171.0 native configuration, audited 2026-11-20.
- * Schema: https://raw.githubusercontent.com/openai/codex/rust-v0.171.0/codex-rs/core/config.schema.json
- * (tag commit ccf9be8cc458bd6b8336fe84d68d8893f2691a5e)
- * Original SHA-256: 025625b51c9c7f51f87d89c5b5ec8a47acb6e4fe90737b95880fc1b3f9e52fdd.
+ * Codex 0.172.0 native configuration, audited 2026-11-28.
+ * Schema: https://raw.githubusercontent.com/openai/codex/rust-v0.172.0/codex-rs/core/config.schema.json
+ * (tag commit 3d86e43b075adeba2193ec5c22ac92f55afd82e6)
+ * Original SHA-256: 52fb96b1ff79a51bf9ce31695a4a22d4e80f57591d91bad5747b657f4e612bac.
  * Feature retirement comes from `codex features list`, not the schema: upstream
  * deliberately retains removed keys in that schema for compatibility.
  */
@@ -247,6 +247,40 @@ export function validateCodexConfigDocument(out: NativeSettings, opts: { partial
   validateCodexNativeSemantics(out, path);
   // Every elastic rule hangs on the merged enable switch, so partial overlays wait for the final document.
   if (!opts.partialFeatures) validateCodexGuardianElasticBudgets(nativeRecord(nativeRecord(out.features).guardianv2), path);
+  // The cap and its instructions may come from different layers; check them once merged.
+  if (!opts.partialFeatures) validateCodexGuardianV3Instructions(nativeRecord(out.features).guardianv3, path);
+}
+
+/**
+ * `resolve_guardian_v3_config` in codex-rs/core/src/config/mod.rs (rust-v0.172.0): with
+ * `max_instruction_tokens` set, each custom instruction is estimated as
+ * `approx_token_count(text.trim())` = ceil(UTF-8 bytes / 4), Rust `trim` stripping Unicode
+ * White_Space (not a BOM). Exceeding the cap fails config load, whether or not Guardian V3
+ * is enabled. An omitted cap means uncapped; the boolean form has no instructions.
+ */
+const rustWhitespace = /^\p{White_Space}$/u;
+/** Rust `str::trim` in linear time. Every White_Space code point is in the BMP, so one
+ * UTF-16 unit at a time is exact (a regex `\s+$` scan is quadratic on interior runs). */
+function trimRustWhitespace(text: string): string {
+  let start = 0, end = text.length;
+  while (start < end && rustWhitespace.test(text[start]!)) start++;
+  while (end > start && rustWhitespace.test(text[end - 1]!)) end--;
+  return text.slice(start, end);
+}
+
+function validateCodexGuardianV3Instructions(guardian: unknown, path: string): void {
+  const settings = nativeRecord(guardian);
+  if (!Object.hasOwn(settings, 'max_instruction_tokens')) return;
+  const limit = Number(settings.max_instruction_tokens);
+  for (const [table, key] of [['housekeeper', 'routing_instructions'], ['reviewer', 'retrieval_instructions']] as const) {
+    const text = nativeRecord(settings[table])[key];
+    if (typeof text !== 'string') continue;
+    const tokens = Math.ceil(Buffer.byteLength(trimRustWhitespace(text), 'utf8') / 4);
+    if (tokens > limit) {
+      const field = `${path}.features.guardianv3.${table}.${key}`;
+      throw new ValidationError(`${field}: ${tokens} estimated tokens (UTF-8 bytes after trimming Unicode whitespace, divided by 4 and rounded up), exceeding max_instruction_tokens = ${limit}; Codex 0.172 refuses to load this configuration even when guardianv3 is disabled. Shorten the instructions or raise or omit max_instruction_tokens`, { param: field });
+    }
+  }
 }
 
 /** Native minimum assumed for each omitted section (canonical names only). */
@@ -337,6 +371,14 @@ function validateCodexNativeSemantics(out: NativeSettings, path: string): void {
   validateCodexModelProviders(nativeRecord(out.model_providers), path);
   validateCodexKeymapSettings(nativeRecord(out.tui).keymap, `${path}.tui.keymap`);
   for (const [name, value] of Object.entries(nativeRecord(out.permissions))) {
+    // CredentialPermissionsToml (rust-v0.172.0) has no config.toml fields yet; the
+    // schema leaves permission profiles open, so enforce the empty table here.
+    if (Object.hasOwn(nativeRecord(value), 'credentials')) {
+      const credentials = nativeRecord(value).credentials, field = `${path}.permissions.${name}.credentials`;
+      if (credentials === null || typeof credentials !== 'object' || Array.isArray(credentials) || Object.keys(credentials).length > 0) {
+        throw new ValidationError(`${field}: Codex 0.172 accepts only an empty table here; config.toml has no credential policy settings yet, and any key or non-table value fails config load`, { param: field });
+      }
+    }
     const network = nativeRecord(nativeRecord(value).network);
     if (Object.hasOwn(network, 'mitm')) {
       validateCodexMitmSettings(network.mitm, `${path}.permissions.${name}.network.mitm`);
