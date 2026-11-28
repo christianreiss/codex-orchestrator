@@ -24,6 +24,14 @@
  *  4. The committed answer streams through unchanged (status, allowed headers,
  *     body bytes; no decompression, no redirects followed). An upstream error
  *     after the headers were sent destroys the client socket.
+ *  5. Every exit before a provider acted on the request throws an
+ *     `UpstreamNotSentError` (`not-sent.ts`) with the status, code and envelope
+ *     it always had. A route with a fallback source forwards `exhaustible`:
+ *     then a candidate list that is entirely cooling is not tried, and the
+ *     last key's 401/403/429 is recorded as usual but thrown as not-sent
+ *     instead of being passed through, so the fallback can answer. The owner
+ *     response proof is registered only when an answer is committed, so a
+ *     request that falls back never carries it.
  *
  * Nothing records tokens or request bodies; key telemetry is `last_used_at` and
  * the `last_error_*` columns only.
@@ -56,12 +64,23 @@ import { clientResponseHeaders, upstreamRequestHeaders } from './headers.js';
 import { PROVIDERS } from './providers.js';
 import { reasonForStatus, recordProviderKeyError, recordProviderKeyUse } from './telemetry.js';
 import { reasonForError, verifyProviderKey } from './verify.js';
+import { UpstreamNotSentError } from './not-sent.js';
+import { gatewayKeyPins } from '../gateway-route.js';
 
 type Log = { warn?: (obj: unknown, msg: string) => void };
 
+export interface ForwardOptions {
+  /**
+   * The route has a fallback source: never try a candidate list that is all
+   * cooling, and throw the last key's 401/403/429 as `upstream_refused`
+   * instead of passing it through.
+   */
+  exhaustible?: boolean;
+}
+
 export interface GatewayUpstream {
   /** Forward one authenticated request; resolves once the reply is finished. */
-  forward(req: FastifyRequest, reply: FastifyReply, surface: ApiSurfaceId, signal: AbortSignal): Promise<void>;
+  forward(req: FastifyRequest, reply: FastifyReply, surface: ApiSurfaceId, signal: AbortSignal, options?: ForwardOptions): Promise<void>;
   /** Admin verification of one stored key (same guarded agent as the forward). */
   verify(id: number): Promise<ProviderKeyMeta | null>;
   readonly keys: ProviderApiKeyService;
@@ -182,31 +201,49 @@ export function createGatewayUpstream(
     }
   }
 
-  async function forward(req: FastifyRequest, reply: FastifyReply, surfaceId: ApiSurfaceId, signal: AbortSignal): Promise<void> {
+  async function forward(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    surfaceId: ApiSurfaceId,
+    signal: AbortSignal,
+    options: ForwardOptions = {},
+  ): Promise<void> {
     const surface = API_SURFACES[surfaceId];
     const provider = PROVIDERS[surface.provider];
     if (!(await readFleetEngineState(ctx.db))[provider.engine]) {
-      throw new ApiError(
+      throw new UpstreamNotSentError(
+        'provider_engine_disabled',
         `${surface.label} API is unavailable: its provider ${provider.label} belongs to the ${ENGINE_LABELS[provider.engine]} engine, which is disabled fleet-wide by the administrator`,
         { status: 503, code: 'api_disabled', type: 'api_error', extra: { reason: 'provider_engine_disabled', engine: provider.engine } },
       );
     }
-    const pinned = (req.openaiKey?.source ?? req.claudeApiKey?.source) != null;
-    addOwnerResponseProof(`gateway-upstream:${surfaceId}`, (snapshot) => {
-      if (surfaceDisabled(surface, snapshot.setting(surface.disabledFlag)))
-        throw new ApiError(`${surface.label} API disabled by administrator`, { status: 503, code: 'api_disabled', type: 'api_error' });
-      if (isTruthyFlagValue(snapshot.setting(ENGINE_DISABLED_FLAGS[provider.engine])))
-        throw new ApiError(`${provider.label} upstream disabled fleet-wide`, { status: 503, code: 'api_disabled', type: 'api_error' });
-      if (!pinned && storedSource(snapshot.setting(surface.sourceFlag)) !== 'upstream')
-        throw new ApiError(`${surface.label} API source changed`, { status: 503, code: 'backend_unavailable', type: 'api_error' });
-    });
+    const pinned = req.gatewayRoute?.pinned ?? gatewayKeyPins(req)?.source != null;
+    // Registered right before an answer is committed: only a committed upstream
+    // answer is bound to the provider path's authority.
+    const bindUpstreamAuthority = () =>
+      addOwnerResponseProof(`gateway-upstream:${surfaceId}`, (snapshot) => {
+        if (surfaceDisabled(surface, snapshot.setting(surface.disabledFlag)))
+          throw new ApiError(`${surface.label} API disabled by administrator`, { status: 503, code: 'api_disabled', type: 'api_error' });
+        if (isTruthyFlagValue(snapshot.setting(ENGINE_DISABLED_FLAGS[provider.engine])))
+          throw new ApiError(`${provider.label} upstream disabled fleet-wide`, { status: 503, code: 'api_disabled', type: 'api_error' });
+        if (!pinned && storedSource(snapshot.setting(surface.sourceFlag)) !== 'upstream')
+          throw new ApiError(`${surface.label} API source changed`, { status: 503, code: 'backend_unavailable', type: 'api_error' });
+      });
     const path = upstreamPath(req.raw.url ?? '', surface.basePath);
     const currentId = await keys.currentKeyId(provider.id);
-    const candidates = orderCandidates(await keys.candidates(provider.id), cooldowns, Date.now(), currentId);
+    const now = Date.now();
+    const candidates = orderCandidates(await keys.candidates(provider.id), cooldowns, now, currentId);
     if (candidates.length === 0) {
-      throw new ApiError(`No usable ${provider.label} API key is configured for the ${surface.label} API`, {
+      throw new UpstreamNotSentError('upstream_unconfigured', `No usable ${provider.label} API key is configured for the ${surface.label} API`, {
         status: 503,
         code: 'upstream_unconfigured',
+        type: 'api_error',
+      });
+    }
+    if (options.exhaustible && candidates.every((candidate) => cooldowns.coolingUntil(candidate.id, now) !== null)) {
+      throw new UpstreamNotSentError('upstream_cooling', `Every ${provider.label} API key is cooling down`, {
+        status: 503,
+        code: 'upstream_cooling',
         type: 'api_error',
       });
     }
@@ -250,11 +287,20 @@ export function createGatewayUpstream(
       const cls = classifyStatus(response.statusCode);
       if (cls !== 'commit') {
         noteKeyFailure(candidate, cls, response);
-        if (!last) {
+        if (!last || options.exhaustible) {
           await response.body.dump().catch(() => undefined);
-          continue;
+          if (!last) continue;
+          // Every key refused: the fallback answers, the refusal is not passed through.
+          signal.throwIfAborted();
+          throw new UpstreamNotSentError('upstream_refused', `Every ${provider.label} API key refused the request`, {
+            status: 503,
+            code: 'upstream_refused',
+            type: 'api_error',
+          });
         }
-      } else {
+      }
+      bindUpstreamAuthority();
+      if (cls === 'commit') {
         if (response.statusCode >= 500) recordProviderKeyError(ctx.db, candidate.id, 'upstream_error', response.statusCode);
         else recordProviderKeyUse(ctx.db, candidate.id);
         // This key answered: it becomes the current key (sticky round robin).
@@ -267,7 +313,7 @@ export function createGatewayUpstream(
       await commit(req, reply, response);
       return;
     }
-    throw new ApiError(`${provider.label} could not be reached with any configured key`, {
+    throw new UpstreamNotSentError('upstream_unreachable', `${provider.label} could not be reached with any configured key`, {
       status: 502,
       code: 'upstream_unreachable',
       type: 'api_error',

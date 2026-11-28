@@ -12,9 +12,10 @@
  * has to fail a test rather than leak across surfaces.
  */
 import { createHash } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { logs, openaiApiKeys } from '../../../src/db/schema.js';
+import { logs, openaiApiKeys, versions } from '../../../src/db/schema.js';
+import { wsPublisher } from '../../../src/ws/publisher.js';
 import { registerAdminClaudeKeyRoutes } from '../../../src/routes/admin/keys/claude.js';
 import { registerAdminOpenAiKeyRoutes } from '../../../src/routes/admin/keys/openai.js';
 import { registerAdminGrokRoutes } from '../../../src/routes/admin/grok/index.js';
@@ -38,6 +39,7 @@ const sha256Hex = (value: string) => createHash('sha256').update(value).digest('
 const openApps: FastifyInstance[] = [];
 afterEach(async () => {
   await Promise.all(openApps.splice(0).map((app) => app.close()));
+  vi.restoreAllMocks();
 });
 
 async function buildApp(seed: Row[] = []) {
@@ -88,6 +90,17 @@ describe.each(SURFACES)('/admin/$surface/keys', ({ surface, engine, prefix }) =>
     ['POST', `${base}/0/toggle`, { active: true }, 'id'],
     ['DELETE', `${base}/abc`, undefined, 'id'],
     ['DELETE', `${base}/1.5`, undefined, 'id'],
+    ['POST', base, { name: 'k', fallback: 'upstream' }, 'fallback'],
+    ['POST', base, { name: 'k', fallback: 'emulated' }, 'fallback'],
+    ['POST', base, { name: 'k', source: 'emulated', fallback: 'emulated' }, 'fallback'],
+    ['PATCH', `${base}/1`, {}, 'at least one'],
+    ['PATCH', `${base}/1`, { name: '  ' }, 'name'],
+    ['PATCH', `${base}/1`, { backend_engine: 'gpt' }, 'backend_engine'],
+    ['PATCH', `${base}/1`, { source: 'both' }, 'source'],
+    ['PATCH', `${base}/1`, { fallback: 'upstream' }, 'fallback'],
+    ['PATCH', `${base}/1`, { fallback: 'emulated' }, 'fallback'],
+    ['PATCH', `${base}/1`, { source: 'emulated', fallback: 'emulated' }, 'fallback'],
+    ['PATCH', `${base}/x`, { name: 'n' }, 'id'],
   ] as const)('answers %s %s %j with 400 invalid_request', async (method, url, payload, param) => {
     const seeded = keyRow({ id: 1, engine });
     const { app, db } = await buildApp([seeded]);
@@ -124,6 +137,7 @@ describe.each(SURFACES)('/admin/$surface/keys', ({ surface, engine, prefix }) =>
       engine,
       backend_engine: null,
       source: null,
+      fallback: null,
       created_at: expect.any(String),
       updated_at: expect.any(String),
     });
@@ -148,6 +162,74 @@ describe.each(SURFACES)('/admin/$surface/keys', ({ surface, engine, prefix }) =>
       [`${surface}.key.toggle`, engine],
       [`${surface}.key.delete`, engine],
     ]);
+  });
+
+  it('issues a key pinned upstream with the emulated fallback', async () => {
+    const { app } = await buildApp();
+    const reply = await app.inject({ method: 'POST', url: base, payload: { name: 'n', source: 'upstream', fallback: 'emulated' } });
+    expect(reply.statusCode).toBe(200);
+    expect(reply.json().data.record).toMatchObject({ source: 'upstream', fallback: 'emulated' });
+    const plain = await app.inject({ method: 'POST', url: base, payload: { name: 'n', source: 'upstream', fallback: null } });
+    expect(plain.json().data.record).toMatchObject({ source: 'upstream', fallback: null });
+  });
+
+  it('edits name and routing, audits the changed fields and publishes apikey.updated', async () => {
+    const publish = vi.spyOn(wsPublisher, 'publish');
+    const { app, db } = await buildApp([keyRow({ id: 1, engine, source: null, fallback: null })]);
+    const patch = (payload: Row) => app.inject({ method: 'PATCH', url: `${base}/1`, payload });
+
+    const pinned = await patch({ name: ' renamed ', source: 'upstream', fallback: 'emulated', backend_engine: 'claude' });
+    expect(pinned.statusCode).toBe(200);
+    expect(pinned.json().data).toMatchObject({
+      id: 1, name: 'renamed', engine, source: 'upstream', fallback: 'emulated', backend_engine: 'claude',
+    });
+    // Omitted fallback stays while the source stays upstream...
+    expect((await patch({ name: 'again' })).json().data).toMatchObject({ source: 'upstream', fallback: 'emulated' });
+    // ...and is cleared when the source no longer allows it; null follows the API default.
+    expect((await patch({ source: null, backend_engine: null })).json().data).toMatchObject({
+      source: null, fallback: null, backend_engine: null,
+    });
+    // An unchanged edit writes and publishes nothing.
+    const updatesBefore = db.updates.length;
+    expect((await patch({ name: 'again' })).statusCode).toBe(200);
+    expect(db.updates).toHaveLength(updatesBefore);
+
+    const audits = (db.tables.get(logs) ?? []).filter((row) => row.action === `${surface}.key.update`);
+    expect(audits.map((row) => JSON.parse(String(row.details)))).toEqual([
+      {
+        key_id: 1,
+        changes: {
+          name: { from: 'seeded', to: 'renamed' },
+          backend_engine: { from: null, to: 'claude' },
+          source: { from: null, to: 'upstream' },
+          fallback: { from: null, to: 'emulated' },
+        },
+      },
+      { key_id: 1, changes: { name: { from: 'renamed', to: 'again' } } },
+      {
+        key_id: 1,
+        changes: {
+          backend_engine: { from: 'claude', to: null },
+          source: { from: 'upstream', to: null },
+          fallback: { from: 'emulated', to: null },
+        },
+      },
+    ]);
+    expect(publish.mock.calls.filter(([type]) => type === 'apikey.updated')).toEqual([
+      ['apikey.updated', { id: 1, engine, fields: ['name', 'backend_engine', 'source', 'fallback'] }],
+      ['apikey.updated', { id: 1, engine, fields: ['name'] }],
+      ['apikey.updated', { id: 1, engine, fields: ['backend_engine', 'source', 'fallback'] }],
+    ]);
+  });
+
+  it('refuses to route a key onto a fleet-disabled engine with 409, but keeps or clears such a pin', async () => {
+    const { app, db } = await buildApp([keyRow({ id: 1, engine, backendEngine: 'grok' })]);
+    db.tables.set(versions, [{ name: 'kimi_engine_disabled', version: '1' }, { name: 'grok_engine_disabled', version: '1' }]);
+    const refused = await app.inject({ method: 'PATCH', url: `${base}/1`, payload: { backend_engine: 'kimi' } });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ code: 'engine_disabled' });
+    expect((await app.inject({ method: 'PATCH', url: `${base}/1`, payload: { backend_engine: 'grok', name: 'kept' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'PATCH', url: `${base}/1`, payload: { backend_engine: null } })).json().data.backend_engine).toBeNull();
   });
 
   it('treats a blank or null expires_at as never expiring', async () => {
@@ -175,6 +257,7 @@ describe.each(SURFACES)('/admin/$surface/keys', ({ surface, engine, prefix }) =>
     for (const id of [2, 4]) {
       expect((await app.inject({ method: 'POST', url: `${base}/${id}/toggle`, payload: { active: false } })).statusCode).toBe(404);
       expect((await app.inject({ method: 'DELETE', url: `${base}/${id}` })).statusCode).toBe(404);
+      expect((await app.inject({ method: 'PATCH', url: `${base}/${id}`, payload: { name: 'stolen' } })).statusCode).toBe(404);
     }
     expect(db.updates).toHaveLength(0);
     expect(db.deletes).toHaveLength(0);

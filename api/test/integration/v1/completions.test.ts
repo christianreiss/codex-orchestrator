@@ -29,6 +29,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; key: string }> {
     engine: 'codex',
     backendEngine: null,
     source: null,
+    fallback: null,
   };
 
   const adapter = {

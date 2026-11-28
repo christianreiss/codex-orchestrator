@@ -4,6 +4,8 @@ import type { createGatewayLifecycle } from './gateway-lifecycle.js';
 import { notFoundHandler } from './not-found.js';
 import { API_SURFACES, type ApiSurfaceId, type SurfaceRouting } from '../services/api-surfaces.js';
 import { resolveRequestSource, type GatewayWiring } from '../services/gateway-backends.js';
+import { fallbackReason, gatewayKeyPins, resolveRequestRoute } from '../services/gateway-route.js';
+import { UpstreamNotSentError } from '../services/gateway-upstream/not-sent.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -59,11 +61,29 @@ export interface GatewayDispatchDeps {
 }
 
 function upstreamUnavailable(surface: ApiSurfaceId): ApiError {
-  return new ApiError(`${API_SURFACES[surface].label} API upstream source is not available on this server`, {
+  return new UpstreamNotSentError('upstream_unavailable', `${API_SURFACES[surface].label} API upstream source is not available on this server`, {
     status: 503,
     code: 'backend_unavailable',
     type: 'api_error',
   });
+}
+
+/** Response headers of a request the emulated fallback answered; absent on every other response. */
+export const GATEWAY_SOURCE_HEADER = 'x-gateway-source';
+export const GATEWAY_FALLBACK_HEADER = 'x-gateway-fallback';
+
+export interface GatewayDispatchOptions {
+  /** A catch-all route: no emulated handler, so no backend check and no fallback. */
+  catchAll?: boolean;
+  /**
+   * The route's emulated readiness. Present only on routes the emulated
+   * fallback may answer; resolves true when the route's emulated handler would
+   * take this very request (backend engine on, adapter wired, controls and
+   * model accepted). It must never throw. While it is false the upstream
+   * forward runs exactly as without a fallback, so the provider's last
+   * 401/403/429 still passes through unchanged.
+   */
+  fallbackReady?: (req: FastifyRequest) => Promise<boolean>;
 }
 
 /**
@@ -75,17 +95,47 @@ function upstreamUnavailable(surface: ApiSurfaceId): ApiError {
  * (`catchAll`) has no emulated handler, so it skips that check and answers
  * 404; an unauthenticated catch-all request (see `makeCatchAllKeyHook`) is
  * never forwarded.
+ *
+ * Fallback: when the request's route is `upstream` with fallback `emulated`
+ * (see `gateway-route.ts`) and the route's `fallbackReady` says the emulated
+ * handler would take it, the forward runs `exhaustible`. If it then ends
+ * before any provider acted on the request (`UpstreamNotSentError`), the
+ * request continues as `emulated`: `x-gateway-source: emulated` and
+ * `x-gateway-fallback: <reason>` are set, the fallback is logged, and the
+ * route handler answers. Every other error — a header timeout, a connection
+ * lost after sending, the client leaving — is rethrown as before.
  */
-export function makeGatewayDispatch(deps: GatewayDispatchDeps, options: { catchAll?: boolean } = {}) {
+export function makeGatewayDispatch(deps: GatewayDispatchDeps, options: GatewayDispatchOptions = {}) {
   return async function gatewayDispatch(req: FastifyRequest, reply: FastifyReply): Promise<void> {
     if (req.method === 'OPTIONS') return;
     if (options.catchAll && !req.openaiKey && !req.claudeApiKey) return;
     const source = await resolveRequestSource(req, deps.gateway.routing, deps.surface);
     if (source === 'upstream') {
       const upstream = deps.gateway.upstream;
-      if (!upstream) throw upstreamUnavailable(deps.surface);
-      await deps.run(reply, (signal) => upstream.forward(req, reply, deps.surface, signal));
-      return;
+      const route = await resolveRequestRoute(req, deps.gateway.routing, deps.surface);
+      const fallback =
+        route.fallback === 'emulated' && !options.catchAll && options.fallbackReady !== undefined && (await options.fallbackReady(req));
+      if (!fallback) {
+        if (!upstream) throw upstreamUnavailable(deps.surface);
+        await deps.run(reply, (signal) => upstream.forward(req, reply, deps.surface, signal));
+        return;
+      }
+      try {
+        if (!upstream) throw upstreamUnavailable(deps.surface);
+        await deps.run(reply, (signal) => upstream.forward(req, reply, deps.surface, signal, { exhaustible: true }));
+        return;
+      } catch (err) {
+        const reason = fallbackReason(err);
+        if (reason === null || reply.sent || reply.raw.headersSent) throw err;
+        req.gatewaySource = 'emulated';
+        req.gatewayFallback = { from: 'upstream', reason };
+        // On the raw response too: the OpenAI SSE writer streams on `reply.raw`.
+        for (const [name, value] of [[GATEWAY_SOURCE_HEADER, 'emulated'], [GATEWAY_FALLBACK_HEADER, reason]] as const) {
+          reply.header(name, value);
+          reply.raw.setHeader(name, value);
+        }
+        req.log.info({ surface: deps.surface, key_id: gatewayKeyPins(req)?.id ?? null, reason }, 'gateway fallback');
+      }
     }
     if (!options.catchAll) await deps.backendEnabled(req);
   };

@@ -93,6 +93,8 @@ async function mountOpenAiCompatRoutes(
   const killSwitchHook = makeKillSwitchPreHandler(killSwitch);
   // Source switch: `upstream` forwards to the provider here and the handler
   // never runs; `emulated` checks the backend engine and runs the handler.
+  // Embeddings and the catch-alls never fall back (`backendHook`); the
+  // generation and model routes may (their hooks are built below).
   const dispatch = {
     surface: surface.id,
     gateway,
@@ -121,12 +123,61 @@ async function mountOpenAiCompatRoutes(
   };
   const backendNow = async (req: FastifyRequest): Promise<GatewayBackend> =>
     gateway.backends.get(await resolveRequestBackend(req, gateway.routing, surface.id));
-  const resolveRequested = (backend: GatewayBackend, value: unknown): Promise<string> =>
+  // A request that fell back from the provider API key source carries the
+  // provider's model ids: resolve them leniently (see resolveGenerationModel).
+  const resolveRequested = (backend: GatewayBackend, value: unknown, req: FastifyRequest): Promise<string> =>
     backend.engine === identity && overrides.models
       ? overrides.models.resolveRequestedModel(value)
-      : resolveGenerationModel(backend, identity, value);
+      : resolveGenerationModel(backend, identity, value, { lenient: req.gatewayFallback != null });
   const validateBackendControls = (backend: GatewayBackend, payload: Record<string, unknown>) =>
     assertBackendRequestControls(backend.engine, { stream: payload.stream, tools: payload.tools ?? payload.functions, top_k: payload.top_k });
+  const lookupModel = (backend: GatewayBackend, id: string): Promise<string> =>
+    backend.engine === identity && overrides.models ? overrides.models.resolveRequestedModel(id) : backend.models.resolve(id);
+
+  /**
+   * Emulated readiness of a fallback-capable route: the checks its handler
+   * would fail deterministically, run before the provider is asked, so a
+   * request the emulated backend would refuse keeps the provider's answer.
+   */
+  const emulatedReady = (
+    check: (req: FastifyRequest, backend: GatewayBackend) => Promise<unknown> | unknown,
+    options: { adapter: boolean },
+  ) => async (req: FastifyRequest): Promise<boolean> => {
+    try {
+      await assertRequestBackendEnabled(ctx.db, req, gateway.routing, surface.id);
+      const backend = await backendNow(req);
+      if (options.adapter && !adapterFor(backend)) return false;
+      await check(req, backend);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const generationDispatch = (kind: 'chat' | 'responses' | 'completions') =>
+    makeGatewayDispatch(dispatch, {
+      fallbackReady: emulatedReady(async (req, backend) => {
+        const payload = parseBody(req.body);
+        validateBackendControls(backend, payload);
+        if (kind !== 'completions') assertToolChoiceSupported(payload);
+        if (kind === 'responses' && payload.stream === true) throw new Error('streaming responses are not emulated');
+        // The handler resolves with `lenient` once the request has fallen back.
+        await (backend.engine === identity && overrides.models
+          ? overrides.models.resolveRequestedModel(payload.model)
+          : resolveGenerationModel(backend, identity, payload.model, { lenient: true }));
+      }, { adapter: true }),
+    });
+  const chatHook = generationDispatch('chat');
+  const responsesHook = generationDispatch('responses');
+  const completionsHook = generationDispatch('completions');
+  const modelsHook = makeGatewayDispatch(dispatch, { fallbackReady: emulatedReady(() => undefined, { adapter: false }) });
+  const modelHook = makeGatewayDispatch(dispatch, {
+    fallbackReady: emulatedReady((req, backend) => {
+      const { model } = req.params as { model?: string };
+      const id = typeof model === 'string' ? model.trim() : '';
+      if (id === '') throw new Error('no model id');
+      return lookupModel(backend, id);
+    }, { adapter: false }),
+  });
 
   // OPTIONS: short-circuit at preHandler; CORS plugin sets the headers.
   app.options('/v1/*', async (_req, reply) => {
@@ -135,7 +186,7 @@ async function mountOpenAiCompatRoutes(
   });
 
   app.post('/v1/chat/completions', {
-    preHandler: [killSwitchHook, keyResolver, backendHook],
+    preHandler: [killSwitchHook, keyResolver, chatHook],
     handler: async (req, reply) => runGeneration(reply, async (signal) => {
       const backend = await backendNow(req);
       const adapter = adapterFor(backend);
@@ -152,7 +203,7 @@ async function mountOpenAiCompatRoutes(
         });
       }
       assertToolChoiceSupported(payload);
-      const model = await resolveRequested(backend, payload.model);
+      const model = await resolveRequested(backend, payload.model, req);
       const params = extractParams(payload, { capKeys: ['max_completion_tokens', 'max_tokens'] });
       const result = await adapter.chatCompletions(messages, model, params, signal);
 
@@ -168,7 +219,7 @@ async function mountOpenAiCompatRoutes(
   });
 
   app.post('/v1/responses', {
-    preHandler: [killSwitchHook, keyResolver, backendHook],
+    preHandler: [killSwitchHook, keyResolver, responsesHook],
     handler: async (req, reply) => runGeneration(reply, async (signal) => {
       const backend = await backendNow(req);
       const adapter = adapterFor(backend);
@@ -185,7 +236,7 @@ async function mountOpenAiCompatRoutes(
         });
       }
       assertToolChoiceSupported(payload);
-      const model = await resolveRequested(backend, payload.model);
+      const model = await resolveRequested(backend, payload.model, req);
       const params = extractParams(payload, { capKeys: ['max_output_tokens'] });
       if (payload.stream === true) {
         throw new ApiError(
@@ -202,7 +253,7 @@ async function mountOpenAiCompatRoutes(
   });
 
   app.post('/v1/completions', {
-    preHandler: [killSwitchHook, keyResolver, backendHook],
+    preHandler: [killSwitchHook, keyResolver, completionsHook],
     handler: async (req, reply) => runGeneration(reply, async (signal) => {
       const backend = await backendNow(req);
       const adapter = adapterFor(backend);
@@ -218,7 +269,7 @@ async function mountOpenAiCompatRoutes(
           param: 'prompt',
         });
       }
-      const model = await resolveRequested(backend, payload.model);
+      const model = await resolveRequested(backend, payload.model, req);
       const params = extractParams(payload, { capKeys: ['max_tokens'] });
       const result = await adapter.completions(prompt, model, params, signal);
 
@@ -246,7 +297,7 @@ async function mountOpenAiCompatRoutes(
   });
 
   app.get('/v1/models', {
-    preHandler: [killSwitchHook, keyResolver, backendHook],
+    preHandler: [killSwitchHook, keyResolver, modelsHook],
     handler: async (req) => {
       const backend = await backendNow(req);
       if (backend.engine === identity && overrides.models) return overrides.models.modelsResponse();
@@ -259,7 +310,7 @@ async function mountOpenAiCompatRoutes(
   // client.models.retrieve(...) 404'd. Unknown ids get the same 404 +
   // model_not_found shape as the chat/completions path.
   app.get('/v1/models/:model', {
-    preHandler: [killSwitchHook, keyResolver, backendHook],
+    preHandler: [killSwitchHook, keyResolver, modelHook],
     handler: async (req) => {
       const { model } = req.params as { model?: string };
       const id = typeof model === 'string' ? model.trim() : '';
@@ -274,9 +325,7 @@ async function mountOpenAiCompatRoutes(
       // ids throw the 404 model_not_found shape, and — unlike a generation
       // request — another wire's model id never falls back to the default.
       const backend = await backendNow(req);
-      const selected = backend.engine === identity && overrides.models
-        ? await overrides.models.resolveRequestedModel(id)
-        : await backend.models.resolve(id);
+      const selected = await lookupModel(backend, id);
       return openAiModelObject(backend.models.info(selected));
     },
   });

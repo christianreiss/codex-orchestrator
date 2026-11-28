@@ -180,5 +180,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
     throw new Error('Migration 0151 provider key inventory changed; cannot project the bootstrap schema');
   tables.set('provider_api_keys', new Set(providerColumns));
   tables.get('openai_api_keys')!.add('source');
+  // Migration 0153 adds the per-gateway-key fallback source.
+  const keyFallback = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0153_gateway_key_fallback.sql'), 'utf8');
+  if (!/ALTER TABLE openai_api_keys ADD COLUMN fallback VARCHAR\(16\) NULL/.test(keyFallback))
+    throw new Error('Migration 0153 gateway key fallback inventory changed; cannot project the bootstrap schema');
+  tables.get('openai_api_keys')!.add('fallback');
   return tables;
 }

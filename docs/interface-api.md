@@ -321,11 +321,28 @@ so a change applies without a restart.
   return `409 engine_disabled`. Creation and list records include nullable
   `backend_engine`; the legacy `engine` field remains the key namespace.
   Creation also accepts an optional `source` (`emulated`|`upstream`; omitted or
-  null follows the surface default, anything else is `400 invalid_request`),
-  and records carry nullable `source` (see the upstream source section below).
-  Assignments cannot be edited; issue a replacement key to change the engine
-  or the source.
-- Validation and responses: all four key surfaces (`/admin/{openai,claude,grok,kimi}/keys`) share one implementation (`api/src/routes/admin/keys/gateway-keys.ts`). `name` is a required non-blank string of at most 255 characters; `expires_at` is optional (`null` or blank means never), otherwise RFC3339; toggle needs a boolean `active` (`true`/`false`, `1`/`0` and their strings are accepted); `:id` must be a positive integer. Any violation, or a body that is not a JSON object, is `400 invalid_request`; an id from another surface's namespace is `404 not_found`. Records carry the same fields on every surface (`admin_user_id` included). Toggle returns `{id, active, message}`, delete `{id, message}`; each mutation writes a `<surface>.key.create|toggle|delete` audit row and an `apikey.*` WS event.
+  null follows the surface default, anything else is `400 invalid_request`)
+  and an optional `fallback` (`emulated`|null; non-null requires
+  `source:"upstream"`, otherwise `400 invalid_request` with `param:"fallback"`),
+  and records carry nullable `source` and `fallback` (see the upstream source
+  section below).
+- `PATCH /admin/openai/keys/{id}`, `PATCH /admin/claude/keys/{id}`,
+  `PATCH /admin/grok/keys/{id}` and `PATCH /admin/kimi/keys/{id}` (`keys.manage`)
+  edit a key in place with `{name?, backend_engine?: "codex"|"claude"|"grok"|"kimi"|null,
+  source?: "emulated"|"upstream"|null, fallback?: "emulated"|null}` (at least one
+  field) and returns the record. Unlike creation, `null` is accepted for
+  `backend_engine`, `source` and `fallback` and means "follow the API default"
+  (no fallback for `fallback`). An omitted `fallback` is kept while it stays valid
+  for the resulting `source` and cleared otherwise; an explicit `fallback` beside
+  any source but `upstream` is `400 invalid_request` (`param:"fallback"`). Routing
+  a key onto a fleet-disabled `backend_engine` is `409 engine_disabled`; keeping
+  or clearing such a pin is allowed. An id from another surface's namespace is
+  `404 not_found`. A change writes the audit row `<surface>.key.update`
+  `{key_id, changes:{<field>:{from,to}}}` (fields `name`, `backend_engine`,
+  `source`, `fallback`) and the WS event `apikey.updated {id, engine, fields}`; an
+  edit that changes nothing writes neither. A changed route also ends the key's
+  open responses (the request principal is revalidated on every chunk).
+- Validation and responses: all four key surfaces (`/admin/{openai,claude,grok,kimi}/keys`) share one implementation (`api/src/routes/admin/keys/gateway-keys.ts`). `name` is a required non-blank string of at most 255 characters; `expires_at` is optional (`null` or blank means never), otherwise RFC3339; toggle needs a boolean `active` (`true`/`false`, `1`/`0` and their strings are accepted); `:id` must be a positive integer. Any violation, or a body that is not a JSON object, is `400 invalid_request`; an id from another surface's namespace is `404 not_found`. Records carry the same fields on every surface (`admin_user_id` included). Toggle returns `{id, active, message}`, delete `{id, message}`; each mutation writes a `<surface>.key.create|update|toggle|delete` audit row and an `apikey.*` WS event.
 - The backend supplies the canonical credential snapshot, the runner `engine`,
   the capability table and the model catalog. Each engine's backend exists once
   per API process, so Grok and Kimi each share their central refresher across surfaces.
@@ -343,10 +360,12 @@ so a change applies without a restart.
   backend's default model and reports it in the response `model` field. Other
   unknown ids, admin-disabled models and single-model lookups stay strict.
 - `GET /admin/api/surfaces` (`settings.read`) →
-  `{surfaces:[{surface,label,base_path,wire,backend,identity_backend,disabled,key_count,source,provider,provider_label,provider_keys:{active,usable}}],
+  `{surfaces:[{surface,label,base_path,wire,backend,identity_backend,disabled,key_count,source,fallback,provider,provider_engine,provider_label,provider_keys:{active,usable}}],
   backends:[{engine,label}]}`; `key_count` counts active gateway keys. `source` is
-  the surface default (`emulated`|`upstream`), `provider` its fixed upstream
-  provider (`openai`|`anthropic`|`xai`|`moonshot`), and `provider_keys` counts that
+  the surface default (`emulated`|`upstream`), `fallback` the default fallback
+  (`emulated`, only beside `source:"upstream"`; otherwise null), `provider` its fixed upstream
+  provider (`openai`|`anthropic`|`xai`|`moonshot`), `provider_engine` the fleet
+  engine whose master switch gates that provider, and `provider_keys` counts that
   provider's stored keys that are `active`, and `active` and not `invalid`
   (`usable`, the forward's candidates).
 - `POST /admin/api/surfaces/{surface}` (`settings.manage`) with
@@ -378,9 +397,57 @@ provider API key stored server-side in `provider_api_keys` (see
   (`emulated`|`upstream`; NULL follows the surface default; any other stored value
   is `503 backend_unavailable`). The source is resolved once per authenticated
   request (legacy DB routing caches it 1 s). Order on every route: surface kill
-  switch → gateway key → source → for `upstream`, the provider's fleet engine
-  master switch (`503 api_disabled`, `extra.reason:"provider_engine_disabled"`,
-  `extra.engine`) → key candidates → forward.
+  switch → gateway key → source (with its fallback) → for `upstream`, the
+  provider's fleet engine master switch (`503 api_disabled`,
+  `extra.reason:"provider_engine_disabled"`, `extra.engine`) → key candidates →
+  forward.
+- **Fallback ("Provider API key, then subscription").** A route may name a
+  fallback source; only `upstream` → `emulated` exists. A key with NULL `source`
+  takes both the source and the fallback from the surface defaults
+  (`api_surface_source_<surface>`, `api_surface_fallback_<surface>`: exactly
+  `emulated` is a fallback, anything else or missing is none, and it only applies
+  beside an `upstream` default); its own `fallback` is ignored. A key with a
+  pinned `source` uses its own `openai_api_keys.fallback` (NULL = none) and ignores
+  the surface fallback. A fallback equal to the source is none, and an unknown
+  stored fallback is none. The fallback answers only when the forward provably
+  sent nothing a provider acted on, and only when the route's emulated handler
+  would take the request (the backend engine is on, the runner adapter is wired,
+  the backend accepts the controls, the model resolves as below, `/responses` is
+  not streaming, no forced tool call on `/v1`, no `tools` on
+  `/anthropic/v1/messages`, a supported `anthropic-version` with its body rules).
+  While that readiness check fails, the forward runs exactly as without a
+  fallback, so the provider's last 401/403/429 passes through unchanged.
+  Fallback-capable routes: `chat/completions`, `completions`, `responses`,
+  `models`, `models/{id}` on the OpenAI-wire surfaces and `messages`,
+  `messages/count_tokens`, `complete`, `completions`, `responses`, `models`,
+  `models/{model_id}` on `/anthropic/v1`; never `embeddings` or a catch-all path.
+
+  | Upstream outcome | Without fallback | With fallback |
+  |---|---|---|
+  | Provider engine switched off | `503 api_disabled` | emulated, reason `provider_engine_disabled` |
+  | Upstream forward not wired | `503 backend_unavailable` | emulated, reason `upstream_unavailable` |
+  | No candidate key | `503 upstream_unconfigured` | emulated, reason `upstream_unconfigured` |
+  | Every candidate cooling down | tried anyway, in cooldown order | emulated without asking them, reason `upstream_cooling` |
+  | No candidate could connect | `502 upstream_unreachable` | emulated, reason `upstream_unreachable` |
+  | Last key answered 401/403/429 | passed through | recorded on the key as usual, then emulated, reason `upstream_refused` |
+  | No response headers in time | `504 upstream_timeout` | same, no fallback |
+  | Connection lost after sending | `502 upstream_connection_lost` | same, no fallback |
+  | Any other provider status (2xx, 4xx, 5xx, 529) | passed through | same, no fallback |
+  | Surface kill switch, `api_disabled`, invalid gateway key | refused before the source | same, no fallback |
+
+  A response the fallback answered carries `x-gateway-source: emulated` and
+  `x-gateway-fallback: <reason>` (CORS exposes both); no other response carries
+  either, so an upstream answer stays 1:1. The request then runs the emulated
+  route as usual (backend engine check, controls, model catalog) and logs
+  `gateway fallback {surface, key_id, reason}`. Model ids: after a fallback the
+  emulated backend resolves the provider's ids leniently — an id its catalog
+  serves (or upgrades as a legacy alias) runs as that model, any other id of the
+  surface's native family (`gpt-*`/`chatgpt-*`/`codex-*`/`o<digit>*` on `/v1`,
+  `claude-*` on `/anthropic/v1`, `grok-*`, `k3*`/`kimi-*`) runs on the backend
+  default; other ids, admin-disabled models and single-model lookups stay strict.
+  The response `model` field names the model that ran. A fallen-back response is
+  not bound to the provider path's authority (provider engine, source default),
+  only to the gateway key and the surface kill switch.
 - **Paths.** Under `upstream` the routes listed for each surface forward as well
   as every other path below the base path: `GET /v1/*`, `POST /v1/*`,
   `PUT /v1/*`, `PATCH /v1/*`, `DELETE /v1/*`, `GET /anthropic/v1/*`,
@@ -484,8 +551,9 @@ provider body.
 
 - `GET /admin/provider-keys` (`auth.read_metadata`) →
   `{providers:[{provider, label, engine, engine_enabled, default_base_url,
-  surface, base_path, source, counts:{total, active, usable}, current_key_id}],
-  keys:[ProviderKey]}`.
+  surface, base_path, source, fallback, counts:{total, active, usable}, current_key_id}],
+  keys:[ProviderKey]}`. `source` and `fallback` are the provider's surface
+  defaults (see `GET /admin/api/surfaces`).
   There is one provider row per provider, in surface order. Keys are sorted by
   provider, then failover order. `current_key_id` is the key the next request
   starts with, ignoring cooldowns: the stored current key while it is usable,
@@ -535,13 +603,18 @@ provider body.
   provider's engine is suspended. Reordering keeps the current key.
 - `DELETE /admin/provider-keys/{id}` (`keys.manage`) → `{id, message}`.
 - `POST /admin/api/surfaces/{surface}/source` (`keys.manage`) with
-  `{source: "emulated"|"upstream"}` → the surface's `GET /admin/api/surfaces`
-  row. Switching to `upstream` needs the provider's engine on fleet-wide
+  `{source: "emulated"|"upstream", fallback?: "emulated"|null}` → the surface's
+  `GET /admin/api/surfaces` row. Valid defaults are `emulated`, `upstream` and
+  `upstream` with fallback `emulated`; a fallback beside `emulated` (or any other
+  value) is `400 invalid_request` (`param:"fallback"`). An omitted `fallback`
+  keeps the stored one while the new source is `upstream` and clears it
+  otherwise. Switching to `upstream` needs the provider's engine on fleet-wide
   (`409 engine_disabled`) and at least one usable key
   (`409 provider_key_missing`). Switching back to `emulated` is always
-  allowed. A change writes `api_surface_source_<surface>`, the audit row
-  `admin.api.surface_source {surface, source, previous}` and the
-  `settings.changed` event.
+  allowed. A change writes `api_surface_source_<surface>` and/or
+  `api_surface_fallback_<surface>` (`emulated` or `none`), the audit row
+  `admin.api.surface_source {surface, source, previous, fallback, previous_fallback}`
+  and the `settings.changed` event.
 - Audit (`admin_events`): `provider_key.created {key_id, provider, label}`,
   `provider_key.updated {key_id, provider, fields}`,
   `provider_key.state {key_id, provider, state}`,
@@ -1012,6 +1085,7 @@ The dedicated WebSocket endpoints run their existing admission checks for both G
 - `GET /admin/engines/{engine}/destroy`, `POST /admin/engines/{engine}/destroy`, `DELETE /admin/engines/{engine}/destroy`, `POST /admin/engines/{engine}/destroy/purge`, `POST /host/engine-destroy/report` — fleet-wide destroy engine. See [Engine destroy](#engine-destroy).
 - `GET /admin/openai/keys` — list all OpenAI API keys (engine-filtered). Returns `{status, data: [{id, name, key_prefix, is_active, use_count, last_used_at, expires_at, engine, created_at, updated_at}]}`.
 - `POST /admin/openai/keys` — create a new OpenAI API key. Body: `{name: string, expires_at?: string, backend_engine?: "codex"|"claude"|"grok"|"kimi"}`. Returns the full key (shown once) and the record. Keys use the `sk-cdx-` prefix.
+- `PATCH /admin/openai/keys/{id}` — edit a key's name and routing. Body: `{name?, backend_engine?, source?, fallback?}`; see [Exposed API routing](#exposed-api-routing-any-to-any).
 - `POST /admin/openai/keys/{id}/toggle` — enable or disable an OpenAI API key. Body: `{active: bool}`.
 - `DELETE /admin/openai/keys/{id}` — delete an OpenAI API key.
 - `GET /admin/model-defaults/{engine}` — read the fleet CLI model defaults for `codex`, `claude`, `grok`, or `kimi`. Returns `{status:"ok", engine, model, reasoning_effort, catalog:[{model, persistent_efforts, default_effort, min_cli_version?, live_catalog_required?}]}`; the catalog is the authoritative model-dependent selector contract (derived from the fleet model registry, `docs/model-registry.md`; `live_catalog_required: true` marks an unverified id such as `gpt-6.1-luna` that launchpads offer only where the host's native catalog lists it), and `min_cli_version` (Codex Terra; Claude Fable 5.1, Opus 5.5, Sonnet 5.5, Haiku 5.5) is the documented native CLI floor. GET is read-only: if no engine config row exists it reports the effective catalog default (Codex Astra/low, Claude Sonnet 5/high, or Grok `grok-4.7`/high) without creating a row. Codex model defaults are GPT-6 Sol/GPT-6 Luna/GPT-5.6 Terra/GPT-5.6 Luna `medium` and Astra/GPT-6.1 Sol/GPT-6.1 Terra/GPT-5.6 Sol `low` (the retired Spark model is no longer in the catalog); its accepted effort sets match the per-host contract above. Grok's catalog is `grok-4.7`, `grok-4.7-build-fast`, and `grok-4.6` (`low`/`medium`/`high`/`xhigh`) plus `grok-4.5` (`low`/`medium`/`high`), all defaulting to `high`.
@@ -1019,6 +1093,7 @@ The dedicated WebSocket endpoints run their existing admission checks for both G
 - `POST /admin/model-defaults/{engine}` — set the fleet CLI defaults. Strict body: `{model: string, reasoning_effort?: string|null}`. Omitted/null effort selects the model's `default_effort`; unsupported engines, models, efforts, or extra fields return HTTP 422 `validation_failed`. Codex persists `model` / `model_reasoning_effort`; Claude stores the abstract fleet `model` / `effortLevel` and renders native `modelSettings[canonicalModel].effortLevel`; older models also receive the compatible top-level key. Claude persistent capabilities are Fable 5/5.1, Opus 5, Opus 4.8, and Sonnet 5 `low|medium|high|xhigh` (default `high`); Opus/Sonnet/Haiku 5.5 have the same set with default `medium`; Opus 4.7 defaults to `xhigh`; Opus/Sonnet 4.6 support `low|medium|high` (default `high`); Opus 4.5 and Haiku 4.5 have no native effort value (`null`, so managed effort keys are removed). This follows the native CLI settings schemas: Codex effort is model-dependent, while Claude Code persists only `low|medium|high|xhigh`; its `max` effort is session-only and is intentionally not offered here.
 - `GET /admin/claude/keys` — list all Claude API keys (engine-filtered). Returns `{status, data: [{id, name, key_prefix, is_active, use_count, last_used_at, expires_at, engine, created_at, updated_at}]}`.
 - `POST /admin/claude/keys` — create a new Claude API key. Body: `{name: string, expires_at?: string, backend_engine?: "codex"|"claude"|"grok"|"kimi"}`. Returns the full key (shown once) and the record. Keys use the `sk-ant-` prefix.
+- `PATCH /admin/claude/keys/{id}` — edit a key's name and routing. Body: `{name?, backend_engine?, source?, fallback?}`; see [Exposed API routing](#exposed-api-routing-any-to-any).
 - `POST /admin/claude/keys/{id}/toggle` — enable or disable a Claude API key. Body: `{active: bool}`.
 - `DELETE /admin/claude/keys/{id}` — delete a Claude API key.
 - `GET /admin/communicator/api-version` — requires `settings.read`. Communicator API level state: `{api_version, min_api, default_min_api, override_min_api, override_updated_at, clients}`. `api_version` is the level this server speaks, `min_api` the effective minimum (`max(code default, override)`, never above `api_version`), `override_min_api` the stored `versions.communicator_min_api` (or `null`). `clients.hosts` and `clients.communicators` are `{observed, below_min, below_current, at_current, unreported}` tallies: hosts that sent `X-Cxx-Api` on an authenticated request in the last 6 hours (lowest level seen per host; process-local, refilled within one poll after an API restart) and live communicator connections that stated `api_version` in their handshake. `unreported` are clients that never stated a level (builds that predate the contract); they are not counted as below the minimum.
@@ -3152,6 +3227,7 @@ permission deny rules alone are insufficient. See [runner isolation](auth-runner
 - `GET /grok/v1/models/:model` — Retrieve an enabled native model.
 - `GET /admin/grok/keys` — List Grok gateway keys without credential bodies.
 - `POST /admin/grok/keys` — Issue a scoped sk-cgx- gateway key, returned once. Body: `{name: string, expires_at?: string, backend_engine?: "codex"|"claude"|"grok"|"kimi"}`. Omitted `backend_engine` retains endpoint-default routing.
+- `PATCH /admin/grok/keys/:id` — Edit a Grok gateway key's name and routing (`backend_engine`, `source`, `fallback`).
 - `POST /admin/grok/keys/:id/toggle` — Change a Grok gateway key active state.
 - `DELETE /admin/grok/keys/:id` — Remove a Grok gateway key.
 - `GET /admin/grok/settings` — Read gateway default_model and disabled.
@@ -5223,6 +5299,7 @@ managed configuration, receiver/activity and quota policy. See
 
 - `GET /admin/kimi/keys` — List Kimi gateway keys without credential bodies.
 - `POST /admin/kimi/keys` — Issue a scoped sk-ckx- gateway key, returned once.
+- `PATCH /admin/kimi/keys/:id` — Edit a Kimi gateway key's name and routing (`backend_engine`, `source`, `fallback`).
 - `POST /admin/kimi/keys/:id/toggle` — Change a Kimi gateway key active state.
 - `DELETE /admin/kimi/keys/:id` — Remove a Kimi gateway key.
 - `GET /admin/kimi/settings` — Read gateway default_model and disabled.

@@ -265,8 +265,50 @@ describe('/admin/provider-keys', () => {
     expect((await set('openai', 'proxy')).statusCode).toBe(400);
     const actions = persisted(h.fake, schema.logs).map((row) => [row.action, JSON.parse(String(row.details))]);
     expect(actions).toEqual([
-      ['admin.api.surface_source', { surface: 'openai', source: 'upstream', previous: 'emulated' }],
-      ['admin.api.surface_source', { surface: 'openai', source: 'emulated', previous: 'upstream' }],
+      ['admin.api.surface_source', { surface: 'openai', source: 'upstream', previous: 'emulated', fallback: null, previous_fallback: null }],
+      ['admin.api.surface_source', { surface: 'openai', source: 'emulated', previous: 'upstream', fallback: null, previous_fallback: null }],
+    ]);
+  });
+
+  it('sets the surface fallback beside upstream, keeps it while omitted and clears it with emulated', async () => {
+    const h = await harness();
+    await h.app.inject({ method: 'POST', url: '/admin/provider-keys', payload: { provider: 'openai', label: 'k', key: KEY } });
+    const post = (payload: Record<string, unknown>) =>
+      h.app.inject({ method: 'POST', url: '/admin/api/surfaces/openai/source', payload });
+    const setting = () => h.state.snapshot().setting('api_surface_fallback_openai');
+
+    for (const payload of [{ source: 'emulated', fallback: 'emulated' }, { source: 'upstream', fallback: 'upstream' }, { source: 'upstream', fallback: 1 }]) {
+      const refused = await post(payload);
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json()).toMatchObject({ code: 'invalid_request' });
+      expect(refused.json().message).toContain('fallback');
+    }
+    expect(setting()).toBeNull();
+
+    const both = await post({ source: 'upstream', fallback: 'emulated' });
+    expect(both.statusCode, both.body).toBe(200);
+    expect(both.json().data).toMatchObject({ source: 'upstream', fallback: 'emulated', provider_engine: 'codex' });
+    expect(setting()).toBe('emulated');
+    // Omitted: kept while the source stays upstream.
+    expect((await post({ source: 'upstream' })).json().data).toMatchObject({ source: 'upstream', fallback: 'emulated' });
+    const listed = (await h.app.inject('/admin/provider-keys')).json().data.providers.find((row: { provider: string }) => row.provider === 'openai');
+    expect(listed).toMatchObject({ source: 'upstream', fallback: 'emulated' });
+    // Explicit null clears it; emulated clears it too.
+    expect((await post({ source: 'upstream', fallback: null })).json().data).toMatchObject({ source: 'upstream', fallback: null });
+    expect(setting()).toBe('none');
+    await post({ source: 'upstream', fallback: 'emulated' });
+    expect((await post({ source: 'emulated' })).json().data).toMatchObject({ source: 'emulated', fallback: null });
+    expect(setting()).toBe('none');
+    // Back to upstream without a fallback named: none, the cleared value is not revived.
+    expect((await post({ source: 'upstream' })).json().data).toMatchObject({ source: 'upstream', fallback: null });
+
+    const actions = persisted(h.fake, schema.logs).map((row) => JSON.parse(String(row.details)));
+    expect(actions).toEqual([
+      { surface: 'openai', source: 'upstream', previous: 'emulated', fallback: 'emulated', previous_fallback: null },
+      { surface: 'openai', source: 'upstream', previous: 'upstream', fallback: null, previous_fallback: 'emulated' },
+      { surface: 'openai', source: 'upstream', previous: 'upstream', fallback: 'emulated', previous_fallback: null },
+      { surface: 'openai', source: 'emulated', previous: 'upstream', fallback: null, previous_fallback: 'emulated' },
+      { surface: 'openai', source: 'upstream', previous: 'emulated', fallback: null, previous_fallback: null },
     ]);
   });
 });

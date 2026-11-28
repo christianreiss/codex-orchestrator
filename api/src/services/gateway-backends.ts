@@ -26,7 +26,8 @@ import { createGrokModelsService, GROK_MODEL_CONTEXT_TOKENS } from './grok-model
 import { createClaudeModelsService, modelObject as claudeModelObject, type ClaudeModel, type ClaudeModelLine } from './claude-models.js';
 import { buildModelObject, OPENAI_MODELS, resolveRequestedModel, UnsupportedModelError } from './openai-models.js';
 import { assertControlsSupported, capabilitiesFor } from './transport-capabilities.js';
-import { API_SURFACES, createSurfaceRouting, identityRouting, isApiSource, type ApiSource, type ApiSurfaceId, type SurfaceRouting } from './api-surfaces.js';
+import { API_SURFACES, createSurfaceRouting, identityRouting, type ApiSource, type ApiSurfaceId, type SurfaceRouting } from './api-surfaces.js';
+import { gatewayKeyPins, resolveRequestRoute } from './gateway-route.js';
 import { createGatewayUpstream, type GatewayUpstream } from './gateway-upstream/index.js';
 import { readModelPolicy, applyModelPolicy, buildModelPolicy } from './model-policy.js';
 import { GROK_DEFAULT_MODEL } from './grok-models.js';
@@ -97,21 +98,14 @@ declare module 'fastify' {
 }
 
 /**
- * Resolve the request's source exactly once after authentication: the key's
- * `source` pin, else the surface default. An unauthenticated request (an
- * unknown path without a key) gets the surface default.
+ * The request's primary source, resolved once after authentication with its
+ * fallback (see `gateway-route.ts`). After a fallback it is `emulated`.
  */
 export async function resolveRequestSource(
   req: FastifyRequest, routing: SurfaceRouting, surface: ApiSurfaceId,
 ): Promise<ApiSource> {
   if (req.gatewaySource) return req.gatewaySource;
-  const pinned = req.openaiKey?.source ?? req.claudeApiKey?.source;
-  if (pinned != null && !isApiSource(pinned)) {
-    throw new ApiError('API key has an invalid source assignment', {
-      status: 503, code: 'backend_unavailable', type: 'api_error',
-    });
-  }
-  const source = pinned ?? (routing.sourceFor ? await routing.sourceFor(surface) : 'emulated');
+  const source = (await resolveRequestRoute(req, routing, surface)).primary;
   req.gatewaySource = source;
   return source;
 }
@@ -121,7 +115,7 @@ export async function resolveRequestBackend(
   req: FastifyRequest, routing: SurfaceRouting, surface: ApiSurfaceId,
 ): Promise<Engine> {
   if (req.gatewayBackendEngine) return req.gatewayBackendEngine;
-  const assigned = req.openaiKey?.backendEngine ?? req.claudeApiKey?.backendEngine;
+  const assigned = gatewayKeyPins(req)?.backendEngine ?? null;
   if (assigned != null && !isEngine(assigned)) {
     throw new ApiError('API key has an invalid backend assignment', {
       status: 503, code: 'backend_unavailable', type: 'api_error',
@@ -357,17 +351,25 @@ function isModelNotFound(err: unknown): boolean {
  * backend does not serve answers with the backend's default model (the
  * response's `model` field says which). Everything else — unknown ids of any
  * other shape, disabled models, identity routing — keeps strict resolution.
+ *
+ * `lenient` applies the same substitution on the identity backend. A request
+ * that fell back from the provider API key source sends the provider's real
+ * model ids (`gpt-4o`, `claude-3-7-sonnet-20250219`): an id the backend's
+ * catalog knows, or upgrades as a legacy alias, runs as that model; another id
+ * of the native family runs on the backend default. Admin-disabled models and
+ * ids of any other family stay strict.
  */
 export async function resolveGenerationModel(
   backend: GatewayBackend,
   native: Engine,
   value: unknown,
+  options: { lenient?: boolean } = {},
 ): Promise<string> {
   try {
     return await backend.models.resolve(value);
   } catch (err) {
     const id = typeof value === 'string' ? value.trim() : '';
-    if (backend.engine !== native && isModelNotFound(err) && NATIVE_MODEL_FAMILY[native].test(id)) {
+    if ((backend.engine !== native || options.lenient === true) && isModelNotFound(err) && NATIVE_MODEL_FAMILY[native].test(id)) {
       return backend.models.resolve(undefined);
     }
     throw err;

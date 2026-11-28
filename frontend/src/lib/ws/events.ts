@@ -177,6 +177,11 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
     ["keys", "claude"],
     ["keys", "grok"], ["keys", "kimi"],
   ],
+  "apikey.updated": [
+    ["keys", "openai"],
+    ["keys", "claude"],
+    ["keys", "grok"], ["keys", "kimi"],
+  ],
   "apikey.toggled": [
     ["keys", "openai"],
     ["keys", "claude"],

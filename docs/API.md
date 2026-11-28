@@ -529,7 +529,7 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `POST /admin/api/surfaces/{surface}` — admin session, `settings.manage`: set a surface backend and disabled flag ([spec](interface-api.md#exposed-api-routing-any-to-any))
 - `GET /admin/api/state` — admin session, `settings.read`: read the API kill switch
 - `GET /admin/api/surfaces` — admin session, `settings.read`: list exposed API surfaces with backend, kill switch, active key count, source and provider key counts
-- `POST /admin/api/surfaces/{surface}/source` — admin session, `keys.manage`: set a surface's default source, `emulated` or `upstream` ([spec](interface-api.md#provider-api-key-admin))
+- `POST /admin/api/surfaces/{surface}/source` — admin session, `keys.manage`: set a surface's default source, `emulated` or `upstream`, and its optional `fallback` (`emulated` beside `upstream`) ([spec](interface-api.md#provider-api-key-admin))
 - `GET /admin/provider-keys` — admin session, `auth.read_metadata`: providers and stored provider API keys, metadata and key hint only ([spec](interface-api.md#provider-api-key-admin))
 - `POST /admin/provider-keys` — admin session, `keys.manage`: store a provider API key (write-only, never returned) ([spec](interface-api.md#provider-api-key-admin))
 - `PATCH /admin/provider-keys/{id}` — admin session, `keys.manage`: change a provider key's label, key or base URL ([spec](interface-api.md#provider-api-key-admin))
@@ -547,10 +547,12 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `DELETE /admin/engines/{engine}/destroy` — admin session, `settings.manage`: cancel the open destroy-engine request
 - `GET /admin/openai/keys` — admin session, `auth.read_metadata`: list gateway keys (no key material)
 - `POST /admin/openai/keys` — admin session, `keys.manage`: issue a gateway key (full key returned once)
+- `PATCH /admin/openai/keys/{id}` — admin session, `keys.manage`: edit a gateway key's name, `backend_engine`, `source` and `fallback` ([spec](interface-api.md#exposed-api-routing-any-to-any))
 - `POST /admin/openai/keys/{id}/toggle` — admin session, `keys.manage`: enable/disable a key (`active` boolean)
 - `DELETE /admin/openai/keys/{id}` — admin session, `keys.manage`: delete a gateway key
 - `GET /admin/claude/keys` — admin session, `auth.read_metadata`: list all Claude API keys (engine-filtered)
 - `POST /admin/claude/keys` — admin session, `keys.manage`: create a new Claude API key
+- `PATCH /admin/claude/keys/{id}` — admin session, `keys.manage`: edit a Claude API key's name, `backend_engine`, `source` and `fallback` ([spec](interface-api.md#exposed-api-routing-any-to-any))
 - `POST /admin/claude/keys/{id}/toggle` — admin session, `keys.manage`: enable or disable a Claude API key
 - `DELETE /admin/claude/keys/{id}` — admin session, `keys.manage`: revoke (delete) a Claude API key
 - `GET /admin/claude/settings` — admin session, `content.read`: get the separate Anthropic-compatible API proxy defaults
@@ -575,6 +577,7 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `POST /admin/accounts/scopes/switch` — admin session, `auth.manage`: request a live switch of one scope ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `GET /admin/grok/keys` — admin session, `auth.read_metadata`: list Grok gateway keys without credential bodies ([spec](interface-api.md#grok-endpoint-inventory))
 - `POST /admin/grok/keys` — admin session, `keys.manage`: issue a scoped sk-cgx- gateway key, returned once ([spec](interface-api.md#grok-endpoint-inventory))
+- `PATCH /admin/grok/keys/{id}` — admin session, `keys.manage`: edit a Grok gateway key's name and routing ([spec](interface-api.md#exposed-api-routing-any-to-any))
 - `POST /admin/grok/keys/{id}/toggle` — admin session, `keys.manage`: change a Grok gateway key active state ([spec](interface-api.md#grok-endpoint-inventory))
 - `DELETE /admin/grok/keys/{id}` — admin session, `keys.manage`: remove a Grok gateway key ([spec](interface-api.md#grok-endpoint-inventory))
 - `GET /admin/grok/settings` — admin session, `content.read`: read gateway default_model and disabled ([spec](interface-api.md#grok-endpoint-inventory))
@@ -587,6 +590,7 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `POST /admin/grok/version` — admin session, `settings.manage`: set/clear the independent exact CLI pin ([spec](interface-api.md#grok-endpoint-inventory))
 - `GET /admin/kimi/keys` — admin session, `auth.read_metadata`: list Kimi gateway keys without credential bodies ([spec](interface-api.md#kimi-code-admin-api))
 - `POST /admin/kimi/keys` — admin session, `keys.manage`: issue a scoped sk-ckx- gateway key, returned once ([spec](interface-api.md#kimi-code-admin-api))
+- `PATCH /admin/kimi/keys/{id}` — admin session, `keys.manage`: edit a Kimi gateway key's name and routing ([spec](interface-api.md#exposed-api-routing-any-to-any))
 - `POST /admin/kimi/keys/{id}/toggle` — admin session, `keys.manage`: change a Kimi gateway key active state ([spec](interface-api.md#kimi-code-admin-api))
 - `DELETE /admin/kimi/keys/{id}` — admin session, `keys.manage`: remove a Kimi gateway key ([spec](interface-api.md#kimi-code-admin-api))
 - `GET /admin/kimi/settings` — admin session, `content.read`: read gateway default_model and disabled ([spec](interface-api.md#kimi-code-admin-api))

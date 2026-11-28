@@ -28,6 +28,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; key: string }> {
     engine: 'codex',
     backendEngine: null,
     source: null,
+    fallback: null,
   };
 
   app.decorateRequest('clientIp', '127.0.0.1');

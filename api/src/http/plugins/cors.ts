@@ -89,6 +89,10 @@ export const corsPlugin = fp(
             // (the provider's request id replaces x-request-id there).
             'retry-after-ms',
             'x-gateway-request-id',
+            // Set only on a response the emulated fallback answered after the
+            // provider API key source did nothing (see gateway-dispatch.ts).
+            'x-gateway-source',
+            'x-gateway-fallback',
             // Upstream source: the provider's rate-limit headers, which the
             // forward passes through (CORS has no wildcard with credentials).
             ...PROVIDER_QUOTA_HEADERS,

@@ -11,6 +11,7 @@ export async function registerAdminOpenAiKeyRoutes(app: FastifyInstance, ctx: Ro
   const keys = gatewayKeyHandlers(ctx, 'openai');
   app.get('/admin/openai/keys', { preHandler: [app.requireAdmin] }, keys.list);
   app.post('/admin/openai/keys', { preHandler: [app.requireAdmin] }, keys.create);
+  app.patch('/admin/openai/keys/:id', { preHandler: [app.requireAdmin] }, keys.update);
   app.post('/admin/openai/keys/:id/toggle', { preHandler: [app.requireAdmin] }, keys.toggle);
   app.delete('/admin/openai/keys/:id', { preHandler: [app.requireAdmin] }, keys.remove);
 }

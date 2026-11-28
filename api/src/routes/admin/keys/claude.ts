@@ -11,6 +11,7 @@ export async function registerAdminClaudeKeyRoutes(app: FastifyInstance, ctx: Ro
   const keys = gatewayKeyHandlers(ctx, 'claude');
   app.get('/admin/claude/keys', { preHandler: [app.requireAdmin] }, keys.list);
   app.post('/admin/claude/keys', { preHandler: [app.requireAdmin] }, keys.create);
+  app.patch('/admin/claude/keys/:id', { preHandler: [app.requireAdmin] }, keys.update);
   app.post('/admin/claude/keys/:id/toggle', { preHandler: [app.requireAdmin] }, keys.toggle);
   app.delete('/admin/claude/keys/:id', { preHandler: [app.requireAdmin] }, keys.remove);
 }

@@ -1472,6 +1472,13 @@ export const openaiApiKeys = mysqlTable(
      * `upstream` forwards to the surface's provider with a provider API key.
      */
     source: varchar('source', { length: 16 }),
+    /**
+     * Fallback source (0153): NULL means none; `emulated` beside
+     * `source='upstream'` answers through the subscription backend when no
+     * provider API key could take the request. Ignored while `source` is NULL
+     * (the surface defaults, `api_surface_fallback_<surface>`, apply).
+     */
+    fallback: varchar('fallback', { length: 16 }),
   },
   (t) => ({
     keyHashUnique: uniqueIndex('key_hash').on(t.keyHash),

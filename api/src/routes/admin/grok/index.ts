@@ -21,6 +21,7 @@ export async function registerAdminGrokRoutes(app: FastifyInstance, ctx: RouteCo
   const keyRoutes = gatewayKeyHandlers(ctx, 'grok');
   app.get('/admin/grok/keys', { preHandler: app.requireAdmin }, keyRoutes.list);
   app.post('/admin/grok/keys', { preHandler: app.requireAdmin }, keyRoutes.create);
+  app.patch('/admin/grok/keys/:id', { preHandler: app.requireAdmin }, keyRoutes.update);
   app.post('/admin/grok/keys/:id/toggle', { preHandler: app.requireAdmin }, keyRoutes.toggle);
   app.delete('/admin/grok/keys/:id', { preHandler: app.requireAdmin }, keyRoutes.remove);
 

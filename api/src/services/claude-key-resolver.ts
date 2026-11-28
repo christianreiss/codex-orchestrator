@@ -30,6 +30,8 @@ export interface ClaudeApiKeyContext {
   backendEngine?: string | null;
   /** Gateway source pin (`emulated` | `upstream`); null follows the surface default. */
   source?: string | null;
+  /** Fallback source beside a pinned `source` (`emulated`); null means none. */
+  fallback?: string | null;
 }
 
 export interface ClaudeKeyResolver {
@@ -112,6 +114,7 @@ export function createClaudeKeyResolver(
       adminUserId: row.adminUserId ?? null,
       backendEngine: row.backendEngine ?? null,
       source: row.source ?? null,
+      fallback: row.fallback ?? null,
     };
   }
 

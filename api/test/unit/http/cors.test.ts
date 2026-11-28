@@ -169,6 +169,8 @@ describe('cors origin policy', () => {
     expect(exposed).toEqual(
       expect.arrayContaining([
         'x-gateway-request-id',
+        'x-gateway-source',
+        'x-gateway-fallback',
         'retry-after-ms',
         'x-should-retry',
         'x-ratelimit-remaining-requests',

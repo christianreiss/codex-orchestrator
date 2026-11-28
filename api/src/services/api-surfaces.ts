@@ -25,8 +25,17 @@ import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
  * provider API key, see `gateway-upstream/`). The surface default lives in
  * `versions` rows `api_surface_source_<surface>`; anything but `upstream`
  * means `emulated`. A key's non-null `source` overrides it. Under `upstream`
- * the provider is the surface's own and `backend_engine` plays no part; the
- * two sources never fall back to each other.
+ * the provider is the surface's own and `backend_engine` plays no part.
+ *
+ * A route may name a *fallback* source: only `upstream` → `emulated` exists.
+ * The surface default lives in `versions` rows `api_surface_fallback_<surface>`
+ * (exactly `emulated` means fallback, anything else none); a key with a
+ * non-null `source` brings its own `fallback` instead (see `gateway-route.ts`).
+ * The fallback answers only when the upstream forward provably sent nothing
+ * the provider acted on (no key, every key cooling or refusing, every key
+ * unreachable, provider engine off); a committed provider answer, a timeout or
+ * a lost connection never falls back, and `emulated` never falls back to
+ * `upstream`.
  */
 import { eq, inArray } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
@@ -42,6 +51,13 @@ export const API_SOURCES: readonly ApiSource[] = ['emulated', 'upstream'];
 
 export function isApiSource(value: unknown): value is ApiSource {
   return value === 'emulated' || value === 'upstream';
+}
+
+/** The only fallback source in this version; null means none. */
+export type ApiFallback = 'emulated' | null;
+
+export function isApiFallback(value: unknown): value is ApiFallback {
+  return value === 'emulated' || value === null;
 }
 
 export interface ApiSurface {
@@ -61,6 +77,8 @@ export interface ApiSurface {
   provider: ProviderId;
   /** `versions` row holding the default source (`emulated` | `upstream`). */
   sourceFlag: string;
+  /** `versions` row holding the default fallback source (`emulated` | none). */
+  fallbackFlag: string;
 }
 
 export const API_SURFACE_IDS: readonly ApiSurfaceId[] = ['openai', 'anthropic', 'grok', 'kimi'];
@@ -77,6 +95,7 @@ export const API_SURFACES: Record<ApiSurfaceId, ApiSurface> = {
     backendFlag: 'api_surface_backend_openai',
     provider: 'openai',
     sourceFlag: 'api_surface_source_openai',
+    fallbackFlag: 'api_surface_fallback_openai',
   },
   anthropic: {
     id: 'anthropic',
@@ -89,6 +108,7 @@ export const API_SURFACES: Record<ApiSurfaceId, ApiSurface> = {
     backendFlag: 'api_surface_backend_anthropic',
     provider: 'anthropic',
     sourceFlag: 'api_surface_source_anthropic',
+    fallbackFlag: 'api_surface_fallback_anthropic',
   },
   grok: {
     id: 'grok',
@@ -101,12 +121,14 @@ export const API_SURFACES: Record<ApiSurfaceId, ApiSurface> = {
     backendFlag: 'api_surface_backend_grok',
     provider: 'xai',
     sourceFlag: 'api_surface_source_grok',
+    fallbackFlag: 'api_surface_fallback_grok',
   },
   kimi: {
     id: 'kimi', label: 'Kimi Code (OpenAI-compatible)', basePath: '/kimi/v1', wire: 'openai',
     keyEngine: ENGINE_KIMI, identityBackend: ENGINE_KIMI,
     disabledFlag: 'kimi_api_disabled', backendFlag: 'api_surface_backend_kimi',
     provider: 'moonshot', sourceFlag: 'api_surface_source_kimi',
+    fallbackFlag: 'api_surface_fallback_kimi',
   },
 };
 
@@ -125,6 +147,22 @@ export function storedSource(raw: string | null | undefined): ApiSource {
   return typeof raw === 'string' && raw.trim().toLowerCase() === 'upstream' ? 'upstream' : 'emulated';
 }
 
+/**
+ * Read a stored fallback value; only an exact `emulated` is a fallback. An
+ * unknown value is none, never an error: a fallback only ever adds an answer.
+ */
+export function storedFallback(raw: string | null | undefined): ApiFallback {
+  return typeof raw === 'string' && raw.trim().toLowerCase() === 'emulated' ? 'emulated' : null;
+}
+
+/**
+ * The surface default fallback as it applies: only `upstream` falls back, so a
+ * stored fallback beside an `emulated` default is none.
+ */
+export function effectiveSurfaceFallback(source: ApiSource, raw: string | null | undefined): ApiFallback {
+  return source === 'upstream' ? storedFallback(raw) : null;
+}
+
 /** True when the surface's kill switch is on in `flag` (Kimi is opt-in: missing means off). */
 export function surfaceDisabled(surface: ApiSurface, flag: string | null | undefined): boolean {
   return isTruthyFlagValue(flag ?? (surface.id === 'kimi' ? '1' : undefined));
@@ -135,12 +173,15 @@ export interface SurfaceRouting {
   backendFor(surface: ApiSurfaceId): Promise<Engine>;
   /** The surface's default source right now; absent means `emulated`. */
   sourceFor?(surface: ApiSurfaceId): Promise<ApiSource>;
+  /** The surface's stored default fallback right now; absent means none. */
+  fallbackFor?(surface: ApiSurfaceId): Promise<ApiFallback>;
 }
 
 /** Every surface on its identity backend — the pre-mapping behaviour. */
 export const identityRouting: SurfaceRouting = {
   backendFor: async (surface) => API_SURFACES[surface].identityBackend,
   sourceFor: async () => 'emulated',
+  fallbackFor: async () => null,
 };
 
 /**
@@ -153,7 +194,30 @@ export const identityRouting: SurfaceRouting = {
 export function createSurfaceRouting(db: Database, ttlMs = 1_000): SurfaceRouting {
   const cache = new Map<ApiSurfaceId, { value: Engine; ts: number }>();
   const sources = new Map<ApiSurfaceId, { value: ApiSource; ts: number }>();
+  const fallbacks = new Map<ApiSurfaceId, { value: ApiFallback; ts: number }>();
   return {
+    async fallbackFor(surface) {
+      const owner = ownerRuntimeFor(db);
+      if (owner) {
+        owner.assertOwner();
+        return storedFallback(owner.state.snapshot().table('versions').get(API_SURFACES[surface].fallbackFlag)?.version);
+      }
+      const hit = fallbacks.get(surface);
+      if (hit && Date.now() - hit.ts < ttlMs) return hit.value;
+      try {
+        const rows = await db
+          .select({ version: versions.version })
+          .from(versions)
+          .where(eq(versions.name, API_SURFACES[surface].fallbackFlag))
+          .limit(1);
+        const value = storedFallback(rows[0]?.version);
+        fallbacks.set(surface, { value, ts: Date.now() });
+        return value;
+      } catch {
+        // A failed read never adds a fallback that was not seen before.
+        return hit?.value ?? null;
+      }
+    },
     async sourceFor(surface) {
       const owner = ownerRuntimeFor(db);
       if (owner) {
@@ -216,6 +280,10 @@ export interface ApiSurfaceRow {
   key_count: number;
   /** Default source of the surface's unpinned keys. */
   source: ApiSource;
+  /** Default fallback of the surface's unpinned keys; only beside `upstream`. */
+  fallback: ApiFallback;
+  /** The fleet engine whose master switch governs the provider. */
+  provider_engine: Engine;
   /** The fixed provider an `upstream` source forwards to. */
   provider: ProviderId;
   provider_label: string;
@@ -225,7 +293,7 @@ export interface ApiSurfaceRow {
 
 export async function listApiSurfaces(db: Database): Promise<ApiSurfaceRow[]> {
   const surfaces = API_SURFACE_IDS.map((id) => API_SURFACES[id]);
-  const flagNames = surfaces.flatMap((s) => [s.backendFlag, s.disabledFlag, s.sourceFlag]);
+  const flagNames = surfaces.flatMap((s) => [s.backendFlag, s.disabledFlag, s.sourceFlag, s.fallbackFlag]);
   const owner = ownerRuntimeFor(db);
   owner?.assertOwner();
   const snapshot = owner?.state.snapshot();
@@ -269,7 +337,9 @@ export async function listApiSurfaces(db: Database): Promise<ApiSurfaceRow[]> {
     disabled: surfaceDisabled(s, flags.get(s.disabledFlag)),
     key_count: keys.get(s.keyEngine) ?? 0,
     source: storedSource(flags.get(s.sourceFlag)),
+    fallback: effectiveSurfaceFallback(storedSource(flags.get(s.sourceFlag)), flags.get(s.fallbackFlag)),
     provider: s.provider,
+    provider_engine: PROVIDERS[s.provider].engine,
     provider_label: PROVIDERS[s.provider].label,
     provider_keys: providerKeys.get(s.provider) ?? { active: 0, usable: 0 },
   }));

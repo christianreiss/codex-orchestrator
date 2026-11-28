@@ -12,6 +12,7 @@ import { encrypt as encryptSecret } from '../security/secret-box.js';
 import { sha256 } from '../security/hash.js';
 import { nowIso } from '../util/timestamp.js';
 import { ENGINE_CODEX, type Engine } from '../util/engine.js';
+import { mergeKeyRoute } from './api-key-routing.js';
 
 /**
  * Service for the `openai_api_keys` table. Owns issuance, validation, and
@@ -35,7 +36,44 @@ export interface CreateKeyInput {
   backendEngine?: Engine | null;
   /** Per-key gateway source override; null/undefined follows the surface default. */
   source?: 'emulated' | 'upstream' | null;
+  /** Fallback beside a pinned `upstream` source; null/undefined means none. */
+  fallback?: 'emulated' | null;
   prefix?: string;
+}
+
+/** Editable routing and name of a key; `undefined` leaves a field unchanged. */
+export interface UpdateKeyChanges {
+  name?: string;
+  backendEngine?: Engine | null;
+  source?: 'emulated' | 'upstream' | null;
+  fallback?: 'emulated' | null;
+}
+
+type KeyRecord = Omit<OpenaiApiKey, 'keyHash' | 'keyEnc'>;
+
+export interface UpdatedKey {
+  record: OpenaiApiKey;
+  /** Only the fields whose stored value changed. */
+  changes: Partial<Record<'name' | 'backend_engine' | 'source' | 'fallback', { from: string | null; to: string | null }>>;
+}
+
+/** Apply `changes` to `row` with the key route merge rule; throws 400 on an invalid pair. */
+function planUpdate(row: Pick<KeyRecord, 'name' | 'backendEngine' | 'source' | 'fallback'>, changes: UpdateKeyChanges) {
+  const route = mergeKeyRoute({ source: row.source ?? null, fallback: row.fallback ?? null }, changes);
+  const next = {
+    name: changes.name ?? row.name,
+    backendEngine: changes.backendEngine !== undefined ? changes.backendEngine : row.backendEngine ?? null,
+    source: route.source,
+    fallback: route.fallback,
+  };
+  const diff: UpdatedKey['changes'] = {};
+  const fields = [['name', 'name'], ['backendEngine', 'backend_engine'], ['source', 'source'], ['fallback', 'fallback']] as const;
+  for (const [field, wire] of fields) {
+    const from = (row[field] ?? null) as string | null;
+    const to = next[field] as string | null;
+    if (from !== to) diff[wire] = { from, to };
+  }
+  return { next, diff };
 }
 
 export interface OpenAiKeyServiceDeps {
@@ -66,8 +104,8 @@ export class OpenAiKeyService {
 
     const owner=ownerRuntimeFor(this.deps.db);
     if(owner){
-      return await mutateOwnerState(owner,{kind:'gateway.key.issue',payload:{name,engine,backendEngine:input.backendEngine??null,source:input.source??null,keyHash,expiresAt:input.expiresAt??null},prepare(ctx){
-        let record:OpenaiApiKey;const row={name,keyPrefix:prefix,keyHash,keyEnc,adminUserId:input.adminUserId??null,isActive:1,useCount:0,lastUsedAt:null,expiresAt:input.expiresAt??null,engine,backendEngine:input.backendEngine??null,source:input.source??null,createdAt:now,updatedAt:now};
+      return await mutateOwnerState(owner,{kind:'gateway.key.issue',payload:{name,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,keyHash,expiresAt:input.expiresAt??null},prepare(ctx){
+        let record:OpenaiApiKey;const row={name,keyPrefix:prefix,keyHash,keyEnc,adminUserId:input.adminUserId??null,isActive:1,useCount:0,lastUsedAt:null,expiresAt:input.expiresAt??null,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,createdAt:now,updatedAt:now};
         ctx.write(async tx=>{const [inserted]=await tx.insert(openaiApiKeys).values(row);record={...row,id:Number(inserted.insertId)};ctx.draft.upsert('openaiApiKeys',record);});adminAudit(ctx,'gateway.key.issued',()=>({key_id:record.id,name,engine}));return ()=>({key,record});
       }}) as unknown as IssuedKey;
     }
@@ -83,6 +121,7 @@ export class OpenAiKeyService {
       engine,
       backendEngine: input.backendEngine ?? null,
       source: input.source ?? null,
+      fallback: input.fallback ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -131,7 +170,7 @@ export class OpenAiKeyService {
     const hash = sha256(bearerToken);
     const owner=ownerRuntimeFor(this.deps.db);if(owner){owner.assertOwner();const row=owner.state.snapshot().table('openaiApiKeys').by('keyHash',hash).find(row=>row.engine===engine);
       if(!row||row.isActive!==1||row.expiresAt&&Date.parse(row.expiresAt)<=Date.now())return null;
-      setOwnerRequestPrincipal({principal:`gateway-key:${row.id}`,revalidate(snapshot){const key=snapshot.table('openaiApiKeys').get(row.id);if(!key||key.keyHash!==hash||key.engine!==engine||key.backendEngine!==row.backendEngine||(key.source??null)!==(row.source??null)||key.isActive!==1||key.expiresAt&&Date.parse(key.expiresAt)<=Date.now())throw new UnauthorizedError('Gateway key authority changed');}});
+      setOwnerRequestPrincipal({principal:`gateway-key:${row.id}`,revalidate(snapshot){const key=snapshot.table('openaiApiKeys').get(row.id);if(!key||key.keyHash!==hash||key.engine!==engine||key.backendEngine!==row.backendEngine||(key.source??null)!==(row.source??null)||(key.fallback??null)!==(row.fallback??null)||key.isActive!==1||key.expiresAt&&Date.parse(key.expiresAt)<=Date.now())throw new UnauthorizedError('Gateway key authority changed');}});
       return {...row,keyEnc:null};
     }
     const now = nowIso();
@@ -192,6 +231,7 @@ export class OpenAiKeyService {
         engine: openaiApiKeys.engine,
         backendEngine: openaiApiKeys.backendEngine,
         source: openaiApiKeys.source,
+        fallback: openaiApiKeys.fallback,
         createdAt: openaiApiKeys.createdAt,
         updatedAt: openaiApiKeys.updatedAt,
       })
@@ -221,6 +261,35 @@ export class OpenAiKeyService {
       .set({ isActive: active ? 1 : 0, updatedAt: nowIso() })
       .where(and(eq(openaiApiKeys.id, id), eq(openaiApiKeys.engine, engine)));
     return this.findByIdAndEngine(id, engine);
+  }
+
+  /**
+   * Change a key's name and routing (`backend_engine`, `source`, `fallback`),
+   * scoped to `engine` like `setActive`. The final source/fallback pair is
+   * checked against the stored row (`mergeKeyRoute`). Returns null when no row
+   * matched the (id, engine) pair. A changed route also fails the request
+   * principal revalidation, so it cuts the key's open responses.
+   */
+  async update(id: number, engine: Engine, changes: UpdateKeyChanges): Promise<UpdatedKey | null> {
+    const owner=ownerRuntimeFor(this.deps.db);
+    if(owner)return await mutateOwnerState(owner,{kind:'gateway.key.update',payload:{id,engine,changes:Object.fromEntries(Object.entries(changes).filter(([,value])=>value!==undefined))},prepare(ctx){
+      const row=ctx.snapshot.table('openaiApiKeys').get(id);if(!row||row.engine!==engine)return null;
+      const {next,diff}=planUpdate(row,changes);
+      if(Object.keys(diff).length===0)return {record:{...row,keyEnc:null},changes:diff};
+      const saved=stageUpdate(ctx,'openaiApiKeys',id,{...next,updatedAt:nowIso()});
+      adminAudit(ctx,'gateway.key.updated',{key_id:id,engine,changes:diff});
+      return {record:{...saved,keyEnc:null},changes:diff};
+    }}) as unknown as UpdatedKey|null;
+    const existing = await this.findByIdAndEngine(id, engine);
+    if (!existing) return null;
+    const { next, diff } = planUpdate(existing, changes);
+    if (Object.keys(diff).length === 0) return { record: existing, changes: diff };
+    await this.deps.db
+      .update(openaiApiKeys)
+      .set({ ...next, updatedAt: nowIso() })
+      .where(and(eq(openaiApiKeys.id, id), eq(openaiApiKeys.engine, engine)));
+    const record = await this.findByIdAndEngine(id, engine);
+    return record ? { record, changes: diff } : null;
   }
 
   /**

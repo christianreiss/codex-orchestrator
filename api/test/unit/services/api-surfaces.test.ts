@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   API_SURFACES,
   createSurfaceRouting,
+  effectiveSurfaceFallback,
   identityRouting,
   isApiSurfaceId,
   storedBackend,
+  storedFallback,
 } from '../../../src/services/api-surfaces.js';
 import {
   createGatewayBackends,
@@ -63,6 +65,35 @@ describe('api surfaces', () => {
     expect(await routing.backendFor('anthropic')).toBe('grok');
     expect(await createSurfaceRouting(db, 0).backendFor('anthropic')).toBe('claude');
   });
+
+  it('reads only an exact emulated fallback, and only beside an upstream default', async () => {
+    expect(Object.values(API_SURFACES).map((surface) => surface.fallbackFlag)).toEqual([
+      'api_surface_fallback_openai', 'api_surface_fallback_anthropic', 'api_surface_fallback_grok', 'api_surface_fallback_kimi',
+    ]);
+    expect(storedFallback('emulated')).toBe('emulated');
+    expect(storedFallback(' Emulated ')).toBe('emulated');
+    for (const raw of [null, undefined, '', 'none', 'upstream', 'yes']) expect(storedFallback(raw)).toBeNull();
+    expect(effectiveSurfaceFallback('upstream', 'emulated')).toBe('emulated');
+    expect(effectiveSurfaceFallback('emulated', 'emulated')).toBeNull();
+    expect(await identityRouting.fallbackFor!('openai')).toBeNull();
+  });
+
+  it('reads the default fallback per request, cached, and never invents one on a failed read', async () => {
+    let value: string | null = 'emulated';
+    let fail = false;
+    const { db, limit } = fakeDb(async () => {
+      if (fail) throw new Error('db down');
+      return [{ version: value }];
+    });
+    const routing = createSurfaceRouting(db, 60_000);
+    expect(await routing.fallbackFor!('anthropic')).toBe('emulated');
+    value = 'none';
+    expect(await routing.fallbackFor!('anthropic')).toBe('emulated');
+    expect(limit).toHaveBeenCalledTimes(1);
+    expect(await createSurfaceRouting(db, 0).fallbackFor!('anthropic')).toBeNull();
+    fail = true;
+    expect(await createSurfaceRouting(db, 0).fallbackFor!('anthropic')).toBeNull();
+  });
 });
 
 describe('gateway backends', () => {
@@ -111,5 +142,35 @@ describe('gateway backends', () => {
     await expect(resolveGenerationModel(claude, 'codex', 'llama-3')).rejects.toMatchObject({ status: 404 });
     await expect(resolveGenerationModel(claude, 'claude', 'claude-nope')).rejects.toMatchObject({ status: 404 });
     await expect(resolveGenerationModel(claude, 'grok', 'gpt-6-sol')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('resolves leniently on the identity backend after a fallback, still naming the model that runs', async () => {
+    const codex = backend('codex', ['gpt-6-astra', 'gpt-6.1-sol']);
+    // A provider id the catalog knows runs as itself; another id of the family runs on the default.
+    expect(await resolveGenerationModel(codex, 'codex', 'gpt-6.1-sol', { lenient: true })).toBe('gpt-6.1-sol');
+    for (const model of ['gpt-4o', 'gpt-4.1-mini', 'o3', 'o4-mini', 'chatgpt-4o-latest', 'codex-mini-latest']) {
+      expect(await resolveGenerationModel(codex, 'codex', model, { lenient: true })).toBe('gpt-6-astra');
+    }
+    const claude = backend('claude', ['claude-sonnet-5', 'claude-opus-5']);
+    expect(await resolveGenerationModel(claude, 'claude', 'claude-opus-5', { lenient: true })).toBe('claude-opus-5');
+    expect(await resolveGenerationModel(claude, 'claude', 'claude-3-7-sonnet-20250219', { lenient: true })).toBe('claude-sonnet-5');
+    // Other families, and the same ids without lenient, stay strict.
+    await expect(resolveGenerationModel(codex, 'codex', 'text-embedding-3-small', { lenient: true })).rejects.toMatchObject({ status: 404 });
+    await expect(resolveGenerationModel(codex, 'codex', 'davinci-002', { lenient: true })).rejects.toMatchObject({ status: 404 });
+    await expect(resolveGenerationModel(claude, 'claude', 'gpt-4o', { lenient: true })).rejects.toMatchObject({ status: 404 });
+    await expect(resolveGenerationModel(codex, 'codex', 'gpt-4o')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('keeps an admin-disabled model strict even when lenient', async () => {
+    const disabled: GatewayBackend = {
+      ...backend('claude', ['claude-sonnet-5']),
+      models: {
+        ...backend('claude', ['claude-sonnet-5']).models,
+        resolve: async () => {
+          throw new ApiError('Model disabled', { status: 403, code: 'model_disabled' });
+        },
+      },
+    };
+    await expect(resolveGenerationModel(disabled, 'claude', 'claude-opus-5', { lenient: true })).rejects.toMatchObject({ status: 403 });
   });
 });

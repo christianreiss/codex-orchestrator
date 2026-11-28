@@ -10,7 +10,7 @@
  *   POST   /admin/provider-keys/order            {provider, ids}: the provider's complete failover order
  *   POST   /admin/provider-keys/:id/current      make this key its provider's current key (sticky round robin)
  *   DELETE /admin/provider-keys/:id
- *   POST   /admin/api/surfaces/:surface/source   {source: "emulated"|"upstream"}
+ *   POST   /admin/api/surfaces/:surface/source   {source: "emulated"|"upstream", fallback?: "emulated"|null}
  *
  * A key value is write-only: no response, audit row, log line or WS payload
  * carries it, its hash or its envelope; records show `key_hint` only. The
@@ -20,7 +20,16 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { RouteContext } from '../../index.js';
 import { ApiError, ConflictError, NotFoundError } from '../../../http/errors.js';
 import { ok } from '../../../http/reply.js';
-import { API_SURFACES, API_SURFACE_IDS, isApiSource, isApiSurfaceId, listApiSurfaces, storedSource } from '../../../services/api-surfaces.js';
+import {
+  API_SURFACES,
+  API_SURFACE_IDS,
+  isApiSource,
+  isApiSurfaceId,
+  listApiSurfaces,
+  storedFallback,
+  storedSource,
+  type ApiFallback,
+} from '../../../services/api-surfaces.js';
 import { appendAuditLog } from '../../../services/audit-log.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
 import { assertFleetEngineEnabledForAdmin, readFleetEngineState } from '../../../services/engine-switch.js';
@@ -130,6 +139,7 @@ export async function registerAdminProviderKeyRoutes(
           surface: surface?.surface ?? null,
           base_path: surface?.base_path ?? null,
           source: surface?.source ?? 'emulated',
+          fallback: surface?.fallback ?? null,
           counts: counts[id],
           current_key_id: effectiveCurrentKeyId(rows, id, current[id]),
         };
@@ -202,16 +212,27 @@ export async function registerAdminProviderKeyRoutes(
     return ok({ id, message: 'Provider key deleted' });
   });
 
-  // The surface default source. Lives here, not with the backend switch in
-  // admin settings, because choosing `upstream` spends provider keys
-  // (`keys.manage`), and it checks the provider keys and engine first.
+  // The surface default source and its fallback. Lives here, not with the
+  // backend switch in admin settings, because choosing `upstream` spends
+  // provider keys (`keys.manage`), and it checks the provider keys and engine
+  // first. Valid defaults: emulated, upstream, upstream then emulated.
   app.post('/admin/api/surfaces/:surface/source', { preHandler: app.requireAdmin }, async (req: FastifyRequest) => {
     const { surface } = req.params as { surface?: string };
     if (!isApiSurfaceId(surface)) throw invalid(`surface must be one of ${API_SURFACE_IDS.join(', ')}`, 'surface');
-    const source = objectBody(req.body).source;
+    const body = objectBody(req.body);
+    const source = body.source;
     if (!isApiSource(source)) throw invalid('source must be "emulated" or "upstream"', 'source');
+    if (body.fallback !== undefined && body.fallback !== null && body.fallback !== 'emulated') {
+      throw invalid('fallback must be "emulated" or null', 'fallback');
+    }
+    if (body.fallback === 'emulated' && source !== 'upstream') throw invalid('fallback requires source "upstream"', 'fallback');
     const def = API_SURFACES[surface];
     const previous = storedSource(await settings.getRaw(def.sourceFlag));
+    const storedFallbackValue = storedFallback(await settings.getRaw(def.fallbackFlag));
+    const previousFallback = previous === 'upstream' ? storedFallbackValue : null;
+    // Omitted: keep the stored fallback while it stays valid (it needs `upstream`), else clear it.
+    const fallback: ApiFallback =
+      body.fallback !== undefined ? (body.fallback as ApiFallback) : source === 'upstream' ? storedFallbackValue : null;
     if (source === 'upstream' && previous !== 'upstream') {
       const provider = PROVIDERS[def.provider];
       await assertFleetEngineEnabledForAdmin(ctx.db, provider.engine);
@@ -222,9 +243,11 @@ export async function registerAdminProviderKeyRoutes(
         );
       }
     }
-    if (source !== previous) {
-      await settings.set(def.sourceFlag, source);
-      await recordLog(ctx, 'admin.api.surface_source', { surface, source, previous });
+    if (source !== previous || fallback !== storedFallbackValue) {
+      if (source !== previous) await settings.set(def.sourceFlag, source);
+      // `none` rather than a deleted row: any value but `emulated` is no fallback.
+      if (fallback !== storedFallbackValue) await settings.set(def.fallbackFlag, fallback ?? 'none');
+      await recordLog(ctx, 'admin.api.surface_source', { surface, source, previous, fallback, previous_fallback: previousFallback });
     }
     return ok((await listApiSurfaces(ctx.db)).find((row) => row.surface === surface));
   });

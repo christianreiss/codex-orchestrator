@@ -11,7 +11,8 @@
  *
  *   GET    /admin/<surface>/keys              list, newest first
  *   POST   /admin/<surface>/keys              issue; the plaintext key is returned once
- *                                             (optional backend_engine and source pins)
+ *                                             (optional backend_engine, source and fallback pins)
+ *   PATCH  /admin/<surface>/keys/:id          change name, backend_engine, source, fallback
  *   POST   /admin/<surface>/keys/:id/toggle   set is_active from a boolean `active`
  *   DELETE /admin/<surface>/keys/:id          delete
  *
@@ -22,7 +23,10 @@ import type { FastifyRequest } from 'fastify';
 import type { RouteContext } from '../../index.js';
 import type { OpenaiApiKey } from '../../../db/schema.js';
 import { ApiError, NotFoundError } from '../../../http/errors.js';
-import { parseKeyBackend, parseKeySource } from '../../../services/api-key-routing.js';
+import { mergeKeyRoute, parseKeyBackend, parseKeyFallback, parseKeySource } from '../../../services/api-key-routing.js';
+import { assertFleetEngineEnabledForAdmin } from '../../../services/engine-switch.js';
+import type { UpdateKeyChanges } from '../../../services/openai-keys.js';
+import { isEngine } from '../../../util/engine.js';
 import { appendAuditLog } from '../../../services/audit-log.js';
 import { normalizeBool } from '../../../services/config-normalizer.js';
 import { OpenAiKeyService } from '../../../services/openai-keys.js';
@@ -91,7 +95,7 @@ export function toAdminApiKey(
     | 'engine'
     | 'createdAt'
     | 'updatedAt'
-  > & { backendEngine?: string | null; source?: string | null },
+  > & { backendEngine?: string | null; source?: string | null; fallback?: string | null },
 ) {
   return {
     id: row.id,
@@ -105,6 +109,7 @@ export function toAdminApiKey(
     engine: row.engine,
     backend_engine: row.backendEngine ?? null,
     source: row.source ?? null,
+    fallback: row.fallback ?? null,
     created_at: row.createdAt ?? null,
     updated_at: row.updatedAt ?? null,
   };
@@ -114,7 +119,7 @@ export function gatewayKeyHandlers(ctx: Pick<RouteContext, 'db' | 'keyring'>, su
   const engine = GATEWAY_KEY_SURFACES[surface];
   const keys = new OpenAiKeyService({ db: ctx.db, keyring: ctx.keyring });
 
-  async function audit(action: 'create' | 'toggle' | 'delete', details: Record<string, unknown>): Promise<void> {
+  async function audit(action: 'create' | 'update' | 'toggle' | 'delete', details: Record<string, unknown>): Promise<void> {
     try {
       await appendAuditLog(ctx.db, {
         action: `${surface}.key.${action}`,
@@ -138,11 +143,51 @@ export function gatewayKeyHandlers(ctx: Pick<RouteContext, 'db' | 'keyring'>, su
       const expiresAt = parseExpiresAt(body.expires_at);
       const backendEngine = await parseKeyBackend(ctx.db, body.backend_engine);
       const source = parseKeySource(body.source);
+      // Validated as a pair: a fallback needs a pinned upstream source.
+      const fallback = mergeKeyRoute({ source: null, fallback: null }, { source, fallback: parseKeyFallback(body.fallback) }).fallback;
       const adminUserId = req.admin?.user.id ?? null;
-      const issued = await keys.issue({ name, engine, adminUserId, expiresAt, backendEngine, source });
+      const issued = await keys.issue({ name, engine, adminUserId, expiresAt, backendEngine, source, fallback });
       await audit('create', { key_id: issued.record.id, name, admin_user_id: adminUserId });
       wsPublisher.publish('apikey.created', { id: issued.record.id, engine, name });
       return { key: issued.key, record: toAdminApiKey(issued.record) };
+    },
+
+    /**
+     * Change a key's name and routing. Every field is optional but at least
+     * one is required; unlike creation, `null` is accepted for
+     * `backend_engine`, `source` and `fallback` and means "follow the API
+     * default" (no fallback for `fallback`). An omitted `fallback` is kept
+     * while it stays valid for the resulting source and cleared otherwise.
+     */
+    async update(req: FastifyRequest) {
+      const id = parseKeyId(req.params);
+      const body = objectBody(req.body);
+      const changes: UpdateKeyChanges = {};
+      if (body.name !== undefined) changes.name = parseName(body.name);
+      if (body.backend_engine !== undefined) {
+        if (body.backend_engine !== null && !isEngine(body.backend_engine)) {
+          throw invalid('backend_engine must be codex, claude, grok, kimi or null', 'backend_engine');
+        }
+        changes.backendEngine = body.backend_engine;
+      }
+      if (body.source !== undefined) changes.source = parseKeySource(body.source);
+      if (body.fallback !== undefined) changes.fallback = parseKeyFallback(body.fallback);
+      if (Object.keys(changes).length === 0) {
+        throw invalid('Provide at least one of name, backend_engine, source or fallback');
+      }
+      const before = (await keys.listByEngine(engine)).find((row) => row.id === id);
+      if (!before) throw new NotFoundError('Key not found');
+      // Routing onto a suspended engine is refused; keeping or clearing a pin is not.
+      if (changes.backendEngine != null && changes.backendEngine !== (before.backendEngine ?? null)) {
+        await assertFleetEngineEnabledForAdmin(ctx.db, changes.backendEngine);
+      }
+      const updated = await keys.update(id, engine, changes);
+      if (!updated) throw new NotFoundError('Key not found');
+      if (Object.keys(updated.changes).length > 0) {
+        await audit('update', { key_id: id, changes: updated.changes });
+        wsPublisher.publish('apikey.updated', { id, engine, fields: Object.keys(updated.changes) });
+      }
+      return toAdminApiKey(updated.record);
     },
 
     async toggle(req: FastifyRequest) {

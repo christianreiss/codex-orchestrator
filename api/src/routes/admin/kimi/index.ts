@@ -31,6 +31,7 @@ export async function registerAdminKimiRoutes(app: FastifyInstance, ctx: RouteCo
   const keyRoutes = gatewayKeyHandlers(ctx, 'kimi');
   app.get('/admin/kimi/keys', { preHandler: app.requireAdmin }, keyRoutes.list);
   app.post('/admin/kimi/keys', { preHandler: app.requireAdmin }, keyRoutes.create);
+  app.patch('/admin/kimi/keys/:id', { preHandler: app.requireAdmin }, keyRoutes.update);
   app.post('/admin/kimi/keys/:id/toggle', { preHandler: app.requireAdmin }, keyRoutes.toggle);
   app.delete('/admin/kimi/keys/:id', { preHandler: app.requireAdmin }, keyRoutes.remove);
 

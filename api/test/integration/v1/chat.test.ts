@@ -53,6 +53,7 @@ async function buildHarness(opts: HarnessOverrides = {}): Promise<{
     engine: 'codex',
     backendEngine: null,
     source: null,
+    fallback: null,
     ...opts.keyOverrides,
   };
 

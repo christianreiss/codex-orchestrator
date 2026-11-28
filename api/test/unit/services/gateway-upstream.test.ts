@@ -1,8 +1,16 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { LookupAddress } from 'node:dns';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Agent, request } from 'undici';
+import Fastify from 'fastify';
+import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
+import { installOwnerResponseBoundary } from '../../../src/http/plugins/owner-response.js';
+import { withOwnerRequestScope } from '../../../src/control-plane/state/runtime.js';
+import { createGatewayUpstream } from '../../../src/services/gateway-upstream/index.js';
+import { UpstreamNotSentError } from '../../../src/services/gateway-upstream/not-sent.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
+import { testKeyring } from '../../helpers/test-keyring.js';
 import {
   createGuardedConnector,
   createGuardedLookup,
@@ -446,5 +454,105 @@ describe('verifyProviderKey', () => {
     } finally {
       await guarded.close();
     }
+  });
+});
+
+describe('forward exits that sent nothing', () => {
+  const cleanups: Array<() => Promise<void> | void> = [];
+  afterEach(async () => {
+    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  });
+
+  /** One route that forwards like the dispatch does and reports what the forward threw. */
+  async function harness(answer: (res: import('node:http').ServerResponse) => void, settings: Array<[string, string]> = []) {
+    const seen: string[] = [];
+    const server = createServer((req, res) => {
+      // Forwards only; a 401 also starts a background GET /models re-verification.
+      if (req.method === 'POST') seen.push(String(req.headers.authorization));
+      answer(res);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const owner = memoryOwner({ versions: settings.map(([name, version]) => ({ name, version, updatedAt: '2026-01-01T00:00:00Z' })) });
+    cleanups.push(() => owner.close());
+    const ctx = { db: owner.db, keyring: testKeyring(), env: {} as never };
+    const upstream = createGatewayUpstream(ctx, { config: upstreamConfigFromEnv({ GATEWAY_UPSTREAM_PRIVATE_HOSTS: '127.0.0.1' } as never) });
+    cleanups.push(() => upstream.close());
+    const app = Fastify({ logger: false });
+    app.addHook('onRequest', (_req, _reply, done) => withOwnerRequestScope(done));
+    installOwnerResponseBoundary(app, owner.owner);
+    await app.register(envelopePlugin);
+    app.post('/v1/chat/completions', async (req, reply) => {
+      const exhaustible = req.headers['x-test-exhaustible'] === '1';
+      try {
+        await upstream.forward(req, reply, 'openai', new AbortController().signal, { exhaustible });
+        return reply;
+      } catch (err) {
+        // What the dispatch does on a not-sent error: answer from elsewhere.
+        if (exhaustible && err instanceof UpstreamNotSentError) return { fell_back: err.reason, status: err.status, code: err.code };
+        throw err;
+      }
+    });
+    await app.ready();
+    cleanups.push(() => app.close());
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+    const send = (exhaustible: boolean) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: { 'content-type': 'application/json', ...(exhaustible ? { 'x-test-exhaustible': '1' } : {}) },
+        payload: '{}',
+      });
+    return { upstream, seen, base, send };
+  }
+
+  const answer = (status: number) => (res: import('node:http').ServerResponse) => {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(`{"status":${status}}`);
+  };
+
+  it.each([401, 403, 429])('throws the last key\'s %i as upstream_refused only when exhaustible, after recording it', async (status) => {
+    const h = await harness(answer(status));
+    const id = (await h.upstream.keys.create({ provider: 'openai', label: 'a', key: 'sk-proj-AAAAAAAAAAAAAAAAAAAAAAAA', base_url: h.base })).id;
+    expect((await h.send(true)).json()).toEqual({ fell_back: 'upstream_refused', status: 503, code: 'upstream_refused' });
+    await vi.waitFor(async () => expect((await h.upstream.keys.get(id))?.lastErrorStatus).toBe(status));
+    // Without a fallback the same answer passes through unchanged, cooling or not.
+    const passed = await h.send(false);
+    expect(passed.statusCode).toBe(status);
+    expect(passed.payload).toBe(`{"status":${status}}`);
+    expect(h.seen).toHaveLength(2);
+    // 429 cools the key, so a fallback route does not ask it at all; 403 does not cool;
+    // 401's background re-verification (also 401 here) marks the key invalid.
+    if (status === 401) await vi.waitFor(async () => expect((await h.upstream.keys.get(id))?.verificationState).toBe('invalid'));
+    const again = (await h.send(true)).json();
+    expect(again.fell_back).toBe({ 401: 'upstream_unconfigured', 403: 'upstream_refused', 429: 'upstream_cooling' }[status]);
+    expect(h.seen).toHaveLength(status === 403 ? 3 : 2);
+  });
+
+  it('keeps status, code and body of every not-sent exit, and never marks a committed answer', async () => {
+    const none = await harness(answer(200));
+    expect((await none.send(true)).json()).toEqual({ fell_back: 'upstream_unconfigured', status: 503, code: 'upstream_unconfigured' });
+    const plain = await none.send(false);
+    expect(plain.statusCode).toBe(503);
+    expect(JSON.parse(plain.payload).error.code).toBe('upstream_unconfigured');
+
+    const off = await harness(answer(200), [['codex_engine_disabled', '1']]);
+    expect((await off.send(true)).json()).toEqual({ fell_back: 'provider_engine_disabled', status: 503, code: 'api_disabled' });
+
+    const failing = await harness(answer(500));
+    await failing.upstream.keys.create({ provider: 'openai', label: 'a', key: 'sk-proj-AAAAAAAAAAAAAAAAAAAAAAAA', base_url: failing.base });
+    const committed = await failing.send(true);
+    expect(committed.statusCode).toBe(500);
+    expect(committed.payload).toBe('{"status":500}');
+  });
+
+  it('marks a request no key could connect for as upstream_unreachable', async () => {
+    const h = await harness(answer(200));
+    const probe = createServer();
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+    const port = (probe.address() as AddressInfo).port;
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    await h.upstream.keys.create({ provider: 'openai', label: 'a', key: 'sk-proj-AAAAAAAAAAAAAAAAAAAAAAAA', base_url: `http://127.0.0.1:${port}/v1` });
+    expect((await h.send(true)).json()).toEqual({ fell_back: 'upstream_unreachable', status: 502, code: 'upstream_unreachable' });
   });
 });

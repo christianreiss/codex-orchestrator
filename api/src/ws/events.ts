@@ -108,6 +108,7 @@ export const WS_EVENT_TYPES = [
   // API keys
   'api-key.changed',
   'apikey.created',
+  'apikey.updated',
   'apikey.toggled',
   'apikey.deleted',
   // Provider API keys (gateway upstream source): any create, edit, state,

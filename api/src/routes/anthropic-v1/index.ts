@@ -81,7 +81,8 @@ import type { Engine } from '../../util/engine.js';
 
 /** The surface's model operations, in the Anthropic Models API shape. */
 interface AnthropicModels {
-  resolveRequestedModel(value: unknown): Promise<string>;
+  /** `lenient` once the request fell back from the provider API key source (see resolveGenerationModel). */
+  resolveRequestedModel(value: unknown, options?: { lenient?: boolean }): Promise<string>;
   modelsResponse(): Promise<unknown>;
   modelResponse(value: unknown): Promise<unknown>;
 }
@@ -158,7 +159,8 @@ async function mountAnthropicCompatRoutes(
   const modelsFor = (backend: GatewayBackend): AnthropicModels => {
     if (backend.engine === identity && options.models) return options.models;
     return {
-      resolveRequestedModel: (value) => resolveGenerationModel(backend, identity, value).catch(asAnthropicNotFound),
+      resolveRequestedModel: (value, resolveOptions) =>
+        resolveGenerationModel(backend, identity, value, resolveOptions).catch(asAnthropicNotFound),
       async modelsResponse() {
         const data = (await backend.models.catalog()).map(anthropicModelObject);
         return {
@@ -198,6 +200,63 @@ async function mountAnthropicCompatRoutes(
   // handler never runs; `emulated` checks the backend engine and continues.
   const dispatch = { surface: SURFACE.id, gateway, run: runGeneration, backendEnabled: deps.backendEnabled };
   const dispatchHook = makeGatewayDispatch(dispatch);
+  const lenient = (req: FastifyRequest) => ({ lenient: req.gatewayFallback != null });
+
+  /**
+   * Fallback-capable routes (everything but embeddings and the catch-alls):
+   * the dispatch arms the emulated fallback only when this readiness check
+   * passes, i.e. when the route's emulated handler and the hooks after the
+   * dispatch (`anthropic-version`, its body rules) would take this request.
+   * Otherwise the provider's answer stays the answer.
+   */
+  const fallbackDispatch = (
+    check: (req: FastifyRequest, route: Awaited<ReturnType<AnthropicRouteDeps['backend']>>) => Promise<unknown> | unknown,
+    options: { adapter: boolean; messagesRules?: boolean },
+  ) =>
+    makeGatewayDispatch(dispatch, {
+      async fallbackReady(req) {
+        try {
+          const version = headerVersion(req);
+          if (!isAnthropicApiVersion(version)) return false;
+          const payload = (req.body ?? {}) as Record<string, unknown>;
+          if (options.messagesRules) assertMessagesRequestForApiVersion(version, payload);
+          await deps.backendEnabled(req);
+          const route = await deps.backend(req);
+          if (options.adapter && !route.adapter) return false;
+          await check(req, route);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+    });
+  const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
+  const messagesHook = fallbackDispatch(async (req, { backend, models }) => {
+    const payload = body(req);
+    if (Array.isArray(payload.tools) && payload.tools.length > 0) throw new Error('tools are not emulated');
+    assertBackendRequestControls(backend.engine, { stream: payload.stream });
+    await models.resolveRequestedModel(payload.model, { lenient: true });
+  }, { adapter: true, messagesRules: true });
+  const countTokensHook = fallbackDispatch(
+    (req, { models }) => models.resolveRequestedModel(body(req).model, { lenient: true }),
+    { adapter: false, messagesRules: true },
+  );
+  const completeHook = fallbackDispatch(async (req, { backend, models }) => {
+    const payload = body(req);
+    assertBackendRequestControls(backend.engine, { stream: payload.stream });
+    await models.resolveRequestedModel(payload.model, { lenient: true });
+  }, { adapter: true });
+  const responsesHook = fallbackDispatch(async (req, { backend, models }) => {
+    const payload = body(req);
+    if (payload.stream === true) throw new Error('streaming responses are not emulated');
+    assertBackendRequestControls(backend.engine, { stream: payload.stream });
+    await models.resolveRequestedModel(payload.model, { lenient: true });
+  }, { adapter: true });
+  const modelsHook = fallbackDispatch(() => undefined, { adapter: false });
+  const modelHook = fallbackDispatch((req, { models }) => {
+    const { model_id: modelId } = req.params as { model_id?: string };
+    return models.modelResponse(modelId ?? '');
+  }, { adapter: false });
 
   // OPTIONS preflight — CORS plugin handles headers; we just need a 204.
   app.route({
@@ -217,7 +276,7 @@ async function mountAnthropicCompatRoutes(
       requestIdHook(),
       killSwitchHook(deps),
       keyResolver.preHandler,
-      dispatchHook,
+      messagesHook,
       versionHeaderHook(),
       messagesVersionRulesHook(),
     ],
@@ -240,7 +299,7 @@ async function mountAnthropicCompatRoutes(
         );
       }
       assertBackendRequestControls(backend.engine, { stream: payload.stream });
-      const model = await models.resolveRequestedModel(payload.model);
+      const model = await models.resolveRequestedModel(payload.model, lenient(req));
       const params = extractParams(payload, { requireMaxTokens: true });
 
       // Prefer top-level `system` over inline system messages. `extractParams`
@@ -277,7 +336,7 @@ async function mountAnthropicCompatRoutes(
       requestIdHook(),
       killSwitchHook(deps),
       keyResolver.preHandler,
-      dispatchHook,
+      countTokensHook,
       versionHeaderHook(),
       messagesVersionRulesHook(),
     ],
@@ -293,7 +352,7 @@ async function mountAnthropicCompatRoutes(
           param: 'messages',
         });
       }
-      await models.resolveRequestedModel(payload.model);
+      await models.resolveRequestedModel(payload.model, lenient(req));
       const system = normalizeSystemPrompt(payload.system);
       const tools = Array.isArray(payload.tools) ? payload.tools : [];
       return { input_tokens: estimateTokenCount(messages, system, tools) };
@@ -306,7 +365,7 @@ async function mountAnthropicCompatRoutes(
     requestIdHook(),
     killSwitchHook(deps),
     keyResolver.preHandler,
-    dispatchHook,
+    completeHook,
     versionHeaderHook(),
   ];
   const completionsHandler = async (req: FastifyRequest, reply: FastifyReply) => runGeneration(reply, async (signal) => {
@@ -322,7 +381,7 @@ async function mountAnthropicCompatRoutes(
       });
     }
     assertBackendRequestControls(backend.engine, { stream: payload.stream });
-    const model = await models.resolveRequestedModel(payload.model);
+    const model = await models.resolveRequestedModel(payload.model, lenient(req));
     const params = extractParams(payload);
     ensureAdapter(adapter);
     const result = await adapter.messages(
@@ -383,7 +442,7 @@ async function mountAnthropicCompatRoutes(
       requestIdHook(),
       killSwitchHook(deps),
       keyResolver.preHandler,
-      dispatchHook,
+      modelsHook,
       versionHeaderHook(),
     ],
     handler: async (req) => {
@@ -400,7 +459,7 @@ async function mountAnthropicCompatRoutes(
       requestIdHook(),
       killSwitchHook(deps),
       keyResolver.preHandler,
-      dispatchHook,
+      modelHook,
       versionHeaderHook(),
     ],
     handler: async (req) => {
@@ -419,7 +478,7 @@ async function mountAnthropicCompatRoutes(
       requestIdHook(),
       killSwitchHook(deps),
       keyResolver.preHandler,
-      dispatchHook,
+      responsesHook,
       versionHeaderHook(),
     ],
     handler: async (req, reply) => runGeneration(reply, async (signal) => {
@@ -445,7 +504,7 @@ async function mountAnthropicCompatRoutes(
           param: 'input',
         });
       }
-      const model = await models.resolveRequestedModel(payload.model);
+      const model = await models.resolveRequestedModel(payload.model, lenient(req));
       const params = extractParams(payload);
       ensureAdapter(adapter);
       const result = await adapter.messages(messages, model, params, signal);
