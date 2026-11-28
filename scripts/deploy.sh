@@ -175,7 +175,10 @@ ensure_login_secret() {
   value="$(openssl rand -hex 32)"
   [[ "${#value}" -eq 64 ]] || fail "could not generate ${key}"
   tmp="$(mktemp "${ENV_PATH}.XXXXXX")" || fail "cannot write next to ${ENV_PATH}"
-  chmod 600 "$tmp"
+  # The rewrite keeps the file's mode and owner; .env stays readable exactly
+  # as before (0600 only if the original cannot be read back).
+  chmod --reference="$ENV_PATH" "$tmp" 2>/dev/null || chmod 600 "$tmp"
+  chown --reference="$ENV_PATH" "$tmp" 2>/dev/null || true
   awk -v k="$key" -v v="$value" '
     BEGIN { done=0; re="^[ \t]*#?[ \t]*" k "=" }
     $0 ~ re { if (!done) { print k "=" v; done=1; next } }

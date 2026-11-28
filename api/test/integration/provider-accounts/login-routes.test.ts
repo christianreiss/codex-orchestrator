@@ -5,7 +5,7 @@ import { createDbFake } from '../../helpers/db-fake.js';
 import { registerCapabilityStack } from '../../helpers/capability-stack.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
-import { providerAccounts } from '../../../src/db/schema.js';
+import { authPayloads, logs, providerAccounts } from '../../../src/db/schema.js';
 
 const LOGIN_URL = 'http://auth-login.test:8080';
 const CLAUDE_URL = 'https://claude.ai/oauth/authorize?z-Q2xhdWRlRml4dHVyZU5vdEFSZWFsQ2hhbGxlbmdlMDE';
@@ -17,15 +17,15 @@ afterEach(async () => {
 });
 
 /** A sidecar that answers every attempt with a Claude prompt and never finishes. */
-function stubSidecar() {
+function stubSidecar(options: { ready?: () => Record<string, unknown> } = {}) {
   const calls: Array<{ method: string; path: string; auth: string | null }> = [];
   const started = new Set<string>();
   const view = (id: string) => ({
     attempt_id: id,
     engine: 'claude',
-    state: 'awaiting_user',
+    state: options.ready ? 'ready' : 'awaiting_user',
     version: 1,
-    sign_in: { url: CLAUDE_URL, user_code: null, needs_code: true, code_expires_at: null },
+    sign_in: options.ready ? null : { url: CLAUDE_URL, user_code: null, needs_code: true, code_expires_at: null },
     input_problem: null,
     failure: null,
     collected: false,
@@ -64,6 +64,9 @@ function stubSidecar() {
       started.delete(id);
       return json({ attempt_id: id, state: 'cancelled' });
     }
+    if (method === 'POST' && url.pathname.endsWith('/collect') && options.ready) {
+      return json({ attempt_id: id, engine: 'claude', auth: options.ready(), identity: { email: null } });
+    }
     if (method === 'GET') {
       // Hold the long-poll briefly so the background loop does not spin.
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -75,9 +78,9 @@ function stubSidecar() {
   return { calls };
 }
 
-async function build(role: string | null, options: { configured?: boolean } = {}) {
+async function build(role: string | null, options: { configured?: boolean; seedAccount?: boolean } = {}) {
   const db = createDbFake();
-  db.tables.set(providerAccounts, [
+  db.tables.set(providerAccounts, options.seedAccount === false ? [] : [
     { id: 3, engine: 'claude', label: 'ops@example.com', state: 'enabled', identityKey: null, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' },
   ]);
   const app = Fastify();
@@ -185,5 +188,63 @@ describe('admin console sign-in routes', () => {
     const start = await unconfigured.app.inject({ method: 'POST', url: '/admin/accounts/logins', payload: { mode: 'add', engine: 'claude' } });
     expect(start.statusCode).toBe(503);
     expect(start.json().code).toBe('login_service_unreachable');
+  });
+
+  it('stores a sidecar credential through the real pooled store, adding then renewing an account', async () => {
+    let refresh = 'r-console-1';
+    let ageMs = 60_000;
+    stubSidecar({
+      // Exactly what the sidecar's Claude adapter emits: the bare
+      // claudeAiOauth block plus a six-digit-fraction last_refresh.
+      ready: () => ({
+        claudeAiOauth: { accessToken: `sk-ant-oat01-${refresh}`, refreshToken: refresh, expiresAt: Date.now() + 3_600_000, scopes: ['user:inference'] },
+        last_refresh: new Date(Date.now() - ageMs).toISOString().replace(/Z$/, '123Z'),
+      }),
+    });
+    const { app, db } = await build('admin', { seedAccount: false });
+    const settle = async (id: string) => {
+      let view: { state: string; result: Record<string, unknown> | null; failure: unknown } = { state: '', result: null, failure: null };
+      for (let i = 0; i < 200; i += 1) {
+        view = (await app.inject({ method: 'GET', url: `/admin/accounts/logins/${id}` })).json();
+        if (!['starting', 'awaiting_user', 'verifying'].includes(view.state)) return view;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      return view;
+    };
+
+    const add = await app.inject({ method: 'POST', url: '/admin/accounts/logins', payload: { mode: 'add', engine: 'claude', label: 'Console' } });
+    expect(add.statusCode).toBe(201);
+    const added = await settle(add.json().attempt_id);
+    expect(added.failure, JSON.stringify(added)).toBeNull();
+    expect(added).toMatchObject({ state: 'stored', result: { account_created: true, verification_state: 'verified' } });
+    const accountId = added.result!.account_id as number;
+
+    // The renewal is stamped before the head it replaces: an explicit console
+    // login must still win and be restamped after it (web_login lineage).
+    refresh = 'r-console-2';
+    ageMs = 2 * 3_600_000;
+    const renew = await app.inject({ method: 'POST', url: '/admin/accounts/logins', payload: { mode: 'renew', account_id: accountId } });
+    expect(renew.statusCode).toBe(201);
+    const renewed = await settle(renew.json().attempt_id);
+    expect(renewed.failure, JSON.stringify(renewed)).toBeNull();
+    expect(renewed).toMatchObject({ state: 'stored', result: { account_id: accountId, account_created: false, verification_state: 'verified' } });
+
+    const head = (db.tables.get(authPayloads) as Array<{ id: number; lastRefresh: string; sourceKind?: string }>)
+      .filter((row) => row.sourceKind === 'web_login')
+      .sort((a, b) => b.id - a.id)[0]!;
+    expect(Date.parse(head.lastRefresh)).toBeGreaterThan(Date.now() - 3_600_000);
+    const rows = (db.tables.get(logs) ?? []) as Array<{ action: string; details: string | null }>;
+    const actions = rows.map((row) => row.action);
+    expect(actions).toEqual(expect.arrayContaining([
+      'provider_account.login_started',
+      'account.enrolled.web_login',
+      'account.credentials.web_login',
+      'provider_account.login_stored',
+    ]));
+    const storeRows = rows.filter((row) => row.action.endsWith('.web_login'));
+    expect(storeRows.every((row) => JSON.parse(row.details ?? '{}').source_kind === 'web_login')).toBe(true);
+    const payloadRows = (db.tables.get(authPayloads) ?? []) as Array<{ sourceKind?: string }>;
+    expect(payloadRows.filter((row) => row.sourceKind === 'web_login').length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(rows)).not.toContain('r-console');
   });
 });

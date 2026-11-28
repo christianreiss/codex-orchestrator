@@ -340,6 +340,35 @@ class SidecarTests(unittest.TestCase):
         self.assertFalse(os.path.exists(self.home(attempt_id)))
         self.assertEqual(self.client.get(f"/logins/{attempt_id}", headers=HEADERS).status_code, 404)
 
+    def test_wire_shapes_match_the_api_client(self):
+        # api/src/services/login-runner-client.ts reads exactly these keys
+        # (SidecarAttemptView, SidecarHealth, SidecarCollected); a rename here
+        # must move there too.
+        view_keys = {
+            "attempt_id", "engine", "state", "version", "sign_in", "input_problem", "failure",
+            "collected", "created_at", "user_deadline_at", "retention_deadline_at", "transcript",
+        }
+        attempt_id = "c" * 32
+        started = self.start(attempt_id=attempt_id)
+        self.assertEqual(set(started.json()), view_keys)
+        view = self.wait_for(attempt_id, "awaiting_user")
+        self.assertEqual(set(view), view_keys)
+        self.assertEqual(set(view["sign_in"]), {"url", "user_code", "needs_code", "code_expires_at"})
+        accepted = self.client.post(f"/logins/{attempt_id}/input", json={"line": "code#state"}, headers=HEADERS)
+        self.assertEqual(accepted.status_code, 202)
+        self.assertEqual(set(accepted.json()), view_keys)
+        self.wait_for(attempt_id, "ready")
+        collected = self.client.post(f"/logins/{attempt_id}/collect", headers=HEADERS).json()
+        self.assertEqual(set(collected), {"attempt_id", "engine", "auth", "identity"})
+        self.assertEqual(set(collected["identity"]), {"email"})
+        health = self.client.get("/health", headers=HEADERS).json()
+        self.assertTrue({"engines", "max_attempts", "secret_configured", "attempts"} <= set(health))
+        self.assertTrue({"available", "version"} <= set(health["engines"]["claude"]))
+        self.assertEqual(set(self.client.delete(f"/logins/{attempt_id}", headers=HEADERS).json()), {"attempt_id", "state"})
+        missing = self.client.get(f"/logins/{attempt_id}", headers=HEADERS)
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(missing.json()["detail"]["code"], "attempt_not_found")
+
     def test_claude_refused_code_ends_and_wipes(self):
         attempt_id = "b" * 32
         self.start(attempt_id=attempt_id)
