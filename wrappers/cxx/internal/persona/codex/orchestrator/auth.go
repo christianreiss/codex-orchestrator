@@ -20,8 +20,12 @@ type AuthRetrieveResponse struct {
 	QuotaSnapshot  *quotaemulation.Snapshot `json:"quota_snapshot,omitempty"`
 	QuotaUnlimited bool                     `json:"quota_unlimited,omitempty"`
 	AccountID      int64                    `json:"account_id,omitempty"`
-	AccountPool    bool                     `json:"account_pool,omitempty"`
-	QuotaAdvice    *quotaadvice.Comparison  `json:"quota_advice,omitempty"`
+	// PresentedAccountID is the account the server holds the presented local
+	// login for, when that is another account than AccountID: the scope was
+	// moved by a live switch and this credentials file was not.
+	PresentedAccountID int64                   `json:"presented_account_id,omitempty"`
+	AccountPool        bool                    `json:"account_pool,omitempty"`
+	QuotaAdvice        *quotaadvice.Comparison `json:"quota_advice,omitempty"`
 	// QuotaPool is present when the engine's pool has more than one account
 	// (shared with every persona; see internal/poolview).
 	QuotaPool *poolview.QuotaPool `json:"quota_pool,omitempty"`
@@ -59,6 +63,12 @@ type AuthRetrieveResponse struct {
 	// same one. Nil means the server made no comparison (no failed canonical, or
 	// an older server), so the timestamp heuristic remains the only evidence.
 	CandidateMatchesFailedHead *bool `json:"candidate_matches_failed_canonical,omitempty"`
+}
+
+// PresentedOtherAccount reports a server-identified login from a different
+// account than the canonical credentials in this response.
+func (r *AuthRetrieveResponse) PresentedOtherAccount() bool {
+	return r != nil && r.PresentedAccountID > 0 && r.AccountID > 0 && r.PresentedAccountID != r.AccountID
 }
 
 // AuthCandidateAccepted reports whether the server accepted the exact auth

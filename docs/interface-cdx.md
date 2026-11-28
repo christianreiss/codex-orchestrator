@@ -1775,6 +1775,21 @@ A launch reserves one verified account from this engine's pool before starting t
 Quota gating reads the selected account; with more than one account, advice and the quota warnings also weigh the rest of the pool (see *Pools on the card, `status` and `doctor`* below). The startup account label identifies the selection. A missing compatible account fails with an engine-specific error; Claude accounts do not supply Codex and ChatGPT accounts do not supply Claude. Manage pools through **Fleet → Accounts**; assignments are automatic. Since 2026-11-28 a host upload never enrolls a new identity (operator decision, Claude-style rule): a secure host gets 409 `account_enroll_required` and an insecure one 403 `account_enroll_insecure_host`, and `/sync/bootstrap` serves the launch its assigned account instead; another ChatGPT account is added with `cdx accounts add` (explicit `enroll: true`), the admin console or a seed command. The identity is the ChatGPT workspace seat, `account_id` plus `chatgpt_user_id` (accounts keyed by `account_id` alone are upgraded once, never split); a removed seat stays removed (409 `account_removed`) until enrolled again on purpose. A new login for the same identity retains its existing account, including after migration. Opaque tokens reuse the sole or assigned account. Additional opaque accounts require explicit Add account or an untargeted seed command; unassigned opaque uploads into a multiple-account pool require an account assignment.
 
 
+A launch-time account assignment never replaces a local ChatGPT login the server has not stored (2026-11-28, the
+cdx mirror of the clx guard in `interface-clx.md`). The leased head is written over `auth.json` only when
+the file is missing, logged out or not a usable login, is a generation the wrapper materialized from or
+acknowledged as verified canonical auth, holds the assigned head's own token pair, or this launch's
+exchange settled it: the server accepted it (`valid`/`updated` with `verification_state: verified`), named
+it as another account's login (`presented_account_id`), or refused it for good
+(`candidate_rejected_definitive`, `candidate_credential_rejected`, `candidate_matches_failed_canonical:
+true`, a store answering 422, 400 `validation_failed` or 409 `account_removed`, or
+`runner_updated_auth_invalid`, which already refuses that local pair as possibly spent). Otherwise
+(`upload_required` or `missing` whose upload failed, an unverified head answered `outdated`, any other 503
+or conflict, a network error) the launch releases the lease and fails with `assign provider account:
+upload pending: …`; `auth.json` is left untouched and Codex is not started. The next launch or `cdx sync`
+retries the upload, and `cdx login` replaces the login. This holds whether the lease names another
+account or the bound one: an older head must not replace a newer native rotation.
+
 ### Account pool commands (cdx, cgx, ckx; 2026-11-28)
 
 `cdx`, `cgx` and `ckx` share the `clx accounts` grammar and table (`internal/accountscli`):

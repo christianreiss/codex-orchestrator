@@ -1305,3 +1305,36 @@ func unsupportedDirectorySync(err error) bool {
 func WriteAssignedAccountIfCurrent(payload json.RawMessage, expected AuthGeneration, switching bool) (AuthWriteResult, error) {
 	return writeAuthPayloadContext(context.Background(), payload, &expected, switching)
 }
+
+// HoldsUnconfirmedLoginOtherThan reports that the generation expected is a
+// usable native login no verified server response produced or acknowledged
+// (a native rotation or login since the last canonical write or accepted
+// upload), and that it is not the credential pair in assigned. Writing
+// assigned over it destroys the only local copy of that login; only a caller
+// whose own exchange shows the server holds or refused it may do so.
+func HoldsUnconfirmedLoginOtherThan(expected AuthGeneration, assigned json.RawMessage) (bool, error) {
+	if !expected.Exists {
+		return false, nil
+	}
+	path, err := AuthPath()
+	if err != nil {
+		return false, err
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if generationOf(raw) != expected || !isValidAuthRaw(raw) {
+		// Another file than the snapshot (the CAS refuses the write anyway),
+		// or nothing usable to lose.
+		return false, nil
+	}
+	known, err := canonicalGenerationKnownAt(path, expected)
+	if err != nil || known {
+		return false, err
+	}
+	return !SameAuthCredentials(raw, assigned), nil
+}
