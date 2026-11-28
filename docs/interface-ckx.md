@@ -194,7 +194,7 @@ Process environment for every managed start: `KIMI_CODE_HOME=<private home>`,
 `cdn.kimi.com`), verify sha256, install to `~/.cxx/engines/kimi/<version>/kimi`,
 probe `kimi --version`, prune with `enginestore`. Latest pointer:
 `https://code.kimi.com/kimi-code/latest` (plain text); it returned `2.7.2` on
-2026-11-20. Unlocked hosts (`client_version_kimi=latest`) resolve the target
+2026-11-20 and `2.8.1` on 2026-11-28. Unlocked hosts (`client_version_kimi=latest`) resolve the target
 through that pointer (`client-versions.ts`), so they install the current stable
 release on the next `ckx update`. The `2.5.3` constants (`PinnedVersion` in the
 wrapper, `KIMI_MIN_CLIENT_VERSION` in `kimi-auth.ts`) are only the first-launch
@@ -248,11 +248,14 @@ Ordinary native `upgrade`/`update` remains owned by `ckx update`. Kimi Code 2.5.
 and 2.7.2 report bare `setup` and `install` as unknown commands. The wrapper
 passes those words through, including when they are values for `--prompt`.
 
-The checked-in help snapshot records actual 2.7.2 output (binary SHA-256
-`7f82148d26467874400d19ee8d23ead13cece9cd0c17648a5622cae480a5a596`, verified
-against the CDN manifest 2026-11-20) plus separately labeled hidden option and
-command evidence (`hidden_source_options`, `hidden_source_commands`) from tag
-`56145f849caa305d42acd09b67fb65d11146f887`.
+The checked-in help snapshot records actual 2.8.1 output (binary SHA-256
+`88a9a7788fa4a6d6959b253de118446ec55ce9f106093a318a61bd369d242ad4`, source
+commit `62402f173c5a838a1c1f8fa263b637a22486fa39`; refreshed 2026-11-28 from
+2.7.2, whose help text was byte-identical) plus separately labeled hidden option
+and command evidence (`hidden_source_options`, `hidden_source_commands`).
+The hidden `--socket`/`--managed-by` options of `web`/`server`/`rc` are
+deliberately not tabled: those commands are refused by name before any option
+is read.
 `NATIVE_KIMI_ORACLE` enables a safe live-help comparison in the Go suite; neither
 the snapshot nor that probe proves a live account's model entitlement.
 
@@ -576,6 +579,56 @@ kept) now executes the 2.7.2 `packages/core/src/llm/thinking.ts` and
 nested `LlmModelSpec` shape; the semantics for rendered metadata (always-thinking
 K3.1 Pro, image-but-not-video `k3-256k`, Highspeed without adjustable efforts)
 are unchanged.
+
+### Reviewed baseline moved to 2.8.1 (2026-11-28)
+
+Stable 2.8.1 (tag commit `62402f173c5a838a1c1f8fa263b637a22486fa39`; 2.8.0
+`46d9085f37c1b145ccfc82a24387e26aa940e94f`, 2.7.3
+`a8f643ad2e7f197d6ec4409b7cdad8a544afad86`) is what `/latest` serves, so
+unlocked hosts already receive it. Against 2.7.2: no configuration key or
+provider type was added, removed or renamed (the node-sdk `config/schema.ts`
+change is a refactor; `config-manifest.toml` is unchanged); `kimi doctor config`
+gives identical verdicts for a fleet-shaped config (`[hosts]` and
+`[secondary_model].force` are rejected exactly as before); `--help` of 34
+command paths is byte-identical; `apps/kimi-code/src/cli/*` and login/OAuth are
+unchanged. The snapshot gained the `import-sessions` and `install-desktop` help
+bodies (both already in the command table). The experimental flags
+`KIMI_CODE_EXPERIMENTAL_SUBAGENT_FORK` and `KIMI_CODE_EXPERIMENTAL_TOOL_SELECT`
+were removed upstream; the repository never referenced them. No gate, migration
+or behaviour change.
+
+Print-mode `Stop` evidence. `TestKimiNativeHooksCanary` (loopback provider,
+temporary home, `CXX_KIMI_CANARY_BIN`) passes on 2.5.3, 2.6.3, 2.7.2 and 2.8.1:
+it requires the provider to receive the `UserPromptSubmit` marker and a later
+request carrying the blocking `Stop` hook's stderr marker (exit 2). So `-p`
+mode can run the Stop continuation turn on 2.7.2 and 2.8.1. It is not
+deterministic, which reconciles with the 2.7.2 repeat-run note above: repeated
+2026-11-28 runs of the single test passed 20/20 and 8/20 on 2.8.1 and 6/20 and
+13/20 on 2.7.2 (one 12-run batch on 2.8.1 contained a failure), the failures
+being runs where the process exited before consuming the Stop notification. A
+print-mode Stop callback therefore still provides no delivery guarantee.
+
+Exit code 4 (session held by another process) is documented for print mode and
+needs no special handling: the receiver resumes with `-p … -S <id>` (agentbus
+`worker.go`, reboot `-S`) and treats any non-zero exit as a failed run; it does
+not attach `-S`/`-c` to a session an interactive process may hold, but this was
+not tested against a live concurrent session.
+
+Open points (unchanged, no code change):
+
+- Managed OAuth catalog refresh (`packages/oauth/src/model-alias-merge.ts`)
+  replaces remote-owned model fields (`maxContextSize`, `capabilities`,
+  `displayName`, `supportEfforts`, `defaultEffort`); only `[models.X.overrides]`
+  survives. The fleet renders those at the top level of the model table
+  (`kimiSettingsDocument` in `client-config.ts`), so a refresh can replace them
+  until the next sync. Same on 2.7.2; not verified empirically (needs OAuth).
+- Operator decisions still open: default efforts (provider default `high` for
+  K3.x and `max` for `kimi-for-coding` versus the fleet's inverse). New
+  evidence: the fleet always writes `[thinking].effort` from the registry
+  default, and a mock-provider run on 2.7.2 and 2.8.1 showed
+  `[thinking] effort = "max"` wins over the model's `default_effort`, so the
+  registry default is what reaches the provider. `kimi-for-coding` context is
+  1,048,576 in the provider table versus 262,144 in the fleet registry.
 
 ### Native hook acceptance (2026-11-21)
 

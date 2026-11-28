@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Generated from the checked-in Kimi Code 2.7.2 help snapshot and versioned commands.ts. Scope matters:
+// Generated from the checked-in Kimi Code 2.8.1 help snapshot and versioned commands.ts. Scope matters:
 // -y is --yolo at the root and --yes under export/fork/update; --host is
 // optional for web/server/remote but required for vis. `server` and
 // `install-app` are hidden commands (absent from root help) in 2.7.x.
