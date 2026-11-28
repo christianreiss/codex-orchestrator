@@ -1116,7 +1116,10 @@ does not block launch. Presence reports a session, not proof of file edits.
 Peer discovery (`agent_list`, wrapper 0.9.39) excludes the caller and supports
 `name`, `limit` and `offset`. Follow `next_offset` when `truncated` is true;
 `total` counts filtered peers. Name matching covers launch names, aliases and
-canonical addresses, including peers beyond the first 50 results. Messaging
+canonical addresses, including peers beyond the first 50 results. `fqdn` (one
+host name or up to 50; case-insensitive, trailing dot ignored; `cxx agent list
+--fqdn`) limits discovery to agents on those hosts before paging, for every
+engine. Messaging
 idempotency keys are UUIDs; permanent rejection errors require corrected input,
 while uncertain sends retain the same-UUID retry advice. Managed Grok reception
 uses the private leader even when an old project MCP definition omits `--auto`;

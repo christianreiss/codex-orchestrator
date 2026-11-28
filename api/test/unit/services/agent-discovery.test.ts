@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageAgentAddresses } from '../../../src/services/agent-messaging/discovery.js';
+import { normalizeFqdnFilter, pageAgentAddresses } from '../../../src/services/agent-messaging/discovery.js';
 
 const peers = Array.from({ length: 53 }, (_, i) => ({
   address: {
@@ -43,4 +43,21 @@ describe('agent discovery pages', () => {
   ])('rejects invalid bounds %j', (filters) => {
     expect(() => pageAgentAddresses(peers, filters)).toThrow();
   });
+});
+
+describe('agent discovery fqdn filter', () => {
+  it('matches case-insensitively, ignores trailing dots and dedupes', () => {
+    expect(normalizeFqdnFilter(undefined)).toBeUndefined();
+    expect([...normalizeFqdnFilter([' Web01.Example.ORG. ', 'web01.example.org', 'db01.example.org..'])!]).toEqual([
+      'web01.example.org',
+      'db01.example.org',
+    ]);
+    expect(normalizeFqdnFilter(Array.from({ length: 60 }, (_, i) => `H${i % 50}.example`))!.size).toBe(50);
+  });
+  it.each([[[]], [['.']], [['  ']], [Array.from({ length: 51 }, (_, i) => `h${i}.example`)]])(
+    'refuses %j instead of widening to the whole fleet',
+    (values) => {
+      expect(() => normalizeFqdnFilter(values)).toThrow(/fqdn must name 1 to 50/);
+    },
+  );
 });

@@ -2278,7 +2278,14 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   or null), canonical `cwd` when known, and `match_reason`
   (`fleet|same_directory|same_checkout|same_clone|same_repository`). No conversation content is returned.
   `name` (1–96 characters) matches a literal, case-insensitive substring of launch
-  name, alias or canonical address before paging. Each address carries a
+  name, alias or canonical address before paging. `fqdn` is one host name or an
+  array of 1–50 (each 1–254 characters) and keeps only addresses on those hosts;
+  both the argument and the stored host fqdn are compared lowercased with trailing
+  dots removed. An empty array, or a value that normalizes to nothing (`"."`), is
+  `422`, never the whole fleet; an unknown fqdn is an empty page with `total: 0`.
+  Like `host_id` it narrows the eligible population, so `coverage` then describes
+  only the named hosts: a `scope:"checkout"` listing filtered to another host is
+  always empty and never proves a checkout free. Each address carries a
   derived `presence` (`listening` | `online` | `resumable` | `offline` |
   `disabled`), computed from the bound session's heartbeat against
   `AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS`, not from the stored `readiness`
