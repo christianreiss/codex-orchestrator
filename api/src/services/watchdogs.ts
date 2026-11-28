@@ -676,7 +676,10 @@ export class WatchdogsService {
       const current = await this.forSession(sessionId);
       const message = !current ? state.table('agentBusMessages').by('deliverySessionId', sessionId).filter(row => row.targetAddressId === session.agentBusAddressId).sort((a,b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined;
       const scheduled = message ? state.table('agentScheduleRuns').by('messageId', message.id).find(row => row.persistent && ['queued','leased','accepted','recovering','capacity_wait'].includes(row.status)) : undefined;
-      if (!current && !scheduled && quota.enabled && session.invocationKind !== 'peer_delivery') await this.enable({ target: `agent:${session.agentBusAddressId}`, task_key: `quota:${session.upstreamSessionId}`, continuation: 'The previous turn was interrupted by a provider quota limit. Continue only its unfinished authorized task, preserving the existing native subagents. Check quota_get before heavy work. If the task is finished or canceled, report that and call watchdog_finish; do not invent new work.', duration_seconds: 604800, progress_timeout_seconds: 600 }, `quota:${sessionId}`, sessionId);
+      // The reset recovery requests termination and only a resident daemon
+      // starts the session again; elsewhere arming it would end the session
+      // for good, whichever proof (refusal or fresh full reading) came in.
+      if (!current && !scheduled && quota.enabled && resident && session.invocationKind !== 'peer_delivery') await this.enable({ target: `agent:${session.agentBusAddressId}`, task_key: `quota:${session.upstreamSessionId}`, continuation: 'The previous turn was interrupted by a provider quota limit. Continue only its unfinished authorized task, preserving the existing native subagents. Check quota_get before heavy work. If the task is finished or canceled, report that and call watchdog_finish; do not invent new work.', duration_seconds: 604800, progress_timeout_seconds: 600 }, `quota:${sessionId}`, sessionId);
     }
     const now = new Date().toISOString(), progress = new Date(Math.min(Date.parse(v.last_progress_at), Date.parse(now))).toISOString();
     const current = owner.state.snapshot().table('agentWatchdogs').by('targetAddressId', session.agentBusAddressId!).find(row => row.nativeSessionId === session.upstreamSessionId && WATCHDOG_LIVE.includes(row.status));

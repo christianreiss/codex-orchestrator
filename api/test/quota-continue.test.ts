@@ -477,6 +477,22 @@ describe('a recovery that cannot continue at once follows the pool', () => {
     expect(watchdogs(away)).toHaveLength(0);
   });
 
+  it('arms no terminating recovery on a fresh full reading where no resident daemon resumes the session', async () => {
+    // The reset recovery requests termination; only a resident daemon starts
+    // the session again. A fresh 100 % reading is no exception to that.
+    const away = pool({ a: { short: 100, shortReset: at(4 * HOUR), weekly: 40 }, b: full, noDaemon: true }), c = await idleOnA(away);
+    await new WatchdogsService(away.db, away.keyring).activity(c.id, away.token, quotaFailure(away));
+    expect(watchdogs(away).filter((w) => w.taskKey.startsWith('quota:'))).toHaveLength(0);
+    // Without the refusal flag (an older wrapper) the same.
+    const older = pool({ a: { short: 100, shortReset: at(4 * HOUR), weekly: 40 }, b: full, noDaemon: true }), d = await idleOnA(older);
+    await new WatchdogsService(older.db, older.keyring).activity(d.id, older.token, { last_progress_at: older.now, failure: 'capacity' });
+    expect(watchdogs(older)).toHaveLength(0);
+    // With the daemon the recovery is armed, as before.
+    const home = pool({ a: { short: 100, shortReset: at(4 * HOUR), weekly: 40 }, b: full }), e = await idleOnA(home);
+    await new WatchdogsService(home.db, home.keyring).activity(e.id, home.token, quotaFailure(home));
+    expect(watchdogs(home).filter((w) => w.taskKey === `quota:${e.native}`)).toHaveLength(1);
+  });
+
   it("does not park an agent's own watchdog on the reset of the failed account while the pool decides", async () => {
     const reset = new Date(Math.floor(Date.now() / 1000) * 1000 + 3 * HOUR).toISOString();
     const own = { task_key: 'my-task', continuation: 'Continue my task.', duration_seconds: 3600, progress_timeout_seconds: 600 };
