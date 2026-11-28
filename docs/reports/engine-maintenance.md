@@ -38,6 +38,7 @@ Baseline checks at `0b40c83af`, before any change:
 | Check | Result |
 | --- | --- |
 | API `npx tsc --noEmit` | passed |
+| API `npm run lint` (final tree) | 0 errors, 227 warnings; the only warning in a task-changed file (`openai-keys.test.ts:44`, unused `Op`) predates this run |
 | API units `npx vitest run` (`TEST_USE_DB` unset) | 611 files passed, 1 failed, 156 skipped; 9,455 tests passed, 1 failed, 1,402 skipped. The failure is pre-existing: `engine-parity.test.ts` "accounts for every residual parity-gate path with a reviewed exemption", because `gateway-route.test.ts` and `wrappers/cxx/internal/grok/native_winpkg_test.go` are untriaged |
 | Frontend `npm run check` | svelte-check 0 errors, 1 existing warning (`CommunicatorApiSection` a11y); 1,107 tests passed; slop-grep clean |
 | Go `go build ./...`, `go vet ./...`, `go test ./...` | passed; 84 packages ok |
@@ -360,8 +361,11 @@ level, so a refresh can replace them until the next sync. This is unchanged sinc
 
 ## Verification (integrated tree)
 
-Checks ran on the integration branch after all issue merges (`946fb0f67`, plus
-the docs/e2e follow-ups up to `8fe9380ed` where noted).
+Checks ran on the integration branch after all issue merges (`946fb0f67`). The
+later commits (Kimi docs fix, e2e/fixture fix, CHANGELOG, this report and the
+`public/admin` build) change no file under `api/src`, `api/test`, `frontend/src`,
+`wrappers`, `runner` or `scripts`; the API lint, the full API suite and the
+frontend check were repeated on the final tree with identical results.
 
 | Check | Result |
 | --- | --- |
@@ -374,14 +378,20 @@ the docs/e2e follow-ups up to `8fe9380ed` where noted).
 | Go `go test -count=1 ./...` with `NATIVE_{CODEX,CLAUDE,GROK,KIMI}_ORACLE` set to 0.172.0 / 2.1.332 / 1.0.92 / 2.8.1 | all packages ok. A first run with a long `TMPDIR` failed five packages with `bind: invalid argument` (Unix socket path length, environment only); those five passed on rerun with the default `TMPDIR`. All native help oracles passed |
 | Frontend `npm run check` | 0 errors, 1 pre-existing warning (`CommunicatorApiSection` a11y), 1,107 tests passed, slop-grep clean |
 | Frontend `npm run build` | passed; `public/admin` rebuilt in this branch |
-| Playwright (`admin-native-settings`, `admin-model-tiers`, `admin-codex-terra`, `admin-console`, `admin-settings-refresh`) | at `946fb0f67`: 111 passed, 2 failed (`admin-codex-terra` still asserted the removed GPT-5.6 Terra radio; task-caused). Fixed in `af82d8b31`: 113 passed |
+| Playwright (`admin-native-settings`, `admin-model-tiers`, `admin-codex-terra`, `admin-console`, `admin-settings-refresh`) | at `946fb0f67`: 111 passed, 2 failed (`admin-codex-terra` still asserted the removed GPT-5.6 Terra radio; task-caused). Fixed in `af82d8b31`: 113 passed, run by the implementer in its worktree at `af82d8b31` (integration tree plus that commit; the integration tree was not rerun after the merge) |
 | Runner `ruff check .` / `pytest -q` (clean venv) | clean / 285 passed, 2 skipped |
 | Runner image `podman build` + in-image version probes | passed (see Runner pins) |
 | MySQL tier (disposable 8.4.13; `admin-settings`, `admin-engines`, `engines`, `db-migrations`, `gateway-upstream`, `v1`, `anthropic-v1`, `wrapper-v2`, `host-api`, Codex/Claude/Kimi/Grok migration tests) | 81 files, 570 of 587 tests passed as the unprivileged `codex` user; all 17 failures were environment: `CREATE DATABASE` denied and `SUPER`/binlog for triggers. Rerun of those 8 files as root: 18 of 21 passed, 3 timeouts (`baseline-recovery` ×2, `kimi-engine`). With `--testTimeout`/`--hookTimeout` raised: `kimi-engine` and 9 of 10 `baseline-recovery` tests passed. The remaining one, "recovers the distributed baseline then applies every shipped migration", has a hard-coded 120 s timeout and took 151 s; it also times out at base `0b40c83af` (130 s, same container), so it is pre-existing and environment-bound (slow container I/O), not caused by this run |
 | Migration 0157 | applied once ("1 applied; 139 already up to date"), second run "nothing to do: 140 migration(s) already applied", data unchanged; `codex-172-retired-grpc-migration` and `codex-166` DB tests pass |
 
 Not run: the full Playwright suite and the cross-browser config (only the
-affected specs), and any real-auth managed launch.
+affected specs), the Agents preview "Model Class Check" in a browser (the
+registry tiers are unchanged and `managed-agents-features.test.ts` passes), and
+any real-auth managed launch. **Runner login fixtures:** §4 requires re-recording
+`runner/fixtures/login/` with each new pin and keeping
+`runner/test_login_adapters.py` green. Neither exists on `origin/main` or this
+branch yet; they belong to the parallel web-login workstream, which must record
+them against Codex 0.172.0, Claude Code 2.1.332 and Kimi Code 2.8.1.
 
 ## Limits and open points
 
@@ -436,7 +446,11 @@ affected specs), and any real-auth managed launch.
   `VERSION` was deliberately not bumped (0.9.218); the coordinating session
   assigns it.
 - **Runner pins changed:** yes, Codex 0.172.0, Claude Code 2.1.332, Kimi 2.8.1;
-  Grok unchanged. CLI login grammar: unchanged in this branch.
+  Grok unchanged. No repo code parses login output and this branch changes no
+  login grammar, but the Claude pin brings two upstream transcript changes: the
+  2.1.331 shorter Console sign-in link and 2.1.332 `auth login` exiting 1 with a
+  reason when a claude.ai login cannot be saved. The login fixtures for all three
+  new pins still have to be recorded by the web-login workstream.
 - **Migration:** `0157_codex_172_retired_grpc.sql` (0154–0156 left free).
 - **Tiering unchanged** for all four engines.
 - Likely conflict hotspots with parallel workstreams: `native-config-support.ts`,
