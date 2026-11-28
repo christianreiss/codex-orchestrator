@@ -349,6 +349,23 @@ describe('ProviderLoginService', () => {
     await expect(service.submitCode(started.attempt_id, 'x'.repeat(4097), ME)).rejects.toMatchObject({ code: 'validation_failed' });
   });
 
+  it('publishes a sidecar change that keeps the state, such as a refused code shape', async () => {
+    const { sidecar, service } = setup();
+    const started = await service.start({ mode: 'renew', accountId: 3 }, ME);
+    sidecar.prompt(started.attempt_id);
+    await until(() => service.view(started.attempt_id, ME), (v) => v.state === 'awaiting_user');
+    const events: Array<{ attempt_id: string; state: string }> = [];
+    const unsubscribe = wsPublisher.subscribe((event) => {
+      if (event.type === 'accounts.login.updated') events.push(event.payload as { attempt_id: string; state: string });
+    });
+    // Still awaiting_user: only the sidecar version moves.
+    sidecar.set(started.attempt_id, { state: 'awaiting_user', input_problem: "That doesn't look like the full code." });
+    await until(() => events.length, (n) => n > 0, 'a published update');
+    unsubscribe();
+    expect(events[0]).toEqual({ attempt_id: started.attempt_id, account_id: 3, state: 'awaiting_user' });
+    expect(service.view(started.attempt_id, ME).input_error).toEqual({ code: 'code_rejected', message: "That doesn't look like the full code." });
+  });
+
   it('fails closed with the sanitized transcript when the sidecar does not recognise the prompt', async () => {
     const { sidecar, service } = setup();
     const started = await service.start({ mode: 'add', engine: 'codex' }, ME);

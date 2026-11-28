@@ -386,6 +386,9 @@ export class ProviderLoginService {
       }
       if (TERMINAL.has(attempt.state)) return;
       const before = attempt.state;
+      // Read before `apply`, which adopts the sidecar's version: a change inside one
+      // state (a refused code shape, the sign-in link arriving) must reach the console too.
+      const beforeVersion = attempt.sidecarVersion;
       this.apply(attempt, next);
       if (next.state === 'ready' && !attempt.storing) {
         await this.storeFromSidecar(attempt, actorOf(attempt));
@@ -401,7 +404,7 @@ export class ProviderLoginService {
         await this.audit('provider_account.login_expired', attempt, actorOf(attempt));
         return;
       }
-      if (before !== attempt.state || next.version !== attempt.sidecarVersion) this.publish(attempt);
+      if (before !== attempt.state || attempt.sidecarVersion !== beforeVersion) this.publish(attempt);
     }
   }
 

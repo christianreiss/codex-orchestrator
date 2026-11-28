@@ -3016,12 +3016,13 @@ does not know. A sidecar restart wipes every attempt home at startup; the API
 turns the lost attempt into `interrupted`. Finished attempts stay readable for
 30 minutes.
 
-Live updates: every state change publishes `accounts.login.updated` with
-exactly `{attempt_id, account_id, state}` (never a URL or code); the console
-invalidates `["accounts", "logins"]`. A stored login also publishes
-`accounts.updated` and `auth.canonical` as any store does. The dialog polls
-`GET …/:id` every 2 s while open; closing it does not stop the attempt (the API
-drives it in the background).
+Live updates: every attempt change publishes `accounts.login.updated` with
+exactly `{attempt_id, account_id, state}` (never a URL or code), including a
+change that keeps the state (the sign-in link arriving, a refused code shape
+under `input_error`); the console invalidates `["accounts", "logins"]` and
+re-reads `GET …/:id`, and does not poll. A stored login also publishes
+`accounts.updated` and `auth.canonical` as any store does. Closing the dialog
+does not stop the attempt (the API drives it in the background).
 
 Audit (`logs`, details `{attempt_id, mode, engine, account_id, actor, actor_id}`):
 `provider_account.login_started`, `provider_account.login_stored`

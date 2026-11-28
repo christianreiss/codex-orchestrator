@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { installOwnerUpdates } from "./owner-stream";
 
 // Console provider sign-in (docs/interface-api.md, "Console provider sign-in") against a mocked API.
 const SHOTS = process.env.LOGIN_SHOTS_DIR;
@@ -37,8 +38,6 @@ interface Mock {
   current: Attempt | null;
   onStart?: (body: Record<string, unknown>) => Attempt;
   onCode?: (code: string) => Attempt;
-  /** Applied to the caller's attempt on each GET (the server moving on). */
-  onGet?: (current: Attempt) => Attempt;
   writes: string[];
 }
 
@@ -78,12 +77,18 @@ async function fixtures(page: Page, mock: Mock) {
         return ok({ ...foreign, state: "cancelled" });
       }
       if (!mock.current) return route.fulfill({ status: 404, json: { status: "error", message: "Sign-in attempt not found", code: "login_not_found" } });
-      if (method === "GET") { if (mock.onGet) mock.current = mock.onGet(mock.current); return ok(mock.current); }
+      if (method === "GET") return ok(mock.current);
       if (method === "POST" && path.endsWith("/code")) { mock.current = mock.onCode!(request.postDataJSON().code); return ok(mock.current); }
       if (method === "DELETE") { mock.current = { ...mock.current, state: "cancelled", sign_in: null }; return ok(mock.current); }
     }
     return ok({});
   });
+}
+
+/** The server moving on: the attempt changes and the live event says so (it carries no link or code). */
+async function advance(mock: Mock, emit: (type: string, payload?: unknown) => Promise<void>, next: Attempt) {
+  mock.current = next;
+  await emit("accounts.login.updated", { attempt_id: next.attempt_id, account_id: next.account_id, state: next.state });
 }
 
 const rowOf = (page: Page, name: string | RegExp) => page.getByRole("row", { name }).and(page.locator(":not([data-testid=account-group])"));
@@ -108,6 +113,7 @@ for (const view of [{ theme: "light", width: 1440 }, { theme: "dark", width: 320
       onCode: (code) => { expect(code).toBe("fixture-code#state"); return attempt({ state: "verifying" }); },
     };
     await fixtures(page, mock);
+    const emit = await installOwnerUpdates(page);
     await page.goto("/admin/accounts");
     const row = rowOf(page, /ops@example\.test/);
     await expect(row).toContainText("Login needs renewal · Sign in again to renew it.");
@@ -136,9 +142,9 @@ for (const view of [{ theme: "light", width: 1440 }, { theme: "dark", width: 320
     await expect(dialog.getByRole("heading", { name: "2. Paste the sign-in code" })).toBeVisible();
 
     await dialog.getByRole("textbox", { name: "Sign-in code" }).fill("fixture-code#state");
-    mock.onGet = () => attempt({ state: "stored", result: { account_id: 1, account_label: "ops@example.test", account_created: false, canonical_generation: 4, verification_state: "verified" } });
     await dialog.getByRole("button", { name: "Complete sign-in" }).click();
     await expect(dialog.getByRole("status").filter({ hasText: "Verifying with Claude…" })).toBeVisible();
+    await advance(mock, emit, attempt({ state: "stored", result: { account_id: 1, account_label: "ops@example.test", account_created: false, canonical_generation: 4, verification_state: "verified" } }));
     await expect(dialog.getByRole("alert").filter({ hasText: "Claude credentials verified" })).toContainText("Signed in again as ops@example.test.");
     await shot(page, `login-claude-stored-${view.theme}-${view.width}`);
     await dialog.getByRole("button", { name: "Done" }).click();
@@ -151,7 +157,6 @@ for (const view of [{ theme: "light", width: 1440 }, { theme: "dark", width: 320
     await page.setViewportSize({ width: view.width, height: 900 });
     await page.emulateMedia({ colorScheme: view.theme });
     await page.addInitScript((value) => localStorage.setItem("codex.theme", value), view.theme);
-    let reads = 0;
     const mock: Mock = {
       accounts: [account(2, "codex", "Team", {})],
       current: null,
@@ -160,10 +165,9 @@ for (const view of [{ theme: "light", width: 1440 }, { theme: "dark", width: 320
         expect(body).toEqual({ mode: "add", engine: "codex", label: "Night shift" });
         return attempt({ mode: "add", engine: "codex", account_id: null, account_label: null, state: "awaiting_user", sign_in: { url: CODEX_URL, user_code: "ABCD-EF123", needs_code: false, code_expires_at: new Date(Date.now() + 15 * 60_000).toISOString(), login_hint: null } });
       },
-      // Approval in the browser: the server moves on after a few reads.
-      onGet: (current) => (++reads < 3 ? current : attempt({ mode: "add", engine: "codex", account_id: 2, account_label: "Team", state: "stored", result: { account_id: 2, account_label: "Team", account_created: false, canonical_generation: 9, verification_state: "verified" } })),
     };
     await fixtures(page, mock);
+    const emit = await installOwnerUpdates(page);
     await page.goto("/admin/accounts");
     await page.getByRole("button", { name: "Add account", exact: true }).click();
     const dialog = page.getByRole("dialog");
@@ -178,7 +182,9 @@ for (const view of [{ theme: "light", width: 1440 }, { theme: "dark", width: 320
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await axe(page);
     await shot(page, `login-codex-device-${view.theme}-${view.width}`);
-    await expect(dialog.getByRole("alert").filter({ hasText: "Codex credentials verified" })).toContainText("This login belongs to Team already in the pool, so that existing account was refreshed", { timeout: 15_000 });
+    // Approval in the browser: the server stores the login and says so.
+    await advance(mock, emit, attempt({ mode: "add", engine: "codex", account_id: 2, account_label: "Team", state: "stored", result: { account_id: 2, account_label: "Team", account_created: false, canonical_generation: 9, verification_state: "verified" } }));
+    await expect(dialog.getByRole("alert").filter({ hasText: "Codex credentials verified" })).toContainText("This login belongs to Team already in the pool, so that existing account was refreshed");
   });
 }
 
@@ -235,13 +241,14 @@ test("a login of another account is refused as the wrong account", async ({ page
 test("an expired sign-in says nothing changed and offers a new one", async ({ page }) => {
   const mock: Mock = { accounts: [account(1, "claude", "ops@example.test", { email: "ops@example.test" })], current: null, writes: [], onStart: () => claudeAwaiting() };
   await fixtures(page, mock);
+  const emit = await installOwnerUpdates(page);
   await page.goto("/admin/accounts?login=1");
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Sign in to Claude" }).click();
   await expect(dialog.getByRole("heading", { name: "2. Paste the sign-in code" })).toBeVisible();
-  mock.onGet = () => attempt({ state: "expired" });
+  await advance(mock, emit, attempt({ state: "expired" }));
   const alert = dialog.getByRole("alert").filter({ hasText: "The sign-in expired" });
-  await expect(alert).toContainText("Nothing was changed.", { timeout: 10_000 });
+  await expect(alert).toContainText("Nothing was changed.");
   await expect(dialog.getByRole("button", { name: "Start a new sign-in" })).toBeVisible();
 });
 
@@ -270,6 +277,7 @@ test("?login=new opens Add account on Sign in here", async ({ page }) => {
   const mock: Mock = { accounts: [account(2, "codex", "Team")], current: null, writes: [] };
   await fixtures(page, mock);
   await page.goto("/admin/accounts?login=new");
+  await expect(page.getByRole("heading", { name: "Accounts", level: 1 })).toBeVisible();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Add account" })).toBeVisible();
   await expect(dialog.getByRole("tab", { name: "Sign in here" })).toHaveAttribute("aria-selected", "true");
@@ -281,6 +289,8 @@ test("the command palette offers the renewal of a login that needs it, and a new
   const mock: Mock = { accounts: [account(1, "claude", "ops@example.test", { email: "ops@example.test", refresh_state: "login_required" }), account(2, "codex", "Team")], current: null, writes: [] };
   await fixtures(page, mock);
   await page.goto("/admin/dashboard");
+  // The shortcut is bound once the session is known.
+  await page.getByRole("button", { name: "Account menu for Operator" }).waitFor();
   await page.keyboard.press("ControlOrMeta+k");
   // With no query only the login that needs renewal is offered.
   await expect(page.getByRole("option", { name: /Renew login: ops@example\.test/ })).toBeVisible();

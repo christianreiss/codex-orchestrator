@@ -13,8 +13,6 @@ export const TERMINAL_LOGIN_STATES: ReadonlySet<LoginState> = new Set(["stored",
 
 export const isTerminalLogin = (state: LoginState): boolean => TERMINAL_LOGIN_STATES.has(state);
 
-/** The dialog polls an attempt this often while it is open and not final. */
-export const LOGIN_POLL_MS = 2_000;
 
 /** Who the operator signs in with: the provider's own account, not the engine. */
 export function providerName(engine: AuthEngine, engineName: string): string {

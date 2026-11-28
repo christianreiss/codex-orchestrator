@@ -7,8 +7,8 @@
    * - Nothing starts on mount or tab select: the wizard mounts one panel per engine and the
    *   server allows four open sign-ins. An open attempt of this operator for the same account
    *   (or the same engine's "add") is resumed instead, so closing the dialog loses nothing.
-   * - While the dialog is open and the attempt is not final it is read every 2 s; the WS event
-   *   `accounts.login.updated` carries no link or code, only that something changed.
+   * - Live state comes from the WS event `accounts.login.updated`, which the server publishes on
+   *   every attempt change; it carries no link or code, so it only invalidates the attempt query.
    * - Success is the server's `stored` (a verified store), never an accepted code (ACC-5).
    */
   import { untrack } from "svelte";
@@ -31,7 +31,7 @@
   import { missingCapabilityReason } from "$lib/auth/capabilities";
   import { authStore } from "$lib/stores/auth";
   import {
-    LOGIN_POLL_MS, endedNotice, failureView, isTerminalLogin, loginCapability, loginHintFor, openAttemptFor, providerName, startRefusal, unavailableNotice,
+    endedNotice, failureView, loginCapability, loginHintFor, openAttemptFor, providerName, startRefusal, unavailableNotice,
     type LoginNotice, type LoginTarget,
   } from "$lib/components/accounts/login-flow";
 
@@ -87,9 +87,6 @@
       enabled: attemptId !== null,
       retry: false,
       refetchOnWindowFocus: false,
-      // Bounded to an open dialog and a running attempt; a refusal (403/404/409) stops it.
-      refetchInterval: (query: { state: { data?: LoginAttempt; error: unknown } }) =>
-        query.state.error || (query.state.data && isTerminalLogin(query.state.data.state)) ? false : LOGIN_POLL_MS,
     })),
   );
   const attempt = $derived(attemptId !== null ? ($attemptQuery.data ?? null) : null);
