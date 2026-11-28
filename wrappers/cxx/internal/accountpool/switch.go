@@ -297,6 +297,10 @@ func (c *Context) commitSwitch(ctx context.Context, client Client, d SwitchDirec
 	id := c.SessionID
 	c.mu.Unlock()
 	body := map[string]any{"engine": c.Engine, "session_id": id, "scope_id": c.ScopeID, "account_id": d.AccountID, "binding_generation": d.BindingGeneration}
+	if d.Mode == SwitchModeRestart {
+		// The ACCOUNT/1 notice then says the backend restarted and resumed.
+		body["switch_mode"] = SwitchModeRestart
+	}
 	if unfinished {
 		body["credential_write"] = "unfinished"
 	} else if pause, _, ok := c.Pause(time.Now()); ok && pause.Ready {

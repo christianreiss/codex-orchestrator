@@ -166,6 +166,7 @@ export async function registerOwnedMessagingSession(
           hostId: host.id,
           launchName: null,
           providerAccountId: null,
+          providerSessionId: null,
           engine: input.engine,
           username,
           cwd,

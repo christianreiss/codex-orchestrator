@@ -171,6 +171,11 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (modeColumns.join() !== 'switch_modes')
     throw new Error('Migration 0155 switch mode inventory changed; cannot project the bootstrap schema');
   for (const column of modeColumns) tables.get('provider_account_sessions')!.add(column);
+  // Migration 0161 records the provider lease an agent session was bound with.
+  const sessionLease = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0161_agent_session_provider_lease.sql'), 'utf8');
+  if (!/ALTER TABLE agent_sessions ADD COLUMN provider_session_id VARCHAR\(64\) NULL/.test(sessionLease))
+    throw new Error('Migration 0161 agent session lease inventory changed; cannot project the bootstrap schema');
+  tables.get('agent_sessions')!.add('provider_session_id');
   // Migration 0151 adds the server-side provider API keys and the per-key gateway source.
   const providerKeys = splitSqlStatements(
     readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0151_provider_api_keys.sql'), 'utf8'),

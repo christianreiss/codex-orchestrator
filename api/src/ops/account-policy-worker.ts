@@ -20,7 +20,9 @@ const PAUSE_LOOK_AGAIN_MIN_MS = 1_000;
  */
 export function startAccountPolicyWorker(app: FastifyInstance, db: Database, keyring: Keyring): void {
   const switches = new AccountSwitchService(db, keyring);
-  const tables = ['versions', 'providerAccounts', 'providerAccountSessions', 'claudeUsageSnapshots'] as const;
+  const tables = ['versions', 'providerAccounts', 'providerAccountSessions', 'claudeUsageSnapshots',
+    // A Kimi usage refresh (server-side fetch) is the reading the Kimi pool scores.
+    'kimiUsageSnapshots'] as const;
   startOwnerWorker(app, db, {
     name: 'account-policy',
     tables,

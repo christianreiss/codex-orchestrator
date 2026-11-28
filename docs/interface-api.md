@@ -3151,6 +3151,12 @@ For an engine with live switching (Claude) the server marks the session's accoun
 Wrappers before cxx 0.9.213 never send `quota_limit`, so no marker is written for them; the account is
 then held back only by its readings, as before.
 
+Kimi (multi-account phase 2) sends `quota_limit: true` from its `StopFailure` hook when kimi-code names
+the failure `APIProviderQuotaExhaustedError` (HTTP 429 `exceeded_current_quota_error`), without
+`retry_not_before`; the marker is written once `account_live_switch_kimi` is on. A Kimi usage reading does
+not end it early, so it ends at `until`. Rate limits and an overloaded provider send `capacity` without
+`quota_limit`. See [interface-ckx.md](interface-ckx.md), account switching.
+
 **Quota gate of a recovery.** The account a turn failed on is where the interruption was observed, not
 where the recovery has to happen. For an engine with live switching, the `auto` account policy and at
 least one other usable account, the gate that every quota recovery passes before its continuation is

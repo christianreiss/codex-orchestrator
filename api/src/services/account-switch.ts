@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { agentSessions, hosts, providerAccounts, providerAccountSessions } from '../db/schema.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '../http/errors.js';
@@ -766,8 +766,14 @@ export class AccountSwitchService {
    * session heals on its next registration.
    */
   private async moveAgentSessions(hostId: number, engine: Engine, scopeId: string, from: number, to: number): Promise<string[]> {
-    const others = (await this.leases({ hostId, engine })).filter((r) => r.scopeId !== scopeId && r.accountId === from);
-    if (others.length) return [];
+    const leases = await this.leases({ hostId, engine });
+    // Sessions bound through this scope's leases (migration 0161) move with it.
+    // A session without a recorded lease moves only when no other scope on the
+    // host still runs on the old account (Kimi gives every launch a scope).
+    const own = new Set(leases.filter((r) => r.scopeId === scopeId).map((r) => r.id));
+    const shared = leases.some((r) => r.scopeId !== scopeId && r.accountId === from);
+    const moves = (r: { providerSessionId: string | null }) => (r.providerSessionId ? own.has(r.providerSessionId) : !shared);
+    if (shared && !own.size) return [];
     const owner = ownerRuntimeFor(this.db);
     const moved: string[] = [];
     if (owner) {
@@ -778,7 +784,7 @@ export class AccountSwitchService {
           const rows = command.draft
             .table('agentSessions')
             .all()
-            .filter((r) => r.hostId === hostId && r.engine === engine && r.providerAccountId === from && !r.endedAt);
+            .filter((r) => r.hostId === hostId && r.engine === engine && r.providerAccountId === from && !r.endedAt && moves(r));
           moved.length = 0;
           for (const row of rows) {
             stageUpdate(command, 'agentSessions', row.id, { providerAccountId: to });
@@ -795,9 +801,11 @@ export class AccountSwitchService {
       eq(agentSessions.providerAccountId, from),
       isNull(agentSessions.endedAt),
     );
-    for (const row of await this.db.select({ address: agentSessions.agentBusAddressId }).from(agentSessions).where(where))
-      if (row.address) moved.push(row.address);
-    await this.db.update(agentSessions).set({ providerAccountId: to }).where(where);
+    const rows = (await this.db.select({ id: agentSessions.id, address: agentSessions.agentBusAddressId, providerSessionId: agentSessions.providerSessionId })
+      .from(agentSessions).where(where)).filter(moves);
+    if (!rows.length) return moved;
+    for (const row of rows) if (row.address) moved.push(row.address);
+    await this.db.update(agentSessions).set({ providerAccountId: to }).where(and(where, inArray(agentSessions.id, rows.map((r) => r.id))));
     return moved;
   }
 
