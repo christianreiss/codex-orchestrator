@@ -21,7 +21,7 @@ describe("account status", () => {
   it("states problems in plain words, login first", () => {
     const login = account({ id: 1, refresh_state: "login_required", state: "paused" });
     assert.equal(accountStatus(login, true, "clx").label, "Login needs renewal");
-    assert.match(accountStatus(login, true, "clx").detail ?? "", /clx login/);
+    assert.equal(accountStatus(login, true, "clx").detail, "Sign in again to renew it.");
     assert.equal(accountStatus(account({ id: 2, verification_state: "failed", verification_reason: "bad token" }), true, "clx").detail, "bad token");
     assert.equal(accountStatus(account({ id: 3, state: "paused" }), true, "clx").label, "Paused");
     assert.equal(accountStatus(account({ id: 4 }), false, "clx").label, "Engine off");
@@ -35,8 +35,7 @@ describe("account status", () => {
     assert.equal(status.tone, "danger");
     assert.equal(status.label, "Login needs renewal");
     assert.ok(status.detail?.startsWith(reason));
-    assert.match(status.detail ?? "", /clx accounts add/);
-    assert.match(status.detail ?? "", /Replace credentials/);
+    assert.equal(status.detail, `${reason}. Sign in again to renew it.`);
     assert.equal(needsAttention(rejected), true);
     // Any other failed Claude head keeps the runner's verdict.
     assert.equal(accountStatus(account({ id: 2, verification_state: "failed", verification_reason: "bad token" }), true, "clx").label, "Verification failed");

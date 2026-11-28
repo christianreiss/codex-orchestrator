@@ -234,10 +234,10 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, login
   if (account.state === "removing") return { tone: "muted", label: "Removing", detail: "Waiting for active sessions to finish." };
   if (loginRejectedOnHost(account)) {
     const reason = account.verification_reason ?? "The provider rejected the refresh of this login";
-    return { tone: "danger", label: "Login needs renewal", detail: `${reason}. Sign in to this account again with ${loginCommand} accounts add, or use Replace credentials.` };
+    return { tone: "danger", label: "Login needs renewal", detail: `${reason}. Sign in again to renew it.` };
   }
   if (loginNeedsRenewal(account)) {
-    return { tone: "danger", label: "Login needs renewal", detail: `Run ${loginCommand} login, then replace the full login credentials.` };
+    return { tone: "danger", label: "Login needs renewal", detail: "Sign in again to renew it." };
   }
   if (account.verification_state === "failed") {
     return { tone: "danger", label: "Verification failed", detail: account.verification_reason ?? undefined };

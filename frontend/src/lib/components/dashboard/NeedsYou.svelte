@@ -23,7 +23,7 @@
   import { agentSessionsQueryOptions, type AgentSessionsResponse } from "$lib/api/agentSessions";
   import { accountsQuery } from "$lib/api/accounts";
   import { createRunnerStateQuery } from "$lib/api/runner";
-  import { nearQuotaCounted, needsAttention } from "$lib/components/accounts/account-state";
+  import { loginNeedsRenewal, nearQuotaCounted, needsAttention } from "$lib/components/accounts/account-state";
   import { clientClock, countAwaitingAnswer } from "$lib/portal/clients";
   import { failedRunnerEngines } from "./runner-state";
   import { needsYou, type NeedsYouId, type Source } from "./needs-you";
@@ -78,10 +78,14 @@
         const rows = (data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine));
         // Pool-aware like the Accounts page: a high account is not waiting on anyone while another usable account of its engine has headroom.
         const high = new Set(nearQuotaCounted(rows).map((account) => account.id));
+        const listed = rows.filter((account) => needsAttention(account) || high.has(account.id));
+        // One account whose login needs renewal: the row opens its renewal directly.
+        const renew = listed.length === 1 && loginNeedsRenewal(listed[0]!) && auth.can("auth.login") ? listed[0]!.id : null;
         return {
           attention: rows.filter(needsAttention).length,
           nearQuota: high.size,
-          either: rows.filter((account) => needsAttention(account) || high.has(account.id)).length,
+          either: listed.length,
+          renew,
         };
       }),
       feedback: read(canReadFeedback, $feedback, (data) => data.open ?? 0),

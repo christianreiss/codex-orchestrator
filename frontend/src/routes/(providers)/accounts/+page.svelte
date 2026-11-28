@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { createMutation, useQueryClient } from "@tanstack/svelte-query";
+  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { toStore } from "svelte/store";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import { toast } from "svelte-sonner";
   import { PageShell, StatStrip, Toolbar, DataTable } from "$lib/components/page";
   import * as Table from "$lib/components/ui/table";
@@ -20,12 +23,20 @@
     NEAR_QUOTA_PERCENT, type AccountEntry,
   } from "$lib/components/accounts/account-state";
   import { UrlFilters } from "$lib/utils/url-filters.svelte";
+  import { loginKeys, loginsApi } from "$lib/api/logins";
+  import { openAdds, openRenewals, parseLoginParam } from "$lib/components/accounts/login-flow";
   import { base } from "$app/paths";
 
   const query = accountsQuery();
   const qc = useQueryClient();
   const fleet = useFleetEngines();
   const canManage = $derived($authStore.can("auth.manage"));
+  const canLogin = $derived($authStore.can("auth.login"));
+  // Running console sign-ins (no link or code here); accounts.login.updated keeps it current.
+  // Read here too, so the dialogs open with it already known and their tabs never reorder.
+  const logins = createQuery(toStore(() => ({ queryKey: loginKeys.overview(), queryFn: loginsApi.overview, enabled: $authStore.can("auth.read_metadata"), retry: false })));
+  const renewals = $derived(openRenewals($logins.data));
+  const adds = $derived(openAdds($logins.data));
   const hosts = hostsListQuery();
   const hostNames = $derived(new Map(($hosts.data?.hosts ?? []).map((host) => [host.id, host.fqdn])));
 
@@ -86,6 +97,35 @@
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
   });
   const run = (account: ProviderAccount, action: "state" | "verify") => $change.mutate({ account, action });
+
+  const cancelLogin = createMutation({
+    mutationFn: (attemptId: string) => loginsApi.cancel(attemptId),
+    onSuccess: () => toast.success("Sign-in cancelled"),
+    onError: (error) => toast.error(error.message),
+    onSettled: () => { void qc.invalidateQueries({ queryKey: loginKeys.overview() }); },
+  });
+
+  // `?login=new` (command palette) opens Add account on "Sign in here"; `?login=<id>` (palette,
+  // Overview "Needs you") opens that account's renewal. The parameter is consumed once.
+  let handledLogin = "";
+  $effect(() => {
+    const raw = page.url.searchParams.get("login");
+    if (!raw) { handledLogin = ""; return; }
+    if (raw === handledLogin) return;
+    const param = parseLoginParam(raw);
+    if (param?.kind === "renew" && !$query.data && !$query.isError) return;
+    handledLogin = raw;
+    if (param?.kind === "new") {
+      if (canManage && !addDisabled) dialog = { kind: "add", signIn: true };
+    } else if (param?.kind === "renew") {
+      const target = accounts.find((account) => account.id === param.accountId && account.state !== "removing");
+      if (target && canManage) dialog = { kind: "renew", account: target };
+      else if (!target) toast.info("That account is not listed here any more.");
+    }
+    const url = new URL(page.url);
+    url.searchParams.delete("login");
+    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+  });
 </script>
 
 <PageShell title="Accounts" description="Subscription accounts shared by the fleet. New sessions use verified accounts that still have quota." width="wide">
@@ -102,6 +142,18 @@
   <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search accounts" count={countLabel} filtersActive={filtersOn} onClearFilters={clearFilters}>
     {#snippet filters()}<EngineFilter value={scope} engines={$fleet.enabled} onChange={(next) => (filterState.values.engine = next)} />{/snippet}
   </Toolbar>
+
+  {#if adds.length > 0}
+    <ul class="space-y-1 text-body-sm text-muted-foreground" aria-label="Sign-ins adding an account">
+      {#each adds as attempt (attempt.attempt_id)}
+        <li>
+          {ENGINE_META[attempt.engine].label} sign-in in progress{attempt.mine ? "" : " by another admin"}
+          {#if attempt.mine && canManage}{" · "}<Button variant="link" size="sm" class="h-auto min-h-6 p-0" aria-label={`Continue ${ENGINE_META[attempt.engine].label} sign-in`} onclick={() => (dialog = { kind: "add", signIn: true, engine: attempt.engine })}>Continue</Button>{/if}
+          {#if attempt.mine || canLogin}{" · "}<Button variant="link" size="sm" class="h-auto min-h-6 p-0" disabled={$cancelLogin.isPending} aria-label={`Cancel ${ENGINE_META[attempt.engine].label} sign-in`} onclick={() => $cancelLogin.mutate(attempt.attempt_id)}>Cancel</Button>{/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
 
   {#if hidden > 0}
     <p class="text-body-sm text-muted-foreground" role="status">
@@ -168,6 +220,10 @@
     onVerify={() => run(account, "verify")}
     onToggle={() => run(account, "state")}
     onRemove={() => (dialog = { kind: "remove", account })}
+    onRenew={() => (dialog = { kind: "renew", account })}
+    login={renewals.get(account.id) ?? null}
+    {canLogin}
+    onCancelLogin={(attemptId) => $cancelLogin.mutate(attemptId)}
   />
 {/snippet}
 

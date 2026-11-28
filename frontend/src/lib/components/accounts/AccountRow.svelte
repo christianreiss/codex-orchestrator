@@ -2,13 +2,15 @@
   import { base } from "$app/paths";
   import * as Table from "$lib/components/ui/table";
   import RowActions, { type RowAction } from "$lib/components/data-table/RowActions.svelte";
+  import { Button } from "$lib/components/ui/button";
   import { ENGINE_META } from "$lib/constants/engines";
   import { fleetDisabledTitle } from "$lib/engines/fleet-engines";
   import type { ProviderAccount } from "$lib/api/accounts";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   import { cn } from "$lib/utils/cn";
   import AccountUsage from "./AccountUsage.svelte";
-  import { accountStatus, displayName, sessionHosts } from "./account-state";
+  import { accountStatus, displayName, loginNeedsRenewal, sessionHosts } from "./account-state";
+  import type { LoginAttemptSummary } from "$lib/api/logins";
 
   type Props = {
     account: ProviderAccount;
@@ -27,8 +29,18 @@
     onVerify: () => void;
     onToggle: () => void;
     onRemove: () => void;
+    /** Opens the renew dialog, which resumes this operator's running sign-in. */
+    onRenew?: () => void;
+    /** A running console sign-in for this account (Accounts → Renew login). */
+    login?: LoginAttemptSummary | null;
+    /** May sign in from the console (`auth.login`): cancel another admin's sign-in. */
+    canLogin?: boolean;
+    onCancelLogin?: (attemptId: string) => void;
   };
-  let { account, engineOn, canManage, hostNames, busy, poolCovered = false, nested = false, onQuota, onRename, onReplace, onVerify, onToggle, onRemove }: Props = $props();
+  let {
+    account, engineOn, canManage, hostNames, busy, poolCovered = false, nested = false, onQuota, onRename, onReplace, onVerify, onToggle, onRemove,
+    onRenew, login = null, canLogin = false, onCancelLogin,
+  }: Props = $props();
 
   const meta = $derived(ENGINE_META[account.engine]);
   const name = $derived(displayName(account));
@@ -41,6 +53,7 @@
   const actions = $derived<RowAction[]>([
     { label: "Quota policy", onClick: onQuota },
     { label: "Rename", onClick: onRename },
+    ...(onRenew ? [{ label: "Renew login…", onClick: onRenew, disabled: !engineOn, reason: offReason }] : []),
     { label: "Replace credentials", onClick: onReplace, disabled: !engineOn, reason: offReason },
     { label: "Verify", onClick: onVerify, disabled: busy || !engineOn, reason: offReason },
     { label: account.state === "enabled" ? "Pause" : "Resume", onClick: onToggle, disabled: busy },
@@ -57,7 +70,19 @@
         {#if account.email && account.email !== name}<div class="truncate text-caption text-muted-foreground" title={account.email}>{account.email}</div>{/if}
         <div class={cn("text-caption", textTone[status.tone])}>
           <span class={status.tone === "danger" ? "font-medium" : ""}>{status.label}</span>{#if status.detail}<span class="text-muted-foreground">{" · "}{status.detail}</span>{/if}
+          {#if canManage && engineOn && onRenew && !login && loginNeedsRenewal(account) && account.state !== "removing"}
+            {" "}<Button variant="link" size="sm" class="h-auto min-h-6 p-0 text-caption" aria-label={`Renew login for ${name}`} onclick={onRenew}>Renew login</Button>
+          {/if}
         </div>
+        {#if login}
+          <div class="text-caption text-muted-foreground" data-testid="account-login">
+            {#if login.mine}
+              Sign-in in progress{#if canManage && onRenew}{" · "}<Button variant="link" size="sm" class="h-auto min-h-6 p-0 text-caption" aria-label={`Continue sign-in for ${name}`} onclick={onRenew}>Continue</Button>{/if}{#if onCancelLogin}{" · "}<Button variant="link" size="sm" class="h-auto min-h-6 p-0 text-caption" disabled={busy} aria-label={`Cancel sign-in for ${name}`} onclick={() => onCancelLogin(login.attempt_id)}>Cancel</Button>{/if}
+            {:else}
+              Sign-in in progress by another admin{#if canLogin && onCancelLogin}{" · "}<Button variant="link" size="sm" class="h-auto min-h-6 p-0 text-caption" disabled={busy} aria-label={`Cancel sign-in for ${name}`} onclick={() => onCancelLogin(login.attempt_id)}>Cancel</Button>{/if}
+            {/if}
+          </div>
+        {/if}
         <div class="text-caption text-muted-foreground">
           <span class="inline-flex items-center gap-1.5"><span class={cn("h-2 w-2 rounded-full", meta.color)} aria-hidden="true"></span>{meta.label}</span>{#if account.plan?.name}{" · "}{account.plan.name}{/if}{#if account.quota_policy?.unlimited}{" · "}PayG / unlimited{/if}
         </div>

@@ -35,6 +35,15 @@ describe("needs you", () => {
     assert.deepEqual(state.rows.map((entry) => entry.id), ["approvals"]);
   });
 
+  it("opens the renewal of the one account whose login needs it", () => {
+    const base = { approvals: ok(0), agents: ok(0), access: ok({ windows: 0, fleetUntil: null }), runner: ok(0), feedback: ok(0) };
+    const one = needsYou({ ...base, accounts: ok({ attention: 1, nearQuota: 0, either: 1, renew: 7 }) });
+    assert.equal(one.rows[0]!.href, "/accounts?login=7");
+    // Several accounts, or no renewal id: the list itself.
+    assert.equal(needsYou({ ...base, accounts: ok({ attention: 2, nearQuota: 0, either: 2, renew: 7 }) }).rows[0]!.href, "/accounts");
+    assert.equal(needsYou({ ...base, accounts: ok({ attention: 1, nearQuota: 0, either: 1, renew: null }) }).rows[0]!.href, "/accounts");
+  });
+
   it("lists one row per signal, in order, each with a count and its owning page", () => {
     const state = needsYou({
       approvals: ok(1),

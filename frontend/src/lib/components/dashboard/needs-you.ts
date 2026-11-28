@@ -34,9 +34,11 @@ export interface NeedsYouInput {
   /**
    * Accounts of switched-on engines: needing attention, near quota, and either. Near quota is
    * pool-aware (`nearQuotaCounted`): an engine with several usable accounts counts only when none
-   * of them has headroom.
+   * of them has headroom. `renew`: the id of the one listed account whose login needs renewal, when
+   * it is the only one listed and the operator may sign in from the console; the row then opens its
+   * renewal (`/accounts?login=<id>`).
    */
-  accounts: Source<{ attention: number; nearQuota: number; either: number }>;
+  accounts: Source<{ attention: number; nearQuota: number; either: number; renew?: number | null }>;
   /** Open feedback reports nobody has claimed. */
   feedback: Source<number>;
 }
@@ -119,10 +121,11 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
     case "accounts": {
       const source = input.accounts;
       if (source.status !== "ok" || source.value.either <= 0) return null;
-      const { attention, nearQuota, either } = source.value;
+      const { attention, nearQuota, either, renew } = source.value;
       const parts = [attention > 0 && `${attention} ${plural(attention, "needs", "need")} attention`, nearQuota > 0 && `${nearQuota} near quota`].filter(Boolean);
+      const single = either === 1 && typeof renew === "number" && Number.isInteger(renew) && renew > 0;
       return {
-        id, count: either, tone: attention > 0 ? "danger" : "warning", href: "/accounts",
+        id, count: either, tone: attention > 0 ? "danger" : "warning", href: single ? `/accounts?login=${renew}` : "/accounts",
         text: `${either} ${plural(either, "account needs", "accounts need")} attention or ${plural(either, "is", "are")} near quota`,
         detail: parts.join(" · "),
       };

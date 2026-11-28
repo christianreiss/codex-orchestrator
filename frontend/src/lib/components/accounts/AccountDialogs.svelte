@@ -1,12 +1,13 @@
 <script lang="ts" module>
   import type { ProviderAccount } from "$lib/api/accounts";
+  import type { Engine } from "$lib/constants/engines";
   export type AccountDialog =
-    | { kind: "add" }
-    | { kind: "replace" | "rename" | "remove" | "quota"; account: ProviderAccount };
+    | { kind: "add"; signIn?: boolean; engine?: Engine }
+    | { kind: "replace" | "renew" | "rename" | "remove" | "quota"; account: ProviderAccount };
 </script>
 
 <script lang="ts">
-  /** Every account dialog in one place: rename, add / replace credentials (SeedAuthPanel), remove. */
+  /** Every account dialog in one place: rename, add / replace credentials and renew a login (SeedAuthPanel), remove. */
   import QuotaPolicyEditor from "$lib/components/settings/QuotaPolicyEditor.svelte";
   import * as Dialog from "$lib/components/ui/dialog";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
@@ -14,7 +15,8 @@
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import SeedAuthPanel from "$lib/components/setup/SeedAuthPanel.svelte";
-  import { ENGINE_META, type Engine } from "$lib/constants/engines";
+  import { ENGINE_META } from "$lib/constants/engines";
+  import { displayName } from "./account-state";
 
   type Props = {
     dialog: AccountDialog | null;
@@ -36,11 +38,14 @@
     if (dialog?.kind === "add") label = "";
   });
 
-  const credentials = $derived(dialog && (dialog.kind === "add" || dialog.kind === "replace") ? dialog : null);
+  const credentials = $derived(dialog && (dialog.kind === "add" || dialog.kind === "replace" || dialog.kind === "renew") ? dialog : null);
   const target = $derived(dialog && dialog.kind !== "add" ? dialog.account : null);
+  // An add continued from a running sign-in is for that sign-in's engine.
+  const addEngine = $derived<Engine | null>(dialog?.kind === "add" && dialog.engine ? dialog.engine : scope !== "all" ? scope : null);
   const title = $derived(
     target && dialog?.kind === "replace" ? `Replace ${target.label} credentials`
-      : scope !== "all" ? `Add ${ENGINE_META[scope].label} account` : "Add account",
+      : target && dialog?.kind === "renew" ? `Renew ${displayName(target)} login`
+      : addEngine ? `Add ${ENGINE_META[addEngine].label} account` : "Add account",
   );
   const removeOpen = $derived(dialog?.kind === "remove");
 </script>
@@ -49,7 +54,9 @@
   <Dialog.Content size="xl" class="max-h-[90vh] overflow-y-auto">
     <Dialog.Header>
       <Dialog.Title>{title}</Dialog.Title>
-      <Dialog.Description>Credentials are verified before they can be assigned to clients.</Dialog.Description>
+      <Dialog.Description>
+        {dialog?.kind === "renew" ? "Sign in again, or upload a new login. " : ""}Credentials are verified before they can be assigned to clients.
+      </Dialog.Description>
     </Dialog.Header>
     {#if credentials && credentials.kind === "add"}
       <div class="space-y-2"><Label for="account-label">Account name</Label><Input id="account-label" bind:value={label} maxlength={191} placeholder="Account name (optional)" /></div>
@@ -57,11 +64,14 @@
     {#key credentials}
       {#if credentials}
         <SeedAuthPanel
-          allowedEngines={target ? [target.engine] : scope !== "all" ? [scope] : undefined}
-          defaultEngine={target?.engine ?? (scope === "all" ? "codex" : scope)}
+          allowedEngines={target ? [target.engine] : addEngine ? [addEngine] : undefined}
+          defaultEngine={target?.engine ?? addEngine ?? "codex"}
           accountId={target?.id}
           accountLabel={target ? undefined : label.trim() || undefined}
           accountManagement
+          preferSignIn={credentials.kind === "renew" || (credentials.kind === "add" && credentials.signIn === true)}
+          accountName={target ? displayName(target) : undefined}
+          accountEmail={target?.email ?? null}
           {onStored}
         />
       {/if}
