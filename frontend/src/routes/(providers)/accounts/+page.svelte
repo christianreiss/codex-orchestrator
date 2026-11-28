@@ -14,6 +14,7 @@
   import AccountDialogs, { type AccountDialog } from "$lib/components/accounts/AccountDialogs.svelte";
   import AccountPolicy from "$lib/components/accounts/AccountPolicy.svelte";
   import AccountScopes from "$lib/components/accounts/AccountScopes.svelte";
+  import PacePanel from "$lib/components/accounts/PacePanel.svelte";
   import EngineFilter from "$lib/components/accounts/EngineFilter.svelte";
   import QuotaStops from "$lib/components/accounts/QuotaStops.svelte";
   import {
@@ -156,6 +157,8 @@
       {/if}
     {/snippet}
   </DataTable>
+
+  <PacePanel engines={scope === "all" ? $fleet.enabled : [scope]} {policyEngine} />
 
   {#if policyEngine}
     {#key policyEngine}<AccountPolicy engine={policyEngine} {canManage} />{/key}

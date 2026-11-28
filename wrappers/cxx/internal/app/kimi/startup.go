@@ -163,6 +163,7 @@ func startupScreen(in startupInput) terminalui.ScreenInput {
 		// The server's default quota limit (95) colours the account list.
 		accounts, poolNote := poolview.Card(in.Auth.QuotaPool, in.Auth.AccountID, 85, 95, time.Now())
 		ui.QuotaAccounts = accounts
+		ui.QuotaPace = poolview.CardPace(in.Auth.QuotaPool)
 		if poolNote != "" {
 			if ui.QuotaNote != "" {
 				ui.QuotaNote += "; "

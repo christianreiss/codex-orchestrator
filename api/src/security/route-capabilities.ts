@@ -221,6 +221,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/accounts/:id/drain': cap('auth.manage'),
   'DELETE /admin/accounts/:id/drain': cap('auth.manage'),
   'GET /admin/accounts/scopes': cap('auth.read_metadata'),
+  'GET /admin/accounts/pace': cap('auth.read_metadata'),
   'POST /admin/accounts/scopes/switch': cap('auth.manage'),
   'POST /admin/auth/upload': cap('auth.manage'),
   'POST /admin/auth/seed-command': cap('auth.manage'),

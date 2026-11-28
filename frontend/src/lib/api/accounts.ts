@@ -156,9 +156,12 @@ export interface AccountScope {
   pause?: AccountScopePause | null;
 }
 
+export type { EnginePace, PaceWindow, PaceVerdict, QuotaPaceResponse } from "./accounts-pace";
+
 // policy/scopes sit under the "accounts" root, so every accounts.updated invalidation reaches them too.
 export const accountsKeys = {
   all: () => ["accounts"] as const,
+  pace: () => ["accounts", "pace"] as const,
   policy: (engine: AuthEngine) => ["accounts", "policy", engine] as const,
   scopes: (engine: AuthEngine) => ["accounts", "scopes", engine] as const,
 };
@@ -175,7 +178,12 @@ export const accountsApi = {
   startDrain: (id: number, input: { target_percent?: number; pull?: boolean }) =>
     api.post<{ account_id: number; drain: AccountDrain }>(`/admin/accounts/${id}/drain`, input),
   stopDrain: (id: number) => api.delete<{ account_id: number; drain: AccountDrain | null }>(`/admin/accounts/${id}/drain`),
+  pace: () => api.get<import("./accounts-pace").QuotaPaceResponse>("/admin/accounts/pace"),
 };
 export function accountsQuery() {
   return createQuery({ queryKey: accountsKeys.all(), queryFn: accountsApi.list });
+}
+/** Quota pace of every engine, from the server's cache (`quota.pace.updated` and `accounts.updated` refresh it). */
+export function paceQuery() {
+  return createQuery({ queryKey: accountsKeys.pace(), queryFn: accountsApi.pace });
 }

@@ -576,6 +576,7 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `POST /admin/accounts/{id}/drain` — admin session, `auth.manage`: start or change an account drain ([spec](interface-api.md#account-drain))
 - `DELETE /admin/accounts/{id}/drain` — admin session, `auth.manage`: stop an account drain ([spec](interface-api.md#account-drain))
 - `GET /admin/accounts/scopes` — admin session, `auth.read_metadata`: running scopes with bound account, generation and pending switch ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
+- `GET /admin/accounts/pace` — admin session, `auth.read_metadata`: per-engine quota pace from the owner cache (verdict, band, waste at reset, dry intervals) ([spec](interface-api.md#quota-pace))
 - `POST /admin/accounts/scopes/switch` — admin session, `auth.manage`: request a live switch of one scope ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `GET /admin/grok/keys` — admin session, `auth.read_metadata`: list Grok gateway keys without credential bodies ([spec](interface-api.md#grok-endpoint-inventory))
 - `POST /admin/grok/keys` — admin session, `keys.manage`: issue a scoped sk-cgx- gateway key, returned once ([spec](interface-api.md#grok-endpoint-inventory))

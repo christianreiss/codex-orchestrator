@@ -228,6 +228,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "accounts.updated": [["accounts"], ["accounts", "policy"], ["accounts", "scopes"], ["overview"], ["hosts"]],
   // Sessions stopped at a usage limit: the Accounts section and the Needs you row of Overview.
   "quota.stops.changed": [["quota-stops"]],
+  "quota.pace.updated": [["accounts", "pace"]],
   "host.spawn.state_changed": [["settings", "host-spawn"], ["hosts"]],
   "settings.changed": [["provider-keys"], ["settings", "speech-input"],["projects", "changelog-state"],["supervisor"], ["settings"], ["runner"], ["claude-settings"], ["hosts"], ["skills", "source"], ["keys", "openai", "state"], ["keys", "claude", "state"], ["keys", "grok", "state"], ["keys", "kimi", "state"]],
   // Fleet engine master switch. Settings covers the switch rows and the
