@@ -283,6 +283,18 @@ and `--cwd PATH`; unsupported agent-view options receive the lifecycle refusal.
 Plain native `--help` documents the background flags. `--bg`/`--background`
 combined with help still receive the refusal because native background
 preprocessing can precede ordinary help parsing.
+From 2026-11-28 the root flags that create or feed an Anthropic-hosted cloud
+session are refused the same way: `--cloud [description|session_id|url]`, its
+hidden deprecated alias `--remote [...]` and `--environment <environment_id>`
+(self-hosted pool), in separate and `--name=value` forms and after other root
+options. Such a session outlives the process and runs in Anthropic's
+environment, so the managed settings overlay, account lease and session
+identity cannot govern it. Only root arguments before a real subcommand are
+scanned (`plugin tag --remote origin` is unaffected), option values and
+everything after `--` stay opaque, and native `--help` remains available.
+`--teleport [session]`, `--remote-control [name]` and `--rc` stay allowed: they
+run a local, process-owned session. The `cxx native claude` entry uses the same
+guard.
 Command-looking and flag-looking option values remain opaque, including
 `--cwd --json` (a directory value, not permission to open the agent view). Claude rejects
 `--settings` before Remote Control because it cannot carry those settings into
