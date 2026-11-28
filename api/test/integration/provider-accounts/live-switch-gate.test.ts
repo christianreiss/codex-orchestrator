@@ -1,0 +1,116 @@
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { eq, inArray } from 'drizzle-orm';
+import * as schema from '../../../src/db/schema.js';
+import { authCanonicalHeads, authEntries, authPayloads, grokAuthRefreshState, hosts, logs, providerAccounts, providerAccountSessions, versions } from '../../../src/db/schema.js';
+import type { Database } from '../../../src/db/client.js';
+import { getTestDb } from '../../helpers/test-db.js';
+import { testKeyring } from '../../helpers/test-keyring.js';
+import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
+import { hashApiKey } from '../../../src/util/api-key-helpers.js';
+import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
+import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
+import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
+import { AccountSwitchService } from '../../../src/services/account-switch.js';
+import { liveSwitchKey } from '../../../src/services/account-policy.js';
+import { GROK_AUTH_SCOPE, GROK_OIDC_CLIENT_ID, GROK_OIDC_ISSUER } from '../../../src/services/grok-auth.js';
+import type { RunnerClient, RunnerVerifyResult } from '../../../src/services/runner-client.js';
+
+const handle = await getTestDb();
+describe.skipIf(!handle)('per-engine live-switching gate over the host routes (MySQL)', () => {
+  const db = handle?.db as Database;
+  const keyring = testKeyring();
+  const validation = createRunnerValidationService({ db, keyring });
+  const accounts = new ProviderAccountsService(db, keyring);
+  const switches = new AccountSwitchService(db, keyring);
+  const verified: RunnerVerifyResult = { ok: true, status: 'ok', reachable: true, definitive: true };
+  const runner: RunnerClient = { isConfigured: () => true, verify: async () => verified, verifyClaude: async () => verified, verifyGrok: async () => verified };
+  const store = createPooledAuthStoreService({ db, keyring, runnerValidation: validation, runner });
+  const env = { INSTALLATION_ID: 'live-switch-gate', ENCRYPTION_ACTIVE_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+    PUBLIC_BASE_URL: 'https://fleet.test', STATIC_ROOT: '', INSECURE_GRACE_MINUTES: 60 } as Parameters<typeof buildHostApiTestApp>[0]['env'];
+  const created: number[] = [];
+  const grok = (who: string) => ({
+    [GROK_AUTH_SCOPE]: {
+      auth_mode: 'oidc', key: `fixture-${who}-access-token-123456789`, refresh_token: `fixture-${who}-refresh-token-123456789`,
+      create_time: new Date(Date.now() - 1000).toISOString(), expires_at: new Date(Date.now() + 7200_000).toISOString(),
+      oidc_issuer: GROK_OIDC_ISSUER, oidc_client_id: GROK_OIDC_CLIENT_ID, user_id: `fixture-user-${who}`, email: `${who}@example.invalid`,
+    },
+  });
+  const enroll = async (who: string) =>
+    (await store.storeCandidate({ engine: 'grok', auth: grok(who), sourceHostId: null, requireLastRefresh: false, logAction: 'test.grok.login', enrollAccount: true })).account_id!;
+  const host = async () => {
+    const key = `sk-gate-${randomUUID().replaceAll('-', '')}`;
+    const at = new Date().toISOString();
+    const [row] = await db.insert(hosts).values({ fqdn: `gate-${randomUUID()}.test`, apiKey: key, apiKeyHash: hashApiKey(key),
+      engines: 'grok,codex', secure: 1, vip: 0, createdAt: at, updatedAt: at });
+    created.push(Number(row.insertId));
+    return { id: Number(row.insertId), key };
+  };
+  const post = async (key: string, url: string, body: Record<string, unknown>) => {
+    const app = await buildHostApiTestApp({ db, env, keyring });
+    try {
+      const r = await app.inject({ method: 'POST', url, headers: { 'x-api-key': key, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+      return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, any>, raw: r.payload };
+    } finally {
+      await app.close();
+    }
+  };
+  const cleanup = async () => {
+    await db.delete(grokAuthRefreshState);
+    await db.delete(providerAccountSessions);
+    await db.delete(authCanonicalHeads);
+    await db.delete(authEntries);
+    await db.delete(authPayloads);
+    await db.delete(providerAccounts);
+    await db.delete(versions).where(eq(versions.name, liveSwitchKey('grok')));
+    if (created.length) {
+      await db.delete(logs).where(inArray(logs.hostId, created));
+      await db.delete(hosts).where(inArray(hosts.id, created.splice(0)));
+    }
+    await db.delete(schema.chatgptUsageSnapshots);
+  };
+  beforeEach(cleanup);
+  afterAll(async () => {
+    await cleanup();
+    await handle!.pool.end();
+  });
+  const scope = 'gate-scope-aaaaaaaaaaaa';
+  const session = 'gate-session-aaaaaaaaaa';
+
+  it('keeps a Grok launch exactly as before while the setting is off, even when it advertises a mode', async () => {
+    const a = await enroll('one');
+    await enroll('two');
+    const runs = await host();
+    const acquired = await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, account_id: a, switch_modes: ['live'] });
+    expect(acquired.status).toBe(200);
+    expect(acquired.body).not.toHaveProperty('binding_generation');
+    expect(acquired.body).not.toHaveProperty('account_switch');
+    expect((await db.select().from(providerAccountSessions).where(eq(providerAccountSessions.id, session)))[0]?.switchModes).toBe('live');
+    const refused = await post(runs.key, '/auth/sessions/switch-request', { engine: 'grok', session_id: session, account_id: 'auto' });
+    expect(refused).toMatchObject({ status: 409, body: { code: 'account_switch_unsupported_engine' } });
+    expect((await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, switch_modes: ['hot'] })).status).toBe(422);
+  });
+
+  it('answers a Grok switch commit with the access-only projection, never a refresh credential', async () => {
+    const a = await enroll('one');
+    const b = await enroll('two');
+    const runs = await host();
+    await db.insert(versions).values({ name: liveSwitchKey('grok'), version: '1', updatedAt: new Date().toISOString() });
+    const acquired = await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, account_id: a, switch_modes: ['live'] });
+    expect(acquired.status).toBe(200);
+    expect(acquired.body.binding_generation).toEqual(expect.any(Number));
+    const asked = await switches.requestSwitch({ hostId: runs.id, engine: 'grok', scopeId: scope, target: b, reason: 'admin' });
+    expect(asked.account_switch).toMatchObject({ account_id: b, urgent: true, mode: 'live' });
+    const body = { engine: 'grok', session_id: session, scope_id: scope, account_id: b, binding_generation: asked.binding_generation };
+    const committed = await post(runs.key, '/auth/sessions/switch', body);
+    expect(committed.status).toBe(200);
+    expect(committed.body).toMatchObject({ account_id: b, binding_generation: asked.binding_generation + 1, replayed: false, verification_state: 'verified' });
+    expect(committed.body.access_token_digest).toEqual(expect.any(String));
+    expect(committed.raw).toContain('fixture-two-access-token');
+    expect(committed.raw).not.toMatch(/refresh_token|fixture-two-refresh/);
+    const again = await post(runs.key, '/auth/sessions/switch', body);
+    expect(again.body).toMatchObject({ replayed: true, account_id: b });
+    expect(again.raw).not.toMatch(/refresh_token|fixture-two-refresh/);
+    expect((await accounts.session(runs.id, 'grok', session)).accountId).toBe(b);
+  });
+});

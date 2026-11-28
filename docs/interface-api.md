@@ -2934,7 +2934,7 @@ Grok or Kimi scope switches only when both hold:
   (`{live_switch: bool}`; `auth.read_metadata` / `auth.manage`; audit `account.live_switch.updated`;
   Claude answers `always: true` and refuses `false`), shown as a toggle on the Accounts policy form;
 - every live lease of the scope advertises a switch mode. `POST /auth/sessions` accepts
-  `switch_modes: ["live"|"restart", ...]` (400 otherwise) and stores it on that lease only
+  `switch_modes: ["live"|"restart", ...]` (422 otherwise) and stores it on that lease only
   (`provider_account_sessions.switch_modes`, migration 0155; never inherited, restated by every
   acquire). `live`: the native CLI adopts new credentials in place; `restart`: the wrapper restarts its
   backend at an idle point (Codex app-server, Kimi `-S`). No wrapper advertises a mode for Codex, Grok or
