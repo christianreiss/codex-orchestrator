@@ -1,6 +1,6 @@
 import { kimiNativeOwnedPaths, migrateStoredKimiNativeSettings, normalizeKimiNativeSettings, renderKimiNativeToml } from './kimi-native-settings.js';
 import type { ModelPolicy } from './model-policy.js';
-import { assertCodexSettingsModelSupport } from './codex-model-support.js';
+import { assertCodexSettingsModelSupport, codexModelUpgradesForHost } from './codex-model-support.js';
 import { assertClaudeSettingsModelSupport } from './claude-model-support.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { persistAuditLog } from './audit-log.js';
@@ -669,6 +669,9 @@ export interface HostRenderOptions {
 
 export function renderTomlForHost(opts: HostRenderOptions): RenderResult {
   const engine = opts.engine ?? ENGINE_CODEX;
+  // Host-blind saves heal every retired id; a host whose Codex is below the
+  // successor's floor keeps the stored id (codexModelUpgradesForHost).
+  const codexUpgrades = engine === ENGINE_CODEX ? codexModelUpgradesForHost(opts.host) : undefined;
   assertNativeConfigSupport(opts.settings, opts.host, engine);
   const settingsWithOverrides = applyPostureToSettings(
     applyHostModelOverrides(asRecord(opts.settings), opts.host, engine),
@@ -680,7 +683,7 @@ export function renderTomlForHost(opts: HostRenderOptions): RenderResult {
   const normalized =
     engine === ENGINE_KIMI ? normalizeKimiSettings(settingsWithOverrides, true) : engine === ENGINE_GROK
       ? normalizeGrokSettings(settingsWithOverrides)
-      : normalizeSettings(settingsWithOverrides, { applyCodexDefaults: engine === ENGINE_CODEX, engine });
+      : normalizeSettings(settingsWithOverrides, { applyCodexDefaults: engine === ENGINE_CODEX, engine, codexUpgrades });
   let withManaged = injectManagedMcp(engine === ENGINE_GROK ? withGrokNativeMcp(normalized) : normalized, {
     host: opts.host,
     baseUrl: opts.baseUrl,
@@ -718,7 +721,7 @@ export function renderTomlForHost(opts: HostRenderOptions): RenderResult {
             ENGINE_CODEX,
           );
           let profileSettings = injectManagedMcp(
-            normalizeSettings(profileInput, { applyCodexDefaults: false, engine: ENGINE_CODEX }),
+            normalizeSettings(profileInput, { applyCodexDefaults: false, engine: ENGINE_CODEX, codexUpgrades }),
             { ...opts, engine: ENGINE_CODEX },
           );
           if (managedMcpInjected) profileSettings = injectManagedCodexNativeSkillPolicy(profileSettings);
@@ -975,13 +978,14 @@ function applyHostModelOverrides(
     return out;
   }
   const out = { ...settings };
+  const upgrades = codexModelUpgradesForHost(host);
   const rawModelOverride = host.modelOverride ?? null;
-  const modelOverride = normalizeStoredModel(rawModelOverride);
-  const effectiveModel = modelOverride ?? normalizeStoredModel(out['model']);
+  const modelOverride = normalizeStoredModel(rawModelOverride, upgrades);
+  const effectiveModel = modelOverride ?? normalizeStoredModel(out['model'], upgrades);
   const effortOverrideRaw = normalizeReasoningEffort(host.reasoningEffortOverride ?? null);
   const effortOverride =
     modelOverride !== null
-      ? (normalizeStoredCodexEffort(effortOverrideRaw, rawModelOverride) ??
+      ? (normalizeStoredCodexEffort(effortOverrideRaw, rawModelOverride, upgrades) ??
         defaultCodexReasoningEffortForModel(modelOverride))
       : normalizeReasoningEffortForModel(effortOverrideRaw, effectiveModel);
 
@@ -996,7 +1000,7 @@ function applyHostModelOverrides(
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
       const profile = { ...(entry as Record<string, unknown>) };
       if (normalizeName(profile['name']) !== activeProfile) return profile;
-      const profileModel = modelOverride ?? normalizeStoredModel(profile['model']) ?? effectiveModel;
+      const profileModel = modelOverride ?? normalizeStoredModel(profile['model'], upgrades) ?? effectiveModel;
       const profileEffort =
         modelOverride !== null
           ? effortOverride

@@ -120,6 +120,7 @@ export const MODEL_EFFORTS: Record<ModelEngine, Record<string, string[]>> = {
 /** Oldest native CLI that offers a model; absent means no documented floor. */
 export const MODEL_MIN_CLI_VERSIONS: Record<ModelEngine, Record<string, string>> = {
   codex: {
+    "gpt-6.2-sol": "0.166.0",
     "gpt-6.1-terra": "0.159.0",
   },
   claude: {

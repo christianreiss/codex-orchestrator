@@ -109,11 +109,11 @@ function wrapperOwnsCliAuthStore(native: NativeSettings): boolean {
 }
 
 /** Stored compatibility only; authoring must use the strict normalizer first. */
-export function normalizeStoredCodexNativeSettings(value: unknown, structuredFeatures?: unknown): NativeSettings | undefined {
+export function normalizeStoredCodexNativeSettings(value: unknown, structuredFeatures?: unknown, upgrades?: Readonly<Record<string, string>>): NativeSettings | undefined {
   const structuredLegacy = nativeRecord(structuredFeatures).multi_agent;
   if ((value === undefined || value === null) && structuredLegacy === false) value = {};
   if (value === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return normalizeCodexNativeSettings(value);
+    return normalizeCodexNativeSettings(value, upgrades);
   }
   let input = nativeRecord(value);
   if (wrapperOwnsCliAuthStore(input)) {
@@ -148,7 +148,7 @@ export function normalizeStoredCodexNativeSettings(value: unknown, structuredFea
   if (['experimental_policy_template', 'extra_policy'].some(key => Object.hasOwn(autoReview, key))) {
     healed.auto_review = strip(autoReview, ['experimental_policy_template', 'extra_policy']);
   }
-  return normalizeCodexNativeSettings(healed);
+  return normalizeCodexNativeSettings(healed, upgrades);
 }
 
 function cloneJson(value: unknown, path: string): unknown {
@@ -168,7 +168,7 @@ function cloneJson(value: unknown, path: string): unknown {
 }
 
 /** Authoring boundary: upstream schema constraints, no retired keys or coercion. */
-export function normalizeCodexNativeSettings(value: unknown): NativeSettings | undefined {
+export function normalizeCodexNativeSettings(value: unknown, upgrades?: Readonly<Record<string, string>>): NativeSettings | undefined {
   if (value === undefined || value === null) return undefined;
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new ValidationError('native_settings must be an object', { param: 'native_settings' });
@@ -207,7 +207,7 @@ export function normalizeCodexNativeSettings(value: unknown): NativeSettings | u
     [nativeRecord(out.agents), ['default_subagent_model']],
     [nativeRecord(out.memories), ['extract_model', 'consolidation_model']],
   ] as const) {
-    for (const key of keys) if (typeof record[key] === 'string') record[key] = upgradeCodexModelId(record[key]);
+    for (const key of keys) if (typeof record[key] === 'string') record[key] = upgradeCodexModelId(record[key], upgrades);
   }
   if (typeof rawSubagentModel === 'string' && agents.default_subagent_model !== rawSubagentModel) {
     const model = String(agents.default_subagent_model);

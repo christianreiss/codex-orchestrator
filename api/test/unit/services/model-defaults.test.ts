@@ -130,6 +130,7 @@ describe('ModelDefaultsService', () => {
     expect(codex.catalog).toEqual([
       {
         model: 'gpt-6.2-sol',
+        min_cli_version: '0.166.0',
         persistent_efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
         default_effort: 'low',
       },
