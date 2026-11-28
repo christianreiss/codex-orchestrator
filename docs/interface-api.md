@@ -5103,6 +5103,16 @@ selection for recovery, not a live observation after native `/model` switches.
 - `POST /admin/agent-supervisor/pause` — pause `{target,version}` with an optimistic work-state version. Requires `agent_messaging.manage`.
 - `POST /host/agent-sessions/{id}/agent-messaging/work-state` — current bridge only: `{}` reads state; `{state,task_key?,message_id?,reason?,waiting_for?,coordinator?,version?}` reports current work (`task_key` or `message_id` required; the key derives as `message:<id>` when omitted). See [the supervisor contract](agent-supervisor.md).
 
+Status reminders are bus notices from the server address (`kind: presence_notice`,
+`delivery_class: coordination`, `coalesce_key: "supervisor-reminder"`). An agent
+receives at most one per ten-minute interval, naming every reason due in that scan
+(its own task without progress, an agent waiting for its handoff, accepted work
+whose sender still waits). A work-state report by that agent cancels reminders its
+receiver has not claimed yet (`last_error_code: supervisor_reminder_answered`) and
+counts as progress even with an unchanged body while a reminder is outstanding.
+A handoff reminder is not due while the awaited agent showed progress in the
+interval; a worker that keeps reporting progress is deliberately not nudged.
+
 Native idle retires automatic native/turn observation only when no accepted or
 uncertain work, open question or workflow obligation remains. It is not an explicit
 task result. Session abandonment never constitutes a crash receipt. The supervisor

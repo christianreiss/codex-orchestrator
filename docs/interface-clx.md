@@ -1921,7 +1921,18 @@ that read a message, answered someone else with `agent_send` and ended its turn
 left reception closed: the server's one-in-flight-per-address rule queued every
 later message, schedule wakes included, until a human typed. Accepted work and an
 open Portal instruction are never released this way; the hook rings once
-(`decision: block` on Stop) naming them and the tool that finishes them. After a
+(`decision: block` on Stop) naming them and the tool that finishes them. From cxx
+0.9.219 the ring about accepted work also says what does not exist: no call
+keeps the work held and reopens reception (`agent_listen` does not release work,
+a progress reply keeps it held), so a result must not be reported early just to
+receive. It names the read-only way to hear a peer
+meanwhile, `agent_message_get` for a message ID a ring lists or `agent_wait` on a
+conversation the session already knows (a peer's new message can open another
+one); neither acknowledges, so the message is still delivered later.
+Where coordination reception is negotiated (`coordination_reception`, see
+[smart queue](smart-queue.md)) a ready receiver does not ring about held work at
+all; if that receiver is not ready, the ring names the receiver as the cause
+instead of the held work. After a
 release on a ready receiver the hook does not ring pending mail, because the
 receiver now pushes it, waking an idle session. The owner's held report also
 carries `delivery_after_turn`; when set, a `Stop` with nothing read still held
