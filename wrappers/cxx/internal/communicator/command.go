@@ -53,7 +53,10 @@ func Command(args []string, in io.Reader, out, stderr io.Writer, version string)
 	}
 	if len(args) == 0 || args[0] == "status" || args[0] == "doctor" {
 		Configure(ctx)
-		failed := statusReport(out, version)
+		failed, warnings := statusReportWarnings(out, version)
+		for _, warning := range warnings {
+			fmt.Fprintln(stderr, "communicator: warning:", warning)
+		}
 		if failed && len(args) > 0 && args[0] == "doctor" {
 			return 1
 		}
@@ -451,9 +454,15 @@ func canonicalRPCNumber(raw string) (string, bool) {
 // this cxx (version) gets a stale_owner warning with its remedy; it still runs,
 // so the warning alone does not fail doctor.
 func statusReport(out io.Writer, version string) bool {
+	failed, _ := statusReportWarnings(out, version)
+	return failed
+}
+
+// statusReportWarnings also returns, for stderr, one sentence per owner that
+// has been stale for long (see staleOwner).
+func statusReportWarnings(out io.Writer, version string) (failed bool, warnings []string) {
 	enc := json.NewEncoder(out)
 	count := 0
-	failed := false
 	// Every "not running" line names the runtime directory that was searched:
 	// under sudo without XDG_RUNTIME_DIR the owner usually listens elsewhere.
 	unreachable := func(record map[string]any) {
@@ -496,10 +505,11 @@ func statusReport(out io.Writer, version string) bool {
 			unreachable(map[string]any{"server": ep.base, "socket": ep.localSocket(), "error": oneLine(msg, 240)})
 			return true
 		}
-		if running, _ := status["version"].(string); OlderThan(running, version) {
-			mode, _ := status["mode"].(string)
-			pid, _ := status["pid"].(float64)
-			status["stale_owner"] = map[string]any{"current_version": version, "remedy": Owner{Version: running, PID: int(pid), Mode: mode}.Remedy()}
+		if stale, warning := staleOwner(status, version, statusNow()); stale != nil {
+			status["stale_owner"] = stale
+			if warning != "" {
+				warnings = append(warnings, warning)
+			}
 		}
 		enc.Encode(status)
 		if status["resident_error"] != "" && status["resident_error"] != nil {
@@ -536,5 +546,5 @@ func statusReport(out io.Writer, version string) bool {
 	if count == 0 {
 		enc.Encode(map[string]any{"enabled": false, "reason": "No signed communicator capability"})
 	}
-	return failed
+	return failed, warnings
 }

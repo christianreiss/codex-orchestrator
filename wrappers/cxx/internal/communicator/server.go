@@ -117,6 +117,10 @@ type server struct {
 	image            *executableImage
 	exeReplaced      atomic.Bool
 	replacedProbedAt time.Time
+	// replacedAt is when this owner first saw the replacement; retireBlockedBy
+	// names the engines whose native sessions made the newest quiet probe fail.
+	replacedAt      time.Time
+	retireBlockedBy []string
 }
 
 func (s *server) configSnapshot() *config.Config {
@@ -528,9 +532,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				status["failed_attempts"] = outage.FailedAttempts
 			}
 		}
-		if s.exeReplaced.Load() {
-			status["executable_replaced"] = true
-		}
+		status["started_at"] = processStarted.Format(time.RFC3339)
+		s.replacedStatusLocked(status)
 		s.mu.Unlock()
 		status["cache"] = s.validatedCache.status()
 		for key, value := range residentView {
