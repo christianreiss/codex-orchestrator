@@ -62,6 +62,11 @@ export interface SwitchDirective {
    * only restart its backend acts on urgent directives only.
    */
   urgent: boolean;
+  /**
+   * How the scope switches (Codex, Grok, Kimi only): `live` when every launch
+   * of the scope can adopt credentials in place, otherwise `restart`.
+   */
+  mode?: SwitchMode;
 }
 
 export interface PoolAccount {
@@ -337,8 +342,9 @@ export class AccountSwitchService {
     }
   }
 
-  async directiveFor(row: Lease | undefined, pool?: PoolAccount[]): Promise<SwitchDirective | null> {
+  async directiveFor(row: Lease | undefined, pool?: PoolAccount[], modes?: readonly SwitchMode[]): Promise<SwitchDirective | null> {
     if (!row?.desiredAccountId || row.desiredAccountId === row.accountId) return null;
+    const mode = row.engine === 'claude' || !modes?.length ? undefined : modes.includes('live') ? 'live' : 'restart';
     const accounts = pool ?? (await this.pool(row.engine as Engine));
     const usable = this.usable(accounts, row.accountId);
     const reason = (row.desiredReason as SwitchReason | null) ?? 'admin';
@@ -350,6 +356,7 @@ export class AccountSwitchService {
       requested_at: row.desiredAt ?? null,
       bound_account_usable: usable,
       urgent: await this.urgent(row.engine as Engine, reason, usable, accounts.find((a) => a.id === row.accountId)?.score ?? null),
+      ...(mode ? { mode } : {}),
     };
   }
 
@@ -378,15 +385,17 @@ export class AccountSwitchService {
 
   /** binding_generation + pending directive for a session (merged into responses). */
   async sessionBinding(hostId: number, engine: Engine, sessionId: string) {
-    const row = (await this.leases({ hostId, engine })).find((r) => r.id === sessionId);
+    const rows = await this.leases({ hostId, engine });
+    const row = rows.find((r) => r.id === sessionId);
     if (!row) return { binding_generation: null, account_switch: null };
+    const modes = engine === 'claude' ? undefined : await this.scopeModes(engine, rows.filter((r) => r.scopeId === row.scopeId));
     // Whether the server counts this lease as able to pause; absent for a
     // lease that never can. A wrapper that can announces itself again when
     // it reads false (a lease the server re-reserved has lost the flag).
     const capable = this.pauses.capable(hostId, engine, sessionId);
     return {
       binding_generation: generationOf(row),
-      account_switch: await this.directiveFor(row),
+      account_switch: await this.directiveFor(row, undefined, modes),
       ...(capable === null ? {} : { pause_capable: capable }),
     };
   }
@@ -610,6 +619,7 @@ export class AccountSwitchService {
         requested_at: requestedAt,
         bound_account_usable: this.usable(pool, first.accountId),
         urgent: await this.urgent(engine, reason, this.usable(pool, first.accountId), pool.find((a) => a.id === first.accountId)?.score ?? null),
+        ...(engine === 'claude' || !modes.length ? {} : { mode: modes.includes('live') ? ('live' as const) : ('restart' as const) }),
       },
     };
   }
@@ -826,6 +836,7 @@ export class AccountSwitchService {
     return Promise.all(
       [...groups.values()].map(async (group) => {
         const first = group[0]!;
+        const modes = await this.scopeModes(engine, group);
         return {
           host_id: first.hostId,
           host_fqdn: fqdns.get(first.hostId) ?? `#${first.hostId}`,
@@ -835,10 +846,10 @@ export class AccountSwitchService {
           binding_generation: generationOf(first),
           sessions: group.length,
           bound_at: first.boundAt ?? first.createdAt,
-          account_switch: await this.directiveFor(first, pool),
+          account_switch: await this.directiveFor(first, pool, modes),
           pause: this.pauses.view(group) as PauseScopeView | null,
           /** What every launch of the scope can do on a switch (empty: launch-time selection only). */
-          switch_modes: await this.scopeModes(engine, group),
+          switch_modes: modes,
         };
       }),
     );

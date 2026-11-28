@@ -2946,7 +2946,8 @@ in acquire, heartbeat and `/auth` answers, `live_switch: false` in `GET /auth/ac
 the abandoned-lease reaper, quota exhaustion markers and pool continuation leave the engine alone, and the
 account changes at the next launch. With the gate open:
 - Directives carry `urgent` (an explicit operator/host/agent request, or the account being left is
-  unusable or at the policy ceiling). A scope whose launches can only `restart` gets policy moves only when
+  unusable or at the policy ceiling) and, for Codex, Grok and Kimi, `mode` (`live` when every launch of the
+  scope can adopt credentials in place, else `restart`). A scope whose launches can only `restart` gets policy moves only when
   urgent; balancing waits for the next launch. `GET /admin/accounts/scopes` rows carry `switch_modes`.
 - A per-engine target rule (`SWITCH_TARGET_RULES` in `account-policy.ts`) can refuse a target for a running
   scope (phase 2: Grok equal-or-higher plan, Kimi live only between accounts sharing a device id).

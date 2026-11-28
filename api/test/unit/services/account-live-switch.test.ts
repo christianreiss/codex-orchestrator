@@ -238,7 +238,8 @@ describe('leases with switch modes under the owner runtime', () => {
     const bound = h.lease(A).accountId;
     const target = bound === 1 ? 2 : 1;
     const requested = await service.requestSwitch({ hostId: 1, engine: 'codex', scopeId: SCOPE, target, reason: 'host' });
-    expect(requested.account_switch).toMatchObject({ account_id: target, reason: 'host', urgent: true, bound_account_usable: true });
+    expect(requested.account_switch).toMatchObject({ account_id: target, reason: 'host', urgent: true, bound_account_usable: true, mode: 'restart' });
+    expect((await service.sessionBinding(1, 'codex', B)).account_switch).toMatchObject({ account_id: target, mode: 'restart', urgent: true });
     expect((await service.scopes('codex'))[0]).toMatchObject({ switch_modes: ['restart'], account_switch: { account_id: target } });
     const committed = await service.commitSwitch({ hostId: 1, engine: 'codex', sessionId: A, scopeId: SCOPE, accountId: target, generation: requested.binding_generation, credentialsReady: true });
     expect(committed).toMatchObject({ previous_account_id: bound, account_id: target, binding_generation: requested.binding_generation + 1, replayed: false });
