@@ -420,3 +420,84 @@ identical access-only scoped alias; config references that slot and OAuth host.
 Neither file contains a spendable refresh token.
 
 The runner image pins Kimi 2.7.2, verified on 2026-11-20: the vendor `latest` endpoint reports 2.7.2 and its CDN manifest lists the linux-x64 SHA-256 `7f82148d26467874400d19ee8d23ead13cece9cd0c17648a5622cae480a5a596`. The 2.7.2 stream-json shape matched 2.6.2 against a mock provider using the runner's argv; it was not proven against a real account. Host discovery and global recovery minimums are separate policies.
+
+## Auth-login sidecar
+
+`auth-login` is a second compose service built from the same `./runner`
+image (same pinned Claude, Codex, Grok and Kimi CLIs) and started with
+`command: ["login"]`, which `runner/entrypoint.sh` turns into
+`uvicorn login_app:app`. It runs the vendors' own CLI login for the
+console's "Sign in here" (see `docs/interface-api.md`, *Console provider
+sign-in*) and never re-implements an OAuth flow.
+
+Isolation: its own bridge network `auth_login`
+(`AUTH_LOGIN_SUBNET`, default `172.31.250.0/24`, outside
+`AUTH_RUNNER_BYPASS_SUBNETS`) shared only with `api`; no published port, no
+`env_file` (it receives exactly its shared secret), `read_only` root, tmpfs
+`/tmp` and `/logins` (0700, uid 65534), `cap_drop: ALL`,
+`no-new-privileges`, `pids_limit: 512`, `mem_limit: 2g`, `cpus: 2`. Each
+attempt gets a fresh 0700 home `/logins/login-<id>` with `HOME`,
+`CLAUDE_CONFIG_DIR` / `CODEX_HOME` and `TMPDIR` inside it, and a child
+environment built from an allowlist (`PATH`, `HOME`, `TMPDIR`, `LANG`,
+`TERM=dumb`, `NO_COLOR=1`, `BROWSER=/bin/true`, plus the engine's config
+directory and `DISABLE_AUTOUPDATER` for Claude). The CLI runs in its own
+process group; finish, cancel, expiry and shutdown send SIGTERM then
+SIGKILL to the group and remove the home. Startup removes every
+`login-*` home a previous process left behind.
+
+Commands (CLI pins from `runner/Dockerfile`):
+
+- Claude 2.1.330: `claude auth login --claudeai [--email <hint>]`. It
+  prints `https://claude.ai/oauth/authorize?z-…` and reads `code#state`
+  from a non-TTY stdin line. A malformed line gets a complaint and the CLI
+  keeps waiting (`input_problem`); a refused code exits 1
+  (`code_rejected`). The credential is `.credentials.json`'s
+  `claudeAiOauth`; the email, when present, comes from its
+  `tokenAccount.emailAddress`.
+- Codex 0.171.0: `codex login --device-auth -c
+  cli_auth_credentials_store="file"`. It prints
+  `https://auth.openai.com/codex/device` and a one-time code; stdin is
+  closed. The credential is `auth.json` as written; the email comes from
+  the id token. "Device code login is not enabled" is `provider_error`.
+- Grok and Kimi report `available: false`, `reason: "not_available_yet"`.
+
+Fail closed: only an allowlisted URL (Claude `https://claude.ai` or
+`https://platform.claude.com` under `/oauth/authorize`; Codex
+`https://auth.openai.com/codex/device`) is ever reported. A CLI that prints
+no recognisable prompt within `LOGIN_PROMPT_DEADLINE_SECONDS` (60), or ends
+without one, fails with `prompt_unrecognized` and a sanitized transcript
+(at most 60 lines of 300 characters; other links become `[link removed]`,
+token-like runs `[redacted]`). Success is exit 0 plus a parsed credential
+file with both an access and a refresh token, never a matched success line.
+
+HTTP (every route except `/health` requires `X-Login-Auth` equal to
+`LOGIN_SHARED_SECRET`; unset secret: HTTP 500 `login_secret_unset`; errors
+are `{"detail": {"code": …}}`):
+
+- `GET /health`: `{engines: {<engine>: {available, version, reason?}},
+  max_attempts, secret_configured}`; with a valid secret also `attempts`
+  (open ids). Public so compose `--wait` works before the secret exists.
+- `POST /logins` `{attempt_id, engine, login_hint?}`: HTTP 201 view; 409
+  `attempt_exists`, 429 `login_capacity` (`LOGIN_MAX_ATTEMPTS`, 4), 422
+  `engine_unavailable`, `engine_invalid`, `login_hint_invalid`,
+  `attempt_id_invalid`.
+- `GET /logins/{id}?wait=0..25&since=<version>`: long-poll; answers when the
+  view's `version` passes `since` or after `wait` seconds.
+- `POST /logins/{id}/input` `{line}`: one line to the CLI's stdin (Claude
+  only, at most 4096 characters, no control characters); 409
+  `input_not_expected`.
+- `POST /logins/{id}/collect`: `{attempt_id, engine, auth, identity:
+  {email}}` with `Cache-Control: no-store`, repeatable while the attempt is
+  `ready`; 409 `credential_not_ready`.
+- `DELETE /logins/{id}`: stops and wipes; `{attempt_id, state}`.
+
+View states: `starting`, `awaiting_user`, `exchanging`, `ready`, `failed`,
+`expired`, `cancelled`, `closed`. The operator has
+`LOGIN_USER_DEADLINE_SECONDS` (900) to finish; a `ready` credential is
+retained for `LOGIN_RETENTION_SECONDS` (900) so the API can retry its store,
+then wiped (`expired`).
+
+Fixtures: `runner/fixtures/login/` holds the recorded pre-authentication
+output of the pinned CLIs and the synthesized post-authentication lines
+(provenance in its `README.md`); `runner/test_login_adapters.py` parses them.
+Re-record them whenever a CLI pin moves.
