@@ -59,6 +59,7 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
     return {
       ...row,
       drain: drain && engine ? drainView(drain, account, engine.ceiling, now) : null,
+      // Grok is unscored in selection; Codex and Kimi drains steer launches only (no pull).
       drain_max_percent: engine && row.engine !== 'grok' ? engine.max : null,
     };
   });

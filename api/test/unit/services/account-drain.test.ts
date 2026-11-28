@@ -25,7 +25,7 @@ afterEach(() => {
 interface Reading { short: number; weekly: number; weeklyReset?: string }
 
 /** Two Claude (or Codex) accounts, one scope of the fixture host bound to A six hours ago. */
-function pool(options: { engine?: 'claude' | 'codex' | 'grok'; a?: Reading; b?: Reading; mode?: 'auto' | 'manual'; extraVersions?: { name: string; version: string }[] } = {}) {
+function pool(options: { engine?: 'claude' | 'codex' | 'grok' | 'kimi'; a?: Reading; b?: Reading; mode?: 'auto' | 'manual'; extraVersions?: { name: string; version: string }[] } = {}) {
   const engine = options.engine ?? 'claude';
   const now = new Date().toISOString();
   const weeklyReset = at(72 * HOUR);
@@ -69,7 +69,7 @@ const lease = (f: Fixture) => f.state.snapshot().table('providerAccountSessions'
 const stored = (f: Fixture, id = B) => parseDrain(f.state.snapshot().setting(accountDrainKey(id)), id);
 const audits = (f: Fixture, action: string) => f.fake.inserts.filter((x) => (x.values as Record<string, unknown>).action === action);
 
-async function start(f: Fixture, input: { target_percent?: number; pull?: boolean; id?: number; engine?: 'claude' | 'codex' | 'grok' } = {}) {
+async function start(f: Fixture, input: { target_percent?: number; pull?: boolean; id?: number; engine?: 'claude' | 'codex' | 'grok' | 'kimi' } = {}) {
   const engine = input.engine ?? 'claude';
   const switches = new AccountSwitchService(f.db, f.keyring);
   const id = input.id ?? B;
@@ -120,6 +120,8 @@ describe('starting and stopping an account drain', () => {
     await expect(start(stale)).rejects.toMatchObject({ status: 409, code: 'account_drain_no_reading' });
     // Running sessions of an engine without live switching cannot be pulled.
     await expect(start(pool({ engine: 'codex' }), { engine: 'codex', pull: true })).rejects.toMatchObject({ status: 422, param: 'pull' });
+    // Kimi likewise: its drains steer launches only.
+    await expect(start(pool({ engine: 'kimi' }), { engine: 'kimi', pull: true })).rejects.toMatchObject({ status: 422, param: 'pull' });
   });
 
   it('stops a drain without moving its scopes, idempotently', async () => {

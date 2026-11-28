@@ -165,6 +165,7 @@ export async function startDrain(
   const { engine, account } = input;
   const now = input.now ?? Date.now();
   // Grok usage is display-only in owner selection: there is no score to steer by.
+  // Codex and Kimi drains steer launches; only live-switch engines take `pull`.
   if (engine === 'grok') throw new ConflictError('Account drains are not available for Grok', 'account_drain_unsupported_engine');
   if (!account || account.state !== 'enabled' || !account.verified || account.unlimited)
     throw new ConflictError('Only an enabled, verified account with a usage limit can be drained', 'account_drain_unavailable');
