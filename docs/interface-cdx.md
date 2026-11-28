@@ -687,9 +687,18 @@ editor overrides win.
 | `gpt-6-astra` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `low` |
 | `gpt-6-sol` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `medium` |
 | `gpt-6-luna` | `low`, `medium`, `high`, `xhigh`, `max` | `medium` |
-| `gpt-5.6-sol` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `low` |
-| `gpt-5.6-terra` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `medium` |
 | `gpt-5.6-luna` | `low`, `medium`, `high`, `xhigh`, `max` | `medium` |
+
+GPT-5.6 Sol and GPT-5.6 Terra are deprecated (2026-11-28): the native codex-cli
+0.172.0 account catalog (fetched 2026-11-27T21:38Z) gives both an `upgrade` block with a
+named successor and `retirement_at: 2026-12-23T20:00:00Z` (`gpt-6.2-sol`,
+`gpt-6.1-terra`). They left the catalog, pickers, signed launch catalog and tier data,
+and stored selections heal to the successor, keeping a compatible effort (all six
+efforts match) or else the successor's default. GPT-5.6 Luna carries no upgrade block and
+stays. Provenance caveat: the date comes from one account's catalog and is not yet on
+the public models page. `source=upstream` gateway forwards are not rewritten. A tier
+placement in `versions.model_tier_overrides` for a removed id stays in the database but
+no longer applies.
 
 `gpt-5.4-mini` was retired upstream on 2026-08-31 and is no longer offered; a
 stored override naming it heals to `gpt-6-luna`, the current documented

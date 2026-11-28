@@ -373,7 +373,8 @@ describe('client-config: renderToml', () => {
       baseUrl: null,
       apiKey: null,
     });
-    expect(inherited.content).toContain('model = "gpt-5.6-terra"');
+    // Deprecated GPT-5.6 Terra renders as its successor, keeping the authored effort.
+    expect(inherited.content).toContain('model = "gpt-6.1-terra"');
     expect(inherited.content).toContain('model_reasoning_effort = "ultra"');
 
     const inheritedProfileModel = renderTomlForHost({

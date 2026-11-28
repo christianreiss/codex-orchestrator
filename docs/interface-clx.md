@@ -1384,10 +1384,22 @@ and [native fast mode](https://code.claude.com/docs/en/fast-mode). Native metada
 was independently read from managed Claude Code 2.1.322 (binary SHA-256
 `bfb3703ad5380242328459bc62ada4bde8ae7ba57c6e1eeadb9c00e08874c478`).
 
+### Opus 4.5 deprecation (2026-11-28)
+
+Opus 4.5 (`claude-opus-4-5-20251101` and the undated `claude-opus-4-5`) was deprecated
+2026-11-23 with retirement 2027-01-22 and the recommended replacement `claude-opus-5-5`
+(platform.claude.com model-deprecations; this is a Claude API notice). It left the
+catalog, pickers, gateway listing and tier data; stored selections, profiles and
+`modelSettings` keys heal to `claude-opus-5-5`. Opus 4.5 had no CLI effort control, so
+Opus 5.5's default (`medium`) applies unless a compatible effort is stored. Claude Code
+2.1.332's native catalog was re-checked 2026-11-28 and has no other change.
+`source=upstream` gateway forwards are not rewritten. A tier placement in
+`versions.model_tier_overrides` for a removed id stays in the database but no longer applies.
+
 ### Model catalog maintenance (2026-10-12)
 
 The public picker and inference gateway now include Haiku 5.5 and the still-active
-Opus 4.6 and Opus 4.5 (`claude-opus-4-5-20251101`). Selecting Opus 4.6 no longer
+Opus 4.6 (Opus 4.5 was part of this set until it was deprecated 2026-11-23, see below). Selecting Opus 4.6 no longer
 silently upgrades it to 4.8. Haiku 5.5 has a 1M context window and 128k output
 limit; use Claude Code 2.1.293 or later. The runner's current exact CLI pins
 are documented in [the runner contract](auth-runner.md). Restricted Mythos models remain outside the public catalog; plan/provider entitlements are

@@ -171,16 +171,6 @@ describe('ModelDefaultsService', () => {
         default_effort: 'medium',
       },
       {
-        model: 'gpt-5.6-sol',
-        persistent_efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-        default_effort: 'low',
-      },
-      {
-        model: 'gpt-5.6-terra',
-        persistent_efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-        default_effort: 'medium',
-      },
-      {
         model: 'gpt-5.6-luna',
         persistent_efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
         default_effort: 'medium',
@@ -250,7 +240,6 @@ describe('ModelDefaultsService', () => {
       },
       { model: 'claude-haiku-5-5', min_cli_version: '2.1.293', persistent_efforts: ['low', 'medium', 'high', 'xhigh'], default_effort: 'medium' },
       { model: 'claude-opus-4-6', persistent_efforts: ['low', 'medium', 'high'], default_effort: 'high' },
-      { model: 'claude-opus-4-5-20251101', persistent_efforts: [], default_effort: null },
       {
         model: 'claude-haiku-4-5-20251001',
         persistent_efforts: [],
@@ -272,19 +261,19 @@ describe('ModelDefaultsService', () => {
     const service = new ModelDefaultsService(db as never);
 
     const response = await service.set(ENGINE_CODEX, {
-      model: 'gpt-5.6-sol',
+      model: 'gpt-6.2-sol',
       reasoning_effort: 'ultra',
     });
     expect(response).toMatchObject({
       engine: 'codex',
-      model: 'gpt-5.6-sol',
+      model: 'gpt-6.2-sol',
       reasoning_effort: 'ultra',
     });
 
     const rows = db.tables.get(clientConfigDocuments) ?? [];
     const saved = rows.at(-1)?.settings as Record<string, unknown>;
     expect(saved).toMatchObject({
-      model: 'gpt-5.6-sol',
+      model: 'gpt-6.2-sol',
       model_reasoning_effort: 'ultra',
       approval_policy: 'never',
       features: { memories: true },

@@ -29,10 +29,12 @@ describe('current model policy', () => {
   });
   for (const [engine, old, next] of [
     ['codex', 'gpt-5.6-sol', 'gpt-6.2-sol'],
+    ['codex', 'gpt-5.6-terra', 'gpt-6.1-terra'],
     ['codex', 'gpt-6-sol', 'gpt-6.2-sol'],
     ['codex', 'gpt-6.1-sol', 'gpt-6.2-sol'],
     ['codex', 'gpt-6-astra', 'gpt-6.2-astra'],
     ['claude', 'claude-opus-4-5-20251101', 'claude-opus-5-5'],
+    ['claude', 'claude-opus-4-5', 'claude-opus-5-5'],
     ['grok', 'grok-4.5', 'grok-4.7'],
     ['kimi', 'k3-256k', 'k3'],
   ] as const) {
@@ -58,7 +60,7 @@ describe('current model policy', () => {
     const backend = createGatewayBackends({ db: db as never, env: {} as never, keyring: {} as never }).get('codex');
     expect((await backend.models.catalog()).map(entry => entry.id)).toContain('gpt-6.2-sol');
     expect(await backend.models.resolve('gpt-6.2-sol')).toBe('gpt-6.2-sol');
-    for (const model of ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-5.6-sol']) {
+    for (const model of ['gpt-6.1-sol', 'gpt-6-sol']) {
       expect(applyModelPolicy(policy, model)).toBe(model);
       expect(await backend.models.resolve(model)).toBe(model);
     }

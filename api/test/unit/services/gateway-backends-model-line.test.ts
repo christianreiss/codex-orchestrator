@@ -32,7 +32,6 @@ describe('Anthropic Models API line field', () => {
     for (const id of CLAUDE_SUPPORTED_MODELS) expect(LINES.has(CLAUDE_MODEL_LINES[id])).toBe(true);
     expect(CLAUDE_MODEL_LINES['claude-fable-5-1']).toBe('fable');
     expect(CLAUDE_MODEL_LINES['claude-opus-5-5']).toBe('opus');
-    expect(CLAUDE_MODEL_LINES['claude-opus-4-5-20251101']).toBe('opus');
     expect(CLAUDE_MODEL_LINES['claude-sonnet-4-6']).toBe('sonnet');
     expect(CLAUDE_MODEL_LINES['claude-haiku-5-5']).toBe('haiku');
     expect(CLAUDE_MODEL_LINES['claude-haiku-4-5-20251001']).toBe('haiku');

@@ -29,11 +29,11 @@ describe('operator tier placements', () => {
   });
 
   it('reach the [1m] variant, a dated snapshot and an alias of a moved model', () => {
-    const resolver = placed({ claude: { 'claude-opus-5-5': 5, 'claude-opus-4-5-20251101': 2 } });
+    const resolver = placed({ claude: { 'claude-opus-5-5': 5, 'claude-haiku-4-5-20251001': 2 } });
     for (const id of ['claude-opus-5-5', 'claude-opus-5-5[1m]', 'claude-opus-5-5-20261201', 'CLAUDE-OPUS-5-5']) {
       expect(resolver.tier(ENGINE_CLAUDE, id), id).toBe(5);
     }
-    expect(resolver.tier(ENGINE_CLAUDE, 'claude-opus-4-5')).toBe(2);
+    expect(resolver.tier(ENGINE_CLAUDE, 'claude-haiku-4-5')).toBe(2);
     expect(resolver.tier(ENGINE_CLAUDE, 'claude-opus-4-8')).toBe(4);
   });
 

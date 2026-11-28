@@ -311,7 +311,7 @@ describe('Claude native user settings', () => {
 
   it.each([
     ['claude-sonnet-4-6', 'xhigh'], ['claude-opus-4-6', 'xhigh'], ['claude-sonnet-4-6[1m]', 'xhigh'],
-    ['claude-haiku-4-5-20251001', 'low'], ['claude-opus-4-5-20251101', 'high'],
+    ['claude-haiku-4-5-20251001', 'low'],
     ['claude-opus-5-5', 'max'], ['claude-opus-5-5', 'ultracode'],
   ])('rejects incompatible persisted effort for %s: %s', (model, effortLevel) => {
     expect(() => normalizeClaudeNativeSettings({ modelSettings: { [model]: { effortLevel } } })).toThrow(`native_settings.modelSettings.${model}.effortLevel`);
