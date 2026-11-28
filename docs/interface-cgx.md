@@ -2202,6 +2202,9 @@ by repeating the same terminal receipt within its existing budget.
 `cgx secret store SLUG --file PATH` / `--stdin` (cxx 0.9.210) saves a fleet
 credential through MCP `secret_store` without the value entering model context;
 see [the shared command contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
+`cgx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.219) replaces itself with
+`COMMAND`, with the named fleet secrets read through MCP `secret_get` into that
+command's environment only; see [the shared command contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
 
 
 ## Optional emulated short quota (cxx 0.9.150)

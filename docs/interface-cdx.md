@@ -3174,6 +3174,48 @@ none (a digest of a chosen password is offline-crackable). Server diagnostics ar
 bounded and any echo of the value is redacted. Because storing an identical value
 again reports `unchanged`, an uncertain outcome may be retried with the same command.
 
+### Local command with fleet secrets in its environment (cxx 0.9.219)
+
+`cxx secret exec --env NAME=SLUG [--env NAME=SLUG]... -- COMMAND [ARGS...]` (also
+`cdx`/`clx`/`cgx`/`ckx secret exec`) runs a local command with fleet credentials in
+its environment without any value passing through model context. The wrapper reads
+each slug through the existing host-authenticated MCP `secret_get`, so the same
+module switch and visibility apply and every read writes the same `secret.read`
+audit row, once per distinct slug however many names use it. It then replaces its
+own process with `COMMAND` (`execve`, no shell and no child): the command keeps the
+process ID, the standard streams and the rest of the environment, so its exit
+status is its own and signals reach it directly, including an uncatchable kill
+from a harness timeout. The wrapper prints nothing on success, and a value is never
+written to stdout, stderr, a file or an argument.
+
+- `NAME` must match `[A-Za-z_][A-Za-z0-9_]*` and may be given once. A secret is a
+  single value: there is no field selector, and because slugs may contain dots,
+  `--env KEY=ops.release.key` names the slug `ops.release.key`.
+- A `NAME` already present in the environment, even empty, is refused before
+  anything is read. `--overwrite-env` replaces it; the command then sees exactly one
+  entry for that name.
+- Order of work: parse, resolve `COMMAND` on `PATH`, check the names, read every
+  secret, then start. A failed or malformed read of any slug starts nothing, so the
+  command never runs with part of its environment, and a mistyped command costs no
+  audited read.
+- Diagnostics go to stderr with the prefix `cxx secret exec:` and carry only fixed
+  wording plus the server's structured error code and message. Reply text that is
+  not understood is never quoted, because it may be the text that holds the value.
+- Exit status is `COMMAND`'s own once it started. Otherwise 125 means nothing was
+  started (usage, configuration, a refused name, a failed read), 126 that `COMMAND`
+  exists but cannot be executed (including an environment the kernel rejects as too
+  large: Linux caps one variable at 128 KiB), and 127 that it was not found.
+- Values with a NUL byte are refused, since an environment string ends there.
+  There is no stdin delivery; a command that reads a credential from stdin takes it
+  from the variable (`sh -c 'printf %s "$KEY" | gpg --import'`, written by the
+  caller, who never sees the value).
+- `--engine codex|claude|grok|kimi` selects the signed host configuration, as for
+  `secret store`. Windows cannot replace a process and reports that with status 125.
+
+The command, and anything it starts, can read and print its environment: the value
+stays out of model context only as long as the command does not echo it. Shell
+tracing (`set -x`) and `env` dumps in the command remain the caller's to avoid.
+
 A `/sync/bootstrap` 422 that specifically reports an unreported CLI version triggers
 one installed-native-version probe, `/cron/report`, and one identical bootstrap
 retry. Healthy hidden boots retain their probe-free path. Unresolved validation
