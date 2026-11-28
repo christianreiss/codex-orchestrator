@@ -366,6 +366,23 @@ describe('ProviderLoginService', () => {
     expect(service.view(started.attempt_id, ME).input_error).toEqual({ code: 'code_rejected', message: "That doesn't look like the full code." });
   });
 
+  it('does not publish a sidecar change the console does not show, such as CLI output', async () => {
+    const { sidecar, service } = setup();
+    const started = await service.start({ mode: 'renew', accountId: 3 }, ME);
+    sidecar.prompt(started.attempt_id);
+    await until(() => service.view(started.attempt_id, ME), (v) => v.state === 'awaiting_user');
+    const events: unknown[] = [];
+    const unsubscribe = wsPublisher.subscribe((event) => {
+      if (event.type === 'accounts.login.updated') events.push(event.payload);
+    });
+    // Only the transcript moves; the drive loop adopts the new version without an event.
+    sidecar.set(started.attempt_id, { transcript: ['visit:', CLAUDE_URL, 'Paste code here if prompted >'] });
+    await until(() => service.view(started.attempt_id, ME).transcript.length, (n) => n === 3, 'the output adopted');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    unsubscribe();
+    expect(events).toEqual([]);
+  });
+
   it('fails closed with the sanitized transcript when the sidecar does not recognise the prompt', async () => {
     const { sidecar, service } = setup();
     const started = await service.start({ mode: 'add', engine: 'codex' }, ME);

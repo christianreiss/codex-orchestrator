@@ -385,10 +385,9 @@ export class ProviderLoginService {
         continue;
       }
       if (TERMINAL.has(attempt.state)) return;
-      const before = attempt.state;
-      // Read before `apply`, which adopts the sidecar's version: a change inside one
-      // state (a refused code shape, the sign-in link arriving) must reach the console too.
-      const beforeVersion = attempt.sidecarVersion;
+      // A change inside one state (a refused code shape) must reach the console too, but
+      // the sidecar bumps its version for every CLI output chunk: publish only what it shows.
+      const before = shown(attempt);
       this.apply(attempt, next);
       if (next.state === 'ready' && !attempt.storing) {
         await this.storeFromSidecar(attempt, actorOf(attempt));
@@ -404,7 +403,7 @@ export class ProviderLoginService {
         await this.audit('provider_account.login_expired', attempt, actorOf(attempt));
         return;
       }
-      if (before !== attempt.state || attempt.sidecarVersion !== beforeVersion) this.publish(attempt);
+      if (shown(attempt) !== before) this.publish(attempt);
     }
   }
 
@@ -659,6 +658,16 @@ function view(attempt: Attempt): LoginAttemptView {
     result: attempt.result,
     transcript: attempt.transcript,
   };
+}
+
+/**
+ * What the console shows of an attempt: state, link, user code, refused-code hint,
+ * failure and the expiries. The transcript and timestamps are left out, so CLI output
+ * alone does not publish `accounts.login.updated`.
+ */
+function shown(attempt: Attempt): string {
+  const { state, sign_in, input_error, failure, deadline_at, retry_until } = view(attempt);
+  return JSON.stringify({ state, sign_in, input_error, failure, deadline_at, retry_until });
 }
 
 function interruptedView(id: string): LoginAttemptView {
