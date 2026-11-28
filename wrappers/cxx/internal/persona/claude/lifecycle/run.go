@@ -18,6 +18,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/updateprogress"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -376,7 +377,14 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 			if err != nil {
 				return 1, err
 			}
+			settled := serverSettledLocalLogin(authResp, authCandidateErr)
 			stopAccount, lease, poolErr := client.Pool.StartWithCredentialCheck(ctx, client, active, func(raw json.RawMessage, digest string, switching bool) (bool, error) {
+				// The leased head replaces the native file. A login the server
+				// neither holds nor refused exists only here: keep it and fail,
+				// as a live switch does for an unconfirmed flush.
+				if !settled && snapshot.HoldsUnconfirmedLoginOtherThan(raw) {
+					return false, uploadPendingError(authCandidateErr)
+				}
 				// The local binding may agree with the lease even when bootstrap
 				// identified the native file as another account's login.
 				requireIdle := switching || (authResp.PresentedOtherAccount() && !claude.SameCredentialPair(snapshot.Raw, raw))
@@ -1448,6 +1456,40 @@ func storeChangedAuthCandidate(ctx context.Context, client *orchestrator.Client)
 		return resp, snap, claude.ErrAuthUploadBlockedByLogout
 	}
 	return resp, snap, nil
+}
+
+// serverSettledLocalLogin reports whether this launch's exchange proves that
+// nothing of the local login is left to upload: the server accepted it, holds
+// it under an account, or refused it for good. An unverified head, a pending
+// upload, an unavailable runner or a network error prove nothing; the upload
+// may yet succeed. The rule matches the relaxed flush of a live switch.
+func serverSettledLocalLogin(resp *orchestrator.AuthRetrieveResponse, uploadErr error) bool {
+	if resp.AuthCandidateAccepted() || resp.PresentedOtherAccount() {
+		return true
+	}
+	if resp != nil && (resp.CandidateRejectedDefinitive || resp.CandidateCredentialRejected ||
+		(resp.CandidateMatchesFailedHead != nil && *resp.CandidateMatchesFailedHead)) {
+		return true
+	}
+	if orchestrator.IsDefinitiveAuthCandidateRejection(uploadErr) || orchestrator.IsUnsafeRunnerUpdatedAuthError(uploadErr) {
+		return true
+	}
+	var refused *orchestrator.HTTPError
+	return errors.As(uploadErr, &refused) && refused.StatusCode == http.StatusConflict && refused.Code == "account_removed"
+}
+
+// uploadPendingError refuses an account assignment over a local login that
+// exists nowhere else. The failed upload is named by status and code only and
+// is not wrapped: the refusal is this launch's own, not that HTTP answer.
+func uploadPendingError(uploadErr error) error {
+	detail := ""
+	var refused *orchestrator.HTTPError
+	if errors.As(uploadErr, &refused) {
+		detail = " (the last upload attempt was answered " + strings.TrimSpace(fmt.Sprintf("%d %s", refused.StatusCode, refused.Code)) + ")"
+	} else if uploadErr != nil {
+		detail = " (the last upload attempt failed)"
+	}
+	return errors.New("upload pending: the local Claude login has not reached the orchestrator" + detail + ", and the assigned account's credentials would replace it; retry when the orchestrator accepts the upload (`clx sync`), or sign in again with `clx auth login`")
 }
 
 func needsInteractiveAuthRecovery(dec orchestrator.AuthDecision, uploadErr error, localUsable bool) bool {
