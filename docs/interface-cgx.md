@@ -779,7 +779,7 @@ also lists every account under the bar. The list uses the clx/cdx rows and
 dim pool note (see `docs/interface-clx.md` → *Pools on the card, `status`,
 `doctor` and the statusline*). The bound account is the leased one, even when
 the `/auth` answer predates the lease. Grok and Kimi keep any emulated-budget
-"pause" suggestion, because their run stays on its account. The
+"pause" suggestion, because their run stays on its account. From cxx 0.9.219 a server that computes quota pace adds a dim `Pace: <line>` under the pool note and `pace | verdict=… | <line>` in the minimal form (see `docs/interface-clx.md` → *Quota pace*). Grok pace always uses the window average (no stored history), so its confidence is low. The
 provider-owned billing endpoint may change; source
 contract: [official CLI billing handler](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/extensions/billing.rs).
 

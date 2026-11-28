@@ -541,6 +541,13 @@ old rows. Audit/admin-event deletion preserves engine actors and the admin-event
 high-water mark in versions. Operational guards retain pending, ambiguous and
 unknown outcomes, native lifecycles, claims, paused wakes and referenced data.
 Grok quota storage is one current snapshot per account and is not historical data.
+Quota pace (`api/src/services/quota-pace.ts`, 2026-11-28) adds no table and no
+column: it reads the cold `claude_usage_snapshots` and `chatgpt_usage_snapshots`
+rows of the last 24 h plus the newest row before that (by
+`idx_*_usage_account_fetched`) and keeps its result in owner RAM only. When
+retention is armed, `quota_days` must keep at least 1 day of history (2 days
+recommended); a shorter history only degrades the rate to the window average.
+Kimi quota storage is likewise one current snapshot per account.
 Superseded auth-generation retention and local session policies remain separate.
 
 

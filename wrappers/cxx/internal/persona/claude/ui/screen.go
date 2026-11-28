@@ -31,6 +31,7 @@ type ScreenInput struct {
 	QuotaRows         []QuotaRow
 	QuotaAccounts     []terminalui.QuotaAccount
 	QuotaNote         string
+	QuotaPace         terminalui.PaceNote
 	QuotaWarn         string
 	QuotaBlock        string
 	SessionRows       []SessionRow
@@ -64,6 +65,7 @@ func sharedScreen(in ScreenInput) terminalui.ScreenInput {
 		QuotaRows:         in.QuotaRows,
 		QuotaAccounts:     in.QuotaAccounts,
 		QuotaNote:         in.QuotaNote,
+		QuotaPace:         in.QuotaPace,
 		QuotaWarn:         in.QuotaWarn,
 		QuotaBlock:        in.QuotaBlock,
 		SessionRows:       in.SessionRows,

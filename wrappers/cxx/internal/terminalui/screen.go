@@ -41,9 +41,12 @@ type ScreenInput struct {
 	// one account); empty keeps the single-account layout unchanged.
 	QuotaAccounts []QuotaAccount
 	QuotaNote     string
-	QuotaWarn     string
-	QuotaBlock    string
-	SessionRows   []SessionRow
+	// QuotaPace is the server's pool pace line (quota pace v1); the zero
+	// value, sent by older servers, renders nothing.
+	QuotaPace   PaceNote
+	QuotaWarn   string
+	QuotaBlock  string
+	SessionRows []SessionRow
 
 	ResultLabel string
 	ResultTone  Tone
@@ -51,6 +54,16 @@ type ScreenInput struct {
 
 	Launch LaunchInfo
 }
+
+// PaceNote is the server-rendered pool pace: Verdict is room, on_course, hot
+// or unknown; Line is the one-line sentence.
+type PaceNote struct {
+	Verdict string
+	Line    string
+}
+
+// Empty reports that there is no pace to show.
+func (p PaceNote) Empty() bool { return strings.TrimSpace(p.Line) == "" }
 
 // LaunchInfo carries the launch facts that used to print as loose lines around
 // the card (provider account, fleet session name, model policy rewrite, host
@@ -222,7 +235,7 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 		renderPlainText(c, strOr(in.ConcurrentNote, "Managed content sync paused; auth freshness remains active."))
 	}
 
-	if len(in.QuotaRows) > 0 || len(in.QuotaAccounts) > 0 || in.QuotaNote != "" || in.QuotaWarn != "" || in.QuotaBlock != "" {
+	if len(in.QuotaRows) > 0 || len(in.QuotaAccounts) > 0 || in.QuotaNote != "" || !in.QuotaPace.Empty() || in.QuotaWarn != "" || in.QuotaBlock != "" {
 		c.divider("quota")
 		for _, row := range in.QuotaRows {
 			for _, line := range formatQuotaLines(caps, row, c.inner) {
@@ -234,6 +247,9 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 		}
 		if in.QuotaNote != "" {
 			renderToneText(c, ToneDim, in.QuotaNote)
+		}
+		if !in.QuotaPace.Empty() {
+			renderToneText(c, ToneDim, "Pace: "+in.QuotaPace.Line)
 		}
 		if in.QuotaWarn != "" {
 			renderToneText(c, ToneWarn, in.QuotaWarn)
@@ -477,6 +493,13 @@ func printMinimalScreen(w io.Writer, in ScreenInput, caps Caps) {
 	}
 	if in.QuotaNote != "" {
 		printPlainLine(w, caps, "quota | "+PlainInline(in.QuotaNote))
+	}
+	if !in.QuotaPace.Empty() {
+		line := "pace"
+		if verdict := PlainInline(in.QuotaPace.Verdict); verdict != "" {
+			line += " | verdict=" + verdict
+		}
+		printPlainLine(w, caps, line+" | "+PlainInline(in.QuotaPace.Line))
 	}
 	if len(in.SessionRows) > 0 {
 		parts := make([]string, 0, len(in.SessionRows))

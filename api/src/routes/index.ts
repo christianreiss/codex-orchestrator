@@ -46,6 +46,7 @@ import { registerAdminContentRoutes } from './admin-content/index.js';
 import { registerAdminManualRoutes } from './admin/manual/index.js';
 import { registerAdminMemoriesRoutes } from './admin/memories/index.js';
 import { registerAdminAccountsRoutes } from './admin/accounts/index.js';
+import { registerAdminAccountPaceRoutes } from './admin/accounts/pace.js';
 import { registerAdminGrokRoutes } from './admin/grok/index.js';
 import { registerAdminKimiRoutes } from './admin/kimi/index.js';
 import { registerAdminEngineRoutes } from './admin/engines/index.js';
@@ -127,6 +128,7 @@ export async function registerAllRoutes(app: FastifyInstance, ctx: RouteContext)
   await registerAdminMemoriesRoutes(app, ctx);
   await registerAdminSecretsRoutes(app, ctx);
   await registerAdminAccountsRoutes(app, ctx);
+  await registerAdminAccountPaceRoutes(app, ctx);
   await registerAdminGrokRoutes(app, ctx);
   await registerAdminKimiRoutes(app, ctx);
   await registerAdminEngineRoutes(app, ctx);

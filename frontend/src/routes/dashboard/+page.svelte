@@ -17,6 +17,7 @@
   import OnboardingNotice from "$lib/components/dashboard/OnboardingNotice.svelte";
   import NeedsYou from "$lib/components/dashboard/NeedsYou.svelte";
   import UsageTable from "$lib/components/dashboard/UsageTable.svelte";
+  import PaceSummary from "$lib/components/dashboard/PaceSummary.svelte";
   import EngineTable from "$lib/components/dashboard/EngineTable.svelte";
   import RunnerStatus from "$lib/components/dashboard/RunnerStatus.svelte";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
@@ -125,6 +126,7 @@
       </Tabs.List>
 
       <Tabs.Content value="provider">
+    <PaceSummary class="mb-6" />
     <Section id="usage" title="Provider usage" description="Quota windows for enabled engines. An engine with several accounts is one group, judged as a pool; expand it for each account. Retained accounts remain available in Accounts.">
       {#snippet actions()}<Button size="sm" variant="outline" href={`${base}/accounts`}>Manage accounts</Button>{/snippet}
       <UsageTable
