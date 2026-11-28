@@ -3130,6 +3130,64 @@ read-only `drains` list (`{account_id, target_percent, pull, state, started_at}`
 drains); `POST /admin/accounts/policy/:engine` ignores it. `recommendation` for a session on an open
 drained account is `continue` with "being drained to N % weekly usage on purpose; keep working".
 
+### Quota stops
+
+A quota stop is the record of a native session whose turn failed at a provider usage limit
+(`agent_quota_stops`, services/quota-stops.ts, owner runtime). It is written from the watchdog activity
+report (`POST /host/agent-sessions/:id/watchdog/activity`) when `failure: "capacity"` comes with proof:
+`proof: "quota_limit"` when the provider's refusal set the exhaustion marker (`quota_limit: true`, Claude
+today), `proof: "reading"` for a fresh 100 % reading of a provider window. Never for `peer_delivery`
+sessions: their delivery owns the recovery. One live stop per address and native session (`open_key`); a
+repeated report refreshes the open stop. A recovery that already runs for the session (a watchdog, a
+pending persistent delivery) is linked and the stop starts as `recovering`, never armed twice. Detection
+gap: Codex, Grok and Kimi report no `quota_limit`, so their stops appear only with a fresh full reading
+(Codex) or not at all (Grok, Kimi); see the engine deltas in interface-cdx.md and interface-clx.md.
+
+States: `open` → `recovering` → `resumed` | `dismissed` | `superseded` | `expired`. The watchdog tick
+reconciles live stops: a completed recovery is `resumed`, a continuation a later turn overtook is
+`superseded`, an expired one `expired`, any other end puts the stop back to `open` with the reason in
+`last_error`. An open stop becomes `superseded` when another native session runs at the address or a turn
+began after the stop, `resumed` when a later launch registered with the same native session (a resume by
+hand), `expired` after 7 days or when the address is archived. WS `quota.stops.changed {quota_stop_id}`.
+
+- `GET /admin/quota-stops[?all=1]` lists live stops and those closed in the last 24 hours (`all=1`: every
+  one on record, newest 200). Answer `{stops, open_count, recovering_count, server_time}`; each stop is
+  `{id, state, version, engine, host: {id, fqdn}, agent: {address, launch_name}, session_id,
+  native_session_id, username, cwd, account: {id, label}|null, window, reset_at, proof, stopped_at,
+  watchdog_id, schedule_id, resume_mode, resolved_at, resolved_by, last_error, resume}`. `resume` (open
+  stops only) is `{mode, reason, command}`: `mode` `continue`, `resume` or `manual`, `reason` why it is
+  manual (`target_unavailable`, `native_session_changed`, `live_session_engine`, `receiver_unavailable`,
+  `host_not_persistent`), `command` the line to run on the host (`clx|cdx|cgx|ckx resume <native id>`).
+- `POST /admin/quota-stops/:id/resume` `{expected_version, client_request_id}` resumes an open stop once;
+  the same `client_request_id` answers again without a second effect. Answer `{stop, switch_requested}`.
+  `continue` (a live Claude session with its receiver attached): one continuation through the
+  non-terminating quota-switch watchdog, its text prefixed "An operator asked to resume this session.";
+  it waits like the automatic one (`quotaRecoveryGate`: at once after a committed switch, else the
+  earliest reset + 60 s). Under the `manual` account policy the resume also requests the switch of the
+  session's provider scope (`target: auto`, reason `admin`) when exactly one scope of that host, engine and
+  account exists; otherwise the continuation waits for the reset. `resume` (an ended session on a host
+  whose resident daemon serves the user): a persistent `once` schedule (600 s progress timeout, 3 recovery
+  attempts) resumes the exact native transcript; a missing transcript blocks it
+  (`schedule_transcript_missing`), never a fresh session. Its run carries `quotaRecovery.stop_id` and waits
+  for room or the reset. 409 `quota_stop_version_conflict` (with `version`), `quota_stop_not_open` (with
+  `state`), `quota_stop_manual_resume` (with `reason`, `command`: no remote resume, this server never starts
+  processes on a normal host), `reboot_recovery_active`, and the watchdog errors of
+  `POST /admin/watchdogs` (e.g. `watchdog_already_active`, `adapter_upgrade_required`); 404
+  `quota_stop_not_found`. Audit `quota_stop.resumed`.
+- `POST /admin/quota-stops/:id/dismiss` `{expected_version?}` ("Mark handled") closes a live stop as
+  `dismissed` and ends a recovery the operator started for it (watchdog `disabled` /
+  `quota_stop_dismissed`; the resume schedule is disabled, a delivery already handed over is never
+  revoked). Idempotent for a dismissed stop; 409 `quota_stop_closed` for another closed state,
+  `quota_stop_version_conflict`. Answer `{stop}`. Audit `quota_stop.dismissed`.
+
+**Operator override.** The resume is the explicit intent the quota policy's auto-resume switches
+(`short_auto_resume`, `long_auto_resume`) wait for. It rides on `agent_watchdogs.quota_stop_id` and
+`agent_schedule_runs.quota_recovery.stop_id` and passes only those switches, at every check
+(`quotaRecoveryAllowed`, `quotaResumeGate`, `quotaRecoveryGate`, the watchdog policy and tick, delivery
+claim and acceptance). Still fenced: the native session identity, the attempt budget, unlimited and
+disabled accounts, deadlines, user stop and reboot handoffs. A continuation's fence (`quotaContinueFence`)
+counts from the stop's `stopped_at`, not from the resume: a turn after the stop supersedes it.
+
 ### Provider usage-limit refusals and continuing on another account (cxx 0.9.213)
 
 A statusline reading is what the last successful response said. An account the provider has just refused
@@ -3785,7 +3843,7 @@ Retries of an identical finish/update receipt are idempotent. Continuations are 
 
 | Surface | Routes |
 | --- | --- |
-| Admin (messaging read/manage capabilities) | `GET /admin/watchdogs`, `GET /admin/watchdogs/:id`, `POST /admin/watchdogs`, `POST /admin/watchdogs/:id/disable` |
+| Admin (messaging read/manage capabilities) | `GET /admin/watchdogs`, `GET /admin/watchdogs/:id`, `POST /admin/watchdogs`, `POST /admin/watchdogs/:id/disable`, `GET /admin/quota-stops`, `POST /admin/quota-stops/:id/resume`, `POST /admin/quota-stops/:id/dismiss` |
 | Signed host operator CLI | `POST /host/watchdogs/get`, `POST /host/watchdogs/enable`, `POST /host/watchdogs/disable` |
 | Current bridge only | `POST /host/agent-sessions/:id/agent-messaging/watchdog/get`, `POST /host/agent-sessions/:id/agent-messaging/watchdog/enable`, `POST /host/agent-sessions/:id/agent-messaging/watchdog/disable`, `POST /host/agent-sessions/:id/agent-messaging/watchdog/finish` |
 | Wrapper transport | `GET /host/agent-sessions/:id/watchdog/stream`, `POST /host/agent-sessions/:id/watchdog/activity` |

@@ -190,5 +190,20 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/ALTER TABLE provider_account_sessions ADD COLUMN bound_reason VARCHAR\(16\) NULL/.test(boundReason))
     throw new Error('Migration 0154 scope bound reason inventory changed; cannot project the bootstrap schema');
   tables.get('provider_account_sessions')!.add('bound_reason');
+  // Migration 0158 adds the quota-stop record and the watchdog's link to it.
+  const quotaStops = splitSqlStatements(
+    readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0158_agent_quota_stops.sql'), 'utf8'),
+  );
+  const stopCreate = quotaStops.find((s) => /^CREATE TABLE IF NOT EXISTS agent_quota_stops/i.test(s.trim()));
+  if (!stopCreate) throw new Error('Migration 0158 must create agent_quota_stops');
+  const stopColumns = [...stopCreate.matchAll(/^\s+([a-z_]+)\s+(?:bigint|varchar|char|int)\b/gm)].map((m) => m[1]!);
+  if (
+    stopColumns.join() !==
+      'id,open_key,state,version,address_id,session_id,native_session_id,host_id,engine,username,cwd,account_id,quota_window,reset_at,proof,stopped_at,watchdog_id,schedule_id,resume_mode,resume_request_id,resolved_at,resolved_by,last_error,created_at,updated_at' ||
+    !quotaStops.some((s) => /ALTER TABLE agent_watchdogs ADD COLUMN quota_stop_id CHAR\(36\) NULL/.test(s))
+  )
+    throw new Error('Migration 0158 quota stop inventory changed; cannot project the bootstrap schema');
+  tables.set('agent_quota_stops', new Set(stopColumns));
+  tables.get('agent_watchdogs')!.add('quota_stop_id');
   return tables;
 }

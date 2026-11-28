@@ -174,6 +174,8 @@ export async function quotaRecoveryGate(
   input: {
     engine: Engine;
     quota: Pick<QuotaRecovery, 'account_id' | 'native_session_id' | 'reset_at' | 'attempts' | 'attempt_at'> & { window: string | null };
+    /** An operator resumed the stop: the auto-resume switches do not apply (quotaRecoveryAllowed). */
+    override?: boolean;
     target: { lastUpstreamSessionId: string | null; continuity: string | null } | undefined;
     /** The target's current session, when it has one that has not ended. */
     session: { providerAccountId: number | null; endedAt: string | null } | null | undefined;
@@ -186,7 +188,7 @@ export async function quotaRecoveryGate(
   if (input.target?.lastUpstreamSessionId !== q.native_session_id || input.target.continuity !== 'native')
     return { stop: 'quota_native_session_changed' };
   const single = async (): Promise<QuotaGate> => {
-    const gate = quotaResumeGate(await quotaSnapshot(db, q.account_id, engine, now), q.window, q.reset_at, q.attempts, q.attempt_at, now);
+    const gate = quotaResumeGate(await quotaSnapshot(db, q.account_id, engine, now), q.window, q.reset_at, q.attempts, q.attempt_at, now, input.override === true);
     if ('stop' in gate) return { stop: gate.stop! };
     if ('wait_until' in gate) return { wait_until: gate.wait_until!, reason: 'quota_wait' };
     return { ready: true, account_id: q.account_id, account_label: null };
@@ -194,7 +196,21 @@ export async function quotaRecoveryGate(
   if (!LIVE_SWITCH_ENGINES.has(engine)) return single();
   const state = await poolQuotaState(db, engine, now);
   const usable = state.accounts.filter((a) => a.usable);
-  if (!pooled(state, q.account_id)) return single();
+  if (!pooled(state, q.account_id)) {
+    // An operator's resume under the manual policy asks for the switch itself
+    // (reason `admin`): once that is committed, the session goes on there.
+    const session = input.session && !input.session.endedAt ? input.session : null;
+    const moved = input.override && session?.providerAccountId && session.providerAccountId !== q.account_id
+      ? poolHeadroom(state).find((a) => a.id === session.providerAccountId)
+      : undefined;
+    if (moved) {
+      const attempt = quotaAttemptGate(q.attempts, q.attempt_at, now);
+      if ('stop' in attempt) return { stop: attempt.stop! };
+      if ('wait_until' in attempt) return { wait_until: attempt.wait_until!, reason: 'quota_wait' };
+      return { ready: true, account_id: moved.id, account_label: moved.label };
+    }
+    return single();
+  }
   const headroom = poolHeadroom(state);
   const live = !!input.session && !input.session.endedAt;
   const bound = live ? (input.session!.providerAccountId ?? null) : null;
@@ -223,7 +239,7 @@ export async function quotaRecoveryGate(
   // The whole pool is full: the first account to get room back ends the wait,
   // not the one the turn happened to fail on.
   const known = usable.filter((a) => a.available_at !== null);
-  const permitted = known.filter((a) => !a.policy.unlimited && (a.wait_kind === 'short' ? a.policy.short_auto_resume : a.policy.long_auto_resume));
+  const permitted = known.filter((a) => !a.policy.unlimited && (input.override || (a.wait_kind === 'short' ? a.policy.short_auto_resume : a.policy.long_auto_resume)));
   if (!permitted.length) return known.length ? { stop: 'quota_auto_resume_disabled' } : single();
   const due = Math.min(...permitted.map((a) => a.available_at!)) + RESET_MARGIN_MS;
   // A reset that has passed while the reading still says full: look again soon.

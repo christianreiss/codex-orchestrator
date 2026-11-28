@@ -818,6 +818,9 @@ Default spec section: [Workflows and shared runs](interface-api.md#workflows-and
 - `GET /admin/watchdogs/{id}` — admin session, `agent_messaging.read`: read one watchdog ([spec](interface-api.md#watchdog-wrapper-0936))
 - `POST /admin/watchdogs` — admin session, `agent_messaging.manage`: create a watchdog ([spec](interface-api.md#watchdog-wrapper-0936))
 - `POST /admin/watchdogs/{id}/disable` — admin session, `agent_messaging.manage`: disable a watchdog ([spec](interface-api.md#watchdog-wrapper-0936))
+- `GET /admin/quota-stops` — admin session, `agent_messaging.read`: list sessions stopped at a usage limit ([spec](interface-api.md#quota-stops))
+- `POST /admin/quota-stops/{id}/resume` — admin session, `agent_messaging.manage`: resume a stopped session ([spec](interface-api.md#quota-stops))
+- `POST /admin/quota-stops/{id}/dismiss` — admin session, `agent_messaging.manage`: mark a quota stop handled ([spec](interface-api.md#quota-stops))
 - `GET /admin/workflow-definitions/state` — admin session, `workflows.read`: read module availability
 - `POST /admin/workflow-definitions/state` — admin session, `workflows.manage`: set enabled with a stable client_request_id
 - `GET /admin/workflow-definitions` — admin session, `workflows.read`: list definitions with bounded pagination
