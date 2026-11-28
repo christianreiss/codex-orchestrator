@@ -1295,8 +1295,18 @@ OpenAI totals include both cache buckets and remain null when counts are
 missing. Thinking tokens are reported only when the native result supplies them.
 
 The registry follows the [official settings reference](https://code.claude.com/docs/en/settings-reference),
-checked against Claude Code 2.1.330 on 2026-11-21. `enforceAnthropicSignIn`
-requires native managed settings. Fleet user settings reject it with a scope-specific diagnostic. Validation rejects unknown
+checked against Claude Code 2.1.332 on 2026-11-28. `enforceAnthropicSignIn`
+and `disableDirectMcpSkills` require native managed settings. Fleet user settings reject them with a scope-specific diagnostic.
+Since 2026-11-28 the hook event `PreSkillShellCommand` (Claude Code 2.1.332; runs
+before the shell commands a skill or command injects) is accepted with `command`,
+`http` and `mcp_tool` handlers and with `matcher`/`if` (it is a tool event);
+`prompt` and `agent` handlers are rejected there because Claude Code would block
+every matching command. Naming the event, even with an empty array, requires an
+observed CLI of 2.1.332: older CLIs open an "Unknown hook event" start-up dialog in
+every interactive session, so the host render fails with the usual
+`settings.native_settings` version error instead. `downloadsMirrorUrl`,
+`modelCatalogUrl` and `modelCatalogPublicKey` stay unknown (managed-only or internal,
+not in the settings reference). Validation rejects unknown
 root keys and fields in fixed nested objects, invalid types/enums, malformed
 hook events and handlers, and unsafe JSON keys with HTTP 422. Diagnostics name
 the full `native_settings` path, including array indices; literal dotted keys
