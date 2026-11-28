@@ -14,7 +14,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { logs, openaiApiKeys, versions } from '../../../src/db/schema.js';
+import { adminEvents, logs, openaiApiKeys, versions } from '../../../src/db/schema.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { registerAdminClaudeKeyRoutes } from '../../../src/routes/admin/keys/claude.js';
 import { registerAdminOpenAiKeyRoutes } from '../../../src/routes/admin/keys/openai.js';
@@ -24,6 +24,7 @@ import type { RouteContext } from '../../../src/routes/index.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
 import { createDbFake, type DbFake } from '../../helpers/db-fake.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
+import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
 
 type Row = Record<string, unknown>;
 
@@ -313,3 +314,43 @@ function chunkText(chunk: unknown): string {
   const raw = (chunk as { value?: unknown }).value;
   return Array.isArray(raw) ? raw.join('') : typeof raw === 'string' ? raw : '';
 }
+
+/**
+ * Production edits go through the control-plane owner, where the pair check
+ * runs inside the mutation against the owner snapshot.
+ */
+describe('PATCH /admin/<surface>/keys/:id on the owner', () => {
+  it('validates the final pair, scopes to the namespace and audits the edit', async () => {
+    const owner = memoryOwner({
+      openaiApiKeys: [
+        keyRow({ id: 1, engine: 'codex', source: 'upstream', fallback: 'emulated' }),
+        keyRow({ id: 2, engine: 'claude', source: null, fallback: null }),
+      ],
+    });
+    const app = await buildRouteApp();
+    openApps.push(app);
+    app.addHook('onClose', async () => owner.close());
+    const ctx = { db: owner.db, keyring: testKeyring(), env: {} } as unknown as RouteContext;
+    await registerAdminOpenAiKeyRoutes(app, ctx);
+    await registerAdminClaudeKeyRoutes(app, ctx);
+    const patch = (url: string, payload: Row) => app.inject({ method: 'PATCH', url, payload });
+
+    const invalid = await patch('/admin/claude/keys/2', { fallback: 'emulated' });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toMatchObject({ code: 'invalid_request' });
+    expect((await patch('/admin/claude/keys/1', { name: 'stolen' })).statusCode).toBe(404);
+    expect(owner.state.snapshot().table('openaiApiKeys').get(1)).toMatchObject({ name: 'seeded', fallback: 'emulated' });
+
+    // Omitted fallback beside a source that no longer allows it is cleared.
+    const edited = await patch('/admin/openai/keys/1', { source: 'emulated' });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(edited.json().data).toMatchObject({ id: 1, source: 'emulated', fallback: null });
+    expect(owner.state.snapshot().table('openaiApiKeys').get(1)).toMatchObject({ source: 'emulated', fallback: null });
+    const events = persisted(owner.fake, adminEvents).filter((row) => row.type === 'gateway.key.updated');
+    expect(events).toHaveLength(1);
+    expect(events[0]!.payload).toEqual({
+      key_id: 1, engine: 'codex', changes: { source: { from: 'upstream', to: 'emulated' }, fallback: { from: 'emulated', to: null } },
+    });
+    expect(persisted(owner.fake, logs).map((row) => row.action)).toEqual(['openai.key.update']);
+  });
+});

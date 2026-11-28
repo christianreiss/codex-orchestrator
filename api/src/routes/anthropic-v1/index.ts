@@ -22,7 +22,10 @@
  * Kill-switch: `makeOpenAiKillSwitch` preHandler (versions flag `claude_api_disabled`).
  * Source: with source `upstream` (surface default or the key's pin) every
  * route forwards 1:1 to Anthropic with a stored provider key instead of the
- * emulated backend; see `gateway-dispatch.ts` and `gateway-upstream/`.
+ * emulated backend; see `gateway-dispatch.ts` and `gateway-upstream/`. With
+ * the fallback `emulated`, every route but embeddings and the catch-alls is
+ * answered by the emulated backend when the forward sent nothing to
+ * Anthropic (see `fallbackDispatch` below).
  *
  * Streaming: synthesised SSE events from the completed runner response, same
  * shape as the legacy PHP `AnthropicCompat::messageStreamEvents`.

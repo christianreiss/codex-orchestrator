@@ -7,8 +7,10 @@
  * Failover happens only before the first response byte reaches the client, and
  * only for answers that say "this key, not this request": a connection failure,
  * 401, 403 or 429. The last key's 401/403/429 is passed through unchanged and
- * leaves the current key alone; every other status (including 5xx and
- * Anthropic's 529) is committed as the answer.
+ * leaves the current key alone, unless the route has the emulated fallback
+ * (`exhaustible` in `index.ts`): then it is recorded the same way and the
+ * fallback answers instead. Every other status (including 5xx and Anthropic's
+ * 529) is committed as the answer.
  *
  * A 401 does not invalidate a key on the spot: OpenAI answers 401 for a
  * restricted key that lacks one scope, so any gateway client could otherwise

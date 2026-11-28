@@ -20,6 +20,7 @@ import { installOwnerResponseBoundary } from '../../../src/http/plugins/owner-re
 import { withOwnerRequestScope } from '../../../src/control-plane/state/runtime.js';
 import { registerOpenAiCompatRoutes } from '../../../src/routes/v1/index.js';
 import { registerAnthropicCompatRoutes } from '../../../src/routes/anthropic-v1/index.js';
+import { registerGrokCompatRoutes } from '../../../src/routes/grok-v1/index.js';
 import { OpenAiKeyService } from '../../../src/services/openai-keys.js';
 import { createGatewayBackends, type GatewayWiring } from '../../../src/services/gateway-backends.js';
 import { createSurfaceRouting } from '../../../src/services/api-surfaces.js';
@@ -38,6 +39,8 @@ const GW_UPF = `sk-cdx-${'2'.repeat(64)}`; // pinned upstream, fallback emulated
 const GW_UP = `sk-cdx-${'3'.repeat(64)}`; // pinned upstream, no fallback
 const GW_EMU = `sk-cdx-${'4'.repeat(64)}`; // pinned emulated
 const ANT_UPF = `sk-ant-${'5'.repeat(64)}`; // Anthropic namespace, pinned upstream + fallback
+const GROK_UPF = `sk-cgx-${'6'.repeat(64)}`; // Grok namespace, pinned upstream + fallback
+const XAI_KEY = 'xai-DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD';
 const KEY_A = 'sk-proj-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const KEY_B = 'sk-proj-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
 const ANT_KEY = 'sk-ant-api03-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC';
@@ -68,6 +71,7 @@ const GATEWAY_KEYS = [
   gatewayKey(3, GW_UP, 'codex', 'upstream', null),
   gatewayKey(4, GW_EMU, 'codex', 'emulated', null),
   gatewayKey(5, ANT_UPF, 'claude', 'upstream', 'emulated'),
+  gatewayKey(6, GROK_UPF, 'grok', 'upstream', 'emulated'),
 ];
 
 const SNAPSHOTS: Record<Engine, Record<string, unknown>> = {
@@ -79,7 +83,7 @@ const SNAPSHOTS: Record<Engine, Record<string, unknown>> = {
 const RUNNER_RESULTS: Record<Engine, Record<string, unknown>> = {
   codex: { status: 'ok', output: 'from codex' },
   claude: { status: 'ok', output: 'from claude', input_tokens: 10, output_tokens: 4, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
-  grok: { status: 'ok', output: 'from grok' },
+  grok: { status: 'ok', output: 'from grok', finish_reason: 'stop', native_stop_reason: 'end_turn', usage_known: false },
   kimi: { status: 'ok', output: 'from kimi' },
 };
 
@@ -142,7 +146,9 @@ interface Harness extends MemoryOwner {
   addKey(provider: ProviderId, key: string, baseUrl: string): Promise<number>;
 }
 
-async function harness(options: { settings?: Array<[string, string]>; config?: Partial<UpstreamConfig> } = {}): Promise<Harness> {
+async function harness(
+  options: { settings?: Array<[string, string]>; config?: Partial<UpstreamConfig>; snapshots?: Partial<Record<Engine, unknown>> } = {},
+): Promise<Harness> {
   const owner = memoryOwner({
     openaiApiKeys: GATEWAY_KEYS,
     versions: (options.settings ?? []).map(([name, version]) => ({ name, version, updatedAt: '2026-01-01T00:00:00Z' })),
@@ -160,7 +166,10 @@ async function harness(options: { settings?: Array<[string, string]>; config?: P
   const upstream = createGatewayUpstream(ctx, { config });
   cleanups.push(() => upstream.close());
   const overrides = Object.fromEntries(
-    (['codex', 'claude', 'grok', 'kimi'] as const).map((engine) => [engine, { authSnapshot: async () => SNAPSHOTS[engine], onExecSuccess: () => undefined }]),
+    (['codex', 'claude', 'grok', 'kimi'] as const).map((engine) => [engine, {
+      authSnapshot: async () => (options.snapshots && engine in options.snapshots ? options.snapshots[engine] : SNAPSHOTS[engine]),
+      onExecSuccess: () => undefined,
+    }]),
   );
   const gateway: GatewayWiring = { backends: createGatewayBackends(ctx, undefined, overrides), routing: createSurfaceRouting(owner.db), upstream };
 
@@ -173,6 +182,7 @@ async function harness(options: { settings?: Array<[string, string]>; config?: P
   await app.register(envelopePlugin);
   await registerOpenAiCompatRoutes(app, ctx, { gateway });
   await registerAnthropicCompatRoutes(app, ctx, { gateway });
+  await registerGrokCompatRoutes(app, ctx, { gateway });
   await app.ready();
   cleanups.push(() => app.close());
   return {
@@ -500,6 +510,41 @@ describe('upstream source with the emulated fallback', () => {
     const emulated = await chat(h, GW_EMU);
     expect(emulated.statusCode).toBe(200);
     expectNoGatewayHeaders(emulated);
+  });
+
+  it('answers with the emulated route\'s own error once a request has fallen back', async () => {
+    const provider = await fakeProvider(status(429, '{"error":{"type":"rate_limit"}}', { 'retry-after': '9' }));
+    const h = await harness({ snapshots: { codex: null } });
+    await h.addKey('openai', KEY_A, provider.base);
+    const reply = await chat(h, GW_UPF);
+    expect(reply.statusCode).toBeGreaterThanOrEqual(500);
+    expect(reply.payload).not.toContain('rate_limit');
+    expect(reply.headers['retry-after']).toBeUndefined();
+    expectFallback(reply, 'upstream_refused');
+    expect(provider.seen).toHaveLength(1);
+  });
+
+  it('falls back on /grok/v1, and passes a streaming request\'s 429 through (Grok refuses stream)', async () => {
+    const answer = '{"error":"rate limited"}';
+    const provider = await fakeProvider(status(429, answer));
+    const h = await harness();
+    const send = (payload: Record<string, unknown>) =>
+      h.app.inject({
+        method: 'POST',
+        url: '/grok/v1/chat/completions',
+        headers: { authorization: `Bearer ${GROK_UPF}`, 'content-type': 'application/json' },
+        payload: JSON.stringify({ messages: [{ role: 'user', content: 'hi' }], ...payload }),
+      });
+    const none = await send({});
+    expect(none.statusCode, none.body).toBe(200);
+    expectFallback(none, 'upstream_unconfigured');
+    expect(h.dispatched()).toMatchObject({ engine: 'grok' });
+
+    await h.addKey('xai', XAI_KEY, provider.base);
+    const streaming = await send({ stream: true });
+    expect(streaming.statusCode).toBe(429);
+    expect(streaming.payload).toBe(answer);
+    expectNoGatewayHeaders(streaming);
   });
 
   it('cuts an open upstream stream when the key route is edited', async () => {

@@ -446,8 +446,11 @@ provider API key stored server-side in `provider_api_keys` (see
   `claude-*` on `/anthropic/v1`, `grok-*`, `k3*`/`kimi-*`) runs on the backend
   default; other ids, admin-disabled models and single-model lookups stay strict.
   The response `model` field names the model that ran. A fallen-back response is
-  not bound to the provider path's authority (provider engine, source default),
-  only to the gateway key and the surface kill switch.
+  not bound to the provider path's authority (provider engine, source default);
+  like every emulated answer it is bound to the gateway key and the global API
+  kill switch. Once a request has fallen back, the emulated route's own errors
+  (no canonical credential, a runner failure) are the answer, with the
+  `x-gateway-*` headers; the provider's refusal is not replayed.
 - **Paths.** Under `upstream` the routes listed for each surface forward as well
   as every other path below the base path: `GET /v1/*`, `POST /v1/*`,
   `PUT /v1/*`, `PATCH /v1/*`, `DELETE /v1/*`, `GET /anthropic/v1/*`,
