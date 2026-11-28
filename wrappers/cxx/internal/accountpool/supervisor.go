@@ -1,0 +1,583 @@
+// Live account switching inside a running session, engine-agnostic core.
+//
+// The server keeps one desired account per scope (all sessions sharing one
+// credential home). The supervisor learns about a pending directive
+// (heartbeat poll, communicator push, /auth responses), waits for a turn
+// boundary, flushes the old account's pending native rotation, commits the
+// switch server-side and only then writes the new credentials with a strict
+// generation CAS. Engines differ only in how they tell a turn boundary, what
+// a flush and a write are and how the native CLI adopts the new credentials;
+// that is the SwitchAdapter.
+//
+// Commit and write are two steps on two machines. The server answers a
+// repeated commit with the same credentials, and a repair flag next to the
+// binding file is set before the commit and cleared by the write, so a lost
+// answer, a killed process or a sibling that adopted the new binding all end
+// in the same place: a supervisor of the scope writes the bound account's
+// head at a turn boundary.
+package accountpool
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"time"
+)
+
+// Switch modes a launch advertises with its lease (`switch_modes`). The
+// server moves or pauses only scopes whose every live lease advertises one.
+const (
+	// SwitchModeLive: the native CLI adopts new credentials in place.
+	SwitchModeLive = "live"
+	// SwitchModeRestart: the wrapper restarts the native backend at an idle
+	// point (used for urgent directives only, see SwitchDirective.Urgent).
+	SwitchModeRestart = "restart"
+)
+
+// Supervisor defaults. They are the knobs Claude has always used.
+const (
+	DefaultSwitchPollEvery  = 60 * time.Second
+	DefaultSwitchGateEvery  = 5 * time.Second
+	DefaultSwitchRetryEvery = 15 * time.Second
+	// SwitchMinBeat is the shortest gap between two supervisor heartbeats.
+	SwitchMinBeat = 2 * time.Second
+	// SwitchWriteAttempts bounds CAS writes within one finish attempt.
+	SwitchWriteAttempts = 5
+	// SwitchFinishTries bounds retries of a committed but unwritten switch
+	// (about five minutes at the retry interval).
+	SwitchFinishTries = 20
+	// DefaultRepairReportAfter is how old the repair flag has to be before
+	// the server is told that the credentials are not written. The flag is
+	// set before every commit and on every adopted sibling switch and is
+	// normally gone within seconds; a busy scope only delays the check that
+	// clears it. Reporting a young flag told the server of a missing write
+	// after every ordinary switch of a scope with several sessions.
+	DefaultRepairReportAfter = 5 * time.Minute
+	// DefaultSwitchBusyWait bounds one wait for a turn that started between
+	// the commit and the write. Without a bound the supervisor sat in that
+	// wait for as long as the scope stayed busy, never counted an attempt and
+	// so never told the server that the credentials were not written.
+	DefaultSwitchBusyWait = 60 * time.Second
+)
+
+// ErrTurnBusy is what SwitchAdapter.Write returns (or wraps) when a turn
+// started, so the credentials were not written.
+var ErrTurnBusy = errors.New("a turn started; credentials not written")
+
+type turnBusyError struct{ message string }
+
+func (e turnBusyError) Error() string        { return e.message }
+func (e turnBusyError) Is(target error) bool { return target == ErrTurnBusy }
+
+// TurnBusyError returns an error with an engine-specific message that
+// matches ErrTurnBusy under errors.Is.
+func TurnBusyError(message string) error { return turnBusyError{message: message} }
+
+// SwitchOutcome is the result of one attempt at a directive.
+type SwitchOutcome int
+
+const (
+	SwitchRetry SwitchOutcome = iota
+	SwitchDone
+	SwitchDropped
+	SwitchIncomplete
+)
+
+// FlushResult is what the server confirmed about the local credentials.
+type FlushResult[G any] struct {
+	// Generation is the exact local file with nothing left to upload.
+	Generation G
+	// Bound is set when that file is a login of another account than the one
+	// the server has this scope bound to: the bound account's verified head.
+	Bound *LeaseResponse
+}
+
+// SwitchPool is the slice of Context the supervisor uses.
+type SwitchPool interface {
+	Pending() *SwitchDirective
+	DropPending(SwitchDirective)
+	SwitchWake() <-chan struct{}
+}
+
+// SwitchAdapter is one engine's half of a live switch. G is the engine's
+// local credential generation (the CAS token of a write). Every method is
+// called from the supervisor goroutine only.
+type SwitchAdapter[G any] interface {
+	// SwitchModes is what this launch can do (SwitchModeLive,
+	// SwitchModeRestart); empty: it cannot switch and needs no supervisor.
+	SwitchModes() []string
+	// Heartbeat renews the lease and refreshes generation and directive.
+	Heartbeat(ctx context.Context) error
+	// Idle reports that no turn is running in this scope.
+	Idle() bool
+	// Flush uploads any pending native rotation and returns the exact local
+	// generation the server has confirmed. relaxed: the account being left
+	// cannot confirm anything (paused, being removed, unverified); it is
+	// enough that the server knows, accepted or refused the local file for good.
+	Flush(ctx context.Context, relaxed bool) (FlushResult[G], error)
+	// Commit performs the server half (Context.CommitSwitch).
+	Commit(ctx context.Context, d SwitchDirective) (*LeaseResponse, error)
+	// Report tells the server that a committed switch could not be written.
+	Report(ctx context.Context, d SwitchDirective) error
+	// The repair flag of the scope (Context.MarkRepair and friends).
+	MarkRepair()
+	ClearRepair()
+	RepairPending() bool
+	// Apply records the committed switch locally (binding file, Context).
+	Apply(res *LeaseResponse) (previousID int64, previousLabel string, err error)
+	// Write stores the new credentials with a strict generation CAS while no
+	// turn runs. It returns an ErrTurnBusy error when a turn started.
+	Write(ctx context.Context, res *LeaseResponse, expected G) (G, bool, error)
+	// Matches reports whether the local credentials already are res.Auth (a
+	// concurrent sync materialized the committed head first).
+	Matches(ctx context.Context, res *LeaseResponse) (G, bool)
+	// PauseSync/ResumeSync stop the background auth watcher across the
+	// commit so it never runs with a half-switched binding.
+	PauseSync()
+	ResumeSync()
+	// Done runs after the write: notice to the model, log line, native
+	// adoption (a restart adapter restarts its backend here).
+	Done(previousID int64, previousLabel string, res *LeaseResponse, generation G, reason string)
+	// PauseRound returns the round the server asked this session to pause
+	// for, and whether every session of the scope has reported paused
+	// ("", false: none).
+	PauseRound() (round string, ready bool)
+	// ReportPause tells the server how the switch of a round ended.
+	ReportPause(ctx context.Context, round, state, reason string)
+	// ReportRepair repeats the unfinished report for a binding the file does
+	// not follow, so the server can pause the scope for it.
+	ReportRepair(ctx context.Context) error
+	// RepairSince is when the repair flag was set (zero: unknown, never
+	// reported).
+	RepairSince() time.Time
+}
+
+// Supervisor runs the switch loop of one launch over an adapter.
+type Supervisor[G any] struct {
+	Pool    SwitchPool
+	Adapter SwitchAdapter[G]
+	Logger  *slog.Logger
+	// Zero values take the Default* constants.
+	PollEvery         time.Duration
+	GateEvery         time.Duration
+	RetryEvery        time.Duration
+	BusyWait          time.Duration
+	RepairReportAfter time.Duration
+}
+
+// CommittedSwitch is a switch the server has committed (the directive is
+// gone) whose credentials are not on disk yet. The supervisor keeps it and
+// retries the write with background sync still paused, so the watcher never
+// runs with the new binding over the old account's credentials for long.
+type CommittedSwitch[G any] struct {
+	Res           *LeaseResponse
+	Directive     SwitchDirective
+	Expected      G
+	Applied       bool
+	PreviousID    int64
+	PreviousLabel string
+	Attempts      int
+	// Repair: found by a sync, not committed by this supervisor. There is no
+	// directive, and a later flush that finds no mismatch means it is done.
+	Repair bool
+}
+
+func (s *Supervisor[G]) logger() *slog.Logger {
+	if s.Logger != nil {
+		return s.Logger
+	}
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func orDefault(v, def time.Duration) time.Duration {
+	if v <= 0 {
+		return def
+	}
+	return v
+}
+
+func (s *Supervisor[G]) gateEvery() time.Duration {
+	return orDefault(s.GateEvery, DefaultSwitchGateEvery)
+}
+
+// Perform is the one place that performs a pending directive. Ordering:
+// turn boundary, flush (old account confirmed), commit, write the new
+// credentials, record the binding, notify. A rotation is never left
+// unflushed: a CAS miss after the commit re-flushes and retries the write.
+func (s *Supervisor[G]) Perform(ctx context.Context, directive SwitchDirective) (SwitchOutcome, *CommittedSwitch[G], error) {
+	a := s.Adapter
+	if !a.Idle() {
+		return SwitchRetry, nil, nil
+	}
+	flushed, err := a.Flush(ctx, directive.LeavesUnusableAccount())
+	if err != nil {
+		return SwitchRetry, nil, fmt.Errorf("flush current account: %w", err)
+	}
+	if !a.Idle() {
+		return SwitchRetry, nil, nil
+	}
+	a.PauseSync()
+	// From here the server may hold the new binding while the file is still
+	// the old account's, also when the answer is lost or this process dies.
+	// The flag stays on a refusal too: an earlier attempt may have gone
+	// through, and one sync that finds everything in place clears it.
+	a.MarkRepair()
+	res, err := a.Commit(ctx, directive)
+	if err != nil {
+		a.ResumeSync()
+		switch SwitchErrorCode(err) {
+		case "account_switch_stale", "account_switch_target_unavailable", "account_switch_unsupported_engine":
+			s.Pool.DropPending(directive)
+			return SwitchDropped, nil, err
+		}
+		return SwitchRetry, nil, fmt.Errorf("commit account switch: %w", err)
+	}
+	return s.Finish(ctx, &CommittedSwitch[G]{Res: res, Directive: directive, Expected: flushed.Generation})
+}
+
+// Finish writes committed credentials, then records the binding (always: the
+// server already moved every lease of the scope) and notifies. Background
+// sync stays paused while the write is outstanding.
+func (s *Supervisor[G]) Finish(ctx context.Context, c *CommittedSwitch[G]) (SwitchOutcome, *CommittedSwitch[G], error) {
+	a := s.Adapter
+	c.Attempts++
+	generation, written := s.write(ctx, c)
+	if !c.Applied {
+		previousID, previousLabel, err := a.Apply(c.Res)
+		if err != nil {
+			s.logger().Warn("account binding file not updated", "err", err)
+		}
+		c.Applied, c.PreviousID, c.PreviousLabel = true, previousID, previousLabel
+	}
+	if !written {
+		if ctx.Err() != nil {
+			return SwitchIncomplete, nil, ctx.Err()
+		}
+		if c.Attempts < SwitchFinishTries {
+			return SwitchIncomplete, c, errors.New("account switch committed but the new credentials are not written yet; retrying")
+		}
+		a.ResumeSync()
+		if !c.Repair {
+			if err := a.Report(ctx, c.Directive); err != nil {
+				s.logger().Warn("unfinished account switch not reported", "err", err)
+			}
+		}
+		// The repair flag is still set: every poll tries again.
+		return SwitchIncomplete, nil, errors.New("account switch committed but the new credentials could not be written; retrying at every poll")
+	}
+	a.ClearRepair()
+	a.ResumeSync()
+	a.Done(c.PreviousID, c.PreviousLabel, c.Res, generation, c.Directive.Reason)
+	return SwitchDone, nil, nil
+}
+
+func (s *Supervisor[G]) write(ctx context.Context, c *CommittedSwitch[G]) (G, bool) {
+	var zero G
+	a := s.Adapter
+	logger := s.logger()
+	gate := s.gateEvery()
+	if c.Attempts > 1 {
+		// Retrying later: wait for a quiet scope and confirm the current
+		// local generation (it may hold a newer rotation of the old account).
+		if !a.Idle() {
+			return zero, false
+		}
+		flushed, err := a.Flush(ctx, c.Directive.LeavesUnusableAccount())
+		if err != nil {
+			logger.Warn("re-flush before switched write failed", "err", err)
+			return zero, false
+		}
+		if c.Reflushed(flushed) {
+			return flushed.Generation, true
+		}
+	}
+	var busy time.Duration
+	for attempt := 0; attempt < SwitchWriteAttempts && ctx.Err() == nil; attempt++ {
+		generation, written, err := a.Write(ctx, c.Res, c.Expected)
+		if written {
+			return generation, true
+		}
+		if errors.Is(err, ErrTurnBusy) {
+			limit := orDefault(s.BusyWait, DefaultSwitchBusyWait)
+			// Wait for the turn to end, but not for ever: past the limit the
+			// attempt goes back to the caller, which counts it, retries later
+			// and reports a write that never gets its turn.
+			for waiting := true; waiting; waiting = !a.Idle() {
+				if busy += gate; busy > limit {
+					return zero, false
+				}
+				if !sleepCtx(ctx, gate) {
+					return zero, false
+				}
+			}
+			attempt--
+			continue
+		}
+		if err != nil {
+			logger.Warn("switched credentials not written", "err", err)
+		}
+		if current, ok := a.Matches(ctx, c.Res); ok {
+			return current, true
+		}
+		// A native rotation landed after the flush: upload it before the
+		// committed credentials may replace it.
+		flushed, err := a.Flush(ctx, c.Directive.LeavesUnusableAccount())
+		if err != nil {
+			logger.Warn("re-flush before switched write failed", "err", err)
+			if !sleepCtx(ctx, gate) {
+				break
+			}
+			continue
+		}
+		if c.Reflushed(flushed) {
+			return flushed.Generation, true
+		}
+	}
+	return zero, false
+}
+
+// Reflushed takes over a later flush and reports whether the write is already
+// done. The server answers by its current binding: when it meanwhile serves a
+// newer head, or the scope moved on to yet another account, that is what gets
+// written. A repair ends when the server no longer sees a mismatch.
+func (c *CommittedSwitch[G]) Reflushed(flushed FlushResult[G]) bool {
+	c.Expected = flushed.Generation
+	if bound := flushed.Bound; bound != nil {
+		next := *bound
+		if next.AccountID == c.Res.AccountID {
+			if next.AccountLabel == "" {
+				next.AccountLabel = c.Res.AccountLabel
+			}
+			next.BindingGeneration = c.Res.BindingGeneration
+		} else {
+			c.Applied = false
+		}
+		c.Res = &next
+		return false
+	}
+	return c.Repair
+}
+
+// RepairOverdue reports that the repair flag is old enough to mean a write
+// that is really outstanding.
+func (s *Supervisor[G]) RepairOverdue() bool {
+	since := s.Adapter.RepairSince()
+	if since.IsZero() {
+		return false
+	}
+	return time.Since(since) >= orDefault(s.RepairReportAfter, DefaultRepairReportAfter)
+}
+
+func (s *Supervisor[G]) reportPause(ctx context.Context, round, state, reason string) {
+	if round != "" {
+		s.Adapter.ReportPause(ctx, round, state, reason)
+	}
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// Run polls for directives (pushes shorten the wait) and keeps retrying a
+// pending one until it is done, dropped or replaced. It returns when ctx ends.
+func (s *Supervisor[G]) Run(ctx context.Context) {
+	a := s.Adapter
+	logger := s.logger()
+	pollEvery := orDefault(s.PollEvery, DefaultSwitchPollEvery)
+	poll := time.NewTicker(pollEvery)
+	defer poll.Stop()
+	wake := s.Pool.SwitchWake()
+	var lastBeat time.Time
+	// A committed switch still being written keeps sync paused; at exit the
+	// launch stops the watcher for good and the post-run sync takes over.
+	var committed *CommittedSwitch[G]
+	var lastRepairReport time.Time
+	// flushedRound is the pause round whose early flush has run.
+	var flushedRound string
+	// repair looks for a binding the credentials file does not follow yet: a
+	// predecessor died between its commit and its write, a sibling's switch
+	// was adopted, or a background sync saw another account's login.
+	repair := func() *CommittedSwitch[G] {
+		if !a.RepairPending() {
+			return nil
+		}
+		if !a.Idle() {
+			// The scope is busy, so nothing can be checked. A flag that has
+			// been there for minutes means the file has not followed its
+			// binding for that long: the server hears it at every poll and
+			// can pause the scope for the write. A young flag says nothing.
+			if s.RepairOverdue() && time.Since(lastRepairReport) >= pollEvery {
+				lastRepairReport = time.Now()
+				if err := a.ReportRepair(ctx); err != nil {
+					logger.Debug("unfinished account repair not reported", "err", err)
+				}
+			}
+			return nil
+		}
+		// Inside a ready pause round every session is held until somebody
+		// says how it ended. This check is that somebody when there is no
+		// directive: whatever it finds, the round must not run to its
+		// deadline for nothing.
+		round, ready := a.PauseRound()
+		if !ready {
+			round = ""
+		}
+		flushed, err := a.Flush(ctx, false)
+		if err != nil {
+			logger.Debug("account repair check failed", "err", err)
+			s.reportPause(ctx, round, PauseStateFailed, "flush: "+err.Error())
+			return nil
+		}
+		if flushed.Bound == nil {
+			// The file already belongs to the bound account.
+			a.ClearRepair()
+			s.reportPause(ctx, round, PauseStateDone, "")
+			return nil
+		}
+		a.PauseSync()
+		return &CommittedSwitch[G]{Res: flushed.Bound, Expected: flushed.Generation, Repair: true,
+			Directive: SwitchDirective{Reason: "an earlier switch whose credentials had not been written"}}
+	}
+	beat := func() {
+		if time.Since(lastBeat) < SwitchMinBeat {
+			return
+		}
+		lastBeat = time.Now()
+		if err := a.Heartbeat(ctx); err != nil {
+			logger.Debug("account heartbeat failed", "err", err)
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-poll.C:
+			beat()
+		case <-wake:
+			beat()
+		}
+		// Asked to pause: check the flush now, while the other sessions are
+		// still coming to rest. A flush that cannot succeed ends the round at
+		// once instead of holding every session for the whole budget.
+		if round, ready := a.PauseRound(); round != "" && !ready && round != flushedRound && committed == nil {
+			flushedRound = round
+			if pending := s.Pool.Pending(); pending != nil || a.RepairPending() {
+				relaxed := pending != nil && pending.LeavesUnusableAccount()
+				if _, err := a.Flush(ctx, relaxed); err != nil {
+					logger.Warn("account pause: credentials cannot be flushed", "err", err)
+					s.reportPause(ctx, round, PauseStateFailed, "flush: "+err.Error())
+				}
+			}
+		}
+		if s.Pool.Pending() == nil {
+			committed = repair()
+		}
+		for ctx.Err() == nil && (committed != nil || s.Pool.Pending() != nil) {
+			var outcome SwitchOutcome
+			var err error
+			// The round this attempt runs in, if the scope is paused for one.
+			round, ready := a.PauseRound()
+			if !ready {
+				round = ""
+			}
+			if committed != nil {
+				outcome, committed, err = s.Finish(ctx, committed)
+			} else {
+				outcome, committed, err = s.Perform(ctx, *s.Pool.Pending())
+			}
+			if err != nil {
+				logger.Warn("live account switch", "outcome", outcome, "err", err)
+			}
+			switch {
+			case round == "":
+			case outcome == SwitchDone:
+				// Written: the server releases every session of the scope.
+				s.reportPause(ctx, round, PauseStateDone, "")
+			case outcome == SwitchRetry && err != nil:
+				// Flush or commit failed. Nobody else will finish this round,
+				// so it ends now. A commit another session won (dropped) and a
+				// write still being retried are not failures of the round.
+				s.reportPause(ctx, round, PauseStateFailed, err.Error())
+			}
+			if outcome != SwitchRetry && committed == nil {
+				break
+			}
+			wait := s.gateEvery()
+			if err != nil {
+				wait = orDefault(s.RetryEvery, DefaultSwitchRetryEvery)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			case <-poll.C:
+				beat()
+			case <-wake:
+				beat()
+			}
+		}
+	}
+}
+
+// StartSupervisor runs a supervisor for one launch in the background and
+// returns an idempotent stop that waits for it. A launch whose adapter
+// advertises no switch mode gets no supervisor (a no-op stop). Phase-2
+// engines call this after the lease is acquired, with the same pool the
+// launch heartbeats.
+func StartSupervisor[G any](ctx context.Context, pool SwitchPool, adapter SwitchAdapter[G], logger *slog.Logger) func() {
+	if pool == nil || adapter == nil || len(adapter.SwitchModes()) == 0 {
+		return func() {}
+	}
+	s := &Supervisor[G]{Pool: pool, Adapter: adapter, Logger: logger}
+	sctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.Run(sctx)
+	}()
+	stopped := false
+	return func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		cancel()
+		<-done
+	}
+}
+
+// AccountName renders an account for model-facing notices.
+func AccountName(id int64, label string) string {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return fmt.Sprintf("#%d", id)
+	}
+	return fmt.Sprintf("%s (#%d)", label, id)
+}
+
+// SwitchNotice is the model-facing text after a live switch. engine is the
+// display name ("Claude", "Codex", "Grok", "Kimi Code").
+func SwitchNotice(engine string, previousID int64, previousLabel string, nextID int64, nextLabel, reason string) string {
+	if reason == "" {
+		reason = "policy"
+	}
+	return fmt.Sprintf("The %s account for this session was switched from %s to %s (reason: %s). Keep working; the next request runs on the new account and rebuilds the prompt cache once.",
+		engine, AccountName(previousID, previousLabel), AccountName(nextID, nextLabel), reason)
+}
+
+// RepairNotice is the text when the credentials caught up with a binding
+// this session already had.
+func RepairNotice(engine string, id int64, label string) string {
+	return fmt.Sprintf("The %s credentials of this session were replaced by those of %s, the account it is bound to; an earlier account switch had not reached the credentials file. Keep working; the next request runs on that account and rebuilds the prompt cache once.",
+		engine, AccountName(id, label))
+}

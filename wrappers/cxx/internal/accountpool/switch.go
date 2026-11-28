@@ -26,6 +26,17 @@ type SwitchDirective struct {
 	// being removed or no longer verified, so its head cannot confirm a flush. Nil
 	// (a server that does not say) means usable: the flush stays strict.
 	BoundAccountUsable *bool `json:"bound_account_usable,omitempty"`
+	// Urgent: the move cannot wait for the next launch (an explicit
+	// operator/host/agent request, or the bound account is exhausted,
+	// paused, removed or no longer verified). A restart adapter acts on
+	// urgent directives only; balancing moves wait for the next launch.
+	// Absent on older servers (false). omitempty keeps Claude's tool output
+	// unchanged.
+	Urgent bool `json:"urgent,omitempty"`
+	// Mode is the switch mode the server chose for this scope
+	// (SwitchModeLive or SwitchModeRestart); empty on older servers and for
+	// Claude, which always switches live.
+	Mode string `json:"mode,omitempty"`
 }
 
 // LeavesUnusableAccount reports that the server declared the bound account
