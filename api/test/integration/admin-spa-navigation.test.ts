@@ -17,6 +17,8 @@ import { registerAdminMemoriesRoutes } from '../../src/routes/admin/memories/ind
 import { registerAdminManualRoutes } from '../../src/routes/admin/manual/index.js';
 import { registerExternalClientRoutes } from '../../src/routes/external/index.js';
 import { registerAdminTopologyRoutes } from '../../src/routes/admin/topology/index.js';
+import { registerAdminProviderKeyRoutes } from '../../src/routes/admin/provider-keys/index.js';
+import type { GatewayUpstream } from '../../src/services/gateway-upstream/index.js';
 import { loadTestEnv, testKeyring } from '../helpers/test-keyring.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -88,6 +90,8 @@ async function buildAdminSpaApp(root: string): Promise<FastifyInstance> {
   await registerAdminMemoriesRoutes(app, ctx);
   await registerAdminManualRoutes(app, ctx);
   await registerAdminTopologyRoutes(app, ctx);
+  // The page shares its path with the provider-key listing; only route shape matters here.
+  await registerAdminProviderKeyRoutes(app, ctx, { upstream: { keys: {} } as unknown as GatewayUpstream });
   await registerExternalClientRoutes(app, ctx);
   await registerStaticAdminRoutes(app, ctx);
 
@@ -181,7 +185,7 @@ describe('admin SPA navigation collisions', () => {
     expect(res.headers['content-type']).toContain('text/html');
   });
 
-  it.each(['/admin/hosts', '/admin/hosts/', '/admin/agents', '/admin/agents?view=graph', '/admin/logs', '/admin/external-clients'])('keeps JSON authentication for %s', async (url) => {
+  it.each(['/admin/hosts', '/admin/hosts/', '/admin/agents', '/admin/agents?view=graph', '/admin/logs', '/admin/external-clients', '/admin/provider-keys'])('keeps JSON authentication for %s', async (url) => {
     const res = await app.inject({
       method: 'GET',
       url,

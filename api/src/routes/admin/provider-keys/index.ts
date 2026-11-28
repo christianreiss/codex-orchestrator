@@ -22,6 +22,7 @@ import { ApiError, ConflictError, NotFoundError } from '../../../http/errors.js'
 import { ok } from '../../../http/reply.js';
 import { API_SURFACES, API_SURFACE_IDS, isApiSource, isApiSurfaceId, listApiSurfaces, storedSource } from '../../../services/api-surfaces.js';
 import { appendAuditLog } from '../../../services/audit-log.js';
+import { adminSpaHtmlPreHandler } from '../pages/static.js';
 import { assertFleetEngineEnabledForAdmin, readFleetEngineState } from '../../../services/engine-switch.js';
 import { createGatewayUpstream, type GatewayUpstream } from '../../../services/gateway-upstream/index.js';
 import { PROVIDERS, PROVIDER_IDS, isProviderId, type ProviderId } from '../../../services/gateway-upstream/providers.js';
@@ -106,7 +107,9 @@ export async function registerAdminProviderKeyRoutes(
     return toAdminProviderKey(row);
   };
 
-  app.get('/admin/provider-keys', { preHandler: app.requireAdmin }, async () => {
+  // `/admin/provider-keys` is also the Provider keys page: a browser navigation
+  // (text/html) gets the SPA shell, the client's JSON call keeps this contract.
+  app.get('/admin/provider-keys', { preHandler: [adminSpaHtmlPreHandler(ctx), app.requireAdmin] }, async () => {
     const [rows, counts, engines, surfaces, current] = await Promise.all([
       keys.list(),
       keys.counts(),
