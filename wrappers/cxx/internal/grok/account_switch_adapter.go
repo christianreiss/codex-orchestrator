@@ -45,6 +45,7 @@ type SwitchAdapter struct {
 	pauseSync  func()
 	resumeSync func()
 	now        func() time.Time
+	sleep      func(time.Duration)
 	// OnDone runs after a switch or repair is on disk (status, logs).
 	OnDone func(previousID int64, previousLabel string, res *accountpool.LeaseResponse, reason string)
 
@@ -69,7 +70,7 @@ func NewSwitchAdapter(rt *Runtime, client accountpool.Client, leaderIdle func(co
 	if rt.Pool != nil {
 		rt.Pool.SwitchModes = []string{accountpool.SwitchModeLive}
 	}
-	return &SwitchAdapter{rt: rt, client: client, leaderIdle: leaderIdle, pauseSync: pauseSync, resumeSync: resumeSync, now: time.Now}
+	return &SwitchAdapter{rt: rt, client: client, leaderIdle: leaderIdle, pauseSync: pauseSync, resumeSync: resumeSync, now: time.Now, sleep: time.Sleep}
 }
 
 // LaunchScopeID is the per-launch account scope of a private home.
@@ -91,8 +92,29 @@ func (a *SwitchAdapter) Heartbeat(ctx context.Context) error {
 }
 
 // Idle: the whole roster of the private leader has been idle for the settle
-// time, observed at least every switchIdleFresh.
+// time, observed at least every switchIdleFresh. The supervisor asks at its
+// own cadence (gate, retry, poll), which may be sparser than the fresh
+// window, so a call without a settled observation waits the settle time
+// once and looks again instead of reporting busy for ever.
 func (a *SwitchAdapter) Idle() bool {
+	settled, idle := a.observe()
+	if settled || !idle {
+		return settled
+	}
+	a.sleep(switchIdleSettle)
+	settled, _ = a.observe()
+	return settled
+}
+
+// idleNow is one roster read without settling: the re-check under the native
+// flock and the broker lock, where nothing may wait.
+func (a *SwitchAdapter) idleNow() bool {
+	_, idle := a.observe()
+	return idle
+}
+
+// observe reads the roster once and records it; settled: idle for the settle time.
+func (a *SwitchAdapter) observe() (settled, idle bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	idle, err := a.leaderIdle(ctx)
@@ -101,13 +123,13 @@ func (a *SwitchAdapter) Idle() bool {
 	defer a.mu.Unlock()
 	if err != nil || !idle {
 		a.idleSince, a.idleSeen = time.Time{}, time.Time{}
-		return false
+		return false, false
 	}
 	if a.idleSince.IsZero() || now.Sub(a.idleSeen) > switchIdleFresh {
 		a.idleSince = now
 	}
 	a.idleSeen = now
-	return now.Sub(a.idleSince) >= switchIdleSettle
+	return now.Sub(a.idleSince) >= switchIdleSettle, true
 }
 
 // Flush has nothing to upload (hosts never rotate Grok credentials). It
@@ -189,7 +211,7 @@ func (a *SwitchAdapter) Apply(res *accountpool.LeaseResponse) (int64, string, er
 }
 
 func (a *SwitchAdapter) Write(ctx context.Context, res *accountpool.LeaseResponse, expected string) (string, bool, error) {
-	return a.rt.WriteSwitch(ctx, res, expected, a.Idle)
+	return a.rt.WriteSwitch(ctx, res, expected, a.idleNow)
 }
 
 func (a *SwitchAdapter) Matches(_ context.Context, res *accountpool.LeaseResponse) (string, bool) {

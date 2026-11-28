@@ -314,29 +314,132 @@ func TestRepairWritesTheBoundAccountWhenTheDiskFellBehind(t *testing.T) {
 func TestIdleNeedsASettledLeaderRoster(t *testing.T) {
 	r, _ := runtimeFixture(t)
 	now := time.Unix(1000, 0)
-	idle := true
+	reads := 0
+	idle := func(int) bool { return true }
 	var fail error
-	a := NewSwitchAdapter(r, nil, func(context.Context) (bool, error) { return idle, fail }, nil, nil)
+	a := NewSwitchAdapter(r, nil, func(context.Context) (bool, error) { reads++; return idle(reads), fail }, nil, nil)
 	a.now = func() time.Time { return now }
-	if a.Idle() {
-		t.Fatal("first idle observation counts as settled")
+	slept := time.Duration(0)
+	a.sleep = func(d time.Duration) { slept += d; now = now.Add(d) }
+	// No settled observation: one wait of the settle time, then a second read.
+	if !a.Idle() || slept != switchIdleSettle || reads != 2 {
+		t.Fatalf("first call: slept %v, %d reads", slept, reads)
 	}
-	now = now.Add(switchIdleSettle)
-	if !a.Idle() {
-		t.Fatal("settled roster not idle")
+	// Fresh and settled: no wait.
+	now = now.Add(time.Second)
+	if !a.Idle() || slept != switchIdleSettle {
+		t.Fatalf("settled roster waited again: %v", slept)
 	}
-	idle = false
+	// A turn starting during the settle wait is busy.
+	now = now.Add(switchIdleFresh + time.Second)
+	first := reads + 1
+	idle = func(n int) bool { return n == first }
 	if a.Idle() {
+		t.Fatal("roster that turned busy during the settle reads idle")
+	}
+	idle = func(int) bool { return false }
+	if a.Idle() || a.idleNow() {
 		t.Fatal("working roster idle")
 	}
-	idle, fail = true, errors.New("leader gone")
-	if a.Idle() {
+	idle, fail = func(int) bool { return true }, errors.New("leader gone")
+	if a.Idle() || a.idleNow() {
 		t.Fatal("unreadable roster idle")
 	}
+	// The instantaneous check never waits.
 	fail = nil
-	a.Idle()
-	now = now.Add(switchIdleFresh + time.Second)
-	if a.Idle() {
-		t.Fatal("an old observation proves a settled roster")
+	before := slept
+	if !a.idleNow() || slept != before {
+		t.Fatal("idleNow waited or misread")
+	}
+}
+
+// slowSwitchGate keeps a real settle time with supervisor intervals longer
+// than the fresh window, as in production (gate 5 s, retry 15 s, poll 60 s
+// against settle 4 s and fresh 10 s).
+func slowSwitchGate(t *testing.T) {
+	t.Helper()
+	settle, fresh, wait := switchIdleSettle, switchIdleFresh, switchNativeLockWait
+	switchIdleSettle, switchIdleFresh, switchNativeLockWait = 60*time.Millisecond, 150*time.Millisecond, 150*time.Millisecond
+	t.Cleanup(func() { switchIdleSettle, switchIdleFresh, switchNativeLockWait = settle, fresh, wait })
+}
+
+// expiringSwitchServer answers the first commit with a projection whose
+// token has no lifetime left, so the first finish cannot write; /auth then
+// serves the bound account's usable projection.
+type expiringSwitchServer struct {
+	fakeSwitchServer
+}
+
+func (f *expiringSwitchServer) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if req.URL.Path == "/auth/sessions/switch" {
+		f.mu.Lock()
+		f.commits++
+		f.mu.Unlock()
+		lease := switchedLease("access-expiring", 3)
+		expired := time.Now().UTC().Add(2 * time.Second)
+		lease.Auth = projectedFixture("access-expiring", expired)
+		lease.AccessExpiresAt = expired.Format(time.RFC3339Nano)
+		_ = json.NewEncoder(w).Encode(lease)
+		return
+	}
+	f.fakeSwitchServer.ServeHTTP(w, req)
+}
+
+func TestARetriedSwitchWriteLandsWithProductionCadence(t *testing.T) {
+	slowSwitchGate(t)
+	r, pool := initializedFixture(t)
+	fake := &expiringSwitchServer{fakeSwitchServer{pool: pool}}
+	server := httptest.NewServer(fake)
+	defer server.Close()
+	client, err := orchestrator.New(orchestrator.Options{BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Pool = pool
+	r.Client = client
+	a := NewSwitchAdapter(r, client, func(context.Context) (bool, error) { return true, nil }, nil, nil)
+	done := make(chan struct{}, 1)
+	a.OnDone = func(int64, string, *accountpool.LeaseResponse, string) { done <- struct{}{} }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go (&accountpool.Supervisor[string]{Pool: pool, Adapter: a, PollEvery: 400 * time.Millisecond, GateEvery: 100 * time.Millisecond, RetryEvery: 400 * time.Millisecond}).Run(ctx)
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("a switch whose first write failed never landed")
+	}
+	if digest, native, _ := r.onDisk(); native != switchTarget || digest != tokenDigest("access-second") {
+		t.Fatalf("disk #%d", native)
+	}
+}
+
+func TestRepairLandsWithProductionCadence(t *testing.T) {
+	slowSwitchGate(t)
+	r, pool := initializedFixture(t)
+	fake := &fakeSwitchServer{pool: pool, commits: 1}
+	server := httptest.NewServer(fake)
+	defer server.Close()
+	client, err := orchestrator.New(orchestrator.Options{BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Pool = pool
+	r.Client = client
+	a := NewSwitchAdapter(r, client, func(context.Context) (bool, error) { return true, nil }, nil, nil)
+	if _, _, err := pool.ApplySwitch(switchedLease("access-second", 3)); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{}, 1)
+	a.OnDone = func(int64, string, *accountpool.LeaseResponse, string) { done <- struct{}{} }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go (&accountpool.Supervisor[string]{Pool: pool, Adapter: a, PollEvery: 400 * time.Millisecond, GateEvery: 100 * time.Millisecond, RetryEvery: 400 * time.Millisecond}).Run(ctx)
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("repair never landed at the poll cadence")
+	}
+	if _, native, _ := r.onDisk(); native != switchTarget {
+		t.Fatalf("disk #%d", native)
 	}
 }
