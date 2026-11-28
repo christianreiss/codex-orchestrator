@@ -421,7 +421,7 @@ test("quota pace: Room to spare names what expires, what is not counted and how 
     await expect(panel.locator("dd").nth(0)).toContainText("0.67 points/h, measured over the last 24 h");
     await expect(panel.locator("dd").nth(0)).toContainText("Last 60 min: 1.2 points/h with 2 running sessions, about 0.60 per agent");
     await expect(panel.locator("dd").nth(1)).toHaveText("At least 1.1 points/h (+0.43, about 1 more agent running continuously)");
-    await expect(panel.locator("dd").nth(2)).toHaveText("Up to 2.7 points/h (+2.0, about 3 more agents running continuously)");
+    await expect(panel.locator("dd").nth(2)).toHaveText("Up to 2.7 points/h (+2.0)");
     await expect(panel.getByTestId("pace-waste").getByRole("listitem")).toHaveText([/^4 points on Claude Beta at its reset/, /^48 points on Claude Gamma at its reset/]);
     await expect(panel.getByTestId("pace-waste").locator("time").first()).toHaveAttribute("datetime", "2026-12-01T12:00:00.000Z");
     await expect(panel.locator("dd").nth(4)).toHaveText("5 h: Claude Beta 16 % has room; Claude Alpha and Claude Gamma have no 5-hour reading (not counted for right now).");
@@ -459,7 +459,9 @@ test("quota pace: Too hot names the dry spans, and a non-expiring-first policy s
   await expect(panel.getByText("Too hot", { exact: true })).toBeVisible();
   await expect(panel.getByTestId("pace-sentence")).toHaveText("Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until Claude Beta resets 7 h later. Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).");
   await expect(panel.locator("dd").nth(1)).toHaveText("1.1 points/h, already reached at the current pace");
-  await expect(panel.locator("dd").nth(2)).toContainText("Stay below 2.7 points/h (−0.82, about 2 fewer agents)");
+  await expect(panel.locator("dd").nth(2)).toContainText("Stay below 2.7 points/h (−0.82)");
+  // The agents range is the server sentence's alone; the ceiling row adds no second figure.
+  await expect(panel.locator("dd").nth(2)).not.toContainText("agent");
   await expect(panel.getByTestId("pace-dry").getByRole("listitem")).toHaveCount(2);
   await expect(panel.getByTestId("pace-dry").locator("time").first()).toHaveAttribute("datetime", "2026-12-01T04:51:25.714Z");
   await expect(panel.getByTestId("pace-waste")).toHaveText("Nothing at the current pace");

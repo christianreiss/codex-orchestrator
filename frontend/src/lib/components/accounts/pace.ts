@@ -75,10 +75,13 @@ export function floorText(band: NonNullable<EnginePace["band"]>): string {
   return `At least ${rate}${detail ? ` (${detail})` : ""}`;
 }
 
-/** "Before the pool runs dry": the highest pool rate that never runs dry. */
+/**
+ * "Before the pool runs dry": the highest pool rate that never runs dry. No agents figure:
+ * `agents_to_ceiling` is a single bound, while the server sentence beside it names the range.
+ */
 export function ceilingText(band: NonNullable<EnginePace["band"]>): string {
   const rate = `${rateText(band.ceiling_per_hour)} points/h`;
-  const detail = withDelta(band.add_to_ceiling, band.agents_to_ceiling);
+  const detail = withDelta(band.add_to_ceiling, null);
   const lead = band.add_to_ceiling !== null && band.add_to_ceiling < 0 ? "Stay below" : "Up to";
   return `${lead} ${rate}${detail ? ` (${detail})` : ""}`;
 }

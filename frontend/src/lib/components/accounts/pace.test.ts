@@ -31,7 +31,7 @@ it("formats rates like the server and agents only when there is a figure", () =>
 it("Room to spare: the floor is still ahead, the ceiling has headroom", () => {
   const band = examples.room.band!;
   assert.equal(pace.floorText(band), "At least 1.1 points/h (+0.43, about 1 more agent running continuously)");
-  assert.equal(pace.ceilingText(band), "Up to 2.7 points/h (+2.0, about 3 more agents running continuously)");
+  assert.equal(pace.ceilingText(band), "Up to 2.7 points/h (+2.0)");
   assert.deepEqual(pace.wasteRows(examples.room).map(({ label, points, at }) => [label, points, at]), [
     ["ICS", 4, "2026-12-01T12:00:00.000Z"],
     ["DLS", 48, "2026-12-03T12:00:00.000Z"],
@@ -42,12 +42,12 @@ it("Room to spare: the floor is still ahead, the ceiling has headroom", () => {
 it("On course: a negative distance to the floor reads as reached, never as a negative agent count", () => {
   const band = examples.on_course.band!;
   assert.equal(pace.floorText(band), "1.1 points/h, already reached at the current pace");
-  assert.equal(pace.ceilingText(band), "Up to 2.7 points/h (+1.2, about 1 more agent running continuously)");
+  assert.equal(pace.ceilingText(band), "Up to 2.7 points/h (+1.2)");
   assert.deepEqual(pace.wasteRows(examples.on_course), []);
 });
 
-it("Too hot: the ceiling says to stay below it, with fewer agents", () => {
-  assert.equal(pace.ceilingText(examples.hot.band!), "Stay below 2.7 points/h (−0.82, about 2 fewer agents)");
+it("Too hot: the ceiling says to stay below it; the agents range is left to the server sentence", () => {
+  assert.equal(pace.ceilingText(examples.hot.band!), "Stay below 2.7 points/h (−0.82)");
 });
 
 it("Unknown has no band and names its uncounted account", () => {
