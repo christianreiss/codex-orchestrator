@@ -326,3 +326,8 @@ python3 scripts/check-engine-parity.py
 | `wrappers/cxx/internal/terminalui/update_run_test.go` | A single Grok update row tests deduplication and completion, not a fleet engine list. |
 | `wrappers/scripts/receiver-canary.py` | Interactive idle-push canary only (Codex queue, Claude channels, Grok ACP); Kimi has no idle push and its native hook canary is separate. |
 | `wrappers/testdata/host-grok.json` | Signed historical Grok golden bytes, not a current host-engine allow-list. |
+| `api/test/integration/provider-accounts/live-switch-gate.test.ts` | MySQL route test of the projection switch commit on Grok; Kimi takes the same `switchCommitShape` branch, pinned in `account-live-switch.test.ts`. |
+| `wrappers/cxx/internal/app/grok/accounts.go` | Grok wiring of the shared `accountscli` command; the Kimi wiring is `internal/app/kimi/accounts.go`. |
+| `wrappers/cxx/internal/app/grok/accounts_test.go` | Grok `accounts` dispatch fixtures; Kimi has `internal/app/kimi/accounts_test.go`. |
+| `wrappers/cxx/internal/grok/account_switch_adapter.go` | Grok phase-1 stub switch adapter; Kimi has its own in `internal/kimi/account_switch_adapter.go`. |
+| `wrappers/cxx/internal/grok/account_switch_adapter_test.go` | Grok stub adapter test; Kimi has `internal/kimi/account_switch_adapter_test.go`. |

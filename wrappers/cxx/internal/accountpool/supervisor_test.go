@@ -114,7 +114,9 @@ func TestSwitchNoticeTextPerEngine(t *testing.T) {
 	if got := SwitchNotice("Claude", 3, "a@example.com", 7, "", "agent"); got != want {
 		t.Fatalf("notice = %q", got)
 	}
-	if got := SwitchNotice("Grok", 3, "", 7, "b", ""); !strings.HasPrefix(got, "The Grok account") || !strings.Contains(got, "(reason: policy)") {
-		t.Fatalf("notice = %q", got)
+	for _, engine := range []string{"Codex", "Grok", "Kimi"} {
+		if got := SwitchNotice(engine, 3, "", 7, "b", ""); !strings.HasPrefix(got, "The "+engine+" account") || !strings.Contains(got, "(reason: policy)") {
+			t.Fatalf("%s notice = %q", engine, got)
+		}
 	}
 }

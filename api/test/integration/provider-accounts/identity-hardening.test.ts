@@ -285,11 +285,13 @@ describe.skipIf(!handle)('provider identity rules for Codex, Grok and Kimi on My
       await expect(host('kimi', kimi('bob'))).rejects.toMatchObject({ code: 'account_enroll_required' });
     });
 
-    it('keeps the sole account under the legacy rule while /me is down and refuses in a pool', async () => {
+    it('refuses an unidentified Kimi login while /me is down, also for a sole account', async () => {
       const alice = await enroll('kimi', kimi('alice'));
       outage = true;
-      expect((await host('kimi', kimi('alice'))).account.id).toBe(alice);
-      expect(await audits()).toEqual([expect.objectContaining({ engine: 'kimi', lookup: 'unavailable', outcome: 'legacy_rules' })]);
+      // Kimi hosts upload only logins, never rotations: a sole account does not take one it cannot attribute.
+      await expect(host('kimi', kimi('alice'))).rejects.toMatchObject({ status: 503, code: 'account_identity_unavailable' });
+      expect(await audits()).toEqual([expect.objectContaining({ engine: 'kimi', lookup: 'unavailable', outcome: 'refused' })]);
+      expect((await accounts.list('kimi')).map((a) => a.id)).toEqual([alice]);
       await expect(accounts.resolveCandidateDetailed(kimi('carol'), 'kimi', undefined, 1, false, true, true)).rejects.toMatchObject({
         status: 503,
         code: 'account_identity_unavailable',

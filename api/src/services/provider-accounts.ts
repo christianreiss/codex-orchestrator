@@ -317,7 +317,11 @@ export class ProviderAccountsService {
         return { account: await this.claimIdentity(lineage, null, null, sourceHostId), created: false };
       if (!lineage) {
         const requested = target !== undefined && !targetIsHint && sourceHostId == null ? await this.get(target, engine) : undefined;
-        if (enrollAccount || refusal.pool > 1 || (requested && accountIdentity(requested)))
+        // Kimi hosts never upload rotations (the server is the single
+        // refresher), only new logins: one Kimi cannot name may belong to
+        // another person, so it is never filed under the sole account either
+        // (operator decision 2026-11-28); the host retries later.
+        if (enrollAccount || refusal.pool > 1 || (engine === 'kimi' && refusal.pool > 0) || (requested && accountIdentity(requested)))
           throw await this.identityUnavailable(identity, lookup, refusal);
         // A sole account keeps taking its rotations while Anthropic is unreachable.
         await this.auditUnresolved(identity, lookup, refusal, 'legacy_rules');

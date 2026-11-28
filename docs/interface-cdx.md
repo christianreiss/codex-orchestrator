@@ -784,6 +784,7 @@ server bakes effective `CODEX_HOME/config.toml`.
 | `login status` | Read-only upstream login probe. It never uploads credentials or acknowledges logout intent. |
 | `logout` | Wrapper-owned, pre-journaled logout. With no peer session it holds exclusive session + active-child writer leases across native logout; with any peer it records intent and defers native removal until the final session exits. |
 | `lane [normal\|clear] [--persist]` | Inspect the effective quota lane, set a persistent host preference, or clear it back to the inherited default (`/host/lane`). `--persist` is retained as a compatibility no-op; explicit selections always persist. A stored `normal` selects `gpt-6-astra`. The `spark` lane is retired (2026-09-29): `cdx lane spark` and `cdx ls` print a notice and exit 2 without a request, and a stored `spark` preference is cleared server-side (migration 0034) and launches no lane model. Clearing the preference preserves the signed fleet/per-host launch model while quota policy falls back to `normal`. An explicit per-run model/profile flag wins. |
+| `accounts [list\|add\|use]` | ChatGPT account pool (2026-11-28): `list [--json]` shows pool, quota, policy and this scope's binding; `add` signs another ChatGPT account in through native `codex login` in an isolated `CODEX_HOME` and enrolls it; `use <id\|auto>` chooses the account for the next launch. See [Account pool commands](#account-pool-commands-cdx-cgx-ckx-2026-11-28). |
 | `ls` | Retired shorthand for the retired `spark` lane: prints a notice, exits 2 |
 | `profile <name>` | Forward `--profile <name>` to the upstream `codex` CLI |
 | `<profile-name>` | Shorthand for `cdx profile <name>` when the profile exists — as `$CODEX_HOME/<name>.config.toml` (codex-cli >= 0.156.1) or, for an older Codex, as a `[profiles.<name>]` section of `config.toml` — and the token is not a wrapper-owned or reserved-Codex subcommand |
@@ -1773,6 +1774,34 @@ A launch reserves one verified account from this engine's pool before starting t
 
 Quota gating reads the selected account; with more than one account, advice and the quota warnings also weigh the rest of the pool (see *Pools on the card, `status` and `doctor`* below). The startup account label identifies the selection. A missing compatible account fails with an engine-specific error; Claude accounts do not supply Codex and ChatGPT accounts do not supply Claude. Manage pools through **Fleet → Accounts**; assignments are automatic. Since 2026-11-28 a host upload never enrolls a new identity (operator decision, Claude-style rule): a secure host gets 409 `account_enroll_required` and an insecure one 403 `account_enroll_insecure_host`, and `/sync/bootstrap` serves the launch its assigned account instead; another ChatGPT account is added with `cdx accounts add` (explicit `enroll: true`), the admin console or a seed command. The identity is the ChatGPT workspace seat, `account_id` plus `chatgpt_user_id` (accounts keyed by `account_id` alone are upgraded once, never split); a removed seat stays removed (409 `account_removed`) until enrolled again on purpose. A new login for the same identity retains its existing account, including after migration. Opaque tokens reuse the sole or assigned account. Additional opaque accounts require explicit Add account or an untargeted seed command; unassigned opaque uploads into a multiple-account pool require an account assignment.
 
+
+### Account pool commands (cdx, cgx, ckx; 2026-11-28)
+
+`cdx`, `cgx` and `ckx` share the `clx accounts` grammar and table (`internal/accountscli`):
+
+- `accounts [list] [--json]` prints the pool (ID, label, state, verified, 5h/7d use, plan, sessions),
+  the policy, this scope's binding, a pending switch and the recorded next-launch account.
+- `accounts add [args...]` signs another subscription in through an isolated private home under
+  `~/.cxx/<engine>-enroll/` and uploads it with `enroll: true`; the normal native home and running
+  sessions stay untouched and the directory is removed afterwards. Codex runs native `codex login`
+  with `CODEX_HOME` set to that directory and `cli_auth_credentials_store = "file"` (an API-key login,
+  `--with-api-key`, is refused); Grok and Kimi run the dedicated device login (Kimi with a fresh device
+  id, never one copied from another account). Insecure hosts cannot enroll (403
+  `account_enroll_insecure_host`). The result says whether a new account was created or an existing one
+  refreshed.
+- `accounts use <id|auto>` requests a live switch when the server reports `live_switch` for one of this
+  scope's sessions (see *Live switching gate* in `interface-api.md`); otherwise it records the choice
+  for the next launch in `~/.cxx/accounts/<engine>.desired` (0600 in a 0700 directory, written
+  atomically; account id, label, a hash of the server base URL, time and origin). The next launch sends
+  it once as the soft `prefer_account_id` on acquire and clears it; a choice older than seven days or
+  recorded for another server is ignored and removed. `auto` clears it.
+
+The managed MCP tools `account_status` and `account_switch` are served for every engine. Where the
+scope cannot switch live, `account_status` adds `next_launch_account` and `account_switch` answers
+`{bound_account_id, account_switch: null, live_switch: false, next_launch_account_id,
+next_launch_account_label, note}` after recording the choice. No `cdx`/`cgx`/`ckx` launch advertises
+`switch_modes` yet, so these engines switch at the next launch until their phase-2 adapters land
+(`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
 
 ### Pools on the card, `status` and `doctor` (cxx 0.9.209)
 
