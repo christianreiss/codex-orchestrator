@@ -28,7 +28,7 @@
 
 import { createHash } from 'node:crypto';
 import { ValidationError } from '../http/errors.js';
-import { CODEX_RETIRED_FEATURE_KEYS, normalizeCodexNativeSettings, normalizeStoredCodexNativeSettings, validateCodexFeatureDocument, validateCodexMcpOAuthSemantics, type CodexApprovalPolicy } from './codex-native-settings.js';
+import { CODEX_RETIRED_FEATURE_KEYS, retiredFeatureMessage, normalizeCodexNativeSettings, normalizeStoredCodexNativeSettings, validateCodexFeatureDocument, validateCodexMcpOAuthSemantics, type CodexApprovalPolicy } from './codex-native-settings.js';
 import { CODEX_WEB_SEARCH_VALUES, type CodexWebSearch } from './agent-security-levels.js';
 import { CLAUDE_LEGACY_MODEL_UPGRADES as CLAUDE_MODEL_UPGRADES, CLAUDE_MODEL_REASONING_EFFORTS, CLAUDE_MODEL_ENV_KEYS, CLAUDE_SUPPORTED_MODELS, claudeCanonicalModelId, normalizeClaudeModelReference } from './claude-models.js';
 import { claudeSettingsFastModeDeprecated } from './claude-fast-mode.js';
@@ -367,7 +367,7 @@ export function validateCodexFeatureAuthoring(raw: unknown): void {
         delete features[key];
         if (key === 'codex_hooks' && features.hooks === undefined) features.hooks = value;
       } else if (DROPPED_FEATURE_KEYS.includes(key) || key === 'guardianv2.thread_context') {
-        throw new ValidationError(`${path}.features.${key} is removed or deprecated; omit it`, { param: `${path}.features.${key}` });
+        throw new ValidationError(retiredFeatureMessage(`${path}.features.${key}`, key), { param: `${path}.features.${key}` });
       }
     }
     if (Object.hasOwn(asRecord(features.guardianv2), 'thread_context')) {

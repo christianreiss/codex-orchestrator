@@ -11,6 +11,13 @@ other engines, sibling values, literal dotted map names, profile order/names,
 the migration runner; rollback requires restoring the prior settings JSON from
 a database backup, because ignored/removed values have no modern equivalent.
 
+## Codex 0.172 retired gRPC feature (migration 0157)
+
+`0157_codex_172_retired_grpc.sql` idempotently removes
+`features.code_mode_host_grpc` from Codex root/native root and every
+structured/native profile in `client_config_documents.settings`, with the same
+preservation guarantees as 0121. Data-only; no schema shape change.
+
 ## Quiet runtime (2026-10-25)
 
 Read, volatile observation and durable mutation have separate execution paths.

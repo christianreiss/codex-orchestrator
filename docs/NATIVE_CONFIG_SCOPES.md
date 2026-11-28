@@ -4,7 +4,10 @@ Codex 0.166 rejects newly authored `features.code_mode_tool_description_first`
 (removed) and `features.guardianv2.async_classifier_mode` (ignored) in both
 structured/native root settings and profile sidecars. Stored normalization and
 migration 0121 strip those exact paths while retaining sibling Guardian controls,
-literal map names and historical TOML/hash snapshots.
+literal map names and historical TOML/hash snapshots. Codex 0.172 likewise
+retires `features.code_mode_host_grpc` (removed upstream; the native CLI ignores
+any value): new root/profile input is rejected and migration 0157 strips the
+exact stored paths.
 
 The Engines page authors fleet **user defaults**: Codex `config.toml` and named
 profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `config.toml`. The generic
