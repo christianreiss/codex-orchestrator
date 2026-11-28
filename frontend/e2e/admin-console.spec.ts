@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { ModelDefaultsValue } from "../src/lib/api/types";
 import { CAPABILITIES } from "../src/lib/auth/capabilities";
 
-import { user, RENDERED_AGENTS_CONTENT, BUILDER_STATE, SECURITY_LEVELS_STANDARD, SECURITY_CATALOG, PROVENANCE_DOC, PROVENANCE_ENTRIES, BUILDER_CATALOG, CANONICAL_DESTINATIONS, fixture, FixtureOverride, installFixtures } from "./admin-fixtures";
+import { user, RENDERED_AGENTS_CONTENT, BUILDER_STATE, SECURITY_LEVELS_STANDARD, SECURITY_CATALOG, PROVENANCE_DOC, PROVENANCE_ENTRIES, BUILDER_CATALOG, CANONICAL_DESTINATIONS, fixture, FixtureOverride, installFixtures, paceExample } from "./admin-fixtures";
 
 async function expectNoSeriousAxeFindings(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).analyze();
@@ -547,6 +547,8 @@ test("Overview lists what needs you, counted like the owning pages and linked to
       ] };
     }
     if (path === "/admin/feedback/summary") return { open: 3, in_progress: 1, blocked: 0 };
+    // The server's pace for this pool: claude-2 and claude-3 lose 4 and 48 points at their resets.
+    if (path === "/admin/accounts/pace") return { computed_at: "2026-11-28T12:00:00.000Z", engines: { claude: paceExample("room", { labels: { Private: "claude-1", ICS: "claude-2", DLS: "claude-3" } }) } };
   });
   await page.goto("/admin/dashboard");
   const list = page.getByRole("list", { name: "Waiting on you" });
@@ -572,8 +574,9 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(group.getByRole("meter", { name: "Weekly window" })).toHaveAttribute("aria-valuenow", "25");
   // Both accounts report both windows: no coverage note, and the details wait for the expanded rows.
   await expect(group.getByTestId("pool-coverage")).toHaveCount(0);
-  // The average hides who is about to lose quota: claude-2 resets first with 60% unused.
-  await expect(group.getByTestId("pool-expiring")).toHaveText(/^\s*Expires at the next reset:\s*60% of claude-2\s*$/);
+  // The average hides who is about to lose quota: the server's waste at the current pace names it.
+  await expect(group.getByTestId("pool-expiring")).toHaveText(/^\s*Expires at the next reset at the current pace:\s*4 points of claude-2 in .+, 48 points of claude-3 in .+$/);
+  await expect(group.getByTestId("pool-expiring").locator("time")).toHaveCount(2);
   const accountRow = (name: RegExp) => page.getByRole("row", { name }).and(page.locator(":not([data-testid=account-group])"));
   await expect(accountRow(/claude-2/)).toHaveCount(0);
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
@@ -598,6 +601,72 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await list.getByRole("link", { name: /waiting for temporary access approval/ }).click();
   await expect(page.getByRole("dialog", { name: "Insecure access" })).toBeVisible();
+});
+
+test("Overview summarises quota pace per engine, links to Accounts and stays out of Needs you", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const engines = {
+    codex: paceExample("hot", { engine: "codex" }),
+    claude: paceExample("room"),
+    // Counted accounts but no rate yet: the sentence names what is missing.
+    grok: { ...paceExample("on_course", { engine: "grok" }), verdict: "unknown", raw_verdict: "unknown", band: null, demand: { per_hour: null, basis: null, recent_per_hour: null, active_sessions: 0, per_agent_per_hour: null },
+      text: { headline: "Usage unavailable", sentence: "Usage unavailable: no usage rate yet.", line: "Usage unavailable: no usage rate yet", statusline: "pool ?", right_now: "5 h: no counted account." } },
+    kimi: paceExample("on_course", { engine: "kimi" }),
+  };
+  await installFixtures(page, (path) => path === "/admin/accounts/pace" ? { computed_at: "2026-11-28T12:00:00.000Z", engines } : undefined);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"], [320, "light"]] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto("/admin/dashboard");
+    const section = page.locator("section#pace");
+    await expect(section.getByRole("heading", { name: "Quota pace", level: 2 })).toBeVisible({ timeout: 15_000 });
+    const rows = section.getByRole("list", { name: "Quota pace by engine" }).getByRole("listitem");
+    await expect(rows).toHaveCount(4);
+    // Fleet order, the engine's name, the verdict in words and the server's sentence.
+    await expect(rows.nth(0)).toContainText("Codex");
+    await expect(rows.nth(0)).toContainText("Too hot");
+    await expect(rows.nth(0)).toContainText("Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h");
+    await expect(rows.nth(1)).toContainText("Claude");
+    await expect(rows.nth(1)).toContainText("Room to spare");
+    await expect(rows.nth(2)).toContainText("Grok");
+    await expect(rows.nth(2)).toContainText("Usage unavailable: no usage rate yet.");
+    await expect(rows.nth(3)).toContainText("Kimi Code");
+    await expect(rows.nth(3)).toContainText("On course");
+    await expect(rows.nth(1).locator("time")).toHaveAttribute("datetime", "2026-11-28T12:00:00.000Z");
+    await expect(rows.nth(1).getByRole("link", { name: "Details in Accounts for Claude" })).toHaveAttribute("href", "/admin/accounts?engine=claude#pace-claude");
+    // Above Provider usage, no tiles, and a hot pool is not something that "needs you".
+    const order = await page.evaluate(() => [...document.querySelectorAll("section h2")].map((h) => h.textContent?.trim()));
+    expect(order.indexOf("Quota pace")).toBeLessThan(order.indexOf("Provider usage"));
+    await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => {
+      const main = document.querySelector("main")!;
+      return main.scrollWidth <= main.clientWidth && document.documentElement.scrollWidth <= innerWidth;
+    })).toBe(true);
+    await expectNoSeriousAxeFindings(page);
+    await section.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`dashboard-pace-${width}-${scheme}.png`), fullPage: true });
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator("section#pace").getByRole("link", { name: "Details in Accounts for Claude" }).click();
+  await expect(page).toHaveURL(/\/admin\/accounts\?engine=claude#pace-claude$/);
+  await expect(page.getByRole("heading", { name: "Claude quota pace", level: 2 })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("Overview quota pace says it could not load and recovers on Retry", async ({ page }) => {
+  let fail = true;
+  await page.route("**/admin/accounts/pace", (route) => fail
+    ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Pace cache unavailable" }) })
+    : route.fulfill({ contentType: "application/json", body: JSON.stringify({ computed_at: "2026-11-28T12:00:00.000Z", engines: { claude: paceExample("room") } }) }));
+  await page.goto("/admin/dashboard");
+  const section = page.locator("section#pace");
+  await expect(section.getByRole("alert")).toContainText("Could not load quota pace: Pace cache unavailable", { timeout: 10_000 });
+  fail = false;
+  await section.getByRole("button", { name: "Retry" }).click();
+  await expect(section.getByRole("listitem")).toContainText(["Room to spare"]);
+  await expect(section.getByRole("alert")).toHaveCount(0);
 });
 
 test("Overview names a signal it could not read instead of calling the fleet calm", async ({ page }) => {

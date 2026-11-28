@@ -32,6 +32,7 @@ export const WS_EVENT_TYPES = [
   'host.daemon.start_requested',
   'host.daemon.stop_requested',
   'quota.policy.updated',
+  'quota.pace.updated',
   'accounts.updated',
   // Console sign-in progress: attempt id, account id and state only.
   'accounts.login.updated',

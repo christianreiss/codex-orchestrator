@@ -574,6 +574,7 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `GET /admin/accounts/policy/{engine}` — admin session, `auth.read_metadata`: read the account distribution policy ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `POST /admin/accounts/policy/{engine}` — admin session, `auth.manage`: change mode, strategy, band and ceilings ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `GET /admin/accounts/scopes` — admin session, `auth.read_metadata`: running scopes with bound account, generation and pending switch ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
+- `GET /admin/accounts/pace` — admin session, `auth.read_metadata`: per-engine quota pace from the owner cache (verdict, band, waste at reset, dry intervals) ([spec](interface-api.md#quota-pace))
 - `POST /admin/accounts/scopes/switch` — admin session, `auth.manage`: request a live switch of one scope ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `GET /admin/accounts/logins` — admin session, `auth.read_metadata`: console sign-in availability per engine, sidecar reachability and open attempts (no URL or code) ([spec](interface-api.md#console-provider-sign-in))
 - `POST /admin/accounts/logins` — admin session, `auth.login`: start a console sign-in to renew an account or add one ([spec](interface-api.md#console-provider-sign-in))

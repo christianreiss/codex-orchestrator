@@ -347,6 +347,17 @@ From cxx 0.9.209 the wrappers show any multi-account pool:
 See `docs/interface-clx.md` → *Pools on the card, `status`, `doctor` and the
 statusline*.
 
+Quota pace (2026-11-28, cxx 0.9.219) answers per engine whether the pool's quota
+is being used up in time: at the current burn rate, routed expiring-first, how many
+points expire unused at each account's reset and when the pool runs dry. An owner
+worker computes it from the stored change-point history (Codex, Claude) or the
+window average (Grok, Kimi) and caches it; Overview → Provider (*Quota pace*),
+Accounts (*Quota pace* panel and per-account captions), `/auth` `quota_pool.pace`,
+`GET /auth/accounts`, `quota_get` and the Claude statusline all read that cache and
+render its server text. The verdict is Room to spare, On course, Too hot or Usage
+unavailable, with the band of rates that neither wastes nor runs dry and a rough
+agents figure. See `docs/interface-api.md` → *Quota pace*.
+
 Dashboard provider accounts use a shared card and quota-meter layout for ChatGPT,
 Claude and Grok, with three columns on desktop, two on tablets and one on mobile.
 Each card shows its last observation and marks retained stale readings. ChatGPT

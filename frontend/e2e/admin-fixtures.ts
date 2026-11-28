@@ -306,6 +306,7 @@ export function fixture(pathname: string): Record<string, unknown> {
         ],
       };
     case "/admin/accounts": return { accounts: [] };
+    case "/admin/accounts/pace": return { computed_at: "2026-11-28T12:00:00.000Z", engines: {} };
     case "/admin/chatty/status": return { visible: false, ready: false, enabled: false, knowledge_version: "test", engines: [] };
     case "/admin/chatty/settings": return { enabled: false, engine_order: ["codex", "claude", "grok", "kimi"], concurrency: 1, queue_limit: 10, steps: 10, timeout_seconds: 120 };
     case "/admin/authorization": return { mode: "compatible", updated_at: null, would_deny: [] };
@@ -920,6 +921,21 @@ export async function installFixtures(page: Page, override?: FixtureOverride): P
       body: JSON.stringify(override?.(pathname, body) ?? fixture(pathname)),
     });
   });
+}
+
+type PaceExample = Record<string, unknown> & { engine: string; verdict: string; accounts: Array<Record<string, unknown> & { account_id: number; label: string; mark_text: string; long: Record<string, unknown> }>; excluded: Array<{ account_id: number; label: string; reason: string }>; text: Record<string, string> };
+
+/**
+ * Quota pace payloads computed by the server's `buildEnginePace` (worked examples: room, on_course,
+ * hot and an unknown pool with no counted account). `labels` renames accounts everywhere,
+ * server sentences included, so a payload can match a spec's own account fixtures.
+ */
+export function paceExample(kind: "room" | "on_course" | "hot" | "unknown", changes: { engine?: string; labels?: Record<string, string> } = {}): PaceExample {
+  let text = JSON.stringify((JSON.parse(readFileSync("e2e/quota-pace-examples.json", "utf8")) as Record<string, unknown>)[kind]);
+  for (const [from, to] of Object.entries(changes.labels ?? {})) text = text.split(from).join(to);
+  const pace = JSON.parse(text) as PaceExample;
+  if (changes.engine) pace.engine = changes.engine;
+  return pace;
 }
 
 /** Choose an option in the shared Select: open its trigger, then click the option by its visible name. */

@@ -951,7 +951,7 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
 Host resource sync (`/skills`, `/sync/bootstrap`) and cron routes resolve the same body/query/header engine hints as auth, including the `clx`, `cgx` and `ckx` user-agent aliases. Invalid, conflicting, or disabled-engine requests fail before resource writes. Shared Skill and instruction inheritance is unchanged.
 
 - `GET /skills` — list registered skills (`slug`, `sha256`, `manifest_sha256`, `display_name`, `description`, `updated_at`, optional `deleted_at`, `managed`, `allow_implicit_invocation`) plus canonical `uri` / `canonical_uri` (`skill://{slug}`) and nullable provenance (`source_type`, `source_repository`, `source_path`, `source_revision`, `source_license`, `bundle_sha256`). For imported skills, `sha256` is the complete bundle digest while `manifest_sha256` remains the raw manifest digest. Auth required. This route remains available for inventory/admin-adjacent clients, but cdx reads Skill content through MCP resources instead of local sync. The code-managed `afk`, `context` and `skill-manager` Skills are always present.
-- `POST /claude/usage/report` — host API key auth. The clx wrapper's fleet-owned statusLine command pushes what Claude Code's own `rate_limits` payload just reported for the account: optional `five_hour`/`seven_day` objects (`used_percent`, `resets_at`), optional `source` (defaults `statusline`). Deliberately push-only: the server holds no Claude OAuth token and calls no Anthropic/claude.ai endpoint for this (unlike `ChatGptUsageService`, which does hold and use one). A report carrying neither window is accepted (`200 {status:"ignored"}`) but stored nowhere, so a stale/absent reading never blanks out the last known one. A window is taken only when it can describe the window running now: `used_percent` is a number of at least 0 (above 100 is stored as 100) and `resets_at`, when sent, is a timestamp ahead of the server clock by no more than the window's length (5 h or 7 d, plus 10 min of clock tolerance). Any other window is left out, including one whose reset already passed (an idle session keeps displaying it); a report left with no window answers `200 {status:"ignored", reason:"no_current_window"}`. The account comes from a live lease of the reporting host, never from the number in the report: with `session_id` it is that session's binding (`404` for a session this host does not hold; an `account_id` that differs answers `200 {status:"ignored", reason:"stale_account"}`); with only `account_id` the host must hold a live lease on that account or the account must be the engine's only one, otherwise `200 {status:"ignored", reason:"session_required"}`; with neither the reading stays unattributed. An insecure host needs its open window (`423 insecure_pending` otherwise; the report is treated as unattended and never opens an approval request). Like the heartbeat of the same running session, an admitted report slides the open window. Publishes `claude.usage.updated` on a stored report.
+- `POST /claude/usage/report` — host API key auth. The clx wrapper's fleet-owned statusLine command pushes what Claude Code's own `rate_limits` payload just reported for the account: optional `five_hour`/`seven_day` objects (`used_percent`, `resets_at`), optional `source` (defaults `statusline`). Deliberately push-only: the server holds no Claude OAuth token and calls no Anthropic/claude.ai endpoint for this (unlike `ChatGptUsageService`, which does hold and use one). A report carrying neither window is accepted (`200 {status:"ignored"}`) but stored nowhere, so a stale/absent reading never blanks out the last known one. A window is taken only when it can describe the window running now: `used_percent` is a number of at least 0 (above 100 is stored as 100) and `resets_at`, when sent, is a timestamp ahead of the server clock by no more than the window's length (5 h or 7 d, plus 10 min of clock tolerance). Any other window is left out, including one whose reset already passed (an idle session keeps displaying it); a report left with no window answers `200 {status:"ignored", reason:"no_current_window"}`. The account comes from a live lease of the reporting host, never from the number in the report: with `session_id` it is that session's binding (`404` for a session this host does not hold; an `account_id` that differs answers `200 {status:"ignored", reason:"stale_account"}`); with only `account_id` the host must hold a live lease on that account or the account must be the engine's only one, otherwise `200 {status:"ignored", reason:"session_required"}`; with neither the reading stays unattributed. An insecure host needs its open window (`423 insecure_pending` otherwise; the report is treated as unattended and never opens an approval request). Like the heartbeat of the same running session, an admitted report slides the open window. Publishes `claude.usage.updated` on a stored report. A stored report answers `{status:"ok"}` plus, when the pace cache holds one, `pace: {statusline, computed_at}` for the statusline ([Quota pace](#quota-pace)).
 - The `agents` block of `POST /sync/bootstrap` — the served agent document (`AGENTS.md` for Codex, `CLAUDE.md` for Claude). Optional `sha256` supports unchanged responses. Every render replaces a mandatory `cxx:managed-policy` prefix containing Fleet Identity, precedence/safety floor, and Hard Stop Lines, then preserves the canonical base, then replaces the `cxx:managed-features` suffix in fixed Skills, Memory, Projects, BrowserOS, Secrets, API keys in chat, Agent Messaging, Git Director, File Transfer order (a module that is off contributes no block and reports its section absent). Response metadata exposes combined `managed_sha256`, separate `policy_sha256` / nullable `features_sha256`, and mandatory section diagnostics alongside the capability sections. Feature blocks carry triggers, invariants and tool names only; Wake/Cron, Watchdog and Conference procedure lives in the managed `#wake-cron`, `#watchdog` and `#conference` Skills. Static policy modules carry craft only: anything a posture axis grants, asks for or forbids is said once, by the axis. Codex and MCP-enabled Claude Skill guidance makes MCP authoritative for fleet Skill content without overriding higher-level built-in/system Skill requirements; Memory and Secrets retain their safe read/write contracts. The served digest covers all three layers while `base_sha256` remains the canonical body digest. Missing canonical content preserves an existing local document, and per-host overrides still take precedence. When the host has extra instructions (`hosts.agents_extra`, set through `PUT /admin/hosts/{id}/agents-extra`), they are appended after everything else under `## Host-specific instructions (<fqdn>)`, for Codex, Claude, Grok and Kimi alike and independent of the generation mode; the served `sha256`/`size_bytes` cover them, the response gains `host_instructions_sha256` (digest of the trimmed text), and `base_sha256` / `managed_sha256` are unchanged. Without them the response is byte-identical to before and carries no `host_instructions_sha256`. The admin previews (`GET`/`POST /admin/agents/render`) include the same suffix.
 - The `config` block of `POST /sync/bootstrap` — the selected engine's canonical config template, baked into a per-host Codex `config.toml` or Claude JSON config using the authenticated host context. A missing engine-specific template returns `status:missing`; Claude never inherits Codex settings. The Claude `/sync/bootstrap` settings partial remains the preferred native deep-merge path. Optional body fields `username` and `home` allow the server to append a trusted project stanza (`[projects."<home>"] trust_level = "trusted"`) to silence Codex trust warnings for the calling user. Managed MCP uses `cxx communicator mcp <engine>` for supported wrapper releases (0.9.71+), otherwise native HTTP. `X-Wrapper-Version` describes the running caller for this render; it overrides the selected engine's last stored report without persisting it or changing authentication. Missing headers retain stored-version compatibility. The same rule applies to `/sync/bootstrap` config and Claude settings, including the first sync before `/cron/report`. For a Codex host whose reported `client_version` is 0.156.1 or newer (or unreported), profiles are not rendered as `[profiles.*]` tables — that layout makes `codex --profile <name>` fail with "failed to load configuration" — but returned as a `profiles: [{name, sha256, content}]` list beside the body, one `<name>.config.toml` layer each (names limited to `[A-Za-z0-9_-]{1,64}`). The list rides every reply, including `unchanged`, and is repeated under `data`; the key is absent for older Codex builds (which keep the tables) and for Claude. The same object is returned as `config` by `POST /sync/bootstrap`.
   ```toml
@@ -2734,6 +2734,114 @@ percentage means the account has no reading.
   never recommend an engine whose whole pool has no headroom.
 - Single-account engines omit `pool`.
 
+### Quota pace
+
+The owner worker `ops/quota-pace-worker.ts` answers, per engine and never across engines: at
+the pool's current burn rate, routed expiring-first, how much quota expires unused at each
+account's reset, and when does the pool run dry? The model is pure (`services/quota-pace.ts`);
+`services/quota-pace/inputs.ts` gathers its inputs and `services/quota-pace/cache.ts` holds one
+result per engine. Every reader below reads that cache; none computes, so the hot paths never
+read history. There is no pacing math in the WebUI or the wrapper: both render server strings.
+
+**Units and target.** Percentage points of each account's long window (weekly; Grok's current
+weekly or monthly period, length from `period_starts_at`). The target `T` is the routing ceiling
+`policyCeiling` (hard ceiling under automatic exhaust or reset_aware, otherwise
+`quota_limit_percent`), not 100. Every account weighs 1 (unweighted points); plans of different
+sizes only lower the confidence (`mixed_plans`).
+
+**Counted accounts.** Enabled, verified, `refresh_state` not `login_required`, not unlimited, and
+with a measured long window. A reading observed within 10 min is `fresh`; an older one whose
+reset still lies ahead is `aged` and used as a lower bound. Every other account is listed under
+`excluded` with a reason (`paused`, `removing`, `unverified`, `login_required`, `unlimited`,
+`no_reading`, `reset_passed`) and never counts as unused or as full. Emulated windows are not
+provider quota and play no part.
+
+**Burn rate.** Codex and Claude keep change-point history: the rows of the last 24 h plus the
+reading in force at the lookback start (cold database), with the account's newest RAM row merged
+in. Rows are grouped by reset (resets within 10 min are one window); each window adds
+max(0, last − its value at the lookback start), 0 for a window that began inside the lookback.
+Without a reading at the lookback start the covered span runs from the first reading and must be
+at least 2 h. Otherwise, and always for Grok and Kimi, the rate is the window average
+u / hours since the window start, gated like the wrapper's projection (at least max(5 min, 1 %
+of the window) elapsed). Pool demand `D` is the sum of the counted accounts' 24 h rates (nights
+included). The 60-minute rate of the same long windows, divided by the engine's live sessions,
+is the per-agent rate behind the "about N more agents" figure; it is shown only with live
+sessions, a recent rate and uniform plans.
+
+**Simulation.** Event-driven fluid earliest-deadline-first from now to the horizon `H` (the
+latest current long reset among counted accounts, at most 35 days): demand is spent on the
+counted account with the earliest deadline that has capacity (`T − u`) and is not blocked by an
+exhaustion marker. A marker that holds to the account's reset spends its window (capacity 0); a
+shorter one blocks until it ends. At each reset what is left expires (`waste`) and the account
+refills to `T`. Time with no capacity anywhere is `dry`. The band's floor is the smallest demand
+that lets at most 0.5 point expire, its ceiling the largest that never runs dry, both by
+bisection. The closed form of the ceiling (current capacity plus refills before each reset, over
+the time to it) holds only when nothing expires at that rate; the bisection does not rely on it.
+
+**Verdict.** `hot` when the pool runs dry for at least 1 h (immediate), left only once nothing
+runs dry and `D ≤ 0.95 × ceiling`; `room` when the waste is at least max(10 points, 10 % of the
+counted capacity), left below max(5, 5 %); `on_course` otherwise; `unknown` without a counted
+account or a rate. A displayed verdict holds 15 min, except a move to `hot` or `unknown` and a
+move away from `unknown`. The previous verdict lives in the owner's RAM (a restart starts from
+the raw verdict). `confidence` is `low` with `reasons` (`partial_coverage`, `window_average`,
+`mixed_plans`, `aged_with_sessions`); it never changes the verdict. The model assumes
+expiring-first routing; unless the policy is automatic reset_aware, `assumes_expiring_first` is
+true and real losses will be higher.
+
+**Worker.** Runs for every engine switched on fleet-wide that has an account. It watches
+`versions`, `providerAccounts`, `authPayloads` and the four `*UsageSnapshots` tables (not
+`providerAccountSessions`, to avoid lease churn); a change is picked up at most once a minute,
+and otherwise it looks again after 5 min or a minute after the next reset, marker end or dry
+boundary. It publishes the admin WebSocket event `quota.pace.updated {engine, verdict}` only
+when the verdict or a rendered text changes.
+
+`GET /admin/accounts/pace` — admin session, `auth.read_metadata`. Returns
+`{computed_at, engines: {[engine]: EnginePace}}`; engines switched off fleet-wide or without an
+account are omitted. A cold cache (right after boot) computes once. `EnginePace`:
+
+```
+{ engine, computed_at, horizon_until, target_percent, strategy, assumes_expiring_first,
+  verdict: room|on_course|hot|unknown, raw_verdict, verdict_since, confidence: normal|low, reasons[],
+  demand: {per_hour, basis: history_24h|history_partial|window_average|null, recent_per_hour,
+           active_sessions, per_agent_per_hour},
+  band: {floor_per_hour, ceiling_per_hour, add_to_floor, add_to_ceiling, agents_to_floor, agents_to_ceiling} | null,
+  waste: {total, by_account: [{account_id, points, at}]}, dry: [{from, until}],
+  now: {with_room, counted, next_short_reset_at},
+  accounts: [{account_id, label, mark: ahead|behind|on_pace|null, mark_text, cell, long, short,
+              expiring_points, required_per_hour}],
+  excluded: [{account_id, label, reason}],
+  text: {headline, sentence, line, statusline, right_now} }
+long/short (WindowPace): {used_percent, observed_at, freshness: fresh|aged|reset_passed|unavailable,
+  resets_at, starts_at, elapsed, expected, delta, rate_per_hour,
+  rate_basis: history|history_partial|window_average|null, required_per_hour, projected_own, reaches_target_at}
+```
+
+`agents_to_floor` is `ceil((floor − demand) / per_agent)`, 0 once reached;
+`agents_to_ceiling` is `floor((ceiling − demand) / per_agent)`, so a negative value is the
+number of agents to stop to keep the pool from running dry. The hot sentence names a range
+whose upper end is that value (`about 1-2 fewer agents` for -2); both are null without a per-agent rate.
+
+`mark` compares the long window with linear pace `T × elapsed` (±5 points); under expiring-first
+routing a late-reset account behind pace is intended, so the mark is descriptive only.
+`accounts[].expiring_points`, `long.resets_at` and `required_per_hour` answer "what will expire
+at this reset" for other consumers without re-deriving it. `cell` is at most 14 characters
+(`on pace`, `ahead +5`, `behind -12`, `expires 48`); `text.statusline` at most 24
+(`pool room +0.4/h`, `pool on course`, `pool hot -0.8/h`, `pool ?`). All text is English, as in
+the CLI.
+
+Host payloads (cache only; omitted on a cold cache or by older servers):
+
+- `/auth` and `/sync/bootstrap` (`auth`): `quota_pool.pace: {verdict, headline, line, statusline,
+  computed_at}` and `quota_pool.accounts[].pace` (the account's `cell`, or `not counted`).
+- `GET /auth/accounts`: top-level `pace` with the same fields and `accounts[].pace`.
+- `POST /claude/usage/report`: a stored report answers `{status: "ok", pace?: {statusline,
+  computed_at}}`; ignored reports carry no `pace`.
+- `quota_get` (`POST /host/agent-sessions/:id/agent-messaging/quota/get`): top-level
+  `pace: {verdict, sentence, confidence, band: {floor_per_hour, ceiling_per_hour,
+  demand_per_hour} | null, computed_at}` whenever cached, also for a single account. Advisory:
+  `room` means fanning out work is fine, `hot` means defer optional fan-out. It never says pause;
+  `recommendation` keeps that meaning.
+
 ## Automatic receiver protocol (0.8.10)
 
 `POST /host/agent-sessions/{id}/receiver/register`,
@@ -3253,6 +3361,8 @@ account lease.
 - `quota_pool` contains `{recommendation, policy{mode,strategy}, bound_account_id, headroom, launch_account_id,
   live_switch, accounts[]}`. Each account is `{id, label, state, verified, short_used_percent, short_resets_at,
   weekly_used_percent, weekly_resets_at, fetched_at, score, emulation_blocked, exhausted_until}`.
+- From cxx 0.9.219 servers add `quota_pool.pace` and `accounts[].pace` (see [Quota pace](#quota-pace));
+  `GET /auth/accounts` adds `pace` and `accounts[].pace` the same way.
 - `headroom` and `launch_account_id` mean the same as in `quota_advice.<engine>.pool` above.
 - A bootstrap that carries a live `session_id` also gains `binding_generation` and `account_switch` in its auth
   block, exactly as `/auth` does. The wrapper's binding observer treats them the same way: a fenced update,
@@ -5092,7 +5202,7 @@ Responses include canonical IDs, versions and an authenticated `report_url`; cla
 - `GET /admin/quota-policy/:engine` and `PUT /admin/quota-policy/:engine` read/write engine defaults.
 - `GET /admin/accounts/:id/quota-policy` and `PUT /admin/accounts/:id/quota-policy` read/write a complete account override. PUT accepts `{policy: {...}}`; `policy: null` restores inheritance. GET returns `defaults`, nullable `override` and `effective`.
 - Policy fields: `unlimited` boolean; `short_warn_percent` and `long_warn_percent` (integer 1–100 or null to disable warnings); `short_auto_resume` and `long_auto_resume` booleans. Defaults: false, 85, 85, true, false respectively. PayG is an explicit account setting, not provider detection. Unlimited bypasses warnings, quota startup blocks and quota-triggered resume; provider billing remains separately configured.
-- `POST /host/agent-sessions/:id/agent-messaging/quota/get` accepts `{}` and the session bridge token. The `cxx-agent` MCP tool `quota_get` uses this route without an account parameter. Account identity comes from `provider_session_id` supplied at lifecycle registration, validated against the authenticated host/engine's live provider lease. Older unbound sessions report `account_binding_unknown`.
+- `POST /host/agent-sessions/:id/agent-messaging/quota/get` accepts `{}` and the session bridge token. The answer adds an advisory top-level `pace` when the engine's pace is cached ([Quota pace](#quota-pace)). The `cxx-agent` MCP tool `quota_get` uses this route without an account parameter. Account identity comes from `provider_session_id` supplied at lifecycle registration, validated against the authenticated host/engine's live provider lease. Older unbound sessions report `account_binding_unknown`.
 - Readings include account, engine, policy, status, short/long windows with percentage, actual duration, source, observation timestamp and reset. Missing is not zero; readings older than ten minutes or past reset are stale. Codex/Grok refreshes retain existing throttles; Claude reads only native statusline reports. Grok can report weekly or monthly usage; short-window emulation is opt-in and requires weekly evidence.
 - Fresh threshold crossings notify active sessions of the same account once per session/window/reset/severity. QUOTA/1 notices are informational, bound to the current lifecycle, and never wake an offline session.
 - A native capacity failure plus a fresh exhausted quota window arms reset recovery when enabled. Overload alone and usage without a failed turn cannot arm it. A known long blocker takes precedence. Unknown scope is left for the operator.

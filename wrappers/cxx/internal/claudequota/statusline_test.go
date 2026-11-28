@@ -264,3 +264,74 @@ func TestStatusLineKeepsThePoolHintAcrossSiblingSaves(t *testing.T) {
 }
 
 func intPtr(v int) *int { return &v }
+
+func TestFreshPaceWindow(t *testing.T) {
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	at := func(age time.Duration) string { return now.Add(-age).Format(time.RFC3339Nano) }
+	for _, c := range []struct {
+		name string
+		st   *reportState
+		want string
+	}{
+		{"fresh", &reportState{Pace: "pool room +0.4/h", PaceAt: at(5 * time.Minute)}, "pool room +0.4/h"},
+		{"exactly 30 minutes", &reportState{Pace: "pool on course", PaceAt: at(30 * time.Minute)}, "pool on course"},
+		{"31 minutes old", &reportState{Pace: "pool room +0.4/h", PaceAt: at(31 * time.Minute)}, ""},
+		{"missing token", &reportState{PaceAt: at(time.Minute)}, ""},
+		{"missing timestamp", &reportState{Pace: "pool hot"}, ""},
+		{"bad timestamp", &reportState{Pace: "pool hot", PaceAt: "yesterday"}, ""},
+		{"no state", nil, ""},
+	} {
+		if got := freshPace(c.st, now); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestRenderStatusLineAppendsPaceAndKeepsOldOutput(t *testing.T) {
+	payload := parsePayload([]byte(`{"model":{"display_name":"Opus"},"workspace":{"current_dir":"/srv/repo"}}`))
+	five := &reportWindow{UsedPercent: 12}
+	base := renderStatusLine(payload, five, nil, "#8 b@x")
+	if got := renderStatusLineAt(payload, five, nil, "", "#8 b@x"); got != base {
+		t.Fatalf("no pace changed the line: %q vs %q", got, base)
+	}
+	if got := renderStatusLineAt(payload, five, nil, "pool room +0.4/h", "#8 b@x"); got != base+" · pool room +0.4/h" {
+		t.Fatalf("with pace: %q", got)
+	}
+	if got := renderStatusLineAt(statusPayload{}, nil, nil, "pool hot -0.8/h"); got != "pool hot -0.8/h" {
+		t.Fatalf("pace only: %q", got)
+	}
+}
+
+func TestStateRoundTripKeepsPaceAndOldStateLoads(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "claude-quota-report-8.json")
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	var resp reportResponse
+	if err := json.Unmarshal([]byte(`{"status":"ok","pace":{"statusline":"pool room +0.4/h","computed_at":"2026-11-28T11:58:00.000Z"}}`), &resp); err != nil {
+		t.Fatal(err)
+	}
+	writeState(path, newState(&reportWindow{UsedPercent: 12}, nil, now, &resp, nil))
+	st := readState(path)
+	if st == nil || st.Pace != "pool room +0.4/h" || st.PaceAt != "2026-11-28T11:58:00.000Z" || st.FiveHourPercent == nil || *st.FiveHourPercent != 12 {
+		t.Fatalf("round trip = %+v", st)
+	}
+	if freshPace(st, now) != "pool room +0.4/h" || freshPace(st, now.Add(33*time.Minute)) != "" {
+		t.Fatal("round-tripped token freshness")
+	}
+	// An answer without pace (older server, ignored report) keeps the previous
+	// token, which ages out on its own timestamp.
+	var oldResp reportResponse
+	if err := json.Unmarshal([]byte(`{"status":"ok"}`), &oldResp); err != nil {
+		t.Fatal(err)
+	}
+	if kept := newState(nil, nil, now, &oldResp, st); kept.Pace != st.Pace || kept.PaceAt != st.PaceAt {
+		t.Fatalf("previous token dropped: %+v", kept)
+	}
+	if fresh := newState(nil, nil, now, &oldResp, nil); fresh.Pace != "" || fresh.PaceAt != "" {
+		t.Fatalf("invented a token: %+v", fresh)
+	}
+	// A state file written by an older wrapper has no pace keys at all.
+	raw, _ := json.Marshal(newState(&reportWindow{UsedPercent: 3}, nil, now, nil, nil))
+	if bytes.Contains(raw, []byte("pace")) {
+		t.Fatalf("old-shaped state grew pace keys: %s", raw)
+	}
+}
