@@ -35,6 +35,19 @@ type Account struct {
 	Score             *float64 `json:"score"`
 	EmulationBlocked  bool     `json:"emulation_blocked,omitempty"`
 	ActiveSessions    int      `json:"active_sessions,omitempty"`
+	// Pace is the server's per-account pace cell ("on pace", "ahead +5",
+	// "expires 48", "not counted"); absent on older servers.
+	Pace string `json:"pace,omitempty"`
+}
+
+// Pace is the server's pool pace verdict with its rendered texts (quota pace
+// v1). Go only displays these strings; absent on older servers.
+type Pace struct {
+	Verdict    string `json:"verdict"`
+	Headline   string `json:"headline"`
+	Line       string `json:"line"`
+	Statusline string `json:"statusline"`
+	ComputedAt string `json:"computed_at"`
 }
 
 // Usable mirrors the server: only enabled, verified accounts take work.
@@ -70,6 +83,7 @@ type QuotaPool struct {
 	LaunchAccountID *int64          `json:"launch_account_id,omitempty"`
 	LiveSwitch      bool            `json:"live_switch,omitempty"`
 	Accounts        []Account       `json:"accounts,omitempty"`
+	Pace            *Pace           `json:"pace,omitempty"`
 }
 
 // View is GET /auth/accounts.
@@ -82,6 +96,7 @@ type View struct {
 	LiveSwitch        bool                         `json:"live_switch"`
 	Accounts          []Account                    `json:"accounts"`
 	Recommendation    *Recommendation              `json:"recommendation"`
+	Pace              *Pace                        `json:"pace,omitempty"`
 }
 
 // State is the presentation model shared by card, status and doctor.
@@ -95,6 +110,7 @@ type State struct {
 	Headroom       *bool
 	Accounts       []Account
 	Recommendation *Recommendation
+	Pace           *Pace
 }
 
 func id(v *int64) int64 {
@@ -116,7 +132,7 @@ func FromQuotaPool(q *QuotaPool, boundFallback int64, pending *accountpool.Switc
 		bound = boundFallback
 	}
 	return &State{Policy: q.Policy, BoundID: bound, Generation: generation, Pending: pending, LaunchID: id(q.LaunchAccountID),
-		LiveSwitch: q.LiveSwitch, Headroom: q.Headroom, Accounts: q.Accounts, Recommendation: q.Recommendation}
+		LiveSwitch: q.LiveSwitch, Headroom: q.Headroom, Accounts: q.Accounts, Recommendation: q.Recommendation, Pace: q.Pace}
 }
 
 // FromView builds the state of GET /auth/accounts. localBound is this
@@ -130,7 +146,57 @@ func FromView(v *View, localBound int64) *State {
 		bound = localBound
 	}
 	return &State{Policy: v.Policy, BoundID: bound, Generation: v.BindingGeneration, Pending: v.AccountSwitch,
-		LiveSwitch: v.LiveSwitch, Accounts: v.Accounts, Recommendation: v.Recommendation}
+		LiveSwitch: v.LiveSwitch, Accounts: v.Accounts, Recommendation: v.Recommendation, Pace: v.Pace}
+}
+
+// text is the server's one-line pace sentence: line, else headline.
+func (p *Pace) text() string {
+	if p == nil {
+		return ""
+	}
+	if line := strings.TrimSpace(p.Line); line != "" {
+		return line
+	}
+	return strings.TrimSpace(p.Headline)
+}
+
+// Note is the pace of a pooled engine for the card, `status` and the
+// minimal form; the zero value (no pace, older server) renders nothing.
+func (p *Pace) Note() terminalui.PaceNote {
+	text := p.text()
+	if text == "" {
+		return terminalui.PaceNote{}
+	}
+	return terminalui.PaceNote{Verdict: strings.TrimSpace(p.Verdict), Line: text}
+}
+
+// PaceLine is "Pace: <line>" (the headline when the line is empty), or "" when
+// the server reported no pace.
+func (s *State) PaceLine() string {
+	if s == nil {
+		return ""
+	}
+	if text := s.Pace.text(); text != "" {
+		return "Pace: " + text
+	}
+	return ""
+}
+
+// PaceNote is the structured form of PaceLine, shown for pools only.
+func (s *State) PaceNote() terminalui.PaceNote {
+	if !s.Multi() {
+		return terminalui.PaceNote{}
+	}
+	return s.Pace.Note()
+}
+
+// CardPace is the pace of a startup card's pool (Grok, Kimi); empty for a
+// single account or an older server.
+func CardPace(q *QuotaPool) terminalui.PaceNote {
+	if q == nil || len(q.Accounts) < 2 {
+		return terminalui.PaceNote{}
+	}
+	return q.Pace.Note()
 }
 
 // Card lists the pool on a startup card whose auth answer may predate the
@@ -169,9 +235,9 @@ func scoreOf(a Account) float64 {
 }
 
 // ceiling mirrors the server's policyCeiling: the fleet quota limit, or the
-// hard ceiling under the automatic exhaust strategy.
+// hard ceiling under the automatic exhaust and reset_aware strategies.
 func (s *State) ceiling(limit int) int {
-	if p := s.Policy; p != nil && p.Mode == "auto" && p.Strategy == "exhaust" && p.HardCeiling > 0 {
+	if p := s.Policy; p != nil && p.Mode == "auto" && (p.Strategy == "exhaust" || p.Strategy == "reset_aware") && p.HardCeiling > 0 {
 		return p.HardCeiling
 	}
 	return limit
@@ -426,6 +492,17 @@ func (s *State) Doctor(limit int, addCommand string) Check {
 	return Check{terminalui.ToneOK, summary, ""}
 }
 
+// withPace appends the advisory pace verdict to a doctor value; severity is
+// never touched.
+func (s *State) withPace(c Check) Check {
+	if s != nil && s.Pace != nil {
+		if verdict := strings.TrimSpace(s.Pace.Verdict); verdict != "" {
+			c.Value += "; pace " + verdict
+		}
+	}
+	return c
+}
+
 // DoctorRow reads the scope's pool and returns the doctor's "Accounts" row
 // and hint. ok is false for a single-account engine or when the pool cannot
 // be read (the Sync row already reports an unreachable API). limit is the
@@ -446,7 +523,7 @@ func DoctorRow(ctx context.Context, client accountpool.Client, pool *accountpool
 	if limit != nil {
 		pct = max(50, min(100, *limit))
 	}
-	check := state.Doctor(pct, addCommand)
+	check := state.withPace(state.Doctor(pct, addCommand))
 	return terminalui.DoctorRow{Label: "Accounts", Tone: check.Tone, Value: check.Value}, check.Hint, true
 }
 
@@ -469,6 +546,9 @@ func ForStatus(ctx context.Context, client accountpool.Client, pool *accountpool
 	state := FromView(view, local)
 	if state != nil && state.BoundID == accountID {
 		state.Headroom = q.Headroom
+	}
+	if state != nil && state.Pace == nil {
+		state.Pace = q.Pace
 	}
 	return state
 }

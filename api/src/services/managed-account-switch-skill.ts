@@ -25,7 +25,9 @@ pending switch and recommendation.action:
 - pause: every usable account is at its limit. Save a continuation checkpoint.
 
 quota_get carries the same recommendation under pool, and QUOTA/1 notices in a
-pool name the other accounts.
+pool name the other accounts. Its pace (when present) is advisory: room means
+fanning out work is fine, hot means defer optional fan-out; pace never says
+pause, recommendation keeps that meaning.
 
 ## Switch
 

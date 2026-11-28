@@ -1584,6 +1584,9 @@ change the model.
   normalizing valid resets to UTC ISO strings before `/claude/usage/report`.
   Invalid or absent resets retain the percentage with an unknown reset;
   existing stored reports gain resets only after a new native statusline report.
+  From cxx 0.9.219 the reporter decodes the report response and keeps the
+  server's pool pace token for the statusline (see *Quota pace* under *Pools on
+  the card, `status`, `doctor` and the statusline*).
 - Legacy clx wrappers (no `claude_settings` support) still receive the wholesale
   `config` body and overwrite as before; new wrappers prefer the merge.
 - On an explicit server refusal (`disabled` / `invalid` / `insecure-denied`) the
@@ -2340,6 +2343,36 @@ single account keeps the previous output unchanged.
   - Only `account_id` carries authority. Older binaries that rewrite the file
     drop the two keys, which only hides the segment until the next answer.
 - `clx accounts` messages are English, like the rest of the CLI.
+
+#### Quota pace (cxx 0.9.219)
+
+Servers that compute quota pace (`docs/interface-api.md` → *Quota pace*) add
+`quota_pool.pace` `{verdict, headline, line, statusline, computed_at}` and
+`accounts[].pace` (the account's cell text) to pooled answers. The wrapper only
+renders these strings; it computes nothing. An older server omits them and the
+output is unchanged byte for byte. Like the pool rows, pace appears only for a
+pool of more than one account.
+
+- **Card and `status`.** A dim `Pace: <line>` follows the pool note, e.g.
+  `Pace: Room to spare: 52 points expire unused at 0.67/h; 1.1-2.7/h uses them`.
+  The minimal form adds `pace | verdict=room | <line>`. `status` falls back to
+  the `/auth` answer's pace when `GET /auth/accounts` carries none.
+- **`clx doctor`.** The `Accounts` row appends `; pace <verdict>`. Pace is
+  advisory and never changes the row's severity.
+- **`clx accounts list`.** A `PACE` column after `7D` shows `accounts[].pace`
+  (`on pace`, `ahead +5`, `behind -12`, `expires 48`, `not counted`) or `–`.
+  After the Recommendation line it prints `Pace (<verdict>): <line>`. `--json`
+  passes the raw response through.
+- **Statusline.** The `/claude/usage/report` response carries
+  `pace: {statusline, computed_at}`. The reporter stores it as `pace` and
+  `pace_at` in its report state file, and the statusline appends the token
+  (e.g. `pool room +0.4/h`) while `pace_at` is at most 30 minutes old. A
+  response without pace keeps the previous token, which ages out on its own
+  timestamp. No extra request is made and the 800 ms budget is unchanged; the
+  token lags by at most one report.
+- The card's pool ceiling now follows the server's `policyCeiling` for an older
+  server that sends no `headroom`: the hard ceiling under automatic exhaust
+  **and** reset_aware (previously only exhaust).
 
 ## Wake / Cron and explicit persistent recovery
 

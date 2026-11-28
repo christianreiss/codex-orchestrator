@@ -1,0 +1,489 @@
+{
+  "room": {
+    "engine": "claude",
+    "computed_at": "2026-11-28T12:00:00.000Z",
+    "horizon_until": "2026-12-03T12:00:00.000Z",
+    "target_percent": 95,
+    "strategy": "reset_aware",
+    "assumes_expiring_first": false,
+    "verdict": "room",
+    "raw_verdict": "room",
+    "verdict_since": "2026-11-28T12:00:00.000Z",
+    "confidence": "low",
+    "reasons": [
+      "partial_coverage"
+    ],
+    "demand": {
+      "per_hour": 0.6666666666666667,
+      "basis": "history_24h",
+      "recent_per_hour": 1.2000000000000028,
+      "active_sessions": 2,
+      "per_agent_per_hour": 0.6000000000000014
+    },
+    "band": {
+      "floor_per_hour": 1.0958333333334882,
+      "ceiling_per_hour": 2.6833333556932497,
+      "add_to_floor": 0.42916666666682146,
+      "add_to_ceiling": 2.016666689026583,
+      "agents_to_floor": 1,
+      "agents_to_ceiling": 3
+    },
+    "waste": {
+      "total": 51.999999999999986,
+      "by_account": [
+        {
+          "account_id": 2,
+          "points": 3.999999999999993,
+          "at": "2026-12-01T12:00:00.000Z"
+        },
+        {
+          "account_id": 3,
+          "points": 47.99999999999999,
+          "at": "2026-12-03T12:00:00.000Z"
+        }
+      ]
+    },
+    "dry": [],
+    "now": {
+      "with_room": 3,
+      "counted": 3,
+      "next_short_reset_at": null
+    },
+    "accounts": [
+      {
+        "account_id": 1,
+        "label": "Private",
+        "mark": "on_pace",
+        "long": {
+          "used_percent": 86,
+          "observed_at": "2026-11-28T11:59:00.000Z",
+          "freshness": "fresh",
+          "resets_at": "2026-11-29T12:00:00.000Z",
+          "starts_at": "2026-11-22T12:00:00.000Z",
+          "elapsed": 0.8571428571428571,
+          "expected": 81.42857142857143,
+          "delta": 4.571428571428569,
+          "rate_per_hour": 0.4166666666666667,
+          "rate_basis": "history",
+          "required_per_hour": 0.375,
+          "projected_own": 96,
+          "reaches_target_at": "2026-11-29T09:36:00.000Z"
+        },
+        "short": null,
+        "expiring_points": 0,
+        "mark_text": "On linear pace",
+        "cell": "on pace",
+        "required_per_hour": 0.375
+      },
+      {
+        "account_id": 2,
+        "label": "ICS",
+        "mark": "on_pace",
+        "long": {
+          "used_percent": 52,
+          "observed_at": "2026-11-28T11:59:00.000Z",
+          "freshness": "fresh",
+          "resets_at": "2026-12-01T12:00:00.000Z",
+          "starts_at": "2026-11-24T12:00:00.000Z",
+          "elapsed": 0.5714285714285714,
+          "expected": 54.285714285714285,
+          "delta": -2.2857142857142847,
+          "rate_per_hour": 0.25,
+          "rate_basis": "history",
+          "required_per_hour": 0.5972222222222222,
+          "projected_own": 70,
+          "reaches_target_at": null
+        },
+        "short": {
+          "used_percent": 16,
+          "observed_at": "2026-11-28T11:59:00.000Z",
+          "freshness": "fresh",
+          "resets_at": "2026-11-28T16:00:00.000Z",
+          "starts_at": "2026-11-28T11:00:00.000Z",
+          "elapsed": 0.2,
+          "expected": 19,
+          "delta": -3,
+          "rate_per_hour": 16,
+          "rate_basis": "window_average",
+          "required_per_hour": 19.75,
+          "projected_own": 80,
+          "reaches_target_at": null
+        },
+        "expiring_points": 3.999999999999993,
+        "mark_text": "On linear pace · 4 points expire at reset",
+        "cell": "expires 4",
+        "required_per_hour": 0.5972222222222222
+      },
+      {
+        "account_id": 3,
+        "label": "DLS",
+        "mark": "behind",
+        "long": {
+          "used_percent": 15,
+          "observed_at": "2026-11-28T11:59:00.000Z",
+          "freshness": "fresh",
+          "resets_at": "2026-12-03T12:00:00.000Z",
+          "starts_at": "2026-11-26T12:00:00.000Z",
+          "elapsed": 0.2857142857142857,
+          "expected": 27.142857142857142,
+          "delta": -12.142857142857142,
+          "rate_per_hour": 0,
+          "rate_basis": "history",
+          "required_per_hour": 0.6666666666666666,
+          "projected_own": 15,
+          "reaches_target_at": null
+        },
+        "short": null,
+        "expiring_points": 47.99999999999999,
+        "mark_text": "Behind linear pace by 12 points · 48 points expire at reset",
+        "cell": "expires 48",
+        "required_per_hour": 0.6666666666666666
+      }
+    ],
+    "excluded": [
+      {
+        "account_id": 4,
+        "label": "Spare",
+        "reason": "no_reading"
+      }
+    ],
+    "text": {
+      "headline": "Room to spare: 52 points expire unused",
+      "sentence": "Room to spare: at 0.67 points/h (last 24 h) 52 points expire unused, 4 on ICS in 3 d and 48 on DLS in 5 d. At least 1.1 points/h (+0.43, about 1 more agent running continuously) uses them; above 2.7 points/h (+2.0, about 3 more) the pool runs dry before DLS resets. Not counted: Spare (no reading).",
+      "line": "Room to spare: 52 points expire unused at 0.67/h; 1.1-2.7/h uses them",
+      "statusline": "pool room +0.4/h",
+      "right_now": "5 h: ICS 16 % has room; Private and DLS have no 5-hour reading (not counted for right now)."
+    }
+  },
+  "on_course": {
+    "engine": "claude",
+    "computed_at": "2026-11-28T12:00:00.000Z",
+    "horizon_until": "2026-12-03T12:00:00.000Z",
+    "target_percent": 95,
+    "strategy": "reset_aware",
+    "assumes_expiring_first": false,
+    "verdict": "on_course",
+    "raw_verdict": "on_course",
+    "verdict_since": "2026-11-28T12:00:00.000Z",
+    "confidence": "normal",
+    "reasons": [],
+    "demand": {
+      "per_hour": 1.5,
+      "basis": "history_24h",
+      "recent_per_hour": 1.2000000000000028,
+      "active_sessions": 2,
+      "per_agent_per_hour": 0.6000000000000014
+    },
+    "band": {
+      "floor_per_hour": 1.0958333333334882,
+      "ceiling_per_hour": 2.6833333556932497,
+      "add_to_floor": -0.4041666666665118,
+      "add_to_ceiling": 1.1833333556932497,
+      "agents_to_floor": 0,
+      "agents_to_ceiling": 1
+    },
+    "waste": {
+      "total": 0,
+      "by_account": []
+    },
+    "dry": [],
+    "now": {
+      "with_room": 3,
+      "counted": 3,
+      "next_short_reset_at": null
+    },
+    "accounts": [
+      {
+        "account_id": 1,
+        "label": "Private",
+        "mark": "on_pace",
+        "long": {
+          "used_percent": 86,
+          "observed_at": "2026-11-28T11:59:00.000Z",
+          "freshness": "fresh",
+          "resets_at": "2026-11-29T12:00:00.000Z",
+          "starts_at": "2026-11-22T12:00:00.000Z",
+          "elapsed": 0.8571428571428571,
+          "expected": 81.42857142857143,
+          "delta": 4.571428571428569,
+          "rate_per_hour": 1.0833333333333333,
+          "rate_basis": "history",
+          "required_per_hour": 0.375,
+          "projected_own": 112,
+          "reaches_target_at": "2026-11-28T20:18:27.692Z"
+        },
+        "short": null,
+        "expiring_points": 0,
+        "mark_text": "On linear pace",
+        "cell": "on pace",
+        "required_per_hour": 0.375
+      },
+      {
+        "account_id": 2,
+        "label": "ICS",
+        "mark": "on_pace",
+        "long": {
+          "used_percent": 52,
+          "observed_at": "2026-11-28T11:59:00.000Z",
+          "freshness": "fresh",
+          "resets_at": "2026-12-01T12:00:00.000Z",
+          "starts_at": "2026-11-24T12:00:00.000Z",
+          "elapsed": 0.5714285714285714,
+          "expected": 54.285714285714285,
+          "delta": -2.2857142857142847,
+          "rate_per_hour": 0.4166666666666667,
+          "rate_basis": "history",
+          "required_per_hour": 0.5972222222222222,
+          "projected_own": 82,
+          "reaches_target_at": null
+        },
+        "short": {
+          "used_percent": 16,
+          "observed_at": "2026-11-28T11:59:00.000Z",
+          "freshness": "fresh",
+          "resets_at": "2026-11-28T16:00:00.000Z",
+          "starts_at": "2026-11-28T11:00:00.000Z",
+          "elapsed": 0.2,
+          "expected": 19,
+          "delta": -3,
+          "rate_per_hour": 16,
+          "rate_basis": "window_average",
+          "required_per_hour": 19.75,
+          "projected_own": 80,
+          "reaches_target_at": null
+        },
+        "expiring_points": 0,
+        "mark_text": "On linear pace",
+        "cell": "on pace",
+        "required_per_hour": 0.5972222222222222
+      },
+      {
+        "account_id": 3,
+        "label": "DLS",
+        "mark": "behind",
+        "long": {
+          "used_percent": 15,
+          "observed_at": "2026-11-28T11:59:00.000Z",
+          "freshness": "fresh",
+          "resets_at": "2026-12-03T12:00:00.000Z",
+          "starts_at": "2026-11-26T12:00:00.000Z",
+          "elapsed": 0.2857142857142857,
+          "expected": 27.142857142857142,
+          "delta": -12.142857142857142,
+          "rate_per_hour": 0,
+          "rate_basis": "history",
+          "required_per_hour": 0.6666666666666666,
+          "projected_own": 15,
+          "reaches_target_at": null
+        },
+        "short": null,
+        "expiring_points": 0,
+        "mark_text": "Behind linear pace by 12 points",
+        "cell": "behind -12",
+        "required_per_hour": 0.6666666666666666
+      }
+    ],
+    "excluded": [],
+    "text": {
+      "headline": "On course",
+      "sentence": "On course: at 1.5 points/h (last 24 h) nothing expires unused and the pool lasts until DLS resets in 5 d. Up to 2.7 points/h (+1.2, about 1 more) still fits.",
+      "line": "On course at 1.5/h; up to 2.7/h fits",
+      "statusline": "pool on course",
+      "right_now": "5 h: ICS 16 % has room; Private and DLS have no 5-hour reading (not counted for right now)."
+    }
+  },
+  "hot": {
+    "engine": "claude",
+    "computed_at": "2026-11-28T12:00:00.000Z",
+    "horizon_until": "2026-12-03T12:00:00.000Z",
+    "target_percent": 95,
+    "strategy": "reset_aware",
+    "assumes_expiring_first": false,
+    "verdict": "hot",
+    "raw_verdict": "hot",
+    "verdict_since": "2026-11-28T12:00:00.000Z",
+    "confidence": "normal",
+    "reasons": [],
+    "demand": {
+      "per_hour": 3.5,
+      "basis": "history_24h",
+      "recent_per_hour": 1.2000000000000028,
+      "active_sessions": 2,
+      "per_agent_per_hour": 0.6000000000000014
+    },
+    "band": {
+      "floor_per_hour": 1.0958333333334882,
+      "ceiling_per_hour": 2.6833333556932497,
+      "add_to_floor": -2.404166666666512,
+      "add_to_ceiling": -0.8166666443067503,
+      "agents_to_floor": 0,
+      "agents_to_ceiling": -2
+    },
+    "waste": {
+      "total": 0,
+      "by_account": []
+    },
+    "dry": [
+      {
+        "from": "2026-12-01T04:51:25.714Z",
+        "until": "2026-12-01T12:00:00.000Z"
+      },
+      {
+        "from": "2026-12-02T15:08:34.285Z",
+        "until": "2026-12-03T12:00:00.000Z"
+      }
+    ],
+    "now": {
+      "with_room": 3,
+      "counted": 3,
+      "next_short_reset_at": null
+    },
+    "accounts": [
+      {
+        "account_id": 1,
+        "label": "Private",
+        "mark": "on_pace",
+        "long": {
+          "used_percent": 86,
+          "observed_at": "2026-11-28T11:59:00.000Z",
+          "freshness": "fresh",
+          "resets_at": "2026-11-29T12:00:00.000Z",
+          "starts_at": "2026-11-22T12:00:00.000Z",
+          "elapsed": 0.8571428571428571,
+          "expected": 81.42857142857143,
+          "delta": 4.571428571428569,
+          "rate_per_hour": 2.9166666666666665,
+          "rate_basis": "history",
+          "required_per_hour": 0.375,
+          "projected_own": 156,
+          "reaches_target_at": "2026-11-28T15:05:08.571Z"
+        },
+        "short": null,
+        "expiring_points": 0,
+        "mark_text": "On linear pace",
+        "cell": "on pace",
+        "required_per_hour": 0.375
+      },
+      {
+        "account_id": 2,
+        "label": "ICS",
+        "mark": "on_pace",
+        "long": {
+          "used_percent": 52,
+          "observed_at": "2026-11-28T11:59:00.000Z",
+          "freshness": "fresh",
+          "resets_at": "2026-12-01T12:00:00.000Z",
+          "starts_at": "2026-11-24T12:00:00.000Z",
+          "elapsed": 0.5714285714285714,
+          "expected": 54.285714285714285,
+          "delta": -2.2857142857142847,
+          "rate_per_hour": 0.5833333333333334,
+          "rate_basis": "history",
+          "required_per_hour": 0.5972222222222222,
+          "projected_own": 94,
+          "reaches_target_at": null
+        },
+        "short": {
+          "used_percent": 16,
+          "observed_at": "2026-11-28T11:59:00.000Z",
+          "freshness": "fresh",
+          "resets_at": "2026-11-28T16:00:00.000Z",
+          "starts_at": "2026-11-28T11:00:00.000Z",
+          "elapsed": 0.2,
+          "expected": 19,
+          "delta": -3,
+          "rate_per_hour": 16,
+          "rate_basis": "window_average",
+          "required_per_hour": 19.75,
+          "projected_own": 80,
+          "reaches_target_at": null
+        },
+        "expiring_points": 0,
+        "mark_text": "On linear pace",
+        "cell": "on pace",
+        "required_per_hour": 0.5972222222222222
+      },
+      {
+        "account_id": 3,
+        "label": "DLS",
+        "mark": "behind",
+        "long": {
+          "used_percent": 15,
+          "observed_at": "2026-11-28T11:59:00.000Z",
+          "freshness": "fresh",
+          "resets_at": "2026-12-03T12:00:00.000Z",
+          "starts_at": "2026-11-26T12:00:00.000Z",
+          "elapsed": 0.2857142857142857,
+          "expected": 27.142857142857142,
+          "delta": -12.142857142857142,
+          "rate_per_hour": 0,
+          "rate_basis": "history",
+          "required_per_hour": 0.6666666666666666,
+          "projected_own": 15,
+          "reaches_target_at": null
+        },
+        "short": null,
+        "expiring_points": 0,
+        "mark_text": "Behind linear pace by 12 points",
+        "cell": "behind -12",
+        "required_per_hour": 0.6666666666666666
+      }
+    ],
+    "excluded": [],
+    "text": {
+      "headline": "Too hot: dry in 2 d 17 h",
+      "sentence": "Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until ICS resets 7 h later. Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).",
+      "line": "Too hot at 3.5/h: dry in 2 d 17 h; stay below 2.7/h",
+      "statusline": "pool hot -0.8/h",
+      "right_now": "5 h: ICS 16 % has room; Private and DLS have no 5-hour reading (not counted for right now)."
+    }
+  },
+  "unknown": {
+    "engine": "claude",
+    "computed_at": "2026-11-28T12:00:00.000Z",
+    "horizon_until": null,
+    "target_percent": 95,
+    "strategy": "reset_aware",
+    "assumes_expiring_first": false,
+    "verdict": "unknown",
+    "raw_verdict": "unknown",
+    "verdict_since": "2026-11-28T12:00:00.000Z",
+    "confidence": "low",
+    "reasons": [
+      "partial_coverage"
+    ],
+    "demand": {
+      "per_hour": null,
+      "basis": null,
+      "recent_per_hour": null,
+      "active_sessions": 0,
+      "per_agent_per_hour": null
+    },
+    "band": null,
+    "waste": {
+      "total": 0,
+      "by_account": []
+    },
+    "dry": [],
+    "now": {
+      "with_room": 0,
+      "counted": 0,
+      "next_short_reset_at": null
+    },
+    "accounts": [],
+    "excluded": [
+      {
+        "account_id": 4,
+        "label": "Spare",
+        "reason": "no_reading"
+      }
+    ],
+    "text": {
+      "headline": "Usage unavailable",
+      "sentence": "Usage unavailable: no account is counted (Spare: no reading).",
+      "line": "Usage unavailable: no account is counted (Spare: no reading)",
+      "statusline": "pool ?",
+      "right_now": "5 h: no counted account."
+    }
+  }
+}
