@@ -72,6 +72,14 @@ type server struct {
 	lastAttemptEnd time.Time
 	kick           chan struct{}
 	policyBusy     atomic.Bool
+
+	// downSince is when the current outage began (zero while connected or before
+	// the first failure); lastCause/lastHandshakeStatus classify the newest
+	// failure for the 503 "connection" field (see unavailable_cause.go).
+	downSince           time.Time
+	lastCause           string
+	lastHandshakeStatus int
+
 	// invalidatedAt is when the newest server invalidation arrived (a pushed
 	// frame or a reconnect). A content exchange that started earlier cannot
 	// satisfy a scheduled pass; everConnected tells a first connection, which has
@@ -109,6 +117,10 @@ type server struct {
 	image            *executableImage
 	exeReplaced      atomic.Bool
 	replacedProbedAt time.Time
+	// replacedAt is when this owner first saw the replacement; retireBlockedBy
+	// names the engines whose native sessions made the newest quiet probe fail.
+	replacedAt      time.Time
+	retireBlockedBy []string
 }
 
 func (s *server) configSnapshot() *config.Config {
@@ -290,6 +302,7 @@ func (s *server) noteFailureLocked(err error) {
 	if err != nil {
 		s.lastError = err.Error()
 	}
+	s.lastCause, s.lastHandshakeStatus = outageCause(err)
 	s.refusal = nil
 	var refused *handshakeRefusal
 	if errors.As(err, &refused) && refused.hostVerdict() {
@@ -378,12 +391,7 @@ func (s *server) connectLoop(ctx context.Context) {
 		if err == nil {
 			s.mu.Lock()
 			s.conn = c
-			s.fallback = false
-			s.lastError = ""
-			s.refusal = nil
-			s.failures = 0
-			s.attempting = false
-			s.lastAttemptEnd = time.Now()
+			s.noteConnectedLocked(time.Now())
 			firstConnect := !s.everConnected
 			s.everConnected = true
 			s.mu.Unlock()
@@ -442,11 +450,7 @@ func (s *server) connectLoop(ctx context.Context) {
 			c.ws.Close()
 		}
 		s.mu.Lock()
-		s.conn = nil
-		s.failures++
-		s.attempting = false
-		s.lastAttemptEnd = time.Now()
-		s.noteFailureLocked(err)
+		s.noteAttemptFailedLocked(err, time.Now())
 		s.mu.Unlock()
 		// The policy read may block on a dead network for its whole timeout; it must
 		// not hold back the next (possibly requested) connection attempt.
@@ -476,7 +480,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// streams already open run down with the process). This is a definitive
 	// "not sent": callers retry against the owner that replaces this one.
 	if s.draining.Load() && r.URL.Path != "/_comm/status" && r.URL.Path != "/_comm/handoff" {
-		writeUnavailableCause(w, false, "communicator is stopping at the server's request")
+		writeUnavailableOutage(w, false, stoppingCause, &connectionOutage{Cause: outageOwnerStopping})
 		return
 	}
 	s.mu.Lock()
@@ -517,9 +521,19 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			status["update"] = *s.updateStatus
 		}
 		status["api"] = apiView(s.apiLevels, s.apiBackoff)
-		if s.exeReplaced.Load() {
-			status["executable_replaced"] = true
+		if outage := s.outageLocked(); outage != nil {
+			if outage.Since != "" {
+				status["disconnected_since"] = outage.Since
+			}
+			if outage.LastAttempt != "" {
+				status["last_attempt_at"] = outage.LastAttempt
+			}
+			if outage.FailedAttempts > 0 {
+				status["failed_attempts"] = outage.FailedAttempts
+			}
 		}
+		status["started_at"] = processStarted.Format(time.RFC3339)
+		s.replacedStatusLocked(status)
 		s.mu.Unlock()
 		status["cache"] = s.validatedCache.status()
 		for key, value := range residentView {

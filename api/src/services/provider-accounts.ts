@@ -698,6 +698,7 @@ export class ProviderAccountsService {
           candidates.push({
             id: a.id,
             score: unlimited ? 0 : exhausted ? 100 : scores.length ? Math.max(...scores) : null,
+            weekly: unlimited ? null : quotaWindowScore(usage.weekly_used_percent, usage.weekly_resets_at, Date.now()),
             active: sessions.filter((s) => s.accountId === a.id).length,
             lastSelectedAt: a.lastSelectedAt,
             // Unlimited quota never expires, so it has no reset to race.
@@ -738,6 +739,7 @@ export class ProviderAccountsService {
           desiredReason: pinned?.desiredReason ?? null,
           desiredAt: pinned?.desiredAt ?? null,
           boundAt: pinned?.boundAt ?? now,
+          boundReason: pinned?.boundReason ?? null,
         })
         .onDuplicateKeyUpdate({ set: { expiresAt } });
       await tx

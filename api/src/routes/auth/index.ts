@@ -1,3 +1,4 @@
+import { drainActive } from '../../services/account-drain.js';
 import { rescueAccess, rescueHostId, isRescueMediaHost, verifyRescueToken } from '../../services/rescue-identity.js';
 import { extractApiKey, hashApiKey } from '../../util/api-key-helpers.js';
 import { decryptOrNull } from '../../security/secret-box.js';
@@ -70,6 +71,7 @@ import { ChatGptUsageService, normalizeChatGptUsageSnapshot } from '../../servic
 import { CLAUDE_SHORT_WINDOW_MS, CLAUDE_WEEKLY_WINDOW_MS, ClaudeUsageService, normalizeClaudeUsageSnapshot, reportedClaudeWindow } from '../../services/claude-usage.js';
 import { grokUsageAuthFields, readGrokUsage } from '../../services/grok-usage.js';
 import { kimiUsageAuthFields, readKimiUsage } from '../../services/kimi-usage.js';
+import { accountPaceCell, hostPaceSummary, readEnginePace, statuslinePace } from '../../services/quota-pace/cache.js';
 import {
   activeHostEngines,
   assertHostEngineAssigned,
@@ -441,6 +443,8 @@ if (engine === ENGINE_KIMI) {
       try {
         const boundAt = typeof sessionId === 'string' ? await switches.boundAt(hostId, engine, sessionId) : null;
         const view = await switches.poolView(engine, accountId, undefined, boundAt);
+        // Cache only: the hot path never reads history; a cold cache omits pace.
+        const pace = readEnginePace(engine);
         if (view.accounts.length > 1)
           extras.quota_pool = {
             recommendation: view.recommendation,
@@ -461,7 +465,10 @@ if (engine === ENGINE_KIMI) {
               fetched_at: a.fetched_at,
               score: a.score,
               emulation_blocked: a.emulation_blocked,
+              drain: a.drain,
+              ...(pace && accountPaceCell(pace, a.id) ? { pace: accountPaceCell(pace, a.id) } : {}),
             })),
+            ...(pace ? { pace: hostPaceSummary(pace) } : {}),
           };
       } catch {
         // Pool details are advisory; the auth answer stands without them.
@@ -489,14 +496,19 @@ if (engine === ENGINE_KIMI) {
       binding = await switches.sessionBinding(host.id, engine, session.id);
     }
     const view = await switches.poolView(engine, boundAccountId, undefined, boundAt);
+    const pace = readEnginePace(engine);
     return {
       engine,
       policy: view.policy,
       bound_account_id: boundAccountId,
       ...binding,
       live_switch: LIVE_SWITCH_ENGINES.has(engine),
-      accounts: view.accounts.map(({ last_selected_at: _ignored, ...a }) => a),
+      accounts: view.accounts.map(({ last_selected_at: _ignored, ...a }) => {
+        const cell = pace ? accountPaceCell(pace, a.id) : undefined;
+        return cell ? { ...a, pace: cell } : a;
+      }),
       recommendation: view.recommendation,
+      ...(pace ? { pace: hostPaceSummary(pace) } : {}),
     };
   });
 
@@ -827,7 +839,10 @@ if (engine === ENGINE_KIMI) {
       // A fresh reading may move a scope under the automatic policy.
       void switches.evaluate(ENGINE_CLAUDE).catch((err) => app.log.warn({ err }, 'account policy evaluation failed'));
     }
-    return { status: row ? 'ok' : 'ignored' };
+    if (!row) return { status: 'ignored' };
+    // The pool's pace for the statusline: the cached token, lagging one report at most.
+    const pace = readEnginePace(ENGINE_CLAUDE);
+    return pace ? { status: 'ok', pace: statuslinePace(pace) } : { status: 'ok' };
   });
 
   // POST /sync/bootstrap — full first-run sync.
@@ -1936,12 +1951,15 @@ export async function readQuotaControls(
   const settings = new SettingsService(ctx.db);
   const rawPartition = ((await settings.getString('quota_week_partition', 'off')) ?? 'off').trim();
   const unlimited = engine ? (await readQuotaPolicy(ctx.db, engine, accountId)).effective.unlimited : false;
+  // A drained Codex account is meant to use its week now: the daily share
+  // of the week partition would stop the drain on its first day.
+  const drained = engine === 'codex' && accountId !== undefined && (await drainActive(ctx.db, accountId));
   return {
     quota_unlimited: unlimited,
     quota_snapshot: engine && accountId ? await quotaSnapshot(ctx.db, accountId, engine) : null,
     quota_hard_fail: vip || unlimited ? false : await settings.getFlag('quota_hard_fail', true),
     quota_limit_percent: Math.max(50, Math.min(100, await settings.getInt('quota_limit_percent', 95))),
-    quota_week_partition: rawPartition === '5' ? 5 : rawPartition === '7' ? 7 : 0,
+    quota_week_partition: drained ? 0 : rawPartition === '5' ? 5 : rawPartition === '7' ? 7 : 0,
   };
 }
 

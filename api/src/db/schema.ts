@@ -247,6 +247,10 @@ export const providerAccountSessions = mysqlTable(
     desiredReason: varchar('desired_reason', { length: 16 }),
     desiredAt: varchar('desired_at', { length: 100 }),
     boundAt: varchar('bound_at', { length: 100 }),
+    // The desired_reason of the switch that set bound_at (null: bound at
+    // launch). An account drain never pulls a scope an operator, host or
+    // agent moved after the drain began (services/account-policy.ts).
+    boundReason: varchar('bound_reason', { length: 16 }),
     // Pause rounds (services/account-switch/pause.ts). pauseCapable is this
     // lease's own; round, deadline and readyAt are scope-wide; state and
     // reportedAt are what this lease reported for the round.
@@ -2453,6 +2457,9 @@ export const agentWatchdogs = mysqlTable('agent_watchdogs', {
   quotaResetAt: varchar('quota_reset_at', { length: 100 }),
   quotaAttempts: int('quota_attempts', { unsigned: true }).notNull().default(0),
   quotaAttemptAt: varchar('quota_attempt_at', { length: 100 }),
+  // An operator's resume of a stopped session (agent_quota_stops): this one
+  // recovery passes the quota policy's auto-resume switches.
+  quotaStopId: char('quota_stop_id', { length: 36 }),
   id: char('id', { length: 36 }).primaryKey(),
   targetAddressId: char('target_address_id', { length: 36 }).notNull(),
   nativeSessionId: varchar('native_session_id', { length: 255 }).notNull(),
@@ -2471,6 +2478,36 @@ export const agentWatchdogs = mysqlTable('agent_watchdogs', {
   createdAt: varchar('created_at', { length: 100 }).notNull(),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
 }, t => ({ task: uniqueIndex('uq_agent_watchdog_task').on(t.targetAddressId, t.nativeSessionId, t.taskKey), schedule: uniqueIndex('uq_agent_watchdog_schedule').on(t.scheduleId), status: index('idx_agent_watchdog_status').on(t.status, t.deadlineAt) }));
+
+// Sessions stopped at a provider usage limit (services/quota-stops.ts).
+// open_key is `<address id>:<native session id>` while open or recovering.
+export const agentQuotaStops = mysqlTable('agent_quota_stops', {
+  id: char('id', { length: 36 }).primaryKey(),
+  openKey: varchar('open_key', { length: 300 }),
+  state: varchar('state', { length: 16 }).notNull().default('open').$type<'open' | 'recovering' | 'resumed' | 'dismissed' | 'superseded' | 'expired'>(),
+  version: int('version', { unsigned: true }).notNull().default(1),
+  addressId: char('address_id', { length: 36 }).notNull(),
+  sessionId: char('session_id', { length: 36 }).notNull(),
+  nativeSessionId: varchar('native_session_id', { length: 255 }).notNull(),
+  hostId: bigint('host_id', { mode: 'number', unsigned: true }).notNull(),
+  engine: varchar('engine', { length: 16 }).notNull(),
+  username: varchar('username', { length: 255 }),
+  cwd: varchar('cwd', { length: 1024 }),
+  accountId: bigint('account_id', { mode: 'number', unsigned: true }),
+  quotaWindow: varchar('quota_window', { length: 8 }),
+  resetAt: varchar('reset_at', { length: 100 }),
+  proof: varchar('proof', { length: 16 }).notNull().$type<'quota_limit' | 'reading'>(),
+  stoppedAt: varchar('stopped_at', { length: 100 }).notNull(),
+  watchdogId: char('watchdog_id', { length: 36 }),
+  scheduleId: char('schedule_id', { length: 36 }),
+  resumeMode: varchar('resume_mode', { length: 16 }).$type<'continue' | 'resume'>(),
+  resumeRequestId: char('resume_request_id', { length: 36 }),
+  resolvedAt: varchar('resolved_at', { length: 100 }),
+  resolvedBy: varchar('resolved_by', { length: 191 }),
+  lastError: varchar('last_error', { length: 100 }),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, t => ({ open: uniqueIndex('uq_agent_quota_stop_open').on(t.openKey), address: index('idx_agent_quota_stop_address').on(t.addressId), state: index('idx_agent_quota_stop_state').on(t.state, t.stoppedAt) }));
 
 // Optional outbound host daemon and its durable remote-session operations.
 export const hostDaemons = mysqlTable('host_daemons', {

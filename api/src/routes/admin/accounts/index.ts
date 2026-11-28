@@ -9,7 +9,10 @@ import { createRunnerClient } from '../../../services/runner-client.js';
 import { wsPublisher } from '../../../ws/publisher.js';
 import { AccountSwitchService, poolPosition } from '../../../services/account-switch.js';
 import { readAccountPolicy, writeAccountPolicy } from '../../../services/account-policy.js';
+import { registerAdminAccountDrainRoutes, withAccountDrains } from './drain.js';
 import { isEngine } from '../../../util/engine.js';
+import { createLoginRunnerClient } from '../../../services/login-runner-client.js';
+import { ProviderLoginService, type LoginActor } from '../../../services/provider-login.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
 import type { Engine } from '../../../util/engine.js';
 
@@ -26,6 +29,19 @@ const update = z
     state: z.enum(['enabled', 'paused']).optional(),
   })
   .strict();
+const loginHint = z.string().trim().min(3).max(254).optional();
+const loginStart = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('renew'), account_id: z.number().int().positive(), login_hint: loginHint }).strict(),
+  z
+    .object({
+      mode: z.literal('add'),
+      engine: z.enum(['codex', 'claude', 'grok', 'kimi']),
+      label: z.string().trim().min(1).max(191).optional(),
+      login_hint: loginHint,
+    })
+    .strict(),
+]);
+const loginCode = z.object({ code: z.string().min(1).max(4096) }).strict();
 const idOf = (value: unknown) => {
   const id = Number(value);
   if (!Number.isSafeInteger(id) || id < 1) throw new ValidationError('Invalid account ID');
@@ -46,11 +62,54 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
     runnerValidation: validation,
     runner: createRunnerClient({ env: ctx.env }),
   });
+  // Console provider sign-in (docs/interface-api.md "Console provider sign-in").
+  const logins = new ProviderLoginService({
+    db: ctx.db,
+    store,
+    accounts,
+    client: createLoginRunnerClient({ env: ctx.env }),
+  });
+  app.addHook('onClose', async () => logins.shutdown());
+  const actorOf = (req: { admin?: { user: { id: number; email: string } } }): LoginActor => ({
+    id: req.admin?.user.id ?? null,
+    email: req.admin?.user.email ?? null,
+  });
+  const loginIdOf = (value: unknown): string => {
+    if (typeof value !== 'string' || !/^[a-f0-9-]{16,80}$/.test(value)) throw new ValidationError('Invalid sign-in attempt ID');
+    return value;
+  };
+  // Every login answer may carry a sign-in URL or code: never cache one.
+  const noStore = { onSend: async (_req: unknown, reply: { header(k: string, v: string): unknown }, payload: unknown) => { reply.header('cache-control', 'no-store'); return payload; } };
+  app.get('/admin/accounts/logins', { preHandler: app.requireAdmin, ...noStore }, async (req) => logins.overview(actorOf(req)));
+  app.post('/admin/accounts/logins', { preHandler: app.requireAdmin, ...noStore }, async (req, reply) => {
+    const input = parse(loginStart, req.body);
+    const started = await logins.start(
+      input.mode === 'renew'
+        ? { mode: 'renew', accountId: input.account_id, loginHint: input.login_hint ?? null }
+        : { mode: 'add', engine: input.engine, label: input.label ?? null, loginHint: input.login_hint ?? null },
+      actorOf(req),
+    );
+    reply.code(201);
+    return started;
+  });
+  app.get('/admin/accounts/logins/:id', { preHandler: app.requireAdmin, ...noStore }, async (req) =>
+    logins.view(loginIdOf((req.params as { id: string }).id), actorOf(req)),
+  );
+  app.post('/admin/accounts/logins/:id/code', { preHandler: app.requireAdmin, ...noStore }, async (req) => {
+    const input = parse(loginCode, req.body);
+    return logins.submitCode(loginIdOf((req.params as { id: string }).id), input.code, actorOf(req));
+  });
+  app.post('/admin/accounts/logins/:id/retry', { preHandler: app.requireAdmin, ...noStore }, async (req) =>
+    logins.retry(loginIdOf((req.params as { id: string }).id), actorOf(req)),
+  );
+  app.delete('/admin/accounts/logins/:id', { preHandler: app.requireAdmin, ...noStore }, async (req) =>
+    logins.cancel(loginIdOf((req.params as { id: string }).id), actorOf(req)),
+  );
   app.get('/admin/accounts', { preHandler: [adminSpaHtmlPreHandler(ctx), app.requireAdmin] }, async () => {
     const now = Date.now();
     // Same scoring as the live-switching pool, so the console's quota state
     // agrees with what agents are told (`poolRecommendation`).
-    return { accounts: (await accounts.list()).map((account) => ({ ...account, pool: poolPosition(account, now) })) };
+    return { accounts: await withAccountDrains(ctx.db, (await accounts.list()).map((account) => ({ ...account, pool: poolPosition(account, now) })), now) };
   });
   const switches = new AccountSwitchService(ctx.db, ctx.keyring);
   const engineOf = (value: unknown): Engine => {
@@ -68,6 +127,7 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
     void switches.evaluate(engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
     return policy;
   });
+  registerAdminAccountDrainRoutes(app, ctx, switches);
   app.get('/admin/accounts/scopes', { preHandler: app.requireAdmin }, async (req) =>
     switches.scopes(engineOf((req.query as { engine?: string }).engine ?? 'claude')),
   );

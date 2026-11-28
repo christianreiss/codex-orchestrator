@@ -337,6 +337,10 @@ exhausted, whatever its last reading said, and under the automatic policy contin
 same session on the next account with room; a recovery waits for the earliest reset in the
 pool only when every account is full. See `docs/interface-api.md` → *Provider usage-limit
 refusals and continuing on another account*.
+An operator can drain one account to a weekly target: the pool prefers it until the target and
+then hands its sessions back (Claude can also pull running sessions onto it). A turn stopped at a
+usage limit is recorded as a quota stop on Accounts. The operator resumes it once there, or gets
+the command to run on its host. See `docs/interface-api.md` → *Account drain* and *Quota stops*.
 From cxx 0.9.209 the wrappers show any multi-account pool:
 - The launch quota picker and the startup card stay quiet while another account
   has headroom.
@@ -346,6 +350,17 @@ From cxx 0.9.209 the wrappers show any multi-account pool:
 
 See `docs/interface-clx.md` → *Pools on the card, `status`, `doctor` and the
 statusline*.
+
+Quota pace (2026-11-28, cxx 0.9.219) answers per engine whether the pool's quota
+is being used up in time: at the current burn rate, routed expiring-first, how many
+points expire unused at each account's reset and when the pool runs dry. An owner
+worker computes it from the stored change-point history (Codex, Claude) or the
+window average (Grok, Kimi) and caches it; Overview → Provider (*Quota pace*),
+Accounts (*Quota pace* panel and per-account captions), `/auth` `quota_pool.pace`,
+`GET /auth/accounts`, `quota_get` and the Claude statusline all read that cache and
+render its server text. The verdict is Room to spare, On course, Too hot or Usage
+unavailable, with the band of rates that neither wastes nor runs dry and a rough
+agents figure. See `docs/interface-api.md` → *Quota pace*.
 
 Dashboard provider accounts use a shared card and quota-meter layout for ChatGPT,
 Claude and Grok, with three columns on desktop, two on tablets and one on mobile.
@@ -594,6 +609,7 @@ visible with a choice to load the latest values or discard the draft.
 - **`api/src/ops/owner-worker.ts` + `api/src/ops/owner-composition.ts`** — compose typed maintenance commands and schedule known obligations from state changes and actual deadlines. Provider verification/usage, messaging, schedules, retention and file-transfer cleanup run within the API owner; workers without due work need no polling timer. Filesystem discovery uses events. The standalone quota writer is retired.
 - **`api/src/services/host-auth.ts`** — orchestrates `/auth`, host registration, IP binding/roaming, insecure-host windows, digest caching, canonicalization (auths synthesized from `tokens.access_token`/`OPENAI_API_KEY` when missing), token quality checks, version snapshotting, host pruning (inactive 30d or never-provisioned >30m), and runner integration with recovery/backoff.
 - **`api/src/services/runner-client.ts` + `runner-validation.ts` + `api/src/ops/auth-verification-worker.ts`** — HTTP client to the auth-runner; probes readiness, posts canonical auth, keeps Codex/Claude/Grok canonical payloads verified in the background (Grok statically, without spending refresh grants), requests skill summaries, requests memory summaries, requests admin skill drafts, requests admin project metadata drafts, and returns runner telemetry.
+- **`api/src/services/provider-login.ts` + `login-runner-client.ts`** — console provider sign-in (Accounts → "Sign in here"): drives the `auth-login` sidecar (`runner/login_app.py`, same image as the auth runner) through a vendor CLI login, shows the starter the sign-in link and code, and stores the result through the pooled canonical store as `source_kind: "web_login"`. Claude and Codex only for now; attempts live in API memory. See `interface-api.md` → *Console provider sign-in*.
 - **Wrapper bakery v2** — `api/src/services/wrapper-config.ts` composes the typed per-engine host JSON configs and signs them with Ed25519 via `wrapper-signing-key.ts`; `wrapper-bin-registry.ts` discovers the common per-platform `cxx` artifacts under `storage/wrapper/v2/bin/`; `wrapper-download.ts` streams them from `/wrapper/v2/bin/...`, while `wrapper-transition.ts` builds the POSIX installer served from `/install/{token}`. One static Go binary is built from `wrappers/cxx/`; enabled `cdx`/`clx`/`cgx` paths are relative aliases that select the corresponding persona.
 - **`api/src/services/projects.ts`** — tracks whether native shared-project coordination is enabled and derives the managed `coco` skill manifest published through MCP `skill://coco`, with the CoCo toolkit/help embedded in the skill itself and explicitly constrained to project-only shared state. Also owns `/projects*` and `/admin/projects*`: project creation, about/roster edits, shared notes/todos/files/feedback, project resource exports for MCP, and append-only event history.
 - **`api/src/services/roles.ts` + `api/src/services/roles/` + `api/src/routes/admin/roles/` + `api/src/routes/agent-messaging/roles.ts`** — agent roles: versioned role packages (`ROLE.md` plus content-addressed files, immutable once published), assignments that pin one version to an agent address (kept across resume, ended by a continuity reset), and a self-mutating improvement pipeline — server-computed risk, deterministic gates, a runner-backed judge that may decline but never blocks, and an independent holder's review for changes to existing content — that publishes new versions itself while the operator steers through per-role policy, revert, withdraw and decide. Catalog and content on the clx MCP (`role_list`, `role://`), session operations on `cxx-agent` (`agent_role_*`), gated by `roles_enabled`. A role is not the board's per-claim `claim_role` below and grants no permission. See [agent-roles.md](agent-roles.md).
@@ -923,7 +939,7 @@ status stays available. See [installation](INSTALL.md#instance-management).
 
 ## Fleet workflow at a glance
 
-- Bring up the stack with `bin/install.sh`, which generates `.env`, provisions the schema (`migrate.js --init-schema` applies the baseline only against an empty database, then migrates), builds the wrapper fleet and creates the first owner. Twelve re-runnable steps; `READY` is printed only when all six critical `/readyz` checks pass, and `bin/install.sh doctor` names the command that fixes each failure. Add `--tls acme|file|selfsigned` for the bundled Caddy frontend. The auth runner and media worker are separate Compose services; provider quota refresh belongs to the API owner, with no `quota-cron` sidecar.
+- Bring up the stack with `bin/install.sh`, which generates `.env`, provisions the schema (`migrate.js --init-schema` applies the baseline only against an empty database, then migrates), builds the wrapper fleet and creates the first owner. Twelve re-runnable steps; `READY` is printed only when all six critical `/readyz` checks pass, and `bin/install.sh doctor` names the command that fixes each failure. Add `--tls acme|file|selfsigned` for the bundled Caddy frontend. The auth runner, the `auth-login` sign-in sidecar and the media worker are separate Compose services; provider quota refresh belongs to the API owner, with no `quota-cron` sidecar.
 - Then open `/admin/setup` (linked from the installer's closing message; starts at Engines when the installer already created the owner). The nine-step first-run wizard covers infrastructure, the owner claim, engines, credentials, fleet defaults, agent policy, modules, collaboration, and an optional first host. After a host repair, **Check again** reruns the infrastructure checks on the open page, including before an owner exists. Only the first two block; progress persists server-side, so an interrupted run resumes from the dashboard card. Its Fleet defaults step is the write that creates the `client_config_documents` row — without it the managed feature context reports `config_missing` and skills, memory, projects and secrets stay disabled regardless of their own switches.
 - Log into Codex once on a trusted box; seed that `~/.codex/auth.json` from the wizard's Credentials step or **Hosts → More → Seed canonical auth**, use the one-time `curl | bash` seed command, or call `/auth` with `command: "store"`.
 - New Host and the setup host form offer **Persistent daemon** (default off; keyboard shortcut `8` in the New Host sheet). Enabling it saves the host daemon configuration with registration; the installer’s wrapper sync installs/starts the Linux/systemd service when run as root with eligible Agent Messaging. Non-root sync names `sudo cxx daemon install`; the daemon health indicator reports actual readiness. Re-registration preserves the daemon service user and limits.
@@ -1116,7 +1132,10 @@ does not block launch. Presence reports a session, not proof of file edits.
 Peer discovery (`agent_list`, wrapper 0.9.39) excludes the caller and supports
 `name`, `limit` and `offset`. Follow `next_offset` when `truncated` is true;
 `total` counts filtered peers. Name matching covers launch names, aliases and
-canonical addresses, including peers beyond the first 50 results. Messaging
+canonical addresses, including peers beyond the first 50 results. `fqdn` (one
+host name or up to 50; case-insensitive, trailing dot ignored; `cxx agent list
+--fqdn`) limits discovery to agents on those hosts before paging, for every
+engine. Messaging
 idempotency keys are UUIDs; permanent rejection errors require corrected input,
 while uncertain sends retain the same-UUID retry advice. Managed Grok reception
 uses the private leader even when an old project MCP definition omits `--auto`;
@@ -1712,6 +1731,9 @@ result verification before retrying with the original work identifiers. The stdi
 adapter never replays a call. From cxx 0.9.91 the data also carries `retryable`, true
 only for a local `503 communicator_unavailable` (the request provably never reached the
 orchestrator, e.g. while the control connection redials), so the caller may simply retry.
+From cxx 0.9.220 that error also names the cause and, when the owner reports it, since
+when (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
+`failed_attempts`), for example a handshake refused with HTTP 502 during a server deploy.
 
 Oversized replies preserve the same unknown-outcome contract. Only known reads
 may repeat over HTTPS; bootstrap must explicitly exclude auth, candidates and
@@ -1906,6 +1928,10 @@ Fleet credentials can likewise be saved from a key file or a pipe with
 `cxx secret store SLUG --file PATH` or `--stdin` (cxx 0.9.210, all four engine
 aliases): the wrapper calls MCP `secret_store` and prints only slug, status and byte
 count; see [the secret store contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
+The reverse direction is `cxx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.220, all
+four engine aliases): the wrapper reads each slug through MCP `secret_get` and
+replaces itself with `COMMAND`, which finds the values in its environment and
+nowhere else; see [the secret exec contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
 Communicator diagnostics distinguish transport leases from authenticated observed
 managed sessions; see [communicator status](communicator.md).
 

@@ -79,6 +79,8 @@ export interface PauseTickInput {
   score(accountId: number): number | null;
   /** The usage from which an account must hand over at once (policyCeiling). */
   ceiling: number;
+  /** Any other reason the bound account must hand over at once (a drain that reached its target). */
+  urgent?(accountId: number): boolean;
 }
 
 interface ScopeMemory {
@@ -457,7 +459,7 @@ export class AccountPauseRounds {
       let due = now;
       if (pending && !unwritten) {
         const score = input.score(first.accountId);
-        const urgent = !input.usable(first.accountId) || (score !== null && score >= input.ceiling);
+        const urgent = !input.usable(first.accountId) || (score !== null && score >= input.ceiling) || input.urgent?.(first.accountId) === true;
         const asked = first.desiredAt ? Date.parse(first.desiredAt) : NaN;
         if (!urgent && Number.isFinite(asked)) due = asked + input.policy.pause_after_seconds * 1000;
       }

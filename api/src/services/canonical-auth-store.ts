@@ -114,7 +114,8 @@ export interface StoreAuthCandidateInput {
   runnerFailureReason?: string;
   /** Internal CAS guard for runner-refreshed replacements. */
   expectedCanonicalDigest?: string;
-  sourceKind?: 'host' | 'admin' | 'seed' | 'runner' | 'legacy' | 'grok_refresh' | 'kimi_refresh';
+  /** `web_login`: a console sign-in (provider-login.ts), always a new lineage. */
+  sourceKind?: 'host' | 'admin' | 'seed' | 'runner' | 'legacy' | 'grok_refresh' | 'kimi_refresh' | 'web_login';
   baseCanonicalGeneration?: number | null;
 }
 
@@ -482,7 +483,18 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
         return returnExisting(input, currentRow.id, currentRow.verificationState, current, 'valid');
       }
       const generationOrder = compareCanonicalStamps(lastRefresh, current.last_refresh);
-      if (generationOrder < 0 && !currentRepairable) {
+      // An explicit console sign-in is a new lineage even when the head carries
+      // a later stamp (a just-completed renewal, a future-stamped head), as for
+      // Grok/Kimi above. It still has to pass the live gate below, and is then
+      // restamped strictly after the head. Admin uploads keep the old rule.
+      const explicitNewLogin =
+        sourceKind === 'web_login' &&
+        engine !== ENGINE_GROK &&
+        engine !== ENGINE_KIMI &&
+        currentIdentity !== null &&
+        candidateIdentity.refresh !== '' &&
+        candidateIdentity.refresh !== currentIdentity.refresh;
+      if (generationOrder < 0 && !currentRepairable && !explicitNewLogin) {
         return returnExisting(input, currentRow.id, currentRow.verificationState, current, 'outdated');
       }
       // A proven/pending newest lineage must not make an older, still-valid
@@ -492,7 +504,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
       // then restamped after verification. Deferring the restamp until after
       // the runner call lets native updated_auth legitimately echo the submitted
       // generation instead of looking older than a synthetic pre-probe stamp.
-      if (generationOrder <= 0 && (currentRepairable || digest !== current.digest)) {
+      if (generationOrder <= 0 && (currentRepairable || explicitNewLogin || digest !== current.digest)) {
         mustAdvanceSelectedStamp = true;
       }
     }

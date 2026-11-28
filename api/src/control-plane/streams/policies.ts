@@ -92,7 +92,8 @@ export function watchdogPolicy(s: OwnerStateSnapshot, session: StateRow<'agentSe
   const quotaSwitch = !!row && quotaSwitchWatchdog(row);
   const allowed =
     !!row &&
-    (quotaSwitch || quotaAllowed(s, session.engine, row.quotaAccountId, row.quotaWindow)) &&
+    // An operator's resume of a quota stop is the explicit intent the auto-resume switches wait for.
+    (quotaSwitch || !!row.quotaStopId || quotaAllowed(s, session.engine, row.quotaAccountId, row.quotaWindow)) &&
     Date.parse(row.deadlineAt) > now &&
     !prompt &&
     (row?.createdBy !== 'supervisor' || supervisorCanMonitor(s, session));

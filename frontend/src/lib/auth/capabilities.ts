@@ -31,6 +31,7 @@ export const CAPABILITIES = [
   "security.manage_authorization",
   "auth.read_metadata",
   "auth.manage",
+  "auth.login",
   "keys.manage",
   "content.read",
   "content.manage",

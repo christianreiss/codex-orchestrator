@@ -385,7 +385,7 @@ and reject controls requiring exact telemetry instead of inventing values.
   dim pool note (see `docs/interface-clx.md` → *Pools on the card, `status`,
   `doctor` and the statusline*). The bound account is the leased one, even when
   the `/auth` answer predates the lease. Grok and Kimi keep any emulated-budget
-  "pause" suggestion, because their run stays on its account.
+  "pause" suggestion, because their run stays on its account. From cxx 0.9.219 a server that computes quota pace adds a dim `Pace: <line>` under the pool note and `pace | verdict=… | <line>` in the minimal form (see `docs/interface-clx.md` → *Quota pace*). Kimi pace always uses the window average (no stored history), so its confidence is low.
 
 ## Intentional deltas
 
@@ -398,6 +398,10 @@ and reject controls requiring exact telemetry instead of inventing values.
 - Live verification of device login, refresh and `/usages` requires a Kimi Code
   subscription credential, which the fleet secret store did not hold on
   2026-11-12; those paths are built from the 2.5.3 source and covered by mocks.
+- Console sign-in (Accounts → "Sign in here") is not available for Kimi yet
+  (`available: false`, `reason: "not_available_yet"`): no attended console
+  login has been observed, and Kimi has no provider identity, so a renewal could
+  not detect a wrong account. Upload and the one-time command remain the paths.
 
 ## CLI surface
 
@@ -416,6 +420,7 @@ and reject controls requiring exact telemetry instead of inventing values.
 | `auth-upload-auto` | Accepted no-op; hosts own no canonical refresh token. |
 | `auth-reconcile` | Explicitly refused: the server owns canonical refresh. |
 | `secret store SLUG --file PATH` / `--stdin` | Shared cxx 0.9.210 command: save a fleet credential through MCP `secret_store` without the value entering model context ([contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210)). |
+| `secret exec --env NAME=SLUG -- COMMAND` | Shared cxx 0.9.220 command: replace the wrapper with `COMMAND`, with fleet secrets read through MCP `secret_get` into its environment only ([contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219)). |
 | `help` | Wrapper help without launching or authenticating. |
 
 ### Emergency mode

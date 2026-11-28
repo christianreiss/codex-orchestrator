@@ -1618,6 +1618,9 @@ change the model.
   normalizing valid resets to UTC ISO strings before `/claude/usage/report`.
   Invalid or absent resets retain the percentage with an unknown reset;
   existing stored reports gain resets only after a new native statusline report.
+  From cxx 0.9.219 the reporter decodes the report response and keeps the
+  server's pool pace token for the statusline (see *Quota pace* under *Pools on
+  the card, `status`, `doctor` and the statusline*).
 - Legacy clx wrappers (no `claude_settings` support) still receive the wholesale
   `config` body and overwrite as before; new wrappers prefer the merge.
 - On an explicit server refusal (`disabled` / `invalid` / `insecure-denied`) the
@@ -1955,7 +1958,18 @@ that read a message, answered someone else with `agent_send` and ended its turn
 left reception closed: the server's one-in-flight-per-address rule queued every
 later message, schedule wakes included, until a human typed. Accepted work and an
 open Portal instruction are never released this way; the hook rings once
-(`decision: block` on Stop) naming them and the tool that finishes them. After a
+(`decision: block` on Stop) naming them and the tool that finishes them. From cxx
+0.9.220 the ring about accepted work also says what does not exist: no call
+keeps the work held and reopens reception (`agent_listen` does not release work,
+a progress reply keeps it held), so a result must not be reported early just to
+receive. It names the read-only way to hear a peer
+meanwhile, `agent_message_get` for a message ID a ring lists or `agent_wait` on a
+conversation the session already knows (a peer's new message can open another
+one); neither acknowledges, so the message is still delivered later.
+Where coordination reception is negotiated (`coordination_reception`, see
+[smart queue](smart-queue.md)) a ready receiver does not ring about held work at
+all; if that receiver is not ready, the ring names the receiver as the cause
+instead of the held work. After a
 release on a ready receiver the hook does not ring pending mail, because the
 receiver now pushes it, waking an idle session. The owner's held report also
 carries `delivery_after_turn`; when set, a `Stop` with nothing read still held
@@ -2101,6 +2115,19 @@ Quota gating reads the selected account; with more than one account, advice and 
 Claude statusline reports inherit `CXX_PROVIDER_ACCOUNT_ID` and `CXX_PROVIDER_SESSION_ID` from their native child, and take the account from the scope's binding file when one exists. Usage snapshots and the report throttle are account-scoped. The server files a report by the reporting host's live lease, not by the number it carries (`docs/interface-api.md` → `POST /claude/usage/report`): a report for an account the session no longer holds, or from a host without a lease on that account, is answered `200 {status:"ignored"}` and stored nowhere.
 
 
+### Console sign-in (server-side, no wrapper change)
+
+Accounts → "Sign in here" adds or renews a Claude account without a host: the
+`auth-login` sidecar runs the runner image's pinned `claude auth login
+--claudeai [--email …]` in a throwaway `CLAUDE_CONFIG_DIR`, the console shows
+the `https://claude.ai/oauth/authorize` link, the operator pastes the code the
+sign-in page shows, and the resulting `claudeAiOauth` is stored as an explicit
+new login (`source_kind: "web_login"`) through the same identity matching as
+`clx accounts add`: a renewal that signs into another subscription is refused
+with `account_identity_mismatch` and changes nothing. Leasing hosts converge
+through their normal sync. See `docs/interface-api.md` → *Console provider
+sign-in*.
+
 ### Several Claude subscriptions and live switching (cxx 0.9.207)
 
 The server identifies every Claude login through Anthropic's OAuth profile (account and organization
@@ -2186,6 +2213,27 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   Claude's native credential pair and checks that the file generation still matches the one read
   before assignment. On a match it records the binding without rewriting the native file. A
   different pair, concurrent native edit or explicit logout prevents adoption.
+- **A launch never replaces a login the server has not stored (cxx 0.9.220).** The account assigned at
+  launch is written over `~/.claude/.credentials.json`. Before that write the wrapper checks the file it
+  read: a usable login with no server confirmation in `generation.json` (Claude Code rotated or replaced
+  the pair after the last write or acknowledged upload) that is not the assigned head's own credential
+  pair is replaced only when this launch's exchange settled it. Settled means the server accepted it
+  (`valid`/`updated` with `verification_state: verified`), named it as another account's login
+  (`presented_account_id`), or refused it for good: `candidate_rejected_definitive`,
+  `candidate_credential_rejected`, `candidate_matches_failed_canonical: true`, or a store answering 422,
+  400 `validation_failed` or 409 `account_removed`. These are the cases of a live switch's relaxed flush.
+  A store answering `runner_updated_auth_invalid` counts as settled too: the launch already refuses that
+  local pair as possibly spent.
+  Otherwise (`upload_required` or `missing` whose upload failed or was not attempted, an unverified head
+  answered `outdated` without credentials, any other 503 or conflict, a network error) the launch
+  releases the lease and fails with `assign provider account: upload pending: …`; the native file is left
+  untouched and Claude is not started. The next launch or `clx sync` retries the upload, and
+  `clx auth login` replaces the login. This holds whether the lease names another account or the bound
+  one: an older head must not replace a newer rotation.
+  A missing, cleared or logged-out file, a file the wrapper materialized or whose upload was
+  acknowledged, and a file holding the assigned pair are written as before. Codex has the same
+  launch-time write without this check; Grok and Kimi refresh centrally and hold no refreshable login to
+  lose.
 
 ### Continuing a quota-failed turn on another account (cxx 0.9.213)
 
@@ -2227,6 +2275,23 @@ Older wrappers: without `quota_limit` the server writes no marker. A turn whose 
 100 % still continues elsewhere; one whose reading lags behaves as before 0.9.213. A server without
 this feature accepts both fields, writes no marker and treats `retry_not_before` as it always did: a
 watchdog's next attempt is not before it.
+
+### Account drains and quota stops (server only)
+
+No wrapper change; wire contract in `docs/interface-api.md` → *Account drain* and *Quota stops*.
+
+- **Drain.** An operator drains a Claude account to a weekly target (Accounts → "Drain…"). New
+  launches prefer it, scopes on it stay, and with `pull` scopes of other accounts move onto it
+  (switch reason `drain`, shown as a plain string by the wrapper). At the target its scopes go
+  back through the normal live switch. `quota_pool.accounts[].drain` carries the drain, and the
+  recommendation tells an agent on it to keep working.
+- **Quota stop.** A turn that fails with `quota_limit: true` (or a fresh 100 % reading) is
+  recorded as a quota stop. The operator can resume it once: a live session with its channel
+  receiver gets the same continuation as above, prefixed "An operator asked to resume this
+  session.", after the switch or the reset. Under the `manual` policy the switch is requested
+  as well. An ended session on a resident-daemon host is resumed from its transcript; otherwise
+  the console shows `clx resume <native session id>`. The resume passes the quota policy's
+  auto-resume switches, nothing else.
 
 ### Pause, switch, resume (cxx 0.9.216)
 
@@ -2374,6 +2439,36 @@ single account keeps the previous output unchanged.
   - Only `account_id` carries authority. Older binaries that rewrite the file
     drop the two keys, which only hides the segment until the next answer.
 - `clx accounts` messages are English, like the rest of the CLI.
+
+#### Quota pace (cxx 0.9.219)
+
+Servers that compute quota pace (`docs/interface-api.md` → *Quota pace*) add
+`quota_pool.pace` `{verdict, headline, line, statusline, computed_at}` and
+`accounts[].pace` (the account's cell text) to pooled answers. The wrapper only
+renders these strings; it computes nothing. An older server omits them and the
+output is unchanged byte for byte. Like the pool rows, pace appears only for a
+pool of more than one account.
+
+- **Card and `status`.** A dim `Pace: <line>` follows the pool note, e.g.
+  `Pace: Room to spare: 52 points expire unused at 0.67/h; 1.1-2.7/h uses them`.
+  The minimal form adds `pace | verdict=room | <line>`. `status` falls back to
+  the `/auth` answer's pace when `GET /auth/accounts` carries none.
+- **`clx doctor`.** The `Accounts` row appends `; pace <verdict>`. Pace is
+  advisory and never changes the row's severity.
+- **`clx accounts list`.** A `PACE` column after `7D` shows `accounts[].pace`
+  (`on pace`, `ahead +5`, `behind -12`, `expires 48`, `not counted`) or `–`.
+  After the Recommendation line it prints `Pace (<verdict>): <line>`. `--json`
+  passes the raw response through.
+- **Statusline.** The `/claude/usage/report` response carries
+  `pace: {statusline, computed_at}`. The reporter stores it as `pace` and
+  `pace_at` in its report state file, and the statusline appends the token
+  (e.g. `pool room +0.4/h`) while `pace_at` is at most 30 minutes old. A
+  response without pace keeps the previous token, which ages out on its own
+  timestamp. No extra request is made and the 800 ms budget is unchanged; the
+  token lags by at most one report.
+- The card's pool ceiling now follows the server's `policyCeiling` for an older
+  server that sends no `headroom`: the hard ceiling under automatic exhaust
+  **and** reset_aware (previously only exhaust).
 
 ## Wake / Cron and explicit persistent recovery
 
@@ -3025,6 +3120,10 @@ From cxx 0.9.74, managed MCP errors preserve the original request ID and bounded
 result verification before retrying with the original work identifiers. The stdio
 adapter never replays a call. A local `503 communicator_unavailable` supplies
 `retryable: true` when the request provably never reached the control channel.
+From cxx 0.9.220 that error also names the cause and, when the owner reports it, since
+when (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
+`failed_attempts`; for example a handshake refused with HTTP 502 during a server
+deploy), from validated values and fixed wording only (`docs/communicator.md`).
 For approved idempotent content reads, the adapter also supplies a retry hint
 after a gateway failure. Retry an individual read if it was part of a batch.
 
@@ -3295,6 +3394,9 @@ repeating the same terminal receipt within its existing budget.
 `clx secret store SLUG --file PATH` / `--stdin` (cxx 0.9.210) saves a fleet
 credential through MCP `secret_store` without the value entering model context;
 see [the shared command contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
+`clx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.220) replaces itself with
+`COMMAND`, with the named fleet secrets read through MCP `secret_get` into that
+command's environment only; see [the shared command contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
 
 
 ## Optional emulated short quota (cxx 0.9.150)

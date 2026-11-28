@@ -951,7 +951,7 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
 Host resource sync (`/skills`, `/sync/bootstrap`) and cron routes resolve the same body/query/header engine hints as auth, including the `clx`, `cgx` and `ckx` user-agent aliases. Invalid, conflicting, or disabled-engine requests fail before resource writes. Shared Skill and instruction inheritance is unchanged.
 
 - `GET /skills` — list registered skills (`slug`, `sha256`, `manifest_sha256`, `display_name`, `description`, `updated_at`, optional `deleted_at`, `managed`, `allow_implicit_invocation`) plus canonical `uri` / `canonical_uri` (`skill://{slug}`) and nullable provenance (`source_type`, `source_repository`, `source_path`, `source_revision`, `source_license`, `bundle_sha256`). For imported skills, `sha256` is the complete bundle digest while `manifest_sha256` remains the raw manifest digest. Auth required. This route remains available for inventory/admin-adjacent clients, but cdx reads Skill content through MCP resources instead of local sync. The code-managed `afk`, `context` and `skill-manager` Skills are always present.
-- `POST /claude/usage/report` — host API key auth. The clx wrapper's fleet-owned statusLine command pushes what Claude Code's own `rate_limits` payload just reported for the account: optional `five_hour`/`seven_day` objects (`used_percent`, `resets_at`), optional `source` (defaults `statusline`). Deliberately push-only: the server holds no Claude OAuth token and calls no Anthropic/claude.ai endpoint for this (unlike `ChatGptUsageService`, which does hold and use one). A report carrying neither window is accepted (`200 {status:"ignored"}`) but stored nowhere, so a stale/absent reading never blanks out the last known one. A window is taken only when it can describe the window running now: `used_percent` is a number of at least 0 (above 100 is stored as 100) and `resets_at`, when sent, is a timestamp ahead of the server clock by no more than the window's length (5 h or 7 d, plus 10 min of clock tolerance). Any other window is left out, including one whose reset already passed (an idle session keeps displaying it); a report left with no window answers `200 {status:"ignored", reason:"no_current_window"}`. The account comes from a live lease of the reporting host, never from the number in the report: with `session_id` it is that session's binding (`404` for a session this host does not hold; an `account_id` that differs answers `200 {status:"ignored", reason:"stale_account"}`); with only `account_id` the host must hold a live lease on that account or the account must be the engine's only one, otherwise `200 {status:"ignored", reason:"session_required"}`; with neither the reading stays unattributed. An insecure host needs its open window (`423 insecure_pending` otherwise; the report is treated as unattended and never opens an approval request). Like the heartbeat of the same running session, an admitted report slides the open window. Publishes `claude.usage.updated` on a stored report.
+- `POST /claude/usage/report` — host API key auth. The clx wrapper's fleet-owned statusLine command pushes what Claude Code's own `rate_limits` payload just reported for the account: optional `five_hour`/`seven_day` objects (`used_percent`, `resets_at`), optional `source` (defaults `statusline`). Deliberately push-only: the server holds no Claude OAuth token and calls no Anthropic/claude.ai endpoint for this (unlike `ChatGptUsageService`, which does hold and use one). A report carrying neither window is accepted (`200 {status:"ignored"}`) but stored nowhere, so a stale/absent reading never blanks out the last known one. A window is taken only when it can describe the window running now: `used_percent` is a number of at least 0 (above 100 is stored as 100) and `resets_at`, when sent, is a timestamp ahead of the server clock by no more than the window's length (5 h or 7 d, plus 10 min of clock tolerance). Any other window is left out, including one whose reset already passed (an idle session keeps displaying it); a report left with no window answers `200 {status:"ignored", reason:"no_current_window"}`. The account comes from a live lease of the reporting host, never from the number in the report: with `session_id` it is that session's binding (`404` for a session this host does not hold; an `account_id` that differs answers `200 {status:"ignored", reason:"stale_account"}`); with only `account_id` the host must hold a live lease on that account or the account must be the engine's only one, otherwise `200 {status:"ignored", reason:"session_required"}`; with neither the reading stays unattributed. An insecure host needs its open window (`423 insecure_pending` otherwise; the report is treated as unattended and never opens an approval request). Like the heartbeat of the same running session, an admitted report slides the open window. Publishes `claude.usage.updated` on a stored report. A stored report answers `{status:"ok"}` plus, when the pace cache holds one, `pace: {statusline, computed_at}` for the statusline ([Quota pace](#quota-pace)).
 - The `agents` block of `POST /sync/bootstrap` — the served agent document (`AGENTS.md` for Codex, `CLAUDE.md` for Claude). Optional `sha256` supports unchanged responses. Every render replaces a mandatory `cxx:managed-policy` prefix containing Fleet Identity, precedence/safety floor, and Hard Stop Lines, then preserves the canonical base, then replaces the `cxx:managed-features` suffix in fixed Skills, Memory, Projects, BrowserOS, Secrets, API keys in chat, Agent Messaging, Git Director, File Transfer order (a module that is off contributes no block and reports its section absent). Response metadata exposes combined `managed_sha256`, separate `policy_sha256` / nullable `features_sha256`, and mandatory section diagnostics alongside the capability sections. Feature blocks carry triggers, invariants and tool names only; Wake/Cron, Watchdog and Conference procedure lives in the managed `#wake-cron`, `#watchdog` and `#conference` Skills. Static policy modules carry craft only: anything a posture axis grants, asks for or forbids is said once, by the axis. Codex and MCP-enabled Claude Skill guidance makes MCP authoritative for fleet Skill content without overriding higher-level built-in/system Skill requirements; Memory and Secrets retain their safe read/write contracts. The served digest covers all three layers while `base_sha256` remains the canonical body digest. Missing canonical content preserves an existing local document, and per-host overrides still take precedence. When the host has extra instructions (`hosts.agents_extra`, set through `PUT /admin/hosts/{id}/agents-extra`), they are appended after everything else under `## Host-specific instructions (<fqdn>)`, for Codex, Claude, Grok and Kimi alike and independent of the generation mode; the served `sha256`/`size_bytes` cover them, the response gains `host_instructions_sha256` (digest of the trimmed text), and `base_sha256` / `managed_sha256` are unchanged. Without them the response is byte-identical to before and carries no `host_instructions_sha256`. The admin previews (`GET`/`POST /admin/agents/render`) include the same suffix.
 - The `config` block of `POST /sync/bootstrap` — the selected engine's canonical config template, baked into a per-host Codex `config.toml` or Claude JSON config using the authenticated host context. A missing engine-specific template returns `status:missing`; Claude never inherits Codex settings. The Claude `/sync/bootstrap` settings partial remains the preferred native deep-merge path. Optional body fields `username` and `home` allow the server to append a trusted project stanza (`[projects."<home>"] trust_level = "trusted"`) to silence Codex trust warnings for the calling user. Managed MCP uses `cxx communicator mcp <engine>` for supported wrapper releases (0.9.71+), otherwise native HTTP. `X-Wrapper-Version` describes the running caller for this render; it overrides the selected engine's last stored report without persisting it or changing authentication. Missing headers retain stored-version compatibility. The same rule applies to `/sync/bootstrap` config and Claude settings, including the first sync before `/cron/report`. For a Codex host whose reported `client_version` is 0.156.1 or newer (or unreported), profiles are not rendered as `[profiles.*]` tables — that layout makes `codex --profile <name>` fail with "failed to load configuration" — but returned as a `profiles: [{name, sha256, content}]` list beside the body, one `<name>.config.toml` layer each (names limited to `[A-Za-z0-9_-]{1,64}`). The list rides every reply, including `unchanged`, and is repeated under `data`; the key is absent for older Codex builds (which keep the tables) and for Claude. The same object is returned as `config` by `POST /sync/bootstrap`.
   ```toml
@@ -1534,6 +1534,13 @@ All four engine config GET/store routes share the revision contract: `revision` 
   `head_observed_at`). For an unregistered path they are ignored and nothing is
   created. Rows registered before 0073 carry `registered_at` as their
   conservative `head_observed_at`.
+  When the call carries an authenticated native session (owner mode, bridge
+  proof), each listed worktree also carries `owned_by_you` (in `full` and
+  `summary` detail, and in `git_register`/`git_join` `peers`): true when the
+  registration belongs to that session. A native child shares its parent's
+  binding, so the parent's registration reads as its own. Without a proven
+  caller (host MCP without a bridge, the admin console, legacy mode) the field
+  is omitted, never reported false.
   `git_list` returns a compact **summary page** by default so a busy host does
   not overflow a client's tool-result window (one host measured 68k characters).
   Optional arguments: `detail` (`summary` | `full`), `limit` (1-100, default 20
@@ -2278,7 +2285,14 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   or null), canonical `cwd` when known, and `match_reason`
   (`fleet|same_directory|same_checkout|same_clone|same_repository`). No conversation content is returned.
   `name` (1–96 characters) matches a literal, case-insensitive substring of launch
-  name, alias or canonical address before paging. Each address carries a
+  name, alias or canonical address before paging. `fqdn` is one host name or an
+  array of 1–50 (each 1–254 characters) and keeps only addresses on those hosts;
+  both the argument and the stored host fqdn are compared lowercased with trailing
+  dots removed. An empty array, or a value that normalizes to nothing (`"."`), is
+  `422`, never the whole fleet; an unknown fqdn is an empty page with `total: 0`.
+  Like `host_id` it narrows the eligible population, so `coverage` then describes
+  only the named hosts: a `scope:"checkout"` listing filtered to another host is
+  always empty and never proves a checkout free. Each address carries a
   derived `presence` (`listening` | `online` | `resumable` | `offline` |
   `disabled`), computed from the bound session's heartbeat against
   `AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS`, not from the stored `readiness`
@@ -2734,6 +2748,114 @@ percentage means the account has no reading.
   never recommend an engine whose whole pool has no headroom.
 - Single-account engines omit `pool`.
 
+### Quota pace
+
+The owner worker `ops/quota-pace-worker.ts` answers, per engine and never across engines: at
+the pool's current burn rate, routed expiring-first, how much quota expires unused at each
+account's reset, and when does the pool run dry? The model is pure (`services/quota-pace.ts`);
+`services/quota-pace/inputs.ts` gathers its inputs and `services/quota-pace/cache.ts` holds one
+result per engine. Every reader below reads that cache; none computes, so the hot paths never
+read history. There is no pacing math in the WebUI or the wrapper: both render server strings.
+
+**Units and target.** Percentage points of each account's long window (weekly; Grok's current
+weekly or monthly period, length from `period_starts_at`). The target `T` is the routing ceiling
+`policyCeiling` (hard ceiling under automatic exhaust or reset_aware, otherwise
+`quota_limit_percent`), not 100. Every account weighs 1 (unweighted points); plans of different
+sizes only lower the confidence (`mixed_plans`).
+
+**Counted accounts.** Enabled, verified, `refresh_state` not `login_required`, not unlimited, and
+with a measured long window. A reading observed within 10 min is `fresh`; an older one whose
+reset still lies ahead is `aged` and used as a lower bound. Every other account is listed under
+`excluded` with a reason (`paused`, `removing`, `unverified`, `login_required`, `unlimited`,
+`no_reading`, `reset_passed`) and never counts as unused or as full. Emulated windows are not
+provider quota and play no part.
+
+**Burn rate.** Codex and Claude keep change-point history: the rows of the last 24 h plus the
+reading in force at the lookback start (cold database), with the account's newest RAM row merged
+in. Rows are grouped by reset (resets within 10 min are one window); each window adds
+max(0, last − its value at the lookback start), 0 for a window that began inside the lookback.
+Without a reading at the lookback start the covered span runs from the first reading and must be
+at least 2 h. Otherwise, and always for Grok and Kimi, the rate is the window average
+u / hours since the window start, gated like the wrapper's projection (at least max(5 min, 1 %
+of the window) elapsed). Pool demand `D` is the sum of the counted accounts' 24 h rates (nights
+included). The 60-minute rate of the same long windows, divided by the engine's live sessions,
+is the per-agent rate behind the "about N more agents" figure; it is shown only with live
+sessions, a recent rate and uniform plans.
+
+**Simulation.** Event-driven fluid earliest-deadline-first from now to the horizon `H` (the
+latest current long reset among counted accounts, at most 35 days): demand is spent on the
+counted account with the earliest deadline that has capacity (`T − u`) and is not blocked by an
+exhaustion marker. A marker that holds to the account's reset spends its window (capacity 0); a
+shorter one blocks until it ends. At each reset what is left expires (`waste`) and the account
+refills to `T`. Time with no capacity anywhere is `dry`. The band's floor is the smallest demand
+that lets at most 0.5 point expire, its ceiling the largest that never runs dry, both by
+bisection. The closed form of the ceiling (current capacity plus refills before each reset, over
+the time to it) holds only when nothing expires at that rate; the bisection does not rely on it.
+
+**Verdict.** `hot` when the pool runs dry for at least 1 h (immediate), left only once nothing
+runs dry and `D ≤ 0.95 × ceiling`; `room` when the waste is at least max(10 points, 10 % of the
+counted capacity), left below max(5, 5 %); `on_course` otherwise; `unknown` without a counted
+account or a rate. A displayed verdict holds 15 min, except a move to `hot` or `unknown` and a
+move away from `unknown`. The previous verdict lives in the owner's RAM (a restart starts from
+the raw verdict). `confidence` is `low` with `reasons` (`partial_coverage`, `window_average`,
+`mixed_plans`, `aged_with_sessions`); it never changes the verdict. The model assumes
+expiring-first routing; unless the policy is automatic reset_aware, `assumes_expiring_first` is
+true and real losses will be higher.
+
+**Worker.** Runs for every engine switched on fleet-wide that has an account. It watches
+`versions`, `providerAccounts`, `authPayloads` and the four `*UsageSnapshots` tables (not
+`providerAccountSessions`, to avoid lease churn); a change is picked up at most once a minute,
+and otherwise it looks again after 5 min or a minute after the next reset, marker end or dry
+boundary. It publishes the admin WebSocket event `quota.pace.updated {engine, verdict}` only
+when the verdict or a rendered text changes.
+
+`GET /admin/accounts/pace` — admin session, `auth.read_metadata`. Returns
+`{computed_at, engines: {[engine]: EnginePace}}`; engines switched off fleet-wide or without an
+account are omitted. A cold cache (right after boot) computes once. `EnginePace`:
+
+```
+{ engine, computed_at, horizon_until, target_percent, strategy, assumes_expiring_first,
+  verdict: room|on_course|hot|unknown, raw_verdict, verdict_since, confidence: normal|low, reasons[],
+  demand: {per_hour, basis: history_24h|history_partial|window_average|null, recent_per_hour,
+           active_sessions, per_agent_per_hour},
+  band: {floor_per_hour, ceiling_per_hour, add_to_floor, add_to_ceiling, agents_to_floor, agents_to_ceiling} | null,
+  waste: {total, by_account: [{account_id, points, at}]}, dry: [{from, until}],
+  now: {with_room, counted, next_short_reset_at},
+  accounts: [{account_id, label, mark: ahead|behind|on_pace|null, mark_text, cell, long, short,
+              expiring_points, required_per_hour}],
+  excluded: [{account_id, label, reason}],
+  text: {headline, sentence, line, statusline, right_now} }
+long/short (WindowPace): {used_percent, observed_at, freshness: fresh|aged|reset_passed|unavailable,
+  resets_at, starts_at, elapsed, expected, delta, rate_per_hour,
+  rate_basis: history|history_partial|window_average|null, required_per_hour, projected_own, reaches_target_at}
+```
+
+`agents_to_floor` is `ceil((floor − demand) / per_agent)`, 0 once reached;
+`agents_to_ceiling` is `floor((ceiling − demand) / per_agent)`, so a negative value is the
+number of agents to stop to keep the pool from running dry. The hot sentence names a range
+whose upper end is that value (`about 1-2 fewer agents` for -2); both are null without a per-agent rate.
+
+`mark` compares the long window with linear pace `T × elapsed` (±5 points); under expiring-first
+routing a late-reset account behind pace is intended, so the mark is descriptive only.
+`accounts[].expiring_points`, `long.resets_at` and `required_per_hour` answer "what will expire
+at this reset" for other consumers without re-deriving it. `cell` is at most 14 characters
+(`on pace`, `ahead +5`, `behind -12`, `expires 48`); `text.statusline` at most 24
+(`pool room +0.4/h`, `pool on course`, `pool hot -0.8/h`, `pool ?`). All text is English, as in
+the CLI.
+
+Host payloads (cache only; omitted on a cold cache or by older servers):
+
+- `/auth` and `/sync/bootstrap` (`auth`): `quota_pool.pace: {verdict, headline, line, statusline,
+  computed_at}` and `quota_pool.accounts[].pace` (the account's `cell`, or `not counted`).
+- `GET /auth/accounts`: top-level `pace` with the same fields and `accounts[].pace`.
+- `POST /claude/usage/report`: a stored report answers `{status: "ok", pace?: {statusline,
+  computed_at}}`; ignored reports carry no `pace`.
+- `quota_get` (`POST /host/agent-sessions/:id/agent-messaging/quota/get`): top-level
+  `pace: {verdict, sentence, confidence, band: {floor_per_hour, ceiling_per_hour,
+  demand_per_hour} | null, computed_at}` whenever cached, also for a single account. Advisory:
+  `room` means fanning out work is fine, `hot` means defer optional fan-out. It never says pause;
+  `recommendation` keeps that meaning.
+
 ## Automatic receiver protocol (0.8.10)
 
 `POST /host/agent-sessions/{id}/receiver/register`,
@@ -2851,6 +2973,200 @@ Admin mutations require `auth.manage`; listing requires `auth.metadata.read`. Al
 Before a launch reservation, a host's saved account ID is a discovery hint: a recognized login for another provider identity enrolls or refreshes that identity instead of overwriting the saved account. Active session IDs and explicit admin replacement targets remain strict. Opaque Claude refreshes without a different recognized identity retain the saved account.
 
 Selection runs once per native CLI launch. It prefers verified enabled accounts with lower short/weekly utilization below the configured quota threshold; readings within five percentage points share assignments by active session count, then least recent selection. Unknown/reset accounts get bounded trials to obtain usage. Stale utilization stays conservative until its reset; reset windows become unknown rather than fabricated zero usage. Active sessions retain their account, including overlapping launches sharing native files. If all known quotas are exhausted, existing hard-fail/warn and VIP behavior still governs the selected account. There is no cross-engine fallback or manual host pinning.
+
+### Console provider sign-in
+
+Accounts → "Sign in here" (the first method tab of the shared auth panel)
+signs a provider account in without a host: the server runs the vendor's own
+CLI login in the `auth-login` sidecar (`runner/login_app.py`,
+[auth-runner.md](auth-runner.md#auth-login-sidecar)), the operator finishes it
+in their browser, and the resulting credential is stored through the pooled
+canonical store exactly like an admin upload: live runner verification,
+identity matching, quarantine and generation/CAS all apply. Nothing is
+re-implemented under the vendors' OAuth client IDs.
+
+Engines: **Claude** (`claude auth login --claudeai [--email]`, the operator
+pastes the code the sign-in page shows) and **Codex** (`codex login
+--device-auth`, the operator enters a one-time code). **Grok** and **Kimi**
+report `available: false`, `reason: "not_available_yet"` until an attended
+console login has been observed (AGENTS.md, Engine parity); Upload and the
+one-time command remain their paths.
+
+Routes (admin session; every response carries `Cache-Control: no-store`):
+
+| Route | Capability | Body | Answer |
+|---|---|---|---|
+| `GET /admin/accounts/logins` | `auth.read_metadata` | — | `LoginOverview` |
+| `POST /admin/accounts/logins` | `auth.login` | `{mode: "renew", account_id, login_hint?}` or `{mode: "add", engine, label?, login_hint?}` | HTTP 201 `LoginAttempt` |
+| `GET /admin/accounts/logins/:id` | `auth.login` | — | `LoginAttempt` (starter only) |
+| `POST /admin/accounts/logins/:id/code` | `auth.login` | `{code}` | `LoginAttempt` (starter only) |
+| `POST /admin/accounts/logins/:id/retry` | `auth.login` | — | `LoginAttempt` (starter only) |
+| `DELETE /admin/accounts/logins/:id` | `auth.login` | — | `LoginAttempt` (any holder) |
+
+`auth.login` is held by `owner`, `admin` and `fleet_operator` and is on the
+always-enforced list (`api/src/security/authorization-mode.ts`), so
+`compatible` authorization does not relax it.
+
+`LoginOverview`:
+
+```json
+{
+  "service": { "configured": true, "reachable": true },
+  "engines": {
+    "codex":  { "available": true,  "reason": null, "cli_version": "0.171.0" },
+    "claude": { "available": true,  "reason": null, "cli_version": "2.1.330" },
+    "grok":   { "available": false, "reason": "not_available_yet", "cli_version": "1.0.92" },
+    "kimi":   { "available": false, "reason": "not_available_yet", "cli_version": "2.7.2" }
+  },
+  "limits": { "max_open_attempts": 4 },
+  "attempts": [
+    { "attempt_id": "…", "mode": "renew", "engine": "claude", "account_id": 3,
+      "state": "awaiting_user", "created_at": "…", "updated_at": "…",
+      "mine": true, "failure_code": null }
+  ]
+}
+```
+
+`reason` is one of `not_available_yet` (Grok, Kimi), `service_unavailable`
+(no `AUTH_LOGIN_URL`/`AUTH_LOGIN_SHARED_SECRET`, or the sidecar does not
+answer), `cli_missing` (the sidecar image lacks the CLI) or `engine_disabled`
+(the engine master switch is off), or `null` when available. The list carries
+no sign-in URL or code; `mine` marks the caller's own attempts.
+
+`LoginAttempt`:
+
+```json
+{
+  "attempt_id": "3f9a0c1d2e4b-6c1f…",
+  "mode": "renew",
+  "engine": "claude",
+  "account_id": 3,
+  "account_label": "ops@example.com",
+  "state": "awaiting_user",
+  "created_at": "2026-11-28T20:00:00.000Z",
+  "updated_at": "2026-11-28T20:00:01.000Z",
+  "deadline_at": "2026-11-28T20:15:00Z",
+  "retry_until": null,
+  "sign_in": {
+    "url": "https://claude.ai/oauth/authorize?z-…",
+    "user_code": null,
+    "needs_code": true,
+    "code_expires_at": null,
+    "login_hint": "ops@example.com"
+  },
+  "input_error": null,
+  "failure": null,
+  "result": null,
+  "transcript": ["Opening browser to sign in…", "If the browser didn't open, visit:", "https://claude.ai/oauth/authorize?z-…", "Paste code here if prompted >"]
+}
+```
+
+- `state`: `starting` → `awaiting_user` → `verifying` → `stored`, or one of
+  `failed`, `expired`, `cancelled`, `interrupted`. `verifying` covers the
+  provider exchange after a pasted code, the collect and the store with its
+  live runner probe. Success is `stored` only: the store answered
+  `status: "updated"`, `candidate_result: "accepted"` and
+  `verification_state: "verified"`; code acceptance alone is not success.
+- `sign_in` is present only in `awaiting_user`. Claude: `needs_code: true`,
+  `user_code: null`, `url` on `https://claude.ai/oauth/authorize` (or
+  `https://platform.claude.com/oauth/authorize`), `login_hint` the address
+  passed as `--email` (the `login_hint` body field, else a renewed account's
+  label when it is an email address). Codex: `needs_code: false`, `url`
+  `https://auth.openai.com/codex/device`, `user_code` like `ABCD-EF123`,
+  `code_expires_at` from the CLI's "expires in 15 minutes". The sidecar only
+  emits URLs on the engine's allowlist; anything else fails the attempt.
+- `deadline_at`: the operator has 15 minutes from the start; then `expired`.
+- `input_error: {code: "code_rejected", message}`: the Claude CLI refused the
+  shape of a pasted line (for example a code without its `#…` part) and keeps
+  waiting, so the operator pastes again in place. A code the provider refuses
+  ends the CLI instead: `failed` with `code_rejected` (not retryable; start a
+  new attempt for a new link).
+- `failure: {code, message, retryable, signed_in_as?}`. `signed_in_as` is the
+  address the provider reported for the signed-in account, when known.
+  `retryable: true` means `POST …/retry` re-runs the store from the credential
+  the sidecar still holds (until `retry_until`, 15 minutes after the CLI
+  finished), with no second browser sign-in; after that the attempt becomes
+  `expired`.
+
+| `failure.code` | retryable | Meaning |
+|---|---|---|
+| `login_service_unreachable` | when the credential is held | sidecar stopped answering (three failed polls) or did not hand over the credential |
+| `prompt_unrecognized` | no | the CLI printed output the adapter could not vouch for, ended without a prompt, or exited without a usable credential file; `transcript` shows the sanitized output |
+| `provider_error` | no | the CLI ended with a provider message, e.g. Codex "device code login is not enabled" for the account or workspace (Upload stays available) |
+| `code_rejected` | no | the provider refused the pasted Claude code |
+| `account_identity_mismatch` | no | renew: the login belongs to another provider account; nothing changed |
+| `account_identity_unavailable` | yes | the provider identity could not be proven right now |
+| `runner_unreachable` | yes | the auth runner could not verify the credential right now |
+| `verification_failed` | no (yes for `canonical_timestamp_exhausted`) | the live probe rejected the credential, the runner read back an unusable refresh (`runner_updated_auth_invalid`: never resubmitted), or the store kept it pending |
+| `engine_disabled` | no | the engine master switch went off during the attempt |
+| `superseded` | no (yes for a generation race) | the account already holds a newer credential, or was removed |
+| `interrupted` | no | the API or the sidecar restarted; nothing changed |
+
+- `result` (only in `stored`): `{account_id, account_label, account_created,
+  canonical_generation, verification_state: "verified"}`. `mode: "add"` with
+  a provider identity the pool already has refreshes that account and answers
+  `account_created: false` ("existing account refreshed"); `label` is applied
+  only to a newly created account. Kimi has no provider identity, so a Kimi
+  renewal could not detect a wrong account (relevant once Kimi is enabled).
+- `transcript`: at most 60 sanitized lines of the CLI's output. Only the
+  allowlisted URL and the one-time code survive verbatim; other links become
+  `[link removed]` and token-like runs (24+ opaque characters) `[redacted]`.
+
+Start errors (no attempt is created): 404 `not_found` (renew: unknown
+account), 409 `engine_disabled`, 422 `login_engine_unavailable` (`extra:
+{engine, reason}`), 422 `validation_failed` (`login_hint` must be an email
+address and is Claude-only), 503 `login_service_unreachable`, 409
+`login_in_progress` with `{attempt_id, mine}` (one open attempt per account
+for renew, one open `add` per engine), 409 `login_capacity` (four open
+attempts in total). An attempt is open while not final, and while a
+retryable failure still holds its credential.
+
+Per-attempt errors: 403 `login_not_creator` (`GET`, `code`, `retry` are for
+the admin who started it), 404 `login_not_found`, 409 `login_not_awaiting_code`
+(`state`), 409 `login_not_retryable` (`state`), 409 `interrupted` for an id
+from an earlier API process, 422 `validation_failed` for a code longer than
+4096 characters, empty, or containing control characters. `DELETE` is
+idempotent: a final attempt answers its final view, any open one is
+cancelled (the sidecar kills the CLI's process group and wipes its home).
+
+Restarts: attempts live in API memory only (no table). Attempt ids start with
+a per-process boot nonce; after an API restart `GET` or `DELETE` of an earlier
+id answers HTTP 200 with `state: "interrupted"` and `failure.code:
+"interrupted"` and every other field empty. The first overview after a
+restart asks the sidecar for its open attempts and cancels those this process
+does not know. A sidecar restart wipes every attempt home at startup; the API
+turns the lost attempt into `interrupted`. Finished attempts stay readable for
+30 minutes.
+
+Live updates: every change the console shows (state, sign-in link, user code,
+refused-code hint under `input_error`, failure, expiries) publishes
+`accounts.login.updated` with exactly `{attempt_id, account_id, state}` (never
+a URL or code), also when the state stays the same; CLI output alone (the
+transcript) does not. The console invalidates `["accounts", "logins"]` and
+re-reads `GET …/:id`, and does not poll. A stored login also publishes
+`accounts.updated` and `auth.canonical` as any store does. Closing the dialog
+does not stop the attempt (the API drives it in the background).
+
+Audit (`logs`, details `{attempt_id, mode, engine, account_id, actor, actor_id}`):
+`provider_account.login_started`, `provider_account.login_stored`
+(`account_created`, `canonical_generation`), `provider_account.login_failed`
+(`code`, `retryable`), `provider_account.login_cancelled`,
+`provider_account.login_expired`. The canonical store logs
+`account.credentials.web_login` (renew) or `account.enrolled.web_login` (add)
+with `source_kind: "web_login"`.
+
+Lineage: `web_login` is an explicit new login. For Claude and Codex a
+candidate whose refresh token differs from the head's passes the live gate
+even when the head carries a later `last_refresh` (a just-completed renewal or
+a future-stamped head) and is then restamped strictly after it, as Grok and
+Kimi already do for every login. Admin uploads keep the old rule (an older
+stamp returns the existing head). A host still replaying the old pair after
+a console renewal gets `historical_replay` and adopts the new head.
+
+Configuration: `AUTH_LOGIN_URL` (compose default `http://auth-login:8080`)
+and `AUTH_LOGIN_SHARED_SECRET` (one `.env` key mapped into both containers;
+`bin/install.sh` and `scripts/deploy.sh` generate it when empty). Either one
+unset means the service reports unavailable; the API still boots.
 
 ### Claude multiple accounts and live switching
 
@@ -3059,6 +3375,8 @@ account lease.
 - `quota_pool` contains `{recommendation, policy{mode,strategy}, bound_account_id, headroom, launch_account_id,
   live_switch, accounts[]}`. Each account is `{id, label, state, verified, short_used_percent, short_resets_at,
   weekly_used_percent, weekly_resets_at, fetched_at, score, emulation_blocked, exhausted_until}`.
+- From cxx 0.9.219 servers add `quota_pool.pace` and `accounts[].pace` (see [Quota pace](#quota-pace));
+  `GET /auth/accounts` adds `pace` and `accounts[].pace` the same way.
 - `headroom` and `launch_account_id` mean the same as in `quota_advice.<engine>.pool` above.
 - A bootstrap that carries a live `session_id` also gains `binding_generation` and `account_switch` in its auth
   block, exactly as `/auth` does. The wrapper's binding observer treats them the same way: a fenced update,
@@ -3074,6 +3392,119 @@ Admin: `GET /admin/accounts/policy/:engine` and `POST /admin/accounts/policy/:en
 re-evaluates immediately); `GET /admin/accounts/scopes` (`?engine=claude`) lists running scopes with host, bound account, generation,
 pending switch and `pause` (`{pausable, blocked_by: [{session_id, reason: timed_lease|no_hooks|detached}], round: {id, deadline, ready_at, sessions: [{session_id, state, reported_at}]}|null, last: {round, outcome, at, asked, paused, blocker, detail}|null, retry_at}`; `null` without the owner runtime); `POST /admin/accounts/scopes/switch` `{engine, host_id, scope_id, account_id|"auto"}`
 requests a switch with reason `admin`.
+
+### Account drain
+
+An operator can load one account up to a weekly target and then hand its sessions back to the pool: a
+drain. It is an override on top of the distribution policy, not a strategy, and needs no wrapper change.
+
+- `POST /admin/accounts/:id/drain` `{target_percent?, pull?}` starts a drain, or changes target and pull of
+  the running one (audit `provider_account.drain_started` / `provider_account.drain_updated`). Answer
+  `{account_id, drain}`. `target_percent` is the weekly used percent at which the account stops being
+  preferred, a whole number from 50 to the engine's maximum: the hand-over ceiling (`policyCeiling`), for
+  Codex also at most `quota_limit_percent` (Codex refuses launches there). Default `min(95, max)`; outside
+  the bounds 422 `validation_failed` with `min` and `max`. `pull: true` (Claude only, 422 elsewhere) also
+  moves running scopes of other accounts onto it. 409 `account_drain_unsupported_engine` (Grok: unscored
+  in selection), `account_drain_unavailable` (paused, unverified, unlimited or removed),
+  `account_drain_no_reading` (no current weekly reading with a proven reset), `account_drain_at_target`.
+- `DELETE /admin/accounts/:id/drain` stops it (`ended`, reason `stopped`; idempotent, `drain: null`
+  without one). Its scopes stay until the policy moves them.
+- Both use `auth.manage`; both re-evaluate the pool at once and publish `accounts.updated`.
+- Stored in `versions` as `account_drain_<account id>` (JSON `{account_id, engine, target_percent, pull,
+  started_at, started_by, long_resets_at, until, state, ended_at, ended_reason}`); no table, the audit log is
+  the history. `until` is the weekly reset at the start. At most one per account; several per engine.
+
+**Rules** (services/account-policy.ts), applied before the mode check, so they hold under `manual`:
+an account is *open* while its drain is `active`, its weekly reading is below the target and its score is
+below the hand-over ceiling.
+1. Launch: an open drained account takes every new launch (several: earliest weekly reset, then ID).
+2. Hold: a scope on an open drained account stays; strategy moves do not take it away.
+3. Return: once the weekly reading reaches the target (or the drain is `returning`), the scope gets a
+   pending switch with reason `drain` to the policy's pick among the other accounts, at once and without
+   the dwell, in every strategy and in `manual`. With no headroom elsewhere it stays.
+4. Pull (`pull: true`): a scope on another account moves onto the open drained account when that has
+   5 points of room below target and ceiling, the scope's dwell has passed, and the scope was not moved by
+   an admin, host or agent since the drain began (`provider_account_sessions.bound_reason`).
+   A reached drain is no target of launches or moves while another account remains.
+
+`drain` requests are re-derived on every pass like `policy` ones and are never withdrawn for age. With
+`pause: on` the return of a reached drain is urgent (a pause round at once, as at the ceiling); with
+`pause: off` it waits for a natural gap between turns, so the account can pass the target until then,
+bounded by the ceiling and the provider. Codex and Kimi drains steer launches only: running sessions keep
+their account until they exit. For a drained Codex account `quota_week_partition` is reported as `0` (off)
+in the host's quota controls, since the daily share would stop the drain.
+
+**Ends**, latched by every policy pass (also for Codex and Kimi): `target_reached` (weekly reading at the
+target) and `provider_limit` (a refusal marker whose window is not `short`) set `returning`;
+`window_reset` (a weekly reset later than at the start, or `until` passed), `account_unusable` and
+`stopped` set `ended` with no forced move. Audit `provider_account.drain_ended` (`reason`, `state`). An
+ended drain is removed after 24 h.
+
+**Payloads.** `GET /admin/accounts` rows carry `drain` (`null` or the stored fields without `engine`, plus
+`phase` `open|waiting|returning|ended`, `weekly_percent` and `waiting_until`, when a waiting drain opens
+again) and `drain_max_percent` (`null` for Grok). Pool accounts in `quota_pool` and `GET /auth/accounts`
+carry the same `drain`. The policy (`GET /admin/accounts/policy/:engine`, `GET /auth/accounts`) carries a
+read-only `drains` list (`{account_id, target_percent, pull, state, started_at}` of active and returning
+drains); `POST /admin/accounts/policy/:engine` ignores it. `recommendation` for a session on an open
+drained account is `continue` with "being drained to N % weekly usage on purpose; keep working".
+
+### Quota stops
+
+A quota stop is the record of a native session whose turn failed at a provider usage limit
+(`agent_quota_stops`, services/quota-stops.ts, owner runtime). It is written from the watchdog activity
+report (`POST /host/agent-sessions/:id/watchdog/activity`) when `failure: "capacity"` comes with proof:
+`proof: "quota_limit"` when the provider's refusal set the exhaustion marker (`quota_limit: true`, Claude
+today), `proof: "reading"` for a fresh 100 % reading of a provider window. Never for `peer_delivery`
+sessions: their delivery owns the recovery. One live stop per address and native session (`open_key`); a
+repeated report refreshes the open stop. A recovery that already runs for the session (a watchdog, a
+pending persistent delivery) is linked and the stop starts as `recovering`, never armed twice. Detection
+gap: Codex, Grok and Kimi report no `quota_limit`, so their stops appear only with a fresh full reading
+(Codex) or not at all (Grok, Kimi); see the engine deltas in interface-cdx.md and interface-clx.md.
+
+States: `open` → `recovering` → `resumed` | `dismissed` | `superseded` | `expired`. The watchdog tick
+reconciles live stops: a completed recovery is `resumed`, a continuation a later turn overtook is
+`superseded`, an expired one `expired`, any other end puts the stop back to `open` with the reason in
+`last_error`. An open stop becomes `superseded` when another native session runs at the address or a turn
+began after the stop, `resumed` when a later launch registered with the same native session (a resume by
+hand), `expired` after 7 days or when the address is archived. WS `quota.stops.changed {quota_stop_id}`.
+
+- `GET /admin/quota-stops[?all=1]` lists live stops and those closed in the last 24 hours (`all=1`: every
+  one on record, newest 200). Answer `{stops, open_count, recovering_count, server_time}`; each stop is
+  `{id, state, version, engine, host: {id, fqdn}, agent: {address, launch_name}, session_id,
+  native_session_id, username, cwd, account: {id, label}|null, window, reset_at, proof, stopped_at,
+  watchdog_id, schedule_id, resume_mode, resolved_at, resolved_by, last_error, resume}`. `resume` (open
+  stops only) is `{mode, reason, command}`: `mode` `continue`, `resume` or `manual`, `reason` why it is
+  manual (`target_unavailable`, `native_session_changed`, `live_session_engine`, `receiver_unavailable`,
+  `host_not_persistent`), `command` the line to run on the host (`clx|cdx|cgx|ckx resume <native id>`).
+- `POST /admin/quota-stops/:id/resume` `{expected_version, client_request_id}` resumes an open stop once;
+  the same `client_request_id` answers again without a second effect. Answer `{stop, switch_requested}`.
+  `continue` (a live Claude session with its receiver attached): one continuation through the
+  non-terminating quota-switch watchdog, its text prefixed "An operator asked to resume this session.";
+  it waits like the automatic one (`quotaRecoveryGate`: at once after a committed switch, else the
+  earliest reset + 60 s). Under the `manual` account policy the resume also requests the switch of the
+  session's provider scope (`target: auto`, reason `admin`) when exactly one scope of that host, engine and
+  account exists; otherwise the continuation waits for the reset. `resume` (an ended session on a host
+  whose resident daemon serves the user): a persistent `once` schedule (600 s progress timeout, 3 recovery
+  attempts) resumes the exact native transcript; a missing transcript blocks it
+  (`schedule_transcript_missing`), never a fresh session. Its run carries `quotaRecovery.stop_id` and waits
+  for room or the reset. 409 `quota_stop_version_conflict` (with `version`), `quota_stop_not_open` (with
+  `state`), `quota_stop_manual_resume` (with `reason`, `command`: no remote resume, this server never starts
+  processes on a normal host), `reboot_recovery_active`, and the watchdog errors of
+  `POST /admin/watchdogs` (e.g. `watchdog_already_active`, `adapter_upgrade_required`); 404
+  `quota_stop_not_found`. Audit `quota_stop.resumed`.
+- `POST /admin/quota-stops/:id/dismiss` `{expected_version?}` ("Mark handled") closes a live stop as
+  `dismissed` and ends a recovery the operator started for it (watchdog `disabled` /
+  `quota_stop_dismissed`; the resume schedule is disabled, a delivery already handed over is never
+  revoked). Idempotent for a dismissed stop; 409 `quota_stop_closed` for another closed state,
+  `quota_stop_version_conflict`. Answer `{stop}`. Audit `quota_stop.dismissed`.
+
+**Operator override.** The resume is the explicit intent the quota policy's auto-resume switches
+(`short_auto_resume`, `long_auto_resume`) wait for. It rides on `agent_watchdogs.quota_stop_id` and
+`agent_schedule_runs.quota_recovery.stop_id` and passes only those switches, at every check
+(`quotaRecoveryAllowed`, `quotaResumeGate`, `quotaRecoveryGate`, the watchdog policy and tick, delivery
+claim and acceptance). Still fenced: the native session identity, the attempt budget, unlimited and
+disabled accounts, deadlines, user stop and reboot handoffs. A continuation's fence (`quotaContinueFence`)
+counts from the stop's `stopped_at`, not from the resume: a turn after the stop supersedes it.
 
 ### Provider usage-limit refusals and continuing on another account (cxx 0.9.213)
 
@@ -3730,7 +4161,7 @@ Retries of an identical finish/update receipt are idempotent. Continuations are 
 
 | Surface | Routes |
 | --- | --- |
-| Admin (messaging read/manage capabilities) | `GET /admin/watchdogs`, `GET /admin/watchdogs/:id`, `POST /admin/watchdogs`, `POST /admin/watchdogs/:id/disable` |
+| Admin (messaging read/manage capabilities) | `GET /admin/watchdogs`, `GET /admin/watchdogs/:id`, `POST /admin/watchdogs`, `POST /admin/watchdogs/:id/disable`, `GET /admin/quota-stops`, `POST /admin/quota-stops/:id/resume`, `POST /admin/quota-stops/:id/dismiss` |
 | Signed host operator CLI | `POST /host/watchdogs/get`, `POST /host/watchdogs/enable`, `POST /host/watchdogs/disable` |
 | Current bridge only | `POST /host/agent-sessions/:id/agent-messaging/watchdog/get`, `POST /host/agent-sessions/:id/agent-messaging/watchdog/enable`, `POST /host/agent-sessions/:id/agent-messaging/watchdog/disable`, `POST /host/agent-sessions/:id/agent-messaging/watchdog/finish` |
 | Wrapper transport | `GET /host/agent-sessions/:id/watchdog/stream`, `POST /host/agent-sessions/:id/watchdog/activity` |
@@ -4898,7 +5329,7 @@ Responses include canonical IDs, versions and an authenticated `report_url`; cla
 - `GET /admin/quota-policy/:engine` and `PUT /admin/quota-policy/:engine` read/write engine defaults.
 - `GET /admin/accounts/:id/quota-policy` and `PUT /admin/accounts/:id/quota-policy` read/write a complete account override. PUT accepts `{policy: {...}}`; `policy: null` restores inheritance. GET returns `defaults`, nullable `override` and `effective`.
 - Policy fields: `unlimited` boolean; `short_warn_percent` and `long_warn_percent` (integer 1–100 or null to disable warnings); `short_auto_resume` and `long_auto_resume` booleans. Defaults: false, 85, 85, true, false respectively. PayG is an explicit account setting, not provider detection. Unlimited bypasses warnings, quota startup blocks and quota-triggered resume; provider billing remains separately configured.
-- `POST /host/agent-sessions/:id/agent-messaging/quota/get` accepts `{}` and the session bridge token. The `cxx-agent` MCP tool `quota_get` uses this route without an account parameter. Account identity comes from `provider_session_id` supplied at lifecycle registration, validated against the authenticated host/engine's live provider lease. Older unbound sessions report `account_binding_unknown`.
+- `POST /host/agent-sessions/:id/agent-messaging/quota/get` accepts `{}` and the session bridge token. The answer adds an advisory top-level `pace` when the engine's pace is cached ([Quota pace](#quota-pace)). The `cxx-agent` MCP tool `quota_get` uses this route without an account parameter. Account identity comes from `provider_session_id` supplied at lifecycle registration, validated against the authenticated host/engine's live provider lease. Older unbound sessions report `account_binding_unknown`.
 - Readings include account, engine, policy, status, short/long windows with percentage, actual duration, source, observation timestamp and reset. Missing is not zero; readings older than ten minutes or past reset are stale. Codex/Grok refreshes retain existing throttles; Claude reads only native statusline reports. Grok can report weekly or monthly usage; short-window emulation is opt-in and requires weekly evidence.
 - Fresh threshold crossings notify active sessions of the same account once per session/window/reset/severity. QUOTA/1 notices are informational, bound to the current lifecycle, and never wake an offline session.
 - A native capacity failure plus a fresh exhausted quota window arms reset recovery when enabled. Overload alone and usage without a failed turn cannot arm it. A known long blocker takes precedence. Unknown scope is left for the operator.
@@ -5088,6 +5519,16 @@ selection for recovery, not a live observation after native `/model` switches.
 - `POST /admin/agent-supervisor/state` — set `{enabled:boolean}`. Requires `agent_messaging.manage`; disabling stops supervisor-owned future recovery.
 - `POST /admin/agent-supervisor/pause` — pause `{target,version}` with an optimistic work-state version. Requires `agent_messaging.manage`.
 - `POST /host/agent-sessions/{id}/agent-messaging/work-state` — current bridge only: `{}` reads state; `{state,task_key?,message_id?,reason?,waiting_for?,coordinator?,version?}` reports current work (`task_key` or `message_id` required; the key derives as `message:<id>` when omitted). See [the supervisor contract](agent-supervisor.md).
+
+Status reminders are bus notices from the server address (`kind: presence_notice`,
+`delivery_class: coordination`, `coalesce_key: "supervisor-reminder"`). An agent
+receives at most one per ten-minute interval, naming every reason due in that scan
+(its own task without progress, an agent waiting for its handoff, accepted work
+whose sender still waits). A work-state report by that agent cancels reminders its
+receiver has not claimed yet (`last_error_code: supervisor_reminder_answered`) and
+counts as progress even with an unchanged body while a reminder is outstanding.
+A handoff reminder is not due while the awaited agent showed progress in the
+interval; a worker that keeps reporting progress is deliberately not nudged.
 
 Native idle retires automatic native/turn observation only when no accepted or
 uncertain work, open question or workflow obligation remains. It is not an explicit

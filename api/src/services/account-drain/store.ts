@@ -1,0 +1,176 @@
+import { eq, inArray } from 'drizzle-orm';
+import type { Database } from '../../db/client.js';
+import { logs, providerAccounts, versions } from '../../db/schema.js';
+import { mutateOwnerState, ownerRuntimeFor } from '../../control-plane/state/runtime.js';
+import { persistAuditLog } from '../audit-log.js';
+import type { Engine } from '../../util/engine.js';
+import { nowIso } from '../../util/timestamp.js';
+
+/**
+ * An account drain: the operator asks the pool to load one account up to a
+ * weekly target and then hand its sessions back. At most one per account,
+ * stored in `versions` as `account_drain_<id>` like the exhaustion marker
+ * (`account_quota_exhausted_<id>`); history is the audit log. The rules live
+ * in services/account-policy.ts, the lifecycle in services/account-drain.ts.
+ */
+export const ACCOUNT_DRAIN_PREFIX = 'account_drain_';
+export const accountDrainKey = (accountId: number) => `${ACCOUNT_DRAIN_PREFIX}${accountId}`;
+
+/** An ended drain stays on record this long so the console can show the result. */
+export const DRAIN_ENDED_KEEP_MS = 24 * 3_600_000;
+
+export type DrainState = 'active' | 'returning' | 'ended';
+export type DrainEndReason = 'target_reached' | 'provider_limit' | 'window_reset' | 'account_unusable' | 'stopped';
+
+export interface StoredDrain {
+  account_id: number;
+  engine: Engine;
+  /** Stop preferring the account once its weekly window reaches this used percent. */
+  target_percent: number;
+  /** Move running scopes of other accounts onto this one (live-switch engines only). */
+  pull: boolean;
+  started_at: string;
+  started_by: string | null;
+  /** The weekly reset on record at the start: a later one is a new window. */
+  long_resets_at: string;
+  /** The drain ends (`window_reset`) at the latest here. */
+  until: string;
+  state: DrainState;
+  /** When the drain stopped preferring the account (returning) or ended. */
+  ended_at: string | null;
+  ended_reason: DrainEndReason | null;
+}
+
+const REASONS: readonly DrainEndReason[] = ['target_reached', 'provider_limit', 'window_reset', 'account_unusable', 'stopped'];
+const ENGINES: readonly Engine[] = ['codex', 'claude', 'grok', 'kimi'];
+const iso = (value: unknown) => (typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null);
+
+/** The stored drain, or null for none or an unreadable value. */
+export function parseDrain(raw: string | null | undefined, accountId: number): StoredDrain | null {
+  if (!raw) return null;
+  let value: Record<string, unknown>;
+  try {
+    value = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== 'object') return null;
+  const target = value.target_percent;
+  const started = iso(value.started_at), reset = iso(value.long_resets_at), until = iso(value.until);
+  const engine = ENGINES.find((e) => e === value.engine);
+  const state = value.state === 'active' || value.state === 'returning' || value.state === 'ended' ? value.state : null;
+  if (typeof target !== 'number' || !Number.isFinite(target) || !started || !reset || !until || !engine || !state) return null;
+  return {
+    account_id: accountId,
+    engine,
+    target_percent: target,
+    pull: value.pull === true,
+    started_at: started,
+    started_by: typeof value.started_by === 'string' ? value.started_by : null,
+    long_resets_at: reset,
+    until,
+    state,
+    ended_at: iso(value.ended_at),
+    ended_reason: REASONS.find((r) => r === value.ended_reason) ?? null,
+  };
+}
+
+/** Anything that answers a `versions` key and lists accounts: the owner snapshot. */
+interface DrainSource {
+  setting(key: string): string | null | undefined;
+  accounts: { by(field: 'engine', value: string): Iterable<{ id: number; mergedIntoAccountId?: number | null }> };
+}
+
+/** Every stored drain of an engine's accounts, from owner state (any state, ended included). */
+export function ownedDrains(state: DrainSource, engine: Engine): StoredDrain[] {
+  const out: StoredDrain[] = [];
+  for (const account of state.accounts.by('engine', engine)) {
+    if (account.mergedIntoAccountId) continue;
+    const drain = parseDrain(state.setting(accountDrainKey(account.id)), account.id);
+    if (drain) out.push(drain);
+  }
+  return out.sort((a, b) => a.account_id - b.account_id);
+}
+
+export async function readStoredDrains(db: Pick<Database, 'select'>, engine: Engine): Promise<StoredDrain[]> {
+  const owner = ownerRuntimeFor(db);
+  if (owner) {
+    owner.assertOwner();
+    return ownedDrains(owner.state.snapshot(), engine);
+  }
+  const accounts = await db
+    .select({ id: providerAccounts.id, merged: providerAccounts.mergedIntoAccountId })
+    .from(providerAccounts)
+    .where(eq(providerAccounts.engine, engine));
+  const ids = accounts.filter((a) => !a.merged).map((a) => a.id);
+  if (!ids.length) return [];
+  const rows = await db.select().from(versions).where(inArray(versions.name, ids.map(accountDrainKey)));
+  return rows
+    .map((row) => parseDrain(row.version, Number(row.name.slice(ACCOUNT_DRAIN_PREFIX.length))))
+    .filter((d): d is StoredDrain => !!d)
+    .sort((a, b) => a.account_id - b.account_id);
+}
+
+export async function readStoredDrain(db: Pick<Database, 'select'>, accountId: number): Promise<StoredDrain | null> {
+  const owner = ownerRuntimeFor(db);
+  if (owner) {
+    owner.assertOwner();
+    return parseDrain(owner.state.snapshot().setting(accountDrainKey(accountId)), accountId);
+  }
+  const [row] = await db.select().from(versions).where(eq(versions.name, accountDrainKey(accountId)));
+  return parseDrain(row?.version, accountId);
+}
+
+/** Whether any drain key is on record: the policy worker's wake condition. */
+export function anyOwnedDrain(settings: { all(): Iterable<{ name: string }> }): boolean {
+  for (const row of settings.all()) if (row.name.startsWith(ACCOUNT_DRAIN_PREFIX)) return true;
+  return false;
+}
+
+const same = (raw: string | null | undefined, accountId: number, expected: StoredDrain | null) =>
+  JSON.stringify(parseDrain(raw, accountId)) === JSON.stringify(expected);
+
+/**
+ * Writes (or with null removes) one drain and its audit row together. The
+ * caller has decided the transition; `expected` is the drain it was decided
+ * on, so a concurrent change makes this a no-op (false).
+ */
+export async function writeDrain(
+  db: Database,
+  accountId: number,
+  expected: StoredDrain | null,
+  next: StoredDrain | null,
+  audit: Omit<typeof logs.$inferInsert, 'createdAt'> | null,
+): Promise<boolean> {
+  const key = accountDrainKey(accountId);
+  const now = nowIso();
+  const value = next ? JSON.stringify(next) : null;
+  const owner = ownerRuntimeFor(db);
+  if (owner) {
+    owner.assertOwner();
+    return (await mutateOwnerState(owner, {
+      kind: 'provider.account.drain',
+      payload: { accountId, state: next?.state ?? null },
+      prepare({ snapshot, draft, write }) {
+        if (!same(snapshot.setting(key), accountId, expected)) return () => false;
+        if (value === null) draft.remove('versions', key);
+        else draft.upsert('versions', { name: key, version: value, updatedAt: now });
+        write(async (tx) => {
+          if (value === null) await tx.delete(versions).where(eq(versions.name, key));
+          else await tx.insert(versions).values({ name: key, version: value, updatedAt: now }).onDuplicateKeyUpdate({ set: { version: value, updatedAt: now } });
+          if (audit) await persistAuditLog(tx, { ...audit, createdAt: now });
+        });
+        return () => true;
+      },
+    })) as boolean;
+  }
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(versions).where(eq(versions.name, key)).for('update');
+    if (!same(row?.version, accountId, expected)) return false;
+    if (value === null) await tx.delete(versions).where(eq(versions.name, key));
+    else if (row) await tx.update(versions).set({ version: value, updatedAt: now }).where(eq(versions.name, key));
+    else await tx.insert(versions).values({ name: key, version: value, updatedAt: now });
+    if (audit) await persistAuditLog(tx, { ...audit, createdAt: now });
+    return true;
+  });
+}

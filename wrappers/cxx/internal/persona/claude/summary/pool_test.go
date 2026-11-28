@@ -185,3 +185,27 @@ func TestSingleAccountCardIsUnchanged(t *testing.T) {
 		t.Fatalf("single account card changed: %+v", got)
 	}
 }
+
+func TestPoolPaceShowsOnTheCardAndOlderServersStayUnchanged(t *testing.T) {
+	withClaudeVersion(t, "2.1.206")
+	render := func(auth *orchestrator.AuthRetrieveResponse) (ui.ScreenInput, string) {
+		got := Build(context.Background(), Inputs{WrapperVersion: "1.0.0", Auth: auth})
+		var minimal bytes.Buffer
+		ui.PrintMinimalScreen(&minimal, got)
+		return got, minimal.String()
+	}
+	oldGot, oldMin := render(bootstrapPoolAuth(t, true, "null"))
+	if !oldGot.QuotaPace.Empty() || strings.Contains(strings.ToLower(oldMin), "pace") {
+		t.Fatalf("older server shows pace:\n%s", oldMin)
+	}
+	paced := bootstrapPoolAuth(t, true, "null")
+	paced.QuotaPool.Pace = &poolview.Pace{Verdict: "room", Headline: "Room to spare", Line: "Room to spare: 52 points expire unused at 0.67/h", Statusline: "pool room +0.4/h", ComputedAt: "2026-11-28T10:00:00Z"}
+	got, minimal := render(paced)
+	if got.QuotaPace.Verdict != "room" || !strings.Contains(minimal, "pace | verdict=room | Room to spare: 52 points expire unused at 0.67/h") {
+		t.Fatalf("minimal card misses pace:\n%s", minimal)
+	}
+	// Only the pace line differs from the older-server card.
+	if strings.Replace(minimal, "pace | verdict=room | Room to spare: 52 points expire unused at 0.67/h\n", "", 1) != oldMin {
+		t.Fatalf("pace changed more than its own line:\n%s\nvs\n%s", minimal, oldMin)
+	}
+}

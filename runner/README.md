@@ -637,3 +637,15 @@ the first 16 hex characters of SHA-256 of compact JSON `{oauthHost,baseUrl}`
 in that order. The runner retains `credentials/kimi-code.json` and writes an
 identical access-only scoped alias; config references that slot and OAuth host.
 Neither file contains a spendable refresh token.
+
+## Login mode (`auth-login` sidecar)
+
+The same image started with the argument `login` runs `login_app.py`
+(`uvicorn login_app:app` on port 8080) instead of the runner: the console's
+provider sign-in, which drives `claude auth login` and `codex login
+--device-auth` in a throwaway home per attempt. Routes, isolation,
+environment (`LOGIN_SHARED_SECRET`, `LOGIN_HOME_PARENT`,
+`LOGIN_MAX_ATTEMPTS`, `LOGIN_USER_DEADLINE_SECONDS`,
+`LOGIN_RETENTION_SECONDS`, `LOGIN_PROMPT_DEADLINE_SECONDS`) and fixtures are
+in `docs/auth-runner.md`, *Auth-login sidecar*. Tests:
+`pytest test_login_adapters.py`.

@@ -10,7 +10,7 @@
  * Pure and import-free at runtime so `node --test` can load it.
  */
 
-export type NeedsYouId = "approvals" | "agents" | "access" | "runner" | "accounts" | "feedback";
+export type NeedsYouId = "approvals" | "agents" | "access" | "runner" | "accounts" | "stops" | "feedback";
 
 /**
  * One signal as the page can read it. `hidden`: this operator may not read
@@ -34,9 +34,13 @@ export interface NeedsYouInput {
   /**
    * Accounts of switched-on engines: needing attention, near quota, and either. Near quota is
    * pool-aware (`nearQuotaCounted`): an engine with several usable accounts counts only when none
-   * of them has headroom.
+   * of them has headroom. `renew`: the id of the one listed account whose login needs renewal, when
+   * it is the only one listed and the operator may sign in from the console; the row then opens its
+   * renewal (`/accounts?login=<id>`).
    */
-  accounts: Source<{ attention: number; nearQuota: number; either: number }>;
+  accounts: Source<{ attention: number; nearQuota: number; either: number; renew?: number | null }>;
+  /** Sessions stopped at a usage limit that wait for a resume or "Mark handled" (open quota stops). Absent: hidden. */
+  stops?: Source<number>;
   /** Open feedback reports nobody has claimed. */
   feedback: Source<number>;
 }
@@ -65,10 +69,10 @@ export interface NeedsYouState {
   calm: boolean;
 }
 
-export const NEEDS_YOU_LIMIT = 6;
+export const NEEDS_YOU_LIMIT = 7;
 
 /** Rows appear in this order: what expires or blocks someone first. */
-const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "access", "runner", "accounts", "feedback"];
+const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "access", "runner", "accounts", "stops", "feedback"];
 
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: "access requests",
@@ -76,8 +80,12 @@ const SOURCE_LABEL: Record<NeedsYouId, string> = {
   access: "temporary access",
   runner: "verification runner",
   accounts: "accounts",
+  stops: "stopped sessions",
   feedback: "feedback",
 };
+
+const HIDDEN: Source<never> = { status: "hidden" };
+const sourceOf = (input: NeedsYouInput, id: NeedsYouId): Source<unknown> => (id === "stops" ? (input.stops ?? HIDDEN) : input[id]);
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
@@ -119,13 +127,20 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
     case "accounts": {
       const source = input.accounts;
       if (source.status !== "ok" || source.value.either <= 0) return null;
-      const { attention, nearQuota, either } = source.value;
+      const { attention, nearQuota, either, renew } = source.value;
       const parts = [attention > 0 && `${attention} ${plural(attention, "needs", "need")} attention`, nearQuota > 0 && `${nearQuota} near quota`].filter(Boolean);
+      const single = either === 1 && typeof renew === "number" && Number.isInteger(renew) && renew > 0;
       return {
-        id, count: either, tone: attention > 0 ? "danger" : "warning", href: "/accounts",
+        id, count: either, tone: attention > 0 ? "danger" : "warning", href: single ? `/accounts?login=${renew}` : "/accounts",
         text: `${either} ${plural(either, "account needs", "accounts need")} attention or ${plural(either, "is", "are")} near quota`,
         detail: parts.join(" · "),
       };
+    }
+    case "stops": {
+      const source = input.stops ?? HIDDEN;
+      if (source.status !== "ok" || source.value <= 0) return null;
+      const n = source.value;
+      return { id, count: n, tone: "warning", href: "/accounts#quota-stops", text: `${n} ${plural(n, "session stopped", "sessions stopped")} at a usage limit ${plural(n, "waits", "wait")} for a resume` };
     }
     case "feedback": {
       const source = input.feedback;
@@ -138,7 +153,7 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
 
 export function needsYou(input: NeedsYouInput): NeedsYouState {
   const rows = ORDER.map((id) => row(id, input)).filter((entry): entry is NeedsYouRow => entry !== null).slice(0, NEEDS_YOU_LIMIT);
-  const failed = ORDER.filter((id) => input[id].status === "error").map((id) => ({ id, label: SOURCE_LABEL[id] }));
-  const pending = ORDER.some((id) => input[id].status === "pending");
+  const failed = ORDER.filter((id) => sourceOf(input, id).status === "error").map((id) => ({ id, label: SOURCE_LABEL[id] }));
+  const pending = ORDER.some((id) => sourceOf(input, id).status === "pending");
   return { rows, failed, pending, calm: rows.length === 0 && failed.length === 0 && !pending };
 }

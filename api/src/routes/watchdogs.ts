@@ -1,5 +1,6 @@
 import {ownerRuntimeFor,ownerReadResponseGuard} from '../control-plane/state/runtime.js';
 import { registerQuotaRoutes } from './quota.js';
+import { registerAdminQuotaStopRoutes } from './admin/quota-stops.js';
 import type { FastifyInstance } from 'fastify';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
@@ -15,6 +16,7 @@ export async function registerWatchdogRoutes(app: FastifyInstance, ctx: RouteCon
   await registerQuotaRoutes(app, ctx);
   const service = new WatchdogsService(ctx.db, ctx.keyring);
   const supervisor = new AgentSupervisor(ctx.db, ctx.keyring);
+  await registerAdminQuotaStopRoutes(app, ctx, service);
   app.get('/admin/agent-supervisor', { preHandler: app.requireAdmin }, req => supervisor.list(z.object({target:z.string().optional()}).parse(req.query).target));
   app.post('/admin/agent-supervisor/state', { preHandler: app.requireAdmin }, req => supervisor.setEnabled(z.object({enabled:z.boolean()}).strict().parse(req.body).enabled, req.admin!.user.id));
   app.post('/admin/agent-supervisor/pause', { preHandler: app.requireAdmin }, req => {

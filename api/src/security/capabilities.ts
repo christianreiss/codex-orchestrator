@@ -79,6 +79,13 @@ export const CAPABILITIES = [
   // Uploading canonical credentials, minting seed commands, and driving the
   // runner's verification path.
   'auth.manage',
+  // Signing a provider account in from the console: the server runs the
+  // vendor CLI login, the operator finishes it in a browser, and the result
+  // replaces or enrolls a canonical credential. Split from `auth.manage`
+  // because it is new (no compatible-mode caller to preserve) and because it
+  // hands the operator a live sign-in link for a fleet account. Enforced under
+  // both modes; see `ALWAYS_ENFORCED`.
+  'auth.login',
 
   // Gateway keys, the stored upstream provider API keys (OpenAI, Anthropic,
   // xAI, Moonshot AI) and the surface source that spends them. Separate from
@@ -200,6 +207,7 @@ const FLEET_OPERATOR: readonly Capability[] = [
   'hosts.activate_insecure',
   'settings.manage',
   'auth.manage',
+  'auth.login',
   // Arbitrating merges between running agents is fleet operation, not content
   // authorship: it sits with the role that already keeps the fleet running.
   'git_director.manage',

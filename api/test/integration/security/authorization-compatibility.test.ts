@@ -356,10 +356,18 @@ describe('the exceptions are exceptions, not holes', () => {
       'POST /admin/daemon-sessions/:id/messages',
       'POST /admin/daemon-sessions/:id/permission-mode',
       'POST /admin/daemon-sessions/:id/stop',
+      'POST /admin/quota-stops/:id/dismiss',
+      'POST /admin/quota-stops/:id/resume',
       'POST /admin/schedules',
       'POST /admin/watchdogs',
       'POST /admin/watchdogs/:id/disable',
       'PUT /admin/hosts/:id/daemon',
+      // Console provider sign-in (`auth.login`): new, no legacy caller.
+      'POST /admin/accounts/logins',
+      'GET /admin/accounts/logins/:id',
+      'POST /admin/accounts/logins/:id/code',
+      'POST /admin/accounts/logins/:id/retry',
+      'DELETE /admin/accounts/logins/:id',
     ].sort());
   });
 });

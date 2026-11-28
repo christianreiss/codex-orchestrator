@@ -117,6 +117,12 @@ const schema = z
     // traffic also counts as proof and resets the clock.
     AUTH_RUNNER_VERIFY_MAX_INTERVAL_SECONDS: intish(21600),
     AUTH_SEED_TOKEN_TTL_SECONDS: intish(900),
+    // Console provider sign-in sidecar (`auth-login`, docs/auth-runner.md).
+    // Optional: without a URL, or without the secret, the console reports
+    // "Sign in here" unavailable and Upload keeps working. Deliberately no
+    // superRefine pairing: a missing sidecar secret must not stop the API.
+    AUTH_LOGIN_URL: z.string().optional(),
+    AUTH_LOGIN_SHARED_SECRET: z.string().optional(),
 
     // Gateway upstream source (real provider API keys). Bodies up to
     // REPLAY_BYTES are buffered so failover can resend them; larger multipart

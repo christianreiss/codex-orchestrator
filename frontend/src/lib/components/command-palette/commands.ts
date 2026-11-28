@@ -233,6 +233,18 @@ function buildActionCommands(): PaletteCommand[] {
       },
     },
     {
+      id: "action:provider-sign-in",
+      label: "Sign in to a provider account",
+      description: "Add a subscription account by signing in from the console",
+      group: "Actions",
+      icon: KeyRound,
+      keywords: ["sign in", "login", "log in", "account", "provider", "add account", "claude", "codex", "chatgpt", "subscription"],
+      run() {
+        void goto(`${base}/accounts?login=new`);
+        commandPalette.close();
+      },
+    },
+    {
       id: "action:new-api-key",
       label: "New API key",
       description: "Issue a key for an inference gateway",

@@ -573,8 +573,17 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `DELETE /admin/accounts/{id}` — admin session, `auth.manage`: stops new assignments immediately (`removing`) ([spec](interface-api.md#provider-accounts-and-launch-reservations))
 - `GET /admin/accounts/policy/{engine}` — admin session, `auth.read_metadata`: read the account distribution policy ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `POST /admin/accounts/policy/{engine}` — admin session, `auth.manage`: change mode, strategy, band and ceilings ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
+- `POST /admin/accounts/{id}/drain` — admin session, `auth.manage`: start or change an account drain ([spec](interface-api.md#account-drain))
+- `DELETE /admin/accounts/{id}/drain` — admin session, `auth.manage`: stop an account drain ([spec](interface-api.md#account-drain))
 - `GET /admin/accounts/scopes` — admin session, `auth.read_metadata`: running scopes with bound account, generation and pending switch ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
+- `GET /admin/accounts/pace` — admin session, `auth.read_metadata`: per-engine quota pace from the owner cache (verdict, band, waste at reset, dry intervals) ([spec](interface-api.md#quota-pace))
 - `POST /admin/accounts/scopes/switch` — admin session, `auth.manage`: request a live switch of one scope ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
+- `GET /admin/accounts/logins` — admin session, `auth.read_metadata`: console sign-in availability per engine, sidecar reachability and open attempts (no URL or code) ([spec](interface-api.md#console-provider-sign-in))
+- `POST /admin/accounts/logins` — admin session, `auth.login`: start a console sign-in to renew an account or add one ([spec](interface-api.md#console-provider-sign-in))
+- `GET /admin/accounts/logins/{id}` — admin session, `auth.login`: one attempt with its sign-in URL and code, starter only, `no-store` ([spec](interface-api.md#console-provider-sign-in))
+- `POST /admin/accounts/logins/{id}/code` — admin session, `auth.login`: paste the Claude sign-in code ([spec](interface-api.md#console-provider-sign-in))
+- `POST /admin/accounts/logins/{id}/retry` — admin session, `auth.login`: re-run the store from the retained credential ([spec](interface-api.md#console-provider-sign-in))
+- `DELETE /admin/accounts/logins/{id}` — admin session, `auth.login`: cancel an attempt (any holder) ([spec](interface-api.md#console-provider-sign-in))
 - `GET /admin/grok/keys` — admin session, `auth.read_metadata`: list Grok gateway keys without credential bodies ([spec](interface-api.md#grok-endpoint-inventory))
 - `POST /admin/grok/keys` — admin session, `keys.manage`: issue a scoped sk-cgx- gateway key, returned once ([spec](interface-api.md#grok-endpoint-inventory))
 - `PATCH /admin/grok/keys/{id}` — admin session, `keys.manage`: edit a Grok gateway key's name and routing ([spec](interface-api.md#exposed-api-routing-any-to-any))
@@ -816,6 +825,9 @@ Default spec section: [Workflows and shared runs](interface-api.md#workflows-and
 - `GET /admin/watchdogs/{id}` — admin session, `agent_messaging.read`: read one watchdog ([spec](interface-api.md#watchdog-wrapper-0936))
 - `POST /admin/watchdogs` — admin session, `agent_messaging.manage`: create a watchdog ([spec](interface-api.md#watchdog-wrapper-0936))
 - `POST /admin/watchdogs/{id}/disable` — admin session, `agent_messaging.manage`: disable a watchdog ([spec](interface-api.md#watchdog-wrapper-0936))
+- `GET /admin/quota-stops` — admin session, `agent_messaging.read`: list sessions stopped at a usage limit ([spec](interface-api.md#quota-stops))
+- `POST /admin/quota-stops/{id}/resume` — admin session, `agent_messaging.manage`: resume a stopped session ([spec](interface-api.md#quota-stops))
+- `POST /admin/quota-stops/{id}/dismiss` — admin session, `agent_messaging.manage`: mark a quota stop handled ([spec](interface-api.md#quota-stops))
 - `GET /admin/workflow-definitions/state` — admin session, `workflows.read`: read module availability
 - `POST /admin/workflow-definitions/state` — admin session, `workflows.manage`: set enabled with a stable client_request_id
 - `GET /admin/workflow-definitions` — admin session, `workflows.read`: list definitions with bounded pagination

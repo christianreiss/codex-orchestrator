@@ -387,14 +387,14 @@ export async function assertOwnedScheduleAcceptance(
       'watchdog_recovery_unavailable',
     );
   const quota = watchdog?.quotaAccountId
-    ? { account_id: watchdog.quotaAccountId, window: watchdog.quotaWindow }
+    ? { account_id: watchdog.quotaAccountId, window: watchdog.quotaWindow, stop_id: watchdog.quotaStopId }
     : run?.quotaRecovery;
   if (
     quota &&
     !(watchdog && quotaSwitchWatchdog(watchdog)) &&
     target &&
     isEngine(target.engine) &&
-    !(await quotaRecoveryAllowed(db, target.engine, quota.account_id, quota.window))
+    !(await quotaRecoveryAllowed(db, target.engine, quota.account_id, quota.window, !!quota.stop_id))
   )
     throw new ConflictError('Quota recovery policy changed', 'quota_recovery_disabled');
 }

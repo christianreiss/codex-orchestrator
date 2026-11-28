@@ -1,5 +1,6 @@
-// Package secretstore saves a fleet credential from a local file or stdin, so
-// the value never appears in an agent's tool arguments, transcript or output.
+// Package secretstore saves a fleet credential from a local file or stdin, and
+// hands stored ones to a local command's environment, so the value never
+// appears in an agent's tool arguments, transcript or output.
 package secretstore
 
 import (
@@ -82,16 +83,23 @@ func parse(args []string, engine string) (options, error) {
 	if (o.file == "") == !o.stdin {
 		return o, fmt.Errorf("secret store needs exactly one of --file PATH or --stdin")
 	}
-	if o.engine == "" {
-		o.engine = os.Getenv("CXX_AGENT_PORTAL_ENGINE")
+	var err error
+	o.engine, err = resolveEngine(o.engine)
+	return o, err
+}
+
+// resolveEngine applies the session's engine, then Codex, to an unset choice.
+func resolveEngine(engine string) (string, error) {
+	if engine == "" {
+		engine = os.Getenv("CXX_AGENT_PORTAL_ENGINE")
 	}
-	if o.engine == "" {
-		o.engine = "codex"
+	if engine == "" {
+		engine = "codex"
 	}
-	if o.engine != "codex" && o.engine != "claude" && o.engine != "grok" && o.engine != "kimi" {
-		return o, fmt.Errorf("engine must be codex, claude, grok or kimi")
+	if engine != "codex" && engine != "claude" && engine != "grok" && engine != "kimi" {
+		return engine, fmt.Errorf("engine must be codex, claude, grok or kimi")
 	}
-	return o, nil
+	return engine, nil
 }
 
 // readValue reads the secret before any network use. Errors never quote it.
@@ -154,16 +162,10 @@ func store(ctx context.Context, httpClient *http.Client, base, key string, o opt
 	if err != nil {
 		return out, errors.New("secret store request could not be encoded; nothing was sent")
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(base, "/")+"/mcp", bytes.NewReader(body))
+	req, err := newRequest(ctx, base, key, o.engine, body)
 	if err != nil {
 		return out, fmt.Errorf("secret store request could not be built; nothing was sent: %w", err)
 	}
-	req.Header.Set("X-API-Key", key)
-	req.Header.Set("Authorization", "Bearer "+key)
-	req.Header.Set("X-Engine", o.engine)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	communicator.SetAPIHeader(req.Header)
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		// A *url.Error names the method and URL, never the request body.
@@ -173,19 +175,7 @@ func store(ctx context.Context, httpClient *http.Client, base, key string, o opt
 	if resp.StatusCode != http.StatusOK {
 		return out, fmt.Errorf("secret store HTTP %d; %s", resp.StatusCode, retrySafe)
 	}
-	var reply struct {
-		ID    string `json:"id"`
-		Error *struct {
-			Message string `json:"message"`
-		} `json:"error"`
-		Result struct {
-			IsError bool `json:"isError"`
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"result"`
-	}
+	var reply rpcReply
 	if err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&reply); err != nil {
 		return out, fmt.Errorf("secret store receipt incomplete; %s", retrySafe)
 	}
@@ -195,13 +185,7 @@ func store(ctx context.Context, httpClient *http.Client, base, key string, o opt
 	if reply.Error != nil {
 		return out, fmt.Errorf("secret store rejected: %s", redact(reply.Error.Message, value))
 	}
-	text := ""
-	for _, content := range reply.Result.Content {
-		if content.Type == "text" {
-			text = content.Text
-			break
-		}
-	}
+	text := reply.text()
 	if reply.Result.IsError {
 		return out, fmt.Errorf("secret store rejected: %s", redact(toolError(text), value))
 	}
@@ -219,6 +203,45 @@ func store(ctx context.Context, httpClient *http.Client, base, key string, o opt
 	}
 	out.Slug, out.Name, out.Status, out.OwnedByYou = receipt.Secret.Slug, receipt.Secret.Name, receipt.Status, receipt.Secret.OwnedByYou
 	return out, nil
+}
+
+// newRequest builds the host-authenticated MCP call every secret command sends.
+func newRequest(ctx context.Context, base, key, engine string, body []byte) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(base, "/")+"/mcp", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-API-Key", key)
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("X-Engine", engine)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	communicator.SetAPIHeader(req.Header)
+	return req, nil
+}
+
+// rpcReply is the part of an MCP tools/call reply the secret commands read.
+type rpcReply struct {
+	ID    string `json:"id"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+	Result struct {
+		IsError bool `json:"isError"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"result"`
+}
+
+func (r rpcReply) text() string {
+	for _, content := range r.Result.Content {
+		if content.Type == "text" {
+			return content.Text
+		}
+	}
+	return ""
 }
 
 // toolError extracts the server's code and message from an MCP error result.
@@ -255,15 +278,45 @@ func redact(message string, value []byte) string {
 	return message
 }
 
-// Command runs `cxx secret ...`. stdin is read only for --stdin.
+// connect loads the engine's signed host configuration and returns the HTTP
+// client, base URL and host API key for its orchestrator.
+func connect(ctx context.Context, engine string) (*http.Client, string, string, error) {
+	key, err := signing.PublicKey()
+	if err != nil {
+		return nil, "", "", err
+	}
+	path, err := config.DefaultPathForEngine(engine)
+	if err != nil {
+		return nil, "", "", err
+	}
+	cfg, _, err := fleetconfig.LoadOrRecover(ctx, path, key, engine)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if cfg.EngineSuspended(engine) {
+		return nil, "", "", errors.New("secret: engine is suspended")
+	}
+	client, err := update.HTTPClient(cfg)
+	if err != nil {
+		return nil, "", "", err
+	}
+	client.Timeout = 60 * time.Second
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return client, cfg.Orchestrator.BaseURL, cfg.Orchestrator.APIKey, nil
+}
+
+// Command runs `cxx secret ...`. stdin is read only for `store --stdin`.
 func Command(args []string, engine string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
-		if len(args) == 0 {
-			io.WriteString(stderr, usage+"\n")
-			return 2
-		}
-		io.WriteString(stdout, usage+"\n")
+	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
+		io.WriteString(stdout, usage+"\n\n"+execUsage+"\n")
 		return 0
+	}
+	if len(args) == 0 || args[0] != "store" && args[0] != "exec" {
+		io.WriteString(stderr, usage+"\n\n"+execUsage+"\n")
+		return 2
+	}
+	if args[0] == "exec" {
+		return execCommand(args[1:], engine, stdout, stderr)
 	}
 	o, err := parse(args, engine)
 	if err != nil {
@@ -277,33 +330,12 @@ func Command(args []string, engine string, stdin io.Reader, stdout, stderr io.Wr
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	key, err := signing.PublicKey()
+	client, base, key, err := connect(ctx, o.engine)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	path, err := config.DefaultPathForEngine(o.engine)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	cfg, _, err := fleetconfig.LoadOrRecover(ctx, path, key, o.engine)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	if cfg.EngineSuspended(o.engine) {
-		fmt.Fprintln(stderr, "secret: engine is suspended")
-		return 1
-	}
-	client, err := update.HTTPClient(cfg)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	client.Timeout = 60 * time.Second
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	result, err := store(ctx, client, cfg.Orchestrator.BaseURL, cfg.Orchestrator.APIKey, o, value)
+	result, err := store(ctx, client, base, key, o, value)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

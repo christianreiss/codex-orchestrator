@@ -137,6 +137,7 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
 | `security.manage_authorization` | yes | yes | — | — | — | — |
 | `auth.read_metadata` | yes | yes | yes | yes | yes | yes |
 | `auth.manage` | yes | yes | yes | — | — | — |
+| `auth.login` | yes | yes | yes | — | — | — |
 | `keys.manage` | yes | yes | — | — | — | — |
 | `content.read` | yes | yes | yes | yes | yes | yes |
 | `content.manage` | yes | yes | — | — | — | — |
@@ -190,6 +191,14 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
   decrypted message body). Every listing beside them is metadata-only.
 - No route returns a stored canonical credential body. A `fleet_operator` holds
   `auth.manage` and may replace the fleet's credential.
+- `auth.login` starts and drives a console provider sign-in (Accounts → "Sign
+  in here"): the server runs the vendor CLI login and hands the operator who
+  started it the sign-in link and one-time code. It is held by `owner`, `admin`
+  and `fleet_operator`, and is always enforced, also under `compatible`
+  authorization, because it is new and a live sign-in link for a fleet account
+  is not something every role should be handed. Listing attempts
+  (`GET /admin/accounts/logins`) needs only `auth.read_metadata` and shows no
+  link or code.
 - `account.self_manage` is held by every role: signing out, changing your own
   password, and managing your own passkeys must not depend on a grant an
   operator can lose.

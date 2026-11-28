@@ -209,6 +209,10 @@
       "PATCH /admin/secrets/:id",
       "POST /admin/accounts",
       "POST /admin/accounts/:id/verify",
+      "GET /admin/accounts/logins",
+      "POST /admin/accounts/logins",
+      "POST /admin/accounts/logins/:id/retry",
+      "DELETE /admin/accounts/logins/:id",
       "POST /admin/address-form",
       "POST /admin/agent-policy-profiles",
       "POST /admin/agent-policy-profiles/:id",
@@ -365,7 +369,12 @@
       "GET /admin/accounts/policy/:engine",
       "POST /admin/accounts/policy/:engine",
       "GET /admin/accounts/scopes",
-      "POST /admin/accounts/scopes/switch"
+      "GET /admin/accounts/pace",
+      "POST /admin/accounts/scopes/switch",
+      "POST /admin/accounts/:id/drain",
+      "DELETE /admin/accounts/:id/drain",
+      "GET /admin/quota-stops",
+      "POST /admin/quota-stops/:id/dismiss"
     ]
   },
   "excluded": {
@@ -406,6 +415,8 @@
       "GET /admin/ws/info",
       "PATCH /admin/agent-messaging/addresses/:id",
       "POST /admin/accounts/:id/credentials",
+      "GET /admin/accounts/logins/:id",
+      "POST /admin/accounts/logins/:id/code",
       "POST /admin/agent-messaging/addresses/:id/enabled",
       "POST /admin/agent-messaging/conversations/:id/cancel",
       "POST /admin/agent-messaging/groups",
@@ -450,6 +461,7 @@
       "POST /admin/setup/owner",
       "POST /admin/setup/wizard",
       "POST /admin/watchdogs",
+      "POST /admin/quota-stops/:id/resume",
       "PUT /admin/chatty/selection",
       "PUT /admin/chatty/settings",
       "PUT /admin/hosts/:id/daemon",
