@@ -648,7 +648,7 @@ export function adminFixture(pathname: string, search: URLSearchParams): unknown
         { slug: "deploy-verify", display_name: "Deploy verify", description: "Post-deploy checks", status: "ok" },
       ] };
     case "/admin/model-defaults/codex":
-      return { engine: "codex", model: "gpt-5.6-sol", reasoning_effort: "high", catalog: [{ model: "gpt-5.6-sol", persistent_efforts: ["medium", "high"], default_effort: "high" }] };
+      return { engine: "codex", model: "gpt-6.2-sol", reasoning_effort: "high", catalog: [{ model: "gpt-6.2-sol", persistent_efforts: ["medium", "high"], default_effort: "high" }] };
     case "/admin/model-defaults/claude":
       return { engine: "claude", model: "claude-opus-5-5", reasoning_effort: "high", catalog: [{ model: "claude-opus-5-5", persistent_efforts: ["medium", "high"], default_effort: "high" }] };
     case "/admin/model-defaults/grok":
