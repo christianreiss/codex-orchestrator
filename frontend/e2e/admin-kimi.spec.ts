@@ -17,7 +17,8 @@ test('Kimi Code tab owns its native reference, version and effort', async ({ pag
 test('Kimi gateway starts off and explains the explicit opt-in', async ({ page }) => {
   await installFixtures(page);
   await page.goto('/admin/api-keys#kimi-proxy');
-  await expect(page.locator('#kimi-proxy')).toHaveAttribute('open', '');
+  await expect(page).toHaveURL(/\/admin\/api-keys\?tab=routing#kimi-proxy$/);
+  await expect(page.locator('#kimi-proxy')).toBeVisible();
   await expect(page.locator('#kimi-engine')).toContainText('off by default');
   await expect(page.locator('#kimi-engine')).toContainText('subscription-backed third-party gateway');
   await expect(page.locator('#exposed-apis').getByRole('row').filter({ hasText: '/kimi/v1' })).toContainText('/kimi/v1');

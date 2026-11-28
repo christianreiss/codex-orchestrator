@@ -1,8 +1,8 @@
 ---
 title: Keyboard shortcuts and API reference
 section: Integrations and reference
-verified: 2026-11-20
-sources: api/src/routes/v1/index.ts, api/src/routes/anthropic-v1/index.ts, api/src/routes/grok-v1/index.ts, api/src/routes/health.ts, api/src/routes/admin/keys/openai.ts, api/src/routes/admin/keys/claude.ts, api/src/services/api-surfaces.ts, api/src/services/gateway-backends.ts, api/src/services/openai-keys.ts, api/src/routes/admin/keys/gateway-keys.ts, api/src/routes/admin/provider-keys/index.ts, api/src/services/provider-api-keys.ts, api/src/services/gateway-upstream/failover.ts, frontend/src/lib/components/api-keys/ApiKeysSection.svelte, frontend/src/lib/components/api-keys/ExposedApisTable.svelte, frontend/src/lib/components/api-keys/NewKeyDialog.svelte, frontend/src/routes/(providers)/provider-keys/+page.svelte, frontend/src/lib/components/provider-keys/ProviderKeyDialog.svelte, frontend/src/routes/setup/+page.svelte, frontend/src/lib/utils/shortcuts.ts, frontend/src/routes/+layout.svelte, frontend/src/lib/components/shortcuts/ShortcutsModal.svelte, frontend/src/lib/components/command-palette/commands.ts, docs/API.md, docs/interface-api.md
+verified: 2026-11-28
+sources: api/src/routes/v1/index.ts, api/src/routes/anthropic-v1/index.ts, api/src/routes/grok-v1/index.ts, api/src/routes/health.ts, api/src/routes/admin/keys/openai.ts, api/src/routes/admin/keys/claude.ts, api/src/services/api-surfaces.ts, api/src/services/gateway-backends.ts, api/src/services/openai-keys.ts, api/src/routes/admin/keys/gateway-keys.ts, api/src/routes/admin/provider-keys/index.ts, api/src/services/provider-api-keys.ts, api/src/services/gateway-upstream/failover.ts, frontend/src/routes/(access)/api-keys/+page.svelte, frontend/src/lib/components/api-keys/GatewayKeysPanel.svelte, frontend/src/lib/components/api-keys/KeyRoutingDialog.svelte, frontend/src/lib/components/api-keys/gateway-model.ts, frontend/src/lib/components/api-keys/ExposedApisTable.svelte, frontend/src/lib/components/api-keys/NewKeyDialog.svelte, frontend/src/lib/components/provider-keys/ProviderKeysPanel.svelte, api/src/services/api-key-routing.ts, frontend/src/lib/components/provider-keys/ProviderKeyDialog.svelte, frontend/src/routes/setup/+page.svelte, frontend/src/lib/utils/shortcuts.ts, frontend/src/routes/+layout.svelte, frontend/src/lib/components/shortcuts/ShortcutsModal.svelte, frontend/src/lib/components/command-palette/commands.ts, docs/API.md, docs/interface-api.md
 ---
 
 Keyboard shortcuts, the API key controls, and a pointer to the full API route reference. Pulled from the code as of this manual's verified date.
@@ -45,61 +45,84 @@ Key prefixes differ by engine:
 
 ### API keys (Access page)
 
-Open **Access & Settings** in the admin sidebar (or jump there via the `Ctrl`/`Cmd`+`K` command palette) and go to the **API keys** tab (`/api-keys`; the old `/access#api-keys` URL redirects there). The keys toolbar has a search box, an API filter (**All**, **OpenAI**, **Anthropic**, **Grok**), compact endpoint rows with copy buttons and availability status, and a **New key** button. Choosing an API in the filter or an endpoint makes **New key** use that selection. Disabled APIs and disabled backends remain visible here.
+Open **Access & Settings** in the admin sidebar (or jump there via the `Ctrl`/`Cmd`+`K` command palette) and choose **API keys** (`/api-keys`; the old `/access#api-keys` URL redirects there). The page has three tabs, kept in the URL so a link, a reload or **Back** lands on the same one:
 
-Open **Configure** in the section header for *Service availability & routing*: routing, backend defaults and global API control. Existing setting links open Configure and expand the relevant backend automatically.
+| Tab | URL | What it holds |
+|-----|-----|---------------|
+| **Gateway keys** | `/api-keys` | The orchestrator's own keys that applications call the gateway APIs with, and each key's routing |
+| **Routing** | `/api-keys?tab=routing` | Who answers each API, its default engine and on/off switch, the subscription engines' gateway defaults, and **All API traffic** |
+| **Provider keys** | `/api-keys?tab=provider-keys` | The API keys of your OpenAI, Anthropic, xAI and Moonshot AI accounts that a provider answer spends |
 
-**All API traffic** (global API control) — the master switch for all API traffic (`/admin/api/state`), at the bottom of Configure.
+Older links still work: `/provider-keys` opens the Provider keys tab (a `#provider-…` section is kept), and the anchors of the former **Configure** panel (`#exposed-apis`, `#claude-proxy`, `#service-availability`, …) open the Routing tab at that section.
 
-**Routing** — one row per exposed API, backed by `GET/POST /admin/api/surfaces`:
+The Gateway keys toolbar has a search box, an API filter (**All**, **OpenAI**, **Anthropic**, **Grok**, **Kimi Code**), compact endpoint rows with copy buttons and availability status, and a **New key** button. Choosing an API in the filter or an endpoint makes **New key** use that selection. Disabled APIs and disabled backends remain visible here.
+
+### Who answers a request
+
+Every API is answered in one of three ways, chosen per API on the Routing tab and, if needed, per key:
+
+- **Subscription** — a subscription engine (Codex, Claude, Grok or Kimi Code) answers, on the fleet's subscription accounts. This is the default.
+- **Provider API key** — the request goes unchanged to the API's own provider (OpenAI for `/v1`, Anthropic for `/anthropic/v1`, xAI for `/grok/v1`, Moonshot AI for `/kimi/v1`) with a key from the Provider keys tab, and is billed to that provider account. The default engine and model policy do not apply; the provider's own models, streaming and limits do. Without a usable provider key the API answers `503`.
+- **Provider API key, then subscription** — as Provider API key, but when no provider key can take the request, the subscription engine answers it instead and spends subscription quota.
+
+A fallback happens only when no provider key could take the request: none is configured or usable, every key is cooling down after a 429, every key was refused (401, 403 or 429) or could not be reached, or the provider's engine is switched off. It never happens once the provider has answered (a 5xx or 529 included), after a header timeout or a lost connection, for embeddings, while **All API traffic** is off, or when the subscription route would refuse the request itself. After a fallback the subscription runs the provider's model id when its catalog has it, otherwise its default model; the response's `model` says what ran, and the response carries `x-gateway-source: emulated` and an `x-gateway-fallback` header.
+
+The API's own engine switch under **Engines → Engine master switches** gates both provider answers (Codex for `/v1`, Claude for `/anthropic/v1`, and so on). Choosing a provider answer needs the `keys.manage` capability.
+
+### Routing tab
+
+**Exposed APIs** — one row per exposed API, backed by `GET /admin/api/surfaces`:
 
 | Column | Meaning |
 |--------|---------|
-| API | `OpenAI-compatible` (`/v1`), `Anthropic-compatible` (`/anthropic/v1`) or `Grok (OpenAI-compatible)` (`/grok/v1`), with its wire format |
+| API | `OpenAI-compatible` (`/v1`), `Anthropic-compatible` (`/anthropic/v1`), `Grok (OpenAI-compatible)` (`/grok/v1`) or `Kimi Code (OpenAI-compatible)` (`/kimi/v1`), with its wire format |
 | Base URL | `{origin}` + the base path, with a **Copy** button; derived from the browser origin |
-| Source | Who answers keys without their own source: **Subscription** (a subscription engine, the default) or **API key** (your stored provider API keys; see below). Switching to API key asks for confirmation, because the requests are then billed to that provider account, and needs at least one usable key. Switching back is immediate. A row on API key without a usable key shows **No usable … key**, linked to Provider keys |
-| Default engine | Not used while the source is API key. Otherwise: which engine answers keys without an assignment: **Codex**, **Claude**, **Grok** or **Kimi Code**. A **rerouted** badge marks an API not on its own engine. Changes apply to the next request — no restart. An engine switched off under **Engines → Engine master switches** cannot be picked, and a row whose default engine is off shows **backend off**. Unassigned keys answer `503 api_disabled` until it is enabled or the default changes; keys assigned to another enabled engine keep working |
-| Enabled | The API's own kill switch (`openai_api_disabled`, `claude_api_disabled`, `grok_api_disabled`); off returns `503 api_disabled` on that API only |
+| Answered by | Who answers keys without their own routing (see above). Both provider answers ask for confirmation, because the requests are then billed to that provider account, and need at least one usable key the first time. Switching back to Subscription is immediate. A row without a usable key shows **No usable … key**, linked to the Provider keys tab (`POST /admin/api/surfaces/:surface/source` with `{source, fallback}`) |
+| Default engine | Which engine answers keys without an assignment when the subscription answers: **Codex**, **Claude**, **Grok** or **Kimi Code**. Not used with **Provider API key**; with **Provider API key, then subscription** it is the engine a fallback uses. A **rerouted** badge marks an API not on its own engine. Changes apply to the next request — no restart. An engine switched off under **Engines → Engine master switches** cannot be picked, and a row whose default engine is off shows **backend off**. Unassigned keys answer `503 api_disabled` until it is enabled or the default changes; keys assigned to another enabled engine keep working |
+| Enabled | The API's own kill switch (`openai_api_disabled`, `claude_api_disabled`, `grok_api_disabled`, `kimi_api_disabled`); off returns `503 api_disabled` on that API only |
 | Keys | Active keys for that API; the link opens its keys in the list |
 
 The backend decides whose subscription, model catalog and limits apply; the API keeps its URL, wire format, error shape and keys. Limits follow the backend: Grok refuses streaming, images and sampling controls on every API; on the Anthropic API, Codex receives `system` as a leading transcript line and Grok never receives `max_tokens`; Codex reports no token usage. `/models` lists the backend's models, and a request for a model id native to the API (e.g. `claude-*` on `/anthropic/v1`) that the backend does not serve runs on the backend's default model — the response's `model` field says which.
 
-With the source **API key**, a request goes unchanged to the API's own provider — OpenAI for `/v1`, Anthropic for `/anthropic/v1`, xAI for `/grok/v1`, Moonshot AI for `/kimi/v1` — with one of the keys stored under **Provider keys**, and is billed to that provider account. The default engine, model policy and tiers do not apply; the provider's own models, streaming and limits do. The API's own engine switch under **Engines → Engine master switches** still gates it (Codex for `/v1`, Claude for `/anthropic/v1`, and so on). The two sources never fall back to each other: an API on API key without a usable provider key answers `503` rather than spending a subscription. Choosing the source needs the `keys.manage` capability (`POST /admin/api/surfaces/:surface/source`).
+**Subscription defaults** — the Claude proxy defaults and the **Grok API gateway** and **Kimi Code API gateway** controls (gateway default model and per-model switches), which apply on every API a subscription engine answers, a fallback included.
 
-### Provider keys
+**All API traffic** — the master switch for all API traffic (`/admin/api/state`), at the bottom of the tab.
 
-**Providers → Provider keys** (`/provider-keys`) holds the real API keys of your OpenAI, Anthropic, xAI and Moonshot AI accounts — not the orchestrator's own gateway keys: a pasted gateway key (`sk-cdx-`, `sk-ant-`, `sk-cgx-` or `sk-ckx-` followed by exactly 64 hex characters) is refused, while a real Anthropic `sk-ant-…` key is accepted. The page has one list per provider, in failover order, showing each key's name, its first characters and last four, its endpoint (the provider default or a custom base URL), whether it is active or paused, the last verification (**Verified**, **Rejected**, **Unchecked** or **Check failed**, with the provider's reason), when it was last used and its last error. A provider whose engine is switched off is hidden, with a count of its kept keys.
+### Provider keys tab
+
+The **Provider keys** tab holds the real API keys of your OpenAI, Anthropic, xAI and Moonshot AI accounts — not the orchestrator's own gateway keys: a pasted gateway key (`sk-cdx-`, `sk-ant-`, `sk-cgx-` or `sk-ckx-` followed by exactly 64 hex characters) is refused, while a real Anthropic `sk-ant-…` key is accepted. The tab has one list per provider, in failover order, showing each key's name, its first characters and last four, its endpoint (the provider default or a custom base URL), whether it is active or paused, the last verification (**Verified**, **Rejected**, **Unchecked** or **Check failed**, with the provider's reason), when it was last used and its last error. A provider whose engine is switched off is hidden, with a count of its kept keys.
 
 - **Add key** asks for the provider, a name, the key and an optional base URL (https only, and private or reserved addresses are refused, unless the host is listed in `GATEWAY_UPSTREAM_PRIVATE_HOSTS`). The key is stored encrypted, never shown again and never sent to hosts. After saving, the dialog checks the key against the provider's models endpoint and shows the verdict; a key the provider accepts with limited rights is still verified, and endpoints it may not call answer with the provider's error.
 - **Edit key** renames it, replaces the key value (leave the field empty to keep it) or changes the base URL. A new key or base URL is checked again.
 - **Verify key** re-runs the check. **Pause key** takes a key out of the failover order without deleting it.
 - One key per provider is **In use**: every request goes to it first. When the provider refuses it (401, 403 or 429) or cannot be reached before the answer starts, the next usable key (active and not rejected) in the list takes over and **stays in use**, even after the first key works again; after the last key the order starts again at the top. Other provider errors are returned as they are.
 - **Use this key now** makes another usable key the key in use at once. The arrows beside each key change the order the keys take over in; they do not move the key in use.
-- **Delete key** names what changes: the next key taking over when it is the key in use, or, for the last usable key of an API on API key, that its requests fail with `503`.
+- **Delete key** names what changes: the next key taking over when it is the key in use, or, for the last usable key, that its API's requests fail with `503` (Provider API key) or are answered by the subscription instead (Provider API key, then subscription).
 
-Reading the page needs `auth.read_metadata`; every change needs `keys.manage`. `GET /admin/provider-keys` returns the lists, per-provider counts and the key in use (`current_key_id`); `POST /admin/provider-keys/:id/current` chooses it. A key value is never part of any response.
+Reading the tab needs `auth.read_metadata`; every change needs `keys.manage`. `GET /admin/provider-keys` returns the lists, per-provider counts, each API's answer (`source`, `fallback`) and the key in use (`current_key_id`); `POST /admin/provider-keys/:id/current` chooses it. A key value is never part of any response.
 
-**Backend defaults** — collapsed Claude and Grok sections containing the Claude proxy defaults and the **Grok API gateway** controls (gateway default model and per-model switches), which apply on every API routed to that engine.
+### Gateway keys tab
 
-**API filter** — **OpenAI** (`/v1`), **Anthropic** (`/anthropic/v1`) and **Grok** (`/grok/v1`), next to **All**. Keys belong to the API, not the backend: rerouting an API never invalidates its keys, and a `sk-cdx-` key still only works on `/v1`. The active filter determines which API the **New key** button targets.
+**API filter** — **OpenAI** (`/v1`), **Anthropic** (`/anthropic/v1`), **Grok** (`/grok/v1`) and **Kimi Code** (`/kimi/v1`), next to **All**. Keys belong to the API, not the backend: rerouting an API never invalidates its keys, and a `sk-cdx-` key still only works on `/v1`. The active filter determines which API the **New key** button targets.
 
-**Keys table**
+**Keys table** — lists the keys for the selected API (or all) with columns: Name, API, Answered by (the answer this key gets, with a **Pinned** badge when the key has its own or **API default** when it follows the API, plus the engine the subscription uses), Active (toggle switch), Last used (relative time), Expires (date, "Never", or an "Expired" badge), and an actions menu:
 
-Lists the keys for the selected API (or all) with columns: Name, API, Engine (assigned engine or Endpoint default; a key pinned to a source carries a **Subscription** badge, or **Provider API key** in place of the engine), Active (toggle switch), Last used (relative time), Expires (date, "Never", or an "Expired" badge), and an actions menu with **Revoke key**. Choosing it shows a *Revoke API key?* confirmation before permanently deleting the key.
+- **Change routing…** edits the key's name, **Answered by** and **Engine** in place, each either pinned or **API default**. Nothing is saved until **Save routing**; closing with unsaved changes asks first, and a refusal (for example an engine switched off fleet-wide) stays in the dialog. Moving a key onto a provider answer names the provider account it is billed to. It needs `keys.manage` (`PATCH /admin/{openai|claude|grok|kimi}/keys/:id` with any of `name`, `backend_engine`, `source`, `fallback`; `null` follows the API default).
+- **Revoke key** shows a *Revoke API key?* confirmation before permanently deleting the key.
 
 ### Creating a key
 
 Click **New key** (or run "New API key" from the command palette). The dialog form has:
 
-- **API format** — OpenAI-compatible, Anthropic-compatible, or Grok (OpenAI-compatible), preselected from the active filter
-- **Answered by** — **API default** follows the API's source, also when it changes later; **Subscription** always uses a subscription engine, even when the API switches to API key; **Provider API key** always forwards to the API's provider with a stored provider key and is billed to that account
-- **Engine** — explicitly select Codex, Claude, Grok, or Kimi Code for this key; fleet-disabled engines cannot be selected. This assignment applies only to the new key and is independent of API format. Not used, and not sent, for a **Provider API key** key.
+- **API format** — OpenAI-compatible, Anthropic-compatible, Grok (OpenAI-compatible) or Kimi Code (OpenAI-compatible), preselected from the active filter
+- **Answered by** — **API default** follows the API, also when it changes later; **Subscription**, **Provider API key** and **Provider API key, then subscription** pin this key to that answer whatever the API default
+- **Engine** — explicitly select Codex, Claude, Grok, or Kimi Code for this key; fleet-disabled engines cannot be selected. This assignment applies only to the new key and is independent of API format. Not used, and not sent, for a **Provider API key** key; for **Provider API key, then subscription** it is the engine a fallback uses.
 - **Name** — required text field
 - **Expires** — toggle off for no expiry; toggle on to reveal a datetime picker
 
 The connection preview shows the base URL and current availability before creation. On success, the wider dialog shows the full key, assigned engine, expiration and availability, with individual copy buttons for the key, SDK base URL, models URL and generation URLs. Expand the curl example and replace its model placeholder with an ID from the models endpoint. Long values wrap; only the body scrolls when needed on small screens. Save the key before closing — the full key is shown only once.
 
-Existing keys and older API callers that omit `backend_engine` retain endpoint-default routing. New UI-created keys keep their assigned engine when the endpoint default changes. To change an assigned engine, create a replacement key. `POST /admin/{openai|claude|grok}/keys` accepts optional `backend_engine: codex|claude|grok|kimi` and optional `source: emulated|upstream` (Subscription or Provider API key; omitted follows the API's source); creation and list records return both nullable values. Invalid assignments return 400 and disabled engines return 409.
+Existing keys and older API callers that omit `backend_engine` retain API-default routing. New UI-created keys keep their assigned engine when the API default changes; **Change routing…** changes it later. `POST /admin/{openai|claude|grok|kimi}/keys` accepts optional `backend_engine: codex|claude|grok|kimi`, optional `source: emulated|upstream` (Subscription or Provider API key; omitted follows the API) and optional `fallback: emulated` (only with `source: upstream`); creation and list records return all three nullable values. Invalid assignments return 400 and disabled engines return 409.
 
 ## API routes
 
@@ -122,7 +145,7 @@ All `/admin/*` JSON endpoints require an authenticated admin session and name a 
 
 Authentication uses a bearer token: `sk-cdx-…` keys for the OpenAI-compat surface, `sk-ant-…` keys for the Anthropic-compat surface, and `sk-cgx-…` keys (`Authorization: Bearer` only) for `/grok/v1`. Requests proxy through the shared runner with quota accounting; Grok subscription usage is fetched server-side and shown in Overview and Accounts; wrapper quota enforcement remains unavailable.
 
-While its source is Subscription, each of the three surfaces is served by a backend engine chosen in **Access → API keys → Configure → Routing** (`versions` rows `api_surface_backend_openai|anthropic|grok`, read per request). `api/src/services/api-surfaces.ts` defines the surfaces and the routing; `api/src/services/gateway-backends.ts` builds each engine's backend (credential snapshot, verification bookkeeping, model catalog) once and shares it between surfaces. Keys and kill switches stay with the surface.
+While a subscription answers, each surface is served by a backend engine chosen on **Access → API keys → Routing** (`versions` rows `api_surface_backend_openai|anthropic|grok`, read per request). `api/src/services/api-surfaces.ts` defines the surfaces and the routing; `api/src/services/gateway-backends.ts` builds each engine's backend (credential snapshot, verification bookkeeping, model catalog) once and shares it between surfaces. Keys and kill switches stay with the surface.
 
 ## Source references
 
@@ -131,11 +154,12 @@ While its source is Subscription, each of the three surfaces is served by a back
 - api/src/routes/grok-v1/index.ts (mounts the `/v1` handlers under `/grok` for the Grok gateway)
 - api/src/routes/health.ts (liveness/readiness probes)
 - api/src/services/openai-keys.ts, api/src/routes/admin/keys/gateway-keys.ts (key prefixes, validation and auth)
-- frontend/src/lib/components/api-keys/ApiKeysSection.svelte, frontend/src/lib/components/api-keys/KeysList.svelte (API keys section of the Access page)
-- frontend/src/lib/components/api-keys/ExposedApisTable.svelte, frontend/src/lib/components/api-keys/NewKeyDialog.svelte (Source column and "Answered by")
+- frontend/src/routes/(access)/api-keys/+page.svelte, frontend/src/lib/components/api-keys/GatewayKeysPanel.svelte, frontend/src/lib/components/api-keys/KeysList.svelte, frontend/src/lib/components/api-keys/KeyRoutingDialog.svelte (the API keys page, its tabs and per-key routing)
+- frontend/src/lib/components/api-keys/gateway-model.ts, frontend/src/lib/components/api-keys/ExposedApisTable.svelte, frontend/src/lib/components/api-keys/NewKeyDialog.svelte ("Answered by" and the serving state)
+- api/src/services/api-key-routing.ts (per-key routing and the key update)
 - api/src/routes/admin/provider-keys/index.ts, api/src/services/provider-api-keys.ts (provider keys and the source switch)
 - api/src/services/gateway-upstream/failover.ts (which provider answers move to the next key)
-- frontend/src/routes/(providers)/provider-keys/+page.svelte, frontend/src/lib/components/provider-keys/ProviderKeyDialog.svelte (Provider keys page)
+- frontend/src/lib/components/provider-keys/ProviderKeysPanel.svelte, frontend/src/lib/components/provider-keys/ProviderKeyDialog.svelte (Provider keys tab)
 - frontend/src/lib/utils/shortcuts.ts (global single-key shortcut handler)
 - frontend/src/routes/+layout.svelte (shortcut + Cmd-K wiring)
 - frontend/src/lib/components/shortcuts/ShortcutsModal.svelte (shortcuts help modal)

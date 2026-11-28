@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { ProviderKey } from "../../api/types";
 
 const mod: string = "./provider-key-model.ts";
-const { errorField, failoverOrder, isUsable, keyErrorText, moveIds, removalConsequence, rotationFrom, validateKeyValue, VERIFICATION, SOURCE_LABEL } =
+const { errorField, failoverOrder, isUsable, keyErrorText, moveIds, removalConsequence, rotationFrom, validateKeyValue, VERIFICATION } =
   (await import(mod)) as typeof import("./provider-key-model");
 
 const key = (id: number, sort_order: number, patch: Partial<ProviderKey> = {}): ProviderKey => ({
@@ -15,8 +15,7 @@ const key = (id: number, sort_order: number, patch: Partial<ProviderKey> = {}): 
 const openai = { label: "OpenAI", base_path: "/v1", source: "upstream" as const };
 
 describe("provider key model", () => {
-  it("names both sources and every verification state in sentence case", () => {
-    assert.deepEqual(SOURCE_LABEL, { emulated: "Subscription", upstream: "API key" });
+  it("names every verification state in sentence case", () => {
     assert.deepEqual(Object.values(VERIFICATION).map((v) => v.label), ["Verified", "Rejected", "Unchecked", "Check failed"]);
   });
 
@@ -49,9 +48,22 @@ describe("provider key model", () => {
     assert.match(removalConsequence(keys[2]!, keys, openai).text, /not in the failover order/);
     const last = removalConsequence(keys[0]!, [keys[0]!, keys[2]!], openai);
     assert.equal(last.lastUsable, true);
-    assert.match(last.text, /\/v1 answers with API key, so its requests fail \(503\)/);
+    assert.match(last.text, /\/v1 is answered by Provider API key, so its requests fail \(503\)/);
     const subscription = removalConsequence(keys[0]!, [keys[0]!], { ...openai, source: "emulated" });
-    assert.match(subscription.text, /only gateway keys pinned to API key are affected/);
+    assert.match(subscription.text, /only gateway keys pinned to a provider API key are affected/);
+    assert.match(subscription.text, /pinned to Provider API key, then subscription get a subscription answer instead/);
+  });
+
+  it("says a subscription answers instead of 503 when the API falls back", () => {
+    const keys = [key(1, 0)];
+    const fallback = removalConsequence(keys[0]!, keys, { ...openai, fallback: "emulated" });
+    assert.equal(fallback.lastUsable, true);
+    assert.match(fallback.text, /a subscription answers its requests instead, spending subscription quota/);
+    assert.doesNotMatch(fallback.text, /503/);
+    // A fallback stored beside Subscription is no fallback for the API itself.
+    assert.match(removalConsequence(keys[0]!, keys, { ...openai, source: "emulated", fallback: "emulated" }).text, /answered by Subscription/);
+    // Another usable key still takes over first.
+    assert.match(removalConsequence(keys[0]!, [...keys, key(2, 1)], { ...openai, fallback: "emulated" }).text, /The next key, Key 2, takes over/);
   });
 
   it("starts at the key in use and wraps around over usable keys only", () => {

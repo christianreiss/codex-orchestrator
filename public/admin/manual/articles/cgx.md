@@ -51,7 +51,7 @@ unavailability honestly.
 
 ## HTTP gateway
 
-The API keys section of Access (**Configure → Backend defaults → Grok**, and the key list's **Grok** filter) provides Grok's independent switch, gateway default model, per-model
+The API keys page under Access (**Routing → Subscription defaults** and the **Exposed APIs** row, plus the **Grok** filter on **Gateway keys**) provides Grok's independent switch, gateway default model, per-model
 switches, and gateway keys. A disabled model leaves `/grok/v1/models` and is
 rejected with `model_disabled`. The base path is `/grok/v1`; its `sk-cgx-` keys belong to the orchestrator and are not xAI API keys.
 Chat completions, responses, completions, and model discovery are supported.

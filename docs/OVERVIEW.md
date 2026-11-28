@@ -513,11 +513,14 @@ Each surface also has a **source**. `emulated` (the default) is the above: a sub
 answers through the runner. `upstream` forwards every request 1:1 (path, query, body bytes,
 streaming, status and errors) to the surface's fixed provider: OpenAI for `/v1`, Anthropic for
 `/anthropic/v1`, xAI for `/grok/v1`, Moonshot for `/kimi/v1`. It uses provider API keys stored only on
-the server (`provider_api_keys`, managed under Providers → Provider keys or `/admin/provider-keys`),
+the server (`provider_api_keys`, managed on the Provider keys tab of **Access → API keys** or `/admin/provider-keys`),
 with several keys per provider failing over before the first response byte. The surface default is
 `versions.api_surface_source_*` (`POST /admin/api/surfaces/:surface/source`); a gateway key can pin
-either source (`openai_api_keys.source`). The modes never fall back to each other, and the upstream
-mode records no token usage. Provider keys are never leased to hosts and never leave the server.
+either source (`openai_api_keys.source`). An `upstream` route may carry the fallback `emulated`
+(`api_surface_fallback_*`, `openai_api_keys.fallback`; the console calls it "Provider API key, then
+subscription"): when no provider key could take the request, the subscription backend answers and
+spends subscription quota. It never falls back once the provider answered; see
+[the upstream source](interface-api.md). The upstream mode records no token usage. Provider keys are never leased to hosts and never leave the server.
 See [Upstream source](interface-api.md#upstream-source-provider-api-keys).
 
 Each engine has a fleet-wide master switch (Engines page; `GET/POST

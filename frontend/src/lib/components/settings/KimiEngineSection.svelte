@@ -1,4 +1,6 @@
 <script lang="ts">
+  /** `3` when shown inside a titled section (API keys → Routing). */
+  let { headingLevel = 2 }: { headingLevel?: 2 | 3 } = $props();
   import { StateBlock } from "$lib/components/page";
   import { toast } from "svelte-sonner";
   import { Button } from "$lib/components/ui/button";
@@ -21,7 +23,7 @@
   const enabledOptions = $derived(catalog.length ? catalog.filter((entry) => entry.enabled).map((entry) => ({ label: modelLabel(entry.id), value: entry.id })) : KIMI_MODEL_OPTIONS);
   const modelDisabled = $derived(catalog.some((entry) => entry.id === model && !entry.enabled));
 </script>
-<SectionCard status={$settings.isError || $models.isError || $save.isError || $modelToggle.isError ? "error" : "idle"} id="kimi-engine" title="Kimi Code API gateway" description="Applies to every API routed to Kimi Code." error={$settings.error?.message ?? $models.error?.message ?? $save.error?.message ?? $modelToggle.error?.message}>
+<SectionCard {headingLevel} status={$settings.isError || $models.isError || $save.isError || $modelToggle.isError ? "error" : "idle"} id="kimi-engine" title="Kimi Code API gateway" description="Applies to every API routed to Kimi Code." error={$settings.error?.message ?? $models.error?.message ?? $save.error?.message ?? $modelToggle.error?.message}>
   {#if $settings.isError || $models.isError}<Button variant="outline" size="sm" onclick={() => { void $settings.refetch(); void $models.refetch(); }}>Retry Kimi Code gateway settings</Button>{/if}
   <p class="text-body-sm text-muted-foreground">The /kimi/v1 surface is off by default. Enable it explicitly under Routing after reviewing whether subscription-backed third-party gateway use fits your terms. Managed ckx hosts work independently of this opt-in.</p>
   <div class="grid gap-2">

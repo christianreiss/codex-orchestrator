@@ -1,8 +1,5 @@
-import type { ApiKeyEngine, ApiSurfaceId } from "$lib/api/types";
+import type { ApiKeyEngine } from "$lib/api/types";
 
-export const KEY_SURFACE: Record<ApiKeyEngine, ApiSurfaceId> = {
-  openai: "openai", claude: "anthropic", grok: "grok", kimi: "kimi",
-};
 export const FORMAT_LABEL: Record<ApiKeyEngine, string> = {
   openai: "OpenAI-compatible", claude: "Anthropic-compatible", grok: "Grok (OpenAI-compatible)", kimi: "Kimi Code (OpenAI-compatible)",
 };

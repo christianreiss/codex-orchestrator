@@ -1,15 +1,13 @@
 /**
- * Pure rules for the Provider keys page and the source switch: labels, the
- * key in use and the order after it (sticky round robin), the failover
- * consequence of removing a key, reordering and error wording.
+ * Pure rules for the Provider keys tab and the source switch: the key in use
+ * and the order after it (sticky round robin), the failover consequence of
+ * removing a key, reordering and error wording. The "Answered by" labels live
+ * in `api-keys/gateway-model.ts`.
  *
  * Import-free at runtime (type imports are erased) so `node --test` loads it
  * without the `$lib` alias or svelte-query.
  */
-import type { ApiSource, ProviderKey, ProviderKeyProvider, ProviderKeyVerificationState } from "../../api/types";
-
-/** What the operator calls each source. "Subscription" is the emulated path. */
-export const SOURCE_LABEL: Record<ApiSource, string> = { emulated: "Subscription", upstream: "API key" };
+import type { ProviderKey, ProviderKeyProvider, ProviderKeyVerificationState } from "../../api/types";
 
 export type BadgeTone = "success" | "secondary" | "danger" | "warning" | "outline";
 
@@ -55,12 +53,13 @@ export function rotationFrom<K extends Pick<ProviderKey, "sort_order" | "id" | "
 /**
  * What changes for traffic when `key` stops being a candidate (deleted or
  * paused). "The next key takes over" is only true while another usable key
- * exists; for the last one the answer depends on the surface source.
+ * exists; for the last one the answer depends on how the API is answered: a
+ * fallback lets the subscription answer, without one the requests fail.
  */
 export function removalConsequence(
   key: ProviderKey,
   siblings: readonly ProviderKey[],
-  provider: Pick<ProviderKeyProvider, "label" | "base_path" | "source"> & { current_key_id?: number | null },
+  provider: Pick<ProviderKeyProvider, "label" | "base_path" | "source"> & { fallback?: string | null; current_key_id?: number | null },
 ): { text: string; lastUsable: boolean } {
   const api = provider.base_path ?? "the API";
   if (!isUsable(key)) {
@@ -77,11 +76,21 @@ export function removalConsequence(
       lastUsable: false,
     };
   }
+  const last = `It is the last usable ${provider.label} key.`;
+  if (provider.source !== "upstream") {
+    return {
+      text: `${last} ${api} is answered by Subscription, so only gateway keys pinned to a provider API key are affected: those pinned to Provider API key fail until another key is added, and those pinned to Provider API key, then subscription get a subscription answer instead.`,
+      lastUsable: true,
+    };
+  }
+  if (provider.fallback === "emulated") {
+    return {
+      text: `${last} ${api} is answered by Provider API key, then subscription, so a subscription answers its requests instead, spending subscription quota, until another key is added.`,
+      lastUsable: true,
+    };
+  }
   return {
-    text:
-      provider.source === "upstream"
-        ? `It is the last usable ${provider.label} key. ${api} answers with API key, so its requests fail (503) until another key is added or the source goes back to Subscription.`
-        : `It is the last usable ${provider.label} key. ${api} answers with Subscription, so only gateway keys pinned to API key are affected: they fail until another key is added.`,
+    text: `${last} ${api} is answered by Provider API key, so its requests fail (503) until another key is added or the API is answered by a subscription.`,
     lastUsable: true,
   };
 }
@@ -124,7 +133,7 @@ export function keyErrorText(error: KeyError, providerLabel = "provider", engine
     case "engine_disabled":
       return `${engineLabel} is switched off fleet-wide. Turn it back on under Engines to add, rotate or verify ${providerLabel} keys.`;
     case "provider_key_missing":
-      return `No usable ${providerLabel} key is stored. Add one under Provider keys before switching to API key.`;
+      return `No usable ${providerLabel} key is stored. Add one under Provider keys before answering with a provider API key.`;
     default:
       return error.message || "The request failed.";
   }

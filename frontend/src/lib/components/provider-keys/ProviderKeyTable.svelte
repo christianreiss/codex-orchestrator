@@ -23,7 +23,8 @@
   import { DataTable, Section, Timestamp } from "$lib/components/page";
   import RowActions from "$lib/components/data-table/RowActions.svelte";
   import type { ProviderKey, ProviderKeyProvider } from "$lib/api/types";
-  import { isUsable, SOURCE_LABEL, VERIFICATION } from "./provider-key-model";
+  import { isUsable, VERIFICATION } from "./provider-key-model";
+  import { answerOf, answeredByLabel } from "$lib/components/api-keys/gateway-model";
 
   type Props = {
     provider: ProviderKeyProvider;
@@ -48,16 +49,17 @@
 
   const usable = $derived(keys.filter(isUsable).length);
   const upstream = $derived(provider.source === "upstream");
+  const answer = $derived(answerOf(provider.source, provider.fallback));
   const api = $derived(provider.base_path ?? "its API");
   const inUse = $derived(keys.find((k) => k.id === provider.current_key_id) ?? null);
 </script>
 
-<Section id={`provider-${provider.provider}`} title={provider.label} description={`Answers ${api} while its source is API key, billed to your ${provider.label} account.`}>
+<Section id={`provider-${provider.provider}`} title={provider.label} description={`Spent by ${api} while a provider API key answers it, billed to your ${provider.label} account.`}>
   <div class="space-y-2">
     <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm text-muted-foreground">
-      <span>Source of {api}:</span>
-      <Badge variant={upstream ? "info" : "secondary"}>{SOURCE_LABEL[provider.source]}</Badge>
-      <a class="text-primary underline-offset-2 hover:underline" href={`${base}/api-keys#exposed-apis`}>Change under API keys</a>
+      <span>{api} answered by:</span>
+      <Badge variant={upstream ? "info" : "secondary"}>{answeredByLabel(provider.source, provider.fallback)}</Badge>
+      <a class="text-primary underline-offset-2 hover:underline" href={`${base}/api-keys?tab=routing#exposed-apis`}>Change under Routing</a>
     </p>
     {#if keys.length > 0}
       <p class="text-body-sm text-muted-foreground">
@@ -67,7 +69,11 @@
     {/if}
     {#if upstream && usable === 0}
       <p role="status" class="text-body-sm text-warning">
-        {api} answers with API key, but no {provider.label} key is usable: its requests fail (503) until a key is added or resumed.
+        {#if answer === "upstream-fallback"}
+          {api} is answered by a provider API key, then the subscription, but no {provider.label} key is usable: a subscription answers its requests instead, spending subscription quota, until a key is added or resumed.
+        {:else}
+          {api} is answered by a provider API key, but no {provider.label} key is usable: its requests fail (503) until a key is added or resumed.
+        {/if}
       </p>
     {/if}
     {#if error}<p role="alert" class="text-body-sm text-destructive">{error}</p>{/if}
@@ -79,7 +85,7 @@
       caption={`${provider.label} keys`}
       emptyIcon={KeySquare}
       emptyTitle={`No ${provider.label} keys`}
-      emptyDescription={`One key is in use at a time: when the provider refuses it (401, 403, 429) or cannot be reached, the next key in order takes over and stays in use. ${api} needs one before its source can be API key.`}
+      emptyDescription={`One key is in use at a time: when the provider refuses it (401, 403, 429) or cannot be reached, the next key in order takes over and stays in use. ${api} needs one before a provider API key can answer it.`}
     >
       {#snippet emptyAction()}
         {#if canManage}<Button variant="outline" onclick={onAdd}><Plus class="h-4 w-4" />Add {provider.label} key</Button>{/if}

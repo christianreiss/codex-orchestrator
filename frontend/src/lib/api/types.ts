@@ -334,10 +334,12 @@ export type ApiKeyEngine = "openai" | "claude" | "grok" | "kimi";
  *   use_count, last_used_at, expires_at, engine, created_at, updated_at.
  */
 export interface AdminApiKey {
-  /** NULL or omitted means the endpoint default. */
+  /** NULL or omitted means the API default. */
   backend_engine?: ApiBackendEngine | null;
-  /** Pinned source; NULL or omitted follows the surface default. */
+  /** Pinned source; NULL or omitted follows the surface default (source and fallback). */
   source?: ApiSource | null;
+  /** Fallback of a pinned `upstream` source; ignored while `source` is NULL. */
+  fallback?: ApiFallback | null;
   id: number;
   name: string;
   key_prefix: string;
@@ -364,9 +366,23 @@ export interface CreateApiKeyPayload {
   backend_engine?: ApiBackendEngine;
   /** Omit to follow the surface default source. */
   source?: ApiSource;
+  /** Only beside `source: "upstream"`. */
+  fallback?: ApiFallback;
   name: string;
   /** ISO 8601 timestamp or `null` to never expire. */
   expires_at?: string | null;
+}
+
+/**
+ * `PATCH /admin/{openai|claude|grok|kimi}/keys/{id}`: at least one field.
+ * `null` follows the API default. An omitted `fallback` is kept while the
+ * resulting source is `upstream`, so a routing change sends both.
+ */
+export interface UpdateApiKeyPayload {
+  name?: string;
+  backend_engine?: ApiBackendEngine | null;
+  source?: ApiSource | null;
+  fallback?: ApiFallback | null;
 }
 
 // authoring feature ↓
@@ -1011,9 +1027,15 @@ export type ApiBackendEngine = "codex" | "claude" | "grok" | "kimi";
 /**
  * Who answers a surface: `emulated` (a subscription backend through the runner)
  * or `upstream` (forwarded 1:1 to the surface's provider with a stored provider
- * API key). The two never fall back to each other.
+ * API key).
  */
 export type ApiSource = "emulated" | "upstream";
+
+/**
+ * The only fallback: `upstream` → `emulated`, taken when no provider key could
+ * take the request. Null is none.
+ */
+export type ApiFallback = "emulated" | null;
 
 /** The real provider behind a surface's `upstream` source; fixed per surface. */
 export type ProviderId = "openai" | "anthropic" | "xai" | "moonshot";
@@ -1030,7 +1052,11 @@ export interface ApiSurfaceRow {
   key_count: number;
   /** Default source of unpinned keys; absent from older servers, meaning `emulated`. */
   source?: ApiSource;
+  /** Default fallback beside `source: "upstream"`; null otherwise or from older servers. */
+  fallback?: ApiFallback;
   provider?: ProviderId;
+  /** The fleet engine whose master switch gates the provider path. */
+  provider_engine?: ApiBackendEngine;
   provider_label?: string;
   /** Stored provider keys: `active`, and active and not rejected (`usable`). */
   provider_keys?: { active: number; usable: number };
@@ -1089,6 +1115,8 @@ export interface ProviderKeyProvider {
   surface: ApiSurfaceId | null;
   base_path: string | null;
   source: ApiSource;
+  /** The surface default fallback; absent from older servers, meaning none. */
+  fallback?: ApiFallback;
   counts: { total: number; active: number; usable: number };
   /**
    * The key the next request starts with (sticky round robin): the key that last

@@ -11,6 +11,7 @@
 import { createQuery } from "@tanstack/svelte-query";
 import { api } from "./client";
 import type {
+  ApiFallback,
   ApiSource,
   ApiSurfaceId,
   ApiSurfaceRow,
@@ -56,7 +57,11 @@ export const providerKeysApi = {
 
   remove: (id: number) => api.delete<{ id: number; message?: string }>(`/admin/provider-keys/${id}`),
 
-  /** The surface default source. Lives with the provider keys because `upstream` spends them. */
-  setSurfaceSource: (surface: ApiSurfaceId, source: ApiSource) =>
-    api.post<ApiSurfaceRow>(`/admin/api/surfaces/${surface}/source`, { source }),
+  /**
+   * The surface default source and fallback. Lives with the provider keys
+   * because `upstream` spends them. Both are always sent: an omitted fallback
+   * would be kept while the source stays `upstream`.
+   */
+  setSurfaceSource: (surface: ApiSurfaceId, source: ApiSource, fallback: ApiFallback) =>
+    api.post<ApiSurfaceRow>(`/admin/api/surfaces/${surface}/source`, { source, fallback }),
 };

@@ -393,7 +393,7 @@ test("desktop shell exposes direct task navigation and the command palette", asy
   const hubPages: Array<[string, string, string[]]> = [
     ["Coordination", "/admin/agent-messaging", ["Messaging", "Wake-ups", "Git merges", "Shared files", "Workflows"]],
     ["Activity", "/admin/activity", ["Activity", "Feedback"]],
-    ["Providers", "/admin/accounts", ["Accounts", "Provider keys", "Engines", "Usage limits"]],
+    ["Providers", "/admin/accounts", ["Accounts", "Engines", "Usage limits"]],
     ["Access & Settings", "/admin/people", ["People", "API keys", "Connectors", "External clients", "Secrets", "Settings"]],
   ];
   for (const [hub, path, pages] of hubPages) {
@@ -1941,13 +1941,13 @@ test("Access shows the Grok text gateway and issues a scoped client key", async 
   await page.getByRole("button", { name: "API endpoints", exact: true }).click();
   await expect(page.locator('[data-endpoint="grok"]').getByText(new URL("/grok/v1", page.url()).href, { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Configure", exact: true }).click();
+  await page.getByRole("tab", { name: "Routing", exact: true }).click();
   await page.getByRole("switch", { name: "Enable /grok/v1", exact: true }).click();
-  await page.locator("#grok-proxy > summary").click();
   await expect(page.locator("#grok-engine").getByText("Streaming, tools, images, sampling controls, and token limits are unavailable.", { exact: false })).toBeVisible();
   await expect(page.getByRole("switch", { name: "Grok 4.7", exact: true })).toBeChecked();
   await page.getByRole("switch", { name: "Grok 4.5", exact: true }).click();
   await expect.poll(() => writes.some(w => w.path === "/admin/grok/models/grok-4.5/toggle")).toBe(true);
+  await page.getByRole("tab", { name: "Gateway keys", exact: true }).click();
   await page.getByRole("group", { name: "Filter keys by API" }).getByRole("button", { name: "Grok", exact: true }).click();
   await page.getByRole("search").getByRole("button", { name: "New key", exact: true }).click();
   const dialog = page.getByRole("dialog");
@@ -2116,7 +2116,7 @@ test("messaging shows all sixteen engine directions", async ({ page }) => {
   }
 });
 
-// Access puts the daily key list ahead of routing and backend configuration.
+// API keys puts the daily key list first; routing and provider keys are their own tabs.
 const keyFilter = (page: Page) => page.getByRole("group", { name: "Filter keys by API" });
 
 test("Access keeps keys visible, copies endpoints and preserves the vendor filter", async ({ page, context }) => {
@@ -2132,10 +2132,10 @@ test("Access keeps keys visible, copies endpoints and preserves the vendor filte
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(new URL("/anthropic/v1", page.url()).href);
   await page.getByRole("button", { name: "Show Anthropic keys" }).click();
   await expect(keyFilter(page).getByRole("button", { name: "Anthropic", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Configure", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Service availability & routing" })).toBeVisible();
-  await expect(page.getByLabel("Proxy default model", { exact: true })).not.toBeVisible();
-  await page.getByRole("button", { name: "Configure", exact: true }).click();
+  await page.getByRole("tab", { name: "Routing", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Exposed APIs" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Search keys by name or prefix" })).not.toBeVisible();
+  await page.getByRole("tab", { name: "Gateway keys", exact: true }).click();
   await expect(keyFilter(page).getByRole("button", { name: "Anthropic", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("search").getByRole("button", { name: "New key", exact: true }).click();
   await expect(page.getByRole("dialog").getByRole("button", { name: "API format", exact: true })).toContainText("Anthropic");
@@ -2154,8 +2154,9 @@ test("Access keeps keys visible, copies endpoints and preserves the vendor filte
 test("Access resolves legacy API anchors and the new-key deep link", async ({ page }) => {
   for (const [anchor, target] of [["service-availability", "#api-state-toggle"], ["exposed-apis", "#api-backend-openai"], ["claude-proxy", "#claude-model"], ["grok-proxy", "#grok-proxy-model"]]) {
     await page.goto(`/admin/api-keys#${anchor}`);
+    await expect(page).toHaveURL(new RegExp(`/admin/api-keys\\?tab=routing#${anchor}$`));
     await expect(page.locator(target)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Configure", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("tab", { name: "Routing", exact: true })).toHaveAttribute("aria-selected", "true");
   }
   await page.goto("/admin/api-keys?dialog=new&engine=grok");
   await expect(page.getByRole("dialog").getByRole("button", { name: "API format", exact: true })).toContainText("Grok");
@@ -2238,17 +2239,18 @@ test("Access configuration saves routing and backend defaults and supports keybo
   await page.getByRole("button", { name: "Backend for /v1", exact: true }).click();
   await page.getByRole("option", { name: "Claude", exact: true }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/api/surfaces/openai", body: { backend: "claude" } });
-  await page.locator("#claude-proxy > summary").focus();
-  await page.keyboard.press("Enter");
   await page.getByLabel("Max tokens", { exact: true }).fill("4096");
   await page.getByRole("button", { name: "Save proxy defaults" }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/claude/settings", body: { default_model: "claude-sonnet-5", max_tokens: 4096 } });
-  await page.locator("#grok-proxy > summary").click();
-  await page.getByRole("button", { name: "Save gateway default" }).click();
+  await page.locator("#grok-engine").getByRole("button", { name: "Save gateway default" }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/grok/settings", body: { default_model: "grok-4.6" } });
   await page.getByRole("switch", { name: "Disable all API traffic" }).click();
   await expect.poll(() => writes).toContainEqual({ path: "/admin/api/state", body: { disabled: true } });
-  await page.getByRole("button", { name: "Configure", exact: true }).click();
+  // Arrow keys move between the tabs and select them.
+  await page.getByRole("tab", { name: "Routing", exact: true }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("tab", { name: "Gateway keys", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/\/admin\/api-keys$/);
   await keyFilter(page).getByRole("button", { name: "Anthropic", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(keyFilter(page).getByRole("button", { name: "Anthropic", exact: true })).toHaveAttribute("aria-pressed", "true");

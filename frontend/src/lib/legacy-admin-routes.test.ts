@@ -41,9 +41,17 @@ describe("legacy admin destinations", () => {
     assert.equal(legacyTarget("/access", q(), "#api-keys"), "/api-keys");
     assert.equal(legacyTarget("/access", q("dialog=new&engine=grok"), "#api-keys"), "/api-keys?dialog=new&engine=grok");
     assert.equal(legacyTarget("/access", q("dialog=new")), "/api-keys?dialog=new");
-    assert.equal(legacyTarget("/access", q(), "#claude-proxy"), "/api-keys#claude-proxy");
-    assert.equal(legacyTarget("/access", q(), "#configuration"), "/api-keys#configuration");
+    assert.equal(legacyTarget("/access", q(), "#claude-proxy"), "/api-keys?tab=routing#claude-proxy");
+    assert.equal(legacyTarget("/access", q(), "#configuration"), "/api-keys?tab=routing#configuration");
     assert.equal(legacyTarget("/access", q(), "#secrets"), "/secrets");
+  });
+
+  it("moves Provider keys to the API keys tab and keeps a provider's section", () => {
+    assert.equal(legacyTarget("/provider-keys", q()), "/api-keys?tab=provider-keys");
+    assert.equal(legacyTarget("/provider-keys/", q()), "/api-keys?tab=provider-keys");
+    assert.equal(legacyTarget("/provider-keys", q(), "#provider-xai"), "/api-keys?tab=provider-keys#provider-xai");
+    assert.equal(legacyTarget("/provider-keys", q(), "#somewhere"), "/api-keys?tab=provider-keys");
+    assert.equal(legacyTarget("/provider-keys/7", q()), null);
   });
 
   it("folds the six Library pages into /library", () => {

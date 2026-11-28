@@ -205,7 +205,7 @@
         <Dialog.Title>{editing ? `Edit ${editing.label}` : "Add provider key"}</Dialog.Title>
         <Dialog.Description>
           {#if current?.base_path}
-            Answers <code class="font-mono">{current.base_path}</code> while its source is API key, billed to your {providerName} account. The key stays on this server and is never shown again.
+            Spent by <code class="font-mono">{current.base_path}</code> while a provider API key answers it, billed to your {providerName} account. The key stays on this server and is never shown again.
           {:else}
             The key stays on this server and is never shown again.
           {/if}

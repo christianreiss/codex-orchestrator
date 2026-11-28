@@ -2,15 +2,16 @@
   import { UrlFilters } from "$lib/utils/url-filters.svelte";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   /**
-   * One list of every API key, with a vendor filter in place of three tabs.
-   * Keys stay namespaced per endpoint on the server (`/admin/{openai|claude|grok}/keys`),
-   * so this merges the three existing queries and routes each mutation by the row's endpoint.
+   * One list of every gateway key, with an API filter in place of four tabs.
+   * Keys stay namespaced per API on the server (`/admin/{openai|claude|grok|kimi}/keys`),
+   * so this merges the four queries and routes each mutation by the row's API.
    */
   import { createQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import KeyRound from "@lucide/svelte/icons/key-round";
+  import Route from "@lucide/svelte/icons/route";
   import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
   import { Badge } from "$lib/components/ui/badge";
@@ -24,6 +25,10 @@
   import { cn } from "$lib/utils/cn";
   import { BACKEND_LABEL } from "./connection";
   import EndpointSummary from "./EndpointSummary.svelte";
+  import KeyRoutingDialog from "./KeyRoutingDialog.svelte";
+  import { ANSWER_LABEL, GATEWAY_SURFACES, effectiveRoute, keyApiLabel, keySurface, routeEngine, usesSubscription } from "./gateway-model";
+  import { authStore } from "$lib/stores/auth";
+  import { missingCapabilityReason } from "$lib/auth/capabilities";
   import { loadFailure } from "$lib/api/access-denied";
   import { apiSurfacesQuery } from "$lib/api/settings";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
@@ -36,10 +41,7 @@
 
   const VENDORS: Array<{ value: Vendor; label: string }> = [
     { value: "all", label: "All" },
-    { value: "openai", label: "OpenAI" },
-    { value: "claude", label: "Anthropic" },
-    { value: "grok", label: "Grok" },
-    { value: "kimi", label: "Kimi Code" },
+    ...GATEWAY_SURFACES.map((entry) => ({ value: entry.keys, label: entry.label })),
   ];
 
   const qc = useQueryClient();
@@ -50,6 +52,10 @@
 
   let revokeOpen = $state(false);
   let revokeTarget = $state<KeyRow | null>(null);
+  let routingOpen = $state(false);
+  let routingTarget = $state<KeyRow | null>(null);
+  // Editing a key's routing is `keys.manage`; without it the action is disabled and says why.
+  const canManage = $derived($authStore.can("keys.manage"));
   const filterState = new UrlFilters({ q: "" });
   const search = $derived(filterState.values.q);
   let sortKey = $state<"name" | "last_used">("name");
@@ -70,14 +76,11 @@
   // backend if it names one, else the one its API serves with.
   const fleet = useFleetEngines();
   const surfaces = apiSurfacesQuery();
-  const SURFACE: Record<ApiKeyEngine, string> = { openai: "openai", claude: "anthropic", grok: "grok", kimi: "kimi" };
-  const surfaceOf = (record: KeyRow) => $surfaces.data?.surfaces.find((row) => row.surface === SURFACE[record.format]);
-  // Under API key the provider path belongs to the API's own engine (OpenAI to Codex, and so on).
-  const keyEngine = (record: KeyRow) => {
-    const surface = surfaceOf(record);
-    if ((record.source ?? surface?.source) === "upstream") return surface?.identity_backend ?? null;
-    return record.backend_engine ?? surface?.backend ?? null;
-  };
+  const surfaceOf = (record: KeyRow) => $surfaces.data?.surfaces.find((row) => row.surface === keySurface(record.format));
+  const routeOf = (record: KeyRow) => effectiveRoute(record, surfaceOf(record));
+  // A provider-only key belongs to the provider's engine (OpenAI to Codex, and so on); any key the
+  // subscription can answer belongs to its engine.
+  const keyEngine = (record: KeyRow) => routeEngine(routeOf(record), surfaceOf(record));
   const all = $derived(everyKey.filter((record) => { const engine = keyEngine(record); return !engine || $fleet.isEnabled(engine); }));
   const hiddenKeys = $derived(everyKey.length - all.length);
 
@@ -156,7 +159,7 @@
     return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
   }
 
-  const vendorLabel = (v: Vendor) => VENDORS.find((entry) => entry.value === v)?.label ?? v;
+  const vendorLabel = (v: Vendor) => (v === "all" ? "All" : keyApiLabel(v));
 </script>
 
 <div class="space-y-3">
@@ -205,7 +208,7 @@
     {#snippet head()}
       <SortableHead label="Name" active={sortKey === "name"} dir={sortDir} onclick={() => onSort("name")} />
       <Table.Head>API</Table.Head>
-      <Table.Head>Engine</Table.Head>
+      <Table.Head>Answered by</Table.Head>
       <Table.Head>Active</Table.Head>
       <SortableHead label="Last used" active={sortKey === "last_used"} dir={sortDir} onclick={() => onSort("last_used")} class="hidden md:table-cell" />
       <Table.Head class="hidden lg:table-cell">Expires</Table.Head>
@@ -221,15 +224,18 @@
         </Table.Cell>
         <Table.Cell class="text-body-sm">{vendorLabel(record.format)}</Table.Cell>
         <Table.Cell class="text-body-sm">
-          {#if record.source === "upstream"}
-            <!-- A provider-key pin never uses an engine; the badge replaces it. -->
-            <Badge variant="info" title={`Pinned: always forwarded to ${surfaceOf(record)?.provider_label ?? "the provider"} with a stored provider key, whatever the API's source.`}>Provider API key</Badge>
-          {:else}
-            {record.backend_engine ? BACKEND_LABEL[record.backend_engine] : "Endpoint default"}
-            {#if record.source === "emulated"}
-              <Badge variant="secondary" class="ml-1" title="Pinned: always answered by a subscription engine, even when the API's source is API key.">Subscription</Badge>
+          {@const route = routeOf(record)}
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span>{ANSWER_LABEL[route.answer]}</span>
+            {#if route.pinned}
+              <Badge variant="secondary" title="Pinned: this key keeps its own answer when the API's default changes.">Pinned</Badge>
             {/if}
-          {/if}
+          </div>
+          {@const notes = [
+            route.pinned ? null : "API default",
+            usesSubscription(route.answer) && route.backend ? `Engine: ${BACKEND_LABEL[route.backend]}${route.backendPinned ? " (pinned)" : ""}` : null,
+          ].filter(Boolean)}
+          {#if notes.length > 0}<p class="text-caption text-muted-foreground">{notes.join(" · ")}</p>{/if}
         </Table.Cell>
         <Table.Cell>
           <Switch
@@ -259,7 +265,16 @@
         <Table.Cell class="text-right">
           <RowActions
             label={`Actions for ${record.name}`}
-            actions={[{ label: "Revoke key", icon: Trash2, destructive: true, onClick: () => { revokeTarget = record; revokeOpen = true; } }]}
+            actions={[
+              {
+                label: "Change routing…",
+                icon: Route,
+                disabled: !canManage,
+                reason: canManage ? undefined : missingCapabilityReason("keys.manage"),
+                onClick: () => { routingTarget = record; routingOpen = true; },
+              },
+              { label: "Revoke key", icon: Trash2, destructive: true, onClick: () => { revokeTarget = record; revokeOpen = true; } },
+            ]}
           />
         </Table.Cell>
       </Table.Row>
@@ -277,3 +292,7 @@
   onConfirm={() => { if (revokeTarget) $deleteMutation.mutate({ engine: revokeTarget.format, id: Number(revokeTarget.id) }); }}
   onClose={() => (revokeTarget = null)}
 />
+
+{#if canManage}
+  <KeyRoutingDialog bind:open={routingOpen} record={routingTarget} surface={routingTarget ? surfaceOf(routingTarget) : undefined} />
+{/if}

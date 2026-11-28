@@ -25,6 +25,7 @@ export class ApiError extends Error {}
 export const api = {
   get: (path) => record("GET", path, undefined),
   post: (path, body) => record("POST", path, body),
+  patch: (path, body) => record("PATCH", path, body),
   delete: (path) => record("DELETE", path, undefined),
 };
 `;
@@ -32,6 +33,8 @@ export const api = {
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === "./client") return { url: CLIENT_STUB, shortCircuit: true };
+    // The surface ↔ admin URL map is a type-stripped sibling module; Vite resolves the bare specifier.
+    if (specifier === "../components/api-keys/gateway-model") return nextResolve(`${specifier}.ts`, context);
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
@@ -43,7 +46,7 @@ registerHooks({
 });
 
 interface RecordedCall {
-  method: "GET" | "POST" | "DELETE";
+  method: "GET" | "POST" | "PATCH" | "DELETE";
   path: string;
   body: unknown;
 }
@@ -98,6 +101,15 @@ const CALL_CASES: CallCase[] = [
     name: "create",
     invoke: (engine) => keysApi.create(engine, CREATE_PAYLOAD),
     request: (prefix) => ({ method: "POST", path: `${prefix}/keys`, body: CREATE_PAYLOAD }),
+  },
+  {
+    name: "update",
+    invoke: (engine) => keysApi.update(engine, KEY_ID, { source: "upstream", fallback: "emulated" }),
+    request: (prefix) => ({
+      method: "PATCH",
+      path: `${prefix}/keys/${KEY_ID}`,
+      body: { source: "upstream", fallback: "emulated" },
+    }),
   },
   {
     name: "toggle",

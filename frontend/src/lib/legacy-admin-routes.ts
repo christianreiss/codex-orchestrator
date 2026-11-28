@@ -53,15 +53,21 @@ function withQuery(path: string, search: URLSearchParams, extra?: Record<string,
   return `${route}${route!.includes("?") ? "&" : "?"}${query}${hash ? `#${hash}` : ""}`;
 }
 
-/** Hashes of the API keys page's "Configure" panel; the page opens it and scrolls to the target. */
+/** Hashes of the retired "Configure" panel; they live on the API keys page's Routing tab now. */
 const API_KEY_CONFIG_ANCHORS = new Set(["configuration", "service-availability", "api-state", "exposed-apis", "backend-settings", "claude-proxy", "claude-engine", "grok-proxy", "grok-engine", "kimi-proxy", "kimi-engine"]);
+
+/** Provider keys was its own page; it is the Provider keys tab of API keys, `#provider-<id>` per provider. */
+function providerKeysTarget(hash: string): string {
+  const section = decodeURIComponent(hash.replace(/^#/, ""));
+  return `/api-keys?tab=provider-keys${/^provider-[a-z]+$/.test(section) ? `#${section}` : ""}`;
+}
 
 /** `/access` was one page with `#people`, `#api-keys` and `#secrets` sections; each is a page now. */
 function accessTarget(search: URLSearchParams, hash: string): string {
   const section = decodeURIComponent(hash.replace(/^#/, ""));
   if (section === "secrets") return withQuery("/secrets", search);
   if (section === "api-keys") return withQuery("/api-keys", search);
-  if (API_KEY_CONFIG_ANCHORS.has(section)) return `${withQuery("/api-keys", search)}#${section}`;
+  if (API_KEY_CONFIG_ANCHORS.has(section)) return `${withQuery("/api-keys", search, { tab: "routing" })}#${section}`;
   if (section === "people") return withQuery("/people", search);
   if (search.has("dialog")) return withQuery("/api-keys", search);
   return withQuery("/people", search);
@@ -82,6 +88,7 @@ export function legacyTarget(pathname: string, search = new URLSearchParams(), h
     case "feedback": return withQuery("/reports", search);
     case "logs": return withQuery("/activity", search, { type: "changes" });
     case "access": return accessTarget(search, hash);
+    case "provider-keys": return segments.length === 1 ? providerKeysTarget(hash) : null;
     case "users": return withQuery("/people", search);
     case "policies": return hash ? `/settings${hash}` : "/settings";
     case "quick-settings": return "/engines#defaults";

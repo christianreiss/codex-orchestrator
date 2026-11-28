@@ -4,9 +4,9 @@ import { CAPABILITIES } from "../src/lib/auth/capabilities";
 import { fixture, pick, PROVIDER_KEYS_FIXTURE } from "./admin-fixtures";
 
 /**
- * Provider keys (`/admin/provider-keys`): the real provider API keys a gateway
- * API spends while its source is API key. A stateful stub stands in for the
- * server so every write is recorded and later reads reflect it.
+ * Provider keys (the Provider keys tab of `/admin/api-keys`): the real provider
+ * API keys a gateway API spends while a provider API key answers it. A stateful
+ * stub stands in for the server so every write is recorded and later reads reflect it.
  */
 type Key = Record<string, unknown> & { id: number; provider: string; label: string; sort_order: number; state: string; verification_state: string };
 type Write = { method: string; path: string; body: unknown };
@@ -16,6 +16,8 @@ type Options = {
   disabledEngines?: readonly string[];
   keys?: Key[];
   sources?: Partial<Record<string, "emulated" | "upstream">>;
+  /** Providers whose API falls back to the subscription. */
+  fallbacks?: Partial<Record<string, "emulated">>;
   /** The stored key in use per provider; the stub answers like the server's effective value. */
   current?: Partial<Record<string, number>>;
   /** How `GET /admin/provider-keys` answers; `fail-after-first` serves one list, then fails. */
@@ -53,6 +55,7 @@ async function providerKeys(page: Page, options: Options = {}) {
         ...p,
         engine_enabled: !disabled.has(p.engine),
         source: options.sources?.[p.provider] ?? p.source,
+        fallback: options.fallbacks?.[p.provider] ?? null,
         counts: { total: own.length, active: active.length, usable: active.filter((k) => k.verification_state !== "invalid").length },
         current_key_id: (() => {
           const usable = own.filter(usableKey).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
@@ -138,6 +141,7 @@ async function providerKeys(page: Page, options: Options = {}) {
   return { writes, keys, control, releaseList: () => releaseList?.() };
 }
 
+const PAGE = "/admin/api-keys?tab=provider-keys";
 const region = (page: Page, label: string) => page.getByRole("region", { name: `${label} keys` });
 const rowOf = (page: Page, label: string) => page.locator("tr[data-key-id]").filter({ hasText: label });
 async function rowAction(page: Page, label: string, action: string) {
@@ -149,8 +153,9 @@ const mutating = (writes: Write[]) => writes.filter((w) => w.method !== "GET");
 test("lists each provider's keys in failover order with their verdicts", async ({ page }) => {
   await providerKeys(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/admin/provider-keys");
-  await expect(page.getByRole("heading", { level: 1, name: "Provider keys" })).toBeVisible();
+  await page.goto(PAGE);
+  await expect(page.getByRole("heading", { level: 1, name: "API keys" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Provider keys" })).toHaveAttribute("aria-selected", "true");
   for (const label of ["OpenAI", "Anthropic", "xAI", "Moonshot AI"]) await expect(page.getByRole("heading", { level: 2, name: label, exact: true })).toBeVisible();
 
   const openai = region(page, "OpenAI");
@@ -165,14 +170,14 @@ test("lists each provider's keys in failover order with their verdicts", async (
   await expect(rowOf(page, "Old project")).toContainText("Skipped in failover");
   await expect(rowOf(page, "Claude team")).toContainText("Unchecked");
   await expect(page.locator("#provider-openai")).toContainText("1 of 3 keys usable");
-  await expect(page.locator("#provider-openai").getByRole("link", { name: "Change under API keys" })).toHaveAttribute("href", "/admin/api-keys#exposed-apis");
+  await expect(page.locator("#provider-openai").getByRole("link", { name: "Change under Routing" })).toHaveAttribute("href", "/admin/api-keys?tab=routing#exposed-apis");
 
   // An empty provider says what a key is for and offers to add one.
   await expect(page.locator("#provider-xai")).toContainText("No xAI keys");
   await expect(page.getByRole("button", { name: "Add xAI key", exact: true })).toBeVisible();
   // Each provider names the surface it answers: Moonshot AI is the /kimi/v1 key path.
-  await expect(page.locator("#provider-moonshot")).toContainText("Source of /kimi/v1:");
-  await expect(page.locator("#provider-xai")).toContainText("Source of /grok/v1:");
+  await expect(page.locator("#provider-moonshot")).toContainText("/kimi/v1 answered by: Subscription");
+  await expect(page.locator("#provider-xai")).toContainText("/grok/v1 answered by:");
 
   const axe = await new AxeBuilder({ page }).include("main").analyze();
   expect(axe.violations.filter((v) => ["critical", "serious"].includes(v.impact ?? ""))).toEqual([]);
@@ -180,15 +185,36 @@ test("lists each provider's keys in failover order with their verdicts", async (
 
 test("an upstream API without a usable key warns beside its table", async ({ page }) => {
   await providerKeys(page, { sources: { openai: "upstream" }, keys: [makeKey(3, "openai", "Old project", 0, { verification_state: "invalid" })] });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   const section = page.locator("#provider-openai");
-  await expect(section).toContainText("API key");
-  await expect(section.getByRole("status")).toContainText("/v1 answers with API key, but no OpenAI key is usable: its requests fail (503)");
+  await expect(section).toContainText("Provider API key");
+  await expect(section.getByRole("status")).toContainText("/v1 is answered by a provider API key, but no OpenAI key is usable: its requests fail (503)");
+});
+
+test("a fallback API without a usable key says the subscription answers instead", async ({ page }) => {
+  await providerKeys(page, { sources: { openai: "upstream" }, fallbacks: { openai: "emulated" }, keys: [makeKey(1, "openai", "Primary", 0)] });
+  await page.goto(PAGE);
+  const section = page.locator("#provider-openai");
+  await expect(section).toContainText("Provider API key, then subscription");
+  await rowAction(page, "Primary", "Pause key");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("/v1 is answered by Provider API key, then subscription, so a subscription answers its requests instead, spending subscription quota");
+  await expect(dialog).not.toContainText("503");
+});
+
+test("the retired /admin/provider-keys URL opens the tab and keeps a provider's section", async ({ page }) => {
+  await providerKeys(page);
+  await page.goto("/admin/provider-keys#provider-xai");
+  await expect(page).toHaveURL(/\/admin\/api-keys\?tab=provider-keys#provider-xai$/);
+  await expect(page.locator("#provider-xai")).toBeVisible();
+  await page.goto("/admin/provider-keys");
+  await expect(page).toHaveURL(/\/admin\/api-keys\?tab=provider-keys$/);
+  await expect(page.getByRole("tab", { name: "Provider keys" })).toHaveAttribute("aria-selected", "true");
 });
 
 test("shows loading, then a denial without retry", async ({ page }) => {
   const state = await providerKeys(page, { list: "hold" });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await expect(page.getByRole("status", { name: "Loading" })).toBeVisible();
   state.control.list = "deny";
   state.releaseList();
@@ -199,7 +225,7 @@ test("shows loading, then a denial without retry", async ({ page }) => {
 
 test("a load failure offers retry and recovers", async ({ page }) => {
   const state = await providerKeys(page, { list: "fail" });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await expect(page.getByRole("alert")).toContainText("Could not load provider keys: Database unavailable");
   state.control.list = "ok";
   await page.getByRole("button", { name: "Retry", exact: true }).click();
@@ -209,7 +235,7 @@ test("a load failure offers retry and recovers", async ({ page }) => {
 
 test("a failed refresh keeps the loaded keys and says so", async ({ page }) => {
   await providerKeys(page, { list: "fail-after-first" });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await expect(rowOf(page, "Primary")).toBeVisible();
   await rowAction(page, "Primary", "Verify key");
   await expect(page.getByRole("alert").filter({ hasText: "Refresh failed. Showing previously loaded keys." })).toBeVisible({ timeout: 10_000 });
@@ -218,7 +244,7 @@ test("a failed refresh keeps the loaded keys and says so", async ({ page }) => {
 
 test("without keys.manage the page is read-only", async ({ page }) => {
   const state = await providerKeys(page, { capabilities: CAPABILITIES.filter((c) => c !== "keys.manage") });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await expect(rowOf(page, "Primary")).toBeVisible();
   await expect(page.getByText("Read-only: adding, changing, ordering and deleting provider keys requires the keys.manage capability.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add key", exact: true })).toHaveCount(0);
@@ -230,7 +256,7 @@ test("without keys.manage the page is read-only", async ({ page }) => {
 
 test("a switched-off engine hides its provider and counts its keys", async ({ page }) => {
   await providerKeys(page, { disabledEngines: ["claude"] });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await expect(rowOf(page, "Primary")).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Anthropic", exact: true })).toHaveCount(0);
   await expect(page.getByText("1 item from switched-off engines is hidden.")).toBeVisible();
@@ -243,7 +269,7 @@ test("a switched-off engine hides its provider and counts its keys", async ({ pa
 test("reflows at 320 px without horizontal overflow", async ({ page }) => {
   await providerKeys(page);
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await expect(rowOf(page, "Primary")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const actions = page.getByRole("button", { name: "Actions for Primary", exact: true });
@@ -258,7 +284,7 @@ test("reflows at 320 px without horizontal overflow", async ({ page }) => {
 
 test("adding a key chains a verification and shows its verdict", async ({ page }) => {
   const state = await providerKeys(page, { verdict: { verification_state: "valid", verification_reason: "restricted (HTTP 403)" } });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await page.getByRole("button", { name: "Add key", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await pick(page, dialog.getByRole("button", { name: "Provider", exact: true }), "xAI");
@@ -281,7 +307,7 @@ test("adding a key chains a verification and shows its verdict", async ({ page }
 
 test("a rejected key can be verified again from the dialog", async ({ page }) => {
   const state = await providerKeys(page, { verdict: { verification_state: "invalid", verification_reason: "HTTP 401" } });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await page.getByRole("button", { name: "Add xAI key", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name").fill("Wrong key");
@@ -294,7 +320,7 @@ test("a rejected key can be verified again from the dialog", async ({ page }) =>
 
 test("field errors stay beside their field and keep the draft", async ({ page }) => {
   const state = await providerKeys(page, { createError: { status: 400, code: "gateway_key_not_allowed", message: "key is a gateway key" } });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await page.getByRole("button", { name: "Add key", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Add key", exact: true }).click();
@@ -320,7 +346,7 @@ test("field errors stay beside their field and keep the draft", async ({ page })
 
 test("editing sends only the changed fields and never prefills the key", async ({ page }) => {
   const state = await providerKeys(page);
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await rowAction(page, "Primary", "Edit key");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Edit Primary" })).toBeVisible();
@@ -349,7 +375,7 @@ test("editing sends only the changed fields and never prefills the key", async (
 
 test("closing a dirty dialog asks before discarding", async ({ page }) => {
   await providerKeys(page);
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await page.getByRole("button", { name: "Add key", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name").fill("Half typed");
@@ -362,7 +388,7 @@ test("closing a dirty dialog asks before discarding", async ({ page }) => {
 
 test("the arrows reorder by posting the full order", async ({ page }) => {
   const state = await providerKeys(page);
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await expect(page.getByRole("button", { name: "Move Primary up", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Move Backup up", exact: true }).click();
   await expect(region(page, "OpenAI").locator("tr[data-key-id]")).toHaveText([/Backup/, /Primary/, /Old project/]);
@@ -375,7 +401,7 @@ test("deleting names the failover consequence before it runs", async ({ page }) 
     sources: { openai: "upstream" },
     keys: [makeKey(1, "openai", "Primary", 0), makeKey(5, "openai", "Second", 1)],
   });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await rowAction(page, "Primary", "Delete key");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Delete Primary?" })).toBeVisible();
@@ -386,7 +412,7 @@ test("deleting names the failover consequence before it runs", async ({ page }) 
   await expect(rowOf(page, "Primary")).toHaveCount(0);
 
   await rowAction(page, "Second", "Delete key");
-  await expect(dialog).toContainText("It is the last usable OpenAI key. /v1 answers with API key, so its requests fail (503)");
+  await expect(dialog).toContainText("It is the last usable OpenAI key. /v1 is answered by Provider API key, so its requests fail (503)");
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(rowOf(page, "Second")).toBeVisible();
   expect(mutating(state.writes)).toEqual([{ method: "DELETE", path: "/admin/provider-keys/1", body: null }]);
@@ -396,7 +422,7 @@ test("marks the key in use and switches it immediately", async ({ page }) => {
   const state = await providerKeys(page, {
     keys: [makeKey(1, "openai", "Primary", 0), makeKey(5, "openai", "Second", 1), makeKey(6, "openai", "Paused one", 2, { state: "paused" })],
   });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   const inUse = region(page, "OpenAI").getByText("In use", { exact: true });
   await expect(inUse).toHaveCount(1);
   await expect(rowOf(page, "Primary")).toContainText("In use");
@@ -423,7 +449,7 @@ test("marks the key in use and switches it immediately", async ({ page }) => {
 
 test("pausing the last usable key of an upstream API asks first", async ({ page }) => {
   const state = await providerKeys(page, { sources: { openai: "upstream" }, keys: [makeKey(1, "openai", "Primary", 0)] });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await rowAction(page, "Primary", "Pause key");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Pause Primary?" })).toBeVisible();
@@ -437,7 +463,7 @@ test("pausing the last usable key of an upstream API asks first", async ({ page 
 
 test("the verify row action shows the provider's verdict in the row", async ({ page }) => {
   const state = await providerKeys(page, { verdict: { verification_state: "invalid", verification_reason: "HTTP 401" } });
-  await page.goto("/admin/provider-keys");
+  await page.goto(PAGE);
   await rowAction(page, "Claude team", "Verify key");
   await expect(rowOf(page, "Claude team")).toContainText("Rejected");
   await expect(rowOf(page, "Claude team")).toContainText("HTTP 401");

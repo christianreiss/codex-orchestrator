@@ -584,9 +584,11 @@ the account, models and capabilities. List models with your actual key using
 
 1. In **Access & Settings → API keys**, choose **New key**, its API and the
    backend that will answer it. The backend stays bound to that key.
-2. To change the endpoint default, choose **Configure**. This changes routing
-   for keys that inherit the default, including keys created via the API with
-   `backend_engine` omitted.
+2. To change the endpoint default, open the **Routing** tab. There you choose
+   each API's default engine and who answers it: a subscription, a provider API
+   key, or a provider API key with the subscription as fallback. This changes
+   routing for keys that follow the default, including keys created via the API
+   with `backend_engine` omitted; **Change routing…** on a key pins its own.
 3. Point your SDK at the chosen endpoint. These examples use the identity backend.
 
 <table>

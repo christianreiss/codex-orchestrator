@@ -1,4 +1,6 @@
 <script lang="ts">
+  /** `3` when shown inside a titled section (API keys → Routing). */
+  let { headingLevel = 2 }: { headingLevel?: 2 | 3 } = $props();
   import { toast } from "svelte-sonner";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -52,6 +54,7 @@
 
 <SectionCard
   id="claude-engine"
+  {headingLevel}
   title="Claude API proxy"
   description="Applies to every API routed to Claude."
   {status}

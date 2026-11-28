@@ -36,7 +36,7 @@ describe("route registry", () => {
       ["projects", ["projects"]],
       ["coordination", ["agent-messaging", "schedules", "git-director", "transfers", "workflows"]],
       ["activity", ["activity", "reports"]],
-      ["providers", ["provider-accounts", "provider-keys", "engines", "limits"]],
+      ["providers", ["provider-accounts", "engines", "limits"]],
       ["library", ["library"]],
       ["access", ["people", "api-keys", "connectors", "external-clients", "secrets", "settings"]],
     ]);
@@ -118,6 +118,8 @@ describe("labels say what the page is", () => {
       ["git-director", ["git director"]],
       ["transfers", ["transfers"]],
       ["reports", ["reports"]],
+      // Provider keys became a tab of API keys; the old page name still finds it.
+      ["api-keys", ["provider keys", "provider api keys", "routing", "fallback"]],
     ] as const) {
       for (const word of words) assert.ok(item(id).keywords.includes(word), `${id} is not found by "${word}"`);
     }

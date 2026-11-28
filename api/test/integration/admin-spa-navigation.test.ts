@@ -123,8 +123,9 @@ describe('admin SPA navigation collisions', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  // The catch-all source cannot express the concrete bookmarked audit-log URL.
-  const urls = [...spaPageUrls(FRONTEND_ROUTES), '/admin/logs'];
+  // The catch-all source cannot express the concrete bookmarked URLs: the audit log, and the
+  // retired Provider keys page, which shares its path with the `GET /admin/provider-keys` listing.
+  const urls = [...spaPageUrls(FRONTEND_ROUTES), '/admin/logs', '/admin/provider-keys'];
 
   it('derives the page list from the frontend routes', () => {
     // Guard against a silently empty walk (moved directory, renamed page file)
