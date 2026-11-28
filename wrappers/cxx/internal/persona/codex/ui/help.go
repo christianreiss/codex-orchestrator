@@ -22,7 +22,7 @@ var cdxHelpCommands = []wrapperHelpItem{
 	{"cdx emergency [--] [args]", "Launch the native CLI directly on a secure host."},
 	{"cdx auth-reconcile [--accept-server]", "Inspect interrupted uploads; explicitly adopt verified server credentials with a local backup."},
 	{"cdx sync", "Apply managed files without launching."},
-	{"cdx accounts [list|add|use <id|auto>]", "Show the account pool, enroll another Codex account, or choose the account for the next launch."},
+	{"cdx accounts [list|add|use <id|auto>]", "Show the account pool, enroll another Codex account, or switch account (now when live switching is on, else at the next launch)."},
 	{"cdx lane [normal|clear]", "Choose a quota lane; clear to inherit."},
 	{"cdx profile <name> [-- args...]", "Launch a synced configuration profile."},
 	{"cdx --update", "Verify and install the wrapper target."},

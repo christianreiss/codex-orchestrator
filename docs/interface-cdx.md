@@ -1814,16 +1814,69 @@ account or the bound one: an older head must not replace a newer native rotation
 The managed MCP tools `account_status` and `account_switch` are served for every engine. Where the
 scope cannot switch live, `account_status` adds `next_launch_account` and `account_switch` answers
 `{bound_account_id, account_switch: null, live_switch: false, next_launch_account_id,
-next_launch_account_label, note}` after recording the choice. No `cdx`/`cgx`/`ckx` launch advertises
-`switch_modes` yet, so these engines switch at the next launch until their phase-2 adapters land
+next_launch_account_label, note}` after recording the choice. An interactive `cdx` launch advertises
+`switch_modes: ["restart"]` (see *Live switching by restart* below); no `cgx`/`ckx` launch advertises
+`switch_modes` yet, so those engines switch at the next launch until their phase-2 adapters land
 (`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
+
+### Live switching by restart (cdx, 2026-11-28)
+
+A running Codex caches `auth.json` in memory and refuses to reload another ChatGPT `account_id`, so
+`cdx` moves a scope to another account by restarting its app-server, never in place. Nothing of this
+runs unless the fleet setting `account_live_switch_codex` is on (default off; see *Live switching gate*
+in `interface-api.md`) and every lease of the scope advertises a mode.
+
+- **Who advertises.** Only an attended, interactive TUI launch whose wrapper owns the app-server
+  (`agent_messaging.receiver_enabled`, stdin and stdout on a terminal, no `--remote`, and no Codex
+  subcommand other than `resume`/`fork`) acquires with `switch_modes: ["restart"]` and starts the
+  supervisor. `exec`, `review`, `login`, `mcp`, headless and `--remote` launches advertise nothing, so
+  a scope with one of them running keeps its account until the next launch, as before. Such a launch
+  starts its app-server with `-c features.cli_resume_account_check=false`, so a thread started on
+  another account may be resumed after the restart. The TUI (attached with `--remote`) is expected to
+  reconnect to the restarted app-server on the same socket and resume its thread (codex 0.172 ships a
+  reconnect path); that has not been observed with a live TUI yet and is the first check before the
+  setting is turned on. Checked against native codex 0.172: the app-server accepts the pin, is gone
+  from the socket inside the down window and answers again after the restart.
+- **Urgent only.** Restart-only scopes get only urgent directives from the server (account used up,
+  paused, removed or needing a login, or an explicit `cdx accounts use`, `account_switch` or admin
+  request). The wrapper also drops every non-urgent directive itself, including every directive of a
+  server that does not send `urgent`; balancing moves wait for the next launch.
+- **Idle point.** A switch waits until the launch's own app-server runs no turn (`thread/loaded/list`
+  plus `thread/read` on the app-server socket: every loaded thread `idle`, `notLoaded` or
+  `systemError`) and every sibling launch of the scope publishes an idle turn. A sibling that publishes
+  nothing (a raw `codex`, an `exec` run, an older wrapper) is never idle, so it blocks the switch.
+- **Order.** Flush the local login (strict; relaxed when the account being left cannot confirm
+  anything), pause the auth watch, commit (`POST /auth/sessions/switch` with `switch_mode: "restart"`),
+  stop the app-server, CAS-write the committed head into `auth.json` (no network inside the down
+  window), start the app-server on the same socket with the same arguments (three attempts; a failed
+  start is retried at every heartbeat), resume the auth watch. A generation change after the flush (a
+  native rotation, a sibling's write) is a CAS miss: no restart, the supervisor flushes again.
+- **Siblings.** A sibling launch whose scope was moved by another session's commit sees the new binding
+  at its heartbeat and restarts its own app-server at its next idle point without writing; one that
+  presents the old account until then is served the new binding (`/auth` and `/sync/bootstrap` take
+  the lease's account for a lease with `switch_modes`).
+- **presented_account_id.** When a session sync is answered `outdated` with another account's head and
+  `presented_account_id` (the local file is the account the scope left), the wrapper writes that head
+  only while no Codex child of the scope runs; otherwise it marks a repair and the supervisor writes it
+  at the next idle point, with a restart.
+- **Cost.** The model sees an ACCOUNT/1 notice that the backend was restarted and the thread resumed.
+  Background terminals and MCP server state of the old app-server are gone; prompt caches are
+  organization-scoped and start cold on the new account.
+- **Quota producer.** A receiver whose turn failed with the structured `codexErrorInfo:
+  "usageLimitExceeded"` (string or object form) reports `watchdog/activity` with `failure: "capacity"`
+  and `quota_limit: true`. That marks the account exhausted on the server and makes the policy move
+  the scope (gate permitting). Only a turn completed after this receiver opened counts, so a receiver
+  started again after a restart does not report the old limit. `rateLimitExceeded`,
+  `serverOverloaded`, spend limits and the message text alone are not a quota signal. Codex's reset time
+  is not parsed; the server uses its default window.
 
 ### Pools on the card, `status` and `doctor` (cxx 0.9.209)
 
 With more than one Codex account, `quota_pool` drives these surfaces the same
 way as for clx (see `docs/interface-clx.md` → *Pools on the card, `status`,
-`doctor` and the statusline*). Codex has no live switch, so the differences
-are:
+`doctor` and the statusline*). Codex switches a running scope only by restart,
+only when urgent and only behind the live-switching gate (see *Live switching
+by restart*), so the differences are:
 
 - A pending switch, and the policy's move away from a high account, apply at
   the next launch.

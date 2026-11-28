@@ -323,6 +323,8 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 		skillEntries  summary.ResourceSync
 		fleetSessions *orchestrator.FleetSessions
 		dec           orchestrator.AuthDecision
+		// accountLeased: this launch holds a provider account lease.
+		accountLeased bool
 	)
 	authSessionLease, err := codex.StartAuthSession(cfg != nil && !cfg.Host.Secure)
 	if err != nil {
@@ -439,6 +441,12 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 			if err != nil {
 				return 1, err
 			}
+			// A receiver launch can move to another account by restarting its
+			// wrapper-owned app-server; it says so with its lease. Whether the
+			// server ever asks is the fleet's live-switch setting.
+			if !opts.Headless && attendedTerminal() && codex.ReceiverSwitchCapable(cfg, opts.ExtraArgs, true, true) {
+				client.Pool.SwitchModes = []string{accountpool.SwitchModeRestart}
+			}
 			settled := serverSettledLocalLogin(authResp, authCandidateErr)
 			stopAccount, lease, poolErr := client.Pool.Start(ctx, client, active, func(raw json.RawMessage, _ string, switching bool) (bool, error) {
 				// The leased head replaces the native file. A login the server
@@ -458,6 +466,7 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 			}
 			defer stopAccount()
 			if lease != nil {
+				accountLeased = true
 				authCandidateErr = nil
 				restoreAccountEnv := client.Pool.ActivateEnvironment()
 				defer restoreAccountEnv()
@@ -731,7 +740,8 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 	if connectionErr != nil {
 		logger.Warn("agent connection unavailable; continuing local session", "err", connectionErr)
 	}
-	// account_status / account_switch for the agent (next launch until Codex switches live).
+	// account_status / account_switch for the agent (live when the server
+	// says this scope can switch, otherwise at the next launch).
 	connection.SetAccountHandler(agentportal.NewAccountHandler(agentportal.AccountTools{Engine: config.EngineCodex, Client: client, Pool: client.Pool}))
 	portalClosed := false
 	closePortal := func(status, summaryText string) {
@@ -767,12 +777,26 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 	}
 	// Upload mid-session native token rotations as they happen instead of
 	// only at exit; see auth_watch.go for why the gap is dangerous.
-	stopAuthWatch := func() {}
+	watchCtx := ctx
+	watch := &restartableAuthWatch{}
 	if !opts.SkipAuthSync && dec.Allowed {
-		stopAuthWatch = startMidSessionAuthUpload(ctx, client, logger, authPath, beforeHash, beforeRefresh)
+		watch.start = func() func() {
+			return startMidSessionAuthUpload(watchCtx, client, logger, authPath, beforeHash, beforeRefresh)
+		}
+	}
+	watch.Start()
+	stopAuthWatch := watch.Stop
+	// Live account switching (restart mode): the receiver server attaches to
+	// this handle, and the supervisor restarts it at an idle point.
+	stopSwitcher := func() {}
+	if accountLeased && len(client.Pool.SwitchModes) > 0 {
+		backend := &codex.ReceiverBackend{}
+		ctx = codex.WithReceiverBackend(ctx, backend)
+		stopSwitcher = startAccountSwitcher(ctx, client, backend, watch, logger)
 	}
 	quotaadvice.ArmLaunch(ctx)
 	exitCode, _, runErr = codex.RunCapturePrepared(ctx, cfg, launchArgs)
+	stopSwitcher()
 	stopAuthWatch()
 	duration := time.Since(started)
 	portalStatus, portalSummary := portalExit(exitCode, runErr)

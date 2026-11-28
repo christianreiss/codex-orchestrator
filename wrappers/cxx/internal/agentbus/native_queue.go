@@ -26,6 +26,11 @@ type nativeQueue struct {
 	// session made progress, which resets the auto-continue attempt budget.
 	lastCompletedTurn string
 	thread            string
+	// openedAt is when this connection was made; lastQuotaLimit says whether
+	// the newest failure observed is the account's usage limit, refused after
+	// openedAt (see codexUsageLimitTurn).
+	openedAt       time.Time
+	lastQuotaLimit bool
 }
 
 func openNativeQueue(ctx context.Context, socket string) (*nativeQueue, error) {
@@ -42,7 +47,7 @@ func openNativeQueueUntil(ctx context.Context, socket string, deadline time.Time
 	if err != nil {
 		return nil, err
 	}
-	q := &nativeQueue{deadline: deadline}
+	q := &nativeQueue{deadline: deadline, openedAt: time.Now()}
 	_ = raw.SetDeadline(q.rpcDeadline())
 	cfg, err := websocket.NewConfig("ws://localhost/", "http://localhost/")
 	if err != nil {
@@ -222,6 +227,8 @@ type nativeTurn struct {
 	ID     string          `json:"id"`
 	Status string          `json:"status"`
 	Error  json.RawMessage `json:"error"`
+	// CompletedAt is Unix seconds (app-server v2 Turn.completedAt).
+	CompletedAt *int64 `json:"completedAt"`
 }
 
 // latestTurn reads only the newest turn's status and error.
@@ -311,8 +318,18 @@ func (q *nativeQueue) observeLatestFailure() (failure, retry string, transient b
 		return "", "", false, "", nil
 	}
 	q.lastWatchdogTurn = turn.ID
+	q.lastQuotaLimit = false
 	if turn.Status == "interrupted" {
 		return "user_stop", "", false, turn.ID, nil
+	}
+	if codexUsageLimitError(turn.Error) {
+		// The provider refused the turn with the account's usage limit. Only
+		// a refusal this connection saw happen is reported as one: a receiver
+		// that starts again (the backend restarted for an account switch)
+		// finds the old account's failure as the newest turn, and the scope
+		// is bound to the next account by then.
+		q.lastQuotaLimit = turn.CompletedAt != nil && !time.Unix(*turn.CompletedAt, 0).Before(q.openedAt.Truncate(time.Second))
+		return "capacity", scheduleRetryAt(string(turn.Error), time.Now()), false, turn.ID, nil
 	}
 	text := strings.ToLower(string(turn.Error))
 	if strings.Contains(text, "at capacity") || strings.Contains(text, "rate_limit") || strings.Contains(text, "overloaded") || strings.Contains(text, "usage limit") || strings.Contains(text, "quota limit") {
@@ -322,6 +339,39 @@ func (q *nativeQueue) observeLatestFailure() (failure, retry string, transient b
 		return "blocked", "", false, turn.ID, nil
 	}
 	return "crash", "", false, turn.ID, nil
+}
+
+// codexUsageLimitError reports a turn error whose structured
+// codexErrorInfo is usageLimitExceeded (Codex maps the ChatGPT plan's
+// usage_limit_reached, usage_not_included and insufficient_quota to it). It
+// is a unit variant serialized as a string; an object form is tolerated.
+// Rate limits, overload and capacity are other variants and say nothing
+// about the account.
+func codexUsageLimitError(raw json.RawMessage) bool {
+	var turnErr struct {
+		Info json.RawMessage `json:"codexErrorInfo"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &turnErr) != nil || len(turnErr.Info) == 0 {
+		return false
+	}
+	var name string
+	if json.Unmarshal(turnErr.Info, &name) == nil {
+		return name == "usageLimitExceeded"
+	}
+	var variant map[string]json.RawMessage
+	if json.Unmarshal(turnErr.Info, &variant) == nil {
+		_, ok := variant["usageLimitExceeded"]
+		return ok
+	}
+	return false
+}
+
+// quotaLimitFailure reports whether the newest failure observed was the
+// account's usage limit (quota-continue moves the scope to another account).
+func (q *nativeQueue) quotaLimitFailure() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.lastQuotaLimit
 }
 
 // sendImmediate uses the native steering precondition documented by the installed

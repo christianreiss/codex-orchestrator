@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
 )
@@ -84,7 +86,7 @@ func SyncSessionAuth(ctx context.Context, client *orchestrator.Client, logger *s
 			return uploadSessionAuth(ctx, client, logger, path)
 		}
 	}
-	return applySessionAuthResponse(ctx, path, resp, result)
+	return applySessionAuthResponse(ctx, client.Pool, path, resp, result)
 }
 
 func uploadSessionAuth(ctx context.Context, client *orchestrator.Client, logger *slog.Logger, path string) (SessionAuthSyncResult, error) {
@@ -101,7 +103,7 @@ func uploadSessionAuth(ctx context.Context, client *orchestrator.Client, logger 
 		!strings.EqualFold(strings.TrimSpace(resp.VerificationState), "verified")) {
 		return result, err
 	}
-	applied, applyErr := applySessionAuthResponse(ctx, path, resp, result)
+	applied, applyErr := applySessionAuthResponse(ctx, client.Pool, path, resp, result)
 	if applyErr != nil {
 		return applied, errors.Join(err, applyErr)
 	}
@@ -220,12 +222,18 @@ func UploadAutomaticAuth(ctx context.Context, client *orchestrator.Client, logge
 // useful at those boundaries; it is not an immediate in-memory reload signal.
 // Keep this path quieter and stricter than pre-launch recovery: no stderr,
 // account recovery, or CAS retry over a native deletion/partial write.
-func applySessionAuthResponse(ctx context.Context, path string, resp *orchestrator.AuthRetrieveResponse, result SessionAuthSyncResult) (SessionAuthSyncResult, error) {
+//
+// pool is the scope's binding (nil-safe): a login of another account than
+// the bound one (presented_account_id) sets its repair flag.
+func applySessionAuthResponse(ctx context.Context, pool *accountpool.Context, path string, resp *orchestrator.AuthRetrieveResponse, result SessionAuthSyncResult) (SessionAuthSyncResult, error) {
 	if resp != nil && resp.Engine != "" && !strings.EqualFold(strings.TrimSpace(resp.Engine), "codex") {
 		return result, errors.New("session auth response belongs to another engine")
 	}
 	if resp == nil || !strings.EqualFold(strings.TrimSpace(resp.VerificationState), "verified") {
 		return result, errors.New("session canonical auth is not verified")
+	}
+	if resp.PresentedOtherAccount() && len(resp.Auth) > 0 {
+		return applyBoundAccountHead(ctx, pool, resp, result)
 	}
 	if !shouldWriteServerAuth(resp.Status, resp.Auth) {
 		switch strings.ToLower(strings.TrimSpace(resp.Status)) {
@@ -261,5 +269,62 @@ func applySessionAuthResponse(ctx context.Context, path string, resp *orchestrat
 	} else {
 		result.Deferred = true
 	}
+	return result, nil
+}
+
+// BoundAccountMismatch reports that the local credentials are a login the
+// server holds for another account than the one this scope is bound to: a
+// live switch was committed and its write never happened here. It carries the
+// bound account's verified head. A running Codex holds the old account in
+// memory and refuses a file of another account_id on its next reload, so that
+// head is written only by the switch supervisor, with the launch's app-server
+// stopped, or by a sync while no native Codex runs in the scope.
+type BoundAccountMismatch struct {
+	BoundAccountID     int64
+	PresentedAccountID int64
+	Auth               json.RawMessage
+	CanonicalDigest    string
+	VerificationState  string
+	// Generation is the local file the server recognised.
+	Generation codex.AuthGeneration
+}
+
+func (e *BoundAccountMismatch) Error() string {
+	return fmt.Sprintf("local Codex credentials are account #%d while this scope is bound to #%d; the bound account's credentials follow when its backend restarts", e.PresentedAccountID, e.BoundAccountID)
+}
+
+// codexScopeInUse reports a native Codex process using this credentials
+// directory. Unknown counts as in use.
+var codexScopeInUse = func() bool {
+	active, err := codex.HasActiveAuthChild()
+	return err != nil || active
+}
+
+// applyBoundAccountHead handles an answer for another account than the
+// presented login. Refresh times of two accounts say nothing about each
+// other, so the bound head is authoritative; it replaces the file only while
+// nothing runs on it, fenced on the exact generation the server recognised.
+func applyBoundAccountHead(ctx context.Context, pool *accountpool.Context, resp *orchestrator.AuthRetrieveResponse, result SessionAuthSyncResult) (SessionAuthSyncResult, error) {
+	mismatch := &BoundAccountMismatch{
+		BoundAccountID: resp.AccountID, PresentedAccountID: resp.PresentedAccountID,
+		Auth: resp.Auth, CanonicalDigest: resp.CanonicalDigest, VerificationState: resp.VerificationState,
+		Generation: result.Generation,
+	}
+	if codexScopeInUse() {
+		pool.MarkRepair()
+		return result, mismatch
+	}
+	wrote, err := codex.WriteSessionAuthIfCurrent(ctx, resp.Auth, result.Generation)
+	if err != nil {
+		return result, fmt.Errorf("apply bound account credentials: %w", err)
+	}
+	if !wrote.Written {
+		result.Deferred = true
+		return result, nil
+	}
+	pool.ClearRepair()
+	sum := sha256.Sum256(resp.Auth)
+	result.Generation = codex.AuthGeneration{Exists: true, Digest: hex.EncodeToString(sum[:])}
+	result.Adopted = true
 	return result, nil
 }

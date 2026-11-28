@@ -1306,6 +1306,27 @@ func WriteAssignedAccountIfCurrent(payload json.RawMessage, expected AuthGenerat
 	return writeAuthPayloadContext(context.Background(), payload, &expected, switching)
 }
 
+// WriteSwitchedAccountIfCurrent stores the head of the account a live switch
+// committed (restart mode), as an exact CAS on the generation the switch
+// supervisor flushed. It writes beside the active TUI child: the caller has
+// stopped the launch's app-server, so no backend holds the old account in
+// memory, and starts it again right after. Only the switch supervisor calls
+// it. A false result without error is a CAS miss (a native or sibling write
+// won, or a logout intent holds the file).
+func WriteSwitchedAccountIfCurrent(ctx context.Context, payload json.RawMessage, expected AuthGeneration) (AuthGeneration, bool, error) {
+	if !expected.Exists || expected.Digest == "" {
+		return AuthGeneration{}, false, errors.New("switched account write needs the exact current generation")
+	}
+	if !isValidAuthRaw(payload) {
+		return AuthGeneration{}, false, errors.New("switched account credentials are not usable")
+	}
+	result, err := writeAuthPayloadContext(ctx, payload, &expected)
+	if err != nil || !result.Written {
+		return AuthGeneration{}, false, err
+	}
+	return generationOf(payload), true, nil
+}
+
 // HoldsUnconfirmedLoginOtherThan reports that the generation expected is a
 // usable native login no verified server response produced or acknowledged
 // (a native rotation or login since the last canonical write or accepted

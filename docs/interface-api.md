@@ -2940,8 +2940,13 @@ Grok or Kimi scope switches only when both hold:
   `switch_modes: ["live"|"restart", ...]` (422 otherwise) and stores it on that lease only
   (`provider_account_sessions.switch_modes`, migration 0155; never inherited, restated by every
   acquire). `live`: the native CLI adopts new credentials in place; `restart`: the wrapper restarts its
-  backend at an idle point (Codex app-server, Kimi `-S`). No wrapper advertises a mode for Codex, Grok or
-  Kimi yet (phase 2 adds the adapters), so today the gate is closed for them whatever the setting says.
+  backend at an idle point (Codex app-server, Kimi `-S`). An interactive `cdx` TUI launch advertises
+  `restart` (phase 2, see `interface-cdx.md` → *Live switching by restart*); no wrapper advertises a mode
+  for Grok or Kimi yet, so the gate stays closed for them whatever the setting says.
+- `/auth` and `/sync/bootstrap` with a `session_id` take the lease's account as authoritative. A
+  presented `account_id` that differs (a sibling committed a switch before this wrapper's next
+  heartbeat) is replaced by the lease's account for Claude and for any lease that advertised
+  `switch_modes`; a lease without switch modes keeps the 422 `validation_failed` "Account does not match session".
 
 With the gate closed everything is as before for that engine: no `binding_generation`/`account_switch`
 in acquire, heartbeat and `/auth` answers, `live_switch: false` in `GET /auth/accounts` and `quota_pool`,
