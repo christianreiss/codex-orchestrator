@@ -1534,6 +1534,13 @@ All four engine config GET/store routes share the revision contract: `revision` 
   `head_observed_at`). For an unregistered path they are ignored and nothing is
   created. Rows registered before 0073 carry `registered_at` as their
   conservative `head_observed_at`.
+  When the call carries an authenticated native session (owner mode, bridge
+  proof), each listed worktree also carries `owned_by_you` (in `full` and
+  `summary` detail, and in `git_register`/`git_join` `peers`): true when the
+  registration belongs to that session. A native child shares its parent's
+  binding, so the parent's registration reads as its own. Without a proven
+  caller (host MCP without a bridge, the admin console, legacy mode) the field
+  is omitted, never reported false.
   `git_list` returns a compact **summary page** by default so a busy host does
   not overflow a client's tool-result window (one host measured 68k characters).
   Optional arguments: `detail` (`summary` | `full`), `limit` (1-100, default 20
@@ -2278,7 +2285,14 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   or null), canonical `cwd` when known, and `match_reason`
   (`fleet|same_directory|same_checkout|same_clone|same_repository`). No conversation content is returned.
   `name` (1–96 characters) matches a literal, case-insensitive substring of launch
-  name, alias or canonical address before paging. Each address carries a
+  name, alias or canonical address before paging. `fqdn` is one host name or an
+  array of 1–50 (each 1–254 characters) and keeps only addresses on those hosts;
+  both the argument and the stored host fqdn are compared lowercased with trailing
+  dots removed. An empty array, or a value that normalizes to nothing (`"."`), is
+  `422`, never the whole fleet; an unknown fqdn is an empty page with `total: 0`.
+  Like `host_id` it narrows the eligible population, so `coverage` then describes
+  only the named hosts: a `scope:"checkout"` listing filtered to another host is
+  always empty and never proves a checkout free. Each address carries a
   derived `presence` (`listening` | `online` | `resumable` | `offline` |
   `disabled`), computed from the bound session's heartbeat against
   `AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS`, not from the stored `readiness`
@@ -5392,6 +5406,16 @@ selection for recovery, not a live observation after native `/model` switches.
 - `POST /admin/agent-supervisor/state` — set `{enabled:boolean}`. Requires `agent_messaging.manage`; disabling stops supervisor-owned future recovery.
 - `POST /admin/agent-supervisor/pause` — pause `{target,version}` with an optimistic work-state version. Requires `agent_messaging.manage`.
 - `POST /host/agent-sessions/{id}/agent-messaging/work-state` — current bridge only: `{}` reads state; `{state,task_key?,message_id?,reason?,waiting_for?,coordinator?,version?}` reports current work (`task_key` or `message_id` required; the key derives as `message:<id>` when omitted). See [the supervisor contract](agent-supervisor.md).
+
+Status reminders are bus notices from the server address (`kind: presence_notice`,
+`delivery_class: coordination`, `coalesce_key: "supervisor-reminder"`). An agent
+receives at most one per ten-minute interval, naming every reason due in that scan
+(its own task without progress, an agent waiting for its handoff, accepted work
+whose sender still waits). A work-state report by that agent cancels reminders its
+receiver has not claimed yet (`last_error_code: supervisor_reminder_answered`) and
+counts as progress even with an unchanged body while a reminder is outstanding.
+A handoff reminder is not due while the awaited agent showed progress in the
+interval; a worker that keeps reporting progress is deliberately not nudged.
 
 Native idle retires automatic native/turn observation only when no accepted or
 uncertain work, open question or workflow obligation remains. It is not an explicit

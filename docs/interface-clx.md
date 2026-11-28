@@ -1924,7 +1924,18 @@ that read a message, answered someone else with `agent_send` and ended its turn
 left reception closed: the server's one-in-flight-per-address rule queued every
 later message, schedule wakes included, until a human typed. Accepted work and an
 open Portal instruction are never released this way; the hook rings once
-(`decision: block` on Stop) naming them and the tool that finishes them. After a
+(`decision: block` on Stop) naming them and the tool that finishes them. From cxx
+0.9.220 the ring about accepted work also says what does not exist: no call
+keeps the work held and reopens reception (`agent_listen` does not release work,
+a progress reply keeps it held), so a result must not be reported early just to
+receive. It names the read-only way to hear a peer
+meanwhile, `agent_message_get` for a message ID a ring lists or `agent_wait` on a
+conversation the session already knows (a peer's new message can open another
+one); neither acknowledges, so the message is still delivered later.
+Where coordination reception is negotiated (`coordination_reception`, see
+[smart queue](smart-queue.md)) a ready receiver does not ring about held work at
+all; if that receiver is not ready, the ring names the receiver as the cause
+instead of the held work. After a
 release on a ready receiver the hook does not ring pending mail, because the
 receiver now pushes it, waking an idle session. The owner's held report also
 carries `delivery_after_turn`; when set, a `Stop` with nothing read still held
@@ -2168,6 +2179,27 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   Claude's native credential pair and checks that the file generation still matches the one read
   before assignment. On a match it records the binding without rewriting the native file. A
   different pair, concurrent native edit or explicit logout prevents adoption.
+- **A launch never replaces a login the server has not stored (cxx 0.9.220).** The account assigned at
+  launch is written over `~/.claude/.credentials.json`. Before that write the wrapper checks the file it
+  read: a usable login with no server confirmation in `generation.json` (Claude Code rotated or replaced
+  the pair after the last write or acknowledged upload) that is not the assigned head's own credential
+  pair is replaced only when this launch's exchange settled it. Settled means the server accepted it
+  (`valid`/`updated` with `verification_state: verified`), named it as another account's login
+  (`presented_account_id`), or refused it for good: `candidate_rejected_definitive`,
+  `candidate_credential_rejected`, `candidate_matches_failed_canonical: true`, or a store answering 422,
+  400 `validation_failed` or 409 `account_removed`. These are the cases of a live switch's relaxed flush.
+  A store answering `runner_updated_auth_invalid` counts as settled too: the launch already refuses that
+  local pair as possibly spent.
+  Otherwise (`upload_required` or `missing` whose upload failed or was not attempted, an unverified head
+  answered `outdated` without credentials, any other 503 or conflict, a network error) the launch
+  releases the lease and fails with `assign provider account: upload pending: …`; the native file is left
+  untouched and Claude is not started. The next launch or `clx sync` retries the upload, and
+  `clx auth login` replaces the login. This holds whether the lease names another account or the bound
+  one: an older head must not replace a newer rotation.
+  A missing, cleared or logged-out file, a file the wrapper materialized or whose upload was
+  acknowledged, and a file holding the assigned pair are written as before. Codex has the same
+  launch-time write without this check; Grok and Kimi refresh centrally and hold no refreshable login to
+  lose.
 
 ### Continuing a quota-failed turn on another account (cxx 0.9.213)
 
@@ -3037,6 +3069,10 @@ From cxx 0.9.74, managed MCP errors preserve the original request ID and bounded
 result verification before retrying with the original work identifiers. The stdio
 adapter never replays a call. A local `503 communicator_unavailable` supplies
 `retryable: true` when the request provably never reached the control channel.
+From cxx 0.9.220 that error also names the cause and, when the owner reports it, since
+when (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
+`failed_attempts`; for example a handshake refused with HTTP 502 during a server
+deploy), from validated values and fixed wording only (`docs/communicator.md`).
 For approved idempotent content reads, the adapter also supplies a retry hint
 after a gateway failure. Retry an individual read if it was part of a batch.
 
@@ -3307,6 +3343,9 @@ repeating the same terminal receipt within its existing budget.
 `clx secret store SLUG --file PATH` / `--stdin` (cxx 0.9.210) saves a fleet
 credential through MCP `secret_store` without the value entering model context;
 see [the shared command contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
+`clx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.220) replaces itself with
+`COMMAND`, with the named fleet secrets read through MCP `secret_get` into that
+command's environment only; see [the shared command contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
 
 
 ## Optional emulated short quota (cxx 0.9.150)

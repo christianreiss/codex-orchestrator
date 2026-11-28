@@ -417,6 +417,7 @@ and reject controls requiring exact telemetry instead of inventing values.
 | `auth-upload-auto` | Accepted no-op; hosts own no canonical refresh token. |
 | `auth-reconcile` | Explicitly refused: the server owns canonical refresh. |
 | `secret store SLUG --file PATH` / `--stdin` | Shared cxx 0.9.210 command: save a fleet credential through MCP `secret_store` without the value entering model context ([contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210)). |
+| `secret exec --env NAME=SLUG -- COMMAND` | Shared cxx 0.9.220 command: replace the wrapper with `COMMAND`, with fleet secrets read through MCP `secret_get` into its environment only ([contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219)). |
 | `help` | Wrapper help without launching or authenticating. |
 
 ### Emergency mode

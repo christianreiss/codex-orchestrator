@@ -1128,7 +1128,10 @@ does not block launch. Presence reports a session, not proof of file edits.
 Peer discovery (`agent_list`, wrapper 0.9.39) excludes the caller and supports
 `name`, `limit` and `offset`. Follow `next_offset` when `truncated` is true;
 `total` counts filtered peers. Name matching covers launch names, aliases and
-canonical addresses, including peers beyond the first 50 results. Messaging
+canonical addresses, including peers beyond the first 50 results. `fqdn` (one
+host name or up to 50; case-insensitive, trailing dot ignored; `cxx agent list
+--fqdn`) limits discovery to agents on those hosts before paging, for every
+engine. Messaging
 idempotency keys are UUIDs; permanent rejection errors require corrected input,
 while uncertain sends retain the same-UUID retry advice. Managed Grok reception
 uses the private leader even when an old project MCP definition omits `--auto`;
@@ -1724,6 +1727,9 @@ result verification before retrying with the original work identifiers. The stdi
 adapter never replays a call. From cxx 0.9.91 the data also carries `retryable`, true
 only for a local `503 communicator_unavailable` (the request provably never reached the
 orchestrator, e.g. while the control connection redials), so the caller may simply retry.
+From cxx 0.9.220 that error also names the cause and, when the owner reports it, since
+when (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
+`failed_attempts`), for example a handshake refused with HTTP 502 during a server deploy.
 
 Oversized replies preserve the same unknown-outcome contract. Only known reads
 may repeat over HTTPS; bootstrap must explicitly exclude auth, candidates and
@@ -1918,6 +1924,10 @@ Fleet credentials can likewise be saved from a key file or a pipe with
 `cxx secret store SLUG --file PATH` or `--stdin` (cxx 0.9.210, all four engine
 aliases): the wrapper calls MCP `secret_store` and prints only slug, status and byte
 count; see [the secret store contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
+The reverse direction is `cxx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.220, all
+four engine aliases): the wrapper reads each slug through MCP `secret_get` and
+replaces itself with `COMMAND`, which finds the values in its environment and
+nowhere else; see [the secret exec contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
 Communicator diagnostics distinguish transport leases from authenticated observed
 managed sessions; see [communicator status](communicator.md).
 

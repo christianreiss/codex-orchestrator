@@ -1,0 +1,280 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { supervisorFixture } from './helpers/supervisor.js';
+import { mutateOwnerState } from '../src/control-plane/state/runtime.js';
+import { stageUpdate } from '../src/control-plane/state/rows.js';
+import { stageQueuedMessage, stageServerAddress } from '../src/control-plane/state/messages.js';
+import { newQueuedMessage } from '../src/services/agent-messaging/views.js';
+import { agentBusConversations, agentBusMessages } from '../src/db/schema.js';
+import { decrypt } from '../src/security/secret-box.js';
+
+// Feedback 19e9f896: one session received "Agent … is waiting for your handoff"
+// and "No task progress has been observed for ten minutes" one to three seconds
+// apart every ten minutes, the second one even after it had reported its state.
+const BASE = Date.parse('2026-11-27T10:00:00.000Z');
+const closers: Array<() => void> = [];
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(BASE);
+});
+afterEach(() => {
+  for (const close of closers.splice(0)) close();
+  vi.useRealTimers();
+});
+function fixture(engine = 'codex') {
+  const f = supervisorFixture(engine);
+  closers.push(f.close);
+  return f;
+}
+type Fixture = ReturnType<typeof fixture>;
+const at = (seconds: number) => vi.setSystemTime(BASE + seconds * 1000);
+
+/** An accepted work request, the durable dependency of `waiter` on `worker`. */
+async function acceptedRequest(f: Fixture, waiter: number, worker: number) {
+  const id = randomUUID(),
+    from = f.agents[waiter]!,
+    to = f.agents[worker]!,
+    now = new Date().toISOString();
+  await mutateOwnerState(f.owner, {
+    kind: 'test.request',
+    payload: { id },
+    prepare: (ctx) => {
+      stageServerAddress(ctx, now);
+      const conversation = {
+        id: randomUUID(),
+        addressAId: from.addressId,
+        addressBId: to.addressId,
+        createdByAddressId: from.addressId,
+        nextSequence: 2,
+        status: 'active',
+        lastActivityAt: now,
+        canceledAt: null,
+        canceledBy: null,
+        cancelReason: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      ctx.draft.upsert('agentBusConversations', conversation);
+      ctx.write(async (tx) => tx.insert(agentBusConversations).values(conversation));
+      stageQueuedMessage(ctx, {
+        ...newQueuedMessage({
+          id,
+          conversationId: conversation.id,
+          sequence: 1,
+          sender: ctx.draft.table('agentBusAddresses').get(from.addressId)!,
+          senderSessionId: from.id,
+          target: ctx.draft.table('agentBusAddresses').get(to.addressId)!,
+          kind: 'request',
+          content: 'test work',
+          contentEnc: 'fixture',
+          clientMessageId: randomUUID(),
+          expiresAt: '2099-01-01T00:00:00Z',
+          now,
+        }),
+        status: 'accepted',
+        acceptedAt: now,
+      });
+      return null;
+    },
+  });
+  return id;
+}
+async function patchSession(f: Fixture, id: string, value: Record<string, unknown>) {
+  await mutateOwnerState(f.owner, {
+    kind: 'test.patch',
+    payload: { id },
+    prepare: (ctx) => {
+      stageUpdate(ctx, 'agentSessions', id, value);
+      return null;
+    },
+  });
+}
+/** Supervisor notices addressed to one agent, withdrawn ones included. */
+function notices(f: Fixture, index: number) {
+  // Owner state keeps no message bodies; the stored row does.
+  const body = (id: string) =>
+    String(
+      f.fake.inserts
+        .map((i) => ({ table: i.table, row: i.values as Record<string, unknown> }))
+        .find((i) => i.table === agentBusMessages && i.row.id === id)!.row.contentEnc,
+    );
+  return f.state
+    .snapshot()
+    .messages.by('targetAddressId', f.agents[index]!.addressId)
+    .filter((m) => m.kind === 'presence_notice')
+    .map((m) => ({ status: m.status, text: decrypt(body(m.id), f.keyring) }))
+    .filter((m) => m.text.startsWith('SUPERVISOR/1:'));
+}
+const work = (f: Fixture, index: number) =>
+  f.state.snapshot().table('agentWorkStates').get(f.agents[index]!.addressId)!;
+
+describe('supervisor reminders reach one agent once per interval', () => {
+  it.each([
+    [0, 1],
+    [1, 0],
+  ])('combines every reason that falls due in one scan (waiter %i, worker %i)', async (waiter, worker) => {
+    const f = fixture(),
+      a = f.agents[waiter]!,
+      b = f.agents[worker]!;
+    const request = await acceptedRequest(f, waiter, worker);
+    await f.service.tick();
+    await f.service.report(a.id, f.token, { task_key: 'wait', state: 'waiting_agent', message_id: request });
+    await f.service.tick();
+    at(601);
+    await f.service.tick();
+    const sent = notices(f, worker);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain(`agent:${a.addressId} still needs the result for ${request}`);
+    expect(sent[0]!.text).toContain('No task progress has been observed for ten minutes');
+    expect(sent[0]!.text).toContain('agent_work_state');
+    // Every combined reason starts its own clock, so nothing repeats or is lost.
+    expect(work(f, waiter).reminderAt).not.toBeNull();
+    expect(work(f, worker).reminderAt).not.toBeNull();
+    expect(b.addressId).toBe(work(f, waiter).waitingForAddressId);
+    await f.service.tick();
+    expect(notices(f, worker)).toHaveLength(1);
+  });
+
+  it.each(['codex', 'claude', 'grok', 'kimi'])(
+    'does not add a second %s notice when the first one starts the turn that makes the agent observable',
+    async (engine) => {
+      const f = fixture(engine),
+        a = f.agents[0]!,
+        b = f.agents[1]!;
+      await f.service.report(b.id, f.token, { task_key: 'verdict', state: 'working' });
+      await f.service.report(a.id, f.token, {
+        task_key: 'wait',
+        state: 'waiting_agent',
+        waiting_for: `agent:${b.addressId}`,
+      });
+      await f.service.tick();
+      // The worker waits on native subagents: no running turn, so its own task is not observed.
+      await patchSession(f, b.id, { activeTurnId: null });
+      at(601);
+      await f.service.tick();
+      expect(notices(f, 1).map((n) => n.text)).toEqual([
+        expect.stringContaining('is waiting for your handoff'),
+      ]);
+      // The delivered handoff reminder starts a turn; three seconds later the session is observable.
+      await patchSession(f, b.id, { activeTurnId: randomUUID() });
+      at(604);
+      await f.service.tick();
+      expect(notices(f, 1)).toHaveLength(1);
+      // Still silent a full interval later, the agent is asked again, once.
+      at(1210);
+      await f.service.tick();
+      expect(notices(f, 1)).toHaveLength(2);
+    },
+  );
+
+  it('withdraws a queued reminder when the agent reports, even with an unchanged body', async () => {
+    const f = fixture(),
+      a = f.agents[0]!,
+      b = f.agents[1]!;
+    const body = { task_key: 'verdict', state: 'working', reason: 'native subagents are running' };
+    await f.service.report(b.id, f.token, body);
+    await f.service.report(a.id, f.token, {
+      task_key: 'wait',
+      state: 'waiting_agent',
+      waiting_for: `agent:${b.addressId}`,
+    });
+    await f.service.tick();
+    at(601);
+    await f.service.tick();
+    expect(notices(f, 1).map((n) => n.status)).toEqual(['queued']);
+    at(640);
+    await f.service.report(b.id, f.token, body);
+    expect(notices(f, 1).map((n) => n.status)).toEqual(['canceled']);
+    expect(work(f, 1)).toMatchObject({
+      lastProgressAt: new Date(BASE + 640000).toISOString(),
+      reminderAt: null,
+    });
+    // The answer counts as the handoff confirmation: no operator attention five minutes later.
+    at(902);
+    await f.service.tick();
+    expect(work(f, 0).escalation).toBeNull();
+    expect(f.state.snapshot().table('agentChatNotices').all()).toHaveLength(0);
+    // Without a pending reminder an unchanged report stays a no-op.
+    const version = work(f, 1).version;
+    at(910);
+    await f.service.report(b.id, f.token, body);
+    expect(work(f, 1).version).toBe(version);
+  });
+
+  it('withdraws a queued reminder on an unchanged report after the watchdog already showed progress', async () => {
+    const f = fixture(),
+      b = f.agents[1]!;
+    const body = { task_key: 'verdict', state: 'working', reason: 'native subagents are running' };
+    await f.service.report(b.id, f.token, body);
+    await f.service.tick();
+    at(601);
+    await f.service.tick();
+    expect(notices(f, 1).map((n) => n.status)).toEqual(['queued']);
+    // Native activity overtakes the reminder before the busy session has seen it.
+    at(630);
+    await mutateOwnerState(f.owner, {
+      kind: 'test.watchdog-progress',
+      payload: {},
+      prepare: (ctx) => {
+        stageUpdate(ctx, 'agentWatchdogs', work(f, 1).watchdogId!, {
+          lastProgressAt: new Date().toISOString(),
+        });
+        return null;
+      },
+    });
+    await f.service.tick();
+    expect(work(f, 1)).toMatchObject({
+      lastProgressAt: new Date(BASE + 630000).toISOString(),
+      reminderAt: null,
+    });
+    expect(notices(f, 1).map((n) => n.status)).toEqual(['queued']);
+    at(640);
+    await f.service.report(b.id, f.token, body);
+    expect(notices(f, 1).map((n) => n.status)).toEqual(['canceled']);
+  });
+
+  it('leaves a reminder alone once it has been handed to the receiver', async () => {
+    const f = fixture(),
+      b = f.agents[1]!;
+    await f.service.tick();
+    at(601);
+    await f.service.tick();
+    const [reminder] = f.state
+      .snapshot()
+      .messages.by('targetAddressId', b.addressId)
+      .filter((m) => m.kind === 'presence_notice');
+    await mutateOwnerState(f.owner, {
+      kind: 'test.leased',
+      payload: {},
+      prepare: (ctx) => {
+        stageUpdate(ctx, 'agentBusMessages', reminder!.id, { status: 'leased' });
+        return null;
+      },
+    });
+    await f.service.report(b.id, f.token, { task_key: 'explicit', state: 'working' });
+    expect(notices(f, 1).map((n) => n.status)).toEqual(['leased']);
+  });
+
+  it('does not remind a worker that reported progress inside the interval', async () => {
+    const f = fixture(),
+      a = f.agents[0]!,
+      b = f.agents[1]!;
+    await f.service.report(b.id, f.token, { task_key: 'verdict', state: 'working' });
+    await f.service.report(a.id, f.token, {
+      task_key: 'wait',
+      state: 'waiting_agent',
+      waiting_for: `agent:${b.addressId}`,
+    });
+    await f.service.tick();
+    at(540);
+    await f.service.report(b.id, f.token, { task_key: 'verdict', state: 'working', reason: 'still running' });
+    at(601);
+    await f.service.tick();
+    expect(notices(f, 1)).toHaveLength(0);
+    expect(work(f, 0).reminderAt).toBeNull();
+    at(1141);
+    await f.service.tick();
+    expect(notices(f, 1)).toHaveLength(1);
+    expect(notices(f, 1)[0]!.text).toContain('is waiting for your handoff');
+  });
+});
