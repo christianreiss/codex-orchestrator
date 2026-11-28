@@ -6,7 +6,7 @@ The runner also pins Claude Code 2.1.330 (latest normal release verified on
 2026-11-21; vendor conservative stable channel: 2.1.323) and Grok Build
 1.0.92 (npm `latest` and the `x.ai/cli/stable` pointer, verified on 2026-11-21) and Kimi Code 2.7.2. These image pins do not change host minimum-version policy.
 
-The bundled Codex CLI is pinned to 0.171.0 (verified 2026-11-21), matching the fleet catalog. Older
+The bundled Codex CLI is pinned to 0.172.0 (verified 2026-11-28; `codex exec --json` events unchanged from 0.171.0 against a mock provider), matching the fleet catalog. Older
 0.154.0 runners reject `gpt-6.1-sol` with ChatGPT credentials even while
 `/health` and the gateway's `/v1/models` return success. A runner update requires
 rebuilding and recreating the `auth-runner` service; restarting the API alone
