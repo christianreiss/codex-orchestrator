@@ -365,7 +365,9 @@
       "GET /admin/accounts/policy/:engine",
       "POST /admin/accounts/policy/:engine",
       "GET /admin/accounts/scopes",
-      "POST /admin/accounts/scopes/switch"
+      "POST /admin/accounts/scopes/switch",
+      "POST /admin/accounts/:id/drain",
+      "DELETE /admin/accounts/:id/drain"
     ]
   },
   "excluded": {

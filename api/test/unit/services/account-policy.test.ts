@@ -4,11 +4,13 @@ import {
   parseStoredPolicy,
   poolHeadroomTarget,
   poolRecommendation,
+  rebalanceMove,
   rebalanceTarget,
   resetAwareOrder,
   selectForLaunch,
   type AccountPolicy,
   type PolicyCandidate,
+  type PolicyDrain,
 } from '../../../src/services/account-policy.js';
 
 const policy = (patch: Partial<AccountPolicy> = {}): AccountPolicy => ({
@@ -332,5 +334,122 @@ describe('reset-aware strategy (use expiring quota first)', () => {
     // The headroom verdict uses the hard ceiling: 97 still counts while 99 pauses.
     expect(poolRecommendation(p, view(1, 99, 5), [view(1, 99, 5), view(2, 97, 9)], 85, 95, true, null).action).toBe('continue');
     expect(poolRecommendation(p, view(1, 99, 5), [view(1, 99, 5), view(2, 99, 9)], 85, 95, true, null).action).toBe('pause');
+  });
+});
+
+describe('account drains in the distribution policy', () => {
+  const day = 86_400_000;
+  const strategies = ['balanced', 'exhaust', 'reset_aware'] as const;
+  const drain = (account_id: number, patch: Partial<PolicyDrain> = {}): PolicyDrain => ({
+    account_id,
+    target_percent: 95,
+    pull: false,
+    state: 'active',
+    started_at: '2026-11-26T09:00:00Z',
+    ...patch,
+  });
+  /** Account `id` with its score (max of both windows) and its weekly window as scored. */
+  const c = (id: number, score: number | null, weekly: number | null, resetInDays = 3, active = 0): PolicyCandidate => ({
+    id,
+    score,
+    weekly,
+    active,
+    lastSelectedAt: null,
+    weeklyResetsAt: new Date(now + resetInDays * day).toISOString(),
+  });
+  const drained = (patch: Partial<AccountPolicy>, drains: PolicyDrain[]) => policy({ ...patch, drains });
+  const modes = [
+    ...strategies.map((strategy) => ({ strategy, mode: 'auto' as const })),
+    { strategy: 'balanced' as const, mode: 'manual' as const },
+  ];
+
+  it('gives every launch to the open drained account, in every strategy and under the manual policy', () => {
+    for (const m of modes) {
+      // Account 2 is the most used and resets last: no strategy would pick it on its own.
+      const p = drained(m, [drain(2)]);
+      expect(selectForLaunch(p, [c(1, 10, 10, 1), c(2, 70, 70, 6), c(3, 5, 5, 2)], 95, now)?.id, `${m.mode}/${m.strategy}`).toBe(2);
+    }
+  });
+
+  it('holds a scope on the open drained account against spread, exhaust and reset-aware moves', () => {
+    for (const strategy of strategies) {
+      const p = drained({ strategy }, [drain(1)]);
+      // 92 vs 5: far beyond the band, above the soft ceiling, and 2 resets earlier.
+      expect(rebalanceTarget(p, 1, [c(1, 92, 92, 6), c(2, 5, 5, 1)], longAgo, now, 95), strategy).toBeNull();
+    }
+  });
+
+  it('still lets the hand-over ceiling move a scope off a drained account that waits for its 5-hour window', () => {
+    // Weekly 60 is below the target, but the 5-hour window is full: not open.
+    const p = drained({}, [drain(1)]);
+    expect(rebalanceTarget(p, 1, [c(1, 100, 60), c(2, 10, 10)], longAgo, now, 95)?.id).toBe(2);
+    expect(selectForLaunch(p, [c(1, 100, 60), c(2, 10, 10)], 95, now)?.id).toBe(2);
+  });
+
+  it('returns the scopes of a drain at its target at once, without the dwell, in every strategy and under manual', () => {
+    const justBound = new Date(now - 60_000).toISOString();
+    for (const m of modes) {
+      const p = drained(m, [drain(1, { target_percent: 80 })]);
+      const move = rebalanceMove(p, 1, [c(1, 81, 81), c(2, 40, 40), c(3, 20, 20)], justBound, now, 95);
+      expect(move?.reason, `${m.mode}/${m.strategy}`).toBe('drain');
+      expect([2, 3]).toContain(move?.target.id);
+      // A latched return needs no reading at the target.
+      const latched = drained(m, [drain(1, { state: 'returning' })]);
+      expect(rebalanceMove(latched, 1, [c(1, 50, 50), c(2, 40, 40)], justBound, now, 95)).toMatchObject({ reason: 'drain', target: { id: 2 } });
+    }
+  });
+
+  it('keeps a returning scope where it is when no other account has headroom, and never sends it to another finished drain', () => {
+    const p = drained({}, [drain(1, { target_percent: 80 }), drain(2, { state: 'returning' })]);
+    expect(rebalanceTarget(p, 1, [c(1, 85, 85), c(2, 60, 60), c(3, 99, 60)], longAgo, now, 95)).toBeNull();
+    expect(rebalanceTarget(p, 1, [c(1, 85, 85), c(2, 60, 60), c(3, 30, 30)], longAgo, now, 95)?.id).toBe(3);
+  });
+
+  it('does not pick a finished drain for a launch or a strategy move while another account remains', () => {
+    for (const strategy of strategies) {
+      // A target of 60 lies below every strategy threshold; the account must not bounce back.
+      const p = drained({ strategy }, [drain(2, { target_percent: 60 })]);
+      expect(selectForLaunch(p, [c(1, 75, 75, 2), c(2, 61, 61, 1)], 95, now)?.id, strategy).toBe(1);
+      expect(rebalanceTarget(p, 1, [c(1, 99, 75, 2), c(2, 61, 61, 1), c(3, 90, 90, 3)], longAgo, now, 95)?.id, strategy).not.toBe(2);
+      // Alone, it is still better than nothing.
+      expect(selectForLaunch(p, [c(2, 61, 61)], 95, now)?.id).toBe(2);
+    }
+  });
+
+  it('pulls a running scope onto the drained account only with room, after the dwell and when nobody moved it explicitly', () => {
+    const started = '2026-11-26T09:00:00Z';
+    const p = drained({}, [drain(2, { pull: true, started_at: started })]);
+    const pool = [c(1, 30, 30), c(2, 50, 50)];
+    expect(rebalanceMove(p, 1, pool, longAgo, now, 95)).toMatchObject({ reason: 'drain', target: { id: 2 } });
+    // Within the dwell.
+    expect(rebalanceTarget(p, 1, pool, new Date(now - 60_000).toISOString(), now, 95)).toBeNull();
+    // Less than 5 points of room below the target.
+    expect(rebalanceTarget(p, 1, [c(1, 30, 30), c(2, 91, 91)], longAgo, now, 95)).toBeNull();
+    // Moved there by an operator after the drain began: never pulled back.
+    const after = '2026-11-26T09:30:00Z';
+    for (const reason of ['admin', 'host', 'agent']) expect(rebalanceTarget(p, 1, pool, after, now, 95, reason), reason).toBeNull();
+    // A policy move, or an explicit one before the drain, does not count.
+    expect(rebalanceTarget(p, 1, pool, after, now, 95, 'policy')?.id).toBe(2);
+    expect(rebalanceTarget(p, 1, pool, '2026-11-26T08:30:00Z', now, 95, 'admin')?.id).toBe(2);
+    // Without pull nothing running moves; under manual the pull still happens.
+    expect(rebalanceTarget(drained({}, [drain(2)]), 1, pool, longAgo, now, 95)).toBeNull();
+    expect(rebalanceTarget(drained({ mode: 'manual' }, [drain(2, { pull: true })]), 1, pool, longAgo, now, 95)?.id).toBe(2);
+  });
+
+  it('takes several drains in the order of their weekly resets, then by ID', () => {
+    const p = drained({}, [drain(2), drain(3), drain(4)]);
+    expect(selectForLaunch(p, [c(1, 0, 0), c(2, 40, 40, 5), c(3, 40, 40, 2), c(4, 40, 40, 5)], 95, now)?.id).toBe(3);
+    expect(selectForLaunch(p, [c(1, 0, 0), c(2, 40, 40, 5), c(4, 40, 40, 5)], 95, now)?.id).toBe(2);
+  });
+
+  it('tells an agent on an open drained account to keep working, not that its account is high', () => {
+    const p = drained({}, [drain(1, { target_percent: 95 })]);
+    const view = (id: number, score: number, weekly: number) => ({ id, label: `a${id}`, score, usable: true, weekly });
+    const rec = poolRecommendation(p, view(1, 91, 91), [view(1, 91, 91), view(2, 10, 10)], 85, 95, true, null);
+    expect(rec).toMatchObject({ action: 'continue', account_id: null });
+    expect(rec.message).toContain('being drained to 95% weekly usage on purpose');
+    const done = poolRecommendation(drained({}, [drain(1, { target_percent: 80 })]), view(1, 81, 81), [view(1, 81, 81), view(2, 10, 10)], 85, 95, true, 2);
+    expect(done).toMatchObject({ action: 'switch', account_id: 2 });
+    expect(done.message).toContain('reached its drain target');
   });
 });

@@ -573,6 +573,8 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `DELETE /admin/accounts/{id}` — admin session, `auth.manage`: stops new assignments immediately (`removing`) ([spec](interface-api.md#provider-accounts-and-launch-reservations))
 - `GET /admin/accounts/policy/{engine}` — admin session, `auth.read_metadata`: read the account distribution policy ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `POST /admin/accounts/policy/{engine}` — admin session, `auth.manage`: change mode, strategy, band and ceilings ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
+- `POST /admin/accounts/{id}/drain` — admin session, `auth.manage`: start or change an account drain ([spec](interface-api.md#account-drain))
+- `DELETE /admin/accounts/{id}/drain` — admin session, `auth.manage`: stop an account drain ([spec](interface-api.md#account-drain))
 - `GET /admin/accounts/scopes` — admin session, `auth.read_metadata`: running scopes with bound account, generation and pending switch ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `POST /admin/accounts/scopes/switch` — admin session, `auth.manage`: request a live switch of one scope ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `GET /admin/grok/keys` — admin session, `auth.read_metadata`: list Grok gateway keys without credential bodies ([spec](interface-api.md#grok-endpoint-inventory))

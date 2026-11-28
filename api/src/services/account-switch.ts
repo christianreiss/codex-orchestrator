@@ -21,14 +21,20 @@ import {
   poolHeadroomTarget,
   poolRecommendation,
   readAccountPolicy,
+  rebalanceMove,
   rebalanceTarget,
+  drainOf,
+  drainReached,
   selectForLaunch,
   type AccountPolicy,
   type PoolRecommendation,
 } from './account-policy.js';
+import { drainView, readStoredDrains, settleDrains, weeklyScore, type DrainView } from './account-drain.js';
 
 type Lease = typeof providerAccountSessions.$inferSelect;
-export type SwitchReason = 'policy' | 'admin' | 'host' | 'agent';
+/** Who asked for a switch. `policy` and `drain` requests are re-derived on every pass; the others stand. */
+export type SwitchReason = 'policy' | 'drain' | 'admin' | 'host' | 'agent';
+const derived = (reason: string | null | undefined) => reason === 'policy' || reason === 'drain';
 
 export { LIVE_SWITCH_ENGINES };
 
@@ -404,7 +410,7 @@ export class AccountSwitchService {
     engine: Engine,
     scopeId: string,
     expect: { accountId: number; generation: number; desired?: number | null },
-    changes: Partial<Pick<Lease, 'accountId' | 'bindingGeneration' | 'desiredAccountId' | 'desiredReason' | 'desiredAt' | 'boundAt'>>,
+    changes: Partial<Pick<Lease, 'accountId' | 'bindingGeneration' | 'desiredAccountId' | 'desiredReason' | 'desiredAt' | 'boundAt' | 'boundReason'>>,
     audit: { action: string; details: Record<string, unknown> } | null,
   ): Promise<void> {
     const matches = (rows: Lease[]) => {
@@ -628,7 +634,7 @@ export class AccountSwitchService {
       engine,
       scopeId,
       { accountId: session.accountId, generation, desired: target },
-      { accountId: target, bindingGeneration: generation + 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt },
+      { accountId: target, bindingGeneration: generation + 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt, boundReason: session.desiredReason ?? null },
       {
         action: 'provider_account.switched',
         details: {
@@ -734,11 +740,13 @@ export class AccountSwitchService {
   }
 
   private candidates(pool: PoolAccount[]) {
+    const now = Date.now();
     return pool
       .filter((a) => a.state === 'enabled' && a.verified)
       .map((a) => ({
         id: a.id,
         score: a.score,
+        weekly: a.unlimited ? null : weeklyScore(a, now),
         active: a.active_sessions,
         lastSelectedAt: a.last_selected_at,
         weeklyResetsAt: a.unlimited ? null : a.weekly_resets_at,
@@ -771,6 +779,7 @@ export class AccountSwitchService {
           binding_generation: generationOf(first),
           sessions: group.length,
           bound_at: first.boundAt ?? first.createdAt,
+          bound_reason: first.boundReason ?? null,
           account_switch: await this.directiveFor(first, pool),
           pause: this.pauses.view(group) as PauseScopeView | null,
         };
@@ -791,12 +800,14 @@ export class AccountSwitchService {
       this.pool(engine),
       this.limitPercent(),
     ]);
+    const now = Date.now();
     const view = (a: PoolAccount) => ({
       id: a.id,
       label: a.label,
       score: a.score,
       usable: a.state === 'enabled' && a.verified,
       weeklyResetsAt: a.unlimited ? null : a.weekly_resets_at,
+      weekly: a.unlimited ? null : weeklyScore(a, now),
     });
     const bound = pool.find((a) => a.id === boundAccountId) ?? null;
     const candidates = this.candidates(pool);
@@ -817,9 +828,15 @@ export class AccountSwitchService {
     const blocked = new Set(pool.filter((a) => a.emulation_blocked).map((a) => a.id));
     const admitted = candidates.filter((c) => !blocked.has(c.id));
     const launch = selectForLaunch(policy, admitted.length ? admitted : candidates, limitPercent, Date.now());
+    const ceiling = policyCeiling(policy, limitPercent);
+    const drains = await readStoredDrains(this.db, engine);
+    const withDrain = pool.map((a) => {
+      const drain = drains.find((d) => d.account_id === a.id);
+      return { ...a, drain: drain ? (drainView(drain, a, ceiling, now) as DrainView) : null };
+    });
     return {
       policy,
-      accounts: pool,
+      accounts: withDrain,
       recommendation,
       bound_account_id: bound?.id ?? null,
       headroom: poolHeadroomTarget(policy, pool.map(view), bound?.id ?? null, limitPercent) !== null,
@@ -846,7 +863,7 @@ export class AccountSwitchService {
       const asked = pending.requested_at ? Date.parse(pending.requested_at) : NaN;
       const withdrawn = !this.usable(pool, pending.account_id)
         ? 'target_unavailable'
-        : pending.reason !== 'policy' && Number.isFinite(asked) && now - asked > SWITCH_REQUEST_TTL_MS
+        : !derived(pending.reason) && Number.isFinite(asked) && now - asked > SWITCH_REQUEST_TTL_MS
           ? 'expired'
           : null;
       if (!withdrawn) continue;
@@ -865,9 +882,16 @@ export class AccountSwitchService {
    * requests stay.
    */
   async evaluate(engine: Engine): Promise<number> {
+    // Account drains latch first, for every engine: Codex and Kimi drains
+    // steer launches only, but end on their readings all the same.
+    let pool: PoolAccount[] | undefined;
+    if ((await readStoredDrains(this.db, engine)).length) {
+      pool = await this.pool(engine);
+      await settleDrains(this.db, engine, pool);
+    }
     if (!LIVE_SWITCH_ENGINES.has(engine)) return 0;
     const policy: AccountPolicy = await readAccountPolicy(this.db, engine);
-    const pool = await this.pool(engine);
+    pool ??= await this.pool(engine);
     // Also under the manual policy: a request nobody can carry out must not
     // wait on its scope for ever.
     await this.expireRequests(engine, pool);
@@ -876,18 +900,26 @@ export class AccountSwitchService {
     // enough, or cannot wait, is paused for it. Operator and agent requests
     // count as well, so this runs under the manual policy too.
     const limitPercent = await this.limitPercent();
+    const now = Date.now();
     await this.pauses.tick(engine, {
       policy,
       usable: (id) => this.usable(pool, id),
       score: (id) => pool.find((a) => a.id === id)?.score ?? null,
       ceiling: policyCeiling(policy, limitPercent),
+      // A drain that is done hands its scopes back at once, like a full account.
+      urgent: (id) => {
+        const account = pool.find((a) => a.id === id);
+        return !!account && drainReached(drainOf(policy, id), { id, score: account.score, weekly: weeklyScore(account, now) });
+      },
     });
     return requested;
   }
 
   /** The automatic policy's part of `evaluate`: requests, retargets and withdrawals. */
   private async rebalance(engine: Engine, policy: AccountPolicy, pool: PoolAccount[]): Promise<number> {
-    if (policy.mode !== 'auto') return 0;
+    // Under the manual policy only drains move scopes: starting one is the
+    // operator's explicit instruction.
+    if (policy.mode !== 'auto' && !policy.drains?.length) return 0;
     // One usable account is enough to move a scope off an account that was
     // paused or lost its verification; `rebalanceTarget` finds no target for a
     // scope that already runs on the only usable one.
@@ -897,9 +929,11 @@ export class AccountSwitchService {
     let requested = 0;
     for (const scope of await this.scopes(engine, pool)) {
       const pending = scope.account_switch;
-      // Admin and agent requests stand; a policy request follows the readings.
-      if (pending && pending.reason !== 'policy') continue;
-      const target = rebalanceTarget(policy, scope.account_id, candidates, scope.bound_at, Date.now(), limitPercent);
+      // Admin and agent requests stand; a policy or drain request follows the
+      // readings (a policy one only while the policy is automatic).
+      if (pending && !(pending.reason === 'drain' || (pending.reason === 'policy' && policy.mode === 'auto'))) continue;
+      const move = rebalanceMove(policy, scope.account_id, candidates, scope.bound_at, Date.now(), limitPercent, scope.bound_reason);
+      const target = move?.target ?? null;
       if (pending && target?.id === pending.account_id) continue;
       if (!target) {
         if (!pending) continue;
@@ -913,7 +947,7 @@ export class AccountSwitchService {
         continue;
       }
       try {
-        await this.requestSwitch({ hostId: scope.host_id, engine, scopeId: scope.scope_id, target: target.id, reason: 'policy' });
+        await this.requestSwitch({ hostId: scope.host_id, engine, scopeId: scope.scope_id, target: target.id, reason: move!.reason });
         requested += 1;
       } catch {
         // A scope that changed meanwhile is re-evaluated on the next pass.

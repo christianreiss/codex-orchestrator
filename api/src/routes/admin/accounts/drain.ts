@@ -1,0 +1,113 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { RouteContext } from '../../index.js';
+import type { Database } from '../../../db/client.js';
+import { NotFoundError, ValidationError } from '../../../http/errors.js';
+import { AccountSwitchService, type PoolPosition } from '../../../services/account-switch.js';
+import { policyCeiling, readAccountPolicy } from '../../../services/account-policy.js';
+import { drainMaxTarget, drainView, readStoredDrains, startDrain, stopDrain, type DrainAccount } from '../../../services/account-drain.js';
+import { ProviderAccountsService } from '../../../services/provider-accounts.js';
+import { SettingsService } from '../../../services/settings.js';
+import { ENGINES, isEngine, type Engine } from '../../../util/engine.js';
+
+const startInput = z
+  .object({
+    target_percent: z.number().int().optional(),
+    pull: z.boolean().optional(),
+  })
+  .strict();
+
+const idOf = (value: unknown) => {
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id < 1) throw new ValidationError('Invalid account ID');
+  return id;
+};
+
+async function limitPercent(db: Database) {
+  return Math.max(50, Math.min(100, await new SettingsService(db).getInt('quota_limit_percent', 95)));
+}
+
+/** The listed accounts with their drain (`drain: null` without one) and the highest target a drain may have. */
+type ListedAccount = Awaited<ReturnType<ProviderAccountsService['list']>>[number] & { pool: PoolPosition };
+
+export async function withAccountDrains<T extends ListedAccount>(db: Database, rows: T[], now: number) {
+  const limit = await limitPercent(db);
+  const perEngine = new Map<string, { ceiling: number; max: number; drains: Awaited<ReturnType<typeof readStoredDrains>> }>();
+  for (const engine of ENGINES) {
+    if (!rows.some((r) => r.engine === engine)) continue;
+    const policy = await readAccountPolicy(db, engine);
+    perEngine.set(engine, { ceiling: policyCeiling(policy, limit), max: drainMaxTarget(engine, policy, limit), drains: await readStoredDrains(db, engine) });
+  }
+  return rows.map((row) => {
+    const engine = perEngine.get(row.engine);
+    const drain = engine?.drains.find((d) => d.account_id === row.id);
+    const usage = row.usage as Record<string, unknown>;
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const str = (v: unknown) => (typeof v === 'string' ? v : null);
+    const account: DrainAccount = {
+      id: row.id,
+      state: row.state,
+      verified: row.verification_state === 'verified',
+      unlimited: row.quota_policy?.unlimited === true,
+      score: row.pool.score,
+      short_used_percent: num(usage.short_used_percent),
+      short_resets_at: str(usage.short_resets_at),
+      weekly_used_percent: num(usage.weekly_used_percent),
+      weekly_resets_at: str(usage.weekly_resets_at),
+      exhausted_until: row.quota_exhausted?.until ?? null,
+    };
+    return {
+      ...row,
+      drain: drain && engine ? drainView(drain, account, engine.ceiling, now) : null,
+      drain_max_percent: engine && row.engine !== 'grok' ? engine.max : null,
+    };
+  });
+}
+
+/**
+ * Account drains: load one account up to a weekly target, then hand its
+ * sessions back to the pool (services/account-drain.ts). Same capability as
+ * the policy and scope switch routes beside them.
+ */
+export function registerAdminAccountDrainRoutes(app: FastifyInstance, ctx: RouteContext, switches: AccountSwitchService) {
+  const accounts = new ProviderAccountsService(ctx.db, ctx.keyring);
+  const listed = async (id: number) => {
+    const account = await accounts.get(id);
+    if (!isEngine(account.engine)) throw new NotFoundError('Account not found');
+    return { account, engine: account.engine as Engine };
+  };
+  const respond = async (engine: Engine, id: number) => {
+    const policy = await readAccountPolicy(ctx.db, engine);
+    const limit = await limitPercent(ctx.db);
+    const pool = await switches.pool(engine);
+    const drain = (await readStoredDrains(ctx.db, engine)).find((d) => d.account_id === id);
+    return { account_id: id, drain: drain ? drainView(drain, pool.find((a) => a.id === id), policyCeiling(policy, limit)) : null };
+  };
+  app.post('/admin/accounts/:id/drain', { preHandler: app.requireAdmin }, async (req) => {
+    const id = idOf((req.params as { id: string }).id);
+    const parsed = startInput.safeParse(req.body ?? {});
+    if (!parsed.success) throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid drain input');
+    const { engine } = await listed(id);
+    const pool = await switches.pool(engine);
+    await startDrain(ctx.db, {
+      engine,
+      accountId: id,
+      account: pool.find((a) => a.id === id),
+      policy: await readAccountPolicy(ctx.db, engine),
+      limitPercent: await limitPercent(ctx.db),
+      target_percent: parsed.data.target_percent,
+      pull: parsed.data.pull,
+      actor: req.admin?.user.email ?? null,
+    });
+    // Launch steering holds at once; running scopes move on this pass.
+    void switches.evaluate(engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
+    return respond(engine, id);
+  });
+  app.delete('/admin/accounts/:id/drain', { preHandler: app.requireAdmin }, async (req) => {
+    const id = idOf((req.params as { id: string }).id);
+    const { engine } = await listed(id);
+    await stopDrain(ctx.db, id, req.admin?.user.email ?? null);
+    void switches.evaluate(engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
+    return respond(engine, id);
+  });
+}

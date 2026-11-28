@@ -9,6 +9,7 @@ import { createRunnerClient } from '../../../services/runner-client.js';
 import { wsPublisher } from '../../../ws/publisher.js';
 import { AccountSwitchService, poolPosition } from '../../../services/account-switch.js';
 import { readAccountPolicy, writeAccountPolicy } from '../../../services/account-policy.js';
+import { registerAdminAccountDrainRoutes, withAccountDrains } from './drain.js';
 import { isEngine } from '../../../util/engine.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
 import type { Engine } from '../../../util/engine.js';
@@ -50,7 +51,7 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
     const now = Date.now();
     // Same scoring as the live-switching pool, so the console's quota state
     // agrees with what agents are told (`poolRecommendation`).
-    return { accounts: (await accounts.list()).map((account) => ({ ...account, pool: poolPosition(account, now) })) };
+    return { accounts: await withAccountDrains(ctx.db, (await accounts.list()).map((account) => ({ ...account, pool: poolPosition(account, now) })), now) };
   });
   const switches = new AccountSwitchService(ctx.db, ctx.keyring);
   const engineOf = (value: unknown): Engine => {
@@ -68,6 +69,7 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
     void switches.evaluate(engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
     return policy;
   });
+  registerAdminAccountDrainRoutes(app, ctx, switches);
   app.get('/admin/accounts/scopes', { preHandler: app.requireAdmin }, async (req) =>
     switches.scopes(engineOf((req.query as { engine?: string }).engine ?? 'claude')),
   );

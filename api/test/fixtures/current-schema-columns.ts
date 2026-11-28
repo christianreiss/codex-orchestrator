@@ -185,5 +185,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/ALTER TABLE openai_api_keys ADD COLUMN fallback VARCHAR\(16\) NULL/.test(keyFallback))
     throw new Error('Migration 0153 gateway key fallback inventory changed; cannot project the bootstrap schema');
   tables.get('openai_api_keys')!.add('fallback');
+  // Migration 0154 adds why a scope was last bound (account drain).
+  const boundReason = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0154_provider_scope_bound_reason.sql'), 'utf8');
+  if (!/ALTER TABLE provider_account_sessions ADD COLUMN bound_reason VARCHAR\(16\) NULL/.test(boundReason))
+    throw new Error('Migration 0154 scope bound reason inventory changed; cannot project the bootstrap schema');
+  tables.get('provider_account_sessions')!.add('bound_reason');
   return tables;
 }

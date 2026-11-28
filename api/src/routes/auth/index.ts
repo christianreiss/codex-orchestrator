@@ -1,3 +1,4 @@
+import { drainActive } from '../../services/account-drain.js';
 import { rescueAccess, rescueHostId, isRescueMediaHost, verifyRescueToken } from '../../services/rescue-identity.js';
 import { extractApiKey, hashApiKey } from '../../util/api-key-helpers.js';
 import { decryptOrNull } from '../../security/secret-box.js';
@@ -461,6 +462,7 @@ if (engine === ENGINE_KIMI) {
               fetched_at: a.fetched_at,
               score: a.score,
               emulation_blocked: a.emulation_blocked,
+              drain: a.drain,
             })),
           };
       } catch {
@@ -1936,12 +1938,15 @@ export async function readQuotaControls(
   const settings = new SettingsService(ctx.db);
   const rawPartition = ((await settings.getString('quota_week_partition', 'off')) ?? 'off').trim();
   const unlimited = engine ? (await readQuotaPolicy(ctx.db, engine, accountId)).effective.unlimited : false;
+  // A drained Codex account is meant to use its week now: the daily share
+  // of the week partition would stop the drain on its first day.
+  const drained = engine === 'codex' && accountId !== undefined && (await drainActive(ctx.db, accountId));
   return {
     quota_unlimited: unlimited,
     quota_snapshot: engine && accountId ? await quotaSnapshot(ctx.db, accountId, engine) : null,
     quota_hard_fail: vip || unlimited ? false : await settings.getFlag('quota_hard_fail', true),
     quota_limit_percent: Math.max(50, Math.min(100, await settings.getInt('quota_limit_percent', 95))),
-    quota_week_partition: rawPartition === '5' ? 5 : rawPartition === '7' ? 7 : 0,
+    quota_week_partition: drained ? 0 : rawPartition === '5' ? 5 : rawPartition === '7' ? 7 : 0,
   };
 }
 

@@ -247,6 +247,10 @@ export const providerAccountSessions = mysqlTable(
     desiredReason: varchar('desired_reason', { length: 16 }),
     desiredAt: varchar('desired_at', { length: 100 }),
     boundAt: varchar('bound_at', { length: 100 }),
+    // The desired_reason of the switch that set bound_at (null: bound at
+    // launch). An account drain never pulls a scope an operator, host or
+    // agent moved after the drain began (services/account-policy.ts).
+    boundReason: varchar('bound_reason', { length: 16 }),
     // Pause rounds (services/account-switch/pause.ts). pauseCapable is this
     // lease's own; round, deadline and readyAt are scope-wide; state and
     // reportedAt are what this lease reported for the round.
