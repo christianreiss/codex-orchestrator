@@ -1534,6 +1534,13 @@ All four engine config GET/store routes share the revision contract: `revision` 
   `head_observed_at`). For an unregistered path they are ignored and nothing is
   created. Rows registered before 0073 carry `registered_at` as their
   conservative `head_observed_at`.
+  When the call carries an authenticated native session (owner mode, bridge
+  proof), each listed worktree also carries `owned_by_you` (in `full` and
+  `summary` detail, and in `git_register`/`git_join` `peers`): true when the
+  registration belongs to that session. A native child shares its parent's
+  binding, so the parent's registration reads as its own. Without a proven
+  caller (host MCP without a bridge, the admin console, legacy mode) the field
+  is omitted, never reported false.
   `git_list` returns a compact **summary page** by default so a busy host does
   not overflow a client's tool-result window (one host measured 68k characters).
   Optional arguments: `detail` (`summary` | `full`), `limit` (1-100, default 20
