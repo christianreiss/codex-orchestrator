@@ -250,6 +250,16 @@ export function validateCodexConfigDocument(out: NativeSettings, opts: { partial
  * White_Space (not a BOM). Exceeding the cap fails config load, whether or not Guardian V3
  * is enabled. An omitted cap means uncapped; the boolean form has no instructions.
  */
+const rustWhitespace = /^\p{White_Space}$/u;
+/** Rust `str::trim` in linear time. Every White_Space code point is in the BMP, so one
+ * UTF-16 unit at a time is exact (a regex `\s+$` scan is quadratic on interior runs). */
+function trimRustWhitespace(text: string): string {
+  let start = 0, end = text.length;
+  while (start < end && rustWhitespace.test(text[start]!)) start++;
+  while (end > start && rustWhitespace.test(text[end - 1]!)) end--;
+  return text.slice(start, end);
+}
+
 function validateCodexGuardianV3Instructions(guardian: unknown, path: string): void {
   const settings = nativeRecord(guardian);
   if (!Object.hasOwn(settings, 'max_instruction_tokens')) return;
@@ -257,7 +267,7 @@ function validateCodexGuardianV3Instructions(guardian: unknown, path: string): v
   for (const [table, key] of [['housekeeper', 'routing_instructions'], ['reviewer', 'retrieval_instructions']] as const) {
     const text = nativeRecord(settings[table])[key];
     if (typeof text !== 'string') continue;
-    const tokens = Math.ceil(Buffer.byteLength(text.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, ''), 'utf8') / 4);
+    const tokens = Math.ceil(Buffer.byteLength(trimRustWhitespace(text), 'utf8') / 4);
     if (tokens > limit) {
       const field = `${path}.features.guardianv3.${table}.${key}`;
       throw new ValidationError(`${field}: ${tokens} estimated tokens (UTF-8 bytes after trimming Unicode whitespace, divided by 4 and rounded up), exceeding max_instruction_tokens = ${limit}; Codex 0.172 refuses to load this configuration even when guardianv3 is disabled. Shorten the instructions or raise or omit max_instruction_tokens`, { param: field });

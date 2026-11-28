@@ -133,6 +133,8 @@ const capCases: Array<[string, Guardian, string | null]> = [
   ['an omitted cap is uncapped', capped(undefined, 'a'.repeat(100000), 'b'.repeat(100000)), null],
   ['a cap without instructions', capped(0, undefined, undefined, { enabled: true }), null],
   ['a large cap', capped(1000000, 'a'.repeat(100000)), null],
+  ['a long interior whitespace run is counted', capped(50001, `x${' '.repeat(200000)}x`), null],
+  ['a long interior whitespace run over the cap', capped(50000, `x${' '.repeat(200000)}x`), H(50001, 50000)],
 ];
 
 describe('Codex 0.172 Guardian V3 instruction cap', () => {
