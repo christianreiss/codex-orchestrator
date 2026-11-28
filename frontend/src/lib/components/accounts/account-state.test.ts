@@ -5,7 +5,7 @@ import type { ProviderAccount } from "../../api/accounts";
 const mod: string = "./account-state.ts";
 const {
   accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText,
-  poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName,
+  poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName, poolDrainText, drainUnavailable, drainEndedNote, entryRank,
 } = (await import(mod)) as typeof import("./account-state");
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
@@ -192,5 +192,56 @@ describe("account list helpers", () => {
     assert.equal(matchesSearch(account({ id: 7 }), "#7"), true);
     assert.equal(matchesSearch(account({ id: 7 }), "grok"), false);
     assert.deepEqual(sessionHosts(account({ id: 1, sessions: [{ id: "a", host_id: 0, expires_at: "" }, { id: "b", host_id: 4, expires_at: "" }, { id: "c", host_id: 4, expires_at: "" }] })), [4]);
+  });
+});
+
+describe("account drains and usage-limit refusals", () => {
+  const drain = (patch: Partial<NonNullable<ProviderAccount["drain"]>> = {}): NonNullable<ProviderAccount["drain"]> => ({
+    account_id: 1, target_percent: 95, pull: false, started_at: "2026-11-28T08:00:00Z", started_by: null, long_resets_at: "2026-11-30T00:00:00Z",
+    until: "2026-11-30T00:00:00Z", state: "active", ended_at: null, ended_reason: null, phase: "open", weekly_percent: 71, waiting_until: null, ...patch,
+  });
+  const high = { fetched_at: null, stale: false, short_used_percent: 30, short_resets_at: null, weekly_used_percent: 88, weekly_resets_at: null };
+
+  it("never reads a draining account as near quota, alone or in a pool", () => {
+    const draining = account({ id: 1, usage: high, drain: drain(), drain_max_percent: 95 });
+    assert.equal(isNearQuota(draining), false);
+    assert.equal(entryRank({ kind: "account", account: draining }), 2);
+    const status = accountStatus(draining, true, "clx");
+    assert.equal(status.label, "Draining");
+    assert.equal(status.detail, "to 95% weekly · now 71%");
+    assert.equal(status.at, "2026-11-30T00:00:00Z");
+    assert.equal(status.atPrefix, "ends");
+    const pool = enginePools([draining, account({ id: 2, usage: high })])[0]!;
+    assert.deepEqual(pool.high.map((a) => a.id), [2]);
+    assert.deepEqual(nearQuotaCounted([draining]).map((a) => a.id), []);
+    assert.equal(poolState(enginePools([draining, account({ id: 2 })])[0]!).label, "OK");
+    assert.equal(poolDrainText(pool), "Draining: Account 1");
+  });
+
+  it("says when a drain waits, hands back and ended", () => {
+    const waiting = accountStatus(account({ id: 1, drain: drain({ phase: "waiting", waiting_until: "2026-11-28T15:00:00Z" }) }), true, "clx");
+    assert.match(waiting.detail ?? "", /waiting for the 5-hour window/);
+    assert.equal(waiting.atPrefix, "back");
+    const done = accountStatus(account({ id: 1, drain: drain({ state: "returning", phase: "returning", ended_reason: "target_reached", ended_at: "2026-11-28T12:00:00Z" }) }), true, "clx");
+    assert.equal(done.label, "Drain done");
+    assert.match(done.detail ?? "", /target reached/);
+    const ended = account({ id: 1, drain: drain({ state: "ended", phase: "ended", ended_reason: "stopped", ended_at: "2026-11-28T12:00:00Z" }) });
+    assert.deepEqual(drainEndedNote(ended), { text: "Drain ended: stopped", at: "2026-11-28T12:00:00Z" });
+    assert.equal(accountStatus(ended, true, "clx").label, "Active");
+  });
+
+  it("names why an account cannot be drained", () => {
+    assert.equal(drainUnavailable(account({ id: 1, drain_max_percent: 95 })), null);
+    assert.match(drainUnavailable(account({ id: 1, engine: "grok", drain_max_percent: null })) ?? "", /not available/);
+    assert.match(drainUnavailable(account({ id: 1, state: "paused", drain_max_percent: 95 })) ?? "", /enabled, verified/);
+    assert.match(drainUnavailable(account({ id: 1 })) ?? "", /does not offer/);
+  });
+
+  it("shows a provider refusal with the time the account is back", () => {
+    const now = Date.parse("2026-11-28T10:00:00Z");
+    const refused = account({ id: 1, quota_exhausted: { at: "2026-11-28T09:00:00Z", until: "2026-11-28T14:00:00Z", window: "short", source: "provider_reset" } });
+    const status = accountStatus(refused, true, "clx", false, now);
+    assert.deepEqual([status.label, status.at, status.atPrefix, status.tone], ["Usage limit reached", "2026-11-28T14:00:00Z", "back", "warning"]);
+    assert.equal(accountStatus(refused, true, "clx", false, Date.parse("2026-11-28T15:00:00Z")).label, "Active");
   });
 });

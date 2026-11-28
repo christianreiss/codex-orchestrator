@@ -15,6 +15,7 @@
   import AccountPolicy from "$lib/components/accounts/AccountPolicy.svelte";
   import AccountScopes from "$lib/components/accounts/AccountScopes.svelte";
   import EngineFilter from "$lib/components/accounts/EngineFilter.svelte";
+  import QuotaStops from "$lib/components/accounts/QuotaStops.svelte";
   import {
     accountEntries, entryEngine, entryKey, matchesSearch, nearQuotaCounted, needsAttention, parseOpen, poolCoveredIds, toggleOpen,
     NEAR_QUOTA_PERCENT, type AccountEntry,
@@ -86,6 +87,17 @@
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
   });
   const run = (account: ProviderAccount, action: "state" | "verify") => $change.mutate({ account, action });
+
+  let drainError = $state<string | null>(null);
+  const drain = createMutation({
+    mutationFn: (input: { account: ProviderAccount; stop: boolean; target_percent?: number; pull?: boolean }) =>
+      input.stop ? accountsApi.stopDrain(input.account.id) : accountsApi.startDrain(input.account.id, { target_percent: input.target_percent, pull: input.pull }),
+    onMutate: () => { drainError = null; },
+    onSuccess: (_result, input) => { dialog = null; toast.success(input.stop ? "Drain stopped" : "Drain saved"); },
+    onError: (error) => { drainError = error.message; },
+    onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
+  });
+  const openDialog = (next: AccountDialog) => { drainError = null; dialog = next; };
 </script>
 
 <PageShell title="Accounts" description="Subscription accounts shared by the fleet. New sessions use verified accounts that still have quota." width="wide">
@@ -151,6 +163,7 @@
       <AccountScopes engine="claude" accounts={accounts} {canManage} />
     {/if}
   {/if}
+  <QuotaStops />
 </PageShell>
 
 {#snippet accountRow(account: ProviderAccount, nested: boolean)}
@@ -168,13 +181,18 @@
     onVerify={() => run(account, "verify")}
     onToggle={() => run(account, "state")}
     onRemove={() => (dialog = { kind: "remove", account })}
+    onDrain={() => openDialog({ kind: "drain", account })}
+    onStopDrain={() => openDialog({ kind: "stopDrain", account })}
   />
 {/snippet}
 
 <AccountDialogs
   {dialog}
   {scope}
-  busy={$change.isPending}
+  busy={$change.isPending || $drain.isPending}
+  {drainError}
+  onDrain={(account, input) => $drain.mutate({ account, stop: false, ...input })}
+  onStopDrain={(account) => $drain.mutate({ account, stop: true })}
   onClose={() => (dialog = null)}
   onRename={(account, label) => $change.mutate({ account, action: "rename", label })}
   onRemove={(account) => $change.mutate({ account, action: "remove" })}

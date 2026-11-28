@@ -20,6 +20,46 @@ export interface AccountStatus {
   label: string;
   /** Secondary text: the reason or the next step. */
   detail?: string;
+  /** A time that belongs to the detail, shown as a `Timestamp` after `atPrefix` ("back", "ends"). */
+  at?: string;
+  atPrefix?: string;
+}
+
+/** A drain that still steers the account (running or handing back); an ended one is only on record. */
+export const liveDrain = (account: Pick<ProviderAccount, "drain">): NonNullable<ProviderAccount["drain"]> | null =>
+  account.drain && account.drain.state !== "ended" ? account.drain : null;
+
+/** Loaded on purpose: a running drain is not a quota warning. */
+export const isDraining = (account: Pick<ProviderAccount, "drain">): boolean => account.drain?.state === "active";
+
+const DRAIN_ENDED: Record<NonNullable<NonNullable<ProviderAccount["drain"]>["ended_reason"]>, string> = {
+  target_reached: "target reached",
+  provider_limit: "the provider's usage limit",
+  window_reset: "weekly reset",
+  account_unusable: "account no longer usable",
+  stopped: "stopped",
+};
+export const drainEndText = (reason: NonNullable<ProviderAccount["drain"]>["ended_reason"]): string => (reason ? DRAIN_ENDED[reason] : "ended");
+
+/** The ended drain's one line for a day after it ("Drain ended: target reached"), or null. */
+export function drainEndedNote(account: Pick<ProviderAccount, "drain">): { text: string; at: string | null } | null {
+  const drain = account.drain;
+  return drain?.state === "ended" ? { text: `Drain ended: ${drainEndText(drain.ended_reason)}`, at: drain.ended_at } : null;
+}
+
+/** Why "Drain…" cannot be used on this account, or null when it can. */
+export function drainUnavailable(account: ProviderAccount): string | null {
+  if (account.drain_max_percent === undefined) return "This server does not offer account drains";
+  if (account.drain_max_percent === null) return "Drains are not available for this engine";
+  if (account.state !== "enabled" || account.verification_state !== "verified") return "Only an enabled, verified account can be drained";
+  if (account.quota_policy?.unlimited) return "An unlimited account has no usage to drain";
+  return null;
+}
+
+/** The refusal marker, while it still holds the account back. */
+export function quotaExhausted(account: Pick<ProviderAccount, "quota_exhausted">, now = Date.now()): { until: string } | null {
+  const until = account.quota_exhausted?.until;
+  return until && Date.parse(until) > now ? { until } : null;
 }
 
 /** Highest usage percent across the windows an account reports, or null. */
@@ -30,7 +70,7 @@ export function peakUsage(account: ProviderAccount): number | null {
   return values.length ? Math.max(...values) : null;
 }
 
-export const isNearQuota = (account: ProviderAccount): boolean => !account.quota_policy?.unlimited && (peakUsage(account) ?? 0) >= NEAR_QUOTA_PERCENT;
+export const isNearQuota = (account: ProviderAccount): boolean => !account.quota_policy?.unlimited && !isDraining(account) && (peakUsage(account) ?? 0) >= NEAR_QUOTA_PERCENT;
 
 /** Enabled and verified: the account can take new sessions and live switches. */
 export const isUsable = (account: ProviderAccount): boolean =>
@@ -68,6 +108,8 @@ export interface EnginePool {
   nearQuota: boolean;
   /** Accounts whose login or verification is broken. */
   attention: ProviderAccount[];
+  /** Accounts with a running drain, for the group header. */
+  draining: ProviderAccount[];
   /** Mean short / weekly window over the usable accounts reporting it, rounded; null when none does. */
   avgShort: number | null;
   avgWeekly: number | null;
@@ -95,13 +137,15 @@ export function enginePools(accounts: readonly ProviderAccount[]): EnginePool[] 
     const mine = accounts.filter((account) => account.engine === engine);
     const usable = mine.filter(isUsable);
     const headroom = usable.filter(hasHeadroom);
-    const high = mine.filter((account) => isNearQuota(account) || (isUsable(account) && !hasHeadroom(account)));
+    // A draining account is full on purpose: never counted high (`isNearQuota` excludes it too).
+    const high = mine.filter((account) => !isDraining(account) && (isNearQuota(account) || (isUsable(account) && !hasHeadroom(account))));
     const pooled = usable.length > 1;
     const best = [...usable].sort((a, b) => (poolScore(a) ?? 0) - (poolScore(b) ?? 0) || a.id - b.id)[0] ?? null;
     return {
       engine, accounts: mine, usable, pooled, headroom, high, best,
       nearQuota: pooled ? headroom.length === 0 : high.length > 0,
       attention: mine.filter(needsAttention),
+      draining: mine.filter(isDraining),
       avgShort: average(usable.map((account) => windowValue(account, "short"))),
       avgWeekly: average(usable.map((account) => windowValue(account, "weekly"))),
       reporting: usable.filter((account) => poolScore(account) !== null).length,
@@ -119,6 +163,11 @@ export function poolState(pool: EnginePool): PoolState {
   if (!pool.usable.length) return { tone: "warning", label: "No usable account" };
   if (pool.nearQuota) return { tone: "warning", label: pool.pooled ? "Pool near quota" : "Near quota" };
   return { tone: "success", label: "OK" };
+}
+
+/** The group header's drain line ("Draining: alpha@example.test"), or "" without a running drain. */
+export function poolDrainText(pool: Pick<EnginePool, "draining">): string {
+  return pool.draining.length ? `Draining: ${pool.draining.map(displayName).join(", ")}` : "";
 }
 
 /**
@@ -244,6 +293,21 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, login
   }
   if (account.state === "paused") return { tone: "warning", label: "Paused", detail: "Not used for new sessions." };
   if (!engineOn) return { tone: "warning", label: "Engine off", detail: "Disabled fleet-wide; the account is kept but not used." };
+  const exhausted = quotaExhausted(account, now);
+  if (exhausted) return { tone: "warning", label: "Usage limit reached", detail: "The provider refused a turn", at: exhausted.until, atPrefix: "back" };
+  const drain = liveDrain(account);
+  if (drain?.state === "returning")
+    return { tone: "ok", label: "Drain done", detail: `${drainEndText(drain.ended_reason)}; sessions go back to the pool`, at: drain.ended_at ?? undefined, atPrefix: "" };
+  if (drain?.phase === "waiting")
+    return drain.waiting_until
+      ? { tone: "ok", label: "Draining", detail: `to ${drain.target_percent}% weekly · waiting for the 5-hour window`, at: drain.waiting_until, atPrefix: "back" }
+      : { tone: "ok", label: "Draining", detail: `to ${drain.target_percent}% weekly · waiting for the 5-hour window` };
+  if (drain)
+    return {
+      tone: "ok", label: "Draining",
+      detail: `to ${drain.target_percent}% weekly · now ${drain.weekly_percent === null ? "no reading" : `${Math.round(drain.weekly_percent)}%`}`,
+      at: drain.until, atPrefix: "ends",
+    };
   if (isNearQuota(account)) return { tone: "warning", label: "Near quota", detail: poolCovered ? "Other accounts have headroom" : account.verification_reason ?? undefined };
   if (account.refresh_state && account.refresh_state !== "idle") {
     return { tone: "ok", label: "Active", detail: `Credential refresh: ${account.refresh_state.replaceAll("_", " ")}` };

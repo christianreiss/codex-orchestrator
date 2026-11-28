@@ -8,7 +8,8 @@
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   import { cn } from "$lib/utils/cn";
   import AccountUsage from "./AccountUsage.svelte";
-  import { accountStatus, displayName, sessionHosts } from "./account-state";
+  import { Badge } from "$lib/components/ui/badge";
+  import { accountStatus, displayName, drainEndedNote, drainUnavailable, isDraining, liveDrain, sessionHosts } from "./account-state";
 
   type Props = {
     account: ProviderAccount;
@@ -27,8 +28,11 @@
     onVerify: () => void;
     onToggle: () => void;
     onRemove: () => void;
+    /** Start or change a drain; absent on a server without drains. */
+    onDrain?: () => void;
+    onStopDrain?: () => void;
   };
-  let { account, engineOn, canManage, hostNames, busy, poolCovered = false, nested = false, onQuota, onRename, onReplace, onVerify, onToggle, onRemove }: Props = $props();
+  let { account, engineOn, canManage, hostNames, busy, poolCovered = false, nested = false, onQuota, onRename, onReplace, onVerify, onToggle, onRemove, onDrain, onStopDrain }: Props = $props();
 
   const meta = $derived(ENGINE_META[account.engine]);
   const name = $derived(displayName(account));
@@ -38,8 +42,16 @@
   const dot = { ok: "bg-success", warning: "bg-warning", danger: "bg-destructive", muted: "bg-muted-foreground/40" } as const;
   const textTone = { ok: "text-muted-foreground", warning: "text-warning-muted-foreground", danger: "text-destructive", muted: "text-muted-foreground" } as const;
   const offReason = $derived(engineOn ? undefined : fleetDisabledTitle(meta.label));
+  const draining = $derived(isDraining(account));
+  const drainLive = $derived(liveDrain(account) !== null);
+  const drainBlocked = $derived(offReason ?? drainUnavailable(account) ?? undefined);
+  const ended = $derived(drainEndedNote(account));
   const actions = $derived<RowAction[]>([
     { label: "Quota policy", onClick: onQuota },
+    ...(onDrain && account.drain_max_percent !== undefined
+      ? [{ label: draining ? "Change drain…" : "Drain…", onClick: onDrain, disabled: busy || !!drainBlocked, reason: drainBlocked }]
+      : []),
+    ...(onStopDrain && drainLive ? [{ label: "Stop drain", onClick: onStopDrain, disabled: busy }] : []),
     { label: "Rename", onClick: onRename },
     { label: "Replace credentials", onClick: onReplace, disabled: !engineOn, reason: offReason },
     { label: "Verify", onClick: onVerify, disabled: busy || !engineOn, reason: offReason },
@@ -53,11 +65,17 @@
     <div class={cn("flex items-start gap-2", nested && "pl-6")}>
       <span class={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", dot[status.tone])} aria-hidden="true"></span>
       <div class="min-w-0">
-        <div class="truncate font-medium" title={name === account.label ? account.label : `Stored name: ${account.label}`}>{name}</div>
+        <div class="flex min-w-0 items-center gap-2">
+          <span class="truncate font-medium" title={name === account.label ? account.label : `Stored name: ${account.label}`}>{name}</span>
+          {#if draining}<Badge variant="info">Draining</Badge>{/if}
+        </div>
         {#if account.email && account.email !== name}<div class="truncate text-caption text-muted-foreground" title={account.email}>{account.email}</div>{/if}
         <div class={cn("text-caption", textTone[status.tone])}>
-          <span class={status.tone === "danger" ? "font-medium" : ""}>{status.label}</span>{#if status.detail}<span class="text-muted-foreground">{" · "}{status.detail}</span>{/if}
+          <span class={status.tone === "danger" ? "font-medium" : ""}>{status.label}</span>{#if status.detail}<span class="text-muted-foreground">{" · "}{status.detail}</span>{/if}{#if status.at}<span class="text-muted-foreground">{" · "}{status.atPrefix ? `${status.atPrefix} ` : ""}<Timestamp value={status.at} /></span>{/if}
         </div>
+        {#if ended}
+          <div class="text-caption text-muted-foreground">{ended.text}{#if ended.at}{" "}<Timestamp value={ended.at} />{/if}</div>
+        {/if}
         <div class="text-caption text-muted-foreground">
           <span class="inline-flex items-center gap-1.5"><span class={cn("h-2 w-2 rounded-full", meta.color)} aria-hidden="true"></span>{meta.label}</span>{#if account.plan?.name}{" · "}{account.plan.name}{/if}{#if account.quota_policy?.unlimited}{" · "}PayG / unlimited{/if}
         </div>

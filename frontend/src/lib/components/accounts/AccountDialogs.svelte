@@ -2,7 +2,7 @@
   import type { ProviderAccount } from "$lib/api/accounts";
   export type AccountDialog =
     | { kind: "add" }
-    | { kind: "replace" | "rename" | "remove" | "quota"; account: ProviderAccount };
+    | { kind: "replace" | "rename" | "remove" | "quota" | "drain" | "stopDrain"; account: ProviderAccount };
 </script>
 
 <script lang="ts">
@@ -15,6 +15,10 @@
   import { Label } from "$lib/components/ui/label";
   import SeedAuthPanel from "$lib/components/setup/SeedAuthPanel.svelte";
   import { ENGINE_META, type Engine } from "$lib/constants/engines";
+  import { FormField } from "$lib/components/ui/form-field";
+  import { Switch } from "$lib/components/ui/switch";
+  import Timestamp from "$lib/components/page/Timestamp.svelte";
+  import { displayName, isDraining } from "./account-state";
 
   type Props = {
     dialog: AccountDialog | null;
@@ -25,8 +29,36 @@
     onRename: (account: ProviderAccount, label: string) => void;
     onRemove: (account: ProviderAccount) => void;
     onStored: () => void;
+    onDrain?: (account: ProviderAccount, input: { target_percent: number; pull: boolean }) => void;
+    onStopDrain?: (account: ProviderAccount) => void;
+    /** The last drain request's failure, shown beside the form. */
+    drainError?: string | null;
   };
-  let { dialog, scope, busy, onClose, onRename, onRemove, onStored }: Props = $props();
+  let { dialog, scope, busy, onClose, onRename, onRemove, onStored, onDrain, onStopDrain, drainError = null }: Props = $props();
+
+  // Only Claude moves running sessions between accounts (live switching).
+  const DRAIN_MIN = 50;
+  let drainTarget = $state(95);
+  let drainPull = $state(false);
+  const drainAccount = $derived(dialog?.kind === "drain" ? dialog.account : null);
+  const drainMax = $derived(drainAccount?.drain_max_percent ?? 100);
+  const drainLive = $derived(drainAccount?.engine === "claude");
+  const drainIssue = $derived(
+    !Number.isInteger(drainTarget) || drainTarget < DRAIN_MIN || drainTarget > drainMax ? `A whole number from ${DRAIN_MIN} to ${drainMax}.` : "",
+  );
+  $effect(() => {
+    if (dialog?.kind !== "drain") return;
+    const current = dialog.account.drain;
+    const max = dialog.account.drain_max_percent ?? 100;
+    drainTarget = current && isDraining(dialog.account) ? current.target_percent : Math.min(95, max);
+    drainPull = !!(current && isDraining(dialog.account) && current.pull);
+  });
+  const usageLine = (account: ProviderAccount) => {
+    const weekly = account.pool?.weekly ?? account.usage.weekly_used_percent;
+    const short = account.pool?.short ?? account.usage.short_used_percent;
+    const pct = (value: number | null | undefined) => (typeof value === "number" ? `${Math.round(value)}%` : "no reading");
+    return `Now ${pct(weekly)} weekly, ${pct(short)} in the 5-hour window`;
+  };
 
   let label = $state("");
   let renameValue = $state("");
@@ -101,3 +133,53 @@
     {/if}
   </Dialog.Content>
 </Dialog.Root>
+
+<Dialog.Root open={dialog?.kind === "drain"} onOpenChange={(open) => { if (!open) onClose(); }}>
+  <Dialog.Content size="md">
+    {#if drainAccount}
+      <form onsubmit={(event) => { event.preventDefault(); if (!drainIssue) onDrain?.(drainAccount, { target_percent: drainTarget, pull: drainLive && drainPull }); }}>
+        <Dialog.Header>
+          <Dialog.Title>{isDraining(drainAccount) ? "Change drain of" : "Drain"} {displayName(drainAccount)}</Dialog.Title>
+          <Dialog.Description>New sessions prefer this account until its weekly usage reaches the target. Then its sessions go back to the pool. The drain ends at the weekly reset at the latest.</Dialog.Description>
+        </Dialog.Header>
+        <div class="my-4 grid gap-4">
+          <p class="text-body-sm text-muted-foreground">
+            {usageLine(drainAccount)}{#if drainAccount.usage.weekly_resets_at}; the weekly window resets <Timestamp value={drainAccount.usage.weekly_resets_at} />{/if}.
+          </p>
+          <FormField id="drain-target" label="Stop at (weekly usage, %)" hint={`From ${DRAIN_MIN} to ${drainMax}. The account stops being preferred there; readings lag, so a few more points can be used.`} error={drainIssue || undefined}>
+            {#snippet children(f)}
+              <Input id="drain-target" class="sm:max-w-32" type="number" min={DRAIN_MIN} max={drainMax} step={1} required value={drainTarget} oninput={(e) => (drainTarget = e.currentTarget.valueAsNumber)} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
+            {/snippet}
+          </FormField>
+          {#if drainLive}
+            <div class="flex items-start justify-between gap-4">
+              <div class="grid gap-1">
+                <span id="drain-pull-label" class="text-body-sm font-medium">Move running sessions onto this account now</span>
+                <p id="drain-pull-hint" class="text-body-sm text-muted-foreground">Running scopes of other accounts switch here at their next gap between turns (or when paused for it). Each switch rebuilds the prompt cache. Scopes an operator, host or agent moved since the drain began stay where they are. Off: only new sessions come here.</p>
+              </div>
+              <Switch checked={drainPull} onCheckedChange={(on) => (drainPull = on)} disabled={busy} aria-labelledby="drain-pull-label" aria-describedby="drain-pull-hint" />
+            </div>
+          {:else}
+            <p class="text-body-sm text-muted-foreground">Running {ENGINE_META[drainAccount.engine].label} sessions keep their account; only new sessions come here.</p>
+          {/if}
+          {#if drainError}<p class="text-body-sm text-destructive" role="alert">{drainError}</p>{/if}
+        </div>
+        <Dialog.Footer>
+          <Button type="button" variant="outline" onclick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={busy || !!drainIssue}>{isDraining(drainAccount) ? "Save drain" : "Start drain"}</Button>
+        </Dialog.Footer>
+      </form>
+    {/if}
+  </Dialog.Content>
+</Dialog.Root>
+
+<ConfirmDialog
+  open={dialog?.kind === "stopDrain"}
+  title={target ? `Stop the drain of ${displayName(target)}?` : "Stop drain?"}
+  description="New sessions stop preferring this account. Its running scopes stay where they are until the distribution policy moves them."
+  confirmLabel="Stop drain"
+  {busy}
+  error={drainError}
+  onConfirm={() => { if (dialog?.kind === "stopDrain") onStopDrain?.(dialog.account); }}
+  onClose={onClose}
+/>

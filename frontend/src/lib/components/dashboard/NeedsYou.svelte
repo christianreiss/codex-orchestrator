@@ -22,6 +22,7 @@
   import { feedbackApi, feedbackKeys } from "$lib/api/feedback";
   import { agentSessionsQueryOptions, type AgentSessionsResponse } from "$lib/api/agentSessions";
   import { accountsQuery } from "$lib/api/accounts";
+  import { quotaStopsQuery } from "$lib/api/quota-stops";
   import { createRunnerStateQuery } from "$lib/api/runner";
   import { nearQuotaCounted, needsAttention } from "$lib/components/accounts/account-state";
   import { clientClock, countAwaitingAnswer } from "$lib/portal/clients";
@@ -35,12 +36,15 @@
   const canReadHosts = $derived(auth.can("hosts.read"));
   const canReadAgents = $derived(auth.can("agent_portal.read"));
   const canReadFeedback = $derived(auth.can("feedback.read"));
+  const canReadStops = $derived(auth.can("agent_messaging.read"));
 
   // Same keys as the rail alert, top bar, Agents, Accounts and Runner views.
   const approvals = insecureApprovalsPendingQuery();
   const access = insecureSummaryQuery();
   const accounts = accountsQuery();
   const runner = createRunnerStateQuery();
+  // Same key as the Accounts section; quota.stops.changed keeps it current.
+  const stops = quotaStopsQuery(() => canReadStops);
   const feedback = createQuery(
     reactiveOptions(() => ({ queryKey: [...feedbackKeys.summary], queryFn: () => feedbackApi.summary(), enabled: canReadFeedback })),
   );
@@ -84,6 +88,7 @@
           either: rows.filter((account) => needsAttention(account) || high.has(account.id)).length,
         };
       }),
+      stops: read(canReadStops, $stops, (data) => data.open_count ?? 0),
       feedback: read(canReadFeedback, $feedback, (data) => data.open ?? 0),
     }),
   );
@@ -97,6 +102,7 @@
       access: () => $access.refetch(),
       runner: () => $runner.refetch(),
       accounts: () => $accounts.refetch(),
+      stops: () => $stops.refetch(),
       feedback: () => $feedback.refetch(),
     };
     for (const entry of list.failed) void refetch[entry.id]();

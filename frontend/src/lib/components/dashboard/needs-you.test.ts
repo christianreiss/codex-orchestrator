@@ -64,6 +64,19 @@ describe("needs you", () => {
     assert.equal(state.rows[5]!.text, "4 unclaimed feedback reports");
   });
 
+  it("lists open quota stops after accounts, and leaves them out when hidden", () => {
+    const state = needsYou({ ...quiet, accounts: ok({ attention: 0, nearQuota: 1, either: 1 }), stops: ok(2), feedback: ok(1) });
+    assert.deepEqual(state.rows.map(({ id, count, href }) => [id, count, href]), [
+      ["accounts", 1, "/accounts"],
+      ["stops", 2, "/accounts#quota-stops"],
+      ["feedback", 1, "/reports"],
+    ]);
+    assert.equal(state.rows[1]!.text, "2 sessions stopped at a usage limit wait for a resume");
+    assert.equal(needsYou({ ...quiet, stops: ok(1) }).rows[0]!.text, "1 session stopped at a usage limit waits for a resume");
+    assert.equal(needsYou({ ...quiet, stops: { status: "hidden" } }).calm, true);
+    assert.deepEqual(needsYou({ ...quiet, stops: { status: "error" } }).failed, [{ id: "stops", label: "stopped sessions" }]);
+  });
+
   it("puts a fleet-wide access window in the temporary access row", () => {
     const fleetOnly = needsYou({ ...quiet, access: ok({ windows: 0, fleetUntil: "2026-11-20T12:00:00Z" }) }).rows[0]!;
     assert.equal(fleetOnly.text, "Fleet-wide temporary access is open");

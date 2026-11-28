@@ -61,6 +61,33 @@ export interface ProviderAccount {
    * verified.
    */
   pool?: { score: number | null; short?: number | null; weekly?: number | null; usable: boolean; emulation_blocked: boolean };
+  /** The provider refused a turn at its usage limit: the account scores 100 until `until`. */
+  quota_exhausted?: { at: string; until: string; window: "short" | "long" | null; source: string } | null;
+  /** The account's drain, running or ended within the last day (`POST /admin/accounts/:id/drain`). */
+  drain?: AccountDrain | null;
+  /** The highest drain target this account's engine allows; null where drains are not available (Grok). */
+  drain_max_percent?: number | null;
+}
+
+/**
+ * An account drain: the pool loads this account up to a weekly target, then hands its sessions back.
+ * `phase` is what the readings say now: `open` takes work, `waiting` is held by the 5-hour window or a
+ * refusal (`waiting_until`), `returning` is done and moves sessions back, `ended` is on record for a day.
+ */
+export interface AccountDrain {
+  account_id: number;
+  target_percent: number;
+  pull: boolean;
+  started_at: string;
+  started_by: string | null;
+  long_resets_at: string;
+  until: string;
+  state: "active" | "returning" | "ended";
+  ended_at: string | null;
+  ended_reason: "target_reached" | "provider_limit" | "window_reset" | "account_unusable" | "stopped" | null;
+  phase: "open" | "waiting" | "returning" | "ended";
+  weekly_percent: number | null;
+  waiting_until: string | null;
 }
 
 /** A pending account switch for one scope (host + user + native credential directory). */
@@ -68,7 +95,7 @@ export interface AccountSwitchDirective {
   account_id: number;
   account_label: string;
   binding_generation: number;
-  reason: "policy" | "admin" | "host" | "agent";
+  reason: "policy" | "admin" | "host" | "agent" | "drain";
   requested_at: string;
 }
 
@@ -145,6 +172,9 @@ export const accountsApi = {
   switchScope: (input: { engine: AuthEngine; host_id: number; scope_id: string; account_id: number }) =>
     api.post<{ binding_generation: number; account_switch: AccountSwitchDirective | null }>("/admin/accounts/scopes/switch", input),
   verify: (id: number) => api.post<{ verification_state: string; reason?: string }>(`/admin/accounts/${id}/verify`, {}),
+  startDrain: (id: number, input: { target_percent?: number; pull?: boolean }) =>
+    api.post<{ account_id: number; drain: AccountDrain }>(`/admin/accounts/${id}/drain`, input),
+  stopDrain: (id: number) => api.delete<{ account_id: number; drain: AccountDrain | null }>(`/admin/accounts/${id}/drain`),
 };
 export function accountsQuery() {
   return createQuery({ queryKey: accountsKeys.all(), queryFn: accountsApi.list });

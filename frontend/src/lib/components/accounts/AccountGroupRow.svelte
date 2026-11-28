@@ -20,7 +20,7 @@
   import { accountsApi, accountsKeys } from "$lib/api/accounts";
   import { ENGINE_META } from "$lib/constants/engines";
   import { cn } from "$lib/utils/cn";
-  import { poolState, poolUsageText, type EnginePool } from "./account-state";
+  import { poolDrainText, poolState, poolUsageText, type EnginePool } from "./account-state";
   import { policySummary } from "./account-policy";
 
   type Props = {
@@ -39,6 +39,7 @@
   const meta = $derived(ENGINE_META[pool.engine]);
   const state = $derived(poolState(pool));
   const usage = $derived(poolUsageText(pool));
+  const drain = $derived(poolDrainText(pool));
   const counts = $derived(`${pool.accounts.length} accounts${pool.usable.length < pool.accounts.length ? `, ${pool.usable.length} usable` : ""}`);
   const sessions = $derived(pool.accounts.reduce((sum, account) => sum + account.sessions.length, 0));
   // Same key as the policy section, so accounts.updated keeps it current.
@@ -89,6 +90,7 @@
       {@render toggleButton(false)}
       <Badge variant={state.tone}>{state.label}</Badge>
       {#if usage}<span class="text-body-sm text-muted-foreground">{usage}</span>{/if}
+      {#if drain}<span class="text-body-sm text-muted-foreground">{drain}</span>{/if}
       {#if policyText}<span class="text-body-sm text-muted-foreground">Policy: {policyText}</span>{/if}
     </div>
   </Table.Cell>

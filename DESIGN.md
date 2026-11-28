@@ -281,7 +281,7 @@ This is a source audit, not a live visual acceptance report. All 45 `+page.svelt
 | Current entry / view | Primary task and pattern | Existing composition | Step-2 check |
 | --- | --- | --- | --- |
 | `/admin` | Entry redirect | Load redirects to dashboard; layout gates auth/setup | Signed-out, new fleet and unreachable paths |
-| `/admin/dashboard` | Prioritize attention; overview | `PageShell`, `NeedsYou`, `Section`, `StatStrip`, attention/usage tables, `AccountGroupRow` (one collapsible group per engine with several accounts, shared with Accounts) | Unknown/stale usage versus healthy zero; enabled-engine scope, all-disabled recovery, unknown-state fallback; Needs you counts match the owning pages and name an unreadable signal; near quota for an account pool only when no usable account has headroom; groups collapsed by default, `?open=` kept across tab switches |
+| `/admin/dashboard` | Prioritize attention; overview | `PageShell`, `NeedsYou`, `Section`, `StatStrip`, attention/usage tables, `AccountGroupRow` (one collapsible group per engine with several accounts, shared with Accounts) | Unknown/stale usage versus healthy zero; enabled-engine scope, all-disabled recovery, unknown-state fallback; Needs you counts match the owning pages and name an unreadable signal (open quota stops link to `/accounts#quota-stops`); near quota for an account pool only when no usable account has headroom; groups collapsed by default, `?open=` kept across tab switches |
 | `/admin/hosts` | Find/register hosts; list | `PageShell`, `Toolbar`, `HostsTable`, add/seed sheets | Filter retention, loading and no matches |
 | `/admin/hosts/[id]` | Diagnose/manage one host; detail | `PageShell`, attention, engine/access sections, agent instructions (`Section`, `FormField`, `DraftGuard`, `SaveState`, explicit save, byte counter, confirmed clear), advanced/delete sections | Long identity, accessible repair, switched-off engine hidden (assignment kept); native model minimum and upgrade repair; instruction draft conflict, over-limit and failed-save recovery |
 | `/admin/agents` | Operate agents; conversation / graph | `PageShell`, one view switch (Chats, Remote sessions, Graph) and one engine filter in `AgentsToolbar`, `ClientsWorkspace` with a History chip, `GraphView`, inspector; coordination status links to Settings | Both views, reconnect, focus and non-graph access; independent setting state when room loading fails |
@@ -307,7 +307,7 @@ This is a source audit, not a live visual acceptance report. All 45 `+page.svelt
 | `/admin/external-clients` (Access & Settings) | Manage bots outside the fleet; list | `PageShell`, `DataTable`, `Toolbar`, create/edit dialog, one-time key dialog, `ConfirmDialog` | Key shown once, trust meaning, disabled versus not listening, denied manage, rotation and deletion |
 | `/admin/activity` | Inspect configuration/system changes; history | `PageShell`, filters, change events | Empty/error, details and legacy deep links; generic MCP call history removed 2026-10-24 |
 | `/admin/reports` (Feedback) | Triage feedback reports about the orchestrator; list/detail | `PageShell`, `Toolbar`, `ReportInbox`, `ListDetail` | Create/detail, long evidence, status transitions; feedback destination/configuration, opt-in, old-version/retest and uncertain publication evidence |
-| `/admin/accounts` | Manage provider accounts, quota overrides (PayG, warnings, reset recovery) and the per-engine distribution policy; list, policy form, active scopes with account switch | `PageShell`, `Toolbar`, `DataTable`, `AccountGroupRow` (collapsible engine groups), `Section`, `ChoiceCard` (policy mode and strategy), `RangeSlider` (soft and hard limit), `SegmentedControl` (band), `FormField`, `SaveState`, `DraftGuard`, account dialogs | Codex/Claude/Grok, missing quota, expired auth, unknown identity, default account names, switched-off engines hidden with a muted count, policy load/save failure, no active scopes; groups collapsed by default, held open by search or engine filter, `?open=` in the URL |
+| `/admin/accounts` | Manage provider accounts, quota overrides (PayG, warnings, reset recovery) and the per-engine distribution policy; list, policy form, active scopes with account switch, account drains, sessions stopped at a usage limit with resume | `PageShell`, `Toolbar`, `DataTable`, `AccountGroupRow` (collapsible engine groups), `Section`, `QuotaStops` (stopped sessions, `#quota-stops`), `ConfirmDialog` (resume, mark handled, stop drain), `CopyButton` (resume command), `ChoiceCard` (policy mode and strategy), `RangeSlider` (soft and hard limit), `SegmentedControl` (band), `FormField`, `SaveState`, `DraftGuard`, account dialogs | Codex/Claude/Grok, missing quota, expired auth, unknown identity, default account names, switched-off engines hidden with a muted count, policy load/save failure, no active scopes; groups collapsed by default, held open by search or engine filter, `?open=` in the URL; draining account (never near quota), drain waiting for the 5-hour window, drain ended within a day, Grok without drains, provider refusal with its back time; no stopped sessions, a stop resumable from here versus by command, a stop without `agent_messaging.read` hidden |
 | `/admin/engines` | Configure providers; settings, one engine per tab (`?engine=`) | `PageShell`, `Tabs`, `Section`, engine master switches, `EngineSection`, `EngineDangerZone` | Per-engine deltas, tab and hash deep links, save failure, invalid saved native settings with an outside-disclosure correction action and retained editor draft, suspended/destroy states |
 | `/admin/limits` | Configure usage limits; settings | `PageShell`, `Section`, per-engine quota policy tabs | Hard/soft enforcement, per-engine warning policy, save failure |
 | `/admin/library` | Find shared knowledge; list | `PageShell`, type switch, `LibraryList`, `MemoriesPanel`, `RolesPanel` (roles module switch in the `PageShell` toggle) | All types, memory alternate views, search and permissions; roles off versus empty |
@@ -905,3 +905,39 @@ An account whose login a host reported as refused by the provider uses the exist
 Rules checked: VIS-4, INT-5, INT-6 (the idle note). Open point: like every other verification reason, the rejection reason is server text, and its report time is a UTC ISO timestamp (zone shown as `Z`) rather than a `Timestamp`; the row's Verified column keeps the local `Timestamp`. No new exception.
 
 Checked: `npm run check` and the node tests (`account-state.test.ts`, two new cases). Not run: Playwright, screenshots, contrast tooling, a screen reader and 400 % zoom.
+
+### Account drains and sessions stopped at a usage limit (2026-11-28)
+
+Accounts gains two operator tools from one design.
+
+**Account drain.** A row action "Drain…" ("Change drain…" while one runs) opens a `md` dialog. It has one line of current weekly and 5-hour usage with the weekly reset as a `Timestamp`, and a number `FormField` "Stop at (weekly usage, %)" with the server's bounds in the hint (50 to `drain_max_percent`). For Claude it adds a labelled `Switch` "Move running sessions onto this account now" with its consequence (prompt-cache rebuild, scopes moved by someone else stay) as persistent help text. For other engines it says that running sessions keep their account. The confirm button is "Start drain" or "Save drain". A failed request is shown beside the form (INT-5). The action is disabled with its reason where a drain is not possible (Grok, a paused or unverified account, an unlimited one). "Stop drain" is a `ConfirmDialog` that names the account and says that its scopes stay until the policy moves them.
+
+A draining account shows an info `Badge` "Draining" next to its name and the status "Draining · to 95% weekly · now 71% · ends <Timestamp>". The status says "waiting for the 5-hour window · back <Timestamp>" while that window holds it, "Drain done" with the reason while its sessions go back, and an ended drain keeps the caption line "Drain ended: <reason> <Timestamp>" for a day. A draining account is loaded on purpose: it is never "Near quota", in the row, the engine group, the stat strip or Needs you (`isDraining` in `account-state.ts`). The group header adds "Draining: <account>", and the scopes table names "a drain" as a switch reason. The provider's usage-limit refusal, served before but not shown, is now the status "Usage limit reached · The provider refused a turn · back <Timestamp>" (warning tone; the words carry it, VIS-4).
+
+**Sessions stopped at a usage limit.** A new flat `Section` (`QuotaStops`, `#quota-stops`) lists `GET /admin/quota-stops` in a reflowing `DataTable` with these columns:
+- agent, with host link, user and directory;
+- the limit in words (5-hour or weekly, refused or read at 100 %), with the account and reset;
+- stopped, as a `Timestamp`;
+- the state in words.
+
+Row actions are "Resume…" (or "Show resume command…" when it can only be resumed on the host) and "Mark handled". The resume `ConfirmDialog` says which case applies and what will happen. It offers the copyable command (`CopyButton`) with host, user and directory in every case, and its confirm "Resume session" is disabled when no remote resume is possible. Every resume sends one `client_request_id` per opened dialog, so a retried click is the same request. The section needs `agent_messaging.read`, and its actions need `agent_messaging.manage`. Overview's Needs you gains a "stopped sessions" row with the open count, linking to the section.
+
+No new token. Rules checked:
+- INT-2: persistent label, bounds in the hint, the error beside the field.
+- INT-4: dialogs name the action and object.
+- INT-5: failures beside the task.
+- INT-6: `Timestamp` for every time, and "no reading" never shown as 0 %.
+- INT-7: loading, error and empty states through `DataTable`.
+- VIS-4: state in words.
+- VIS-5: flat sections.
+- ACC-1: native switch with `aria-labelledby` and `aria-describedby`.
+- ACC-4: reflow.
+
+No exception.
+
+Checked:
+- `npm run check`: svelte-check 0 errors, the node tests and the slop gate. New node tests are in `account-state.test.ts`, `quota-stops.test.ts` and `needs-you.test.ts`.
+- `npm run build`.
+- The API `frontend-path-coverage` test.
+
+Not run: Playwright (`admin-accounts.spec.ts` was not extended), screenshots, contrast tooling, a screen reader and 400 % zoom.
