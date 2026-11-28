@@ -55,6 +55,11 @@ type Context struct {
 	pauseDeadline time.Time
 	pauseChanged  chan struct{}
 	pauseCapable  *bool
+	// SwitchModes is what this launch can do when the server moves its scope
+	// to another account ("live", "restart"); empty: switch at the next launch
+	// only, which is every engine without a switch adapter. Set before Start
+	// and never changed afterwards. Sent as `switch_modes` on every acquire.
+	SwitchModes []string
 }
 
 // binding is the scope's binding file. account_label and pool_size are
@@ -253,6 +258,19 @@ type LeaseResponse struct {
 	CanonicalLastRefresh string          `json:"canonical_last_refresh"`
 }
 
+// addSwitchModes adds this launch's `switch_modes` to an acquire body (also
+// the heartbeat's re-reservation of a reaped lease).
+func (c *Context) addSwitchModes(body map[string]any) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.SwitchModes) > 0 {
+		body["switch_modes"] = append([]string(nil), c.SwitchModes...)
+	}
+}
+
 // acquireLease retries only transient gateway failures. Reusing the original
 // session ID makes a retry safe even if the server committed before disconnecting.
 func acquireLease(ctx context.Context, client Client, body map[string]any, lease *LeaseResponse) error {
@@ -305,13 +323,22 @@ func (c *Context) StartWithCredentialCheck(ctx context.Context, client Client, l
 	if stateRequired {
 		body["ownership_mode"] = "connection"
 	}
+	c.addSwitchModes(body)
+	// A choice stored for the next launch (`accounts use` without live
+	// switching) is a soft preference; the strict binding of active local
+	// sessions wins and keeps the choice for a launch that can honour it.
+	var desired *DesiredAccount
 	if localActive && current > 0 {
 		body["account_id"] = current
+	} else if desired = c.Desired(); desired != nil {
+		body["prefer_account_id"] = desired.AccountID
 	}
 	var lease LeaseResponse
 	if err := acquireLease(ctx, client, body, &lease); err != nil {
 		return nil, nil, err
 	}
+	// One-shot: the server has seen the preference, whatever it chose.
+	c.consumeDesired(desired)
 	release := func() {
 		queued, journalErr := communicator.QueueProviderRelease(c.baseURL, c.Engine, id)
 		if journalErr != nil {

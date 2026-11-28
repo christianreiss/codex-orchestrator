@@ -237,6 +237,8 @@ func (c *Context) Heartbeat(ctx context.Context, client Client) error {
 	defer stop()
 	var lease LeaseResponse
 	body := map[string]any{"engine": c.Engine, "scope_id": c.ScopeID, "session_id": id, "account_id": account}
+	// The re-reserved lease states again what this launch can do on a switch.
+	c.addSwitchModes(body)
 	if communicator.StateRequired(c.baseURL) {
 		// The lease was connection-owned; a timed one could not carry the
 		// provider attachment this launch keeps redialing.

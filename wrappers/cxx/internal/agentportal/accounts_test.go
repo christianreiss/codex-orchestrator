@@ -45,16 +45,19 @@ func TestAccountRouteServesClaudeHandler(t *testing.T) {
 	}
 }
 
-func TestAccountRouteRefusesOtherEngines(t *testing.T) {
+func TestAccountRouteServesEveryEngineWithAHandler(t *testing.T) {
 	for _, engine := range []string{"codex", "grok", "kimi", "claude"} {
 		b := &Broker{session: &Session{Engine: engine}}
-		if engine != "claude" {
-			(&ConnectionRuntime{broker: b}).SetAccountHandler(func(context.Context, string, json.RawMessage) (any, error) { return map[string]any{}, nil })
-		}
 		w := httptest.NewRecorder()
 		b.accountRequest(w, httptest.NewRequest(http.MethodPost, "/x", nil), "switch", []byte(`{}`))
-		if w.Code != http.StatusConflict {
-			t.Fatalf("%s: %d", engine, w.Code)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "account_switch_unsupported_engine") {
+			t.Fatalf("%s without handler: %d %s", engine, w.Code, w.Body.String())
+		}
+		(&ConnectionRuntime{broker: b}).SetAccountHandler(func(context.Context, string, json.RawMessage) (any, error) { return map[string]any{"ok": true}, nil })
+		w = httptest.NewRecorder()
+		b.accountRequest(w, httptest.NewRequest(http.MethodPost, "/x", nil), "switch", []byte(`{}`))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s with handler: %d %s", engine, w.Code, w.Body.String())
 		}
 	}
 	if op, ok := isAccountRoute("/v1/agent-messaging/provider-account/switch"); !ok || op != "switch" {

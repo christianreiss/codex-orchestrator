@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountscli"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
@@ -127,67 +127,9 @@ func accountsList(ctx context.Context, cfg *config.Config, args []string, stdout
 	return 0
 }
 
-func percentCell(v *float64) string {
-	if v == nil {
-		return "–"
-	}
-	return strconv.Itoa(int(*v+0.5)) + " %"
-}
-
+// printAccounts is the pool table every wrapper's `accounts list` prints.
 func printAccounts(w io.Writer, view accountsView, localBinding int64) {
-	bound := localBinding
-	if view.BoundAccountID != nil {
-		bound = *view.BoundAccountID
-	}
-	if p := view.Policy; p != nil {
-		line := fmt.Sprintf("Policy: %s · %s", p.Mode, p.Strategy)
-		if p.Strategy == "balanced" {
-			line += fmt.Sprintf(" · band %s (%d points)", p.Spread, p.SpreadPoints)
-		} else {
-			line += fmt.Sprintf(" · ceilings %d/%d %%", p.SoftCeiling, p.HardCeiling)
-		}
-		line += fmt.Sprintf(" · dwell %d min", p.MinDwellMinutes)
-		fmt.Fprintln(w, line)
-	}
-	if len(view.Accounts) == 0 {
-		fmt.Fprintln(w, "No Claude accounts in the pool. Sign in with clx login (first) or clx accounts add (more).")
-		return
-	}
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "\tID\tACCOUNT\tSTATE\tVERIFIED\t5H\t7D\tPLAN\tSESSIONS")
-	for _, a := range view.Accounts {
-		marker := ""
-		if a.ID == bound {
-			marker = "*"
-		}
-		label := a.Label
-		if a.Email != nil && *a.Email != "" && *a.Email != label {
-			label += " <" + *a.Email + ">"
-		}
-		verified := "no"
-		if a.Verified {
-			verified = "yes"
-		}
-		plan := "–"
-		if a.Plan != nil && *a.Plan != "" {
-			plan = *a.Plan
-		}
-		fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", marker, a.ID, label, a.State, verified, percentCell(a.ShortUsedPercent), percentCell(a.WeeklyUsedPercent), plan, a.ActiveSessions)
-	}
-	_ = tw.Flush()
-	if bound > 0 {
-		line := fmt.Sprintf("Bound: #%d", bound)
-		if view.BindingGeneration != nil {
-			line += fmt.Sprintf(" (generation %d)", *view.BindingGeneration)
-		}
-		fmt.Fprintln(w, line)
-	}
-	if d := view.AccountSwitch; d != nil {
-		fmt.Fprintf(w, "Pending switch: → #%d %s (reason: %s), effective at the next turn boundary\n", d.AccountID, d.AccountLabel, d.Reason)
-	}
-	if r := view.Recommendation; r != nil && strings.TrimSpace(r.Message) != "" {
-		fmt.Fprintf(w, "Recommendation (%s): %s\n", r.Action, r.Message)
-	}
+	accountscli.PrintAccounts(w, view, localBinding, "Claude", "clx")
 }
 
 func accountsUse(ctx context.Context, cfg *config.Config, args []string, stdout, stderr io.Writer) int {

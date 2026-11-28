@@ -1,6 +1,8 @@
 # Multi-account live switching for Kimi Code (`ckx`): design
 
-Status: research and design only; nothing in the repository was edited. Repo `main` @ 742d209ba
+Status: research and design only; nothing in the repository was edited. **Update 2026-11-28:** phase 1 (shared foundation) is implemented; see
+[multi-account-engines.md → Implementation state](multi-account-engines.md#implementation-state-2026-11-28) for what
+landed and the phase-2 brief for this engine. Line references below are to 742d209ba. Repo `main` @ 742d209ba
 (cxx 0.9.211). The upstream is MoonshotAI **kimi-code** (TypeScript; the supported CLI, not the archived
 Python `kimi-cli`). It is pinned to tag `@moonshot-ai/kimi-code@2.8.1`, commit
 `62402f173c5a838a1c1f8fa263b637a22486fa39`, and the credential path was cross-checked at 2.5.3 and 2.7.2.

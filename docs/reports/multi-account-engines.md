@@ -1,7 +1,7 @@
 # Multiple accounts with live switching for Codex, Grok and Kimi — consolidated plan
 
-Status: research and design only, recorded 2026-11-26 at `main` 742d209ba (cxx 0.9.211). Nothing here
-is implemented. Per-engine evidence (source references, upstream citations, lab checks) lives in
+Status: recorded 2026-11-26 at `main` 742d209ba (cxx 0.9.211) as research and design; phase 1 (the
+shared foundation, order-of-work steps 1–4) implemented 2026-11-28, see *Implementation state* at the end. Per-engine evidence (source references, upstream citations, lab checks) lives in
 [multi-account-codex.md](multi-account-codex.md), [multi-account-grok.md](multi-account-grok.md) and
 [multi-account-kimi.md](multi-account-kimi.md). Items marked † or [LAB] there are not verified facts.
 

@@ -720,6 +720,8 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 	if connectionErr != nil {
 		logger.Warn("agent connection unavailable; continuing local session", "err", connectionErr)
 	}
+	// account_status / account_switch for the agent (next launch until Codex switches live).
+	connection.SetAccountHandler(agentportal.NewAccountHandler(agentportal.AccountTools{Engine: config.EngineCodex, Client: client, Pool: client.Pool}))
 	portalClosed := false
 	closePortal := func(status, summaryText string) {
 		if portalClosed {
