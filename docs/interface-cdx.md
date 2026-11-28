@@ -1774,6 +1774,23 @@ A launch reserves one verified account from this engine's pool before starting t
 Quota gating reads the selected account; with more than one account, advice and the quota warnings also weigh the rest of the pool (see *Pools on the card, `status` and `doctor`* below). The startup account label identifies the selection. A missing compatible account fails with an engine-specific error; Claude accounts do not supply Codex and ChatGPT accounts do not supply Claude. Manage pools through **Fleet → Accounts**; assignments are automatic. Client uploads with a distinct provider identity can enroll another verified account; a new login for the same identity retains its existing account, including after migration. Opaque tokens reuse the sole or assigned account. Additional opaque accounts require explicit Add account or an untargeted seed command; unassigned opaque uploads into a multiple-account pool require an account assignment.
 
 
+### Account drains and quota stops (server only)
+
+Wire contract: `docs/interface-api.md` → *Account drain* and *Quota stops*.
+
+- **Drain.** A Codex account can be drained to a weekly target, at most `quota_limit_percent`
+  (Codex refuses launches above it). Drains steer new launches only, since Codex has no live
+  switch and `pull` is refused. While the drain runs, `/auth` reports
+  `quota_week_partition: 0` for that account, so the daily allowance does not stop the drain.
+  `quota_pool.accounts[].drain` carries the drain.
+- **Quota stop, engine delta.** `cdx` reports a usage-limit failure as `failure: "capacity"`
+  without `quota_limit`. The Codex 0.172.0 error shape has no captured fixture yet, so the
+  wrapper does not claim one. A Codex quota stop is therefore recorded only when the server
+  holds a fresh 100 % ChatGPT reading for the account (`proof: "reading"`). Without one, the
+  stop is not listed. A live Codex session cannot be continued from the console. An ended one
+  is resumed by a resident daemon, otherwise by hand with `cdx resume <native session id>`.
+  Grok and Kimi Code report no usage limit at all yet, so they get no quota stops.
+
 ### Pools on the card, `status` and `doctor` (cxx 0.9.209)
 
 With more than one Codex account, `quota_pool` drives these surfaces the same

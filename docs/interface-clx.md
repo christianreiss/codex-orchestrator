@@ -2194,6 +2194,23 @@ Older wrappers: without `quota_limit` the server writes no marker. A turn whose 
 this feature accepts both fields, writes no marker and treats `retry_not_before` as it always did: a
 watchdog's next attempt is not before it.
 
+### Account drains and quota stops (server only)
+
+No wrapper change; wire contract in `docs/interface-api.md` → *Account drain* and *Quota stops*.
+
+- **Drain.** An operator drains a Claude account to a weekly target (Accounts → "Drain…"). New
+  launches prefer it, scopes on it stay, and with `pull` scopes of other accounts move onto it
+  (switch reason `drain`, shown as a plain string by the wrapper). At the target its scopes go
+  back through the normal live switch. `quota_pool.accounts[].drain` carries the drain, and the
+  recommendation tells an agent on it to keep working.
+- **Quota stop.** A turn that fails with `quota_limit: true` (or a fresh 100 % reading) is
+  recorded as a quota stop. The operator can resume it once: a live session with its channel
+  receiver gets the same continuation as above, prefixed "An operator asked to resume this
+  session.", after the switch or the reset. Under the `manual` policy the switch is requested
+  as well. An ended session on a resident-daemon host is resumed from its transcript; otherwise
+  the console shows `clx resume <native session id>`. The resume passes the quota policy's
+  auto-resume switches, nothing else.
+
 ### Pause, switch, resume (cxx 0.9.216)
 
 Claude only. The turn boundary a live switch waits for (above) needs every session of the scope to

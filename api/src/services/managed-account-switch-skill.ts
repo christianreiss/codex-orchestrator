@@ -27,6 +27,15 @@ pending switch and recommendation.action:
 quota_get carries the same recommendation under pool, and QUOTA/1 notices in a
 pool name the other accounts.
 
+## Drains
+
+An operator can drain an account: the pool loads it on purpose up to a weekly
+target, then moves its sessions back. While you run on a draining account,
+recommendation.action is continue and the message says so, even near the
+quota. Keep working; do not switch away. The policy moves the session at the
+target (a switch with reason drain). account_status shows the drain on the
+account.
+
 ## Switch
 
 Call account_switch with target set to an account id from account_status, or
