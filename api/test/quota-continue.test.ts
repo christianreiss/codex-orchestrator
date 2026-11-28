@@ -759,4 +759,20 @@ describe('sessions stopped at a usage limit', () => {
     await reconcileQuotaStops(done.db);
     expect(stops(done)[0]).toMatchObject({ state: 'resumed', openKey: null });
   });
+
+  it('deletes closed stops 30 days after they closed and keeps open ones', async () => {
+    const { pruneQuotaStops, reconcileQuotaStops, dismissQuotaStop, QUOTA_STOP_RETENTION_MS } = await import('../src/services/quota-stops.js');
+    const closed = await stopped();
+    await dismissQuotaStop(closed.f.db, closed.stop().id, {}, 'admin:1');
+    const closedAt = Date.parse(closed.stop().resolvedAt!);
+    expect(await pruneQuotaStops(closed.f.db, closedAt + QUOTA_STOP_RETENTION_MS - 60_000)).toBe(0);
+    expect(stops(closed.f)).toHaveLength(1);
+    // The watchdog tick's reconcile pass runs the retention too.
+    await reconcileQuotaStops(closed.f.db, closedAt + QUOTA_STOP_RETENTION_MS + 60_000);
+    expect(stops(closed.f)).toHaveLength(0);
+    // An open stop is never deleted by retention (it expires first, after 7 days, then waits 30 more).
+    const open = await stopped();
+    expect(await pruneQuotaStops(open.f.db, Date.parse(open.stop().stoppedAt) + QUOTA_STOP_RETENTION_MS * 2)).toBe(0);
+    expect(open.stop().state).toBe('open');
+  });
 });

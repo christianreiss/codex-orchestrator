@@ -9,7 +9,7 @@ import { encrypt } from '../security/secret-box.js';
 import { mutateOwnerState, ownerRuntimeFor, requireOwnerRuntime, type OwnerMutationContext } from '../control-plane/state/runtime.js';
 import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import type { StateRow } from '../control-plane/state/catalog.js';
-import { stageUpdate } from '../control-plane/state/rows.js';
+import { stageDelete, stageUpdate } from '../control-plane/state/rows.js';
 import { stageStopWatchdog } from '../control-plane/state/session-lifecycle.js';
 import { adminAudit } from '../control-plane/state/admin.js';
 import { ownerPresence } from '../control-plane/presence.js';
@@ -55,6 +55,8 @@ const RUN_TERMINAL: readonly string[] = ['completed', 'blocked', 'dead', 'cancel
 export const QUOTA_STOP_OPEN_MS = 7 * 86_400_000;
 /** Closed stops stay in the default listing this long. */
 export const QUOTA_STOP_CLOSED_LIST_MS = 86_400_000;
+/** A closed stop (resumed, dismissed, superseded, expired) is deleted this long after it closed. */
+export const QUOTA_STOP_RETENTION_MS = 30 * 86_400_000;
 export const QUOTA_STOP_OPERATOR = 'An operator asked to resume this session. ';
 const RESUME_PROMPT =
   QUOTA_STOP_OPERATOR +
@@ -253,7 +255,32 @@ export async function reconcileQuotaStops(db: Database, now = Date.now()): Promi
     });
   }
   for (const id of changed) publish(id);
+  await pruneQuotaStops(db, now);
   return changed.length;
+}
+
+/**
+ * Retention: deletes closed stops 30 days after they closed. Runs with the reconcile pass of the
+ * watchdog tick; the scan is over the in-memory snapshot and writes only when something is due.
+ */
+export async function pruneQuotaStops(db: Database, now = Date.now()): Promise<number> {
+  const owner = ownerRuntimeFor(db);
+  if (!owner) return 0;
+  const due = (stop: QuotaStop) =>
+    !LIVE_STATES.includes(stop.state) && now - Date.parse(stop.resolvedAt ?? stop.updatedAt) > QUOTA_STOP_RETENTION_MS;
+  if (!owner.state.snapshot().table('agentQuotaStops').all().some(due)) return 0;
+  let removed = 0;
+  await mutateOwnerState(owner, {
+    kind: 'retention.quota-stops',
+    payload: { now },
+    prepare(context) {
+      for (const stop of context.draft.table('agentQuotaStops').all())
+        if (due(stop) && stageDelete(context, 'agentQuotaStops', stop.id)) removed++;
+      return null;
+    },
+  });
+  if (removed) wsPublisher.publish('quota.stops.changed', { removed });
+  return removed;
 }
 
 /** How a stop can be resumed now, and why not when it cannot. */
