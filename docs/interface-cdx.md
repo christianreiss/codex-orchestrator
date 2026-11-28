@@ -2715,19 +2715,31 @@ Stored normalization and migration 0121 remove only these exact feature paths,
 preserving Guardian siblings, literal map names and historical TOML/hash snapshots.
 See the [versioned native feature registry](https://github.com/openai/codex/blob/rust-v0.166.0/codex-rs/features/src/lib.rs).
 
-### 2026-11-28: `features.code_mode_host_grpc` retired (Codex 0.172.0)
+### 2026-11-29: `features.code_mode_host_grpc` omitted per host (Codex 0.172.0+)
 
-Codex 0.172.0 moves `code_mode_host_grpc` from stable/true to removed
-(`codex features list` reports `removed false` whatever the configured value; an
-explicit `true`/`false` in root or profile `config.toml` loads silently and does
-nothing). New native and structured root/profile input is rejected with
-"removed in Codex 0.172.0; the native CLI ignores it", whatever the value. Stored
-normalization and data-only migration 0157 remove only the exact
-`features.code_mode_host_grpc` paths (root, `native_settings`, `profiles[i]`),
-preserving siblings, literal map names, profile order, other engines and
-historical TOML/hash snapshots. Trade-off: the retirement is version-blind, so
-0.163-0.171 hosts lose an explicit opt-out (the native default there was true);
-only an explicit `false` ever had an effect.
+Codex 0.172.0 moves `code_mode_host_grpc` from stable (default on) to removed:
+`codex features list` reports `removed false` whatever the configured value, and
+an explicit `true`/`false` in root or profile `config.toml` loads silently and
+does nothing. 0.163.0–0.171.x still honour it (verified with the 0.171.0 binary:
+an explicit `false` turns the default `true` off). Operator decision 2026-11-29:
+the retirement applies only to hosts on 0.172 or newer; 0.163–0.171 hosts keep
+their explicit opt-out.
+
+The key stays a normal 0.163-gated feature: root and profile input, structured
+and native, is accepted (the 0.172.0 schema still types it as a boolean), and
+stored values are kept on read. Only the per-host render changes: for a host
+whose **observed** Codex is 0.172.0 or newer, `features.code_mode_host_grpc` is
+omitted from root `features`, `native_settings.features` and every profile
+(structured `[profiles.*]` tables and sidecars); a table that only held it is
+dropped. Below 0.172.0 it renders unchanged. An unreported version is not proof
+of 0.172, so nothing is omitted, and the existing 0.163 gate refuses that render
+with update guidance, as before. The table of removed features is
+`CODEX_REMOVED_FEATURE_VERSIONS` (`api/src/services/client-config.ts`).
+
+The version-blind retirement drafted on 2026-11-28 (input rejection, stored-read
+strip, data migration 0157) was withdrawn before it reached main: because fleet
+documents are shared, it would have removed the opt-out from 0.163–0.171 hosts
+too, and a data migration cannot be undone by a later per-host gate.
 
 The previous 0.166.0 audit established the root/profile baseline from the
 published 0.166.0 schema (audited 2026-11-01, SHA-256
