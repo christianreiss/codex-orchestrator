@@ -218,7 +218,7 @@ Server-side, per account: `GET {base_url}/usages` with
 window and the 7 d window the long one, so Kimi takes part in quota
 observation, `quota_get`, warnings and hard-fail like Codex and Claude.
 
-### Native argument boundaries (verified against 2.7.2)
+### Native argument boundaries (verified against 2.7.2 and 2.8.1)
 
 The wrapper keeps values opaque at the scope where the native parser reads them,
 including `provider catalog list --filter/--url` and `provider catalog add
@@ -602,17 +602,18 @@ temporary home, `CXX_KIMI_CANARY_BIN`) passes on 2.5.3, 2.6.3, 2.7.2 and 2.8.1:
 it requires the provider to receive the `UserPromptSubmit` marker and a later
 request carrying the blocking `Stop` hook's stderr marker (exit 2). So `-p`
 mode can run the Stop continuation turn on 2.7.2 and 2.8.1. It is not
-deterministic, which reconciles with the 2.7.2 repeat-run note above: repeated
+deterministic, which reconciles with the 2.7.2 repeat-run note below (Native hook acceptance, 2026-11-21): repeated
 2026-11-28 runs of the single test passed 20/20 and 8/20 on 2.8.1 and 6/20 and
 13/20 on 2.7.2 (one 12-run batch on 2.8.1 contained a failure), the failures
 being runs where the process exited before consuming the Stop notification. A
 print-mode Stop callback therefore still provides no delivery guarantee.
 
-Exit code 4 (session held by another process) is documented for print mode and
-needs no special handling: the receiver resumes with `-p … -S <id>` (agentbus
-`worker.go`, reboot `-S`) and treats any non-zero exit as a failed run; it does
-not attach `-S`/`-c` to a session an interactive process may hold, but this was
-not tested against a live concurrent session.
+Exit code 4 (session held by another process) is documented for print mode. The
+wrapper has no special handling for it: the receiver resumes sessions with
+`-p … -S <id>` (agentbus `worker.go`; the reboot path also passes `-S`) and
+treats any non-zero exit as a failed run. Behaviour against a session held by a
+live interactive process was not tested, and nothing in the code prevents the
+receiver from targeting such a session.
 
 Open points (unchanged, no code change):
 
@@ -622,6 +623,12 @@ Open points (unchanged, no code change):
   survives. The fleet renders those at the top level of the model table
   (`kimiSettingsDocument` in `client-config.ts`), so a refresh can replace them
   until the next sync. Same on 2.7.2; not verified empirically (needs OAuth).
+  Whether `[models.X.overrides]` is honoured at the 2.5.3 floor is also
+  unverified. Each sync that carries a managed config body or owned paths runs
+  `SyncConfig` (`app/kimi/main.go`, `internal/kimi/config.go`), which merges the
+  managed partial into `config.toml` again, so the exposure is the window until
+  the next sync. That the native refresh rewrites the same `config.toml` (as
+  opposed to a separate state file) was not verified.
 - Operator decisions still open: default efforts (provider default `high` for
   K3.x and `max` for `kimi-for-coding` versus the fleet's inverse). New
   evidence: the fleet always writes `[thinking].effort` from the registry
@@ -629,6 +636,9 @@ Open points (unchanged, no code change):
   `[thinking] effort = "max"` wins over the model's `default_effort`, so the
   registry default is what reaches the provider. `kimi-for-coding` context is
   1,048,576 in the provider table versus 262,144 in the fleet registry.
+- Provider names behind the aliases (official model table, 2026-11-28):
+  `kimi-for-coding` is K2.8 Preview and `kimi-for-coding-highspeed` is K2.7 Code
+  Highspeed. Fleet labels stay alias-neutral because the alias target moves.
 
 ### Native hook acceptance (2026-11-21)
 
