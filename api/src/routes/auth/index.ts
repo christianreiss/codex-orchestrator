@@ -12,7 +12,8 @@ import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { recordAuthCall, flushAuthCalls, uninstallOwnedHost } from './owner.js';
 import { readQuotaPolicy } from '../../services/quota-policy.js';
 import { ProviderAccountsService } from '../../services/provider-accounts.js';
-import { AccountSwitchService, LIVE_SWITCH_ENGINES, accountSwitchNoticeContent } from '../../services/account-switch.js';
+import { AccountSwitchService, accountSwitchNoticeContent, readLiveSwitch } from '../../services/account-switch.js';
+import { encodeSwitchModes } from '../../services/account-policy.js';
 import { quotaContinuationPending } from '../../services/watchdog-lifecycle.js';
 import { reconcileQuotaExhaustion } from '../../services/quota-exhaustion.js';
 import { AgentMessagingService } from '../../services/agent-messaging.js';
@@ -84,6 +85,28 @@ import { resolveAuthRequestEngine } from './engine-resolution.js';
 import { parseHostLoginRejection } from '../../services/host-login-rejection.js';
 import { resolveWrapperPlatform } from '../../util/wrapper-platform.js';
 import { suspendAgentMessagingRuntimeLocked } from '../../services/agent-messaging.js';
+
+/**
+ * The credential a switch commit returns, per engine: the full canonical head
+ * where the host owns the refresh (Claude, Codex), the access-only projection
+ * where the server is the single refresher (Grok, Kimi). Null: no branch, the
+ * commit is refused before the binding moves.
+ */
+export function switchCommitShape(engine: Engine): 'canonical' | 'projection' | null {
+  switch (engine) {
+    case ENGINE_CLAUDE:
+    case ENGINE_CODEX:
+      return 'canonical';
+    case ENGINE_GROK:
+    case ENGINE_KIMI:
+      return 'projection';
+    default: {
+      const unknown: never = engine;
+      void unknown;
+      return null;
+    }
+  }
+}
 
 /**
  * Registers the wrapper-facing /auth (+ /sync/*) routes. The legacy PHP
@@ -185,10 +208,14 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
   const accounts = new ProviderAccountsService(ctx.db, ctx.keyring);
   const switches = new AccountSwitchService(ctx.db, ctx.keyring);
   // Binding generation, pending switch and (for pools) the quota recommendation.
-  const sessionExtras = async (hostId: number, engine: Engine, sessionId: unknown) =>
-    typeof sessionId === 'string' && LIVE_SWITCH_ENGINES.has(engine)
-      ? await switches.sessionBinding(hostId, engine, sessionId).catch(() => ({}))
-      : {};
+  // Claude always; another engine only when its live switching is on and
+  // every launch of the scope advertises a switch mode, so that with the
+  // setting off its answers stay exactly what they were.
+  const sessionExtras = async (hostId: number, engine: Engine, sessionId: unknown) => {
+    if (typeof sessionId !== 'string') return {};
+    if (engine !== ENGINE_CLAUDE && !(await switches.liveForSession(hostId, engine, sessionId).catch(() => false))) return {};
+    return await switches.sessionBinding(hostId, engine, sessionId).catch(() => ({}));
+  };
   // A media identity is deliberately recognized only on this route. Neither
   // generic host authentication nor communicator/MCP accepts the derived key.
   app.post('/rescue/v1/session', async (req, reply) => {
@@ -276,6 +303,12 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     // Old wrappers cannot establish a provider attachment before their first
     // auth confirmation. Connection ownership requires explicit negotiation.
     const ownershipMode = payload.ownership_mode === 'connection' ? 'connection' : 'timed';
+    // What this launch can do on a switch (live, restart), and a soft choice
+    // of account for it (`<engine> accounts use` while live switching is off).
+    encodeSwitchModes(payload.switch_modes);
+    const prefer = payload.prefer_account_id === undefined || payload.prefer_account_id === null ? undefined : accountIdFrom(payload.prefer_account_id);
+    if (payload.prefer_account_id !== undefined && payload.prefer_account_id !== null && prefer === undefined)
+      throw new ValidationError('prefer_account_id must be an account ID', { param: 'prefer_account_id' });
     const lease = await accounts.acquire(
       host.id,
       engine,
@@ -284,6 +317,7 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
       quota.quota_limit_percent,
       preferred,
       ownershipMode,
+      { switchModes: payload.switch_modes, prefer },
     );
     quota = await readQuotaControls(ctx, host.vip === 1, engine, lease.account.id);
     if (engine === ENGINE_GROK) {
@@ -310,6 +344,7 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
           refresh_state: snapshot.refresh_state,
           usage: { supported: false },
           ...quota,
+          ...(await sessionExtras(host.id, engine, sessionId)),
         };
       } catch (error) {
         await accounts.release(host.id, engine, sessionId);
@@ -340,6 +375,7 @@ if (engine === ENGINE_KIMI) {
           refresh_state: snapshot.refresh_state,
           usage: await readKimiUsage(ctx.db, lease.account.id),
           ...quota,
+          ...(await sessionExtras(host.id, engine, sessionId)),
         };
       } catch (error) {
         await accounts.release(host.id, engine, sessionId);
@@ -354,7 +390,7 @@ if (engine === ENGINE_KIMI) {
     // whole scope, and this launch then carries the directive like its siblings.
     const unusable = lease.account.state !== 'enabled' || row?.verificationState !== 'verified';
     if (!row || !auth) await accounts.release(host.id, engine, sessionId);
-    if (unusable && LIVE_SWITCH_ENGINES.has(engine))
+    if (unusable && (await readLiveSwitch(ctx.db, engine)))
       await switches.evaluate(engine).catch((err) => app.log.warn({ err }, 'account policy evaluation failed'));
     if (!row || !auth) throw new ServiceUnavailableError('Selected account is unavailable', 'account_unavailable');
     return {
@@ -398,6 +434,7 @@ if (engine === ENGINE_KIMI) {
       access_token_digest: snapshot.access_token_digest,
       access_expires_at: snapshot.expires_at,
       refresh_state: snapshot.refresh_state,
+      ...(await sessionExtras(host.id, engine, sessionId)),
     };
   });
   app.post('/auth/sessions/release', async (req) => {
@@ -440,7 +477,10 @@ if (engine === ENGINE_KIMI) {
     if (accountId !== null) {
       try {
         const boundAt = typeof sessionId === 'string' ? await switches.boundAt(hostId, engine, sessionId) : null;
-        const view = await switches.poolView(engine, accountId, undefined, boundAt);
+        const live =
+          engine === ENGINE_CLAUDE ||
+          (typeof sessionId === 'string' && (await switches.liveForSession(hostId, engine, sessionId).catch(() => false)));
+        const view = await switches.poolView(engine, accountId, undefined, boundAt, live);
         if (view.accounts.length > 1)
           extras.quota_pool = {
             recommendation: view.recommendation,
@@ -448,7 +488,7 @@ if (engine === ENGINE_KIMI) {
             bound_account_id: view.bound_account_id,
             headroom: view.headroom,
             launch_account_id: view.launch_account_id,
-            live_switch: LIVE_SWITCH_ENGINES.has(engine),
+            live_switch: live,
             accounts: view.accounts.map((a) => ({
               id: a.id,
               label: a.label,
@@ -482,19 +522,23 @@ if (engine === ENGINE_KIMI) {
     let boundAccountId: number | null = null;
     let boundAt: string | null = null;
     let binding: Record<string, unknown> = { binding_generation: null, account_switch: null };
+    // Claude always; another engine when its setting is on and, for a named
+    // session, every launch of that scope can switch.
+    let live = await readLiveSwitch(ctx.db, engine);
     if (query.session_id !== undefined) {
       const session = await accounts.session(host.id, engine, opaqueId(query.session_id, 'session_id'));
       boundAccountId = session.accountId;
       boundAt = session.boundAt ?? session.createdAt;
       binding = await switches.sessionBinding(host.id, engine, session.id);
+      live = engine === ENGINE_CLAUDE || (live && (await switches.liveForSession(host.id, engine, session.id)));
     }
-    const view = await switches.poolView(engine, boundAccountId, undefined, boundAt);
+    const view = await switches.poolView(engine, boundAccountId, undefined, boundAt, live);
     return {
       engine,
       policy: view.policy,
       bound_account_id: boundAccountId,
       ...binding,
-      live_switch: LIVE_SWITCH_ENGINES.has(engine),
+      live_switch: live,
       accounts: view.accounts.map(({ last_selected_at: _ignored, ...a }) => a),
       recommendation: view.recommendation,
     };
@@ -558,6 +602,9 @@ if (engine === ENGINE_KIMI) {
     // A commit inside a pause round names it; the server refuses it once
     // that round is over (409 `account_switch_pause_expired`).
     const pauseRound = payload.pause_round === undefined ? undefined : opaqueId(payload.pause_round, 'pause_round');
+    // Every engine answers a commit with its own credential shape (below);
+    // one without a branch is refused before anything moves.
+    if (!switchCommitShape(engine)) throw new ApiError('Account switching is not available for this engine', { status: 409, code: 'account_switch_unsupported_engine' });
     // The target's credentials are read before the binding moves: a commit
     // that then cannot serve them would leave the scope bound to an account
     // it has no login for.
@@ -569,7 +616,10 @@ if (engine === ENGINE_KIMI) {
       scopeId,
       accountId: target,
       generation,
-      credentialsReady: !!ready && !!runnerValidation.canonicalAuthFromPayload(ready),
+      credentialsReady:
+        !!ready &&
+        !!runnerValidation.canonicalAuthFromPayload(ready) &&
+        (switchCommitShape(engine) === 'canonical' || ready.verificationState === 'verified'),
       pauseRound,
     });
     if (payload.credential_write === 'unfinished')
@@ -589,6 +639,8 @@ if (engine === ENGINE_KIMI) {
           pool.find((a) => a.id === committed.previous_account_id),
           pool.find((a) => a.id === committed.account_id),
           committed.reason,
+          // A launch that restarted its backend for the switch says so (phase 2 adapters).
+          payload.switch_mode === 'restart' ? 'restart' : 'live',
         );
         const noticeId = quotaNoticeId(`account-switch:${host.id}:${engine}:${opaqueId(payload.scope_id, 'scope_id')}:${committed.binding_generation}`);
         await new AgentMessagingService(ctx.db, ctx.env, ctx.keyring).noticeAddresses(noticed, content, noticeId);
@@ -596,17 +648,43 @@ if (engine === ENGINE_KIMI) {
         req.log.warn({ err }, 'account switch notice failed');
       }
     }
-    const row = await runnerValidation.resolveCanonicalPayload(engine, committed.account_id);
-    const auth = row ? runnerValidation.canonicalAuthFromPayload(row) : null;
-    if (!row || !auth) throw new ServiceUnavailableError('Selected account is unavailable', 'account_unavailable');
     const account = await accounts.get(committed.account_id, engine);
-    return {
+    const binding = {
       account_id: committed.account_id,
       account_label: account.label,
       session_id: sessionId,
       binding_generation: committed.binding_generation,
       previous_account_id: committed.previous_account_id,
       replayed: committed.replayed,
+    };
+    if (switchCommitShape(engine) === 'projection') {
+      // Grok and Kimi: the server is the single refresher. The switching
+      // launch gets the target's access-only projection, exactly what its
+      // acquire would have served, never the refresh credential.
+      const snapshot = await (engine === ENGINE_KIMI ? createKimiAuthOwner : createGrokAuthOwner)({ db: ctx.db, keyring: ctx.keyring, runner }).ensureFresh({
+        accountId: committed.account_id,
+        sourceHostId: host.id,
+        sessionId,
+      });
+      return {
+        ...binding,
+        access_expires_at: snapshot.expires_at,
+        auth: snapshot.auth,
+        canonical_digest: snapshot.digest,
+        canonical_last_refresh: snapshot.last_refresh,
+        canonical_generation: snapshot.canonical_generation,
+        access_token_digest: snapshot.access_token_digest,
+        verification_state: 'verified',
+        refresh_state: snapshot.refresh_state,
+        ...(await readQuotaControls(ctx, host.vip === 1, engine, committed.account_id)),
+      };
+    }
+    // Claude and Codex: the host owns the refresh, so it gets the full head.
+    const row = await runnerValidation.resolveCanonicalPayload(engine, committed.account_id);
+    const auth = row ? runnerValidation.canonicalAuthFromPayload(row) : null;
+    if (!row || !auth) throw new ServiceUnavailableError('Selected account is unavailable', 'account_unavailable');
+    return {
+      ...binding,
       auth,
       canonical_digest: row.sha256,
       canonical_last_refresh: row.lastRefresh,

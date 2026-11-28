@@ -14,7 +14,7 @@ import { ownerPresence } from '../presence.js';
 import type { OwnerStateSnapshot } from '../state/store.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '../../http/errors.js';
 import { quotaWindowScore } from '../../services/account-selection.js';
-import { accountPolicyKey, parseStoredPolicy, selectForLaunch } from '../../services/account-policy.js';
+import { accountPolicyKey, encodeSwitchModes, parseStoredPolicy, selectForLaunch, type AcquireOptions } from '../../services/account-policy.js';
 import { DEFAULT_QUOTA_POLICY, quotaPolicySchema } from '../../services/quota-policy.js';
 import { ownedQuotaExhaustion } from '../../services/quota-exhaustion.js';
 import type { Engine } from '../../util/engine.js';
@@ -33,7 +33,10 @@ export function freshBindingGeneration(now: number = Date.now()): number {
   return Math.floor(now / 1000);
 }
 
-/** A lease outside any pause round that has not proven its hooks (services/account-switch/pause.ts). */
+/**
+ * A lease outside any pause round that has not proven its hooks
+ * (services/account-switch/pause.ts) and advertises no switch mode.
+ */
 export const NO_PAUSE = {
   pauseCapable: 0,
   pauseRound: null,
@@ -41,6 +44,7 @@ export const NO_PAUSE = {
   pauseState: null,
   pauseReportedAt: null,
   pauseReadyAt: null,
+  switchModes: null,
 } as const;
 
 /** The pause of a lease as its provider stream carries it to the session (null: run). */
@@ -233,10 +237,12 @@ export async function acquireOwnedProvider(
   threshold: number,
   preferred?: number,
   ownershipMode: 'timed' | 'connection' = 'connection',
+  options: AcquireOptions = {},
 ) {
+  const switchModes = encodeSwitchModes(options.switchModes);
   return (await mutateOwnerState(owner, {
     kind: 'provider.session.acquire',
-    payload: { hostId, engine, scopeId, sessionId, threshold, preferred: preferred ?? null, ownershipMode },
+    payload: { hostId, engine, scopeId, sessionId, threshold, preferred: preferred ?? null, ownershipMode, prefer: options.prefer ?? null, switchModes },
     prepare({ snapshot: s, draft, write }) {
       const now = new Date().toISOString();
       const sessions = s
@@ -277,9 +283,14 @@ export async function acquireOwnedProvider(
           }
         });
         const policy = parseStoredPolicy(s.setting(accountPolicyKey(engine)));
+        // A soft preference (`prefer_account_id`, an account chosen for the
+        // next launch) wins when that account can take the launch at all;
+        // otherwise the policy chooses as if nothing had been asked.
+        const pool = admitted.length ? admitted : candidates;
+        const soft = options.prefer === undefined ? undefined : (ownedAccount(s, options.prefer, engine)?.id ?? options.prefer);
         const selected =
           preferred === undefined
-            ? selectForLaunch(policy, admitted.length ? admitted : candidates, threshold, Date.now())
+            ? (soft !== undefined ? pool.find((a) => a.id === soft) : undefined) ?? selectForLaunch(policy, pool, threshold, Date.now())
             : candidates.find((a) => a.id === (ownedAccount(s, preferred, engine)?.id ?? preferred));
         account = accounts.find((a) => a.id === selected?.id);
       }
@@ -316,6 +327,9 @@ export async function acquireOwnedProvider(
         pauseState: previous?.pauseState ?? (scope?.pauseRound ? ('requested' as const) : null),
         pauseReportedAt: previous?.pauseReportedAt ?? null,
         pauseReadyAt: previous ? (previous.pauseReadyAt ?? null) : null,
+        // What this launch can do on a switch is its own statement, never
+        // the scope's; a repeated acquire states it again.
+        switchModes,
       };
       draft.upsert('providerAccountSessions', lease);
       draft.upsert('providerAccounts', { ...account, lastSelectedAt: now });

@@ -165,6 +165,12 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (pauseColumns.join() !== 'pause_capable,pause_round,pause_deadline,pause_state,pause_reported_at,pause_ready_at')
     throw new Error('Migration 0152 scope pause inventory changed; cannot project the bootstrap schema');
   for (const column of pauseColumns) tables.get('provider_account_sessions')!.add(column);
+  // Migration 0155 adds the per-lease switch capability.
+  const scopeModes = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0155_provider_session_switch_modes.sql'), 'utf8');
+  const modeColumns = [...scopeModes.matchAll(/ALTER TABLE provider_account_sessions ADD COLUMN ([a-z_]+)/g)].map((m) => m[1]!);
+  if (modeColumns.join() !== 'switch_modes')
+    throw new Error('Migration 0155 switch mode inventory changed; cannot project the bootstrap schema');
+  for (const column of modeColumns) tables.get('provider_account_sessions')!.add(column);
   // Migration 0151 adds the server-side provider API keys and the per-key gateway source.
   const providerKeys = splitSqlStatements(
     readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0151_provider_api_keys.sql'), 'utf8'),

@@ -62,8 +62,134 @@ export const DEFAULT_ACCOUNT_POLICY: StoredAccountPolicy = {
 
 export const accountPolicyKey = (engine: Engine) => `account_policy_${engine}`;
 
-/** Engines whose wrapper can adopt another account inside a running session. */
-export const LIVE_SWITCH_ENGINES: ReadonlySet<Engine> = new Set<Engine>(['claude']);
+/**
+ * Live switching: whether a running scope of an engine may be moved to another
+ * account. Claude always may (its wrapper adopts new credentials at a turn
+ * boundary). Codex, Grok and Kimi may only once the operator turned the
+ * engine's setting on (`account_live_switch_<engine>`, default off: "not yet
+ * verified with two real accounts") AND every lease of the scope advertises a
+ * switch mode (`switch_modes`, migration 0155). With the setting off every
+ * engine but Claude keeps launch-time selection exactly as before.
+ */
+export const ALWAYS_LIVE_SWITCH_ENGINES: ReadonlySet<Engine> = new Set<Engine>(['claude']);
+export const SWITCHABLE_ENGINES: readonly Engine[] = ['claude', 'codex', 'grok', 'kimi'];
+export const liveSwitchKey = (engine: Engine) => `account_live_switch_${engine}`;
+
+/** The engine-level half of the gate, from a stored setting value. */
+export function liveSwitchOn(engine: Engine, stored: string | null | undefined): boolean {
+  return ALWAYS_LIVE_SWITCH_ENGINES.has(engine) || stored === '1';
+}
+
+/** Engines whose running scopes may be moved, read through a synchronous setting lookup (owner snapshot). */
+export function liveSwitchEnginesFrom(setting: (key: string) => string | null | undefined): Set<Engine> {
+  return new Set(SWITCHABLE_ENGINES.filter((engine) => liveSwitchOn(engine, setting(liveSwitchKey(engine)))));
+}
+
+export async function readLiveSwitch(db: Database, engine: Engine): Promise<boolean> {
+  if (ALWAYS_LIVE_SWITCH_ENGINES.has(engine)) return true;
+  return liveSwitchOn(engine, await new SettingsService(db).getString(liveSwitchKey(engine)));
+}
+
+export async function liveSwitchEngines(db: Database): Promise<Set<Engine>> {
+  const settings = new SettingsService(db);
+  const out = new Set<Engine>();
+  for (const engine of SWITCHABLE_ENGINES)
+    if (ALWAYS_LIVE_SWITCH_ENGINES.has(engine) || liveSwitchOn(engine, await settings.getString(liveSwitchKey(engine)))) out.add(engine);
+  return out;
+}
+
+/** Stores the operator's live-switching setting of a non-Claude engine (audited). */
+export async function writeLiveSwitch(db: Database, engine: Engine, on: unknown, actor: string | null = null): Promise<boolean> {
+  if (typeof on !== 'boolean') throw new ValidationError('live_switch must be true or false', { param: 'live_switch' });
+  if (ALWAYS_LIVE_SWITCH_ENGINES.has(engine)) {
+    if (!on) throw new ValidationError('Claude always switches accounts live', { param: 'live_switch' });
+    return true;
+  }
+  const before = await readLiveSwitch(db, engine);
+  await new SettingsService(db).set(liveSwitchKey(engine), on ? '1' : '0');
+  if (before !== on)
+    await appendAuditLog(db, {
+      action: 'account.live_switch.updated',
+      details: JSON.stringify({ engine, actor, before, after: on }),
+      createdAt: nowIso(),
+    });
+  return on;
+}
+
+/**
+ * What a launch can do when its scope is asked to change account:
+ * - live: the native CLI adopts the new credentials in place (Claude, and in
+ *   phase 2 Grok leader launches and Kimi between accounts sharing a device id);
+ * - restart: the wrapper restarts its backend at an idle point (Codex
+ *   app-server, Kimi `-S`). A restart is visible, so a scope that can only
+ *   restart is moved only for urgent reasons (`switchUrgent`); balancing waits
+ *   for the next launch.
+ */
+export const SWITCH_MODES = ['live', 'restart'] as const;
+export type SwitchMode = (typeof SWITCH_MODES)[number];
+
+/** Validates a wrapper's `switch_modes` and stores it as a sorted list (null: cannot switch). */
+export function encodeSwitchModes(input: unknown): string | null {
+  if (input === undefined || input === null) return null;
+  if (!Array.isArray(input) || input.length > SWITCH_MODES.length * 2)
+    throw new ValidationError('switch_modes must be a list of "live" and "restart"', { param: 'switch_modes' });
+  const modes = new Set<SwitchMode>();
+  for (const mode of input) {
+    if (!(SWITCH_MODES as readonly unknown[]).includes(mode))
+      throw new ValidationError('switch_modes must be a list of "live" and "restart"', { param: 'switch_modes' });
+    modes.add(mode as SwitchMode);
+  }
+  return modes.size ? SWITCH_MODES.filter((m) => modes.has(m)).join(',') : null;
+}
+
+export function decodeSwitchModes(stored: string | null | undefined): SwitchMode[] {
+  if (!stored) return [];
+  const parts = new Set(stored.split(','));
+  return SWITCH_MODES.filter((m) => parts.has(m));
+}
+
+/**
+ * The modes every lease of a scope advertises. A Claude scope always switches
+ * live; any other scope with one lease that advertises nothing (an older
+ * wrapper, a launch without an adapter) cannot be switched at all, exactly like
+ * a Claude sibling that cannot reach a turn boundary blocks its scope.
+ */
+export function scopeSwitchModes(engine: Engine, leases: readonly { switchModes?: string | null }[]): SwitchMode[] {
+  if (ALWAYS_LIVE_SWITCH_ENGINES.has(engine)) return ['live'];
+  if (!leases.length) return [];
+  let common: SwitchMode[] = [...SWITCH_MODES];
+  for (const lease of leases) {
+    const own = decodeSwitchModes(lease.switchModes);
+    common = common.filter((m) => own.includes(m));
+  }
+  return common;
+}
+
+/**
+ * Whether a move must happen in the running session rather than at the next
+ * launch: an explicit request (operator, host, agent), or the account the
+ * scope runs on cannot carry on (paused, removed, unverified, exhausted or at
+ * the policy ceiling). Balancing moves are not urgent.
+ */
+export function switchUrgent(reason: string | null | undefined, boundUsable: boolean, boundScore: number | null, ceiling: number): boolean {
+  return (reason ?? 'admin') !== 'policy' || !boundUsable || (boundScore ?? 0) >= ceiling;
+}
+
+/**
+ * Per-engine rule whether a running scope may move from one account to
+ * another (phase 2: Grok equal-or-higher plan when plans are known, Kimi live
+ * only between accounts sharing a device id). Absent: every usable account.
+ */
+export type SwitchTargetRule = (input: { engine: Engine; from: number; to: number; modes: readonly SwitchMode[] }) => boolean;
+export const SWITCH_TARGET_RULES: Partial<Record<Engine, SwitchTargetRule>> = {};
+
+/** Options of a launch reservation (`POST /auth/sessions`). */
+export interface AcquireOptions {
+  /** The launch's `switch_modes` (validated by `encodeSwitchModes`). */
+  switchModes?: unknown;
+  /** Soft account preference (`prefer_account_id`): used when that account can take the launch. */
+  prefer?: number;
+}
 
 function withPoints(policy: StoredAccountPolicy): AccountPolicy {
   return { ...policy, spread_points: SPREAD_POINTS[policy.spread] };

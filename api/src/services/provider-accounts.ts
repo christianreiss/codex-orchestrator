@@ -27,7 +27,7 @@ import { selectGrokCredential } from './grok-auth.js';
 import { credentialMetadata, inspectCredential } from './auth-generation.js';
 import { HOST_LOGIN_REJECTION_REASON, isHostLoginRejection } from './host-login-rejection.js';
 import { quotaWindowScore } from './account-selection.js';
-import { readAccountPolicy, selectForLaunch } from './account-policy.js';
+import { encodeSwitchModes, readAccountPolicy, selectForLaunch, type AcquireOptions } from './account-policy.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { decrypt } from '../security/secret-box.js';
 import { createRunnerValidationService } from './runner-validation.js';
@@ -651,10 +651,13 @@ export class ProviderAccountsService {
     threshold: number,
     preferred?: number,
     ownershipMode: 'timed' | 'connection' = 'connection',
+    options: AcquireOptions = {},
   ) {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { await drainOwnedProviders(owner); return acquireOwnedProvider(owner,hostId,engine,scopeId,sessionId,threshold,preferred,ownershipMode); }
+    if (owner) { await drainOwnedProviders(owner); return acquireOwnedProvider(owner,hostId,engine,scopeId,sessionId,threshold,preferred,ownershipMode,options); }
     if (preferred !== undefined) preferred = await this.canonicalId(preferred, engine);
+    const soft = options.prefer === undefined ? undefined : await this.canonicalId(options.prefer, engine);
+    const switchModes = encodeSwitchModes(options.switchModes);
     await this.drainRemoved();
     const policy = await readAccountPolicy(this.db, engine);
     return this.db.transaction(async (tx) => {
@@ -709,10 +712,14 @@ export class ProviderAccountsService {
           const snapshot = await quotaSnapshot(tx, candidate.id, engine);
           if (snapshot?.unlimited || !emulationBlocks(snapshot?.short)) admitted.push(candidate);
         }
+        // A soft preference (`prefer_account_id`, an account chosen for the
+        // next launch) wins when that account can take the launch at all;
+        // otherwise the policy chooses as if nothing had been asked.
+        const pool = admitted.length ? admitted : candidates;
         const chosen =
           preferred !== undefined
             ? candidates.find((a) => a.id === preferred)
-            : selectForLaunch(policy, admitted.length ? admitted : candidates, threshold, Date.now());
+            : (soft !== undefined ? pool.find((a) => a.id === soft) : undefined) ?? selectForLaunch(policy, pool, threshold, Date.now());
         account = accounts.find((a) => a.id === chosen?.id);
       }
       if (!account)
@@ -738,8 +745,9 @@ export class ProviderAccountsService {
           desiredReason: pinned?.desiredReason ?? null,
           desiredAt: pinned?.desiredAt ?? null,
           boundAt: pinned?.boundAt ?? now,
+          switchModes,
         })
-        .onDuplicateKeyUpdate({ set: { expiresAt } });
+        .onDuplicateKeyUpdate({ set: { expiresAt, switchModes } });
       await tx
         .update(providerAccounts)
         .set({ lastSelectedAt: now })

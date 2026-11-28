@@ -4,7 +4,7 @@ import { providerAccountSessions, versions } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Engine } from '../util/engine.js';
 import { nowIso } from '../util/timestamp.js';
-import { LIVE_SWITCH_ENGINES } from './account-policy.js';
+import { readLiveSwitch } from './account-policy.js';
 import { appendAuditLog } from './audit-log.js';
 import { quotaSnapshot } from './quota-observation.js';
 import { SettingsService } from './settings.js';
@@ -212,7 +212,7 @@ export async function recordQuotaExhaustion(
 ): Promise<QuotaExhaustion | null> {
   const { engine, accountId, hostId, sessionId } = input;
   const now = input.now ?? Date.now();
-  if (!LIVE_SWITCH_ENGINES.has(engine)) return null;
+  if (!(await readLiveSwitch(db, engine))) return null;
   const snapshot = await quotaSnapshot(db, accountId, engine, now);
   // An account without a quota cannot run out; a removed one takes no work anyway.
   if (!snapshot || snapshot.unlimited || snapshot.account_state === 'removed') return null;

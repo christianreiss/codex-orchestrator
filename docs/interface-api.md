@@ -2927,7 +2927,43 @@ score is `max(short, weekly)` used percent.
   whose account is paused or no longer verified. A scope on such an account is moved to the best usable
   account, also when only one usable account is left.
 
-**Live switching** (Claude only; other engines return 409 `account_switch_unsupported_engine`). A scope
+**Live switching gate** (multi-account parity, phase 1). Claude scopes always switch live. A Codex,
+Grok or Kimi scope switches only when both hold:
+- the engine's fleet setting is on: `versions` key `account_live_switch_<engine>` (`1`/`0`, default off,
+  "not yet verified with two real accounts"), read by `GET /admin/accounts/live-switch/:engine` and written by `POST /admin/accounts/live-switch/:engine`
+  (`{live_switch: bool}`; `auth.read_metadata` / `auth.manage`; audit `account.live_switch.updated`;
+  Claude answers `always: true` and refuses `false`), shown as a toggle on the Accounts policy form;
+- every live lease of the scope advertises a switch mode. `POST /auth/sessions` accepts
+  `switch_modes: ["live"|"restart", ...]` (400 otherwise) and stores it on that lease only
+  (`provider_account_sessions.switch_modes`, migration 0155; never inherited, restated by every
+  acquire). `live`: the native CLI adopts new credentials in place; `restart`: the wrapper restarts its
+  backend at an idle point (Codex app-server, Kimi `-S`). No wrapper advertises a mode for Codex, Grok or
+  Kimi yet (phase 2 adds the adapters), so today the gate is closed for them whatever the setting says.
+
+With the gate closed everything is as before for that engine: no `binding_generation`/`account_switch`
+in acquire, heartbeat and `/auth` answers, `live_switch: false` in `GET /auth/accounts` and `quota_pool`,
+`switch-request`, `switch` and `pause` answer 409 `account_switch_unsupported_engine`, the policy worker,
+the abandoned-lease reaper, quota exhaustion markers and pool continuation leave the engine alone, and the
+account changes at the next launch. With the gate open:
+- Directives carry `urgent` (an explicit operator/host/agent request, or the account being left is
+  unusable or at the policy ceiling). A scope whose launches can only `restart` gets policy moves only when
+  urgent; balancing waits for the next launch. `GET /admin/accounts/scopes` rows carry `switch_modes`.
+- A per-engine target rule (`SWITCH_TARGET_RULES` in `account-policy.ts`) can refuse a target for a running
+  scope (phase 2: Grok equal-or-higher plan, Kimi live only between accounts sharing a device id).
+- `POST /auth/sessions/switch` answers per engine: Claude and Codex (the host owns the refresh) get the full
+  canonical head as below; Grok and Kimi (the server is the single refresher) get the target's access-only
+  projection with the fields of their acquire answer (`auth`, `access_token_digest`, `access_expires_at`,
+  `canonical_generation`, `refresh_state`, `verification_state: "verified"`), also on a replay, never a
+  refresh credential. An engine without a branch is refused before the binding moves. The commit may name
+  `switch_mode: "restart"` so the ACCOUNT/1 notice says the backend was restarted instead of "at a turn boundary".
+- Grok and Kimi acquire and heartbeat answers carry `binding_generation`/`account_switch` like Claude's.
+
+`POST /auth/sessions` also accepts `prefer_account_id`, a soft choice for a new scope (`cdx|cgx|ckx accounts
+use` and `account_switch` while the gate is closed): used when that account is enabled, verified and admitted,
+otherwise the policy chooses as if nothing had been asked; a scope that is already bound keeps its account.
+The strict `account_id` keeps its meaning.
+
+**Live switching** (Claude, and Codex/Grok/Kimi scopes behind the gate above; otherwise 409 `account_switch_unsupported_engine`). A scope
 (host, engine, native credential directory) moves as a whole. Every scope row carries
 `binding_generation`, a pending `desired_account_id`/`desired_reason`/`desired_at` and `bound_at`.
 `binding_generation` is an opaque fence that only grows for a scope. A lease joining a live scope
