@@ -252,6 +252,21 @@ test("an expired sign-in says nothing changed and offers a new one", async ({ pa
   await expect(dialog.getByRole("button", { name: "Start a new sign-in" })).toBeVisible();
 });
 
+test("the link and a refused code arrive through the live event alone", async ({ page }) => {
+  const mock: Mock = { accounts: [account(1, "claude", "ops@example.test", { email: "ops@example.test" })], current: null, writes: [], onStart: () => attempt({ state: "starting" }) };
+  await fixtures(page, mock);
+  const emit = await installOwnerUpdates(page);
+  await page.goto("/admin/accounts?login=1");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Sign in to Claude" }).click();
+  await expect(dialog.getByRole("status").filter({ hasText: "Starting the Claude sign-in…" })).toBeVisible();
+  await advance(mock, emit, claudeAwaiting());
+  await expect(dialog.getByRole("link", { name: "Open sign-in page" })).toHaveAttribute("href", CLAUDE_URL);
+  // Same state, new sidecar version: the hint reaches the field without a poll.
+  await advance(mock, emit, claudeAwaiting({ input_error: { code: "code_rejected", message: "That doesn't look like the full code." } }));
+  await expect(dialog.getByRole("textbox", { name: "Sign-in code" })).toHaveAccessibleDescription(/That doesn't look like the full code\./);
+});
+
 test("another admin's sign-in is shown and can be cancelled, not continued", async ({ page }) => {
   const mock: Mock = {
     accounts: [account(1, "claude", "ops@example.test", { email: "ops@example.test" })],

@@ -3018,8 +3018,8 @@ turns the lost attempt into `interrupted`. Finished attempts stay readable for
 
 Live updates: every attempt change publishes `accounts.login.updated` with
 exactly `{attempt_id, account_id, state}` (never a URL or code), including a
-change that keeps the state (the sign-in link arriving, a refused code shape
-under `input_error`); the console invalidates `["accounts", "logins"]` and
+change that keeps the state (a refused code shape under `input_error`); the
+console invalidates `["accounts", "logins"]` and
 re-reads `GET …/:id`, and does not poll. A stored login also publishes
 `accounts.updated` and `auth.canonical` as any store does. Closing the dialog
 does not stop the attempt (the API drives it in the background).
