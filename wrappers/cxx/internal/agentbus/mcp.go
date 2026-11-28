@@ -396,7 +396,7 @@ func workHeldResult(held []heldDelivery, receiver map[string]any) map[string]any
 	out := map[string]any{
 		"status":    "work_held",
 		"held_work": ids,
-		"message":   "You still hold accepted work (" + strings.Join(ids, ", ") + "). agent_listen does not finish work: report its outcome with agent_task_result (or agent_reply with task_result) when it is actually done. Until then no other message, wake or call can be delivered to this session. If the work is still running, for example in subagents, carry on and report when it finishes; never report success early.",
+		"message":   "You still hold accepted work (" + strings.Join(ids, ", ") + "). agent_listen does not finish work: report its outcome with agent_task_result (or agent_reply with task_result) when it is actually done. Until then no other message, wake or call can be delivered to this session, and no call keeps the work held and reopens reception: a progress reply (agent_reply without task_result) keeps it held. To hear from a peer meanwhile, read without acknowledging: agent_message_get with a message_id a ring lists, or agent_wait with the conversation_id of a conversation you already know (a peer's new message can open another one). A message read that way is still delivered later. If the work is still running, for example in subagents, carry on and report when it finishes; never report success early.",
 	}
 	if receiver != nil {
 		out["receiver"] = receiver
