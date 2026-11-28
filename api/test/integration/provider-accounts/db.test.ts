@@ -189,18 +189,25 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     );
   });
 
-  it('enrolls a fresh recognized login despite an idle host binding and keeps explicit targets strict', async () => {
+  it('enrolls a fresh recognized login only on purpose despite an idle host binding and keeps explicit targets strict', async () => {
     const original = await enroll('codex', 'original');
     const before = await validation.resolveCanonicalPayload('codex', original);
-    const added = await store.storeCandidate({
-      engine: 'codex',
-      accountId: original,
-      accountHint: true,
-      auth: auth('codex', 'fresh-login'),
-      sourceHostId: 1,
-      requireLastRefresh: false,
-      logAction: 'test.login',
-    });
+    const upload = (extra: Record<string, unknown> = {}) =>
+      store.storeCandidate({
+        engine: 'codex',
+        accountId: original,
+        accountHint: true,
+        auth: auth('codex', 'fresh-login'),
+        sourceHostId: 1,
+        requireLastRefresh: false,
+        logAction: 'test.login',
+        ...extra,
+      });
+    // A plain host sync never adds a ChatGPT account (like Claude's explicit enrolment).
+    await expect(upload()).rejects.toMatchObject({ status: 409, code: 'account_enroll_required' });
+    await expect(upload({ autoEnroll: false })).rejects.toMatchObject({ status: 403, code: 'account_enroll_insecure_host' });
+    expect(await accounts.list('codex')).toHaveLength(1);
+    const added = await upload({ accountId: undefined, accountHint: false, enrollAccount: true });
     expect(added.account_id).not.toBe(original);
     expect((await validation.resolveCanonicalPayload('codex', original))?.body).toBe(before?.body);
     await expect(accounts.resolveCandidate(auth('codex', 'fresh-login'), 'codex', original)).rejects.toThrow(

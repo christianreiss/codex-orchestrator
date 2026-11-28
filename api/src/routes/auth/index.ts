@@ -1457,8 +1457,9 @@ async function handleBootstrapAuth(
   let discoveryError: unknown;
   try {
     // Same enrollment rule as POST /auth store: only a secure host may enroll an
-    // unknown Claude subscription. An insecure host's unknown login is refused
-    // definitively and gets the canonical account back.
+    // unknown Claude subscription, and no host sync enrolls an unknown identity
+    // of another engine. Such a login is refused definitively and gets the
+    // canonical account back.
     const { account: matchedAccount } = await new ProviderAccountsService(ctx.db, ctx.keyring).resolveCandidateDetailed(
       candidate,
       engine,
@@ -1472,7 +1473,7 @@ async function handleBootstrapAuth(
   } catch (err) {
     if (
       !(err instanceof ValidationError) &&
-      !(err instanceof ApiError && (err.code === 'account_removed' || err.code === 'account_enroll_insecure_host'))
+      !(err instanceof ApiError && (err.code === 'account_removed' || err.code === 'account_enroll_insecure_host' || err.code === 'account_enroll_required'))
     )
       throw err;
     discoveryError = err;
