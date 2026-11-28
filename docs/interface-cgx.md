@@ -831,6 +831,15 @@ An engine switched off fleet-wide (Admin → Engines → Engine master switches;
   grant, so a running session ends when its access token expires.
 
 
+## Console sign-in (not available yet)
+
+Accounts → "Sign in here" reports Grok as `available: false`, `reason:
+"not_available_yet"`. A console login would also need exactly one refresher,
+which a dedicated device login provides, but no attended console run of
+`grok login --device-auth` has been observed yet; seeding stays the one-time
+command or Upload. See `docs/interface-api.md` → *Console provider sign-in*
+and the engine-parity delta in `AGENTS.md`.
+
 ## Subscription auth and canonical ownership
 
 Only modern xAI subscription OAuth is supported. `grok login --device-auth`

@@ -1794,6 +1794,19 @@ are:
 - The card of an unbound scope names the account the next launch would use
   (`next launch`).
 
+### Console sign-in (server-side, no wrapper change)
+
+Accounts → "Sign in here" adds or renews a Codex account without a host: the
+`auth-login` sidecar runs the runner image's pinned `codex login
+--device-auth -c cli_auth_credentials_store="file"` in a throwaway
+`CODEX_HOME`, the console shows `https://auth.openai.com/codex/device` and the
+one-time code, and the resulting `auth.json` is stored as an explicit new
+login (`source_kind: "web_login"`). Hosts pick the new head up through their
+normal `/auth` retrieve; a host still holding the old pair gets
+`historical_replay` and adopts it. Workspaces with device-code login disabled
+fail with `provider_error`; `cdx login` plus upload stays available. See
+`docs/interface-api.md` → *Console provider sign-in*.
+
 ## Wake / Cron and explicit persistent recovery
 
 The shared `wake-cron` Skill and `schedule_*` MCP tools support scheduled prompts and explicitly requested persistent native-session recovery. cxx 0.9.21 uses the per-user background worker, original cwd and engine-specific native resume adapter; from cxx 0.9.82 that worker runs only on a persistent host, and the API refuses persistent schedules for agents elsewhere (`schedule_host_not_persistent`, see [host runtime policy](host-runtime-policy.md)). A missing native transcript blocks recovery, without a fresh-session fallback. Linux supervision may terminate only its own child after a configured progress timeout and fresh policy/binding checks; active child tools and open operator prompts are protected. See [scheduling contract](interface-api.md#agent-wake--cron-schedules).

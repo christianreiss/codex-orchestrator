@@ -2067,6 +2067,19 @@ Quota gating reads the selected account; with more than one account, advice and 
 Claude statusline reports inherit `CXX_PROVIDER_ACCOUNT_ID` and `CXX_PROVIDER_SESSION_ID` from their native child, and take the account from the scope's binding file when one exists. Usage snapshots and the report throttle are account-scoped. The server files a report by the reporting host's live lease, not by the number it carries (`docs/interface-api.md` → `POST /claude/usage/report`): a report for an account the session no longer holds, or from a host without a lease on that account, is answered `200 {status:"ignored"}` and stored nowhere.
 
 
+### Console sign-in (server-side, no wrapper change)
+
+Accounts → "Sign in here" adds or renews a Claude account without a host: the
+`auth-login` sidecar runs the runner image's pinned `claude auth login
+--claudeai [--email …]` in a throwaway `CLAUDE_CONFIG_DIR`, the console shows
+the `https://claude.ai/oauth/authorize` link, the operator pastes the code the
+sign-in page shows, and the resulting `claudeAiOauth` is stored as an explicit
+new login (`source_kind: "web_login"`) through the same identity matching as
+`clx accounts add`: a renewal that signs into another subscription is refused
+with `account_identity_mismatch` and changes nothing. Leasing hosts converge
+through their normal sync. See `docs/interface-api.md` → *Console provider
+sign-in*.
+
 ### Several Claude subscriptions and live switching (cxx 0.9.207)
 
 The server identifies every Claude login through Anthropic's OAuth profile (account and organization

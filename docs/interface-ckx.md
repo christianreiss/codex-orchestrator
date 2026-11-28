@@ -395,6 +395,10 @@ and reject controls requiring exact telemetry instead of inventing values.
 - Live verification of device login, refresh and `/usages` requires a Kimi Code
   subscription credential, which the fleet secret store did not hold on
   2026-11-12; those paths are built from the 2.5.3 source and covered by mocks.
+- Console sign-in (Accounts → "Sign in here") is not available for Kimi yet
+  (`available: false`, `reason: "not_available_yet"`): no attended console
+  login has been observed, and Kimi has no provider identity, so a renewal could
+  not detect a wrong account. Upload and the one-time command remain the paths.
 
 ## CLI surface
 

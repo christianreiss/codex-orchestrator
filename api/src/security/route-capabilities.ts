@@ -217,6 +217,15 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/accounts/policy/:engine': cap('auth.manage'),
   'GET /admin/accounts/scopes': cap('auth.read_metadata'),
   'POST /admin/accounts/scopes/switch': cap('auth.manage'),
+  // Console provider sign-in. Listing shows availability and attempt states
+  // only; everything that starts, drives or reads one attempt (its sign-in URL
+  // and one-time code) needs the always-enforced `auth.login`.
+  'GET /admin/accounts/logins': cap('auth.read_metadata'),
+  'POST /admin/accounts/logins': cap('auth.login'),
+  'GET /admin/accounts/logins/:id': cap('auth.login'),
+  'POST /admin/accounts/logins/:id/code': cap('auth.login'),
+  'POST /admin/accounts/logins/:id/retry': cap('auth.login'),
+  'DELETE /admin/accounts/logins/:id': cap('auth.login'),
   'POST /admin/auth/upload': cap('auth.manage'),
   'POST /admin/auth/seed-command': cap('auth.manage'),
   'POST /admin/runner/run': cap('auth.manage'),

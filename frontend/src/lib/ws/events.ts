@@ -225,6 +225,9 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "companion.devices.changed": [["companion-devices"]],
   "quota.policy.updated": [["settings", "quota-policy"], ["accounts"]],
   "accounts.updated": [["accounts"], ["accounts", "policy"], ["accounts", "scopes"], ["overview"], ["hosts"]],
+  // Console sign-in progress. The payload never carries the URL or the code;
+  // the dialog re-reads its own attempt and the Accounts rows their state.
+  "accounts.login.updated": [["accounts", "logins"]],
   "host.spawn.state_changed": [["settings", "host-spawn"], ["hosts"]],
   "settings.changed": [["provider-keys"], ["settings", "speech-input"],["projects", "changelog-state"],["supervisor"], ["settings"], ["runner"], ["claude-settings"], ["hosts"], ["skills", "source"], ["keys", "openai", "state"], ["keys", "claude", "state"], ["keys", "grok", "state"], ["keys", "kimi", "state"]],
   // Fleet engine master switch. Settings covers the switch rows and the
