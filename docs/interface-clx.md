@@ -1922,7 +1922,7 @@ left reception closed: the server's one-in-flight-per-address rule queued every
 later message, schedule wakes included, until a human typed. Accepted work and an
 open Portal instruction are never released this way; the hook rings once
 (`decision: block` on Stop) naming them and the tool that finishes them. From cxx
-0.9.219 the ring about accepted work also says what does not exist: no call
+0.9.220 the ring about accepted work also says what does not exist: no call
 keeps the work held and reopens reception (`agent_listen` does not release work,
 a progress reply keeps it held), so a result must not be reported early just to
 receive. It names the read-only way to hear a peer
@@ -2163,7 +2163,7 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   Claude's native credential pair and checks that the file generation still matches the one read
   before assignment. On a match it records the binding without rewriting the native file. A
   different pair, concurrent native edit or explicit logout prevents adoption.
-- **A launch never replaces a login the server has not stored (cxx 0.9.219).** The account assigned at
+- **A launch never replaces a login the server has not stored (cxx 0.9.220).** The account assigned at
   launch is written over `~/.claude/.credentials.json`. Before that write the wrapper checks the file it
   read: a usable login with no server confirmation in `generation.json` (Claude Code rotated or replaced
   the pair after the last write or acknowledged upload) that is not the assigned head's own credential
@@ -3023,7 +3023,7 @@ From cxx 0.9.74, managed MCP errors preserve the original request ID and bounded
 result verification before retrying with the original work identifiers. The stdio
 adapter never replays a call. A local `503 communicator_unavailable` supplies
 `retryable: true` when the request provably never reached the control channel.
-From cxx 0.9.219 that error also names the cause and, when the owner reports it, since
+From cxx 0.9.220 that error also names the cause and, when the owner reports it, since
 when (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
 `failed_attempts`; for example a handshake refused with HTTP 502 during a server
 deploy), from validated values and fixed wording only (`docs/communicator.md`).
@@ -3297,7 +3297,7 @@ repeating the same terminal receipt within its existing budget.
 `clx secret store SLUG --file PATH` / `--stdin` (cxx 0.9.210) saves a fleet
 credential through MCP `secret_store` without the value entering model context;
 see [the shared command contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
-`clx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.219) replaces itself with
+`clx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.220) replaces itself with
 `COMMAND`, with the named fleet secrets read through MCP `secret_get` into that
 command's environment only; see [the shared command contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
 

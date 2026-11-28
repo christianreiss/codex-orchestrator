@@ -1933,7 +1933,7 @@ From cxx 0.9.74, managed MCP errors preserve the original request ID and bounded
 result verification before retrying with the original work identifiers. The stdio
 adapter never replays a call. A local `503 communicator_unavailable` supplies
 `retryable: true` when the request provably never reached the control channel.
-From cxx 0.9.219 that error also names the cause and, when the owner reports it, since
+From cxx 0.9.220 that error also names the cause and, when the owner reports it, since
 when (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
 `failed_attempts`; for example a handshake refused with HTTP 502 during a server
 deploy), from validated values and fixed wording only (`docs/communicator.md`).
@@ -2206,7 +2206,7 @@ by repeating the same terminal receipt within its existing budget.
 `cgx secret store SLUG --file PATH` / `--stdin` (cxx 0.9.210) saves a fleet
 credential through MCP `secret_store` without the value entering model context;
 see [the shared command contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
-`cgx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.219) replaces itself with
+`cgx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.220) replaces itself with
 `COMMAND`, with the named fleet secrets read through MCP `secret_get` into that
 command's environment only; see [the shared command contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
 

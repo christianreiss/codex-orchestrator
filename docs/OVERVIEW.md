@@ -1715,7 +1715,7 @@ result verification before retrying with the original work identifiers. The stdi
 adapter never replays a call. From cxx 0.9.91 the data also carries `retryable`, true
 only for a local `503 communicator_unavailable` (the request provably never reached the
 orchestrator, e.g. while the control connection redials), so the caller may simply retry.
-From cxx 0.9.219 that error also names the cause and, when the owner reports it, since
+From cxx 0.9.220 that error also names the cause and, when the owner reports it, since
 when (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
 `failed_attempts`), for example a handshake refused with HTTP 502 during a server deploy.
 
@@ -1912,7 +1912,7 @@ Fleet credentials can likewise be saved from a key file or a pipe with
 `cxx secret store SLUG --file PATH` or `--stdin` (cxx 0.9.210, all four engine
 aliases): the wrapper calls MCP `secret_store` and prints only slug, status and byte
 count; see [the secret store contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
-The reverse direction is `cxx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.219, all
+The reverse direction is `cxx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.220, all
 four engine aliases): the wrapper reads each slug through MCP `secret_get` and
 replaces itself with `COMMAND`, which finds the values in its environment and
 nowhere else; see [the secret exec contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
