@@ -194,8 +194,8 @@ func NativeOptionValueEnd(args []string, at int) int {
 	return at
 }
 
-// UnsupportedNativeService identifies independent services and background starts
-// whose lifetime cannot inherit the managed settings/auth overlay. Required and
+// UnsupportedNativeService identifies independent services, background starts
+// and Anthropic-hosted cloud-session flags whose lifetime cannot inherit the managed settings/auth overlay. Required and
 // optional option values remain opaque; native help is the only general bypass.
 func UnsupportedNativeService(args []string) string {
 	background := ""
@@ -221,6 +221,9 @@ func UnsupportedNativeService(args []string) string {
 	if help {
 		return ""
 	}
+	if flag := nativeCloudSessionFlag(args); flag != "" {
+		return flag
+	}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
@@ -236,6 +239,35 @@ func UnsupportedNativeService(args []string) string {
 				}
 			}
 			break
+		}
+		i = NativeOptionValueEnd(args, i)
+	}
+	return ""
+}
+
+// nativeCloudSessionFlag finds root flags that start or feed an Anthropic-hosted
+// cloud session (--cloud, its deprecated alias --remote, --environment). Such a
+// session runs outside this host, so the managed settings overlay, account
+// lease and session identity cannot govern it. Only root arguments are scanned:
+// after a real subcommand the same spelling belongs to that command
+// (for example "plugin tag --remote origin"). Option values stay opaque.
+func nativeCloudSessionFlag(args []string) string {
+	positional := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			break
+		}
+		if !strings.HasPrefix(arg, "-") {
+			if _, subcommand := claudeTopLevelSubcommands[arg]; subcommand && !positional {
+				break
+			}
+			positional = true
+			continue
+		}
+		switch name, _, _ := strings.Cut(arg, "="); name {
+		case "--cloud", "--remote", "--environment":
+			return name
 		}
 		i = NativeOptionValueEnd(args, i)
 	}
@@ -272,6 +304,10 @@ func nativeAgentList(args []string) bool {
 // file and never in argv. Named files keep this path portable to Windows.
 func prepareRuntimeAuthSettingsForCLI(args []string, cli string) ([]string, func(), error) {
 	if command := UnsupportedNativeService(args); command != "" {
+		switch command {
+		case "--cloud", "--remote", "--environment":
+			return args, func() {}, fmt.Errorf("%s starts a cloud session on Anthropic infrastructure, outside the managed authentication/settings, account lease and session identity; it is not supported (native --help remains available)", command)
+		}
 		return args, func() {}, fmt.Errorf("%s cannot inherit managed authentication/settings; service lifecycle integration is required (native --help remains available)", command)
 	}
 	raw, err := runtimeAuthSettingsJSONForCLI(args, cli)
