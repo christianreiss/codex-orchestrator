@@ -2163,6 +2163,24 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   Claude's native credential pair and checks that the file generation still matches the one read
   before assignment. On a match it records the binding without rewriting the native file. A
   different pair, concurrent native edit or explicit logout prevents adoption.
+- **A launch never replaces a login the server has not stored (cxx 0.9.219).** The account assigned at
+  launch is written over `~/.claude/.credentials.json`. Before that write the wrapper checks the file it
+  read: a usable login with no server confirmation in `generation.json` (Claude Code rotated or replaced
+  the pair after the last write or acknowledged upload) that is not the assigned head's own credential
+  pair is replaced only when this launch's exchange settled it. Settled means the server accepted it
+  (`valid`/`updated` with `verification_state: verified`), named it as another account's login
+  (`presented_account_id`), or refused it for good: `candidate_rejected_definitive`,
+  `candidate_credential_rejected`, `candidate_matches_failed_canonical: true`, a store answering 422 or
+  400 `validation_failed`, `runner_updated_auth_invalid`, or 409 `account_removed`. Otherwise
+  (`upload_required` or `missing` whose upload failed or was not attempted, an unverified head answered
+  `outdated` without credentials, 503, another conflict or a network error) the launch releases the lease
+  and fails with `assign provider account: upload pending: …`; the native file is left untouched and
+  Claude is not started. The next launch or `clx sync` retries the upload, and `clx auth login` replaces
+  the login. This holds whether the lease names another account or the bound one (an older head must not
+  replace a newer rotation), and matches the strict flush of a live switch. A missing, cleared or
+  logged-out file, a file the wrapper materialized or whose upload was acknowledged, and a file holding
+  the assigned pair are written as before. Codex has the same launch-time write without this check;
+  Grok and Kimi refresh centrally and hold no refreshable login to lose.
 
 ### Continuing a quota-failed turn on another account (cxx 0.9.213)
 
