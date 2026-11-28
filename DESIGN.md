@@ -939,5 +939,6 @@ Checked:
 - `npm run check`: svelte-check 0 errors, the node tests and the slop gate. New node tests are in `account-state.test.ts`, `quota-stops.test.ts` and `needs-you.test.ts`.
 - `npm run build`.
 - The API `frontend-path-coverage` test.
+- Playwright: the new `e2e/admin-accounts-drain.spec.ts` (draining row and group, the drain dialog bounds and pull switch, a manual stop with its command and disabled confirm, a remote resume with its request id), plus the existing `admin-accounts` and `admin-console` specs.
 
-Not run: Playwright (`admin-accounts.spec.ts` was not extended), screenshots, contrast tooling, a screen reader and 400 % zoom.
+Not run: screenshots, contrast tooling, a screen reader and 400 % zoom.
