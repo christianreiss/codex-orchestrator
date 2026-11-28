@@ -2573,6 +2573,20 @@ Stored normalization and migration 0121 remove only these exact feature paths,
 preserving Guardian siblings, literal map names and historical TOML/hash snapshots.
 See the [versioned native feature registry](https://github.com/openai/codex/blob/rust-v0.166.0/codex-rs/features/src/lib.rs).
 
+### 2026-11-28: `features.code_mode_host_grpc` retired (Codex 0.172.0)
+
+Codex 0.172.0 moves `code_mode_host_grpc` from stable/true to removed
+(`codex features list` reports `removed false` whatever the configured value; an
+explicit `true`/`false` in root or profile `config.toml` loads silently and does
+nothing). New native and structured root/profile input is rejected with
+"removed in Codex 0.172.0; the native CLI ignores it", whatever the value. Stored
+normalization and data-only migration 0157 remove only the exact
+`features.code_mode_host_grpc` paths (root, `native_settings`, `profiles[i]`),
+preserving siblings, literal map names, profile order, other engines and
+historical TOML/hash snapshots. Trade-off: the retirement is version-blind, so
+0.163-0.171 hosts lose an explicit opt-out (the native default there was true);
+only an explicit `false` ever had an effect.
+
 The previous 0.166.0 audit established the root/profile baseline from the
 published 0.166.0 schema (audited 2026-11-01, SHA-256
 `211bec2282459fcd70e4905af948721177b6ec7a03e0df84cd8b7c131006a6ca`).

@@ -16,11 +16,19 @@ import { ValidationError } from '../http/errors.js';
 import { MODEL_REASONING_EFFORTS, CODEX_MODEL_DEFAULT_REASONING_EFFORTS } from './codex-model-capabilities.js';
 import { upgradeCodexModelId } from './codex-model-upgrades.js';
 
+/** Concrete rejection text for a retired feature key; some carry the native version that removed them. */
+export function retiredFeatureMessage(path: string, key: string): string {
+  return key === 'code_mode_host_grpc'
+    ? `${path} was removed in Codex 0.172.0; the native CLI ignores it. Omit it`
+    : `${path} is removed or deprecated; omit it`;
+}
+
 export const CODEX_RETIRED_FEATURE_KEYS: readonly string[] = [
   "apply_patch_freeform",
   "apply_patch_preserve_line_endings",
   "apps_mcp_path_override",
   "code_mode_buffered_exec",
+  "code_mode_host_grpc",
   "code_mode_tool_description_first",
   "codex_git_commit",
   "collaboration_modes",
@@ -129,9 +137,9 @@ export function normalizeStoredCodexNativeSettings(value: unknown, structuredFea
     return out;
   };
   const features = nativeRecord(input.features);
-  if (['code_mode_tool_description_first', 'multi_agent', 'plugin_discovery_prefetch']
+  if (['code_mode_tool_description_first', 'code_mode_host_grpc', 'multi_agent', 'plugin_discovery_prefetch']
     .some(key => Object.hasOwn(features, key))) {
-    healed.features = strip(features, ['code_mode_tool_description_first', 'multi_agent', 'plugin_discovery_prefetch']);
+    healed.features = strip(features, ['code_mode_tool_description_first', 'code_mode_host_grpc', 'multi_agent', 'plugin_discovery_prefetch']);
   }
   if (Object.hasOwn(nativeRecord(features.guardianv2), 'async_classifier_mode')) {
     healed.features = { ...nativeRecord(healed.features), guardianv2: strip(nativeRecord(features.guardianv2), ['async_classifier_mode']) };
@@ -187,7 +195,7 @@ export function normalizeCodexNativeSettings(value: unknown): NativeSettings | u
   }
   const features = nativeRecord(out.features);
   for (const key of Object.keys(features)) {
-    if (CODEX_RETIRED_FEATURE_KEYS.includes(key)) throw new ValidationError(`native_settings.features.${key} is removed or deprecated; omit it`, { param: `native_settings.features.${key}` });
+    if (CODEX_RETIRED_FEATURE_KEYS.includes(key)) throw new ValidationError(retiredFeatureMessage(`native_settings.features.${key}`, key), { param: `native_settings.features.${key}` });
   }
   validateCodexRetiredGuardianSettings(features, 'native_settings.features');
   // Model ids live in several native scopes, including profile sidecars. Migrate
