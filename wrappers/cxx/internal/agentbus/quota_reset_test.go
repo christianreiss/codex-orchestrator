@@ -48,8 +48,9 @@ func TestWatchdogHookQuotaLimit(t *testing.T) {
 	}
 }
 
-// Grok sends StopFailure through the same command. Without live switching its
-// server has no use for an account limit, so nothing about its reports changes.
+// Grok, Kimi and Codex send StopFailure through the same command. None of
+// them counts Claude's wording as an account limit; Grok has its own credit
+// wording (watchdog_grok.go).
 func TestWatchdogHookLeavesOtherEnginesAlone(t *testing.T) {
 	for _, engine := range []string{"grok", "kimi", "codex", ""} {
 		t.Setenv("CXX_AGENT_PORTAL_ENGINE", engine)

@@ -11,8 +11,9 @@ import (
 )
 
 // accountsSpec is `cgx accounts [list|add|use]`, Claude's grammar for the
-// Grok pool. The scope is the base Grok home every launch leases for;
-// `add` runs the same isolated device login as `cgx login` and enrolls it.
+// Grok pool. Every interactive launch is its own scope (its private home),
+// so `use` asks for the switch of each running launch; `add` runs the same
+// isolated device login as `cgx login` and enrolls it.
 func accountsSpec(cfg *config.Config, client *orchestrator.Client) accountscli.Spec {
 	return accountscli.Spec{
 		Engine:  config.EngineGrok,
@@ -25,5 +26,6 @@ func accountsSpec(cfg *config.Config, client *orchestrator.Client) accountscli.S
 		Add: func(ctx context.Context, args []string, stdout, stderr io.Writer) (*accountscli.EnrollResult, int, error) {
 			return enrollLogin(ctx, cfg, client, args, stdout, stderr)
 		},
+		EachSession: true,
 	}
 }

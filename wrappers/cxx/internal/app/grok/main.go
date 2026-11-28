@@ -800,6 +800,19 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 			cleanupOK = true
 		}
 	}()
+	// An interactive launch under the wrapper's private leader can switch
+	// account live (multi-account phase 2): its scope is its private home, so
+	// concurrent launches are balanced and switched independently. Headless
+	// and --no-leader runs keep the home scope and switch at the next launch.
+	var watch authWatch
+	var switcher *native.SwitchAdapter
+	leaderSocket := filepath.Join(rt.Dir, "grok.sock")
+	if !headless && !nativeAnyFlag(o.args, "--no-leader", "--leader-socket") {
+		pool.ScopeID = native.LaunchScopeID(rt.Dir)
+		switcher = native.NewSwitchAdapter(rt, client, func(c context.Context) (bool, error) {
+			return agentbus.GrokLeaderIdle(c, leaderSocket)
+		}, watch.Pause, watch.Resume)
+	}
 	release, lease, err := pool.Start(ctx, client, false, func(raw json.RawMessage, _ string, _ bool) (bool, error) {
 		err := rt.Apply(raw, 0)
 		return err == nil, err
@@ -843,7 +856,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 		fmt.Fprintln(stderr, "cgx: agent portal temporarily unavailable")
 	}
 	ctx = connection.Context()
-	// account_status / account_switch for the agent (next launch until grok switches live).
+	// account_status / account_switch for the agent; the server decides live or next launch.
 	connection.SetAccountHandler(agentportal.NewAccountHandler(agentportal.AccountTools{Engine: config.EngineGrok, Client: client, Pool: pool}))
 	defer func() {
 		state, summary := "completed", "Grok session ended"
@@ -928,31 +941,43 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 			}
 		}
 	}
+	watch.start = func() func() {
+		watchCtx, cancelWatch := context.WithCancel(sessionCtx)
+		watchDone := make(chan struct{})
+		go func() {
+			defer close(watchDone)
+			if communicator.SyncManaged(client.BaseURL) {
+				// Bound to the current binding: a live switch restarts it.
+				account, session := pool.Binding()
+				stopWatch, err := communicator.WatchAuth(communicator.WithSyncConfig(watchCtx, cfg), client.BaseURL, "grok", "", account, session, rt.Socket, func(status communicator.AuthStatus) {
+					if status.Fatal {
+						select {
+						case authFailure <- errGrokAuthEnded:
+						default:
+						}
+						stopSession(errGrokAuthEnded)
+					}
+				}, func(c context.Context) func() {
+					refreshCtx, cancel := context.WithCancel(c)
+					done := make(chan struct{})
+					go func() { defer close(done); runReadiness(refreshCtx) }()
+					return func() { cancel(); <-done }
+				})
+				if err == nil {
+					defer stopWatch()
+					<-watchCtx.Done()
+					return
+				}
+			}
+			runReadiness(watchCtx)
+		}()
+		return func() { cancelWatch(); <-watchDone }
+	}
+	watch.Start()
 	go func() {
 		defer close(refreshDone)
-		if communicator.SyncManaged(client.BaseURL) {
-			account, session := pool.Binding()
-			stopWatch, err := communicator.WatchAuth(communicator.WithSyncConfig(sessionCtx, cfg), client.BaseURL, "grok", "", account, session, rt.Socket, func(status communicator.AuthStatus) {
-				if status.Fatal {
-					select {
-					case authFailure <- errGrokAuthEnded:
-					default:
-					}
-					stopSession(errGrokAuthEnded)
-				}
-			}, func(c context.Context) func() {
-				refreshCtx, cancel := context.WithCancel(c)
-				done := make(chan struct{})
-				go func() { defer close(done); runReadiness(refreshCtx) }()
-				return func() { cancel(); <-done }
-			})
-			if err == nil {
-				defer stopWatch()
-				<-sessionCtx.Done()
-				return
-			}
-		}
-		runReadiness(sessionCtx)
+		<-sessionCtx.Done()
+		watch.Stop()
 	}()
 	if !headless && !nativeAnyFlag(args, "--no-leader", "--leader-socket") {
 		socket := filepath.Join(rt.Dir, "grok.sock")
@@ -1020,6 +1045,14 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 			}
 		}
 		args = append([]string{"--leader", "--leader-socket", socket}, args...)
+		if switcher != nil && socket == leaderSocket {
+			pool.OnAdopt(func(accountpool.Adoption) {
+				switcher.MarkRepair()
+				pool.Poke()
+			})
+			stopSwitch := accountpool.StartSupervisor[string](sessionCtx, pool, switcher, nil)
+			defer stopSwitch()
+		}
 	} else if headless && !nativeAnyFlag(args, "--no-leader", "--leader-socket", "--leader") {
 		args = append([]string{"--no-leader"}, args...)
 	}

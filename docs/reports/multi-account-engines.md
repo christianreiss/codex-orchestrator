@@ -170,7 +170,13 @@ Turning an engine on is the setting, not code: `POST /admin/accounts/live-switch
   `presented_account_id` on the commit. Still lacks: adapter, producer, live test.
 - **Grok** — live adapter in the leader (projection swap, no restart); target rule: equal-or-higher
   plan (decision 5). Producer: credit exhaustion. Scoring: billing window as the long window
-  (decision 6). Still lacks: adapter, rule, producer, scoring, live test.
+  (decision 6). Implemented 2026-11-28 (branch `task/ma-grok-…`): adapter
+  (`internal/grok/account_switch_adapter.go`, per-launch scope, all-idle leader roster gate, native
+  flock then broker lock, digest CAS, `create_time` = now, broker 503 while the disk lags the
+  binding), `grokPlanRule`, the credit-exhaustion producer (`agentbus/watchdog_grok.go`), billing
+  scoring at all four sites, identity refusal (`account_identity_missing`), and agent-session moves by
+  lease (migration 0160). Still lacks: the live test with two subscriptions (step 0 of
+  multi-account-grok.md, including the exhaustion wording), `VERSION` bump.
 - **Kimi** — restart via `-S <session>` resume; `live` only between accounts sharing a device id
   (decision 7; target rule), never a pre-seeded fleet device id. Producer: 429
   `exceeded_current_quota_error`. Scoring: weekly window long, 5h short, monthly observation only.
@@ -180,10 +186,20 @@ Turning an engine on is the setting, not code: `POST /admin/accounts/live-switch
 
 ### Known gaps and risks
 
-- No non-Claude launch sets `Context.SwitchModes` yet, so turning a setting on changes nothing until
-  the adapter lands (by design).
+- Codex and Kimi launches do not set `Context.SwitchModes` yet, so turning their setting on changes
+  nothing until their adapter lands (by design). Grok interactive launches advertise `live` from
+  2026-11-28.
 - Kimi `/me`: shape assumed (`user_id` at the top level, `data`/`user` wrappers tolerated); unverified
   against the live API.
-- A Grok login without `user_id` in a pool of one is still filed under the sole account.
+- Grok logins without `user_id` (decided 2026-11-28): refused with 409 `account_identity_missing`
+  in a pool with an attributed account and for an enrolment next to an existing account; an operator
+  naming the account and a pool of unattributed legacy accounts keep the old rules.
+- Grok scopes are per launch for interactive private-leader runs, so concurrent `cgx` launches are no
+  longer pinned to one account, also with live switching off. Headless and `--no-leader` runs keep
+  the home scope and the next-launch switch.
+- Grok's credit-exhaustion phrase set (`ran out of credits`, `out of credits`, `spending-limit`,
+  `spending limit`, `usage limit`) comes from upstream fixtures; the SuperGrok wording is unverified.
+- The `account_switch` communicator push is still relayed for Claude only; Grok launches see a
+  directive at the next 60 s poll (or an `/auth` answer).
 - A Codex host whose native login is another identity now gets its assigned account served on
   bootstrap instead of enrolling it.

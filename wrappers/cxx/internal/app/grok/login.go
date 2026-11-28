@@ -67,6 +67,14 @@ func safeAuthError(err error) string {
 	}
 	return "Grok login was not accepted"
 }
+
+// unnamedLogin reports the server's refusal of a login without a Grok
+// `user_id` (409 account_identity_missing).
+func unnamedLogin(err error) bool {
+	var httpErr *orchestrator.HTTPError
+	return errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusConflict && httpErr.Code == "account_identity_missing"
+}
+
 func uploadLogin(ctx context.Context, client *orchestrator.Client, candidate json.RawMessage) error {
 	body := map[string]any{"engine": "grok", "command": "store", "auth": candidate}
 	var result orchestrator.AuthRetrieveResponse
@@ -233,7 +241,9 @@ func runLogin(ctx context.Context, cfg *config.Config, client *orchestrator.Clie
 		return nil
 	}
 	if err := uploadLogin(ctx, client, pending.Auth); err != nil {
-		if cfg.Host.Secure {
+		// A login that names no Grok user never gains one: retrying the same
+		// file cannot succeed, so it is not kept for `cgx login retry`.
+		if cfg.Host.Secure && !unnamedLogin(err) {
 			path, pathErr := pendingLoginPath()
 			if pathErr != nil {
 				return pathErr

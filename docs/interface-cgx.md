@@ -247,7 +247,7 @@ credential values.
 | `doctor` / `--doctor` | The status card plus a doctor report: paths, native CLI vs fleet target, `config.toml` parse and owned keys, managed `AGENTS.md`, native skill drift, auth, `/auth` latency, disk, cron and session environment. Never reads or changes credentials; exit 1 on any failed check. |
 | `login [retry]` | Native subscription device login in a throwaway home, uploaded to the central owner; `retry` re-sends a protected pending login within 24 hours. |
 | `logout` | Erase pending login material. |
-| `accounts [list\|add\|use]` | Grok account pool (2026-11-28): `list [--json]`, `add` (isolated device login enrolled with `enroll: true`), `use <id\|auto>` (next launch). See [Account pool commands](interface-cdx.md#account-pool-commands-cdx-cgx-ckx-2026-11-28). |
+| `accounts [list\|add\|use]` | Grok account pool (2026-11-28): `list [--json]`, `add` (isolated device login enrolled with `enroll: true`), `use <id\|auto>` (every running interactive launch switches live when the operator turned live switching on, see [Several Grok subscriptions](#several-grok-subscriptions-and-live-switching-2026-11-28); otherwise the next launch). See [Account pool commands](interface-cdx.md#account-pool-commands-cdx-cgx-ckx-2026-11-28). |
 | `update` / `--update` / `-U` | Wrapper self-update (downgrade- and loop-guarded), then the server's target Grok CLI, shell alias, observed-version report and content sync. The CLI is reinstalled only when its version differs from the target. |
 | `cron [install\|remove\|run]` / `--cron …` | Manage or run the host-wide `cxx cron` schedule. The coordinator's per-engine Grok tick runs the same maintenance as `update` without forcing a CLI reinstall, reports versions even when content sync fails, and prints one `cron: …` result line. |
 | `uninstall` / `--uninstall` | Refuse a multi-user host without root or passwordless sudo; best-effort server delete; then remove fleet skills, owned config keys, the managed `AGENTS.md` (only if unchanged), pending login, signed config and the private Grok installs. An already absent private install counts as removed. An active private executable, held installer lock, redirected store path or filesystem error is reported. Shared cxx aliases and cron are removed only on a confirmed server result. Native history and unwrapped credentials stay. |
@@ -774,15 +774,78 @@ shown in whole days. Under a day the row keeps hours and minutes. A missing
 percent falls back to the text note (`weekly; resets in 20
 days`) instead of printing 0%. A missing,
 unparseable, or already passed reset keeps `Subscription quota usage is
-unavailable.` This does not enable quota hard-fail, account balancing by Grok
-quota, automatic purchasing, or an extra provider call from the wrapper. From cxx 0.9.209, an answer carrying `quota_pool` (more than one account)
+unavailable.` This does not enable quota hard-fail, automatic purchasing, or
+an extra provider call from the wrapper; from 2026-11-28 the server balances
+the pool by this reading (see below). From cxx 0.9.209, an answer carrying `quota_pool` (more than one account)
 also lists every account under the bar. The list uses the clx/cdx rows and
 dim pool note (see `docs/interface-clx.md` → *Pools on the card, `status`,
 `doctor` and the statusline*). The bound account is the leased one, even when
-the `/auth` answer predates the lease. Grok and Kimi keep any emulated-budget
-"pause" suggestion, because their run stays on its account. The
+the `/auth` answer predates the lease. A Grok launch that cannot switch live
+(headless, `--no-leader`, live switching off) keeps any emulated-budget
+"pause" suggestion, because its run stays on its account. The
 provider-owned billing endpoint may change; source
 contract: [official CLI billing handler](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/extensions/billing.rs).
+
+## Several Grok subscriptions and live switching (2026-11-28)
+
+Multi-account phase 2. The server balances Grok accounts by their billing
+reading and can move a running interactive launch to another subscription.
+Live switching stays off until the operator turns on
+`account_live_switch_grok` (`POST /admin/accounts/live-switch/grok`).
+
+- **Scope per launch.** An interactive launch under the wrapper's private
+  leader leases with its own scope (`sha256("grok-rt:" + runtime dir)`),
+  because its private home is its credential directory. Concurrent launches
+  are therefore balanced and switched independently, also with the setting
+  off; before 2026-11-28 every launch of a home shared one scope and one
+  account. Headless, `--no-leader` and `--leader-socket` runs keep the home
+  scope and switch at the next launch only. They advertise no switch mode.
+- **Scoring.** `current_window.used_percent` scores as the pool's long
+  window: a passed reset or a missing reading is unknown, never 0 %. Only a
+  weekly period counts as the weekly window; a monthly one scores without
+  that label. Accounts on one unified budget (`shared`) read the same share,
+  so the policy finds no headroom by moving between them.
+- **Target rule.** A switch goes only to an equal or higher plan (Free <
+  Premium < SuperGrok < SuperGrok Heavy). An unknown plan, or one not read
+  successfully within 24 hours, allows the move.
+- **Write.** The launch advertises `switch_modes: ["live"]`. At an all-idle
+  leader roster (every resident session and subagent `idle` for 4 s, read
+  over the leader's ACP socket), the wrapper takes native's
+  `auth.json.lock` without blocking (at most 2 s), then the broker lock,
+  checks that the roster is still idle and that the access token on disk is
+  the one it confirmed, commits, and writes the target's access-only
+  projection (`create_time` = now, mode 0600). The leader hot-swaps the whole
+  credential, profile included, within its 1 s debounce. The server stays
+  the single refresher; no refresh token reaches the host. The broker
+  answers 503 while the binding names another account than the projection
+  on disk, so native never pairs one account's profile with another's
+  bearer. The readiness watch is stopped across the commit and restarted on
+  the new binding.
+- **Repair.** A committed switch whose write did not land is retried at every
+  gate and, after about five minutes, reported as `credential_write:
+  unfinished`. Repair state is per launch; the shared repair flag of the home
+  is not used.
+- **Quota producer.** A root-session `StopFailure` with `error: rate_limit`
+  whose text names used-up credits (`ran out of credits`, `out of credits`,
+  `spending-limit`, `spending limit`, `usage limit`) sends `quota_limit:
+  true`. Plain 429 throttling and 503/529 capacity (`at capacity`,
+  `overloaded`) stay `capacity`. With live switching on, the server marks the
+  account exhausted until its billing reset and moves the scope; a reading of
+  a new billing period ends the marker. The subscription wording is not yet
+  captured from a real exhausted SuperGrok account.
+- **Notice.** The server sends ACCOUNT/1 to the agent sessions of the
+  switched launch (`agent_sessions.provider_session_id`, migration 0160).
+- **Identity.** A login without a Grok `user_id` is refused with 409
+  `account_identity_missing` whenever the pool has an attributed account or
+  the login is an enrolment next to an existing account. It is never filed
+  under the sole account. `cgx login` does not keep such a login for
+  `cgx login retry`. An operator naming the account explicitly, and a pool
+  of unattributed legacy accounts, keep the earlier rules.
+- **Not verified with real subscriptions.** The hot-swap on 1.0.92, history
+  replay across accounts, account-bound caches in the private home and the
+  exhaustion wording need the post-deploy check in
+  `docs/reports/multi-account-grok.md` (step 0) before the setting is turned
+  on.
 
 ## Startup and checks
 
@@ -951,7 +1014,9 @@ This isolation is required because the native auth reloader reads
 `GROK_HOME/auth.json` directly, even when `GROK_AUTH_PATH` points elsewhere.
 Sharing the operator's original home could silently switch managed accounts.
 
-The original home remains the logical account-guard scope. Sessions share the
+The original home remains the logical account-guard scope of headless and
+`--no-leader` runs; an interactive private-leader launch is its own scope
+(see [Several Grok subscriptions](#several-grok-subscriptions-and-live-switching-2026-11-28)). Sessions share the
 original **sessions root** so UUID/title resume, `--continue`, transcripts, and
 prompt history remain available. The rest of the original home reaches the
 private one through an explicit allowlist (`runtime.go`), decided per class
