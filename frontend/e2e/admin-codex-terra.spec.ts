@@ -6,7 +6,6 @@ for (const width of [320, 1440]) test(`Codex Terra uses its native default and p
   const catalog = [
     { model: 'gpt-6-astra', persistent_efforts: efforts, default_effort: 'medium' },
     { model: 'gpt-6.1-terra', persistent_efforts: efforts, default_effort: 'low' },
-    { model: 'gpt-5.6-terra', persistent_efforts: efforts, default_effort: 'medium' },
   ];
   let selected = { model: 'gpt-6-astra', reasoning_effort: 'medium' };
   const writes: unknown[] = [];
@@ -38,7 +37,8 @@ for (const width of [320, 1440]) test(`Codex Terra uses its native default and p
   await expect.poll(() => selected.reasoning_effort).toBe('ultra');
   await page.reload(); await expect(terra).toBeChecked();
   await expect(region.locator('input[name="codex-quick-effort"][value="ultra"]')).toBeChecked();
-  await expect(region.getByRole('radio', { name: 'GPT-5.6 Terra', exact: true })).toBeEnabled();
+  // GPT-5.6 Terra is deprecated: it heals to 6.1 Terra and the server catalog no longer offers it.
+  await expect(region.getByRole('radio', { name: 'GPT-5.6 Terra', exact: true })).toHaveCount(0);
   expect(writes).toEqual([{ model: 'gpt-6.1-terra', reasoning_effort: 'low' }, { model: 'gpt-6.1-terra', reasoning_effort: 'ultra' }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

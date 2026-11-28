@@ -401,9 +401,9 @@ export function fixture(pathname: string): Record<string, unknown> {
     case "/admin/model-defaults/codex":
       return {
         engine: "codex",
-        model: "gpt-5.6-sol",
+        model: "gpt-6.2-sol",
         reasoning_effort: "high",
-        catalog: [{ model: "gpt-5.6-sol", persistent_efforts: ["medium", "high"], default_effort: "high" }],
+        catalog: [{ model: "gpt-6.2-sol", persistent_efforts: ["medium", "high"], default_effort: "high" }],
       };
     case "/admin/model-defaults/claude":
       return {
