@@ -1906,6 +1906,10 @@ Fleet credentials can likewise be saved from a key file or a pipe with
 `cxx secret store SLUG --file PATH` or `--stdin` (cxx 0.9.210, all four engine
 aliases): the wrapper calls MCP `secret_store` and prints only slug, status and byte
 count; see [the secret store contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
+The reverse direction is `cxx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.219, all
+four engine aliases): the wrapper reads each slug through MCP `secret_get` and
+replaces itself with `COMMAND`, which finds the values in its environment and
+nowhere else; see [the secret exec contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
 Communicator diagnostics distinguish transport leases from authenticated observed
 managed sessions; see [communicator status](communicator.md).
 
