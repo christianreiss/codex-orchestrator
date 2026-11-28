@@ -1446,7 +1446,7 @@ this host's signed config and calls `POST /host/agent-messaging/list` with the
 host key, printing a read-only host-scope inventory (`scope: "host"`) with
 presence, resumable session ids and live/accepted work counts. `--scope host`
 forces that path inside a lifecycle too. Only `--engine` and `--online` apply;
-`--scope fleet|directory|checkout|project`, `--host`, `--limit` and `--offset`
+`--scope fleet|directory|checkout|project`, `--host`, `--fqdn`, `--limit` and `--offset`
 are refused outside a lifecycle rather than silently dropped. Nothing is sent or
 claimed. When no signed config with messaging enabled is found the error names
 every searched path (under `sudo`, HOME/XDG_CONFIG_HOME select the install).
@@ -1462,6 +1462,13 @@ change between pages. `online: true` returns only live peers. Messaging
 `client_message_id` values must be UUIDs. Permanent request rejections no longer
 recommend retrying the unchanged payload; uncertain transport/server failures
 and HTTP 408/429 retain the original-UUID retry hint.
+
+`agent_list` also accepts `fqdn`: one host name or a list of up to 50, matched
+case-insensitively with trailing dots ignored, returning only agents on those
+hosts (`cxx agent list --fqdn a.example,b.example`, repeatable). The filter
+applies before paging and, like `--host`, narrows the population `coverage`
+describes; an unknown fqdn returns `total: 0`. Outside a managed lifecycle
+`--fqdn` is refused like `--host`.
 
 Managed Grok starts with a private leader (`CXX_GROK_SOCKET`) select automatic
 reception even if an old project MCP entry runs `cxx agent mcp` without `--auto`.

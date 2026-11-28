@@ -99,6 +99,8 @@ func runList(args []string, stdout, stderr io.Writer) error {
 	limit := flags.Int("limit", 50, "page size (1–50)")
 	offset := flags.Int("offset", 0, "page offset")
 	host := flags.Int64("host", 0, "host id")
+	var fqdns fqdnFlag
+	flags.Var(&fqdns, "fqdn", "only agents on this host fqdn (repeatable or comma-separated, up to 50)")
 	online := flags.Bool("online", false, "exclude offline addresses")
 	_ = flags.Bool("json", true, "JSON output (always enabled)")
 	if err := clihelp.Parse(flags, args, stdout); err != nil {
@@ -121,11 +123,35 @@ func runList(args []string, stdout, stderr io.Writer) error {
 	if *host > 0 {
 		body["host_id"] = *host
 	}
+	if len(fqdns) > 0 {
+		body["fqdn"] = []string(fqdns)
+	}
 	var out map[string]any
 	if err := client.post(context.Background(), "list", body, &out); err != nil {
 		return err
 	}
 	return writeJSON(stdout, out)
+}
+
+// fqdnFlag collects --fqdn values; each may also be a comma-separated list.
+// Normalization (case, trailing dot) and the 50-name bound are the server's.
+type fqdnFlag []string
+
+func (f *fqdnFlag) String() string { return strings.Join(*f, ",") }
+
+func (f *fqdnFlag) Set(value string) error {
+	added := 0
+	for _, part := range strings.Split(value, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			*f = append(*f, part)
+			added++
+		}
+	}
+	// An empty value must never silently widen the listing to the whole fleet.
+	if added == 0 {
+		return errors.New("--fqdn needs a host name")
+	}
+	return nil
 }
 
 // runHostList is the read-only operator inventory: outside a managed
@@ -136,7 +162,7 @@ func runHostList(flags *flag.FlagSet, engine string, online bool, stdout io.Writ
 	var refused []string
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "host", "limit", "offset":
+		case "host", "fqdn", "limit", "offset":
 			refused = append(refused, "--"+f.Name)
 		case "scope":
 			if f.Value.String() != "host" {

@@ -174,6 +174,26 @@ describe.skipIf(!handle)('directory, checkout and project discovery on MySQL', {
     expect(JSON.stringify(stored!.workspace)).not.toMatch(/secret|origin_url|example.org/);
   });
 
+  it('filters by normalized host fqdn in SQL before paging, combined with scope and online', async () => {
+    const caller = await launch();
+    const local = await launch();
+    const remote = await launch(workspace(), testHosts[1]);
+    // Stored fqdns are only trimmed at registration; the filter normalizes both sides.
+    await db!.update(hosts).set({ fqdn: `${testHosts[1]!.fqdn.toUpperCase()}.` }).where(eq(hosts.id, testHosts[1]!.id));
+    try {
+      const remoteFqdn = testHosts[1]!.fqdn;
+      expect((await list(caller, { fqdns: [remoteFqdn] })).addresses.map((p) => p.address)).toEqual([remote.address.address]);
+      expect((await list(caller, { fqdns: [`${remoteFqdn.toUpperCase()}..`, testHosts[0]!.fqdn] })).total).toBe(2);
+      expect(await list(caller, { fqdns: ['missing.example'] })).toMatchObject({ total: 0, addresses: [] });
+      expect((await list(caller, { scope: 'project', includeOffline: false, fqdns: [testHosts[0]!.fqdn] })).addresses.map((p) => p.address))
+        .toEqual([local.address.address]);
+      expect((await list(caller, { scope: 'checkout', fqdns: [remoteFqdn] })).total).toBe(0);
+      await expect(list(caller, { fqdns: ['.'] })).rejects.toMatchObject({ name: 'ValidationError' });
+    } finally {
+      await db!.update(hosts).set({ fqdn: testHosts[1]!.fqdn }).where(eq(hosts.id, testHosts[1]!.id));
+    }
+  });
+
   it('checkout occupancy excludes self, other worktrees, hosts and offline sessions before paging', async () => {
     const caller = await launch(workspace('/repo/api'));
     const same = await launch();
