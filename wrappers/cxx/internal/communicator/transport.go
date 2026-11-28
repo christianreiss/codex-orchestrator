@@ -626,6 +626,16 @@ func writeUnavailableCause(w http.ResponseWriter, unknown bool, cause string) {
 }
 
 func writeUnavailableDetails(w http.ResponseWriter, unknown bool, cause, diagnostic string) {
+	writeUnavailableBody(w, unknown, cause, diagnostic, nil)
+}
+
+// writeUnavailableOutage also says, as typed fields, why and since when the
+// control connection is down. Only a definitive "not sent" carries them.
+func writeUnavailableOutage(w http.ResponseWriter, unknown bool, cause string, outage *connectionOutage) {
+	writeUnavailableBody(w, unknown, cause, "", outage)
+}
+
+func writeUnavailableBody(w http.ResponseWriter, unknown bool, cause, diagnostic string, outage *connectionOutage) {
 	w.Header().Set("Content-Type", "application/json")
 	code := "communicator_unavailable"
 	message := code
@@ -636,24 +646,36 @@ func writeUnavailableDetails(w http.ResponseWriter, unknown bool, cause, diagnos
 	} else if cause = oneLine(cause, 240); cause != "" {
 		message = code + ": " + cause
 	}
+	if unknown {
+		outage = nil
+	}
 	w.WriteHeader(status)
-	_, _ = w.Write(unavailableBody(code, message, diagnostic))
+	_, _ = w.Write(unavailableBodyOutage(code, message, diagnostic, outage))
 }
 
 func unavailableBody(code, message, cause string) []byte {
+	return unavailableBodyOutage(code, message, cause, nil)
+}
+
+func unavailableBodyOutage(code, message, cause string, outage *connectionOutage) []byte {
 	fields := map[string]string{"code": code, "message": message}
 	if cause != "" {
 		fields["cause"] = cause
 	}
-	raw, _ := json.Marshal(map[string]any{"error": fields})
+	body := map[string]any{"error": fields}
+	if outage != nil && *outage != (connectionOutage{}) {
+		body["connection"] = outage
+	}
+	raw, _ := json.Marshal(body)
 	return raw
 }
 
 func (s *server) writeUnavailable(w http.ResponseWriter, unknown bool) {
 	s.mu.Lock()
 	cause := s.lastError
+	outage := s.outageLocked()
 	s.mu.Unlock()
-	writeUnavailableCause(w, unknown, cause)
+	writeUnavailableOutage(w, unknown, cause, outage)
 }
 
 // writeControlUnavailable answers a request that never reached the control channel.

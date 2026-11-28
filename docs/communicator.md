@@ -584,8 +584,26 @@ sessions and finite work to finish so the replaced-executable quiet gate below
 can retire it. If an older owner remains, coordinate its restart only after
 verifying there are no native sessions or in-flight work across the whole owner.
 A version mismatch alone does not establish that stopping it is safe. This is a warning; it does not make
-`doctor` fail. The host's Operations tab shows
+`doctor` fail. From cxx 0.9.219, `stale_owner` of an on-demand owner that reports
+`executable_replaced` also says how long it has been stale: `since` (RFC 3339),
+`since_source`, `stale_seconds` and `stale_for` (for example `1d 7h`). `since_source`
+is `owner` when the owner reports `executable_replaced_at` itself, and
+`installed_binary_mtime` otherwise: an owner that predates that field is exactly the
+one that cannot be asked for it, so status uses the modification time of the `cxx`
+running it (the newest install) as a lower bound, and the text says "at least". Without
+a readable or plausible time the four fields are omitted; nothing is estimated for a
+resident owner or one whose executable was not replaced. `retire_blocked_by.native_sessions`
+repeats the engines the owner named. After one hour the entry carries `long_stale: true`
+and `warning`, one sentence naming the owner PID, both versions, the duration, what
+keeps the owner from retiring and the safe remedy (end those native sessions; the owner
+then retires by itself within about a minute). `status` and `doctor` print the same
+sentence on stderr as `communicator: warning: …`; stdout stays one JSON line per server
+and the exit status is unchanged, because the owner keeps working. The host's Operations tab shows
 live server connections and their users, versions and sync timestamps.
+
+From cxx 0.9.219 an owner's status also carries `started_at` (process start). While
+the control connection is down it carries `disconnected_since`, `last_attempt_at` and
+`failed_attempts` beside `last_error`; they disappear with the next connection.
 
 The Unix socket lives in a mode-0700 directory below `XDG_RUNTIME_DIR`. When a
 launcher drops that variable (Codex MCP servers, cron), the user's logind
@@ -632,7 +650,11 @@ sync worker or scope pass is in flight and no native agent runs for the OS user
 (the updater's quiet gate, probed at most every 30 s), the owner closes admission,
 drains in-flight work for up to the terminate bound and exits. Lease holders redial
 and start the installed binary; a request refused while draining is a definitive
-"not sent". Residents are replaced by the root handoff instead.
+"not sent". Residents are replaced by the root handoff instead. From cxx 0.9.219 a
+replaced owner that has to wait also reports `executable_replaced_at` (when it first
+saw the replacement, to the five-second supervise tick) and, after a failed quiet
+probe, `retire_blocked_by: {"native_sessions": [engines], "checked_at"}` with the
+engines `agentquiet.Busy` listed.
 
 The quiet gate is per OS user, not per owner: `agentquiet.Busy` probes the
 `.cxx-housekeeping.lock` of all four engines, plus `.cgx-sessions.lock` for Grok. On a workstation where some managed
@@ -641,8 +663,18 @@ retires; it keeps serving its clients and starts its workers from the installed 
 that is from the newer binary (observed 2026-10-28 on biest.eulie.de: a 0.9.127 owner,
 three days old, `executable_replaced: true` with five leased sessions, while a running
 `clx` session held the Claude lock). This is deliberate and unchanged: retiring under live sessions would force
-them onto a newer binary mid-session. Remedy: let those sessions end, or use the
-targeted terminate from the console after verifying no in-flight work. Grok sessions
+them onto a newer binary mid-session. Orchestrator feedback a9762f0e (2026-11-27, a
+0.9.209 owner outliving the 0.9.213 and 0.9.215 installs under a permanent `clx` and
+`cdx`) asked for a handoff while sessions run. It was declined: an owner exit drops
+every state stream, lease and receiver attachment of sessions that an older `cxx`
+started and hands them to a newer owner. That recovery is covered by tests against a
+simulated API only, and the report of a live session that stopped taking calls after
+such a disruption (feedback 86c4ccc0) is still unexplained. The gate therefore stays,
+and the wait is made visible instead: `stale_owner` says how long, and after an hour
+`status` and `doctor` warn (see above). Remedy: let those sessions end; the owner then
+retires by itself within about a minute. The targeted terminate from the console stops
+the owner at once and is safe only after verifying that there are no native sessions or
+in-flight work across the whole owner. Grok sessions
 hold the housekeeping lock only while cgx sets up the private runtime
 (`grok.NewRuntime` releases it); their lifetime lease is `~/.grok/.cgx-sessions.lock`
 (shared, duplicated into the native child). Before this was fixed the gate did not
@@ -905,6 +937,15 @@ WebSocket library and records the server's own verdict in `last_error` (for exam
 IP)`), and local `503 communicator_unavailable` replies carry that text in `message`, so a
 wrapper prints the same actionable diagnosis it would over direct HTTPS (an IP binding
 to release, a revoked key, the capability switched off) instead of "API offline".
+From cxx 0.9.219 a `503 communicator_unavailable` for a request that never reached the
+control channel also carries a top-level `connection` object beside `error`:
+`cause` (`handshake_rejected`, `handshake_timeout`, `connection_lost`, `owner_stopping`,
+`communicator_disabled`, or one of the connection causes above such as
+`dns_lookup_failed`, `connection_refused`, `timeout`; omitted when the failure is not
+recognized), `handshake_http_status` (only for `handshake_rejected`),
+`disconnected_since`, `last_attempt_at` and `failed_attempts`. It holds no text: the
+`message` can contain the first bytes of a proxy's error page, `connection` cannot. An
+unknown outcome (409) never carries it.
 
 A refusal that is a verdict on the host's own credentials keeps its status: `401`
 (`missing_api_key`, `invalid_api_key`, `ip_mismatch`, `reverse_dns_failed`, `host_expired`) and
@@ -950,6 +991,24 @@ the original idempotency or claim identifiers. Incomplete or miscorrelated repli
 also return a correlated unknown-outcome error. From cxx 0.9.91 the data also carries
 `retryable`. A local `503 communicator_unavailable` sets it to true for a request
 that never reached the control channel and says the request was not sent.
+From cxx 0.9.219 that answer also says why and since when, so a caller can tell a
+deploy's 502 from a lasting outage and decide between waiting and isolating
+(feedback 34e0c74b: three `git_join` calls answered only "reconnecting" for minutes
+while the handshake was refused with HTTP 502). The established sentence is followed
+by, for example, "Cause: the orchestrator currently answers the communicator handshake
+with HTTP 502 (its API is restarting or not reachable behind its proxy, as during a
+deploy); disconnected since 2026-11-28T16:06:02Z, last attempt 2026-11-28T16:09:58Z,
+14 failed attempts. The communicator keeps retrying on its own; `cxx communicator
+status` shows the current state." and the data gains `cause`,
+`handshake_http_status`, `disconnected_since`, `last_attempt_at` and
+`failed_attempts`. `code`, `http_status`, `outcome_unknown` and `retryable` are
+unchanged. The adapter forwards only the owner's `connection` values after validating
+each (an allowlisted cause, a status from 100 to 599, RFC 3339 timestamps, a bounded
+counter) and writes the sentence from fixed wording; the owner's `message` is never
+shown to the model. An owner older than 0.9.219 sends no `connection` object: the
+adapter then recognizes the owner's fixed phrases at the start of `message`
+(including the three status digits of a refused handshake), so the cause is named
+there too, without timing. An outage it cannot classify keeps the plain sentence.
 A gateway failure (HTTP 502, 503 or 504) also sets it for the existing MCP
 content-read allowlist, including `skill_list`, `skill_retrieve` and `skill://`
 resource reads. For a mixed batch, this hint applies to the individual read.
