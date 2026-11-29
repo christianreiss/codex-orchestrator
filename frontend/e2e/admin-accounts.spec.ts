@@ -70,8 +70,13 @@ test("manages a Claude-only pool and shows each quota separately", async ({ page
   await expect(rowOf(page, /Claude Beta/)).toBeVisible();
   await expect(rowOf(page, /Claude Gamma/)).toBeVisible();
   await expect(page.getByText("80%", { exact: true })).toHaveCount(2);
-  await choose(page, rowOf(page, /Claude Alpha/), "Claude Alpha", "Pause");
+  // Pausing moves running sessions: it asks first and names the consequence.
+  await choose(page, rowOf(page, /Claude Alpha/), "Claude Alpha", "Pause…");
+  const pause = page.getByRole("dialog");
+  await expect(pause).toContainText("New sessions stop using this account.");
+  await pause.getByRole("button", { name: "Pause account", exact: true }).click();
   await expect(rowOf(page, /Claude Alpha/)).toContainText("Paused");
+  await expect(page.getByText("Claude Alpha paused. New sessions skip it; running sessions move to another account whose login is proven.")).toBeVisible();
   await choose(page, rowOf(page, /Claude Alpha/), "Claude Alpha", "Resume");
   await choose(page, rowOf(page, /Claude Alpha/), "Claude Alpha", "Rename");
   await page.getByRole("dialog").getByRole("textbox", { name: "Account name" }).fill("Claude Primary");

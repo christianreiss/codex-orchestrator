@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 const mod: string = "./account-policy.ts";
-const { ceilingsFrom, policyFacts, policyIssues, policySummary, scopePauseStatus, switchTargets, usesCeilings, SPREAD_POINTS, STRATEGY_OPTIONS } = (await import(mod)) as typeof import("./account-policy");
+const { boundReasonText, ceilingsFrom, policyFacts, policyIssues, policySummary, scopePauseStatus, switchReasonText, switchTargets, usesCeilings, withdrawalText, SPREAD_POINTS, STRATEGY_OPTIONS } = (await import(mod)) as typeof import("./account-policy");
 
 const base = { mode: "auto", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15 } as const;
 
@@ -127,5 +127,33 @@ describe("policyFacts", () => {
     assert.deepEqual(policyFacts({ mode: "auto", strategy: "reset_aware", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, pause: "off" }), ["Automatic", "Expiring first", "Soft 95 % · hard 100 %", "Dwell 15 min", "Pausing off"]);
     assert.deepEqual(policyFacts({ mode: "auto", strategy: "balanced", soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 5, spread: "eng", spread_points: 10 }), ["Automatic", "Balanced", "Band tight (10 points)", "Dwell 5 min"]);
     assert.deepEqual(policyFacts({ mode: "manual", strategy: "exhaust", soft_ceiling: 90, hard_ceiling: 99, min_dwell_minutes: 15, pause: "on" }), ["Manual", "Pausing on"]);
+  });
+});
+
+describe("scope switch reasons and withdrawals", () => {
+  it("labels every reason, unusable included", () => {
+    assert.equal(switchReasonText("unusable"), "the policy, because its account cannot carry on");
+    assert.equal(switchReasonText("policy"), "the distribution policy");
+    assert.equal(switchReasonText("drain"), "a drain");
+    assert.equal(switchReasonText("admin"), "an admin");
+    assert.equal(switchReasonText("host"), "the host");
+    assert.equal(switchReasonText("agent"), "an agent");
+    assert.equal(switchReasonText("brand_new"), "brand new");
+  });
+  it("explains a rollback and a move off a dead account", () => {
+    assert.match(boundReasonText("rollback") ?? "", /^Moved back/);
+    assert.match(boundReasonText("unusable") ?? "", /could not carry on/);
+    assert.equal(boundReasonText(null), null);
+  });
+  it("names an unproven target's gap", () => {
+    const names = (id: number) => (id === 2 ? "DLS" : `#${id}`);
+    assert.deepEqual(withdrawalText({ withdrawn: "target_unproven", to_account_id: 2, proof_gap: "check_stale" }, names, (gap) => `gap ${gap}`), {
+      text: "Switch to DLS withdrawn: its login is not proven right now (gap check_stale).", notable: true,
+    });
+    assert.equal(withdrawalText({ withdrawn: "readings", to_account_id: null, proof_gap: null }, names, String).notable, false);
+  });
+  it("marks a target whose login is checked first", () => {
+    const options = switchTargets([{ id: 1, engine: "claude", label: "A", state: "enabled", verification_state: "verified" }, { id: 2, engine: "claude", label: "B", state: "enabled", verification_state: "verified", proven: false }], "claude", 1);
+    assert.deepEqual(options, [{ value: "2", label: "B, login checked first" }]);
   });
 });

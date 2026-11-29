@@ -16,7 +16,8 @@
   import { Label } from "$lib/components/ui/label";
   import { SimpleSelect } from "$lib/components/ui/select";
   import { Section, DataTable, Timestamp } from "$lib/components/page";
-  import { scopePauseStatus, switchTargets } from "./account-policy";
+  import { boundReasonText, scopePauseStatus, switchReasonText, switchTargets, withdrawalText } from "./account-policy";
+  import { displayName, proofGapText, unprovenMoveMessage } from "./account-state";
 
   type Props = { engine: Engine; accounts: readonly ProviderAccount[]; canManage: boolean };
   let { engine, accounts, canManage }: Props = $props();
@@ -28,16 +29,22 @@
   let target = $state<AccountScope | null>(null);
   let choice = $state("");
   const options = $derived(target ? switchTargets(accounts, engine, target.account_id) : []);
-  $effect(() => { if (target) choice = ""; });
+  let switchError = $state<string | null>(null);
+  $effect(() => { if (target) { choice = ""; switchError = null; } });
+  const nameOf = (id: number) => {
+    const account = accounts.find((a) => a.id === id);
+    return account ? displayName(account) : `#${id}`;
+  };
 
   const rowKey = (scope: AccountScope) => `${scope.host_id}:${scope.scope_id}`;
   const change = createMutation({
     mutationFn: (input: { scope: AccountScope; account_id: number }) => accountsApi.switchScope({ engine, host_id: input.scope.host_id, scope_id: input.scope.scope_id, account_id: input.account_id }),
+    onMutate: () => { switchError = null; },
     onSuccess: () => { target = null; toast.success("Switch requested. It applies at the next gap between turns, or when the sessions are paused for it."); },
-    onError: (error) => toast.error(error.message),
+    // Beside the form (INT-5); a target whose login could not be proven gets its own message.
+    onError: (error, input) => { switchError = unprovenMoveMessage(error, nameOf(input.account_id)) ?? error.message; toast.error(switchError); },
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.scopes(engine) }); void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
   });
-  const reasons = { policy: "policy", admin: "an admin", host: "the host", agent: "an agent", drain: "a drain" } as const;
 </script>
 
 <Section title={`Active ${label} scopes`} description="Which account each host and user runs on now. A switch moves all sessions of that user on that host, because they share one credential file.">
@@ -64,16 +71,35 @@
         <Table.Cell class="min-w-40"><a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${scope.host_id}`}>{scope.host_fqdn}</a></Table.Cell>
         <Table.Cell class="whitespace-nowrap">
           <span class="font-medium">{scope.account_label}</span>{#if scope.bound_at}<span class="text-caption text-muted-foreground">{" · since "}<Timestamp value={scope.bound_at} /></span>{/if}
+          {@const bound = boundReasonText(scope.bound_reason)}
+          {#if bound && (scope.bound_reason === "rollback" || scope.bound_reason === "unusable")}
+            <div class="whitespace-normal text-caption text-muted-foreground" data-testid="scope-bound-reason">{bound}{#if scope.previous_account_id}{" "}Before: {nameOf(scope.previous_account_id)}.{/if}</div>
+          {/if}
         </Table.Cell>
         <Table.Cell class="whitespace-nowrap text-body-sm tabular-nums sm:text-right"><span class="text-muted-foreground sm:hidden">Sessions:{" "}</span>{scope.sessions}</Table.Cell>
         <Table.Cell class="text-body-sm">
           {@const pausing = scopePauseStatus({ pending: scope.account_switch !== null, sessions: scope.sessions, pause: scope.pause })}
-          {#if scope.account_switch}
-            <Badge variant="warning">To {scope.account_switch.account_label}</Badge>
-            <div class="text-caption text-muted-foreground">
-              Requested by {reasons[scope.account_switch.reason] ?? scope.account_switch.reason}{#if scope.account_switch.requested_at}{" "}<Timestamp value={scope.account_switch.requested_at} />{/if}{#if !scope.pause?.round}, waiting for a gap between turns{/if}
+          {@const withdrawal = !scope.account_switch && scope.last_withdrawal ? withdrawalText(scope.last_withdrawal, nameOf, proofGapText) : null}
+          {#if scope.attention?.kind === "no_proven_target"}
+            <!-- Stated in words; the danger tone only supports it (VIS-4). -->
+            <div class="mb-1 grid gap-0.5" data-testid="scope-attention" role="status">
+              <span><Badge variant="danger">Stuck: no proven account</Badge></span>
+              <span class="text-caption text-foreground">
+                {scope.account_label} cannot carry on{scope.attention.bound_proof_gap ? ` (${proofGapText(scope.attention.bound_proof_gap)})` : ""}, and no other account's login is proven, so the sessions stay where they are. Sign in again, or verify another account.
+                Raised <Timestamp value={scope.attention.at} />.
+              </span>
             </div>
-          {:else if !pausing}
+          {/if}
+          {#if scope.account_switch}
+            <Badge variant="warning">To {scope.account_switch.account_label}</Badge>{#if scope.account_switch.account_email && scope.account_switch.account_email !== scope.account_switch.account_label}<span class="text-caption text-muted-foreground">{" "}{scope.account_switch.account_email}</span>{/if}
+            <div class="text-caption text-muted-foreground">
+              Requested by {switchReasonText(scope.account_switch.reason)}{#if scope.account_switch.requested_at}{" "}<Timestamp value={scope.account_switch.requested_at} />{/if}{#if !scope.pause?.round}, waiting for a gap between turns{/if}
+            </div>
+          {:else if withdrawal}
+            <div class={withdrawal.notable ? "text-caption text-foreground" : "text-caption text-muted-foreground"} data-testid="scope-withdrawal">
+              {withdrawal.text}{" "}<Timestamp value={scope.last_withdrawal?.at ?? null} />
+            </div>
+          {:else if !pausing && !scope.attention}
             <span class="text-muted-foreground">None</span>
           {/if}
           {#if pausing}
@@ -103,7 +129,8 @@
       <div class="my-4 grid gap-1.5">
         <Label for="scope-switch-target">New account</Label>
         <SimpleSelect id="scope-switch-target" class="w-full" bind:value={choice} placeholder={options.length ? "Choose an account" : "No other verified account"} options={options} disabled={options.length === 0} />
-        <p class="text-body-sm text-muted-foreground">Only enabled, verified {label} accounts are offered.</p>
+        <p class="text-body-sm text-muted-foreground">Only enabled, verified {label} accounts are offered. One whose login is not proven right now is checked first; if that check fails, nothing moves.</p>
+        {#if switchError}<p class="text-body-sm text-destructive" role="alert" data-testid="scope-switch-error">{switchError}</p>{/if}
       </div>
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (target = null)}>Cancel</Button>

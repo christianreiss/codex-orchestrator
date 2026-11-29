@@ -177,3 +177,19 @@ test("no stopped sessions is one line, not an empty table", async ({ page }) => 
   await expect(section.getByTestId("quota-stops-empty")).toHaveText("None right now. A session appears here when a turn fails at a provider usage limit.");
   await expect(section.getByRole("table")).toHaveCount(0);
 });
+
+test("a drain onto a login that cannot be proven says so in the dialog and keeps it open", async ({ page }) => {
+  await fixtures(page);
+  await page.route("**/admin/accounts/2/drain", (route) =>
+    route.fulfill({ status: 409, json: { status: "error", code: "account_drain_target_unproven", message: "The account's login is not proven to work right now; no drain was started", proof_gap: "access_expired", live_check: "unverifiable" } }),
+  );
+  await page.goto("/admin/accounts?open=claude");
+  await rowOf(page, /^Claude Beta/).getByRole("button", { name: "Actions for Claude Beta" }).click();
+  await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Start drain" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "Claude Beta's login could not be proven just now (its access token expired and checking it would spend the refresh token a host may still use; its access token has expired or expires within 15 minutes). Nothing moved.",
+  );
+  await expect(dialog.getByRole("button", { name: "Start drain" })).toBeEnabled();
+});

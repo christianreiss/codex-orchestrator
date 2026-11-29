@@ -103,15 +103,69 @@ export function ceilingsFrom([low, high]: readonly [number, number]): { soft_cei
   return { soft_ceiling: soft, hard_ceiling: Math.max(b, soft) };
 }
 
-/** Accounts a scope may be moved to: same engine, enabled and verified, not the one it is on. */
+/**
+ * Accounts a scope may be moved to: same engine, enabled and verified, not the one it is on. One
+ * whose login is not proven right now (`proven: false`) is offered too, marked: the server checks
+ * its login first and refuses the switch when that fails.
+ */
 export function switchTargets(
-  accounts: ReadonlyArray<{ id: number; engine: string; label: string; email?: string | null; state: string; verification_state: string }>,
+  accounts: ReadonlyArray<{ id: number; engine: string; label: string; email?: string | null; state: string; verification_state: string; proven?: boolean }>,
   engine: string,
   currentId: number,
 ): Array<{ value: string; label: string }> {
   return accounts
     .filter((account) => account.engine === engine && account.state === "enabled" && account.verification_state === "verified" && account.id !== currentId)
-    .map((account) => ({ value: String(account.id), label: account.email && account.email !== account.label ? `${account.label} (${account.email})` : account.label }));
+    .map((account) => {
+      const name = account.email && account.email !== account.label ? `${account.label} (${account.email})` : account.label;
+      return { value: String(account.id), label: account.proven === false ? `${name}, login checked first` : name };
+    });
+}
+
+/** Who asked for a pending switch, finishing "Requested by …". */
+export const SWITCH_REASONS: Record<string, string> = {
+  policy: "the distribution policy",
+  drain: "a drain",
+  unusable: "the policy, because its account cannot carry on",
+  admin: "an admin",
+  host: "the host",
+  agent: "an agent",
+};
+export const switchReasonText = (reason: string): string => SWITCH_REASONS[reason] ?? reason.replaceAll("_", " ");
+
+/** Why a scope is on its account (`bound_reason`), finishing "Moved here by …"; null: nothing worth saying. */
+export function boundReasonText(reason: string | null | undefined): string | null {
+  if (!reason) return null;
+  if (reason === "rollback") return "Moved back: the account it had moved to was rejected right after the move.";
+  if (reason === "unusable") return "Moved here because its previous account could not carry on.";
+  const by = SWITCH_REASONS[reason];
+  return by ? `Moved here by ${by}.` : null;
+}
+
+/** Why a pending switch was withdrawn, finishing "Switch to X withdrawn: …". */
+const WITHDRAWALS: Record<string, string> = {
+  target_unproven: "its login is not proven right now",
+  target_unavailable: "the account is no longer enabled and verified",
+  readings: "the readings that asked for it no longer hold",
+  expired: "it waited 24 hours without a gap between turns",
+  manual: "the distribution policy is manual",
+  requested: "cancelled",
+  stale: "the scope's binding changed meanwhile",
+};
+
+/**
+ * The scopes table's line for a recent withdrawn switch. `gapText` turns a `proof_gap` into words
+ * (account-state `proofGapText`); a `target_unproven` withdrawal names it. `notable`: worth the
+ * operator's eye (the move they may expect did not happen), not routine policy churn.
+ */
+export function withdrawalText(
+  withdrawal: { withdrawn: string; to_account_id: number | null; proof_gap: string | null },
+  accountName: (id: number) => string,
+  gapText: (gap: string) => string,
+): { text: string; notable: boolean } {
+  const to = withdrawal.to_account_id !== null ? accountName(withdrawal.to_account_id) : "another account";
+  const why = WITHDRAWALS[withdrawal.withdrawn] ?? withdrawal.withdrawn.replaceAll("_", " ");
+  const gap = withdrawal.withdrawn === "target_unproven" && withdrawal.proof_gap ? ` (${gapText(withdrawal.proof_gap)})` : "";
+  return { text: `Switch to ${to} withdrawn: ${why}${gap}.`, notable: ["target_unproven", "target_unavailable", "expired", "stale"].includes(withdrawal.withdrawn) };
 }
 
 /** Why a session cannot be held for a switch, in the operator's terms. */

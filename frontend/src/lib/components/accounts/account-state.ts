@@ -354,7 +354,101 @@ export function needsAttention(account: ProviderAccount): boolean {
 export function loginUnchecked(account: ProviderAccount): boolean {
   if (account.state !== "enabled") return false;
   const health = loginHealthOf(account);
-  return health === "unchecked" || health === "pending";
+  return health === "unchecked" || health === "pending" || loginOkUnproven(account);
+}
+
+/**
+ * The server calls the login OK but does not count it as proven (`proven: false`, an enabled
+ * account): it is not a switch target, so it is not shown green either. An older server sends no
+ * `proven`; then `login_health` alone decides.
+ */
+export const loginOkUnproven = (account: ProviderAccount): boolean =>
+  account.state === "enabled" && account.proven === false && loginHealthOf(account) === "ok";
+
+/** Why a login is not proven right now (`proof_gap`), in words that finish "Not proven: …". */
+export const PROOF_GAP_TEXT: Record<NonNullable<ProviderAccount["proof_gap"]>, string> = {
+  access_expired: "its access token has expired or expires within 15 minutes",
+  check_stale: "its last check is older than 30 minutes",
+  never_checked: "it has never been checked",
+  not_verified: "it is not verified",
+  login_required: "it needs a new sign-in",
+  account_unusable: "the account is paused or removed",
+};
+export const proofGapText = (gap: string | null | undefined): string =>
+  (gap && (PROOF_GAP_TEXT as Record<string, string>)[gap]) || (gap ? gap.replaceAll("_", " ") : "not proven");
+
+/** The detail-row line on the proof, or null on a server that does not report it. */
+export function proofLine(account: ProviderAccount): { proven: boolean; text: string; at: string | null } | null {
+  if (account.proven === undefined) return null;
+  if (account.proven) return { proven: true, text: "Proven to work, checked", at: account.login_checked_at ?? account.verification_checked_at ?? null };
+  return { proven: false, text: `Not proven: ${proofGapText(account.proof_gap)}. Nothing is moved onto it until a check proves it.`, at: null };
+}
+
+/** A live check's outcome (`live_check.code`) as it reads inside "could not be proven (…)". */
+const LIVE_CHECK_TEXT: Record<string, string> = {
+  rejected: "the provider rejected the login",
+  login_required: "the login needs a new sign-in",
+  unverifiable: "its access token expired and checking it would spend the refresh token a host may still use",
+  rotated_elsewhere: "another holder renewed the login meanwhile",
+  unavailable: "the check could not run",
+  account_unusable: "the account is paused or removed",
+  no_credentials: "no credentials are stored",
+};
+export const liveCheckText = (code: string | null | undefined): string | null => (code ? (LIVE_CHECK_TEXT[code] ?? code.replaceAll("_", " ")) : null);
+
+const UNPROVEN_CODES = new Set(["account_switch_target_unproven", "account_drain_target_unproven"]);
+
+/**
+ * The message for a move the server refused because the target's login is not proven
+ * (409 `account_switch_target_unproven` / `account_drain_target_unproven`, with `proof_gap`,
+ * `live_check` and `live_reason` in the error body), or null for any other error.
+ */
+export function unprovenMoveMessage(error: unknown, name: string): string | null {
+  if (!error || typeof error !== "object") return null;
+  const e = error as { code?: unknown; body?: unknown };
+  if (typeof e.code !== "string" || !UNPROVEN_CODES.has(e.code)) return null;
+  const body = (e.body && typeof e.body === "object" ? e.body : {}) as { proof_gap?: unknown; live_check?: unknown };
+  const parts = [
+    liveCheckText(typeof body.live_check === "string" ? body.live_check : null),
+    typeof body.proof_gap === "string" ? proofGapText(body.proof_gap) : null,
+  ].filter((part): part is string => !!part);
+  return `${name}'s login could not be proven just now${parts.length ? ` (${parts.join("; ")})` : ""}. Nothing moved.`;
+}
+
+/** The answer of `POST /admin/accounts/:id/verify`; `live_check` is absent on an older server. */
+export interface VerifyAnswer {
+  verification_state: string;
+  reason?: string | null;
+  live_check?: { ok: boolean; code: string; reason?: string | null } | null;
+}
+
+/** What a Verify found, for the toast: the live check's outcome, else the stored verdict. */
+export function verifyOutcome(result: VerifyAnswer, name: string, signInAs: string): { tone: "success" | "info" | "warning" | "error"; message: string } {
+  const live = result.live_check;
+  const why = (text: string | null | undefined) => (text ? ` (${text.replace(/\.$/, "")})` : "");
+  if (!live) {
+    return result.verification_state === "verified"
+      ? { tone: "success", message: `${name}: verified` }
+      : { tone: "error", message: `${name}: ${result.reason ?? `verification ${result.verification_state}`}` };
+  }
+  switch (live.code) {
+    case "proven": return { tone: "success", message: `${name}: login works` };
+    case "rejected":
+    case "login_required":
+      return { tone: "error", message: `${name}: the provider rejected this login${why(live.reason)}. Sign in again as ${signInAs}.` };
+    case "unverifiable":
+      return { tone: "info", message: `${name}: not checked. Its access token expired and a host may still be using the refresh token, so the check was skipped to avoid spending it.` };
+    case "rotated_elsewhere":
+      return { tone: "info", message: `${name}: another holder renewed this login just now. It counts as proven once that host's traffic or the next check confirms it.` };
+    case "unavailable":
+      return { tone: "warning", message: `${name}: the check could not run (runner unreachable or timed out)${why(live.reason)}. Nothing changed.` };
+    case "account_unusable":
+      return { tone: "info", message: `${name}: the account is gone or being removed; nothing was checked.` };
+    case "no_credentials":
+      return { tone: "error", message: `${name}: no credentials are stored to check.` };
+    default:
+      return live.ok ? { tone: "success", message: `${name}: login works` } : { tone: "warning", message: `${name}: ${liveCheckText(live.code)}${why(live.reason)}.` };
+  }
 }
 
 const isPast = (iso: string | null | undefined, now: number) => {
@@ -403,7 +497,7 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
     return { tone: "danger", label: "Login failed", detail: `${reason} Sign in again as ${who}, or replace the credentials.`, times: checkedTime(account, "Checked"), signIn: true };
   }
   if (account.state === "paused")
-    return { tone: "neutral", label: "Paused", detail: `Not used for new sessions.${health === "ok" ? "" : " Its login has not been checked recently."}`, times: checkedTime(account), signIn: false };
+    return { tone: "neutral", label: "Paused", detail: `Not used for new sessions; running sessions move to another account whose login is proven.${health === "ok" ? "" : " Its login has not been checked recently."}`, times: checkedTime(account), signIn: false };
   if (!engineOn) return { tone: "neutral", label: "Engine off", detail: "Disabled fleet-wide; the account is kept but not used.", times: [], signIn: false };
   if (health === "pending")
     return { tone: "warning", label: "Not verified yet", detail: account.verification_reason ?? "Waiting for the first check of this login.", times: [], signIn: false };
@@ -425,6 +519,12 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
       : "Nothing has checked this login for a while, so it is not used as a switch target until it is checked again.";
     return { tone: "warning", label: "Login not checked", detail: detail + tail, times: [...checkedTime(account), ...accessTime(account, now)], signIn: false };
   }
+  if (loginOkUnproven(account))
+    return {
+      tone: "warning", label: "Login not recently checked",
+      detail: `Not proven right now: ${proofGapText(account.proof_gap)}. It is not used as a switch target until a check proves it; sessions already on it carry on.${tail}`,
+      times: [...checkedTime(account), ...accessTime(account, now)], signIn: false,
+    };
   return {
     tone: "success", label: "Login OK",
     detail: (account.proven ? "Checked recently and working." : "Verified, and its access token is still valid.") + tail,

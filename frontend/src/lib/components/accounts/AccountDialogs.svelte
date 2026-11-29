@@ -3,7 +3,7 @@
   import type { Engine } from "$lib/constants/engines";
   export type AccountDialog =
     | { kind: "add"; signIn?: boolean; engine?: Engine }
-    | { kind: "replace" | "renew" | "rename" | "remove" | "quota" | "drain" | "stopDrain"; account: ProviderAccount };
+    | { kind: "replace" | "renew" | "rename" | "remove" | "pause" | "quota" | "drain" | "stopDrain"; account: ProviderAccount };
 </script>
 
 <script lang="ts">
@@ -32,6 +32,8 @@
     onClose: () => void;
     onRename: (account: ProviderAccount, label: string) => void;
     onRemove: (account: ProviderAccount) => void;
+    /** Pause the account (after this dialog's confirmation). */
+    onPause?: (account: ProviderAccount) => void;
     onStored: () => void;
     onDrain?: (account: ProviderAccount, input: { target_percent: number; pull: boolean }) => void;
     onStopDrain?: (account: ProviderAccount) => void;
@@ -40,7 +42,7 @@
     /** Every listed account: one drain per engine runs, so a new drain names the one it ends. */
     accounts?: readonly ProviderAccount[];
   };
-  let { dialog, scope, busy, onClose, onRename, onRemove, onStored, onDrain, onStopDrain, drainError = null, accounts = [] }: Props = $props();
+  let { dialog, scope, busy, onClose, onRename, onRemove, onPause, onStored, onDrain, onStopDrain, drainError = null, accounts = [] }: Props = $props();
 
   // Running sessions move onto a drained account where the engine switches live:
   // Claude always, another engine once its live switching is on.
@@ -151,6 +153,18 @@
   destructive
   {busy}
   onConfirm={() => { if (dialog?.kind === "remove") onRemove(dialog.account); }}
+  onClose={onClose}
+/>
+
+<ConfirmDialog
+  open={dialog?.kind === "pause"}
+  title={target ? `Pause ${displayName(target)}?` : "Pause account?"}
+  description={target
+    ? `New sessions stop using this account. ${target.sessions.length ? `Its ${target.sessions.length === 1 ? "running session moves" : `${target.sessions.length} running sessions move`} to another account whose login is proven, at the next gap between turns; with no proven account they stay and the scope is flagged.` : "No session is using it right now."} Resume it at any time.`
+    : "New sessions stop using this account."}
+  confirmLabel="Pause account"
+  {busy}
+  onConfirm={() => { if (dialog?.kind === "pause") onPause?.(dialog.account); }}
   onClose={onClose}
 />
 

@@ -7,7 +7,7 @@ const {
   accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText,
   poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName, poolDrainText, drainUnavailable, drainEndedNote, entryRank, drainPullOffered,
   loginHealthOf, drainBadge, usageCells, sessionSummary, signInName, poolDetailText,
-  runningDrainElsewhere, drainStopHandsBack,
+  runningDrainElsewhere, drainStopHandsBack, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
 } = (await import(mod)) as typeof import("./account-state");
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
@@ -339,5 +339,62 @@ describe("drain pull offer", () => {
       assert.equal(drainPullOffered(engine, undefined), false);
       assert.equal(drainPullOffered(engine, null), false);
     }
+  });
+});
+
+describe("login proof", () => {
+  it("never shows green for an enabled login the server does not count as proven", () => {
+    const stale = account({ id: 1, login_health: "ok", proven: false, proof_gap: "check_stale" });
+    assert.equal(loginOkUnproven(stale), true);
+    assert.equal(loginUnchecked(stale), true);
+    const status = accountStatus(stale, true);
+    assert.deepEqual([status.label, status.tone], ["Login not recently checked", "warning"]);
+    assert.match(status.detail, /older than 30 minutes/);
+    // Proven, or an older server without `proven`: OK.
+    assert.equal(accountStatus(account({ id: 2, login_health: "ok", proven: true }), true).label, "Login OK");
+    assert.equal(accountStatus(account({ id: 3, login_health: "ok" }), true).label, "Login OK");
+    // A paused account is never a target anyway: its badge stays Paused.
+    assert.equal(accountStatus(account({ id: 4, state: "paused", login_health: "ok", proven: false }), true).label, "Paused");
+  });
+  it("names the proof or its gap for the detail row", () => {
+    assert.deepEqual(proofLine(account({ id: 1, proven: true, login_checked_at: "2026-11-29T08:00:00Z" })), { proven: true, text: "Proven to work, checked", at: "2026-11-29T08:00:00Z" });
+    assert.match(proofLine(account({ id: 2, proven: false, proof_gap: "access_expired" }))?.text ?? "", /^Not proven: its access token has expired/);
+    assert.equal(proofLine(account({ id: 3 })), null);
+    assert.equal(proofGapText("never_checked"), "it has never been checked");
+    assert.equal(proofGapText("something_new"), "something new");
+  });
+  it("says a paused account moves its sessions to a proven account", () => {
+    assert.match(accountStatus(account({ id: 1, state: "paused" }), true).detail, /running sessions move to another account whose login is proven/);
+  });
+});
+
+describe("refused moves and verify outcomes", () => {
+  const conflict = (code: string, body: Record<string, unknown>) => Object.assign(new Error("conflict"), { status: 409, code, body: { status: "error", code, ...body } });
+  it("explains a move onto an unproven login", () => {
+    assert.equal(
+      unprovenMoveMessage(conflict("account_switch_target_unproven", { proof_gap: "access_expired", live_check: "unverifiable" }), "Private"),
+      "Private's login could not be proven just now (its access token expired and checking it would spend the refresh token a host may still use; its access token has expired or expires within 15 minutes). Nothing moved.",
+    );
+    assert.equal(
+      unprovenMoveMessage(conflict("account_drain_target_unproven", { proof_gap: "check_stale", live_check: "unavailable" }), "DLS"),
+      "DLS's login could not be proven just now (the check could not run; its last check is older than 30 minutes). Nothing moved.",
+    );
+    assert.equal(unprovenMoveMessage(conflict("account_switch_target_unavailable", {}), "X"), null);
+    assert.equal(unprovenMoveMessage(new Error("boom"), "X"), null);
+  });
+  it("reports the live check's real outcome", () => {
+    const v = (code: string, extra: Record<string, unknown> = {}) => verifyOutcome({ verification_state: "verified", live_check: { ok: code === "proven", code, reason: null, ...extra } }, "Private", "me@example.test");
+    assert.deepEqual(v("proven"), { tone: "success", message: "Private: login works" });
+    assert.equal(v("rejected").tone, "error");
+    assert.match(v("login_required").message, /Sign in again as me@example\.test/);
+    assert.equal(v("unverifiable").tone, "info");
+    assert.match(v("unverifiable").message, /avoid spending it/);
+    assert.equal(v("rotated_elsewhere").tone, "info");
+    assert.deepEqual([v("unavailable").tone, /runner unreachable/.test(v("unavailable").message)], ["warning", true]);
+    assert.match(v("account_unusable").message, /gone or being removed; nothing was checked/);
+    assert.equal(v("no_credentials").tone, "error");
+    // An older server without live_check: the stored verdict.
+    assert.equal(verifyOutcome({ verification_state: "verified" }, "A", "a").tone, "success");
+    assert.deepEqual(verifyOutcome({ verification_state: "failed", reason: "invalid_grant" }, "A", "a"), { tone: "error", message: "A: invalid_grant" });
   });
 });

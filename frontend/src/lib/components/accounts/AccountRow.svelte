@@ -20,7 +20,7 @@
   import { cn } from "$lib/utils/cn";
   import UsageCell from "./UsageCell.svelte";
   import {
-    accountStatus, displayName, drainBadge, drainEndedNote, drainUnavailable, isDraining, liveDrain, sessionSummary, signInName, usageCells, type StatusTime,
+    accountStatus, displayName, drainBadge, proofLine, drainEndedNote, drainUnavailable, isDraining, liveDrain, sessionSummary, signInName, usageCells, type StatusTime,
   } from "./account-state";
   import { accountMark } from "./pace";
   import type { LoginAttemptSummary } from "$lib/api/logins";
@@ -31,7 +31,10 @@
     canManage: boolean;
     /** Host id to FQDN, so a session links to the host by name. */
     hostNames: ReadonlyMap<number, string>;
+    /** A change of this account is in flight; its other actions wait for it. */
     busy: boolean;
+    /** Which change is in flight, for the disabled actions' reason. */
+    busyAction?: "pause" | "resume" | "rename" | "remove" | "verify" | null;
     /** High, but another usable account of the same engine has headroom. */
     poolCovered?: boolean;
     /** Listed under its engine's group header: indented, and the engine is not repeated. */
@@ -54,7 +57,7 @@
     onCancelLogin?: (attemptId: string) => void;
   };
   let {
-    account, engineOn, canManage, hostNames, busy, poolCovered = false, nested = false, onQuota, onRename, onReplace, onVerify, onToggle, onRemove,
+    account, engineOn, canManage, hostNames, busy, busyAction = null, poolCovered = false, nested = false, onQuota, onRename, onReplace, onVerify, onToggle, onRemove,
     onDrain, onStopDrain, onRenew, login = null, canLogin = false, onCancelLogin,
   }: Props = $props();
 
@@ -84,19 +87,22 @@
   const draining = $derived(isDraining(account));
   const drainLive = $derived(liveDrain(account) !== null);
   const drainBlocked = $derived(offReason ?? drainUnavailable(account) ?? undefined);
+  const BUSY_WORDS = { pause: "Pausing", resume: "Resuming", rename: "Renaming", remove: "Removing", verify: "Checking the login" } as const;
+  const busyReason = $derived(busy ? `${busyAction ? BUSY_WORDS[busyAction] : "A change"} of this account is still running` : undefined);
+  const proof = $derived(proofLine(account));
   const showSignIn = $derived(status.signIn && canManage && engineOn && !!onRenew && !login && account.state !== "removing");
   const actions = $derived<RowAction[]>([
     { label: "Quota policy", onClick: onQuota },
     ...(onDrain && account.drain_max_percent !== undefined
-      ? [{ label: draining ? "Change drain…" : "Drain…", onClick: onDrain, disabled: busy || !!drainBlocked, reason: drainBlocked }]
+      ? [{ label: draining ? "Change drain…" : "Drain…", onClick: onDrain, disabled: busy || !!drainBlocked, reason: drainBlocked ?? busyReason }]
       : []),
-    ...(onStopDrain && drainLive ? [{ label: "Stop drain", onClick: onStopDrain, disabled: busy }] : []),
+    ...(onStopDrain && drainLive ? [{ label: "Stop drain", onClick: onStopDrain, disabled: busy, reason: busyReason }] : []),
     { label: "Rename", onClick: onRename },
     ...(onRenew ? [{ label: "Renew login…", onClick: onRenew, disabled: !engineOn, reason: offReason }] : []),
     { label: "Replace credentials", onClick: onReplace, disabled: !engineOn, reason: offReason },
-    { label: "Verify", onClick: onVerify, disabled: busy || !engineOn, reason: offReason },
-    { label: account.state === "enabled" ? "Pause" : "Resume", onClick: onToggle, disabled: busy },
-    { label: "Remove account", onClick: onRemove, destructive: true, disabled: busy },
+    { label: busyAction === "verify" ? "Verifying…" : "Verify", onClick: onVerify, disabled: busy || !engineOn, reason: offReason ?? busyReason },
+    { label: account.state === "enabled" ? "Pause…" : "Resume", onClick: onToggle, disabled: busy, reason: busyReason },
+    { label: "Remove account", onClick: onRemove, destructive: true, disabled: busy, reason: busyReason },
   ]);
   const detailId = $derived(`account-detail-${account.id}`);
   // Live sessions (a runner task counts as one) hold this account right now.
@@ -209,6 +215,10 @@
         <dd class="lg:col-span-3">{status.label}. {status.detail}{#if drain}{" "}{drain.detail}{/if}</dd>
         <dt class="text-muted-foreground">Login checked</dt>
         <dd><Timestamp value={account.login_checked_at ?? account.verification_checked_at} fallback="Never" /></dd>
+        {#if proof}
+          <dt class="text-muted-foreground">Switch target</dt>
+          <dd data-testid="account-proof">{#if proof.proven}{proof.text}{" "}<Timestamp value={proof.at} fallback="recently" />; running sessions may move here.{:else}{proof.text}{/if}</dd>
+        {/if}
         <dt class="text-muted-foreground">Access token</dt>
         <dd>
           {#if account.access_expires_at}{Date.parse(account.access_expires_at) <= Date.now() ? "Expired" : "Expires"} <Timestamp value={account.access_expires_at} />{:else}No expiry reported{/if}

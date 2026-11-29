@@ -3,6 +3,8 @@ import { api } from "./client";
 import type { AuthEngine } from "./auth";
 
 export type LoginHealth = "ok" | "unchecked" | "rejected" | "failed" | "pending";
+/** The outcome of a live login check (`live_check.code`). */
+export type LiveCheckCode = "proven" | "rejected" | "login_required" | "unverifiable" | "rotated_elsewhere" | "unavailable" | "account_unusable" | "no_credentials";
 
 export interface ProviderAccount {
   quota_snapshot?: {
@@ -127,12 +129,21 @@ export interface AccountDrain {
   pull_room?: boolean | null;
 }
 
+/** Who asked for a switch (`account_switch.reason`). */
+export type SwitchReason = "policy" | "admin" | "host" | "agent" | "drain" | "unusable";
+
+/** Why a pending switch of a scope ended without moving (`provider_account.switch_withdrawn`). */
+export type SwitchWithdrawal = "requested" | "readings" | "expired" | "target_unavailable" | "target_unproven" | "manual" | "stale";
+
 /** A pending account switch for one scope (host + user + native credential directory). */
 export interface AccountSwitchDirective {
   account_id: number;
   account_label: string;
+  /** The target's provider e-mail, when the server knows it. */
+  account_email?: string | null;
   binding_generation: number;
-  reason: "policy" | "admin" | "host" | "agent" | "drain";
+  /** `unusable`: the policy moves the scope off an account that cannot carry on (paused, failed, sign-in needed). */
+  reason: SwitchReason;
   requested_at: string;
   /** The move cannot wait for the next launch (explicit request, or the account being left cannot carry on). */
   urgent?: boolean;
@@ -190,7 +201,15 @@ export interface AccountScope {
   binding_generation: number;
   sessions: number;
   bound_at: string | null;
+  /** Why the scope is on its account. A rollback after a rejected move arrives as `unusable`; `rollback` is understood but not sent today. */
+  bound_reason?: SwitchReason | "rollback" | null;
+  /** The account the scope was on before its last move, when known. */
+  previous_account_id?: number | null;
   account_switch: AccountSwitchDirective | null;
+  /** The bound account cannot carry on and no account with a proven login can take the scope: it stays. */
+  attention?: { kind: "no_proven_target"; at: string; bound_proof_gap: string | null } | null;
+  /** The scope's most recent withdrawn switch within the last 6 hours. */
+  last_withdrawal?: { withdrawn: SwitchWithdrawal; at: string; to_account_id: number | null; requested_reason: string | null; proof_gap: string | null } | null;
   /** Null when the server cannot pause at all (no owner runtime) or predates pause rounds. */
   pause?: AccountScopePause | null;
   /** What every launch of the scope can do on a switch; empty: the account changes at the next launch only. */
@@ -225,7 +244,9 @@ export const accountsApi = {
   scopes: (engine: AuthEngine) => api.get<AccountScope[]>(`/admin/accounts/scopes?engine=${encodeURIComponent(engine)}`),
   switchScope: (input: { engine: AuthEngine; host_id: number; scope_id: string; account_id: number }) =>
     api.post<{ binding_generation: number; account_switch: AccountSwitchDirective | null }>("/admin/accounts/scopes/switch", input),
-  verify: (id: number) => api.post<{ verification_state: string; reason?: string }>(`/admin/accounts/${id}/verify`, {}),
+  /** A live check of the login (spends the refresh token only when no host can be using it); `live_check` is absent on an older server. */
+  verify: (id: number) =>
+    api.post<{ account_id?: number; verification_state: string; reason?: string | null; probe?: boolean; live_check?: { ok: boolean; code: LiveCheckCode; reason: string | null } | null }>(`/admin/accounts/${id}/verify`, {}),
   startDrain: (id: number, input: { target_percent?: number; pull?: boolean }) =>
     api.post<{ account_id: number; drain: AccountDrain; superseded?: { account_id: number; account_label: string | null }[] }>(`/admin/accounts/${id}/drain`, input),
   stopDrain: (id: number) => api.delete<{ account_id: number; drain: AccountDrain | null }>(`/admin/accounts/${id}/drain`),

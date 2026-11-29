@@ -21,8 +21,8 @@
   import EngineFilter from "$lib/components/accounts/EngineFilter.svelte";
   import QuotaStops from "$lib/components/accounts/QuotaStops.svelte";
   import {
-    accountEntries, entryEngine, entryKey, matchesSearch, nearQuotaCounted, needsAttention, parseOpen, poolCoveredIds, toggleOpen,
-    NEAR_QUOTA_PERCENT, type AccountEntry,
+    accountEntries, displayName, entryEngine, entryKey, matchesSearch, nearQuotaCounted, needsAttention, parseOpen, poolCoveredIds, signInName, toggleOpen,
+    unprovenMoveMessage, verifyOutcome, NEAR_QUOTA_PERCENT, type AccountEntry,
   } from "$lib/components/accounts/account-state";
   import { UrlFilters } from "$lib/utils/url-filters.svelte";
   import { loginKeys, loginsApi } from "$lib/api/logins";
@@ -83,22 +83,47 @@
   const addDisabled = $derived($fleet.enabled.length === 0);
   const countLabel = $derived($query.data && filtersOn ? `${visibleCount} of ${accounts.length}` : "");
 
+  // Changes run per account: a slow live check (Verify) of one account must not grey out the
+  // actions of every other row. `pending` holds the accounts with a change in flight.
+  type ChangeAction = "pause" | "resume" | "rename" | "remove" | "verify";
+  let pending = $state<Record<number, ChangeAction>>({});
   const change = createMutation({
-    mutationFn: async (input: { account: ProviderAccount; action: "state" | "rename" | "remove" | "verify"; label?: string }) => {
+    mutationFn: async (input: { account: ProviderAccount; action: ChangeAction; label?: string }) => {
       const { account, action } = input;
       if (action === "remove") return accountsApi.remove(account.id);
-      if (action === "verify") {
-        const result = await accountsApi.verify(account.id);
-        if (result.verification_state !== "verified") throw new Error(result.reason ?? `Verification ${result.verification_state}`);
-        return result;
-      }
-      return accountsApi.update(account.id, action === "rename" ? { label: input.label } : { state: account.state === "enabled" ? "paused" : "enabled" });
+      if (action === "verify") return accountsApi.verify(account.id);
+      return accountsApi.update(account.id, action === "rename" ? { label: input.label } : { state: action === "pause" ? "paused" : "enabled" });
     },
-    onSuccess: () => { dialog = null; toast.success("Account updated"); },
-    onError: (error) => toast.error(error.message),
-    onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
+    onMutate: (input) => { pending = { ...pending, [input.account.id]: input.action }; },
+    onSuccess: (result, input) => {
+      const name = displayName(input.account);
+      if (input.action === "verify") {
+        const outcome = verifyOutcome(result as Awaited<ReturnType<typeof accountsApi.verify>>, name, signInName(input.account));
+        toast[outcome.tone](outcome.message);
+        return;
+      }
+      if (dialog && "account" in dialog && dialog.account.id === input.account.id) dialog = null;
+      toast.success(
+        input.action === "pause" ? `${name} paused. New sessions skip it; running sessions move to another account whose login is proven.`
+          : input.action === "resume" ? `${name} resumed`
+            : input.action === "remove" ? `${name} is being removed`
+              : "Account renamed",
+      );
+    },
+    onError: (error, input) => toast.error(`${displayName(input.account)}: ${error.message}`),
+    onSettled: (_result, _error, input) => {
+      const { [input.account.id]: _done, ...rest } = pending;
+      pending = rest;
+      void qc.invalidateQueries({ queryKey: accountsKeys.all() });
+    },
   });
-  const run = (account: ProviderAccount, action: "state" | "verify") => $change.mutate({ account, action });
+  const busyFor = (account: ProviderAccount) => pending[account.id] !== undefined;
+  const run = (account: ProviderAccount, action: ChangeAction) => $change.mutate({ account, action });
+  // Pausing moves the account's running sessions: it asks first (INT-4); resuming does not.
+  const toggleState = (account: ProviderAccount) => {
+    if (account.state === "enabled") dialog = { kind: "pause", account };
+    else run(account, "resume");
+  };
 
   let drainError = $state<string | null>(null);
   const drain = createMutation({
@@ -110,7 +135,7 @@
       const ended = input.stop ? undefined : (result as Awaited<ReturnType<typeof accountsApi.startDrain>>).superseded?.[0];
       toast.success(input.stop ? "Drain stopped" : ended ? `Drain saved; the drain of ${ended.account_label ?? `#${ended.account_id}`} ended` : "Drain saved");
     },
-    onError: (error) => { drainError = error.message; },
+    onError: (error, input) => { drainError = unprovenMoveMessage(error, displayName(input.account)) ?? error.message; },
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
   });
   const openDialog = (next: AccountDialog) => { drainError = null; dialog = next; };
@@ -235,13 +260,14 @@
     engineOn={$fleet.isEnabled(account.engine)}
     {canManage}
     {hostNames}
-    busy={$change.isPending}
+    busy={busyFor(account)}
+    busyAction={pending[account.id] ?? null}
     poolCovered={covered.has(account.id)}
     onQuota={() => (dialog = { kind: "quota", account })}
     onRename={() => (dialog = { kind: "rename", account })}
     onReplace={() => (dialog = { kind: "replace", account })}
     onVerify={() => run(account, "verify")}
-    onToggle={() => run(account, "state")}
+    onToggle={() => toggleState(account)}
     onRemove={() => (dialog = { kind: "remove", account })}
     onDrain={() => openDialog({ kind: "drain", account })}
     onStopDrain={() => openDialog({ kind: "stopDrain", account })}
@@ -255,7 +281,7 @@
 <AccountDialogs
   {dialog}
   {scope}
-  busy={$change.isPending || $drain.isPending}
+  busy={(dialog !== null && "account" in dialog && busyFor(dialog.account)) || $drain.isPending}
   {drainError}
   {accounts}
   onDrain={(account, input) => $drain.mutate({ account, stop: false, ...input })}
@@ -263,5 +289,6 @@
   onClose={() => (dialog = null)}
   onRename={(account, label) => $change.mutate({ account, action: "rename", label })}
   onRemove={(account) => $change.mutate({ account, action: "remove" })}
+  onPause={(account) => $change.mutate({ account, action: "pause" })}
   onStored={() => { dialog = null; void qc.invalidateQueries({ queryKey: accountsKeys.all() }); }}
 />
