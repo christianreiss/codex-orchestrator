@@ -25,7 +25,6 @@ import io.uggs.orchestrator.data.outbox.OutboxOps
 import io.uggs.orchestrator.data.outbox.OutboxRepository
 import io.uggs.orchestrator.data.outbox.OutboxResult
 import io.uggs.orchestrator.data.outbox.OutboxSnapshot
-import io.uggs.orchestrator.data.rooms.deliverInOrder
 import io.uggs.orchestrator.domain.deliveryIndex
 import io.uggs.orchestrator.domain.timeline.localPortalEvent
 import kotlinx.coroutines.CoroutineScope
@@ -236,11 +235,11 @@ class TranscriptRepository(
         val pending = outbox.snapshot.value.entries(session).lastOrNull { entry ->
             entry.op == op && entry.path == path && runCatching { (AppJson.parseToJsonElement(entry.body) as? JsonObject)?.let(same) }.getOrNull() == true
         }
-        if (pending != null) return if (pending.failed) outbox.retry(pending.id) else outbox.deliverInOrder(session, pending.id)
+        if (pending != null) return if (pending.failed) outbox.retry(pending.id) else outbox.sendInOrder(session, pending.id)
         val id = Idempotency.newKey()
         val entry = OutboxEntry(id, session, path, body(id).toString(), now(), type = op)
         outbox.enqueue(entry, attempt = false)
-        return outbox.deliverInOrder(session, id)
+        return outbox.sendInOrder(session, id)
     }
 
     /** Follows (push for every reply) or unfollows [session] on this device; an idempotent PUT. */

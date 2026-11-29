@@ -111,6 +111,22 @@ class OutboxRepository(
         return first
     }
 
+    /**
+     * A user action on [target] (a new send, a repeated tap): the conversation's older unconfirmed entries
+     * go first and now, ignoring their backoff (0.x: the composer retried the oldest send before a new one),
+     * then [target]. Stops at the first entry that still blocks the conversation (in flight, held, or a
+     * transient failure). Definitively failed entries are skipped; they wait for Retry or Discard.
+     * Returns the attempt of [target], null when it was not attempted.
+     */
+    suspend fun sendInOrder(conversation: String, target: String): OutboxResult? {
+        while (true) {
+            val head = lock.withLock { head(conversation) } ?: return null
+            val result = send(head.id) ?: return null
+            if (head.id == target) return result
+            if (result is OutboxResult.Rejected && result.kind != FailureKind.Definitive) return null
+        }
+    }
+
     /** The due, idle head of [conversation], if any. */
     private fun nextDue(conversation: String): String? {
         val head = head(conversation) ?: return null

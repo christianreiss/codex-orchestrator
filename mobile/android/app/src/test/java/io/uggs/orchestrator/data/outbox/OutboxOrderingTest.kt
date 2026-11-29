@@ -60,6 +60,19 @@ class OutboxOrderingTest {
         }
     }
 
+    @Test fun aUserSendRetriesTheOlderOneFirstAndReportsItsOwnResult() = runBlocking {
+        OutboxHarness().use { h ->
+            h.server.enqueue(MockResponse().setResponseCode(503))
+            h.repository.enqueue(h.send("a-1"))
+            h.repository.enqueue(h.send("a-2"), attempt = false)
+            h.server.enqueue(ok()); h.server.enqueue(MockResponse().setResponseCode(422).setBody("""{"status":"error","code":"validation_failed"}"""))
+            val result = h.repository.sendInOrder("agent", "a-2")
+            assertTrue(result is OutboxResult.Rejected)
+            assertEquals(listOf("a-1", "a-1", "a-2"), h.sentIds(3))
+            assertEquals(listOf("a-2"), h.repository.snapshot.value.entries.map { it.id })
+        }
+    }
+
     @Test fun otherConversationsAreNotBlocked() = runBlocking {
         OutboxHarness().use { h ->
             h.server.enqueue(MockResponse().setResponseCode(503))

@@ -469,7 +469,7 @@ class RoomsRepository(
         val entry = OutboxEntry(id, key(roomId), Endpoints.ROOMS_SEND, body.toString(), Instant.ofEpochMilli(clock.now()).toString(), type = OutboxOps.ROOM_SEND)
         outbox.enqueue(entry, attempt = false)
         outbox.setDraft(key(roomId), "", null)
-        return outbox.deliverInOrder(key(roomId), entry.id)
+        return outbox.sendInOrder(key(roomId), entry.id)
     }
 
     /** "Retry now" from a bubble; also re-arms a definitively failed send (same id and body). */
