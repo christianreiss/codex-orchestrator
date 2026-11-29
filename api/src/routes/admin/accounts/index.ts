@@ -11,6 +11,7 @@ import { AccountSwitchService, poolPosition } from '../../../services/account-sw
 import { readAccountPolicy, readLiveSwitch, writeAccountPolicy, writeLiveSwitch } from '../../../services/account-policy.js';
 import { registerAdminAccountDrainRoutes, withAccountDrains } from './drain.js';
 import { isEngine } from '../../../util/engine.js';
+import { LOGIN_CHECK_GRACE_MS } from '../../../services/account-login-health.js';
 import { createLoginRunnerClient } from '../../../services/login-runner-client.js';
 import { ProviderLoginService, type LoginActor } from '../../../services/provider-login.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
@@ -109,7 +110,11 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
     const now = Date.now();
     // Same scoring as the live-switching pool, so the console's quota state
     // agrees with what agents are told (`poolRecommendation`).
-    return { accounts: await withAccountDrains(ctx.db, (await accounts.list()).map((account) => ({ ...account, pool: poolPosition(account, now) })), now) };
+    // A verification counts for `login_health: ok` while the worker's longest re-check interval (plus grace) has not passed.
+    const ttl = Math.max(0, Number(ctx.env.AUTH_RUNNER_VERIFY_TTL_SECONDS ?? 900));
+    const loginCheckMaxAgeMs = Math.max(ttl, Number(ctx.env.AUTH_RUNNER_VERIFY_MAX_INTERVAL_SECONDS ?? 21600)) * 1000 + LOGIN_CHECK_GRACE_MS;
+    const listed = await accounts.list(undefined, { loginCheckMaxAgeMs });
+    return { accounts: await withAccountDrains(ctx.db, listed.map((account) => ({ ...account, pool: poolPosition(account, now) })), now) };
   });
   const switches = new AccountSwitchService(ctx.db, ctx.keyring);
   const engineOf = (value: unknown): Engine => {

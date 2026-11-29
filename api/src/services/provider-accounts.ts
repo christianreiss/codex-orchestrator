@@ -25,7 +25,9 @@ import { nowIso } from '../util/timestamp.js';
 import type { Engine } from '../util/engine.js';
 import { selectGrokCredential } from './grok-auth.js';
 import { credentialMetadata, inspectCredential } from './auth-generation.js';
-import { HOST_LOGIN_REJECTION_REASON, isHostLoginRejection } from './host-login-rejection.js';
+import { HOST_LOGIN_REJECTION_REASON, hostLoginRejectionHost, isHostLoginRejection } from './host-login-rejection.js';
+import { accountProof } from './account-proof.js';
+import { loginHealth, proofAccessExpiry } from './account-login-health.js';
 import { quotaWindowScore } from './account-selection.js';
 import { encodeSwitchModes, readAccountPolicy, selectForLaunch, type AcquireOptions } from './account-policy.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -39,7 +41,7 @@ import { readKimiUsage } from './kimi-usage.js';
 import { chatGptPlanName, claudePlanName, providerPlan } from './provider-plan.js';
 import { claudeAccessToken, claudeIdentityValue, lookupClaudeIdentity, type ClaudeIdentityLookup } from './claude-identity.js';
 import { kimiIdentityValue, lookupKimiIdentity, type KimiIdentityLookup } from './kimi-identity.js';
-import { codexIdentityParts, codexIdentityValue, codexWorkspaceKey } from './codex-identity.js';
+import { codexEmail, codexIdentityParts, codexIdentityValue, codexWorkspaceKey } from './codex-identity.js';
 import { ApiError } from '../http/errors.js';
 import { appendAuditLog } from './audit-log.js';
 
@@ -389,8 +391,9 @@ export class ProviderAccountsService {
       if (engine !== 'claude' && matched?.supersededAt)
         throw new ConflictError('Historical credentials cannot enroll a new account', 'account_history_unassigned');
       await this.releaseRetiredIdentity(engine, identityKey, accounts);
-      if (owner) return { account: await this.createOwnedAccount(engine, identityKey, null, null, profile?.email ?? `${PROVIDER_LABELS[engine]} account`), created: true };
-      return { account: await this.insertAccount(engine, identityKey, profile?.email ?? `${PROVIDER_LABELS[engine]} account`), created: true };
+      const providerEmail = profile?.email?.slice(0, 254) ?? null;
+      if (owner) return { account: await this.createOwnedAccount(engine, identityKey, null, null, profile?.email ?? `${PROVIDER_LABELS[engine]} account`, providerEmail), created: true };
+      return { account: await this.insertAccount(engine, identityKey, profile?.email ?? `${PROVIDER_LABELS[engine]} account`, providerEmail), created: true };
     }
     account ??= accounts.find((a) => a.id === matched?.accountId || a.payloadId === matched?.id);
     account ??= accounts.find((a) => a.identityKey === key);
@@ -528,15 +531,25 @@ export class ProviderAccountsService {
       if (!live.length) throw new ConflictError('Account is retired', 'account_removed');
     }
     const replaceable = (key: string | null | undefined) => !key || key.startsWith('credential:') || (!!replaces && key === replaces);
+    // The provider's e-mail is kept beside the label, so a custom label ("Private") still says which login it is.
+    const providerEmail = profile?.email ? profile.email.slice(0, 254) : (account.providerEmail ?? null);
     if (identityKey && account.identityKey !== identityKey && replaceable(account.identityKey)) {
       // Default labels become the account's e-mail once the identity is known.
       const label = profile?.email && isDefaultLabel(account.label) ? profile.email : account.label;
       if(owner){const id=account.id;await mutateOwnerState(owner,{kind:'provider.account.identify',payload:{id,identityKey,label},prepare({snapshot,draft,write}){
         const current=snapshot.accounts.get(id);if(!current||current.state==='removed')throw new ConflictError('Account is retired','account_removed');
         if(current.identityKey!==identityKey&&!replaceable(current.identityKey))throw new ConflictError('Account identity changed','account_identity_mismatch');
-        const updatedAt=nowIso();draft.upsert('providerAccounts',{...current,identityKey,label,updatedAt});write(tx=>tx.update(providerAccounts).set({identityKey,label,updatedAt}).where(eq(providerAccounts.id,id)));return null;
-      }});}else await this.db.update(providerAccounts).set({identityKey,label,updatedAt:nowIso()}).where(eq(providerAccounts.id,account.id));
-      return { ...account, identityKey, label };
+        const updatedAt=nowIso();draft.upsert('providerAccounts',{...current,identityKey,label,providerEmail,updatedAt});write(tx=>tx.update(providerAccounts).set({identityKey,label,providerEmail,updatedAt}).where(eq(providerAccounts.id,id)));return null;
+      }});}else await this.db.update(providerAccounts).set({identityKey,label,providerEmail,updatedAt:nowIso()}).where(eq(providerAccounts.id,account.id));
+      return { ...account, identityKey, label, providerEmail };
+    }
+    // Same identity, but the e-mail is new to this account (enrolled before it was kept, or changed at the provider).
+    if (identityKey && account.identityKey === identityKey && providerEmail !== (account.providerEmail ?? null)) {
+      if(owner){const id=account.id;await mutateOwnerState(owner,{kind:'provider.account.identify',payload:{id,providerEmail},prepare({snapshot,draft,write}){
+        const current=snapshot.accounts.get(id);if(!current||current.state==='removed'||current.identityKey!==identityKey)return null;
+        draft.upsert('providerAccounts',{...current,providerEmail});write(tx=>tx.update(providerAccounts).set({providerEmail}).where(eq(providerAccounts.id,id)));return null;
+      }});}else await this.db.update(providerAccounts).set({providerEmail}).where(eq(providerAccounts.id,account.id));
+      return { ...account, providerEmail };
     }
     return account;
   }
@@ -553,7 +566,7 @@ export class ProviderAccountsService {
     await this.db.update(providerAccounts).set({ identityKey: null, updatedAt: nowIso() }).where(and(eq(providerAccounts.engine, engine), eq(providerAccounts.id, retired.id)));
   }
 
-  private async insertAccount(engine: Engine, key: string, label: string): Promise<Account> {
+  private async insertAccount(engine: Engine, key: string, label: string, providerEmail: string | null = null): Promise<Account> {
     const now = nowIso();
     await this.db
       .insert(providerAccounts)
@@ -565,6 +578,7 @@ export class ProviderAccountsService {
         lastSelectedAt: null,
         label,
         identityKey: key,
+        providerEmail,
         createdAt: now,
         updatedAt: now,
       })
@@ -579,12 +593,12 @@ export class ProviderAccountsService {
     return created;
   }
 
-  private async createOwnedAccount(engine:Engine,identityKey:string|null,payloadId:number|null,generation:number|null,label:string):Promise<Account>{
+  private async createOwnedAccount(engine:Engine,identityKey:string|null,payloadId:number|null,generation:number|null,label:string,providerEmail:string|null=null):Promise<Account>{
     const owner=ownerRuntimeFor(this.db)!;
     const result=await mutateOwnerState(owner,{kind:'provider.account.enroll',payload:{engine,identityKey,payloadId,generation,label},prepare({snapshot,draft,write}){
       const duplicate=snapshot.accounts.by('engine',engine).find(a=>identityKey?a.identityKey===identityKey:!a.mergedIntoAccountId);
       if(duplicate){if(['removed','removing'].includes(duplicate.state))throw new ConflictError('Account is retired','account_removed');return {id:duplicate.id};}
-      const now=nowIso();const values={engine,label,identityKey,mergedIntoAccountId:null,state:'enabled',payloadId,generation,lastSelectedAt:null,createdAt:now,updatedAt:now};
+      const now=nowIso();const values={engine,label,identityKey,providerEmail,mergedIntoAccountId:null,state:'enabled',payloadId,generation,lastSelectedAt:null,createdAt:now,updatedAt:now};
       let id=0;write(async tx=>{
         const inserted=await tx.insert(providerAccounts).values(values).$returningId();id=Number(inserted[0]?.id);if(!id)throw new Error('Account insert returned no identity');draft.upsert('providerAccounts',{...values,id});
         if(payloadId!==null){
@@ -597,8 +611,14 @@ export class ProviderAccountsService {
     return this.get((result as {id:number}).id,engine);
   }
 
-  async list(engine?: Engine) {
+  /**
+   * Account rows for the console and the pool. `loginCheckMaxAgeMs` bounds how
+   * old a verification may be for `login_health: ok` without a proof (the
+   * route passes the verification worker's longest re-check interval + grace).
+   */
+  async list(engine?: Engine, options: { loginCheckMaxAgeMs?: number } = {}) {
     await this.drainRemoved();
+    const nowMs = Date.now();
     const owner=ownerRuntimeFor(this.db); owner?.assertOwner();
     const accounts = owner ? owner.state.snapshot().accounts.all().filter(a=>!engine||a.engine===engine).sort((a,b)=>a.id-b.id) : await this.db
       .select()
@@ -626,35 +646,63 @@ export class ProviderAccountsService {
               )[0];
           const usage = await this.usage(a.id, a.engine as Engine);
           let plan = 'plan' in usage ? usage.plan : providerPlan(null, 'claude_login', null);
-          const body = a.engine === 'claude' && payload?.verificationState === 'verified' ? owner ? (await this.db.select({body:authPayloads.body}).from(authPayloads).where(eq(authPayloads.id,payload.id)))[0]?.body : ('body' in payload ? payload.body : null) : null;
-          let accessExpiresAt: string | null = null;
-          if (a.engine === 'claude' && payload?.verificationState === 'verified' && typeof body === 'string' && body) {
+          // Credential metadata columns first; the body only where they cannot answer
+          // (Claude plan, the Codex id-token e-mail, legacy heads without metadata).
+          let accessExpiresAt: string | null = payload?.accessExpiresAt ?? null;
+          let credentialKind: string | null = payload?.credentialKind ?? null;
+          let codexLoginEmail: string | null = null;
+          const needsBody = !!payload && ((a.engine === 'claude' && payload.verificationState === 'verified') || a.engine === 'codex' || (!credentialKind && (a.engine === 'claude' || a.engine === 'codex')));
+          const body = needsBody && payload ? owner ? (await this.db.select({body:authPayloads.body}).from(authPayloads).where(eq(authPayloads.id,payload.id)))[0]?.body : ('body' in payload ? payload.body : null) : null;
+          if (typeof body === 'string' && body) {
             try {
               const auth = JSON.parse(decrypt(body, this.keyring)) as Record<string, unknown>;
-              plan = providerPlan(claudePlanName(auth), 'claude_login', payload.createdAt);
-              accessExpiresAt = inspectCredential(auth, 'claude')?.accessExpiresAt ?? null;
+              const identity = inspectCredential(auth, a.engine as Engine);
+              if (a.engine === 'claude' && payload?.verificationState === 'verified') plan = providerPlan(claudePlanName(auth), 'claude_login', payload.createdAt);
+              accessExpiresAt ??= identity?.accessExpiresAt ?? null;
+              credentialKind ??= identity?.kind ?? null;
+              if (a.engine === 'codex') codexLoginEmail = codexEmail(auth);
             } catch { /* Unreadable metadata stays unavailable; account listing still works. */ }
           }
+          const oauth = credentialKind !== null ? credentialKind !== 'api_key' : a.engine === 'grok' || a.engine === 'kimi';
           // A host reported that the provider refused this login's refresh:
           // only a new login repairs it, which is what `login_required` says.
           const loginRejected =
             a.engine === 'claude' && payload?.verificationState === 'failed' && isHostLoginRejection(payload.verificationReason);
           const refresh = a.engine === 'kimi' ? owner ? owner.state.snapshot().table('kimiAuthRefreshState').get(a.id) : (await this.db.select().from(kimiAuthRefreshState).where(eq(kimiAuthRefreshState.accountId, a.id)))[0] : a.engine === 'grok' ? owner ? owner.state.snapshot().table('grokAuthRefreshState').get(a.id) : (await this.db.select().from(grokAuthRefreshState).where(eq(grokAuthRefreshState.accountId, a.id)))[0] : null;
+          const refreshState = loginRejected ? 'login_required' : ['grok','kimi'].includes(a.engine) ? refresh?.state ?? 'idle' : null;
+          const verificationState = payload?.verificationState ?? 'pending';
+          const verificationCheckedAt = payload?.verificationCheckedAt ?? null;
+          const refreshExpiresAt = payload?.refreshExpiresAt ?? null;
+          const proofAccess = proofAccessExpiry(accessExpiresAt, oauth);
+          const proof = accountProof({ state: a.state, verificationState, verificationCheckedAt, accessExpiresAt: proofAccess, refreshState }, nowMs);
+          const health = loginHealth(
+            { hasHead: !!payload, verificationState, verificationCheckedAt, accessExpiresAt, refreshState, refreshExpiresAt, oauth, checkMaxAgeMs: options.loginCheckMaxAgeMs },
+            nowMs,
+          );
+          const providerEmail = a.providerEmail ?? codexLoginEmail ?? (a.label.includes('@') ? a.label : null);
           return {
             id: a.id,
             engine: a.engine,
             label: a.label,
-            email: a.label.includes('@') ? a.label : null,
+            /** Same value as `provider_email`; kept for older consoles. */
+            email: providerEmail,
+            provider_email: providerEmail,
             identity_known: !!a.identityKey && !a.identityKey.startsWith('credential:'),
             state: a.state,
             ...(['grok','kimi'].includes(a.engine) ? { refresh_state: refresh?.state ?? 'idle', refresh_error: refresh?.errorCode ?? null } : {}),
             ...(loginRejected ? { refresh_state: 'login_required', refresh_error: HOST_LOGIN_REJECTION_REASON } : {}),
-            // Claude only, while verified: past it the stored verdict is the last
-            // confirmation (it cannot be re-probed without spending the refresh token).
-            ...(a.engine === 'claude' ? { access_expires_at: accessExpiresAt } : {}),
-            verification_state: payload?.verificationState ?? 'pending',
+            login_health: health,
+            login_checked_at: verificationCheckedAt,
+            login_rejected_at: loginRejected ? verificationCheckedAt : null,
+            login_rejected_host: loginRejected ? hostLoginRejectionHost(payload?.verificationReason) : null,
+            proven: proof.proven,
+            proof_gap: proof.gap,
+            access_expires_at: accessExpiresAt,
+            refresh_expires_at: refreshExpiresAt,
+            last_refresh: payload?.lastRefresh ?? null,
+            verification_state: verificationState,
             verification_reason: payload?.verificationReason ?? null,
-            verification_checked_at: payload?.verificationCheckedAt ?? null,
+            verification_checked_at: verificationCheckedAt,
             generation: a.generation,
             created_at: a.createdAt,
             updated_at: a.updatedAt,

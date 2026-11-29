@@ -63,3 +63,18 @@ export function codexWorkspaceKey(auth: Record<string, unknown>): string | null 
   const { workspace } = codexIdentityParts(auth);
   return workspace ? createHash('sha256').update(`codex:${workspace}`).digest('hex') : null;
 }
+
+/**
+ * The login e-mail a ChatGPT id token names (`email`, else the
+ * `https://api.openai.com/profile` claim), for display only. Like the seat,
+ * it is read, not verified.
+ */
+export function codexEmail(auth: Record<string, unknown>): string | null {
+  const tokens = auth.tokens && typeof auth.tokens === 'object' ? (auth.tokens as Record<string, unknown>) : undefined;
+  const idToken = tokens?.id_token && typeof tokens.id_token === 'object' ? (tokens.id_token as Record<string, unknown>).raw_jwt : tokens?.id_token;
+  const doc = claims(idToken);
+  const profile = doc?.['https://api.openai.com/profile'];
+  const email = doc?.email ?? (profile && typeof profile === 'object' ? (profile as Record<string, unknown>).email : null);
+  const value = clean(email);
+  return value && value.includes('@') ? value : null;
+}

@@ -216,5 +216,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/ALTER TABLE agent_sessions ADD COLUMN provider_session_id VARCHAR\(64\) NULL/.test(sessionLease))
     throw new Error('Migration 0161 agent session lease inventory changed; cannot project the bootstrap schema');
   tables.get('agent_sessions')!.add('provider_session_id');
+  // Migration 0163 keeps the provider's e-mail beside a custom account label.
+  const accountEmail = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0163_provider_account_email.sql'), 'utf8');
+  if (!/ALTER TABLE provider_accounts ADD COLUMN provider_email VARCHAR\(254\) NULL/.test(accountEmail))
+    throw new Error('Migration 0163 provider account e-mail inventory changed; cannot project the bootstrap schema');
+  tables.get('provider_accounts')!.add('provider_email');
   return tables;
 }

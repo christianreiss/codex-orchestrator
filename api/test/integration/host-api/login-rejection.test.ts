@@ -123,6 +123,14 @@ describe('POST /auth rejected_canonical', () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('no provider or runner call expected'); }));
     const server = await app(db);
     try {
+      // Before any report, the idle head is verified but its access expired days ago: not OK, not proven.
+      const before = await new ProviderAccountsService(db as unknown as Database, keyring).list('claude');
+      expect(before.find((a) => a.id === 1)).toMatchObject({
+        verification_state: 'verified', login_health: 'unchecked', proven: false, proof_gap: 'access_expired',
+        login_rejected_at: null, login_rejected_host: null, last_refresh: stamp, login_checked_at: stamp,
+      });
+      expect(Date.parse(before.find((a) => a.id === 1)!.access_expires_at!)).toBeLessThan(Date.now());
+
       const { status, body } = await retrieve(server, { account_id: 1, rejected_canonical: report(idle.sha256) });
       expect(status).toBe(200);
       assertContract('auth-retrieve.schema.json', body);
@@ -145,7 +153,13 @@ describe('POST /auth rejected_canonical', () => {
       // The Accounts page now reads it as a login to renew; the pool counts only DLS.
       const accounts = new ProviderAccountsService(db as unknown as Database, keyring);
       const rows = await accounts.list('claude');
-      expect(rows.find((a) => a.id === 1)).toMatchObject({ verification_state: 'failed', refresh_state: 'login_required', refresh_error: 'refresh_rejected' });
+      expect(rows.find((a) => a.id === 1)).toMatchObject({
+        verification_state: 'failed', refresh_state: 'login_required', refresh_error: 'refresh_rejected',
+        login_health: 'rejected', proven: false, login_rejected_host: 'mail.example', provider_email: null,
+      });
+      expect(rows.find((a) => a.id === 1)!.login_rejected_at).toBe(row.verificationCheckedAt);
+      // A failed head still says when its access token expired (all engines, all states).
+      expect(rows.find((a) => a.id === 1)!.access_expires_at).toEqual(expect.any(String));
       expect(rows.find((a) => a.id === 2)).toMatchObject({ verification_state: 'verified' });
       expect(rows.find((a) => a.id === 2)).not.toHaveProperty('refresh_state');
       // A new launch is leased to DLS, never to the failed head.
@@ -270,7 +284,7 @@ describe('POST /auth rejected_canonical', () => {
       const head = db.tables.get(authPayloads)!.find((r) => r.id === account.payloadId)!;
       expect(head).toMatchObject({ verificationState: 'verified', accountId: 1 });
       const rows = await new ProviderAccountsService(db as unknown as Database, keyring).list('claude');
-      expect(rows.find((a) => a.id === 1)).toMatchObject({ verification_state: 'verified' });
+      expect(rows.find((a) => a.id === 1)).toMatchObject({ verification_state: 'verified', login_health: 'ok', login_rejected_host: null });
       expect(rows.find((a) => a.id === 1)).not.toHaveProperty('refresh_state');
     } finally {
       await server.close();

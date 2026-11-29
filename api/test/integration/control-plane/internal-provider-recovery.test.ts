@@ -59,6 +59,7 @@ describe.skipIf(!config)('internal provider tasks after owner restart', () => {
                     ...values,
                     id: insert.insertId,
                     mergedIntoAccountId: null,
+                    providerEmail: null,
                     payloadId: null,
                     generation: null,
                     lastSelectedAt: null,

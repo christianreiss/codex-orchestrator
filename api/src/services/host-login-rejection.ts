@@ -27,6 +27,16 @@ export function hostLoginRejectionReason(fqdn: string, at: string): string {
   return `Claude Code on ${fqdn} ${REJECTION_PHRASE} at ${at}`.slice(0, 500);
 }
 
+/**
+ * The host FQDN of a reason written by `hostLoginRejectionReason`, or null.
+ * The phrase is owned here, so the console never parses the text itself.
+ */
+export function hostLoginRejectionHost(reason: string | null | undefined): string | null {
+  if (!isHostLoginRejection(reason)) return null;
+  const match = /^Claude Code on (\S+) /.exec(reason as string);
+  return match?.[1] ?? null;
+}
+
 /** True for a verification reason written by a host-reported login rejection. */
 export function isHostLoginRejection(reason: string | null | undefined): boolean {
   return typeof reason === 'string' && reason.includes(REJECTION_PHRASE);
