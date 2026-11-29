@@ -467,6 +467,19 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 		}
 	}
 
+	// A managed launch without a provider lease still gets a session marker
+	// and a hook gate (cxx 0.9.222): a forced account boundary then holds it
+	// like every leased session of the scope, and it can join the pool later
+	// and execute the scope's switches itself.
+	leaseless := false
+	if !accountLeased && !opts.SyncOnly {
+		cleanupLeaseless := client.Pool.StartLeaseless()
+		defer cleanupLeaseless()
+		restoreLeaselessEnv := client.Pool.ActivateEnvironment()
+		defer restoreLeaselessEnv()
+		leaseless = client.Pool.GateDir() != ""
+	}
+
 	if communicator.StrictCache(cfg) && !opts.SyncOnly {
 		if err := errors.Join(authErr, agentsSync.Err, configSync.Err, skillsSync.Err); err != nil {
 			return 1, launchupdate.CacheFailure(ctx, err)
@@ -713,6 +726,8 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 		// Live account switching (Claude): only for a launch holding a lease.
 		if accountLeased {
 			stopAccountSwitch = startAccountSwitcher(ctx, client, connection, authWatch, logger)
+		} else if leaseless && !opts.SkipCredentialExchange {
+			stopAccountSwitch = startLateJoin(ctx, client, connection, authWatch, logger)
 		}
 	}
 	quotaadvice.ArmLaunch(ctx)

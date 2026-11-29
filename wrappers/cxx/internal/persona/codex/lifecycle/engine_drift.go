@@ -42,6 +42,13 @@ func engineDriftReason(cfg *config.Config, auth *orchestrator.AuthRetrieveRespon
 	if auth.Status == orchestrator.AuthStatusSuspended && !cfg.EngineSuspended(config.EngineCodex) {
 		return "fleet engine switch turned off"
 	}
+	// A host-scope refusal carries no host block, so the engine-set check
+	// below cannot see that this engine left the host. Without this the
+	// retirement (config, persona links, the new engine's link) waited for
+	// the nightly tick or a manual update.
+	if auth.Status == orchestrator.AuthStatusDisabled {
+		return "engine removed from this host"
+	}
 	if auth.Host == nil {
 		return ""
 	}

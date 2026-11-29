@@ -58,11 +58,35 @@ type Context struct {
 	pauseDeadline time.Time
 	pauseChanged  chan struct{}
 	pauseCapable  *bool
+	// diskAccount is the binding file's account as this process last read or
+	// wrote it. A process without a lease compares it before every save, so a
+	// stale in-memory binding never overwrites one a live session moved
+	// (2026-11-29: a lease-less writer put #1 back over a committed #9).
+	diskAccount int64
+	// localID names a launch that runs without a provider lease: its session
+	// marker and hook gate, so a forced boundary can hold it too, and the
+	// lease it may join later (Join).
+	localID string
+	// pendingSince is when this process first saw the pending directive;
+	// pendingAtLaunch: it came with the lease, before the native child ran.
+	pendingSince    time.Time
+	pendingAtLaunch bool
+	// adoptedUnsupported: the server has no /auth/sessions/adopted route.
+	adoptedUnsupported bool
 	// SwitchModes is what this launch can do when the server moves its scope
 	// to another account ("live", "restart"); empty: switch at the next launch
 	// only, which is every engine without a switch adapter. Set before Start
-	// and never changed afterwards. Sent as `switch_modes` on every acquire.
+	// and never changed afterwards. It is a capability, not a claim: the lease
+	// states modes (`switch_modes`) only once a supervisor that executes them
+	// runs (ArmSwitch, cxx 0.9.222).
 	SwitchModes []string
+	// armedModes is what the running switch supervisor executes (ArmSwitch);
+	// statedModes is what the server last accepted for this lease. A
+	// heartbeat restates the armed modes while the two differ. Guarded by mu.
+	armedModes  []string
+	statedModes []string
+	// restateMu serializes restatements of the lease's modes.
+	restateMu sync.Mutex
 }
 
 // binding is the scope's binding file. account_label and pool_size are
@@ -94,9 +118,40 @@ func Load(engine, authPath, baseURL string) *Context {
 		var b binding
 		if json.Unmarshal(raw, &b) == nil {
 			c.AccountID, c.AccountLabel, c.PoolSize = b.AccountID, b.AccountLabel, b.PoolSize
+			c.diskAccount = b.AccountID
 		}
 	}
 	return c
+}
+
+// readBindingFile reads the scope's binding file.
+func (c *Context) readBindingFile() (binding, bool) {
+	raw, err := os.ReadFile(c.path)
+	if err != nil {
+		return binding{}, false
+	}
+	var b binding
+	if json.Unmarshal(raw, &b) != nil {
+		return binding{}, false
+	}
+	return b, true
+}
+
+// refreshLocked lets a process without a lease follow the binding file: a
+// live session of the scope may have moved it since this process loaded it,
+// and every request this process sends names the binding.
+func (c *Context) refreshLocked() {
+	if c.SessionID != "" || c.path == "" {
+		return
+	}
+	b, ok := c.readBindingFile()
+	if !ok || b.AccountID == c.diskAccount {
+		return
+	}
+	c.AccountID, c.AccountLabel, c.diskAccount = b.AccountID, b.AccountLabel, b.AccountID
+	if b.PoolSize > 0 {
+		c.PoolSize = b.PoolSize
+	}
 }
 
 func (c *Context) Inject(path string, in any) any {
@@ -109,6 +164,7 @@ func (c *Context) Inject(path string, in any) any {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.refreshLocked()
 	copied := make(map[string]any, len(original)+2)
 	for k, v := range original {
 		copied[k] = v
@@ -145,6 +201,7 @@ func (c *Context) Observe(path string, raw []byte) {
 	_ = json.Unmarshal(doc["account_pool"], &capable)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.refreshLocked()
 	c.Capable = c.Capable || capable
 	if c.SessionID != "" {
 		var fields bindingFields
@@ -159,7 +216,7 @@ func (c *Context) Observe(path string, raw []byte) {
 	// Live sessions of this scope own the binding; only a committed switch
 	// (ApplySwitch or a fenced adoption) moves it. A process without a lease
 	// must not rebind them from whatever account the server answered for.
-	if c.SessionID == "" && c.AccountID > 0 && id != c.AccountID && len(c.LiveSessions()) > 0 {
+	if c.SessionID == "" && c.AccountID > 0 && id != c.AccountID && c.othersLive() {
 		return
 	}
 	if id != c.AccountID {
@@ -206,6 +263,14 @@ func (c *Context) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
 		return err
 	}
+	// Compare and swap for a process without a lease: when the file changed
+	// since this process read it, the newer binding wins and is adopted.
+	if c.SessionID == "" {
+		if b, ok := c.readBindingFile(); ok && b.AccountID != c.diskAccount && b.AccountID != c.AccountID {
+			c.AccountID, c.AccountLabel, c.diskAccount = b.AccountID, b.AccountLabel, b.AccountID
+			return nil
+		}
+	}
 	if !c.poolKnown {
 		if raw, err := os.ReadFile(c.path); err == nil {
 			var b binding
@@ -234,7 +299,11 @@ func (c *Context) saveLocked() error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(name, c.path)
+	if err := os.Rename(name, c.path); err != nil {
+		return err
+	}
+	c.diskAccount = c.AccountID
+	return nil
 }
 
 type LeaseResponse struct {
@@ -261,17 +330,116 @@ type LeaseResponse struct {
 	CanonicalLastRefresh string          `json:"canonical_last_refresh"`
 }
 
-// addSwitchModes adds this launch's `switch_modes` to an acquire body (also
-// the heartbeat's re-reservation of a reaped lease).
-func (c *Context) addSwitchModes(body map[string]any) {
+// addSwitchModes adds the modes this launch's running supervisor executes
+// (`switch_modes`) to an acquire body (also the heartbeat's re-reservation of
+// a reaped lease and a restatement) and returns them. A launch whose
+// supervisor does not run yet states none: the server must never accept a
+// directive for a lease nobody executes (2026-11-29, Kimi without the portal
+// advertised restart and then cleared its adapter's modes).
+func (c *Context) addSwitchModes(body map[string]any) []string {
 	if c == nil {
-		return
+		return nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.SwitchModes) > 0 {
-		body["switch_modes"] = append([]string(nil), c.SwitchModes...)
+	if len(c.armedModes) == 0 {
+		return nil
 	}
+	modes := append([]string(nil), c.armedModes...)
+	body["switch_modes"] = modes
+	return modes
+}
+
+// noteStatedModes records the modes the server accepted for this lease.
+func (c *Context) noteStatedModes(modes []string) {
+	c.mu.Lock()
+	c.statedModes = append([]string(nil), modes...)
+	c.mu.Unlock()
+}
+
+// ArmSwitch states modes with this launch's lease. Call it once the switch
+// supervisor that executes them runs (StartArmedSupervisor), never before:
+// until then the lease claims nothing and the server keeps the launch-time
+// choice. A failed statement is repeated by every heartbeat. Empty modes
+// withdraw the claim.
+func (c *Context) ArmSwitch(ctx context.Context, client Client, modes []string) error {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	c.armedModes = append([]string(nil), modes...)
+	c.mu.Unlock()
+	return c.restateModes(ctx, client)
+}
+
+// ArmedModes is what the lease is meant to state (the running supervisor's
+// modes); StatedModes what the server last accepted.
+func (c *Context) ArmedModes() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.armedModes...)
+}
+
+func (c *Context) StatedModes() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.statedModes...)
+}
+
+func sameModes(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// restateModes repeats this lease's acquire with the same session id and
+// account so the server records the armed modes. The server keeps the lease
+// row (account, binding generation, pause state, ownership) and overwrites
+// `switch_modes` (absent clears it); as a full acquire it also bumps the
+// account's last selection and, for Grok and Kimi, releases the lease when
+// its projection refresh fails (a heartbeat then re-reserves it). The
+// returned credentials are discarded: the native side owns its file.
+func (c *Context) restateModes(ctx context.Context, client Client) error {
+	c.restateMu.Lock()
+	defer c.restateMu.Unlock()
+	c.mu.Lock()
+	id, account := c.SessionID, c.AccountID
+	same := sameModes(c.armedModes, c.statedModes)
+	c.mu.Unlock()
+	if id == "" || same {
+		// Without a lease the next acquire states the armed modes.
+		return nil
+	}
+	body := map[string]any{"engine": c.Engine, "scope_id": c.ScopeID, "session_id": id, "account_id": account}
+	modes := c.addSwitchModes(body)
+	if communicator.StateRequired(c.baseURL) {
+		body["ownership_mode"] = "connection"
+	}
+	callCtx, stop := context.WithTimeout(ctx, 15*time.Second)
+	defer stop()
+	var lease LeaseResponse
+	if err := client.JSON(callCtx, http.MethodPost, "/auth/sessions", body, &lease, 0); err != nil {
+		// A refused repeat acquire may have released the lease (the route
+		// does when the Grok or Kimi projection refresh fails). A heartbeat
+		// now finds that out and re-reserves the same session at once,
+		// instead of the readiness loop meeting a lasting 404 first.
+		var status interface{ HTTPStatus() int }
+		if errors.As(err, &status) {
+			_ = c.heartbeat(ctx, client, false)
+		}
+		return fmt.Errorf("state switch modes: %w", err)
+	}
+	if lease.SessionID != id {
+		return errors.New("state switch modes: the server answered for another session")
+	}
+	c.noteStatedModes(modes)
+	return nil
 }
 
 // acquireLease retries only transient gateway failures. Reusing the original
@@ -303,6 +471,17 @@ func (c *Context) Start(ctx context.Context, client Client, localActive bool, ap
 // StartWithCredentialCheck lets a launch join a live scope whose binding hint
 // is stale. confirm must prove that the verified lease already matches the
 // current native credentials, without replacing them. Other engines use Start.
+//
+// With confirm (Claude) a launch is never refused because the lease names
+// another account than the local binding while native sessions run (cxx
+// 0.9.222). The server's binding is authoritative: the launch records it,
+// leaves the credentials file to the running sessions and sets an urgent
+// repair, which the switch supervisor writes within seconds, mid-turn: every
+// session takes the file at its next request, a request in flight finishes on
+// its token (docs/interface-clx.md, "Mid-turn switch"). Writing here, outside
+// the supervisor's flush and generation fence, could replace a rotation that
+// was never uploaded, and refusing locked the operator out
+// (2026-11-29: "account assignment would switch active local sessions").
 func (c *Context) StartWithCredentialCheck(ctx context.Context, client Client, localActive bool, apply func(json.RawMessage, string, bool) (bool, error), confirm func(json.RawMessage, string) (bool, error)) (func(), *LeaseResponse, error) {
 	if c == nil {
 		return func() {}, nil, nil
@@ -321,27 +500,92 @@ func (c *Context) StartWithCredentialCheck(ctx context.Context, client Client, l
 		return nil, nil, err
 	}
 	id := hex.EncodeToString(rawID)
+	// A choice stored for the next launch (`accounts use` without a running
+	// session) is a soft preference. For engines without confirm the strict
+	// binding of active local sessions wins and keeps the choice for a launch
+	// that can honour it. Claude adopts whatever the server binds (above), so
+	// it sends the choice also next to running sessions; a scope another
+	// lease pins keeps its binding, and the choice is then requested as a
+	// live switch of that scope once this launch holds its lease.
+	var desired *DesiredAccount
+	strict := int64(0)
+	if localActive && current > 0 {
+		strict = current
+		if confirm != nil {
+			if desired = c.Desired(); desired != nil {
+				strict = 0
+			}
+		}
+	} else {
+		desired = c.Desired()
+	}
+	lease, release, err := c.acquire(ctx, client, id, strict, desired)
+	if err != nil {
+		return nil, nil, err
+	}
+	switching := lease.AccountID != current
+	var applied, adopted bool
+	if localActive && switching {
+		if confirm != nil {
+			applied, err = confirm(lease.Auth, lease.CanonicalDigest)
+			if !applied && err == nil {
+				applied, adopted = true, true
+			}
+		}
+		if !applied && err == nil {
+			err = fmt.Errorf("account assignment would switch active local sessions: local binding #%d, lease #%d", current, lease.AccountID)
+		}
+	} else {
+		applied, err = apply(lease.Auth, lease.CanonicalDigest, switching)
+	}
+	if err != nil || !applied {
+		release()
+		if err == nil {
+			err = errors.New("local credentials changed during account assignment")
+		}
+		return nil, nil, err
+	}
+	if adopted {
+		// The file still holds the running sessions' account.
+		c.mu.Lock()
+		c.AccountID = lease.AccountID
+		c.mu.Unlock()
+		c.MarkRepairFrom(current, true)
+	} else {
+		// The file now holds the leased account's head, whatever it held before.
+		c.ClearRepair()
+	}
+	stop, err := c.establish(ctx, client, id, lease, release, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	if confirm != nil && desired != nil && desired.AccountID != lease.AccountID {
+		c.requestDesired(ctx, client, desired)
+	}
+	return stop, lease, nil
+}
+
+// acquire reserves a lease for session id. strict names the account active
+// local sessions run on (0: none); desired is the soft next-launch choice.
+func (c *Context) acquire(ctx context.Context, client Client, id string, strict int64, desired *DesiredAccount) (*LeaseResponse, func(), error) {
 	body := map[string]any{"engine": c.Engine, "scope_id": c.ScopeID, "session_id": id}
-	stateRequired := communicator.StateRequired(c.baseURL)
-	if stateRequired {
+	if communicator.StateRequired(c.baseURL) {
 		body["ownership_mode"] = "connection"
 	}
-	c.addSwitchModes(body)
-	// A choice stored for the next launch (`accounts use` without live
-	// switching) is a soft preference; the strict binding of active local
-	// sessions wins and keeps the choice for a launch that can honour it.
-	var desired *DesiredAccount
-	if localActive && current > 0 {
-		body["account_id"] = current
-	} else if desired = c.Desired(); desired != nil {
+	modes := c.addSwitchModes(body)
+	if strict > 0 {
+		body["account_id"] = strict
+	} else if desired != nil {
 		body["prefer_account_id"] = desired.AccountID
 	}
 	var lease LeaseResponse
 	if err := acquireLease(ctx, client, body, &lease); err != nil {
 		return nil, nil, err
 	}
-	// One-shot: the server has seen the preference, whatever it chose.
-	c.consumeDesired(desired)
+	if strict <= 0 {
+		// One-shot: the server has seen the preference, whatever it chose.
+		c.consumeDesired(desired)
+	}
 	release := func() {
 		queued, journalErr := communicator.QueueProviderRelease(c.baseURL, c.Engine, id)
 		if journalErr != nil {
@@ -363,119 +607,267 @@ func (c *Context) StartWithCredentialCheck(ctx context.Context, client Client, l
 		release()
 		return nil, nil, errors.New("account assignment did not contain verified credentials")
 	}
-	switching := lease.AccountID != current
-	var applied bool
-	var err error
-	if localActive && switching {
-		if confirm != nil {
-			applied, err = confirm(lease.Auth, lease.CanonicalDigest)
-		}
-		if !applied && err == nil {
-			err = fmt.Errorf("account assignment would switch active local sessions: local binding #%d, lease #%d", current, lease.AccountID)
-		}
-	} else {
-		applied, err = apply(lease.Auth, lease.CanonicalDigest, switching)
+	c.noteStatedModes(modes)
+	return &lease, release, nil
+}
+
+// requestDesired asks the server to move this scope to the next-launch choice
+// when the launch could not start on it (another lease pins the scope). Best
+// effort: the choice was consumed, and a refusal leaves the scope where it is.
+func (c *Context) requestDesired(ctx context.Context, client Client, desired *DesiredAccount) {
+	c.mu.Lock()
+	id := c.SessionID
+	c.mu.Unlock()
+	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	res, err := RequestSwitch(rctx, client, c.Engine, id, desired.AccountID, "host")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cxx: next-launch account not requested:", err)
+		return
 	}
-	if err != nil || !applied {
-		release()
-		if err == nil {
-			err = errors.New("local credentials changed during account assignment")
-		}
-		return nil, nil, err
+	if res == nil || res.AccountSwitch == nil {
+		return
 	}
-	// The file now holds the leased account's head, whatever it held before.
-	c.ClearRepair()
+	raw, err := json.Marshal(res.AccountSwitch)
+	if err != nil {
+		return
+	}
+	generation := res.BindingGeneration
+	c.mu.Lock()
+	c.observeBindingLocked(bindingFields{AccountID: res.BoundAccountID, BindingGeneration: &generation, AccountSwitch: raw}, false)
+	if c.PendingSwitch != nil {
+		c.pendingAtLaunch = true
+	}
+	c.pokeLocked()
+	c.mu.Unlock()
+}
+
+// establish records an acquired lease locally and keeps it alive: binding
+// file, session marker, hook gate and the provider attachment or heartbeat.
+// release is called on every failure and by the returned stop.
+func (c *Context) establish(ctx context.Context, client Client, id string, lease *LeaseResponse, release func(), launch bool) (func(), error) {
+	stateRequired := communicator.StateRequired(c.baseURL)
 	c.mu.Lock()
 	c.AccountID, c.SessionID, c.AccountLabel = lease.AccountID, id, lease.AccountLabel
 	c.observeBindingLocked(lease.binding(), false)
-	err = c.saveLocked()
+	if launch && c.PendingSwitch != nil {
+		// Seen before the native child ran: nothing of the scope's work is
+		// gained by waiting for a natural gap first.
+		c.pendingAtLaunch = true
+	}
+	err := c.saveLocked()
 	c.mu.Unlock()
 	if err != nil {
 		release()
-		return nil, nil, fmt.Errorf("save account binding: %w", err)
+		return nil, fmt.Errorf("save account binding: %w", err)
 	}
 	removeMarker := c.writeSessionMarker(id)
-	removeGate := c.prepareGate(id)
+	var removeGate func()
+	if c.GateDir() == "" {
+		removeGate = c.prepareGate(id)
+	} else {
+		// A lease-less launch joining keeps the gate its hooks already use.
+		removeGate = func() {
+			accountgate.Remove(accountgate.Dir(c.markerDir(), id))
+			c.mu.Lock()
+			c.gateDir = ""
+			c.mu.Unlock()
+		}
+	}
 	unmarkedRelease := release
 	release = func() { removeGate(); removeMarker(); unmarkedRelease() }
 	var initialState *communicator.StateClient
 	if stateRequired {
 		var stateErr error
-		initialState, stateErr = communicator.DialState(ctx, c.baseURL, communicator.StateScope{Topic: "provider", ProviderSessionID: id, Engine: c.Engine}, communicator.StateAuth{})
+		initialState, stateErr = dialWithin(ctx, initialAttachWithin, func(ctx context.Context) (*communicator.StateClient, error) {
+			return communicator.DialState(ctx, c.baseURL, communicator.StateScope{Topic: "provider", ProviderSessionID: id, Engine: c.Engine}, communicator.StateAuth{})
+		})
 		if stateErr != nil {
 			release()
-			return nil, nil, fmt.Errorf("provider owner attachment required: %w", stateErr)
+			return nil, fmt.Errorf("provider owner attachment required: %w", stateErr)
 		}
 	}
 	hctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		// A confirmed owner attachment replaces periodic lease renewal. Lost
-		// authority retries only that attachment, never reassigning an account.
-		connectionOwned := false
-		refused := 0
-		for {
-			state := initialState
-			initialState = nil
-			var err error
-			if state == nil {
-				state, err = communicator.DialState(hctx, c.baseURL, communicator.StateScope{Topic: "provider", ProviderSessionID: id, Engine: c.Engine}, communicator.StateAuth{})
-			}
-			if err != nil {
-				if !connectionOwned {
-					break
-				}
-				// The server removes a lease whose holder was gone too long
-				// (a suspended host) and then refuses the attachment for good.
-				// A heartbeat finds that out (404) and re-reserves the same
-				// session on the bound account; the next redial succeeds.
-				if refused++; refused%redialsPerHeartbeat == 0 {
-					_ = c.Heartbeat(hctx, client)
-				}
-				select {
-				case <-hctx.Done():
-					return
-				case <-time.After(redialEvery):
-				}
-				continue
-			}
-			connectionOwned, refused = true, 0
-			// The provider stream also carries the server's pause for this
-			// lease. A lost stream keeps the last command: its local deadline
-			// ends it, and the next snapshot says where the round stands.
-		attached:
-			for {
-				var snapshot providerState
-				_, changed, ok := state.Snapshot(&snapshot)
-				if ok {
-					c.observePause(snapshot.Pause.command(state.ServerNow()), time.Now())
-				}
-				select {
-				case <-hctx.Done():
-					state.Close()
-					return
-				case <-state.Done():
-					state.Close()
-					break attached
-				case <-changed:
-				}
-			}
+		c.keepLease(hctx, client, id, initialState)
+	}()
+	var once sync.Once
+	return func() { once.Do(func() { cancel(); <-done; release() }) }, nil
+}
+
+// initialAttachWithin bounds the retries of a launch's first provider
+// attachment. A communicator owner that is handed over to a newly installed
+// cxx (communicator.md, "Owner handover") drains for up to a few seconds; a
+// launch in that gap would otherwise fail with "provider owner attachment
+// required" although the replacement owner answers a moment later.
+var initialAttachWithin = 10 * time.Second
+
+// dialWithin retries dial until it succeeds, ctx ends or within has passed,
+// with a short growing pause between tries. It returns the last error.
+func dialWithin(ctx context.Context, within time.Duration, dial func(context.Context) (*communicator.StateClient, error)) (*communicator.StateClient, error) {
+	deadline := time.Now().Add(within)
+	pause := 200 * time.Millisecond
+	for {
+		state, err := dial(ctx)
+		if err == nil {
+			return state, nil
 		}
-		// Three renewals per five-minute lease TTL; a missed one re-reserves on 404.
-		ticker := time.NewTicker(leaseHeartbeatEvery)
-		defer ticker.Stop()
-		for {
+		left := time.Until(deadline)
+		if left <= 0 || ctx.Err() != nil {
+			return nil, err
+		}
+		if pause > left {
+			pause = left
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(pause):
+		}
+		if pause < time.Second {
+			pause *= 2
+		}
+	}
+}
+
+// keepLease holds the provider attachment (or renews a timed lease) until ctx
+// ends.
+func (c *Context) keepLease(hctx context.Context, client Client, id string, initialState *communicator.StateClient) {
+	// A confirmed owner attachment replaces periodic lease renewal. Lost
+	// authority retries only that attachment, never reassigning an account.
+	connectionOwned := false
+	refused := 0
+	for {
+		state := initialState
+		initialState = nil
+		var err error
+		if state == nil {
+			state, err = communicator.DialState(hctx, c.baseURL, communicator.StateScope{Topic: "provider", ProviderSessionID: id, Engine: c.Engine}, communicator.StateAuth{})
+		}
+		if err != nil {
+			if !connectionOwned {
+				break
+			}
+			// The server removes a lease whose holder was gone too long
+			// (a suspended host) and then refuses the attachment for good.
+			// A heartbeat finds that out (404) and re-reserves the same
+			// session on the bound account; the next redial succeeds.
+			if refused++; refused%redialsPerHeartbeat == 0 {
+				_ = c.Heartbeat(hctx, client)
+			}
 			select {
 			case <-hctx.Done():
 				return
-			case <-ticker.C:
-				_ = c.Heartbeat(hctx, client)
+			case <-time.After(redialEvery):
+			}
+			continue
+		}
+		connectionOwned, refused = true, 0
+		// The provider stream also carries the server's pause for this
+		// lease. A lost stream keeps the last command: its local deadline
+		// ends it, and the next snapshot says where the round stands.
+	attached:
+		for {
+			var snapshot providerState
+			_, changed, ok := state.Snapshot(&snapshot)
+			if ok {
+				c.observePause(snapshot.Pause.command(state.ServerNow()), time.Now())
+			}
+			select {
+			case <-hctx.Done():
+				state.Close()
+				return
+			case <-state.Done():
+				state.Close()
+				break attached
+			case <-changed:
 			}
 		}
-	}()
-	var once sync.Once
-	return func() { once.Do(func() { cancel(); <-done; release() }) }, &lease, nil
+	}
+	// Three renewals per five-minute lease TTL; a missed one re-reserves on 404.
+	ticker := time.NewTicker(leaseHeartbeatEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-hctx.Done():
+			return
+		case <-ticker.C:
+			_ = c.Heartbeat(hctx, client)
+		}
+	}
+}
+
+// StartLeaseless gives a managed Claude launch that holds no provider lease a
+// session marker and a hook gate of its own (cxx 0.9.222), so a forced
+// boundary holds it like every other session of the scope, and Join can turn
+// it into a lease later. Call before ActivateEnvironment; the returned
+// cleanup removes both.
+func (c *Context) StartLeaseless() func() {
+	if c == nil || c.Engine != "claude" {
+		return func() {}
+	}
+	c.mu.Lock()
+	if c.SessionID != "" || c.localID != "" {
+		c.mu.Unlock()
+		return func() {}
+	}
+	rawID := make([]byte, 16)
+	if _, err := rand.Read(rawID); err != nil {
+		c.mu.Unlock()
+		return func() {}
+	}
+	id := hex.EncodeToString(rawID)
+	c.localID = id
+	c.mu.Unlock()
+	removeMarker := c.writeMarker(id, true)
+	removeGate := c.prepareGate(id)
+	return func() {
+		c.mu.Lock()
+		joined := c.SessionID == id
+		c.mu.Unlock()
+		if !joined {
+			removeGate()
+			removeMarker()
+		}
+	}
+}
+
+// Join turns a lease-less launch into a lease of its scope while its native
+// child runs (cxx 0.9.222): a launch that started without a lease (the pool
+// was not reachable or not on) can still execute the scope's switches. It
+// never writes the credentials file: the running child owns it. When the
+// server binds the scope to another account than the file's, the binding is
+// adopted with an urgent repair, as at launch.
+func (c *Context) Join(ctx context.Context, client Client) (func(), *LeaseResponse, error) {
+	if c == nil {
+		return nil, nil, errors.New("no account pool")
+	}
+	c.mu.Lock()
+	id, current, leased := c.localID, c.AccountID, c.SessionID != ""
+	c.mu.Unlock()
+	if leased {
+		return nil, nil, errors.New("launch already holds a lease")
+	}
+	if id == "" {
+		return nil, nil, errors.New("launch has no local session")
+	}
+	lease, release, err := c.acquire(ctx, client, id, current, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	if lease.AccountID != current {
+		c.mu.Lock()
+		c.AccountID = lease.AccountID
+		c.mu.Unlock()
+		c.MarkRepairFrom(current, true)
+	}
+	stop, err := c.establish(ctx, client, id, lease, release, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	return stop, lease, nil
 }
 
 // ActivateEnvironment matches the existing portal environment lifecycle. Only
@@ -521,6 +913,20 @@ func AddEnvironmentBinding(body map[string]any) {
 	}
 }
 
+// BindingSnapshot is the bound account and its binding generation as this
+// process holds them now, read together under one lock. A watchdog
+// observation records it, so a replayed report can tell whether the scope
+// still runs on the account the failed turn ran on.
+func (c *Context) BindingSnapshot() (accountID, generation int64) {
+	if c == nil {
+		return 0, 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.refreshLocked()
+	return c.AccountID, c.BindingGeneration
+}
+
 // Binding returns a coherent identifier-only snapshot for the local communicator.
 func (c *Context) Binding() (int64, string) {
 	if c == nil {
@@ -529,4 +935,15 @@ func (c *Context) Binding() (int64, string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.AccountID, c.SessionID
+}
+
+// BoundGeneration returns the account the scope is bound to and the binding
+// generation that bound it (an adoption report names both).
+func (c *Context) BoundGeneration() (int64, int64) {
+	if c == nil {
+		return 0, 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.AccountID, c.BindingGeneration
 }

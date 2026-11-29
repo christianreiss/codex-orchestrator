@@ -78,8 +78,14 @@ type Runtime struct {
 	// of another account reaches the private home only through SwitchApply:
 	// kimi-code fixes X-Msh-Device-Id, region and base_url at process start,
 	// so a binding the pool adopted must not rewrite a running process in place.
-	account          int64
-	deviceID         string
+	account  int64
+	deviceID string
+	// applied is the last projection whose whole file set reached disk;
+	// incoherent: a failed write could not be rolled back, and rollback is
+	// the snapshot set RestoreProjection retries (projection.go).
+	applied          json.RawMessage
+	incoherent       bool
+	rollback         []fileSnapshot
 	overlay          string
 	sessionLease     *ipc.Lock
 	privateDirectory *PrivateDirectory
@@ -244,28 +250,14 @@ func (r *Runtime) AttachChild(cmd *exec.Cmd) (func(), error) {
 func copyOptional(source, dest string) error { return nativeStore.CopyOptional(source, dest) }
 func mergeMap(dst, src map[string]any)       { nativeengine.MergeMap(dst, src) }
 
+// Apply writes raw's projection (device id, credentials) all-or-nothing:
+// on failure the previous set is back on disk and in memory, or the runtime
+// refuses native starts until it is (projection.go).
 func (r *Runtime) Apply(raw json.RawMessage, generation int64) error {
-	envelope, credential, err := nativeProjection(raw)
+	_, credential, err := r.applyProjection(raw)
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(credential)
-	if err != nil {
-		return err
-	}
-	if err := AtomicWrite(filepath.Join(r.Home, "device_id"), []byte(envelope.DeviceID), 0600); err != nil {
-		return err
-	}
-	if err := AtomicWrite(r.AuthPath, data, 0600); err != nil {
-		return err
-	}
-	oauthHost, baseURL, key, _ := runtimeAuth(envelope.OAuthHost, envelope.BaseURL)
-	if key != "oauth/kimi-code" {
-		if err := AtomicWrite(filepath.Join(r.Home, "credentials", strings.TrimPrefix(key, "oauth/")+".json"), data, 0600); err != nil {
-			return err
-		}
-	}
-	r.oauthHost, r.baseURL, r.deviceID = oauthHost, baseURL, envelope.DeviceID
 	if generation > 0 {
 		r.record(credential, generation)
 	}

@@ -17,10 +17,11 @@ import (
 //
 // Every launch is its own scope: the pool is loaded from the launch's private
 // KIMI_CODE_HOME, so a commit moves exactly this launch and never a sibling
-// whose private credentials still hold the old account. The launch advertises
-// `restart` when it runs the interactive TUI (the hooks give turn evidence and
-// the native session id); headless and utility launches advertise nothing and
-// keep the launch-time choice. The server's fleet setting
+// whose private credentials still hold the old account. The launch can
+// `restart` when it runs the interactive TUI with the portal (the hooks give
+// turn evidence and the native session id); its lease states that mode once
+// the switch supervisor runs. Headless and utility launches, and launches
+// without the portal, state nothing and keep the launch-time choice. The server's fleet setting
 // account_live_switch_kimi (default off) gates everything else.
 
 // errKimiSwitchRestart is the cancel cause of a kimi-code process stopped for
@@ -34,7 +35,8 @@ var switchRestartWait = 2 * time.Minute
 // switchStopWait bounds how long Stop waits for kimi-code to exit.
 var switchStopWait = 30 * time.Second
 
-// launchSwitchModes is what a launch advertises with its lease.
+// launchSwitchModes is what a launch can do on a switch; its lease states it
+// only once the supervisor runs (accountpool.StartArmedSupervisor).
 func launchSwitchModes(headless bool, args []string) []string {
 	if headless {
 		return nil
@@ -102,12 +104,51 @@ func (n *nativeRestart) Stopped() bool {
 	return n.down
 }
 
-// Resume starts the stopped kimi-code again.
+// Resume starts the stopped kimi-code again. It does nothing while kimi-code
+// runs and no Stop is under way: a token left over would let the next Stop
+// restart before the switch was written.
 func (n *nativeRestart) Resume() {
+	n.mu.Lock()
+	held := n.down || n.stopping
+	n.mu.Unlock()
+	if !held {
+		return
+	}
 	select {
 	case n.resume <- struct{}{}:
 	default:
 	}
+}
+
+// errKimiNotHeld: kimi-code is not held down for a switch (it runs, or the
+// restart is already preparing the private home), so nothing may be written.
+var errKimiNotHeld = errors.New("kimi-code is not stopped for the account switch; nothing written")
+
+// WhileStopped runs write while kimi-code is held down for a switch, and
+// refuses when it is not. The restart leaves the hold under the same lock
+// before it prepares the private home, so a write never overlaps the
+// preparation or the start.
+func (n *nativeRestart) WhileStopped(write func() error) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if !n.down {
+		return errKimiNotHeld
+	}
+	return write()
+}
+
+// Running reports a started kimi-code that no Stop is ending.
+func (n *nativeRestart) Running() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.cancel != nil && !n.stopping
+}
+
+// hold ends (held false) or re-enters (held true) the switch hold.
+func (n *nativeRestart) hold(held bool) {
+	n.mu.Lock()
+	n.down = held
+	n.mu.Unlock()
 }
 
 // run starts kimi-code with args and starts it again after every restart
@@ -149,12 +190,41 @@ func (n *nativeRestart) run(ctx context.Context, args []string, start func(conte
 			return 1, errors.New("Kimi account switch: the native session to resume is unknown")
 		}
 		args = resumeArgs(args, id)
-		if err := prepare(args); err != nil {
-			return 1, fmt.Errorf("Kimi account switch: private home not prepared for the restart: %w", err)
+		// kimi-code starts again only on a private home that is one
+		// complete account (prepare verifies it). The hold ends first, so
+		// no switch write overlaps the preparation. A failure re-enters the
+		// hold (the supervisor may write or restore again) and keeps the
+		// switch unfinished: its next attempt (Resume) or the retry timer
+		// tries again, a bounded number of times.
+		for attempt := 1; ; attempt++ {
+			n.hold(false)
+			err := prepare(args)
+			if err == nil {
+				break
+			}
+			n.hold(true)
+			if attempt >= switchPrepareAttempts || ctx.Err() != nil {
+				return 1, fmt.Errorf("Kimi account switch: private home not prepared for the restart: %w", err)
+			}
+			fmt.Fprintf(stderr, "ckx: Kimi private home not ready for the restart (%v); retrying\n", err)
+			retry := time.NewTimer(switchPrepareRetry)
+			select {
+			case <-ctx.Done():
+			case <-n.resume:
+			case <-retry.C:
+			}
+			retry.Stop()
 		}
 		fmt.Fprintf(stderr, "ckx: resuming Kimi session %s after the account switch\n", id)
 	}
 }
+
+// switchPrepareAttempts and switchPrepareRetry bound the retries of a
+// private home that could not be prepared for a restart.
+var (
+	switchPrepareAttempts = 10
+	switchPrepareRetry    = 15 * time.Second
+)
 
 // kimiResumeDropped are the options a resumed launch must not repeat: the
 // session choice (replaced by -S <id>) and an initial prompt.
@@ -275,4 +345,24 @@ func (w *syncWatch) Stop() {
 		w.stop()
 		w.stop = nil
 	}
+}
+
+// restartRuntime is the slice of the private runtime a restart prepares.
+type restartRuntime interface {
+	RestoreProjection() error
+	CoherentForStart() error
+}
+
+// prepareKimiRestart readies the private home for a kimi-code restart: the
+// credential files are one complete projection (a write that failed half way
+// is rolled back to the previous account), config.toml is rendered for its
+// endpoint, and both are verified together before anything starts.
+func prepareKimiRestart(rt restartRuntime, configure func() error) error {
+	if err := rt.RestoreProjection(); err != nil {
+		return err
+	}
+	if err := configure(); err != nil {
+		return err
+	}
+	return rt.CoherentForStart()
 }

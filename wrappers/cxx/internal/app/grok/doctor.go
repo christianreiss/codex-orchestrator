@@ -45,6 +45,7 @@ func doctorReport(in doctorInput) terminalui.DoctorReport {
 	if launcherRow.Tone != terminalui.ToneOK {
 		hints = append(hints, "Repair recognized legacy PATH launchers with `cxx doctor --fix`; this works without API access.")
 	}
+	launcherdoctor.AppendPersonaLinksRow(&report.Rows, &hints, in.Config)
 	suspended := in.Config.EngineSuspended(config.EngineGrok)
 	if refusal := launchRefusal(in.Config, in.AuthErr); refusal != nil && refusal.Error() == config.FleetDisabledMessage(config.EngineGrok) {
 		suspended = true

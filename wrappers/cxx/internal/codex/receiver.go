@@ -55,8 +55,9 @@ func receiverExitError(err error) error {
 // can restart: the receiver transport is on, both ends are a terminal and the
 // command is the interactive TUI (a prompt, resume or fork) without a
 // user --remote. The launch decides this before it reserves its account
-// lease, which states it as `switch_modes: ["restart"]`; whether the server
-// then really comes up is the backend's (ReceiverBackend.Attached).
+// lease, as a capability only: the lease states `switch_modes: ["restart"]`
+// once the backend is attached (ReceiverBackend.Attached) and the switch
+// supervisor runs (accountpool.Context.ArmWhenReady).
 func ReceiverSwitchCapable(cfg *config.Config, args []string, stdinTTY, stdoutTTY bool) bool {
 	if cfg == nil || !cfg.AgentMessaging.ReceiverEnabled || !stdinTTY || !stdoutTTY {
 		return false
@@ -335,6 +336,21 @@ const receiverRestartAttempts = 3
 // between returned; the error is the start's. The TUI is expected to reconnect
 // by itself and resume its thread (not yet observed with a live TUI).
 func (b *ReceiverBackend) Restart(between func()) error {
+	return b.RestartIf(nil, between)
+}
+
+// RestartIf is Restart behind a last check: quiet runs under the backend's
+// lock with the app-server's socket, immediately before the stop, and an
+// error from it aborts the restart (nothing stopped, between not run) and is
+// returned as is. quiet must not call back into b (Running, Socket and the
+// other methods take the same lock).
+//
+// The app-server protocol (codex 0.172) has no way to stop admitting turns,
+// and the --remote TUI starts them on the socket directly, so a turn the TUI
+// starts after quiet's last answer and before the stop signal is still
+// killed by the stop. RestartIf keeps that window to the length of quiet's
+// own reads; it cannot close it.
+func (b *ReceiverBackend) RestartIf(quiet func(socket string) error, between func()) error {
 	if b == nil {
 		return ErrNoReceiverBackend
 	}
@@ -343,6 +359,11 @@ func (b *ReceiverBackend) Restart(between func()) error {
 	s := b.server
 	if s == nil {
 		return ErrNoReceiverBackend
+	}
+	if quiet != nil {
+		if err := quiet(s.socket); err != nil {
+			return err
+		}
 	}
 	s.stop()
 	if between != nil {

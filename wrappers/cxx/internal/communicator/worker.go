@@ -86,21 +86,9 @@ func WorkerCommand(ctx context.Context, in io.Reader, out io.Writer, dispatch fu
 	ep.mu.Unlock()
 	os.Setenv("CXX_PROVIDER_ACCOUNT_ID", fmt.Sprint(req.Job.AccountID))
 	os.Setenv("CXX_PROVIDER_SESSION_ID", req.Job.SessionID)
-	// Persist only a digest before an auth-capable transaction. A killed worker
-	// or lost ACK is reconciled by a read before the same candidate is offered again.
-	authWork := req.Job.Engine != "grok" && req.Job.Engine != "kimi" && (req.Operation == "auth" || (req.Operation == "bootstrap" && req.IncludeAuth))
-	generation := fileGeneration(req.Job.AuthPath)
-	if authWork && generation != "" {
-		pending := pendingGeneration(req.Job)
-		req.ReconcileOnly = pending == generation || pending == "invalid"
-		if err := writePending(req.Job, generation); err != nil {
-			_ = json.NewEncoder(out).Encode(syncFailure(err))
-			return 0
-		}
-	}
-	result := dispatch(ctx, cfg, req)
-	if authWork && generation != "" && pendingGeneration(req.Job) == generation && pendingSettled(result, req.ReconcileOnly) {
-		_ = os.Remove(pendingPath(req.Job))
+	result, err := fencedDispatch(ctx, cfg, req, dispatch)
+	if err != nil {
+		result = syncFailure(err)
 	}
 	if json.NewEncoder(out).Encode(result) != nil {
 		return 1
@@ -108,15 +96,41 @@ func WorkerCommand(ctx context.Context, in io.Reader, out io.Writer, dispatch fu
 	return 0
 }
 
-// pendingSettled reports whether a finished pass leaves nothing to reconcile
+// fencedDispatch runs one pass inside the pending-auth marker bracket.
+// Persist only a digest before an auth-capable transaction. A killed worker
+// or lost ACK is reconciled by a read before the same candidate is offered
+// again. The error is a marker write failure: nothing was dispatched.
+func fencedDispatch(ctx context.Context, cfg *config.Config, req SyncRequest, dispatch func(context.Context, *config.Config, SyncRequest) SyncResult) (SyncResult, error) {
+	authWork := req.Job.Engine != "grok" && req.Job.Engine != "kimi" && (req.Operation == "auth" || (req.Operation == "bootstrap" && req.IncludeAuth))
+	generation := fileGeneration(req.Job.AuthPath)
+	if authWork && generation != "" {
+		pending := pendingGeneration(req.Job)
+		req.ReconcileOnly = pending == generation || pending == "invalid"
+		if err := writePending(req.Job, generation); err != nil {
+			return SyncResult{}, err
+		}
+	}
+	result := dispatch(ctx, cfg, req)
+	if authWork && generation != "" && pendingGeneration(req.Job) == generation && PendingSettled(result, req.ReconcileOnly) {
+		_ = os.Remove(pendingPath(req.Job))
+	}
+	return result, nil
+}
+
+// PendingSettled reports whether a finished pass leaves nothing to reconcile
 // for the generation it fenced. A pass that offered no candidate never does:
 // an error without an HTTP status there (a dead-token heal still waiting, an
 // unverified head on a retrieve-only exchange) is not an upload of unknown
 // outcome, and keeping the marker for it turned every later pass into a
-// read-back that could never settle (2026-11-29).
-func pendingSettled(result SyncResult, reconcileOnly bool) bool {
+// read-back that could never settle (2026-11-29). A pass whose persona
+// resolved the marker's earlier upload (PendingResolved) is judged like a
+// pass without a marker: only its own upload, if any, can still be unknown.
+func PendingSettled(result SyncResult, reconcileOnly bool) bool {
 	if result.NoAuthCandidate {
 		return true
+	}
+	if result.PendingResolved {
+		reconcileOnly = false
 	}
 	return !ambiguous(result) && (!reconcileOnly || !result.Deferred && result.Error == nil)
 }

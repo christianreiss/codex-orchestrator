@@ -3,10 +3,11 @@
 // The server keeps one desired account per scope (all sessions sharing
 // ~/.claude). The engine-agnostic supervisor (accountpool.Supervisor) learns
 // about a pending directive (heartbeat poll, communicator push, /auth
-// responses), waits for a turn boundary, flushes the old account's pending
-// native rotation, commits the switch server-side and only then writes the
-// new credentials. Claude Code reloads the credentials file when its mtime
-// changes, before its next request.
+// responses), flushes the old account's pending native rotation, commits the
+// switch server-side and only then writes the new credentials. Claude Code
+// reloads the credentials file when its mtime changes, before its next model
+// request, also inside a running turn; so the write happens at once, mid-turn
+// (account_step.go), and a turn boundary is only the fallback.
 //
 // This file is Claude's adapter: accountSwitchDeps holds the Claude steps as
 // functions (replaceable in tests), and the names below are thin wrappers
@@ -61,7 +62,10 @@ type switchPool = accountpool.SwitchPool
 // so a transcript-resume fallback can replace performAccountSwitch without
 // touching discovery or fencing.
 type accountSwitchDeps struct {
-	pool      switchPool
+	pool switchPool
+	// force is the forced boundary of the scope (account_force.go); nil in
+	// tests that drive idle themselves.
+	force     *forcedBoundary
 	heartbeat func(context.Context) error
 	// idle reports that no Claude turn is running in this scope.
 	idle func() bool
@@ -159,6 +163,13 @@ func (a claudeSwitchAdapter) ReportPause(ctx context.Context, round, state, reas
 		a.d.pauseReport(ctx, round, state, reason)
 	}
 }
+
+// AttemptSettled releases a forced boundary (accountpool.AttemptObserver).
+func (a claudeSwitchAdapter) AttemptSettled() { a.d.force.Release() }
+
+// Holding reports a forced boundary in progress.
+func (a claudeSwitchAdapter) Holding() bool { return a.d.force.Holding() }
+
 func (a claudeSwitchAdapter) ReportRepair(ctx context.Context) error {
 	if a.d.reportRepair == nil {
 		return nil

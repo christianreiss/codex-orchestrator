@@ -101,16 +101,56 @@ type View struct {
 
 // State is the presentation model shared by card, status and doctor.
 type State struct {
-	Policy         *Policy
-	BoundID        int64
-	Generation     *int64
-	Pending        *accountpool.SwitchDirective
-	LaunchID       int64
-	LiveSwitch     bool
+	Policy     *Policy
+	BoundID    int64
+	Generation *int64
+	Pending    *accountpool.SwitchDirective
+	LaunchID   int64
+	LiveSwitch bool
+	// MidTurn: the engine writes a live switch at once, inside a running
+	// turn (Claude from cxx 0.9.222), instead of at a turn boundary.
+	MidTurn        bool
 	Headroom       *bool
 	Accounts       []Account
 	Recommendation *Recommendation
 	Pace           *Pace
+	// Repair is the scope's pending repair (the credentials file has not
+	// followed its binding yet), read from the local flag.
+	Repair *accountpool.RepairInfo
+}
+
+// withRepair attaches the scope's repair flag.
+func (s *State) withRepair(pool *accountpool.Context) *State {
+	if s != nil {
+		s.MidTurn = pool != nil && pool.Engine == "claude"
+		if info, ok := pool.Repair(); ok {
+			s.Repair = &info
+		}
+	}
+	return s
+}
+
+// RepairText describes a pending repair with its age, or "".
+func (s *State) RepairText(now time.Time) string {
+	if s == nil || s.Repair == nil {
+		return ""
+	}
+	age := now.Sub(s.Repair.Since).Round(time.Second)
+	if age < 0 {
+		age = 0
+	}
+	target := s.Repair.BoundAccountID
+	if target <= 0 {
+		target = s.BoundID
+	}
+	text := fmt.Sprintf("credentials file not yet on #%d (repair pending for %s", target, age)
+	if from := s.Repair.FromAccountID; from > 0 && from != target {
+		text = fmt.Sprintf("credentials file still on #%d, bound #%d (repair pending for %s", from, target, age)
+	}
+	if s.Repair.Urgent || age >= accountpool.RepairForceAfter {
+		return text + "; forced at the next hook of every session)"
+	}
+	return text + ")"
 }
 
 func id(v *int64) int64 {
@@ -364,6 +404,9 @@ func (s *State) PendingText() string {
 	if reason := strings.TrimSpace(s.Pending.Reason); reason != "" {
 		text += " (" + reason + ")"
 	}
+	if s.LiveSwitch && s.MidTurn {
+		return text + ", within seconds at the next request"
+	}
 	if s.LiveSwitch {
 		return text + ", at the next turn boundary"
 	}
@@ -389,6 +432,9 @@ func (s *State) Note(limit int) string {
 	}
 	if pending := s.PendingText(); pending != "" {
 		parts = append(parts, pending)
+	}
+	if repair := s.RepairText(time.Now()); repair != "" {
+		parts = append(parts, repair)
 	}
 	text := strings.Join(parts, "; ") + "."
 	if s.HasHeadroom(limit) {
@@ -461,6 +507,9 @@ func (s *State) Doctor(limit int, addCommand string) Check {
 	if pending := s.PendingText(); pending != "" {
 		summary += "; " + pending
 	}
+	if repair := s.RepairText(time.Now()); repair != "" {
+		summary += "; " + repair
+	}
 	if usage := s.usageText(); usage != "" {
 		summary += "; " + usage
 	}
@@ -480,6 +529,9 @@ func (s *State) Doctor(limit int, addCommand string) Check {
 			}
 		}
 		return Check{terminalui.ToneWarn, summary + fmt.Sprintf("; bound account #%d is %s", s.BoundID, state), "The next launch (or the pool policy) moves this scope to a usable account."}
+	}
+	if s.Repair != nil && time.Since(s.Repair.Since) >= 2*accountpool.RepairForceAfter {
+		return Check{terminalui.ToneWarn, summary, "The running sessions still use the previous account's credentials. A managed session of this scope writes the bound account's credentials at its next forced boundary; if no clx session of this scope runs, start one."}
 	}
 	if r := s.Recommendation; r != nil && strings.EqualFold(r.Action, "pause") {
 		return Check{terminalui.ToneWarn, summary + "; every account is at its limit", strings.TrimSpace(r.Message)}
@@ -515,7 +567,7 @@ func DoctorRow(ctx context.Context, client accountpool.Client, pool *accountpool
 		return terminalui.DoctorRow{}, "", false
 	}
 	local, _ := pool.Binding()
-	state := FromView(view, local)
+	state := FromView(view, local).withRepair(pool)
 	if !state.Multi() {
 		return terminalui.DoctorRow{}, "", false
 	}
@@ -543,7 +595,7 @@ func ForStatus(ctx context.Context, client accountpool.Client, pool *accountpool
 		return nil
 	}
 	local, _ := pool.Binding()
-	state := FromView(view, local)
+	state := FromView(view, local).withRepair(pool)
 	if state != nil && state.BoundID == accountID {
 		state.Headroom = q.Headroom
 	}

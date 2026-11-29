@@ -279,6 +279,13 @@ func use(ctx context.Context, spec Spec, args []string, stdout, stderr io.Writer
 			return 1
 		}
 	}
+	return NextLaunch(spec, pool, view, target, "running sessions keep their account", stdout, stderr)
+}
+
+// NextLaunch records target as the engine's next-launch account (or clears
+// the choice for "auto"). after is what the message says about the running
+// sessions.
+func NextLaunch(spec Spec, pool *accountpool.Context, view *poolview.View, target any, after string, stdout, stderr io.Writer) int {
 	if target == "auto" {
 		cleared, err := pool.ClearDesired()
 		if err != nil {
@@ -301,7 +308,7 @@ func use(ctx context.Context, spec Spec, args []string, stdout, stderr io.Writer
 		terminalui.Say(stderr, spec.Prefix, terminalui.ToneFail, "accounts", "next-launch account: "+err.Error())
 		return 1
 	}
-	terminalui.Say(stdout, spec.Prefix, terminalui.ToneOK, "accounts", fmt.Sprintf("%s recorded for the next %s launch; running sessions keep their account", name(account.ID, account.Label), spec.Product))
+	terminalui.Say(stdout, spec.Prefix, terminalui.ToneOK, "accounts", fmt.Sprintf("%s recorded for the next %s launch; %s", name(account.ID, account.Label), spec.Product, after))
 	return 0
 }
 

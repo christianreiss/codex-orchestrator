@@ -584,7 +584,10 @@ sessions and finite work to finish so the replaced-executable quiet gate below
 can retire it. If an older owner remains, coordinate its restart only after
 verifying there are no native sessions or in-flight work across the whole owner.
 A version mismatch alone does not establish that stopping it is safe. This is a warning; it does not make
-`doctor` fail. From cxx 0.9.220, `stale_owner` of an on-demand owner that reports
+`doctor` fail. From cxx 0.9.222 an on-demand owner hands itself over (see "Owner
+handover" below), so its `stale_owner` remedy says so and carries `handover_due_by`
+instead of asking to end sessions; only an owner whose handover is suppressed
+(`handover_suppressed` with the reason) keeps the old remedy and warning. From cxx 0.9.220, `stale_owner` of an on-demand owner that reports
 `executable_replaced` also says how long it has been stale: `since` (RFC 3339),
 `since_source`, `stale_seconds` and `stale_for` (for example `1d 7h`). `since_source`
 is `owner` when the owner reports `executable_replaced_at` itself, and
@@ -672,7 +675,31 @@ simulated API only, and the report of a live session that stopped taking calls a
 such a disruption (feedback 86c4ccc0) is still unexplained. The gate therefore stays,
 and the wait is made visible instead: `stale_owner` says how long, and after an hour
 `status` and `doctor` warn (see above). Remedy: let those sessions end; the owner then
-retires by itself within about a minute. The targeted terminate from the console stops
+retires by itself within about a minute.
+
+**Owner handover (cxx 0.9.222).** The wait above did not hold up: on biest.eulie.de
+(2026-11-29) a 0.9.215 owner kept serving auth sync, provider leases, their state
+streams and the account-switch routes for hours under 0.9.220 installed, so fixes that
+lived in the owner never ran. A replaced on-demand owner now hands over while native
+sessions run. 30 s after it first saw the replacement it waits only for a quiet moment
+of its own work (no request, shared call, sync worker, scope pass or accepted remote
+execution in flight) and then closes admission, drains and exits as above. Past a
+10-minute bound it hands over anyway, with the existing bounded terminate drain. The
+clients recover exactly as after a crash, a console terminate or the below-minimum
+`RetireNow`. Lease and state clients redial every 1–5 s, and `DialState` starts the
+installed binary. The server keeps a connection-owned provider lease for 5 minutes
+without an attachment and accepts the re-attach from any owner of the same host.
+Receivers reconnect with a fresh epoch. A launch whose first provider attachment falls
+into the drain retries it for up to 10 s instead of failing with "provider owner
+attachment required". A live or bounded handover happens at most once per installed
+binary and owner namespace. It is recorded (mode 0600) in `~/.cxx/owner-handover/`
+before the owner stops. A successor that still reads as replaced against the same
+install keeps the fully quiet gate, so a handover that did not take effect cannot loop.
+An unreadable or unwritable record keeps that gate too. `status` reports
+`handover_due_by`, or `handover_suppressed` with the reason. The owner lock still
+elects a single owner. This reverses the decision on feedback a9762f0e above. The
+recovery path it relies on is the one every crash already takes, and the alternative
+was owners that never retire. The targeted terminate from the console stops
 the owner at once and is safe only after verifying that there are no native sessions or
 in-flight work across the whole owner. Grok sessions
 hold the housekeeping lock only while cgx sets up the private runtime
@@ -805,7 +832,12 @@ the account pool read `GET /auth/accounts` and the live switch routes
 identities. The snapshot of a lease's `provider` state stream carries
 `pause: {round, deadline, ready}` (`null` outside a pause round): the server's
 request to that one session to hold itself for an account switch
-(`docs/interface-clx.md` → Pause, switch, resume). The wrapper's managed route inventory
+(`docs/interface-clx.md` → Pause, switch, resume). From cxx 0.9.222 a Claude switch is
+normally written mid-turn without any hold (`docs/interface-clx.md` → Mid-turn switch), and it
+sends nothing new through the owner either. Its fallback, a forced boundary (`docs/interface-clx.md` → Forced boundaries), is local: it uses only the hook gate files and
+`force.lock` in the scope's marker directory and sends nothing new through the owner; a
+lease-less Claude launch that joins the pool later acquires its lease through
+`/auth/sessions` like any launch. The wrapper's managed route inventory
 (`routes.go`) and `communicatorPathAllowed` must stay identical; a unit test
 compares them. The dispatcher
 runs requests through the existing Fastify routes and hooks with the verified
@@ -1181,6 +1213,22 @@ routing, identical-read coalescing, unknown write outcomes, signed engine
 selection, and six real MCP processes across all four engines reconnecting after
 both remote disconnect and local owner crash.
 
+## Persona links (cxx 0.9.222)
+
+The authoritative assignment refresh (cron run, maintenance forced by engine drift,
+including a launch refused with host-scope `engine_disabled`, and `cxx update`)
+reconciles the persona links in the canonical cxx directory and in every PATH directory
+that already holds one of this cxx's links. Missing links for assigned engines are
+created first: relative `cxx` beside the artifact, the absolute canonical path elsewhere,
+staged and renamed into place only while the name is free. Links for engines the server
+explicitly reported as not assigned are then removed, and only when they are symlinks
+resolving to this cxx. Foreign files, other targets, and suspended or unprobed engines are
+never touched. A directory the process cannot write is skipped silently at runtime (no
+sudo). `cxx doctor` (from the newest signed config on disk, no API) and the engine
+doctors report the remaining drift as a "Persona links" warning with the repair
+commands. Windows has no persona links. (2026-11-29: lab.uggs.io kept a stale `cdx` and
+got no `clx` after its engines changed from Codex to Claude.)
+
 ## Central sync ownership (cxx 0.9.73)
 
 `CXX_COMMUNICATOR_SYNC_ENABLED=true`, together with the transport flag, adds the
@@ -1263,8 +1311,30 @@ status counted as an unknown upload even on a retrieve-only exchange, and the ma
 outlived every later pass. Claude sets the flag for a session sync that stayed a
 retrieve, and for every pass over Claude Code's dead-token clear, which is never a
 candidate: a marker naming that clear skips the read-back and runs the heal, and the
-in-process gates ignore it (see `docs/interface-clx.md`). Codex sets no flag yet and keeps
-the previous rule. A worker result may also carry `retry_at_ms` (Unix ms): after a failed
+in-process gates ignore it (see `docs/interface-clx.md`). From cxx 0.9.222 Codex sets the
+flag too: a pass sent an auth store exactly when `SessionAuthSyncResult.Offered` is true,
+so a retrieve-only pass that failed (an unverified head, a transport error on the
+retrieve) settles its marker instead of blocking every later launch and post-run upload.
+A pass that failed before any network call (FQDN guard, client, path, foreign account
+directory) reports it for Codex and Claude.
+
+Also from cxx 0.9.222 a marker that names the current, still usable generation which the
+server already held (Codex: the canonical-generation ledger; Claude: `generation.json`
+bound to a canonical digest) records no upload that could lose a credential. Markers
+that cxx 0.9.220 left behind over usable credentials are exactly these. The worker runs
+such a pass as a regular one and reports `pending_resolved`, and the in-process gates
+(session sync, idle and post-run upload, non-managed bootstrap) no longer refuse over
+it. A read-back that finds the server holding exactly the local credentials, verified,
+or that adopts a verified newer head, also reports `pending_resolved` (with
+`no_auth_candidate`), so it settles even when the acknowledgement is held (logout
+intent) or a bootstrap pass reports another error. The worker judges a
+`pending_resolved` pass like one without a marker. An upload offered in that pass whose
+outcome is unknown still keeps the marker, as does an unlisted generation whose
+read-back shows another, older, equal-but-different or unverified head, a changed
+binding, or an invalid marker. The ledger and `generation.json` are written from server
+responses only, so neither can mark a never-uploaded generation as server-known.
+
+A worker result may also carry `retry_at_ms` (Unix ms): after a failed
 auth pass the scheduler runs the next one at the earlier of that deadline (never closer
 than one second) and its backoff step. Claude uses it to send a rejected-canonical report
 as soon as it falls due.

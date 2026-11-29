@@ -121,6 +121,12 @@ type server struct {
 	// names the engines whose native sessions made the newest quiet probe fail.
 	replacedAt      time.Time
 	retireBlockedBy []string
+	// handoverSuppressed says why this replaced owner keeps the fully quiet
+	// gate instead of handing over under live sessions (see liveHandoverAllowed).
+	handoverSuppressed string
+	// supervisors tracks supervise's goroutines, so a caller can tell that no
+	// retirement decision is still running after the owner stopped.
+	supervisors sync.WaitGroup
 }
 
 func (s *server) configSnapshot() *config.Config {
@@ -222,11 +228,14 @@ func serveWithResident(ctx context.Context, path, version string, options *Resid
 // context alone stops the connection and sync loops but leaves the socket
 // accepting, so a zombie owner would hold the lock and answer 503 to every client.
 func (s *server) supervise(ctx context.Context, cancel context.CancelFunc, httpServer *http.Server, interval, idleAfter time.Duration) {
+	s.supervisors.Add(2)
 	go func() {
+		defer s.supervisors.Done()
 		<-ctx.Done()
 		httpServer.Close()
 	}()
 	go func() {
+		defer s.supervisors.Done()
 		timer := time.NewTicker(interval)
 		defer timer.Stop()
 		for {

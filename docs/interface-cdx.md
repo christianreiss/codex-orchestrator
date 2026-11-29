@@ -371,6 +371,17 @@ from five seconds to one minute, with newer generations handled immediately.
 Final upload runs before optional native updates, and wrapper updates arbitrate
 pending credentials before maintenance cleanup.
 
+From cxx 0.9.222 the communicator's pending-auth marker means only "an upload
+may have been offered" for Codex as well (`docs/communicator.md`). A pass sent an
+auth store exactly when `SessionAuthSyncResult.Offered` is true; any other pass
+reports `no_auth_candidate` and drops the marker, so a failed retrieve-only pass
+(an unverified head, a transport error on the retrieve) no longer blocks every
+later launch and post-run upload. A marker naming the current, usable generation
+that the canonical-generation ledger records as server-known (the leftovers of
+cxx 0.9.220) and a read-back that finds the server holding exactly the local
+`auth.json`, verified, or adopts a verified newer head report `pending_resolved`
+and settle too. An offered store with an unknown outcome still keeps the marker.
+
 On a persistent host the background worker covers both engines, including
 Codex-only hosts with messaging disabled. From cxx 0.9.82 other hosts run no
 worker, so a native change after the last wrapper exits is uploaded at the next
@@ -1857,15 +1868,14 @@ account or the bound one: an older head must not replace a newer native rotation
 The managed MCP tools `account_status` and `account_switch` are served for every engine. Where the
 scope cannot switch live, `account_status` adds `next_launch_account` and `account_switch` answers
 `{bound_account_id, account_switch: null, live_switch: false, next_launch_account_id,
-next_launch_account_label, note}` after recording the choice. An interactive `cdx` launch advertises
-`switch_modes: ["restart"]` (see *Live switching by restart* below). Since phase 2 (merged
-2026-11-28) interactive Kimi `ckx` launches advertise `restart` too (`interface-ckx.md` → *Account
-switching*), and Grok interactive private-leader launches `live` (`interface-cgx.md` → *Several Grok
-subscriptions and live switching*); headless and `--no-leader` runs advertise nothing and switch at the
-next launch. The server still moves a running scope only while `account_live_switch_<engine>` is on
-(default off) and every live lease of the scope shares a mode (`interface-api.md` → *Live switching
-gate*). Turning the setting on is not proof the provider accepts the move: each engine needs its
-two-account live test first (`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
+next_launch_account_label, note}` after recording the choice. An interactive `cdx` launch states
+`switch_modes: ["restart"]` once its switch supervisor and app-server run (see *Live switching by
+restart* below); `cgx` and `ckx` launches state theirs the same way, only once their supervisor runs
+(`interface-cgx.md`, `interface-ckx.md`). The server still moves a running scope only while
+`account_live_switch_<engine>` is on (default off) and every live lease of the scope shares a mode
+(`interface-api.md` → *Live switching gate*). Turning the setting on is not proof the provider accepts the
+move: each engine needs its two-account live test first
+(`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
 
 Restating modes (server 2026-11-29, for cxx 0.9.222): when a lease, heartbeat or commit answer carries
 `modes_restate: true`, a launch that arms or clears its modes later sends `POST /auth/sessions/modes
@@ -1885,8 +1895,12 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
 
 - **Who advertises.** Only an attended, interactive TUI launch whose wrapper owns the app-server
   (`agent_messaging.receiver_enabled`, stdin and stdout on a terminal, no `--remote`, and no Codex
-  subcommand other than `resume`/`fork`) acquires with `switch_modes: ["restart"]` and starts the
-  supervisor. `exec`, `review`, `login`, `mcp`, headless and `--remote` launches advertise nothing, so
+  subcommand other than `resume`/`fork`) starts the supervisor, and its lease states
+  `switch_modes: ["restart"]` once the wrapper-owned app-server has attached (cxx 0.9.222: the
+  acquire itself carries no modes; the statement repeats the acquire with the same session id and
+  account, waits at most two minutes for the app-server and is retried by the heartbeat). A launch
+  whose app-server never came up (no portal broker, or the receiver failed to start, so the TUI runs
+  direct) claims nothing. `exec`, `review`, `login`, `mcp`, headless and `--remote` launches advertise nothing, so
   a scope with one of them running keeps its account until the next launch, as before. Such a launch
   starts its app-server with `-c features.cli_resume_account_check=false`, so a thread started on
   another account may be resumed after the restart. The TUI (attached with `--remote`) is expected to
@@ -1904,10 +1918,45 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
   nothing (a raw `codex`, an `exec` run, an older wrapper) is never idle, so it blocks the switch.
 - **Order.** Flush the local login (strict; relaxed when the account being left cannot confirm
   anything), pause the auth watch, commit (`POST /auth/sessions/switch` with `switch_mode: "restart"`),
-  stop the app-server, CAS-write the committed head into `auth.json` (no network inside the down
-  window), start the app-server on the same socket with the same arguments (three attempts; a failed
-  start is retried at every heartbeat), resume the auth watch. A generation change after the flush (a
-  native rotation, a sibling's write) is a CAS miss: no restart, the supervisor flushes again.
+  take the communicator fence, check the generation (CAS pre-check), check idle once more (see
+  *Admission window*), stop the app-server, CAS-write the committed head into `auth.json` (no network
+  inside the down window), start the app-server on the same socket with the same arguments (three
+  attempts; a failed start is retried at every heartbeat), resume the auth watch. A generation change
+  after the flush (a native rotation, a sibling's write) is a CAS miss: no restart, the supervisor
+  flushes again. A retry that finds the committed head already in `auth.json` never stops the
+  app-server a second time.
+- **Admission window (cxx 0.9.222).** The `--remote` TUI starts turns on the app-server socket
+  itself, not through the fence, and the app-server protocol (codex 0.172) has no call that stops it
+  admitting turns. So the last idle check (own app-server: `thread/loaded/list` + `thread/read`;
+  siblings: their session markers) runs inside the restart, under the backend lock, after the fence and
+  the CAS pre-check and immediately before the stop; a turn found there aborts the switch without
+  stopping or writing anything, and the supervisor waits for the next idle point. Before, the check ran
+  before the fence, and a turn started while the fence was being acquired was killed by the restart.
+  What remains: a turn the TUI starts after that check's last answer and before the stop signal (the
+  length of the check's own socket reads, normally milliseconds) is still killed; the TUI reconnects
+  and resumes the thread, and that one message has to be sent again. A sibling's marker is up to 5 s
+  old (it publishes every 5 s), so a sibling turn that started within that time is not seen; it is not
+  killed (only this launch's app-server restarts), but it runs on the old account in memory until its
+  own next idle restart.
+- **Done only when the backend is back (cxx 0.9.222).** A written `auth.json` is only "credentials
+  installed". The switch is done, its repair flag cleared and the ACCOUNT/1 notice published only once
+  the restarted app-server runs and answers on its socket and, if it had a thread loaded before the
+  stop, holds a loaded thread again (the TUI reconnected and resumed it). This is the strongest signal
+  the wrapper can observe: it cannot see the TUI itself. Checked against codex 0.172: a fresh
+  app-server lists no loaded thread. Not yet observed with a live TUI: that its reconnect resumes the
+  thread at once rather than at the next turn; if it waits, the switch is confirmed only after that
+  turn starts. The check waits up to 20 s for the reconnect. Until it passes the repair flag stays set and nothing
+  claims the thread resumed; every heartbeat starts a down app-server again and the supervisor asks
+  again (`accountpool.SuccessorGate`). Before, a switch whose app-server failed to start was reported
+  and announced as restarted and resumed. On the first confirmation the wrapper reports the adoption
+  (`POST /auth/sessions/adopted`, evidence `reattach`, with the committed account and binding
+  generation); a server without that route is not asked again, a failed report is repeated at the
+  next beat.
+- **One credentials file.** The switch writes only `auth.json`: one temp-file-and-rename under the
+  auth lock with the CAS checked inside the lock. The canonical-generation ledger beside it is written
+  (also atomically) just before; a crash in between leaves a ledger entry for server-issued
+  credentials, which only marks that content as known canonical. The binding file and the repair flag
+  are separate steps the repair flag covers.
 - **Refused commits (cxx 0.9.221).** A commit refused with 409
   `account_switch_target_unavailable` (also when the target's login is not
   proven right now: the server withdraws the request and says
@@ -1919,8 +1968,14 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
   again for five minutes; a request issued again arms at once.
   Before, the Codex client's error carried no machine code, so no refusal was
   recognised and every one was retried every 15 s.
+  Since cxx 0.9.222 an `account_switch_unsupported_engine` refusal is held for
+  one minute only when the launch itself has armed switch modes: the server
+  answers it when the scope's modes intersect to nothing, which a sibling that
+  has not armed yet causes (a Codex launch until its app-server attaches, at
+  most two minutes). An unarmed launch keeps the five minutes. All engines.
 - **Siblings.** A sibling launch whose scope was moved by another session's commit sees the new binding
-  at its heartbeat and restarts its own app-server at its next idle point without writing; one that
+  at its heartbeat and restarts its own app-server at its next idle point without writing (behind the
+  same final idle check, and announced only once its backend is back as above); one that
   presents the old account until then is served the new binding (`/auth` and `/sync/bootstrap` take
   the lease's account for a lease with `switch_modes`).
 - **presented_account_id.** When a session sync is answered `outdated` with another account's head and
@@ -1937,6 +1992,13 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
   started again after a restart does not report the old limit. `rateLimitExceeded`,
   `serverOverloaded`, spend limits and the message text alone are not a quota signal. Codex's reset time
   is not parsed; the server uses its default window.
+- **Report until acknowledged (cxx 0.9.222).** The receiver keeps each failure report with its
+  observation id (from the native turn id) and sends it again every 15 s beat until the broker
+  answers 2xx, also after a newer turn replaced the failed one. `lastWatchdogTurn` advances only on
+  that answer; a separate marker keeps the local consequences (abandoning held work, the
+  auto-continue) to the first observation. The broker persists and replays the report and Finish
+  carries it if it never got through; see `docs/interface-clx.md` → *Failure reports survive a
+  failed upload*.
 
 ### Account drains and quota stops (server only)
 
@@ -3556,6 +3618,8 @@ Wrapper-owned command help (`-h`/`--help`, including nested command groups) retu
 ## Installer and maintenance error reporting (cxx 0.9.175)
 
 The installer distinguishes **engine maintenance** (CLI updates and configuration sync) from native CLI **availability**. An available CLI may accompany `INCOMPLETE` maintenance. Host-name failures identify the machine and configured host, explain how to check/correct the identity, and preserve full repair commands in minimal or redirected logs. The host identity guard still blocks mismatched hosts. See [installer diagnostics](OVERVIEW.md#installer-and-maintenance-diagnostics-cxx-09175) for recovery and conditional retry hints.
+
+Persona links (cxx 0.9.222): after an engine change the assignment refresh adds the `cdx`/`clx`/`cgx`/`ckx` links of newly assigned engines and removes those of retired ones (only links that resolve to this cxx) in every directory that holds them; an unwritable directory is reported as a "Persona links" doctor warning with the repair commands. See [communicator.md → Persona links](communicator.md#persona-links-cxx-09222).
 
 ## Fourth-engine contract: Kimi Code
 

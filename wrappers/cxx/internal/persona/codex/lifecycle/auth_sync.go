@@ -27,6 +27,10 @@ type SessionAuthSyncResult struct {
 	Uploaded   bool
 	Adopted    bool
 	Deferred   bool
+	// Offered: a credential candidate may have reached the server in this
+	// exchange (an auth store was sent, whatever its answer). False is
+	// certain: the exchange was a retrieve only, or nothing was sent at all.
+	Offered bool
 }
 
 // SyncSessionAuth converges existing, usable auth without starting a native CLI
@@ -39,7 +43,7 @@ func SyncSessionAuth(ctx context.Context, client *orchestrator.Client, logger *s
 		return SessionAuthSyncResult{}, fenceErr
 	}
 	defer release()
-	if communicator.PendingAuth(client.BaseURL, "codex", fencePath) {
+	if pendingAuthBlocks(client.BaseURL, fencePath) {
 		return SessionAuthSyncResult{Deferred: true}, errors.New("previous auth upload outcome unresolved; refusing to replay after handoff; inspect with cdx auth-reconcile")
 	}
 
@@ -91,7 +95,10 @@ func SyncSessionAuth(ctx context.Context, client *orchestrator.Client, logger *s
 
 func uploadSessionAuth(ctx context.Context, client *orchestrator.Client, logger *slog.Logger, path string) (SessionAuthSyncResult, error) {
 	resp, expected, err := storeAutomaticAuthCandidate(ctx, client)
-	result := SessionAuthSyncResult{Generation: expected, Uploaded: err == nil && resp.AuthCandidateAccepted()}
+	// A store was sent exactly when the upload transaction opened; its
+	// generation is then the file it read. Opening it can fail (logout,
+	// missing file, lock deadline) before anything leaves the host.
+	result := SessionAuthSyncResult{Generation: expected, Uploaded: err == nil && resp.AuthCandidateAccepted(), Offered: expected.Exists}
 	if errors.Is(err, codex.ErrLogoutIntentActive) || errors.Is(err, os.ErrNotExist) {
 		result.Deferred = true
 		return result, nil
@@ -142,7 +149,7 @@ func UploadAutomaticAuth(ctx context.Context, client *orchestrator.Client, logge
 		return SessionAuthSyncResult{}, err
 	}
 	defer release()
-	if communicator.PendingAuth(client.BaseURL, "codex", path) {
+	if pendingAuthBlocks(client.BaseURL, path) {
 		return SessionAuthSyncResult{Deferred: true}, errors.New("previous auth upload outcome unresolved; refusing automatic replay; inspect with cdx auth-reconcile")
 	}
 	expected, err := codex.CurrentAuthGeneration()

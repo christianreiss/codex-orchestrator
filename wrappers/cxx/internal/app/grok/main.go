@@ -812,6 +812,12 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 		switcher = native.NewSwitchAdapter(rt, client, func(c context.Context) (bool, error) {
 			return agentbus.GrokLeaderIdle(c, leaderSocket)
 		}, watch.Pause, watch.Resume)
+		// A written switch completes once the leader serves its bearer.
+		switcher.LeaderBearer = func(c context.Context) (string, error) {
+			return agentbus.GrokLeaderBearerDigest(c, leaderSocket)
+		}
+		switcher.Adoption = &accountpool.AdoptionWatch{Pool: pool, Client: client, Logger: client.Logger}
+		switcher.Logger = client.Logger
 	}
 	release, lease, err := pool.Start(ctx, client, false, func(raw json.RawMessage, _ string, _ bool) (bool, error) {
 		err := rt.Apply(raw, 0)
@@ -1050,7 +1056,8 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 				switcher.MarkRepair()
 				pool.Poke()
 			})
-			stopSwitch := accountpool.StartSupervisor[string](sessionCtx, pool, switcher, nil)
+			defer switcher.Adoption.Stop()
+			stopSwitch := accountpool.StartArmedSupervisor[string](sessionCtx, pool, client, pool, switcher, nil)
 			defer stopSwitch()
 		}
 	} else if headless && !nativeAnyFlag(args, "--no-leader", "--leader-socket", "--leader") {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentquiet"
@@ -60,23 +61,43 @@ func (i *executableImage) replaced() bool {
 // once a replacement is seen and at most every replacedQuietProbe.
 var nativeAgentsBusy = func() []string { return agentquiet.Busy() }
 
-const replacedQuietProbe = 30 * time.Second
+var (
+	replacedQuietProbe = 30 * time.Second
+	// replacedLiveSettle is how long a replaced owner waits after it first saw
+	// the replacement before it hands over while native sessions run. It gives
+	// a running `cxx update` time to finish its remaining steps, and the fully
+	// quiet retirement the first chance.
+	replacedLiveSettle = 30 * time.Second
+	// replacedHandoverBound is how long a replaced owner waits for a quiet
+	// moment of its own work. Past it the owner hands over anyway with the
+	// bounded terminate drain, so a steady stream of long calls (waits,
+	// transfers) cannot keep old code serving for hours.
+	replacedHandoverBound = 10 * time.Minute
+)
 
 // retireIfReplaced drains and ends an on-demand owner whose executable was
-// replaced, once it has no finite work in flight and no native agent runs.
-// Lease holders (native launches, the agent worker, the host daemon) redial
-// and start the installed binary, as they do after any owner exit; a request
-// refused while draining is a definitive "not sent" that callers retry.
-// Residents are replaced by the root handoff instead. It returns true when
-// the owner was told to stop.
+// replaced. Lease holders (native launches, the agent worker, the host
+// daemon) redial and start the installed binary, as they do after any owner
+// exit; a request refused while draining is a definitive "not sent" that
+// callers retry. Residents are replaced by the root handoff instead. It
+// returns true when the owner was told to stop.
 //
-// The native-agent gate is load-bearing and stays: retiring under a live
-// session would drop every state stream, lease and receiver attachment of
-// sessions started by an older cxx and hand them to a newer owner
-// mid-session, a recovery that is not proven for real sessions (feedback
-// 86c4ccc0). An owner that waits says so instead: status carries when the
-// replacement was seen and which engines keep it from retiring (feedback
-// a9762f0e).
+// The owner first waits for a quiet moment of its own work: no request,
+// shared call, sync worker, scope pass or accepted remote execution in
+// flight. Native sessions of the user no longer hold it: an owner that serves
+// account-switch-critical work (auth sync, provider leases and their state
+// streams, switch routes) from old code for hours is the worse failure
+// (biest.eulie.de, 2026-11-29: 0.9.215 owner logic under 0.9.220 installed).
+// Their clients survive an owner exit the way they survive a crash, a console
+// terminate or the below-minimum RetireNow: lease and state streams redial
+// every one to five seconds and start the installed owner, connection-owned
+// provider leases outlive a missing attachment for five minutes on the
+// server, and receivers reconnect with a fresh epoch. Such a live handover
+// happens at most once per installed binary and owner namespace (see
+// handoverRecord); a successor that still runs a replaced image for the same
+// install falls back to the fully quiet gate, so a handover that did not
+// take effect cannot repeat. Without a record it cannot write, the owner
+// keeps that gate too.
 func (s *server) retireIfReplaced(cancel func()) bool {
 	if s.image == nil || s.resident.Load() || s.draining.Load() || s.terminating.Load() {
 		return false
@@ -89,6 +110,9 @@ func (s *server) retireIfReplaced(cancel func()) bool {
 		s.replacedAt = time.Now()
 		s.mu.Unlock()
 		s.exeReplaced.Store(true)
+		// Decide once up front, so status says from the start whether this
+		// owner hands over by itself or keeps the fully quiet gate.
+		s.liveHandoverAllowed()
 	}
 	busy := func() bool {
 		s.mu.Lock()
@@ -96,10 +120,16 @@ func (s *server) retireIfReplaced(cancel func()) bool {
 		s.mu.Unlock()
 		return calls > 0 || ownerUpdaterEnv{s: s}.Busy() > 0
 	}
-	if busy() {
-		return false
-	}
 	now := time.Now()
+	s.mu.Lock()
+	replacedFor := now.Sub(s.replacedAt)
+	s.mu.Unlock()
+	if busy() {
+		if replacedFor < replacedHandoverBound || !s.liveHandoverAllowed() {
+			return false
+		}
+		return s.handOver(cancel, busy, "bound")
+	}
 	s.mu.Lock()
 	due := now.Sub(s.replacedProbedAt) >= replacedQuietProbe
 	if due {
@@ -113,8 +143,28 @@ func (s *server) retireIfReplaced(cancel func()) bool {
 	s.mu.Lock()
 	s.retireBlockedBy = engines
 	s.mu.Unlock()
-	if len(engines) > 0 {
+	if len(engines) == 0 {
+		return s.handOver(cancel, busy, "")
+	}
+	if replacedFor < replacedLiveSettle || !s.liveHandoverAllowed() {
 		return false
+	}
+	return s.handOver(cancel, busy, "live")
+}
+
+// handOver closes admission, grants work that slipped in the bounded
+// terminate drain and stops the owner. mode is "" for a fully quiet owner,
+// "live" while native sessions run and "bound" past replacedHandoverBound;
+// the latter two first record the handover and do not stop when that fails.
+func (s *server) handOver(cancel func(), busy func() bool, mode string) bool {
+	if mode != "" {
+		if err := s.recordHandover(mode); err != nil {
+			s.mu.Lock()
+			s.handoverSuppressed = "record_unwritable"
+			s.mu.Unlock()
+			fmt.Fprintf(os.Stderr, "communicator: executable %s was replaced; not handing over while native sessions run: %v\n", s.image.path, err)
+			return false
+		}
 	}
 	// Single-shot with a remote terminate. Admission closes first; work that
 	// slipped in before gets the same bounded drain a terminate grants.
@@ -125,7 +175,17 @@ func (s *server) retireIfReplaced(cancel func()) bool {
 	for deadline := time.Now().Add(terminateDrain); busy() && time.Now().Before(deadline); {
 		time.Sleep(50 * time.Millisecond)
 	}
-	fmt.Fprintf(os.Stderr, "communicator: executable %s was replaced; retiring so the installed binary takes over\n", s.image.path)
+	switch mode {
+	case "live":
+		s.mu.Lock()
+		engines := strings.Join(s.retireBlockedBy, ", ")
+		s.mu.Unlock()
+		fmt.Fprintf(os.Stderr, "communicator: executable %s was replaced; handing over to the installed binary while native sessions run (%s), at a quiet moment of this owner's own work\n", s.image.path, engines)
+	case "bound":
+		fmt.Fprintf(os.Stderr, "communicator: executable %s was replaced; handing over to the installed binary after waiting %s for a quiet moment, work still in flight got %s\n", s.image.path, replacedHandoverBound, terminateDrain)
+	default:
+		fmt.Fprintf(os.Stderr, "communicator: executable %s was replaced; retiring so the installed binary takes over\n", s.image.path)
+	}
 	cancel()
 	return true
 }
@@ -142,5 +202,10 @@ func (s *server) replacedStatusLocked(status map[string]any) {
 	}
 	if len(s.retireBlockedBy) > 0 {
 		status["retire_blocked_by"] = map[string]any{"native_sessions": s.retireBlockedBy, "checked_at": s.replacedProbedAt.UTC().Format(time.RFC3339)}
+	}
+	if s.handoverSuppressed != "" {
+		status["handover_suppressed"] = s.handoverSuppressed
+	} else if !s.replacedAt.IsZero() {
+		status["handover_due_by"] = s.replacedAt.Add(replacedHandoverBound).UTC().Format(time.RFC3339)
 	}
 }

@@ -809,7 +809,15 @@ Live switching stays off until the operator turns on
 - **Target rule.** A switch goes only to an equal or higher plan (Free <
   Premium < SuperGrok < SuperGrok Heavy). An unknown plan, or one not read
   successfully within 24 hours, allows the move.
-- **Write.** The launch advertises `switch_modes: ["live"]`. At an all-idle
+- **Write.** The launch can switch live; its lease states
+  `switch_modes: ["live"]` only once the switch supervisor runs under the
+  private leader (cxx 0.9.222: the acquire carries no modes, the running
+  supervisor restates the lease with them, a failed statement is repeated by
+  the heartbeat; a launch whose leader did not come up on the switcher's
+  socket claims nothing). The write is one atomic replacement of
+  `auth.json` (temporary file, fsync, rename) with the runtime's memory
+  moved only after it, so a failure leaves the old account whole; the
+  leader adopts in place and no process restarts. At an all-idle
   leader roster (every resident session and subagent `idle` for 4 s, read
   over the leader's ACP socket), the wrapper takes native's
   `auth.json.lock` without blocking (at most 2 s), then the broker lock,
@@ -829,6 +837,22 @@ Live switching stays off until the operator turns on
   which the supervisor drops (*Refused commits* below). Nothing moved, so
   the launch stays on its account and the credentials on disk stay as they
   are (interface-api.md → *Account switch safety*).
+- **Adoption (cxx 0.9.222).** A written file is not the leader's hot-swap.
+  The switch (and a repair) completes, clears the repair flag and runs its
+  done step only when the leader confirms: the wrapper asks
+  `_x.ai/auth/getBearerToken` on the leader's ACP socket (for up to 5 s, the
+  watcher debounces 1 s), keeps only the sha256 of the answer and compares it
+  with the written account's lineage (the digest on disk and the ones the
+  broker issued since). Until then the repair flag stays and the supervisor
+  asks again. The confirmation is reported with the proposed
+  `POST /auth/sessions/adopted {engine: "grok", session_id, account_id,
+  binding_generation, evidence: "principal"}`, once per binding; a server
+  without the route (404 `Route not found`, or 405) is not asked again by the
+  launch. The method name and reply shape are unverified against a released
+  build (`docs/reports/multi-account-grok.md`, step 0 P12): a leader that
+  refuses the method or answers in an unknown shape is not asked again, the
+  switch completes on the write as before, a warning says that native
+  adoption is unconfirmed, and no adoption is reported.
 - **Refused commits (cxx 0.9.221).** A commit refused with 409
   `account_switch_target_unavailable` (also when the target's login is not
   proven right now: the server withdraws the request and says
@@ -844,6 +868,15 @@ Live switching stays off until the operator turns on
   gate and, after about five minutes, reported as `credential_write:
   unfinished`. Repair state is per launch; the shared repair flag of the home
   is not used.
+- **A failed report is kept (cxx 0.9.222).** When the report of a quota
+  refusal hits a short server outage (a 503, a restart), it is not lost: the
+  launch's broker keeps it as one observation (`X-Cxx-Watchdog-Observation`,
+  stored 0600 under `~/.cxx/receipts/<server>/watchdog-observations/`) and
+  sends it again until the server acknowledges it; at exit Finish carries
+  the newest unacknowledged one. A report whose account binding moved in
+  between is dropped, because the server charges the session's current
+  account. Details: `docs/interface-clx.md` → *Failure reports survive a
+  failed upload*.
 - **Quota producer.** A root-session `StopFailure` with `error: rate_limit`
   whose text names used-up credits (`ran out of credits`, `out of credits`,
   `spending-limit`, `spending limit`, `usage limit`) sends `quota_limit:

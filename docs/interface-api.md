@@ -3285,7 +3285,9 @@ Grok or Kimi scope switches only when both hold:
 - every live lease of the scope advertises a switch mode. `POST /auth/sessions` accepts
   `switch_modes: ["live"|"restart", ...]` (422 otherwise) and stores it on that lease only
   (`provider_account_sessions.switch_modes`, migration 0155; never inherited, restated by every
-  acquire). `live`: the native CLI adopts new credentials in place; `restart`: the wrapper restarts its
+  acquire). From cxx 0.9.222 a wrapper's first acquire carries no modes; it states them by repeating
+  the acquire with the same `session_id` and `account_id` once its switch supervisor runs (and, for
+  Codex, its app-server is attached), and every heartbeat retries a statement that failed. `live`: the native CLI adopts new credentials in place; `restart`: the wrapper restarts its
   backend at an idle point (Codex app-server, Kimi `-S`). An interactive `cdx` TUI launch advertises
   `restart` (phase 2, see `interface-cdx.md` → *Live switching by restart*). Grok (cxx, 2026-11-28)
   advertises `live` for an interactive launch under the wrapper's private leader, with a scope of its own

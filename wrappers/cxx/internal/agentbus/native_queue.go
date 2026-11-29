@@ -17,11 +17,17 @@ import (
 // The app-server Unix listener uses WebSocket frames, not JSONL. Connect
 // directly to the protected socket; no additional native model process exists.
 type nativeQueue struct {
-	mu               sync.Mutex
-	conn             *websocket.Conn
-	deadline         time.Time
-	sequence         int
-	lastWatchdogTurn string
+	mu       sync.Mutex
+	conn     *websocket.Conn
+	deadline time.Time
+	sequence int
+	// observedWatchdogTurn is the newest failed turn classified here: its
+	// local consequences (abandoning held work, the auto-continue) happen
+	// once. lastWatchdogTurn is the newest one whose failure report the
+	// broker acknowledged; it advances only on that 2xx
+	// (acknowledgeWatchdogTurn), never on observation.
+	observedWatchdogTurn string
+	lastWatchdogTurn     string
 	// lastCompletedTurn is the newest completed turn seen; a change means the
 	// session made progress, which resets the auto-continue attempt budget.
 	lastCompletedTurn string
@@ -314,10 +320,10 @@ func (q *nativeQueue) observeLatestFailure() (failure, retry string, transient b
 	if turn.Status == "completed" {
 		q.lastCompletedTurn = turn.ID
 	}
-	if turn.ID == q.lastWatchdogTurn || (turn.Status != "failed" && turn.Status != "interrupted") {
+	if turn.ID == q.observedWatchdogTurn || turn.ID == q.lastWatchdogTurn || (turn.Status != "failed" && turn.Status != "interrupted") {
 		return "", "", false, "", nil
 	}
-	q.lastWatchdogTurn = turn.ID
+	q.observedWatchdogTurn = turn.ID
 	q.lastQuotaLimit = false
 	if turn.Status == "interrupted" {
 		return "user_stop", "", false, turn.ID, nil
@@ -389,6 +395,14 @@ func codexErrorVariant(raw json.RawMessage) string {
 		}
 	}
 	return ""
+}
+
+// acknowledgeWatchdogTurn records that the failure report of turnID reached
+// its owner (2xx); a report that did not stays with the receiver.
+func (q *nativeQueue) acknowledgeWatchdogTurn(turnID string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.lastWatchdogTurn = turnID
 }
 
 // quotaLimitFailure reports whether the newest failure observed was the

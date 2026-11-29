@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -49,27 +50,42 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 		round  string
 		result flushResult
 	}
+	// A switch that may no longer wait for a natural gap is forced: this
+	// wrapper holds the scope's sessions at their hooks (account_force.go).
+	force := newForcedBoundary(pool, logger)
+	naturalIdle := func() bool {
+		// Hook evidence decides for this session and for every sibling
+		// that publishes its own (session markers). The transcript check
+		// stays on top: it is all there is for a sibling that publishes
+		// nothing, and it never makes a busy scope look idle.
+		if idle, known := connection.ClaudeTurnIdle(); known && !idle {
+			return false
+		}
+		if busy, _ := pool.SiblingTurns(); busy {
+			return false
+		}
+		return scopeTranscriptsQuiet(projects, time.Now())
+	}
+	// A committed switch is written at once, mid-turn (account_step.go);
+	// the turn boundary above is the fallback.
+	step := newStepSwitch()
+	// The native adoption report follows the switch, never holds it
+	// (account_adopted.go).
+	adoption := &accountpool.AdoptionWatch{Pool: pool, Client: client, Logger: logger}
+	sctx, cancel := context.WithCancel(ctx)
+	serverRound := func() (forming, ready bool) {
+		if _, ready = pausedRound(); ready {
+			return true, true
+		}
+		_, _, forming = pool.Pause(time.Now())
+		return forming, false
+	}
+	serverReady := func() bool { _, ready := pausedRound(); return ready }
 	deps := &accountSwitchDeps{
 		pool:      pool,
+		force:     force,
 		heartbeat: func(c context.Context) error { return pool.Heartbeat(c, client) },
-		idle: func() bool {
-			// A ready pause round is a turn boundary made on purpose: every
-			// thread of every session waits at a hook or runs a tool.
-			if _, paused := pausedRound(); paused {
-				return true
-			}
-			// Hook evidence decides for this session and for every sibling
-			// that publishes its own (session markers). The transcript check
-			// stays on top: it is all there is for a sibling that publishes
-			// nothing, and it never makes a busy scope look idle.
-			if idle, known := connection.ClaudeTurnIdle(); known && !idle {
-				return false
-			}
-			if busy, _ := pool.SiblingTurns(); busy {
-				return false
-			}
-			return scopeTranscriptsQuiet(projects, time.Now())
-		},
+		idle:      switchBoundary(step, serverRound, force, naturalIdle),
 		flush: func(c context.Context, relaxed bool) (flushResult, error) {
 			fctx, cancel := context.WithTimeout(c, 30*time.Second)
 			defer cancel()
@@ -111,22 +127,26 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 			defer release()
 			var generation claude.AuthGeneration
 			var applied bool
-			if _, paused := pausedRound(); paused {
+			if ungated, midTurn := writeBoundary(step, serverReady, force); ungated {
 				// Every session of the scope is held at a hook, this one too,
 				// so there is no turn gate to take: its prompt hook is among
-				// the held ones.
+				// the held ones. Or the write is a mid-turn one: every
+				// session takes the new file at its next request.
 				wctx, cancel := context.WithTimeout(c, 2*time.Second)
 				defer cancel()
 				generation, applied, err = claude.WriteSwitchedAccountIfCurrent(wctx, res.Auth, res.CanonicalDigest, res.VerificationState, expected)
+				if midTurn {
+					step.RecordWrite(err == nil && applied, func() bool {
+						snap, serr := claude.ReadAuthSnapshotContext(c, false)
+						return serr == nil && snap.Usable && claude.SameCredentialPair(snap.Raw, res.Auth)
+					})
+				}
 				return generation, applied, err
 			}
-			siblingBusy := false
-			ran, _, err := connection.WhileClaudeTurnIdle(func() error {
-				// A sibling's prompt hook publishes its turn before it returns:
-				// look once more with the own turn gate held.
-				if siblingBusy, _ = pool.SiblingTurns(); siblingBusy {
-					return nil
-				}
+			err = turnGatedWrite(func(fn func() error) (bool, error) {
+				ran, _, err := connection.WhileClaudeTurnIdle(fn)
+				return ran, err
+			}, pool.SiblingTurns, func() error {
 				// Short bound: a native prompt hook may be queued behind us.
 				wctx, cancel := context.WithTimeout(c, 2*time.Second)
 				defer cancel()
@@ -134,8 +154,8 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 				generation, applied, werr = claude.WriteSwitchedAccountIfCurrent(wctx, res.Auth, res.CanonicalDigest, res.VerificationState, expected)
 				return werr
 			})
-			if !ran || siblingBusy {
-				return claude.AuthGeneration{}, false, errTurnBusy
+			if errors.Is(err, errTurnBusy) {
+				return claude.AuthGeneration{}, false, err
 			}
 			return generation, applied, err
 		},
@@ -155,11 +175,25 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 			detail := accountSwitchNotice(previousID, previousLabel, res.AccountID, res.AccountLabel, reason)
 			if previousID == res.AccountID {
 				detail = accountRepairNotice(res.AccountID, res.AccountLabel)
+				// The file held a login the server filed under another
+				// account: say so, since a /login with another account
+				// (session_login.go) ends here too.
+				if filed, err := claude.FiledAccount(ctx); err == nil && filed > 0 && filed != res.AccountID {
+					detail += fmt.Sprintf(" The replaced file held a login of account #%d (a sign-in with another account, or an earlier switch that had not been written); use `clx accounts use %d` to move this host to that account instead.", filed, filed)
+				}
+			}
+			if previousID > 0 && previousID != res.AccountID {
+				// A late rotation of the account left is no sign-in (session_login.go).
+				if err := claude.RecordLeftAccount(ctx, previousID, time.Now()); err != nil {
+					logger.Debug("Claude account left not recorded", "err", err)
+				}
 			}
 			if err := authnotice.PublishDetail("claude", generation.Digest, detail); err != nil {
 				logger.Warn("Claude account switch notice unavailable", "err", err)
 			}
 			logger.Info("Claude account switched live", "from", previousID, "to", res.AccountID, "reason", reason)
+			signal := newClaudeAdoption(sctx, pool, authPath, res.Auth)
+			adoption.Arm(sctx, res.AccountID, accountpool.CommittedGeneration(res), accountpool.AdoptedReload, signal.seen)
 		},
 		pauseRound: func() (string, bool) {
 			command, _, ok := pool.Pause(time.Now())
@@ -196,7 +230,8 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 	// its commit and its write, so the adoption is checked like any other
 	// binding the file may not follow yet.
 	pool.OnAdopt(func(a accountpool.Adoption) {
-		pool.MarkRepair()
+		// The file still holds the previous account's login until checked.
+		pool.MarkRepairFrom(a.PreviousAccountID, false)
 		// The sibling writes right after its commit (no network in between,
 		// scope already quiet); a short settle keeps the re-registered
 		// watcher from starting on the old account's file. Losing that race
@@ -207,17 +242,27 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 				pool.Poke()
 			}
 		}()
+		// This launch's own Claude Code takes the sibling's file at its next
+		// request like after an own write.
+		signal := newClaudeAdoption(sctx, pool, authPath, nil)
+		adoption.Arm(sctx, a.AccountID, 0, accountpool.AdoptedReload, signal.seen)
 		logger.Info("Claude account switch adopted from sibling session", "from", a.PreviousAccountID, "to", a.AccountID)
 	})
 	connection.SetAccountHandler(accountToolHandler(client, pool))
 	// Siblings read this launch's turn from its session marker.
 	connection.SetClaudeTurnObserver(pool.SetSessionTurn)
-	sctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer force.Release()
 		runAccountSwitcher(sctx, deps)
 	}()
+	// A switch or repair this launch found waiting starts at once, not at
+	// the first poll: the native child's first request should already run on
+	// the account the server chose.
+	if pool.Pending() != nil || pool.RepairPending() {
+		pool.Poke()
+	}
 	paused := make(chan struct{})
 	go func() {
 		defer close(paused)
@@ -240,8 +285,35 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 		cancel()
 		<-done
 		<-paused
+		adoption.Stop()
 		connection.SetClaudeTurnObserver(nil)
 	}
+}
+
+// turnGatedWrite is the write of the turn-boundary fallback: with this
+// session's own turn gate held (its prompt hook waits), a sibling's turn is
+// looked at once more and the write is skipped when one runs.
+//
+// A sibling may still start a turn after that look, while the file is being
+// written: its prompt hook does not take this gate. That overlap is benign
+// (cxx 0.9.222, measured against Claude Code 2.1.332): a request already in
+// flight finishes on the token it started with, and every request issued
+// after the rewrite, also inside a turn that began before it, reads the new
+// file. It is the same situation as the mid-turn switch, which writes under
+// running turns on purpose.
+func turnGatedWrite(whileIdle func(func() error) (bool, error), siblings func() (busy, unknown bool), write func() error) error {
+	siblingBusy := false
+	ran, err := whileIdle(func() error {
+		// A sibling's prompt hook publishes its turn before it returns.
+		if siblingBusy, _ = siblings(); siblingBusy {
+			return nil
+		}
+		return write()
+	})
+	if !ran || siblingBusy {
+		return errTurnBusy
+	}
+	return err
 }
 
 // sessionAuthSync is SyncSessionAuth, replaceable in tests.

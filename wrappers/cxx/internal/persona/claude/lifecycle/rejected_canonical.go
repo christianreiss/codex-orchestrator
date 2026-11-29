@@ -31,9 +31,11 @@ func localDeadTokenClear(path string) bool {
 // naming it records no upload of unknown outcome; honouring it would hold
 // back the heal, the rejected-canonical report, the post-run report and a
 // switch away from the dead account for good (2026-11-29). The marker itself
-// is left to the worker, which drops it on its next pass.
+// is left to the worker, which drops it on its next pass. The same holds for
+// a marker naming a generation the server already had (see
+// pendingMarkerServerKnown).
 func pendingAuthBlocks(base, path string) bool {
-	return communicator.PendingAuth(base, "claude", path) && !localDeadTokenClear(path)
+	return communicator.PendingAuth(base, "claude", path) && !localDeadTokenClear(path) && !pendingMarkerServerKnown(context.Background(), path)
 }
 
 // rejectedCanonicalRetryAt is when the communicator should run the next auth

@@ -372,11 +372,20 @@ Turn it on only after the two-account live check below passed.
   host keeps its account. In-session helpers (`ckx accounts …`, the MCP account
   tools) see that private home as `KIMI_CODE_HOME` and act on the launch.
 - **Advertised mode.** An interactive TUI launch (no `--prompt`, no
-  `execute`, no utility subcommand) advertises `switch_modes: ["restart"]`;
-  every other launch advertises nothing and keeps its launch-time account. A
-  launch whose portal registration did not come up (no hooks) runs no
-  supervisor, although it advertised before registering; its directives stay
-  pending until the next launch. A
+  `execute`, no utility subcommand) with a portal session can restart; every
+  other launch, and one whose portal registration did not come up (no hooks,
+  no native session id), runs no supervisor and keeps its launch-time
+  account. From cxx 0.9.222 the lease states `switch_modes: ["restart"]`
+  only once the supervisor runs: the first acquire carries no modes, and
+  `accountpool.StartArmedSupervisor` repeats the acquire with the same
+  session id and account and the modes. Server side that keeps the lease
+  row (account, binding generation, pause state, ownership) and overwrites
+  `switch_modes` (absent clears it), but it is a full acquire: it bumps the
+  account's `last_selected_at`, ensures a fresh projection and releases the
+  lease when that refresh fails (the heartbeat then re-reserves it). A
+  failed statement is repeated by the next heartbeat. Before, the lease advertised `restart` at acquire and kept
+  it for a launch without a supervisor, so the server could accept an urgent
+  directive nobody executed. A
   restart is visible, so the wrapper acts on urgent directives only (quota
   exhausted, account paused or unverified, operator or agent request); the
   server does not send balancing moves to a restart-only scope either.
@@ -416,9 +425,43 @@ Turn it on only after the two-account live check below passed.
   before it moves the binding (2026-11-29); a renewal that fails, or a target
   whose login is not proven, answers 409 `account_switch_target_unavailable`
   with the request withdrawn, which the supervisor drops before it stops
-  kimi-code (interface-api.md → *Account switch safety*). A failed write starts kimi-code
-  again at once on the old credentials. A resume that cannot start ends the
-  launch; it never starts a fresh session.
+  kimi-code (interface-api.md → *Account switch safety*).
+  A resume never starts a fresh
+  session.
+- **One account on disk (cxx 0.9.222).** A projection is `device_id`,
+  `credentials/kimi-code.json`, the regional `credentials/kimi-code-env-*.json`
+  of a `.ai` login, and the provider block of `config.toml`. The wrapper
+  writes the files one by one (each an fsynced atomic rename, the credential
+  kimi-code reads written last) after a snapshot of each; when one write
+  fails, every file already replaced is put back and read back, and the
+  runtime's memory (account, device id, region) moves only after the whole
+  set is on disk. Whether the rollback worked is decided by reading every
+  file back (a write that failed before its rename changed nothing); one
+  that cannot be verified marks the private home incoherent, and only then
+  does `RestoreProjection` retry that same snapshot set (a file kimi-code
+  changed itself is never overwritten). Switch writes run only while
+  kimi-code is held down (`WhileStopped`); the restart leaves the hold under
+  the same lock before it prepares, and `Resume` does nothing while
+  kimi-code runs, so no write overlaps a preparation or start. Before every
+  restart `prepare` restores an unverified rollback, renders `config.toml`
+  and verifies the provider block against the credentials' endpoint;
+  kimi-code starts (also after the two-minute timeout) only on a verified
+  set. A failed write resumes kimi-code only on the old set; when that
+  cannot be verified it stays stopped and the next attempt restores first. Before, a `.com` → `.ai` switch whose
+  regional write failed left device id and primary credential of the new
+  account under the old account's memory and config, and kimi-code was
+  resumed on that mix. A regional file of an account left for `.com` stays in
+  the private home; `config.toml` no longer names it.
+- **Done only with a successor (cxx 0.9.222).** After a restart write the
+  switch is not done, announced or its repair flag cleared until a kimi-code
+  started since has reported the launch's exact native session (its
+  `SessionStart` hook); the adapter implements `accountpool.SuccessorGate`,
+  starts the stopped kimi-code itself and waits up to 45 s per attempt. A
+  `prepare` that fails keeps kimi-code down and the launch alive: each
+  supervisor attempt or a 15 s timer retries it, ten times at most, then the
+  launch ends with the error. Before, `Done` ran right after the write, so a
+  `Configure` failure announced a switch while only the original kimi-code
+  had ever run, and the failed prepare ended the launch.
 - **Notice.** Kimi cannot inject a prompt while idle. The wrapper prints
   `ckx: resuming Kimi session … after the account switch` and leaves a switch
   notice that the next `UserPromptSubmit` hook adds to the context. The
@@ -426,12 +469,35 @@ Turn it on only after the two-account live check below passed.
   "switched in place" when the previous and the target login share device id,
   OAuth host and base URL (`kimiSwitchInPlace`, the server side of
   `LiveCompatible`; decided at commit, before the write).
+- **Adoption report (cxx 0.9.222).** Neither the write nor the request to
+  restart is adoption. The wrapper reports it with the proposed
+  `POST /auth/sessions/adopted {engine: "kimi", session_id, account_id,
+  binding_generation, evidence}` once the hooks show the first root turn
+  that started after the switch: in the kimi-code resumed with `-S` on the
+  new account's projection, device id and endpoint (`resume`), or, after an
+  in-place write, in the same process, which rereads the credentials for
+  every request (`reload`). A resume that fails never reports. Kimi's hooks
+  give no ready signal of their own (a resume `SessionStart` of an idle
+  session changes no turn state), so the report waits for the next prompt; a
+  server that lets a continuation wait for it must bound that wait.
+  It is sent once per binding, only while the scope is still bound to it; a
+  server without the route (404 `Route not found`, or 405) is not asked
+  again by the launch.
 - **Lost commit answer.** A heartbeat that adopts the new binding marks a
   repair; the supervisor fetches the bound account's projection
   (`/auth` retrieve without the runtime's account pin) and performs the same
   write. The readiness loop never rewrites a running process onto another
   account: a projection for an account other than the one the runtime holds
   is refused without ending the session.
+- **A failed report is kept (cxx 0.9.222).** When the report of a quota
+  refusal hits a short server outage (a 503, a restart), it is not lost: the
+  launch's broker keeps it as one observation (`X-Cxx-Watchdog-Observation`,
+  stored 0600 under `~/.cxx/receipts/<server>/watchdog-observations/`) and
+  sends it again until the server acknowledges it; at exit Finish carries
+  the newest unacknowledged one. A report whose account binding moved in
+  between is dropped, because the server charges the session's current
+  account. Details: `docs/interface-clx.md` → *Failure reports survive a
+  failed upload*.
 - **Quota producer.** The `StopFailure` hook runs `agent watchdog-event`. The
   Kimi dialect reads `error_type`/`error_message` (kimi-code 2.5.3 and 2.8.1:
   hook payload `errorType: error.name`, converted to snake_case).

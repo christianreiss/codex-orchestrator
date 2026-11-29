@@ -155,9 +155,10 @@ func TestSwitchAdapterMatchesNeedsAccountAndDigest(t *testing.T) {
 
 type fakeSwitchPool struct{ d *accountpool.SwitchDirective }
 
-func (f fakeSwitchPool) Pending() *accountpool.SwitchDirective { return f.d }
-func (fakeSwitchPool) DropPending(accountpool.SwitchDirective) {}
-func (fakeSwitchPool) SwitchWake() <-chan struct{}             { return nil }
+func (f fakeSwitchPool) Pending() *accountpool.SwitchDirective     { return f.d }
+func (fakeSwitchPool) DropPending(accountpool.SwitchDirective)     {}
+func (fakeSwitchPool) DropUnsupported(accountpool.SwitchDirective) {}
+func (fakeSwitchPool) SwitchWake() <-chan struct{}                 { return nil }
 
 func TestUrgentOnlyHidesBalancingMoves(t *testing.T) {
 	if (UrgentOnly{fakeSwitchPool{&accountpool.SwitchDirective{AccountID: 8}}}).Pending() != nil {

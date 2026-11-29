@@ -1,9 +1,14 @@
 package communicator
 
 import (
+	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
 
 // Regression (2026-11-29, host biest): a retrieve-only dead-token heal that
@@ -26,9 +31,14 @@ func TestPendingMarkerSettlesWhenNoCandidateWasOffered(t *testing.T) {
 		{"definitive refusal of an offered upload", SyncResult{Error: refused}, false, true},
 		{"clean pass", SyncResult{}, false, true},
 		{"reconcile still unknown", SyncResult{Error: plain, Deferred: true}, true, false},
+		{"resolved marker, this pass sent nothing", SyncResult{Error: plain, PendingResolved: true, NoAuthCandidate: true}, true, true},
+		{"resolved marker, acknowledgement held", SyncResult{Deferred: true, PendingResolved: true}, true, true},
+		{"resolved marker, own upload refused", SyncResult{Error: refused, PendingResolved: true}, true, true},
+		{"resolved marker, own upload lost", SyncResult{Error: plain, PendingResolved: true}, true, false},
+		{"resolved marker, own upload answer unknown", SyncResult{Error: unknown, PendingResolved: true}, true, false},
 	} {
-		if got := pendingSettled(tc.result, tc.reconcile); got != tc.want {
-			t.Errorf("%s: pendingSettled = %v, want %v", tc.name, got, tc.want)
+		if got := PendingSettled(tc.result, tc.reconcile); got != tc.want {
+			t.Errorf("%s: PendingSettled = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -52,5 +62,51 @@ func TestAuthRetryAtTakesTheEarlierOfBackoffAndWorkerDeadline(t *testing.T) {
 		if got := authRetryAt(now, tc.backoff, tc.retryAt); !got.Equal(tc.want) {
 			t.Errorf("%s: authRetryAt = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// The marker bracket around a worker pass, driven with real marker files: a
+// pass that sent nothing clears only a marker it wrote itself. A lost store
+// followed by a read-back that sends nothing and fails must keep it.
+func TestFencedDispatchKeepsAMarkerOfAnEarlierLostStore(t *testing.T) {
+	home := t.TempDir()
+	auth := filepath.Join(home, ".codex", "auth.json")
+	if err := os.MkdirAll(filepath.Dir(auth), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(auth, []byte(`{"tokens":{"access_token":"a"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	job := syncJob{Engine: "codex", Env: map[string]string{"HOME": home}, AuthPath: auth}
+	plain := &SyncError{Message: "connection reset"}
+	pass := func(result SyncResult, wantReconcile bool) {
+		t.Helper()
+		got, err := fencedDispatch(context.Background(), &config.Config{}, SyncRequest{Job: job, Operation: "auth"}, func(_ context.Context, _ *config.Config, req SyncRequest) SyncResult {
+			if req.ReconcileOnly != wantReconcile {
+				t.Errorf("reconcile_only = %v, want %v", req.ReconcileOnly, wantReconcile)
+			}
+			return result
+		})
+		if err != nil || got.Error != result.Error {
+			t.Fatalf("dispatch = %+v %v", got, err)
+		}
+	}
+	marked := func() bool { return pendingGeneration(job) == fileGeneration(auth) }
+
+	pass(SyncResult{Error: plain}, false) // store sent, answer lost
+	if !marked() {
+		t.Fatal("lost store left no marker")
+	}
+	pass(SyncResult{Error: plain, Deferred: true}, true) // read-back fails
+	if !marked() {
+		t.Fatal("a failed read-back dropped the marker of the lost store")
+	}
+	pass(SyncResult{Deferred: true, PendingResolved: true, NoAuthCandidate: true}, true) // server holds it
+	if pendingGeneration(job) != "" {
+		t.Fatal("a resolving read-back kept the marker")
+	}
+	pass(SyncResult{Error: plain, NoAuthCandidate: true}, false) // retrieve-only pass fails
+	if pendingGeneration(job) != "" {
+		t.Fatal("a retrieve-only pass kept its own marker")
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -406,6 +407,7 @@ func TestHeartbeatReacquireRestatesSwitchModes(t *testing.T) {
 	c := Load("codex", filepath.Join(t.TempDir(), "auth.json"), "https://fleet")
 	f := &heartbeatClient{heartbeat: statusError(404), account: 3}
 	c.AccountID, c.SessionID, c.SwitchModes = 3, "session-0123456789", []string{SwitchModeRestart}
+	c.armedModes = []string{SwitchModeRestart}
 	_ = c.Heartbeat(context.Background(), f)
 	if len(f.bodies) != 2 {
 		t.Fatalf("requests: %v", f.requests)
@@ -414,9 +416,186 @@ func TestHeartbeatReacquireRestatesSwitchModes(t *testing.T) {
 	if len(modes) != 1 || modes[0] != SwitchModeRestart {
 		t.Fatalf("re-acquire body: %v", f.bodies[1])
 	}
-	c.SwitchModes, f.bodies, f.requests = nil, nil, nil
+	// Capable but no supervisor running: the re-reserved lease claims nothing.
+	c.armedModes, f.bodies, f.requests = nil, nil, nil
 	_ = c.Heartbeat(context.Background(), f)
 	if _, ok := f.bodies[1]["switch_modes"]; ok {
-		t.Fatalf("a launch without modes sent some: %v", f.bodies[1])
+		t.Fatalf("a launch without a running supervisor sent modes: %v", f.bodies[1])
+	}
+}
+
+// The lease states switch modes only once the supervisor runs, a failed
+// statement is repeated by the next heartbeat, and a stopped supervisor's
+// claim is withdrawn (2026-11-29: a Kimi launch without the portal advertised
+// restart at acquire and then ran without a supervisor).
+func TestSwitchModesStatedOnlyByARunningSupervisor(t *testing.T) {
+	c := Load("kimi", filepath.Join(t.TempDir(), "auth.json"), "https://fleet")
+	c.Capable, c.SwitchModes = true, []string{SwitchModeRestart}
+	f := &heartbeatClient{account: 3}
+	stop, _, err := c.Start(context.Background(), &fakeClient{account: 3}, false, func(json.RawMessage, string, bool) (bool, error) { return true, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	if got := c.StatedModes(); len(got) != 0 {
+		t.Fatalf("acquire stated %v before any supervisor ran", got)
+	}
+	// Heartbeats of an unarmed lease state nothing.
+	_ = c.Heartbeat(context.Background(), f)
+	if len(f.requests) != 1 || f.requests[0] != "/auth/sessions/heartbeat" {
+		t.Fatalf("unarmed heartbeat requests: %v", f.requests)
+	}
+	// No supervisor (adapter without modes): nothing armed, nothing stated.
+	none := StartArmedSupervisor[int](context.Background(), c, f, &fakeSupervisorPool{}, NoSwitchAdapter[int]{}, nil)
+	none()
+	if len(f.requests) != 1 || len(c.ArmedModes()) != 0 {
+		t.Fatalf("a launch without a supervisor stated modes: %v", f.requests)
+	}
+	// Arming fails once: the next heartbeat states it.
+	failing := &heartbeatClient{account: 3, heartbeat: nil}
+	failOnce := &failFirstClient{inner: failing, path: "/auth/sessions"}
+	if err := c.ArmSwitch(context.Background(), failOnce, []string{SwitchModeRestart}); err == nil {
+		t.Fatal("failed statement reported success")
+	}
+	if len(c.StatedModes()) != 0 {
+		t.Fatal("a failed statement was recorded as stated")
+	}
+	_ = c.Heartbeat(context.Background(), failOnce)
+	last := failing.bodies[len(failing.bodies)-1]
+	if failing.requests[len(failing.requests)-1] != "/auth/sessions" || last["session_id"] != c.SessionID || last["account_id"] != int64(3) {
+		t.Fatalf("heartbeat did not restate the lease: %v %v", failing.requests, last)
+	}
+	if modes, _ := last["switch_modes"].([]string); len(modes) != 1 || modes[0] != SwitchModeRestart {
+		t.Fatalf("restatement modes: %v", last)
+	}
+	if got := c.StatedModes(); len(got) != 1 {
+		t.Fatalf("stated after restatement: %v", got)
+	}
+	// Stated once: later heartbeats do not repeat it.
+	n := len(failing.requests)
+	_ = c.Heartbeat(context.Background(), failOnce)
+	if len(failing.requests) != n+1 {
+		t.Fatalf("an unchanged claim was restated: %v", failing.requests[n:])
+	}
+	// Withdrawn: the next restatement clears it server-side.
+	if err := c.ArmSwitch(context.Background(), failing, nil); err != nil {
+		t.Fatal(err)
+	}
+	last = failing.bodies[len(failing.bodies)-1]
+	if _, ok := last["switch_modes"]; ok || len(c.StatedModes()) != 0 {
+		t.Fatalf("withdrawal still states modes: %v", last)
+	}
+}
+
+// failFirstClient fails the first request to path, then passes through.
+type failFirstClient struct {
+	inner  Client
+	path   string
+	failed bool
+}
+
+func (f *failFirstClient) JSON(ctx context.Context, method, path string, in, out any, retries int) error {
+	if path == f.path && !f.failed {
+		f.failed = true
+		return statusError(503)
+	}
+	return f.inner.JSON(ctx, method, path, in, out, retries)
+}
+
+// StartArmedSupervisor states the adapter's modes once the supervisor runs
+// and its stop withdraws the local claim.
+func TestStartArmedSupervisorArmsAndDisarms(t *testing.T) {
+	c := Load("grok", filepath.Join(t.TempDir(), "auth.json"), "https://fleet")
+	c.AccountID, c.SessionID = 3, "session-0123456789"
+	f := &heartbeatClient{account: 3}
+	stop := StartArmedSupervisor[int](context.Background(), c, f, &fakeSupervisorPool{wake: make(chan struct{}, 1)}, modesAdapter{modes: []string{SwitchModeLive}}, nil)
+	if got := c.StatedModes(); len(got) != 1 || got[0] != SwitchModeLive {
+		stop()
+		t.Fatalf("stated: %v (requests %v)", got, f.requests)
+	}
+	stop()
+	if len(c.ArmedModes()) != 0 {
+		t.Fatal("stopped supervisor still armed")
+	}
+}
+
+// ArmWhenReady never states modes when the backend never comes up, and
+// states them once it does.
+func TestArmWhenReadyWaitsForTheBackend(t *testing.T) {
+	old := ArmPollEvery
+	ArmPollEvery = time.Millisecond
+	defer func() { ArmPollEvery = old }()
+	c := Load("codex", filepath.Join(t.TempDir(), "auth.json"), "https://fleet")
+	c.AccountID, c.SessionID = 3, "session-0123456789"
+	f := &heartbeatClient{account: 3}
+	never := ArmWhenReady(context.Background(), c, f, []string{SwitchModeRestart}, func() bool { return false }, 20*time.Millisecond)
+	time.Sleep(40 * time.Millisecond)
+	never()
+	if len(f.requests) != 0 || len(c.StatedModes()) != 0 {
+		t.Fatalf("a backend that never attached got modes stated: %v", f.requests)
+	}
+	var mu sync.Mutex
+	attached := false
+	later := ArmWhenReady(context.Background(), c, f, []string{SwitchModeRestart}, func() bool { mu.Lock(); defer mu.Unlock(); return attached }, time.Second)
+	time.Sleep(10 * time.Millisecond)
+	mu.Lock()
+	attached = true
+	mu.Unlock()
+	deadline := time.Now().Add(2 * time.Second)
+	for len(c.StatedModes()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	later()
+	if got := c.StatedModes(); len(got) != 1 || got[0] != SwitchModeRestart {
+		t.Fatalf("attached backend not armed: %v", got)
+	}
+}
+
+// modesAdapter is an adapter that advertises modes and never acts.
+type modesAdapter struct {
+	NoSwitchAdapter[int]
+	modes []string
+}
+
+func (a modesAdapter) SwitchModes() []string { return a.modes }
+
+// releasedClient refuses the first repeat acquire and, like the server,
+// has released the lease then: the heartbeat answers 404 until a
+// re-reservation.
+type releasedClient struct {
+	heartbeatClient
+	refused, released bool
+}
+
+func (r *releasedClient) JSON(ctx context.Context, method, path string, in, out any, retries int) error {
+	switch {
+	case path == "/auth/sessions" && !r.refused:
+		r.refused, r.released = true, true
+		r.requests = append(r.requests, path+"#refused")
+		return statusError(503)
+	case path == "/auth/sessions/heartbeat" && r.released:
+		r.requests = append(r.requests, path+"#404")
+		return statusError(404)
+	case path == "/auth/sessions":
+		r.released = false
+	}
+	return r.heartbeatClient.JSON(ctx, method, path, in, out, retries)
+}
+
+// A refused statement checks the lease at once and re-reserves a released
+// one with the armed modes, instead of leaving a lasting 404 to the launch.
+func TestRefusedStatementReReservesAReleasedLease(t *testing.T) {
+	c := Load("kimi", filepath.Join(t.TempDir(), "auth.json"), "https://fleet")
+	c.AccountID, c.SessionID = 3, "session-0123456789"
+	f := &releasedClient{heartbeatClient: heartbeatClient{account: 3}}
+	if err := c.ArmSwitch(context.Background(), f, []string{SwitchModeRestart}); err == nil {
+		t.Fatal("refused statement reported success")
+	}
+	want := []string{"/auth/sessions#refused", "/auth/sessions/heartbeat#404", "/auth/sessions"}
+	if strings.Join(f.requests, ",") != strings.Join(want, ",") {
+		t.Fatalf("requests %v, want %v", f.requests, want)
+	}
+	if got := c.StatedModes(); len(got) != 1 || got[0] != SwitchModeRestart {
+		t.Fatalf("re-reserved lease stated %v", got)
 	}
 }
