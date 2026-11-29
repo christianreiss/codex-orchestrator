@@ -53,10 +53,18 @@ func (f *fakeSwitchRuntime) BoundProjection(context.Context) (*accountpool.Lease
 type fakeRestarter struct {
 	stops, resumes int
 	stopErr        error
+	down           bool
 }
 
-func (f *fakeRestarter) Stop(context.Context) error { f.stops++; return f.stopErr }
-func (f *fakeRestarter) Resume()                    { f.resumes++ }
+func (f *fakeRestarter) Stop(context.Context) error {
+	f.stops++
+	if f.stopErr == nil {
+		f.down = true
+	}
+	return f.stopErr
+}
+func (f *fakeRestarter) Resume()       { f.resumes++; f.down = false }
+func (f *fakeRestarter) Stopped() bool { return f.down }
 
 func idleSince(ago time.Duration, now time.Time) func() (bool, bool, time.Time) {
 	return func() (bool, bool, time.Time) { return true, true, now.Add(-ago) }
@@ -113,7 +121,7 @@ func TestSwitchAdapterWriteRestartsUnlessLiveCompatible(t *testing.T) {
 		t.Fatal(gen, ok, err, rs.stops, rs.resumes)
 	}
 	a.Done(7, "a", res, "digest-8", "quota_exhausted")
-	if rs.resumes != 1 || a.stopped {
+	if rs.resumes != 1 || a.stopped() {
 		t.Fatalf("Done did not resume: %d", rs.resumes)
 	}
 
@@ -121,7 +129,7 @@ func TestSwitchAdapterWriteRestartsUnlessLiveCompatible(t *testing.T) {
 	rt = &fakeSwitchRuntime{account: 7, digest: "digest-7", failErr: errors.New("disk full")}
 	rs = &fakeRestarter{}
 	a = &SwitchAdapter{Runtime: rt, Restarter: rs, Now: func() time.Time { return now }, TurnIdle: idleSince(time.Minute, now)}
-	if _, _, err := a.Write(context.Background(), res, "digest-7"); err == nil || rs.stops != 1 || rs.resumes != 1 || a.stopped {
+	if _, _, err := a.Write(context.Background(), res, "digest-7"); err == nil || rs.stops != 1 || rs.resumes != 1 || a.stopped() {
 		t.Fatal(err, rs.stops, rs.resumes)
 	}
 
@@ -160,5 +168,24 @@ func TestUrgentOnlyHidesBalancingMoves(t *testing.T) {
 	}
 	if (UrgentOnly{fakeSwitchPool{}}).Pending() != nil {
 		t.Fatal("nothing pending")
+	}
+}
+
+// A restart timeout that started kimi-code again on its own: the next write
+// must stop it again instead of rewriting a running process.
+func TestSwitchAdapterStopsAgainAfterTheRestarterRelaunched(t *testing.T) {
+	now := time.Now()
+	res := &accountpool.LeaseResponse{AccountID: 8, AccessTokenDigest: "digest-8"}
+	rt := &fakeSwitchRuntime{account: 7, digest: "digest-7", live: true}
+	rs := &fakeRestarter{down: true}
+	a := &SwitchAdapter{Runtime: rt, Restarter: rs, Now: func() time.Time { return now }, TurnIdle: idleSince(time.Minute, now)}
+	rs.down = false // relaunched by the timeout
+	if _, _, err := a.Write(context.Background(), res, "digest-7"); err != nil || rs.stops != 0 {
+		t.Fatal("a running live-compatible process is written in place", err, rs.stops)
+	}
+	rt2 := &fakeSwitchRuntime{account: 7, digest: "digest-7"}
+	a.Runtime = rt2
+	if _, _, err := a.Write(context.Background(), res, "digest-7"); err != nil || rs.stops != 1 {
+		t.Fatal("a mismatched pair under a relaunched process was not stopped first", err, rs.stops)
 	}
 }

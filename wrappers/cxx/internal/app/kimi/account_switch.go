@@ -53,7 +53,9 @@ type nativeRestart struct {
 	cancel   context.CancelCauseFunc
 	exited   chan struct{}
 	stopping bool
-	resume   chan struct{}
+	// down: Stop ended kimi-code and it has not been started again.
+	down   bool
+	resume chan struct{}
 	// nativeID is the native session to resume (session_<UUID>).
 	nativeID func() string
 }
@@ -81,6 +83,9 @@ func (n *nativeRestart) Stop(ctx context.Context) error {
 	defer timer.Stop()
 	select {
 	case <-exited:
+		n.mu.Lock()
+		n.down = n.cancel == nil
+		n.mu.Unlock()
 		return nil
 	case <-ctx.Done():
 	case <-timer.C:
@@ -88,6 +93,13 @@ func (n *nativeRestart) Stop(ctx context.Context) error {
 	// The process is on its way out; start it again as soon as it is gone.
 	n.Resume()
 	return errors.New("kimi-code did not stop in time for the account switch")
+}
+
+// Stopped reports whether kimi-code is down for a switch.
+func (n *nativeRestart) Stopped() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.down
 }
 
 // Resume starts the stopped kimi-code again.
@@ -107,7 +119,7 @@ func (n *nativeRestart) run(ctx context.Context, args []string, start func(conte
 		child, cancel := context.WithCancelCause(ctx)
 		exited := make(chan struct{})
 		n.mu.Lock()
-		n.cancel, n.exited, n.stopping = cancel, exited, false
+		n.cancel, n.exited, n.stopping, n.down = cancel, exited, false, false
 		select {
 		case <-n.resume:
 		default:

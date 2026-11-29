@@ -768,11 +768,13 @@ export class AccountSwitchService {
   private async moveAgentSessions(hostId: number, engine: Engine, scopeId: string, from: number, to: number): Promise<string[]> {
     const leases = await this.leases({ hostId, engine });
     // Sessions bound through this scope's leases (migration 0161) move with it.
-    // A session without a recorded lease moves only when no other scope on the
-    // host still runs on the old account (Kimi gives every launch a scope).
+    // A session without a recorded live lease moves only when no other scope on
+    // the host still runs on the old account (Kimi gives every launch a scope).
     const own = new Set(leases.filter((r) => r.scopeId === scopeId).map((r) => r.id));
+    const live = new Set(leases.map((r) => r.id));
     const shared = leases.some((r) => r.scopeId !== scopeId && r.accountId === from);
-    const moves = (r: { providerSessionId: string | null }) => (r.providerSessionId ? own.has(r.providerSessionId) : !shared);
+    const moves = (r: { providerSessionId: string | null }) =>
+      r.providerSessionId && live.has(r.providerSessionId) ? own.has(r.providerSessionId) : !shared;
     if (shared && !own.size) return [];
     const owner = ownerRuntimeFor(this.db);
     const moved: string[] = [];

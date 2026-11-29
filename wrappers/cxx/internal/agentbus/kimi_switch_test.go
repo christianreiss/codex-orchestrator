@@ -134,3 +134,38 @@ func TestKimiStopFailureQuotaDialect(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The rendered StopFailure hook (`agent watchdog-event`) posts a Kimi quota
+// failure with quota_limit and the native session the server matches.
+func TestKimiStopFailureReportsQuotaLimitToTheWatchdog(t *testing.T) {
+	var paths []string
+	var body map[string]any
+	commandBroker(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = io.WriteString(w, `{}`)
+	})
+	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "kimi")
+	// kimi-code 2.5.3 hook payload: camelCase fields converted to snake_case.
+	raw := `{"hook_event_name":"StopFailure","session_id":"` + testKimiID + `","cwd":"/srv","error_type":"APIProviderQuotaExhaustedError","error_message":"429 exceeded_current_quota_error"}`
+	if err := reportWatchdogEvent(strings.NewReader(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 1 || body["failure"] != "capacity" || body["quota_limit"] != true || body["native_session_id"] != testKimiID {
+		t.Fatalf("paths=%v body=%v", paths, body)
+	}
+	if _, sent := body["retry_not_before"]; sent {
+		t.Fatal("Kimi names no reset", body)
+	}
+	body, paths = nil, nil
+	if err := reportWatchdogEvent(strings.NewReader(`{"hook_event_name":"StopFailure","session_id":"` + testKimiID + `","error_type":"APIProviderRateLimitError"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if body["failure"] != "capacity" || body["quota_limit"] != nil {
+		t.Fatalf("a rate limit marked the account: %v", body)
+	}
+	body, paths = nil, nil
+	if err := reportWatchdogEvent(strings.NewReader(`{"hook_event_name":"StopFailure","session_id":"` + testKimiID + `","error_type":"APIConnectionError"}`)); err != nil || len(paths) != 0 {
+		t.Fatal("an unrelated Kimi failure reached the watchdog", paths, err)
+	}
+}

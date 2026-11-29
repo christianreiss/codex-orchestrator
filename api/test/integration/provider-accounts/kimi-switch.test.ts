@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, like } from 'drizzle-orm';
 import {
+  agentBusAddresses,
   agentSessions,
   authCanonicalHeads,
   authEntries,
@@ -16,8 +17,11 @@ import {
 } from '../../../src/db/schema.js';
 import type { Database } from '../../../src/db/client.js';
 import { getTestDb } from '../../helpers/test-db.js';
-import { testKeyring } from '../../helpers/test-keyring.js';
+import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
+import { buildRouteApp } from '../../helpers/build-route-app.js';
+import { registerAgentPortalAdminHostRoutes } from '../../../src/routes/agent-portal/admin-host.js';
+import { randomBytes } from 'node:crypto';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
 import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
@@ -25,6 +29,7 @@ import { AccountSwitchService } from '../../../src/services/account-switch.js';
 import { liveSwitchKey, writeAccountPolicy } from '../../../src/services/account-policy.js';
 import { setKimiIdentityFetch } from '../../../src/services/kimi-identity.js';
 import { quotaSnapshot } from '../../../src/services/quota-observation.js';
+import { recordQuotaExhaustion } from '../../../src/services/quota-exhaustion.js';
 import type { RunnerClient, RunnerVerifyResult } from '../../../src/services/runner-client.js';
 
 // Multi-account phase 2 for Kimi Code: a launch advertises `restart`; the
@@ -95,8 +100,10 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     await db.delete(authPayloads);
     await db.delete(providerAccounts);
     await db.delete(versions).where(inArray(versions.name, [liveSwitchKey('kimi'), 'account_policy_kimi']));
+    await db.delete(versions).where(like(versions.name, 'account_quota_exhausted_%'));
     if (created.length) {
       await db.delete(agentSessions).where(inArray(agentSessions.hostId, created));
+      await db.delete(agentBusAddresses).where(inArray(agentBusAddresses.hostId, created));
       await db.delete(logs).where(inArray(logs.hostId, created));
       await db.delete(hosts).where(inArray(hosts.id, created.splice(0)));
     }
@@ -138,6 +145,7 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     const mine = await agentSession(runs.id, a, 'kimi-lease-111111111111');
     const sibling = await agentSession(runs.id, a, 'kimi-lease-222222222222');
     const legacy = await agentSession(runs.id, a, null);
+    const orphan = await agentSession(runs.id, a, 'kimi-lease-gone0000000');
     const asked = await switches.requestSwitch({ hostId: runs.id, engine: 'kimi', scopeId: 'kimi-scope-111111111111', target: b, reason: 'admin' });
     // The scope can only restart kimi-code: the directive says so.
     expect(asked.account_switch).toMatchObject({ account_id: b, urgent: true, mode: 'restart' });
@@ -157,6 +165,8 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     expect(await accountOf(mine)).toBe(b);
     expect(await accountOf(sibling)).toBe(a);
     expect(await accountOf(legacy)).toBe(a);
+    // A recorded lease that is gone counts as no record.
+    expect(await accountOf(orphan)).toBe(a);
     const again = await post(runs.key, '/auth/sessions/switch', body);
     expect(again.body).toMatchObject({ replayed: true, account_id: b });
   });
@@ -186,6 +196,51 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     await reading(a, 20, 100);
     await switches.evaluate('kimi');
     expect((await switches.sessionBinding(runs.id, 'kimi', 'kimi-lease-333333333333')).account_switch).toMatchObject({ account_id: b, reason: 'policy', urgent: true, mode: 'restart' });
+  });
+
+  it('turns a Kimi quota refusal into an urgent restart move of the launch', async () => {
+    const a = await enroll('one');
+    const b = await enroll('two');
+    const runs = await host();
+    const acquired = await post(runs.key, '/auth/sessions', { engine: 'kimi', scope_id: 'kimi-scope-444444444444', session_id: 'kimi-lease-444444444444', account_id: a, switch_modes: ['restart'] });
+    expect(acquired.status).toBe(200);
+    const now = new Date().toISOString();
+    const later = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    for (const id of [a, b])
+      await db.insert(kimiUsageSnapshots).values({ accountId: id, fiveHourUsedPercent: 40, fiveHourResetsAt: later, weeklyUsedPercent: 30, weeklyResetsAt: later, fetchedAt: now, checkedAt: now });
+    const input = { engine: 'kimi' as const, accountId: a, hostId: runs.id, sessionId: randomUUID() };
+    // Off: the refusal is not recorded and nothing moves.
+    expect(await recordQuotaExhaustion(db, input)).toBeNull();
+    await liveSwitchOn();
+    await writeAccountPolicy(db, 'kimi', { mode: 'auto' });
+    // What the StopFailure hook's watchdog report records (watchdogs.activity).
+    expect(await recordQuotaExhaustion(db, input)).toMatchObject({ host_id: runs.id });
+    await switches.evaluate('kimi');
+    expect((await switches.sessionBinding(runs.id, 'kimi', 'kimi-lease-444444444444')).account_switch).toMatchObject({ account_id: b, urgent: true, mode: 'restart' });
+  });
+
+  it('records the provider lease an agent session registers with', async () => {
+    const a = await enroll('one');
+    const runs = await host();
+    await db.insert(versions).values({ name: 'agent_messaging_enabled', version: '1', updatedAt: new Date().toISOString() })
+      .onDuplicateKeyUpdate({ set: { version: '1' } });
+    const acquired = await post(runs.key, '/auth/sessions', { engine: 'kimi', scope_id: 'kimi-scope-555555555555', session_id: 'kimi-lease-555555555555', account_id: a, switch_modes: ['restart'] });
+    expect(acquired.status).toBe(200);
+    const app = await buildRouteApp();
+    await registerAgentPortalAdminHostRoutes(app, { db, env: loadTestEnv(), keyring });
+    try {
+      const id = randomUUID();
+      const registered = await app.inject({ method: 'POST', url: '/host/agent-sessions', headers: { 'x-api-key': runs.key }, payload: {
+        session_id: id, bridge_token: randomBytes(32).toString('base64url'), engine: 'kimi', username: 'fixture', cwd: '/srv',
+        invocation_kind: 'interactive', provider_session_id: 'kimi-lease-555555555555',
+        adapter_capabilities: { scope_protocol_version: 1, execution_contract_version: 2, launch_identity_version: 1 },
+      } });
+      expect(registered.statusCode, registered.body).toBe(200);
+      const [row] = await db.select().from(agentSessions).where(eq(agentSessions.id, id));
+      expect(row).toMatchObject({ providerAccountId: a, providerSessionId: 'kimi-lease-555555555555' });
+    } finally {
+      await app.close();
+    }
   });
 
   it('scores Kimi on the 5-hour and weekly windows only, not the monthly totals', async () => {

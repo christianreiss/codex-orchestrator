@@ -81,7 +81,7 @@ func TestNativeRestartResumesTheSameSession(t *testing.T) {
 	if err := restarts.Stop(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if prepared.Load() != 0 {
+	if prepared.Load() != 0 || !restarts.Stopped() {
 		t.Fatal("restarted before the switch finished")
 	}
 	restarts.Resume()
@@ -92,6 +92,9 @@ func TestNativeRestartResumesTheSameSession(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("restart loop did not finish")
+	}
+	if restarts.Stopped() {
+		t.Fatal("still reported stopped after the relaunch")
 	}
 	if len(runs) != 2 || !reflect.DeepEqual(runs[1], []string{"--yolo", "-S", switchTestID}) || prepared.Load() != 1 {
 		t.Fatalf("runs %q prepared %d", runs, prepared.Load())

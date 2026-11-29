@@ -33,6 +33,9 @@ type NativeRestarter interface {
 	Stop(ctx context.Context) error
 	// Resume starts it again, resuming the same native session.
 	Resume()
+	// Stopped reports whether a Stop is in effect (no Resume and no restart
+	// timeout started kimi-code again since).
+	Stopped() bool
 }
 
 // SwitchAdapter is Kimi Code's half of an account switch inside a running
@@ -68,8 +71,6 @@ type SwitchAdapter struct {
 	// Now is the clock (tests).
 	Now func() time.Time
 
-	// stopped: Write stopped kimi-code; Done (or a failed write) starts it again.
-	stopped bool
 	// restarted: the last write needed the restart (for Done's log line).
 	restarted bool
 }
@@ -89,6 +90,9 @@ func (a *SwitchAdapter) logger() *slog.Logger {
 	}
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
+
+// stopped: a Write stopped kimi-code and it has not been started again.
+func (a *SwitchAdapter) stopped() bool { return a.Restarter != nil && a.Restarter.Stopped() }
 
 func (a *SwitchAdapter) SwitchModes() []string { return append([]string(nil), a.Modes...) }
 
@@ -163,7 +167,7 @@ func (a *SwitchAdapter) Write(ctx context.Context, res *accountpool.LeaseRespons
 	if err != nil {
 		return "", false, err
 	}
-	if live && !a.stopped {
+	if live && !a.stopped() {
 		digest, err := a.Runtime.SwitchApply(ctx, res, expected)
 		if err != nil {
 			return "", false, err
@@ -174,20 +178,18 @@ func (a *SwitchAdapter) Write(ctx context.Context, res *accountpool.LeaseRespons
 	if a.Restarter == nil {
 		return "", false, errors.New("Kimi account switch needs a restart, and this launch cannot restart kimi-code")
 	}
-	if !a.stopped {
+	if !a.stopped() {
 		if !a.Idle() {
 			return "", false, accountpool.TurnBusyError("a Kimi turn started; kimi-code not restarted")
 		}
 		if err := a.Restarter.Stop(ctx); err != nil {
 			return "", false, err
 		}
-		a.stopped = true
 	}
 	digest, err := a.Runtime.SwitchApply(ctx, res, expected)
 	if err != nil {
 		// Never leave the terminal without kimi-code while the write is
 		// retried: resume on the credentials still in place.
-		a.stopped = false
 		a.Restarter.Resume()
 		return "", false, err
 	}
@@ -229,8 +231,7 @@ func (a *SwitchAdapter) Done(previousID int64, previousLabel string, res *accoun
 	if a.restarted {
 		mode = accountpool.SwitchModeRestart
 	}
-	if a.stopped {
-		a.stopped = false
+	if a.stopped() {
 		a.Restarter.Resume()
 	}
 	a.logger().Info("Kimi account switched", "from", previousID, "to", res.AccountID, "reason", reason, "mode", mode)

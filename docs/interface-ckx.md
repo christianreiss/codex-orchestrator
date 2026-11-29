@@ -371,6 +371,9 @@ Turn it on only after the two-account live check below passed.
 - **Advertised mode.** An interactive TUI launch (no `--prompt`, no
   `execute`, no utility subcommand) advertises `switch_modes: ["restart"]`;
   every other launch advertises nothing and keeps its launch-time account. A
+  launch whose portal registration did not come up (no hooks) runs no
+  supervisor, although it advertised before registering; its directives stay
+  pending until the next launch. A
   restart is visible, so the wrapper acts on urgent directives only (quota
   exhausted, account paused or unverified, operator or agent request); the
   server does not send balancing moves to a restart-only scope either.
@@ -392,7 +395,9 @@ Turn it on only after the two-account live check below passed.
   digest, re-pins the runtime to the new account, restarts the sync on the new
   binding, re-renders `config.toml` (region, hooks) and starts kimi-code again
   with the original options minus `--session`/`--continue`/`--prompt` and
-  positional prompt words, plus `-S <session_UUID>`. The restart refuses to
+  positional prompt words, plus `-S <session_UUID>`. When the switch does not
+  finish within two minutes kimi-code is started again on the credentials in
+  place, and a later write stops it again first. The restart refuses to
   run while the native session id is unknown. A failed write starts kimi-code
   again at once on the old credentials. A resume that cannot start ends the
   launch; it never starts a fresh session.
@@ -414,7 +419,10 @@ Turn it on only after the two-account live check below passed.
   `quota_limit: true`, so the server marks the account exhausted and requests
   an urgent move; `APIProviderRateLimitError` and
   `APIProviderOverloadedError` report capacity only and never mark the
-  account. Subagent failures and other classes are not reported.
+  account. Subagent failures and other classes are not reported. The capacity
+  report also feeds the existing per-engine quota recovery of the session
+  watchdog (`watchdog/activity`), whatever the switching setting says; only the
+  exhaustion marker waits for `account_live_switch_kimi`.
 - **Scoring.** The 5 h window (`limit_5h`) is the short window and the weekly
   window (`limit_7d`) the long one; the monthly windows are observation only.
   A stored Kimi usage reading wakes the account-policy worker.
@@ -438,7 +446,10 @@ seeded with its own `ckx login`; never this machine's own login):
    differs: capture the field names (not values) and adapt `parseUser`.
 2. Turn on `account_live_switch_kimi`. Start `ckx` interactively, send one
    prompt, wait for the answer.
-3. `ckx accounts use <B>` inside the session (or the Accounts page "Switch").
+3. Ask for the switch from inside the session (the model runs `ckx accounts use <B>`
+   through its shell tool, or calls the `account_switch` MCP tool), or use the Accounts
+   page "Switch". A `ckx accounts use` from another terminal has no live scope there and
+   only records a preference for the next launch.
    Expect within about a minute: `ckx: native Kimi stopped: switching the Kimi
    account; resuming this session`, then `ckx: resuming Kimi session
    session_… after the account switch`; the TUI shows the same conversation.

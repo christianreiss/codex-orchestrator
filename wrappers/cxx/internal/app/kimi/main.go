@@ -986,7 +986,13 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 		}
 	}
 	restarts := newNativeRestart(connection.NativeSessionID)
-	adapter := &native.SwitchAdapter{Modes: pool.SwitchModes, Pool: pool, Client: client, Runtime: rt, TurnIdle: connection.KimiTurnIdle, Restarter: restarts, PauseSyncFn: watch.Pause, ResumeSyncFn: watch.Resume, Logger: client.Logger}
+	// Without the portal no hooks run: no turn evidence and no native session
+	// id, so the launch never restarts (it advertised before registration).
+	modes := pool.SwitchModes
+	if connection.Session() == nil {
+		modes = nil
+	}
+	adapter := &native.SwitchAdapter{Modes: modes, Pool: pool, Client: client, Runtime: rt, TurnIdle: connection.KimiTurnIdle, Restarter: restarts, PauseSyncFn: watch.Pause, ResumeSyncFn: watch.Resume, Logger: client.Logger}
 	// A commit whose answer was lost: the heartbeat adopts the new binding and
 	// the supervisor's repair writes it (restarting kimi-code when needed).
 	pool.OnAdopt(func(accountpool.Adoption) { pool.MarkRepair(); pool.Poke() })
