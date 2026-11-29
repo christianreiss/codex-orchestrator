@@ -861,6 +861,7 @@ printf '%s' '{"claudeAiOauth":{"accessToken":"interactive-login","refreshToken":
 			logger,
 			"Claude credentials are missing.",
 			current,
+			loginAccount{},
 		)
 	})
 	if recoverErr != nil {
@@ -924,7 +925,7 @@ printf '%s' '{"claudeAiOauth":{"accessToken":"submitted-login","refreshToken":"r
 
 	var recoverErr error
 	stderr := captureStderr(t, func() {
-		recoverErr = recoverClaudeAuth(context.Background(), &config.Config{}, client, logger, "logged out", nil)
+		recoverErr = recoverClaudeAuth(context.Background(), &config.Config{}, client, logger, "logged out", nil, loginAccount{})
 	})
 	if recoverErr != nil {
 		t.Fatal(recoverErr)
@@ -989,7 +990,7 @@ printf '%s' '{"claudeAiOauth":{"accessToken":"fresh-offline-login","refreshToken
 	stubRecoveryPrompt(t, "\n")
 	t.Cleanup(func() { lifecycleIsTerminal = previousTerminal })
 
-	if err := recoverClaudeAuth(context.Background(), &config.Config{}, client, logger, "logged out", nil); err != nil {
+	if err := recoverClaudeAuth(context.Background(), &config.Config{}, client, logger, "logged out", nil, loginAccount{}); err != nil {
 		t.Fatal(err)
 	}
 	if claude.HasLogoutIntent() || !claude.HasUsableAuth() {
@@ -1038,7 +1039,7 @@ printf '%s' '{"metadata":"changed","claudeAiOauth":{"refreshToken":"same-refresh
 	stubRecoveryPrompt(t, "\n")
 	t.Cleanup(func() { lifecycleIsTerminal = previousTerminal })
 
-	err = recoverClaudeAuth(context.Background(), &config.Config{}, client, logger, "logged out", nil)
+	err = recoverClaudeAuth(context.Background(), &config.Config{}, client, logger, "logged out", nil, loginAccount{})
 	if err == nil || !strings.Contains(err.Error(), "credential pair") {
 		t.Fatalf("metadata-only recovery error=%v", err)
 	}
@@ -1087,7 +1088,7 @@ func TestRecoverClaudeAuthNoOpLoginCannotBlessExpiredOAuth(t *testing.T) {
 	stubRecoveryPrompt(t, "\n")
 	t.Cleanup(func() { lifecycleIsTerminal = previousTerminal })
 
-	err = recoverClaudeAuth(context.Background(), &config.Config{}, client, logger, "expired", nil)
+	err = recoverClaudeAuth(context.Background(), &config.Config{}, client, logger, "expired", nil, loginAccount{})
 	if err == nil || !strings.Contains(err.Error(), "without fresh runnable local credentials") {
 		t.Fatalf("no-op login error=%v", err)
 	}
@@ -1100,7 +1101,7 @@ func TestHeadlessAuthRecoveryReturnsExactLoginAction(t *testing.T) {
 	previousTerminal := lifecycleIsTerminal
 	lifecycleIsTerminal = func(int) bool { return false }
 	t.Cleanup(func() { lifecycleIsTerminal = previousTerminal })
-	err := recoverClaudeAuth(context.Background(), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "", nil)
+	err := recoverClaudeAuth(context.Background(), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "", nil, loginAccount{})
 	if !errors.Is(err, errAuthRecoveryNonInteractive) || err.Error() != "Claude authentication required; run `clx auth login` interactively." {
 		t.Fatalf("headless recovery error=%q", err)
 	}
@@ -1713,7 +1714,7 @@ func TestRecoverClaudeAuthNeverStartsLoginWithoutConsent(t *testing.T) {
 			stubRecoveryPrompt(t, tc.answer)
 			var err error
 			captureStderr(t, func() {
-				err = recoverClaudeAuth(context.Background(), &config.Config{}, nil, slog.New(slog.DiscardHandler), "Claude credentials are missing.", nil)
+				err = recoverClaudeAuth(context.Background(), &config.Config{}, nil, slog.New(slog.DiscardHandler), "Claude credentials are missing.", nil, loginAccount{})
 			})
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("recoverClaudeAuth() = %v, want %v", err, tc.wantErr)

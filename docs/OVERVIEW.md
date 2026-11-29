@@ -342,7 +342,9 @@ then hands its sessions back. With `pull`, running sessions are moved onto it an
 the target: Claude always, Codex and Kimi once their live switching is on (a restart-only scope
 restarts at an idle point for it). A Claude drain under the `auto` policy may target 100 %: its
 account then runs past the hand-over ceiling until the provider refuses a turn, and the refused
-session continues on another account by itself; other engines keep the ceiling. A turn stopped at a
+session continues on another account by itself; other engines keep the ceiling. One drain per engine
+runs at a time (starting one ends the other, `superseded`); stopping a drain with `pull` hands its
+sessions back without waiting for the dwell. A turn stopped at a
 usage limit is recorded as a quota stop on Accounts. The operator resumes it once there, or gets
 the command to run on its host. See `docs/interface-api.md` → *Account drain* and *Quota stops*.
 From cxx 0.9.209 the wrappers show any multi-account pool:

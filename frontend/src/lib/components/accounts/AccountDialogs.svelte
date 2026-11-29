@@ -22,7 +22,7 @@
   import { derived, toStore } from "svelte/store";
   import { createQuery } from "@tanstack/svelte-query";
   import { accountsApi, accountsKeys } from "$lib/api/accounts";
-  import { displayName, drainPullOffered, isDraining } from "./account-state";
+  import { displayName, drainPullOffered, drainStopHandsBack, isDraining, runningDrainElsewhere } from "./account-state";
 
   type Props = {
     dialog: AccountDialog | null;
@@ -37,8 +37,10 @@
     onStopDrain?: (account: ProviderAccount) => void;
     /** The last drain request's failure, shown beside the form. */
     drainError?: string | null;
+    /** Every listed account: one drain per engine runs, so a new drain names the one it ends. */
+    accounts?: readonly ProviderAccount[];
   };
-  let { dialog, scope, busy, onClose, onRename, onRemove, onStored, onDrain, onStopDrain, drainError = null }: Props = $props();
+  let { dialog, scope, busy, onClose, onRename, onRemove, onStored, onDrain, onStopDrain, drainError = null, accounts = [] }: Props = $props();
 
   // Running sessions move onto a drained account where the engine switches live:
   // Claude always, another engine once its live switching is on.
@@ -49,6 +51,10 @@
   const drainMax = $derived(drainAccount?.drain_max_percent ?? 100);
   const drainHandover = $derived(drainAccount?.drain_ceiling_percent ?? drainMax);
   const drainEngine = $derived(drainAccount?.engine ?? null);
+  // Starting a drain ends the running drain of another account of the engine.
+  const drainReplaces = $derived(drainAccount ? runningDrainElsewhere(drainAccount, accounts) : null);
+  // A drain started under another policy may have a target above what the engine allows now.
+  const drainAboveMax = $derived(!!drainAccount?.drain && isDraining(drainAccount) && drainAccount.drain.target_percent > drainMax ? drainAccount.drain.target_percent : null);
   const drainLiveQuery = createQuery(
     derived(toStore(() => drainEngine), (engine) => ({
       queryKey: accountsKeys.liveSwitch(engine ?? "claude"),
@@ -64,7 +70,8 @@
     if (dialog?.kind !== "drain") return;
     const current = dialog.account.drain;
     const handover = dialog.account.drain_ceiling_percent ?? dialog.account.drain_max_percent ?? 100;
-    drainTarget = current && isDraining(dialog.account) ? current.target_percent : Math.min(95, handover);
+    const max = dialog.account.drain_max_percent ?? 100;
+    drainTarget = current && isDraining(dialog.account) ? Math.min(current.target_percent, max) : Math.min(95, handover);
     drainPull = !!(current && isDraining(dialog.account) && current.pull);
   });
   const usageLine = (account: ProviderAccount) => {
@@ -168,6 +175,12 @@
           <p class="text-body-sm text-muted-foreground">
             {usageLine(drainAccount)}{#if drainAccount.usage.weekly_resets_at}; the weekly window resets <Timestamp value={drainAccount.usage.weekly_resets_at} />{/if}.
           </p>
+          {#if drainReplaces}
+            <p class="text-body-sm text-foreground" data-testid="drain-replaces">Only one drain per engine runs at a time. Starting this one ends the running drain of {displayName(drainReplaces)}; sessions it pulled stay there unless this drain moves running sessions here.</p>
+          {/if}
+          {#if drainAboveMax !== null}
+            <p class="text-body-sm text-muted-foreground">The running target of {drainAboveMax}% is above what the current policy allows ({drainMax}%). Saving sets it to {drainMax}% or less; until then the drain ends at {drainMax}%.</p>
+          {/if}
           <FormField id="drain-target" label="Stop at (weekly usage, %)" hint={`From ${DRAIN_MIN} to ${drainMax}. The account stops being preferred there; readings lag, so a few more points can be used.`} error={drainIssue || undefined}>
             {#snippet children(f)}
               <Input id="drain-target" class="sm:max-w-32" type="number" min={DRAIN_MIN} max={drainMax} step={1} required value={drainTarget} oninput={(e) => (drainTarget = e.currentTarget.valueAsNumber)} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
@@ -201,7 +214,9 @@
 <ConfirmDialog
   open={dialog?.kind === "stopDrain"}
   title={target ? `Stop the drain of ${displayName(target)}?` : "Stop drain?"}
-  description="New sessions stop preferring this account. Its running scopes stay where they are until the distribution policy moves them."
+  description={target && drainStopHandsBack(target)
+    ? "New sessions stop preferring this account. Its running sessions go back to the other accounts at their next gap between turns, without waiting for the minimum dwell, and none are moved here again for at least 15 minutes."
+    : "New sessions stop preferring this account. Its running sessions stay where they are until the distribution policy moves them."}
   confirmLabel="Stop drain"
   {busy}
   error={drainError}

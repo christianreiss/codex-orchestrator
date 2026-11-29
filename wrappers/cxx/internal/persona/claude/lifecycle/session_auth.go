@@ -30,6 +30,13 @@ type SessionAuthSyncResult struct {
 	// good. Either way nothing of it is left to upload.
 	ServerKnown bool
 	Rejected    bool
+	// Offered: a credential candidate may have reached the server in this
+	// exchange. False is certain: it was a retrieve only, or nothing was
+	// read at all.
+	Offered bool
+	// DeadClear: the local file is Claude Code's dead-token clear. It holds
+	// nothing to upload, so a flush before a switch has nothing to wait for.
+	DeadClear bool
 }
 
 // ErrSessionAuthUnverified: the server answered, but the account's head is
@@ -54,6 +61,9 @@ type BoundAccountMismatch struct {
 }
 
 func (e *BoundAccountMismatch) Error() string {
+	if e.PresentedAccountID <= 0 {
+		return fmt.Sprintf("local Claude credentials belong to another account while this scope is bound to #%d; the bound account's credentials follow at the next turn boundary", e.BoundAccountID)
+	}
 	return fmt.Sprintf("local Claude credentials are account #%d while this scope is bound to #%d; the bound account's credentials follow at the next turn boundary", e.PresentedAccountID, e.BoundAccountID)
 }
 
@@ -95,7 +105,7 @@ func SyncSessionAuth(ctx context.Context, client *orchestrator.Client, logger *s
 		return SessionAuthSyncResult{}, fenceErr
 	}
 	defer release()
-	if communicator.PendingAuth(client.BaseURL, "claude", fencePath) {
+	if pendingAuthBlocks(client.BaseURL, fencePath) {
 		return SessionAuthSyncResult{Deferred: true}, errors.New("previous auth upload outcome unresolved; refusing to replay after handoff; inspect with clx auth-reconcile")
 	}
 
@@ -137,6 +147,7 @@ func SyncSessionAuth(ctx context.Context, client *orchestrator.Client, logger *s
 		}
 	}
 	result.ServerKnown = snap.ServerDigest != "" && !attemptedUpload
+	result.Offered = attemptedUpload
 	result.Rejected = resp != nil && resp.CandidateRejectedDefinitive
 	if errors.Is(err, claude.ErrAuthUploadBlockedByLogout) {
 		result.Deferred = true
@@ -225,6 +236,7 @@ var ErrDeadTokenAwaitingCanonical = errors.New("local Claude credentials were cl
 // record), fenced on the exact dead generation. The native writer still
 // refuses over an explicit logout intent.
 func healDeadTokenClear(ctx context.Context, client *orchestrator.Client, logger *slog.Logger, snap claude.AuthSnapshot, boundBefore int64, result SessionAuthSyncResult) (SessionAuthSyncResult, error) {
+	result.DeadClear = true
 	// A clear that outlived a lost refresh race names a head nobody replaced:
 	// the same retrieve reports it, and the server answers after failing it.
 	report := pendingRejectedCanonical(ctx, logger)
@@ -242,7 +254,15 @@ func healDeadTokenClear(ctx context.Context, client *orchestrator.Client, logger
 	if secure, known := resp.HostSecurity(); known {
 		result.HostSecure = &secure
 	}
+	// The clear outlived the report delay (a report rode this request), or
+	// the server holds the bound head as failed: this is no lost refresh
+	// race about to be healed, the login is dead. Running sessions are told
+	// which account to sign in with, once per clear. A pending head says
+	// nothing yet.
 	if !strings.EqualFold(strings.TrimSpace(resp.VerificationState), "verified") {
+		if report != nil || strings.EqualFold(strings.TrimSpace(resp.VerificationState), "failed") {
+			noticeDeadClear(client, logger, snap.Generation)
+		}
 		return result, ErrSessionAuthUnverified
 	}
 	// A switch committed between the binding read and the answer belongs to
@@ -250,7 +270,20 @@ func healDeadTokenClear(ctx context.Context, client *orchestrator.Client, logger
 	if boundBefore > 0 && resp.AccountID > 0 && resp.AccountID != boundBefore {
 		return result, ErrDeadTokenAwaitingCanonical
 	}
+	// The clear is another account's than the scope is bound to: a switch
+	// was committed and its write never reached this file. The bound head
+	// goes there through the turn gate, like any switched write.
+	if boundBefore > 0 && resp.AccountID == boundBefore && claude.DeadClearOfOtherAccount(snap.Raw, resp.Auth) {
+		client.Pool.MarkRepair()
+		return result, &BoundAccountMismatch{
+			BoundAccountID: resp.AccountID, Auth: resp.Auth, CanonicalDigest: resp.CanonicalDigest,
+			VerificationState: resp.VerificationState, Generation: snap.Generation,
+		}
+	}
 	if len(resp.Auth) == 0 || !claude.DeadTokenHealCandidate(snap.Raw, resp.Auth, time.Now()) {
+		if report != nil {
+			noticeDeadClear(client, logger, snap.Generation)
+		}
 		return result, ErrDeadTokenAwaitingCanonical
 	}
 	generation, applied, err := claude.WriteSessionAuthIfCurrentWithDigest(ctx, resp.Auth, resp.CanonicalDigest, resp.VerificationState, snap.Generation)
@@ -269,4 +302,18 @@ func healDeadTokenClear(ctx context.Context, client *orchestrator.Client, logger
 	}
 	logger.Info("Claude credentials cleared after a lost refresh replaced by the verified canonical", "account", resp.AccountID)
 	return result, nil
+}
+
+// noticeDeadClear tells running sessions that the bound account's login was
+// refused and which account to sign in with. The notice is keyed by the dead
+// clear's own generation, so repeated passes over the same clear publish it
+// once; a later heal publishes the adopted generation as usual.
+func noticeDeadClear(client *orchestrator.Client, logger *slog.Logger, generation claude.AuthGeneration) {
+	if !generation.Exists || generation.Digest == "" {
+		return
+	}
+	id, _ := client.Pool.Binding()
+	if err := authnotice.PublishDetail("claude", generation.Digest, deadClearNotice(id, client.Pool.Label())); err != nil && logger != nil {
+		logger.Warn("Claude login notice unavailable", "err", err)
+	}
 }

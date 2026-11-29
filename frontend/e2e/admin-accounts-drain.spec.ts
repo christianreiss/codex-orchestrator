@@ -22,9 +22,9 @@ function stop(id: string, name: string, mode: "continue" | "manual", reason: str
   };
 }
 
-async function fixtures(page: Page, engine = "claude", liveSwitch: boolean | null = null, max = 95, handover = max) {
+async function fixtures(page: Page, engine = "claude", liveSwitch: boolean | null = null, max = 95, handover = max, alphaDrain: Record<string, unknown> = activeDrain) {
   const name = engine === "claude" ? "Claude" : "Codex";
-  const accounts = [account(1, `${name} Alpha`, 88, activeDrain, engine, max, handover), account(2, `${name} Beta`, 30, null, engine, max, handover)];
+  const accounts = [account(1, `${name} Alpha`, 88, alphaDrain, engine, max, handover), account(2, `${name} Beta`, 30, null, engine, max, handover)];
   const stops = [stop("s1", "Manual agent", "manual", "host_not_persistent"), stop("s2", "Live agent", "continue", null)];
   const writes: Array<{ method: string; path: string; body: unknown }> = [];
   await page.route("**/admin/**", async (route) => {
@@ -42,7 +42,8 @@ async function fixtures(page: Page, engine = "claude", liveSwitch: boolean | nul
     else if (method !== "GET") {
       const payload = request.postData() ? request.postDataJSON() : {};
       writes.push({ method, path, body: payload });
-      if (path === "/admin/accounts/2/drain") body = { drain: { ...activeDrain, account_id: 2, target_percent: payload.target_percent, pull: payload.pull } };
+      if (path === "/admin/accounts/2/drain") body = { drain: { ...activeDrain, account_id: 2, target_percent: payload.target_percent, pull: payload.pull }, superseded: [{ account_id: 1, account_label: `${name} Alpha` }] };
+      else if (path === "/admin/accounts/1/drain" && method === "DELETE") body = { account_id: 1, drain: { ...alphaDrain, state: "ended", phase: "ended", ended_reason: "stopped", ended_at: reset } };
       else if (path === "/admin/quota-stops/s2/resume") { stops[1]!.state = "recovering"; stops[1]!.resume_mode = "continue"; body = { stop: stops[1], switch_requested: false }; }
     }
     await route.fulfill({ json: { status: "ok", data: body } });
@@ -65,12 +66,38 @@ test("a draining account reads as draining, not near quota, and another can be d
   await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" })).toHaveValue("95");
+  // One drain per engine: the dialog names the drain this one ends.
+  await expect(dialog.getByTestId("drain-replaces")).toContainText("Starting this one ends the running drain of Claude Alpha");
   await dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" }).fill("40");
   await expect(dialog.getByRole("button", { name: "Start drain" })).toBeDisabled();
   await dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" }).fill("90");
   await dialog.getByRole("switch", { name: "Move running sessions onto this account now" }).click();
   await dialog.getByRole("button", { name: "Start drain" }).click();
   await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 90, pull: true } });
+  await expect(page.getByText("Drain saved; the drain of Claude Alpha ended")).toBeVisible();
+});
+
+for (const pull of [true, false]) {
+  test(`stopping a drain ${pull ? "with" : "without"} pull says where its running sessions go`, async ({ page }) => {
+    const writes = await fixtures(page, "claude", null, 95, 95, { ...activeDrain, pull, pull_room: pull ? true : null });
+    await page.goto("/admin/accounts?open=claude");
+    await rowOf(page, /^Claude Alpha/).getByRole("button", { name: "Actions for Claude Alpha" }).click();
+    await page.getByRole("menuitem", { name: "Stop drain", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "Stop the drain of Claude Alpha?" })).toBeVisible();
+    if (pull) await expect(dialog).toContainText("go back to the other accounts at their next gap between turns, without waiting for the minimum dwell");
+    else await expect(dialog).toContainText("stay where they are until the distribution policy moves them");
+    await dialog.getByRole("button", { name: "Stop drain" }).click();
+    await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/1/drain")?.method).toBe("DELETE");
+  });
+}
+
+test("a waiting drain says why it waits", async ({ page }) => {
+  await fixtures(page, "claude", null, 95, 95, { ...activeDrain, phase: "waiting", waiting_reason: "no_reading", weekly_percent: null });
+  await page.goto("/admin/accounts?open=claude");
+  const alpha = rowOf(page, /^Claude Alpha/);
+  await expect(alpha).toContainText("waiting for a current weekly reading");
+  await expect(alpha).not.toContainText("5-hour window");
 });
 
 test("a Claude drain past the ceiling says what happens at the provider's limit", async ({ page }) => {

@@ -47,6 +47,9 @@ type Context struct {
 	poolKnown bool
 	wake      chan struct{}
 	onAdopt   func(Adoption)
+	// dropped is the last directive whose commit the server refused for
+	// good; an unchanged repeat is not armed again for SwitchDropHold.
+	dropped *droppedSwitch
 	// Pause, switch, resume (pause.go). gateDir is this launch's hook gate;
 	// pause is the server's current command with its local deadline;
 	// pauseCapable is what the server last said about this lease.

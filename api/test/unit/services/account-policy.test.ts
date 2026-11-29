@@ -439,6 +439,59 @@ describe('account drains in the distribution policy', () => {
     expect(rebalanceTarget(drained({ mode: 'manual' }, [drain(2, { pull: true })]), 1, pool, longAgo, now, 95)?.id).toBe(2);
   });
 
+  it('pulls a scope inside its dwell when it was bound before the operator started or changed the drain', () => {
+    const pool = [c(1, 30, 30), c(2, 50, 50)];
+    const justBound = new Date(now - 60_000).toISOString();
+    // Changed after the scope was bound: the operator's instruction is not held by the dwell.
+    const changed = drained({}, [drain(2, { pull: true, started_at: longAgo, changed_at: new Date(now - 30_000).toISOString() })]);
+    expect(rebalanceMove(changed, 1, pool, justBound, now, 95)).toMatchObject({ reason: 'drain', target: { id: 2 } });
+    // Bound after the last change: the dwell holds.
+    const earlier = drained({}, [drain(2, { pull: true, started_at: longAgo, changed_at: new Date(now - 120_000).toISOString() })]);
+    expect(rebalanceMove(earlier, 1, pool, justBound, now, 95)).toBeNull();
+  });
+
+  it('labels a strategy move onto an open drain `drain`, and any other strategy move `policy`', () => {
+    // The bound account left the pool: the best account is the open drain.
+    const p = drained({}, [drain(2)]);
+    expect(rebalanceMove(p, 9, [c(1, 10, 10), c(2, 50, 50)], longAgo, now, 95)).toMatchObject({ reason: 'drain', target: { id: 2 } });
+    // At the ceiling: the policy's pick is the open drain.
+    expect(rebalanceMove(p, 1, [c(1, 96, 96), c(2, 50, 50)], longAgo, now, 95)).toMatchObject({ reason: 'drain', target: { id: 2 } });
+    // Without a drain the same moves are the strategy's.
+    expect(rebalanceMove(policy(), 1, [c(1, 96, 96), c(2, 50, 50)], longAgo, now, 95)).toMatchObject({ reason: 'policy', target: { id: 2 } });
+  });
+
+  describe('a stopped drain handing its scopes back', () => {
+    const stoppedAt = new Date(now - 60_000).toISOString();
+    const until = new Date(now + 14 * 60_000).toISOString();
+    const handedBack = (patch: Partial<AccountPolicy> = {}) => policy({ ...patch, hand_backs: [{ account_id: 1, pull: true, ended_at: stoppedAt, until }] });
+
+    it('moves the scopes bound before the stop at once, without the dwell, also under manual', () => {
+      const justBound = new Date(now - 5 * 60_000).toISOString();
+      for (const m of modes) {
+        const move = rebalanceMove(handedBack(m), 1, [c(1, 20, 20, 1), c(2, 40, 40), c(3, 30, 30)], justBound, now, 95);
+        expect(move?.reason, `${m.mode}/${m.strategy}`).toBe('drain');
+        expect([2, 3]).toContain(move?.target.id);
+      }
+      // A scope that came to the account after the stop is not handed back.
+      expect(rebalanceMove(handedBack({ mode: 'manual' }), 1, [c(1, 20, 20, 1), c(2, 40, 40)], new Date(now - 30_000).toISOString(), now, 95)).toBeNull();
+      // Nowhere else to go: it stays.
+      expect(rebalanceMove(handedBack(), 1, [c(1, 20, 20, 1), c(2, 99, 99)], justBound, now, 95)).toBeNull();
+    });
+
+    it('takes no move or launch onto the account for one dwell period, so reset-aware does not bounce the scope back', () => {
+      const p = handedBack({ strategy: 'reset_aware' });
+      // Account 1 resets first: reset-aware would move the scope on 2 there, and give it launches.
+      const pool = [c(1, 20, 20, 1), c(2, 40, 40, 3)];
+      expect(rebalanceMove(p, 2, pool, longAgo, now, 95)).toBeNull();
+      expect(selectForLaunch(p, pool, 95, now)?.id).toBe(2);
+      // After the period the strategy is free again.
+      const later = now + 15 * 60_000;
+      expect(rebalanceMove(p, 2, pool, longAgo, later, 95)).toMatchObject({ reason: 'policy', target: { id: 1 } });
+      // Alone, the account still takes a launch.
+      expect(selectForLaunch(p, [c(1, 20, 20, 1)], 95, now)?.id).toBe(1);
+    });
+  });
+
   it('takes several drains in the order of their weekly resets, then by ID', () => {
     const p = drained({}, [drain(2), drain(3), drain(4)]);
     expect(selectForLaunch(p, [c(1, 0, 0), c(2, 40, 40, 5), c(3, 40, 40, 2), c(4, 40, 40, 5)], 95, now)?.id).toBe(3);
@@ -454,7 +507,7 @@ describe('account drains in the distribution policy', () => {
       expect(fullDrainAllowed('claude', { mode: 'manual' })).toBe(false);
       for (const engine of ['codex', 'grok', 'kimi'] as const) expect(fullDrainAllowed(engine, { mode: 'auto' }), engine).toBe(false);
       const stored = (engine: 'claude' | 'codex') => ({ account_id: 2, engine, target_percent: 100, pull: false, state: 'active' as const, started_at: '2026-11-26T09:00:00Z',
-        started_by: null, long_resets_at: '2026-11-29T09:00:00Z', until: '2026-11-29T09:00:00Z', ended_at: null, ended_reason: null });
+        started_by: null, changed_at: '2026-11-26T09:00:00Z', long_resets_at: '2026-11-29T09:00:00Z', until: '2026-11-29T09:00:00Z', ended_at: null, ended_reason: null });
       expect(withDrains(policy(), [stored('claude')]).drains?.[0]?.past_ceiling).toBe(true);
       expect(withDrains(policy({ mode: 'manual' }), [stored('claude')]).drains?.[0]).not.toHaveProperty('past_ceiling');
       expect(withDrains(policy(), [stored('codex')]).drains?.[0]).not.toHaveProperty('past_ceiling');

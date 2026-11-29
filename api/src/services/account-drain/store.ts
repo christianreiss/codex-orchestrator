@@ -20,7 +20,7 @@ export const accountDrainKey = (accountId: number) => `${ACCOUNT_DRAIN_PREFIX}${
 export const DRAIN_ENDED_KEEP_MS = 24 * 3_600_000;
 
 export type DrainState = 'active' | 'returning' | 'ended';
-export type DrainEndReason = 'target_reached' | 'provider_limit' | 'window_reset' | 'account_unusable' | 'stopped';
+export type DrainEndReason = 'target_reached' | 'provider_limit' | 'window_reset' | 'account_unusable' | 'stopped' | 'superseded';
 
 export interface StoredDrain {
   account_id: number;
@@ -32,8 +32,18 @@ export interface StoredDrain {
    * target, restart-only scopes included (live-switch engines only).
    */
   pull: boolean;
+  /**
+   * When the drain began: kept across a restart in the same weekly window, so
+   * an explicit move away since then stays protected from the pull.
+   */
   started_at: string;
   started_by: string | null;
+  /**
+   * The operator's last start, restart or change. Drain moves of scopes bound
+   * before it are the operator's instruction and skip the dwell. Older records
+   * have none: `started_at`.
+   */
+  changed_at: string;
   /** The weekly reset on record at the start: a later one is a new window. */
   long_resets_at: string;
   /** The drain ends (`window_reset`) at the latest here. */
@@ -42,9 +52,15 @@ export interface StoredDrain {
   /** When the drain stopped preferring the account (returning) or ended. */
   ended_at: string | null;
   ended_reason: DrainEndReason | null;
+  /**
+   * A stop that hands the account's scopes back (`stopDrain` of a drain with
+   * `pull`, or of one that was returning): scopes bound before `ended_at` move
+   * to the policy's pick, and moves onto the account wait until this time.
+   */
+  hand_back_until?: string | null;
 }
 
-const REASONS: readonly DrainEndReason[] = ['target_reached', 'provider_limit', 'window_reset', 'account_unusable', 'stopped'];
+const REASONS: readonly DrainEndReason[] = ['target_reached', 'provider_limit', 'window_reset', 'account_unusable', 'stopped', 'superseded'];
 const ENGINES: readonly Engine[] = ['codex', 'claude', 'grok', 'kimi'];
 const iso = (value: unknown) => (typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null);
 
@@ -70,11 +86,13 @@ export function parseDrain(raw: string | null | undefined, accountId: number): S
     pull: value.pull === true,
     started_at: started,
     started_by: typeof value.started_by === 'string' ? value.started_by : null,
+    changed_at: iso(value.changed_at) ?? started,
     long_resets_at: reset,
     until,
     state,
     ended_at: iso(value.ended_at),
     ended_reason: REASONS.find((r) => r === value.ended_reason) ?? null,
+    ...(iso(value.hand_back_until) ? { hand_back_until: iso(value.hand_back_until) } : {}),
   };
 }
 
@@ -175,5 +193,67 @@ export async function writeDrain(
     else await tx.insert(versions).values({ name: key, version: value, updatedAt: now });
     if (audit) await persistAuditLog(tx, { ...audit, createdAt: now });
     return true;
+  });
+}
+
+/** One drain write of `mutateEngineDrains`: the account's next value (null removes it) and its audit row. */
+export interface DrainWrite {
+  accountId: number;
+  next: StoredDrain | null;
+  audit: Omit<typeof logs.$inferInsert, 'createdAt'> | null;
+}
+
+/**
+ * Decides and writes changes to several drains of one engine as one step:
+ * `decide` sees every stored drain of the engine as it is inside the command
+ * (owner) or under a lock on the engine's accounts (no owner), so two
+ * concurrent starts cannot both leave a drain active. `decide` may throw to
+ * refuse; nothing is written then.
+ */
+export async function mutateEngineDrains<T>(
+  db: Database,
+  engine: Engine,
+  decide: (drains: StoredDrain[]) => { writes: DrainWrite[]; result: T },
+): Promise<T> {
+  const now = nowIso();
+  const owner = ownerRuntimeFor(db);
+  if (owner) {
+    owner.assertOwner();
+    return (await mutateOwnerState(owner, {
+      kind: 'provider.account.drain',
+      payload: { engine },
+      prepare({ snapshot, draft, write }) {
+        const { writes, result } = decide(ownedDrains(snapshot, engine));
+        for (const w of writes) {
+          const key = accountDrainKey(w.accountId);
+          if (w.next === null) draft.remove('versions', key);
+          else draft.upsert('versions', { name: key, version: JSON.stringify(w.next), updatedAt: now });
+        }
+        if (writes.length)
+          write(async (tx) => {
+            for (const w of writes) {
+              const key = accountDrainKey(w.accountId);
+              const value = w.next ? JSON.stringify(w.next) : null;
+              if (value === null) await tx.delete(versions).where(eq(versions.name, key));
+              else await tx.insert(versions).values({ name: key, version: value, updatedAt: now }).onDuplicateKeyUpdate({ set: { version: value, updatedAt: now } });
+              if (w.audit) await persistAuditLog(tx, { ...w.audit, createdAt: now });
+            }
+          });
+        return () => result as never;
+      },
+    })) as T;
+  }
+  return db.transaction(async (tx) => {
+    // The accounts always exist: locking them serializes first-time inserts of drain keys too.
+    await tx.select({ id: providerAccounts.id }).from(providerAccounts).where(eq(providerAccounts.engine, engine)).for('update');
+    const { writes, result } = decide(await readStoredDrains(tx as unknown as Database, engine));
+    for (const w of writes) {
+      const key = accountDrainKey(w.accountId);
+      const value = w.next ? JSON.stringify(w.next) : null;
+      if (value === null) await tx.delete(versions).where(eq(versions.name, key));
+      else await tx.insert(versions).values({ name: key, version: value, updatedAt: now }).onDuplicateKeyUpdate({ set: { version: value, updatedAt: now } });
+      if (w.audit) await persistAuditLog(tx, { ...w.audit, createdAt: now });
+    }
+    return result;
   });
 }
