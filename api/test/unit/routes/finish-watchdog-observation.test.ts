@@ -39,6 +39,11 @@ describe('a Finish watchdog_observation', () => {
     // An unknown account (0) or generation is left out, not sent as a stamp.
     expect(finishObservationReport({ ...carried, account_id: 0, binding_generation: 0 })).not.toHaveProperty('account_id');
     expect(finishObservationReport({ ...carried, last_progress_at: '2026-11-29T09:59:00Z' })).toMatchObject({ last_progress_at: '2026-11-29T09:59:00Z' });
+    // The exact JSON of agentportal/observations.go `Observation` (cxx 0.9.222): version and session_id
+    // ride along, account_id is omitted when unknown (`omitempty`) and binding_generation is then 0.
+    const wire = JSON.parse(JSON.stringify({ version: 1, observation_id: ID, session_id: 'sess-1', engine: 'claude', native_session_id: 'native-1',
+      failure: 'capacity', quota_limit: true, last_progress_at: '2026-11-29T09:58:00Z', binding_generation: 0, observed_at: '2026-11-29T10:00:00Z' }));
+    expect(finishObservationReport(wire)).toEqual({ last_progress_at: '2026-11-29T09:58:00Z', failure: 'capacity', observation_id: ID, native_session_id: 'native-1', quota_limit: true });
     for (const bad of [null, 'x', {}, { ...carried, observation_id: 'short' }, { ...carried, failure: 'weird' }, { ...carried, observed_at: undefined }])
       expect(finishObservationReport(bad)).toBeNull();
   });

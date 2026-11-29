@@ -13,6 +13,7 @@ import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-
 import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
 import { liveSwitchKey } from '../../../src/services/account-policy.js';
+import { recordQuotaExhaustion } from '../../../src/services/quota-exhaustion.js';
 import { GROK_AUTH_SCOPE, GROK_OIDC_CLIENT_ID, GROK_OIDC_ISSUER } from '../../../src/services/grok-auth.js';
 import type { RunnerClient, RunnerVerifyResult } from '../../../src/services/runner-client.js';
 
@@ -112,6 +113,25 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
     expect(again.body).toMatchObject({ replayed: true, account_id: b });
     expect(again.raw).not.toMatch(/refresh_token|fixture-two-refresh/);
     expect((await accounts.session(runs.id, 'grok', session)).accountId).toBe(b);
+  });
+
+  it('marks the account a scope just left when a late refusal names it (SQL path), and never one the host never ran on', async () => {
+    const a = await enroll('one');
+    const b = await enroll('two');
+    const c = await enroll('three');
+    const runs = await host();
+    await db.insert(versions).values({ name: liveSwitchKey('grok'), version: '1', updatedAt: new Date().toISOString() });
+    expect((await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, account_id: a, switch_modes: ['live'] })).status).toBe(200);
+    const asked = await switches.requestSwitch({ hostId: runs.id, engine: 'grok', scopeId: scope, target: b, reason: 'admin' });
+    const committed = await post(runs.key, '/auth/sessions/switch', { engine: 'grok', session_id: session, scope_id: scope, account_id: b, binding_generation: asked.binding_generation });
+    expect(committed.status).toBe(200);
+    const [row] = await db.select().from(providerAccountSessions).where(eq(providerAccountSessions.id, session));
+    expect(row).toMatchObject({ accountId: b, previousAccountId: a });
+    // The refusal of the turn that ran on A arrives after the switch (a replayed observation).
+    expect(await recordQuotaExhaustion(db, { engine: 'grok', accountId: a, hostId: runs.id, sessionId: session })).toMatchObject({ host_id: runs.id });
+    // An account this host never ran on concludes nothing.
+    expect(await recordQuotaExhaustion(db, { engine: 'grok', accountId: c, hostId: runs.id, sessionId: session })).toBeNull();
+    await db.delete(versions).where(eq(versions.name, `account_quota_exhausted_${a}`));
   });
 
   it('records a native adoption report with its evidence, idempotently, and refuses a binding the scope does not have', async () => {

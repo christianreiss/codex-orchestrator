@@ -653,6 +653,24 @@ describe('restating switch modes and pending modes (cxx 0.9.222)', () => {
     expect(h.audits().some((a) => a.action === 'provider_account.switch_withdrawn')).toBe(false);
   });
 
+  it('keeps it too when the launch arms by a repeat acquire, as the cxx 0.9.222 wrapper does', async () => {
+    const h = harness('codex', { [liveSwitchKey('codex')]: '1' });
+    await h.session(A, ['restart']);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    const target = h.lease(A).accountId === 1 ? 2 : 1;
+    await service.requestSwitch({ hostId: 1, engine: 'codex', scopeId: SCOPE, target, reason: 'admin' });
+    await h.session(B);
+    const created = h.lease(B).createdAt;
+    expect(await service.withdrawUnexecutable(1, 'codex', SCOPE)).toBe(false);
+    // restateModes() in the wrapper: the same session id and account, now with switch_modes.
+    await acquireOwnedProvider(h.owner, 1, 'codex', SCOPE, B, 90, h.lease(B).accountId, 'connection', { switchModes: ['restart'] });
+    expect(h.lease(B)).toMatchObject({ switchModes: 'restart', createdAt: created });
+    expect(await service.withdrawUnexecutable(1, 'codex', SCOPE)).toBe(false);
+    await service.evaluate('codex');
+    expect(h.lease(A).desiredAccountId).toBe(target);
+    expect(await service.liveForSession(1, 'codex', A)).toBe(true);
+  });
+
   it('never withdraws for Claude, whose scopes always switch live', async () => {
     const h = harness('claude');
     await h.session(A);
