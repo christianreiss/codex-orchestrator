@@ -98,6 +98,11 @@ type AccountTools struct {
 // and this session keeps its account.
 func NewAccountHandler(t AccountTools) AccountHandler {
 	return func(ctx context.Context, op string, args json.RawMessage) (any, error) {
+		if op == accountBindingOp {
+			// Broker-internal (isAccountRoute never admits it from the socket).
+			account, generation := t.Pool.BindingSnapshot()
+			return accountBinding{AccountID: account, Generation: generation}, nil
+		}
 		_, session := t.Pool.Binding()
 		if session == "" && t.Engine == "claude" {
 			// A Claude launch without a lease of its own (cxx 0.9.222) acts

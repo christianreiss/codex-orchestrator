@@ -44,6 +44,9 @@ type autoReceiver struct {
 	pendingPing                string
 	queue                      nativeDelivery
 	aed                        capacityContinuer
+	// watchdogReports are failure reports of native turns not yet
+	// acknowledged; each keeps its observation id (receiver_failure.go).
+	watchdogReports []watchdogReport
 	// capacityContinueEnabled overrides the signed-config read in tests.
 	capacityContinueEnabled func() bool
 	boundNativeID           string
@@ -251,7 +254,13 @@ func (c *sessionClient) receiver(ctx context.Context, op string, body any, out a
 	return c.sessionPost(ctx, "receiver/"+op, body, out)
 }
 func (c *sessionClient) sessionPost(ctx context.Context, suffix string, body any, out any) error {
-	return doJSON(ctx, c.http, "http://agent-messaging.local", http.MethodPost, "/host/agent-sessions/"+c.id+"/"+suffix, body, nil, out)
+	return c.sessionPostHeaders(ctx, suffix, body, nil, out)
+}
+
+// sessionPostHeaders adds broker-local headers, which the broker never
+// forwards upstream (an older broker ignores them).
+func (c *sessionClient) sessionPostHeaders(ctx context.Context, suffix string, body any, headers map[string]string, out any) error {
+	return doJSON(ctx, c.http, "http://agent-messaging.local", http.MethodPost, "/host/agent-sessions/"+c.id+"/"+suffix, body, headers, out)
 }
 
 func (r *autoReceiver) run(ctx context.Context, stderr io.Writer) {

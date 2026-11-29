@@ -167,6 +167,9 @@ type Session struct {
 	requestContext         context.Context
 	cancelRequests         context.CancelFunc
 	retryAttemptTimeout    time.Duration
+	// finishObservation is the newest failure report no server acknowledged;
+	// Finish carries it as watchdog_observation (observations.go).
+	finishObservation map[string]any
 }
 
 type PortalError struct {
@@ -643,6 +646,11 @@ func (s *Session) FinishContext(ctx context.Context, status, summary string) err
 	if failure := s.watchdogExitFailure(status, summary); failure != "" {
 		body["watchdog_failure"] = failure
 	}
+	s.mu.Lock()
+	if s.finishObservation != nil {
+		body["watchdog_observation"] = s.finishObservation
+	}
+	s.mu.Unlock()
 	path := "/host/agent-sessions/" + url.PathEscape(s.ID) + "/finish"
 	// Finish is an idempotent terminal receipt. It alone may reconcile a lost
 	// communicator ACK by repeating the same status/cause, never native execution.
@@ -658,6 +666,17 @@ func (s *Session) FinishContext(ctx context.Context, status, summary string) err
 	s.finished = true
 	s.mu.Unlock()
 	return nil
+}
+
+// carryObservation hands Finish the failure report the server has not
+// acknowledged; nil leaves Finish as it was.
+func (s *Session) carryObservation(observation map[string]any) {
+	if s == nil || observation == nil {
+		return
+	}
+	s.mu.Lock()
+	s.finishObservation = observation
+	s.mu.Unlock()
 }
 
 func (s *Session) attemptTimeout(fallback time.Duration) time.Duration {

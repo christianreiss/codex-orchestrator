@@ -2,11 +2,18 @@ package agentbus
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
 )
 
 // Hooks forward only classified status and a retry timestamp. Raw transcript,
@@ -184,7 +191,40 @@ func reportWatchdogEvent(stdin io.Reader) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
 	defer cancel()
+	// The broker persists the report under this identity before it sends it
+	// and replays it until the server acknowledges it: this process exits
+	// right after, whatever the upstream answered.
+	headers := map[string]string{agentportal.WatchdogObservationHeader: hookObservationID(input, raw, nativeID)}
 	var ignored map[string]any
-	_ = client.sessionPost(ctx, "watchdog/activity", body, &ignored)
+	err := client.sessionPostHeaders(ctx, "watchdog/activity", body, headers, &ignored)
+	var api *APIError
+	if err != nil && !errors.As(err, &api) && ctx.Err() == nil {
+		// Not even the local broker answered: one more try, same identity.
+		_ = client.sessionPostHeaders(ctx, "watchdog/activity", body, headers, &ignored)
+	}
 	return nil // Observation hooks must not change native permission/stop decisions.
+}
+
+// hookObservationID is the identity of one failing hook event, derived from
+// its payload: engine, native session, event and payload digest, and the
+// transcript's length, which grows with every turn, so two turns failing
+// with the same wording stay two observations. The same event delivered
+// twice (a hook registered twice) is one.
+func hookObservationID(input map[string]any, raw []byte, nativeID string) string {
+	event := stringArg(input, "hook_event_name")
+	if event == "" {
+		event = stringArg(input, "hookEventName")
+	}
+	transcript := stringArg(input, "transcript_path")
+	if transcript == "" {
+		transcript = stringArg(input, "transcriptPath")
+	}
+	length := ""
+	if filepath.IsAbs(transcript) {
+		if info, err := os.Stat(transcript); err == nil {
+			length = strconv.FormatInt(info.Size(), 10)
+		}
+	}
+	digest := sha256.Sum256(raw)
+	return agentportal.WatchdogObservationID("hook", strings.TrimSpace(os.Getenv("CXX_AGENT_PORTAL_ENGINE")), nativeID, event, hex.EncodeToString(digest[:]), length)
 }

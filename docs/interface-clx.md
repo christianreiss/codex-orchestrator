@@ -2937,6 +2937,46 @@ What the server does with it is described under *Continuing a quota-failed turn 
 account* below.
 Hook payload contract: [Claude hooks reference](https://code.claude.com/docs/en/hooks).
 
+**Failure reports survive a failed upload (cxx 0.9.222, all engines).** The hook is a
+short-lived process that posts once. Before, a single 503 or timeout on the way to the
+server lost the report for good, and Finish carried only `watchdog_failure` without the
+quota bit, the reset or the account. Now:
+
+- Every failure report to the private broker carries the header
+  `X-Cxx-Watchdog-Observation: <32 hex>`, the observation id of one failed native turn.
+  A hook derives it from its payload (engine, native session id, event, payload digest
+  and the transcript's length); the Codex receiver from engine, native session id and
+  native turn id. Retries keep it. The header never travels upstream: the activity schema
+  is `.strict()` and would refuse an unknown field.
+- The broker (the long-lived supervisor) persists the observation before it forwards
+  anything: `~/.cxx/receipts/<server digest>/watchdog-observations/<session digest>/<id>.json`,
+  mode 0600, next to the provider-release receipts. It holds the classification,
+  `quota_limit`, `retry_not_before`, native session id, the account id and binding
+  generation the launch ran on when the report arrived, and timestamps. No token, prompt
+  or provider wording.
+- An unacknowledged observation is replayed with the same body (1 s, doubling to 60 s)
+  until a 2xx; only then is it removed. A repeated report of an id already acknowledged
+  is answered 200 without a second upload. A 4xx other than 408/409/425/429 settles it.
+- A replay goes out only while the launch is still on the recorded account and binding
+  generation: the server attributes the report to the session's *current* account, so
+  after a switch it would mark the wrong one exhausted. Such an observation is dropped.
+- At exit the supervisor replays once more (2 s budget) and Finish carries the newest
+  unacknowledged observation as `watchdog_observation` (`observation_id`, `engine`,
+  `native_session_id`, `failure`, `quota_limit`, `retry_not_before`, `account_id`,
+  `binding_generation`, `observed_at`) beside `watchdog_failure`. After a successful
+  Finish the session's spool is removed; records older than 24 h are swept, at most 32 per
+  session are kept. Provider work is never replayed, only the report.
+
+Server side: the current server strips `watchdog_observation` from Finish and does not
+dedupe activity by observation id. Replays are safe today because the quota marker keeps
+the stronger record and `recordQuotaStop` refreshes the open stop instead of adding one.
+To use the carried evidence the server needs (1) activity to accept optional
+`observation_id`, `account_id` and `binding_generation`, dedupe by
+`(session id, observation_id)`, and record exhaustion against the given account when it
+matches the session's binding at that generation; (2) Finish to apply a
+`watchdog_observation` the same way, deduped by its id; and (3) a capability in the
+registration answer, after which the broker sends those fields upstream.
+
 ### Host update output (cxx 0.9.40)
 
 `cxx update [--minimal]` first refreshes the signed host engine assignments
