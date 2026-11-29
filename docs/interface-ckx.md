@@ -482,6 +482,15 @@ Turn it on only after the two-account live check below passed.
   write. The readiness loop never rewrites a running process onto another
   account: a projection for an account other than the one the runtime holds
   is refused without ending the session.
+- **A failed report is kept (cxx 0.9.222).** When the report of a quota
+  refusal hits a short server outage (a 503, a restart), it is not lost: the
+  launch's broker keeps it as one observation (`X-Cxx-Watchdog-Observation`,
+  stored 0600 under `~/.cxx/receipts/<server>/watchdog-observations/`) and
+  sends it again until the server acknowledges it; at exit Finish carries
+  the newest unacknowledged one. A report whose account binding moved in
+  between is dropped, because the server charges the session's current
+  account. Details: `docs/interface-clx.md` → *Failure reports survive a
+  failed upload*.
 - **Quota producer.** The `StopFailure` hook runs `agent watchdog-event`. The
   Kimi dialect reads `error_type`/`error_message` (kimi-code 2.5.3 and 2.8.1:
   hook payload `errorType: error.name`, converted to snake_case).

@@ -859,6 +859,15 @@ Live switching stays off until the operator turns on
   gate and, after about five minutes, reported as `credential_write:
   unfinished`. Repair state is per launch; the shared repair flag of the home
   is not used.
+- **A failed report is kept (cxx 0.9.222).** When the report of a quota
+  refusal hits a short server outage (a 503, a restart), it is not lost: the
+  launch's broker keeps it as one observation (`X-Cxx-Watchdog-Observation`,
+  stored 0600 under `~/.cxx/receipts/<server>/watchdog-observations/`) and
+  sends it again until the server acknowledges it; at exit Finish carries
+  the newest unacknowledged one. A report whose account binding moved in
+  between is dropped, because the server charges the session's current
+  account. Details: `docs/interface-clx.md` → *Failure reports survive a
+  failed upload*.
 - **Quota producer.** A root-session `StopFailure` with `error: rate_limit`
   whose text names used-up credits (`ran out of credits`, `out of credits`,
   `spending-limit`, `spending limit`, `usage limit`) sends `quota_limit:
