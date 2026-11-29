@@ -99,7 +99,7 @@ func TestAccountToolsSwitchLiveWhenTheServerSaysSo(t *testing.T) {
 	client := &fakeAccountClient{live: true}
 	handler := NewAccountHandler(AccountTools{Engine: "grok", Client: client, Pool: pool})
 	out, err := handler(context.Background(), "switch", json.RawMessage(`{"target":5}`))
-	if err != nil || !strings.Contains(out.(map[string]any)["note"].(string), "next turn boundary") {
+	if err != nil || !strings.Contains(out.(map[string]any)["note"].(string), "takes effect live, once this launch's Grok sessions are idle") {
 		t.Fatalf("live: %v %v", out, err)
 	}
 	if pool.Desired() != nil {
@@ -146,4 +146,28 @@ func TestAccountToolsClaudeStaysLive(t *testing.T) {
 func hasCode(err error, code string) bool {
 	var refusal *AccountError
 	return errors.As(err, &refusal) && refusal.Code == code
+}
+
+// cxx 0.9.223: the agent is told when its switch really happens: Claude
+// within seconds, also inside this turn; Codex and Kimi at an idle point by
+// restarting the backend; Grok live once idle. None waits for a "turn
+// boundary" any more.
+func TestAccountSwitchNoteNamesEachEnginesTiming(t *testing.T) {
+	for engine, want := range map[string]string{
+		"claude": "within seconds, at the next request of every session of this host user, also inside this turn",
+		"codex":  "at this session's next idle point, when the wrapper restarts its backend",
+		"kimi":   "at this session's next idle point, when the wrapper restarts its backend",
+		"grok":   "live, once this launch's Grok sessions are idle",
+	} {
+		pool := accountToolsFixture(t, engine)
+		handler := NewAccountHandler(AccountTools{Engine: engine, Client: &fakeAccountClient{live: true}, Pool: pool})
+		out, err := handler(context.Background(), "switch", json.RawMessage(`{"target":5}`))
+		if err != nil {
+			t.Fatalf("%s: %v", engine, err)
+		}
+		note, _ := out.(map[string]any)["note"].(string)
+		if !strings.Contains(note, want) || strings.Contains(note, "turn boundary") {
+			t.Fatalf("%s note: %q", engine, note)
+		}
+	}
 }

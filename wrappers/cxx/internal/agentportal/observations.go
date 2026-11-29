@@ -74,9 +74,108 @@ type watchdogObservation struct {
 	ObservedAt             string `json:"observed_at"`
 }
 
-// activityBody is exactly the strict watchdog activity contract.
-func (o watchdogObservation) activityBody() map[string]any {
-	body := map[string]any{"last_progress_at": o.LastProgressAt, "failure": o.Failure}
+// watchdogFeatures are the watchdog wire features a server advertised
+// (server 2026-11-29, cxx 0.9.223). failureAccount (failure_account_v1): the
+// activity and Finish schemas take `failure: "auth"` and a report stamped
+// with the `account_id` / `binding_generation` of the run that failed.
+// observation (watchdog_observation_v1): activity takes `observation_id`
+// and dedupes by it; Finish applies `watchdog_observation`. known: a
+// watchdog snapshot was read, so failureAccount is an answer, not a default
+// (the registration answer carries only watchdog_observation_v1). An older
+// server's strict activity schema refuses every one of these fields, so
+// none is sent before the server said so.
+type watchdogFeatures struct {
+	observation    bool
+	failureAccount bool
+	known          bool
+}
+
+func (f watchdogFeatures) merge(o watchdogFeatures) watchdogFeatures {
+	return watchdogFeatures{observation: f.observation || o.observation, failureAccount: f.failureAccount || o.failureAccount, known: f.known || o.known}
+}
+
+// features of a watchdog snapshot: a snapshot answers for both flags.
+func (s watchdogSnapshot) features() watchdogFeatures {
+	return watchdogFeatures{observation: s.WatchdogObservationV1, failureAccount: s.FailureAccountV1, known: !s.ServerTime.IsZero()}
+}
+
+// noteWatchdogFeatures records features the server advertised. They only
+// accumulate: the state-stream view and older frames do not carry them.
+func (s *Session) noteWatchdogFeatures(f watchdogFeatures) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.watchdogFeatures = s.watchdogFeatures.merge(f)
+	s.mu.Unlock()
+}
+
+func (s *Session) features() watchdogFeatures {
+	if s == nil {
+		return watchdogFeatures{}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.watchdogFeatures
+}
+
+// refuseWatchdogFeatures forgets the features after the server refused a
+// report that used them (a server rolled back under a running session).
+func (s *Session) refuseWatchdogFeatures() {
+	s.mu.Lock()
+	s.watchdogFeatures = watchdogFeatures{known: true}
+	s.mu.Unlock()
+}
+
+// watchdogFeatures returns what the server takes on a failure report. Until
+// a snapshot answered (a launch on the state stream never reads one, and
+// the SSE feed may not have delivered yet) it asks for one: the read-only
+// `agent-messaging/watchdog/get`, which every server since 0.9.36 has. A
+// failed probe leaves the report at the legacy shape.
+func (b *Broker) watchdogFeatures(ctx context.Context) watchdogFeatures {
+	if f := b.session.features(); f.known {
+		return f
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, observationTimeout)
+	defer cancel()
+	var snapshot watchdogSnapshot
+	if err := b.session.bridgeJSON(probeCtx, http.MethodPost, "/host/agent-sessions/"+url.PathEscape(b.session.ID)+"/agent-messaging/watchdog/get", map[string]any{}, &snapshot); err == nil && !snapshot.ServerTime.IsZero() {
+		b.session.noteWatchdogFeatures(snapshot.features())
+	}
+	return b.session.features()
+}
+
+// wireFailure is the failure value a server with f takes: `auth` (a login
+// the provider rejected) is `blocked` for a server without
+// failure_account_v1, as before the value existed.
+func wireFailure(failure string, f watchdogFeatures) string {
+	if failure == "auth" && !f.failureAccount {
+		return "blocked"
+	}
+	return failure
+}
+
+// stamped reports whether the observation knows the run it failed on.
+func (o watchdogObservation) stamped() bool {
+	return o.AccountID > 0 && o.BindingGeneration > 0
+}
+
+// activityBody is exactly the strict watchdog activity contract of a server
+// with features f.
+func (o watchdogObservation) activityBody(f watchdogFeatures) map[string]any {
+	body := map[string]any{"last_progress_at": o.LastProgressAt, "failure": wireFailure(o.Failure, f)}
+	if f.failureAccount {
+		// Positive integers only: the schema refuses 0 (unknown).
+		if o.AccountID > 0 {
+			body["account_id"] = o.AccountID
+		}
+		if o.BindingGeneration > 0 {
+			body["binding_generation"] = o.BindingGeneration
+		}
+	}
+	if f.observation {
+		body["observation_id"] = o.ID
+	}
 	if o.NativeSessionID != "" {
 		body["native_session_id"] = o.NativeSessionID
 	}
@@ -93,10 +192,17 @@ func (o watchdogObservation) activityBody() map[string]any {
 }
 
 // finishBody is the observation Finish carries when no report was
-// acknowledged. The current server ignores the field (its finish schema
-// strips unknown keys); see docs/interface-clx.md for the server change.
-func (o watchdogObservation) finishBody() map[string]any {
-	body := map[string]any{"observation_id": o.ID, "engine": o.Engine, "failure": o.Failure, "observed_at": o.ObservedAt, "binding_generation": o.BindingGeneration}
+// acknowledged; FinishContext sends it only to a server with
+// watchdog_observation_v1, which applies it as the activity report it stands
+// for (interface-api.md, Failure observations).
+func (o watchdogObservation) finishBody(f watchdogFeatures) map[string]any {
+	body := map[string]any{"observation_id": o.ID, "engine": o.Engine, "failure": wireFailure(o.Failure, f), "observed_at": o.ObservedAt, "binding_generation": o.BindingGeneration}
+	if o.LastProgressAt != "" {
+		body["last_progress_at"] = o.LastProgressAt
+	}
+	if o.TerminationUnconfirmed {
+		body["termination_unconfirmed"] = true
+	}
 	if o.NativeSessionID != "" {
 		body["native_session_id"] = o.NativeSessionID
 	}
@@ -112,7 +218,10 @@ func (o watchdogObservation) finishBody() map[string]any {
 	return body
 }
 
-var activityFailures = map[string]bool{"capacity": true, "crash": true, "hang": true, "user_stop": true, "blocked": true}
+// activityFailures are the classifications a report may carry to the
+// broker. `auth` (cxx 0.9.223) is sent upstream only to a server with
+// failure_account_v1 (wireFailure).
+var activityFailures = map[string]bool{"capacity": true, "crash": true, "hang": true, "user_stop": true, "blocked": true, "auth": true}
 
 // parseObservation accepts only a report that is exactly the activity
 // contract with a failure. Anything else passes through unchanged, so the
@@ -258,6 +367,12 @@ func (b *Broker) binding() accountBinding {
 	return accountBinding{}
 }
 
+// refusedShape is a schema refusal of the report itself (400, 422).
+func refusedShape(err error) bool {
+	var portalErr *PortalError
+	return errors.As(err, &portalErr) && (portalErr.Status == http.StatusBadRequest || portalErr.Status == http.StatusUnprocessableEntity)
+}
+
 // permanentObservationError is a refusal a replay cannot change.
 func permanentObservationError(err error) bool {
 	var portalErr *PortalError
@@ -329,10 +444,13 @@ type settledObservation struct {
 var errObservationBusy = &PortalError{Status: http.StatusServiceUnavailable, Code: "watchdog_observation_in_flight", Message: "This failure report is being sent"}
 
 // deliverObservation sends one pending observation unless another sender
-// holds it. A replay goes out only while the launch still runs on the
-// binding the turn ran on: the server attributes the report to the
-// session's current account, so after a switch it would mark the wrong one.
+// holds it. Against a server without failure_account_v1 a replay goes out
+// only while the launch still runs on the binding the turn ran on: that
+// server attributes the report to the session's current account, so after a
+// switch it would mark the wrong one. A server with it attributes a stamped
+// report to the account it names (or to none), so the replay is sent.
 func (b *Broker) deliverObservation(parent context.Context, o watchdogObservation, current accountBinding) (json.RawMessage, error) {
+	features := b.watchdogFeatures(parent)
 	b.obsMu.Lock()
 	if _, pending := b.obsPending[o.ID]; !pending {
 		reason, done := b.obsSettled[o.ID]
@@ -349,7 +467,8 @@ func (b *Broker) deliverObservation(parent context.Context, o watchdogObservatio
 	// An observation without a binding (no account tools yet) has nothing
 	// to compare and goes out as it would have before.
 	known := o.AccountID != 0 || o.BindingGeneration != 0
-	if known && (current.AccountID != o.AccountID || current.Generation != o.BindingGeneration) {
+	moved := known && (current.AccountID != o.AccountID || current.Generation != o.BindingGeneration)
+	if moved && !(features.failureAccount && o.stamped()) {
 		b.settleObservationLocked(o.ID, false)
 		b.obsMu.Unlock()
 		return nil, &PortalError{Status: http.StatusGone, Code: "watchdog_observation_superseded", Message: "The account binding moved since this failure"}
@@ -359,7 +478,20 @@ func (b *Broker) deliverObservation(parent context.Context, o watchdogObservatio
 	ctx, cancel := context.WithTimeout(parent, observationTimeout)
 	defer cancel()
 	var output json.RawMessage
-	err := b.session.bridgeJSON(ctx, http.MethodPost, "/host/agent-sessions/"+url.PathEscape(b.session.ID)+"/watchdog/activity", o.activityBody(), &output)
+	path := "/host/agent-sessions/" + url.PathEscape(b.session.ID) + "/watchdog/activity"
+	err := b.session.bridgeJSON(ctx, http.MethodPost, path, o.activityBody(features), &output)
+	if (features.failureAccount || features.observation) && refusedShape(err) {
+		// The server no longer takes what it advertised (rolled back under
+		// this session): the legacy report, once, and never the new fields
+		// again. A moved binding is not sent unstamped.
+		b.session.refuseWatchdogFeatures()
+		if moved {
+			err = &PortalError{Status: http.StatusGone, Code: "watchdog_observation_superseded", Message: "The account binding moved since this failure"}
+		} else {
+			output = nil
+			err = b.session.bridgeJSON(ctx, http.MethodPost, path, o.activityBody(watchdogFeatures{known: true}), &output)
+		}
+	}
 	b.obsMu.Lock()
 	delete(b.obsInflight, o.ID)
 	if err == nil || permanentObservationError(err) {
@@ -483,7 +615,7 @@ func (b *Broker) flushObservations(ctx context.Context) map[string]any {
 	if len(pending) == 0 {
 		return nil
 	}
-	return pending[len(pending)-1].finishBody()
+	return pending[len(pending)-1].finishBody(b.session.features())
 }
 
 // discardObservations ends the spool once Finish carried what was left: no

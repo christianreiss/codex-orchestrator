@@ -47,6 +47,7 @@ func (s *Session) WithScheduleWatch(ctx context.Context) context.Context {
 				if err != nil {
 					return schedulewatch.Policy{}, err
 				}
+				s.noteWatchdogFeatures(fresh.features())
 				return schedulewatch.Policy{TimeoutSeconds: fresh.PolicyTimeout, BindingGeneration: fresh.Generation, TerminateRequested: fresh.Stop, Supervisor: fresh.Supervisor}, nil
 			}
 		}

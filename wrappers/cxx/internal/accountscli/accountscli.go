@@ -54,9 +54,12 @@ func Usage(prefix, product string) string {
 	return fmt.Sprintf(`Usage:
   %[1]s accounts [list] [--json]   Show the account pool, policy and this scope's binding
   %[1]s accounts add [args...]     Sign in another %[2]s account through an isolated login
-  %[1]s accounts use <id|auto>     Choose the account: live at the next turn boundary where this scope can switch, else at the next launch
-`, prefix, product)
+  %[1]s accounts use <id|auto>     Choose the account: where this scope can switch, running sessions move %[3]s; else at the next launch
+`, prefix, product, accountpool.LiveSwitchWhen(prefixEngine[prefix]))
 }
+
+// prefixEngine maps a command prefix to its engine.
+var prefixEngine = map[string]string{"cdx": "codex", "clx": "claude", "cgx": "grok", "ckx": "kimi"}
 
 // Run dispatches `accounts [list|add|use]`.
 func Run(ctx context.Context, spec Spec, args []string, stdout, stderr io.Writer) int {
@@ -187,7 +190,12 @@ func PrintAccounts(w io.Writer, view poolview.View, localBinding int64, product,
 		fmt.Fprintln(w, line)
 	}
 	if d := view.AccountSwitch; d != nil {
-		fmt.Fprintf(w, "Pending switch: → #%d %s (reason: %s), effective at the next turn boundary\n", d.AccountID, d.AccountLabel, d.Reason)
+		// A directive is a live switch of the running scope.
+		engine := view.Engine
+		if engine == "" {
+			engine = prefixEngine[prefix]
+		}
+		fmt.Fprintf(w, "Pending switch: → #%d %s (reason: %s), effective %s\n", d.AccountID, d.AccountLabel, d.Reason, accountpool.LiveSwitchWhen(engine))
 	}
 	if r := view.Recommendation; r != nil && strings.TrimSpace(r.Message) != "" {
 		fmt.Fprintf(w, "Recommendation (%s): %s\n", r.Action, r.Message)
@@ -270,7 +278,7 @@ func use(ctx context.Context, spec Spec, args []string, stdout, stderr io.Writer
 			if label == "" {
 				label = "Account"
 			}
-			terminalui.Say(stdout, spec.Prefix, terminalui.ToneOK, "accounts", fmt.Sprintf("switch to #%d %s requested; running sessions switch at the next turn boundary", res.AccountSwitch.AccountID, label))
+			terminalui.Say(stdout, spec.Prefix, terminalui.ToneOK, "accounts", fmt.Sprintf("switch to #%d %s requested; running sessions switch %s", res.AccountSwitch.AccountID, label, accountpool.LiveSwitchWhen(spec.Engine)))
 			return 0
 		case notFound(err) || errorCode(err) == "account_switch_unsupported_engine":
 			// No session of this scope can switch after all: next launch.

@@ -33,7 +33,7 @@ func TestWatchdogHookQuotaLimit(t *testing.T) {
 		{"model at capacity", map[string]any{"hook_event_name": "StopFailure", "error": "unknown", "error_details": "model at capacity"}, "capacity", false},
 		{"spend cap is billing", map[string]any{"hook_event_name": "StopFailure", "error": "billing_error", "error_details": "You've hit your monthly spend limit · /usage-credits to raise it"}, "blocked", false},
 		{"spend cap without a kind", map[string]any{"hook_event_name": "StopFailure", "error": "unknown", "error_details": "spend limit reached · resets Aug 8"}, "crash", false},
-		{"authentication wins over text", map[string]any{"hook_event_name": "StopFailure", "error": "authentication_failed", "error_details": "usage limit"}, "blocked", false},
+		{"authentication wins over text", map[string]any{"hook_event_name": "StopFailure", "error": "authentication_failed", "error_details": "usage limit"}, "auth", false},
 		{"unrelated hit", map[string]any{"hook_event_name": "StopFailure", "error": "server_error", "error_details": "The request hit your proxy. Its limit is unknown."}, "crash", false},
 		{"subagent", map[string]any{"hook_event_name": "StopFailure", "error": "rate_limit", "subagent_type": "helper"}, "", false},
 		{"other event", map[string]any{"hook_event_name": "StopCancelled", "reason": "no_progress", "last_assistant_message": "usage limit"}, "hang", false},

@@ -338,12 +338,21 @@ func (q *nativeQueue) observeLatestFailure() (failure, retry string, transient b
 		return "capacity", scheduleRetryAt(string(turn.Error), time.Now()), false, turn.ID, nil
 	}
 	switch codexErrorVariant(turn.Error) {
+	case "unauthorized":
+		// The provider rejected the login (401). Like a usage limit, only a
+		// rejection this connection saw happen names the bound account: a
+		// receiver started again after a switch finds the old account's
+		// failed turn first, and keeps the earlier classification for it.
+		if turn.CompletedAt != nil && !time.Unix(*turn.CompletedAt, 0).Before(q.openedAt.Truncate(time.Second)) {
+			return "auth", "", false, turn.ID, nil
+		}
+		return "blocked", "", false, turn.ID, nil
 	case "rateLimitExceeded":
 		// A rate limit waits like a usage limit; re-poking only burns attempts.
 		return "capacity", scheduleRetryAt(string(turn.Error), time.Now()), false, turn.ID, nil
 	case "serverOverloaded", "flexUnavailable", "policyCapacityUnavailable":
 		return "capacity", scheduleRetryAt(string(turn.Error), time.Now()), true, turn.ID, nil
-	case "apiKeySpendLimitExceeded", "projectSpendLimitExceeded", "organizationSpendLimitExceeded", "sessionBudgetExceeded", "unauthorized":
+	case "apiKeySpendLimitExceeded", "projectSpendLimitExceeded", "organizationSpendLimitExceeded", "sessionBudgetExceeded":
 		// A spend cap, an exhausted credit balance or a budget waits for a
 		// person, not for a reset (0.172 texts: "You hit your spend cap…",
 		// "Your workspace is out of credits…", "… has reached its spend limit.").

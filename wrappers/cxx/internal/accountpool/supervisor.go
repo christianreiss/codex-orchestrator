@@ -668,6 +668,11 @@ func StartSupervisor[G any](ctx context.Context, pool SwitchPool, adapter Switch
 // local claim, so a heartbeat after it states none.
 func StartArmedSupervisor[G any](ctx context.Context, lease *Context, client Client, pool SwitchPool, adapter SwitchAdapter[G], logger *slog.Logger) func() {
 	if lease == nil || pool == nil || adapter == nil || len(adapter.SwitchModes()) == 0 {
+		// Nothing will execute a switch: a lease acquired as pending says
+		// so now (cxx 0.9.223).
+		if err := lease.SettleArming(ctx, client); err != nil && logger != nil {
+			logger.Debug("account switch arming not settled; the heartbeat repeats it", "err", err)
+		}
 		return func() {}
 	}
 	stop := StartSupervisor(ctx, pool, adapter, logger)
@@ -701,7 +706,13 @@ func ArmWhenReady(ctx context.Context, lease *Context, client Client, modes []st
 		defer close(done)
 		deadline := time.Now().Add(within)
 		for !ready() {
-			if time.Now().After(deadline) || !sleepCtx(actx, ArmPollEvery) {
+			if time.Now().After(deadline) {
+				// What the switch needs never came up: a pending lease
+				// says it cannot switch (cxx 0.9.223).
+				_ = lease.SettleArming(actx, client)
+				return
+			}
+			if !sleepCtx(actx, ArmPollEvery) {
 				return
 			}
 		}
@@ -717,6 +728,24 @@ func ArmWhenReady(ctx context.Context, lease *Context, client Client, modes []st
 			lease.mu.Unlock()
 		})
 	}
+}
+
+// LiveSwitchWhen is when a live switch of engine takes effect in its running
+// sessions (cxx 0.9.223 wording, also for CLI and status lines). Claude
+// switches at once, also inside a running turn: the next model request of
+// every session sharing the credentials uses the new login, and a request
+// already in flight finishes on the old one. Codex and Kimi restart their
+// backend at an idle point; Grok switches live once its leader is idle.
+func LiveSwitchWhen(engine string) string {
+	switch engine {
+	case "claude":
+		return "within seconds, at the next request, also inside a running turn"
+	case "grok":
+		return "live, once its Grok sessions are idle"
+	case "codex", "kimi":
+		return "at the next idle point, by restarting the backend"
+	}
+	return "live"
 }
 
 // AccountName renders an account for model-facing notices.

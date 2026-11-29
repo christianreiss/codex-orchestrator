@@ -173,7 +173,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		}
 		extraRows, emulationNotice := quotaemulation.Display(auth.QuotaSnapshot, now)
 		if headroom && pool.LiveSwitch && strings.Contains(emulationNotice, "pause") {
-			// The live switch moves this session at a turn boundary; the pool
+			// The live switch moves this session within seconds; the pool
 			// note says so, and a local pause suggestion would contradict it.
 			emulationNotice = ""
 		} else {

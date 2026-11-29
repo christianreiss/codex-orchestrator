@@ -495,8 +495,10 @@ Turn it on only after the two-account live check below passed.
   stored 0600 under `~/.cxx/receipts/<server>/watchdog-observations/`) and
   sends it again until the server acknowledges it; at exit Finish carries
   the newest unacknowledged one. A report whose account binding moved in
-  between is dropped, because the server charges the session's current
-  account. Details: `docs/interface-clx.md` → *Failure reports survive a
+  between is dropped by a server without `failure_account_v1`, which charges
+  the session's current account; from cxx 0.9.223 a server with it gets the
+  replay stamped with the binding the turn ran on (`observation_id`,
+  `account_id`, `binding_generation`). Details: `docs/interface-clx.md` → *Failure reports survive a
   failed upload*.
 - **Quota producer.** The `StopFailure` hook runs `agent watchdog-event`. The
   Kimi dialect reads `error_type`/`error_message` (kimi-code 2.5.3 and 2.8.1:

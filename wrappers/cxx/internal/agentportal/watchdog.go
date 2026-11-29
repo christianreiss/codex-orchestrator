@@ -22,7 +22,11 @@ type watchdogSnapshot struct {
 	Generation    int       `json:"binding_generation"`
 	Supervisor    bool      `json:"supervisor"`
 	Stop          bool      `json:"terminate_requested"`
-	Watchdog      *struct {
+	// Server features (2026-11-29); absent on older servers and in the
+	// state-stream view, which is why they are kept on the Session.
+	FailureAccountV1      bool `json:"failure_account_v1"`
+	WatchdogObservationV1 bool `json:"watchdog_observation_v1"`
+	Watchdog              *struct {
 		ID       string    `json:"id"`
 		Deadline time.Time `json:"deadline_at"`
 		NativeID string    `json:"native_session_id"`
@@ -132,6 +136,7 @@ func (s *Session) consumeWatchdogFeed(ctx context.Context) error {
 		if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &frame) != nil || frame.ServerTime.IsZero() {
 			continue
 		}
+		s.noteWatchdogFeatures(frame.features())
 		s.watchdog.mu.Lock()
 		// A delayed frame must not roll back policy or renew the freshness clock.
 		if s.watchdog.snapshot.ServerTime.IsZero() || frame.ServerTime.After(s.watchdog.snapshot.ServerTime) {
@@ -165,6 +170,11 @@ func (s *Session) watchdogExitFailure(status, summary string) string {
 		s.watchdog.mu.Lock()
 		f = s.watchdog.failure
 		s.watchdog.mu.Unlock()
+	}
+	if f == "auth" && !s.features().failureAccount {
+		// A server without failure_account_v1 refuses the value; a login
+		// the provider rejected waits for a person there.
+		f = "blocked"
 	}
 	observed := f != ""
 	if !observed {

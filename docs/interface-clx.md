@@ -1906,8 +1906,9 @@ recommendation: another usable account is below the policy ceiling, and an
 account without a reading counts as unused.
 
 - If the current engine's pool has headroom, no question or hint appears. The
-  pool policy moves the work: Claude switches live at a turn boundary, Codex
-  switches at the next launch.
+  pool policy moves the work: Claude switches live within seconds, also inside
+  a running turn; Codex switches at the next launch, or with live switching on
+  by restarting its app-server at an idle point.
 - If the whole pool is high, the question lists every account under the engine
   bars: 5h and 7d usage, plus `in use`, `next launch` or `unavailable`.
   Non-interactive hints add a `<Engine> pool:` line with the same information.
@@ -2291,13 +2292,19 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   switch wait for this report; without it the lease's continuation waits 2 minutes after the move or, for
   Claude, for a statusline reading filed under the new account (interface-api.md → *Native adoption*,
   *Continuation gates*).
-- **Stamped failures and `auth` (server 2026-11-29, for cxx 0.9.222).** When the watchdog snapshot carries
-  `failure_account_v1: true`, the wrapper stamps every `failure: capacity` or `failure: auth` activity report
-  with the `account_id` and `binding_generation` of the run that failed, so a late refusal from the account
-  a scope just left never marks the account it moved to. `failure: auth` reports a provider-rejected login
-  ("Login expired", 401); it is never recovered by a restart. Kimi (`kimi-hooks-v1`) has no idle delivery,
+- **Stamped failures and `auth` (server 2026-11-29, sent from cxx 0.9.223).** When the watchdog snapshot carries
+  `failure_account_v1: true`, the wrapper stamps every failure activity report
+  with the `account_id` and `binding_generation` of the run that failed (each only when positive), so a late
+  refusal from the account a scope just left never marks the account it moved to. `failure: auth` reports a
+  provider-rejected login ("Login expired", 401); it is never recovered by a restart. Producers: the Claude
+  `StopFailure` hook's `error: authentication_failed` (Claude Code: "login required — run /login"; the Grok
+  hook shares the classifier) and Codex's `unauthorized` turn error. Kimi has no captured auth error class
+  yet and reports none. The broker learns the flag from the SSE watchdog frames, or, on a launch that runs
+  on the communicator's state stream (whose view does not carry it), from one read-only
+  `agent-messaging/watchdog/get` before its first report. Without it every report keeps the legacy shape
+  and `auth` is sent as `blocked`, on the report and as Finish `watchdog_failure`. Kimi (`kimi-hooks-v1`) has no idle delivery,
   so its quota continuations stay manual (interface-api.md → *Login rejections and stamped failures*).
-- **Failure observations (server 2026-11-29, for cxx 0.9.222).** The registration answer and the watchdog
+- **Failure observations (server 2026-11-29, sent from cxx 0.9.223).** The registration answer and the watchdog
   snapshot carry `watchdog_observation_v1: true`. With it the broker sends `observation_id`, `account_id`
   and `binding_generation` upstream on every failure report and keeps replaying an unacknowledged one: the
   server dedupes by (session, `observation_id`) for 24 hours (at most 32 ids per session), so a replay has
@@ -2664,8 +2671,11 @@ single account keeps the previous output unchanged.
   `account | id=… | label=… | 5h=…% | 7d=…% | bound=true | switch_target=true | <state>`
   line per account.
   - A dim note follows the rows: account count, policy, bound account, and any
-    pending switch ("at the next turn boundary" for Claude, "at the next launch"
-    for the others).
+    pending switch ("within seconds at the next request" for Claude; with live
+    switching on, "at the next idle point, by restarting the backend" for Codex
+    and Kimi and "live, once its Grok sessions are idle" for Grok; "at the next
+    launch" otherwise). From cxx 0.9.223 no CLI answer, agent tool note or help
+    text says a switch waits for a "turn boundary".
   - If another account has headroom, the note adds the server's plan
     (`switch`, or a message naming the pool). Otherwise it says "Another
     account has headroom; keep working."
@@ -3005,9 +3015,11 @@ quota bit, the reset or the account. Now:
 - An unacknowledged observation is replayed with the same body (1 s, doubling to 60 s)
   until a 2xx; only then is it removed. A repeated report of an id already acknowledged
   is answered 200 without a second upload. A 4xx other than 408/409/425/429 settles it.
-- A replay goes out only while the launch is still on the recorded account and binding
-  generation: the server attributes the report to the session's *current* account, so
-  after a switch it would mark the wrong one exhausted. Such an observation is dropped.
+- Against a server without `failure_account_v1` a replay goes out only while the launch
+  is still on the recorded account and binding generation: that server attributes the
+  report to the session's *current* account, so after a switch it would mark the wrong
+  one exhausted. Such an observation is dropped. A server with the flag gets the replay
+  stamped with the recorded binding (cxx 0.9.223) and attributes it to that account.
 - At exit the supervisor replays once more (2 s budget) and Finish carries the newest
   unacknowledged observation as `watchdog_observation` (`observation_id`, `engine`,
   `native_session_id`, `failure`, `quota_limit`, `retry_not_before`, `account_id`,
@@ -3016,14 +3028,19 @@ quota bit, the reset or the account. Now:
   session are kept. Provider work is never replayed, only the report.
 
 Server side (2026-11-29): the server takes these fields and advertises
-`watchdog_observation_v1: true` in the registration answer and the watchdog snapshot;
-the broker sends `observation_id`, `account_id` and `binding_generation` upstream only
-then. Activity dedupes by `(session id, observation_id)`, Finish applies a carried
+`watchdog_observation_v1: true` in the registration answer and the watchdog snapshot
+(`failure_account_v1` in the snapshot only). From cxx 0.9.223 the broker sends
+`observation_id` upstream only with `watchdog_observation_v1`, `account_id` and
+`binding_generation` only with `failure_account_v1`, and Finish `watchdog_observation`
+(now also with `last_progress_at` and `termination_unconfirmed`) only with
+`watchdog_observation_v1`; cxx 0.9.222 sent none of them on activity reports. A server
+that refuses the new fields after advertising them (400/422, a rollback) gets the legacy
+report once and no new field again from that session. Activity dedupes by `(session id, observation_id)`, Finish applies a carried
 `watchdog_observation` through the same path before the session ends, and a refusal
 stamped with the account a scope just left is still recorded against that account
 (*Failure observations* above, interface-api.md → *Failure observations*). With that
-capability the rule that drops a replay after a switch is no longer needed for
-correctness; a stamped replay is attributed to the account it names.
+capability the rule that drops a replay after a switch no longer applies; a stamped
+replay is attributed to the account it names.
 
 ### Host update output (cxx 0.9.40)
 

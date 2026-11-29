@@ -170,6 +170,11 @@ type Session struct {
 	// finishObservation is the newest failure report no server acknowledged;
 	// Finish carries it as watchdog_observation (observations.go).
 	finishObservation map[string]any
+	// Watchdog wire features this server advertised (cxx 0.9.223): the
+	// registration answer's capabilities.watchdog_observation_v1 and a
+	// watchdog snapshot's failure_account_v1 / watchdog_observation_v1.
+	// Sticky once seen; guarded by mu. See watchdogFeatures.
+	watchdogFeatures watchdogFeatures
 }
 
 type PortalError struct {
@@ -231,6 +236,9 @@ type registerResponse struct {
 		Address           string `json:"address"`
 		BindingGeneration int    `json:"binding_generation"`
 	} `json:"agent_address,omitempty"`
+	Capabilities struct {
+		WatchdogObservationV1 bool `json:"watchdog_observation_v1"`
+	} `json:"capabilities"`
 }
 
 type claimResponse struct {
@@ -400,6 +408,7 @@ func Start(parent context.Context, cfg *config.Config, input StartInput) (*Sessi
 		body["binding_generation"] = response.AgentAddress.BindingGeneration
 	}
 	session.scopeContext = response.ScopeContext
+	session.noteWatchdogFeatures(watchdogFeatures{observation: response.Capabilities.WatchdogObservationV1})
 	return session, nil
 }
 
@@ -647,7 +656,9 @@ func (s *Session) FinishContext(ctx context.Context, status, summary string) err
 		body["watchdog_failure"] = failure
 	}
 	s.mu.Lock()
-	if s.finishObservation != nil {
+	// Only a server that applies it (watchdog_observation_v1) is sent the
+	// carried report; an older one would strip it unread.
+	if s.finishObservation != nil && s.watchdogFeatures.observation {
 		body["watchdog_observation"] = s.finishObservation
 	}
 	s.mu.Unlock()
@@ -1008,6 +1019,7 @@ func (s *Session) recoverRegistration(ctx context.Context, observedGeneration ui
 	}
 	s.registrationBody = registrationBody
 	s.registrationGeneration++
+	s.watchdogFeatures = s.watchdogFeatures.merge(watchdogFeatures{observation: response.Capabilities.WatchdogObservationV1})
 	s.pendingRegistration = false
 	s.registrationStatus = 0
 	s.mu.Unlock()

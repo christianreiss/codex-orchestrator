@@ -62,9 +62,9 @@ type BoundAccountMismatch struct {
 
 func (e *BoundAccountMismatch) Error() string {
 	if e.PresentedAccountID <= 0 {
-		return fmt.Sprintf("local Claude credentials belong to another account while this scope is bound to #%d; the bound account's credentials follow at the next turn boundary", e.BoundAccountID)
+		return fmt.Sprintf("local Claude credentials belong to another account while this scope is bound to #%d; the bound account's credentials follow within seconds, at the sessions' next request", e.BoundAccountID)
 	}
-	return fmt.Sprintf("local Claude credentials are account #%d while this scope is bound to #%d; the bound account's credentials follow at the next turn boundary", e.PresentedAccountID, e.BoundAccountID)
+	return fmt.Sprintf("local Claude credentials are account #%d while this scope is bound to #%d; the bound account's credentials follow within seconds, at the sessions' next request", e.PresentedAccountID, e.BoundAccountID)
 }
 
 // boundBefore is the scope's binding when the request was sent. Without one

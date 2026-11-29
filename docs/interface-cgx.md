@@ -814,7 +814,10 @@ Live switching stays off until the operator turns on
   private leader (cxx 0.9.222: the acquire carries no modes, the running
   supervisor restates the lease with them, a failed statement is repeated by
   the heartbeat; a launch whose leader did not come up on the switcher's
-  socket claims nothing). The write is one atomic replacement of
+  socket claims nothing). cxx 0.9.223 acquires with `switch_modes_pending:
+  true` and, against a server with `modes_restate`, states the modes with the
+  side-effect-free `POST /auth/sessions/modes` instead of a repeat acquire, so
+  no restatement refreshes or releases the Grok projection. The write is one atomic replacement of
   `auth.json` (temporary file, fsync, rename) with the runtime's memory
   moved only after it, so a failure leaves the old account whole; the
   leader adopts in place and no process restarts. At an all-idle
@@ -874,8 +877,10 @@ Live switching stays off until the operator turns on
   stored 0600 under `~/.cxx/receipts/<server>/watchdog-observations/`) and
   sends it again until the server acknowledges it; at exit Finish carries
   the newest unacknowledged one. A report whose account binding moved in
-  between is dropped, because the server charges the session's current
-  account. Details: `docs/interface-clx.md` → *Failure reports survive a
+  between is dropped by a server without `failure_account_v1`, which charges
+  the session's current account; from cxx 0.9.223 a server with it gets the
+  replay stamped with the binding the turn ran on (`observation_id`,
+  `account_id`, `binding_generation`). Details: `docs/interface-clx.md` → *Failure reports survive a
   failed upload*.
 - **Quota producer.** A root-session `StopFailure` with `error: rate_limit`
   whose text names used-up credits (`ran out of credits`, `out of credits`,

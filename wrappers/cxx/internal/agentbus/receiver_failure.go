@@ -42,7 +42,7 @@ func (r *autoReceiver) observeFailure(ctx context.Context, nativeID string) erro
 	// ping: a capacity failure would let the server terminate and resume the
 	// child underneath the retry. Exhaustion reports the failure as before.
 	retrying := failure == "capacity" && transient && r.capacityContinueOn() && r.aed.arm(time.Now(), turnID, retry)
-	if protected || failure == "capacity" || failure == "user_stop" || failure == "blocked" {
+	if protected || failure == "capacity" || failure == "auth" || failure == "user_stop" || failure == "blocked" {
 		body := map[string]any{"last_progress_at": time.Now().UTC().Format(time.RFC3339Nano), "native_session_id": nativeID}
 		if !retrying {
 			body["failure"] = failure

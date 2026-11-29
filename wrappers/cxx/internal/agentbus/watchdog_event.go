@@ -53,7 +53,13 @@ func watchdogHookFailure(v map[string]any) string {
 		if kind == "rate_limit" || kind == "overloaded" {
 			return "capacity"
 		}
-		if kind == "authentication_failed" || kind == "invalid_request" || kind == "billing_error" || kind == "model_not_found" || kind == "account_on_hold" || kind == "oauth_org_not_allowed" || kind == "max_output_tokens" {
+		if kind == "authentication_failed" {
+			// The provider rejected the login the turn ran on (Claude Code:
+			// "login required — run /login"). The broker sends `auth` only
+			// to a server with failure_account_v1, `blocked` otherwise.
+			return "auth"
+		}
+		if kind == "invalid_request" || kind == "billing_error" || kind == "model_not_found" || kind == "account_on_hold" || kind == "oauth_org_not_allowed" || kind == "max_output_tokens" {
 			return "blocked"
 		}
 		text := strings.ToLower(stopFailureText(v))

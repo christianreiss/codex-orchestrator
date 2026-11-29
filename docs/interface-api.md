@@ -3636,7 +3636,11 @@ For cxx 0.9.222, whose launches state `switch_modes` only once their switch supe
   or engine, answers 404. Answer: `{session_id, switch_modes, scope_switch_modes, withdrawn}`
   (`scope_switch_modes`: what the scope shares now, empty while the engine's live switching is off).
   Acquire, heartbeat/binding and commit answers carry `modes_restate: true` when the route exists.
-- **Pending modes.** An acquire may send `switch_modes_pending: true` without `switch_modes`: the launch
+  cxx 0.9.223 uses the route whenever it saw that field (a 404 `Route not found` falls back to the
+  repeat acquire; a 404 for the session re-reserves the lease by heartbeat).
+- **Pending modes.** An acquire may send `switch_modes_pending: true` without `switch_modes` (cxx 0.9.223
+  does for every launch with a switch capability that has not armed yet, never for Claude; a launch that
+  then arms nothing clears it at once with an empty statement): the launch
   will state its modes with the route above once its supervisor runs (stored as the empty string,
   `switch_modes = ''`; NULL keeps meaning "cannot switch", an older wrapper). The scope's common modes
   leave such a lease out for 5 minutes from the lease's `created_at` (a repeat acquire keeps it); after that
@@ -4588,8 +4592,9 @@ the next managed sync restores its block.
 From wrapper 0.9.45, `POST /host/agent-sessions/:id/finish` accepts optional
 `watchdog_failure: capacity|crash|hang|user_stop|blocked|auth` alongside `status` and
 `summary` (`auth` since 2026-11-29: a finish on a rejected login stops the watchdog `blocked` /
-`auth_rejected`) and, from cxx 0.9.222, `watchdog_observation`, the failure report the broker could not
-deliver (see *Failure observations* below). The wrapper retries the same terminal body after an ambiguous response;
+`auth_rejected`; cxx 0.9.223 sends it only after a snapshot carried `failure_account_v1`) and, from
+cxx 0.9.223 against a server with `watchdog_observation_v1`, `watchdog_observation`, the failure report
+the broker could not deliver (see *Failure observations* below). The wrapper retries the same terminal body after an ambiguous response;
 the exit classification no longer depends on a separate best-effort activity report.
 Both Portal and messaging-only finish paths finalize the currently bound Watchdog
 in the same transaction as session termination. A completed ordinary client without

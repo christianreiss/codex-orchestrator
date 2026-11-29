@@ -56,3 +56,31 @@ func TestReportAdoptedSendsTheBindingAndStopsOnAServerWithoutTheRoute(t *testing
 		t.Fatal("reported without a session")
 	}
 }
+
+// The server takes binding_generation >= 1 and an evidence word matching
+// `^[a-z][a-z_]{0,31}$` (live-switch-gate.test.ts answers 422 otherwise):
+// every evidence constant fits, a report without a generation is not sent,
+// and a word the server could not take is left out.
+func TestReportAdoptedSendsOnlyWhatTheServerTakes(t *testing.T) {
+	for _, evidence := range []string{AdoptedRequest, AdoptedReload, AdoptedReattach, AdoptedPrincipal, AdoptedResume} {
+		if !adoptionEvidencePattern.MatchString(evidence) {
+			t.Fatalf("evidence %q does not fit the server's pattern", evidence)
+		}
+	}
+	for engine, evidence := range map[string]string{"claude": AdoptedReload, "codex": AdoptedReattach, "grok": AdoptedPrincipal, "kimi": AdoptedResume} {
+		c := &Context{Engine: engine, SessionID: "lease-1"}
+		client := &adoptedClient{}
+		if err := c.ReportAdopted(context.Background(), client, 9, 0, evidence); !errors.Is(err, ErrAdoptedNoGeneration) || client.calls != 0 || !AdoptedReportSettled(err) {
+			t.Fatalf("%s generation 0: err=%v calls=%d", engine, err, client.calls)
+		}
+		if err := c.ReportAdopted(context.Background(), client, 9, 2, "Not A Word!"); err != nil {
+			t.Fatal(err)
+		}
+		if _, sent := client.body["evidence"]; sent || client.body["binding_generation"] != int64(2) {
+			t.Fatalf("%s body: %v", engine, client.body)
+		}
+		if err := c.ReportAdopted(context.Background(), client, 9, 2, evidence); err != nil || client.body["evidence"] != evidence || client.body["engine"] != engine {
+			t.Fatalf("%s body: %v err=%v", engine, client.body, err)
+		}
+	}
+}

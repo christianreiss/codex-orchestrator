@@ -1636,8 +1636,9 @@ recommendation: another usable account is below the policy ceiling, and an
 account without a reading counts as unused.
 
 - If the current engine's pool has headroom, no question or hint appears. The
-  pool policy moves the work: Claude switches live at a turn boundary, Codex
-  switches at the next launch.
+  pool policy moves the work: Claude switches live within seconds, also inside
+  a running turn; Codex switches at the next launch, or with live switching on
+  by restarting its app-server at an idle point.
 - If the whole pool is high, the question lists every account under the engine
   bars: 5h and 7d usage, plus `in use`, `next launch` or `unavailable`.
   Non-interactive hints add a `<Engine> pool:` line with the same information.
@@ -1877,7 +1878,7 @@ restart* below); `cgx` and `ckx` launches state theirs the same way, only once t
 move: each engine needs its two-account live test first
 (`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
 
-Restating modes (server 2026-11-29, for cxx 0.9.222): when a lease, heartbeat or commit answer carries
+Restating modes (server 2026-11-29, sent from cxx 0.9.223): when a lease, heartbeat or commit answer carries
 `modes_restate: true`, a launch that arms or clears its modes later sends `POST /auth/sessions/modes
 {engine, session_id, switch_modes}` instead of a repeat `POST /auth/sessions`. The route changes only
 `switch_modes` (no `last_selected_at` bump, no admission, no Grok/Kimi projection refresh or release); 404
@@ -1885,6 +1886,11 @@ means the lease is gone (re-reserve it with the heartbeat). A launch that will a
 `switch_modes_pending: true` (and no `switch_modes`) at acquire, so its scope's other launches can still
 be switched for the 5 minutes it takes to arm. An older server has no route (404 `Route not found`): fall
 back to the repeat acquire. See `interface-api.md` → *Restating switch modes*.
+cxx 0.9.223 sends `switch_modes_pending: true` from every launch with a switch capability (a Codex receiver
+launch, Grok under its private leader, Kimi) until it arms, also on the heartbeat's re-reservation of a
+reaped lease; an older server ignores the key. A launch that ends up arming nothing (no supervisor, or the
+Codex app-server did not attach within 2 minutes) clears its pending lease at once with an empty
+`/auth/sessions/modes` statement. Claude sends neither: its scopes always switch live.
 
 ### Live switching by restart (cdx, 2026-11-28)
 
@@ -2026,8 +2032,12 @@ Wire contract: `docs/interface-api.md` → *Account drain* and *Quota stops*.
   `codexErrorInfo` first: `usageLimitExceeded` and `rateLimitExceeded` are capacity (not retried
   at once), `serverOverloaded`, `flexUnavailable` and `policyCapacityUnavailable` transient
   capacity, and `apiKeySpendLimitExceeded`, `projectSpendLimitExceeded`,
-  `organizationSpendLimitExceeded`, `sessionBudgetExceeded` and `unauthorized` blocked (a spend cap
-  or credit balance waits for a person, not a reset). Only an error without one of these variants
+  `organizationSpendLimitExceeded` and `sessionBudgetExceeded` blocked (a spend cap
+  or credit balance waits for a person, not a reset). `unauthorized` (the provider rejected the
+  login, 401) is `auth` from cxx 0.9.223 when this receiver connection saw the turn fail, and is
+  reported even when no watchdog protects the session; the broker sends it as `blocked` to a
+  server without `failure_account_v1`. The old account's failed turn that a receiver started
+  again after a switch finds first stays `blocked`. Only an error without one of these variants
   falls back to text: "spend cap", "spend limit" and "out of credits" (the 0.172 texts) are
   blocked; "at capacity", "overloaded", "rate_limit", "usage limit" and "quota limit" are capacity.
 

@@ -63,6 +63,8 @@ type bindingFields struct {
 	// PauseCapable: the server counts this lease as able to pause (pause.go).
 	// Absent on servers without pause rounds.
 	PauseCapable *bool `json:"pause_capable"`
+	// ModesRestate: the server has POST /auth/sessions/modes.
+	ModesRestate bool `json:"modes_restate"`
 }
 
 // observeBindingLocked is the single fencing rule for every response:
@@ -76,6 +78,9 @@ type bindingFields struct {
 func (c *Context) observeBindingLocked(f bindingFields, allowAdopt bool) *Adoption {
 	if f.PauseCapable != nil {
 		c.pauseCapable = f.PauseCapable
+	}
+	if f.ModesRestate {
+		c.modesRestate = true
 	}
 	if f.BindingGeneration == nil {
 		return nil
@@ -394,8 +399,8 @@ func (c *Context) heartbeat(ctx context.Context, client Client, restate bool) er
 	var lease LeaseResponse
 	body := map[string]any{"engine": c.Engine, "scope_id": c.ScopeID, "session_id": id, "account_id": account}
 	// The re-reserved lease states again what this launch's running
-	// supervisor can do on a switch (nothing before it runs).
-	modes := c.addSwitchModes(body)
+	// supervisor can do on a switch (pending before it runs).
+	modes, pending := c.addSwitchModes(body)
 	if communicator.StateRequired(c.baseURL) {
 		// The lease was connection-owned; a timed one could not carry the
 		// provider attachment this launch keeps redialing.
@@ -408,7 +413,8 @@ func (c *Context) heartbeat(ctx context.Context, client Client, restate bool) er
 		_ = client.JSON(callCtx, http.MethodPost, "/auth/sessions/release", map[string]any{"engine": c.Engine, "session_id": id}, nil, 0)
 		return errors.New("lease re-reservation returned another account")
 	}
-	c.noteStatedModes(modes)
+	c.noteModesRestate(lease.ModesRestate)
+	c.noteStatedModes(modes, pending && lease.ModesRestate)
 	c.mu.Lock()
 	// The server had no lease of this session left, so the generation it
 	// answers with is the scope's current one, also when it is lower than
@@ -693,5 +699,5 @@ func (c *Context) ClearRepair() {
 }
 
 func (l *LeaseResponse) binding() bindingFields {
-	return bindingFields{AccountID: l.AccountID, AccountLabel: l.AccountLabel, BindingGeneration: l.BindingGeneration, AccountSwitch: l.AccountSwitch}
+	return bindingFields{AccountID: l.AccountID, AccountLabel: l.AccountLabel, BindingGeneration: l.BindingGeneration, AccountSwitch: l.AccountSwitch, ModesRestate: l.ModesRestate}
 }

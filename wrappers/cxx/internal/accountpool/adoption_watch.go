@@ -175,7 +175,7 @@ func (w *AdoptionWatch) send(ctx context.Context, key adoptionKey, evidence stri
 			logger.Info("native adoption reported", "account", key.account, "binding_generation", key.generation, "evidence", evidence)
 			return
 		}
-		if errors.Is(err, ErrAdoptedUnsupported) {
+		if errors.Is(err, ErrAdoptedUnsupported) || errors.Is(err, ErrAdoptedNoGeneration) {
 			// Nobody waits for it: not a failure.
 			return
 		}

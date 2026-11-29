@@ -1059,6 +1059,10 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 			defer switcher.Adoption.Stop()
 			stopSwitch := accountpool.StartArmedSupervisor[string](sessionCtx, pool, client, pool, switcher, nil)
 			defer stopSwitch()
+		} else if switcher != nil {
+			// The leader is not the switcher's: nothing executes a switch,
+			// and a lease acquired as pending says so now (cxx 0.9.223).
+			_ = pool.SettleArming(sessionCtx, client)
 		}
 	} else if headless && !nativeAnyFlag(args, "--no-leader", "--leader-socket", "--leader") {
 		args = append([]string{"--no-leader"}, args...)

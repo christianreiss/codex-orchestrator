@@ -635,6 +635,9 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, back
 	pool := client.Pool
 	authPath, err := codex.AuthPath()
 	if pool == nil || backend == nil || err != nil || len(pool.SwitchModes) == 0 {
+		// Nothing will execute a switch: a lease acquired as pending says
+		// so now (cxx 0.9.223).
+		_ = pool.SettleArming(ctx, client)
 		return func() {}
 	}
 	if logger == nil {

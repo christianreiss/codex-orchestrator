@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -17,17 +18,25 @@ import (
 // it can observe with ReportAdopted; the server can then let a continuation
 // wait for it.
 //
-// Wire contract (proposed; the server may not have it yet):
+// Wire contract (server 2026-11-29, docs/interface-api.md → Native adoption):
 //
 //	POST /auth/sessions/adopted
-//	{engine, session_id, account_id, binding_generation, evidence}
+//	{engine, session_id, account_id, binding_generation, evidence?}
 //
-// A server without the route (404 "Route not found", or 405) is not asked
+// binding_generation is a positive integer and evidence, when present, one
+// lower-case word (`^[a-z][a-z_]{0,31}$`); anything else answers 422. A
+// server without the route (404 "Route not found", or 405) is not asked
 // again by this process: ReportAdopted then returns ErrAdoptedUnsupported,
 // which callers treat as "nobody waits for it".
 
 // ErrAdoptedUnsupported: the server has no adoption route.
 var ErrAdoptedUnsupported = errors.New("server does not take native adoption reports")
+
+// ErrAdoptedNoGeneration: the binding has no generation to name (a server
+// without live switching), so there is nothing the server could wait for.
+var ErrAdoptedNoGeneration = errors.New("no binding generation to report an adoption for")
+
+var adoptionEvidencePattern = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
 
 // Adoption evidence values (what the engine observed).
 const (
@@ -63,7 +72,16 @@ func (c *Context) ReportAdopted(ctx context.Context, client Client, accountID, b
 	if id == "" || accountID <= 0 {
 		return errors.New("no live session to report an adoption for")
 	}
-	body := map[string]any{"engine": c.Engine, "session_id": id, "account_id": accountID, "binding_generation": bindingGeneration, "evidence": evidence}
+	if bindingGeneration < 1 {
+		// The server refuses it (422); no continuation waits for it either.
+		return ErrAdoptedNoGeneration
+	}
+	body := map[string]any{"engine": c.Engine, "session_id": id, "account_id": accountID, "binding_generation": bindingGeneration}
+	if adoptionEvidencePattern.MatchString(evidence) {
+		// Informational; a word the server cannot take is left out rather
+		// than turning the report into a 422.
+		body["evidence"] = evidence
+	}
 	err := client.JSON(ctx, http.MethodPost, "/auth/sessions/adopted", body, nil, 0)
 	if err != nil && adoptedRouteMissing(err) {
 		c.mu.Lock()
@@ -78,7 +96,7 @@ func (c *Context) ReportAdopted(ctx context.Context, client Client, accountID, b
 // retry: sent, a server without the route (nobody waits for it), or a
 // refusal (4xx), which a repeat would only meet again.
 func AdoptedReportSettled(err error) bool {
-	if err == nil || errors.Is(err, ErrAdoptedUnsupported) {
+	if err == nil || errors.Is(err, ErrAdoptedUnsupported) || errors.Is(err, ErrAdoptedNoGeneration) {
 		return true
 	}
 	var status interface{ HTTPStatus() int }

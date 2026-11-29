@@ -191,9 +191,13 @@ func requestLiveSwitch(ctx context.Context, t AccountTools, session string, targ
 	if res.AccountSwitch == nil {
 		out["note"] = "No switch pending: the policy keeps the currently bound account."
 	} else {
-		out["note"] = "Switch requested. It takes effect at the next turn boundary, after this turn ends; keep working."
-		if t.Engine == "claude" {
-			out["note"] = "Switch requested. It takes effect within seconds, at the next request of every session of this host user, also inside this turn; keep working."
+		switch t.Engine {
+		case "claude":
+			out["note"] = "Switch requested. It takes effect within seconds, at the next request of every session of this host user, also inside this turn (a request already in flight finishes on the old account); keep working."
+		case "grok":
+			out["note"] = "Switch requested. It takes effect live, once this launch's Grok sessions are idle; keep working."
+		default:
+			out["note"] = "Switch requested. It takes effect at this session's next idle point, when the wrapper restarts its backend on the new account; keep working."
 		}
 	}
 	return out, nil

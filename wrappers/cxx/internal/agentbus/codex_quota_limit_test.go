@@ -187,3 +187,63 @@ func TestCodexFailureClassificationPrefersTheStructuredError(t *testing.T) {
 		}
 	}
 }
+
+// cxx 0.9.223: Codex's structured `unauthorized` (the provider rejected the
+// login, 401) is `auth` when this connection saw the turn fail; a receiver
+// started again after a switch finds the old account's failed turn first
+// and keeps the `blocked` of before for it.
+func TestCodexQueueReportsAFreshRejectedLoginAsAuth(t *testing.T) {
+	unauthorized := func(id string, completed time.Time) map[string]any {
+		return map[string]any{"id": id, "status": "failed", "completedAt": completed.Unix(),
+			"error": map[string]any{"message": "Your access token could not be refreshed. Please log out and sign in again.", "codexErrorInfo": "unauthorized"}}
+	}
+	var turn atomic.Value
+	turn.Store(unauthorized("before", time.Now().Add(-time.Minute)))
+	socket := codexTurnServer(t, &turn)
+	q, err := openNativeQueue(context.Background(), socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	q.thread = "native"
+	if failure, _, _, _, err := q.observeLatestFailure(); err != nil || failure != "blocked" {
+		t.Fatalf("historical rejection: failure=%q err=%v", failure, err)
+	}
+	turn.Store(unauthorized("now", time.Now()))
+	if failure, _, _, _, err := q.observeLatestFailure(); err != nil || failure != "auth" {
+		t.Fatalf("fresh rejection: failure=%q err=%v", failure, err)
+	}
+	// A spend cap still waits for a person.
+	turn.Store(map[string]any{"id": "cap", "status": "failed", "completedAt": time.Now().Unix(),
+		"error": map[string]any{"message": "You hit your spend cap", "codexErrorInfo": "projectSpendLimitExceeded"}})
+	if failure, _, _, _, err := q.observeLatestFailure(); err != nil || failure != "blocked" {
+		t.Fatalf("spend cap: failure=%q err=%v", failure, err)
+	}
+}
+
+type authFailureQueue struct{ nativeDelivery }
+
+func (authFailureQueue) watchdogFailure() (string, string, error) { return "auth", "", nil }
+
+// An `auth` failure is reported even without a watchdog protecting the
+// session: the server uses it to move the scope off the rejected login.
+func TestReceiverReportsARejectedLoginUnprotected(t *testing.T) {
+	var activity map[string]any
+	client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		answer := `{}`
+		if strings.HasSuffix(req.URL.Path, "/watchdog/activity") {
+			_ = json.NewDecoder(req.Body).Decode(&activity)
+		}
+		if strings.HasSuffix(req.URL.Path, "/watchdog/get") {
+			answer = `{"watchdog":null}`
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(answer))}, nil
+	})}}
+	receiver := &autoReceiver{client: client, tracker: newChannelTracker(client), queue: authFailureQueue{}}
+	if err := receiver.observeFailure(context.Background(), "native"); err != nil {
+		t.Fatal(err)
+	}
+	if activity["failure"] != "auth" || activity["native_session_id"] != "native" {
+		t.Fatalf("rejected login not reported: %v", activity)
+	}
+}

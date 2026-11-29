@@ -124,7 +124,7 @@ func TestUseSwitchesLiveWhereTheServerAllows(t *testing.T) {
 	_, _ = pool.ClearDesired()
 	t.Setenv("CXX_PROVIDER_SESSION_ID", "abcdef0123456789")
 	stdout.Reset()
-	if code := Run(context.Background(), spec, []string{"use", "5"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "switch to #5 b@x requested; running sessions switch at the next turn boundary") {
+	if code := Run(context.Background(), spec, []string{"use", "5"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "switch to #5 b@x requested; running sessions switch live, once its Grok sessions are idle") {
 		t.Fatalf("live: code=%d out=%s err=%s", code, stdout.String(), stderr.String())
 	}
 	if b := client.bodies[len(client.bodies)-1]; b["engine"] != "grok" || b["reason"] != "host" || b["account_id"] != int64(5) {
@@ -209,9 +209,23 @@ func TestPrintAccountsMatchesClaudeTable(t *testing.T) {
 	}
 	var out bytes.Buffer
 	PrintAccounts(&out, view, 0, "Codex", "cdx")
-	for _, want := range []string{"Policy: auto · exhaust · ceilings 90/99 % · dwell 15 min", "a@x.de <other@x.de>", "12 %", "–", "Pro", "Pending switch: → #5 b (reason: admin), effective at the next turn boundary", "Recommendation (continue): keep working"} {
+	for _, want := range []string{"Policy: auto · exhaust · ceilings 90/99 % · dwell 15 min", "a@x.de <other@x.de>", "12 %", "–", "Pro", "Pending switch: → #5 b (reason: admin), effective at the next idle point, by restarting the backend", "Recommendation (continue): keep working"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in:\n%s", want, out.String())
+		}
+	}
+	// cxx 0.9.223: no engine is told a switch waits for a turn boundary;
+	// Claude switches within seconds, also inside a running turn.
+	for prefix, want := range map[string]string{"clx": "effective within seconds, at the next request, also inside a running turn", "cgx": "effective live, once its Grok sessions are idle", "ckx": "effective at the next idle point, by restarting the backend"} {
+		out.Reset()
+		PrintAccounts(&out, view, 0, "x", prefix)
+		if !strings.Contains(out.String(), want) || strings.Contains(out.String(), "turn boundary") {
+			t.Fatalf("%s: missing %q in:\n%s", prefix, want, out.String())
+		}
+	}
+	for _, prefix := range []string{"cdx", "clx", "cgx", "ckx"} {
+		if strings.Contains(Usage(prefix, "x"), "turn boundary") {
+			t.Fatalf("%s usage still names a turn boundary", prefix)
 		}
 	}
 }

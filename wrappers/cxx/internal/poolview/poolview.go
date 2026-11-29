@@ -108,8 +108,9 @@ type State struct {
 	LaunchID   int64
 	LiveSwitch bool
 	// MidTurn: the engine writes a live switch at once, inside a running
-	// turn (Claude from cxx 0.9.222), instead of at a turn boundary.
+	// turn (Claude from cxx 0.9.222). Engine words the other engines' timing.
 	MidTurn        bool
+	Engine         string
 	Headroom       *bool
 	Accounts       []Account
 	Recommendation *Recommendation
@@ -123,6 +124,9 @@ type State struct {
 func (s *State) withRepair(pool *accountpool.Context) *State {
 	if s != nil {
 		s.MidTurn = pool != nil && pool.Engine == "claude"
+		if pool != nil {
+			s.Engine = pool.Engine
+		}
 		if info, ok := pool.Repair(); ok {
 			s.Repair = &info
 		}
@@ -408,7 +412,7 @@ func (s *State) PendingText() string {
 		return text + ", within seconds at the next request"
 	}
 	if s.LiveSwitch {
-		return text + ", at the next turn boundary"
+		return text + ", " + accountpool.LiveSwitchWhen(s.Engine)
 	}
 	return text + ", at the next launch"
 }

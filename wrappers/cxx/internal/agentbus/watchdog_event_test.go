@@ -15,7 +15,7 @@ func TestWatchdogHookFailuresAcrossEngines(t *testing.T) {
 	}{
 		{map[string]any{"hook_event_name": "StopFailure", "error": "rate_limit"}, "capacity"},
 		{map[string]any{"hookEventName": "StopFailure", "error": "overloaded"}, "capacity"},
-		{map[string]any{"hookEventName": "StopFailure", "error": "authentication_failed", "errorDetails": "rate limit"}, "blocked"},
+		{map[string]any{"hookEventName": "StopFailure", "error": "authentication_failed", "errorDetails": "rate limit"}, "auth"},
 		{map[string]any{"hookEventName": "StopFailure", "error": "unknown", "errorDetails": "model at capacity"}, "capacity"},
 		{map[string]any{"hookEventName": "StopFailure", "error": "server_error"}, "crash"},
 		{map[string]any{"hookEventName": "StopCancelled", "reason": "no_progress"}, "hang"},
