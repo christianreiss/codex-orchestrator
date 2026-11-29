@@ -343,6 +343,10 @@ func (c *Context) Heartbeat(ctx context.Context, client Client) error {
 		adopted := c.observeBindingLocked(beat, true)
 		c.mu.Unlock()
 		c.notifyAdopted(adopted)
+		// A statement of the armed modes that failed is repeated here; the
+		// lease keeps what the server last accepted until then. Nothing is
+		// printed: the native TUI owns the terminal.
+		_ = c.restateModes(ctx, client)
 		return nil
 	}
 	var status interface{ HTTPStatus() int }
@@ -353,8 +357,9 @@ func (c *Context) Heartbeat(ctx context.Context, client Client) error {
 	defer stop()
 	var lease LeaseResponse
 	body := map[string]any{"engine": c.Engine, "scope_id": c.ScopeID, "session_id": id, "account_id": account}
-	// The re-reserved lease states again what this launch can do on a switch.
-	c.addSwitchModes(body)
+	// The re-reserved lease states again what this launch's running
+	// supervisor can do on a switch (nothing before it runs).
+	modes := c.addSwitchModes(body)
 	if communicator.StateRequired(c.baseURL) {
 		// The lease was connection-owned; a timed one could not carry the
 		// provider attachment this launch keeps redialing.
@@ -367,6 +372,7 @@ func (c *Context) Heartbeat(ctx context.Context, client Client) error {
 		_ = client.JSON(callCtx, http.MethodPost, "/auth/sessions/release", map[string]any{"engine": c.Engine, "session_id": id}, nil, 0)
 		return errors.New("lease re-reservation returned another account")
 	}
+	c.noteStatedModes(modes)
 	c.mu.Lock()
 	// The server had no lease of this session left, so the generation it
 	// answers with is the scope's current one, also when it is lower than

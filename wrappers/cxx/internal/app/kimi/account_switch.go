@@ -17,10 +17,11 @@ import (
 //
 // Every launch is its own scope: the pool is loaded from the launch's private
 // KIMI_CODE_HOME, so a commit moves exactly this launch and never a sibling
-// whose private credentials still hold the old account. The launch advertises
-// `restart` when it runs the interactive TUI (the hooks give turn evidence and
-// the native session id); headless and utility launches advertise nothing and
-// keep the launch-time choice. The server's fleet setting
+// whose private credentials still hold the old account. The launch can
+// `restart` when it runs the interactive TUI with the portal (the hooks give
+// turn evidence and the native session id); its lease states that mode once
+// the switch supervisor runs. Headless and utility launches, and launches
+// without the portal, state nothing and keep the launch-time choice. The server's fleet setting
 // account_live_switch_kimi (default off) gates everything else.
 
 // errKimiSwitchRestart is the cancel cause of a kimi-code process stopped for
@@ -34,7 +35,8 @@ var switchRestartWait = 2 * time.Minute
 // switchStopWait bounds how long Stop waits for kimi-code to exit.
 var switchStopWait = 30 * time.Second
 
-// launchSwitchModes is what a launch advertises with its lease.
+// launchSwitchModes is what a launch can do on a switch; its lease states it
+// only once the supervisor runs (accountpool.StartArmedSupervisor).
 func launchSwitchModes(headless bool, args []string) []string {
 	if headless {
 		return nil

@@ -93,8 +93,10 @@ func TestStartSendsDesiredOnceAndSwitchModes(t *testing.T) {
 	if body["prefer_account_id"] != int64(9) || body["account_id"] != nil {
 		t.Fatalf("acquire body: %v", body)
 	}
-	if modes, _ := body["switch_modes"].([]string); len(modes) != 1 || modes[0] != "restart" {
-		t.Fatalf("switch_modes: %v", body["switch_modes"])
+	// Capable, but no supervisor runs yet: the acquire claims nothing
+	// (ArmSwitch states the modes once one does).
+	if _, ok := body["switch_modes"]; ok {
+		t.Fatalf("switch_modes stated before the supervisor ran: %v", body["switch_modes"])
 	}
 	// The server chose account 7, not 9: the choice is still spent.
 	if c.Desired() != nil {

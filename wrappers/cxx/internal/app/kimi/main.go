@@ -987,7 +987,8 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	}
 	restarts := newNativeRestart(connection.NativeSessionID)
 	// Without the portal no hooks run: no turn evidence and no native session
-	// id, so the launch never restarts (it advertised before registration).
+	// id, so the launch never restarts. Its lease states no mode then: modes
+	// are stated only by the running supervisor (StartArmedSupervisor).
 	modes := pool.SwitchModes
 	if connection.Session() == nil {
 		modes = nil
@@ -996,7 +997,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	// A commit whose answer was lost: the heartbeat adopts the new binding and
 	// the supervisor's repair writes it (restarting kimi-code when needed).
 	pool.OnAdopt(func(accountpool.Adoption) { pool.MarkRepair(); pool.Poke() })
-	stopSwitch := accountpool.StartSupervisor(sessionCtx, native.UrgentOnly{SwitchPool: pool}, adapter, client.Logger)
+	stopSwitch := accountpool.StartArmedSupervisor(sessionCtx, pool, client, native.UrgentOnly{SwitchPool: pool}, adapter, client.Logger)
 	defer stopSwitch()
 	started = time.Now()
 	code, err := restarts.run(activityCtx, args, func(c context.Context, args []string) int {
