@@ -827,7 +827,8 @@ Live switching stays off until the operator turns on
   now; the server withdraws the request), `account_switch_target_unavailable`,
   `account_switch_stale`, `account_switch_unsupported_engine`, or with 401,
   drops the directive: the launch keeps its account and does not retry; an
-  unchanged repeat of the directive is not armed again for five minutes.
+  unchanged repeat of the same request (same `requested_at`) is not armed
+  again for five minutes; a request issued again arms at once.
   Before, the Codex client's error carried no machine code, so no refusal was
   recognised and every one was retried every 15 s.
 - **Repair.** A committed switch whose write did not land is retried at every

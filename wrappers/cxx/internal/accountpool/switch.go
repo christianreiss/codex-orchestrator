@@ -193,8 +193,11 @@ func (c *Context) Label() string {
 }
 
 // SwitchDropHold is how long a dropped directive stays dropped when a
-// heartbeat repeats it unchanged (same account and binding generation). A
-// server that still offers it after that gets one more commit attempt.
+// heartbeat repeats exactly the same request (account, binding generation
+// and requested_at). A request the server issues again carries a new
+// requested_at and arms at once, so a target proven seconds after a refusal
+// is not held back; only a request left pending unchanged (a 401, which the
+// server does not withdraw) waits.
 const SwitchDropHold = 5 * time.Minute
 
 // DropPending forgets d when it is still the pending directive (a commit the
@@ -206,19 +209,21 @@ func (c *Context) DropPending(d SwitchDirective) {
 	if c.PendingSwitch != nil && c.PendingSwitch.AccountID == d.AccountID && c.PendingSwitch.BindingGeneration == d.BindingGeneration {
 		c.PendingSwitch = nil
 	}
-	c.dropped = &droppedSwitch{AccountID: d.AccountID, BindingGeneration: d.BindingGeneration, At: time.Now()}
+	c.dropped = &droppedSwitch{AccountID: d.AccountID, BindingGeneration: d.BindingGeneration, RequestedAt: d.RequestedAt, At: time.Now()}
 }
 
 type droppedSwitch struct {
 	AccountID         int64
 	BindingGeneration int64
+	RequestedAt       string
 	At                time.Time
 }
 
 // heldLocked reports a directive dropped within SwitchDropHold.
 func (c *Context) heldLocked(d *SwitchDirective) bool {
 	return d != nil && c.dropped != nil && c.dropped.AccountID == d.AccountID &&
-		c.dropped.BindingGeneration == d.BindingGeneration && time.Since(c.dropped.At) < SwitchDropHold
+		c.dropped.BindingGeneration == d.BindingGeneration && c.dropped.RequestedAt == d.RequestedAt &&
+		time.Since(c.dropped.At) < SwitchDropHold
 }
 
 // Heartbeat renews the lease and refreshes generation and directive. It is

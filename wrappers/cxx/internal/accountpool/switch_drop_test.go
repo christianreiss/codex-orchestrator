@@ -57,12 +57,14 @@ func TestPerformDropsASwitchTheServerRefusedForGood(t *testing.T) {
 	}
 }
 
-// A heartbeat that repeats a refused directive unchanged does not arm it
-// again for SwitchDropHold; a new binding generation does.
+// A heartbeat that repeats a refused request unchanged does not arm it again
+// for SwitchDropHold. The same request issued again (new requested_at, e.g.
+// once the target is proven) and a new binding generation arm at once.
 func TestDroppedDirectiveIsNotReArmedByTheNextHeartbeat(t *testing.T) {
 	c := boundContext(t)
-	directive := `{"account_id":3,"binding_generation":2,"account_switch":{"account_id":7,"binding_generation":2,"reason":"policy"}}`
-	client := &beatClient{responses: []string{directive, directive,
+	directive := `{"account_id":3,"binding_generation":2,"account_switch":{"account_id":7,"binding_generation":2,"reason":"policy","requested_at":"2026-11-29T08:00:00Z"}}`
+	reissued := `{"account_id":3,"binding_generation":2,"account_switch":{"account_id":7,"binding_generation":2,"reason":"policy","requested_at":"2026-11-29T08:00:20Z"}}`
+	client := &beatClient{responses: []string{directive, directive, reissued, reissued,
 		`{"account_id":3,"binding_generation":3,"account_switch":{"account_id":7,"binding_generation":3,"reason":"policy"}}`}}
 	_ = c.Heartbeat(context.Background(), client)
 	d := c.Pending()
@@ -73,6 +75,16 @@ func TestDroppedDirectiveIsNotReArmedByTheNextHeartbeat(t *testing.T) {
 	_ = c.Heartbeat(context.Background(), client)
 	if c.Pending() != nil {
 		t.Fatalf("refused directive re-armed: %+v", c.Pending())
+	}
+	_ = c.Heartbeat(context.Background(), client)
+	d = c.Pending()
+	if d == nil || d.RequestedAt != "2026-11-29T08:00:20Z" {
+		t.Fatalf("re-issued request held back: %+v", d)
+	}
+	c.DropPending(*d)
+	_ = c.Heartbeat(context.Background(), client)
+	if c.Pending() != nil {
+		t.Fatalf("refused re-issue re-armed: %+v", c.Pending())
 	}
 	_ = c.Heartbeat(context.Background(), client)
 	if d := c.Pending(); d == nil || d.BindingGeneration != 3 {

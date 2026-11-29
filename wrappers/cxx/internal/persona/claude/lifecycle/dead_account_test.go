@@ -288,8 +288,8 @@ func TestLoginPromptsNameTheBoundAccount(t *testing.T) {
 }
 
 func TestLoginOfAnotherAccountIsReportedNotTakenForTheBoundOne(t *testing.T) {
-	work := loginAccount{ID: 2, Label: "Work"}
-	private := loginAccount{ID: 1, Label: "Private"}
+	work := loginAccount{ID: 2, Label: "Work", Bound: true}
+	private := loginAccount{ID: 1, Label: "Private", Bound: true}
 	pool := &orchestrator.QuotaPool{Accounts: []poolview.Account{{ID: 2, Label: "Work"}}}
 	if m := signedInOtherAccount(private, &orchestrator.AuthRetrieveResponse{AccountID: 2, QuotaPool: pool}); m == nil || m.SignedIn != work ||
 		!strings.Contains(m.Error(), "You signed in as Work (#2), this host is bound to Private (#1).") {
@@ -305,6 +305,12 @@ func TestLoginOfAnotherAccountIsReportedNotTakenForTheBoundOne(t *testing.T) {
 	}
 	if m := signedInOtherAccount(loginAccount{}, &orchestrator.AuthRetrieveResponse{AccountID: 2}); m != nil {
 		t.Fatalf("unknown binding claimed a mismatch: %v", m)
+	}
+	// Without a binding the expected account is only the one an answer was
+	// for: it names the sign-in, but the host is not bound to it.
+	unbound := expectedLoginAccount(nil, &orchestrator.AuthRetrieveResponse{AccountID: 1})
+	if m := signedInOtherAccount(unbound, &orchestrator.AuthRetrieveResponse{AccountID: 2}); m != nil || unbound.SignInHint() != "Sign in as #1." {
+		t.Fatalf("unbound fallback claimed a mismatch: %v (hint %q)", m, unbound.SignInHint())
 	}
 
 	// End to end: the login lands as account 2. Declining another try fails

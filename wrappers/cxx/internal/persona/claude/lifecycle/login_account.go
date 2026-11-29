@@ -16,6 +16,8 @@ type loginAccount struct {
 	ID    int64
 	Label string
 	Email string
+	// Bound: ID is the scope's binding, not only the account an answer was for.
+	Bound bool
 }
 
 // String renders "Private (#1, alice@example.com)"; the email is left out
@@ -42,11 +44,14 @@ func (a loginAccount) SignInHint() string {
 
 // expectedLoginAccount is the scope's bound account (the pool binding, else
 // the account the last answer was for), named from the answer's pool view.
+// Bound is false for the fallback: it names the account, but a host without
+// a binding is not "bound" to it, so no mismatch is claimed against it.
 func expectedLoginAccount(client *orchestrator.Client, resp *orchestrator.AuthRetrieveResponse) loginAccount {
 	var out loginAccount
 	if client != nil {
 		out.ID, _ = client.Pool.Binding()
 		out.Label = client.Pool.Label()
+		out.Bound = out.ID > 0
 	}
 	if out.ID <= 0 && resp != nil {
 		out.ID = resp.AccountID
@@ -55,6 +60,12 @@ func expectedLoginAccount(client *orchestrator.Client, resp *orchestrator.AuthRe
 		return loginAccount{}
 	}
 	return namedFromPool(out, resp)
+}
+
+// SignInHint is "Sign in as <label> (#<id>[, <email>])." for the account a
+// login on this host must use, or empty when unknown (clx status).
+func SignInHint(client *orchestrator.Client, resp *orchestrator.AuthRetrieveResponse) string {
+	return expectedLoginAccount(client, resp).SignInHint()
 }
 
 // namedFromPool fills label and email of a from the answer's pool view.
@@ -93,7 +104,7 @@ func (e *loginAccountMismatch) Error() string {
 // under with the account expected before the upload (captured then: the
 // answer itself can rebind the pool). Unknown ids on either side say nothing.
 func signedInOtherAccount(expected loginAccount, resp *orchestrator.AuthRetrieveResponse) *loginAccountMismatch {
-	if expected.ID <= 0 || resp == nil {
+	if expected.ID <= 0 || !expected.Bound || resp == nil {
 		return nil
 	}
 	signedIn := resp.AccountID
@@ -103,5 +114,5 @@ func signedInOtherAccount(expected loginAccount, resp *orchestrator.AuthRetrieve
 	if signedIn <= 0 || signedIn == expected.ID {
 		return nil
 	}
-	return &loginAccountMismatch{SignedIn: namedFromPool(loginAccount{ID: signedIn}, resp), Expected: expected}
+	return &loginAccountMismatch{SignedIn: namedFromPool(loginAccount{ID: signedIn, Bound: true}, resp), Expected: expected}
 }

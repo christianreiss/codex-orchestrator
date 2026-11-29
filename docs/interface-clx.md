@@ -1065,7 +1065,9 @@ Engine-specific details:
   bound to Private (#1).") and `Sign in again as Private (#1)?` is offered; declining
   fails the recovery instead of continuing on the dead account. The server has then
   filed that login as the other account's credentials. The login-expiry advisory
-  appends the same `Sign in as …` sentence.
+  (startup and `clx status`) appends the same `Sign in as …` sentence. The mismatch
+  check runs only against a real scope binding; without one the account an answer was
+  for is named but no mismatch is claimed. An in-session `/login` has no such check.
 - Settings file mirrored to `~/.clx/config/settings.json` after the canonical
   `~/.claude/settings.json` is written.
 - `CLAUDE_MD` env exported to the synced AGENTS path so the upstream CLI
@@ -2243,8 +2245,9 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   `account_switch_target_unavailable`, `account_switch_target_unproven` (the target's login is not proven
   right now; the server withdraws the request) or `account_switch_unsupported_engine`, or with 401, drops the
   directive: the session stays on its current account and the supervisor does not retry. A heartbeat that
-  repeats the same directive (same account and binding generation) does not arm it again for five minutes; a
-  new binding generation does. Codex, Grok and Kimi commit through the Codex client, whose error now carries
+  repeats exactly the same request (account, binding generation and `requested_at`) does not arm it again for
+  five minutes; a request the server issues again (new `requested_at`, e.g. once the target is proven) or a
+  new binding generation arms at once. Codex, Grok and Kimi commit through the Codex client, whose error now carries
   the machine code too: before, none of their refusals was recognised and every one was retried every 15 s.
 - `clx accounts use <id|auto>`, the agent tools `account_status` / `account_switch` (fleet Skill
   `#account-switch`) and the Accounts page request switches. Codex, Grok and Kimi report

@@ -385,7 +385,8 @@ Turn it on only after the two-account live check below passed.
   now; the server withdraws the request), `account_switch_target_unavailable`,
   `account_switch_stale`, `account_switch_unsupported_engine`, or with 401,
   drops the directive: the launch keeps its account and does not retry; an
-  unchanged repeat of the directive is not armed again for five minutes.
+  unchanged repeat of the same request (same `requested_at`) is not armed
+  again for five minutes; a request issued again arms at once.
   Before, the Codex client's error carried no machine code, so no refusal was
   recognised and every one was retried every 15 s.
 - **Why restart.** kimi-code re-reads `credentials/kimi-code.json` on every
