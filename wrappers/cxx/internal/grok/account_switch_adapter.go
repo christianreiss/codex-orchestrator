@@ -288,18 +288,24 @@ func (a *SwitchAdapter) SuccessorReady(ctx context.Context, accountID int64) (bo
 	if a.LeaderBearer == nil || unsupported {
 		return true, nil
 	}
-	tries := int(switchConfirmWait/switchConfirmPoll) + 1
+	// Bounded by the clock, not by tries: a leader busy reloading after the
+	// swap may answer slowly, and this runs on the supervisor goroutine.
+	cctx, cancel := context.WithTimeout(ctx, switchConfirmWait)
+	defer cancel()
 	var err error
-	for try := 0; try < tries; try++ {
+	for try := 0; ; try++ {
 		if try > 0 {
 			select {
-			case <-ctx.Done():
-				return false, ctx.Err()
+			case <-cctx.Done():
+				if err == nil {
+					err = errors.New("the Grok leader still serves another bearer")
+				}
+				return false, err
 			case <-time.After(switchConfirmPoll):
 			}
 		}
 		var digest string
-		digest, err = a.LeaderBearer(ctx)
+		digest, err = a.LeaderBearer(cctx)
 		if errors.Is(err, ErrLeaderBearerUnsupported) {
 			a.mu.Lock()
 			a.bearerUnsupported = true
@@ -311,11 +317,10 @@ func (a *SwitchAdapter) SuccessorReady(ctx context.Context, accountID int64) (bo
 			a.Adoption.Report(ctx, accountID, 0, accountpool.AdoptedPrincipal)
 			return true, nil
 		}
+		if err == nil {
+			err = errors.New("the Grok leader still serves another bearer")
+		}
 	}
-	if err == nil {
-		err = errors.New("the Grok leader still serves another bearer")
-	}
-	return false, err
 }
 
 func (a *SwitchAdapter) logger() *slog.Logger {

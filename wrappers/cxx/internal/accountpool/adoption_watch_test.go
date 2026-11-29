@@ -112,6 +112,7 @@ func TestAdoptionWatchAsksAServerWithoutTheRouteOnce(t *testing.T) {
 	client := &watchClient{err: adoptedErr{404, `POST /auth/sessions/adopted -> 404: {"error":{"message":"Route not found"}}`}}
 	w := fastWatch(pool, client)
 	w.Report(context.Background(), 9, 4, AdoptedPrincipal)
+	waitFor(t, "not asked", func() bool { return len(client.reports()) == 1 })
 	w.Stop()
 	pool.mu.Lock()
 	pool.AccountID, pool.BindingGeneration = 11, 5
@@ -138,6 +139,7 @@ func TestAdoptionWatchRetriesAFailedReportABoundedNumberOfTimes(t *testing.T) {
 	refused := &watchClient{err: adoptedErr{409, "account_switch_stale"}}
 	w = fastWatch(pool, refused)
 	w.Report(context.Background(), 9, 4, AdoptedResume)
+	waitFor(t, "not asked", func() bool { return len(refused.reports()) == 1 })
 	time.Sleep(50 * time.Millisecond)
 	w.Stop()
 	if got := refused.reports(); len(got) != 1 {
@@ -165,4 +167,30 @@ func TestReportAdoptedRecognisesAMissingRouteInAPlainClientError(t *testing.T) {
 	if err := c.ReportAdopted(context.Background(), client, 9, 4, AdoptedResume); !errors.Is(err, ErrAdoptedUnsupported) {
 		t.Fatalf("missing route: %v", err)
 	}
+}
+
+func TestAdoptionWatchKeepsAPendingWatchForTheSameBinding(t *testing.T) {
+	pool := &Context{Engine: "kimi", SessionID: "lease-1", AccountID: 9, BindingGeneration: 4}
+	client := &watchClient{}
+	w := fastWatch(pool, client)
+	defer w.Stop()
+	var signal atomic.Bool
+	var polls atomic.Int32
+	w.Arm(context.Background(), 9, 4, AdoptedResume, func() bool { polls.Add(1); return signal.Load() })
+	waitFor(t, "first watch not polling", func() bool { return polls.Load() >= 2 })
+	// A later arm for the same binding (Done after the gate) does not put
+	// the running watch back to waiting for something else.
+	w.Arm(context.Background(), 9, 4, AdoptedReload, func() bool { return false })
+	signal.Store(true)
+	waitFor(t, "the first watch was replaced", func() bool { return len(client.reports()) == 1 })
+	if got := client.reports()[0]["evidence"]; got != AdoptedResume {
+		t.Fatalf("evidence %v", got)
+	}
+	// An observed signal (Report) does replace a watch still waiting.
+	pool.mu.Lock()
+	pool.AccountID, pool.BindingGeneration = 11, 5
+	pool.mu.Unlock()
+	w.Arm(context.Background(), 11, 5, AdoptedResume, func() bool { return false })
+	w.Report(context.Background(), 11, 5, AdoptedResume)
+	waitFor(t, "an observed signal waited for the turn watch", func() bool { return len(client.reports()) == 2 })
 }

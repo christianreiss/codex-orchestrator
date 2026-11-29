@@ -35,7 +35,11 @@ type AdoptionWatch struct {
 	cancel   context.CancelFunc
 	armed    uint64
 	reported adoptionKey
-	wg       sync.WaitGroup
+	// pending is the binding the running watch is for; immediate: it was
+	// armed by Report (the signal was already seen).
+	pending   adoptionKey
+	immediate bool
+	wg        sync.WaitGroup
 }
 
 type adoptionKey struct{ account, generation int64 }
@@ -71,8 +75,13 @@ func (w *AdoptionWatch) key(accountID, generation int64) adoptionKey {
 // Arm starts looking for the signal of accountID's adoption: seen runs every
 // poll on the watch goroutine until it reports true, the watch is replaced
 // or stopped, or MaxWait passes. A binding already reported is not armed
-// again.
+// again, and a watch already running for the same binding is kept (a report
+// the engine already observed is never put back to waiting).
 func (w *AdoptionWatch) Arm(ctx context.Context, accountID, generation int64, evidence string, seen func() bool) {
+	w.arm(ctx, accountID, generation, evidence, seen, false)
+}
+
+func (w *AdoptionWatch) arm(ctx context.Context, accountID, generation int64, evidence string, seen func() bool, immediate bool) {
 	if w == nil || w.Pool == nil || w.Client == nil || accountID <= 0 || seen == nil {
 		return
 	}
@@ -82,22 +91,30 @@ func (w *AdoptionWatch) Arm(ctx context.Context, accountID, generation int64, ev
 	}
 	key := w.key(accountID, generation)
 	w.mu.Lock()
+	if w.reported == key || (w.cancel != nil && w.pending == key && (w.immediate || !immediate)) {
+		w.mu.Unlock()
+		return
+	}
 	if w.cancel != nil {
 		w.cancel()
 		w.cancel = nil
 	}
-	if w.reported == key {
-		w.mu.Unlock()
-		return
-	}
 	wctx, cancel := context.WithTimeout(ctx, orDefault(w.MaxWait, DefaultAdoptionMaxWait))
 	w.armed++
-	w.cancel = cancel
+	id := w.armed
+	w.cancel, w.pending, w.immediate = cancel, key, immediate
 	w.wg.Add(1)
 	w.mu.Unlock()
 	go func() {
 		defer w.wg.Done()
 		defer cancel()
+		defer func() {
+			w.mu.Lock()
+			if w.armed == id {
+				w.cancel, w.pending, w.immediate = nil, adoptionKey{}, false
+			}
+			w.mu.Unlock()
+		}()
 		every := orDefault(w.Every, DefaultAdoptionPoll)
 		for !seen() {
 			if !sleepCtx(wctx, every) {
@@ -113,7 +130,7 @@ func (w *AdoptionWatch) Arm(ctx context.Context, accountID, generation int64, ev
 // itself (Grok: the leader confirmed the bearer it serves). It runs in the
 // background and is sent at most once per binding.
 func (w *AdoptionWatch) Report(ctx context.Context, accountID, generation int64, evidence string) {
-	w.Arm(ctx, accountID, generation, evidence, func() bool { return true })
+	w.arm(ctx, accountID, generation, evidence, func() bool { return true }, true)
 }
 
 // Stop ends a pending watch and waits for its goroutine.
@@ -134,6 +151,10 @@ func (w *AdoptionWatch) Stop() {
 func (w *AdoptionWatch) send(ctx context.Context, key adoptionKey, evidence string) {
 	logger := w.logger()
 	for try := 1; ; try++ {
+		if ctx.Err() != nil {
+			// Replaced or stopped.
+			return
+		}
 		if bound, generation := w.Pool.BindingSnapshot(); bound != key.account || (key.generation > 0 && generation > 0 && generation != key.generation) {
 			logger.Debug("native adoption not reported: the binding moved on", "account", key.account, "bound", bound)
 			return

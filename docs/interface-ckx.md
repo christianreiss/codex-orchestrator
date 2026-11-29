@@ -462,7 +462,8 @@ Turn it on only after the two-account live check below passed.
   in-place write, in the same process, which rereads the credentials for
   every request (`reload`). A resume that fails never reports. Kimi's hooks
   give no ready signal of their own (a resume `SessionStart` of an idle
-  session changes no turn state), so the report waits for the next prompt.
+  session changes no turn state), so the report waits for the next prompt; a
+  server that lets a continuation wait for it must bound that wait.
   It is sent once per binding, only while the scope is still bound to it; a
   server without the route (404 `Route not found`, or 405) is not asked
   again by the launch.
