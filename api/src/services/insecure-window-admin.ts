@@ -105,6 +105,8 @@ export interface InsecureRequestRow {
   resolved_at: string | null;
   updated_at: string;
   status: string;
+  /** The engine whose wrapper asked (recorded on the request; `codex` for older rows). */
+  engine: string;
   /** When the request auto-denies if nobody answers it. */
   expires_at: string | null;
   /**
@@ -599,7 +601,12 @@ export class InsecureWindowAdminService {
 
   // ────────── enable / disable ──────────
 
-  async enable(hostId: number, durationMinutes: number | null, actor?: { host_id: number; agent_address: string; session_id: string }, authorize?: (snapshot: OwnerStateSnapshot) => void): Promise<Host> {
+  /**
+   * `actor` is either a secure host's agent (audited with `source: 'secure_host'`)
+   * or a paired companion device's administrator (audited like `disable`).
+   */
+  async enable(hostId: number, durationMinutes: number | null, actor?: { host_id: number; agent_address: string; session_id: string } | InsecureWindowActor, authorize?: (snapshot: OwnerStateSnapshot) => void): Promise<Host> {
+    const actorDetails = actor ? ('admin_user_id' in actor ? { actor } : { source: 'secure_host', actor }) : {};
     if (ownerRuntimeFor(this.db)) return this.owned('insecure.host.enable', { hostId, durationMinutes, actor }, (ctx, publish) => {
       const host = ctx.draft.table('hosts').get(hostId);
       if (!host) throw new NotFoundError('Host not found');
@@ -607,7 +614,7 @@ export class InsecureWindowAdminService {
       const fallback = host.insecureWindowMinutes ?? DEFAULT_INSECURE_WINDOW_MINUTES;
       const minutes = clampInsecureMinutes(durationMinutes ?? fallback, fallback);
       const until = this.ownedGrant(ctx, host, minutes);
-      const details = { host_id: hostId, fqdn: host.fqdn, enabled_until: until.toISOString(), window_minutes: minutes, ...(actor ? { source: 'secure_host', actor } : {}) };
+      const details = { host_id: hostId, fqdn: host.fqdn, enabled_until: until.toISOString(), window_minutes: minutes, ...actorDetails };
       this.ownedLog(ctx, hostId, 'admin.host.insecure_enable', details); adminAudit(ctx, 'insecure.requested', details, nowIso(), hostId);
       publish('insecure.approval.changed', { host_id: hostId, fqdn: host.fqdn, source: 'admin_enable' });
       return ctx.draft.table('hosts').get(hostId)!;
@@ -641,7 +648,7 @@ export class InsecureWindowAdminService {
       .where(eq(hosts.id, hostId));
 
     await this.writeLog(hostId, 'admin.host.insecure_enable', {
-      ...(actor ? { source: 'secure_host', actor } : {}),
+      ...actorDetails,
       fqdn: host.fqdn,
       enabled_until: enabledUntil.toISOString(),
       window_minutes: minutes,
@@ -652,7 +659,7 @@ export class InsecureWindowAdminService {
       'insecure.requested',
       {
         host_id: hostId,
-        ...(actor ? { source: 'secure_host', actor } : {}),
+        ...actorDetails,
         fqdn: host.fqdn,
         enabled_until: enabledUntil.toISOString(),
         window_minutes: minutes,
@@ -716,7 +723,7 @@ export class InsecureWindowAdminService {
     const owner = ownerRuntimeFor(this.db);
     if (owner) {
       owner.assertOwner(); const snapshot = owner.state.snapshot();
-      return [...snapshot.table('insecureAuthRequests').by('status', 'pending')].sort((a,b) => a.id-b.id).slice(0,cap).map(row => ({ id: row.id, host_id: row.hostId, fqdn: snapshot.hosts.get(row.hostId)?.fqdn ?? '', request_ip: row.requestIp, requested_at: row.requestedAt, resolved_at: row.resolvedAt, updated_at: row.updatedAt, status: row.status, expires_at: expiresAt(row.requestedAt), live: admissionInterestAt(owner, row.id) !== undefined }));
+      return [...snapshot.table('insecureAuthRequests').by('status', 'pending')].sort((a,b) => a.id-b.id).slice(0,cap).map(row => ({ id: row.id, host_id: row.hostId, fqdn: snapshot.hosts.get(row.hostId)?.fqdn ?? '', request_ip: row.requestIp, requested_at: row.requestedAt, resolved_at: row.resolvedAt, updated_at: row.updatedAt, status: row.status, engine: row.engine, expires_at: expiresAt(row.requestedAt), live: admissionInterestAt(owner, row.id) !== undefined }));
     }
     const rows = await this.db
       .select({
@@ -727,6 +734,7 @@ export class InsecureWindowAdminService {
         requestedAt: insecureAuthRequests.requestedAt,
         resolvedAt: insecureAuthRequests.resolvedAt,
         updatedAt: insecureAuthRequests.updatedAt,
+        engine: insecureAuthRequests.engine,
         fqdn: hosts.fqdn,
       })
       .from(insecureAuthRequests)
@@ -743,6 +751,7 @@ export class InsecureWindowAdminService {
       resolved_at: r.resolvedAt,
       updated_at: r.updatedAt,
       status: r.status,
+      engine: r.engine,
       expires_at: expiresAt(r.requestedAt),
       live: r.updatedAt !== r.requestedAt,
     }));

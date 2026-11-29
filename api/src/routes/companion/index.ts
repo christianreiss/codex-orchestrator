@@ -496,8 +496,14 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
       return { followed: body.followed };
     });
     app.get('/companion/v1/hosts', async (req) => {
-      await auth(req, 'admin.read');
-      return { hosts: await remote.hosts() };
+      const { user } = await auth(req, 'admin.read');
+      // Only `view=fleet` switches; no view (and any other value) keeps the daemon-only cards.
+      if ((req.query as { view?: unknown } | undefined)?.view !== 'fleet') return { hosts: await remote.hosts() };
+      // Host-access request counts follow the `/approvals` capability.
+      const pending = capabilitiesForRole(user.accessLevel).includes('hosts.activate_insecure')
+        ? (await insecure.listPending(200)).reduce((counts, r) => counts.set(r.host_id, (counts.get(r.host_id) ?? 0) + 1), new Map<number, number>())
+        : null;
+      return remote.fleet(pending);
     });
     app.post('/companion/v1/daemon-sessions', async (req, reply) => {
       const { device, user } = await auth(req, 'agent_messaging.manage');
@@ -511,7 +517,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
           host_id: body.host_id,
           engine: body.engine,
           ...(body.cwd ? { cwd: body.cwd } : {}),
-          title: body.title || (body.task ? body.task.slice(0, 160) : 'Kontakt herstellen'),
+          title: body.title || (body.task ? body.task.slice(0, 160) : 'Contact'),
           prompt: contactPrompt(body.task),
           client_message_id: body.client_message_id,
           ...(body.permission_mode ? { permission_mode: body.permission_mode } : {}),
@@ -524,11 +530,14 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     });
     app.get('/companion/v1/approvals', async (req) => {
       await auth(req, 'hosts.activate_insecure');
+      const generatedAt = new Date().toISOString();
       return {
+        // Each request also carries `host_id`, `fqdn`, `engine` and `expires_at`.
         requests: await insecure.listPending(),
         ...await insecure.accessWindows(),
         default_duration_minutes: 480,
         max_duration_minutes: 480,
+        generated_at: generatedAt,
       };
     });
     const decide = (decision: 'approve' | 'deny') => async (req: FastifyRequest) => {
@@ -557,12 +566,12 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     // Open or extend one host's window (same service call as the dashboard's
     // enable; an already open window is extended from its deadline).
     app.post('/companion/v1/hosts/:hostId/insecure/enable', async (req) => {
-      await auth(req, 'hosts.activate_insecure');
+      const { user, device } = await auth(req, 'hosts.activate_insecure');
       const hostId = z.object({ hostId: z.coerce.number().int().positive() }).parse(req.params).hostId;
       const body = z
         .object({ duration_minutes: z.number().int().min(0).max(480).optional() })
         .parse(req.body ?? {});
-      const host = await insecure.enable(hostId, body.duration_minutes ?? null);
+      const host = await insecure.enable(hostId, body.duration_minutes ?? null, { admin_user_id: user.id, device_id: device.id });
       return {
         host_id: host.id,
         enabled_until: host.insecureEnabledUntil ? new Date(host.insecureEnabledUntil).toISOString() : null,

@@ -149,14 +149,8 @@ export class DaemonOperations extends DaemonState {
     options: { internal?: boolean; model?: string } = {},
   ) {
     assertHeadlessPrompt(input.engine, input.prompt);
-    const host = this.workAccess(c.snapshot, input.host_id, input.engine);
-    if (isInternalHost(host) !== Boolean(options.internal)) throw new NotFoundError('Host not found');
-    const config = this.eligible(input.host_id, input.engine, false, c.snapshot),
-      locked = c.snapshot.daemons.get(input.host_id);
-    if (!locked || !daemonAccepting(locked.settings)) throw new ForbiddenError('Host daemon disabled');
-    const cwd = input.cwd || config.settings.default_cwd;
-    if (cwd && (!cwd.startsWith('/') || cwd.includes('\0')))
-      throw new ValidationError('Working directory must be absolute when specified');
+    // A replay answers the original operation before any startability check:
+    // the host may have become busy, closed or disabled since it was accepted.
     const clientKey = `${actor}:${input.client_message_id}`,
       requestHash = hash(input);
     const existing = c.snapshot
@@ -169,6 +163,14 @@ export class DaemonOperations extends DaemonState {
       if (portalInput) this.follow(c, portalInput.deviceId, existing.sessionId);
       return { operation_id: existing.id, session_id: existing.sessionId };
     }
+    const host = this.workAccess(c.snapshot, input.host_id, input.engine);
+    if (isInternalHost(host) !== Boolean(options.internal)) throw new NotFoundError('Host not found');
+    const config = this.eligible(input.host_id, input.engine, false, c.snapshot),
+      locked = c.snapshot.daemons.get(input.host_id);
+    if (!locked || !daemonAccepting(locked.settings)) throw new ForbiddenError('Host daemon disabled');
+    const cwd = input.cwd || config.settings.default_cwd;
+    if (cwd && (!cwd.startsWith('/') || cwd.includes('\0')))
+      throw new ValidationError('Working directory must be absolute when specified');
     if (portalInput) this.mobile(c, input.host_id, input.engine, locked);
     assertPermissionMode(input.engine, input.permission_mode, locked.runtime);
     const id = randomUUID(),

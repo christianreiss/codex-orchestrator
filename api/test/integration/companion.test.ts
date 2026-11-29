@@ -273,6 +273,65 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
     expect(new Date(second.json().data.enabled_until).getTime()).toBeGreaterThan(new Date(first.json().data.enabled_until).getTime());
     await insecure.disable(hostId);
   });
+  // Plasma widget contract (plasmoid/…/main.qml): every key it had before app 1.0 stays.
+  it('keeps the plasmoid approval and access responses supersets of their pre-1.0 shape (S8)', async () => {
+    const headers = { authorization: authorization() };
+    const keys = (value: object) => Object.keys(value).sort();
+    const [request] = await db.insert(insecureAuthRequests).values({ hostId, status: 'pending', requestIp: '192.0.2.7', engine: 'claude', requestedAt: nowIso(), updatedAt: nowIso() });
+    try {
+      const approvals = (await app.inject({ url: '/companion/v1/approvals', headers })).json().data;
+      expect(keys(approvals)).toEqual(expect.arrayContaining(['requests', 'active_windows', 'fleet_window', 'default_duration_minutes', 'max_duration_minutes']));
+      expect(approvals.default_duration_minutes).toBe(480);
+      expect(approvals.max_duration_minutes).toBe(480);
+      expect(keys(approvals.fleet_window)).toEqual(['enabled_until', 'open']);
+      expect(approvals.generated_at).toMatch(/^\d{4}-\d\d-\d\dT/);
+      const row = approvals.requests.find((r: { id: number }) => r.id === request.insertId);
+      expect(keys(row)).toEqual(expect.arrayContaining(['id', 'host_id', 'fqdn', 'request_ip', 'requested_at', 'resolved_at', 'updated_at', 'status', 'expires_at', 'live']));
+      expect(row).toMatchObject({ host_id: hostId, fqdn: `${unique}.example.test`, engine: 'claude', expires_at: expect.any(String) });
+      const fleet = (await app.inject({ url: '/companion/v1/hosts?view=fleet', headers })).json().data;
+      expect(fleet.hosts.find((h: { id: number }) => h.id === hostId)).toMatchObject({ pending_requests: 1, daemon: null, secure: false });
+    } finally {
+      await db.delete(insecureAuthRequests).where(eq(insecureAuthRequests.id, request.insertId));
+    }
+    const enabled = await app.inject({ method: 'POST', url: `/companion/v1/hosts/${hostId}/insecure/enable`, headers, payload: { duration_minutes: 15 } });
+    expect(keys(enabled.json().data)).toEqual(['enabled_until', 'host_id']);
+    const [log] = await db.select().from(logs).where(eq(logs.hostId, hostId)).orderBy(desc(logs.id)).limit(1);
+    expect(log!.action).toBe('admin.host.insecure_enable');
+    expect(JSON.parse(log!.details!)).toMatchObject({ actor: { admin_user_id: userId, device_id: connection.device_id } });
+    expect(JSON.parse(log!.details!)).not.toHaveProperty('source');
+    const disabled = await app.inject({ method: 'POST', url: `/companion/v1/hosts/${hostId}/insecure/disable`, headers });
+    expect(disabled.json().data).toEqual({ host_id: hostId, enabled_until: null });
+    const closed = await app.inject({ method: 'POST', url: '/companion/v1/insecure/window/close', headers });
+    expect(keys(closed.json().data)).toEqual(['closed', 'domains', 'hosts']);
+  });
+  it('lists the fleet view without internal or expired hosts and keeps the default daemon-only view (S8)', async () => {
+    const headers = { authorization: authorization() };
+    const ids: number[] = [];
+    try {
+      for (const [name, extra] of [
+        ['internal', { internalRole: 'advisor' }],
+        ['expired', { expiresAt: isoOffsetSeconds(-60) }],
+        ['visible', {}],
+      ] as const) {
+        const [row] = await db.insert(hosts).values({ fqdn: `${name}.${unique}.fleet.test`, apiKey: randomBytes(32).toString('hex'), secure: 1, status: 'active', createdAt: nowIso(), updatedAt: nowIso(), ...extra });
+        ids.push(row.insertId);
+      }
+      const fleet = (await app.inject({ url: '/companion/v1/hosts?view=fleet', headers })).json().data;
+      expect(fleet).toMatchObject({ generated_at: expect.any(String), fleet_window: { open: false, until: null } });
+      const listed = fleet.hosts.map((h: { id: number }) => h.id);
+      expect(listed).toContain(ids[2]);
+      expect(listed).not.toContain(ids[0]);
+      expect(listed).not.toContain(ids[1]);
+      expect(fleet.hosts.find((h: { id: number }) => h.id === ids[2])).toEqual({
+        id: ids[2], fqdn: `visible.${unique}.fleet.test`, short_name: 'visible', status: 'offline', reasons: [],
+        secure: true, engines: expect.any(Array), daemon: null, access: null, pending_requests: 0, last_seen_at: null,
+      });
+      for (const url of ['/companion/v1/hosts', '/companion/v1/hosts?view=other'])
+        expect(Object.keys((await app.inject({ url, headers })).json().data)).toEqual(['hosts']);
+    } finally {
+      for (const id of ids) await db.delete(hosts).where(eq(hosts.id, id));
+    }
+  });
   it('exposes the fleet window, rejects per-host close and closes all standing grants with a device audit', async () => {
     const [domain] = await db.insert(insecureDomainAllows).values({ domain: `${unique}.fleet.test`, windowMinutes: 60, enabledUntil: null, createdAt: nowIso(), updatedAt: nowIso() });
     const close = () => app.inject({ method: 'POST', url: '/companion/v1/insecure/window/close', headers: { authorization: authorization() } });

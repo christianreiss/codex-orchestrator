@@ -7,16 +7,22 @@ import {
   agentEvents,
   companionDaemonFollows,
   companionFollows,
+  hosts as hostsTable,
   hostDaemons,
   hostDaemonPortalBindings,
   hostDaemonSessions,
   hostDaemonOperations,
 } from '../../db/schema.js';
 import { HostDaemonService } from '../host-daemon/service.js';
-import { assertHostEngineEnabled } from '../host-engine-policy.js';
+import { activeHostEngines, assertHostEngineEnabled } from '../host-engine-policy.js';
 import { createAgentPortalService } from '../agent-portal.js';
 import { readFleetEngineState } from '../engine-switch.js';
-import type { Engine } from '../../util/engine.js';
+import { isEngine, type Engine } from '../../util/engine.js';
+import { isInternalHost, visibleHost } from '../internal-hosts.js';
+import { hostPresenceViews } from '../host-presence.js';
+import { insecureWindowActive } from '../insecure-window.js';
+import { readFleetWindow } from '../insecure-fleet-window.js';
+import { SettingsService } from '../settings.js';
 import { ForbiddenError } from '../../http/errors.js';
 import { decrypt } from '../../security/secret-box.js';
 import { DAEMON_PERMISSION_MODES, permissionModesFor } from '../host-daemon/permission-mode.js';
@@ -42,6 +48,69 @@ export function contactPrompt(task: string): string {
   return `This session was started by the operator from the Android companion. Confirm your managed identity with agent_self and use agent_session_name for a concise task title. Send a real greeting to the operator through cxx portal say --text with your current name and readiness, and include --summary (one sentence, at most 160 characters). ${task ? 'Then handle the operator task below. Send your result or question through cxx portal say or cxx portal ask, including --summary.' : 'Only establish contact. Do not inspect or change project files and do not begin any other work. After the greeting, end this turn; the host daemon can resume this same native transcript when the operator sends an instruction.'}${task ? `\n\nOperator task:\n${task}` : ''}`;
 }
 
+/** Daemon health reasons a host card passes through unchanged; anything else is `daemon_error`. */
+const HOST_CARD_REASONS = [
+  'installation_pending',
+  'heartbeat_expired',
+  'reconnecting',
+  'service_user_mismatch',
+  'no_engine_ready',
+  'engines_partially_ready',
+  'busy',
+  'host_access_blocked',
+  'insecure_window_closed',
+  'messaging_or_api_disabled',
+];
+/** The fleet view (`?view=fleet`) also passes `migration_pending` through. */
+const FLEET_REASONS = [...HOST_CARD_REASONS, 'migration_pending'];
+const allowReasons = (reasons: string[], allowed: string[]) =>
+  reasons.map((reason) => (allowed.includes(reason) ? reason : 'daemon_error'));
+
+export type FleetHostStatus = 'ready' | 'busy' | 'setting_up' | 'offline' | 'problem' | 'no_remote_start';
+
+/**
+ * One status word per fleet host, first match wins:
+ * an inactive host or a failed daemon view is `problem`; a host without an
+ * enabled daemon (none configured, switched off or past its timed deadline)
+ * is `offline` without a live connection, else `no_remote_start`. With a daemon:
+ * a configuration fault (blocked, messaging/API off, wrong service user) is
+ * `problem`; a disconnected daemon is `offline`, or `problem` while the host
+ * itself is still connected; an install or migration in progress is
+ * `setting_up`; a daemon error or no ready engine is `problem`; a closed
+ * insecure window is `no_remote_start`; no free slot is `busy`; a startable
+ * host is `ready`; anything else is `no_remote_start`.
+ */
+export function fleetHostStatus(host: {
+  active: boolean;
+  online: boolean;
+  degraded?: boolean;
+  /** The fleet-allowlisted daemon health reasons. */
+  reasons: string[];
+  daemon: { startable: boolean; slots_free: number } | null;
+}): FleetHostStatus {
+  if (!host.active || host.degraded) return 'problem';
+  const daemon = host.daemon;
+  if (!daemon) return host.online ? 'no_remote_start' : 'offline';
+  const has = (...codes: string[]) => host.reasons.some((reason) => codes.includes(reason));
+  if (has('host_access_blocked', 'messaging_or_api_disabled', 'service_user_mismatch')) return 'problem';
+  if (has('reconnecting', 'heartbeat_expired')) return host.online ? 'problem' : 'offline';
+  if (has('installation_pending', 'migration_pending')) return 'setting_up';
+  if (has('daemon_error', 'no_engine_ready')) return 'problem';
+  if (has('insecure_window_closed')) return 'no_remote_start';
+  if (has('busy') || daemon.slots_free <= 0) return 'busy';
+  return daemon.startable ? 'ready' : 'no_remote_start';
+}
+
+/**
+ * The resumable/live distinction of a projected daemon conversation (S5 `liveness`).
+ * `sleeping`: idle or waiting, resumable on a startable host, wakes on a message.
+ */
+export function daemonLiveness(presence: string, resumable: boolean): 'live' | 'sleeping' | 'offline' | 'ended' {
+  if (presence === 'ended') return 'ended';
+  if (resumable) return 'sleeping';
+  return ['working', 'listening', 'idle'].includes(presence) ? 'live' : 'offline';
+}
+
 export function hostStartable(host: {
   health: { reasons: string[] };
   engines: string[];
@@ -60,12 +129,22 @@ export class CompanionRemote {
   constructor(private readonly ctx: RouteContext) {
     this.daemon = new HostDaemonService(ctx);
   }
+  /** Ordinary fleet hosts: no server-owned (internal) host, no expired temporary host. */
+  private async visibleHosts() {
+    const owner = ownerRuntimeFor(this.ctx.db); owner?.assertOwner();
+    const rows = owner
+      ? owner.state.snapshot().hosts.all().filter((row) => !isInternalHost(row))
+      : await this.ctx.db.select().from(hostsTable).where(visibleHost);
+    const now = Date.now();
+    return rows.filter((row) => !row.expiresAt || Date.parse(row.expiresAt) > now);
+  }
   async hosts() {
     const owner = ownerRuntimeFor(this.ctx.db); owner?.assertOwner();
     const rows = owner ? owner.state.snapshot().table('hostDaemons').all() : await this.ctx.db.select().from(hostDaemons);
+    const visible = new Set((await this.visibleHosts()).map((host) => host.id));
     return Promise.all(
       rows
-        .filter((r) => r.settings.enabled)
+        .filter((r) => r.settings.enabled && visible.has(r.hostId))
         .map(async (r) => {
           const view = await this.daemon.view(r.hostId);
           const used = view.sessions.filter((s) =>
@@ -84,28 +163,87 @@ export class CompanionRemote {
             health: {
               ...view.health,
               used_slots: used,
-              reasons: view.health.reasons.map((reason) =>
-                [
-                  'installation_pending',
-                  'heartbeat_expired',
-                  'reconnecting',
-                  'service_user_mismatch',
-                  'no_engine_ready',
-                  'engines_partially_ready',
-                  'busy',
-                  'host_access_blocked',
-                  'insecure_window_closed',
-                  'messaging_or_api_disabled',
-                ].includes(reason)
-                  ? reason
-                  : 'daemon_error',
-              ),
+              reasons: allowReasons(view.health.reasons, HOST_CARD_REASONS),
             },
             free_slots: Math.max(0, view.max_parallel - used),
           };
           return { ...host, startable: hostStartable(host) };
         }),
     );
+  }
+  /**
+   * `GET /hosts?view=fleet`: every visible host, with or without a daemon.
+   * One host's failing daemon view degrades that host only.
+   * `pendingByHost` is null when the caller may not see host-access requests.
+   */
+  async fleet(pendingByHost: Map<number, number> | null) {
+    const owner = ownerRuntimeFor(this.ctx.db); owner?.assertOwner();
+    const [rows, daemonRows, fleetEngines, fleetWindow] = await Promise.all([
+      this.visibleHosts(),
+      owner ? Promise.resolve(owner.state.snapshot().table('hostDaemons').all()) : this.ctx.db.select().from(hostDaemons),
+      readFleetEngineState(this.ctx.db),
+      readFleetWindow(new SettingsService(this.ctx.db)),
+    ]);
+    const presence = await hostPresenceViews(this.ctx.db, rows);
+    const daemons = new Map(daemonRows.map((row) => [row.hostId, row]));
+    const fleetUntil = fleetWindow.open && fleetWindow.until ? fleetWindow.until.toISOString() : null;
+    const hosts = await Promise.all(
+      [...rows]
+        .sort((a, b) => a.fqdn.localeCompare(b.fqdn) || a.id - b.id)
+        .map(async (row) => {
+          const active = row.status === 'active';
+          const online = presence.get(row.id)?.presence === 'online';
+          let degraded = false;
+          let daemon: {
+            state: string; slots_total: number; slots_free: number; sessions_running: number;
+            startable: boolean; default_cwd: string;
+          } | null = null;
+          let reasons: string[] = active ? [] : ['host_access_blocked'];
+          if (daemons.get(row.id)?.settings.enabled) {
+            try {
+              const view = await this.daemon.view(row.id);
+              // `view` reports a timed daemon past its deadline as not enabled.
+              if (view.enabled) {
+                const used = view.sessions.filter((s) => ['queued', 'running', 'stopping'].includes(s.status)).length;
+                const free = Math.max(0, view.max_parallel - used);
+                reasons = allowReasons(view.health.reasons, FLEET_REASONS);
+                daemon = {
+                  state: view.health.state,
+                  slots_total: view.max_parallel,
+                  slots_free: free,
+                  sessions_running: view.sessions.filter((s) => ['running', 'stopping'].includes(s.status)).length,
+                  startable: hostStartable({ health: { reasons }, engines: view.engines, free_slots: free }),
+                  default_cwd: view.default_cwd,
+                };
+              }
+            } catch {
+              degraded = true;
+              reasons = ['daemon_error'];
+            }
+          }
+          const hostOpen = row.secure !== 1 && insecureWindowActive(row);
+          const hostUntil = hostOpen ? new Date(row.insecureEnabledUntil!).toISOString() : null;
+          const until = [hostUntil, fleetUntil].filter((at): at is string => !!at).sort().at(-1) ?? null;
+          return {
+            id: row.id,
+            fqdn: row.fqdn,
+            short_name: row.fqdn.split('.')[0] || row.fqdn,
+            status: fleetHostStatus({ active, online, degraded, reasons, daemon }),
+            reasons,
+            secure: row.secure === 1,
+            engines: activeHostEngines(row.engines, fleetEngines).filter((engine) => isEngine(engine)),
+            daemon,
+            access: row.secure === 1 ? null : { open: hostOpen || fleetWindow.open, until, fleet: fleetWindow.open },
+            pending_requests: pendingByHost ? (pendingByHost.get(row.id) ?? 0) : null,
+            last_seen_at: presence.get(row.id)?.last_contact_at ?? null,
+          };
+        }),
+    );
+    return {
+      generated_at: new Date().toISOString(),
+      fleet_window: { open: fleetWindow.open, until: fleetUntil },
+      hosts,
+    };
   }
   async find(id: string, userId: number) {
     const owner = ownerRuntimeFor(this.ctx.db); owner?.assertOwner();
@@ -180,6 +318,15 @@ export class CompanionRemote {
         !host.health.reasons.some((reason) =>
           ['heartbeat_expired', 'reconnecting', 'installation_pending'].includes(reason));
       const writable = resumable || (running && bound?.relay_ready === true && bound.read_only !== true);
+      const presence = writable
+        ? running
+          ? (bound?.presence ?? 'working')
+          : 'listening'
+        : ['queued', 'running', 'stopping'].includes(row.status)
+          ? daemonOnline ? 'working' : 'offline'
+          : ['closed', 'failed', 'unknown'].includes(row.status)
+            ? 'ended'
+            : 'offline';
       projected.push({
         ...bound,
         id: row.id,
@@ -192,15 +339,9 @@ export class CompanionRemote {
         session_name: bound?.session_name ?? row.title,
         task_title: row.title,
         upstream_session_id: bound?.upstream_session_id ?? null,
-        presence: writable
-          ? running
-            ? (bound?.presence ?? 'working')
-            : 'listening'
-          : ['queued', 'running', 'stopping'].includes(row.status)
-            ? daemonOnline ? 'working' : 'offline'
-            : ['closed', 'failed', 'unknown'].includes(row.status)
-              ? 'ended'
-              : 'offline',
+        presence,
+        // Always set here, so a bound Portal session's own value never leaks through `...bound`.
+        liveness: daemonLiveness(String(presence), resumable),
         relay_ready: writable,
         read_only:
           ['closed', 'failed', 'unknown'].includes(row.status) ||

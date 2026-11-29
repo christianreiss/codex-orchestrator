@@ -146,6 +146,12 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
     expect((await snapshot()).find((s) => s.id === logical)).toMatchObject({
       remote_status: 'queued',
       relay_ready: false,
+      liveness: 'live',
+    });
+    const fleet = (await app.inject({ url: '/companion/v1/hosts?view=fleet', headers: headers() })).json().data;
+    expect(fleet.hosts.find((h: { id: number }) => h.id === hostId)).toMatchObject({
+      status: 'busy',
+      daemon: { slots_total: 1, slots_free: 0, startable: false, default_cwd: '/tmp' },
     });
     const hostCards = (await app.inject({ url: '/companion/v1/hosts', headers: headers() })).json().data
       .hosts;
@@ -225,6 +231,7 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
       read_only: false,
       upstream_session_id: 'native-test',
       unread_reply_count: 1,
+      liveness: 'sleeping',
     });
     expect((await snapshot()).some((s) => s.id === firstPortal)).toBe(false);
     const [nativeAddress] = await ctx.db.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, address));
