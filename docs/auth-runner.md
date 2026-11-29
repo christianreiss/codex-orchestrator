@@ -28,6 +28,7 @@ new route has to be documented here before it can ship.
 - `POST /verify-kimi` validates canonical Kimi subscription credentials with access-only `GET {base_url}/usages`, without redirects or OAuth refresh; the access-only projection includes the canonical numeric expiry for the runner lifetime check. The refresh grant stays on the API. This route returns `kimi_version` and `auth_readback: "unchanged"`. Never returns `updated_auth`.
 - `POST /verify-grok` validates modern Grok subscription OIDC through the fixed read-only user metadata endpoint, without native execution or OAuth refresh. Same request body as `/verify`; returns `grok_version` and allowlisted provider metadata. Legacy web-login and metered API-key auth are rejected.
 - `POST /verify-claude` validates Claude credentials. Same body as `/verify`. Native Claude Code OAuth/account-login payloads use the Claude CLI; genuine Anthropic API keys use the Messages API.
+- `POST /refresh-claude` and `POST /refresh-codex` spend a Claude or Codex refresh token exactly once, through the provider token endpoint the pinned CLI uses, and return the rotated payload as `updated_auth` with `outcome` (`refreshed` | `invalid_grant` | `rotated_elsewhere` | `unavailable`) and `consumed` (`true` | `false` | `null`). Body: `auth_json` (required object, refresh token included) and `timeout_seconds` (optional float, default 15). Only the API's fenced refresh-spend service (`api/src/services/account-refresh-spend.ts`) calls them; see `runner/README.md` and docs/interface-api.md → Account switch safety.
 - `POST /skills/generate` generates a structured skill draft. Body: `auth_json` (required object), `prompt` (required string), optional `slug_hint`, optional `engine`, and optional `timeout_seconds`.
 - `POST /skills/assist` revises a structured skill draft from a conversation. Body: `auth_json` (required object), `messages` (required array), `skill` (required object), optional `mode`, optional `slug_locked`, optional `engine`, and optional `timeout_seconds`.
 - `POST /projects/assist` revises a project roster draft. Body: `auth_json` (required object), `slug` (required string), `project` (required object), optional `engine`, and optional `timeout_seconds`.
@@ -40,7 +41,7 @@ new route has to be documented here before it can ship.
 
   Every caller-controlled field is bounded: `prompt` ≤ 1,000,000 characters, `system` ≤ 100,000, `model` ≤ 200, `stop_sequences` ≤ 16 entries, `timeout_seconds` in `[1, 600]`, and `temperature`/`top_p`/`top_k`/`max_tokens` to their valid ranges. Image handling is bounded by `RUNNER_MAX_IMAGES`, `RUNNER_MAX_IMAGE_BYTES` and `RUNNER_MAX_IMAGE_TOTAL_BYTES` (see `runner/README.md`), the content must actually be a PNG/JPEG/GIF/WebP by magic bytes rather than by its declared MIME type, and remote downloads go through `runner/network_policy.py`: one DNS resolution, a socket opened to that exact approved address with the original `Host` header and TLS SNI, the connected peer re-verified before any bytes are written, only globally routable addresses permitted, no redirects, and `Accept-Encoding: identity` so the byte cap bounds real bytes rather than compressed ones.
 - `RUNNER_SHARED_SECRET` is mandatory. Every POST — `/verify`, `/verify-claude`,
-  `/skills/generate`,
+  `/refresh-claude`, `/refresh-codex`, `/skills/generate`,
   `/skills/assist`, `/projects/assist`, and `/exec` — requires
   `X-Runner-Auth` with an exact match; an unset runner secret fails closed with
   HTTP 500 and a wrong/missing request secret returns 401. The GET routes below
@@ -53,8 +54,11 @@ new route has to be documented here before it can ship.
   never rotate the shared grant, and always report
   `auth_readback:"unchanged"` with no `updated_auth`; direct API-key probes
   use `not_applicable`. `/exec` and the skills/memories/projects endpoints run
-  from the same refresh-stripped HOMEs — no runner endpoint ever holds
-  spendable refresh material, and none returns `updated_auth`. A gateway
+  from the same refresh-stripped HOMEs — no CLI endpoint ever holds
+  spendable refresh material, and none returns `updated_auth`. The one
+  deliberate exception is `/refresh-claude` / `/refresh-codex`, which runs no
+  CLI and writes no HOME, and which only the API's fenced refresh-spend service
+  calls. A gateway
   request that lands while the canonical access token is expired therefore
   fails fast instead of silently spending the fleet's rotating refresh token;
   hosts heal the canonical within ~30 s via their mid-session upload watchers.
@@ -360,7 +364,7 @@ instead.
 - `RUNNER_HOME_PARENT` (runner container): parent directory for isolated temp homes used by runner Codex calls. The bundled image sets this to `/dev/shm`.
 - `RUNNER_CODEX_PROBE_MODEL` (runner container): model passed as `--model` to the Codex "Reply Banana" probe. Code default: `gpt-6-astra`; a value that is blank after trimming drops the flag and lets the CLI pick.
 - `ANTHROPIC_API_BASE` (runner container): base URL the direct API-key half of `POST /verify-claude` posts to. Code default: `https://api.anthropic.com`, with trailing slashes stripped.
-- `RUNNER_SHARED_SECRET` (runner container): validates incoming `X-Runner-Auth` for every POST — `/verify`, `/verify-claude`, `/skills/generate`, `/skills/assist`, `/projects/assist`, and `/exec`.
+- `RUNNER_SHARED_SECRET` (runner container): validates incoming `X-Runner-Auth` for every POST — `/verify`, `/verify-claude`, `/refresh-claude`, `/refresh-codex`, `/skills/generate`, `/skills/assist`, `/projects/assist`, and `/exec`.
 - `RUNNER_DEBUG_DUMP_AUTH` + `RUNNER_ALLOW_SECRET_DUMP` (runner container): both must be `1` to allow `/tmp/last-auth.json` writes; still disabled when `APP_ENV=production`.
 
 ### `GET /chatty/capabilities`

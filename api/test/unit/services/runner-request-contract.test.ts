@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * The API hand-builds every runner request: `runner-client.ts` derives
- * `/verify-claude`, `/skills/generate`, `/skills/assist` and `/projects/assist`
- * from AUTH_RUNNER_URL, and the two adapters derive `/exec`. `runner/app.py`
+ * `/verify-claude`, `/skills/generate`, `/skills/assist`, `/projects/assist`,
+ * `/refresh-claude` and `/refresh-codex` from AUTH_RUNNER_URL, and the two adapters derive `/exec`. `runner/app.py`
  * validates each body against a pydantic `BaseModel`. Nothing compared the two
  * sides: the API suite mocks the runner, the runner suite never sees the API's
  * bodies, so renaming a required field or a route path turns every live call
@@ -385,6 +385,8 @@ describe('runner request contract', () => {
       '/exec',
       '/exec',
       '/projects/assist',
+      '/refresh-claude',
+      '/refresh-codex',
       '/skills/assist',
       '/skills/generate',
       '/verify',
@@ -405,6 +407,8 @@ describe('runner request contract', () => {
     expect(routes.get('/exec')).toBe('ExecRequest');
     expect(requiredFields('SkillAssistRequest')).toEqual(['auth_json', 'messages', 'skill']);
     expect(requiredFields('ExecRequest')).toEqual(['auth_json', 'prompt']);
+    expect(routes.get('/refresh-claude')).toBe('RefreshRequest');
+    expect(sites.find((site) => site.path === '/refresh-codex')?.keys).toEqual(['auth_json', 'timeout_seconds']);
   });
 
   it('resolves every request target to a runner path', () => {

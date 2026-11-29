@@ -74,6 +74,25 @@ export interface RunnerProjectAssistInput {
   timeoutSeconds?: number;
 }
 
+/** What one deliberate refresh did to the submitted refresh token (runner `/refresh-*`). */
+export type RunnerRefreshOutcome = 'refreshed' | 'invalid_grant' | 'rotated_elsewhere' | 'unavailable';
+
+export interface RunnerRefreshResult {
+  outcome: RunnerRefreshOutcome;
+  /**
+   * true: the submitted refresh token is spent (rotated or dead); false: it was
+   * provably not consumed — the request never reached the provider, or the
+   * provider declined without consuming it; null: unknown, never send it again.
+   */
+  consumed: boolean | null;
+  /** On `refreshed`: the submitted payload with the rotated tokens merged in. */
+  updated_auth?: Record<string, unknown>;
+  reason: string;
+  error_code?: string;
+  provider_status?: number;
+  latency_ms?: number;
+}
+
 export interface RunnerClient {
   verify(input: RunnerVerifyInput): Promise<RunnerVerifyResult>;
   verifyClaude(input: RunnerVerifyInput): Promise<RunnerVerifyResult>;
@@ -82,7 +101,28 @@ export interface RunnerClient {
   generateSkillDraft?(input: RunnerSkillGenerateInput): Promise<RunnerVerifyResult>;
   assistSkillDraft?(input: RunnerSkillAssistInput): Promise<RunnerVerifyResult>;
   assistProjectDraft?(input: RunnerProjectAssistInput): Promise<RunnerVerifyResult>;
+  /**
+   * Spend the payload's refresh token exactly once (runner `/refresh-claude`,
+   * `/refresh-codex`). Only `account-refresh-spend.ts` may call these, under its
+   * spend fence. Optional so test doubles of the probe surface stay valid.
+   */
+  refreshClaude?(input: RunnerVerifyInput): Promise<RunnerRefreshResult>;
+  refreshCodex?(input: RunnerVerifyInput): Promise<RunnerRefreshResult>;
   isConfigured(): boolean;
+}
+
+/** Error codes of a connection that never opened: the runner received nothing. */
+const NOT_DELIVERED_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+const REFRESH_OUTCOMES = new Set<RunnerRefreshOutcome>(['refreshed', 'invalid_grant', 'rotated_elsewhere', 'unavailable']);
+
+function transportErrorCode(err: unknown): string | undefined {
+  let current: unknown = err;
+  for (let depth = 0; depth < 4 && current && typeof current === 'object'; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string') return code;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return undefined;
 }
 
 export interface RunnerClientDeps {
@@ -96,6 +136,8 @@ export interface RunnerClientDeps {
 // the exact same deadline for both layers can abort the one response that
 // carries replacement refresh-token bytes after the CLI times out.
 const VERIFY_RESPONSE_GRACE_MS = 6_000;
+// The runner's own budget for its one token-endpoint request (oauth_refresh.py).
+const REFRESH_TIMEOUT_SECONDS = 15;
 
 export function createRunnerClient(deps: RunnerClientDeps): RunnerClient {
   const env = deps.env;
@@ -216,6 +258,69 @@ export function createRunnerClient(deps: RunnerClientDeps): RunnerClient {
     }
   }
 
+  /**
+   * One POST to a runner refresh route. Unlike `send`, every failure says
+   * whether the refresh token may have left: a connection that never opened or
+   * a runner 4xx (auth, validation — answered before any provider call) is
+   * `consumed: false`; a timeout, reset or runner 5xx is unknown (`null`).
+   */
+  async function sendRefresh(engine: 'claude' | 'codex', input: RunnerVerifyInput): Promise<RunnerRefreshResult> {
+    const unavailable = (consumed: boolean | null, reason: string, latency?: number): RunnerRefreshResult => ({
+      outcome: 'unavailable',
+      consumed,
+      reason,
+      ...(latency !== undefined ? { latency_ms: latency } : {}),
+    });
+    const target = url ? deriveFeatureUrl(url, engine === 'claude' ? '/refresh-claude' : '/refresh-codex') : '';
+    if (!target) return unavailable(false, 'AUTH_RUNNER_URL not set');
+    const timeoutSeconds = input.timeoutSeconds ?? REFRESH_TIMEOUT_SECONDS;
+    const request = { auth_json: input.authJson, timeout_seconds: timeoutSeconds };
+    const start = Date.now();
+    let res: Response;
+    let text: string;
+    try {
+      res = await fetchImpl(target, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(secret ? { 'x-runner-auth': secret } : {}) },
+        body: JSON.stringify(request),
+        signal: AbortSignal.timeout(timeoutSeconds * 1000 + VERIFY_RESPONSE_GRACE_MS),
+      });
+      text = await res.text();
+    } catch (err) {
+      const code = transportErrorCode(err);
+      return code && NOT_DELIVERED_CODES.has(code)
+        ? unavailable(false, `runner unreachable (${code})`, Date.now() - start)
+        : unavailable(null, 'runner transport failed after the refresh request was sent; outcome unknown', Date.now() - start);
+    }
+    const latency = Date.now() - start;
+    let body: Record<string, unknown> | null = null;
+    try {
+      const decoded: unknown = JSON.parse(text);
+      if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) body = decoded as Record<string, unknown>;
+    } catch {
+      body = null;
+    }
+    if (res.status >= 400 && res.status < 500) {
+      const detail = typeof body?.detail === 'string' ? body.detail : `HTTP ${res.status}`;
+      return unavailable(false, `runner refused the refresh request: ${detail}`.slice(0, 300), latency);
+    }
+    const outcome = body?.outcome;
+    if (res.status !== 200 || !body || typeof outcome !== 'string' || !REFRESH_OUTCOMES.has(outcome as RunnerRefreshOutcome)) {
+      return unavailable(null, `runner returned no refresh verdict (status ${res.status}); outcome unknown`, latency);
+    }
+    const consumed = body.consumed === true ? true : body.consumed === false ? false : null;
+    const updated = body.updated_auth;
+    return {
+      outcome: outcome as RunnerRefreshOutcome,
+      consumed,
+      reason: typeof body.reason === 'string' ? body.reason.slice(0, 300) : outcome,
+      ...(updated && typeof updated === 'object' && !Array.isArray(updated) ? { updated_auth: updated as Record<string, unknown> } : {}),
+      ...(typeof body.error_code === 'string' ? { error_code: body.error_code.slice(0, 64) } : {}),
+      ...(typeof body.provider_status === 'number' ? { provider_status: body.provider_status } : {}),
+      latency_ms: typeof body.latency_ms === 'number' ? body.latency_ms : latency,
+    };
+  }
+
   function deriveClaudeUrl(base: string): string {
     return base.replace(/\/verify$/, '/verify-claude');
   }
@@ -260,6 +365,8 @@ export function createRunnerClient(deps: RunnerClientDeps): RunnerClient {
       const timeout = (input.timeoutSeconds ?? env.AUTH_RUNNER_TIMEOUT ?? 8) * 1000;
       return send(url.replace(/\/verify\/?$/, '/verify-grok'), { auth_json: projectGrokAuth(input.authJson), timeout_seconds: timeout / 1000 }, timeout);
     },
+    refreshClaude: (input) => sendRefresh('claude', input),
+    refreshCodex: (input) => sendRefresh('codex', input),
     async verifyKimi(input) {
       const timeout = (input.timeoutSeconds ?? env.AUTH_RUNNER_TIMEOUT ?? 8) * 1000;
       return send(url.replace(/\/verify\/?$/, '/verify-kimi'), { auth_json: projectKimiRunnerAuth(input.authJson), timeout_seconds: timeout / 1000 }, timeout);

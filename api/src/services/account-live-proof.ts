@@ -1,3 +1,4 @@
+import { createAccountRefreshSpender, type SpendRefresh } from './account-refresh-spend.js';
 import type { Database } from '../db/client.js';
 import type { Env } from '../env.js';
 import type { Keyring } from '../security/keyring.js';
@@ -224,6 +225,25 @@ async function prove(deps: AccountLiveProofDeps, engine: Engine, accountId: numb
 
 /** The prover of a route or worker context (one runner client per context). */
 export function accountProverFor(ctx: { db: Database; keyring: Keyring; env: Env }, extra: Pick<AccountLiveProofDeps, 'spendRefresh'> = {}): AccountProver {
-  const deps: AccountLiveProofDeps = { db: ctx.db, keyring: ctx.keyring, runner: createRunnerClient({ env: ctx.env }), ...extra };
+  const runner = createRunnerClient({ env: ctx.env });
+  const deps: AccountLiveProofDeps = { db: ctx.db, keyring: ctx.keyring, runner, spendRefresh: spendRefreshHook(createAccountRefreshSpender({ db: ctx.db, keyring: ctx.keyring, runner })), ...extra };
   return (engine, accountId, options) => proveAccountLive(deps, engine, accountId, options);
+}
+
+/**
+ * The refresh-spend path (account-refresh-spend.ts) in the proof's terms. A
+ * holder on the account is not a failure: the login stays unproven until that
+ * holder's own traffic or a later check proves it.
+ */
+export function spendRefreshHook(spend: SpendRefresh): NonNullable<AccountLiveProofDeps['spendRefresh']> {
+  return async (engine, accountId, options) => {
+    const result = await spend(engine, accountId, { actor: options.actor ?? null, trigger: options.trigger ?? options.reason ?? null });
+    if (result.ok) return { ok: true, code: 'proven' };
+    const code: LiveProofCode =
+      result.code === 'login_rejected' ? 'rejected'
+        : result.code === 'rotated_elsewhere' ? 'rotated_elsewhere'
+          : result.code === 'runner_unavailable' ? 'unavailable'
+            : 'unverifiable';
+    return { ok: false, code, reason: result.reason };
+  };
 }
