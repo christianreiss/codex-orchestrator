@@ -832,8 +832,15 @@ Live switching stays off until the operator turns on
   true`. Plain 429 throttling and 503/529 capacity (`at capacity`,
   `overloaded`) stay `capacity`. With live switching on, the server marks the
   account exhausted until its billing reset and moves the scope; a reading of
-  a new billing period ends the marker. The subscription wording is not yet
-  captured from a real exhausted SuperGrok account.
+  a new billing period ends the marker. Either way the refusal is recorded as
+  a quota stop (`agent_quota_stops`, proof `quota_limit`; Accounts → Quota
+  stops). A live cgx session with its receiver attached can be continued from
+  there once (`continue`, through the quota-switch watchdog); under the manual
+  account policy with live switching on, the resume asks for the switch of the
+  stopped launch's own scope (its provider lease), not of another launch on
+  the same account. An ended session needs a resident daemon or `cgx resume
+  <id>`. The subscription wording is not yet captured from a real exhausted
+  SuperGrok account.
 - **Notice.** The server sends ACCOUNT/1 to the agent sessions of the
   switched launch (`agent_sessions.provider_session_id`, migration 0160).
 - **Identity.** A login without a Grok `user_id` is refused with 409

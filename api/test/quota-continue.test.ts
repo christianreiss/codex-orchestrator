@@ -52,6 +52,8 @@ interface PoolOptions {
   quotaPolicy?: Record<string, unknown>;
   /** Turn live switching on for a non-Claude engine, its lease advertising `live`. */
   liveSwitch?: boolean;
+  /** A second scope of the fixture host on account A (`lease-c`, `scope-2`), as a second Grok launch. */
+  secondScope?: boolean;
 }
 
 /** Two accounts of one engine, one scope of the fixture host bound to A. */
@@ -88,7 +90,11 @@ function pool(options: PoolOptions = {}) {
       id: 'lease-a', hostId: HOST, engine, scopeId: 'scope-1', accountId: A, ownershipMode: 'connection', expiresAt: at(HOUR), createdAt: now,
       bindingGeneration: 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt: at(-6 * HOUR),
       switchModes: options.liveSwitch ? 'live' : null,
-    }],
+    }, ...(options.secondScope ? [{
+      id: 'lease-c', hostId: HOST, engine, scopeId: 'scope-2', accountId: A, ownershipMode: 'connection', expiresAt: at(HOUR), createdAt: now,
+      bindingGeneration: 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt: at(-6 * HOUR),
+      switchModes: options.liveSwitch ? 'live' : null,
+    }] : [])],
     // Grok's billing window: A lags at 93 %, B has room (monthly periods).
     grokUsageSnapshots: engine === 'grok'
       ? [[A, 93], [B, 30]].map(([accountId, used]) => ({ accountId, planName: 'SuperGrok', planFetchedAt: now, planErrorCode: null, usedPercent: used,
@@ -705,10 +711,50 @@ describe('sessions stopped at a usage limit', () => {
     const unproven = pool({ engine: 'codex', mode: 'manual', noDaemon: true }), b = await idleOnA(unproven);
     await new WatchdogsService(unproven.db, unproven.keyring).activity(b.id, unproven.token, { last_progress_at: unproven.now, failure: 'capacity' });
     expect(stops(unproven)).toHaveLength(0);
-    // Grok and Kimi report no refusal; a live session of theirs stays manual.
-    const grok = pool({ engine: 'grok', mode: 'manual', noDaemon: true }), c = await idleOnA(grok);
-    await new WatchdogsService(grok.db, grok.keyring).activity(c.id, grok.token, quotaFailure(grok));
-    expect((await listQuotaStops(grok.db)).stops[0]!.resume).toMatchObject({ mode: 'manual', reason: 'live_session_engine' });
+    // Kimi rings only at prompt and Stop boundaries; a live session of its stays manual.
+    const kimi = pool({ engine: 'kimi', mode: 'manual', noDaemon: true }), c = await idleOnA(kimi);
+    await new WatchdogsService(kimi.db, kimi.keyring).activity(c.id, kimi.token, quotaFailure(kimi));
+    expect((await listQuotaStops(kimi.db)).stops[0]!.resume).toMatchObject({ mode: 'manual', reason: 'live_session_engine' });
+  });
+
+  it('records a Grok credit exhaustion as a stop the operator continues in the live session', async () => {
+    const { resumeQuotaStop, listQuotaStops } = await import('../src/services/quota-stops.js');
+    // cgx reports the credit-exhaustion StopFailure as quota_limit; with live
+    // switching off no marker is kept, and the monthly reading is not full.
+    const f = pool({ engine: 'grok', mode: 'manual', noDaemon: true }), a = await idleOnA(f);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    expect(marker(f)).toBeNull();
+    expect(stops(f)).toHaveLength(1);
+    expect(stops(f)[0]).toMatchObject({ state: 'open', proof: 'quota_limit', accountId: A, nativeSessionId: a.native, engine: 'grok' });
+    const listed = (await listQuotaStops(f.db)).stops[0]!;
+    expect(listed.resume).toMatchObject({ mode: 'continue', command: `cgx resume ${a.native}` });
+    const result = await resumeQuotaStop(f.db, f.keyring, resumeDeps(f), stops(f)[0]!.id, { expected_version: 1, client_request_id: randomUUID() }, 'admin:1');
+    expect(result.stop).toMatchObject({ state: 'recovering', resume_mode: 'continue' });
+    expect(result.switch_requested).toBe(false);
+    expect(continuation(f)).toMatchObject({ quotaStopId: stops(f)[0]!.id, status: 'capacity_wait', quotaAccountId: A });
+    // A Grok capacity failure without the refusal (throttling, 503/529) is no stop.
+    const throttled = pool({ engine: 'grok', mode: 'manual', noDaemon: true }), b = await idleOnA(throttled);
+    await new WatchdogsService(throttled.db, throttled.keyring).activity(b.id, throttled.token, { last_progress_at: throttled.now, failure: 'capacity' });
+    expect(stops(throttled)).toHaveLength(0);
+  });
+
+  it('switches the scope of the stopped Grok launch itself when the host runs several on the account', async () => {
+    const { resumeQuotaStop } = await import('../src/services/quota-stops.js');
+    // Two cgx launches on account A are two scopes; the session registered with lease-a.
+    const f = pool({ engine: 'grok', mode: 'manual', noDaemon: true, liveSwitch: true, secondScope: true });
+    const a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    expect(stops(f)[0]).toMatchObject({ state: 'open', proof: 'quota_limit' });
+    const result = await resumeQuotaStop(f.db, f.keyring, resumeDeps(f), stops(f)[0]!.id, { expected_version: stops(f)[0]!.version, client_request_id: randomUUID() }, 'admin:1');
+    expect(result.switch_requested).toBe(true);
+    expect(lease(f)).toMatchObject({ desiredAccountId: B, desiredReason: 'admin' });
+    // The other launch stays where it is.
+    expect(f.state.snapshot().table('providerAccountSessions').get('lease-c')!.desiredAccountId).toBeNull();
+    // Without the lease on record two scopes are ambiguous: nothing is requested.
+    const g = pool({ engine: 'grok', mode: 'manual', noDaemon: true, liveSwitch: true, secondScope: true }), c = await idleOnA(g);
+    await new WatchdogsService(g.db, g.keyring).activity(c.id, g.token, quotaFailure(g));
+    const ambiguous = await resumeQuotaStop(g.db, g.keyring, resumeDeps(g), stops(g)[0]!.id, { expected_version: stops(g)[0]!.version, client_request_id: randomUUID() }, 'admin:1');
+    expect(ambiguous.switch_requested).toBe(false);
   });
 
   it('links the recovery that already runs instead of arming a second one', async () => {

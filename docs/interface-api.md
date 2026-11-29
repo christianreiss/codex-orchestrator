@@ -3536,12 +3536,14 @@ hand), `expired` after 7 days or when the address is archived. WS `quota.stops.c
   `host_not_persistent`), `command` the line to run on the host (`clx|cdx|cgx|ckx resume <native id>`).
 - `POST /admin/quota-stops/:id/resume` `{expected_version, client_request_id}` resumes an open stop once;
   the same `client_request_id` answers again without a second effect. Answer `{stop, switch_requested}`.
-  `continue` (a live Claude or Codex session with its receiver attached): one continuation through the
+  `continue` (a live Claude, Codex or Grok session with its receiver attached): one continuation through the
   non-terminating quota-switch watchdog, its text prefixed "An operator asked to resume this session.";
   it waits like the automatic one (`quotaRecoveryGate`: at once after a committed switch, else the
   earliest reset + 60 s). Under the `manual` account policy the resume also requests the switch of the
-  session's provider scope (`target: auto`, reason `admin`) when exactly one scope of that host, engine and
-  account exists; otherwise the continuation waits for the reset. `resume` (an ended session on a host
+  session's provider scope (`target: auto`, reason `admin`): the scope of the lease the session registered
+  with (`agent_sessions.provider_session_id`, migration 0160; each interactive Grok launch is its own
+  scope), else the one scope of that host, engine and account when exactly one exists; otherwise the
+  continuation waits for the reset. `resume` (an ended session on a host
   whose resident daemon serves the user): a persistent `once` schedule (600 s progress timeout, 3 recovery
   attempts) resumes the exact native transcript; a missing transcript blocks it
   (`schedule_transcript_missing`), never a fresh session. Its run carries `quotaRecovery.stop_id` and waits

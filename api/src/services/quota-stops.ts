@@ -26,7 +26,7 @@ import type { QuotaRecovery } from './quota-observation.js';
  * recorded when a turn fails with capacity and the limit is proven; it shows
  * the operator what the automatic recovery (account policy `auto`, quota
  * policy auto-resume) leaves to them, and lets them resume it once:
- * - `continue`: a live Claude or Codex session with its receiver gets one continuation
+ * - `continue`: a live Claude, Codex or Grok session with its receiver gets one continuation
  *   through the non-terminating quota-switch watchdog, after the switch or the
  *   reset (`quotaRecoveryGate`).
  * - `resume`: an ended session on a resident-daemon host is resumed from its
@@ -297,9 +297,11 @@ export function quotaStopResume(
   const session = address.currentSessionId ? state.table('agentSessions').get(address.currentSessionId) : undefined;
   const live = !!session && !session.endedAt && session.upstreamSessionId === stop.nativeSessionId;
   if (live) {
-    // Claude and Codex report the refusal from a live receiver (cdx: the
-    // structured usageLimitExceeded), so their continuation can follow it.
-    if (address.engine !== 'claude' && address.engine !== 'codex') return { mode: 'manual', reason: 'live_session_engine' };
+    // Claude, Codex and Grok report the refusal from a live receiver (cdx: the
+    // structured usageLimitExceeded; cgx: the credit-exhaustion StopFailure),
+    // so their continuation can follow it. Kimi rings only at prompt and Stop
+    // boundaries and stays manual.
+    if (address.engine !== 'claude' && address.engine !== 'codex' && address.engine !== 'grok') return { mode: 'manual', reason: 'live_session_engine' };
     const receiver = receiverState(session!.receiver);
     if (!receiver || receiver.failure || !receiver.probes.peer || !attached(session!, receiver.generation))
       return { mode: 'manual', reason: 'receiver_unavailable' };
@@ -410,15 +412,19 @@ function load(state: Tables, id: string): QuotaStop {
   return stop;
 }
 
-/** The provider scope of a stop's host, engine and account, when exactly one has it. */
+/**
+ * The provider scope of a stop: the scope of the lease the stopped session
+ * registered with (migration 0160; a Grok launch is a scope of its own, so a
+ * host often has several on one account), else the scope of the stop's host,
+ * engine and account when exactly one has it.
+ */
 function soleScope(state: OwnerStateSnapshot, stop: QuotaStop, now: number): string | null {
-  const scopes = new Set(
-    state
-      .table('providerAccountSessions')
-      .all()
-      .filter((row) => row.hostId === stop.hostId && row.engine === stop.engine && row.accountId === stop.accountId && (row.ownershipMode === 'connection' || Date.parse(row.expiresAt) > now))
-      .map((row) => row.scopeId),
-  );
+  const live = (row: { hostId: number; engine: string; accountId: number; ownershipMode: string | null; expiresAt: string }) =>
+    row.hostId === stop.hostId && row.engine === stop.engine && row.accountId === stop.accountId && (row.ownershipMode === 'connection' || Date.parse(row.expiresAt) > now);
+  const leaseId = state.table('agentSessions').get(stop.sessionId)?.providerSessionId;
+  const lease = leaseId ? state.table('providerAccountSessions').get(leaseId) : undefined;
+  if (lease && live(lease)) return lease.scopeId;
+  const scopes = new Set(state.table('providerAccountSessions').all().filter(live).map((row) => row.scopeId));
   return scopes.size === 1 ? [...scopes][0]! : null;
 }
 
