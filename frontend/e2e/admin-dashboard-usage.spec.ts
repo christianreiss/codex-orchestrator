@@ -158,7 +158,7 @@ test("unknown, unavailable and login-required accounts never show zero quota", a
   await expect(rows.nth(1).getByTestId("provider-plan")).toContainText("Plan unavailable");
   await expect(rows.nth(1)).toContainText("Subscription quota unavailable");
   await expect(rows.nth(2)).toContainText("Usage unavailable");
-  await expect(rows.nth(2)).toContainText("Login needed");
+  await expect(rows.nth(2)).toContainText("Sign-in needed");
   await expect(rows.nth(3)).toContainText("Waiting for usage data");
 });
 

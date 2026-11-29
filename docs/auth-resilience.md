@@ -146,7 +146,7 @@ a logout intent or an unbound login is never reported. Each generation is
 reported once; the wrapper retries only until the server answers. The server
 fails the head only if it is still the account's exact verified head with an
 expired access token; then leases skip the account and the Accounts page shows
-"Login needs renewal" until a new login is uploaded.
+"Sign-in needed" until a new login is uploaded.
 
 Codex has no equivalent: Codex 0.172.0 leaves `auth.json` byte-identical after
 the provider refuses a refresh (`refresh_token_reused`) and only prints a sign-in

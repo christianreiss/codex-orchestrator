@@ -1228,8 +1228,9 @@ could only guess from exit text, which is not a contract, so `cdx` sends no
 report. An idle Codex canonical with an expired access token is, like Claude's,
 not probed (probing would spend the shared refresh token), so it keeps its last
 `verified` verdict until a host uploads a new generation or an operator replaces
-the credentials. The console's neutral "Not re-checked while idle" note is
-Claude-only for now, because only Claude account rows carry `access_expires_at`.
+the credentials. Since 2026-11-29 the console shows such an account as "Login not
+checked" (warning, never green) for every engine: `GET /admin/accounts` carries
+`access_expires_at` and `login_health` for all engines.
 
 Explicit `cdx logout` records a nonce-bearing intent marker next to `auth.json`
 *before* starting the destructive native command. It takes exclusive session

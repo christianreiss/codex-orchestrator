@@ -94,6 +94,18 @@ test("manages a Claude-only pool and shows each quota separately", async ({ page
   expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual(["PATCH /admin/accounts/1", "PATCH /admin/accounts/1", "PATCH /admin/accounts/1", "POST /admin/accounts/1/verify", "POST /admin/accounts", "POST /admin/accounts/4/credentials", "DELETE /admin/accounts/4"]);
 });
 
+test("an account in use is tinted and says so in words", async ({ page }) => {
+  const busy = { ...account(4, "claude", "Claude Delta", 10), sessions: [{ id: "s1", host_id: 0, expires_at: "2099-01-01T00:00:00Z" }] } as unknown as ReturnType<typeof account>;
+  await fixtures(page, true, [busy]);
+  await page.goto("/admin/accounts?open=claude");
+  const row = rowOf(page, /^Claude Delta/);
+  await expect(row).toHaveAttribute("data-in-use", "true");
+  await expect(row).toContainText("In use · 1 session");
+  await expect(row).toContainText("Runner task");
+  await expect(rowOf(page, /^Claude Alpha/)).not.toHaveAttribute("data-in-use", "true");
+  await expect(rowOf(page, /^Claude Alpha/)).not.toContainText("In use");
+});
+
 test("read-only operators can inspect quotas without management actions", async ({ page }) => {
   const writes = await fixtures(page, false);
   await page.goto("/admin/accounts?open=claude");

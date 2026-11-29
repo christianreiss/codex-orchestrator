@@ -99,7 +99,7 @@
     <Dialog.Header>
       <Dialog.Title>{title}</Dialog.Title>
       <Dialog.Description>
-        {#if dialog?.kind === "renew" && target}Use the provider login of {signInName(target)}{target.provider_email && displayName(target) !== target.provider_email ? ` (account “${displayName(target)}”)` : ""}. Sign in here, or upload a new login. {/if}Credentials are verified before they can be assigned to clients.
+        {#if dialog?.kind === "renew" && target}Use the provider login of {signInName(target)}{target.provider_email && displayName(target) !== target.provider_email ? ` (account “${displayName(target)}”)` : ""}. Sign in here, or upload a new login.{" "}{/if}Credentials are verified before they can be assigned to clients.
       </Dialog.Description>
     </Dialog.Header>
     {#if credentials && credentials.kind === "add"}

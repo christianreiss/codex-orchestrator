@@ -24,7 +24,7 @@
   import PaceWaste from "./PaceWaste.svelte";
   import PaceMark from "$lib/components/accounts/PaceMark.svelte";
   import AccountGroupRow from "$lib/components/accounts/AccountGroupRow.svelte";
-  import { accountEntries, displayName, entryKey, parseOpen, toggleOpen, type EnginePool } from "$lib/components/accounts/account-state";
+  import { accountEntries, accountStatus, displayName, entryKey, parseOpen, toggleOpen, type EnginePool } from "$lib/components/accounts/account-state";
 
   type Props = {
     accounts: ProviderAccount[] | undefined;
@@ -46,13 +46,11 @@
     void goto(query ? `?${query}` : page.url.pathname, { replaceState: true, noScroll: true, keepFocus: true });
   }
 
-  function status(account: ProviderAccount): { label: string; variant: "success" | "warning" | "destructive" | "secondary" } {
-    if (account.refresh_state === "login_required") return { label: "Login needed", variant: "destructive" };
-    if (account.verification_state === "failed") return { label: "Verification failed", variant: "destructive" };
-    if (account.state === "paused") return { label: "Paused", variant: "secondary" };
-    if (account.state === "removing") return { label: "Removing", variant: "secondary" };
-    if (account.verification_state !== "verified") return { label: "Not verified yet", variant: "warning" };
-    return { label: "Active", variant: "success" };
+  // The same one status as the Accounts row: an unproven login is never green.
+  const STATUS_VARIANT = { success: "success", warning: "warning", danger: "danger", neutral: "secondary" } as const;
+  function status(account: ProviderAccount): { label: string; variant: (typeof STATUS_VARIANT)[keyof typeof STATUS_VARIANT] } {
+    const state = accountStatus(account, $fleet.isEnabled(account.engine));
+    return { label: state.label, variant: STATUS_VARIANT[state.tone] };
   }
 
   /** Named only when some usable account has no current reading: an unmeasured account is not zero. */

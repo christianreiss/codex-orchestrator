@@ -63,7 +63,7 @@
         .map((account): PaletteCommand => ({
           id: `renew-login:${account.id}`,
           label: `Renew login: ${displayName(account)}`,
-          description: `${engineLabel(account.engine)} account${loginNeedsRenewal(account) ? " · login needs renewal" : ""}`,
+          description: `${engineLabel(account.engine)} account${loginNeedsRenewal(account) ? " · sign-in needed" : ""}`,
           group: "Actions",
           icon: KeyRound,
           run() {

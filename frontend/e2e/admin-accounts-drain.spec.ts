@@ -22,10 +22,10 @@ function stop(id: string, name: string, mode: "continue" | "manual", reason: str
   };
 }
 
-async function fixtures(page: Page, engine = "claude", liveSwitch: boolean | null = null, max = 95, handover = max) {
+async function fixtures(page: Page, engine = "claude", liveSwitch: boolean | null = null, max = 95, handover = max, noStops = false) {
   const name = engine === "claude" ? "Claude" : "Codex";
   const accounts = [account(1, `${name} Alpha`, 88, activeDrain, engine, max, handover), account(2, `${name} Beta`, 30, null, engine, max, handover)];
-  const stops = [stop("s1", "Manual agent", "manual", "host_not_persistent"), stop("s2", "Live agent", "continue", null)];
+  const stops = noStops ? [] : [stop("s1", "Manual agent", "manual", "host_not_persistent"), stop("s2", "Live agent", "continue", null)];
   const writes: Array<{ method: string; path: string; body: unknown }> = [];
   await page.route("**/admin/**", async (route) => {
     const request = route.request();
@@ -122,6 +122,7 @@ test("stopped sessions offer a remote resume or the command to run by hand", asy
   await page.goto("/admin/accounts");
   const section = page.locator("#quota-stops");
   await expect(section.getByRole("heading", { name: "Sessions stopped at a usage limit" })).toBeVisible();
+  await expect(section.getByText("2 waiting", { exact: true })).toBeVisible();
   await expect(section).toContainText("Weekly limit, refused by the provider");
 
   await section.getByRole("button", { name: "Actions for Manual agent" }).click();
@@ -138,4 +139,12 @@ test("stopped sessions offer a remote resume or the command to run by hand", asy
   await dialog.getByRole("button", { name: "Resume session" }).click();
   await expect.poll(() => writes.find((w) => w.path === "/admin/quota-stops/s2/resume")?.body).toMatchObject({ expected_version: 3, client_request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
   await expect(section).toContainText("Continuing after the switch or reset");
+});
+
+test("no stopped sessions is one line, not an empty table", async ({ page }) => {
+  await fixtures(page, "claude", null, 95, 95, true);
+  await page.goto("/admin/accounts");
+  const section = page.locator("#quota-stops");
+  await expect(section.getByTestId("quota-stops-empty")).toHaveText("None right now. A session appears here when a turn fails at a provider usage limit.");
+  await expect(section.getByRole("table")).toHaveCount(0);
 });

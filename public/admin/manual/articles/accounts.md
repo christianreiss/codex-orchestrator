@@ -1,14 +1,16 @@
 ---
 title: Provider accounts
 section: Fleet operations
-verified: 2026-11-27
-sources: api/src/routes/admin/accounts/index.ts, api/src/routes/auth/index.ts, api/src/services/provider-accounts.ts, api/src/services/account-selection.ts, api/src/services/pooled-auth-store.ts, wrappers/cxx/internal/accountpool/context.go, frontend/src/routes/(providers)/accounts/+page.svelte, frontend/src/lib/components/accounts/AccountPolicy.svelte, frontend/src/lib/components/accounts/AccountScopes.svelte, frontend/src/lib/components/accounts/AccountGroupRow.svelte, frontend/src/lib/components/accounts/account-state.ts, api/src/services/account-switch.ts, api/src/services/account-switch/pause.ts, wrappers/cxx/internal/accountgate/gate.go
+verified: 2026-11-29
+sources: api/src/routes/admin/accounts/index.ts, api/src/routes/auth/index.ts, api/src/services/provider-accounts.ts, api/src/services/account-selection.ts, api/src/services/pooled-auth-store.ts, wrappers/cxx/internal/accountpool/context.go, frontend/src/routes/(providers)/accounts/+page.svelte, frontend/src/lib/components/accounts/AccountPolicy.svelte, frontend/src/lib/components/accounts/AccountScopes.svelte, frontend/src/lib/components/accounts/AccountGroupRow.svelte, frontend/src/lib/components/accounts/account-state.ts, frontend/src/lib/components/accounts/AccountRow.svelte, frontend/src/lib/components/accounts/PacePanel.svelte, api/src/services/account-login-health.ts, api/src/services/account-switch.ts, api/src/services/account-switch/pause.ts, wrappers/cxx/internal/accountgate/gate.go
 ---
 
 Grok Build (`cgx`) is supported alongside Codex, Claude and Kimi Code; see [Grok Build](cgx) for
 subscription login, centralized renewal, native receiver, and gateway details.
 
-Open **Providers → Accounts** (`/accounts`) to manage the provider credentials shared by your fleet. Each engine has its own pool: three Claude subscriptions work with clx even when there are no Codex accounts. cdx requires its own ChatGPT or OpenAI credentials. The engine appears under each account's name (there is no separate Engine column), with its plan, and a session links to the host by name. Below 640 px each account is a stacked card instead of a table.
+Open **Providers → Accounts** (`/accounts`) to manage the provider credentials shared by your fleet. Each engine has its own pool: three Claude subscriptions work with clx even when there are no Codex accounts. cdx requires its own ChatGPT or OpenAI credentials. Each account is one row: **Account** (name, provider e-mail), **Status**, **5-hour**, **Weekly**, **Sessions** and the actions. The engine appears under the name of a single account and in the header of an engine group. Below 640 px each account is a stacked block instead of a table row.
+
+The page reads top to bottom: the accounts, sessions stopped at a usage limit (one line when there are none), quota pace, active scopes, and the distribution policy last.
 
 ## Add and maintain accounts
 
@@ -18,7 +20,7 @@ Choose **Codex** or **Claude** (or another engine that is switched on), then **A
 
 For Claude and Codex the panel's first tab is **Sign in here**: the server runs the vendor's own CLI login and you finish it in your browser, without a host. Press **Sign in to Claude** or **Sign in to ChatGPT**, open the sign-in page in a new tab (or copy the link), and approve. Claude then shows a code: paste it into **Sign-in code** and press **Complete sign-in**. Codex shows a one-time code to enter on the ChatGPT page; the console waits for your approval. The new credential counts only after the provider verifies it; the result names the account that was renewed, added, or (when the login belongs to an account already in the pool) refreshed.
 
-To renew an account's login, use **Renew login…** in its actions, or **Renew login** next to "Login needs renewal". A renewal that signs in to another subscription changes nothing and says which account you signed in as. Closing the dialog keeps the sign-in running for 15 minutes: the row shows **Continue** and **Cancel**. Another admin's running sign-in is shown too, and you can cancel it but not continue it. Grok and Kimi Code read "not available yet" here; use Upload or the one-time command for them. The command palette (**Sign in to a provider account**, **Renew login: …**) and the Overview's "Needs you" row lead to the same dialog.
+To renew an account's login, press **Sign in…** on a row whose status is **Sign-in needed** or **Login failed**, or use **Renew login…** in its actions. The dialog's title names the provider login to use ("Sign in as chris@example.com"). A renewal that signs in to another subscription changes nothing and says which account you signed in as. Closing the dialog keeps the sign-in running for 15 minutes: the row shows **Continue** and **Cancel**. Another admin's running sign-in is shown too, and you can cancel it but not continue it. Grok and Kimi Code read "not available yet" here; use Upload or the one-time command for them. The command palette (**Sign in to a provider account**, **Renew login: …**) and the Overview's "Needs you" row lead to the same dialog.
 
 An account is a subscription, not a login session. Client uploads with a known distinct provider identity can enroll another account automatically. Fresh opaque OAuth tokens reuse the sole account or the account assigned to that session/host; access/refresh lineage also matches known credentials. With multiple accounts and no assignment, an opaque upload needs **Replace credentials** on the intended account. Use **Add account** (upload or untargeted seed command) to explicitly enroll an additional opaque account.
 
@@ -26,11 +28,21 @@ An account is a subscription, not a login session. Client uploads with a known d
 
 ## Usage and assignments
 
-Every account shows separate short and weekly utilization, reset times, observation freshness, verification state, and active hosts. Unknown quota remains unknown; stale readings are labeled and retained conservatively until their reset. The Overview's Provider usage table shows the same accounts and the same groups. A group header's averages describe the pool at a glance; they are never a quota of their own, and each account keeps its own windows.
+Every account shows **one status**, from the server's login health:
 
-An engine with more than one account is one collapsible group, collapsed by default. Its header names the engine and the number of accounts (and how many are usable when some are paused or unverified), then a state: **N need attention** when a login or verification is broken, **No usable account** when none is enabled and verified, **Pool near quota** only when every usable account is at 80% or more, otherwise **OK**. It then names the least-used account with its usage, the average short and weekly window over the usable accounts that report one and how many of them do ("1 of 2 reporting"): an account without a reading is not counted as zero. For Claude the header also shows the distribution policy (mode and strategy). Expand a group with its header button; the expanded groups are kept in the address (`?open=claude`), so a reload or a shared link keeps them. A search or an engine filter holds every group open so matching accounts stay visible, and groups without a match are left out. An account still carrying the server's default name ("Claude", "Claude account") is shown by its login e-mail when one is known, otherwise as "Claude account #1", so it never reads like the provider itself; Rename shows the stored name.
+- **Login OK** (green) only when the login is proven: verified, with a valid access token, or checked recently.
+- **Login not checked** (warning): verified once, but nothing has proven it since. Typical case: an idle account whose access token expired days ago. It is not used as a switch target until a host that uses it refreshes it; if the provider then refuses, it becomes Sign-in needed.
+- **Sign-in needed**: the provider refused the refresh (a host reported it, or the refresh token expired).
+- **Login failed**: the verification probe failed.
+- Also **Not verified yet**, **Paused**, **Usage limit reached**, **Engine off** and **Removing**. A drain adds a **Draining** badge.
 
-An account at 80% or more on either window shows **Near quota**. When another enabled, verified account of the same engine is below 80% or has no reading yet, the row adds "Other accounts have headroom", and the **near quota** count in the header leaves it out: work continues on the other accounts, as agents are advised. The count includes an engine's high accounts only when none of its usable accounts has headroom, or when the engine has a single usable account. Paused and unverified accounts never count as headroom.
+Hover, focus or tap a status for its explanation and times. The chevron before the name opens a detail row with when the login was checked, access and refresh token expiry, last refresh, provider e-mail, plan, identity, pace and quota notes.
+
+The 5-hour and Weekly columns show a bar, the percentage and when the window resets. No reading is "—", never 0 %; a stale reading is dimmed, and its tooltip says how old it is. **Sessions** shows the live sessions and up to two hosts; an account in use says **In use** and its row is slightly tinted. The Overview's Provider usage table shows the same accounts and the same groups. A group header's averages describe the pool at a glance; they are never a quota of their own, and each account keeps its own windows.
+
+An engine with more than one account is one collapsible group, collapsed by default. Its header is one line: the engine, the number of accounts, one state (**N logins need attention** when a sign-in is needed or a login failed, **No usable account**, **N logins not checked**, **Pool near quota** only when every usable account is at 80% or more, otherwise **OK**), then the average weekly usage and the least-used account. Only accounts whose login is OK count as least used, and an account without a reading is not counted as zero. The info button beside it shows both averages with how many accounts report them, and the distribution policy. Expand a group with its header button; the expanded groups are kept in the address (`?open=claude`), so a reload or a shared link keeps them. A search or an engine filter holds every group open so matching accounts stay visible, and groups without a match are left out. An account still carrying the server's default name ("Claude", "Claude account") is shown by its login e-mail when one is known, otherwise as "Claude account #1", so it never reads like the provider itself; Rename shows the stored name.
+
+An account at 80% or more on either window says **Near quota** in its status explanation (and sorts higher). When another enabled, verified account of the same engine is below 80% or has no reading yet, the explanation adds "other accounts of this engine have headroom", and the **near quota** count in the header leaves it out: work continues on the other accounts, as agents are advised. The count includes an engine's high accounts only when none of its usable accounts has headroom, or when the engine has a single usable account. Paused and unverified accounts never count as headroom.
 
 At a new native CLI launch, cxx chooses a verified enabled account with lower quota utilization. Accounts within the policy band (Balanced) share work by active reservation count, then least recent assignment. An idle account without usable quota observations receives a bounded trial so native usage can become known. Existing hard-fail, warning and VIP controls still apply when all known accounts are exhausted.
 
@@ -38,9 +50,19 @@ Without a switch request the selected account stays fixed for that session (see 
 
 Claude usage reports carry the account and session inherited from their native process, so a delayed report cannot be attributed to the next selected account. ChatGPT usage refreshes run separately for each enabled account. Historical unassigned readings remain separate from the pool.
 
+## Quota pace
+
+For each engine, **quota pace** says whether the pool's current burn rate fits the quota left before each account resets. At a glance:
+
+- the verdict (**Room to spare**, **On course**, **Too hot** or **Usage unavailable**) and a short headline such as "52 points expire unused" or "dry in 2 d 17 h";
+- a band: the shaded range is the pool rate that uses everything that expires without running dry, and the tick is the current pace on the same scale;
+- three facts: **Expires unused**, **Runs dry** and **Room now (5 h)**.
+
+**Low confidence** and a policy that is not Expiring first are shown beside the headline. **Pace details** holds the full sentence, the per-account lists and how it is calculated. Without a reading nothing is drawn and the facts show "—".
+
 ## Distribution policy and live switching
 
-The **distribution policy** card sits under the account list and follows the engine filter (with **All** it shows Claude). It decides which account new sessions use and when running sessions move. Changes need **Save policy**; nothing applies before it, and a background refresh does not overwrite unsaved edits.
+The **distribution policy** is the last section of the page and follows the engine filter (with **All** it shows Claude). It decides which account new sessions use and when running sessions move. The saved policy is one line ("Automatic · Expiring first · Soft 95 % · hard 100 % · Dwell 15 min"); **Change policy** opens the form. Changes need **Save policy**; nothing applies before it, the form stays open while it has unsaved edits, and a background refresh does not overwrite them.
 
 - **Mode.** **Automatic** (default): the server picks the account and requests switches. **Manual**: no automatic switches; new sessions still start on the account with the most headroom, and moving a running scope is an explicit action.
 - **Strategy** (automatic only). **Balanced** raises the accounts together: a running scope only moves when its account is further ahead of the least-used account than the band, **Tight** 10, **Normal** 20 (default) or **Loose** 30 percentage points. **Exhaust** uses account 1 up to the **soft limit** (default 90 %), then the next one; only when every account is past the soft limit does work continue up to the **hard limit** (default 99 %). **Expiring first** uses the same two limits, but takes the accounts in the order of their weekly resets: the one that resets soonest first, a freshly reset one last. The hard limit cannot be below the soft limit.
