@@ -8,6 +8,7 @@ import { createRunnerValidationService } from '../../../services/runner-validati
 import { createRunnerClient } from '../../../services/runner-client.js';
 import { wsPublisher } from '../../../ws/publisher.js';
 import { AccountSwitchService, poolPosition } from '../../../services/account-switch.js';
+import { accountProverFor } from '../../../services/account-live-proof.js';
 import { readAccountPolicy, readLiveSwitch, writeAccountPolicy, writeLiveSwitch } from '../../../services/account-policy.js';
 import { registerAdminAccountDrainRoutes, withAccountDrains } from './drain.js';
 import { isEngine } from '../../../util/engine.js';
@@ -116,7 +117,8 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
     const listed = await accounts.list(undefined, { loginCheckMaxAgeMs });
     return { accounts: await withAccountDrains(ctx.db, listed.map((account) => ({ ...account, pool: poolPosition(account, now) })), now) };
   });
-  const switches = new AccountSwitchService(ctx.db, ctx.keyring);
+  // An operator's switch or drain onto an unproven account proves it live first.
+  const switches = new AccountSwitchService(ctx.db, ctx.keyring, { prover: accountProverFor(ctx) });
   const engineOf = (value: unknown): Engine => {
     if (typeof value !== 'string' || !isEngine(value)) throw new ValidationError('Unknown engine');
     return value;

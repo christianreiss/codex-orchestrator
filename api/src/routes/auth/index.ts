@@ -14,6 +14,8 @@ import { recordAuthCall, flushAuthCalls, uninstallOwnedHost } from './owner.js';
 import { readQuotaPolicy } from '../../services/quota-policy.js';
 import { ProviderAccountsService } from '../../services/provider-accounts.js';
 import { AccountSwitchService, accountSwitchNoticeContent, readLiveSwitch } from '../../services/account-switch.js';
+import { accountProverFor, SERVER_RENEWAL_MIN_VALIDITY_S } from '../../services/account-live-proof.js';
+import { accountProof, proofInput } from '../../services/account-proof.js';
 import { decodeSwitchModes, encodeSwitchModes } from '../../services/account-policy.js';
 import { quotaContinuationPending } from '../../services/watchdog-lifecycle.js';
 import { reconcileQuotaExhaustion } from '../../services/quota-exhaustion.js';
@@ -209,7 +211,8 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
   });
 
   const accounts = new ProviderAccountsService(ctx.db, ctx.keyring);
-  const switches = new AccountSwitchService(ctx.db, ctx.keyring);
+  // Explicit host and agent requests prove an unproven target live first.
+  const switches = new AccountSwitchService(ctx.db, ctx.keyring, { prover: accountProverFor(ctx) });
   // Binding generation, pending switch and (for pools) the quota recommendation.
   // Claude always; another engine only when its live switching is on and
   // every launch of the scope advertises a switch mode, so that with the
@@ -630,8 +633,23 @@ if (engine === ENGINE_KIMI) {
     if (!switchCommitShape(engine)) throw new ApiError('Account switching is not available for this engine', { status: 409, code: 'account_switch_unsupported_engine' });
     // The target's credentials are read before the binding moves: a commit
     // that then cannot serve them would leave the scope bound to an account
-    // it has no login for.
-    const ready = await runnerValidation.resolveCanonicalPayload(engine, await accounts.canonicalId(target, engine));
+    // it has no login for. Claude and Codex get exactly this head, so its
+    // proof is the one the commit checks.
+    const targetId = await accounts.canonicalId(target, engine);
+    const ready = await runnerValidation.resolveCanonicalPayload(engine, targetId);
+    const readyAuth = ready ? runnerValidation.canonicalAuthFromPayload(ready) : null;
+    const projection = switchCommitShape(engine) === 'projection';
+    let targetProof: { proven: boolean; gap: ReturnType<typeof accountProof>['gap'] } | undefined;
+    if (!projection && ready && readyAuth) {
+      const account = await accounts.get(targetId, engine).catch(() => null);
+      targetProof = accountProof(
+        proofInput(account?.state ?? 'removed', ready, null, inspectCredential(readyAuth, engine)?.accessExpiresAt ?? null),
+      );
+    }
+    // Grok and Kimi: the server renews the target before the binding moves.
+    // A renewal that fails withdraws the request (409, nothing moved) instead
+    // of leaving the scope bound to an account it cannot get a token for.
+    const projectionOwner = projection ? (engine === ENGINE_KIMI ? createKimiAuthOwner : createGrokAuthOwner)({ db: ctx.db, keyring: ctx.keyring, runner }) : null;
     const committed = await switches.commitSwitch({
       hostId: host.id,
       engine,
@@ -639,11 +657,16 @@ if (engine === ENGINE_KIMI) {
       scopeId,
       accountId: target,
       generation,
-      credentialsReady:
-        !!ready &&
-        !!runnerValidation.canonicalAuthFromPayload(ready) &&
-        (switchCommitShape(engine) === 'canonical' || ready.verificationState === 'verified'),
+      credentialsReady: !!ready && !!readyAuth && (!projection || ready.verificationState === 'verified'),
       pauseRound,
+      targetProof,
+      ...(projectionOwner
+        ? {
+            prepareTarget: async () => {
+              await projectionOwner.ensureFresh({ accountId: targetId, minValiditySeconds: SERVER_RENEWAL_MIN_VALIDITY_S });
+            },
+          }
+        : {}),
     });
     if (payload.credential_write === 'unfinished')
       await switches
@@ -687,11 +710,13 @@ if (engine === ENGINE_KIMI) {
       previous_account_id: committed.previous_account_id,
       replayed: committed.replayed,
     };
-    if (switchCommitShape(engine) === 'projection') {
+    if (projectionOwner) {
       // Grok and Kimi: the server is the single refresher. The switching
       // launch gets the target's access-only projection, exactly what its
-      // acquire would have served, never the refresh credential.
-      const snapshot = await (engine === ENGINE_KIMI ? createKimiAuthOwner : createGrokAuthOwner)({ db: ctx.db, keyring: ctx.keyring, runner }).ensureFresh({
+      // acquire would have served, never the refresh credential. It is read
+      // as the session now bound to the account (lease and attached stream
+      // are checked); the token was renewed before the binding moved.
+      const snapshot = await projectionOwner.ensureFresh({
         accountId: committed.account_id,
         sourceHostId: host.id,
         sessionId,
@@ -709,9 +734,10 @@ if (engine === ENGINE_KIMI) {
         ...(await readQuotaControls(ctx, host.vip === 1, engine, committed.account_id)),
       };
     }
-    // Claude and Codex: the host owns the refresh, so it gets the full head.
-    const row = await runnerValidation.resolveCanonicalPayload(engine, committed.account_id);
-    const auth = row ? runnerValidation.canonicalAuthFromPayload(row) : null;
+    // Claude and Codex: the host owns the refresh, so it gets the full head:
+    // the one whose proof the commit checked (a replay reads it again).
+    const row = !committed.replayed && ready && committed.account_id === targetId ? ready : await runnerValidation.resolveCanonicalPayload(engine, committed.account_id);
+    const auth = row === ready ? readyAuth : row ? runnerValidation.canonicalAuthFromPayload(row) : null;
     if (!row || !auth) throw new ServiceUnavailableError('Selected account is unavailable', 'account_unavailable');
     return {
       ...binding,

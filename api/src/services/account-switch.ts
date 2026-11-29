@@ -39,11 +39,18 @@ import {
   type SwitchMode,
 } from './account-policy.js';
 import { drainMaxTarget, drainViews, readStoredDrains, settleDrains, weeklyScore, type DrainView } from './account-drain.js';
+import { accountUsable, type ProofGap } from './account-proof.js';
+import type { AccountProver, LiveProofResult } from './account-live-proof.js';
 
 type Lease = typeof providerAccountSessions.$inferSelect;
-/** Who asked for a switch. `policy` and `drain` requests are re-derived on every pass; the others stand. */
-export type SwitchReason = 'policy' | 'drain' | 'admin' | 'host' | 'agent';
-const derived = (reason: string | null | undefined) => reason === 'policy' || reason === 'drain';
+/**
+ * Who asked for a switch. `policy` and `drain` requests are re-derived on
+ * every pass; the others stand. `unusable` is the policy's urgent move off a
+ * bound account that cannot carry on (any mode, no dwell, proven target only):
+ * re-derived like `policy`, but never withdrawn by the manual policy.
+ */
+export type SwitchReason = 'policy' | 'drain' | 'unusable' | 'admin' | 'host' | 'agent';
+const derived = (reason: string | null | undefined) => reason === 'policy' || reason === 'drain' || reason === 'unusable';
 
 export { liveSwitchEngines, readLiveSwitch };
 
@@ -84,7 +91,16 @@ export interface PoolAccount {
   label: string;
   email: string | null;
   state: string;
+  /**
+   * The head is verified and, for Grok/Kimi, the central refresher has not
+   * ended at `login_required`: the stored verdict that lets a BOUND account
+   * carry on. A move TARGET needs `proven` as well.
+   */
   verified: boolean;
+  /** The login is proven to work right now (services/account-proof.ts): required of every move target. */
+  proven: boolean;
+  /** Why it is not proven (null when proven). */
+  proof_gap: ProofGap | null;
   short_used_percent: number | null;
   short_resets_at: string | null;
   weekly_used_percent: number | null;
@@ -162,6 +178,8 @@ export interface PoolPositionInput {
   quota_snapshot?: { short?: Parameters<typeof emulationBlocks>[0] } | null;
   /** The account's exhaustion marker (`quota-exhaustion.ts`), when one is on record. */
   quota_exhausted?: { until: string } | null;
+  /** Grok/Kimi central refresh state; `login_required` makes the account unusable. */
+  refresh_state?: string | null;
 }
 
 /**
@@ -190,7 +208,7 @@ export function poolPosition(account: PoolPositionInput, now: number): PoolPosit
     score: unlimited ? 0 : blocked || exhausted ? 100 : scores.length ? Math.max(...scores) : null,
     short,
     weekly,
-    usable: account.state === 'enabled' && account.verification_state === 'verified',
+    usable: accountUsable({ state: account.state, verificationState: account.verification_state, refreshState: account.refresh_state ?? null }),
     emulation_blocked: blocked,
     exhausted_until: exhausted ? until : null,
   };
@@ -275,16 +293,39 @@ const unfinishedWrites = new Set<string>();
 const liveLease = (row: Lease, now: string) => row.ownershipMode === 'connection' || row.expiresAt > now;
 const generationOf = (row: Pick<Lease, 'bindingGeneration'>) => row.bindingGeneration ?? 1;
 
+/** Bound accounts without a proven target already raised (engine, host, scope, account), with when. */
+const blockedMoves = new Map<string, number>();
+const BLOCKED_MOVE_REPEAT_MS = 6 * 3_600_000;
+
+const EXPLICIT_REASONS: ReadonlySet<SwitchReason> = new Set(['admin', 'host', 'agent']);
+const unproven = (gap: ProofGap | null | 'live_check_failed', live?: LiveProofResult) =>
+  new ConflictError(
+    'The target account\'s login is not proven to work right now; nothing moved',
+    'account_switch_target_unproven',
+    { proof_gap: gap, ...(live ? { live_check: live.code, ...(live.reason ? { live_reason: live.reason } : {}) } : {}) },
+  );
+
+export interface AccountSwitchOptions {
+  /**
+   * Live proof of a target (services/account-live-proof.ts). Without it an
+   * unproven target of an explicit request is refused outright.
+   */
+  prover?: AccountProver;
+}
+
 export class AccountSwitchService {
   private readonly accounts: ProviderAccountsService;
   /** Pause rounds: the quiet moment a switch needs, made on request. */
   private readonly pauses: AccountPauseRounds;
+  private readonly prover: AccountProver | undefined;
   constructor(
     private readonly db: Database,
     keyring: Keyring,
+    options: AccountSwitchOptions = {},
   ) {
     this.accounts = new ProviderAccountsService(db, keyring);
     this.pauses = new AccountPauseRounds(db);
+    this.prover = options.prover;
   }
 
   /** A session's report in a pause round (`POST /auth/sessions/pause`). */
@@ -346,7 +387,11 @@ export class AccountSwitchService {
           label: a.label,
           email: a.label.includes('@') ? a.label : null,
           state: a.state,
-          verified: a.verification_state === 'verified',
+          // The head's verdict, whatever the account state (a paused account
+          // keeps reading verified); `state` and `proven` say the rest.
+          verified: a.verification_state === 'verified' && a.refresh_state !== 'login_required',
+          proven: position.usable && a.proven === true,
+          proof_gap: position.usable ? (a.proven === true ? null : (a.proof_gap ?? 'never_checked')) : (a.proof_gap ?? 'account_unusable'),
           short_used_percent: num(usage.short_used_percent),
           short_resets_at: str(usage.short_resets_at),
           weekly_used_percent: billing ? billing.weekly : num(usage.weekly_used_percent),
@@ -488,6 +533,26 @@ export class AccountSwitchService {
     return !!account && account.state === 'enabled' && account.verified;
   }
 
+  /** Whether `id` may be the target of a move: usable and its login proven right now. */
+  private proven(pool: PoolAccount[], id: number) {
+    const account = pool.find((a) => a.id === id);
+    return !!account && this.usable(pool, id) && account.proven;
+  }
+
+  private gapOf(pool: PoolAccount[], id: number): ProofGap | null {
+    return pool.find((a) => a.id === id)?.proof_gap ?? 'account_unusable';
+  }
+
+  /** A synchronous live proof of a move target (≤ ~8 s); without a prover nothing can be proven here. */
+  async proveTarget(engine: Engine, accountId: number, trigger: string, actor: string | null, reason = 'switch_target'): Promise<LiveProofResult> {
+    if (!this.prover) return { ok: false, code: 'unavailable', reason: 'no live check available here' };
+    try {
+      return await this.prover(engine, accountId, { reason, actor, trigger });
+    } catch (err) {
+      return { ok: false, code: 'unavailable', reason: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
   /** Writes the same scope columns on every live lease of a scope. */
   private async updateScope(
     hostId: number,
@@ -580,7 +645,7 @@ export class AccountSwitchService {
     reason: SwitchReason;
     actor?: string | null;
     /** Why a pending request is being cleared (audit only). */
-    withdrawn?: 'requested' | 'readings' | 'expired' | 'target_unavailable' | 'manual';
+    withdrawn?: 'requested' | 'readings' | 'expired' | 'target_unavailable' | 'target_unproven' | 'manual';
   }): Promise<{ bound_account_id: number; binding_generation: number; account_switch: SwitchDirective | null }> {
     const { hostId, engine, scopeId, reason } = input;
     if (!(await readLiveSwitch(this.db, engine))) throw unsupported();
@@ -593,19 +658,28 @@ export class AccountSwitchService {
     const withdrawing = input.target !== 'auto' && input.target === first.accountId;
     if (!modes.length && !withdrawing) throw unsupported();
     const pool = await this.pool(engine);
+    // Explicit requests (operator, host, agent) may prove an unproven target
+    // live, once; policy and drain requests only ever name proven targets.
+    const explicit = EXPLICIT_REASONS.has(reason);
     let target: number | null;
+    let liveProven = false;
     if (input.target === 'auto') {
       const policy = await readAccountPolicy(this.db, engine);
-      const candidates = this.allowedCandidates(engine, first.accountId, modes, pool);
-      const forced = rebalanceTarget(
-        { ...policy, mode: 'auto', min_dwell_minutes: 0 },
-        first.accountId,
-        candidates,
-        null,
-        Date.now(),
-        await this.limitPercent(),
-      );
+      const forcedPolicy = { ...policy, mode: 'auto' as const, min_dwell_minutes: 0 };
+      const limit = await this.limitPercent();
+      const forced = rebalanceTarget(forcedPolicy, first.accountId, this.allowedCandidates(engine, first.accountId, modes, pool), null, Date.now(), limit);
       target = forced?.id ?? first.accountId;
+      if (!forced && explicit) {
+        // No proven account would take it: the account the policy would pick
+        // among the stored-usable ones may still be provable now.
+        const unprovenPick = rebalanceTarget(forcedPolicy, first.accountId, this.allowedCandidates(engine, first.accountId, modes, pool, true), null, Date.now(), limit);
+        if (unprovenPick && unprovenPick.id !== first.accountId) {
+          const live = await this.proveTarget(engine, unprovenPick.id, reason, input.actor ?? null);
+          if (!live.ok) throw unproven(this.gapOf(pool, unprovenPick.id), live);
+          target = unprovenPick.id;
+          liveProven = true;
+        }
+      }
     } else {
       target = (await this.accounts.canonicalId(input.target, engine)) ?? input.target;
     }
@@ -613,6 +687,13 @@ export class AccountSwitchService {
       throw new ConflictError('The target account is not enabled and verified', 'account_switch_target_unavailable');
     if (target !== first.accountId && !this.targetAllowed(engine, first.accountId, target, modes, pool))
       throw new ConflictError('The target account cannot take over this running session', 'account_switch_target_unavailable');
+    // Moving running work is a production decision: the target's login must
+    // be proven to work now (docs/interface-api.md → Account switch safety).
+    if (target !== first.accountId && !liveProven && !this.proven(pool, target)) {
+      if (!explicit) throw unproven(this.gapOf(pool, target));
+      const live = await this.proveTarget(engine, target, reason, input.actor ?? null);
+      if (!live.ok) throw unproven(this.gapOf(pool, target), live);
+    }
     const generation = generationOf(first);
     if (target === first.accountId) {
       if (first.desiredAccountId)
@@ -691,6 +772,18 @@ export class AccountSwitchService {
     credentialsReady?: boolean;
     /** The pause round the wrapper commits in (absent: a natural gap between turns). */
     pauseRound?: string;
+    /**
+     * The proof of the exact head the route will serve (`accountProof`); absent:
+     * the pool's proof of the account. Predicate only: a commit never waits
+     * for a live probe.
+     */
+    targetProof?: { proven: boolean; gap: ProofGap | null };
+    /**
+     * Runs after every check and before the binding moves (Grok/Kimi: the
+     * central refresh of the target). A throw withdraws the request and
+     * answers 409 `account_switch_target_unavailable`; nothing moves.
+     */
+    prepareTarget?: () => Promise<void>;
   }): Promise<{ previous_account_id: number | null; account_id: number; binding_generation: number; reason: string | null; moved_addresses: string[]; replayed: boolean }> {
     const { hostId, engine, sessionId, scopeId, generation } = input;
     if (!(await readLiveSwitch(this.db, engine))) throw unsupported();
@@ -707,19 +800,47 @@ export class AccountSwitchService {
     // is over the sessions run again and this is no quiet moment any more.
     this.pauses.assertCommit(session, input.pauseRound);
     const pauseDetails = this.pauses.commitDetails(session, input.pauseRound);
-    if (!this.usable(await this.pool(engine), target)) {
-      await this.updateScope(
+    const pool = await this.pool(engine);
+    const withdraw = (why: string) =>
+      this.updateScope(
         hostId,
         engine,
         scopeId,
         { accountId: session.accountId, generation },
         { desiredAccountId: null, desiredReason: null, desiredAt: null },
-        this.withdrawal(engine, scopeId, session, 'target_unavailable', 'host', null),
+        this.withdrawal(engine, scopeId, session, why, 'host', null),
       );
+    if (!this.usable(pool, target)) {
+      await withdraw('target_unavailable');
       throw new ConflictError('The target account is not enabled and verified', 'account_switch_target_unavailable');
+    }
+    // The proof may have gone stale while the request waited for its turn
+    // boundary. The commit does not probe: it withdraws, starts a live check
+    // in the background (a policy request comes back once it is proven) and
+    // refuses. The code is one every wrapper drops (`supervisor.go`).
+    const proof = input.targetProof ?? { proven: this.proven(pool, target), gap: this.gapOf(pool, target) };
+    if (!proof.proven) {
+      await withdraw('target_unproven');
+      if (this.prover)
+        void this.prover(engine, target, { reason: 'switch_commit', actor: null, trigger: 'commit_unproven' }).catch(() => undefined);
+      throw new ConflictError("The target account's login is not proven to work right now; the switch was withdrawn", 'account_switch_target_unavailable', {
+        withdrawn: 'target_unproven',
+        proof_gap: proof.gap,
+      });
     }
     if (input.credentialsReady === false)
       throw new ServiceUnavailableError('Selected account is unavailable', 'account_unavailable');
+    if (input.prepareTarget) {
+      try {
+        await input.prepareTarget();
+      } catch (err) {
+        await withdraw('target_unavailable');
+        throw new ConflictError("The target account's login could not be renewed; the switch was withdrawn", 'account_switch_target_unavailable', {
+          withdrawn: 'target_unavailable',
+          cause: err instanceof Error && 'code' in err ? (err as { code?: unknown }).code ?? null : null,
+        });
+      }
+    }
     const boundAt = nowIso();
     await this.updateScope(
       hostId,
@@ -851,14 +972,32 @@ export class AccountSwitchService {
   }
 
   /** Accounts a running scope on `from` may move to under the engine's rule (`from` itself stays a candidate). */
-  private allowedCandidates(engine: Engine, from: number, modes: readonly SwitchMode[], pool: PoolAccount[]) {
-    return this.candidates(pool).filter((c) => c.id === from || this.targetAllowed(engine, from, c.id, modes, pool));
+  private allowedCandidates(engine: Engine, from: number, modes: readonly SwitchMode[], pool: PoolAccount[], includeUnproven = false) {
+    return this.candidates(pool, from, includeUnproven).filter((c) => c.id === from || this.targetAllowed(engine, from, c.id, modes, pool));
   }
 
-  private candidates(pool: PoolAccount[]) {
+  /**
+   * The policy's candidates for a scope bound to `bound`: every proven
+   * account as a target, plus the bound account itself while its stored
+   * verdict lets it carry on (it is no target, so it needs no proof; a stale
+   * check alone must never look like a dead account and move every scope).
+   * A bound account missing here is one that cannot carry on: the policy
+   * moves off it at once. `includeUnproven` lists every usable account.
+   */
+  private candidates(pool: PoolAccount[], bound: number | null, includeUnproven = false) {
+    return this.choices(pool.filter((a) => this.usable(pool, a.id) && (includeUnproven || a.proven || a.id === bound)));
+  }
+
+  /** Launch candidates: the proven usable accounts, or every usable one when none is proven (`acquireOwnedProvider`). */
+  private launchCandidates(pool: PoolAccount[]) {
+    const usable = pool.filter((a) => this.usable(pool, a.id));
+    const proven = usable.filter((a) => a.proven);
+    return this.choices(proven.length ? proven : usable);
+  }
+
+  private choices(accounts: PoolAccount[]) {
     const now = Date.now();
-    return pool
-      .filter((a) => a.state === 'enabled' && a.verified)
+    return accounts
       .map((a) => ({
         id: a.id,
         score: a.score,
@@ -920,16 +1059,21 @@ export class AccountSwitchService {
       this.limitPercent(),
     ]);
     const now = Date.now();
+    const bound = pool.find((a) => a.id === boundAccountId) ?? null;
+    const launchCandidates = this.launchCandidates(pool);
+    const launchable = new Set(launchCandidates.map((c) => c.id));
+    // The bound account carries on by its stored verdict; another account
+    // counts (headroom, advice) only as a target a switch may go to, so only
+    // when proven. Without a bound account the question is a new launch.
     const view = (a: PoolAccount) => ({
       id: a.id,
       label: a.label,
       score: a.score,
-      usable: a.state === 'enabled' && a.verified,
+      usable: a.id === bound?.id ? this.usable(pool, a.id) : bound ? this.proven(pool, a.id) : launchable.has(a.id),
       weeklyResetsAt: a.unlimited ? null : a.weekly_resets_at,
       weekly: a.unlimited ? null : weeklyScore(a, now),
     });
-    const bound = pool.find((a) => a.id === boundAccountId) ?? null;
-    const candidates = this.candidates(pool);
+    const candidates = this.candidates(pool, bound?.id ?? null);
     // With the scope's `boundAt` the advice respects the dwell like the policy
     // itself: it does not announce a move the evaluator will not request yet.
     const planned = bound
@@ -945,8 +1089,8 @@ export class AccountSwitchService {
       planned,
     );
     const blocked = new Set(pool.filter((a) => a.emulation_blocked).map((a) => a.id));
-    const admitted = candidates.filter((c) => !blocked.has(c.id));
-    const launch = selectForLaunch(policy, admitted.length ? admitted : candidates, limitPercent, Date.now());
+    const admitted = launchCandidates.filter((c) => !blocked.has(c.id));
+    const launch = selectForLaunch(policy, admitted.length ? admitted : launchCandidates, limitPercent, Date.now());
     const ceiling = policyCeiling(policy, limitPercent);
     const views = drainViews(await readStoredDrains(this.db, engine), (id) => pool.find((a) => a.id === id), (id) => accountCeiling(policy, id, ceiling), now);
     const withDrain = pool.map((a) => ({ ...a, drain: (views.get(a.id) as DrainView | undefined) ?? null }));
@@ -1056,29 +1200,45 @@ export class AccountSwitchService {
     );
   }
 
-  /** The automatic policy's part of `evaluate`: requests, retargets and withdrawals. */
+  /**
+   * The automatic policy's part of `evaluate`: requests, retargets and
+   * withdrawals. Every target is a proven account (`candidates`). A scope
+   * whose bound account cannot carry on (paused, failed, `login_required`)
+   * moves off it under ANY mode, at once (no dwell), onto a proven account
+   * only; with none, it stays and the operator gets one attention event.
+   */
   private async rebalance(engine: Engine, policy: AccountPolicy, pool: PoolAccount[]): Promise<number> {
-    // Under the manual policy only drains move scopes: starting one is the
-    // operator's explicit instruction.
-    if (policy.mode !== 'auto' && !policy.drains?.length && !policy.hand_backs?.length) return 0;
-    // One usable account is enough to move a scope off an account that was
-    // paused or lost its verification; `rebalanceTarget` finds no target for a
-    // scope that already runs on the only usable one.
-    if (!pool.some((a) => a.state === 'enabled' && a.verified)) return 0;
-    const candidates = this.candidates(pool);
     const limitPercent = await this.limitPercent();
+    // Under the manual policy only drains (and their hand-backs) and dead bound
+    // accounts move scopes: starting a drain is the operator's explicit
+    // instruction, and an account that cannot carry on leaves nothing to keep.
+    const automatic = policy.mode === 'auto' || !!policy.drains?.length || !!policy.hand_backs?.length;
     let requested = 0;
     for (const scope of await this.scopes(engine, pool)) {
+      const boundUsable = this.usable(pool, scope.account_id);
       const pending = scope.account_switch;
-      // Admin and agent requests stand; a policy or drain request follows the
-      // readings (a policy one only while the policy is automatic).
-      if (pending && !(pending.reason === 'drain' || (pending.reason === 'policy' && policy.mode === 'auto'))) continue;
+      // Under the manual policy a usable bound account stays; an `unusable`
+      // request left over from when it could not carry on is withdrawn below.
+      if (!automatic && boundUsable && pending?.reason !== 'unusable') continue;
+      // Admin and agent requests stand; a policy, drain or unusable request
+      // follows the readings (a policy one only while the policy is automatic).
+      if (pending && !(pending.reason === 'drain' || pending.reason === 'unusable' || (pending.reason === 'policy' && policy.mode === 'auto'))) continue;
       // A scope whose launches cannot switch keeps its account until the next launch.
       if (!scope.switch_modes.length) continue;
       // The engine's rule filters before the policy picks: a vetoed favourite
       // must not hide an allowed account behind it.
-      const allowed = SWITCH_TARGET_RULES[engine] ? this.allowedCandidates(engine, scope.account_id, scope.switch_modes, pool) : candidates;
-      const move = rebalanceMove(policy, scope.account_id, allowed, scope.bound_at, Date.now(), limitPercent, scope.bound_reason);
+      const allowed = this.allowedCandidates(engine, scope.account_id, scope.switch_modes, pool);
+      let move: { target: { id: number }; reason: 'policy' | 'drain' | 'unusable' } | null;
+      if (!boundUsable) {
+        const others = allowed.filter((c) => c.id !== scope.account_id);
+        const target = selectForLaunch({ ...policy, mode: 'auto' }, others, policy.hard_ceiling, Date.now());
+        move = target ? { target, reason: 'unusable' } : null;
+        if (!move) await this.raiseBlockedMove(engine, scope.host_id, scope.scope_id, scope.account_id, pool);
+      } else if (!automatic) {
+        move = null;
+      } else {
+        move = rebalanceMove(policy, scope.account_id, allowed, scope.bound_at, Date.now(), limitPercent, scope.bound_reason);
+      }
       let target = move?.target ?? null;
       // A scope that can only restart its backend is moved only when it
       // cannot carry on or a drain with `pull` moves it; a balancing move, or
@@ -1086,7 +1246,7 @@ export class AccountSwitchService {
       if (target && !scope.switch_modes.includes('live')) {
         const bound = pool.find((a) => a.id === scope.account_id);
         const pulls = drainPulls(policy, scope.account_id, target.id);
-        if (!switchUrgent(move!.reason, this.usable(pool, scope.account_id), bound?.score ?? null, accountCeiling(policy, scope.account_id, policyCeiling(policy, limitPercent)), pulls)) target = null;
+        if (!switchUrgent(move!.reason, boundUsable, bound?.score ?? null, accountCeiling(policy, scope.account_id, policyCeiling(policy, limitPercent)), pulls)) target = null;
       }
       if (pending && target?.id === pending.account_id) {
         // Same target, another reason (a strategy pick that became a drain's, or back): the label follows,
@@ -1097,7 +1257,8 @@ export class AccountSwitchService {
       if (!target) {
         if (!pending) continue;
         // The reading that asked for the move no longer holds (for example a
-        // stale reading right after a switch): withdraw it instead of moving.
+        // stale reading right after a switch, or a target whose proof went
+        // stale): withdraw it instead of moving.
         try {
           await this.requestSwitch({ hostId: scope.host_id, engine, scopeId: scope.scope_id, target: scope.account_id, reason: 'policy', withdrawn: 'readings' });
         } catch {
@@ -1113,6 +1274,37 @@ export class AccountSwitchService {
       }
     }
     return requested;
+  }
+
+  /**
+   * A scope's bound account cannot carry on and no proven account can take
+   * it: it stays, and the operator learns of it once per scope and account
+   * (audit `provider_account.move_blocked` and an `accounts.updated` event
+   * with `attention`), again after BLOCKED_MOVE_REPEAT_MS.
+   */
+  private async raiseBlockedMove(engine: Engine, hostId: number, scopeId: string, accountId: number, pool: PoolAccount[]): Promise<void> {
+    const key = `${engine}:${hostId}:${scopeId}:${accountId}`;
+    const now = Date.now();
+    if (now - (blockedMoves.get(key) ?? -Infinity) < BLOCKED_MOVE_REPEAT_MS) return;
+    if (blockedMoves.size > 2000) blockedMoves.clear();
+    blockedMoves.set(key, now);
+    const candidates = pool
+      .filter((a) => a.id !== accountId && a.state !== 'removed')
+      .map((a) => ({ account_id: a.id, proof_gap: a.proof_gap }));
+    await appendAuditLog(this.db, {
+      hostId,
+      action: 'provider_account.move_blocked',
+      details: JSON.stringify({
+        engine,
+        scope_id: scopeId,
+        account_id: accountId,
+        reason: 'bound_account_unusable',
+        bound_proof_gap: this.gapOf(pool, accountId),
+        candidates,
+      }),
+      createdAt: nowIso(),
+    }).catch(() => undefined);
+    wsPublisher.publish('accounts.updated', { engine, host_id: hostId, scope_id: scopeId, account_id: accountId, attention: 'no_proven_target' });
   }
 }
 

@@ -49,6 +49,8 @@ export interface DrainAccount {
   weekly_used_percent: number | null;
   weekly_resets_at: string | null;
   exhausted_until?: string | null;
+  /** The login is proven to work right now (`PoolAccount.proven`); a new drain needs it. */
+  proven?: boolean;
 }
 
 
@@ -260,6 +262,11 @@ export async function startAccountDrain(
     pull?: boolean;
     actor: string | null;
     now?: number;
+    /**
+     * A live proof of the account when its stored proof is stale (≤ ~8 s):
+     * a drain steers launches and, with `pull`, running sessions onto it.
+     */
+    prove?: () => Promise<{ ok: boolean; code: string; reason?: string | null }>;
   },
 ): Promise<{ drain: StoredDrain; superseded: StoredDrain[] }> {
   const { engine, account } = input;
@@ -288,12 +295,23 @@ export async function startAccountDrain(
   // A running drain may be lowered to or below its reading: the next pass latches `target_reached`.
   if (!editing && weekly >= target)
     throw new ConflictError(`The account is already at ${Math.round(weekly)}% weekly usage`, 'account_drain_at_target', { weekly_percent: weekly });
-  // Contract decision 2/7: a drain target must be proven. The proof gate
-  // (synchronous live proof, 409 `account_drain_target_unproven`) belongs here,
-  // before the write.
+  // Contract decision 2/7: a new drain makes the account the target of
+  // launches (and with `pull` of running sessions), so its login must be
+  // proven to work now (a live proof when the stored one is stale). Changing
+  // the target or pull of a running drain moves nothing new onto it.
+  if (!editing && account.proven !== true) {
+    const live = input.prove ? await input.prove() : null;
+    if (!live?.ok)
+      throw new ConflictError("The account's login is not proven to work right now; no drain was started", 'account_drain_target_unproven', {
+        ...(live ? { live_check: live.code, ...(live.reason ? { live_reason: live.reason } : {}) } : {}),
+      });
+  }
   const at = new Date(now).toISOString();
   const result = await mutateEngineDrains(db, engine, (drains) => {
     const own = drains.find((d) => d.account_id === input.accountId) ?? null;
+    // A change of a running drain skipped the start checks (proof, target):
+    // when that drain ended meanwhile, this would start a new one unchecked.
+    if (editing && own?.state !== 'active') throw new ConflictError('The drain changed; retry', 'account_drain_changed');
     const others = drains.filter((d) => d.account_id !== input.accountId && d.state === 'active');
     const writes: DrainWrite[] = others.map((d) => supersede(d, input.accountId, input.actor, now));
     let next: StoredDrain;

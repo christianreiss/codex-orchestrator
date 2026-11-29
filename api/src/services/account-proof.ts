@@ -55,3 +55,57 @@ export function accountProof(input: ProofInput, now = Date.now()): Proof {
 }
 
 export const accountProven = (input: ProofInput, now = Date.now()): boolean => accountProof(input, now).proven;
+
+/**
+ * Whether an account may carry on or take new work by its stored verdict: the
+ * rule for the account a scope is BOUND to and for launches without a proven
+ * account. Enabled, a verified head, and for Grok/Kimi no `login_required`
+ * from the central refresher (its refresh grant was refused: only a new login
+ * repairs it, even though the head still reads `verified`).
+ */
+export function accountUsable(input: Pick<ProofInput, 'state' | 'verificationState' | 'refreshState'>): boolean {
+  return input.state === 'enabled' && input.verificationState === 'verified' && input.refreshState !== 'login_required';
+}
+
+/** The payload columns a proof reads (`auth_payloads`; owner snapshot rows carry them too). */
+export interface ProofPayload {
+  verificationState?: string | null;
+  verificationCheckedAt?: string | null;
+  accessExpiresAt?: string | null;
+  credentialKind?: string | null;
+}
+
+/**
+ * Credential kinds whose access token the server renews itself on demand
+ * (Grok, Kimi: the server is their single refresher, and a switch renews the
+ * target before it moves, `prepareTarget`). Their short access lifetime (Kimi
+ * issues 15-minute tokens) is no evidence about the login; their refresh
+ * state is.
+ */
+const SERVER_REFRESHED_KINDS = new Set(['grok_oauth', 'kimi_oauth']);
+
+/**
+ * The proof input of an account head. An OAuth head (credential metadata says
+ * so) without a stored access expiry counts as expired: nothing shows its
+ * access token is still good. A legacy head without credential metadata has
+ * no expiry to check; its fresh runner check alone decides. A server-refreshed
+ * head (Grok, Kimi) is judged by its check and refresh state, not its expiry.
+ */
+export function proofInput(
+  state: string,
+  payload: ProofPayload | null | undefined,
+  refreshState: string | null = null,
+  /** The expiry read from the credential itself, when the column is empty (Claude list rows). */
+  fallbackAccessExpiresAt: string | null = null,
+): ProofInput {
+  const serverRefreshed = !!payload?.credentialKind && SERVER_REFRESHED_KINDS.has(payload.credentialKind);
+  const expires = serverRefreshed ? null : (payload?.accessExpiresAt ?? fallbackAccessExpiresAt ?? null);
+  const oauth = !serverRefreshed && !!payload?.credentialKind && payload.credentialKind !== 'api_key';
+  return {
+    state,
+    verificationState: payload?.verificationState ?? null,
+    verificationCheckedAt: payload?.verificationCheckedAt ?? null,
+    accessExpiresAt: expires ?? (oauth ? '' : null),
+    refreshState,
+  };
+}

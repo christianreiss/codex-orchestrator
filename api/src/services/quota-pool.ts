@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { authPayloads, providerAccounts } from '../db/schema.js';
+import { authPayloads, grokAuthRefreshState, kimiAuthRefreshState, providerAccounts } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Engine } from '../util/engine.js';
 import { accountCeiling, policyCeiling, readAccountPolicy, readLiveSwitch, type AccountPolicy } from './account-policy.js';
@@ -10,6 +10,8 @@ import { quotaAttemptGate, quotaResumeGate, quotaSnapshot, type QuotaRecovery } 
 import { readQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
 import type { QuotaPolicy } from './quota-policy.js';
 import { SettingsService } from './settings.js';
+import { accountProof, proofInput } from './account-proof.js';
+import { ownedRefreshState } from '../control-plane/streams/provider-leases.js';
 
 /**
  * How long a recovery waits for the live switch of its session before it falls
@@ -28,8 +30,10 @@ const RESET_MARGIN_MS = 60_000;
 export interface PoolQuotaAccount {
   id: number;
   label: string;
-  /** Enabled and verified: the account can take work and live switches. */
+  /** Enabled and verified (no `login_required`): the account can carry on and take launches. */
   usable: boolean;
+  /** Its login is proven to work right now: only then may a running session be moved onto it. */
+  proven: boolean;
   /** The pool score (`poolPosition`): 100 for a marked or blocked account. */
   score: number | null;
   exhausted: QuotaExhaustion | null;
@@ -67,11 +71,19 @@ export async function poolQuotaState(db: Database, engine: Engine, now = Date.no
     if (row.state === 'removed' || row.mergedIntoAccountId) continue;
     const snapshot = await quotaSnapshot(db, row.id, engine, now);
     if (!snapshot) continue;
-    const verification = !row.payloadId
+    const payload = !row.payloadId
       ? undefined
       : state
-        ? state.table('authPayloads').get(row.payloadId)?.verificationState
-        : (await db.select({ state: authPayloads.verificationState }).from(authPayloads).where(eq(authPayloads.id, row.payloadId)))[0]?.state;
+        ? state.table('authPayloads').get(row.payloadId)
+        : (await db.select().from(authPayloads).where(eq(authPayloads.id, row.payloadId)))[0];
+    const verification = payload?.verificationState;
+    const refresh = state
+      ? ownedRefreshState(state, row)
+      : engine === 'grok'
+        ? ((await db.select({ state: grokAuthRefreshState.state }).from(grokAuthRefreshState).where(eq(grokAuthRefreshState.accountId, row.id)))[0]?.state ?? null)
+        : engine === 'kimi'
+          ? ((await db.select({ state: kimiAuthRefreshState.state }).from(kimiAuthRefreshState).where(eq(kimiAuthRefreshState.accountId, row.id)))[0]?.state ?? null)
+          : null;
     const measured = snapshot.windows.filter((w) => w.source !== 'emulated');
     const window = (kind: 'short' | 'long') => measured.find((w) => w.kind === kind);
     const exhausted = snapshot.unlimited ? null : await readQuotaExhaustion(db, row.id, now);
@@ -88,6 +100,7 @@ export async function poolQuotaState(db: Database, engine: Engine, now = Date.no
         quota_policy: { unlimited: snapshot.unlimited },
         quota_snapshot: snapshot,
         quota_exhausted: exhausted,
+        refresh_state: refresh,
       },
       now,
     );
@@ -103,6 +116,7 @@ export async function poolQuotaState(db: Database, engine: Engine, now = Date.no
       id: row.id,
       label: row.label,
       usable: position.usable,
+      proven: position.usable && accountProof(proofInput(row.state, payload, refresh), now).proven,
       score: position.score,
       exhausted,
       available_at: blockers.length ? Math.max(...blockers.map((b) => b.at)) : null,
@@ -119,6 +133,16 @@ export function poolHeadroom(state: PoolQuotaState): PoolQuotaAccount[] {
 }
 
 /**
+ * Accounts other than `accountId` a running session may be MOVED to now:
+ * headroom whose login is also proven (docs/interface-api.md → Account
+ * switch safety). The account a session is already on carries on by its
+ * stored verdict (`poolHeadroom`).
+ */
+export function poolMoveTargets(state: PoolQuotaState, accountId: number): PoolQuotaAccount[] {
+  return poolHeadroom(state).filter((a) => a.proven && a.id !== accountId);
+}
+
+/**
  * Whether a turn that failed on `accountId` can go on elsewhere: the engine
  * switches accounts in a running session, the operator chose automatic
  * distribution, and another usable account has room. This is the account
@@ -128,7 +152,7 @@ export function poolHeadroom(state: PoolQuotaState): PoolQuotaAccount[] {
 export async function poolContinuePossible(db: Database, engine: Engine, accountId: number, now = Date.now()): Promise<boolean> {
   if (!(await readLiveSwitch(db, engine))) return false;
   const state = await poolQuotaState(db, engine, now);
-  return state.policy.mode === 'auto' && poolHeadroom(state).some((a) => a.id !== accountId);
+  return state.policy.mode === 'auto' && poolMoveTargets(state, accountId).length > 0;
 }
 
 /** The pool decides a recovery of `accountId` rather than that account alone. */
@@ -223,7 +247,7 @@ export async function quotaRecoveryGate(
     const account = moved ?? (live ? recovered : undefined);
     return { ready: true, account_id: account?.id ?? null, account_label: account?.label ?? null };
   }
-  if (headroom.length) {
+  if (poolMoveTargets(state, q.account_id).length) {
     // The policy moves the scope at its next turn boundary; the session is
     // still bound to the account it failed on (or to another full one).
     const since = Date.parse(input.switchSince ?? state.accounts.find((a) => a.id === q.account_id)?.exhausted?.at ?? '');
@@ -232,6 +256,14 @@ export async function quotaRecoveryGate(
     // The switch is late (a sibling's long turn, a wrapper without live
     // switching). The reset of the failed account decides from here on, but a
     // switch that still comes is not slept through until then.
+    const gate = await single();
+    if (!('wait_until' in gate) || Date.parse(gate.wait_until) <= now + QUOTA_SWITCH_LATE_POLL_MS) return gate;
+    return { wait_until: new Date(now + QUOTA_SWITCH_LATE_POLL_MS).toISOString(), reason: 'quota_wait', reset_at: gate.wait_until };
+  }
+  if (headroom.length) {
+    // Room only on accounts whose login is not proven: nothing moves onto
+    // them. The failed account's reset decides; look again soon in case a
+    // live check proves one meanwhile.
     const gate = await single();
     if (!('wait_until' in gate) || Date.parse(gate.wait_until) <= now + QUOTA_SWITCH_LATE_POLL_MS) return gate;
     return { wait_until: new Date(now + QUOTA_SWITCH_LATE_POLL_MS).toISOString(), reason: 'quota_wait', reset_at: gate.wait_until };

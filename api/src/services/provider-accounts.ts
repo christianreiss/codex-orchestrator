@@ -2,11 +2,11 @@ import { quotaSnapshot } from './quota-observation.js';
 import { emulationBlocks, emulationLimitError } from './quota-emulation.js';
 import {persistAuditLog} from './audit-log.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
-import { ownedAccount, ownedProviderSession, acquireOwnedProvider, releaseOwnedProvider, drainOwnedProviders, freshBindingGeneration, noteProviderRenewal } from '../control-plane/streams/provider-leases.js';
+import { ownedAccount, ownedAccountUsable, ownedProviderSession, acquireOwnedProvider, releaseOwnedProvider, drainOwnedProviders, freshBindingGeneration, noteProviderRenewal } from '../control-plane/streams/provider-leases.js';
 import { readQuotaPolicy } from './quota-policy.js';
 import { readQuotaExhaustion } from './quota-exhaustion.js';
 import { createHash } from 'node:crypto';
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, lte } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import {
   authCanonicalHeads,
@@ -26,10 +26,10 @@ import type { Engine } from '../util/engine.js';
 import { selectGrokCredential } from './grok-auth.js';
 import { credentialMetadata, inspectCredential } from './auth-generation.js';
 import { HOST_LOGIN_REJECTION_REASON, hostLoginRejectionHost, isHostLoginRejection } from './host-login-rejection.js';
-import { accountProof } from './account-proof.js';
-import { loginHealth, proofAccessExpiry } from './account-login-health.js';
+import { loginHealth } from './account-login-health.js';
 import { quotaWindowScore } from './account-selection.js';
 import { encodeSwitchModes, readAccountPolicy, selectForLaunch, type AcquireOptions } from './account-policy.js';
+import { accountProof, accountUsable, proofInput } from './account-proof.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { decrypt } from '../security/secret-box.js';
 import { createRunnerValidationService } from './runner-validation.js';
@@ -46,6 +46,15 @@ import { ApiError } from '../http/errors.js';
 import { appendAuditLog } from './audit-log.js';
 
 type Account = typeof providerAccounts.$inferSelect;
+/** One warning per engine and interval when launches fall back to unproven accounts. */
+const PROOF_FALLBACK_WARN_EVERY_MS = 10 * 60_000;
+const proofFallbackWarned = new Map<string, number>();
+function warnProofFallback(engine: Engine) {
+  const now = Date.now();
+  if (now - (proofFallbackWarned.get(engine) ?? 0) < PROOF_FALLBACK_WARN_EVERY_MS) return;
+  proofFallbackWarned.set(engine, now);
+  console.warn(`provider account: no ${engine} account is proven live; launch selection falls back to stored verification`);
+}
 /** One audit row per unresolved credential and outcome, not one per retry of the uploading host. */
 const UNRESOLVED_AUDIT_EVERY_MS = 10 * 60_000;
 const unresolvedAudits = new Map<string, number>();
@@ -673,8 +682,9 @@ export class ProviderAccountsService {
           const verificationState = payload?.verificationState ?? 'pending';
           const verificationCheckedAt = payload?.verificationCheckedAt ?? null;
           const refreshExpiresAt = payload?.refreshExpiresAt ?? null;
-          const proofAccess = proofAccessExpiry(accessExpiresAt, oauth);
-          const proof = accountProof({ state: a.state, verificationState, verificationCheckedAt, accessExpiresAt: proofAccess, refreshState }, nowMs);
+          // Whether this login is proven to work right now: the condition for
+          // making the account the target of a move (account-proof.ts).
+          const proof = accountProof(proofInput(a.state, payload, refreshState ?? (refresh?.state ?? null), accessExpiresAt), nowMs);
           const health = loginHealth(
             { hasHead: !!payload, verificationState, verificationCheckedAt, accessExpiresAt, refreshState, refreshExpiresAt, oauth, checkMaxAgeMs: options.loginCheckMaxAgeMs },
             nowMs,
@@ -786,9 +796,9 @@ export class ProviderAccountsService {
    */
   async countLeasable(engine: Engine): Promise<number> {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { owner.assertOwner(); const s=owner.state.snapshot(); return s.accounts.by('engine',engine).filter(a=>a.state==='enabled'&&a.payloadId&&s.table('authPayloads').get(a.payloadId)?.verificationState==='verified').length; }
-    const [row] = await this.db
-      .select({ leasable: count() })
+    if (owner) { owner.assertOwner(); const s=owner.state.snapshot(); return s.accounts.by('engine',engine).filter(a=>ownedAccountUsable(s,a)).length; }
+    const rows = await this.db
+      .select({ id: providerAccounts.id })
       .from(providerAccounts)
       .innerJoin(authPayloads, eq(authPayloads.id, providerAccounts.payloadId))
       .where(
@@ -798,7 +808,17 @@ export class ProviderAccountsService {
           eq(authPayloads.verificationState, 'verified'),
         ),
       );
-    return Number(row?.leasable ?? 0);
+    // A Grok/Kimi login whose refresh grant was refused is not leasable either.
+    let leasable = 0;
+    for (const row of rows) if ((await this.refreshState(this.db, engine, row.id)) !== 'login_required') leasable += 1;
+    return leasable;
+  }
+
+  /** The Grok/Kimi central refresh state of an account (SQL path; null for Claude and Codex). */
+  private async refreshState(reader: Pick<Database, 'select'>, engine: Engine, accountId: number): Promise<string | null> {
+    if (engine === 'grok') return (await reader.select().from(grokAuthRefreshState).where(eq(grokAuthRefreshState.accountId, accountId)))[0]?.state ?? null;
+    if (engine === 'kimi') return (await reader.select().from(kimiAuthRefreshState).where(eq(kimiAuthRefreshState.accountId, accountId)))[0]?.state ?? null;
+    return null;
   }
 
   async acquire(
@@ -812,7 +832,12 @@ export class ProviderAccountsService {
     options: AcquireOptions = {},
   ) {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { await drainOwnedProviders(owner); return acquireOwnedProvider(owner,hostId,engine,scopeId,sessionId,threshold,preferred,ownershipMode,options); }
+    if (owner) {
+      await drainOwnedProviders(owner);
+      const lease = await acquireOwnedProvider(owner,hostId,engine,scopeId,sessionId,threshold,preferred,ownershipMode,options);
+      if (lease.proof_fallback) warnProofFallback(engine);
+      return lease;
+    }
     if (preferred !== undefined) preferred = await this.canonicalId(preferred, engine);
     const soft = options.prefer === undefined ? undefined : await this.canonicalId(options.prefer, engine);
     const switchModes = encodeSwitchModes(options.switchModes);
@@ -844,10 +869,13 @@ export class ProviderAccountsService {
       if (account?.state === 'removed') throw new ConflictError('Account has been removed');
       if (!account) {
         const candidates = [];
+        const proven = new Set<number>();
         for (const a of accounts.filter((r) => r.state === 'enabled')) {
           if (!a.payloadId) continue;
           const row = (await tx.select().from(authPayloads).where(eq(authPayloads.id, a.payloadId)))[0];
-          if (row?.verificationState !== 'verified') continue;
+          const refresh = await this.refreshState(tx, engine, a.id);
+          if (!accountUsable({ state: a.state, verificationState: row?.verificationState ?? null, refreshState: refresh })) continue;
+          if (accountProof(proofInput(a.state, row, refresh)).proven) proven.add(a.id);
           const usage = await this.usage(a.id, engine, tx);
           const unlimited = (await readQuotaPolicy(tx, engine, a.id)).effective.unlimited;
           // The provider's own refusal outranks the readings: nothing new lands there.
@@ -876,7 +904,11 @@ export class ProviderAccountsService {
         // A soft preference (`prefer_account_id`, an account chosen for the
         // next launch) wins when that account can take the launch at all;
         // otherwise the policy chooses as if nothing had been asked.
-        const pool = admitted.length ? admitted : candidates;
+        const admissible = admitted.length ? admitted : candidates;
+        // Prefer proven accounts; with none proven keep the stored rule (logged).
+        const provenPool = admissible.filter((a) => proven.has(a.id));
+        const pool = provenPool.length ? provenPool : admissible;
+        if (preferred === undefined && !provenPool.length && admissible.length) warnProofFallback(engine);
         const chosen =
           preferred !== undefined
             ? candidates.find((a) => a.id === preferred)

@@ -371,7 +371,7 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
       // One usable account is left; before, the policy stopped below two.
       expect(await switches.evaluate('claude')).toBe(1);
       const binding = await switches.sessionBinding(1, 'claude', session);
-      expect(binding.account_switch).toMatchObject({ account_id: b, reason: 'policy', bound_account_usable: false });
+      expect(binding.account_switch).toMatchObject({ account_id: b, reason: 'unusable', bound_account_usable: false });
       // The commit never depended on the old account; the wrapper no longer waits for its confirmation.
       const committed = await switches.commitSwitch({ hostId: 1, engine: 'claude', sessionId: session, scopeId: scope, accountId: b, generation: binding.binding_generation! });
       expect(committed).toMatchObject({ previous_account_id: a, account_id: b });

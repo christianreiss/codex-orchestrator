@@ -21,6 +21,7 @@ import { ownedQuotaExhaustion } from '../../services/quota-exhaustion.js';
 import { grokPoolWindow } from '../../services/grok-usage.js';
 import type { Engine } from '../../util/engine.js';
 import type { Json } from '../commands.js';
+import { accountProof, accountUsable, proofInput, type Proof } from '../../services/account-proof.js';
 
 /**
  * The binding generation of a scope without a live lease. A scope's rows are
@@ -169,6 +170,31 @@ export function ownedAccount(s: OwnerStateSnapshot, id: number, engine?: Engine)
   }
   throw new ConflictError('Invalid account merge reference', 'account_merge_cycle');
 }
+type OwnedAccountRow = NonNullable<ReturnType<typeof ownedAccount>>;
+
+/** The Grok/Kimi central refresh state of an account (null for Claude and Codex, or none recorded). */
+export function ownedRefreshState(s: OwnerStateSnapshot, account: Pick<OwnedAccountRow, 'id' | 'engine'>): string | null {
+  if (account.engine === 'grok') return s.table('grokAuthRefreshState').get(account.id)?.state ?? null;
+  if (account.engine === 'kimi') return s.table('kimiAuthRefreshState').get(account.id)?.state ?? null;
+  return null;
+}
+
+/** Whether an account's login is proven right now (services/account-proof.ts), from the owner snapshot. */
+export function ownedAccountProof(s: OwnerStateSnapshot, account: OwnedAccountRow, now: number = Date.now()): Proof {
+  const payload = account.payloadId ? s.table('authPayloads').get(account.payloadId) : undefined;
+  return accountProof(proofInput(account.state, payload, ownedRefreshState(s, account)), now);
+}
+
+/** Enabled, verified head, no `login_required`: may carry on and take launches (`accountUsable`). */
+export function ownedAccountUsable(s: OwnerStateSnapshot, account: OwnedAccountRow): boolean {
+  if (!account.payloadId) return false;
+  return accountUsable({
+    state: account.state,
+    verificationState: s.table('authPayloads').get(account.payloadId)?.verificationState ?? null,
+    refreshState: ownedRefreshState(s, account),
+  });
+}
+
 export function ownedProviderSession(owner: OwnerRuntime, hostId: number, engine: Engine, id: string) {
   owner.assertOwner();
   const row = owner.state.snapshot().table('providerAccountSessions').get(id);
@@ -271,20 +297,20 @@ export async function acquireOwnedProvider(
       const accounts = s.accounts.by('engine', engine);
       let account = pinned ? ownedAccount(s, pinned.accountId, engine) : undefined;
       if (account?.state === 'removed') throw new ConflictError('Account has been removed');
+      // Set when no usable account of the pool is proven (runner down, idle
+      // pool): the launch then falls back to the stored verdict, logged by
+      // the caller outside this re-runnable prepare.
+      let proofFallback = false;
       if (!account) {
-        const candidates = accounts
-          .filter(
-            (a) =>
-              a.state === 'enabled' &&
-              a.payloadId &&
-              s.table('authPayloads').get(a.payloadId)?.verificationState === 'verified',
-          )
-          .map((a) => ({
-            id: a.id,
-            ...position(s, engine, a.id),
-            active: sessions.filter((r) => r.accountId === a.id).length,
-            lastSelectedAt: a.lastSelectedAt,
-          }));
+        const nowMs = Date.now();
+        const usable = accounts.filter((a) => ownedAccountUsable(s, a));
+        const proven = new Set(usable.filter((a) => ownedAccountProof(s, a, nowMs).proven).map((a) => a.id));
+        const candidates = usable.map((a) => ({
+          id: a.id,
+          ...position(s, engine, a.id),
+          active: sessions.filter((r) => r.accountId === a.id).length,
+          lastSelectedAt: a.lastSelectedAt,
+        }));
         // A pool only refuses a launch when every account is blocked by its
         // emulated budget; blocked accounts are skipped while others remain.
         const admitted = candidates.filter((a) => {
@@ -299,7 +325,12 @@ export async function acquireOwnedProvider(
         // A soft preference (`prefer_account_id`, an account chosen for the
         // next launch) wins when that account can take the launch at all;
         // otherwise the policy chooses as if nothing had been asked.
-        const pool = admitted.length ? admitted : candidates;
+        const admissible = admitted.length ? admitted : candidates;
+        // Launch selection prefers proven accounts (docs/interface-api.md →
+        // Account switch safety); with none proven it keeps the stored rule.
+        const provenPool = admissible.filter((a) => proven.has(a.id));
+        const pool = provenPool.length ? provenPool : admissible;
+        proofFallback = preferred === undefined && !provenPool.length && admissible.length > 0;
         const soft = options.prefer === undefined ? undefined : (ownedAccount(s, options.prefer, engine)?.id ?? options.prefer);
         const selected =
           preferred === undefined
@@ -359,6 +390,7 @@ export async function acquireOwnedProvider(
         session_id: sessionId,
         expires_at: expiresAt,
         ownership_mode: mode,
+        ...(proofFallback ? { proof_fallback: true } : {}),
       } as unknown as Json;
     },
   })) as unknown as {
@@ -366,6 +398,8 @@ export async function acquireOwnedProvider(
     session_id: string;
     expires_at: string;
     ownership_mode: string;
+    /** No usable account of the pool was proven; selection used the stored verdict. */
+    proof_fallback?: boolean;
   };
 }
 export async function releaseOwnedProvider(owner: OwnerRuntime, hostId: number, engine: Engine, id: string) {

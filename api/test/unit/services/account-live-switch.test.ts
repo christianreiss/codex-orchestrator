@@ -60,7 +60,7 @@ function harness(
   const seed = {
     hosts: [{ id: 1, fqdn: 'one.test' }],
     providerAccounts: ids.map(account),
-    authPayloads: ids.map((id) => ({ id, engine, accountId: id, verificationState: 'verified' })),
+    authPayloads: ids.map((id) => ({ id, engine, accountId: id, verificationState: 'verified', verificationCheckedAt: now })),
     versions: Object.entries(settings).map(([name, version]) => ({ name, version, updatedAt: now })),
     ...extra.seed,
   };

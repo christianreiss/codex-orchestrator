@@ -123,6 +123,7 @@ export function registerAdminAccountDrainRoutes(app: FastifyInstance, ctx: Route
       target_percent: parsed.data.target_percent,
       pull: parsed.data.pull,
       actor: req.admin?.user.email ?? null,
+      prove: () => switches.proveTarget(engine, id, 'admin', req.admin?.user.email ?? null, 'drain_target'),
     });
     // Launch steering holds at once; running scopes move on this pass.
     void switches.evaluate(engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));

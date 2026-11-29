@@ -410,7 +410,11 @@ Turn it on only after the two-account live check below passed.
   positional prompt words, plus `-S <session_UUID>`. When the switch does not
   finish within two minutes kimi-code is started again on the credentials in
   place, and a later write stops it again first. The restart refuses to
-  run while the native session id is unknown. A failed write starts kimi-code
+  run while the native session id is unknown. The server renews the target
+  before it moves the binding (2026-11-29); a renewal that fails, or a target
+  whose login is not proven, answers 409 `account_switch_target_unavailable`
+  with the request withdrawn, which the supervisor drops before it stops
+  kimi-code (interface-api.md → *Account switch safety*). A failed write starts kimi-code
   again at once on the old credentials. A resume that cannot start ends the
   launch; it never starts a fresh session.
 - **Notice.** Kimi cannot inject a prompt while idle. The wrapper prints

@@ -3,11 +3,12 @@ import { z } from 'zod';
 import type { RouteContext } from '../index.js';
 import type { WatchdogsService } from '../../services/watchdogs.js';
 import { AccountSwitchService } from '../../services/account-switch.js';
+import { accountProverFor } from '../../services/account-live-proof.js';
 import { dismissQuotaStop, listQuotaStops, resumeQuotaStop } from '../../services/quota-stops.js';
 
 /** Sessions stopped at a provider usage limit (services/quota-stops.ts). */
 export async function registerAdminQuotaStopRoutes(app: FastifyInstance, ctx: RouteContext, watchdogs: WatchdogsService) {
-  const switches = new AccountSwitchService(ctx.db, ctx.keyring);
+  const switches = new AccountSwitchService(ctx.db, ctx.keyring, { prover: accountProverFor(ctx) });
   app.get('/admin/quota-stops', { preHandler: app.requireAdmin }, (req) =>
     listQuotaStops(ctx.db, { all: z.object({ all: z.enum(['0', '1']).optional() }).parse(req.query).all === '1' }),
   );

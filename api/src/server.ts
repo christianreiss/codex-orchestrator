@@ -153,7 +153,7 @@ export async function buildServer() {
   startAgentPortalWorker(app, db, env, keyring);
   startSchedulesWorker(app, db, keyring);
   startQuotaWorker(app, db, env, keyring);
-  startAccountPolicyWorker(app, db, keyring);
+  startAccountPolicyWorker(app, env, db, keyring);
   startQuotaPaceWorker(app, db, keyring);
   startAgentMessagingWorker(app, db, env, keyring);
   startInsecureFleetWindowWorker(app, db, env);

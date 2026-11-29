@@ -1,18 +1,126 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Database } from '../db/client.js';
+import type { Env } from '../env.js';
 import type { Keyring } from '../security/keyring.js';
 import { startOwnerWorker } from './owner-worker.js';
 import { dependencyRevision } from './schedule-obligations.js';
 import { AccountSwitchService } from '../services/account-switch.js';
 import { liveSwitchEnginesFrom } from '../services/account-policy.js';
 import { requireOwnerRuntime } from '../control-plane/state/runtime.js';
-import { reapAbandonedProviders } from '../control-plane/streams/provider-leases.js';
+import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
+import { ownedAccountProof, ownedAccountUsable, ownedRefreshState, reapAbandonedProviders } from '../control-plane/streams/provider-leases.js';
 import { anyOwnedDrain } from '../services/account-drain/store.js';
-import { ENGINES } from '../util/engine.js';
+import { accountProverFor, type AccountProver } from '../services/account-live-proof.js';
+import { ACCESS_PROOF_MARGIN_MS, PROOF_MAX_AGE_MS } from '../services/account-proof.js';
+import { ENGINES, type Engine } from '../util/engine.js';
 
 const EVALUATE_EVERY_MS = 60_000;
 /** Never sooner than this, however close a pause deadline is. */
 const PAUSE_LOOK_AGAIN_MIN_MS = 1_000;
+
+/** Pre-verification: a proof is renewed once it is this old, well before it lapses at PROOF_MAX_AGE_MS. */
+export const PREVERIFY_AFTER_MS = PROOF_MAX_AGE_MS - 10 * 60_000;
+/** At most one live check per account in this interval, whatever its outcome. */
+export const PREVERIFY_GAP_MS = 10 * 60_000;
+/** At most this many live checks per pass. */
+export const PREVERIFY_PER_PASS = 3;
+
+/** The tables whose changes the policy reacts to (owner-worker rescan triggers). */
+const TABLES = [
+  'versions',
+  'providerAccounts',
+  'providerAccountSessions',
+  'claudeUsageSnapshots',
+  'chatgptUsageSnapshots',
+  'kimiUsageSnapshots',
+  'authPayloads',
+  'grokAuthRefreshState',
+  'kimiAuthRefreshState',
+] as const;
+/** Tables whose every change re-runs the policy; credential tables count only through `proofRevision`. */
+const REVISION_TABLES = TABLES.filter((t) => t !== 'authPayloads' && t !== 'grokAuthRefreshState' && t !== 'kimiAuthRefreshState');
+
+const engineDisabled = (snapshot: OwnerStateSnapshot, engine: Engine) =>
+  ['1', 'true', 'yes', 'on'].includes(snapshot.setting(`${engine}_engine_disabled`)?.toLowerCase() ?? '');
+
+/**
+ * What of the credential heads decides the policy: per account its head,
+ * verdict, access expiry, Grok/Kimi refresh state and whether it is proven.
+ * A verdict that turns `failed`, a `login_required` and a proof that appears
+ * or lapses re-run the policy at once; a gateway request that only moves the
+ * check time of an already proven head does not.
+ */
+export function proofRevision(snapshot: OwnerStateSnapshot, now: number): string {
+  const rows = snapshot.accounts
+    .all()
+    .filter((a) => a.state !== 'removed' && !a.mergedIntoAccountId)
+    .sort((a, b) => a.id - b.id)
+    .map((a) => {
+      const payload = a.payloadId ? snapshot.table('authPayloads').get(a.payloadId) : undefined;
+      return [a.id, a.state, a.payloadId, payload?.verificationState ?? null, payload?.accessExpiresAt ?? null, ownedRefreshState(snapshot, a), ownedAccountProof(snapshot, a, now).proven];
+    });
+  return createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+}
+
+/** Engines with a pool (two or more usable accounts), where moves and launch choices depend on proofs. */
+function poolEngines(snapshot: OwnerStateSnapshot): Engine[] {
+  return ENGINES.filter(
+    (engine) => !engineDisabled(snapshot, engine) && snapshot.accounts.by('engine', engine).filter((a) => !a.mergedIntoAccountId && ownedAccountUsable(snapshot, a)).length >= 2,
+  );
+}
+
+/** The policy worker's obligation (exported for tests). */
+export function accountPolicyObligations(snapshot: OwnerStateSnapshot, now: number) {
+  // Claude always; another engine once its live switching is on.
+  const engines = liveSwitchEnginesFrom((key) => snapshot.setting(key));
+  const live = snapshot
+    .table('providerAccountSessions')
+    .all()
+    .some((r) => engines.has(r.engine as never) && r.hostId > 0 && (r.ownershipMode === 'connection' || Date.parse(r.expiresAt) > now));
+  // A pool keeps the worker running for pre-verification: launches and moves
+  // then find a fresh proof even while nothing runs.
+  if (!live && !anyOwnedDrain(snapshot.settings) && !poolEngines(snapshot).length) return [];
+  return [{ key: 'account-policy', revision: `${dependencyRevision(snapshot, REVISION_TABLES)}:${proofRevision(snapshot, now)}`, dueAt: 0 }];
+}
+
+/**
+ * Pre-verification (decision 4): live-proves usable accounts of every pool
+ * whose proof is about to lapse or has lapsed, so a move or launch finds a
+ * fresh one. Rate-limited per account (`PREVERIFY_GAP_MS`, failures and
+ * inconclusive checks included), at most `PREVERIFY_PER_PASS` per pass, oldest
+ * check first. An expired Claude/Codex access token goes through the
+ * refresh-spend path (`allowSpend`), which may be absent: then it stays
+ * unverifiable, and unproven.
+ */
+export async function preverifyAccounts(
+  snapshot: OwnerStateSnapshot,
+  prover: AccountProver,
+  attempts: Map<number, number>,
+  now: number = Date.now(),
+): Promise<number[]> {
+  const due: { engine: Engine; id: number; checked: number }[] = [];
+  for (const engine of poolEngines(snapshot)) {
+    for (const account of snapshot.accounts.by('engine', engine)) {
+      if (account.mergedIntoAccountId || !ownedAccountUsable(snapshot, account)) continue;
+      if (now - (attempts.get(account.id) ?? -Infinity) < PREVERIFY_GAP_MS) continue;
+      const payload = account.payloadId ? snapshot.table('authPayloads').get(account.payloadId) : undefined;
+      const checked = payload?.verificationCheckedAt ? Date.parse(payload.verificationCheckedAt) : NaN;
+      const expires = payload?.accessExpiresAt ? Date.parse(payload.accessExpiresAt) : NaN;
+      const stale = !Number.isFinite(checked) || now - checked >= PREVERIFY_AFTER_MS;
+      // Grok/Kimi tokens are renewed by the server on demand; only their check ages.
+      const serverRefreshed = engine === 'grok' || engine === 'kimi';
+      const expiring = !serverRefreshed && Number.isFinite(expires) && expires <= now + ACCESS_PROOF_MARGIN_MS + PROOF_MAX_AGE_MS - PREVERIFY_AFTER_MS;
+      if (!stale && !expiring) continue;
+      due.push({ engine, id: account.id, checked: Number.isFinite(checked) ? checked : -Infinity });
+    }
+  }
+  const picked = due.sort((a, b) => a.checked - b.checked || a.id - b.id).slice(0, PREVERIFY_PER_PASS);
+  for (const pick of picked) attempts.set(pick.id, now);
+  if (attempts.size > 5000) for (const [id, at] of attempts) if (now - at >= PREVERIFY_GAP_MS) attempts.delete(id);
+  await Promise.allSettled(picked.map((pick) => prover(pick.engine, pick.id, { reason: 'preverify', trigger: 'policy_worker', allowSpend: true, actor: null })));
+  return picked.map((pick) => pick.id);
+}
 
 /**
  * Applies the automatic account distribution policy to running scopes. Usage
@@ -20,23 +128,18 @@ const PAUSE_LOOK_AGAIN_MIN_MS = 1_000;
  * changes and accounts that stop being usable. Every pass first removes the
  * leases of wrappers that are gone, so the policy only moves scopes that live.
  * An account drain (any engine) keeps it running too: its end is latched from
- * the readings even when no session runs.
+ * the readings even when no session runs. A credential verdict that changes
+ * (a head failed, a Grok/Kimi `login_required`, a proof that appears or
+ * lapses) runs a pass at once; after it the worker pre-verifies pool accounts.
  */
-export function startAccountPolicyWorker(app: FastifyInstance, db: Database, keyring: Keyring): void {
-  const switches = new AccountSwitchService(db, keyring);
-  const tables = ['versions', 'providerAccounts', 'providerAccountSessions', 'claudeUsageSnapshots', 'chatgptUsageSnapshots', 'kimiUsageSnapshots'] as const;
+export function startAccountPolicyWorker(app: FastifyInstance, env: Env, db: Database, keyring: Keyring): void {
+  const prover = accountProverFor({ db, keyring, env });
+  const switches = new AccountSwitchService(db, keyring, { prover });
+  const attempts = new Map<number, number>();
   startOwnerWorker(app, db, {
     name: 'account-policy',
-    tables,
-    select(snapshot, now) {
-      // Claude always; another engine once its live switching is on.
-      const engines = liveSwitchEnginesFrom((key) => snapshot.setting(key));
-      const live = snapshot
-        .table('providerAccountSessions')
-        .all()
-        .some((r) => engines.has(r.engine as never) && r.hostId > 0 && (r.ownershipMode === 'connection' || Date.parse(r.expiresAt) > now));
-      return live || anyOwnedDrain(snapshot.settings) ? [{ key: 'account-policy', revision: dependencyRevision(snapshot, tables), dueAt: 0 }] : [];
-    },
+    tables: TABLES,
+    select: accountPolicyObligations,
     async run() {
       const owner = requireOwnerRuntime(db);
       const engines = liveSwitchEnginesFrom((key) => owner.state.snapshot().setting(key));
@@ -50,6 +153,13 @@ export function startAccountPolicyWorker(app: FastifyInstance, db: Database, key
       }
       // Engines without live switching return after latching their drains.
       for (const engine of ENGINES) await switches.evaluate(engine);
+      // Evaluate first, then prove: a probe's own write wakes the next pass.
+      try {
+        const proved = await preverifyAccounts(owner.state.snapshot(), prover, attempts);
+        if (proved.length) app.log.debug({ accounts: proved }, 'provider accounts pre-verified');
+      } catch (err) {
+        app.log.warn({ err }, 'provider account pre-verification failed');
+      }
       // A pause round ends at its deadline and a waiting switch becomes due
       // for one at a known time: look again then, not a minute later.
       let retryAt = Date.now() + EVALUATE_EVERY_MS;
