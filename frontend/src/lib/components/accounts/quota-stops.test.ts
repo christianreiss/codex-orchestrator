@@ -16,6 +16,7 @@ describe("quota stops in words", () => {
   it("names every state, and a failed resume's reason", () => {
     assert.equal(quotaStopStateText(stop()), "Stopped");
     assert.match(quotaStopStateText(stop({ last_error: "quota_policy_disabled" })), /quota policy disabled/);
+    assert.match(quotaStopStateText(stop({ last_error: "quota_continue_superseded" })), /a new turn started first/);
     assert.match(quotaStopStateText(stop({ state: "recovering", resume_mode: "resume" })), /Resuming/);
     assert.equal(quotaStopStateText(stop({ state: "dismissed" })), "Marked handled");
     assert.equal(quotaStopStateText(stop({ state: "superseded" })), "Went on without a resume");

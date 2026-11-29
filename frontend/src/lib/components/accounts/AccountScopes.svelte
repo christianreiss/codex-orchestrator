@@ -40,7 +40,7 @@
   const change = createMutation({
     mutationFn: (input: { scope: AccountScope; account_id: number }) => accountsApi.switchScope({ engine, host_id: input.scope.host_id, scope_id: input.scope.scope_id, account_id: input.account_id }),
     onMutate: () => { switchError = null; },
-    onSuccess: () => { target = null; toast.success("Switch requested. It applies at the next gap between turns, or when the sessions are paused for it."); },
+    onSuccess: () => { target = null; toast.success("Switch requested. Sessions take the new login with their next model request, also mid-turn; older wrappers wait for a gap between turns or a pause."); },
     // Beside the form (INT-5); a target whose login could not be proven gets its own message.
     onError: (error, input) => { switchError = unprovenMoveMessage(error, nameOf(input.account_id)) ?? error.message; toast.error(switchError); },
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.scopes(engine) }); void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
@@ -93,7 +93,7 @@
           {#if scope.account_switch}
             <Badge variant="warning">To {scope.account_switch.account_label}</Badge>{#if scope.account_switch.account_email && scope.account_switch.account_email !== scope.account_switch.account_label}<span class="text-caption text-muted-foreground">{" "}{scope.account_switch.account_email}</span>{/if}
             <div class="text-caption text-muted-foreground">
-              Requested by {switchReasonText(scope.account_switch.reason)}{#if scope.account_switch.requested_at}{" "}<Timestamp value={scope.account_switch.requested_at} />{/if}{#if !scope.pause?.round}, waiting for a gap between turns{/if}
+              Requested by {switchReasonText(scope.account_switch.reason)}{#if scope.account_switch.requested_at}{" "}<Timestamp value={scope.account_switch.requested_at} />{/if}{#if !scope.pause?.round}, not applied yet{/if}
             </div>
           {:else if withdrawal}
             <div class={withdrawal.notable ? "text-caption text-foreground" : "text-caption text-muted-foreground"} data-testid="scope-withdrawal">
@@ -123,7 +123,7 @@
       <Dialog.Header>
         <Dialog.Title>Switch {target?.host_fqdn ?? "scope"} to another account</Dialog.Title>
         <Dialog.Description>
-          Now on {target?.account_label}. The switch applies when no session is talking to the model: at the next gap between turns, or while the sessions are paused for it. It moves all {target?.sessions ?? 0} {target?.sessions === 1 ? "session" : "sessions"} of this user on this host. Each session rebuilds its prompt cache once.
+          Now on {target?.account_label}. With cxx 0.9.222 the switch applies at once, also in the middle of a turn: each session's next model request uses the new login, and a request already in flight finishes on the old one. Older wrappers wait for a gap between turns, or for a pause. It moves all {target?.sessions ?? 0} {target?.sessions === 1 ? "session" : "sessions"} of this user on this host. Each session rebuilds its prompt cache once.
         </Dialog.Description>
       </Dialog.Header>
       <div class="my-4 grid gap-1.5">

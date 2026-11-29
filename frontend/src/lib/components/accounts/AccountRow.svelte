@@ -1,9 +1,11 @@
 <script lang="ts">
   /**
-   * One glanceable account row: Account | Status | 5-hour | Weekly | Sessions | Actions, plus an
-   * optional detail row (plan, login times, hosts, drain, pace). The status is one badge whose
-   * explanation sits in its tooltip and, in full, in the detail row. Below 640 px the row is a block:
-   * name, badge and actions on one line, the two windows side by side, then the sessions.
+   * One glanceable account row: Account | Status | 5-hour | Weekly | Actions, plus an optional
+   * detail row (plan, login times, hosts, drain, pace). The status has two parts: the login badge
+   * ("OK", or the problem in words) and what the account is doing ("Active", "Cooldown",
+   * "Draining"; nothing when idle). Each part's explanation sits in its tooltip and, in full, in the
+   * detail row; session count and hosts are in the usage tooltip and the detail row. Below 640 px the
+   * row is a block: name and actions on one line, the status, then the two windows side by side.
    */
   import { base } from "$app/paths";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
@@ -20,7 +22,7 @@
   import { cn } from "$lib/utils/cn";
   import UsageCell from "./UsageCell.svelte";
   import {
-    accountStatus, displayName, drainBadge, proofLine, drainEndedNote, drainUnavailable, isDraining, liveDrain, sessionSummary, signInName, usageCells, type StatusTime,
+    displayName, proofLine, drainEndedNote, drainUnavailable, isDraining, liveDrain, rowStatus, sessionsText, usageCells, type StatusTime,
   } from "./account-state";
   import { accountMark } from "./pace";
   import type { LoginAttemptSummary } from "$lib/api/logins";
@@ -67,11 +69,12 @@
   const meta = $derived(ENGINE_META[account.engine]);
   const name = $derived(displayName(account));
   const email = $derived(account.provider_email ?? account.email ?? null);
-  const status = $derived(accountStatus(account, engineOn, poolCovered));
-  const drain = $derived(drainBadge(account));
+  const row = $derived(rowStatus(account, engineOn, hostNames, poolCovered));
+  const status = $derived(row.login);
+  const usageNow = $derived(row.usage);
   const ended = $derived(drainEndedNote(account));
   const cells = $derived(usageCells(account));
-  const sessions = $derived(sessionSummary(account, hostNames));
+  const where = $derived(sessionsText(account, hostNames));
   const mark = $derived(accountMark($pace.data, account.engine, account.id));
   const stale = $derived(account.usage.stale && account.engine !== "grok");
   const emulatedNote = $derived(
@@ -106,14 +109,16 @@
   ]);
   const detailId = $derived(`account-detail-${account.id}`);
   // Live sessions (a runner task counts as one) hold this account right now.
-  const inUse = $derived(sessions.count > 0);
+  const inUse = $derived(row.sessions > 0);
+  const hostIds = $derived([...new Set(account.sessions.map((s) => s.host_id))].filter((id) => id !== 0));
+  const usageTone = { active: "text-foreground", cooldown: "text-warning", draining: "text-info" } as const;
 </script>
 
 {#snippet times(list: StatusTime[])}
   {#each list as time (time.label)}<p class="text-muted-foreground">{time.label} <Timestamp value={time.at} /></p>{/each}
 {/snippet}
 
-<!-- In use: a faint primary tint plus the words "In use" in the Sessions cell (VIS-4: never colour alone). -->
+<!-- In use: a faint primary tint plus the word "Active" in the status (VIS-4: never colour alone). -->
 <Table.Row
   class={cn("max-sm:relative max-sm:!flex max-sm:flex-wrap max-sm:items-start max-sm:gap-x-3", inUse && "bg-primary/[0.05] hover:bg-primary/[0.09] dark:bg-primary/[0.09] dark:hover:bg-primary/[0.13]")}
   data-testid="account-row"
@@ -153,18 +158,19 @@
     </div>
   </Table.Cell>
   <Table.Cell class="whitespace-nowrap max-sm:order-2 max-sm:basis-full max-sm:!pt-0 max-sm:pl-9">
-    <div class="flex flex-wrap items-center gap-1.5" data-testid="account-status">
-      <InfoTip label={`${status.label}: ${name}`}>
+    <div class="flex flex-wrap items-center gap-1" data-testid="account-status">
+      <InfoTip label={`${status.label === "OK" ? "Login OK" : status.label}: ${name}`}>
         <Badge variant={badgeVariant[status.tone]}>{status.label}</Badge>
         {#snippet content()}
           <div class="grid gap-1 whitespace-normal"><p>{status.detail}</p>{@render times(status.times)}</div>
         {/snippet}
       </InfoTip>
-      {#if drain}
-        <InfoTip label={`${drain.label}: ${name}`}>
-          <Badge variant="info">{drain.label}</Badge>
+      {#if usageNow}
+        <span class="text-body-sm text-muted-foreground" aria-hidden="true">·</span>
+        <InfoTip label={`${usageNow.label}: ${name}`}>
+          <span class={cn("text-body-sm font-medium", usageTone[usageNow.kind])} data-testid="account-usage-state">{usageNow.label}</span>
           {#snippet content()}
-            <div class="grid gap-1 whitespace-normal"><p>{drain.detail}</p>{@render times(drain.times)}</div>
+            <div class="grid gap-1 whitespace-normal"><p>{usageNow.detail}</p>{@render times(usageNow.times)}{#if usageNow.kind !== "active" && where}<p class="text-muted-foreground">In use: {where}.</p>{/if}</div>
           {/snippet}
         </InfoTip>
       {/if}
@@ -184,20 +190,6 @@
       <span class="text-caption text-muted-foreground">{cells.note}</span>
     {/if}
   </Table.Cell>
-  <Table.Cell class="whitespace-nowrap text-body-sm max-sm:order-6 max-sm:basis-full">
-    {#if inUse}
-      <span class="font-medium text-foreground">In use</span><span class="text-muted-foreground">{" · "}<span class="tabular-nums">{sessions.count}</span>{sessions.count === 1 ? " session" : " sessions"}</span>
-    {:else}
-      <span class="text-muted-foreground"><span class="sm:hidden">Sessions:{" "}</span><span class="tabular-nums">0</span></span>
-    {/if}
-    {#if sessions.runner || sessions.hosts.length || sessions.more}
-      <span class="flex flex-wrap gap-x-2 text-caption max-sm:inline-flex max-sm:pl-2">
-        {#if sessions.runner}<span class="text-muted-foreground">Runner task</span>{/if}
-        {#each sessions.hosts as host (host.id)}<a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${host.id}`}>{host.name}</a>{/each}
-        {#if sessions.more}<span class="text-muted-foreground">{sessions.more} hosts</span>{/if}
-      </span>
-    {/if}
-  </Table.Cell>
   <Table.Cell class="w-px whitespace-nowrap text-right max-sm:absolute max-sm:right-1 max-sm:top-1 max-sm:w-auto">
     <div class="flex items-center justify-end gap-1">
       {#if showSignIn}
@@ -209,10 +201,14 @@
 </Table.Row>
 {#if expanded}
   <Table.Row id={detailId} class="bg-muted/20 hover:bg-muted/20" data-testid="account-detail">
-    <Table.Cell colspan={6} class="py-3">
+    <Table.Cell colspan={5} class="py-3">
       <dl class={cn("grid gap-x-6 gap-y-2 text-body-sm sm:grid-cols-[auto_1fr] lg:grid-cols-[auto_1fr_auto_1fr]", nested && "sm:pl-11")}>
         <dt class="text-muted-foreground">Status</dt>
-        <dd class="lg:col-span-3">{status.label}. {status.detail}{#if drain}{" "}{drain.detail}{/if}</dd>
+        <dd class="lg:col-span-3">{status.label === "OK" ? "Login OK" : status.label}. {status.detail}</dd>
+        {#if usageNow}
+          <dt class="text-muted-foreground">Usage</dt>
+          <dd class="lg:col-span-3" data-testid="account-usage-detail">{usageNow.label}. {usageNow.detail}{#each usageNow.times as time (time.label)}{" "}{time.label} <Timestamp value={time.at} />.{/each}</dd>
+        {/if}
         <dt class="text-muted-foreground">Login checked</dt>
         <dd><Timestamp value={account.login_checked_at ?? account.verification_checked_at} fallback="Never" /></dd>
         {#if proof}
@@ -237,10 +233,14 @@
           <dt class="text-muted-foreground">Identity</dt>
           <dd>Unknown: a later login cannot be matched to this account automatically. Use Replace credentials to record it.</dd>
         {/if}
-        {#if sessions.more}
-          <dt class="text-muted-foreground">Hosts</dt>
-          <dd class="lg:col-span-3"><span class="flex flex-wrap gap-x-2">{#each account.sessions.map((s) => s.host_id).filter((id, i, all) => id !== 0 && all.indexOf(id) === i) as id (id)}<a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${id}`}>{hostNames.get(id) ?? "Unknown host"}</a>{/each}</span></dd>
-        {/if}
+        <dt class="text-muted-foreground">Sessions</dt>
+        <dd class="lg:col-span-3" data-testid="account-sessions">
+          {#if inUse}
+            <span class="tabular-nums">{row.sessions}</span>{row.sessions === 1 ? " session" : " sessions"}{#if hostIds.length || account.sessions.some((s) => s.host_id === 0)}:{" "}{/if}<span class="inline-flex flex-wrap gap-x-2">{#each hostIds as id (id)}<a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${id}`}>{hostNames.get(id) ?? "Unknown host"}</a>{/each}{#if account.sessions.some((s) => s.host_id === 0)}<span class="text-muted-foreground">Runner task</span>{/if}</span>
+          {:else}
+            None running
+          {/if}
+        </dd>
         {#if ended}
           <dt class="text-muted-foreground">Drain</dt>
           <dd>{ended.text}{#if ended.at}{" "}<Timestamp value={ended.at} />{/if}</dd>

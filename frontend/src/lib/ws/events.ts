@@ -228,6 +228,8 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "accounts.updated": [["accounts"], ["accounts", "policy"], ["accounts", "scopes"], ["overview"], ["hosts"]],
   // Sessions stopped at a usage limit: the Accounts section and the Needs you row of Overview.
   "quota.stops.changed": [["quota-stops"]],
+  "quota.stop.manual": [["quota-stops"]],
+  "agent.auth_stopped": [["watchdogs"], ["quota-stops"], ["accounts"]],
   // Console sign-in progress. The payload never carries the URL or the code;
   // the dialog re-reads its own attempt and the Accounts rows their state.
   "accounts.login.updated": [["accounts", "logins"]],

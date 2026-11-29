@@ -99,16 +99,34 @@ test("manages a Claude-only pool and shows each quota separately", async ({ page
   expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual(["PATCH /admin/accounts/1", "PATCH /admin/accounts/1", "PATCH /admin/accounts/1", "POST /admin/accounts/1/verify", "POST /admin/accounts", "POST /admin/accounts/4/credentials", "DELETE /admin/accounts/4"]);
 });
 
-test("an account in use is tinted and says so in words", async ({ page }) => {
+test("an account in use is tinted and its status says Active; sessions and hosts are in the tooltip and details", async ({ page }) => {
   const busy = { ...account(4, "claude", "Claude Delta", 10), sessions: [{ id: "s1", host_id: 0, expires_at: "2099-01-01T00:00:00Z" }] } as unknown as ReturnType<typeof account>;
   await fixtures(page, true, [busy]);
   await page.goto("/admin/accounts?open=claude");
+  await expect(page.getByRole("columnheader", { name: "Sessions" })).toHaveCount(0);
   const row = rowOf(page, /^Claude Delta/);
   await expect(row).toHaveAttribute("data-in-use", "true");
-  await expect(row).toContainText("In use · 1 session");
-  await expect(row).toContainText("Runner task");
-  await expect(rowOf(page, /^Claude Alpha/)).not.toHaveAttribute("data-in-use", "true");
-  await expect(rowOf(page, /^Claude Alpha/)).not.toContainText("In use");
+  await expect(row.getByTestId("account-usage-state")).toHaveText("Active");
+  await row.getByRole("button", { name: "Active: Claude Delta" }).focus();
+  await expect(page.getByRole("tooltip")).toContainText("In use: 1 session on the server (runner task).");
+  await row.getByRole("button", { name: "Details for Claude Delta" }).click();
+  await expect(page.getByTestId("account-sessions")).toContainText("1 session");
+  await expect(page.getByTestId("account-sessions")).toContainText("Runner task");
+  const alpha = rowOf(page, /^Claude Alpha/);
+  await expect(alpha).not.toHaveAttribute("data-in-use", "true");
+  await expect(alpha.getByTestId("account-usage-state")).toHaveCount(0);
+});
+
+test("a stale reading keeps its level colour and says how old it is", async ({ page }) => {
+  const old = new Date(Date.now() - 43 * 3_600_000).toISOString();
+  const idle = account(4, "claude", "Claude Delta", 96);
+  const stale = { ...idle, usage: { ...idle.usage, stale: true, fetched_at: old } } as unknown as ReturnType<typeof account>;
+  await fixtures(page, true, [stale]);
+  await page.goto("/admin/accounts?open=claude");
+  const row = rowOf(page, /^Claude Delta/);
+  await expect(row.getByTestId("usage-stale").first()).toHaveText("last known · 43 h ago");
+  await expect(row.locator(".bg-destructive").first()).toBeVisible();
+  await expect(row.locator(".bg-muted-foreground\\/50")).toHaveCount(0);
 });
 
 test("read-only operators can inspect quotas without management actions", async ({ page }) => {
@@ -407,11 +425,11 @@ for (const mobile of [false, true]) {
     await expect(row("resting.test").getByTestId("scope-pause-status")).toHaveCount(0);
     await expect(row("pausing.test")).toContainText("To Claude Gamma");
     await expect(row("pausing.test").getByTestId("scope-pause-status")).toHaveText("Pausing sessions: 2 of 3 paused.");
-    await expect(row("pausing.test")).not.toContainText("waiting for a gap between turns");
+    await expect(row("pausing.test")).not.toContainText("not applied yet");
     await expect(row("old-session.test").getByTestId("scope-pause-status")).toContainText("Cannot pause for this switch: 1 session of 3 was started before pausing was available");
     await expect(row("old-session.test")).toContainText("Requested by an admin");
     await expect(row("straggler.test").getByTestId("scope-pause-status")).toContainText("The last pause ran out of time with 1 of 2 sessions paused. Next attempt");
-    await expect(row("plain.test")).toContainText("waiting for a gap between turns");
+    await expect(row("plain.test")).toContainText("not applied yet");
     await expect(row("plain.test").getByTestId("scope-pause-status")).toHaveCount(0);
 
     // Nothing may force the page sideways at 320 px.

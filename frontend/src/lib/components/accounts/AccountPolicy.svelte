@@ -225,7 +225,7 @@
             </div>
             {#if draft.pause === "on"}
               <div class="grid gap-4 sm:grid-cols-2">
-                <FormField id={`${prefix}-pause-after`} label="Wait for a natural gap first (seconds)" hint="How long a pending switch waits for a gap between turns before sessions are paused, 0 to 3600. An account at its limit is not waited for." error={issues.pause_after_seconds}>
+                <FormField id={`${prefix}-pause-after`} label="Wait for a natural gap first (seconds)" hint="How long a pending switch of a wrapper before cxx 0.9.222 waits for a gap between turns before sessions are paused, 0 to 3600. An account at its limit is not waited for." error={issues.pause_after_seconds}>
                   {#snippet children(f)}
                     <Input id={`${prefix}-pause-after`} class="sm:max-w-48" type="number" min={0} max={3600} step={1} required value={draft!.pause_after_seconds} oninput={(e) => edit({ pause_after_seconds: e.currentTarget.valueAsNumber })} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
                   {/snippet}
@@ -263,7 +263,7 @@
 
       <p class="text-body-sm text-muted-foreground">
         {#if always}
-          Running {label} sessions switch live, without a restart: at the next gap between turns{draft.pause === "on" ? ", or while the sessions are paused for it" : ""}.
+          Running {label} sessions switch live, without a restart: with cxx 0.9.222 at once, also mid-turn; older wrappers at the next gap between turns{draft.pause === "on" ? ", or while the sessions are paused for it" : ""}.
         {:else if live}
           Running {label} sessions whose wrapper can switch move to another account while they run; all others change account at their next launch.
         {:else}

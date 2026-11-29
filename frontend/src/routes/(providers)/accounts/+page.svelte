@@ -224,13 +224,12 @@
       <Table.Head>Status</Table.Head>
       <Table.Head>5-hour</Table.Head>
       <Table.Head>Weekly</Table.Head>
-      <Table.Head>Sessions</Table.Head>
       <Table.Head class="w-px"><span class="sr-only">Actions</span></Table.Head>
     {/snippet}
     {#snippet row(entry)}
       {#if entry.kind === "group"}
         {@const open = filtersOn || openGroups.has(entry.pool.engine)}
-        <AccountGroupRow pool={entry.pool} columns={6} {open} forced={filtersOn} onToggle={() => toggle(entry.pool.engine)} />
+        <AccountGroupRow pool={entry.pool} columns={5} {open} forced={filtersOn} onToggle={() => toggle(entry.pool.engine)} />
         {#if open}
           {#each entry.rows as account (account.id)}{@render accountRow(account, true)}{/each}
         {/if}

@@ -8,6 +8,7 @@ const {
   poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName, poolDrainText, drainUnavailable, drainEndedNote, entryRank, drainPullOffered,
   loginHealthOf, drainBadge, usageCells, sessionSummary, signInName, poolDetailText,
   runningDrainElsewhere, drainStopHandsBack, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
+  rowStatus, usageState, sessionsText, readingAge,
 } = (await import(mod)) as typeof import("./account-state");
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
@@ -396,5 +397,54 @@ describe("refused moves and verify outcomes", () => {
     // An older server without live_check: the stored verdict.
     assert.equal(verifyOutcome({ verification_state: "verified" }, "A", "a").tone, "success");
     assert.deepEqual(verifyOutcome({ verification_state: "failed", reason: "invalid_grant" }, "A", "a"), { tone: "error", message: "A: invalid_grant" });
+  });
+});
+
+describe("two-part row status", () => {
+  const now = Date.parse("2026-11-29T08:00:00Z");
+  const later = "2026-11-29T12:00:00Z";
+  const hosts = new Map([[3, "a.example"], [4, "b.example"]]);
+  const session = (id: string, host_id: number) => ({ id, host_id, expires_at: "2099-01-01T00:00:00Z" });
+  const proven = { login_health: "ok" as const, proven: true };
+  it("reads OK alone for an idle proven login and OK · Active with sessions", () => {
+    const idle = rowStatus(account({ id: 1, ...proven }), true, hosts, false, now);
+    assert.deepEqual([idle.login.label, idle.login.tone, idle.usage], ["OK", "success", null]);
+    const busy = rowStatus(account({ id: 2, ...proven, sessions: [session("s1", 3), session("s2", 4), session("s3", 0)] }), true, hosts, false, now);
+    assert.deepEqual([busy.login.label, busy.usage?.label, busy.sessions], ["OK", "Active", 3]);
+    assert.match(busy.usage!.detail, /3 sessions on a\.example, b\.example and the server \(runner task\)/);
+  });
+  it("reads Cooldown at the hand-over ceiling with the latest reset over it, and for a provider refusal", () => {
+    const hot = account({ id: 3, ...proven, drain_ceiling_percent: 90, pool: { score: 96, usable: true, emulation_blocked: false },
+      usage: { fetched_at: null, stale: false, short_used_percent: 96, short_resets_at: later, weekly_used_percent: 40, weekly_resets_at: "2026-12-03T00:00:00Z" } });
+    const state = usageState(hot, hosts, now)!;
+    assert.deepEqual([state.kind, state.label, state.times], ["cooldown", "Cooldown", [{ label: "Resets", at: later }]]);
+    assert.match(state.detail, /At 96%, at or over the 90% hand-over limit/);
+    assert.equal(usageState({ ...hot, pool: { score: 89, usable: true, emulation_blocked: false } }, hosts, now), null);
+    // Without a named ceiling only 100 % is the limit.
+    assert.equal(usageState({ ...hot, drain_ceiling_percent: null }, hosts, now), null);
+    const refused = account({ id: 4, ...proven, quota_exhausted: { at: "2026-11-29T07:00:00Z", until: later, window: "short", source: "provider_reset" } });
+    const row = rowStatus(refused, true, hosts, false, now);
+    assert.deepEqual([row.login.label, row.usage?.label, row.usage?.times], ["OK", "Cooldown", [{ label: "Back", at: later }]]);
+    // The one-part status keeps its own word for the refusal (Overview).
+    assert.equal(accountStatus(refused, true, false, now).label, "Usage limit reached");
+    // Unlimited accounts never cool down on a reading.
+    assert.equal(usageState({ ...hot, quota_policy: { unlimited: true } as ProviderAccount["quota_policy"] }, hosts, now), null);
+  });
+  it("reads Draining while a drain steers the account, and keeps problems as the login part", () => {
+    const drain = { state: "active", phase: "running", target_percent: 95, weekly_percent: 88, until: later, pull_room: true } as unknown as ProviderAccount["drain"];
+    const row = rowStatus(account({ id: 5, ...proven, drain, pool: { score: 97, usable: true, emulation_blocked: false }, drain_ceiling_percent: 90 }), true, hosts, false, now);
+    assert.deepEqual([row.login.label, row.usage?.label, row.usage?.kind], ["OK", "Draining", "draining"]);
+    const dead = rowStatus(account({ id: 6, refresh_state: "login_required", sessions: [session("s1", 3)] }), true, hosts, false, now);
+    assert.deepEqual([dead.login.label, dead.usage?.label], ["Sign-in needed", "Active"]);
+    assert.equal(rowStatus(account({ id: 7, state: "paused", ...proven }), true, hosts, false, now).login.label, "Paused");
+    assert.equal(rowStatus(account({ id: 8, ...proven, sessions: [session("s1", 3)] }), false, hosts, false, now).usage, null);
+  });
+  it("names sessions and a reading's age compactly", () => {
+    assert.equal(sessionsText(account({ id: 9 }), hosts), "");
+    assert.equal(sessionsText(account({ id: 9, sessions: [session("s1", 3)] }), hosts), "1 session on a.example");
+    assert.equal(readingAge("2026-11-27T13:00:00Z", now), "43 h ago");
+    assert.equal(readingAge("2026-11-29T07:48:00Z", now), "12 min ago");
+    assert.equal(readingAge("2026-11-20T08:00:00Z", now), "9 days ago");
+    assert.equal(readingAge(null, now), "");
   });
 });

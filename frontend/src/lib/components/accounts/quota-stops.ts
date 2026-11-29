@@ -6,11 +6,20 @@
  */
 import type { QuotaStop } from "../../api/quota-stops";
 
+/** Why the last resume ended, where the reason code alone reads poorly. */
+const LAST_ERROR: Record<string, string> = {
+  quota_continue_superseded: "a new turn started first, so the continuation was not sent",
+  quota_switch_late: "the switch to another account did not happen in time",
+  auth_switch_late: "the switch away from the rejected login did not happen in time",
+  auth_session_ended: "the session ended before it could continue",
+  auth_rejected: "the provider rejected the login again",
+};
+
 /** The stop's state as the operator reads it. */
 export function quotaStopStateText(stop: Pick<QuotaStop, "state" | "resume_mode" | "last_error">): string {
   switch (stop.state) {
     case "open":
-      return stop.last_error ? `Stopped; the last resume ended (${stop.last_error.replaceAll("_", " ")})` : "Stopped";
+      return stop.last_error ? `Stopped; the last resume ended (${LAST_ERROR[stop.last_error] ?? stop.last_error.replaceAll("_", " ")})` : "Stopped";
     case "recovering":
       return stop.resume_mode === "continue" ? "Continuing after the switch or reset" : stop.resume_mode === "resume" ? "Resuming after the reset" : "Recovery running";
     case "resumed":

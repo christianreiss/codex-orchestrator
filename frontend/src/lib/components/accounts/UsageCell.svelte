@@ -1,11 +1,12 @@
 <script lang="ts">
   /**
    * One fixed-width usage cell of an account row (5-hour or Weekly): a bar, the percent right-aligned
-   * and the reset as a caption. No reading is "—", never 0%. A stale reading is dimmed and its age,
-   * the server's pace mark (weekly) and any emulation note sit in the cell's tooltip; the detail row
-   * repeats them.
+   * and the reset as a caption. No reading is "—", never 0%. The bar keeps its level colour (ok,
+   * warning, danger by percent) also for a stale reading: greying it read as "broken". Staleness is
+   * only a muted "last known · 43 h ago" caption; the reading's time, the server's pace mark (weekly)
+   * and any emulation note sit in the cell's tooltip, and the detail row repeats them.
    */
-  import type { UsageCell } from "./account-state";
+  import { readingAge, type UsageCell } from "./account-state";
   import { InfoTip } from "$lib/components/ui/tooltip";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   import { resetsIn } from "$lib/utils/format";
@@ -28,13 +29,15 @@
 
   const used = $derived(cell && typeof cell.used === "number" && Number.isFinite(cell.used) ? cell.used : null);
   const clamped = $derived(used === null ? 0 : Math.min(100, Math.max(0, used)));
-  const tone = $derived(stale ? "bg-muted-foreground/50" : used !== null && used >= 95 ? "bg-destructive" : used !== null && used >= 80 ? "bg-warning" : "bg-primary");
+  const tone = $derived(used !== null && used >= 95 ? "bg-destructive" : used !== null && used >= 80 ? "bg-warning" : "bg-primary");
   const reset = $derived.by(() => {
     const when = resetsIn(cell?.reset ?? null);
     if (cell && cell.used !== null && !cell.reset) return "reset time unavailable";
     return when === "passed" ? "reset passed" : when ? `resets ${when}` : "";
   });
+  const age = $derived(stale && used !== null ? readingAge(staleSince) : "");
   const caption = $derived([cell?.label, reset].filter(Boolean).join(" · "));
+  const staleCaption = $derived(stale && used !== null ? (age ? `last known · ${age}` : "last known") : "");
   const tip = $derived(stale || notes.length > 0);
   const name = $derived(`${column}${cell?.label ? ` (${cell.label})` : ""} usage of ${accountName}: ${used === null ? "no reading" : `${Math.round(used)}%`}${reset ? `, ${reset}` : ""}${stale ? ", last known reading" : ""}`);
 </script>
@@ -49,10 +52,11 @@
         <span class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted" role={tip ? undefined : "meter"} aria-label={tip ? undefined : `${cell?.label ?? column} usage`} aria-valuemin={tip ? undefined : 0} aria-valuemax={tip ? undefined : 100} aria-valuenow={tip ? undefined : clamped} aria-valuetext={tip ? undefined : `${used}%`}>
           <span class={cn("block h-full rounded-full", tone)} style="width: {clamped}%"></span>
         </span>
-        <span class={cn("w-10 shrink-0 text-right text-body-sm font-medium tabular-nums", stale && "text-muted-foreground")}>{Math.round(used)}%</span>
+        <span class="w-10 shrink-0 text-right text-body-sm font-medium tabular-nums">{Math.round(used)}%</span>
       {/if}
     </span>
     {#if caption}<span class="text-caption text-muted-foreground sm:truncate max-sm:pl-8">{caption}</span>{/if}
+    {#if staleCaption}<span class="text-caption text-muted-foreground sm:truncate max-sm:pl-8" data-testid="usage-stale">{staleCaption}</span>{/if}
   </span>
 {/snippet}
 

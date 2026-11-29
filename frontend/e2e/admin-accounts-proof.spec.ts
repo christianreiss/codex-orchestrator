@@ -106,10 +106,11 @@ for (const [code, words] of [
 test("only a proven login is green, and the detail row names the proof or its gap", async ({ page }) => {
   await fixtures(page);
   await page.goto("/admin/accounts?open=claude");
-  await expect(rowOf(page, /^Claude Alpha/).getByTestId("account-status")).toContainText("Login OK");
+  // Two-part status: the login badge reads "OK" (named "Login OK" for assistive tech); an idle account has no usage part.
+  await expect(rowOf(page, /^Claude Alpha/).getByTestId("account-status").getByRole("button", { name: "Login OK: Claude Alpha" })).toHaveText("OK");
   const gamma = rowOf(page, /^Claude Gamma/);
   await expect(gamma.getByTestId("account-status")).toContainText("Login not recently checked");
-  await expect(gamma.getByTestId("account-status")).not.toContainText("Login OK");
+  await expect(gamma.getByTestId("account-status").getByRole("button", { name: /^Login OK/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Details for Claude Gamma", exact: true }).click();
   await expect(page.getByTestId("account-proof")).toHaveText("Not proven: its last check is older than 30 minutes. Nothing is moved onto it until a check proves it.");
   await page.getByRole("button", { name: "Details for Claude Alpha", exact: true }).click();

@@ -471,7 +471,11 @@ function checkedTime(account: ProviderAccount, label = "Last checked"): StatusTi
  * The one status a row shows. Login first: a login the server cannot vouch for is never OK.
  * `poolCovered`: the account is high, but another usable account of its engine has headroom.
  */
-export function accountStatus(account: ProviderAccount, engineOn: boolean, poolCovered = false, now = Date.now()): AccountStatus {
+/**
+ * The account's one status. `withUsage: false` leaves the provider's usage-limit refusal to the usage
+ * part of a two-part row status (`rowStatus`), so the badge says only how the login stands.
+ */
+export function accountStatus(account: ProviderAccount, engineOn: boolean, poolCovered = false, now = Date.now(), withUsage = true): AccountStatus {
   const health = loginHealthOf(account, now);
   const who = signInName(account);
   if (account.state === "removing")
@@ -505,7 +509,7 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
   if (isNearQuota(account)) notes.push(poolCovered ? "Near quota; other accounts of this engine have headroom." : "Near quota.");
   if (account.refresh_state && !["idle", "login_required"].includes(account.refresh_state)) notes.push(`Credential refresh: ${account.refresh_state.replaceAll("_", " ")}.`);
   const tail = notes.length ? ` ${notes.join(" ")}` : "";
-  const exhausted = quotaExhausted(account, now);
+  const exhausted = withUsage ? quotaExhausted(account, now) : null;
   if (exhausted)
     return {
       tone: "warning", label: "Usage limit reached",
@@ -533,6 +537,94 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
 }
 
 /** The "Draining" / "Drain done" badge beside the status, or null. An ended drain is only a detail-row line. */
+/** A reading's age, compact for a caption: "12 min ago", "43 h ago", "4 days ago"; "" when unknown. */
+export function readingAge(at: string | null | undefined, now = Date.now()): string {
+  const time = at ? Date.parse(at) : NaN;
+  if (!Number.isFinite(time)) return "";
+  const minutes = Math.max(0, Math.floor((now - time) / 60_000));
+  if (minutes < 60) return `${Math.max(1, minutes)} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 72) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} days ago`;
+}
+
+/** The usage half of a row status: what the account is doing now. Null: idle. */
+export interface UsageState {
+  kind: "active" | "cooldown" | "draining";
+  /** "Active", "Cooldown", "Draining", "Drain queued" or "Drain done". */
+  label: string;
+  /** Full sentences for the tooltip and the detail row, including where its sessions run. */
+  detail: string;
+  times: StatusTime[];
+}
+
+/** The login half and the usage half of an account row's status ("OK · Active"). */
+export interface RowStatus {
+  /** The login badge: "OK" for a proven login, otherwise the problem in words (as `accountStatus`). */
+  login: AccountStatus;
+  usage: UsageState | null;
+  /** Live sessions on the account (a runner task counts as one). */
+  sessions: number;
+}
+
+/** "3 sessions on a.example and b.example", "1 runner task", or "" without sessions. */
+export function sessionsText(account: ProviderAccount, hostNames: ReadonlyMap<number, string>): string {
+  const count = account.sessions.length;
+  if (!count) return "";
+  const names = sessionHosts(account).map((id) => hostNames.get(id) ?? "an unknown host");
+  const runner = account.sessions.some((session) => session.host_id === 0);
+  const where = [...names, ...(runner ? ["the server (runner task)"] : [])];
+  const list = where.length <= 1 ? where.join("") : `${where.slice(0, -1).join(", ")} and ${where[where.length - 1]}`;
+  return `${count} ${count === 1 ? "session" : "sessions"} on ${list}`;
+}
+
+/**
+ * What the account is doing, in one word: Cooldown while the provider's refusal holds or while its
+ * pool score is at or over the engine's hand-over ceiling (`drain_ceiling_percent`, 100 where the
+ * server names none), until the windows over it reset; Draining (or Drain queued / Drain done)
+ * while a drain steers it; Active with live sessions; otherwise idle (null). A provider refusal
+ * outranks a drain; a drain outranks the ceiling, because a drain may run past it on purpose.
+ */
+export function usageState(account: ProviderAccount, hostNames: ReadonlyMap<number, string> = new Map(), now = Date.now()): UsageState | null {
+  const where = sessionsText(account, hostNames);
+  const tail = where ? ` ${where}.` : "";
+  const exhausted = quotaExhausted(account, now);
+  if (exhausted)
+    return {
+      kind: "cooldown", label: "Cooldown",
+      detail: `The provider refused a turn at its usage limit; new sessions use other accounts until it is back.${tail}`,
+      times: [{ label: "Back", at: exhausted.until }],
+    };
+  const drain = drainBadge(account);
+  if (drain) return { kind: "draining", label: drain.label, detail: `${drain.detail}${tail}`, times: drain.times };
+  const score = poolScore(account);
+  const ceiling = account.drain_ceiling_percent ?? 100;
+  if (!account.quota_policy?.unlimited && score !== null && score >= ceiling) {
+    const cells = usageCells(account);
+    const resets = [cells.short, cells.long]
+      .filter((cell): cell is UsageCell => !!cell && typeof cell.used === "number" && cell.used >= ceiling && !!cell.reset && Date.parse(cell.reset) > now)
+      .map((cell) => cell.reset as string)
+      .sort();
+    const until = resets[resets.length - 1];
+    return {
+      kind: "cooldown", label: "Cooldown",
+      detail: `At ${Math.round(score)}%, at or over the ${ceiling}% hand-over limit: running sessions move to other accounts and new ones start elsewhere until it resets.${tail}`,
+      times: until ? [{ label: "Resets", at: until }] : [],
+    };
+  }
+  if (account.sessions.length) return { kind: "active", label: "Active", detail: `In use: ${where}.`, times: [] };
+  return null;
+}
+
+/** The two-part status of an account row: the login badge ("OK" when proven) and what the account is doing. */
+export function rowStatus(account: ProviderAccount, engineOn: boolean, hostNames: ReadonlyMap<number, string> = new Map(), poolCovered = false, now = Date.now()): RowStatus {
+  const login = accountStatus(account, engineOn, poolCovered, now, false);
+  const ok = login.label === "Login OK";
+  const quiet = account.state === "removing" || !engineOn;
+  return { login: ok ? { ...login, label: "OK" } : login, usage: quiet ? null : usageState(account, hostNames, now), sessions: account.sessions.length };
+}
+
 export function drainBadge(account: ProviderAccount): DrainBadge | null {
   const drain = liveDrain(account);
   if (!drain) return null;

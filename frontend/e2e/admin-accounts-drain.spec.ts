@@ -86,7 +86,7 @@ for (const pull of [true, false]) {
     await page.getByRole("menuitem", { name: "Stop drain", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Stop the drain of Claude Alpha?" })).toBeVisible();
-    if (pull) await expect(dialog).toContainText("go back to the other accounts at their next gap between turns, without waiting for the minimum dwell");
+    if (pull) await expect(dialog).toContainText("go back to the other accounts as soon as they can switch, without waiting for the minimum dwell");
     else await expect(dialog).toContainText("stay where they are until the distribution policy moves them");
     await dialog.getByRole("button", { name: "Stop drain" }).click();
     await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/1/drain")?.method).toBe("DELETE");

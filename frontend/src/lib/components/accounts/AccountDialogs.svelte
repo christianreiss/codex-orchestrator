@@ -160,7 +160,7 @@
   open={dialog?.kind === "pause"}
   title={target ? `Pause ${displayName(target)}?` : "Pause account?"}
   description={target
-    ? `New sessions stop using this account. ${target.sessions.length ? `Its ${target.sessions.length === 1 ? "running session moves" : `${target.sessions.length} running sessions move`} to another account whose login is proven, at the next gap between turns; with no proven account they stay and the scope is flagged.` : "No session is using it right now."} Resume it at any time.`
+    ? `New sessions stop using this account. ${target.sessions.length ? `Its ${target.sessions.length === 1 ? "running session moves" : `${target.sessions.length} running sessions move`} to another account whose login is proven as soon as their wrapper can switch (Claude: with the next model request); with no proven account they stay and the scope is flagged.` : "No session is using it right now."} Resume it at any time.`
     : "New sessions stop using this account."}
   confirmLabel="Pause account"
   {busy}
@@ -207,7 +207,7 @@
             <div class="flex items-start justify-between gap-4">
               <div class="grid gap-1">
                 <span id="drain-pull-label" class="text-body-sm font-medium">Move running sessions onto this account now</span>
-                <p id="drain-pull-hint" class="text-body-sm text-muted-foreground">Running scopes of other accounts switch here at their next gap between turns (or when paused for it), and move back to the other accounts once the target is reached. Each switch rebuilds the prompt cache. Scopes an operator, host or agent moved since the drain began stay where they are.{#if drainAccount.engine !== "claude"} A scope whose sessions can only restart (Codex, or Kimi between devices) restarts at an idle point for each move; with this off it moves neither way until its next launch.{/if} Off: only new sessions come here.</p>
+                <p id="drain-pull-hint" class="text-body-sm text-muted-foreground">Running scopes of other accounts switch here (Claude at once, with the next model request), and move back to the other accounts once the target is reached. Each switch rebuilds the prompt cache. Scopes an operator, host or agent moved since the drain began stay where they are.{#if drainAccount.engine !== "claude"} A scope whose sessions can only restart (Codex, or Kimi between devices) restarts at an idle point for each move; with this off it moves neither way until its next launch.{/if} Off: only new sessions come here.</p>
               </div>
               <Switch checked={drainPull} onCheckedChange={(on) => (drainPull = on)} disabled={busy} aria-labelledby="drain-pull-label" aria-describedby="drain-pull-hint" />
             </div>
@@ -229,7 +229,7 @@
   open={dialog?.kind === "stopDrain"}
   title={target ? `Stop the drain of ${displayName(target)}?` : "Stop drain?"}
   description={target && drainStopHandsBack(target)
-    ? "New sessions stop preferring this account. Its running sessions go back to the other accounts at their next gap between turns, without waiting for the minimum dwell, and none are moved here again for at least 15 minutes."
+    ? "New sessions stop preferring this account. Its running sessions go back to the other accounts as soon as they can switch, without waiting for the minimum dwell, and none are moved here again for at least 15 minutes."
     : "New sessions stop preferring this account. Its running sessions stay where they are until the distribution policy moves them."}
   confirmLabel="Stop drain"
   {busy}
