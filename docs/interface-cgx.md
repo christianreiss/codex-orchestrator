@@ -897,6 +897,10 @@ Live switching stays off until the operator turns on
   the same account. An ended session needs a resident daemon or `cgx resume
   <id>`. The exact wording is not yet captured from a real exhausted
   SuperGrok account.
+- **Rejected login (cxx 0.9.223).** The Grok hook shares Claude's
+  classifier, so a `StopFailure` with `error: authentication_failed` is sent
+  as `failure: auth` to a server with `failure_account_v1` (`blocked`
+  otherwise). No real Grok payload of this kind has been captured yet.
 - **Notice.** The server sends ACCOUNT/1 to the agent sessions of the
   switched launch (`agent_sessions.provider_session_id`, migration 0161, shared with Kimi).
 - **Identity.** A login without a Grok `user_id` is refused with 409

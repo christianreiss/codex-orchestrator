@@ -416,11 +416,20 @@ func TestHeartbeatReacquireRestatesSwitchModes(t *testing.T) {
 	if len(modes) != 1 || modes[0] != SwitchModeRestart {
 		t.Fatalf("re-acquire body: %v", f.bodies[1])
 	}
-	// Capable but no supervisor running: the re-reserved lease claims nothing.
-	c.armedModes, f.bodies, f.requests = nil, nil, nil
+	// Capable but no supervisor running: the re-reserved lease claims
+	// nothing and, until arming is settled, says its modes follow.
+	c.armedModes, c.armSettled, f.bodies, f.requests = nil, false, nil, nil
 	_ = c.Heartbeat(context.Background(), f)
 	if _, ok := f.bodies[1]["switch_modes"]; ok {
 		t.Fatalf("a launch without a running supervisor sent modes: %v", f.bodies[1])
+	}
+	if f.bodies[1]["switch_modes_pending"] != true {
+		t.Fatalf("an unarmed re-reservation did not say its modes follow: %v", f.bodies[1])
+	}
+	c.armSettled, f.bodies, f.requests = true, nil, nil
+	_ = c.Heartbeat(context.Background(), f)
+	if _, ok := f.bodies[1]["switch_modes_pending"]; ok {
+		t.Fatalf("a settled launch said its modes follow: %v", f.bodies[1])
 	}
 }
 

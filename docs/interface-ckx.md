@@ -508,7 +508,9 @@ Turn it on only after the two-account live check below passed.
   `quota_limit: true`, so the server marks the account exhausted and requests
   an urgent move; `APIProviderRateLimitError` and
   `APIProviderOverloadedError` report capacity only and never mark the
-  account. Subagent failures and other classes are not reported. The capacity
+  account. Subagent failures and other classes are not reported; that
+  includes a rejected login: no Kimi error class for it has been captured, so
+  cxx 0.9.223 sends no `failure: auth` for Kimi (Claude and Codex do). The capacity
   report also feeds the existing per-engine quota recovery of the session
   watchdog (`watchdog/activity`), whatever the switching setting says; the
   exhaustion marker is written whatever the setting says too (since 2026-11-29),
