@@ -31,6 +31,18 @@ const scenarios: Record<string, () => ChattyScenario> = {
     { id: 5, kind: "result", runId: "run", createdAt: at(3), body: { id: "act-engines", status: "approved", outcome: "approved", summary: [] } }],
     active: { id: "run", status: "running", generation: 1, steps: 4, phase: "tool", started_at: at(2), pending_action_id: null } }),
   expired: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending", at(3))] }),
+  nondanger: () => ({ events: [{ id: 1, kind: "user", runId: "run", createdAt: at(2), body: { text: `Make ${HOST} a VIP host` } },
+    { id: 3, kind: "action", runId: "run", createdAt: at(2), body: { id: "act-vip", tool: "host_vip", description: "Turn VIP on or off.", arguments: PREVIEWS.host_vip_on!.arguments, before: PREVIEWS.host_vip_on!.before, status: "pending", expires_at: at(32), href: "/admin/hosts/8", preview: PREVIEWS.host_vip_on!.preview } }],
+    active: { id: "run", status: "waiting_confirmation", generation: 1, steps: 2, phase: "waiting_confirmation", started_at: at(2), pending_action_id: "act-vip" } }),
+  clientexpired: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending", at(3))],
+    active: { id: "run", status: "waiting_confirmation", generation: 1, steps: 3, phase: "waiting_confirmation", started_at: at(2), pending_action_id: "act-engines" } }),
+  unknown: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending", at(32)),
+    { id: 5, kind: "result", runId: "run", createdAt: at(3), body: { id: "act-engines", status: "unknown", outcome: "unknown", summary: [`Outcome unknown: Remove Codex from ${HOST}`, "The connection dropped while the change was applied. Check the host before you try again."] } },
+    { id: 8, kind: "status", runId: "run", createdAt: at(3), body: { status: "unknown", text: "Execution was interrupted. Completed receipts remain valid; inspect the target before retrying." } }] }),
+  question: () => ({ events: [{ id: 1, kind: "user", runId: "run", createdAt: at(2), body: { text: "Turn on VIP for the build hosts" } },
+    { id: 2, kind: "status", runId: "run", createdAt: at(2), body: { text: "Searched hosts", activity: { kind: "read", label: "Searched hosts: build" } } },
+    { id: 3, kind: "question", runId: "run", createdAt: at(3), body: { text: "I found two build hosts: **build01** and **build02**. Should I turn VIP on for both?", engine: "claude", model: "claude-test" } }],
+    active: { id: "run", status: "waiting_input", generation: 1, steps: 2, phase: "waiting_input", started_at: at(2), pending_action_id: null } }),
   longname: () => ({ events: [{ id: 1, kind: "user", runId: "run", createdAt: at(2), body: { text: "Remove Codex from build-runner-07.eu-central-1.ci.internal.example.org" } },
     { id: 3, kind: "action", runId: "run", createdAt: at(2), body: { ...engineChange("act-engines", "pending", at(32)).body,
       preview: { ...PREVIEWS.host_engines_remove!.preview, title: "Remove Codex from build-runner-07.eu-central-1.ci.internal.example.org", confirm_label: "Remove Codex from build-runner-07.eu-central-1.ci.internal.example.org", confirm_text: "build-runner-07.eu-central-1.ci.internal.example.org",
@@ -39,7 +51,7 @@ const scenarios: Record<string, () => ChattyScenario> = {
 };
 
 async function capture(page: Page, name: string, width: number, height: number, scheme: "light" | "dark", scenario: keyof typeof scenarios, path = "/admin/hosts", wide = false,
-  prepare?: (page: Page) => Promise<void>, options: { loading?: boolean } = {}) {
+  prepare?: (page: Page) => Promise<void>, options: { loading?: boolean; loadFailure?: boolean } = {}) {
   const current = scenarios[scenario]!;
   // Each capture starts without a saved draft from the previous one.
   await page.addInitScript(() => { try { for (const k of Object.keys(localStorage)) if (k.startsWith("chatty:draft:")) localStorage.removeItem(k); } catch { /* capture only */ } });
@@ -51,6 +63,7 @@ async function capture(page: Page, name: string, width: number, height: number, 
   await chattyFixtures(page, () => current());
   // A session request that never answers shows the loading state.
   if (options.loading) await page.route("**/admin/chatty/session", () => new Promise(() => {}));
+  else if (options.loadFailure) await page.route("**/admin/chatty/session", (route) => route.fulfill({ status: 503, json: { status: "error", error: { message: "The database is not reachable", code: "db_unavailable" } } }));
   else await page.unroute("**/admin/chatty/session");
   await page.goto(path);
   await page.getByRole("button", { name: "Open Chatty" }).click();
@@ -86,6 +99,21 @@ for (const scheme of ["light", "dark"] as const) {
     await capture(page, "17-expired", 1440, 900, scheme, "expired");
     await capture(page, "18-loading", 1440, 900, scheme, "answer", "/admin/hosts", false, undefined, { loading: true });
     await capture(page, "19-long-name-phone", 320, 640, scheme, "longname");
+    await capture(page, "22-non-danger-docked", 1440, 900, scheme, "nondanger");
+    await capture(page, "23-client-expired", 1440, 900, scheme, "clientexpired");
+    await capture(page, "24-outcome-unknown", 1440, 900, scheme, "unknown");
+    await capture(page, "25-question-waiting-input", 1440, 900, scheme, "question");
+    await capture(page, "26-load-failure", 1440, 900, scheme, "answer", "/admin/hosts", false, undefined, { loadFailure: true });
+    await capture(page, "27-help", 1440, 900, scheme, "answer", "/admin/hosts", false, async (p) => {
+      const field = p.getByRole("textbox", { name: "Message to Chatty" });
+      await field.fill("/help"); await field.press("Enter");
+    });
+    await capture(page, "28-needs-ok-strip", 1440, 480, scheme, "confirm", "/admin/hosts", false, async (p) => {
+      await p.getByRole("log", { name: "Chatty conversation" }).evaluate((el) => { el.scrollTop = 0; });
+    });
+    await capture(page, "29-launcher-working", 1440, 900, scheme, "running", "/admin/hosts", false, async (p) => { await p.getByRole("button", { name: "Minimize Chatty" }).click(); });
+    await capture(page, "30-launcher-needs-you", 1440, 900, scheme, "confirm", "/admin/hosts", false, async (p) => { await p.getByRole("button", { name: "Minimize Chatty" }).click(); });
+    await capture(page, "31-launcher-offline", 1440, 900, scheme, "error", "/admin/hosts", false, async (p) => { await p.getByRole("button", { name: "Minimize Chatty" }).click(); });
   });
 }
 

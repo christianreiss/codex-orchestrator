@@ -20,7 +20,9 @@ field. On a wide screen (1440 px and more) the panel docks beside the page and t
 page stays usable; the widen button makes it 560 px, which docks from 1680 px and
 floats over the page below that. On smaller screens it floats over the page, and
 on a phone it fills the screen. **Escape** or the minimize button closes it; the
-conversation and your unsent draft stay.
+conversation and your unsent draft stay. While a request is still running, the
+minimized Chatty button keeps up with it and shows a **!** badge when a change
+needs your OK.
 
 While Chatty works, one line says what she is doing ("Read host web01…");
 afterwards the steps fold into "Looked up N things", which you can expand. The

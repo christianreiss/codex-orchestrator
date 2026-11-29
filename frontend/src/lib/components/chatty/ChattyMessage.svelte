@@ -17,6 +17,7 @@
   import ActionProposal from "./ActionProposal.svelte";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import BookOpen from "@lucide/svelte/icons/book-open";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import FolderKanban from "@lucide/svelte/icons/folder-kanban";
   import Library from "@lucide/svelte/icons/library";
   import ListFilter from "@lucide/svelte/icons/list-filter";
@@ -132,7 +133,7 @@
         <span class="py-1">Sources</span>
         {#each event.body.sources ?? [] as source (source.id)}
           <details class="chatty-source min-w-0 max-w-full">
-            <summary class="cursor-pointer rounded border px-2 py-1 hover:bg-accent hover:text-foreground">{source.heading ? `${source.title} › ${source.heading}` : source.title}</summary>
+            <summary class="inline-flex cursor-pointer items-center gap-1 rounded border px-2 py-1 hover:bg-accent hover:text-foreground"><ChevronRight size={14} class="chatty-disclosure shrink-0 transition-transform" aria-hidden="true" />{source.heading ? `${source.title} › ${source.heading}` : source.title}</summary>
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
             <div class="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap rounded border bg-muted/40 p-2 text-body-sm text-foreground" role="region" aria-label={`Excerpt: ${source.title}`} tabindex="0">{source.body}</div>
           </details>
@@ -150,7 +151,7 @@
         {/if}
         {#if event.body.model}
           <details class="chatty-details">
-            <summary class="cursor-pointer rounded px-1 hover:text-foreground">Details</summary>
+            <summary class="inline-flex cursor-pointer items-center gap-1 rounded px-1 hover:text-foreground"><ChevronRight size={14} class="chatty-disclosure shrink-0 transition-transform" aria-hidden="true" />Details</summary>
             <p class="mt-1 break-all">Answered by {engine ? engineLabel(engine) : "an engine"} with model <span class="font-mono">{event.body.model}</span>{event.body.fallback ? ", after an automatic fallback" : ""}.</p>
           </details>
         {/if}

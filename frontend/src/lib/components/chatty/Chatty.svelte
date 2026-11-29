@@ -53,6 +53,7 @@
   let older = $state<ChattyEvent[]>([]);
   let olderGeneration = $state(0);
   let input = $state<HTMLTextAreaElement>();
+  let heading = $state<HTMLHeadingElement>();
   let launcher = $state<HTMLButtonElement>();
   let bottom = $state<HTMLDivElement>();
   let timelineEl = $state<HTMLDivElement>();
@@ -65,14 +66,27 @@
 
   const can = $derived($authStore.can("chatty.use"));
   const status = createQuery(toStore(() => ({ queryKey: [...chattyKeys.status, $authStore.user?.id], queryFn: fetchChattyStatus, enabled: can, retry: false })));
-  const session = createQuery(toStore(() => ({ queryKey: [...chattyKeys.session, $authStore.user?.id], queryFn: () => fetchChattySession(), enabled: dock.open && can, retry: false })));
+  /** A run that was active when the panel closed keeps the session and its stream alive, so the launcher stays honest. */
+  let watching = $state(false);
+  const session = createQuery(toStore(() => ({ queryKey: [...chattyKeys.session, $authStore.user?.id], queryFn: () => fetchChattySession(), enabled: (dock.open || watching) && can, retry: false })));
   const ready = $derived(!!$status.data?.ready);
   const active = $derived($session.data?.active ?? null);
   const phase = $derived(phaseOf(active));
+  $effect(() => { watching = !!active; });
   const selectionLocked = $derived(busy || !!active || !$session.data);
   const events = $derived([...($session.data?.generation === olderGeneration ? older : []), ...($session.data?.events ?? [])].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i));
   const items = $derived(timeline(events));
   const chatTurns = $derived(turns(items));
+  /** The strip only offers the pending card while its buttons are out of view. */
+  const pendingCard = $derived.by(() => {
+    const card = [...items].reverse().find((i) => i.type === "action" && cardStateOf(i.event, i.results, active) === "pending");
+    return card?.type === "action" ? card : null;
+  });
+  /** The card's own clock already shows it expired; the server ends the run shortly after. */
+  const pendingExpired = $derived(!!pendingCard?.event.body.expires_at && Date.parse(pendingCard.event.body.expires_at) <= clock);
+  const pendingCardId = $derived(pendingCard && !pendingExpired ? `chatty-action-${pendingCard.event.body.id}` : null);
+  /** While an approved change is being applied, its card shows the progress; no second "Working…" line. */
+  const applying = $derived(items.some((i) => i.type === "action" && cardStateOf(i.event, i.results, active) === "approved"));
   /** Typed names and notes of open change cards; the panel owns them so a minimize keeps them. */
   let cardDrafts = $state<Record<string, { typed: string; note: string; declining: boolean }>>({});
   const unavailableReason = $derived(reasonText($status.data?.engines.find((e) => e.reason)?.reason));
@@ -80,7 +94,13 @@
   const canSend = $derived(ready && !busy && (!active || phase === "waiting_input"));
   const stoppable = $derived(!!active && phase !== "waiting_input");
   const working = $derived(phase === "queued" || phase === "thinking" || phase === "tool");
-  const caption = $derived(stateCaption(phase, ready));
+  const needsYou = $derived(phase === "waiting_confirmation" && !pendingExpired);
+  const caption = $derived(
+    $session.isPending && dock.open ? "Loading…"
+    : $session.error && !$session.data ? "Conversation not loaded"
+    : phase === "waiting_confirmation" && pendingExpired ? "The proposal expired"
+    : stateCaption(phase, ready),
+  );
   const liveStep = $derived.by(() => {
     const last = items.at(-1);
     return last?.type === "activity" && isLive(last.runId, active) ? last.steps.at(-1)?.label ?? "" : "";
@@ -113,7 +133,8 @@
     dock.open = true;
     if (text) { draft = text; draftChanged(); }
     await tick();
-    input?.focus();
+    // On a phone the sheet's heading takes focus, so the on-screen keyboard does not cover what the operator opened it to read.
+    if (dock.phone) heading?.focus(); else input?.focus();
     // A change waiting for the operator takes focus on its safe choice instead, once the conversation is there.
     focusPendingOnOpen = !text;
   }
@@ -217,16 +238,11 @@
       await refresh();
     } catch (e) {
       const text = e instanceof ApiError && e.code === "chatty_confirm_text"
-        ? "The typed name does not match. Type it exactly as shown. (A tab opened before this update must be reloaded first.)"
+        ? "The server did not accept the name. Type it exactly as shown; if it still fails, reload this tab and ask Chatty to prepare the change again."
         : e instanceof Error ? e.message : "The decision was not recorded.";
       decisions = { ...decisions, [id]: { error: text } };
     }
   }
-  /** The strip only offers the pending card while its buttons are out of view. */
-  const pendingCardId = $derived.by(() => {
-    const card = [...items].reverse().find((i) => i.type === "action" && cardStateOf(i.event, i.results, active) === "pending");
-    return card?.type === "action" ? `chatty-action-${card.event.body.id}` : null;
-  });
   let pendingVisible = $state(false);
   $effect(() => {
     const id = pendingCardId, root = timelineEl;
@@ -291,7 +307,7 @@
     return () => clearInterval(timer);
   });
   $effect(() => {
-    if (!dock.open || !can) return;
+    if (!(dock.open || watching) || !can) return;
     const stream = new EventSource("/admin/chatty/events");
     stream.addEventListener("changed", () => { void refresh(); });
     stream.onopen = () => { void refresh(); };
@@ -308,9 +324,10 @@
 
 {#if can && $status.data?.visible}
   {#if !dock.open}
-    <button bind:this={launcher} type="button" class="chatty-launcher" aria-label="Open Chatty" title={ready ? "Chatty (C)" : "Chatty · no AI access available"} onclick={() => void openPanel()}>
+    <button bind:this={launcher} type="button" class="chatty-launcher" aria-label={`Open Chatty${!ready ? ", no AI access available" : needsYou ? ", a change needs your OK" : phase === "waiting_input" ? ", Chatty asked you something" : working ? ", working" : ""}`}
+      title={!ready ? "Chatty · no AI access available" : needsYou ? "Chatty · a change needs your OK (C)" : "Chatty (C)"} onclick={() => void openPanel()}>
       <ChattyMascot size={42} thinking={working} />
-      {#if !ready}<span class="offline" aria-hidden="true"></span>{:else if phase === "waiting_confirmation" || phase === "waiting_input"}<span class="needs-you" aria-hidden="true"></span>{/if}
+      {#if !ready}<span class="offline" aria-hidden="true"></span>{:else if needsYou || phase === "waiting_input"}<span class="needs-you" aria-hidden="true">!</span>{/if}
     </button>
   {:else}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -318,8 +335,8 @@
       <header class="flex h-12 shrink-0 items-center gap-2 border-b px-3">
         <ChattyMascot size={24} thinking={working} />
         <div class="min-w-0 flex-1">
-          <h2 class="text-body font-semibold leading-tight">Chatty</h2>
-          <p class="truncate text-caption leading-tight {phase === 'waiting_confirmation' ? 'text-primary' : 'text-muted-foreground'}" aria-live="polite">{caption}</p>
+          <h2 bind:this={heading} tabindex="-1" class="rounded-sm text-body font-semibold leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Chatty</h2>
+          <p class="truncate text-caption leading-tight {phase === 'waiting_confirmation' && !pendingExpired ? 'text-primary' : 'text-muted-foreground'}" aria-live="polite">{caption}</p>
         </div>
         {#if !dock.phone}
           <button type="button" class="chatty-icon-button" aria-label={dock.wide ? "Narrow Chatty" : "Widen Chatty"} title={dock.wide ? "Narrow" : "Widen"} onclick={() => dock.setWide(!dock.wide)}>
@@ -337,7 +354,7 @@
             {/if}
           </DropdownMenu.Content>
         </DropdownMenu.Root>
-        <button type="button" class="chatty-icon-button" aria-label="Minimize Chatty" title="Minimize (Esc)" onclick={() => void closePanel()}><Minus size={18} /></button>
+        <button type="button" class="chatty-icon-button" aria-label="Minimize Chatty" title="Minimize (Esc)" onclick={() => void closePanel()}><Minus size={16} /></button>
       </header>
 
       <div bind:this={timelineEl} onscroll={trackReading} class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3" role="log" aria-label="Chatty conversation">
@@ -359,7 +376,7 @@
                 <button type="button" class="chatty-element chatty-suggestion" disabled={!canSend} onclick={() => void send(starter)}><span class="min-w-0 break-words">{starter}</span></button>
               {/each}
             </div>
-            <p class="mt-5 text-body-sm text-muted-foreground">Try <button type="button" class="chatty-command" onclick={() => { draft = "/status"; draftChanged(); input?.focus(); }}>/status</button> <button type="button" class="chatty-command" onclick={() => { draft = "/quota"; draftChanged(); input?.focus(); }}>/quota</button> or <button type="button" class="chatty-command" onclick={() => { showHelp = true; }}>/help</button></p>
+            <p class="mt-4 text-body-sm text-muted-foreground">Try <button type="button" class="chatty-command" onclick={() => { draft = "/status"; draftChanged(); input?.focus(); }}>/status</button> <button type="button" class="chatty-command" onclick={() => { draft = "/quota"; draftChanged(); input?.focus(); }}>/quota</button> or <button type="button" class="chatty-command" onclick={() => { showHelp = true; }}>/help</button></p>
           </div>
         {/if}
         {#each chatTurns as turn (turn.key)}
@@ -368,6 +385,7 @@
               onSend={(text) => void send(text)} onRetry={() => {}} onOther={() => input?.focus()} onNavigate={(e, target) => void navigate(e, target)} />
           {:else}
             {@const info = turnMeta(turn, events)}
+            {@const changed = turn.items.some((i) => i.type === "action" && ["applied", "unknown"].includes(cardStateOf(i.event, i.results, active)))}
             <MessageFrame id={`chatty-${turn.key}`} name="Chatty" createdAt={info.createdAt} class="my-3 max-w-none">
               {#snippet lead()}<ChattyMascot size={20} />{/snippet}
               {#snippet meta()}{#if info.engine && isEngine(info.engine)}<span class="ml-2 text-caption font-normal text-muted-foreground" title={info.fallback ? "The engine you chose was unavailable, so another one answered." : undefined}>{engineLabel(info.engine)}{info.fallback ? " · fallback" : ""}</span>{/if}{/snippet}
@@ -375,7 +393,7 @@
               {#if item.type === "message"}
                 {@const event = item.event}
                 <ChattyMessage {event} latest={event.id === latestAnswer} asking={event.kind === "question" && active?.id === event.runId && phase === "waiting_input"}
-                  {canSend} {clock} retryable={!!retryText(events, event.id)} onSend={(text) => void send(text)} onRetry={() => void retry(event.id)}
+                  {canSend} {clock} retryable={!changed && !!retryText(events, event.id)} onSend={(text) => void send(text)} onRetry={() => void retry(event.id)}
                   onOther={() => input?.focus()} onNavigate={(e, target) => void navigate(e, target)} />
               {:else if item.type === "activity"}
                 <ActivityRun steps={item.steps} live={item === items.at(-1) && isLive(item.runId, active)} />
@@ -398,10 +416,10 @@
                 </p>
               {:else}
                 <p class="my-2 flex items-start gap-2 text-body-sm {item.tone === 'destructive' ? 'text-destructive' : item.tone === 'warning' ? 'text-warning' : 'text-muted-foreground'}">
-                  {#if item.tone === "muted"}<Square size={14} class="mt-1 shrink-0" aria-hidden="true" />{:else}<CircleAlert size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{/if}
+                  {#if item.tone === "muted"}<Square size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{:else}<CircleAlert size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{/if}
                   <span class="min-w-0 break-words">{item.text}</span>
                 </p>
-                {#if item.tone !== "muted" && turn === chatTurns.at(-1) && retryText(events, item.event.id)}
+                {#if item.tone !== "muted" && !changed && turn === chatTurns.at(-1) && retryText(events, item.event.id)}
                   <Button variant="outline" size="sm" class="chatty-element mb-2" disabled={!canSend} onclick={() => void retry(item.event.id)}><RotateCcw size={14} aria-hidden="true" />Try again</Button>
                 {/if}
               {/if}
@@ -409,7 +427,7 @@
             </MessageFrame>
           {/if}
         {/each}
-        {#if working && !liveStep}
+        {#if working && !liveStep && !applying}
           <p class="my-2 flex items-center gap-2 text-body-sm text-muted-foreground">
             <span class="chatty-pulse h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true"></span>
             {phase === "queued" ? "Waiting for a free slot…" : phase === "tool" ? "Working…" : "Thinking…"}
@@ -421,13 +439,13 @@
 
       <div class="shrink-0 space-y-2 px-3 empty:hidden">
         {#if unreadOutput}<button type="button" class="chatty-strip" onclick={followLatest}><ArrowDown size={16} aria-hidden="true" />Show new messages</button>{/if}
-        {#if phase === "waiting_confirmation" && !pendingVisible}<button type="button" class="chatty-strip text-primary" onclick={() => void jumpToPending()}><ArrowUp size={16} aria-hidden="true" />Needs your OK: review the change</button>{/if}
+        {#if pendingCardId && phase === "waiting_confirmation" && !pendingVisible}<button type="button" class="chatty-strip text-primary" onclick={() => void jumpToPending(true)}><ArrowUp size={16} aria-hidden="true" />Needs your OK: review the change</button>{/if}
         {#if !ready}
-          <p class="pt-2 text-body-sm text-muted-foreground">Chatty can't reach an AI right now{unavailableReason ? `: ${unavailableReason}` : ""}. Your draft stays here.{#if $authStore.can("chatty.manage")}{" "}<a class="text-primary underline-offset-4 hover:underline" href={`${base}/settings#chatty`} onclick={(e) => void navigate(e, "/settings#chatty")}>Chatty settings</a>{/if}</p>
+          <p class="pt-2 text-body-sm text-muted-foreground">Chatty can't reach an AI right now{unavailableReason ? `: ${unavailableReason}` : ""}.{draft.trim() ? " Your draft stays here." : ""}{#if $authStore.can("chatty.manage")}{" "}<a class="text-primary underline-offset-4 hover:underline" href={`${base}/settings#chatty`} onclick={(e) => void navigate(e, "/settings#chatty")}>Chatty settings</a>{/if}</p>
         {/if}
-        {#if error || $session.error}<p class="pt-2 text-body-sm text-destructive" role="alert">{error || $session.error?.message}</p>{/if}
+        {#if error || ($session.error && $session.data)}<p class="pt-2 text-body-sm text-destructive" role="alert">{error || $session.error?.message}</p>{/if}
       </div>
-      <ChattyComposer bind:draft bind:input {contextLabel} {canSend} {stoppable} {busy} answering={phase === "waiting_input"} offline={!ready} waiting={phase === "waiting_confirmation"}
+      <ChattyComposer bind:draft bind:input {contextLabel} {canSend} {stoppable} {busy} answering={phase === "waiting_input"} offline={!ready} waiting={phase === "waiting_confirmation"} expiredProposal={pendingExpired}
         engines={$status.data.engines} selection={$session.data?.selection} {selectionLocked} {showHelp}
         onDraft={draftChanged} onSubmit={(text) => void send(text, true)} onStop={() => void stop()}
         onDropContext={() => { contextDroppedFor = page.url.pathname; }} onSelect={(engine, model) => void select(engine, model)} onCloseHelp={() => { showHelp = false; }} />
@@ -441,6 +459,9 @@
   :global(.chatty-suggestion:disabled) { cursor: not-allowed; opacity: .5; }
   :global(.chatty-suggestion:focus-visible), .chatty-command:focus-visible, .chatty-strip:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   :global(.chatty-action-danger) { border: 1px solid hsl(var(--destructive)); color: hsl(var(--destructive)); }
+  :global(.chatty-details summary), :global(.chatty-source summary) { list-style: none; }
+  :global(.chatty-details summary::-webkit-details-marker), :global(.chatty-source summary::-webkit-details-marker) { display: none; }
+  :global(.chatty-details[open] > summary .chatty-disclosure), :global(.chatty-source[open] > summary .chatty-disclosure) { transform: rotate(90deg); }
   :global(.chatty-details summary:focus-visible) { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   @media (any-pointer: coarse) { :global(.chatty-element) { min-height: 44px; } :global(.chatty-icon-button) { min-width: 44px; min-height: 44px; } }
   .chatty-command { border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: 0 .375rem; font-family: var(--font-mono, ui-monospace, monospace); color: hsl(var(--foreground)); }
@@ -454,9 +475,10 @@
   .chatty-launcher:focus-visible, :global(.chatty-icon-button:focus-visible) { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
   :global(.chatty-icon-button) { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; border-radius: var(--radius-sm); color: hsl(var(--muted-foreground)); }
   :global(.chatty-icon-button:hover) { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
-  .offline, .needs-you { position: absolute; width: 10px; height: 10px; border-radius: 100%; right: 3px; top: 3px; box-shadow: 0 0 0 2px hsl(var(--background)); }
-  .offline { background: hsl(var(--muted-foreground)); }
-  .needs-you { background: hsl(var(--primary)); }
+  .offline, .needs-you { position: absolute; right: 3px; top: 3px; box-shadow: 0 0 0 2px hsl(var(--background)); }
+  /* Two shapes, not two colours (VIS-4): a hollow ring for offline, a filled badge with "!" for "needs you". */
+  .offline { width: 10px; height: 10px; border-radius: 100%; border: 2px solid hsl(var(--muted-foreground)); background: hsl(var(--background)); }
+  .needs-you { display: grid; place-items: center; min-width: 16px; height: 16px; right: -4px; top: -4px; border-radius: 100%; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: 11px; font-weight: 700; line-height: 1; }
 
   /* Overlay (768-1439 px, and wide below 1680 px): floating, non-modal, below the top bar. */
   .chatty-dock { position: fixed; z-index: 45; top: 3.5rem; right: .75rem; bottom: .75rem; width: min(400px, calc(100vw - 1.5rem)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--background)); color: hsl(var(--foreground)); box-shadow: var(--shadow-pop); animation: chatty-open 160ms ease-out; }

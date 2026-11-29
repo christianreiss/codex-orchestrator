@@ -31,6 +31,8 @@
     offline?: boolean;
     /** A change waits for the operator's OK: Stop steps back so the card's buttons lead. */
     waiting?: boolean;
+    /** The pending proposal expired on the client clock; only Stop moves on. */
+    expiredProposal?: boolean;
     onDraft: () => void;
     onSubmit: (text: string) => void;
     onStop: () => void;
@@ -40,7 +42,7 @@
   };
   let {
     draft = $bindable(), input = $bindable(), contextLabel, canSend, stoppable, busy, answering, engines, selection, selectionLocked,
-    showHelp, offline = false, waiting = false, onDraft, onSubmit, onStop, onDropContext, onSelect, onCloseHelp,
+    showHelp, offline = false, waiting = false, expiredProposal = false, onDraft, onSubmit, onStop, onDropContext, onSelect, onCloseHelp,
   }: Props = $props();
 
   let menu = $state<HTMLUListElement>();
@@ -50,6 +52,7 @@
   /** Why Enter cannot send right now; shown only after a blocked attempt, so the draft is never lost silently. */
   const blockedReason = $derived(
     offline ? "Chatty can't reach an AI right now. Your draft stays here."
+    : waiting && expiredProposal ? "The proposal expired. Stop the request to ask again."
     : waiting ? "Decide on the change above first, or stop the request."
     : stoppable ? "Chatty is still working. Wait for the answer or stop it."
     : null,
@@ -110,7 +113,7 @@
     <section class="mb-2 rounded-lg border bg-card p-3 text-body-sm" aria-labelledby="chatty-help-title">
       <div class="flex items-center justify-between gap-2">
         <h3 id="chatty-help-title" class="font-semibold">Commands</h3>
-        <button type="button" class="chatty-icon-button" aria-label="Close the command list" onclick={onCloseHelp}><X size={16} /></button>
+        <button type="button" class="chatty-icon-button" aria-label="Close the command list" onclick={() => { onCloseHelp(); input?.focus(); }}><X size={16} /></button>
       </div>
       <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         {#each SLASH_COMMANDS as command (command.name)}<dt class="font-mono">/{command.name}{command.args ? ` ${command.args}` : ""}</dt><dd class="text-muted-foreground">{command.description}</dd>{/each}
@@ -136,12 +139,12 @@
         <span class="inline-flex min-w-0 max-w-full items-center gap-1 rounded bg-muted py-0.5 pl-2 pr-0.5 text-caption text-muted-foreground">
           <MapPin size={14} class="shrink-0" aria-hidden="true" />
           <span class="min-w-0 truncate" title={contextLabel}>On: {contextLabel}</span>
-          <button type="button" class="chip-close" aria-label={`Don't send the page context (${contextLabel})`} title="Don't send this page as context" onclick={onDropContext}><X size={14} aria-hidden="true" /></button>
+          <button type="button" class="chip-close" aria-label={`Don't send the page context (${contextLabel})`} title="Don't send this page as context" onclick={() => { onDropContext(); input?.focus(); }}><X size={14} aria-hidden="true" /></button>
         </span>
       </div>
     {/if}
     <textarea bind:this={input} bind:value={draft} oninput={onDraft} onkeydown={fieldKeys} rows="1" maxlength="16000"
-      aria-label="Message to Chatty" placeholder={offline ? "Chatty can't reach an AI right now" : answering ? "Answer Chatty…" : "Ask Chatty… (/ for commands)"}
+      aria-label="Message to Chatty" placeholder={answering ? "Answer Chatty…" : "Ask Chatty… (/ for commands)"}
       class="chatty-field block w-full min-w-0 resize-none bg-transparent px-3 py-2 focus-visible:outline-none"></textarea><!-- slop-ok: the surrounding composer box shows focus-within -->
     <div class="flex min-w-0 items-center justify-between gap-2 px-1 pb-1">
       <ModelPicker {engines} {selection} locked={selectionLocked} {onSelect} />
@@ -150,7 +153,7 @@
           <Square size={14} fill="currentColor" aria-hidden="true" /><span>Stop</span>
         </button>
       {:else}
-        <button type="submit" class="send-button" aria-label="Send message" disabled={!canSend || !draft.trim()}><ArrowUp size={18} aria-hidden="true" /></button>
+        <button type="submit" class="send-button" aria-label="Send message" disabled={!canSend || !draft.trim()}><ArrowUp size={16} aria-hidden="true" /></button>
       {/if}
     </div>
   </form>

@@ -81,5 +81,15 @@ describe("Chatty turns", () => {
     assert.equal(reasonText("something_new"), "something new");
     assert.equal(reasonText(null), "");
     assert.equal(noticeText("A server message."), "A server message.");
+    const failed = "Chatty request failed. Check availability and retry after inspecting completed receipts.";
+    assert.match(noticeText(failed, true), /Changes I already made/);
+    assert.equal(noticeText(failed, false), "I couldn't finish this request. Nothing was changed.");
+    const run = (status: string) => timeline([
+      { id: 1, kind: "action", runId: "r", createdAt: "2026-11-29T12:00:00Z", body: { id: "a", status: "pending" } },
+      { id: 2, kind: "result", runId: "r", createdAt: "2026-11-29T12:00:01Z", body: { id: "a", status } },
+      { id: 3, kind: "status", runId: "r", createdAt: "2026-11-29T12:00:02Z", body: { status: "failed", text: failed } },
+    ] as never).at(-1) as { text: string };
+    assert.match(run("succeeded").text, /Changes I already made/);
+    assert.equal(run("failed").text, "I couldn't finish this request. Nothing was changed.");
   });
 });

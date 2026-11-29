@@ -541,11 +541,16 @@ asks for the typed name on danger (the server enforces it and answers 409
 `chatty_confirm_text`, shown inline) and offers "Not now" with an optional note
 that Chatty continues from. Its outcome (applied, not carried out, outcome unknown,
 declined, refused) stays on the card (INT-5/6); a settled card folds to that receipt
-with "Show the change". A locked danger confirm stays legible (dashed destructive
-outline, "The button unlocks when the name matches."). "Needs your OK" appears only
+with "Show the change". A locked danger confirm stays legible (solid muted button with a lock
+glyph, "The button unlocks when the name matches."; dashed outlines belong to
+suggestions only). While declining, the typed-name field steps aside; its value
+returns with Back. "Needs your OK" appears only
 while the card's buttons are out of view. Focus follows the decision (INT-4, ACC-1):
-opening the panel on a waiting card focuses "Not now", "Not now" focuses the note
-field, "Back" returns to "Not now", and a settled card takes focus itself. The typed
+opening the panel on a waiting card and the "Needs your OK" strip both focus
+"Not now", "Not now" focuses the note field, "Back" returns to "Not now", and a
+settled card takes focus itself only when focus was inside it (no focus steal on a
+background settle, INT-5). A proposal that expired on the client clock leaves the
+strip and the "Needs your OK" caption; the composer says to stop the request. The typed
 name and note belong to the panel, so minimizing keeps them (INT-3). This supersedes
 the stacked `ConfirmDialog` of the action-buttons slice.
 
@@ -556,10 +561,18 @@ log. Activity lines replace tool names (discovery is phrased by subject, "Checke
 how to set host engines"): finished steps first and the live step last while Chatty
 works, collapsed to "Looked up N things · M steps failed" afterwards; status events
 from older APIs render as "Working…". The model ID shows only under Details; Copy and
-Retry sit under the answer. Terminal notices speak in Chatty's voice and a failed
-request offers "Try again" (INT-7); unavailability reasons are words, not codes.
+Retry sit under the answer. Terminal notices speak in Chatty's voice, mention
+earlier changes only when the run applied one, and a failed request offers "Try
+again" (INT-7), except on a turn that already applied a change; unavailability
+reasons are words, not codes and are stated once, in the strip. Every disclosure
+(Technical details, Details, sources, Show the change) uses the same chevron.
 Loading shows "Loading the conversation…"; a failed load names the failure with
-Try again instead of the greeting (INT-7). The composer has a removable
+Try again instead of the greeting (INT-7), once, and the header caption says
+"Conversation not loaded". While a run is active the session and its event stream
+stay live after a minimize, so the launcher keeps its thinking pose honest and
+shows a filled "!" badge (accessible name "Open Chatty, a change needs your OK");
+offline is a hollow ring, so the two differ by shape, not colour (VIS-4). On a
+phone the sheet focuses its heading on open instead of raising the keyboard. The composer has a removable
 page-context chip, a 16 px autosizing field, a model chip (popover listing engines
 with their state and the chosen engine's models), a `/` command menu (local commands
 never reach the AI; the others send ordinary text) and one Send button that becomes
@@ -576,7 +589,7 @@ composers only, so no exception is needed.
 messages; its only motion is a "thinking" pose while a request runs, and the live
 activity line has a pulsing dot; reduced motion removes both. They are state
 indicators, not decoration. The panel opens in 160 ms with no entry choreography. Reuse:
-`MessageFrame` (new optional `muted`, `lead`, `meta`), `EngineAvatar`,
+`MessageFrame` (new optional `muted`, `lead`, `meta`), `EngineAvatar` (model chip only; replies carry the mascot),
 `ui/code-block`, `ui/button`, `Popover`, `DropdownMenu`; no new tokens. Applicable
 rules: NAV-1/3, VIS-1/3/4/5, INT-4/5/6/8, ACC-1/2/3/4. No exception. Evidence:
 `frontend/e2e/admin-chatty.spec.ts` (dock, overlay, sheet and 320 px reflow; no

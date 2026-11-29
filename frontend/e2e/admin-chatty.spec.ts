@@ -69,6 +69,9 @@ test('Chatty docks beside the page, overlays it below 1440 px and becomes a moda
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Minimize Chatty' }).click();
   expect(await page.evaluate(() => !!document.querySelector('main')?.closest('[inert]'))).toBe(false);
+  // Reopened on a phone, the sheet's heading takes focus instead of raising the keyboard.
+  await page.getByRole('button', { name: 'Open Chatty' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Chatty' })).toBeFocused();
 });
 
 test('Chatty shows activity and answers without raw plumbing, with copy, retry and details', async ({ page }) => {
@@ -155,7 +158,7 @@ test('a dangerous change card names the change, needs the typed name and shows a
   await expect(confirm).toBeEnabled();
   expect((await new AxeBuilder({ page }).include('aside[aria-label="Chatty"]').analyze()).violations).toEqual([]);
   await confirm.click();
-  await expect(card.getByRole('alert')).toContainText('typed name does not match');
+  await expect(card.getByRole('alert')).toContainText('server did not accept the name');
   expect(decisions.at(-1)).toEqual({ generation: 1, approve: true, confirm_text: HOST });
   refuse = false;
   await confirm.click();
@@ -196,7 +199,7 @@ test('Not now sends an optional note, and Stop is the send button while Chatty w
   await panel.getByRole('textbox', { name: /Anything Chatty should do instead/ }).fill('only web02');
   await panel.getByRole('button', { name: 'Leave it unchanged' }).click();
   await expect.poll(() => decisions).toEqual([{ generation: 1, approve: false, note: 'only web02' }]);
-  await expect(panel.getByText('Not carried out. You said not now:')).toBeVisible();
+  await expect(panel.getByText('You said not now:')).toBeVisible();
   await expect(panel.getByRole('log').getByText('Thinking…')).toBeVisible();
   // The send button is now a labelled Stop.
   await expect(panel.getByRole('button', { name: 'Send message' })).toHaveCount(0);
@@ -504,3 +507,43 @@ test(`Chatty is absent for ${role} without eligible access`, async ({ page }) =>
 });
 
 }
+
+test('declining a danger change hides the typed name until Back, which restores it', async ({ page }) => {
+  const example = PREVIEWS.host_engines_remove!;
+  await chattyFixtures(page, () => ({ events: [...SWITCH_REQUEST, engineChange()], active: { id: 'run', status: 'waiting_confirmation', generation: 1, steps: 2, phase: 'waiting_confirmation', pending_action_id: 'act-engines' } }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/hosts');
+  await page.getByRole('button', { name: 'Open Chatty' }).click();
+  const card = panelOf(page).getByRole('region', { name: example.preview.title });
+  const name = card.getByRole('textbox', { name: /to confirm/ });
+  await name.fill('web01');
+  await card.getByRole('button', { name: 'Not now' }).click();
+  await expect(name).toHaveCount(0);
+  await expect(card.getByText('The button unlocks when the name matches.')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Back' }).click();
+  await expect(card.getByRole('textbox', { name: /to confirm/ })).toHaveValue('web01');
+  await expect(card.getByRole('button', { name: 'Not now' })).toBeFocused();
+});
+
+test('the minimized launcher follows an active run until it needs the operator', async ({ page }) => {
+  let phase: 'thinking' | 'waiting_confirmation' = 'thinking';
+  let sessions = 0;
+  await chattyFixtures(page, () => phase === 'thinking'
+    ? { events: SWITCH_REQUEST, active: { id: 'run', status: 'running', generation: 1, steps: 2, phase: 'thinking', pending_action_id: null } }
+    : { events: [...SWITCH_REQUEST, engineChange()], active: { id: 'run', status: 'waiting_confirmation', generation: 1, steps: 3, phase: 'waiting_confirmation', pending_action_id: 'act-engines' } });
+  page.on('request', (r) => { if (r.url().endsWith('/admin/chatty/session')) sessions++; });
+  // A short-lived stream that reconnects quickly and reports a change each time.
+  await page.route('**/admin/chatty/events', (route) => route.fulfill({ contentType: 'text/event-stream', body: 'retry: 200\nevent: changed\ndata: {}\n\n' }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/hosts');
+  await page.getByRole('button', { name: 'Open Chatty' }).click();
+  await expect(panelOf(page).getByText('Thinking…').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Minimize Chatty' }).click();
+  const launcher = page.getByRole('button', { name: /^Open Chatty/ });
+  await expect(launcher).toHaveAccessibleName('Open Chatty, working');
+  const before = sessions;
+  phase = 'waiting_confirmation';
+  await expect(launcher).toHaveAccessibleName('Open Chatty, a change needs your OK');
+  expect(sessions).toBeGreaterThan(before);
+  await expect(launcher.getByText('!')).toBeVisible();
+});

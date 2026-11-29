@@ -21,6 +21,7 @@
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import FilePen from "@lucide/svelte/icons/file-pen";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
+  import Lock from "@lucide/svelte/icons/lock";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Undo2 from "@lucide/svelte/icons/undo-2";
 
@@ -66,10 +67,13 @@
   let reason = $state(draftInputs?.note ?? "");
   $effect(() => { draftInputs = { typed, note: reason, declining }; });
   // When the decision settles while focus was inside the card, keep the operator's place on the card itself.
+  // focusInside tracks focus before the decision, so a background settle never pulls focus from the page (INT-5);
+  // it stays true when the focused button is disabled or removed while it held focus.
   let wasLive = false;
+  let focusInside = false;
   $effect(() => {
     const now = live;
-    if (wasLive && !now && section && (section.contains(document.activeElement) || document.activeElement === document.body)) section.focus();
+    if (wasLive && !now && section && focusInside && (section.contains(document.activeElement) || document.activeElement === document.body)) section.focus();
     wasLive = now;
   });
   let noteInput = $state<HTMLInputElement>();
@@ -105,7 +109,8 @@
   }
 </script>
 
-<section bind:this={section} id={domId} tabindex="-1" aria-labelledby={`${domId}-title`}
+<!-- slop-ok: focus-visible:ring-2 replaces the outline on the card section -->
+<section bind:this={section} id={domId} tabindex="-1" aria-labelledby={`${domId}-title`} onfocusin={() => (focusInside = true)} onfocusout={(e) => { if (!section?.contains(e.relatedTarget as Node | null)) focusInside = false; }}
   class="chatty-card my-3 min-w-0 rounded-lg border bg-card p-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring {live && danger ? 'border-destructive' : live ? 'border-primary/50' : ''}">
   <header class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption">
     {#if live && danger}<TriangleAlert size={16} class="shrink-0 text-destructive" aria-hidden="true" />{:else}<FilePen size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />{/if}
@@ -127,7 +132,7 @@
   {:else if cardState === "pending" && expired}
     <p class="mt-3 text-body-sm text-muted-foreground">This proposal expired. Ask Chatty again to have it prepared anew.</p>
   {:else if live}
-    {#if danger && preview.confirm_text}
+    {#if danger && preview.confirm_text && !declining}
       <div class="mt-3 space-y-1.5">
         <label for={`${domId}-confirm`} class="block text-body-sm">Type <span class="break-all font-mono font-medium">{preview.confirm_text}</span> to confirm</label>
         <input id={`${domId}-confirm`} bind:value={typed} autocomplete="off" spellcheck="false" disabled={busy}
@@ -149,7 +154,7 @@
       <div class="chatty-card-actions mt-3 flex flex-wrap gap-2">
         <Button variant={danger ? (typedOk ? "destructive" : "outline") : "default"} class="chatty-element chatty-confirm {danger && !typedOk ? 'chatty-locked' : ''}" disabled={busy || !typedOk}
           aria-describedby={danger && !typedOk ? `${domId}-lock` : undefined} onclick={() => onConfirm?.(typed.trim())}>
-          {#if busy}<LoaderCircle size={16} class="chatty-spin" aria-hidden="true" />{/if}{preview.confirm_label}
+          {#if busy}<LoaderCircle size={16} class="chatty-spin" aria-hidden="true" />{:else if danger && !typedOk}<Lock size={16} class="shrink-0" aria-hidden="true" />{/if}{preview.confirm_label}
         </Button>
         <Button variant="outline" class="chatty-element chatty-not-now" disabled={busy} onclick={() => { if (withNote) void decline(); else onReject?.(""); }}>Not now</Button>
       </div>
@@ -172,10 +177,10 @@
   {:else if cardState === "rejected"}
     <div class="mt-3 flex items-start gap-2 text-body-sm text-muted-foreground">
       <Undo2 size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
-      <div class="min-w-0"><p>Not carried out. You said not now{note ? ":" : "."}</p>{#if note}<p class="mt-0.5 break-words italic text-foreground">“{note}”</p>{/if}</div>
+      <div class="min-w-0"><p>You said not now{note ? ":" : ", so nothing was changed."}</p>{#if note}<p class="mt-0.5 break-words italic text-foreground">“{note}”</p>{/if}</div>
     </div>
   {:else}
-    <p class="mt-3 text-body-sm text-muted-foreground">No longer pending. The request ended or the proposal expired; nothing was changed by it.</p>
+    <p class="mt-3 text-body-sm text-muted-foreground">The request ended or the proposal expired; nothing was changed by it.</p>
   {/if}
 
   {#if finished}
@@ -216,7 +221,7 @@
 
   {#if technicalText}
     <details class="chatty-details mt-3 text-body-sm">
-      <summary class="cursor-pointer text-muted-foreground hover:text-foreground">Technical details</summary>
+      <summary class="inline-flex cursor-pointer items-center gap-1 text-muted-foreground hover:text-foreground"><ChevronRight size={16} class="chatty-disclosure shrink-0 transition-transform" aria-hidden="true" />Technical details</summary>
       <ReadonlyCodeBlock class="mt-2" value={technicalText} label="Request and changed fields" rows={3} wrap />
     </details>
   {/if}
@@ -231,5 +236,5 @@
   .chatty-card { container-type: inline-size; }
   @container (max-width: 30rem) { .chatty-card-actions :global(button) { width: 100%; } }
   /* Locked danger confirm: still legible (ACC-2), clearly not yet active. */
-  .chatty-card :global(.chatty-locked:disabled) { opacity: 1; border-style: dashed; border-color: hsl(var(--destructive) / .6); color: hsl(var(--destructive)); }
+  .chatty-card :global(.chatty-locked:disabled) { opacity: 1; border-color: hsl(var(--input)); background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
 </style>

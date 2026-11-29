@@ -24,10 +24,13 @@ The panel is one mounted `<aside aria-label="Chatty">` (`frontend/src/lib/compon
 docked beside main from 1440 px (400 px; the 560 px wide mode docks from 1680 px),
 a non-modal overlay from 768 px, a full-screen modal sheet below (the shell is
 `inert`). `C` toggles it outside text fields; Escape minimizes and returns focus
-to the launcher. Status events render as activity lines (live while running, then
+to the launcher. While a run is active the session query and `/admin/chatty/events`
+stay open after a minimize, so the launcher's thinking pose and "needs you" badge
+follow the run; with no active run a closed panel makes no Chatty requests besides
+status. Status events render as activity lines (live while running, then
 collapsed to "Looked up N things"); an event with only `text` and no `activity`,
 as older APIs stored them, renders as "Working…", never as a tool name. Answers
-show an engine avatar and label (", fallback" when the chosen engine was not
+show the mascot and the engine label (", fallback" when the chosen engine was not
 used); the model ID is under Details with Copy and Retry (a new
 `client_message_id`).
 

@@ -54,7 +54,9 @@ export function timeline(events: readonly ChattyEvent[]): TimelineItem[] {
     if (event.kind === "status") {
       const terminal = typeof event.body.status === "string" ? TERMINAL[event.body.status] : undefined;
       if (terminal) {
-        items.push({ type: "notice", key, event, tone: terminal, text: noticeText(event.body.text || "The request ended.") });
+        // "Changes I already made" only when this run has a change that applied (or may have).
+        const changed = [...cards.values()].some((c) => c.event.runId === event.runId && c.results.some((r) => r.body.status === "succeeded" || r.body.status === "unknown"));
+        items.push({ type: "notice", key, event, tone: terminal, text: noticeText(event.body.text || "The request ended.", changed) });
         continue;
       }
       const last = items.at(-1);
@@ -207,17 +209,26 @@ export function reasonText(reason: string | null | undefined): string {
   return REASONS[reason] ?? reason.replaceAll("_", " ");
 }
 
-const NOTICES: Record<string, string> = {
-  "Chatty request failed. Check availability and retry after inspecting completed receipts.":
+/** [with a change this run applied, without one] */
+const NOTICES: Record<string, [string, string]> = {
+  "Chatty request failed. Check availability and retry after inspecting completed receipts.": [
     "I couldn't finish this request. Changes I already made are on the cards above; nothing else was changed.",
-  "Execution was interrupted. Completed receipts remain valid; inspect the target before retrying.":
+    "I couldn't finish this request. Nothing was changed."],
+  "Execution was interrupted. Completed receipts remain valid; inspect the target before retrying.": [
     "I was interrupted. Changes I already made are on the cards above; check the target before asking again.",
-  "Queue timeout; send again when capacity is available.": "Every AI slot stayed busy, so I never started. Send it again in a moment.",
-  "Request limit reached. Completed receipts remain valid; continue with a new request.":
+    "I was interrupted. Nothing was changed; ask me again when you're ready."],
+  "Queue timeout; send again when capacity is available.": [
+    "Every AI slot stayed busy, so I never started. Send it again in a moment.",
+    "Every AI slot stayed busy, so I never started. Send it again in a moment."],
+  "Request limit reached. Completed receipts remain valid; continue with a new request.": [
     "I hit the step limit for one request. Changes I already made stay; ask me to continue.",
-  "Stopped. Previously completed changes remain in effect.": "Stopped. Changes I already made stay in effect.",
+    "I hit the step limit for one request. Nothing was changed; ask me to continue."],
+  "Stopped. Previously completed changes remain in effect.": ["Stopped. Changes I already made stay in effect.", "Stopped. Nothing was changed."],
 };
-/** The server's terminal status text in Chatty's voice (unknown texts pass through unchanged). */
-export function noticeText(text: string): string {
-  return NOTICES[text] ?? text;
+/**
+ * The server's terminal status text in Chatty's voice (unknown texts pass through unchanged).
+ * `changed`: the run has an applied or outcome-unknown change, so the text may point at its cards.
+ */
+export function noticeText(text: string, changed = true): string {
+  return NOTICES[text]?.[changed ? 0 : 1] ?? text;
 }
