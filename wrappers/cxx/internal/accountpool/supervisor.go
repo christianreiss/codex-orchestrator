@@ -24,6 +24,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -99,6 +100,9 @@ type FlushResult[G any] struct {
 type SwitchPool interface {
 	Pending() *SwitchDirective
 	DropPending(SwitchDirective)
+	// DropUnsupported drops d after an account_switch_unsupported_engine
+	// refusal: the scope's modes were empty at the commit.
+	DropUnsupported(SwitchDirective)
 	SwitchWake() <-chan struct{}
 }
 
@@ -153,6 +157,42 @@ type SwitchAdapter[G any] interface {
 	// RepairSince is when the repair flag was set (zero: unknown, never
 	// reported).
 	RepairSince() time.Time
+}
+
+// AttemptObserver is optionally implemented by an adapter that holds
+// something for the length of an attempt (Claude's forced boundary holds the
+// scope's sessions at their hooks). Settled is called whenever the
+// supervisor stops working on the current directive or repair for now: done,
+// dropped, failed with an error, or nothing left to do. A committed switch
+// whose write is still outstanding keeps what it holds.
+type AttemptObserver interface {
+	AttemptSettled()
+	// Holding reports that the adapter is bringing the scope to rest right
+	// now; the supervisor then looks again at the gate pace instead of the
+	// poll pace.
+	Holding() bool
+}
+
+// SuccessorGate is implemented by an adapter whose new credentials only take
+// effect through a successor of the native process (a restarted backend, a
+// resumed session): Codex, Grok and Kimi in restart mode. A written switch or
+// repair completes, clears the repair flag and is announced only once
+// SuccessorReady confirms that the native side runs on accountID (0: the
+// account the scope is bound to now, asked by the repair check); until then
+// the repair flag stays set and the supervisor tries again at every poll
+// (cxx 0.9.222). An adapter without it completes on the write (Claude:
+// Claude Code rereads the file before its next request).
+type SuccessorGate interface {
+	SuccessorReady(ctx context.Context, accountID int64) (bool, error)
+}
+
+// successorReady asks the adapter's SuccessorGate, if any.
+func (s *Supervisor[G]) successorReady(ctx context.Context, accountID int64) (bool, error) {
+	gate, ok := s.Adapter.(SuccessorGate)
+	if !ok {
+		return true, nil
+	}
+	return gate.SuccessorReady(ctx, accountID)
 }
 
 // Supervisor runs the switch loop of one launch over an adapter.
@@ -231,7 +271,11 @@ func (s *Supervisor[G]) Perform(ctx context.Context, directive SwitchDirective) 
 		if SwitchCommitFinal(err) {
 			// The session stays on its current account. The server issues a
 			// new directive when the move becomes possible.
-			s.Pool.DropPending(directive)
+			if SwitchErrorCode(err) == "account_switch_unsupported_engine" {
+				s.Pool.DropUnsupported(directive)
+			} else {
+				s.Pool.DropPending(directive)
+			}
 			return SwitchDropped, nil, err
 		}
 		return SwitchRetry, nil, fmt.Errorf("commit account switch: %w", err)
@@ -269,6 +313,20 @@ func (s *Supervisor[G]) Finish(ctx context.Context, c *CommittedSwitch[G]) (Swit
 		// The repair flag is still set: every poll tries again.
 		return SwitchIncomplete, nil, errors.New("account switch committed but the new credentials could not be written; retrying at every poll")
 	}
+	if ready, err := s.successorReady(ctx, c.Res.AccountID); !ready {
+		// The credentials are in place, the native side is not on them yet
+		// (its successor did not start or did not confirm). Not done: the
+		// repair flag stays, nothing is announced, and the next attempt finds
+		// the file written (Matches) and asks again.
+		if err == nil {
+			err = errors.New("successor not ready")
+		}
+		if c.Attempts < SwitchFinishTries && ctx.Err() == nil {
+			return SwitchIncomplete, c, fmt.Errorf("account switch written but the native side has not taken it yet; retrying: %w", err)
+		}
+		a.ResumeSync()
+		return SwitchIncomplete, nil, fmt.Errorf("account switch written but the native side has not taken it; retrying at every poll: %w", err)
+	}
 	a.ClearRepair()
 	a.ResumeSync()
 	a.Done(c.PreviousID, c.PreviousLabel, c.Res, generation, c.Directive.Reason)
@@ -281,6 +339,13 @@ func (s *Supervisor[G]) write(ctx context.Context, c *CommittedSwitch[G]) (G, bo
 	logger := s.logger()
 	gate := s.gateEvery()
 	if c.Attempts > 1 {
+		// Already in the file (an earlier attempt or a sibling wrote it, and
+		// only the successor was missing): nothing to write, so no quiet
+		// scope is needed either. A restart engine whose backend is down
+		// never reads idle, and must still reach SuccessorReady.
+		if current, ok := a.Matches(ctx, c.Res); ok {
+			return current, true
+		}
 		// Retrying later: wait for a quiet scope and confirm the current
 		// local generation (it may hold a newer rotation of the old account).
 		if !a.Idle() {
@@ -440,7 +505,13 @@ func (s *Supervisor[G]) Run(ctx context.Context) {
 			return nil
 		}
 		if flushed.Bound == nil {
-			// The file already belongs to the bound account.
+			// The file already belongs to the bound account. A native side
+			// that has not taken it yet (SuccessorGate) keeps the flag.
+			if ready, err := s.successorReady(ctx, 0); !ready {
+				logger.Debug("account repair: credentials follow the binding, the native side does not yet", "err", err)
+				s.reportPause(ctx, round, PauseStateFailed, "successor not ready")
+				return nil
+			}
 			a.ClearRepair()
 			s.reportPause(ctx, round, PauseStateDone, "")
 			return nil
@@ -458,14 +529,31 @@ func (s *Supervisor[G]) Run(ctx context.Context) {
 			logger.Debug("account heartbeat failed", "err", err)
 		}
 	}
+	holding := func() bool {
+		o, ok := a.(AttemptObserver)
+		return ok && o.Holding()
+	}
 	for {
+		var gate <-chan time.Time
+		var timer *time.Timer
+		if holding() {
+			timer = time.NewTimer(s.gateEvery())
+			gate = timer.C
+		}
 		select {
 		case <-ctx.Done():
+			if timer != nil {
+				timer.Stop()
+			}
 			return
 		case <-poll.C:
 			beat()
 		case <-wake:
 			beat()
+		case <-gate:
+		}
+		if timer != nil {
+			timer.Stop()
 		}
 		// Asked to pause: check the flush now, while the other sessions are
 		// still coming to rest. A flush that cannot succeed ends the round at
@@ -480,8 +568,16 @@ func (s *Supervisor[G]) Run(ctx context.Context) {
 				}
 			}
 		}
+		waiting := false
 		if s.Pool.Pending() == nil {
 			committed = repair()
+			// A repair waiting for its forced boundary keeps the hold.
+			waiting = committed == nil && a.RepairPending() && holding()
+		}
+		settled := func() {
+			if o, ok := a.(AttemptObserver); ok {
+				o.AttemptSettled()
+			}
 		}
 		for ctx.Err() == nil && (committed != nil || s.Pool.Pending() != nil) {
 			var outcome SwitchOutcome
@@ -516,6 +612,10 @@ func (s *Supervisor[G]) Run(ctx context.Context) {
 			wait := s.gateEvery()
 			if err != nil {
 				wait = orDefault(s.RetryEvery, DefaultSwitchRetryEvery)
+				if committed == nil {
+					// Nobody is held through a retry wait for nothing.
+					settled()
+				}
 			}
 			select {
 			case <-ctx.Done():
@@ -526,6 +626,9 @@ func (s *Supervisor[G]) Run(ctx context.Context) {
 			case <-wake:
 				beat()
 			}
+		}
+		if committed == nil && !waiting {
+			settled()
 		}
 	}
 }
@@ -554,6 +657,65 @@ func StartSupervisor[G any](ctx context.Context, pool SwitchPool, adapter Switch
 		stopped = true
 		cancel()
 		<-done
+	}
+}
+
+// StartArmedSupervisor is StartSupervisor followed, only when a supervisor
+// runs, by lease.ArmSwitch with the adapter's modes: the lease states
+// `switch_modes` once something executes them, and never for a launch whose
+// supervisor did not start (cxx 0.9.222). A failed statement is repeated by
+// the heartbeats. The returned stop ends the supervisor and withdraws the
+// local claim, so a heartbeat after it states none.
+func StartArmedSupervisor[G any](ctx context.Context, lease *Context, client Client, pool SwitchPool, adapter SwitchAdapter[G], logger *slog.Logger) func() {
+	if lease == nil || pool == nil || adapter == nil || len(adapter.SwitchModes()) == 0 {
+		return func() {}
+	}
+	stop := StartSupervisor(ctx, pool, adapter, logger)
+	if err := lease.ArmSwitch(ctx, client, adapter.SwitchModes()); err != nil && logger != nil {
+		logger.Debug("account switch modes not stated yet; the heartbeat repeats it", "err", err)
+	}
+	return func() {
+		stop()
+		lease.mu.Lock()
+		lease.armedModes = nil
+		lease.mu.Unlock()
+	}
+}
+
+// ArmPollEvery is how often ArmWhenReady looks at its readiness check.
+var ArmPollEvery = 250 * time.Millisecond
+
+// ArmWhenReady states modes with lease once ready reports true, looking every
+// ArmPollEvery for at most within; when it never does, the lease claims
+// nothing. For a launch whose supervisor runs but whose switch also needs a
+// backend that may not come up (Codex: the wrapper-owned app-server the
+// restart mode restarts). The returned stop waits for the watcher and
+// withdraws the local claim.
+func ArmWhenReady(ctx context.Context, lease *Context, client Client, modes []string, ready func() bool, within time.Duration) func() {
+	if lease == nil || len(modes) == 0 || ready == nil {
+		return func() {}
+	}
+	actx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		deadline := time.Now().Add(within)
+		for !ready() {
+			if time.Now().After(deadline) || !sleepCtx(actx, ArmPollEvery) {
+				return
+			}
+		}
+		_ = lease.ArmSwitch(actx, client, modes)
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			cancel()
+			<-done
+			lease.mu.Lock()
+			lease.armedModes = nil
+			lease.mu.Unlock()
+		})
 	}
 }
 

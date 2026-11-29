@@ -25,7 +25,7 @@ import (
 const accountsUsage = `Usage:
   clx accounts [list] [--json]   Show the account pool, policy and this scope's binding
   clx accounts add [args...]     Sign in another Claude account through an isolated login
-  clx accounts use <id|auto>     Switch running sessions of this scope at the next turn boundary
+  clx accounts use <id|auto>     Switch running sessions of this scope within seconds (at their next request), else choose the next launch's account
 `
 
 // enrollStaleAfter bounds how long an abandoned enrollment directory (a
@@ -152,12 +152,11 @@ func accountsUse(ctx context.Context, cfg *config.Config, args []string, stdout,
 		return 1
 	}
 	sessions := scopeSessions(pool)
-	if len(sessions) == 0 {
-		ui.Say(stderr, "clx", ui.ToneFail, "accounts", "no running session in this scope; switching the next launch is not supported yet")
-		return 1
-	}
 	callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	if len(sessions) == 0 {
+		return accountsNextLaunch(callCtx, client, pool, target, stdout, stderr)
+	}
 	var res *accountpool.SwitchRequestResult
 	for _, session := range sessions {
 		res, err = accountpool.RequestSwitch(callCtx, client, "claude", session, target, "host")
@@ -167,8 +166,7 @@ func accountsUse(ctx context.Context, cfg *config.Config, args []string, stdout,
 	}
 	if err != nil {
 		if isNotFound(err) {
-			ui.Say(stderr, "clx", ui.ToneFail, "accounts", "no running session in this scope; switching the next launch is not supported yet")
-			return 1
+			return accountsNextLaunch(callCtx, client, pool, target, stdout, stderr)
 		}
 		ui.Say(stderr, "clx", ui.ToneFail, "accounts", serverError(err))
 		return 1
@@ -181,8 +179,26 @@ func accountsUse(ctx context.Context, cfg *config.Config, args []string, stdout,
 	if name == "" {
 		name = "Account"
 	}
-	ui.Say(stdout, "clx", ui.ToneOK, "accounts", fmt.Sprintf("switch to #%d %s requested; running sessions switch at the next turn boundary", res.AccountSwitch.AccountID, name))
+	ui.Say(stdout, "clx", ui.ToneOK, "accounts", fmt.Sprintf("switch to #%d %s requested; running sessions switch within seconds, at their next request", res.AccountSwitch.AccountID, name))
 	return 0
+}
+
+// accountsNextLaunch records the account for the next clx launch when no
+// leased session of the scope runs (cxx 0.9.222). That launch asks for it
+// and adopts whatever the server binds, and a scope another launch joins
+// later moves with it: lease-less sessions still running are moved at the
+// next forced boundary.
+func accountsNextLaunch(ctx context.Context, client *orchestrator.Client, pool *accountpool.Context, target any, stdout, stderr io.Writer) int {
+	view, _, err := poolview.Fetch(ctx, client, pool, "claude")
+	if err != nil {
+		ui.Say(stderr, "clx", ui.ToneFail, "accounts", serverError(err))
+		return 1
+	}
+	after := "no session of this scope runs"
+	if _, leaseless := pool.LocalSessions(); leaseless > 0 {
+		after = "running sessions without a lease move with the next launch"
+	}
+	return accountscli.NextLaunch(accountscli.Spec{Engine: "claude", Prefix: "clx", Product: "Claude"}, pool, view, target, after, stdout, stderr)
 }
 
 // enrollRoot is the private parent of enrollment directories. It lives under

@@ -152,6 +152,9 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		if pool == nil && !auth.QuotaUnlimited {
 			pool = poolview.FromQuotaPool(auth.QuotaPool, auth.AccountID, auth.AccountSwitch, nil)
 		}
+		if pool != nil {
+			pool.MidTurn = true // Claude writes a live switch mid-turn
+		}
 		limit, warnAt := quotaLimits(auth)
 		headroom := pool.HasHeadroom(limit)
 		quotaRows, quotaWarning = buildQuotaFor(auth, now, headroom)

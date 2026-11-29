@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 )
 
 type refusal struct {
@@ -40,6 +41,7 @@ func TestPerformDropsASwitchTheServerRefusedForGood(t *testing.T) {
 		{&refusal{http.StatusConflict, "account_switch_target_unproven"}, SwitchDropped},
 		{&refusal{http.StatusConflict, "account_switch_target_unavailable"}, SwitchDropped},
 		{&refusal{http.StatusConflict, "account_switch_stale"}, SwitchDropped},
+		{&refusal{http.StatusConflict, "account_switch_unsupported_engine"}, SwitchDropped},
 		{&refusal{http.StatusUnauthorized, ""}, SwitchDropped},
 		{&refusal{http.StatusServiceUnavailable, "runner_unreachable"}, SwitchRetry},
 		{errors.New("connection reset"), SwitchRetry},
@@ -53,6 +55,9 @@ func TestPerformDropsASwitchTheServerRefusedForGood(t *testing.T) {
 		}
 		if dropped := pool.Pending() == nil; dropped != (tc.want == SwitchDropped) {
 			t.Errorf("%v: directive dropped=%v", tc.err, dropped)
+		}
+		if want := SwitchErrorCode(tc.err) == "account_switch_unsupported_engine"; (pool.unsupported == 1) != want {
+			t.Errorf("%v: DropUnsupported calls=%d", tc.err, pool.unsupported)
 		}
 	}
 }
@@ -89,5 +94,37 @@ func TestDroppedDirectiveIsNotReArmedByTheNextHeartbeat(t *testing.T) {
 	_ = c.Heartbeat(context.Background(), client)
 	if d := c.Pending(); d == nil || d.BindingGeneration != 3 {
 		t.Fatalf("new directive not armed: %+v", d)
+	}
+}
+
+// An account_switch_unsupported_engine refusal while this launch is armed
+// (a sibling may still be arming, which empties the scope's modes) holds
+// the directive for SwitchUnarmedHold only; an unarmed launch keeps the
+// full SwitchDropHold.
+func TestUnsupportedRefusalOfAnArmedLaunchIsHeldBriefly(t *testing.T) {
+	directive := `{"account_id":3,"binding_generation":2,"account_switch":{"account_id":7,"binding_generation":2,"reason":"policy","requested_at":"2026-11-29T08:00:00Z"}}`
+	for _, armed := range []bool{true, false} {
+		c := boundContext(t)
+		if armed {
+			c.armedModes = []string{SwitchModeRestart}
+		}
+		client := &beatClient{responses: []string{directive, directive, directive, directive, directive, directive, directive, directive}}
+		_ = c.Heartbeat(context.Background(), client)
+		d := c.Pending()
+		if d == nil {
+			t.Fatal("directive not armed")
+		}
+		c.DropUnsupported(*d)
+		_ = c.Heartbeat(context.Background(), client)
+		if c.Pending() != nil {
+			t.Fatalf("armed=%v: re-armed at once", armed)
+		}
+		c.mu.Lock()
+		c.dropped.At = c.dropped.At.Add(-SwitchUnarmedHold - time.Second)
+		c.mu.Unlock()
+		_ = c.Heartbeat(context.Background(), client)
+		if got := c.Pending() != nil; got != armed {
+			t.Fatalf("armed=%v: re-armed after %v = %v", armed, SwitchUnarmedHold, got)
+		}
 	}
 }

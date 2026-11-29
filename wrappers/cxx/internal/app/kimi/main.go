@@ -987,16 +987,22 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	}
 	restarts := newNativeRestart(connection.NativeSessionID)
 	// Without the portal no hooks run: no turn evidence and no native session
-	// id, so the launch never restarts (it advertised before registration).
+	// id, so the launch never restarts. Its lease states no mode then: modes
+	// are stated only by the running supervisor (StartArmedSupervisor).
 	modes := pool.SwitchModes
 	if connection.Session() == nil {
 		modes = nil
 	}
-	adapter := &native.SwitchAdapter{Modes: modes, Pool: pool, Client: client, Runtime: rt, TurnIdle: connection.KimiTurnIdle, Restarter: restarts, PauseSyncFn: watch.Pause, ResumeSyncFn: watch.Resume, Logger: client.Logger}
+	adapter := &native.SwitchAdapter{Modes: modes, Pool: pool, Client: client, Runtime: rt, TurnIdle: connection.KimiTurnIdle, Restarter: restarts, PauseSyncFn: watch.Pause, ResumeSyncFn: watch.Resume, Logger: client.Logger,
+		// A restart switch is done once the resumed kimi-code's SessionStart
+		// hook reported this launch's native session.
+		SuccessorAck: func(since time.Time) bool {
+			return connection.NativeSessionReportedSince(connection.NativeSessionID(), since)
+		}}
 	// A commit whose answer was lost: the heartbeat adopts the new binding and
 	// the supervisor's repair writes it (restarting kimi-code when needed).
 	pool.OnAdopt(func(accountpool.Adoption) { pool.MarkRepair(); pool.Poke() })
-	stopSwitch := accountpool.StartSupervisor(sessionCtx, native.UrgentOnly{SwitchPool: pool}, adapter, client.Logger)
+	stopSwitch := accountpool.StartArmedSupervisor(sessionCtx, pool, client, native.UrgentOnly{SwitchPool: pool}, adapter, client.Logger)
 	defer stopSwitch()
 	started = time.Now()
 	code, err := restarts.run(activityCtx, args, func(c context.Context, args []string) int {
@@ -1006,7 +1012,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 		if account, _ := pool.Binding(); account > 0 {
 			env = native.SetEnv(env, "CXX_PROVIDER_ACCOUNT_ID", strconv.FormatInt(account, 10))
 		}
-		return rt.Configure(exe, cfg, connection.Session() != nil, args)
+		return prepareKimiRestart(rt, func() error { return rt.Configure(exe, cfg, connection.Session() != nil, args) })
 	}, stderr)
 	select {
 	case authErr := <-authFailure:

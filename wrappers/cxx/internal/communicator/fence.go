@@ -112,6 +112,17 @@ func pendingGenerationAt(path string) string {
 	}
 	return pending.Generation
 }
+
+// PendingMarkerGeneration is the generation the worker's pending-auth marker
+// beside authPath names: "" without a marker, "invalid" for one that cannot
+// be read or parsed (which stays fenced).
+func PendingMarkerGeneration(authPath string) string {
+	if authPath == "" || !filepath.IsAbs(authPath) {
+		return "invalid"
+	}
+	return pendingGenerationAt(filepath.Join(filepath.Dir(authPath), ".cxx-communicator-pending-auth.json"))
+}
+
 func validPendingGeneration(generation string) bool {
 	if len(generation) != 64 || generation != strings.ToLower(generation) {
 		return false

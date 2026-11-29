@@ -56,6 +56,7 @@ func RunCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, versio
 	case "account-gate":
 		// Holds the hook while the scope's account is switched; it reports
 		// nothing and never fails (internal/accountgate).
+		useScopeGate()
 		accountgate.RunHook(stdin)
 	case "watchdog-event":
 		err = reportWatchdogEvent(stdin)

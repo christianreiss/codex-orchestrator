@@ -89,7 +89,8 @@ type AccountTools struct {
 
 // NewAccountHandler serves account_status and account_switch for an agent.
 //
-// Claude switches its running scope at the next turn boundary. Every other
+// Claude switches its running scope within seconds, at the next request of
+// every session (also inside a running turn; cxx 0.9.222). Every other
 // engine switches live only when the server says this scope can
 // (`live_switch` on GET /auth/accounts: the operator turned the engine's live
 // switching on and the launch advertises a switch mode). Otherwise the target
@@ -97,7 +98,23 @@ type AccountTools struct {
 // and this session keeps its account.
 func NewAccountHandler(t AccountTools) AccountHandler {
 	return func(ctx context.Context, op string, args json.RawMessage) (any, error) {
+		if op == accountBindingOp {
+			// Broker-internal (isAccountRoute never admits it from the socket).
+			account, generation := t.Pool.BindingSnapshot()
+			return accountBinding{AccountID: account, Generation: generation}, nil
+		}
 		_, session := t.Pool.Binding()
+		if session == "" && t.Engine == "claude" {
+			// A Claude launch without a lease of its own (cxx 0.9.222) acts
+			// through a leased sibling of its scope: the scope switches as a
+			// whole. Without one the choice is recorded for the next launch,
+			// which adopts whatever the server binds.
+			if live := t.Pool.LiveSessions(); len(live) > 0 {
+				session = live[0]
+			} else {
+				return leaselessAccounts(ctx, t, op, args)
+			}
+		}
 		if session == "" {
 			return nil, &AccountError{Status: http.StatusConflict, Code: "account_session_missing", Message: "This launch holds no provider account lease"}
 		}
@@ -140,6 +157,30 @@ func NewAccountHandler(t AccountTools) AccountHandler {
 	}
 }
 
+// leaselessAccounts serves the account tools of a Claude launch that holds no
+// lease while no leased session of its scope runs either.
+func leaselessAccounts(ctx context.Context, t AccountTools, op string, args json.RawMessage) (any, error) {
+	raw, err := accountpool.ListAccounts(ctx, t.Client, t.Engine, "")
+	if err != nil {
+		return nil, AccountToolError(err)
+	}
+	switch op {
+	case "status":
+		return withNextLaunch(raw, t.Pool.Desired()), nil
+	case "switch":
+		target, err := ParseAccountSwitchTarget(args)
+		if err != nil {
+			return nil, &AccountError{Status: http.StatusBadRequest, Code: "account_switch_target_invalid", Message: err.Error()}
+		}
+		var view poolview.View
+		if err := json.Unmarshal(raw, &view); err != nil {
+			return nil, fmt.Errorf("unexpected account pool answer: %w", err)
+		}
+		return recordNextLaunch(t, &view, target)
+	}
+	return nil, &AccountError{Status: http.StatusNotFound, Code: "account_operation_unknown", Message: "Unknown account operation"}
+}
+
 func requestLiveSwitch(ctx context.Context, t AccountTools, session string, target any) (any, error) {
 	res, err := accountpool.RequestSwitch(ctx, t.Client, t.Engine, session, target, "agent")
 	if err != nil {
@@ -151,6 +192,9 @@ func requestLiveSwitch(ctx context.Context, t AccountTools, session string, targ
 		out["note"] = "No switch pending: the policy keeps the currently bound account."
 	} else {
 		out["note"] = "Switch requested. It takes effect at the next turn boundary, after this turn ends; keep working."
+		if t.Engine == "claude" {
+			out["note"] = "Switch requested. It takes effect within seconds, at the next request of every session of this host user, also inside this turn; keep working."
+		}
 	}
 	return out, nil
 }

@@ -295,7 +295,11 @@ func TestSafeNeedsEveryThreadOutOfTheModel(t *testing.T) {
 	if safe, why := Safe(dir, "r1", time.Now()); !safe {
 		t.Fatalf("root and subagent run tools, but: %s", why)
 	}
-	// A model phase nothing has confirmed for ten minutes blocks no round.
+	// A model phase nothing has confirmed for ten minutes blocks no round,
+	// also when the subagent's request is in fact still running: that
+	// request finishes on its token and the subagent's next one reads the
+	// new file (Claude Code rereads it by mtime before every request), so
+	// the straggler is harmless (modelStale).
 	setPhase(dir, in("PostToolBatch", "a1"), PhaseModel, now.Add(-modelStale-time.Second))
 	if safe, why := Safe(dir, "r1", time.Now()); !safe {
 		t.Fatalf("stale model phase blocks: %s", why)

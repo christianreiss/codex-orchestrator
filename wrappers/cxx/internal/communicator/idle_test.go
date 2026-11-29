@@ -22,7 +22,9 @@ func serveUnderSupervision(t *testing.T, s *server, interval, idleAfter time.Dur
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	// Stop the supervisor before earlier cleanups restore the package seams
+	// (timing, quiet probe) it reads.
+	t.Cleanup(func() { cancel(); s.supervisors.Wait() })
 	httpServer := &http.Server{Handler: http.NotFoundHandler()}
 	s.supervise(ctx, cancel, httpServer, interval, idleAfter)
 	served = make(chan error, 1)

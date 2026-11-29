@@ -87,6 +87,7 @@ var (
 	reconcileRunSchedule   = reconcileSchedule
 	runHousekeeping        = housekeeping.Automatic
 	reapOrphans            = grokreap.Automatic
+	reconcilePersonaLinks  = layout.ReconcilePersonaLinks
 )
 
 // Install reconciles aliases first, then writes exactly one cxx schedule and
@@ -492,6 +493,15 @@ func refreshAssignments(ctx context.Context, seed *config.Config, executable str
 			fmt.Fprintf(warnWriter(warn), "remove disabled %s config: %v\n", engine, err)
 			cleanupErrors = append(cleanupErrors, fmt.Errorf("remove disabled %s config: %w", engine, err))
 		}
+	}
+	// The aliases above live beside the artifact only. A host whose persona
+	// links sit in another PATH directory (absolute links from a healed
+	// transition shim, or a link written by hand) kept a stale cdx and never
+	// got clx after an engine change. Converge every directory holding our
+	// links; an unwritable one is left alone here and reported by doctor.
+	if _, err := reconcilePersonaLinks(ctx, canonical, engines, disabled); err != nil {
+		fmt.Fprintf(warnWriter(warn), "reconcile persona links: %v\n", err)
+		cleanupErrors = append(cleanupErrors, fmt.Errorf("reconcile persona links: %w", err))
 	}
 	if strictCleanup {
 		return configs, engines, canonical, errors.Join(cleanupErrors...)

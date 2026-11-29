@@ -119,6 +119,34 @@ while :; do sleep 0.02; done
 	if starts2, _ := os.ReadFile(filepath.Join(dir, "starts")); string(starts2) != string(starts) {
 		t.Fatal("a running server was started again")
 	}
+	// The last check runs under the lock right before the stop and gets the
+	// socket; its veto stops nothing and runs nothing in between.
+	errTurn := errors.New("a turn started")
+	var quietSocket string
+	var quietSawRunning, betweenRan bool
+	vetoed := make(chan error, 1)
+	go func() {
+		vetoed <- backend.RestartIf(func(socket string) error {
+			quietSocket = socket
+			_, runErr := os.Stat(filepath.Join(dir, "running"))
+			quietSawRunning = runErr == nil
+			return errTurn
+		}, func() { betweenRan = true })
+	}()
+	select {
+	case err := <-vetoed:
+		if !errors.Is(err, errTurn) {
+			t.Fatalf("vetoed restart: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("RestartIf deadlocked")
+	}
+	if quietSocket != socket || !quietSawRunning || betweenRan || !backend.Running() {
+		t.Fatalf("veto: socket=%q running-at-check=%v between=%v running=%v", quietSocket, quietSawRunning, betweenRan, backend.Running())
+	}
+	if starts2, _ := os.ReadFile(filepath.Join(dir, "starts")); string(starts2) != string(starts) {
+		t.Fatal("a vetoed restart stopped or started the server")
+	}
 	done := make(chan struct{})
 	go func() { cleanup(); close(done) }()
 	select {
@@ -233,6 +261,9 @@ func TestAppServerIdleReadsEveryLoadedThread(t *testing.T) {
 		if err != nil || idle != tc.want {
 			t.Errorf("%v: idle=%v err=%v, want %v", tc.statuses, idle, err, tc.want)
 		}
+	}
+	if _, loaded, err := AppServerThreads(context.Background(), fakeAppServer(t, map[string]string{"root": "idle", "sub": "notLoaded"})); err != nil || loaded != 2 {
+		t.Fatalf("loaded threads = %d (%v), want 2", loaded, err)
 	}
 	if _, err := AppServerIdle(context.Background(), filepath.Join(t.TempDir(), "missing.sock")); err == nil {
 		t.Fatal("a missing server read as idle")

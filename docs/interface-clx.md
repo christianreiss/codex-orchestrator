@@ -337,7 +337,7 @@ Claude settings and MCP merges preserve unreadable or non-object user files and 
 | `doctor` / `--doctor` | Responsive self-diagnostic (config, paths, CLI, usable credentials, parsed settings/MCP state, HTTP reachability, latency, disk, cron) on stdout; an unreadable signed config is rendered as a blocked diagnostic instead of bypassing the terminal UI |
 | `auth-upload` | Stabilize and POST native `~/.claude/.credentials.json`; apply the authoritative response only if that native generation is still current |
 | `auth ...` | Passed through to upstream Claude under the active-child/session leases. `auth login` uploads the resulting generation and applies guarded canonical writeback; `auth logout` journals durable intent before destructive native mutation; `auth status` remains read-only passthrough. The top-level `login`/`logout` aliases follow the same rules. |
-| `accounts [list\|add\|use]` | Claude account pool (cxx 0.9.207): `list [--json]` shows pool, quota, policy and this scope's binding; `add` signs another subscription in through `claude auth login` in an isolated private config dir and enrolls it (`enroll: true`) without touching `~/.claude`; `use <id\|auto>` requests a live switch of this scope at the next turn boundary. See *Multiple provider accounts*. |
+| `accounts [list\|add\|use]` | Claude account pool (cxx 0.9.207): `list [--json]` shows pool, quota, policy and this scope's binding; `add` signs another subscription in through `claude auth login` in an isolated private config dir and enrolls it (`enroll: true`) without touching `~/.claude`; `use <id\|auto>` requests a live switch of this scope at the next turn boundary, or, with no leased session running (cxx 0.9.222), records the account for the next launch. See *Multiple provider accounts*. |
 | `exec -- <cmd...>` | Bypass startup sync; run a single Claude command |
 | `cxx agent ...` | Shared Agent Messaging control surface: `list` (alias `peers`, `--engine codex\|claude\|grok\|kimi`, `--online`), `send`, `request`, `wait`, `reply`, `message <id>`, `cancel`, `listen`, `poll --hook Stop\|UserPromptSubmit` (the Claude ringer hook), `status`, `service install\|remove\|start\|stop\|restart\|status`, `worker --foreground`, and `mcp [--channel|--auto]` (the stdio MCP server the managed `cxx-agent` entry launches). Message and reply content is accepted only on stdin. |
 | `--continue` / `-c` | Passed straight through to the upstream `claude` binary |
@@ -969,6 +969,18 @@ goes out about a minute after the clear without relying on luck or backoff:
   never reached the file: the sync sets the repair flag and the turn gate writes
   the bound head, as for `presented_account_id` below.
 
+From cxx 0.9.222 a pending-auth marker also settles when it records no upload
+that could lose a credential (both engines; `docs/communicator.md`): a marker
+naming the current, usable generation that `generation.json` binds to a
+canonical digest the server answered (the leftovers cxx 0.9.220 wrote over
+usable credentials are exactly these), and a read-back that finds the server
+holding exactly the local credentials, verified, or adopts a verified newer
+head. Such a pass reports `pending_resolved`, and the in-process gates no longer
+refuse over the marker. A pass that failed before any network call reports
+`no_auth_candidate`. An upload offered in that pass whose outcome is unknown,
+and every other unresolved case, still keeps the marker and its launch
+diagnostic.
+
 From cxx 0.9.82 the worker exists only on a persistent host
 ([host runtime policy](host-runtime-policy.md)); there the installer keeps it
 present even when agent messaging is disabled, and every Codex/Claude-capable
@@ -1067,7 +1079,24 @@ Engine-specific details:
   filed that login as the other account's credentials. The login-expiry advisory
   (startup and `clx status`) appends the same `Sign in as …` sentence. The mismatch
   check runs only against a real scope binding; without one the account an answer was
-  for is named but no mismatch is claimed. An in-session `/login` has no such check.
+  for is named but no mismatch is claimed.
+  From cxx 0.9.222 an in-session `/login` is checked too. The session sync that uploads it
+  compares the account the store answer filed the login under (`account_id`, with
+  `account_label` and `account_created`) with the scope's binding. When they differ,
+  running sessions get one auth notice ("Claude was signed in as Work (#2) on this host
+  (/login), but this host's Claude sessions are bound to Private (#1). …") saying what
+  follows: with a verified head for the bound account the next sync reports
+  `presented_account_id` and the bound head is written back (a repair, forced after 150 s
+  at the latest); otherwise the session keeps the new login while the host stays bound.
+  It also says how to switch (`account_switch`, `clx accounts use <id>`) or sign in again.
+  The account the server last filed the local login under is kept in
+  `~/.clx/auth/filed-account.json` (no token); accepted uploads, `valid` retrieves,
+  `presented_account_id` answers and adoptions set it, a rotation does not, so neither a
+  rotation nor a repeated sync of the same generation repeats the notice. Without a
+  record, a pending repair flag (an earlier switch whose write is outstanding) suppresses
+  it. A refused store carries no account and gives no notice; post-run and idle uploads
+  are not checked. The repair notice that follows names the replaced login's account. The
+  binding never moves because of a login.
 - Settings file mirrored to `~/.clx/config/settings.json` after the canonical
   `~/.claude/settings.json` is written.
 - `CLAUDE_MD` env exported to the synced AGENTS path so the upstream CLI
@@ -2189,7 +2218,9 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   the Accounts page.
 - **Live switch.** The unit is the scope (host, user, native credential directory): every session sharing
   `~/.claude/.credentials.json` moves together. A pending switch arrives in acquire/heartbeat/`/auth`
-  responses; a communicator `account_switch` frame triggers an immediate heartbeat. The wrapper waits for a
+  responses; a communicator `account_switch` frame triggers an immediate heartbeat. From cxx 0.9.222 the
+  switch is flushed, committed and written at once, mid-turn (see *Mid-turn switch* below); what follows
+  in this bullet is the fallback path. The wrapper waits for a
   turn boundary: the receiver hooks report no running turn (a `UserPromptSubmit` waits while the switch is
   written), no sibling launch reports one, and every transcript of the scope written in the last 15 minutes
   has ended its turn and been quiet for 20 s, so launches without a receiver are covered. With the policy's `pause` on, the server can make that moment instead of waiting for it (see *Pause, switch, resume* below). It then flushes a pending rotation of the old account, commits with `POST /auth/sessions/switch`
@@ -2270,7 +2301,19 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   missing. If the server assigns a different ID, the wrapper compares the verified lease with
   Claude's native credential pair and checks that the file generation still matches the one read
   before assignment. On a match it records the binding without rewriting the native file. A
-  different pair, concurrent native edit or explicit logout prevents adoption.
+  concurrent native edit or explicit logout still fails the launch.
+- **A launch is never refused for a moved binding (cxx 0.9.222).** When native sessions run and the lease
+  names another account than the local binding (the server binding moved, or the local account can no
+  longer take work), the launch no longer fails with "account assignment would switch active local
+  sessions". The server's binding is authoritative: the launch records it in the binding file, leaves
+  `~/.claude/.credentials.json` to the running sessions and sets an **urgent** repair flag. Its switch
+  supervisor starts at once and completes the repair at a forced boundary (below), which also holds this
+  launch's own first prompt, so the new session's first request normally already runs on the bound
+  account. The file is not written at launch because other sessions may be in a model request on it.
+- **Binding file fence (cxx 0.9.222).** A process without a lease (maintenance, a lease-less launch, an old
+  communicator) re-reads the binding file before every `/auth` request and before every save, and never
+  writes its own older account over a binding that changed since it read the file. Before, such a process
+  could put #1 back over a switch to #9 that a live session had just committed (2026-11-29).
 - **A launch never replaces a login the server has not stored (cxx 0.9.220).** The account assigned at
   launch is written over `~/.claude/.credentials.json`. Before that write the wrapper checks the file it
   read: a usable login with no server confirmation in `generation.json` (Claude Code rotated or replaced
@@ -2373,6 +2416,7 @@ the model a token it could not have seen earlier:
 | How does a turn continue after a Stop hook answers `block`? | With another model request and no `UserPromptSubmit`. A held `Stop` delays it. |
 | Does a finished background task start its turn through `UserPromptSubmit`? | Yes. |
 | Does Esc fire a hook? | No. The transcript gets a user entry `[Request interrupted by user]`. |
+| Does a rewritten `.credentials.json` reach the next request of a running turn? (cxx 0.9.222) | Yes. See *Mid-turn switch* below. |
 | Not measured | `PreCompact` before compaction, a channel-delivered peer message arriving in an idle session, a scheduled wakeup. |
 
 An interactive session also runs a side request one or two seconds after each `Stop` (prompt
@@ -2433,6 +2477,141 @@ age matters: the flag is also set before every commit and on every adopted sibli
 normally clears within seconds, so a young flag on a busy scope says nothing. In a ready round
 without a directive the repair check ends the round whatever it finds: `done` when the file already
 belongs to the bound account or once it has written it, `failed` when it cannot check.
+
+### Mid-turn switch (cxx 0.9.222)
+
+Claude only. Quota is used while a turn runs, not while sessions sit idle. A switch off an account near
+its ceiling that waits for a turn boundary therefore mostly comes after the provider refused the turn,
+and that includes a scope-wide gap between model requests. So a committed switch is written at once,
+whatever the sessions of the scope are doing. Nobody is held, and no pause file is written.
+
+**Evidence.** Measured against Claude Code 2.1.332 with a local stand-in for the API (`ANTHROPIC_BASE_URL`
+pointing at a stub that records the bearer token of every request; a private `CLAUDE_CONFIG_DIR` with
+synthetic credentials; no provider account involved):
+
+| Question | Answer |
+| --- | --- |
+| Does a request inside a running turn use a `.credentials.json` rewritten since the previous request? | Yes. A headless turn with three tool rounds whose tools rewrote the file (temporary file plus rename, as the wrapper writes it) sent four requests with four tokens, each one the token written just before it. |
+| In a subagent? | Yes. The consecutive requests of a subagent (it ran in the background of the main thread) each carried the token written just before them; the main thread's next request also had the newest. |
+| Across processes, with a request in flight? | Two processes sharing the directory, each with a request in flight for 8 s; the file was rewritten from outside after 5 s. Both requests finished on the old token and none was repeated. The next request of each process (the same turn) carried the new token. |
+| Why? | Before every model request Claude Code runs its OAuth refresh check, which first compares the file's mtime with the last one it saw and drops its cached credentials when it changed. |
+| Not measured | Interactive mode (the same request path as headless). Whether the provider accepts the earlier turns' thinking-block signatures under the other account: a switch at a turn boundary sends those blocks too, so a mid-turn switch adds no new case. |
+
+**The write.** The same strict generation CAS as at a turn boundary, without the own turn gate. A rotation
+of the old account that landed first is flushed and the write repeated. A refresh of the old account that
+was already in flight can still save its tokens over the new file afterwards. The background session sync
+then uploads that login under its own account and sets the repair flag, because the file no longer holds
+the bound account's login, and the repair is written mid-turn the same way. Repairs no longer wait for a
+quiet scope either. The wrapper does not take Claude Code's internal `.oauth_refresh.lock`, which is not a
+documented interface.
+
+**Fallback.** The turn-boundary path above, with the forced boundary below, runs instead
+
+- when `CXX_CLAUDE_SWITCH_AT=turn` is set for the launch,
+- for 10 minutes after three mid-turn writes in a row did not go through (a CAS lost to rotations, a write
+  error), so a scope whose file keeps changing is held at its hooks,
+- and while the server has begun a pause round for the scope: the switch waits until the round is ready and
+  then runs in it (commit with `pause_round`, then `done`).
+
+**What this makes harmless.** Two older edge cases need no guard any more, because a request in flight
+keeps its token and every request issued after the rewrite reads the new file:
+
+- A subagent `model` phase that no hook has touched for 10 minutes no longer counts (`accountgate`
+  `modelStale`), also when its request is in fact still running. That straggler finishes on the old
+  account and its next request uses the new one.
+- On the turn-boundary fallback the writer holds its own turn gate and looks at its siblings once more
+  right before the write. A sibling whose prompt is admitted while the file is being written is not
+  excluded. Its requests read the new file.
+
+**Native adoption report (cxx 0.9.222).** The write completes the switch (notice, repair flag) as above;
+whether Claude Code actually runs on the new file is reported separately with the proposed
+`POST /auth/sessions/adopted {engine: "claude", session_id, account_id, binding_generation, evidence}`, so
+the server can let a continuation wait for it. Claude Code hands nothing account-specific to hooks or to
+the statusline (`rate_limits` are the last response's windows, not an identity), so the strongest signal
+the wrapper observes is a request boundary after the rewrite: a gate hook of this launch recorded a thread
+in the `model` phase (`UserPromptSubmit`, `PostToolBatch`, `PreCompact`, `SubagentStart`, a blocked
+`Stop`) later than the credentials file's mtime. That request's OAuth check rereads the file, so the
+evidence is `reload`. `PreToolUse` and an ending `Stop` can follow a request sent before the write and do
+not count. The file must still be the bound account's: the pair the switch wrote, or a change at least 10 s
+old with the repair flag clear (a late refresh of the account left raises it). A launch without gate hooks
+reports nothing, and an idle session reports nothing until its next prompt: a server that lets a
+continuation wait for the report must bound that wait. The report is sent once per binding, only while the scope is still bound to that account
+and generation, and also by a sibling launch that adopted the binding from its heartbeat. A server without
+the route (404 `Route not found`, or 405) is not asked again by the process; a refusal is not retried, other
+failures up to four times.
+
+**When it happens.** The switch runs when the server issues the directive, so the server's policy
+decides how far before the provider's limit that is (`docs/interface-api.md` → *Distribution policy*):
+at the policy ceiling a move is immediate whatever the dwell. Below it a move waits for
+`min_dwell_minutes` (`exhaust` and `reset_aware` from `soft_ceiling`, `balanced` by its band).
+
+### Forced boundaries, lease-less launches and the next-launch account (cxx 0.9.222)
+
+Claude only. A forced boundary is the fallback of the mid-turn switch above. Observed on 2026-11-29: an admin switch off an account at 99 % waited 50 minutes,
+because two busy sessions (one with background subagents, one headless) never left a common gap and
+neither counted as pause-capable on the server. When the only leased session was killed nobody could
+run the switch; a new launch started on the 99 % account, and `clx resume` refused to start at all.
+
+**When a switch is forced.** A pending switch stops waiting for a natural gap when it is
+
+- urgent (the server's `urgent`: an explicit operator, host or agent request, or the bound account is
+  unusable or at its hand-over ceiling; also `bound_account_usable: false`) and pending for 150 s,
+- urgent and already pending when this launch took its lease (its native child has not run yet),
+- any other switch pending for 20 minutes (balancing moves cost nothing to wait for, but must converge),
+- or the repair flag says the credentials file lags a committed binding: urgent (set by a launch or a
+  join that adopted a moved binding) at once, otherwise after 150 s.
+
+The age counts from when this process first saw the directive, or from the server's `requested_at` when
+that is earlier, so a launch joining a scope whose switch has waited for an hour does not start the clock
+again.
+
+**The forced boundary.** One switch supervisor of the scope takes `force.lock` in the scope's marker
+directory and writes its own pause file into the hook gate of every live managed launch of the scope
+(its own and lease-less ones included): a pause round driven by the wrapper, not by the server, so no
+`pause_capable` flag is needed. The hooks hold every thread at its next `UserPromptSubmit`,
+`PostToolBatch`, `SubagentStart`, `PreCompact`, `Stop` or `SubagentStop`, exactly as in a server round.
+When no gated thread is in a model request the scope counts as idle: flush, commit, write, and the pause
+files are removed. A round waits 90 s, later rounds 240 s, with 10 s of free running in between; the hold
+never exceeds 295 s, hooks stop waiting when the wrapper that wrote the file is gone, and a pause round of
+the server (or another wrapper's) wins and the forced round yields. A round that reached the boundary
+but whose switch did not go through (a flush or commit error) doubles the pause before the next one, up
+to 10 minutes. Subagent transcripts and the transcript heuristic play no part once a switch is forced.
+
+**Who is not waited for once a switch is forced.**
+
+- A session without a gate (started by a wrapper before 0.9.216 or without the plugin). It cannot be
+  held. (A lease-less launch of 0.9.216–0.9.221 does have the gate hook, which runs the installed
+  binary: with an empty `CXX_ACCOUNT_GATE_DIR` and no session it now uses the scope's shared gate
+  `.cxx-account-<server-hash>.sessions/scope.gate/`, which forced boundaries hold once a hook ran there.) An in-flight request finishes on the token it started with (measured for the unheld side
+  requests above), Claude Code reloads the credentials file when its mtime changes before its next
+  request, the write is a strict generation CAS so a native rotation that landed first wins and is
+  flushed, and the repair flag brings back a file that a later rotation of the old account overwrote.
+- A gated thread whose model request outlasts the rounds: after 10 minutes of forcing the scope is taken
+  as it is at the end of a round. The held threads stay held; a request still in flight finishes on its
+  token as above.
+
+**Lease-less launches.** A managed Claude launch that got no provider lease (server unreachable at
+launch, pool off or with one account) now gets a session marker (`"leaseless": true`) and a hook gate
+too, so a forced boundary holds it. It is not offered to the server as a session (`accounts use` and the
+switch routes skip it). Every 2 minutes it checks `GET /auth/accounts`; once the pool has two or more
+accounts it joins with a lease under the same ID (no credential write: an adopted binding becomes an
+urgent repair) and starts its own switch supervisor. Its agent tools `account_status` / `account_switch`
+answer before the join too: through a leased session of the scope when one runs, otherwise from the
+pool listing and as a next-launch choice.
+
+**`clx accounts use` without a running session.** It records the account for the next launch
+(`~/.cxx/accounts/claude.desired`, as `cdx|cgx|ckx accounts use` do) instead of failing with "not
+supported yet". The next launch sends it as `prefer_account_id`, also next to lease-less running
+sessions (instead of their account as a strict `account_id`), and adopts whatever the server binds. When
+another lease pins the scope, the launch asks for a live switch to the chosen account (reason `host`,
+urgent), which is then forced at once.
+
+**Status.** The statusline names the binding file's account and, while a repair is pending, the account
+the credentials still hold: `#9 ICS (still #1, switching)`. `clx status` and `clx doctor` show a pending
+repair with its age ("credentials file still on #1, bound #9 (repair pending for 4m12s; forced at the
+next hook of every session)"); doctor warns when it is older than 5 minutes. The repair flag is now JSON
+(`since`, `from_account_id`, `bound_account_id`, `urgent`); a flag of an older wrapper (only its time)
+still reads.
 
 **Who is not paused.** A session started with a wrapper before 0.9.216, a launch without the plugin
 (agent messaging off), and a timed lease have no gate or no stream. Their scope gets no round and
@@ -2774,6 +2953,46 @@ transient shortage, for Claude only (`CXX_AGENT_PORTAL_ENGINE=claude`; Grok send
 What the server does with it is described under *Continuing a quota-failed turn on another
 account* below.
 Hook payload contract: [Claude hooks reference](https://code.claude.com/docs/en/hooks).
+
+**Failure reports survive a failed upload (cxx 0.9.222, all engines).** The hook is a
+short-lived process that posts once. Before, a single 503 or timeout on the way to the
+server lost the report for good, and Finish carried only `watchdog_failure` without the
+quota bit, the reset or the account. Now:
+
+- Every failure report to the private broker carries the header
+  `X-Cxx-Watchdog-Observation: <32 hex>`, the observation id of one failed native turn.
+  A hook derives it from its payload (engine, native session id, event, payload digest
+  and the transcript's length); the Codex receiver from engine, native session id and
+  native turn id. Retries keep it. The header never travels upstream: the activity schema
+  is `.strict()` and would refuse an unknown field.
+- The broker (the long-lived supervisor) persists the observation before it forwards
+  anything: `~/.cxx/receipts/<server digest>/watchdog-observations/<session digest>/<id>.json`,
+  mode 0600, next to the provider-release receipts. It holds the classification,
+  `quota_limit`, `retry_not_before`, native session id, the account id and binding
+  generation the launch ran on when the report arrived, and timestamps. No token, prompt
+  or provider wording.
+- An unacknowledged observation is replayed with the same body (1 s, doubling to 60 s)
+  until a 2xx; only then is it removed. A repeated report of an id already acknowledged
+  is answered 200 without a second upload. A 4xx other than 408/409/425/429 settles it.
+- A replay goes out only while the launch is still on the recorded account and binding
+  generation: the server attributes the report to the session's *current* account, so
+  after a switch it would mark the wrong one exhausted. Such an observation is dropped.
+- At exit the supervisor replays once more (2 s budget) and Finish carries the newest
+  unacknowledged observation as `watchdog_observation` (`observation_id`, `engine`,
+  `native_session_id`, `failure`, `quota_limit`, `retry_not_before`, `account_id`,
+  `binding_generation`, `observed_at`) beside `watchdog_failure`. After a successful
+  Finish the session's spool is removed; records older than 24 h are swept, at most 32 per
+  session are kept. Provider work is never replayed, only the report.
+
+Server side: the current server strips `watchdog_observation` from Finish and does not
+dedupe activity by observation id. Replays are safe today because the quota marker keeps
+the stronger record and `recordQuotaStop` refreshes the open stop instead of adding one.
+To use the carried evidence the server needs (1) activity to accept optional
+`observation_id`, `account_id` and `binding_generation`, dedupe by
+`(session id, observation_id)`, and record exhaustion against the given account when it
+matches the session's binding at that generation; (2) Finish to apply a
+`watchdog_observation` the same way, deduped by its id; and (3) a capability in the
+registration answer, after which the broker sends those fields upstream.
 
 ### Host update output (cxx 0.9.40)
 
@@ -3487,6 +3706,8 @@ Wrapper-owned command help (`-h`/`--help`, including nested command groups) retu
 ## Installer and maintenance error reporting (cxx 0.9.175)
 
 The installer distinguishes **engine maintenance** (CLI updates and configuration sync) from native CLI **availability**. An available CLI may accompany `INCOMPLETE` maintenance. Host-name failures identify the machine and configured host, explain how to check/correct the identity, and preserve full repair commands in minimal or redirected logs. The host identity guard still blocks mismatched hosts. See [installer diagnostics](OVERVIEW.md#installer-and-maintenance-diagnostics-cxx-09175) for recovery and conditional retry hints.
+
+Persona links (cxx 0.9.222): after an engine change the assignment refresh adds the `cdx`/`clx`/`cgx`/`ckx` links of newly assigned engines and removes those of retired ones (only links that resolve to this cxx) in every directory that holds them; an unwritable directory is reported as a "Persona links" doctor warning with the repair commands. See [communicator.md → Persona links](communicator.md#persona-links-cxx-09222).
 
 ## Fourth-engine contract: Kimi Code
 

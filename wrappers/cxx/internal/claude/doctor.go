@@ -34,6 +34,7 @@ func Doctor(ctx context.Context, cfg *config.Config, w io.Writer, wrapperVersion
 
 	report.Rows = append(report.Rows, checkPaths())
 	report.Rows = append(report.Rows, launcherdoctor.LauncherRow(ctx, config.EngineClaude, &hints))
+	launcherdoctor.AppendPersonaLinksRow(&report.Rows, &hints, cfg)
 
 	report.Rows = append(report.Rows, checkAuth())
 

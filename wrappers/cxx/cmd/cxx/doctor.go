@@ -63,6 +63,17 @@ func runLauncherDoctor(args []string, w, stderr io.Writer) int {
 		report.Result.Value = "local launcher checks failed"
 		report.Hints = []string{"Run `cxx doctor --fix` to repair recognized transition scripts. Unrecognized launchers and other installations require manual review."}
 	}
+	// Persona links that disagree with the signed engine assignment on disk.
+	// A warning, not a failure: the commands still work where they exist.
+	if linkRow, linkHints, ok := launcherdoctor.PersonaLinksRow(exe, launcherdoctor.LocalAssignedEngines()); ok {
+		rows := []ui.DoctorRow{report.Rows[0], linkRow}
+		report.Rows = append(rows, report.Rows[1:]...)
+		report.Hints = append(report.Hints, linkHints...)
+		if report.Result.Tone == ui.ToneOK {
+			report.Result.Tone = ui.ToneWarn
+			report.Result.Value = "local launcher checks passed with warnings"
+		}
+	}
 	ui.PrintDoctor(w, caps, report)
 	if row.Tone != ui.ToneOK {
 		return 1

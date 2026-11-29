@@ -439,7 +439,7 @@ func TestStatusListsThePoolWithBindingAndPendingSwitch(t *testing.T) {
 		"account | id=1 | label=a@example.com | 5h=12% | 7d=87% | bound=true | in use",
 		"account | id=8 | label=b@example.com | usage=none | switch_target=true | switching here",
 		"bound #1 (generation 3)",
-		"switch to #8 b@example.com pending (policy), at the next turn boundary",
+		"switch to #8 b@example.com pending (policy), within seconds at the next request",
 		"The pool policy moves this session to b@example.com",
 	} {
 		if !strings.Contains(out, want) {

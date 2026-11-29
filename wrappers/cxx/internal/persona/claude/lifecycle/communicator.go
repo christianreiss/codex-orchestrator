@@ -82,8 +82,14 @@ func sharedAuthOnly(ctx context.Context, client *orchestrator.Client, authPath s
 // CommunicatorWork reuses the established native writers and auth arbitration.
 // It deliberately never enters Run, PreExec, account selection or installation.
 func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.SyncRequest) communicator.SyncResult {
+	// Nothing below reaches the network before the operation runs. In a
+	// regular pass the worker's marker then records no upload; in a
+	// read-back pass it still holds the earlier one.
+	fail := func(err *communicator.SyncError) communicator.SyncResult {
+		return communicator.SyncResult{Error: err, NoAuthCandidate: !req.ReconcileOnly}
+	}
 	if err := claude.GuardFQDN(cfg); err != nil {
-		return communicator.SyncResult{Error: syncError(err)}
+		return fail(syncError(err))
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ca := ""
@@ -92,11 +98,11 @@ func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.
 	}
 	client, err := orchestrator.New(orchestrator.Options{BaseURL: cfg.Orchestrator.BaseURL, APIKey: cfg.Orchestrator.APIKey, AllowInsecure: cfg.Orchestrator.AllowInsecure, CABundlePath: ca, Logger: logger})
 	if err != nil {
-		return communicator.SyncResult{Error: syncError(err)}
+		return fail(syncError(err))
 	}
 	path, err := claude.AuthPath()
 	if err != nil {
-		return communicator.SyncResult{Error: syncError(err)}
+		return fail(syncError(err))
 	}
 	client.Pool = accountpool.Load("claude", path, client.BaseURL)
 	req.Job.AccountID = workerAccount(req.Job.AccountID, req.Job.SessionID, client.Pool.AccountID)
@@ -113,6 +119,14 @@ func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.
 	if deadClear {
 		req.ReconcileOnly = false
 		out.NoAuthCandidate = true
+	}
+	// A marker naming a generation the server already had records no upload
+	// whose outcome matters: no credential the server never saw can be lost
+	// with it. The pass runs as a regular one (cxx 0.9.220 left such markers
+	// after failed retrieve-only passes, 2026-11-29).
+	if req.ReconcileOnly && (req.Operation == "auth" || req.IncludeAuth) && pendingMarkerServerKnown(ctx, path) {
+		req.ReconcileOnly = false
+		out.PendingResolved = true
 	}
 	var reconciled *communicator.SyncResult
 	if req.ReconcileOnly {
@@ -180,8 +194,32 @@ func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.
 		out.Adopted = reconciled.Adopted
 		out.Generation = reconciled.Generation
 		out.HostSecure = reconciled.HostSecure
+		// The rest of the pass was content only and sent no candidate.
+		out.PendingResolved = reconciled.PendingResolved
+		out.NoAuthCandidate = out.NoAuthCandidate || reconciled.NoAuthCandidate
 	}
 	return out
+}
+
+// pendingMarkerServerKnown reports a pending-auth marker that names the
+// current, usable credentials file while generation.json binds that exact
+// content to a verified canonical digest (materialized from the server, or
+// acknowledged after an accepted upload). The server held these credentials
+// before any upload the marker may record, so no rotated token the server
+// never saw can be lost with it. Unreadable files, invalid markers and an
+// unbound generation keep the marker.
+func pendingMarkerServerKnown(ctx context.Context, path string) bool {
+	if current, err := claude.AuthPath(); err != nil || current != path {
+		return false
+	}
+	pending := communicator.PendingMarkerGeneration(path)
+	if pending == "" || pending == "invalid" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	snap, err := claude.ReadAuthSnapshotContext(ctx, false)
+	return err == nil && snap.Usable && snap.Generation.Exists && snap.Generation.Digest == pending && snap.ServerDigest != ""
 }
 
 // workerAccount is the account a worker request carries. A live switch moves
@@ -231,6 +269,11 @@ func reconcileUnknownAuth(ctx context.Context, client *orchestrator.Client, path
 		out.Error = syncError(err)
 		out.Deferred = !acknowledged
 		out.Uploaded = acknowledged
+		// The server holds exactly these credentials, verified: whatever the
+		// interrupted store did, nothing of it is unknown any more, even when
+		// the acknowledgement itself is held (logout intent, no canonical
+		// digest in the answer). The read-back sent nothing.
+		out.PendingResolved, out.NoAuthCandidate = true, true
 	} else {
 		// Identical verified credentials retain the existing acknowledgement
 		// behavior even for legacy/unbound jobs. Replacing credentials needs
@@ -263,6 +306,8 @@ func reconcileUnknownAuth(ctx context.Context, client *orchestrator.Client, path
 		out.AuthSynced = true
 		out.Deferred = false
 		out.Error = nil
+		// A verified newer head replaced the interrupted generation.
+		out.PendingResolved, out.NoAuthCandidate = true, true
 		_ = authnotice.Publish("claude", out.Generation)
 	}
 	out.Auth, _ = json.Marshal(resp)

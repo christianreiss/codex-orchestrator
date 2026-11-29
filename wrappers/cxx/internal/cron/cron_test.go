@@ -1557,3 +1557,59 @@ type ownedFileInfo struct {
 }
 
 func (f ownedFileInfo) Sys() any { return &posix.Stat_t{Uid: f.uid} }
+
+// Regression for lab.uggs.io (engines codex -> claude on 2026-11-26): the
+// artifact lived off PATH and the PATH directory held an absolute cdx link.
+// The authoritative refresh must create clx there and retire the stale cdx,
+// not only adjust the aliases beside the artifact.
+func TestAuthoritativeEngineChangeConvergesPathPersonaLinks(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	data, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cxx := filepath.Join(data, "cxx")
+	if err := os.WriteFile(cxx, []byte("common"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("cxx", filepath.Join(data, "cdx")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(cxx, filepath.Join(bin, "cdx")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	host := config.Host{ID: 7, FQDN: "host.example.com", EnginesList: []string{config.EngineClaude}}
+	seed := &config.Config{Engine: config.EngineCodex, Host: host}
+	claudeCfg := &config.Config{Engine: config.EngineClaude, Host: host}
+
+	oldFetch, oldPersist, oldRemove := fetchAuthoritative, persistAuthoritative, removeEngineConfig
+	fetchAuthoritative = func(_ context.Context, _ *config.Config, engine string) (*fleetconfig.Fetched, error) {
+		if engine == config.EngineClaude {
+			return &fleetconfig.Fetched{Config: claudeCfg}, nil
+		}
+		return nil, fleetconfig.ErrEngineDisabled
+	}
+	persistAuthoritative = func(context.Context, *fleetconfig.Fetched) error { return nil }
+	removeEngineConfig = func(context.Context, string) error { return nil }
+	t.Cleanup(func() {
+		fetchAuthoritative, persistAuthoritative, removeEngineConfig = oldFetch, oldPersist, oldRemove
+	})
+
+	if _, err := RefreshForUpdate(context.Background(), seed, cxx, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(filepath.Join(bin, "clx")); err != nil || target != cxx {
+		t.Fatalf("PATH clx target=%q err=%v", target, err)
+	}
+	if _, err := os.Lstat(filepath.Join(bin, "cdx")); !os.IsNotExist(err) {
+		t.Fatalf("stale PATH cdx remains: %v", err)
+	}
+	if target, err := os.Readlink(filepath.Join(data, "clx")); err != nil || target != "cxx" {
+		t.Fatalf("artifact clx target=%q err=%v", target, err)
+	}
+}

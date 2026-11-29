@@ -169,7 +169,7 @@ func TestStatusPoolShowsBindingAndPendingSwitch(t *testing.T) {
 	if !got.QuotaAccounts[1].Target || got.QuotaAccounts[1].Note != "switching here" {
 		t.Fatalf("pending target = %+v", got.QuotaAccounts[1])
 	}
-	for _, want := range []string{"policy manual", "bound #1 (generation 3)", "switch to #8 christian.reiss@dalason.example pending (host), at the next turn boundary"} {
+	for _, want := range []string{"policy manual", "bound #1 (generation 3)", "switch to #8 christian.reiss@dalason.example pending (host), within seconds at the next request"} {
 		if !strings.Contains(got.QuotaNote, want) {
 			t.Fatalf("status note misses %q: %q", want, got.QuotaNote)
 		}
