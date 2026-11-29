@@ -120,12 +120,6 @@ class MeRepository(
         return api.send("PATCH", Endpoints.DEVICE, body, JsonObject.serializer(), JsonObject.serializer())
     }
 
-    /**
-     * Sign-out revoke (`DELETE /device`), best effort: the app signs out locally first and does not wait
-     * for this. A 401 means the device is already gone.
-     */
-    suspend fun revokeDevice(): ApiResult<JsonObject> = api.delete(Endpoints.DEVICE, JsonObject.serializer())
-
     fun reset() { resource.reset(); healthState.value = SessionHealth.Unknown; firebaseSeen = false; lastFirebase = null }
 
     companion object {

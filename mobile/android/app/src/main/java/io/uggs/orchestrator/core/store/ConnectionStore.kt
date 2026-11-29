@@ -82,11 +82,26 @@ class ConnectionStore(private val prefs: KeyValueStore, private val cipher: Secr
 
     @Synchronized fun clearLegacyPendingStart() { prefs.edit { remove(PENDING_START_KEY) } }
 
-    /** Sign-out: removes the pairing and everything else in this file, except a quarantined value. */
+    /**
+     * Sign-out keeps the old credential sealed here until the server revoke (`DELETE /device`) succeeded,
+     * so a sign-out while offline still revokes the device later. Survives [clear].
+     */
+    @Synchronized fun savePendingRevoke(connection: Connection) {
+        val sealed = cipher.seal(AppJson.encodeToString(Connection.serializer(), connection.copy(firebase = null)).toByteArray(Charsets.UTF_8))
+        check(prefs.edit { putString(PENDING_REVOKE_KEY, Base64.getEncoder().encodeToString(sealed)) }) { "revoke not queued" }
+    }
+
+    @Synchronized fun loadPendingRevoke(): Connection? = prefs.getString(PENDING_REVOKE_KEY)?.let { encoded ->
+        runCatching { AppJson.decodeFromString(Connection.serializer(), String(cipher.open(Base64.getDecoder().decode(encoded)), Charsets.UTF_8)) }
+            .getOrElse { prefs.edit { remove(PENDING_REVOKE_KEY) }; null }
+    }
+
+    @Synchronized fun clearPendingRevoke() { prefs.edit { remove(PENDING_REVOKE_KEY) } }
+
+    /** Sign-out: removes the pairing and everything else in this file, except a quarantined value and a pending revoke. */
     @Synchronized fun clear() {
-        val quarantined = prefs.getString(QUARANTINE_KEY)
-        val reason = prefs.getString(QUARANTINE_REASON_KEY)
-        prefs.edit { clear(); quarantined?.let { putString(QUARANTINE_KEY, it); putString(QUARANTINE_REASON_KEY, reason) } }
+        val kept = listOf(QUARANTINE_KEY, QUARANTINE_REASON_KEY, PENDING_REVOKE_KEY).associateWith { prefs.getString(it) }
+        prefs.edit { clear(); kept.forEach { (key, value) -> if (value != null) putString(key, value) } }
     }
 
     companion object {
@@ -95,5 +110,6 @@ class ConnectionStore(private val prefs: KeyValueStore, private val cipher: Secr
         const val PENDING_START_KEY = "pending_start"
         const val QUARANTINE_KEY = "value_quarantined"
         const val QUARANTINE_REASON_KEY = "value_quarantined_reason"
+        const val PENDING_REVOKE_KEY = "pending_revoke"
     }
 }

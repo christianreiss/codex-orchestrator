@@ -12,6 +12,7 @@ import io.uggs.orchestrator.core.store.SecretCipher
 import io.uggs.orchestrator.core.store.SessionFiles
 import io.uggs.orchestrator.core.store.StoredConnection
 import io.uggs.orchestrator.core.time.Clock
+import io.uggs.orchestrator.data.DeviceRevoker
 import io.uggs.orchestrator.data.PairingRepository
 import io.uggs.orchestrator.data.ReadCursorSync
 import io.uggs.orchestrator.data.UnreadLedger
@@ -46,6 +47,7 @@ class AppGraph(
     val connectionStore by lazy { ConnectionStore(PrefsStore(app, ConnectionStore.PREFERENCES), cipher) }
     val flags by lazy { PrefsStore(app, FLAGS) }
     val pairing by lazy { PairingRepository(http, connectionStore) }
+    val revoker by lazy { DeviceRevoker(connectionStore, http) }
     /** The process-wide unread ledger (pushes and the agents read share it), in the 0.10.2 `unread-replies` file. */
     val unread by lazy { UnreadLedger(PrefsStore(app, UnreadLedger.PREFERENCES)) { sessionState.value?.connection?.unreadScope } }
 
@@ -59,6 +61,7 @@ class AppGraph(
      */
     @Synchronized fun restore(): StoredConnection {
         deleteLegacyCaches()
+        scope.launch { withTimeoutOrNull(REVOKE_TIMEOUT_MS) { revoker.revokePending() } }
         val stored = connectionStore.load()
         if (stored is StoredConnection.Paired && sessionState.value?.connection != stored.connection) open(stored.connection)
         return stored
@@ -86,16 +89,18 @@ class AppGraph(
     }
 
     /**
-     * Sign-out, local first (PLAN §1.4 Settings): the pairing, outbox, pending starts and caches go at once;
-     * the server revoke is best effort and bounded, and never blocks the local sign-out.
+     * Sign-out, local first (PLAN §1.4 Settings): the pairing, outbox, pending starts and caches go at once.
+     * The server revoke is queued in the store before the pairing is removed and sent now, bounded; when it
+     * does not get through it is retried on the next [restore] (see [DeviceRevoker]).
      */
     fun signOut() {
         val graph = synchronized(this) { sessionState.value.also { sessionState.value = null } } ?: run { connectionStore.clear(); return }
+        val queued = revoker.queue(graph.connection)
         connectionStore.clear()
         scope.launch {
             wipe(graph)
-            withTimeoutOrNull(REVOKE_TIMEOUT_MS) { graph.me.revokeDevice() }
             graph.close()
+            withTimeoutOrNull(REVOKE_TIMEOUT_MS) { revoker.revokePending(fallback = graph.connection.takeUnless { queued }) }
         }
     }
 
