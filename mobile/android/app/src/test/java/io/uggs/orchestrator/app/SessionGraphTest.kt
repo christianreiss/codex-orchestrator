@@ -126,6 +126,17 @@ class SessionGraphTest {
         assertEquals("a1", graph.rooms.activeActors("r1").single().addressId)
     }
 
+    @Test fun oneTriggerSendsEveryQueuedFollowerOfAConversation() = runBlocking {
+        val graph = build()
+        api.on("POST /rooms/send", ok("""{"event":{"id":"e"}}"""))
+        graph.outbox.restore(graph.connection.owner)
+        for (id in listOf("c-1", "c-2", "c-3")) graph.outbox.enqueue(OutboxRepository.entry(id, "room:r1", "/rooms/send",
+            buildJsonObject { put("client_request_id", id); put("room_id", "r1"); put("content", id) }, JsonObject.serializer(), OutboxOps.ROOM_SEND, "2026-11-29T10:00:00Z"), attempt = false)
+        graph.pumpOutbox()
+        assertEquals(listOf("c-1", "c-2", "c-3"), api.calls("POST /rooms/send").map { it.getHeader("Idempotency-Key") })
+        assertTrue(graph.outbox.snapshot.value.entries.isEmpty())
+    }
+
     @Test fun wipeDiscardsEveryPerPairingFile() = runBlocking {
         val graph = build()
         graph.outbox.restore(graph.connection.owner)

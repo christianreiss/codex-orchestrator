@@ -168,4 +168,20 @@ class RoomsRepositoryTest {
         writer.flush()
         assertFalse(h.savedCacheText().orEmpty().contains("secret"))
     }
+
+    @Test fun aRefreshBeforeTheFirstMeNeitherReadsNorWipes() = runBlocking {
+        val key = ConversationKeys.room("r")
+        h.seedCache(RoomHistoryCache(testOwner).apply {
+            rememberRooms(listOf(Room(id = "r", status = "open")))
+            rememberEvents("r", listOf(AppJson.parseToJsonElement("""{"id":"e1","content":"kept","created_at":"2026-10-18T09:00:00Z"}""") as JsonObject))
+        })
+        h.outbox.setDraft(key, "draft", null)
+        val rooms = h.repository(me = null)
+        rooms.restoreCache()
+        rooms.refresh(RefreshReason.Start)
+        assertTrue("no request before the rights are known", h.requests.isEmpty())
+        assertTrue(h.savedCacheText().orEmpty().contains("kept"))
+        assertEquals("draft", h.outbox.draft(key)?.text)
+        assertEquals(listOf("r"), rooms.directory.value.data!!.rooms.map { it.id })
+    }
 }

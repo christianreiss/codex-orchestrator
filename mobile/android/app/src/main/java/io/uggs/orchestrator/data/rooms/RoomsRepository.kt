@@ -122,7 +122,8 @@ class RoomsRepository(
     private val readLock = Mutex()
 
     @Volatile var protocols = RoomProtocols(); private set
-    @Volatile private var capabilities: Set<String> = emptySet()
+    /** Null until the first [applyMe]: unknown rights mean no read and no wipe (a cold start must not drop the cache). */
+    @Volatile private var capabilities: Set<String>? = null
     @Volatile private var history = false
     private val hintLock = Any()
     private var pendingHints: MutableSet<String>? = mutableSetOf()
@@ -147,6 +148,7 @@ class RoomsRepository(
 
     /** Protocol flags and capabilities from `/me`; they describe the server, so [clear] keeps them. */
     fun applyMe(me: Me) { protocols = RoomProtocols.from(me); capabilities = me.capabilities.toSet() }
+    private val granted: Set<String> get() = capabilities.orEmpty()
 
     /** An empty cache deletes the file even when this process never wrote it (`persist(null)` would be skipped then). */
     private fun persistCache() { if (cache.isEmpty) cacheWriter.discard() else cacheWriter.persist(cache.json()) }
@@ -198,6 +200,7 @@ class RoomsRepository(
         val currentView = view
         val client = api() ?: return Result.failure(AppException(AppError.Local(IllegalStateException("not paired"))))
         val caps = capabilities
+            ?: return directoryResource.flow.value.data?.let { Result.success(it) } ?: Result.failure(AppException(AppError.Local(IllegalStateException("rights not known yet"))))
         if (Capability.MESSAGING_READ !in caps) { clear(); return Result.success(RoomDirectory(currentView)) }
         if (Capability.MESSAGING_CONTENT !in caps) dropContent()
         // Fences are taken after this load's own wipes, so they only catch wipes that happen while it runs.
@@ -308,7 +311,7 @@ class RoomsRepository(
     }
 
     private fun isCurrent(epoch: Int, view: Int, roomId: String) =
-        epoch == generation.get() && view == selection.get() && timelineState.value?.roomId == roomId && Capability.MESSAGING_CONTENT in capabilities
+        epoch == generation.get() && view == selection.get() && timelineState.value?.roomId == roomId && Capability.MESSAGING_CONTENT in granted
 
     private inline fun updateTimeline(roomId: String, view: Int, transform: (RoomTimeline) -> RoomTimeline) {
         timelineState.update { tl -> if (tl != null && tl.roomId == roomId && view == selection.get()) transform(tl) else tl }
@@ -461,7 +464,7 @@ class RoomsRepository(
      * messages keep their order. Returns the new send's attempt, null when nothing was sent.
      */
     suspend fun send(roomId: String, content: String, attachments: List<String> = emptyList(), recipients: RoomRecipients = RoomRecipients.Share, replyTo: String? = null): OutboxResult? {
-        val caps = capabilities
+        val caps = granted
         if (Capability.MESSAGING_MANAGE !in caps || Capability.MESSAGING_CONTENT !in caps) return null
         val room = timelineState.value?.takeIf { it.roomId == roomId }?.room ?: directoryResource.flow.value.data?.rooms?.firstOrNull { it.id == roomId }
         if (room?.status != "open") return null

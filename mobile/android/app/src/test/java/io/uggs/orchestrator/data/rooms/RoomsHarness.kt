@@ -89,8 +89,9 @@ internal class RoomsHarness : Closeable {
     var outboxWriter = blobWriter(scope, File(dir, SessionFiles.OUTBOX), SessionFiles.OUTBOX_MAX_BYTES)
     var outbox = OutboxRepository(ChatOutbox(testOwner), outboxWriter, ::client, clock)
 
-    fun repository(me: Me = me(), api: () -> ApiClient? = ::client, cacheWriter: BlobWriter = roomWriter): RoomsRepository =
-        RoomsRepository(scope, api, outbox, cacheWriter, clock, testOwner).apply { applyMe(me) }
+    /** [me] null: a repository that has not seen `/me` yet. */
+    fun repository(me: Me? = me(), api: () -> ApiClient? = ::client, cacheWriter: BlobWriter = roomWriter): RoomsRepository =
+        RoomsRepository(scope, api, outbox, cacheWriter, clock, testOwner).apply { me?.let(::applyMe) }
 
     /** A writer of a new process over the same room cache file (it has written nothing yet). */
     fun freshRoomWriter(): BlobWriter = blobWriter(scope, File(dir, SessionFiles.ROOMS), SessionFiles.ROOMS_MAX_BYTES)

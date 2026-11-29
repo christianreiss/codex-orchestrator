@@ -206,11 +206,19 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         pumpOutbox()
     }
 
-    /** Sends due outbox entries; a direct send waits while its agent cannot take messages (offline). */
+    /**
+     * Sends due outbox entries; a direct send waits while its agent cannot take messages (offline). Each
+     * pass sends one head per conversation; passes repeat while one settled an entry (accepted or refused for
+     * good), so queued followers go out too, each re-checked against [sendability].
+     */
     suspend fun pumpOutbox() {
-        outbox.pump { entry ->
-            val agent = if (entry.room) null else agents.agent(entry.conversation)
-            agent == null || sendability(agent) != Sendability.No
+        repeat(MAX_PUMP_PASSES) {
+            val before = outbox.snapshot.value.entries.count { !it.failed }
+            outbox.pump { entry ->
+                val agent = if (entry.room) null else agents.agent(entry.conversation)
+                agent == null || sendability(agent) != Sendability.No
+            }
+            if (outbox.snapshot.value.entries.count { !it.failed } >= before) return
         }
     }
 
@@ -260,5 +268,7 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
 
     companion object {
         const val HOLD_RECHECK_MS = 30_000L
+        /** Bounds one pump (the outbox holds at most a few hundred entries; a later trigger continues). */
+        const val MAX_PUMP_PASSES = 50
     }
 }
