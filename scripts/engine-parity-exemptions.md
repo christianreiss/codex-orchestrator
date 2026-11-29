@@ -336,3 +336,9 @@ python3 scripts/check-engine-parity.py
 | `wrappers/cxx/internal/app/grok/account_switch_test.go` | Tests the Grok readiness restart and unnamed-login retry; Kimi launch tests live in `internal/app/kimi`. |
 | `wrappers/cxx/internal/agentbus/watchdog_grok.go` | Grok credit-exhaustion wording and leader-roster idle gate; Kimi's hook classification is separate. |
 | `wrappers/cxx/internal/agentbus/watchdog_grok_test.go` | Tests the Grok credit wording and leader roster; Kimi's hooks have dedicated tests. |
+| `wrappers/cxx/internal/accountpool/adoption_watch.go` | Engine-neutral adoption report; only the comment names Grok's leader-confirmed `Report` path. Kimi uses the polled `Arm` path (`internal/kimi/account_switch_adapter.go`). |
+| `wrappers/cxx/internal/agentbus/grok_bearer.go` | Asks the Grok leader which bearer it serves (`x.ai/auth/getBearerToken`); Kimi has no leader and proves adoption by its access-only projection file. |
+| `wrappers/cxx/internal/agentbus/grok_bearer_test.go` | Tests the Grok leader bearer query; no Kimi analogue (see `grok_bearer.go`). |
+| `wrappers/cxx/internal/grok/account_switch_adoption_test.go` | Grok adoption-report tests; Kimi has `internal/kimi/account_switch_adoption_test.go`. |
+| `wrappers/cxx/internal/grok/switch_modes_test.go` | Grok `live` switch-mode statement tests; Kimi has `internal/kimi/switch_modes_test.go` (`restart`). |
+| `wrappers/cxx/internal/launcherdoctor/personalinks_test.go` | Engine-neutral persona-link reconciliation; the fixture just uses Claude+Grok as an assigned-engine pair. |
