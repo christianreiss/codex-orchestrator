@@ -252,6 +252,20 @@ test("an expired sign-in says nothing changed and offers a new one", async ({ pa
   await expect(dialog.getByRole("button", { name: "Start a new sign-in" })).toBeVisible();
 });
 
+test("Start over cancels the running sign-in and starts a fresh one in one click", async ({ page }) => {
+  let starts = 0;
+  const mock: Mock = { accounts: [account(1, "claude", "ops@example.test", { email: "ops@example.test" })], current: null, writes: [], onStart: () => { starts += 1; return claudeAwaiting(); } };
+  await fixtures(page, mock);
+  await page.goto("/admin/accounts?login=1");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Sign in to Claude" }).click();
+  await expect(dialog.getByRole("heading", { name: "2. Paste the sign-in code" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Start over" }).click();
+  await expect.poll(() => starts).toBe(2);
+  expect(mock.writes.filter((w) => w.startsWith("DELETE"))).toHaveLength(1);
+  await expect(dialog.getByRole("heading", { name: "2. Paste the sign-in code" })).toBeVisible();
+});
+
 test("the link and a refused code arrive through the live event alone", async ({ page }) => {
   const mock: Mock = { accounts: [account(1, "claude", "ops@example.test", { email: "ops@example.test" })], current: null, writes: [], onStart: () => attempt({ state: "starting" }) };
   await fixtures(page, mock);

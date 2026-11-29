@@ -194,6 +194,16 @@
     }
   }
 
+  // One click from a stuck or mistyped sign-in to a fresh one: the running
+  // attempt is cancelled first, so the one-per-account rule never refuses it.
+  async function startOver(): Promise<void> {
+    if (attemptId) {
+      await cancel(attemptId);
+      if (actionError) return;
+    }
+    await start();
+  }
+
   const alertVariant = (tone: LoginNotice["tone"]) => (tone === "destructive" ? "destructive" : tone === "warning" ? "warning" : tone === "info" ? "info" : "default");
 </script>
 
@@ -298,7 +308,10 @@
       {#if signIn.needs_code && attempt.deadline_at}
         <p class="text-body-sm text-muted-foreground">The link stops working <Timestamp value={attempt.deadline_at} live />.</p>
       {/if}
-      <Button variant="ghost" onclick={() => cancel(attempt.attempt_id)} disabled={busy !== null}>{busy === "cancel" ? "Cancelling…" : "Cancel sign-in"}</Button>
+      <div class="flex flex-wrap gap-2">
+        <Button variant="outline" onclick={startOver} disabled={busy !== null}>{busy === "start" ? "Starting…" : "Start over"}</Button>
+        <Button variant="ghost" onclick={() => cancel(attempt.attempt_id)} disabled={busy !== null}>{busy === "cancel" ? "Cancelling…" : "Cancel sign-in"}</Button>
+      </div>
     {:else if attempt.state === "awaiting_user" || attempt.state === "verifying"}
       <div class="space-y-1">
         <p class="flex items-center gap-2 text-body font-medium" role="status">
@@ -318,6 +331,7 @@
         {#if failure.retry}
           <Button onclick={retry} disabled={busy !== null}>{busy === "retry" ? "Storing…" : "Store the credential again"}</Button>
           <Button variant="ghost" onclick={() => cancel(attempt.attempt_id)} disabled={busy !== null}>Discard this sign-in</Button>
+          <Button variant="outline" onclick={startOver} disabled={busy !== null}>Start over</Button>
         {:else}
           {@render startButton("Start a new sign-in")}
         {/if}
