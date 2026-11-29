@@ -5,6 +5,7 @@ import { mutateOwnerState, withOwnerBackgroundScope, type OwnerRuntime } from '.
 import { stageUpdate } from './rows.js';
 import type { AgentSession } from '../../db/schema.js';
 import type { OwnerStateSnapshot } from './store.js';
+import type { StateRow } from './catalog.js';
 import { ConflictError } from '../../http/errors.js';
 
 /**
@@ -277,24 +278,79 @@ export function relayHolderGoneAt(
   return Math.max(state.lastRelayAttached.get(id) ?? -Infinity, state.bootAt) + OWNER_RECONNECT_GRACE_MS;
 }
 
+/** Latest start of an unended other lifecycle on the same agent address and native transcript. */
+function latestSuccessorStart(snapshot: OwnerStateSnapshot, session: Readonly<StateRow<'agentSessions'>>): number | null {
+  if (!session.agentBusAddressId || !session.upstreamSessionId) return null;
+  let latest: number | null = null;
+  for (const next of snapshot.sessions.by('agentBusAddressId', session.agentBusAddressId)) {
+    if (next.id === session.id || next.endedAt || next.upstreamSessionId !== session.upstreamSessionId) continue;
+    latest = Math.max(latest ?? -Infinity, time(next.startedAt));
+  }
+  return latest;
+}
+
 /**
- * A successor resumed from the same native transcript may still continue the
- * holder's claims and registration. It counts while it is present, judged by
- * presence and grace, not by `endedAt`: a crashed successor is never ended.
+ * When the holder of a claim or Git registration bound to `(sessionId,
+ * generation)` stops counting as present; null while that exact binding is
+ * attached. Beyond {@link holderGoneAt}:
+ *
+ * - A session that moved on to a newer binding generation (a client restart or
+ *   rebind of the same launch) can never hold the old binding again; it can only
+ *   continue it explicitly (`resource_claim_status({renew:true})`,
+ *   `git_register`). It gets the reconnect grace from `since` (when the row last
+ *   changed, i.e. became uncertain) to do so. Its own attachment at the newer
+ *   generation does not keep the old binding alive.
+ * - An unended successor on the same native transcript gets the reconnect grace
+ *   from its own start (and from `since`) to continue explicitly. It no longer
+ *   keeps the predecessor's hold for as long as it is present: a successor that
+ *   never continues the claim used to block every other agent indefinitely.
  */
-function liveSuccessor(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, sessionId: string, now: number): boolean {
+export function bindingGoneAt(
+  owner: OwnerRuntime,
+  snapshot: OwnerStateSnapshot,
+  sessionId: string | null,
+  generation: number | null,
+  since: string | null,
+): number | null {
+  const state = tracker(owner);
+  if (!sessionId) return state.bootAt + OWNER_RECONNECT_GRACE_MS;
   const session = snapshot.sessions.get(sessionId);
-  if (!session?.agentBusAddressId || !session.upstreamSessionId) return false;
-  return snapshot.sessions.by('agentBusAddressId', session.agentBusAddressId).some((next) => {
-    if (next.id === session.id || next.endedAt || next.upstreamSessionId !== session.upstreamSessionId) return false;
-    const gone = holderGoneAt(owner, snapshot, next.id);
-    return gone === null || gone > now;
-  });
+  if (!session) return -Infinity;
+  let at: number;
+  if (session.endedAt) at = -Infinity;
+  else if (generation !== null && session.bindingGeneration !== generation) {
+    if (ownerPresence(owner).session(sessionId, generation).length > 0) return null;
+    at = Math.max(time(since), state.bootAt) + OWNER_RECONNECT_GRACE_MS;
+  } else {
+    const gone = holderGoneAt(owner, snapshot, sessionId);
+    if (gone === null) return null;
+    at = gone;
+  }
+  const successor = latestSuccessorStart(snapshot, session);
+  return successor === null ? at : Math.max(at, Math.max(successor, time(since), state.bootAt) + OWNER_RECONNECT_GRACE_MS);
+}
+
+/** The holder binding is gone and its explicit-continuation window has passed: release what it holds. */
+export function bindingReleasable(
+  owner: OwnerRuntime,
+  snapshot: OwnerStateSnapshot,
+  sessionId: string | null,
+  generation: number | null,
+  since: string | null,
+  now: number,
+): boolean {
+  const gone = bindingGoneAt(owner, snapshot, sessionId, generation, since);
+  return gone !== null && gone <= now;
+}
+
+/** The owner has been up for at least the reconnect grace, so every live holder has had time to reattach. */
+export function ownerSettled(owner: OwnerRuntime, now = Date.now()): boolean {
+  return now >= tracker(owner).bootAt + OWNER_RECONNECT_GRACE_MS;
 }
 
 /**
  * The holder, or a successor resumed from the same native transcript, is
- * attached right now. Unlike {@link holderReleasable} there is no grace: a
+ * attached right now. Unlike {@link bindingReleasable} there is no grace: a
  * holder that is merely still inside its reconnect grace is not attached.
  */
 export function holderAttached(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, sessionId: string | null): boolean {
@@ -306,18 +362,6 @@ export function holderAttached(owner: OwnerRuntime, snapshot: OwnerStateSnapshot
   return snapshot.sessions.by('agentBusAddressId', session.agentBusAddressId).some((next) =>
     next.id !== session.id && !next.endedAt && next.upstreamSessionId === session.upstreamSessionId &&
     sessionAttached(owner, snapshot, next.id));
-}
-
-/** The holder session is gone and nobody can continue its work: release what it holds. */
-export function holderReleasable(
-  owner: OwnerRuntime,
-  snapshot: OwnerStateSnapshot,
-  sessionId: string | null,
-  now: number,
-): boolean {
-  if (!sessionId) return now >= tracker(owner).bootAt + OWNER_RECONNECT_GRACE_MS;
-  const gone = holderGoneAt(owner, snapshot, sessionId);
-  return gone !== null && gone <= now && !liveSuccessor(owner, snapshot, sessionId, now);
 }
 
 /**
@@ -361,15 +405,15 @@ const RELEASE_STATES = ['disconnected', 'owner_restart'];
  */
 export function livenessDueAt(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, bridgeTtlMs: number): number | null {
   let due = Infinity;
-  const holder = (sessionId: string | null) => {
-    const at = sessionId ? holderGoneAt(owner, snapshot, sessionId) : tracker(owner).bootAt + OWNER_RECONNECT_GRACE_MS;
+  const holder = (sessionId: string | null, generation: number | null, since: string | null) => {
+    const at = bindingGoneAt(owner, snapshot, sessionId, generation, since);
     if (at !== null) due = Math.min(due, at);
   };
   for (const claim of snapshot.claims.all())
     if (claim.state === 'waiting' || (claim.state === 'uncertain' && RELEASE_STATES.includes(claim.uncertaintyReason ?? '')))
-      holder(claim.sessionId);
+      holder(claim.sessionId, claim.generation, claim.updatedAt);
   for (const row of snapshot.table('gitWorktrees').by('status', 'uncertain'))
-    if (RELEASE_STATES.includes(row.uncertaintyReason ?? '')) holder(row.agentSessionId);
+    if (RELEASE_STATES.includes(row.uncertaintyReason ?? '')) holder(row.agentSessionId, row.agentBindingGeneration, row.updatedAt);
   for (const session of snapshot.sessions.all()) {
     if (session.endedAt) continue;
     const abandon = sessionAbandonDueAt(owner, snapshot, session.id, bridgeTtlMs);

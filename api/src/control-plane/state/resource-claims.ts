@@ -9,7 +9,16 @@ import { activeHostEngines } from '../../services/host-engine-policy.js';
 import type { Engine } from '../../util/engine.js';
 import { stageUpdate } from './rows.js';
 import { adminAudit } from './admin.js';
-import { holderReleasable, OWNER_RECONNECT_GRACE_MS } from './owner-liveness.js';
+import {
+  bindingReleasable,
+  holderAttached,
+  ownerSettled,
+  sessionLastSeen,
+  HOLDER_TAKEOVER_GRACE_MS,
+  OWNER_RECONNECT_GRACE_MS,
+} from './owner-liveness.js';
+import { resumedNativeAttachment } from './native-resume.js';
+import { ConflictError } from '../../http/errors.js';
 import {
   stageScopeEvent,
   coordinationPresent,
@@ -40,23 +49,25 @@ export function nativeClaimAttachment(
         (!nativeInstanceId || attachment.scope.native_instance_id === nativeInstanceId),
     );
 }
+/** The session's host credential is current and its engine is enabled for that host. */
+function ownerHostValid(snapshot: OwnerStateSnapshot, session: ScopeSession): boolean {
+  try {
+    const host = ownedMessagingHost(snapshot, session.hostId);
+    return (
+      host.authFingerprint === session.hostAuthFingerprint &&
+      activeHostEngines(host.engines, ownedEngineState(snapshot)).includes(session.engine as Engine)
+    );
+  } catch {
+    return false;
+  }
+}
 export function claimContinuouslyHeld(
   owner: OwnerRuntime,
   snapshot: OwnerStateSnapshot,
   claim: OwnedResourceClaim,
 ): boolean {
   const session = snapshot.sessions.get(claim.sessionId);
-  if (!session) return false;
-  try {
-    const host = ownedMessagingHost(snapshot, session.hostId);
-    if (
-      host.authFingerprint !== session.hostAuthFingerprint ||
-      !activeHostEngines(host.engines, ownedEngineState(snapshot)).includes(session.engine as Engine)
-    )
-      return false;
-  } catch {
-    return false;
-  }
+  if (!session || !ownerHostValid(snapshot, session)) return false;
   if (claim.ownershipMode === 'timed') return Boolean(legacyDrainFor(owner)?.resourceClaim(claim.id, claim.sessionId, claim.generation));
   return Boolean(
     claim.ownershipMode === 'connection' &&
@@ -66,6 +77,40 @@ export function claimContinuouslyHeld(
     session.bindingGeneration === claim.generation &&
     nativeClaimAttachment(owner, session, claim.nativeInstanceId),
   );
+}
+/**
+ * The native attachment that may turn an uncertain connection claim back to
+ * active by itself (with a matching `active_claim_ids` report): the exact native
+ * instance that took it, attached to the same launch at the claim's binding
+ * generation (a reconnect) or at a newer one (a rebind of the same living
+ * process, e.g. after a client restart). A rebind also needs the launch to still
+ * hold its address binding, so an operator disable or a takeover stays a fence.
+ */
+function reattachedInstance(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, claim: OwnedResourceClaim) {
+  if (claim.ownershipMode !== 'connection' || !claim.nativeInstanceId) return undefined;
+  const session = snapshot.sessions.get(claim.sessionId);
+  if (!session || session.endedAt || session.bindingGeneration < claim.generation || !ownerHostValid(snapshot, session))
+    return undefined;
+  if (session.bindingGeneration !== claim.generation && session.agentBusAddressId) {
+    const address = snapshot.addresses.get(session.agentBusAddressId);
+    if (
+      !address ||
+      address.enabled !== 1 ||
+      address.archivedAt ||
+      address.currentSessionId !== session.id ||
+      address.bindingGeneration !== session.bindingGeneration
+    )
+      return undefined;
+  }
+  return nativeClaimAttachment(owner, session, claim.nativeInstanceId);
+}
+function reportedActive(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, claim: OwnedResourceClaim) {
+  if (claim.state !== 'uncertain' || !['disconnected', 'owner_restart'].includes(claim.uncertaintyReason ?? '')) return undefined;
+  const attachment = reattachedInstance(owner, snapshot, claim);
+  const report = attachment && (ownerPresence(owner).details(attachment.id) as { active_claim_ids?: unknown } | undefined);
+  return Array.isArray(report?.active_claim_ids) && report.active_claim_ids.includes(claim.id)
+    ? snapshot.sessions.get(claim.sessionId)!
+    : undefined;
 }
 export function ownedClaimView(claim: OwnedResourceClaim, owner?: OwnerRuntime) {
   const continuedBy = claim.state === 'released' && (claim.blockers as Array<{ id: string; state: string }>).find(row => row.state === 'continued');
@@ -129,7 +174,17 @@ export function claimOwnerGone(
     (claim.state !== 'uncertain' || !['disconnected', 'owner_restart'].includes(claim.uncertaintyReason ?? ''))
   )
     return false;
-  return holderReleasable(owner, snapshot, claim.sessionId, now);
+  return bindingReleasable(owner, snapshot, claim.sessionId, claim.generation, claim.updatedAt, now);
+}
+/** The holder session, attached at its current binding, or else an attached unended successor on its transcript. */
+function attachedContinuer(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, sessionId: string) {
+  const session = snapshot.sessions.get(sessionId);
+  if (!session) return undefined;
+  const attached = (row: ScopeSession) => !row.endedAt && ownerPresence(owner).session(row.id, row.bindingGeneration).length > 0;
+  if (attached(session)) return session;
+  if (!session.agentBusAddressId || !session.upstreamSessionId) return undefined;
+  return snapshot.sessions.by('agentBusAddressId', session.agentBusAddressId)
+    .find((next) => next.id !== session.id && next.upstreamSessionId === session.upstreamSessionId && attached(next));
 }
 export function claimReconciliationNeeded(
   owner: OwnerRuntime,
@@ -140,17 +195,7 @@ export function claimReconciliationNeeded(
   return snapshot.claims.all().some((claim) => {
     if (claimOwnerGone(owner, snapshot, claim, now)) return true;
     if (claim.state === 'active') return !claimContinuouslyHeld(owner, snapshot, claim);
-    if (
-      claim.ownershipMode !== 'connection' ||
-      claim.state !== 'uncertain' ||
-      !['disconnected', 'owner_restart'].includes(claim.uncertaintyReason ?? '') ||
-      !claimContinuouslyHeld(owner, snapshot, claim)
-    )
-      return false;
-    const session = snapshot.sessions.get(claim.sessionId)!;
-    const attachment = nativeClaimAttachment(owner, session, claim.nativeInstanceId)!;
-    const report = ownerPresence(owner).details(attachment.id) as { active_claim_ids?: unknown } | undefined;
-    return Array.isArray(report?.active_claim_ids) && report.active_claim_ids.includes(claim.id);
+    return Boolean(reportedActive(owner, snapshot, claim));
   }) || Boolean(promotableClaim(owner, snapshot));
 }
 export function stageClaimReconciliation(
@@ -193,28 +238,36 @@ export function stageClaimReconciliation(
         previous_state: claim.state,
         previous_reason: claim.uncertaintyReason,
       });
+      // A later binding or same-transcript successor that is attached but never
+      // continued the claim may still believe it holds the resource: tell it.
+      const reachable = attachedContinuer(owner, snapshot, claim.sessionId);
+      if (reachable)
+        stageCoordinationNotice(
+          ctx,
+          keyring,
+          reachable,
+          `CLAIM/1\nYour ${claim.state} resource claim ${claim.id} for ${claim.purpose} from an earlier binding was released automatically: it was not continued within ${OWNER_RECONNECT_GRACE_MS / 1000} seconds. It is no longer held. Acquire a new claim with a new client_request_id before any further mutation of its resources. This is coordination, not work authorization.`,
+        );
       changed = true;
-    } else if (
-      claim.ownershipMode === 'connection' &&
-      claim.state === 'uncertain' &&
-      ['disconnected', 'owner_restart'].includes(claim.uncertaintyReason ?? '') &&
-      claimContinuouslyHeld(owner, snapshot, claim)
-    ) {
-      const session = snapshot.sessions.get(claim.sessionId)!,
-        attachment = nativeClaimAttachment(owner, session, claim.nativeInstanceId)!;
-      const report = ownerPresence(owner).details(attachment.id) as
-        | { active_claim_ids?: unknown }
-        | undefined;
-      if (!Array.isArray(report?.active_claim_ids) || !report.active_claim_ids.includes(claim.id)) continue;
+    } else {
+      // The exact process that took the claim reports it still active, at the
+      // same binding or after a rebind of that launch: it continues under the
+      // launch's current binding generation.
+      const session = reportedActive(owner, snapshot, claim);
+      if (!session) continue;
       stageUpdate(ctx, 'agentResourceClaims', claim.id, {
         state: 'active',
         uncertaintyReason: null,
+        generation: session.bindingGeneration,
         updatedAt: new Date().toISOString(),
       });
       stageClaimAnnouncement(ctx, keyring, claim.sessionId, {
         claim_id: claim.id,
         action: 'recovered',
         purpose: claim.purpose,
+        ...(session.bindingGeneration !== claim.generation
+          ? { previous_generation: claim.generation, generation: session.bindingGeneration }
+          : {}),
       });
       changed = true;
     }
@@ -274,8 +327,10 @@ export function ownedClaimBlockers(
             recovery: {
               automatic: true,
               release_after_offline_seconds: OWNER_RECONNECT_GRACE_MS / 1000,
+              self_release: true,
+              sole_agent_release: true,
               instruction:
-                'The owner lost its connection. It can recover the claim by reconnecting; if it stays offline, the claim is released automatically. Never take over an uncertain resource.',
+                'The owner lost its connection. It can recover the claim by reconnecting, continue it with resource_claim_status({claim_id,renew:true}) from a later binding or resumed transcript, or release it with resource_claim_release. If it stays offline, the claim is released automatically. When you are the only agent present, you may release it yourself with resource_claim_release (outcome completed or canceled and an audited reason). Never release an active claim of a connected agent.',
             },
           }
         : claim.state === 'uncertain'
@@ -284,9 +339,11 @@ export function ownedClaimBlockers(
               method: 'POST',
               path: '/admin/agent-messaging/scopes/resolve',
               claim_id: claim.id,
-              operator_required: true,
+              operator_required: false,
+              self_release: true,
+              sole_agent_release: true,
               instruction:
-                'Operator must verify the operation has ended and provide an audited reason; never take over an uncertain resource.',
+                'The owner reported the outcome unknown. The owner (or its later binding or resumed transcript) can release it once the operation ended; when you are the only agent present you may release it with resource_claim_release (outcome completed or canceled and an audited reason); otherwise an operator verifies the operation ended and resolves it with an audited reason.',
             },
           }
         : {}),
@@ -398,4 +455,141 @@ export function stageWaitingClaimRefusal(
       session,
       `CLAIM/1\nAn operator released your waiting resource claim ${claim.id} for ${claim.purpose} before it became active. Reason: ${reason}\nIt will not become active. Acquire a new claim with a new client_request_id if the work is still needed. This is coordination, not work authorization.`,
     );
+}
+
+/** Why the caller may not release a claim it does not continuously hold as the only agent present. */
+export type SoleAgentRefusal =
+  | 'caller_not_connected'
+  | 'claim_active'
+  | 'owner_connected'
+  | 'owner_recently_connected'
+  | 'owner_restart_window'
+  | 'other_agent_present'
+  | 'merge_lease_live'
+  | 'unknown_outcome';
+export type ClaimReleaseRule = 'owner' | 'same_agent' | 'sole_agent';
+
+/**
+ * Hosts whose agents count as present for a claim. A remote target (an
+ * unmanaged SSH host or lab VM) is shared by the whole fleet.
+ */
+function claimScope(resources: Resource[]): { fleet: boolean; hosts: Set<number> } {
+  const hosts = new Set<number>();
+  let fleet = false;
+  for (const resource of resources) {
+    if (resource.kind === 'remote') fleet = true;
+    else hosts.add(resource.host_id);
+  }
+  return { fleet, hosts };
+}
+
+/**
+ * Rule (b) of the operator decision of 2026-11-29: an agent that is the only
+ * one around may release a stale claim, whoever owns it. Null when every
+ * condition holds:
+ * - the caller is attached with a native instance;
+ * - the claim is `uncertain` or `waiting` (never `active`) and no binding of its
+ *   owner, nor a successor on the same transcript, is attached, and the owner
+ *   was last seen at least {@link HOLDER_TAKEOVER_GRACE_MS} ago;
+ * - the owner runtime has been up for the reconnect grace, so after an API
+ *   restart every live agent has had time to reattach before anyone looks alone;
+ * - no other agent session on a host the claim names (any host, for a remote
+ *   target) is attached or was seen within the takeover grace;
+ * - no other agent holds a live Git merge lease on those hosts;
+ * - the reported outcome is `completed` or `canceled`: a foreign agent cannot
+ *   know the outcome, and `unknown` would only make the exclusion permanent.
+ */
+export function soleAgentRefusal(
+  owner: OwnerRuntime,
+  snapshot: OwnerStateSnapshot,
+  claim: OwnedResourceClaim,
+  caller: ScopeSession,
+  outcome: string,
+  now = Date.now(),
+): SoleAgentRefusal | null {
+  if (!nativeClaimAttachment(owner, caller)) return 'caller_not_connected';
+  if (claim.state !== 'uncertain' && claim.state !== 'waiting') return 'claim_active';
+  if (
+    claimContinuouslyHeld(owner, snapshot, claim) ||
+    ownerPresence(owner).session(claim.sessionId, claim.generation).length > 0 ||
+    holderAttached(owner, snapshot, claim.sessionId)
+  )
+    return 'owner_connected';
+  if (!ownerSettled(owner, now)) return 'owner_restart_window';
+  const seen = sessionLastSeen(owner, snapshot, claim.sessionId);
+  if (seen === null || seen + HOLDER_TAKEOVER_GRACE_MS > now) return 'owner_recently_connected';
+  const scope = claimScope(claim.resources as Resource[]);
+  const inScope = (hostId: number) => scope.fleet || scope.hosts.has(hostId);
+  for (const peer of snapshot.sessions.all()) {
+    if (peer.id === caller.id || peer.id === claim.sessionId || peer.endedAt || !inScope(peer.hostId)) continue;
+    if (snapshot.hosts.get(peer.hostId)?.internalRole) continue;
+    const last = sessionLastSeen(owner, snapshot, peer.id);
+    if (last === null || last + HOLDER_TAKEOVER_GRACE_MS > now) return 'other_agent_present';
+  }
+  for (const lease of snapshot.table('gitMergeRequests').by('verdict', 'allow')) {
+    if (lease.completedAt || Date.parse(lease.leaseExpiresAt ?? '') <= now) continue;
+    const worktree = snapshot.table('gitWorktrees').get(lease.worktreeId),
+      clone = worktree && snapshot.table('gitClones').get(worktree.cloneId);
+    if (!worktree || !clone || worktree.agentSessionId === caller.id) continue;
+    if (inScope(clone.hostId)) return 'merge_lease_live';
+  }
+  if (outcome === 'unknown') return 'unknown_outcome';
+  return null;
+}
+
+const SOLE_AGENT_REFUSAL_TEXT: Record<SoleAgentRefusal, string> = {
+  caller_not_connected: 'your session has no live native connection',
+  claim_active: 'the claim is active',
+  owner_connected: 'its owner (or a successor on the same transcript) is connected',
+  owner_recently_connected: `its owner was connected within the last ${HOLDER_TAKEOVER_GRACE_MS / 1000} seconds`,
+  owner_restart_window: `the API restarted less than ${OWNER_RECONNECT_GRACE_MS / 1000} seconds ago and agents may still be reconnecting`,
+  other_agent_present: 'another agent is present on a host this claim names (any host, for a remote target)',
+  merge_lease_live: 'another agent holds a live Git merge lease on a host this claim names',
+  unknown_outcome: 'only the owner may report an unknown outcome; report completed or canceled',
+};
+
+/**
+ * Who may release a claim, in order: its continuously connected owner; the same
+ * agent from a later binding of the launch, a resumed native transcript, or a
+ * restarted process of the same binding (rule a); or the only agent present
+ * (rule b, {@link soleAgentRefusal}). Throws `claim_owner_uncertain` otherwise.
+ */
+export function claimReleaseRule(
+  owner: OwnerRuntime,
+  snapshot: OwnerStateSnapshot,
+  claim: OwnedResourceClaim,
+  caller: ScopeSession,
+  outcome: string,
+  guidance: string,
+  now = Date.now(),
+): ClaimReleaseRule {
+  const held = claimContinuouslyHeld(owner, snapshot, claim);
+  if (held && claim.sessionId === caller.id && claim.generation === caller.bindingGeneration) return 'owner';
+  if (!held && sameAgentRelease(owner, snapshot, claim, caller)) return 'same_agent';
+  const refusal = soleAgentRefusal(owner, snapshot, claim, caller, outcome, now);
+  if (!refusal) return 'sole_agent';
+  throw new ConflictError(
+    `Original owner proof required to release this claim, and the only-agent release does not apply: ${SOLE_AGENT_REFUSAL_TEXT[refusal]}.` + guidance,
+    'claim_owner_uncertain',
+    { release_refusal: refusal },
+  );
+}
+
+/** Rule (a): the caller is the same agent as the claim's owner binding, which is detached. */
+function sameAgentRelease(
+  owner: OwnerRuntime,
+  snapshot: OwnerStateSnapshot,
+  claim: OwnedResourceClaim,
+  caller: ScopeSession,
+): boolean {
+  if (resumedNativeAttachment(owner, snapshot, claim.sessionId, claim.generation, caller)) return true;
+  // A restarted process of the same launch and binding: the original native
+  // instance is gone and the caller proves its own connection.
+  return (
+    claim.sessionId === caller.id &&
+    claim.generation === caller.bindingGeneration &&
+    !caller.endedAt &&
+    Boolean(nativeClaimAttachment(owner, caller)) &&
+    !(claim.nativeInstanceId && nativeClaimAttachment(owner, caller, claim.nativeInstanceId))
+  );
 }

@@ -534,13 +534,14 @@ Use the same canonical target/key across workstreams; Git claims do not reserve 
 Waiting claims contact owners; coordinate via \`resource_claim_status\` response wait/isolate.
 After 120s unanswered, the response may permit a worktree from recorded HEAD; never copy dirty changes
 or take over resources. System targets stay blocked. Check \`resource_claim_status\` before each operation.
-Wrappers renew explicitly active claims; \`resource_claim_release\`: completed/canceled/unknown.
-Unknown retains exclusion until original-owner completion or operator resolution.
+Wrappers renew explicitly active claims; \`resource_claim_release\`: completed/canceled/unknown (keeps exclusion).
 On \`claim_connection_required\`, inspect host/generation/proof; run read-only
 \`cxx communicator status\` and the engine's \`doctor\` there. Reconnect the original process;
 naming/context updates do not restore proof. Coordinate shared-owner restarts with users.
-Retry the same acquire request UUID; renew existing claims only for proven reconnect/completed-transcript continuation.
-Missing proof or same identity never permits takeover. A claim is not an OS sandbox: shell writes rely
+Retry the same acquire request UUID. Own claim of an earlier binding/resumed transcript: renew:true
+continues, release ends it. Sole agent present (owner offline 60s+, no other agent on its hosts; fleet if
+remote): release another's uncertain/waiting claim, completed/canceled plus reason. Never a connected
+agent's active claim; an agent UUID alone never permits takeover. A claim is not an OS sandbox: shell writes rely
 on this protocol. Never mutate with an invalid claim. Git Director merges need path and target-branch claims.`,
     'mcp',
   );

@@ -1158,6 +1158,22 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
     await service.claims.release(b.id, b.token, { claim_id: waiting.id, outcome: 'canceled', reason: 'test ended' });
     await service.claims.release(b.id, b.token, { claim_id: independent.id, outcome: 'completed', reason: 'test ended' });
   });
+  it('lets the same launch release its claim from a later binding, never a foreign session (feedback e2b5faec)', async () => {
+    const [a, b] = await Promise.all([register('claude'), register('codex')]);
+    const claim = await service.claims.acquire(a.id, a.token, {
+      purpose: 'before client restart',
+      resources: [{ kind: 'service', host_id: host.id, service: `restart-${suffix}` }],
+      client_request_id: randomUUID(),
+    });
+    // A client restart rebinds the same lifecycle at a newer generation.
+    await handle!.db.update(agentSessions)
+      .set({ bindingGeneration: sql`${agentSessions.bindingGeneration} + 8` })
+      .where(eq(agentSessions.id, a.id));
+    await expect(service.claims.release(b.id, b.token, { claim_id: claim.id, outcome: 'completed', reason: 'not mine' }))
+      .rejects.toThrow('different session binding');
+    expect((await service.claims.release(a.id, a.token, { claim_id: claim.id, outcome: 'completed', reason: 'ended before restart' })).state)
+      .toBe('released');
+  });
   it('feature off rejects new work but permits releasing claims', async () => {
     const a = await register('codex');
     const claim = await service.claims.acquire(a.id, a.token, {

@@ -779,7 +779,7 @@ describe('explicit same-transcript claim continuation', () => {
     expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ sessionId: h.sessionId, state: 'uncertain', uncertaintyReason: 'reported_unknown' });
   });
 
-  it.each(['same', 'foreign-transcript', 'old-running', 'unknown-outcome', 'foreign-user'])('recovers only proven completed original lifecycle (%s)', async (scenario) => {
+  it.each(['same', 'foreign-transcript', 'old-running', 'old-attached', 'unknown-outcome', 'foreign-user'])('recovers only a detached lifecycle of the same agent and transcript (%s)', async (scenario) => {
     const h = setup();
     const claim = await h.service.claims.acquire(h.sessionId, h.token, { client_request_id: randomUUID(), purpose: 'continue fixture', resources: [{ kind: 'path', host_id: 1, path: '/repo' }] });
     h.live.detach(); await h.service.reconcileOwned();
@@ -787,17 +787,17 @@ describe('explicit same-transcript claim continuation', () => {
     await mutateOwnerState(h.owner, { kind: 'test.resume-scenario', payload: {}, prepare(ctx) {
       if (scenario === 'foreign-transcript') ctx.draft.upsert('agentSessions', { ...ctx.snapshot.sessions.get(next.id)!, upstreamSessionId: randomUUID() });
       if (scenario === 'foreign-user') ctx.draft.upsert('agentSessions', { ...ctx.snapshot.sessions.get(h.sessionId)!, username: 'somebody-else' });
-      if (scenario === 'old-running') ctx.draft.upsert('agentSessions', { ...ctx.snapshot.sessions.get(h.sessionId)!, endedAt: null, status: 'running' });
+      if (scenario === 'old-running' || scenario === 'old-attached') ctx.draft.upsert('agentSessions', { ...ctx.snapshot.sessions.get(h.sessionId)!, endedAt: null, status: 'running' });
       if (scenario === 'unknown-outcome') ctx.draft.upsert('agentResourceClaims', { ...ctx.snapshot.claims.get(claim.id)!, uncertaintyReason: 'reported_unknown' });
       return null;
     } });
+    // The predecessor still has a live stream of its final binding: the original owner keeps its work.
+    if (scenario === 'old-attached') h.presence.attach({ connectionId: randomUUID(), hostId: 1, username: 'root',
+      scope: { topic: 'session', session_id: h.sessionId, binding_generation: 2, native_instance_id: randomUUID() } });
     await expect(h.service.claims.status(next.id, next.token, { claim_id: claim.id })).rejects.toThrow('another session');
     const recover = () => h.service.claims.status(next.id, next.token, { claim_id: claim.id, renew: true });
-    if (scenario === 'same') {
-      await expect(h.service.claims.release(next.id, next.token, { claim_id: claim.id, outcome: 'completed', reason: 'continued operation ended' })).rejects.toMatchObject({
-        code: 'claim_owner_uncertain',
-        message: expect.stringContaining('resource_claim_status({claim_id,renew:true})'),
-      });
+    if (scenario === 'same' || scenario === 'old-running') {
+      // A crashed predecessor never reports completion; detached is enough for the same agent and transcript.
       expect(await recover()).toMatchObject({ id: claim.id, session_id: next.id, state: 'active', expires_at: null });
       expect(h.state.snapshot().claims.get(claim.id)?.nativeInstanceId).toBe(next.instance);
       await expect(h.service.claims.release(h.sessionId, h.token, { claim_id: claim.id, outcome: 'completed', reason: 'stale owner' })).rejects.toThrow();
@@ -922,5 +922,221 @@ describe('offline owners', () => {
     expect(after).toBe(before);
     await h.service.reconcileOwned(later + 24 * 3600_000);
     expect(command).not.toHaveBeenCalled();
+  });
+});
+
+describe('own claims across a client restart of the same launch (feedback e2b5faec)', () => {
+  const GRACE = 5 * 60_000;
+  const edit = (h: ReturnType<typeof setup>, apply: (draft: ReturnType<typeof h.state.begin>) => void) => {
+    const draft = h.state.begin(), revision = h.state.revision();
+    apply(draft);
+    h.state.publish(draft.seal({ ...revision, sequence: revision.sequence + 1n }));
+  };
+  const resources = [{ kind: 'path', host_id: 1, path: '/repo' }, { kind: 'git', host_id: 1, common_dir: '/repo/.git', branch: 'main' }];
+  /**
+   * Edda's incident: the claim was taken at binding generation 1; after a client
+   * restart the same session (same launch, same transcript) runs at generation 9,
+   * attached with `native` (the original instance, or a new process).
+   */
+  const restarted = async (native?: string) => {
+    const h = setup();
+    const claim = await h.service.claims.acquire(h.sessionId, h.token, { client_request_id: randomUUID(), purpose: 'tank_vs_ai main', resources });
+    h.live.detach();
+    edit(h, (draft) => {
+      const session = draft.table('agentSessions').get(h.sessionId)!;
+      draft.upsert('agentSessions', { ...session, bindingGeneration: 9 });
+      draft.upsert('agentBusAddresses', { ...draft.table('agentBusAddresses').get(session.agentBusAddressId!)!, bindingGeneration: 9 });
+    });
+    const instance = native ?? h.instance;
+    const live = h.presence.attach({ connectionId: randomUUID(), hostId: 1, username: 'root',
+      scope: { topic: 'session', session_id: h.sessionId, binding_generation: 9, native_instance_id: instance } });
+    await h.service.reconcileOwned();
+    expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'uncertain', uncertaintyReason: 'disconnected', generation: 1 });
+    return { h, claim, instance, live };
+  };
+  const autoReleaseNotices = (h: ReturnType<typeof setup>, sessionId: string) =>
+    h.fake.inserts.filter((row) => row.table === schema.agentBusMessages)
+      .map((row) => row.values as schema.AgentBusMessage)
+      .filter((row) => row.targetSessionId === sessionId && decrypt(row.contentEnc, testKeyring()).includes('was released automatically'));
+  const audits = (h: ReturnType<typeof setup>, type: string) =>
+    h.fake.inserts.filter((row) => row.table === schema.adminEvents && (row.values as { type: string }).type === type);
+
+  it.each(['original instance', 'new process'])('continues its own claim from the later binding with renew (%s)', async (variant) => {
+    const { h, claim, instance } = await restarted(variant === 'new process' ? randomUUID() : undefined);
+    // Read-only status names the way out instead of a bare stale-generation refusal.
+    await expect(h.service.claims.status(h.sessionId, h.token, { claim_id: claim.id })).rejects.toMatchObject({
+      code: 'claim_generation_stale', message: expect.stringContaining('It is your own claim'),
+    });
+    expect(await h.service.claims.status(h.sessionId, h.token, { claim_id: claim.id, renew: true }))
+      .toMatchObject({ id: claim.id, session_id: h.sessionId, generation: 9, state: 'active', native_instance_id: instance });
+    const later = await h.service.claims.acquire(h.sessionId, h.token, { client_request_id: randomUUID(), purpose: 'same resources again', resources });
+    expect(later.state).toBe('active');
+    expect(h.fake.tables.get(schema.logs)?.filter((row) => row.action === 'resource_claim.resumed')).toHaveLength(1);
+  });
+
+  it('releases its own claim from the later binding without renewing, and the waiting claim becomes active', async () => {
+    const { h, claim } = await restarted(randomUUID());
+    const waiting = await h.service.claims.acquire(h.sessionId, h.token, { client_request_id: randomUUID(), purpose: 'new claim after restart', resources });
+    expect(waiting).toMatchObject({ state: 'waiting', blockers: [expect.objectContaining({ id: claim.id })] });
+    expect(await h.service.claims.release(h.sessionId, h.token, { claim_id: claim.id, outcome: 'completed', reason: 'operation ended before the restart' }))
+      .toMatchObject({ state: 'released', release_rule: 'same_agent' });
+    expect(h.state.snapshot().claims.get(waiting.id)?.state).toBe('active');
+    expect(audits(h, 'agent_coordination.same_agent_release')).toHaveLength(1);
+  });
+
+  it('offers only release for its own old-binding claim that cannot be renewed', async () => {
+    const { h, claim } = await restarted(randomUUID());
+    edit(h, (draft) => draft.upsert('agentResourceClaims', { ...draft.table('agentResourceClaims').get(claim.id)!, uncertaintyReason: 'reported_unknown' }));
+    await expect(h.service.claims.status(h.sessionId, h.token, { claim_id: claim.id })).rejects.toMatchObject({
+      code: 'claim_generation_stale', message: expect.stringContaining('cannot be renewed in its state'),
+    });
+    expect(await h.service.claims.release(h.sessionId, h.token, { claim_id: claim.id, outcome: 'completed', reason: 'verified it ended' }))
+      .toMatchObject({ state: 'released', release_rule: 'same_agent' });
+  });
+
+  it('turns the claim active again by itself when the exact process reports it active after the rebind', async () => {
+    const { h, claim, live } = await restarted();
+    h.presence.update(live.attachment.id, { active_claim_ids: [claim.id] });
+    await h.service.reconcileOwned();
+    expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'active', generation: 9, uncertaintyReason: null });
+    // Then it is an ordinary live claim of the current binding.
+    expect(await h.service.claims.release(h.sessionId, h.token, { claim_id: claim.id, outcome: 'completed', reason: 'done' }))
+      .toMatchObject({ state: 'released' });
+  });
+
+  it('releases the old binding\'s claim after the grace although the same launch stays attached at the newer binding', async () => {
+    const { h, claim } = await restarted(randomUUID());
+    await h.service.reconcileOwned(Date.now() + GRACE - 30_000);
+    expect(h.state.snapshot().claims.get(claim.id)?.state).toBe('uncertain');
+    await h.service.reconcileOwned(Date.now() + GRACE + 30_000);
+    expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'released', uncertaintyReason: null });
+    expect(audits(h, 'agent_coordination.owner_offline_release')).toHaveLength(1);
+    expect(autoReleaseNotices(h, h.sessionId)).toHaveLength(1);
+  });
+
+  it('keeps an operator disable of the address as a fence against self-recovery', async () => {
+    const { h, claim } = await restarted();
+    edit(h, (draft) => {
+      const address = draft.table('agentBusAddresses').get(draft.table('agentSessions').get(h.sessionId)!.agentBusAddressId!)!;
+      draft.upsert('agentBusAddresses', { ...address, enabled: 0 });
+    });
+    await expect(h.service.claims.status(h.sessionId, h.token, { claim_id: claim.id, renew: true })).rejects.toThrow();
+    expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'uncertain', generation: 1 });
+  });
+
+  it('gives a present successor on the same transcript the grace to continue, then releases instead of blocking forever', async () => {
+    const h = setup();
+    const claim = await h.service.claims.acquire(h.sessionId, h.token, { client_request_id: randomUUID(), purpose: 'crashed predecessor', resources });
+    h.live.detach();
+    await h.service.reconcileOwned();
+    const next = await resumeNativeFixture(h.owner, h.presence, h.sessionId);
+    await h.service.reconcileOwned(Date.now() + GRACE - 30_000);
+    expect(h.state.snapshot().claims.get(claim.id)?.state).toBe('uncertain');
+    await h.service.reconcileOwned(Date.now() + GRACE + 30_000);
+    expect(h.state.snapshot().claims.get(claim.id)?.state).toBe('released');
+    expect(h.state.snapshot().sessions.get(next.id)?.endedAt).toBeNull();
+    expect(autoReleaseNotices(h, next.id)).toHaveLength(1);
+  });
+});
+
+describe('sole-agent release of a stale foreign claim', () => {
+  const GRACE = 5 * 60_000;
+  const edit = (h: ReturnType<typeof setup>, apply: (draft: ReturnType<typeof h.state.begin>) => void) => {
+    const draft = h.state.begin(), revision = h.state.revision();
+    apply(draft);
+    h.state.publish(draft.seal({ ...revision, sequence: revision.sequence + 1n }));
+  };
+  /** A peer took a claim, reported its outcome unknown and went offline; the fixture session is the caller. */
+  const stale = async (peers = 1, resources: unknown[] = [{ kind: 'path', host_id: 1, path: '/repo' }]) => {
+    const h = setup(undefined, peers), owner = h.peers[0]!;
+    const claim = await h.service.claims.acquire(owner.id, owner.token, { client_request_id: randomUUID(), purpose: 'operation of a vanished agent', resources });
+    await h.service.claims.release(owner.id, owner.token, { claim_id: claim.id, outcome: 'unknown', reason: 'lost the outcome' });
+    owner.live.detach();
+    await h.service.reconcileOwned();
+    expect(h.state.snapshot().claims.get(claim.id)).toMatchObject({ state: 'uncertain', uncertaintyReason: 'reported_unknown' });
+    return { h, owner, claim };
+  };
+  const later = (ms: number) => vi.spyOn(Date, 'now').mockReturnValue(Date.now() + ms);
+  const release = (h: ReturnType<typeof setup>, claimId: string, outcome: 'completed' | 'canceled' | 'unknown' = 'canceled') =>
+    h.service.claims.release(h.sessionId, h.token, { claim_id: claimId, outcome, reason: 'only agent here; owner gone for hours' });
+
+  it('releases a reported-unknown claim of a long-gone owner, audits it and notifies the owner', async () => {
+    const { h, owner, claim } = await stale();
+    const clock = later(GRACE + 60_000);
+    try {
+      expect(await release(h, claim.id)).toMatchObject({ state: 'released', release_rule: 'sole_agent', native_instance_id: null });
+    } finally { clock.mockRestore(); }
+    const audit = h.fake.inserts.filter((row) => row.table === schema.adminEvents &&
+      (row.values as { type: string }).type === 'agent_coordination.sole_agent_release');
+    expect(audit).toHaveLength(1);
+    expect((audit[0]!.values as { payload: Record<string, unknown> }).payload).toMatchObject({
+      claim_id: claim.id, owner_session_id: owner.id, session_id: h.sessionId, rule: 'sole_agent', previous_reason: 'reported_unknown',
+    });
+    const notices = h.fake.inserts.filter((row) => row.table === schema.agentBusMessages)
+      .map((row) => row.values as schema.AgentBusMessage)
+      .filter((row) => row.targetSessionId === owner.id && decrypt(row.contentEnc, testKeyring()).includes('as the only agent present'));
+    expect(notices).toHaveLength(1);
+  });
+
+  it.each([
+    ['another agent is attached on the claim host', 'other_agent_present'],
+    ['the owner is connected', 'owner_connected'],
+    ['the API started less than the reconnect grace ago', 'owner_restart_window'],
+    ['the owner was seen within the takeover grace', 'owner_recently_connected'],
+    ['the outcome would stay unknown', 'unknown_outcome'],
+  ])('refuses when %s', async (_name, refusal) => {
+    const { h, owner, claim } = await stale(refusal === 'other_agent_present' ? 2 : 1);
+    if (refusal === 'owner_connected') owner.attach();
+    const offset = refusal === 'owner_restart_window' ? 30_000 : refusal === 'owner_recently_connected' ? GRACE + 60_000 : GRACE + 60_000;
+    if (refusal === 'owner_recently_connected') {
+      // Seen 30 s before the attempt, after the API has long been up.
+      const draft = h.state.begin(), revision = h.state.revision();
+      draft.upsert('agentSessions', { ...draft.table('agentSessions').get(owner.id)!, heartbeatAt: new Date(Date.now() + offset - 30_000).toISOString() });
+      h.state.publish(draft.seal({ ...revision, sequence: revision.sequence + 1n }));
+    }
+    const clock = later(offset);
+    try {
+      await expect(release(h, claim.id, refusal === 'unknown_outcome' ? 'unknown' : 'canceled')).rejects.toMatchObject({
+        code: 'claim_owner_uncertain', extra: { release_refusal: refusal },
+      });
+    } finally { clock.mockRestore(); }
+    expect(h.state.snapshot().claims.get(claim.id)?.state).toBe('uncertain');
+  });
+
+  it('never releases an active claim of a connected agent', async () => {
+    const h = setup(undefined, 1), owner = h.peers[0]!;
+    const claim = await h.service.claims.acquire(owner.id, owner.token, { client_request_id: randomUUID(), purpose: 'live work', resources: [{ kind: 'path', host_id: 1, path: '/repo' }] });
+    const clock = later(GRACE + 60_000);
+    try {
+      await expect(release(h, claim.id)).rejects.toMatchObject({ code: 'claim_owner_uncertain', extra: { release_refusal: 'claim_active' } });
+    } finally { clock.mockRestore(); }
+    expect(h.state.snapshot().claims.get(claim.id)?.state).toBe('active');
+  });
+
+  it('counts the whole fleet for a remote target', async () => {
+    const { h, claim } = await stale(2, [{ kind: 'remote', fqdn: 'lab.example.org', service: 'vm:cm-debian12' }]);
+    edit(h, (draft) => {
+      draft.upsert('hosts', { ...draft.table('hosts').get(1)!, id: 2, fqdn: 'other.test', apiKey: 'other-host' });
+      draft.upsert('agentSessions', { ...draft.table('agentSessions').get(h.peers[1]!.id)!, hostId: 2 });
+    });
+    const clock = later(GRACE + 60_000);
+    try {
+      await expect(release(h, claim.id)).rejects.toMatchObject({ extra: { release_refusal: 'other_agent_present' } });
+    } finally { clock.mockRestore(); }
+  });
+
+  it('refuses while another agent holds a live merge lease on the claim host', async () => {
+    const { h, claim } = await stale();
+    const cloneId = randomUUID(), worktreeId = randomUUID();
+    edit(h, (draft) => {
+      draft.upsert('gitClones', { id: cloneId, hostId: 1, cloneDir: '/repo/.git' } as never);
+      draft.upsert('gitWorktrees', { id: worktreeId, cloneId, agentSessionId: h.peers[0]!.id, worktreePath: '/repo', status: 'active' } as never);
+      draft.upsert('gitMergeRequests', { id: randomUUID(), worktreeId, cloneId, verdict: 'allow', completedAt: null, targetBranch: 'main',
+        leaseExpiresAt: new Date(Date.now() + 3600_000).toISOString() } as never);
+    });
+    const clock = later(GRACE + 60_000);
+    try {
+      await expect(release(h, claim.id)).rejects.toMatchObject({ extra: { release_refusal: 'merge_lease_live' } });
+    } finally { clock.mockRestore(); }
   });
 });
