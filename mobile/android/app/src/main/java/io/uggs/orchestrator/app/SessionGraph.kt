@@ -1,5 +1,6 @@
 package io.uggs.orchestrator.app
 
+import io.uggs.orchestrator.core.live.AuthVerdict
 import io.uggs.orchestrator.core.live.LinkState
 import io.uggs.orchestrator.core.live.LiveConnection
 import io.uggs.orchestrator.core.live.LiveEvent
@@ -35,6 +36,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -136,7 +139,30 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         scope.launch {
             me.me.mapNotNull { it.data?.capabilities?.toSet() }.distinctUntilChanged().drop(1).collect { sync.refreshAll(SyncReason.Resync) }
         }
+        // A send answered 401: the outbox holds until /me settles the session (PLAN §2.3).
+        scope.launch { outbox.heldForSession.filter { it }.collect { releaseOutboxHold() } }
         sync.attach(live.events)
+    }
+
+    private var lastHoldReleaseAt = Long.MIN_VALUE / 2
+
+    /**
+     * Valid → the held sends go again. Unverified (the confirming `/me` did not get through) → wait until a
+     * later `/me` reads Ok. Revoked → nothing here: [revoked] ends the pairing and the outbox is wiped.
+     * A hold that comes back right after a release (a route answering 401 while `/me` is fine) waits
+     * [HOLD_RECHECK_MS] first, so it never spins.
+     */
+    private suspend fun releaseOutboxHold() {
+        val sinceLast = clock.elapsed() - lastHoldReleaseAt
+        if (sinceLast < HOLD_RECHECK_MS) delay(HOLD_RECHECK_MS - sinceLast)
+        when (me.verify()) {
+            AuthVerdict.Revoked -> return
+            AuthVerdict.Unverified -> me.health.first { it == SessionHealth.Ok }
+            AuthVerdict.Valid -> Unit
+        }
+        lastHoldReleaseAt = clock.elapsed()
+        outbox.resumeAfterSession()
+        pumpOutbox()
     }
 
     /** Sends due outbox entries; a direct send waits while its agent cannot take messages (offline). */
@@ -147,8 +173,24 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         }
     }
 
-    /** The app came to the foreground: the link runs and every scope is read. */
-    fun foreground() { live.start() }
+    /**
+     * The app came to the foreground: the link runs and every scope is read. A server that was too old is
+     * asked again (it may have been updated meanwhile); the link waits for that answer.
+     */
+    fun foreground() {
+        if (me.health.value == SessionHealth.ServerTooOld) scope.launch { me.refresh(RefreshReason.Action) }
+        live.start()
+    }
+
+    /** "Try again" on an offline, too-old or disabled banner: re-reads `/me`, reconnects and sends what is due. */
+    fun retry() {
+        scope.launch {
+            me.refresh(RefreshReason.Action)
+            live.reconnectNow()
+            outbox.retryNow()
+            pumpOutbox()
+        }
+    }
 
     /** The app went to the background: the link stops (pushes take over). */
     fun background() { live.stop() }
@@ -159,5 +201,9 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
         sync.close()
         outboxWriter.close()
         scope.cancel()
+    }
+
+    companion object {
+        const val HOLD_RECHECK_MS = 30_000L
     }
 }

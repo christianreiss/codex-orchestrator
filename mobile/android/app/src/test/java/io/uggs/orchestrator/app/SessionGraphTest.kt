@@ -6,7 +6,13 @@ import io.uggs.orchestrator.core.store.MemoryStore
 import io.uggs.orchestrator.core.time.Clock
 import io.uggs.orchestrator.data.SessionHealth
 import io.uggs.orchestrator.support.MockApi
+import io.uggs.orchestrator.data.outbox.OutboxOps
+import io.uggs.orchestrator.data.outbox.OutboxRepository
+import io.uggs.orchestrator.support.MockApi.Companion.error
 import io.uggs.orchestrator.support.MockApi.Companion.ok
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import io.uggs.orchestrator.support.testCipher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +25,7 @@ import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -40,7 +47,7 @@ class SessionGraphTest {
             override fun onOpen(webSocket: WebSocket, response: Response) { socket = webSocket; webSocket.send("""{"type":"hello","resync":true}""") }
         }))
         api.on("GET /me", ok(me))
-        api.on("POST /agents", ok("""{"agents":[{"id":"s1","presence":"working","presence_source":"connection","liveness":"live"}]}"""))
+        api.on("POST /agents", ok("""{"agents":[{"id":"s1","presence":"working","presence_source":"connection","liveness":"live","relay_ready":true}]}"""))
         api.on("GET /approvals", ok("""{"requests":[]}"""))
         api.on("GET /hosts", ok("""{"hosts":[]}"""))
         api.on("GET /accounts", ok("""{"engines":[]}"""))
@@ -73,6 +80,34 @@ class SessionGraphTest {
         delay(200)
         val after = api.requests.drop(before).map { "${it.method} ${it.path!!.removePrefix("/companion/v1")}" }
         assertEquals(listOf("POST /agents"), after)
+    }
+
+    @Test fun aSendAnswered401IsHeldUntilMeConfirmsTheSessionThenSent() = runBlocking {
+        val graph = build()
+        api.on("POST /agents/s1/messages", error(401, "unauthorized"), ok("""{"message_id":"m1"}"""))
+        graph.foreground()
+        until { graph.agents.agents.isNotEmpty() }
+        val mesBefore = api.calls("GET /me").size
+        val entry = OutboxRepository.entry("c-1", "s1", "/agents/s1/messages", buildJsonObject { put("client_message_id", "c-1"); put("content", "hi") },
+            JsonObject.serializer(), OutboxOps.SEND, "2026-11-29T10:00:00Z")
+        graph.outbox.enqueue(entry)
+        until { api.calls("POST /agents/s1/messages").size == 2 }
+        until { graph.outbox.snapshot.value.entries.isEmpty() }
+        assertTrue(api.calls("GET /me").size > mesBefore)
+        assertFalse(graph.outbox.heldForSession.value)
+        assertEquals(listOf("c-1", "c-1"), api.calls("POST /agents/s1/messages").map { it.getHeader("Idempotency-Key") })
+    }
+
+    @Test fun aServerThatWasTooOldIsAskedAgainOnForeground() = runBlocking {
+        val graph = build()
+        api.on("GET /me", ok("""{"device_id":"d1"}"""), ok(me))
+        graph.foreground()
+        withTimeout(5_000) { graph.live.state.first { it == LinkState.ServerTooOld } }
+        assertEquals(SessionHealth.ServerTooOld, graph.me.health.value)
+        graph.background()
+        graph.foreground()
+        withTimeout(5_000) { graph.live.state.first { it is LinkState.Live } }
+        assertEquals(SessionHealth.Ok, graph.me.health.value)
     }
 
     @Test fun backgroundStopsTheLink() = runBlocking {
