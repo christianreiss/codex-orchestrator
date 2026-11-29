@@ -813,3 +813,14 @@ func (c *Context) Binding() (int64, string) {
 	defer c.mu.Unlock()
 	return c.AccountID, c.SessionID
 }
+
+// BoundGeneration returns the account the scope is bound to and the binding
+// generation that bound it (an adoption report names both).
+func (c *Context) BoundGeneration() (int64, int64) {
+	if c == nil {
+		return 0, 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.AccountID, c.BindingGeneration
+}
