@@ -7,12 +7,34 @@ import type { StateRow } from './catalog.js';
 import { stageUpdate } from './rows.js';
 import { stageSessionFinish } from './session-lifecycle.js';
 import type { WatchdogFailure } from '../../services/watchdog-lifecycle.js';
+import type { TerminalReason } from '../../services/agent-portal/delivery-view.js';
+
+/** The operator-facing line for an undelivered message; `null` keeps the pre-0166 text. */
+export function undeliveredSummary(reason: TerminalReason | null, attempts: number): string {
+  switch (reason) {
+    case 'withdrawn':
+      return 'You withdrew this message.';
+    case 'expired':
+      return 'Not delivered within 24 h; it expired.';
+    case 'attempts_exhausted':
+      return `Delivery failed after ${attempts} attempts.`;
+    case 'refused':
+      return 'The agent refused this message.';
+    case 'session_ended':
+      return 'The session ended before this was delivered.';
+    case 'operator_inactive':
+      return 'Not delivered: the operator session is no longer active.';
+    default:
+      return 'The agent never picked this up. It was not delivered.';
+  }
+}
 
 export function stageUndeliveredNotice(
   context: OwnerMutationContext,
   message: Readonly<StateRow<'agentMessages'>>,
   now: string,
   keyring: Keyring,
+  reason: TerminalReason | null = null,
 ): void {
   if (!['message', 'close'].includes(message.kind)) return;
   const close = message.kind === 'close';
@@ -23,8 +45,9 @@ export function stageUndeliveredNotice(
       }
     : {
         message_id: message.messageId,
-        summary: 'The agent never picked this up. It was not delivered.',
+        summary: undeliveredSummary(reason, message.attempts),
         delivery_status: 'canceled',
+        ...(reason ? { reason } : {}),
       };
   stagePortalEvent(context, {
     sessionId: message.sessionId,
@@ -58,7 +81,7 @@ export function stageCancelSessionPending(
   sessionId: string,
   now: string,
   keyring: Keyring,
-  options: { keepLeasedClose?: boolean; keepOpenPrompts?: boolean } = {},
+  options: { keepLeasedClose?: boolean; keepOpenPrompts?: boolean; reason?: TerminalReason } = {},
 ): void {
   const pending = context.draft
     .table('agentMessages')
@@ -71,9 +94,10 @@ export function stageCancelSessionPending(
       canceledAt: now,
       leaseOwner: null,
       leaseUntil: null,
+      terminalReason: options.reason ?? null,
       updatedAt: now,
     });
-    stageUndeliveredNotice(context, row, now, keyring);
+    stageUndeliveredNotice(context, row, now, keyring, options.reason ?? null);
   }
   if (!options.keepOpenPrompts)
     for (const row of context.draft.table('agentPrompts').all()) {
@@ -156,6 +180,6 @@ export function stagePortalSessionFinish(
       .table('hostDaemonPortalBindings')
       .all()
       .some((row) => row.portalSessionId === session.id);
-  stageCancelSessionPending(context, session.id, now, keyring, { keepOpenPrompts });
+  stageCancelSessionPending(context, session.id, now, keyring, { keepOpenPrompts, reason: 'session_ended' });
   return true;
 }

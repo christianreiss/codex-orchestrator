@@ -808,7 +808,18 @@ export class AgentPortalService {
     return { generated_at: new Date(snapshotTime).toISOString(), sessions };
   }
 
-  async listEvents(sessionId: string, after = 0, limit = 250, tail = false): Promise<{ events: Array<Record<string, unknown>>; next_cursor: number }> {
+  /**
+   * Owner mode adds `deliveries` (S6) and decorates `user_message` events with
+   * `client_message_id` and `delivery`, both from owner RAM; the legacy path omits them.
+   */
+  async listEvents(sessionId: string, after = 0, limit = 250, tail = false): Promise<{ events: Array<Record<string, unknown>>; next_cursor: number; deliveries?: Array<Record<string, unknown>> }> {
+    const owned = this.owned();
+    if (!owned) return await this.listEventsRows(sessionId, after, limit, tail);
+    const page = await this.listEventsRows(sessionId, after, limit, tail);
+    return { events: owned.decorateEvents(sessionId, page.events as Array<{ type?: unknown; payload: Record<string, unknown> }>), next_cursor: page.next_cursor, deliveries: owned.deliveries(sessionId) };
+  }
+
+  private async listEventsRows(sessionId: string, after: number, limit: number, tail: boolean): Promise<{ events: Array<Record<string, unknown>>; next_cursor: number }> {
     const owner = ownerRuntimeFor(this.db);
     if (owner) { owner.assertOwner(); const session = visiblePortalSession(owner.state.snapshot(),sessionId); if (!tail && session.portalEventCursor <= after) return {events:[],next_cursor:Math.max(0,Math.trunc(after))}; }
     await this.requireVisibleSession(sessionId);

@@ -1702,6 +1702,12 @@ export const agentMessages = mysqlTable(
     lastError: text('last_error'),
     acceptedAt: varchar('accepted_at', { length: 100 }),
     canceledAt: varchar('canceled_at', { length: 100 }),
+    // Delivery receipts (migration 0166), each stamped once by the owned portal.
+    readAt: varchar('read_at', { length: 100 }),
+    processingAt: varchar('processing_at', { length: 100 }),
+    repliedAt: varchar('replied_at', { length: 100 }),
+    /** Why a canceled/dead message was not delivered; see services/agent-portal/delivery-view.ts. */
+    terminalReason: varchar('terminal_reason', { length: 32 }),
     createdAt: varchar('created_at', { length: 100 }).notNull(),
     updatedAt: varchar('updated_at', { length: 100 }).notNull(),
   },

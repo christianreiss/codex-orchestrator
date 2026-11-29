@@ -468,6 +468,10 @@ describe('migrations against the test baseline', () => {
       'provider_account_sessions.adopted_at',
       'provider_account_sessions.previous_account_id',
       'companion_devices.push_protocol',
+      'agent_messages.read_at',
+      'agent_messages.processing_at',
+      'agent_messages.replied_at',
+      'agent_messages.terminal_reason',
     ]);
   });
 
