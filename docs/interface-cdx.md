@@ -1818,7 +1818,8 @@ Wire contract: `docs/interface-api.md` → *Account drain* and *Quota stops*.
   holds a fresh 100 % ChatGPT reading for the account (`proof: "reading"`). Without one, the
   stop is not listed. A live Codex session cannot be continued from the console. An ended one
   is resumed by a resident daemon, otherwise by hand with `cdx resume <native session id>`.
-  Grok and Kimi Code report no usage limit at all yet, so they get no quota stops.
+  Grok reports no usage limit at all yet, so it gets no quota stops; Kimi Code reports its
+  429 refusal and gets them ([interface-ckx.md](interface-ckx.md), account switching).
 
 ### Pools on the card, `status` and `doctor` (cxx 0.9.209)
 

@@ -676,6 +676,10 @@ describe('sessions stopped at a usage limit', () => {
     const stop = stops(home)[0]!;
     const result = await resumeQuotaStop(home.db, home.keyring, resumeDeps(home), stop.id, { expected_version: stop.version, client_request_id: randomUUID() }, 'admin:1');
     expect(result.stop).toMatchObject({ state: 'recovering', resume_mode: 'resume' });
+    // An unlimited account concludes nothing, as for Claude.
+    const unlimited = pool({ engine: 'kimi', noDaemon: true, quotaPolicy: { unlimited: true } }), n = await idleOnA(unlimited);
+    await new WatchdogsService(unlimited.db, unlimited.keyring).activity(n.id, unlimited.token, quotaFailure(unlimited));
+    expect(stops(unlimited)).toHaveLength(0);
     // A transient capacity failure without the refusal is no stop.
     const transient = pool({ engine: 'kimi', noDaemon: true }), t = await idleOnA(transient);
     await new WatchdogsService(transient.db, transient.keyring).activity(t.id, transient.token, { last_progress_at: transient.now, failure: 'capacity' });

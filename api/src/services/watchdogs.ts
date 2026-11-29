@@ -728,8 +728,10 @@ export class WatchdogsService {
     // The stop is on record whatever recovery followed: the operator sees what
     // the policies left to them, and a recovery already running is linked.
     // Kimi: its 429 refusal is that proof too while live switching is off and
-    // no marker is kept; window and reset are worked out as the marker would.
+    // no marker is kept; window and reset are worked out as the marker would,
+    // and as for the marker an unlimited or disabled account concludes nothing.
     const refusal = !exhausted && v.failure === 'capacity' && v.quota_limit === true && session.engine === 'kimi' && session.providerAccountId
+      && !reading?.unlimited && (!reading || reading.account_state === 'enabled')
       ? quotaExhaustionEnd(Date.now(), v.retry_not_before, reading?.windows ?? []) : null;
     if (v.failure === 'capacity' && (exhausted || quota || refusal) && session.invocationKind !== 'peer_delivery') {
       try {

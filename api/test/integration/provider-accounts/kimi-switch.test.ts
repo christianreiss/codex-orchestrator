@@ -129,7 +129,7 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
 
   it('answers a heartbeat whose account was removed meanwhile instead of failing it', async () => {
     const a = await enroll('one');
-    await enroll('two');
+    const b = await enroll('two');
     const runs = await host();
     const lease = 'kimi-lease-777777777777';
     expect((await post(runs.key, '/auth/sessions', { engine: 'kimi', scope_id: 'kimi-scope-777777777777', session_id: lease, account_id: a, switch_modes: ['restart'] })).status).toBe(200);
@@ -147,6 +147,20 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     expect(gone.status, gone.raw).toBe(200);
     expect(gone.body).toMatchObject({ account_id: a, refresh_state: 'account_removed' });
     expect(gone.body).not.toHaveProperty('access_token_digest');
+    // With live switching on, that answer carries the directive off the removed account.
+    vi.restoreAllMocks();
+    await db.update(providerAccounts).set({ state: 'enabled' }).where(eq(providerAccounts.id, a));
+    await liveSwitchOn();
+    await writeAccountPolicy(db, 'kimi', { mode: 'auto' });
+    vi.spyOn(ProviderAccountsService.prototype, 'heartbeat').mockImplementation(async function (this: ProviderAccountsService, ...args) {
+      const renewed = await renew.apply(this, args);
+      await db.update(providerAccounts).set({ state: 'removed' }).where(eq(providerAccounts.id, a));
+      await switches.evaluate('kimi');
+      return renewed;
+    });
+    const moved = await beat();
+    expect(moved.status, moved.raw).toBe(200);
+    expect(moved.body).toMatchObject({ account_id: a, refresh_state: 'account_removed', account_switch: { account_id: b, urgent: true, mode: 'restart' } });
     // Any other refusal of an account that is still there keeps failing the heartbeat.
     vi.restoreAllMocks();
     await db.update(providerAccounts).set({ state: 'enabled' }).where(eq(providerAccounts.id, a));
