@@ -131,9 +131,12 @@ func TestAccountToolsClaudeStaysLive(t *testing.T) {
 	if _, ok := raw.(json.RawMessage); err != nil || !ok {
 		t.Fatalf("claude status is passed through: %T %v", raw, err)
 	}
+	// cxx 0.9.222: a Claude launch without a lease answers through the pool
+	// listing (no session) instead of refusing.
 	pool.SessionID = ""
-	if _, err := handler(context.Background(), "status", nil); !hasCode(err, "account_session_missing") {
-		t.Fatalf("no lease: %v", err)
+	before := len(client.requests)
+	if _, err := handler(context.Background(), "status", nil); err != nil || len(client.requests) != before+1 || client.requests[before] != "GET /auth/accounts" {
+		t.Fatalf("no lease: %v %v", err, client.requests)
 	}
 	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".cxx", "accounts")); !os.IsNotExist(err) {
 		t.Fatal("claude recorded a next-launch choice")

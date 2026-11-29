@@ -337,7 +337,7 @@ Claude settings and MCP merges preserve unreadable or non-object user files and 
 | `doctor` / `--doctor` | Responsive self-diagnostic (config, paths, CLI, usable credentials, parsed settings/MCP state, HTTP reachability, latency, disk, cron) on stdout; an unreadable signed config is rendered as a blocked diagnostic instead of bypassing the terminal UI |
 | `auth-upload` | Stabilize and POST native `~/.claude/.credentials.json`; apply the authoritative response only if that native generation is still current |
 | `auth ...` | Passed through to upstream Claude under the active-child/session leases. `auth login` uploads the resulting generation and applies guarded canonical writeback; `auth logout` journals durable intent before destructive native mutation; `auth status` remains read-only passthrough. The top-level `login`/`logout` aliases follow the same rules. |
-| `accounts [list\|add\|use]` | Claude account pool (cxx 0.9.207): `list [--json]` shows pool, quota, policy and this scope's binding; `add` signs another subscription in through `claude auth login` in an isolated private config dir and enrolls it (`enroll: true`) without touching `~/.claude`; `use <id\|auto>` requests a live switch of this scope at the next turn boundary. See *Multiple provider accounts*. |
+| `accounts [list\|add\|use]` | Claude account pool (cxx 0.9.207): `list [--json]` shows pool, quota, policy and this scope's binding; `add` signs another subscription in through `claude auth login` in an isolated private config dir and enrolls it (`enroll: true`) without touching `~/.claude`; `use <id\|auto>` requests a live switch of this scope at the next turn boundary, or, with no leased session running (cxx 0.9.222), records the account for the next launch. See *Multiple provider accounts*. |
 | `exec -- <cmd...>` | Bypass startup sync; run a single Claude command |
 | `cxx agent ...` | Shared Agent Messaging control surface: `list` (alias `peers`, `--engine codex\|claude\|grok\|kimi`, `--online`), `send`, `request`, `wait`, `reply`, `message <id>`, `cancel`, `listen`, `poll --hook Stop\|UserPromptSubmit` (the Claude ringer hook), `status`, `service install\|remove\|start\|stop\|restart\|status`, `worker --foreground`, and `mcp [--channel|--auto]` (the stdio MCP server the managed `cxx-agent` entry launches). Message and reply content is accepted only on stdin. |
 | `--continue` / `-c` | Passed straight through to the upstream `claude` binary |
@@ -2270,7 +2270,19 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   missing. If the server assigns a different ID, the wrapper compares the verified lease with
   Claude's native credential pair and checks that the file generation still matches the one read
   before assignment. On a match it records the binding without rewriting the native file. A
-  different pair, concurrent native edit or explicit logout prevents adoption.
+  concurrent native edit or explicit logout still fails the launch.
+- **A launch is never refused for a moved binding (cxx 0.9.222).** When native sessions run and the lease
+  names another account than the local binding (the server binding moved, or the local account can no
+  longer take work), the launch no longer fails with "account assignment would switch active local
+  sessions". The server's binding is authoritative: the launch records it in the binding file, leaves
+  `~/.claude/.credentials.json` to the running sessions and sets an **urgent** repair flag. Its switch
+  supervisor starts at once and completes the repair at a forced boundary (below), which also holds this
+  launch's own first prompt, so the new session's first request normally already runs on the bound
+  account. The file is not written at launch because other sessions may be in a model request on it.
+- **Binding file fence (cxx 0.9.222).** A process without a lease (maintenance, a lease-less launch, an old
+  communicator) re-reads the binding file before every `/auth` request and before every save, and never
+  writes its own older account over a binding that changed since it read the file. Before, such a process
+  could put #1 back over a switch to #9 that a live session had just committed (2026-11-29).
 - **A launch never replaces a login the server has not stored (cxx 0.9.220).** The account assigned at
   launch is written over `~/.claude/.credentials.json`. Before that write the wrapper checks the file it
   read: a usable login with no server confirmation in `generation.json` (Claude Code rotated or replaced
@@ -2433,6 +2445,72 @@ age matters: the flag is also set before every commit and on every adopted sibli
 normally clears within seconds, so a young flag on a busy scope says nothing. In a ready round
 without a directive the repair check ends the round whatever it finds: `done` when the file already
 belongs to the bound account or once it has written it, `failed` when it cannot check.
+
+### Forced boundaries, lease-less launches and the next-launch account (cxx 0.9.222)
+
+Claude only. Observed on 2026-11-29: an admin switch off an account at 99 % waited 50 minutes,
+because two busy sessions (one with background subagents, one headless) never left a common gap and
+neither counted as pause-capable on the server. When the only leased session was killed nobody could
+run the switch; a new launch started on the 99 % account, and `clx resume` refused to start at all.
+
+**When a switch is forced.** A pending switch stops waiting for a natural gap when it is
+
+- urgent (the server's `urgent`: an explicit operator, host or agent request, or the bound account is
+  unusable or at its hand-over ceiling; also `bound_account_usable: false`) and pending for 150 s,
+- urgent and already pending when this launch took its lease (its native child has not run yet),
+- any other switch pending for 20 minutes (balancing moves cost nothing to wait for, but must converge),
+- or the repair flag says the credentials file lags a committed binding: urgent (set by a launch or a
+  join that adopted a moved binding) at once, otherwise after 150 s.
+
+The age counts from when this process first saw the directive, or from the server's `requested_at` when
+that is earlier, so a launch joining a scope whose switch has waited for an hour does not start the clock
+again.
+
+**The forced boundary.** One switch supervisor of the scope takes `force.lock` in the scope's marker
+directory and writes its own pause file into the hook gate of every live managed launch of the scope
+(its own and lease-less ones included): a pause round driven by the wrapper, not by the server, so no
+`pause_capable` flag is needed. The hooks hold every thread at its next `UserPromptSubmit`,
+`PostToolBatch`, `SubagentStart`, `PreCompact`, `Stop` or `SubagentStop`, exactly as in a server round.
+When no gated thread is in a model request the scope counts as idle: flush, commit, write, and the pause
+files are removed. A round waits 90 s, later rounds 240 s, with 10 s of free running in between; the hold
+never exceeds 295 s, hooks stop waiting when the wrapper that wrote the file is gone, and a pause round of
+the server (or another wrapper's) wins and the forced round yields. A round that reached the boundary
+but whose switch did not go through (a flush or commit error) doubles the pause before the next one, up
+to 10 minutes. Subagent transcripts and the transcript heuristic play no part once a switch is forced.
+
+**Who is not waited for once a switch is forced.**
+
+- A session without a gate (started by a wrapper before 0.9.216 or without the plugin). It cannot be
+  held. An in-flight request finishes on the token it started with (measured for the unheld side
+  requests above), Claude Code reloads the credentials file when its mtime changes before its next
+  request, the write is a strict generation CAS so a native rotation that landed first wins and is
+  flushed, and the repair flag brings back a file that a later rotation of the old account overwrote.
+- A gated thread whose model request outlasts the rounds: after 10 minutes of forcing the scope is taken
+  as it is at the end of a round. The held threads stay held; a request still in flight finishes on its
+  token as above.
+
+**Lease-less launches.** A managed Claude launch that got no provider lease (server unreachable at
+launch, pool off or with one account) now gets a session marker (`"leaseless": true`) and a hook gate
+too, so a forced boundary holds it. It is not offered to the server as a session (`accounts use` and the
+switch routes skip it). Every 2 minutes it checks `GET /auth/accounts`; once the pool has two or more
+accounts it joins with a lease under the same ID (no credential write: an adopted binding becomes an
+urgent repair) and starts its own switch supervisor. Its agent tools `account_status` / `account_switch`
+answer before the join too: through a leased session of the scope when one runs, otherwise from the
+pool listing and as a next-launch choice.
+
+**`clx accounts use` without a running session.** It records the account for the next launch
+(`~/.cxx/accounts/claude.desired`, as `cdx|cgx|ckx accounts use` do) instead of failing with "not
+supported yet". The next launch sends it as `prefer_account_id`, also next to lease-less running
+sessions (instead of their account as a strict `account_id`), and adopts whatever the server binds. When
+another lease pins the scope, the launch asks for a live switch to the chosen account (reason `host`,
+urgent), which is then forced at once.
+
+**Status.** The statusline names the binding file's account and, while a repair is pending, the account
+the credentials still hold: `#9 ICS (still #1, switching)`. `clx status` and `clx doctor` show a pending
+repair with its age ("credentials file still on #1, bound #9 (repair pending for 4m12s; forced at the
+next hook of every session)"); doctor warns when it is older than 5 minutes. The repair flag is now JSON
+(`since`, `from_account_id`, `bound_account_id`, `urgent`); a flag of an older wrapper (only its time)
+still reads.
 
 **Who is not paused.** A session started with a wrapper before 0.9.216, a launch without the plugin
 (agent messaging off), and a timed lease have no gate or no stream. Their scope gets no round and

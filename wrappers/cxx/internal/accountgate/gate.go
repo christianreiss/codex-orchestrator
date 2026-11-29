@@ -165,6 +165,43 @@ func Release(dir string) {
 	}
 }
 
+// ReleaseRound ends the pause only when it is still the given round: a
+// wrapper that held a sibling's gate for its own round must not end a round
+// the server started there meanwhile.
+func ReleaseRound(dir, round string) {
+	if dir == "" || round == "" {
+		return
+	}
+	if _, err := os.Stat(dir); err != nil {
+		return
+	}
+	locked(dir, func() {
+		if p, ok := read(dir); ok && p.Round == round {
+			_ = os.Remove(filepath.Join(dir, pauseFile))
+		}
+	})
+}
+
+// ActivateIfFree starts a pause for round unless another round's pause is
+// active in dir (the server's, or another wrapper's). It reports whether the
+// pause file now names round.
+func ActivateIfFree(dir string, p Pause, now time.Time) bool {
+	if dir == "" || p.Round == "" {
+		return false
+	}
+	if _, err := os.Stat(dir); err != nil {
+		return false
+	}
+	ok := false
+	locked(dir, func() {
+		if current, active := Active(dir, now); active && current.Round != p.Round {
+			return
+		}
+		ok = Activate(dir, p) == nil
+	})
+	return ok
+}
+
 func read(dir string) (Pause, bool) {
 	raw, err := os.ReadFile(filepath.Join(dir, pauseFile))
 	var p Pause

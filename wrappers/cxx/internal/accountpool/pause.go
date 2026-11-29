@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountgate"
@@ -249,4 +250,13 @@ func (c *Context) prepareGate(leaseID string) func() {
 		c.gateDir = ""
 		c.mu.Unlock()
 	}
+}
+
+// ForceLockPath is the scope-wide lock of a forced boundary: one wrapper of
+// the scope holds the sessions at a time.
+func (c *Context) ForceLockPath() string {
+	if c == nil || c.path == "" {
+		return ""
+	}
+	return filepath.Join(c.markerDir(), "force.lock")
 }

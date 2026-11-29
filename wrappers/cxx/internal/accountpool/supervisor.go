@@ -155,6 +155,20 @@ type SwitchAdapter[G any] interface {
 	RepairSince() time.Time
 }
 
+// AttemptObserver is optionally implemented by an adapter that holds
+// something for the length of an attempt (Claude's forced boundary holds the
+// scope's sessions at their hooks). Settled is called whenever the
+// supervisor stops working on the current directive or repair for now: done,
+// dropped, failed with an error, or nothing left to do. A committed switch
+// whose write is still outstanding keeps what it holds.
+type AttemptObserver interface {
+	AttemptSettled()
+	// Holding reports that the adapter is bringing the scope to rest right
+	// now; the supervisor then looks again at the gate pace instead of the
+	// poll pace.
+	Holding() bool
+}
+
 // Supervisor runs the switch loop of one launch over an adapter.
 type Supervisor[G any] struct {
 	Pool    SwitchPool
@@ -458,14 +472,31 @@ func (s *Supervisor[G]) Run(ctx context.Context) {
 			logger.Debug("account heartbeat failed", "err", err)
 		}
 	}
+	holding := func() bool {
+		o, ok := a.(AttemptObserver)
+		return ok && o.Holding()
+	}
 	for {
+		var gate <-chan time.Time
+		var timer *time.Timer
+		if holding() {
+			timer = time.NewTimer(s.gateEvery())
+			gate = timer.C
+		}
 		select {
 		case <-ctx.Done():
+			if timer != nil {
+				timer.Stop()
+			}
 			return
 		case <-poll.C:
 			beat()
 		case <-wake:
 			beat()
+		case <-gate:
+		}
+		if timer != nil {
+			timer.Stop()
 		}
 		// Asked to pause: check the flush now, while the other sessions are
 		// still coming to rest. A flush that cannot succeed ends the round at
@@ -480,8 +511,16 @@ func (s *Supervisor[G]) Run(ctx context.Context) {
 				}
 			}
 		}
+		waiting := false
 		if s.Pool.Pending() == nil {
 			committed = repair()
+			// A repair waiting for its forced boundary keeps the hold.
+			waiting = committed == nil && a.RepairPending() && holding()
+		}
+		settled := func() {
+			if o, ok := a.(AttemptObserver); ok {
+				o.AttemptSettled()
+			}
 		}
 		for ctx.Err() == nil && (committed != nil || s.Pool.Pending() != nil) {
 			var outcome SwitchOutcome
@@ -516,6 +555,10 @@ func (s *Supervisor[G]) Run(ctx context.Context) {
 			wait := s.gateEvery()
 			if err != nil {
 				wait = orDefault(s.RetryEvery, DefaultSwitchRetryEvery)
+				if committed == nil {
+					// Nobody is held through a retry wait for nothing.
+					settled()
+				}
 			}
 			select {
 			case <-ctx.Done():
@@ -526,6 +569,9 @@ func (s *Supervisor[G]) Run(ctx context.Context) {
 			case <-wake:
 				beat()
 			}
+		}
+		if committed == nil && !waiting {
+			settled()
 		}
 	}
 }

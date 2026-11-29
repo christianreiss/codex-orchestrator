@@ -106,7 +106,7 @@ func (c *Context) observeBindingLocked(f bindingFields, allowAdopt bool) *Adopti
 				directive = &d
 			}
 		}
-		c.PendingSwitch = directive
+		c.setPendingLocked(directive)
 		if directive != nil {
 			c.pokeLocked()
 		}
@@ -114,6 +114,97 @@ func (c *Context) observeBindingLocked(f bindingFields, allowAdopt bool) *Adopti
 		c.PendingSwitch = nil
 	}
 	return adopted
+}
+
+// setPendingLocked replaces the pending directive and starts its clock when
+// it is a new request (account, generation or request time differ).
+func (c *Context) setPendingLocked(d *SwitchDirective) {
+	if d != nil && !sameRequest(c.PendingSwitch, d) {
+		c.pendingSince, c.pendingAtLaunch = time.Now(), false
+	}
+	c.PendingSwitch = d
+}
+
+func sameRequest(a, b *SwitchDirective) bool {
+	return a != nil && b != nil && a.AccountID == b.AccountID && a.BindingGeneration == b.BindingGeneration && a.RequestedAt == b.RequestedAt
+}
+
+// Forced boundaries (cxx 0.9.222). A switch normally waits for a moment in
+// which no session of the scope runs a turn, or for a pause round the server
+// drives. Neither is guaranteed: two busy sessions may never leave a common
+// gap, and sessions started before pausing existed cannot be paused by the
+// server. So a switch that must not wait is forced after a bound: the wrapper
+// holds every gated session of the scope at its next hook itself and switches
+// there (lifecycle/account_force.go).
+const (
+	// SwitchForceAfter bounds the wait for a natural gap when the directive is
+	// urgent: an explicit request (operator, host, agent), or the bound
+	// account is unusable or at its hand-over ceiling (the server's
+	// switchUrgent, sent as `urgent`).
+	SwitchForceAfter = 150 * time.Second
+	// SwitchForceAfterBalancing bounds the wait for a balancing move. It
+	// costs nothing to wait, so the bound is long; it only makes sure the
+	// scope converges at all.
+	SwitchForceAfterBalancing = 20 * time.Minute
+	// RepairForceAfter bounds how long the credentials file may lag a binding
+	// the server already committed. The flag is set before every commit and
+	// clears within seconds when the write goes through.
+	RepairForceAfter = 150 * time.Second
+)
+
+// ForceDue reports that the pending switch, or the pending repair, may no
+// longer wait for a natural gap, and why.
+func (c *Context) ForceDue(now time.Time) (bool, string) {
+	if c == nil {
+		return false, ""
+	}
+	c.mu.Lock()
+	pending, since, atLaunch := c.PendingSwitch, c.pendingSince, c.pendingAtLaunch
+	c.mu.Unlock()
+	if pending != nil {
+		urgent := pending.Urgent || pending.LeavesUnusableAccount()
+		var age time.Duration
+		if !since.IsZero() {
+			age = now.Sub(since)
+		}
+		if at, err := time.Parse(time.RFC3339, pending.RequestedAt); err == nil && (since.IsZero() || at.Before(since)) && at.Before(now) {
+			// Requested before this process saw it: a launch joining a scope
+			// whose switch has waited for an hour does not start the clock again.
+			age = now.Sub(at)
+		}
+		switch {
+		case urgent && atLaunch:
+			return true, "urgent switch pending at launch"
+		case urgent && age >= SwitchForceAfter:
+			return true, "urgent switch pending for " + age.Round(time.Second).String()
+		case age >= SwitchForceAfterBalancing:
+			return true, "switch pending for " + age.Round(time.Second).String()
+		}
+		return false, ""
+	}
+	if info, ok := c.Repair(); ok {
+		if info.Urgent {
+			return true, "binding moved; credentials file follows now"
+		}
+		if age := now.Sub(info.Since); age >= RepairForceAfter {
+			return true, "credentials file behind its binding for " + age.Round(time.Second).String()
+		}
+	}
+	return false, ""
+}
+
+// PendingSince is when the pending directive was first seen by this process
+// (zero: none).
+func (c *Context) PendingSince() time.Time {
+	if c == nil {
+		return time.Time{}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.PendingSwitch == nil {
+		return time.Time{}
+	}
+	return c.pendingSince
 }
 
 func (c *Context) pokeLocked() {
@@ -453,16 +544,83 @@ func (c *Context) repairPath() string {
 	return strings.TrimSuffix(c.path, ".json") + ".repair"
 }
 
+// RepairInfo is what the repair flag records (cxx 0.9.222; older wrappers
+// wrote only the time, which still reads as Since).
+type RepairInfo struct {
+	Since time.Time `json:"since"`
+	// FromAccountID is the account the credentials file held when the flag
+	// was set (0: unknown); BoundAccountID the binding it has to follow.
+	FromAccountID  int64 `json:"from_account_id,omitempty"`
+	BoundAccountID int64 `json:"bound_account_id,omitempty"`
+	// Urgent: the file must follow at the next safe point, without waiting
+	// for a natural gap first (a launch found the binding moved).
+	Urgent bool `json:"urgent,omitempty"`
+}
+
 // MarkRepair sets the repair flag. Best effort: without it the next sync
-// still detects the mismatch.
+// still detects the mismatch. The file is assumed to hold the account this
+// process is bound to right now (the flag is set before a commit).
 func (c *Context) MarkRepair() {
 	if c == nil || c.path == "" {
 		return
 	}
-	if _, err := os.Stat(c.repairPath()); err == nil {
+	c.mu.Lock()
+	from := c.AccountID
+	c.mu.Unlock()
+	c.MarkRepairFrom(from, false)
+}
+
+// MarkRepairFrom sets the repair flag for a file that holds account from. An
+// existing flag keeps its age; urgent upgrades it.
+func (c *Context) MarkRepairFrom(from int64, urgent bool) {
+	if c == nil || c.path == "" {
 		return
 	}
-	_ = os.WriteFile(c.repairPath(), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
+	info, exists := c.Repair()
+	if exists && (info.Urgent || !urgent) {
+		return
+	}
+	if !exists {
+		info = RepairInfo{Since: time.Now().UTC(), FromAccountID: from}
+	}
+	c.mu.Lock()
+	info.BoundAccountID = c.AccountID
+	c.mu.Unlock()
+	if info.FromAccountID <= 0 {
+		info.FromAccountID = from
+	}
+	info.Urgent = info.Urgent || urgent
+	raw, err := json.Marshal(info)
+	if err != nil {
+		return
+	}
+	tmp := c.repairPath() + ".tmp"
+	if os.WriteFile(tmp, append(raw, '\n'), 0o600) != nil || os.Rename(tmp, c.repairPath()) != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
+// Repair reads the repair flag.
+func (c *Context) Repair() (RepairInfo, bool) {
+	if c == nil || c.path == "" {
+		return RepairInfo{}, false
+	}
+	stat, err := os.Stat(c.repairPath())
+	if err != nil {
+		return RepairInfo{}, false
+	}
+	var info RepairInfo
+	raw, err := os.ReadFile(c.repairPath())
+	if err == nil && json.Unmarshal(raw, &info) != nil {
+		info = RepairInfo{}
+		if at, perr := time.Parse(time.RFC3339, strings.TrimSpace(string(raw))); perr == nil {
+			info.Since = at
+		}
+	}
+	if info.Since.IsZero() || info.Since.After(stat.ModTime().Add(time.Minute)) {
+		info.Since = stat.ModTime()
+	}
+	return info, true
 }
 
 func (c *Context) RepairPending() bool {
@@ -478,14 +636,11 @@ func (c *Context) RepairPending() bool {
 // every adoption of a sibling's switch, so its age tells a write that is
 // really outstanding from one that is merely not confirmed yet.
 func (c *Context) RepairSince() time.Time {
-	if c == nil || c.path == "" {
+	info, ok := c.Repair()
+	if !ok {
 		return time.Time{}
 	}
-	info, err := os.Stat(c.repairPath())
-	if err != nil {
-		return time.Time{}
-	}
-	return info.ModTime()
+	return info.Since
 }
 
 func (c *Context) ClearRepair() {

@@ -150,6 +150,35 @@ func TestAccountsAddRefusesInsecureHost(t *testing.T) {
 	}
 }
 
+// cxx 0.9.222: with no running session `clx accounts use` records the
+// account for the next launch instead of refusing.
+func TestAccountsUseWithoutSessionRecordsNextLaunch(t *testing.T) {
+	var requests []map[string]any
+	cfg, _, _, _ := enrollFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/auth/accounts" {
+			_, _ = w.Write([]byte(`{"engine":"claude","bound_account_id":3,"accounts":[{"id":3,"label":"a@example.com","state":"enabled","verified":true},{"id":5,"label":"b@example.com","state":"enabled","verified":true}]}`))
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		requests = append(requests, body)
+		_, _ = w.Write([]byte(`{"bound_account_id":3,"binding_generation":2,"account_switch":{"account_id":5,"account_label":"b@example.com","binding_generation":2,"reason":"host"}}`))
+	})
+	t.Setenv("CXX_PROVIDER_SESSION_ID", "")
+	var stdout, stderr bytes.Buffer
+	if code := accountsUse(context.Background(), cfg, []string{"5"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "recorded for the next Claude launch") || len(requests) != 0 {
+		t.Fatalf("no session: code=%d out=%s err=%s", code, stdout.String(), stderr.String())
+	}
+	_, pool, err := accountsClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if desired := pool.Desired(); desired == nil || desired.AccountID != 5 {
+		t.Fatalf("next-launch choice = %+v", desired)
+	}
+}
+
 func TestAccountsUseRequiresLiveSession(t *testing.T) {
 	var requests []map[string]any
 	cfg, _, _, _ := enrollFixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -159,11 +188,7 @@ func TestAccountsUseRequiresLiveSession(t *testing.T) {
 		requests = append(requests, body)
 		_, _ = w.Write([]byte(`{"bound_account_id":3,"binding_generation":2,"account_switch":{"account_id":5,"account_label":"b@example.com","binding_generation":2,"reason":"host"}}`))
 	})
-	t.Setenv("CXX_PROVIDER_SESSION_ID", "")
 	var stdout, stderr bytes.Buffer
-	if code := accountsUse(context.Background(), cfg, []string{"5"}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "no running session in this scope") || len(requests) != 0 {
-		t.Fatalf("no session: code=%d err=%s", code, stderr.String())
-	}
 	t.Setenv("CXX_PROVIDER_SESSION_ID", "abcdef0123")
 	if code := accountsUse(context.Background(), cfg, []string{"5"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "switch to #5 b@example.com requested") {
 		t.Fatalf("use: code=%d out=%s err=%s", code, stdout.String(), stderr.String())

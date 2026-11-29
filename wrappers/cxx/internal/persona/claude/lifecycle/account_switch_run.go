@@ -49,8 +49,25 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 		round  string
 		result flushResult
 	}
+	// A switch that may no longer wait for a natural gap is forced: this
+	// wrapper holds the scope's sessions at their hooks (account_force.go).
+	force := newForcedBoundary(pool, logger)
+	naturalIdle := func() bool {
+		// Hook evidence decides for this session and for every sibling
+		// that publishes its own (session markers). The transcript check
+		// stays on top: it is all there is for a sibling that publishes
+		// nothing, and it never makes a busy scope look idle.
+		if idle, known := connection.ClaudeTurnIdle(); known && !idle {
+			return false
+		}
+		if busy, _ := pool.SiblingTurns(); busy {
+			return false
+		}
+		return scopeTranscriptsQuiet(projects, time.Now())
+	}
 	deps := &accountSwitchDeps{
 		pool:      pool,
+		force:     force,
 		heartbeat: func(c context.Context) error { return pool.Heartbeat(c, client) },
 		idle: func() bool {
 			// A ready pause round is a turn boundary made on purpose: every
@@ -58,17 +75,10 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 			if _, paused := pausedRound(); paused {
 				return true
 			}
-			// Hook evidence decides for this session and for every sibling
-			// that publishes its own (session markers). The transcript check
-			// stays on top: it is all there is for a sibling that publishes
-			// nothing, and it never makes a busy scope look idle.
-			if idle, known := connection.ClaudeTurnIdle(); known && !idle {
-				return false
+			if force.Active() {
+				return force.Ready()
 			}
-			if busy, _ := pool.SiblingTurns(); busy {
-				return false
-			}
-			return scopeTranscriptsQuiet(projects, time.Now())
+			return naturalIdle() || force.Ready()
 		},
 		flush: func(c context.Context, relaxed bool) (flushResult, error) {
 			fctx, cancel := context.WithTimeout(c, 30*time.Second)
@@ -111,7 +121,7 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 			defer release()
 			var generation claude.AuthGeneration
 			var applied bool
-			if _, paused := pausedRound(); paused {
+			if _, paused := pausedRound(); paused || force.Active() {
 				// Every session of the scope is held at a hook, this one too,
 				// so there is no turn gate to take: its prompt hook is among
 				// the held ones.
@@ -216,8 +226,14 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer force.Release()
 		runAccountSwitcher(sctx, deps)
 	}()
+	// A switch or repair this launch found waiting starts at once, not at
+	// the first poll: the native child's first prompt may still be held for it.
+	if pool.Pending() != nil || pool.RepairPending() {
+		pool.Poke()
+	}
 	paused := make(chan struct{})
 	go func() {
 		defer close(paused)

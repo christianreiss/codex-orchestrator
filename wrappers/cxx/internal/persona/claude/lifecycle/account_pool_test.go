@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 )
@@ -139,11 +140,36 @@ func accountPoolLaunchFixture(t *testing.T, scenario string) {
 	defer server.Close()
 	cfg := &config.Config{Engine: "claude", Host: config.Host{Secure: true, EnginesList: []string{"claude"}}, Orchestrator: config.Orchestrator{BaseURL: server.URL, APIKey: "fixture"}}
 	exit, err := Run(context.Background(), Options{Config: cfg, SkipBoot: true, Headless: true, WrapperVersion: "0.9.7", Logger: slog.New(slog.DiscardHandler)})
-	if scenario == "different_active_credentials" || scenario == "native_login_during_assignment" {
-		wantError := "would switch active local sessions"
-		if scenario == "native_login_during_assignment" {
-			wantError = "could not confirm the native credential generation"
+	if scenario == "different_active_credentials" {
+		// cxx 0.9.222: the launch is never refused. It records the server's
+		// binding, leaves the file to the running sessions (the cleanup above
+		// checks it was not rewritten) and leaves an urgent repair.
+		if exit != 0 || err != nil {
+			t.Fatalf("launch under active sessions on another account = %d, %v", exit, err)
 		}
+		if raw, err := os.ReadFile(marker); err != nil || string(raw) != "2" {
+			t.Fatalf("launched binding = %q, %v", raw, err)
+		}
+		path, _ := claude.AuthPath()
+		pool := accountpool.Load("claude", path, server.URL)
+		if pool.AccountID != 2 {
+			t.Fatalf("binding file = #%d, want the server's #2", pool.AccountID)
+		}
+		info, pending := pool.Repair()
+		if !pending || !info.Urgent || info.BoundAccountID != 2 {
+			t.Fatalf("repair = %+v, %v; want an urgent repair toward #2", info, pending)
+		}
+		local, err := claude.ReadAuth()
+		if err != nil || !strings.Contains(string(local), "other-refresh") {
+			t.Fatal("the running sessions' credentials were replaced at launch")
+		}
+		if released.Load() != 1 {
+			t.Fatalf("releases = %d", released.Load())
+		}
+		return
+	}
+	if scenario == "native_login_during_assignment" {
+		wantError := "could not confirm the native credential generation"
 		if err == nil || !strings.Contains(err.Error(), wantError) || released.Load() != 1 {
 			t.Fatalf("conflicting launch = %d, %v, releases = %d", exit, err, released.Load())
 		}

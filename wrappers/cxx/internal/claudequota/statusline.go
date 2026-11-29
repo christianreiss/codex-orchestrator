@@ -178,10 +178,16 @@ func accountSegment(binding *accountpool.Context) string {
 	if runes := []rune(label); len(runes) > accountLabelRunes {
 		label = string(runes[:accountLabelRunes-1]) + "…"
 	}
+	segment := fmt.Sprintf("#%d %s", binding.AccountID, label)
 	if label == "" {
-		return fmt.Sprintf("#%d", binding.AccountID)
+		segment = fmt.Sprintf("#%d", binding.AccountID)
 	}
-	return fmt.Sprintf("#%d %s", binding.AccountID, label)
+	// The binding moved but the credentials file has not followed yet: the
+	// requests still run on the account the file holds (cxx 0.9.222).
+	if repair, pending := binding.Repair(); pending && repair.FromAccountID > 0 && repair.FromAccountID != binding.AccountID {
+		segment += fmt.Sprintf(" (still #%d, switching)", repair.FromAccountID)
+	}
+	return segment
 }
 
 // renderStatusLine never returns an empty string: Claude Code renders

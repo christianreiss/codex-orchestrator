@@ -805,7 +805,11 @@ the account pool read `GET /auth/accounts` and the live switch routes
 identities. The snapshot of a lease's `provider` state stream carries
 `pause: {round, deadline, ready}` (`null` outside a pause round): the server's
 request to that one session to hold itself for an account switch
-(`docs/interface-clx.md` → Pause, switch, resume). The wrapper's managed route inventory
+(`docs/interface-clx.md` → Pause, switch, resume). A forced boundary (cxx 0.9.222,
+`docs/interface-clx.md` → Forced boundaries) is local: it uses only the hook gate files and
+`force.lock` in the scope's marker directory and sends nothing new through the owner; a
+lease-less Claude launch that joins the pool later acquires its lease through
+`/auth/sessions` like any launch. The wrapper's managed route inventory
 (`routes.go`) and `communicatorPathAllowed` must stay identical; a unit test
 compares them. The dispatcher
 runs requests through the existing Fastify routes and hooks with the verified

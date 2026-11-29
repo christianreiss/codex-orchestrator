@@ -98,6 +98,17 @@ type AccountTools struct {
 func NewAccountHandler(t AccountTools) AccountHandler {
 	return func(ctx context.Context, op string, args json.RawMessage) (any, error) {
 		_, session := t.Pool.Binding()
+		if session == "" && t.Engine == "claude" {
+			// A Claude launch without a lease of its own (cxx 0.9.222) acts
+			// through a leased sibling of its scope: the scope switches as a
+			// whole. Without one the choice is recorded for the next launch,
+			// which adopts whatever the server binds.
+			if live := t.Pool.LiveSessions(); len(live) > 0 {
+				session = live[0]
+			} else {
+				return leaselessAccounts(ctx, t, op, args)
+			}
+		}
 		if session == "" {
 			return nil, &AccountError{Status: http.StatusConflict, Code: "account_session_missing", Message: "This launch holds no provider account lease"}
 		}
@@ -138,6 +149,30 @@ func NewAccountHandler(t AccountTools) AccountHandler {
 		}
 		return nil, &AccountError{Status: http.StatusNotFound, Code: "account_operation_unknown", Message: "Unknown account operation"}
 	}
+}
+
+// leaselessAccounts serves the account tools of a Claude launch that holds no
+// lease while no leased session of its scope runs either.
+func leaselessAccounts(ctx context.Context, t AccountTools, op string, args json.RawMessage) (any, error) {
+	raw, err := accountpool.ListAccounts(ctx, t.Client, t.Engine, "")
+	if err != nil {
+		return nil, AccountToolError(err)
+	}
+	switch op {
+	case "status":
+		return withNextLaunch(raw, t.Pool.Desired()), nil
+	case "switch":
+		target, err := ParseAccountSwitchTarget(args)
+		if err != nil {
+			return nil, &AccountError{Status: http.StatusBadRequest, Code: "account_switch_target_invalid", Message: err.Error()}
+		}
+		var view poolview.View
+		if err := json.Unmarshal(raw, &view); err != nil {
+			return nil, fmt.Errorf("unexpected account pool answer: %w", err)
+		}
+		return recordNextLaunch(t, &view, target)
+	}
+	return nil, &AccountError{Status: http.StatusNotFound, Code: "account_operation_unknown", Message: "Unknown account operation"}
 }
 
 func requestLiveSwitch(ctx context.Context, t AccountTools, session string, target any) (any, error) {

@@ -61,7 +61,10 @@ type switchPool = accountpool.SwitchPool
 // so a transcript-resume fallback can replace performAccountSwitch without
 // touching discovery or fencing.
 type accountSwitchDeps struct {
-	pool      switchPool
+	pool switchPool
+	// force is the forced boundary of the scope (account_force.go); nil in
+	// tests that drive idle themselves.
+	force     *forcedBoundary
 	heartbeat func(context.Context) error
 	// idle reports that no Claude turn is running in this scope.
 	idle func() bool
@@ -159,6 +162,13 @@ func (a claudeSwitchAdapter) ReportPause(ctx context.Context, round, state, reas
 		a.d.pauseReport(ctx, round, state, reason)
 	}
 }
+
+// AttemptSettled releases a forced boundary (accountpool.AttemptObserver).
+func (a claudeSwitchAdapter) AttemptSettled() { a.d.force.Release() }
+
+// Holding reports a forced boundary in progress.
+func (a claudeSwitchAdapter) Holding() bool { return a.d.force.Holding() }
+
 func (a claudeSwitchAdapter) ReportRepair(ctx context.Context) error {
 	if a.d.reportRepair == nil {
 		return nil
