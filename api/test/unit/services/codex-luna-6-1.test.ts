@@ -37,7 +37,7 @@ describe('unverified GPT-6.1 Luna', () => {
       { model, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], session_efforts: [], default_effort: 'medium' },
     ]);
     expect(launch.default_model).toBe('gpt-6-astra');
-    expect(launch.min_cli_versions).toEqual({ 'gpt-6.1-terra': '0.159.0', 'gpt-6.2-sol': '0.166.0' });
+    expect(launch.min_cli_versions).toEqual({ 'gpt-6.1-terra': '0.159.0', 'gpt-6.2-astra': '0.166.0', 'gpt-6.2-sol': '0.166.0' });
     // The baked golden config (bytes signed by the real producer) carries it too.
     const baked = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../wrappers/testdata/host-codex.json'), 'utf8'));
     expect(baked.engine_options.model_catalog.live_catalog_models.map((entry: { model: string }) => entry.model)).toEqual([model]);
