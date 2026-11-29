@@ -1,0 +1,79 @@
+{
+  "host_engines_remove": {
+    "tool": "host_engines",
+    "arguments": {
+      "id": 8,
+      "engines": [
+        "claude"
+      ]
+    },
+    "before": {
+      "engines": "codex,claude"
+    },
+    "preview": {
+      "title": "Remove Codex from web01.example.org",
+      "target": {
+        "kind": "host",
+        "id": 8,
+        "name": "web01.example.org",
+        "label": "Host",
+        "href": "/hosts/8"
+      },
+      "changes": [
+        {
+          "field": "engines",
+          "label": "Engines",
+          "before": "Codex, Claude",
+          "after": "Claude"
+        }
+      ],
+      "consequences": [
+        "web01.example.org stops offering Codex at its next synchronization."
+      ],
+      "risk": "danger",
+      "confirm_label": "Remove Codex from web01.example.org",
+      "confirm_text": "web01.example.org"
+    },
+    "done": [
+      "Codex removed from web01.example.org"
+    ]
+  },
+  "host_vip_on": {
+    "tool": "host_vip",
+    "arguments": {
+      "id": 8,
+      "enabled": true
+    },
+    "before": {
+      "vip": 0
+    },
+    "preview": {
+      "title": "Turn on VIP for web01.example.org",
+      "target": {
+        "kind": "host",
+        "id": 8,
+        "name": "web01.example.org",
+        "label": "Host",
+        "href": "/hosts/8"
+      },
+      "changes": [
+        {
+          "field": "vip",
+          "label": "VIP",
+          "before": "Off",
+          "after": "On"
+        }
+      ],
+      "consequences": [
+        "After the change quota limits only warn for this host.",
+        "Hosts pick this up at their next synchronization; Chatty does not push it."
+      ],
+      "risk": "confirm",
+      "confirm_label": "Turn on VIP for web01.example.org",
+      "confirm_text": null
+    },
+    "done": [
+      "VIP on for web01.example.org"
+    ]
+  }
+}

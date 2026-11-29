@@ -3,7 +3,7 @@
  * removed in the new WebUI — the Cmd-K palette covers their function.
  *
  * Supported keys: '?' (shortcuts modal), '/' (focus Cmd-K), 'n' (new host),
- * 'Escape' (close overlays). Modifier-combinations (Cmd-K / Ctrl-K) are handled
+ * 'c' (open or close Chatty), 'Escape' (close overlays). Modifier-combinations (Cmd-K / Ctrl-K) are handled
  * inline by +layout.svelte rather than here.
  */
 export type ShortcutHandler = (event: KeyboardEvent) => void;
@@ -12,6 +12,7 @@ export interface ShortcutMap {
   "?"?: ShortcutHandler;
   "/"?: ShortcutHandler;
   n?: ShortcutHandler;
+  c?: ShortcutHandler;
   Escape?: ShortcutHandler;
 }
 
@@ -46,6 +47,11 @@ export function bindGlobalShortcuts(map: ShortcutMap): () => void {
     if (event.key.toLowerCase() === "n" && map.n) {
       event.preventDefault();
       map.n(event);
+      return;
+    }
+    if (event.key.toLowerCase() === "c" && map.c) {
+      event.preventDefault();
+      map.c(event);
       return;
     }
   };

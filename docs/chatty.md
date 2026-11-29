@@ -20,13 +20,27 @@ failures may fall back to the next usable engine; manual selection never silentl
 changes engine. Replies identify the engine and model. Grok refresh uses the
 existing centralized owner; all runner homes contain access-only projections.
 
-Engine and model selection use compact buttons in the chat: Automatic follows
-the configured engine order, and Default model follows the selected engine’s
-default. The selected choice is highlighted. Model buttons scroll horizontally
-when needed; selection is locked during active work. Minimize, stop and new chat
-also live in the chat. The trash button
-starts a new conversation with one click, without confirmation, and focuses the
-empty message field. Enter sends;
+The panel is one mounted `<aside aria-label="Chatty">` (`frontend/src/lib/components/chatty/`):
+docked beside main from 1440 px (400 px; the 560 px wide mode docks from 1680 px),
+a non-modal overlay from 768 px, a full-screen modal sheet below (the shell is
+`inert`). `C` toggles it outside text fields; Escape minimizes and returns focus
+to the launcher. Status events render as activity lines (live while running, then
+collapsed to "Looked up N things"); an event with only `text` and no `activity`,
+as older APIs stored them, renders as "Working…", never as a tool name. Answers
+show an engine avatar and label (", fallback" when the chosen engine was not
+used); the model ID is under Details with Copy and Retry (a new
+`client_message_id`).
+
+Engine and model selection is one chip under the field: Automatic follows the
+configured engine order, or a popover lists engines with their state and reason
+and the chosen engine's models. Selection is locked during active work. The send
+button turns into a labelled Stop while a request is active. A `/` menu offers
+local commands (`/model`, `/wide`, `/new` = `/clear`, `/help`), which never call
+`/admin/chatty/messages`, and prompt templates (`/status`, `/quota`, `/host`,
+`/explain`, `/why`), which send ordinary text. A removable "On: <page>" chip sends
+the page as `context`; removed, the message carries `context: null`. Clear
+(header menu, or `/new`) starts a new conversation without confirmation. The
+unsent draft is kept per user and generation in `localStorage`. Enter sends;
 Shift+Enter inserts a newline. The settings card on `/admin/settings#chatty`
 controls availability, engine priority and concurrency. Deactivation stops active
 model calls. The API kill switch also suspends the worker.
@@ -167,7 +181,7 @@ is not a no-op or bound to fail: an engine already assigned, the last engine of 
 host, a host without an open insecure window or with the fleet window open, an
 unchanged auto-update override. Adding an engine that is switched off fleet-wide is
 refused; removing one is allowed, matching the host service. `account.verify`
-requires the account's engine to be switched on. The label and the dialog text come
+requires the account's engine to be switched on. The label and the card text come
 from templates in that file and the stored entity name (control and bidirectional
 characters removed); model prose never becomes button text.
 
@@ -183,13 +197,14 @@ it fixes each action's risk, so a tampered payload cannot downgrade a mutation t
 direct click, builds navigation paths only from enumerated filter values, and
 accepts a server plan only when it fits the endpoint (for engines: the list after is
 the list before plus or minus the named engine, never empty). Safe actions navigate
-directly. Any other action opens the shared confirmation dialog, which first calls
+directly. Any other action expands an inline change card in the conversation (the
+same `ChangeCard` that server actions use, never a dialog), which first calls
 `POST /admin/chatty/proposals/verify` and shows the fresh title, target, summary and
 consequences. Danger actions additionally require typing the host name. On confirm
 the console verifies again; if the plan changed, it shows the new description and
 asks for a new confirmation. Then it calls the existing endpoint through the same
 client mutation the page uses, so the route's own capability gate, validation and
-whatever audit record it writes apply unchanged. The outcome appears under the buttons; a refused request says it
+whatever audit record it writes apply unchanged. The outcome appears on the card; a refused request says it
 did not run, a transport or server failure says the outcome is unknown. Expired
 buttons are disabled with a note to ask again.
 

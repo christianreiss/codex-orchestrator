@@ -1,0 +1,157 @@
+/**
+ * Pure presentation helpers for the Chatty timeline. The server templates every
+ * label (activity, preview, receipt summary); these helpers only group events,
+ * pick a tone and fall back safely for events an older API wrote. Nothing here
+ * may surface a tool name or raw JSON: an event without a human label renders
+ * as "Working…".
+ */
+import type { ChattyActive, ChattyEvent, ChattyOutcome, ChattyPhase, ChattyPreview } from "$lib/api/chatty";
+
+/** What a change card shows: waiting for the operator, a receipt, or no longer actionable. */
+export type CardState = "pending" | "approved" | "applied" | "refused" | "unknown" | "rejected" | "closed" | "checking";
+
+/** Card state of a server action event from its receipts and the active run. */
+export function cardStateOf(event: ChattyEvent, results: readonly ChattyEvent[], active: ChattyActive | null | undefined): CardState {
+  const receipt = outcomeOf(results);
+  // An approval whose run ended without a receipt was interrupted: its outcome is unknown, never "applied".
+  if (receipt?.outcome === "approved") return active?.id === event.runId ? "approved" : "unknown";
+  if (receipt) return receipt.outcome;
+  if (event.body.status === "approved") return active?.id === event.runId ? "approved" : "closed";
+  const waiting = active?.id === event.runId && phaseOf(active) === "waiting_confirmation";
+  const current = !active?.pending_action_id || active.pending_action_id === event.body.id;
+  return event.body.status === "pending" && waiting && current ? "pending" : "closed";
+}
+
+export type StepTone = "ok" | "error";
+export interface ActivityStep { id: number; label: string; tone: StepTone }
+export type NoticeTone = "muted" | "warning" | "destructive";
+
+export type TimelineItem =
+  | { type: "message"; key: string; event: ChattyEvent }
+  | { type: "activity"; key: string; runId: string | null; steps: ActivityStep[] }
+  | { type: "notice"; key: string; event: ChattyEvent; tone: NoticeTone; text: string }
+  | { type: "action"; key: string; event: ChattyEvent; results: ChattyEvent[] }
+  | { type: "result"; key: string; event: ChattyEvent };
+
+/** Progress text for an event without a server label; never the raw `text`, which older APIs filled with a tool name. */
+export const LEGACY_STEP = "Working…";
+
+const TERMINAL: Record<string, NoticeTone> = { cancelled: "muted", failed: "destructive", unknown: "warning" };
+
+function stepOf(event: ChattyEvent): ActivityStep {
+  const { activity, error, text } = event.body;
+  if (error || activity?.kind === "error")
+    return { id: event.id, tone: "error", label: activity?.label || (text ? `Problem: ${text}` : "A step failed") };
+  return { id: event.id, tone: "ok", label: activity?.label || LEGACY_STEP };
+}
+
+/** Groups events into messages, collapsed activity runs, change cards (with their receipts) and notices. */
+export function timeline(events: readonly ChattyEvent[]): TimelineItem[] {
+  const items: TimelineItem[] = [];
+  const cards = new Map<string, Extract<TimelineItem, { type: "action" }>>();
+  for (const event of events) {
+    const key = `e${event.id}`;
+    if (event.kind === "status") {
+      const terminal = typeof event.body.status === "string" ? TERMINAL[event.body.status] : undefined;
+      if (terminal) {
+        items.push({ type: "notice", key, event, tone: terminal, text: event.body.text || "The request ended." });
+        continue;
+      }
+      const last = items.at(-1);
+      if (last?.type === "activity" && last.runId === event.runId) last.steps.push(stepOf(event));
+      else items.push({ type: "activity", key, runId: event.runId, steps: [stepOf(event)] });
+      continue;
+    }
+    if (event.kind === "action") {
+      const card = { type: "action" as const, key, event, results: [] as ChattyEvent[] };
+      if (event.body.id) cards.set(event.body.id, card);
+      items.push(card);
+      continue;
+    }
+    if (event.kind === "result") {
+      const card = event.body.id ? cards.get(event.body.id) : undefined;
+      if (card) card.results.push(event);
+      else items.push({ type: "result", key, event });
+      continue;
+    }
+    items.push({ type: "message", key, event });
+  }
+  return items;
+}
+
+/** Older APIs report only `active.status`. */
+export function phaseOf(active: ChattyActive | null | undefined): ChattyPhase | null {
+  if (!active) return null;
+  if (active.phase) return active.phase;
+  if (active.status === "running") return "thinking";
+  if (active.status === "queued" || active.status === "waiting_input" || active.status === "waiting_confirmation") return active.status;
+  return null;
+}
+
+/** Header caption: one short state word the operator can read at a glance. */
+export function stateCaption(phase: ChattyPhase | null, ready: boolean): string {
+  switch (phase) {
+    case "queued": return "Queued…";
+    case "thinking": return "Thinking…";
+    case "tool": return "Working…";
+    case "waiting_confirmation": return "Needs your OK";
+    case "waiting_input": return "Waiting for your answer";
+    default: return ready ? "Ready" : "Can't reach an AI";
+  }
+}
+
+const OUTCOME_OF_STATUS: Record<string, ChattyOutcome> = {
+  succeeded: "applied", failed: "refused", unknown: "unknown", rejected: "rejected", approved: "approved",
+};
+
+/** The latest receipt decides the card's state; `approved` is only the step before execution. */
+export function outcomeOf(results: readonly ChattyEvent[]): { outcome: ChattyOutcome; event: ChattyEvent } | null {
+  for (let i = results.length - 1; i >= 0; i--) {
+    const event = results[i]!;
+    const outcome = event.body.outcome ?? OUTCOME_OF_STATUS[event.body.status ?? ""];
+    if (outcome) return { outcome, event };
+  }
+  return null;
+}
+
+/** A preview for an action event an older API wrote (no `preview`): the server's human description, nothing invented. */
+export function previewOf(event: ChattyEvent): ChattyPreview & { legacy: boolean } {
+  if (event.body.preview) return { ...event.body.preview, legacy: false };
+  return {
+    legacy: true,
+    title: event.body.description || "Change requested by Chatty",
+    target: null,
+    changes: [],
+    consequences: [],
+    risk: "confirm",
+    confirm_label: "Confirm change",
+    confirm_text: null,
+  };
+}
+
+/** Pluralized summary of a finished activity run. */
+export function runSummary(steps: readonly ActivityStep[]): string {
+  const problems = steps.filter((s) => s.tone === "error").length;
+  const looked = steps.length - problems;
+  const parts: string[] = [];
+  if (looked) parts.push(looked === 1 ? "Looked up 1 thing" : `Looked up ${looked} things`);
+  if (problems) parts.push(problems === 1 ? "1 step failed" : `${problems} steps failed`);
+  return parts.join(" · ");
+}
+
+/**
+ * The request a Retry repeats: the first user message of the answer's run (an
+ * answer to a question is a later user event of the same run).
+ */
+export function retryText(events: readonly ChattyEvent[], answerId: number): string | null {
+  const answer = events.find((e) => e.id === answerId);
+  if (!answer?.runId) return null;
+  const request = events.find((e) => e.kind === "user" && e.runId === answer.runId && e.id < answerId);
+  return request?.body.text?.trim() ? request.body.text : null;
+}
+
+/** True while a run of this event is still producing steps the operator is waiting for. */
+export function isLive(runId: string | null, active: ChattyActive | null | undefined): boolean {
+  const phase = phaseOf(active);
+  return !!runId && active?.id === runId && (phase === "thinking" || phase === "tool" || phase === "queued");
+}
