@@ -87,7 +87,7 @@
   /** "Show the change" only offers something when there is something to show. */
   const hasDetail = $derived(preview.changes.length > 0 || preview.consequences.length > 0 || !!technicalText);
   const caption = $derived(
-    cardState === "checking" ? "Checking the current state…"
+    cardState === "checking" ? "Change · checking"
     : cardState === "check_failed" ? "Change · not checked"
     : live ? (danger ? "Dangerous change · needs your OK" : "Change · needs your OK")
     : cardState === "applied" ? "Change · done"

@@ -18,7 +18,11 @@
   import { activeMentions, insertMention, mentionMatches, mentionToken, removeMention, MAX_MENTIONS, MENTION_KIND_LABEL, type MentionCandidate } from "./mentions";
   import ModelPicker from "./ModelPicker.svelte";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
-  import AtSign from "@lucide/svelte/icons/at-sign";
+  import FolderKanban from "@lucide/svelte/icons/folder-kanban";
+  import Library from "@lucide/svelte/icons/library";
+  import Server from "@lucide/svelte/icons/server";
+  import UserRoundCog from "@lucide/svelte/icons/user-round-cog";
+  import Waypoints from "@lucide/svelte/icons/waypoints";
   import MapPin from "@lucide/svelte/icons/map-pin";
   import Square from "@lucide/svelte/icons/square";
   import X from "@lucide/svelte/icons/x";
@@ -96,11 +100,13 @@
   $effect(() => { void draft; blocked = null; });
   /** An expired proposal blocks everything but Stop: say so without waiting for a keypress. */
   const standing = $derived(waiting && expiredProposal ? blockedReason : null);
+  // The live line says what changed (counts); how to use the list is the field's description, read once on focus.
+  const kindIcon = { host: Server, account: UserRoundCog, project: FolderKanban, workflow: Waypoints, skill: Library } as const;
   const listStatus = $derived(
     !listOpen ? ""
-    : slashList.length ? `${slashList.length} ${slashList.length === 1 ? "command" : "commands"}. Up and down to move, Enter to choose, Escape to close.`
+    : slashList.length ? `${slashList.length} ${slashList.length === 1 ? "command" : "commands"}`
     : full ? `You can mention up to ${MAX_MENTIONS} things in one message.`
-    : options.length ? `${options.length}${found.more ? ` of ${options.length + found.more}` : ""} ${options.length === 1 ? "match" : "matches"}. Up and down to move, Enter to choose.`
+    : options.length ? `${options.length}${found.more ? ` of ${options.length + found.more}` : ""} ${options.length === 1 ? "match" : "matches"}`
     : mentionsLoading ? "Loading what you can mention…"
     : "Nothing to mention by that name.",
   );
@@ -155,7 +161,7 @@
       void tick().then(() => document.getElementById(activeId ?? "")?.scrollIntoView({ block: "nearest" }));
       return;
     }
-    if (options.length && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && !event.isComposing)) && !(slashList.length && event.key === "Enter" && slashList.some((c) => `/${c.name}` === draft.trim()) && active === 0)) {
+    if (options.length && ((event.key === "Tab" && !event.shiftKey) || (event.key === "Enter" && !event.shiftKey && !event.isComposing)) && !(slashList.length && event.key === "Enter" && slashList.some((c) => `/${c.name}` === draft.trim()) && active === 0)) {
       event.preventDefault();
       choose(options[active]);
       return;
@@ -218,8 +224,9 @@
           </span>
         {/if}
         {#each chosen as mention (`${mention.kind}:${mention.id}`)}
-          <span class="chip">
-            <AtSign size={14} class="shrink-0" aria-hidden="true" />
+          {@const KindIcon = kindIcon[mention.kind]}
+          <span class="chip" title={`${MENTION_KIND_LABEL[mention.kind]}: ${mention.label}`}>
+            <KindIcon size={14} class="shrink-0" aria-hidden="true" />
             <span class="min-w-0 truncate" title={`${MENTION_KIND_LABEL[mention.kind]} ${mention.label}`}><span class="sr-only">{MENTION_KIND_LABEL[mention.kind]} </span>{mention.label}</span>
             <button type="button" class="chip-close" aria-label={`Remove the mention of ${mention.label}`} title="Remove this mention" onclick={() => dropMention(mention)}><X size={14} aria-hidden="true" /></button>
           </span>
@@ -227,8 +234,10 @@
       </div>
     {/if}
     <textarea bind:this={input} bind:value={draft} oninput={() => { onDraft(); trackCaret(); dismissedFor = null; }} onkeydown={fieldKeys} onkeyup={trackCaret} onclick={trackCaret} onselect={trackCaret}
+      onblur={() => { if (listOpen) dismissedFor = draft; }}
       rows="1" maxlength="16000" aria-label="Message to Chatty" aria-autocomplete="list" aria-controls={options.length ? listId : undefined} aria-activedescendant={activeId}
-      placeholder={answering ? "Answer Chatty…" : "Ask Chatty… (/ for commands, @ to mention)"}
+      aria-describedby={`${uid}-keys`}
+      placeholder={answering ? "Answer Chatty…" : "Ask Chatty…"}
       class="chatty-field block w-full min-w-0 resize-none bg-transparent px-3 py-2 placeholder:text-muted-foreground focus-visible:outline-none"></textarea><!-- slop-ok: the surrounding composer box shows focus-within -->
     <div class="flex min-w-0 items-center justify-between gap-2 px-1 pb-1">
       <ModelPicker {engines} {selection} locked={selectionLocked} {onSelect} />
@@ -248,6 +257,7 @@
     </div>
   </form>
   <!-- The composer's one announcement channel: blocked sends and the suggestion list's state. -->
+  <span id={`${uid}-keys`} class="sr-only">Type / for commands or @ to mention something. In the list, up and down move, Enter or Tab chooses, Escape closes.</span>
   <p class="text-caption text-muted-foreground {blocked || standing ? 'mt-1.5' : ''}" aria-live="polite">{blocked ?? standing ?? ""}<span class="sr-only">{listStatus}</span></p>
 </div>
 
@@ -256,16 +266,17 @@
   .composer-box:focus-within { box-shadow: 0 0 0 1px hsl(var(--ring)); }
   .send-button { display: inline-flex; min-width: 36px; min-height: 36px; align-items: center; justify-content: center; gap: .375rem; border-radius: var(--radius-sm); background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: .875rem; font-weight: 500; transition: background-color var(--dur, .12s), opacity var(--dur, .12s); }
   .send-button:hover:not(:disabled) { background: hsl(var(--primary) / .9); }
-  .send-button:disabled { opacity: .4; cursor: not-allowed; }
+  /* Disabled without opacity (ACC-2): a muted button with a legible glyph and a visible edge. */
+  .send-button:disabled { cursor: not-allowed; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); box-shadow: inset 0 0 0 1px hsl(var(--input)); }
   .send-button.stop { padding: 0 .75rem; background: hsl(var(--foreground)); color: hsl(var(--background)); }
   .send-button.stop:hover:not(:disabled) { background: hsl(var(--foreground) / .85); }
   .send-button.stop.quiet { background: transparent; color: hsl(var(--foreground)); box-shadow: inset 0 0 0 1px hsl(var(--input)); }
   .send-button.stop.quiet:hover:not(:disabled) { background: hsl(var(--accent)); }
   .send-button:focus-visible, .chip-close:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   .chip { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: .25rem; border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: .125rem .125rem .125rem .5rem; font-size: .75rem; line-height: 1rem; color: hsl(var(--muted-foreground)); }
-  /* 24 px visually, 44 px to a finger: the pseudo-element widens the hit area without growing the chip (ACC-3). */
+  /* 24 px visually, 44 px to a finger: on coarse pointers a pseudo-element widens the hit area without growing the chip (ACC-3). */
   .chip-close { position: relative; display: inline-flex; flex-shrink: 0; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: var(--radius-sm); }
-  .chip-close::after { content: ""; position: absolute; inset: -10px; }
+  @media (any-pointer: coarse) { .chip-close::after { content: ""; position: absolute; inset: -10px; } }
   .chip-close:hover { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
   .suggestion-row { display: flex; width: 100%; min-height: 2.25rem; cursor: pointer; align-items: center; gap: .75rem; border-radius: var(--radius-sm); padding: .375rem .5rem; font-size: .875rem; }
   .suggestion-row:hover, .suggestion-row.active { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }

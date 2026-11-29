@@ -26,8 +26,9 @@ a change or a question needs you, a slashed ring when no AI is reachable. A requ
 started in another tab shows there too.
 
 An empty conversation starts with what needs you, the same rows and counts as
-the Overview's "Needs you" card; select one to ask about it. "All quiet" means every
-signal answered with nothing to do. Below that are questions for the page you are
+the Overview's "Needs you" card; select one to ask about it. "Your Needs-you list is
+clear" means every one of those checks answered with nothing to do; it does not
+cover everything on the page you are on (an offline host, for example). Below that are questions for the page you are
 on. Clear keeps your unsent draft and asks once while a request is still running.
 
 While Chatty works, one line says what she is doing ("Read host web01…");

@@ -128,12 +128,14 @@
     lastActiveId = id;
   });
   const troubled = $derived.by(() => { const last = items.at(-1); return last?.type === "notice" && last.tone !== "muted"; });
+  /** "done" means one thing: the last request ended with an answer (not a stop, refusal or unknown outcome). */
+  const answered = $derived.by(() => { const last = items.at(-1); return last?.type === "message" && last.event.kind === "answer"; });
   const pose = $derived<MascotPose>(
     !ready ? "trouble"
     : launcherWorking ? "thinking"
     : launcherNeedsYou || launcherPhase === "waiting_input" ? "needs-you"
     : troubled ? "trouble"
-    : doneFlash ? "done"
+    : doneFlash && answered ? "done"
     : "idle",
   );
 
@@ -166,6 +168,16 @@
   const key = $derived(draftKey($authStore.user?.id, $session.data?.generation));
   $effect(() => { const k = key; if (k) untrack(() => { if (!draft) draft = loadDraft(k); }); });
   function draftChanged() { draftRevision++; saveDraft(key, draft); }
+  /** A command pill adds to the draft at the caret instead of replacing what was typed. */
+  async function insertIntoDraft(text: string) {
+    const at = input?.selectionStart ?? draft.length;
+    const before = draft.slice(0, at), after = draft.slice(at);
+    const lead = before && !/\s$/.test(before) ? " " : "";
+    draft = `${before}${lead}${text}${after}`; draftChanged();
+    await tick();
+    const caret = before.length + lead.length + text.length;
+    input?.focus(); input?.setSelectionRange(caret, caret);
+  }
 
   const refresh = () => qc.invalidateQueries({ queryKey: chattyKeys.session });
   const refreshAll = () => { void qc.invalidateQueries({ queryKey: chattyKeys.status }); return refresh(); };
@@ -387,7 +399,7 @@
 {#if can && $status.data?.visible}
   {#if !dock.open}
     <button bind:this={launcher} type="button" class="chatty-launcher" aria-label={`Open Chatty${!ready ? ", no AI access available" : launcherNeedsYou ? ", a change needs your OK" : launcherPhase === "waiting_input" ? ", Chatty asked you something" : launcherWorking ? ", working" : ""}`}
-      title={!ready ? "Chatty · no AI access available" : launcherNeedsYou ? "Chatty · a change needs your OK (C)" : launcherWorking ? "Chatty · working (C)" : "Chatty (C)"} onclick={() => void openPanel()}>
+      title={!ready ? "Chatty · no AI access available" : launcherNeedsYou ? "Chatty · a change needs your OK (C)" : launcherPhase === "waiting_input" ? "Chatty · asked you something (C)" : launcherWorking ? "Chatty · working (C)" : "Chatty (C)"} onclick={() => void openPanel()}>
       <ChattyMascot size={42} {pose} />
       {#if !ready}<span class="offline" aria-hidden="true"></span>{:else if launcherNeedsYou || launcherPhase === "waiting_input"}<span class="needs-you" aria-hidden="true">!</span>{:else if launcherWorking}<span class="working" aria-hidden="true"></span>{/if}
     </button>
@@ -432,7 +444,7 @@
         {:else if events.length === 0}
           <ChattyStarters context={routeContext} {canSend} offline={!ready} fallback={starters} offlineReason={unavailableReason}
             settingsHref={$authStore.can("chatty.manage") ? `${base}/settings#chatty` : null} onSettings={(e) => void navigate(e, "/settings#chatty")} onSend={(text) => void send(text)}
-            onCommand={(text) => { draft = text; draftChanged(); input?.focus(); }} onHelp={() => { showHelp = true; }} />
+            onCommand={(text) => void insertIntoDraft(text)} onHelp={() => { showHelp = true; }} {pose} />
         {/if}
         {#each chatTurns as turn (turn.key)}
           {#if turn.type === "user"}
@@ -540,7 +552,7 @@
   :global(.chatty-icon-button:hover) { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
   .offline, .needs-you, .working { position: absolute; right: 3px; top: 3px; box-shadow: 0 0 0 2px hsl(var(--background)); }
   /* Two shapes, not two colours (VIS-4): a hollow ring for offline, a filled badge with "!" for "needs you". */
-  .offline { width: 14px; height: 14px; border-radius: 100%; border: 2px solid hsl(var(--muted-foreground)); background: hsl(var(--background)); }
+  .offline { width: 16px; height: 16px; border-radius: 100%; border: 2px solid hsl(var(--muted-foreground)); background: hsl(var(--background)); }
   /* A slash through the ring: "off" reads without colour (VIS-4). */
   .offline::after { content: ""; position: absolute; left: 50%; top: -1px; bottom: -1px; width: 2px; background: hsl(var(--muted-foreground)); transform: translateX(-50%) rotate(45deg); }
   /* Working: a small filled dot, the same shape family as the panel's pulse. */

@@ -229,7 +229,7 @@ test('local slash commands stay in the panel; templates send ordinary text; the 
   await page.goto('/admin/hosts');
   await page.getByRole('button', { name: 'Open Chatty' }).click();
   const panel = panelOf(page);
-  await expect(panel.getByText('All quiet. Nothing needs you.')).toBeVisible();
+  await expect(panel.getByText('Your Needs-you list is clear.')).toBeVisible();
   const field = panel.getByRole('textbox', { name: 'Message to Chatty' });
   await field.fill('/');
   const commands = panel.getByRole('listbox', { name: 'Chatty commands' });
@@ -437,12 +437,12 @@ test('Chatty action buttons navigate directly or expand an inline change card fo
   await group.getByRole('button', { name: /Enable Claude on console\.example\.test/ }).click();
   await card.getByRole('button', { name: 'Enable Claude' }).click();
   await expect.poll(() => posts).toEqual([{ path: '/admin/hosts/1/engines', body: { engines: ['codex', 'claude'] } }]);
-  await expect(card.getByText(`Enable Claude on ${host}: done.`)).toBeVisible();
+  await expect(card.getByText('Done.', { exact: true })).toBeVisible();
   expect(verifications.filter(v => v === token('enable'))).toHaveLength(3);
   // Minimizing keeps the receipt: the panel owns each card's state, keyed by its proposal.
   await panel.getByRole('button', { name: 'Minimize Chatty' }).click();
   await page.getByRole('button', { name: 'Open Chatty' }).click();
-  await expect(card.getByText(`Enable Claude on ${host}: done.`)).toBeVisible();
+  await expect(card.getByText('Done.', { exact: true })).toBeVisible();
   expect(verifications.filter(v => v === token('enable'))).toHaveLength(3);
 
   // Danger: typing the host name is required, and a changed target needs a new confirmation.
@@ -464,7 +464,7 @@ test('Chatty action buttons navigate directly or expand an inline change card fo
   expect(posts).toHaveLength(1);
   await go.click();
   await expect.poll(() => posts.at(-1)).toEqual({ path: '/admin/hosts/1/engines', body: { engines: ['claude', 'grok', 'kimi'] } });
-  await expect(danger.getByText(`Disable Codex on ${host}: done.`)).toBeVisible();
+  await expect(danger.getByText('Done.', { exact: true })).toBeVisible();
   expect((await new AxeBuilder({ page }).include('aside[aria-label="Chatty"]').analyze()).violations).toEqual([]);
 
   // Safe navigation runs directly, without a verification round trip.
@@ -590,13 +590,19 @@ test('starters mirror the Overview: non-zero rows only, one-click questions, and
   await page.goto('/admin/hosts');
   await page.getByRole('button', { name: 'Open Chatty' }).click();
   const panel = panelOf(page);
-  await expect(panel.getByText('3 things want you.')).toBeVisible();
+  await expect(panel.getByText('3 things need you.')).toBeVisible();
   const rows = panel.getByRole('list', { name: 'Needs you' }).getByRole('button');
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText('2 hosts are waiting for temporary access approval');
   await expect(panel.getByText("I couldn't read feedback, so this may not be everything.")).toBeVisible();
   expect(asked[0]).toBe('?page=hosts');
   expect((await new AxeBuilder({ page }).include('aside[aria-label="Chatty"]').analyze()).violations).toEqual([]);
+  // A command pill adds to what was typed instead of replacing it.
+  const field = panel.getByRole('textbox', { name: 'Message to Chatty' });
+  await field.fill('About web01:');
+  await panel.getByRole('button', { name: '/status' }).click();
+  await expect(field).toHaveValue('About web01: /status');
+  await field.fill('');
   await rows.nth(1).click();
   await expect.poll(() => messages.length).toBe(1);
   expect(messages[0]).toMatchObject({ text: BUSY_STARTERS.needs_you[1]!.prompt, context: { page: 'hosts' } });

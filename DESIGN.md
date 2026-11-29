@@ -604,56 +604,79 @@ screen-reader and IME checks were not performed.
 
 ### Chatty phase B: starters, mentions, entity cards (2026-11-29)
 
-**Starters (INT-8, VIS-4).** The empty conversation leads with the Overview's
-"Needs you" rows, built by the server from the same rules (shared parity fixture),
-with the same sentence and count; a zero or unreadable signal is not offered and an
-unreadable one is named ("I couldn't read feedback, so this may not be
-everything."). Each row is one button with a tone icon, an "Ask →" cue and the
-accessible name "Ask about: <row>"; page questions follow as solid-bordered
-suggestion chips (follow-up suggestions use the same chip). Disabled starters stay
-legible (ACC-2): muted surface, no opacity. All quiet reads "All quiet. Nothing needs
-you."; offline names the reason once, in the lead, with the settings link.
+**Starters (INT-6, INT-8, VIS-4).** The empty conversation leads with the
+Overview's "Needs you" rows, built by the server from the same rules (shared parity
+fixture), with the same sentence and count; a zero or unreadable signal is not
+offered and an unreadable one is named ("I couldn't read feedback, so this may not
+be everything."). States: loading ("Checking what needs you…"), rows ("3 things need
+you."), clear, offline, and failed ("I couldn't check what needs you." with Check
+again; the page questions still show). The clear state names its scope ("Your
+Needs-you list is clear. Nothing from the Overview's checks is waiting on you…")
+and is shown only when every signal answered; it never claims the page itself is
+fine, since an offline host on the Hosts page is outside that list. Each row is one
+button with a tone icon, a visible "Ask →" cue and the accessible name "Ask about:
+<row>"; page questions follow as solid-bordered suggestion chips (follow-up
+suggestions use the same chip). Disabled starters stay legible (ACC-2): muted
+surface, no opacity, described by the lead that says why. Offline names the reason
+once, in the lead, with the settings link. A `/status` or `@` pill adds to the
+draft at the caret; it never replaces what was typed.
 
 **Voice.** A warm, dry colleague: short sentences, first person, no exclamation
-marks, no sparkles, no gradients ("3 things want you.", "I couldn't check this
-one, so nothing changed. The server didn't answer.").
+marks, no sparkles, no gradients ("3 things need you.", "I couldn't check this
+one, so nothing changed. The server didn't answer."). "Needs you" is the one verb
+for operator attention.
 
-**Mascot (VIS-5).** Poses idle, thinking, needs-you, done and trouble follow the
-request phase in the header (28 px, heavier strokes below 32 px) and on the
-launcher. Poses swap static shapes with a cross-fade of at most 120 ms; reduced
-motion removes the fade and the ponder. The launcher adds a shape per state:
-a filled dot while working, the "!" badge when a change or question waits, a
-slashed ring when offline (VIS-4). It reads `status.active`, so a request from
-another tab shows without opening the conversation.
+**Mascot (VIS-5).** One pose source, the panel's, used by the header, the empty
+state and the launcher; each pose has one meaning: `idle` (nothing running),
+`thinking` (a request runs), `needs-you` (a change or a question waits for the
+operator in a request), `done` (for a few seconds after a request ended with an
+answer; not after Stop, a refusal or an unknown outcome) and `trouble` (no AI access,
+or the last request failed or ended unknown). Starters with rows do not change the
+pose. The header mascot is 28 px with heavier strokes below 32 px. Poses swap
+static shapes with a cross-fade of at most 120 ms; reduced motion removes the fade
+and the ponder. The launcher adds a shape per state: a filled dot while working, the
+"!" badge when a change or question waits, a slashed ring when offline (VIS-4). It
+reads `status.active`, so a request from another tab shows without opening the
+conversation.
 
 **Suggestion list (ACC-1, deviation from the APG combobox).** `/` commands and
 `@` mentions share one list under the field. A textarea may not take
 `role="combobox"` (ARIA in HTML; Axe `aria-allowed-role`), so the field keeps its
 textbox role with `aria-autocomplete="list"`, `aria-controls` and
 `aria-activedescendant` pointing into a `listbox` of `option`s; focus never leaves
-the field. Arrows move, Enter or Tab choose, Escape dismisses, the nearest match
-comes first, and a footer says when more matches exist (the keyboard hint is hidden
-on coarse pointers). One polite live line in the composer announces the list state
-and blocked sends; the sr-only step region beside `role="log"` is gone. Mentions
-become removable chips (24 px, 44 px hit area through a pseudo-element, ACC-3).
+the field and blur closes the list. Arrows move, Enter or Tab chooses (Shift+Tab
+leaves the field), Escape dismisses, the nearest match comes first, and a footer
+says when more matches exist (the keyboard hint is hidden on coarse pointers). How
+to use the list is the field's description, read on focus; the composer's one
+polite live line announces only counts and blocked sends, and the sr-only step
+region beside `role="log"` is gone. Mentions become removable chips with a kind
+icon and a "Kind: name" title (24 px remove button, 44 px hit area on coarse
+pointers through a pseudo-element, ACC-3).
 
-**Entity cards.** Host, account and workflow-run cards reuse the dashboard
-`UsageMeter` and `Timestamp`: kicker, title, a status badge, at most six fields,
-up to three meters ("Near its limit" in words from 90 %, VIS-4) and when the shown
-state was reported. Labels stack under values below 18 rem (390 and 320 px).
+**Entity cards (INT-6 freshness rule).** Host, account and workflow-run cards are
+a snapshot taken when the answer was written and are never refreshed in place. They
+therefore show absolute times, not ticking relative ones: the time the shown state
+was reported ("Last contact 12:01 PM GMT+1") and "As of <answer time>"; the link
+opens the live page. They reuse the dashboard `UsageMeter` and `Timestamp`: kicker,
+title, a status badge, at most six fields and up to three meters ("Near its limit"
+in words from 90 %, VIS-4). Labels stack under values below 18 rem (390 and 320 px).
 
 **Action-button cards (INT-3, INT-5).** The panel keeps each card's state by its
 proposal, so a minimize keeps the open card, its check, the receipt and a half-typed
-name. A check that did not answer shows "Check again" and "Close" (quiet buttons)
-instead of closing; "Show the change" appears only when there is something to show;
-"Not now" returns focus to the button, which shows its open state with a chevron.
+name. The card says "Change · checking" while the server checks; a check that did
+not answer shows quiet "Check again" and "Close" instead of closing; the receipt
+says "Done." because the title already names the change; "Show the change" appears
+only when there is something to show; "Not now" returns focus to the button, which
+shows its open state with a chevron.
 
-Applicable rules: NAV-3, VIS-1/2/4/5, INT-3/4/5/7/8, ACC-1/2/3/4. Exception EX-3
+Applicable rules: NAV-3, VIS-1/2/4/5, INT-3/4/5/6/7/8, ACC-1/2/3/4. Exception EX-3
 (below). Evidence: `frontend/e2e/admin-chatty.spec.ts` (starters, mentions with
 `@web01`, entity cards at 1440 and 390 with Axe, failed check, not-loaded send
 reason, launcher from status, card state across a minimize) and the phase B captures
-in `e2e/admin-chatty-screens.spec.ts` (b01–b30). Manual screen-reader checks were
-not performed.
+in `e2e/admin-chatty-screens.spec.ts` (b01–b34, all with reduced motion). Gaps:
+manual screen-reader and IME checks were not performed; the starters do not cover
+offline hosts because the Overview's Needs-you list does not (parity by design);
+motion was reviewed in code, not in captures.
 
 ### Room reactions, pins and search slice (2026-10-29)
 

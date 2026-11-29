@@ -16,7 +16,8 @@
   import UserRoundCog from "@lucide/svelte/icons/user-round-cog";
   import Waypoints from "@lucide/svelte/icons/waypoints";
 
-  let { card, onNavigate }: { card: EntityCardData; onNavigate: (event: MouseEvent, path: string) => void } = $props();
+  /** `asOf`: when the answer was written; the card is a snapshot from then, never refreshed. */
+  let { card, asOf, onNavigate }: { card: EntityCardData; asOf: string; onNavigate: (event: MouseEvent, path: string) => void } = $props();
   const icons = { host: Server, account: UserRoundCog, workflow_run: Waypoints } as const;
   const Icon = $derived(icons[card.kind]);
   const badge: Record<CardTone, BadgeVariant> = { success: "success", warning: "warning", danger: "danger", neutral: "secondary" };
@@ -49,7 +50,7 @@
           <UsageMeter usedPercent={meter.percent} label={meter.label} valueLabel={`${meter.percent}%`} inline class="entity-meter" />
           {#if meter.percent >= 90 || meter.resets_at}
             <!-- The bar's colour is not the only cue (VIS-4): a high meter says so in words. -->
-            <p class="mt-0.5 text-caption text-muted-foreground">{#if meter.percent >= 90}<span class="font-medium text-destructive">Near its limit</span>{meter.resets_at ? " · " : ""}{/if}{#if meter.resets_at}{meter.percent >= 90 ? "resets" : "Resets"} <Timestamp value={meter.resets_at} live />{/if}</p>
+            <p class="mt-0.5 text-caption text-muted-foreground">{#if meter.percent >= 90}<span class="font-medium text-destructive">Near its limit</span>{meter.resets_at ? " · " : ""}{/if}{#if meter.resets_at}{meter.percent >= 90 ? "resets" : "Resets"} <Timestamp value={meter.resets_at} absolute />{/if}</p>
           {/if}
         </div>
       {/each}
@@ -57,7 +58,9 @@
   {/if}
 
   <footer class="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-    {#if card.updated}<p class="text-caption text-muted-foreground">{card.updated.label} <Timestamp value={card.updated.at} live /></p>{/if}
+    <p class="text-caption text-muted-foreground">
+      {#if card.updated}{card.updated.label} <Timestamp value={card.updated.at} absolute /> · {/if}As of <Timestamp value={asOf} absolute />
+    </p>
     <a class="chatty-element ml-auto inline-flex items-center rounded text-body-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       href={`${base}${card.path}`} onclick={(e) => onNavigate(e, card.path)}>{card.link_label}</a>
   </footer>

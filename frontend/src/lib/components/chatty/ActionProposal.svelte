@@ -119,7 +119,8 @@
       }
       try {
         const detail = await execute(outcome.request);
-        card.summary = [`${shown.label}: done.`, ...(detail ? [detail] : [])];
+        // The card's title already names the change; the receipt says only that it happened.
+        card.summary = ["Done.", ...(detail ? [detail] : [])];
         card.receiptAt = new Date().toISOString();
         card.cardState = "applied";
       } catch (e) {

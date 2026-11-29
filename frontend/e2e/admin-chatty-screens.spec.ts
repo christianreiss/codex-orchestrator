@@ -10,7 +10,7 @@ const dir = process.env.CHATTY_SCREENS_DIR;
 test.skip(!dir, "set CHATTY_SCREENS_DIR to capture the Chatty design-review screenshots");
 
 const at = (minute: number) => `2026-11-29T14:${String(minute).padStart(2, "0")}:10Z`;
-const MENTION_HOSTS = { hosts: [{ id: 8, fqdn: HOST, status: "online" }, { id: 9, fqdn: "web012.example.org", status: "online" }, { id: 3, fqdn: "build-web01", status: "offline" }] };
+const MENTION_HOSTS = { hosts: [{ id: 8, fqdn: HOST, status: "offline" }, { id: 9, fqdn: "web012.example.org", status: "online" }, { id: 3, fqdn: "build-web01", status: "offline" }] };
 const accountCard = { type: "card", kind: "account", kicker: "Account · Claude", title: "Claude Max (ops)", status: { label: "Signed in", tone: "success" },
   updated: { label: "Usage read", at: at(1) }, fields: [{ label: "Login", value: "Signed in" }, { label: "Leases", value: "3 hosts" }],
   meters: [{ label: "5-hour", percent: 62, resets_at: "2026-11-29T16:00:00Z" }, { label: "Weekly", percent: 91, resets_at: "2026-12-02T08:00:00Z" }], path: "/accounts", link_label: "Open accounts" };
@@ -84,7 +84,7 @@ const scenarios: Record<string, () => ChattyScenario> = {
 };
 
 async function capture(page: Page, name: string, width: number, height: number, scheme: "light" | "dark", scenario: keyof typeof scenarios, path = "/admin/hosts", wide = false,
-  prepare?: (page: Page) => Promise<void>, options: { loading?: boolean; loadFailure?: boolean; verify?: Verify } = {}) {
+  prepare?: (page: Page) => Promise<void>, options: { loading?: boolean; loadFailure?: boolean; verify?: Verify; startersFail?: boolean } = {}) {
   const current = scenarios[scenario]!;
   // Each capture starts without a saved draft from the previous one.
   await page.addInitScript(() => { try { for (const k of Object.keys(localStorage)) if (k.startsWith("chatty:draft:")) localStorage.removeItem(k); } catch { /* capture only */ } });
@@ -99,6 +99,7 @@ async function capture(page: Page, name: string, width: number, height: number, 
   else if (options.loadFailure) await page.route("**/admin/chatty/session", (route) => route.fulfill({ status: 503, json: { status: "error", error: { message: "The database is not reachable", code: "db_unavailable" } } }));
   else await page.unroute("**/admin/chatty/session");
   if (options.verify) await verifyAs(page, options.verify);
+  if (options.startersFail) await page.route("**/admin/chatty/starters*", (route) => route.fulfill({ status: 503, json: { status: "error", error: { message: "unavailable", code: "unavailable" } } }));
   await page.goto(path);
   await page.getByRole("button", { name: "Open Chatty" }).click();
   const panel = page.getByLabel("Chatty", { exact: true });
@@ -174,7 +175,7 @@ for (const scheme of ["light", "dark"] as const) {
     await capture(page, "b06-cards-docked", 1440, 900, scheme, "cards");
     await capture(page, "b07-action-checking", 1440, 900, scheme, "action", "/admin/hosts", false, openAction, { verify: "hold" });
     await capture(page, "b08-action-pending", 1440, 900, scheme, "action", "/admin/hosts", false, openAction, { verify: "ok" });
-    await capture(page, "b09-action-applied", 1440, 900, scheme, "action", "/admin/hosts", false, async (p) => { await openAction(p); await p.getByRole("button", { name: "Enable Claude", exact: true }).click(); await expect(p.getByText("done.", { exact: false })).toBeVisible(); }, { verify: "ok" });
+    await capture(page, "b09-action-applied", 1440, 900, scheme, "action", "/admin/hosts", false, async (p) => { await openAction(p); await p.getByRole("button", { name: "Enable Claude", exact: true }).click(); await expect(p.getByText("Done.", { exact: true })).toBeVisible(); }, { verify: "ok" });
     await capture(page, "b10-action-check-failed", 1440, 900, scheme, "action", "/admin/hosts", false, openAction, { verify: "fail" });
     await capture(page, "b11-launcher-working", 1440, 900, scheme, "running", "/admin/hosts", false, minimize);
     await capture(page, "b12-launcher-needs-you", 1440, 900, scheme, "confirm", "/admin/hosts", false, minimize);
@@ -193,6 +194,10 @@ for (const scheme of ["light", "dark"] as const) {
     await capture(page, "b25-action-pending-phone", 390, 844, scheme, "action", "/admin/hosts", false, openAction, { verify: "ok" });
     await capture(page, "b26-starters-320", 320, 640, scheme, "starters");
     await capture(page, "b27-cards-320", 320, 640, scheme, "cards");
+    await capture(page, "b31-danger-card-docked", 1440, 900, scheme, "confirm");
+    await capture(page, "b32-slash-list", 1440, 900, scheme, "quiet", "/admin/hosts", false, async (p) => { await p.getByRole("textbox", { name: "Message to Chatty" }).fill("/"); });
+    await capture(page, "b33-starters-failed", 1440, 900, scheme, "quiet", "/admin/hosts", false, undefined, { startersFail: true });
+    await capture(page, "b34-done-pose", 1440, 900, scheme, "applied");
   });
 }
 

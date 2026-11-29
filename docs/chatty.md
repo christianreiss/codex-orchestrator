@@ -177,7 +177,9 @@ or near quota, quota stops, unclaimed feedback) with the operator's own read
 capabilities and returns each non-zero row with the Overview's sentence, count and
 tone plus a question to send (`needs_you`); a signal the role cannot read is
 omitted, one that failed is named in `failed`, and `calm` is true only when every
-signal answered with zero. `page` lists questions for the current page or entity.
+signal answered with zero (the panel then says "Your Needs-you list is clear", naming
+that scope; it never claims a page is fine). `page` lists questions for the current
+page or entity.
 The Overview computed these rules in the console only, so phase B ported them to
 `api/src/services/chatty/needs-you.ts` instead of reusing a server helper; the
 shared fixture `api/test/fixtures/needs-you-parity.json` is asserted by both
@@ -213,11 +215,14 @@ at most three meters (percent 0–100) and the time the shown state was reported
 ("Last contact", "Usage read"). `ui_links_check` also checks `cards`. The console
 checks the shape again (closed kinds, console path, bounds) and renders nothing
 for a tampered or stale card; cards reuse the dashboard `UsageMeter` and the
-`Timestamp` component and link through the SvelteKit router.
+`Timestamp` component and link through the SvelteKit router. A card is a snapshot
+from when the answer was written: it shows absolute times and "As of <answer
+time>", never a ticking relative time.
 
-**Mascot.** The face shows `idle`, `thinking` (with the 1.8 s ponder), `needs-you`,
-`done` (for a few seconds after a request finishes) or `trouble` (no AI access, or
-the last request failed), in the header and on the launcher. Poses swap static
+**Mascot.** One pose for the whole panel (header, empty state, launcher): `idle`,
+`thinking` (with the 1.8 s ponder), `needs-you` (a change or question waits in a
+request), `done` (a few seconds after a request ended with an answer) or `trouble`
+(no AI access, or the last request failed or ended unknown). Poses swap static
 shapes with a cross-fade of at most 120 ms; reduced motion removes the fade and the
 ponder.
 

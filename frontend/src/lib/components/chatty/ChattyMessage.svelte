@@ -97,7 +97,7 @@
       </div>
     {/if}
 
-    {#each cards as card (`${card.kind}:${card.path}`)}<EntityCard {card} {onNavigate} />{/each}
+    {#each cards as card (`${card.kind}:${card.path}`)}<EntityCard {card} asOf={event.createdAt} {onNavigate} />{/each}
 
     {#if links.length}
       <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Links from Chatty's answer">

@@ -32,8 +32,10 @@
     onSend: (text: string) => void;
     onCommand: (text: string) => void;
     onHelp: () => void;
+    /** The panel's one pose, so the empty state and the header never disagree. */
+    pose: MascotPose;
   };
-  let { context, canSend, offline, fallback, offlineReason = null, settingsHref = null, onSettings, onSend, onCommand, onHelp }: Props = $props();
+  let { context, canSend, offline, fallback, offlineReason = null, settingsHref = null, onSettings, onSend, onCommand, onHelp, pose }: Props = $props();
 
   const starters = createQuery(toStore(() => ({
     queryKey: [...chattyKeys.starters, context.page, context.kind ?? null],
@@ -44,19 +46,22 @@
   const data = $derived<ChattyStarters | undefined>($starters.data);
   const rows = $derived(Array.isArray(data?.needs_you) ? data.needs_you : []);
   const pageQuestions = $derived(Array.isArray(data?.page) ? data.page.map((p) => p.prompt) : $starters.isError || data ? fallback : []);
-  const pose = $derived<MascotPose>(offline ? "trouble" : rows.length ? "needs-you" : data?.calm ? "done" : "idle");
+  /** Calm only when every Overview signal answered with zero; a failed source is never "all quiet". */
+  const calm = $derived(!!data?.calm && !(Array.isArray(data?.failed) && data.failed.length));
   const headline = $derived(
     offline ? "I can't reach an AI right now."
-    : rows.length ? (rows.length === 1 ? "One thing wants you." : `${rows.length} things want you.`)
-    : data?.calm ? "All quiet. Nothing needs you."
+    : rows.length ? (rows.length === 1 ? "One thing needs you." : `${rows.length} things need you.`)
+    : calm ? "Your Needs-you list is clear."
     : "Hi, I'm Chatty.",
   );
   const lead = $derived(
     offline ? `${offlineReason ? `${offlineReason[0]!.toUpperCase()}${offlineReason.slice(1)}. ` : ""}Your questions can wait here until it's back.`
     : rows.length ? "Pick one and I'll walk you through it. Before I change anything, I show you the change."
-    : data?.calm ? "A good moment for the questions you've been saving. I'll show you any change before I make it."
+    : calm ? "Nothing from the Overview's checks is waiting on you. Pages can still have details worth a look, so ask me about anything here."
     : "Ask me about your fleet, or have me change something. I'll show you the change before I make it.",
   );
+  const uid = $props.id();
+  const leadId = `${uid}-lead`;
   const toneIcon = { danger: TriangleAlert, warning: CircleAlert, info: Info } as const;
 </script>
 
@@ -64,17 +69,22 @@
   <div class="flex flex-col items-center text-center">
     <ChattyMascot size={56} {pose} />
     <p class="mt-4 text-h2 font-semibold">{headline}</p>
-    <p class="mt-1 text-body text-muted-foreground">{lead}{#if offline && settingsHref}{" "}<a class="text-primary underline-offset-4 hover:underline" href={settingsHref} onclick={(e) => onSettings?.(e)}>Chatty settings</a>{/if}</p>
+    <p id={leadId} class="mt-1 text-body text-muted-foreground">{lead}{#if offline && settingsHref}{" "}<a class="text-primary underline-offset-4 hover:underline" href={settingsHref} onclick={(e) => onSettings?.(e)}>Chatty settings</a>{/if}</p>
   </div>
 
   {#if $starters.isPending}
     <p class="mt-6 text-center text-body-sm text-muted-foreground" role="status">Checking what needs you…</p>
+  {:else if $starters.isError}
+    <div class="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-body-sm text-muted-foreground" role="status">
+      <span>I couldn't check what needs you.</span>
+      <button type="button" class="chatty-element starter-retry" onclick={() => void $starters.refetch()}>Check again</button>
+    </div>
   {:else if rows.length}
     <ul class="mt-6 space-y-2" aria-label="Needs you">
       {#each rows as row (row.id)}
         {@const Icon = toneIcon[row.tone]}
         <li>
-          <button type="button" class="chatty-element starter-row tone-{row.tone}" disabled={!canSend} onclick={() => onSend(row.prompt)}>
+          <button type="button" class="chatty-element starter-row tone-{row.tone}" disabled={!canSend} aria-describedby={canSend ? undefined : leadId} onclick={() => onSend(row.prompt)}>
             <Icon size={16} class="mt-0.5 shrink-0 tone-icon" aria-hidden="true" />
             <span class="min-w-0 flex-1">
               <span class="sr-only">Ask about: </span><span class="block break-words font-medium">{row.label}</span>
@@ -93,7 +103,7 @@
   {#if pageQuestions.length}
     <div class="mt-6 flex flex-wrap justify-center gap-2" role="group" aria-label="Questions to start with">
       {#each pageQuestions as question (question)}
-        <button type="button" class="chatty-element chatty-suggestion" disabled={!canSend} onclick={() => onSend(question)}>
+        <button type="button" class="chatty-element chatty-suggestion" disabled={!canSend} aria-describedby={canSend ? undefined : leadId} onclick={() => onSend(question)}>
           <MessageSquarePlus size={16} class="shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{question}</span>
         </button>
       {/each}
@@ -115,6 +125,8 @@
   .tone-danger :global(.tone-icon) { color: hsl(var(--destructive)); }
   .tone-warning :global(.tone-icon) { color: hsl(var(--warning)); }
   .tone-info :global(.tone-icon) { color: hsl(var(--info)); }
+  .starter-retry { border-radius: var(--radius-sm); padding: .125rem .5rem; font-weight: 500; color: hsl(var(--primary)); text-decoration-line: underline; text-underline-offset: 4px; }
+  .starter-retry:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   .starter-ask { display: inline-flex; align-items: center; gap: .25rem; align-self: center; flex-shrink: 0; font-size: .875rem; font-weight: 500; color: hsl(var(--foreground)); }
   .chatty-command { border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: 0 .375rem; font-family: var(--font-mono, ui-monospace, monospace); color: hsl(var(--foreground)); }
   .chatty-command:hover { background: hsl(var(--accent)); }
