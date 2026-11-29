@@ -434,6 +434,26 @@ func TestCodexSwitchWaitsForTheThreadToReattach(t *testing.T) {
 	if strings.Count(strings.Join(f.events, ","), "stop") != 1 {
 		t.Fatalf("stopped more than once: %v", f.events)
 	}
+	// A CAS miss in the down window, then the retry's restart before the
+	// TUI is back: the thread from before the first stop is still owed.
+	f = idleLaunch()
+	f.tuiReattaches = false
+	f.writeMisses = true
+	a := newAccountSwitchAdapter(f.deps())
+	if _, ok, _ := a.Write(context.Background(), switchTo7(), f.file); ok {
+		t.Fatal("missed write reported written")
+	}
+	f.writeMisses = false
+	if _, ok, err := a.Write(context.Background(), switchTo7(), f.file); !ok || err != nil {
+		t.Fatalf("retry write: %v %v", ok, err)
+	}
+	if ready, _ := a.SuccessorReady(context.Background(), 7); ready {
+		t.Fatal("confirmed after two restarts although the TUI never reattached")
+	}
+	f.loaded = 1
+	if ready, err := a.SuccessorReady(context.Background(), 7); !ready || err != nil {
+		t.Fatalf("reattached: %v %v", ready, err)
+	}
 	// A backend that had no thread loaded needs only to answer.
 	f = idleLaunch()
 	f.loaded, f.tuiReattaches = 0, false

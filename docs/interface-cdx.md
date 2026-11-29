@@ -1923,9 +1923,11 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
 - **Done only when the backend is back (cxx 0.9.222).** A written `auth.json` is only "credentials
   installed". The switch is done, its repair flag cleared and the ACCOUNT/1 notice published only once
   the restarted app-server runs and answers on its socket and, if it had a thread loaded before the
-  stop, holds a loaded thread again (the TUI reconnected and resumed it; a fresh app-server has none
-  until then). This is the strongest signal the wrapper can observe: it cannot see the TUI itself. The
-  check waits up to 20 s for the reconnect. Until it passes the repair flag stays set and nothing
+  stop, holds a loaded thread again (the TUI reconnected and resumed it). This is the strongest signal
+  the wrapper can observe: it cannot see the TUI itself. Checked against codex 0.172: a fresh
+  app-server lists no loaded thread. Not yet observed with a live TUI: that its reconnect resumes the
+  thread at once rather than at the next turn; if it waits, the switch is confirmed only after that
+  turn starts. The check waits up to 20 s for the reconnect. Until it passes the repair flag stays set and nothing
   claims the thread resumed; every heartbeat starts a down app-server again and the supervisor asks
   again (`accountpool.SuccessorGate`). Before, a switch whose app-server failed to start was reported
   and announced as restarted and resumed. On the first confirmation the wrapper reports the adoption

@@ -238,7 +238,12 @@ func (a *AccountSwitchAdapter) quiet(socket string) error {
 	if busy, unknown := a.d.siblings(); busy || unknown {
 		return errCodexTurnBusy
 	}
-	a.expectThreads = loaded
+	// Only ever raised: a restart right after an unconfirmed one (a CAS miss
+	// in the down window, then the retry) finds the TUI not back yet, and
+	// its zero must not erase the thread still owed.
+	if loaded > a.expectThreads {
+		a.expectThreads = loaded
+	}
 	return nil
 }
 
