@@ -14,6 +14,7 @@ import type {
 
 import { claudeOpenAiUsage, runnerOpenAiUsage, responseUsage } from './adapters/runner-openai.js';
 import { ENGINE_CLAUDE, ENGINE_GROK, type Engine } from '../util/engine.js';
+import { webSearchHistoryText } from './anthropic-web-search.js';
 
 /** The Messages wire format requires integers even when a CLI omitted a count. */
 export function anthropicWireUsage(usage: ClaudeUsage) {
@@ -23,6 +24,7 @@ export function anthropicWireUsage(usage: ClaudeUsage) {
     cache_creation_input_tokens: usage.cache_creation_input_tokens ?? 0,
     cache_read_input_tokens: usage.cache_read_input_tokens ?? 0,
     ...(usage.reasoning_tokens == null ? {} : { output_tokens_details: { thinking_tokens: usage.reasoning_tokens } }),
+    ...(usage.server_tool_use ? { server_tool_use: { web_search_requests: usage.server_tool_use.web_search_requests } } : {}),
   };
 }
 
@@ -56,8 +58,12 @@ const UNSUPPORTED_CONTENT_BLOCK_TYPES = new Set([
   'search_result',
 ]);
 
-function normalizeContentPart(part: Record<string, unknown>): ClaudeContentBlock | null {
+function normalizeContentPart(part: Record<string, unknown>, role: Role): ClaudeContentBlock | null {
   const rawType = typeof part.type === 'string' ? part.type.toLowerCase().trim() : '';
+  // A web search from an earlier assistant turn (this gateway's or the
+  // Anthropic API's) continues the conversation as prompt text.
+  const history = role === 'assistant' ? webSearchHistoryText({ ...part, type: rawType }) : null;
+  if (history !== null) return { type: 'text', text: history };
   if (UNSUPPORTED_CONTENT_BLOCK_TYPES.has(rawType)) {
     throw new ApiError(
       `messages: content block of type "${rawType}" is not supported by this backend`,
@@ -122,7 +128,7 @@ function normalizeContentPart(part: Record<string, unknown>): ClaudeContentBlock
   return null;
 }
 
-function normalizeMessageContent(content: unknown): string | ClaudeContentBlock[] | null {
+function normalizeMessageContent(content: unknown, role: Role): string | ClaudeContentBlock[] | null {
   if (typeof content === 'string') {
     const v = content.trim();
     return v !== '' ? v : null;
@@ -130,7 +136,7 @@ function normalizeMessageContent(content: unknown): string | ClaudeContentBlock[
   if (!Array.isArray(content)) {
     if (content && typeof content === 'object') {
       const single = content as Record<string, unknown>;
-      if (looksLikeSingleContentPart(single)) return normalizeMessageContent([single]);
+      if (looksLikeSingleContentPart(single)) return normalizeMessageContent([single], role);
     }
     return null;
   }
@@ -142,7 +148,7 @@ function normalizeMessageContent(content: unknown): string | ClaudeContentBlock[
       continue;
     }
     if (!p || typeof p !== 'object') continue;
-    const norm = normalizeContentPart(p as Record<string, unknown>);
+    const norm = normalizeContentPart(p as Record<string, unknown>, role);
     if (norm) parts.push(norm);
   }
   if (parts.length === 0) return null;
@@ -162,9 +168,10 @@ export function normalizeChatMessages(messages: unknown): ClaudeMessage[] | null
   for (const entry of messages) {
     if (!entry || typeof entry !== 'object') continue;
     const e = entry as Record<string, unknown>;
-    const content = normalizeMessageContent(e.content);
+    const role = normalizeRole(e.role);
+    const content = normalizeMessageContent(e.content, role);
     if (content === null) continue;
-    out.push({ role: normalizeRole(e.role), content });
+    out.push({ role, content });
   }
   return out.length > 0 ? out : null;
 }
@@ -231,7 +238,8 @@ export function normalizeResponsesInput(
     if (!entry || typeof entry !== 'object') continue;
     const e = entry as Record<string, unknown>;
     const role = normalizeRole(e.role);
-    const content = normalizeMessageContent(e.content);
+    // The Responses shim keeps refusing server tool blocks in every role.
+    const content = normalizeMessageContent(e.content, 'user');
     if (e.type === 'message' && content !== null) {
       inputMessages.push({ role, content });
       continue;
@@ -241,7 +249,7 @@ export function normalizeResponsesInput(
     }
   }
   if (inputMessages.length === 0) {
-    const content = normalizeMessageContent(input);
+    const content = normalizeMessageContent(input, 'user');
     if (content !== null) inputMessages.push({ role: 'user', content });
   }
   const out = [...messages, ...inputMessages];
