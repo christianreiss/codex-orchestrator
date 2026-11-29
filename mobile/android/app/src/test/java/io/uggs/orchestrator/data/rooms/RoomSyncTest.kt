@@ -1,5 +1,8 @@
 package io.uggs.orchestrator.data.rooms
 
+import io.uggs.orchestrator.core.live.LiveFrame
+import io.uggs.orchestrator.core.live.RoomActivityActor
+import io.uggs.orchestrator.core.live.parseLiveFrame
 import io.uggs.orchestrator.core.model.AppJson
 import io.uggs.orchestrator.core.model.Me
 import io.uggs.orchestrator.core.model.arr
@@ -92,13 +95,14 @@ class RoomSyncTest {
     }
 
     @Test fun roomActivityFramesParseAndBadOnesAreIgnored() {
-        val frame = parseRoomActivity(json("""{"type":"room_activity","room_id":"r1","actors":[{"address_id":"a1","name":"Builder","state":"working"},{"address_id":"a1","name":"dup"},{"name":"no id"}],"ttl_s":8,"ts":"x"}"""))
-        assertEquals(RoomActivityFrame("r1", listOf(RoomActivityActor("a1", "Builder", "working")), 8), frame)
-        assertEquals(RoomActivityFrame("r1", emptyList(), 0), parseRoomActivity(json("""{"type":"room_activity","room_id":"r1","actors":[],"ttl_s":0}""")))
-        assertEquals(RoomActivityFrame("r1", emptyList(), 8), parseRoomActivity(json("""{"type":"room_activity","room_id":"r1","actors":["bad"],"ttl_s":8}""")))
-        assertNull(parseRoomActivity(json("""{"type":"room_activity","actors":[]}""")))
-        assertNull(parseRoomActivity(json("""{"type":"changed","scopes":["rooms"]}""")))
-        assertNull("an oversized room id is not a room", parseRoomActivity(json("""{"type":"room_activity","room_id":"${"r".repeat(65)}","ttl_s":8}""")))
+        fun parse(text: String) = parseLiveFrame(text) as? LiveFrame.RoomActivity
+        val frame = parse("""{"type":"room_activity","room_id":"r1","actors":[{"address_id":"a1","name":"Builder","state":"working"},{"address_id":"a1","name":"dup"},{"name":"no id"}],"ttl_s":8,"ts":"x"}""")
+        assertEquals(LiveFrame.RoomActivity("r1", listOf(RoomActivityActor("a1", "Builder", "working")), 8), frame)
+        assertEquals(LiveFrame.RoomActivity("r1", emptyList(), 0), parse("""{"type":"room_activity","room_id":"r1","actors":[],"ttl_s":0}"""))
+        assertEquals(LiveFrame.RoomActivity("r1", emptyList(), 8), parse("""{"type":"room_activity","room_id":"r1","actors":["bad"],"ttl_s":8}"""))
+        assertNull(parse("""{"type":"room_activity","actors":[]}"""))
+        assertNull(parse("""{"type":"changed","scopes":["rooms"]}"""))
+        assertNull("an oversized room id is not a room", parse("""{"type":"room_activity","room_id":"${"r".repeat(65)}","ttl_s":8}"""))
     }
 
     @Test fun cacheKeepsDeltaCursorsBesideTheirTimelines() {

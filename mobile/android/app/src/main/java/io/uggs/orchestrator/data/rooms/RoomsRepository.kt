@@ -1,5 +1,7 @@
 package io.uggs.orchestrator.data.rooms
 
+import io.uggs.orchestrator.core.live.LiveFrame
+import io.uggs.orchestrator.core.live.RoomActivityActor
 import io.uggs.orchestrator.core.model.AppJson
 import io.uggs.orchestrator.core.model.Capability
 import io.uggs.orchestrator.core.model.Me
@@ -499,7 +501,7 @@ class RoomsRepository(
 
     // ---- Live activity ----
 
-    fun onActivity(frame: RoomActivityFrame) {
+    fun onActivity(frame: LiveFrame.RoomActivity) {
         activityState.update { applyRoomActivity(it, frame.roomId, frame.actors, frame.ttlSeconds, clock.elapsed()) }
     }
 

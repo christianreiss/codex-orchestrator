@@ -96,7 +96,9 @@ internal class RoomsHarness : Closeable {
     fun freshRoomWriter(): BlobWriter = blobWriter(scope, File(dir, SessionFiles.ROOMS), SessionFiles.ROOMS_MAX_BYTES)
 
     /** A new process: a fresh outbox over the same file. */
+    /** A process restart: what the old outbox wrote reaches the file first (a real stop drains its writer too). */
     fun restartOutbox(): OutboxRepository {
+        runBlocking { outbox.flush() }
         outboxWriter = blobWriter(scope, File(dir, SessionFiles.OUTBOX), SessionFiles.OUTBOX_MAX_BYTES)
         outbox = OutboxRepository(ChatOutbox(testOwner), outboxWriter, ::client, clock)
         runBlocking { outbox.restore(testOwner) }

@@ -1,5 +1,6 @@
 package io.uggs.orchestrator.data.rooms
 
+import io.uggs.orchestrator.core.live.RoomActivityActor
 import io.uggs.orchestrator.core.model.AppJson
 import io.uggs.orchestrator.core.model.Me
 import io.uggs.orchestrator.core.model.arr
@@ -83,24 +84,8 @@ fun roomHistoryCursor(oldest: JsonObject): String {
     return Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray(Charsets.UTF_8))
 }
 
-/** One working member of a `room_activity` frame. */
-data class RoomActivityActor(val addressId: String, val name: String, val state: String)
-/** Live activity of one room, valid until [expiresAt] (monotonic ms). Never persisted. */
+/** Live activity of one room, valid until [expiresAt] (monotonic ms). Never persisted. Frames are parsed by `core/live` (`LiveFrame.RoomActivity`). */
 data class RoomActivity(val actors: List<RoomActivityActor>, val expiresAt: Long)
-
-/** A parsed `room_activity` frame: who is working in a room, for [ttlSeconds] unless renewed (0 or no actors clears). */
-data class RoomActivityFrame(val roomId: String, val actors: List<RoomActivityActor>, val ttlSeconds: Int)
-
-/** Parses a `room_activity` frame (for `core/live`); null when it names no room. Bad actors are dropped. */
-fun parseRoomActivity(frame: JsonObject): RoomActivityFrame? {
-    if (frame.str("type") != "room_activity") return null
-    val room = frame.str("room_id")?.takeIf { it.isNotBlank() && it.length <= 64 } ?: return null
-    val actors = frame.arr("actors")?.objects().orEmpty().mapNotNull { actor ->
-        val id = actor.text("address_id") ?: return@mapNotNull null
-        RoomActivityActor(id, actor.text("name").orEmpty(), actor.str("state") ?: "working")
-    }.distinctBy { it.addressId }.take(20)
-    return RoomActivityFrame(room, actors, frame.int("ttl_s") ?: 0)
-}
 
 /** Applies a frame: `actors:[]` or `ttl_s:0` clears the room; otherwise it lasts `ttl_s` (≤ 60 s) from [now]. */
 fun applyRoomActivity(current: Map<String, RoomActivity>, roomId: String, actors: List<RoomActivityActor>, ttlSeconds: Int, now: Long): Map<String, RoomActivity> {

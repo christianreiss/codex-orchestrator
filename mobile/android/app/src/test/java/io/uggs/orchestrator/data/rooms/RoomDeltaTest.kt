@@ -1,5 +1,7 @@
 package io.uggs.orchestrator.data.rooms
 
+import io.uggs.orchestrator.core.live.LiveFrame
+import io.uggs.orchestrator.core.live.RoomActivityActor
 import io.uggs.orchestrator.core.model.AppJson
 import io.uggs.orchestrator.core.model.Capability
 import io.uggs.orchestrator.core.model.Me
@@ -228,7 +230,7 @@ class RoomDeltaTest {
 
     @Test fun activityFramesShowUntilTheirTtl() = runBlocking {
         val rooms = h.repository()
-        val frame = RoomActivityFrame(roomId, listOf(RoomActivityActor("m0", "Agent 0", "working")), 8)
+        val frame = LiveFrame.RoomActivity(roomId, listOf(RoomActivityActor("m0", "Agent 0", "working")), 8)
         rooms.onActivity(frame)
         assertEquals(listOf("m0"), rooms.activeActors(roomId).map { it.addressId })
         assertEquals(mapOf(roomId to 1), rooms.workingByRoom())
@@ -236,7 +238,7 @@ class RoomDeltaTest {
         assertTrue(rooms.activeActors(roomId).isEmpty())
         assertTrue(rooms.workingByRoom().isEmpty())
         rooms.onActivity(frame)
-        rooms.onActivity(RoomActivityFrame(roomId, emptyList(), 0))
+        rooms.onActivity(LiveFrame.RoomActivity(roomId, emptyList(), 0))
         assertTrue(rooms.activeActors(roomId).isEmpty())
         rooms.onActivity(frame)
         rooms.clear()
