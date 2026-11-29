@@ -177,6 +177,8 @@ const poolSets: Row[][] = [
   [row({ id: 913, engine: 'codex', ...scored(91, 96) })],
   [row({ id: 914, ...scored(80, 10) }), row({ id: 915, ...scored(10, 80) })],
   [row({ id: 916, ...scored(79, 10) }), row({ id: 917, ...scored(10, 80) })],
+  // Grok as the server scores it: the billing window is the score, a monthly one no weekly value.
+  [row({ id: 918, engine: 'grok', usage: fixtures.find((r) => r.engine === 'grok')!.usage, pool: { score: 40, short: null, weekly: null, usable: true } }), row({ id: 919, engine: 'grok', usage: fixtures.find((r) => r.engine === 'grok')!.usage, pool: { score: 82, short: null, weekly: 82, usable: true } })],
   [row({ id: 912, engine: 'grok', usage: fixtures.find((r) => r.engine === 'grok')!.usage, pool: { score: null, usable: true } })],
 ];
 

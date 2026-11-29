@@ -214,6 +214,42 @@ describe('GET /companion/v1/accounts', () => {
     expect(JSON.stringify(body)).not.toMatch(/claude-access|claude-refresh|codex-refresh|sbox:v1|Max 5/);
   });
 
+  it('reads Grok and Kimi rows the same way and writes nothing', async () => {
+    const base = seed();
+    owner = memoryOwner({
+      ...base,
+      providerAccounts: [...base.providerAccounts, account(5, 'grok', { label: 'Grok' }), account(6, 'kimi', { label: 'Kimi Code' })],
+      authPayloads: [
+        ...base.authPayloads,
+        payload(5, 'grok', { secret: 'grok-token' }, { credentialKind: 'grok_oauth', accessExpiresAt: at(60) }),
+        payload(6, 'kimi', { secret: 'kimi-token' }, { credentialKind: 'kimi_oauth', accessExpiresAt: at(60) }),
+      ],
+      grokUsageSnapshots: [{ accountId: 5, planName: 'SuperGrok', planFetchedAt: at(-5), planErrorCode: null, usedPercent: 41, periodType: 'monthly', periodStartsAt: at(-20_000), periodResetsAt: at(20_000), shared: 0, fetchedAt: at(-5), checkedAt: at(-5), errorCode: null }],
+      kimiUsageSnapshots: [{ accountId: 6, planName: null, planFetchedAt: null, planErrorCode: null, fiveHourUsedPercent: 33, fiveHourResetsAt: at(60), weeklyUsedPercent: 96, weeklyResetsAt: at(4000), monthTotalUsedPercent: 12, monthTotalResetsAt: at(30_000), monthCodeUsedPercent: null, monthCodeResetsAt: null, extraUsageJson: null, fetchedAt: at(-3), checkedAt: at(-3), errorCode: null }],
+    });
+    const before = { revision: owner.state.revision(), inserts: owner.fake.inserts.length, updates: owner.fake.updates.length, deletes: owner.fake.deletes.length };
+    const body = await companionAccounts(ctxOf(owner));
+    expect({ revision: owner.state.revision(), inserts: owner.fake.inserts.length, updates: owner.fake.updates.length, deletes: owner.fake.deletes.length }).toEqual(before);
+    expect(decrypt).not.toHaveBeenCalled();
+    expect(drainOwnedProviders).not.toHaveBeenCalled();
+    expect(body.engines.map((e) => e.engine)).toEqual(['codex', 'claude', 'grok', 'kimi']);
+    const grok = body.engines.find((e) => e.engine === 'grok')!;
+    // The billing window scores the pool (`grokPoolWindow`), but a monthly period has no weekly average.
+    expect(grok).toMatchObject({ ceiling_percent: null, pool: { code: 'ok', least_used: { account_id: 5, percent: 41 }, usage_line: { window: null, percent: null, reporting: 0, of: 1 } } });
+    expect(grok.accounts[0]).toMatchObject({ name: 'Grok account #5', login: { code: 'ok' }, note: null });
+    expect(grok.accounts[0]!.windows).toEqual([
+      { slot: 'long', kind: 'monthly', label_hours: null, emulated: false, used_percent: 41, level: 'ok', resets_at: at(20_000), reset_passed: false, observed_at: at(-5), stale: false, reading_age: null },
+    ]);
+    const kimi = body.engines.find((e) => e.engine === 'kimi')!;
+    expect(kimi.accounts[0]!.windows.map((w) => [w.slot, w.kind, w.label_hours, w.used_percent, w.level])).toEqual([
+      ['short', 'five_hour', 5, 33, 'ok'],
+      ['long', 'weekly', 168, 96, 'critical'],
+      ['extra', 'month_total', null, 12, 'ok'],
+    ]);
+    expect(kimi).toMatchObject({ pool: { code: 'near_quota' } });
+    expect(JSON.stringify(body)).not.toMatch(/grok-token|kimi-token|SuperGrok/);
+  });
+
   it('omits engines switched off fleet-wide', async () => {
     owner = memoryOwner({ ...seed(), versions: [{ name: ENGINE_DISABLED_FLAGS.codex, version: '1', updatedAt: at(-60) }] });
     const body = await companionAccounts(ctxOf(owner));
