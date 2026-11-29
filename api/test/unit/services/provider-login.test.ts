@@ -347,6 +347,17 @@ describe('ProviderLoginService', () => {
     expect(view.input_error).toEqual({ code: 'code_rejected', message: "That doesn't look like the full code." });
     await expect(service.submitCode(started.attempt_id, 'a\nb', ME)).rejects.toMatchObject({ code: 'validation_failed' });
     await expect(service.submitCode(started.attempt_id, 'x'.repeat(4097), ME)).rejects.toMatchObject({ code: 'validation_failed' });
+    // Every C0/C1 control character (DEL included) and the Unicode line and
+    // paragraph separators are refused; the ranges' neighbours are not.
+    for (const bad of ['\u0000', '\u001f', '\u007f', '\u0080', '\u009f', '\u2028', '\u2029']) {
+      await expect(service.submitCode(started.attempt_id, `a${bad}b`, ME)).rejects.toMatchObject({ code: 'validation_failed' });
+    }
+    // Shape validation runs before the state check, so any other outcome
+    // means the shape passed.
+    for (const fine of [' ', '~', '\u00a0', '\u2027', '\u202a']) {
+      const outcome = await service.submitCode(started.attempt_id, `a${fine}b#s`, ME).catch((err: { code?: string }) => err);
+      expect((outcome as { code?: string }).code).not.toBe('validation_failed');
+    }
   });
 
   it('publishes a sidecar change that keeps the state, such as a refused code shape', async () => {

@@ -39,7 +39,16 @@ const FINISHED_RETENTION_MS = 30 * 60_000;
 // When the sidecar did not report its retention deadline.
 const RETRY_FALLBACK_MS = 15 * 60_000;
 const MAX_CODE_CHARS = 4096;
-const CODE_FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+// A pasted code must be one plain line: no C0/C1 control characters (DEL
+// included) and no Unicode line or paragraph separator. A char-code check
+// says this without a control-character regex.
+function hasForbiddenCodeChar(code: string): boolean {
+  for (let i = 0; i < code.length; i += 1) {
+    const c = code.charCodeAt(i);
+    if (c <= 0x1f || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029) return true;
+  }
+  return false;
+}
 const EMAIL = /^[A-Za-z0-9._%+'][A-Za-z0-9._%+'-]{0,63}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$/;
 
 export type LoginMode = 'renew' | 'add';
@@ -321,7 +330,7 @@ export class ProviderLoginService {
   async submitCode(id: string, code: string, actor: LoginActor): Promise<LoginAttemptView> {
     const attempt = this.owned(id, actor);
     const line = typeof code === 'string' ? code.trim() : '';
-    if (!line || code.length > MAX_CODE_CHARS || CODE_FORBIDDEN.test(code)) {
+    if (!line || code.length > MAX_CODE_CHARS || hasForbiddenCodeChar(code)) {
       throw new ValidationError('Paste the sign-in code exactly as shown, on one line', { param: 'code' });
     }
     if (attempt.state !== 'awaiting_user' || !attempt.signIn?.needs_code) {
