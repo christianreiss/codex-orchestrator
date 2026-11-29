@@ -1875,17 +1875,26 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
 Wire contract: `docs/interface-api.md` → *Account drain* and *Quota stops*.
 
 - **Drain.** A Codex account can be drained to a weekly target, at most `quota_limit_percent`
-  (Codex refuses launches above it). Drains steer new launches only, since no Codex launch switches live yet
-  and `pull` is refused while `account_live_switch_codex` is off. While the drain runs, `/auth` reports
+  (Codex refuses launches above it). Drains steer new launches. `pull` is refused while
+  `account_live_switch_codex` is off; with it on, the drain dialog offers it, but a drain move is not
+  urgent, so a restart-only `cdx` scope still keeps its account until its next launch. While the drain runs, `/auth` reports
   `quota_week_partition: 0` for that account, so the daily allowance does not stop the drain.
   `quota_pool.accounts[].drain` carries the drain.
-- **Quota stop, engine delta.** `cdx` reports a usage-limit failure as `failure: "capacity"`
-  without `quota_limit`. The Codex 0.172.0 error shape has no captured fixture yet, so the
-  wrapper does not claim one. A Codex quota stop is therefore recorded only when the server
-  holds a fresh 100 % ChatGPT reading for the account (`proof: "reading"`). Without one, the
-  stop is not listed. A live Codex session cannot be continued from the console. An ended one
-  is resumed by a resident daemon, otherwise by hand with `cdx resume <native session id>`.
-  Grok and Kimi Code report no usage limit at all yet, so they get no quota stops.
+- **Quota stop.** A receiver whose turn failed with the structured `usageLimitExceeded` reports
+  `quota_limit: true` (see *Live switching by restart*), so the stop is recorded with
+  `proof: "quota_limit"`, also while `account_live_switch_codex` is off; a fresh 100 % ChatGPT
+  reading still records one with `proof: "reading"`. A live Codex session with its receiver is
+  continued from the console like Claude's (`continue`); an ended one is resumed by a resident
+  daemon, otherwise by hand with `cdx resume <native session id>`. Grok and Kimi Code report no
+  usage limit at all yet, so they get no quota stops.
+- **Failure classes (codex 0.172).** The receiver classifies a failed turn by its structured
+  `codexErrorInfo` first: `usageLimitExceeded` and `rateLimitExceeded` are capacity (not retried
+  at once), `serverOverloaded`, `flexUnavailable` and `policyCapacityUnavailable` transient
+  capacity, and `apiKeySpendLimitExceeded`, `projectSpendLimitExceeded`,
+  `organizationSpendLimitExceeded`, `sessionBudgetExceeded` and `unauthorized` blocked (a spend cap
+  or credit balance waits for a person, not a reset). Only an error without one of these variants
+  falls back to text: "spend cap", "spend limit" and "out of credits" (the 0.172 texts) are
+  blocked; "at capacity", "overloaded", "rate_limit", "usage limit" and "quota limit" are capacity.
 
 ### Pools on the card, `status` and `doctor` (cxx 0.9.209)
 

@@ -3,6 +3,7 @@ package agentbus
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -139,6 +140,50 @@ func TestReceiverReportsCodexQuotaLimit(t *testing.T) {
 		}
 		if activity["failure"] != "capacity" || (activity["quota_limit"] == true) != quota {
 			t.Fatalf("quota=%v: activity %v", quota, activity)
+		}
+	}
+}
+
+// The structured codexErrorInfo decides before any text match (codex 0.172
+// changed its limit and spend texts); text only classifies errors without a
+// known variant.
+func TestCodexFailureClassificationPrefersTheStructuredError(t *testing.T) {
+	var turn atomic.Value
+	turn.Store(map[string]any{"id": "seed", "status": "completed"})
+	socket := codexTurnServer(t, &turn)
+	q, err := openNativeQueue(context.Background(), socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	q.thread = "native"
+	for i, tc := range []struct {
+		err       map[string]any
+		failure   string
+		transient bool
+	}{
+		{map[string]any{"message": "You've hit your usage limit. Upgrade to Plus to continue using Codex", "codexErrorInfo": "usageLimitExceeded"}, "capacity", false},
+		{map[string]any{"message": "Rate limit reached", "codexErrorInfo": "rateLimitExceeded"}, "capacity", false},
+		{map[string]any{"message": "Codex is currently experiencing high load.", "codexErrorInfo": "serverOverloaded"}, "capacity", true},
+		{map[string]any{"message": "Flex capacity unavailable.", "codexErrorInfo": "flexUnavailable"}, "capacity", true},
+		{map[string]any{"message": "You hit your spend cap set in your workspace. Increase your spend cap to continue.", "codexErrorInfo": "organizationSpendLimitExceeded"}, "blocked", false},
+		{map[string]any{"message": "Your workspace is out of credits. Add credits to continue.", "codexErrorInfo": "projectSpendLimitExceeded"}, "blocked", false},
+		{map[string]any{"message": "key has reached its spend limit.", "codexErrorInfo": "apiKeySpendLimitExceeded"}, "blocked", false},
+		{map[string]any{"message": "session budget exceeded", "codexErrorInfo": "sessionBudgetExceeded"}, "blocked", false},
+		// A structured variant the table does not name falls back to the text.
+		{map[string]any{"message": "stream error: 429 usage limit", "codexErrorInfo": map[string]any{"httpConnectionFailed": map[string]any{"httpStatusCode": 429}}}, "capacity", false},
+		// Older releases without the structured field.
+		{map[string]any{"message": "Your workspace is out of credits. Ask your workspace owner to refill in order to continue."}, "blocked", false},
+		{map[string]any{"message": "Selected model is at capacity. Please try a different model."}, "capacity", true},
+		{map[string]any{"message": "something else broke", "codexErrorInfo": "other"}, "crash", false},
+	} {
+		turn.Store(map[string]any{"id": fmt.Sprintf("turn-%d", i), "status": "failed", "completedAt": time.Now().Unix(), "error": tc.err})
+		failure, _, transient, _, err := q.observeLatestFailure()
+		if err != nil || failure != tc.failure || transient != tc.transient {
+			t.Errorf("%v: failure=%q transient=%v err=%v, want %q transient=%v", tc.err, failure, transient, err, tc.failure, tc.transient)
+		}
+		if quota := q.quotaLimitFailure(); quota != (tc.err["codexErrorInfo"] == "usageLimitExceeded") {
+			t.Errorf("%v: quota_limit=%v", tc.err, quota)
 		}
 	}
 }

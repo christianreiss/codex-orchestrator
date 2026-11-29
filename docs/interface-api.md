@@ -3499,13 +3499,16 @@ drained account is `continue` with "being drained to N % weekly usage on purpose
 A quota stop is the record of a native session whose turn failed at a provider usage limit
 (`agent_quota_stops`, services/quota-stops.ts, owner runtime). It is written from the watchdog activity
 report (`POST /host/agent-sessions/:id/watchdog/activity`) when `failure: "capacity"` comes with proof:
-`proof: "quota_limit"` when the provider's refusal set the exhaustion marker (`quota_limit: true`, Claude
-today), `proof: "reading"` for a fresh 100 % reading of a provider window. Never for `peer_delivery`
+`proof: "quota_limit"` for the provider's refusal (`quota_limit: true`: Claude, and Codex from its
+structured `usageLimitExceeded`), also where no exhaustion marker is kept because the engine's live
+switching is off; its window and reset then come from the marker or are inferred from the readings, and a
+bare 30-minute default is stored as no reset. `proof: "reading"` for a fresh 100 % reading of a provider
+window. Never for `peer_delivery`
 sessions: their delivery owns the recovery. One live stop per address and native session (`open_key`); a
 repeated report refreshes the open stop. A recovery that already runs for the session (a watchdog, a
 pending persistent delivery) is linked and the stop starts as `recovering`, never armed twice. Detection
-gap: Codex, Grok and Kimi report no `quota_limit`, so their stops appear only with a fresh full reading
-(Codex) or not at all (Grok, Kimi); see the engine deltas in interface-cdx.md and interface-clx.md.
+gap: Grok and Kimi report no `quota_limit`, so their stops do not appear; see the engine deltas in
+interface-cdx.md and interface-clx.md.
 
 States: `open` → `recovering` → `resumed` | `dismissed` | `superseded` | `expired`. The watchdog tick
 reconciles live stops: a completed recovery is `resumed`, a continuation a later turn overtook is
@@ -3524,7 +3527,7 @@ hand), `expired` after 7 days or when the address is archived. WS `quota.stops.c
   `host_not_persistent`), `command` the line to run on the host (`clx|cdx|cgx|ckx resume <native id>`).
 - `POST /admin/quota-stops/:id/resume` `{expected_version, client_request_id}` resumes an open stop once;
   the same `client_request_id` answers again without a second effect. Answer `{stop, switch_requested}`.
-  `continue` (a live Claude session with its receiver attached): one continuation through the
+  `continue` (a live Claude or Codex session with its receiver attached): one continuation through the
   non-terminating quota-switch watchdog, its text prefixed "An operator asked to resume this session.";
   it waits like the automatic one (`quotaRecoveryGate`: at once after a committed switch, else the
   earliest reset + 60 s). Under the `manual` account policy the resume also requests the switch of the

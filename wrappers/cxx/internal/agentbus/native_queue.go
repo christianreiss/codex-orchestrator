@@ -331,7 +331,24 @@ func (q *nativeQueue) observeLatestFailure() (failure, retry string, transient b
 		q.lastQuotaLimit = turn.CompletedAt != nil && !time.Unix(*turn.CompletedAt, 0).Before(q.openedAt.Truncate(time.Second))
 		return "capacity", scheduleRetryAt(string(turn.Error), time.Now()), false, turn.ID, nil
 	}
+	switch codexErrorVariant(turn.Error) {
+	case "rateLimitExceeded":
+		// A rate limit waits like a usage limit; re-poking only burns attempts.
+		return "capacity", scheduleRetryAt(string(turn.Error), time.Now()), false, turn.ID, nil
+	case "serverOverloaded", "flexUnavailable", "policyCapacityUnavailable":
+		return "capacity", scheduleRetryAt(string(turn.Error), time.Now()), true, turn.ID, nil
+	case "apiKeySpendLimitExceeded", "projectSpendLimitExceeded", "organizationSpendLimitExceeded", "sessionBudgetExceeded", "unauthorized":
+		// A spend cap, an exhausted credit balance or a budget waits for a
+		// person, not for a reset (0.172 texts: "You hit your spend cap…",
+		// "Your workspace is out of credits…", "… has reached its spend limit.").
+		return "blocked", "", false, turn.ID, nil
+	}
+	// Text matching only for errors without a known structured variant
+	// (older Codex releases, transport errors).
 	text := strings.ToLower(string(turn.Error))
+	if strings.Contains(text, "spend cap") || strings.Contains(text, "spend limit") || strings.Contains(text, "out of credits") {
+		return "blocked", "", false, turn.ID, nil
+	}
 	if strings.Contains(text, "at capacity") || strings.Contains(text, "rate_limit") || strings.Contains(text, "overloaded") || strings.Contains(text, "usage limit") || strings.Contains(text, "quota limit") {
 		return "capacity", scheduleRetryAt(string(turn.Error), time.Now()), transientCapacityError(text), turn.ID, nil
 	}
@@ -348,22 +365,30 @@ func (q *nativeQueue) observeLatestFailure() (failure, retry string, transient b
 // Rate limits, overload and capacity are other variants and say nothing
 // about the account.
 func codexUsageLimitError(raw json.RawMessage) bool {
+	return codexErrorVariant(raw) == "usageLimitExceeded"
+}
+
+// codexErrorVariant is the name of a turn error's structured codexErrorInfo
+// (codex 0.172 app-server schema: a unit variant serialized as a string, or an
+// object with one key such as httpConnectionFailed), "" without one.
+func codexErrorVariant(raw json.RawMessage) string {
 	var turnErr struct {
 		Info json.RawMessage `json:"codexErrorInfo"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &turnErr) != nil || len(turnErr.Info) == 0 {
-		return false
+		return ""
 	}
 	var name string
 	if json.Unmarshal(turnErr.Info, &name) == nil {
-		return name == "usageLimitExceeded"
+		return name
 	}
 	var variant map[string]json.RawMessage
-	if json.Unmarshal(turnErr.Info, &variant) == nil {
-		_, ok := variant["usageLimitExceeded"]
-		return ok
+	if json.Unmarshal(turnErr.Info, &variant) == nil && len(variant) == 1 {
+		for key := range variant {
+			return key
+		}
 	}
-	return false
+	return ""
 }
 
 // quotaLimitFailure reports whether the newest failure observed was the
