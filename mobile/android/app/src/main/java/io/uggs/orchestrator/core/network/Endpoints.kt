@@ -46,6 +46,16 @@ object Endpoints {
     fun roomAttachments(room: String) = "/rooms/${seg(room)}/attachments"
     fun roomAttachmentContent(room: String, id: String) = "/rooms/${seg(room)}/attachments/${seg(id)}/content"
 
+    /** A conversation key is an agent session id or `room:<id>` (0.x `attachmentBase`). */
+    fun attachments(conversation: String): String =
+        if (conversation.startsWith(ROOM_PREFIX)) roomAttachments(conversation.removePrefix(ROOM_PREFIX)) else agentAttachments(conversation)
+    fun attachment(conversation: String, id: String) = attachments(conversation) + "/${seg(id)}"
+    fun attachmentChunks(conversation: String, id: String) = attachment(conversation, id) + "/chunks"
+    fun attachmentSeal(conversation: String, id: String) = attachment(conversation, id) + "/seal"
+    fun attachmentContent(conversation: String, id: String) = attachment(conversation, id) + "/content"
+    const val ROOM_PREFIX = "room:"
+    const val CHAT_LIMITS = "/agent-chat/limits"
+
     const val APPROVALS = "/approvals"
     fun approve(request: Long) = "/approvals/$request/approve"
     fun deny(request: Long) = "/approvals/$request/deny"
