@@ -3,6 +3,7 @@ package communicator
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -141,8 +142,10 @@ func TestDoctorPrintsTheLongStaleWarningWithoutFailing(t *testing.T) {
 	}
 }
 
-// The quiet gate itself is unchanged: a replaced owner under a native session
-// keeps serving. What is new is that it says since when and what holds it.
+// The fully quiet gate, which an owner keeps when it cannot hand over under
+// live sessions (no handover record: test binaries have none, see
+// selfreplace_test.go for the live handover): a replaced owner under a native
+// session keeps serving and says since when and what holds it.
 func TestReplacedOwnerUnderNativeSessionsStaysAndSaysWhy(t *testing.T) {
 	stubAgentsQuiet(t, false)
 	image, path := installedImage(t)
@@ -187,5 +190,35 @@ func TestReplacedOwnerUnderNativeSessionsStaysAndSaysWhy(t *testing.T) {
 	retired := false
 	if !s.retireIfReplaced(func() { retired = true }) || !retired {
 		t.Fatal("a replaced owner did not retire once the native sessions ended")
+	}
+}
+
+// An owner that hands over by itself (it reports handover_due_by) needs no
+// operator action; the "let the sessions end" remedy is only for owners that
+// predate that or report handover_suppressed. Past its own deadline the
+// warning says so instead of blaming the sessions.
+func TestStaleOwnerThatHandsOverByItselfNeedsNoRemedy(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	due := `{"server":"https://long-stale.example","version":"0.9.221","pid":88,"mode":"on_demand","connected":true,"executable_replaced":true,
+		"executable_replaced_at":"%s","handover_due_by":"%s","retire_blocked_by":{"native_sessions":["claude"],"checked_at":"2026-11-29T11:59:50Z"}}`
+	line, failed, warnings := staleOwnerReport(t, fmt.Sprintf(due, "2026-11-29T11:58:00Z", "2026-11-29T12:08:00Z"), "0.9.222", now, now)
+	stale, _ := line["stale_owner"].(map[string]any)
+	remedy, _ := stale["remedy"].(string)
+	if failed || len(warnings) != 0 || stale["handover_due_by"] != "2026-11-29T12:08:00Z" || !strings.HasPrefix(remedy, "nothing to do") || !strings.Contains(remedy, "2026-11-29T12:08:00Z") {
+		t.Fatalf("stale_owner %v warnings %q", stale, warnings)
+	}
+
+	line, _, warnings = staleOwnerReport(t, fmt.Sprintf(due, "2026-11-29T10:00:00Z", "2026-11-29T10:10:00Z"), "0.9.222", now, now)
+	stale, _ = line["stale_owner"].(map[string]any)
+	if len(warnings) != 1 || stale["long_stale"] != true || !strings.Contains(warnings[0], "due to hand over by itself by 2026-11-29T10:10:00Z") || strings.Contains(warnings[0], "end them") {
+		t.Fatalf("warning %q", warnings)
+	}
+
+	suppressed := `{"server":"https://long-stale.example","version":"0.9.221","pid":88,"mode":"on_demand","connected":true,"executable_replaced":true,
+		"executable_replaced_at":"2026-11-29T10:00:00Z","handover_suppressed":"already_handed_over"}`
+	line, _, warnings = staleOwnerReport(t, suppressed, "0.9.222", now, now)
+	stale, _ = line["stale_owner"].(map[string]any)
+	if remedy, _ := stale["remedy"].(string); strings.HasPrefix(remedy, "nothing to do") || len(warnings) != 1 || !strings.Contains(warnings[0], "end them") {
+		t.Fatalf("a suppressed owner lost the quiet-gate remedy: %v %q", stale, warnings)
 	}
 }

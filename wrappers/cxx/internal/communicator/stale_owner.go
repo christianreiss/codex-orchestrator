@@ -75,6 +75,17 @@ func staleOwner(status map[string]any, version string, now time.Time) (map[strin
 	if len(engines) > 0 {
 		stale["retire_blocked_by"] = map[string]any{"native_sessions": engines}
 	}
+	// An owner that reports handover_due_by hands over by itself, also while
+	// native sessions run; the generic "let the sessions end" remedy is for
+	// owners that predate that, or report handover_suppressed.
+	dueBy := ""
+	if text, _ := status["handover_due_by"].(string); text != "" {
+		if at, err := time.Parse(time.RFC3339, text); err == nil {
+			dueBy = at.UTC().Format(time.RFC3339)
+			stale["handover_due_by"] = dueBy
+			stale["remedy"] = fmt.Sprintf("nothing to do: owner PID %d hands over to the installed cxx by itself at a quiet moment of its own work, also while native sessions run, at the latest by %s; its clients redial the installed binary", int(pid), dueBy)
+		}
+	}
 	if source == "" || since.After(now) {
 		return stale, ""
 	}
@@ -95,8 +106,12 @@ func staleOwner(status map[string]any, version string, now time.Time) (map[strin
 	if len(engines) > 0 {
 		holders = "native sessions of this user (" + strings.Join(engines, ", ") + ") run"
 	}
-	warning := fmt.Sprintf("owner PID %d still runs cxx %s, %s%s after its executable was replaced; cxx %s is installed, and its owner-side changes are not active on this host. The owner does not retire while %s: end them and it retires by itself within about a minute. Stopping it earlier is safe only after verifying no native sessions or in-flight work across the whole owner.",
-		int(pid), running, bound, roughDuration(age), version, holders)
+	why := fmt.Sprintf("The owner does not retire while %s: end them and it retires by itself within about a minute.", holders)
+	if dueBy != "" {
+		why = fmt.Sprintf("It was due to hand over by itself by %s and has not; its serve.log says why.", dueBy)
+	}
+	warning := fmt.Sprintf("owner PID %d still runs cxx %s, %s%s after its executable was replaced; cxx %s is installed, and its owner-side changes are not active on this host. %s Stopping it earlier is safe only after verifying no native sessions or in-flight work across the whole owner.",
+		int(pid), running, bound, roughDuration(age), version, why)
 	stale["warning"] = warning
 	return stale, warning
 }

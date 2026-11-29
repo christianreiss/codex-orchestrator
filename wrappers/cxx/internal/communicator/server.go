@@ -121,6 +121,9 @@ type server struct {
 	// names the engines whose native sessions made the newest quiet probe fail.
 	replacedAt      time.Time
 	retireBlockedBy []string
+	// handoverSuppressed says why this replaced owner keeps the fully quiet
+	// gate instead of handing over under live sessions (see liveHandoverAllowed).
+	handoverSuppressed string
 }
 
 func (s *server) configSnapshot() *config.Config {
