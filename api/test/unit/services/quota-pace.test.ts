@@ -209,6 +209,71 @@ describe('quota pace: verdict rules', () => {
   });
 });
 
+describe('quota pace: a reset that passed without a new reading', () => {
+  // Operator finding 2026-11-29: "Too hot on the counted accounts: at 2.8 points/h the pool runs dry
+  // in 27 h ... Not counted: Private (reset passed, no new reading)" while Private had a fresh week.
+  const pool = (): PaceInput => ({
+    engine: 'claude',
+    now: NOW,
+    target_percent: T,
+    mode: 'auto',
+    strategy: 'reset_aware',
+    accounts: [
+      account(1, 'Private', 99, -3, null, {
+        long: { used_percent: 99, resets_at: at(-3), limit_seconds: 604800, observed_at: at(-6), history: rows(-3, [-30, 90], [-4, 99]) },
+      }),
+      account(2, 'ICS', 20, 100, rows(100, [-25, 0], [-1 / 60, 20]), { sessions: 1 }),
+    ],
+  });
+
+  it('counts the account as reset (0 %, full capacity) and flags it as assumed', () => {
+    const pace = buildEnginePace(pool(), null);
+    expect(pace.excluded).toEqual([]);
+    const assumed = pace.accounts.find((a) => a.label === 'Private')!;
+    expect(assumed.long.freshness).toBe('assumed_reset');
+    expect(assumed.long.used_percent).toBe(0);
+    // The next reset of the same weekly window: 3 h ago + 168 h.
+    expect(assumed.long.resets_at).toBe(at(165));
+    expect(assumed.mark).toBeNull();
+    expect(assumed.cell).toBe('assumed reset');
+    expect(assumed.mark_text).toContain('not yet read');
+    expect(pace.reasons).toContain('assumed_reset');
+    expect(pace.reasons).not.toContain('partial_coverage');
+    expect(pace.confidence).toBe('low');
+    expect(pace.text.sentence).toContain('Private: assumed reset, not yet read.');
+    expect(pace.text.sentence).not.toContain('Not counted');
+  });
+
+  it('no longer predicts a dry pool from the remaining account alone', () => {
+    const counted = buildEnginePace(pool(), null);
+    // ICS alone (Private dropped, as before): 75 points left at 20 points/24 h runs dry before its reset.
+    const without = buildEnginePace({ ...pool(), accounts: pool().accounts.filter((a) => a.label === 'ICS') }, null);
+    expect(without.dry.length).toBeGreaterThan(0);
+    expect(counted.now.counted).toBe(2);
+    expect(counted.band!.ceiling_per_hour).toBeGreaterThan(without.band!.ceiling_per_hour);
+    expect(counted.dry).toEqual([]);
+    expect(counted.verdict).not.toBe('hot');
+  });
+
+  it('adds capacity but not the pre-reset burn: work that filled the account moved or stopped', () => {
+    // Private gained 39 points in the 24 h before its reset (the heavy-burn case of the incident).
+    const base = pool();
+    const [first, ...rest] = base.accounts;
+    const heavy: PaceInput = { ...base, accounts: [{ ...first!, long: { ...first!.long!, history: rows(-3, [-30, 60], [-4, 99]) } }, ...rest] };
+    const pace = buildEnginePace(heavy, null);
+    const ics = buildEnginePace({ ...heavy, accounts: heavy.accounts.filter((a) => a.label === 'ICS') }, null);
+    expect(pace.demand.per_hour).toBeCloseTo(ics.demand.per_hour!, 9);
+    expect(pace.dry).toEqual([]);
+    expect(pace.accounts.find((a) => a.label === 'Private')!.long.rate_per_hour).toBe(0);
+  });
+
+  it('keeps the measured accounts deciding the demand basis', () => {
+    const pace = buildEnginePace(pool(), null);
+    expect(pace.demand.basis).toBe('history_24h');
+    expect(pace.reasons).not.toContain('window_average');
+  });
+});
+
 describe('quota pace: accounts that are not counted', () => {
   it('excludes and names unmeasured, unlimited, paused and login-required accounts', () => {
     const input = workedPool();
@@ -218,7 +283,8 @@ describe('quota pace: accounts that are not counted', () => {
         accounts: [
           ...input.accounts,
           account(4, 'Fresh', 0, 100, null, { long: null }),
-          account(5, 'Old', 40, -1, null),
+          // Without a window length the next reset cannot be placed: still not counted.
+          account(5, 'Old', 40, -1, null, { long: { used_percent: 40, resets_at: at(-1), limit_seconds: null, observed_at: at(-30), history: null } }),
           account(6, 'Free', 10, 50, null, { unlimited: true }),
           account(7, 'Off', 10, 50, null, { state: 'paused' }),
           account(8, 'Relogin', 10, 50, null, { refresh_state: 'login_required' }),

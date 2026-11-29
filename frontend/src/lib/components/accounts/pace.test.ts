@@ -71,6 +71,7 @@ it("an aged reading is a lower bound with its report time", () => {
   assert.deepEqual(pace.agedReadings(aged), [{ account_id: 1, label: "Private", used: "≥86 %", observed_at: "2026-11-28T10:00:00.000Z" }]);
   assert.deepEqual(pace.agedReadings(examples.room), []);
   assert.equal(pace.usedText({ used_percent: 15.6, freshness: "fresh" }), "16 %");
+  assert.equal(pace.usedText({ used_percent: 0, freshness: "assumed_reset" }), "0 % (assumed)");
 });
 
 it("shows engines in fleet order and tolerates a response without engines", () => {

@@ -14,11 +14,11 @@
 import type { Engine } from '../util/engine.js';
 
 export type PaceVerdict = 'room' | 'on_course' | 'hot' | 'unknown';
-export type PaceFreshness = 'fresh' | 'aged' | 'reset_passed' | 'unavailable';
+export type PaceFreshness = 'fresh' | 'aged' | 'reset_passed' | 'assumed_reset' | 'unavailable';
 export type PaceMark = 'ahead' | 'behind' | 'on_pace';
 export type WindowRateBasis = 'history' | 'history_partial' | 'window_average' | null;
 export type DemandBasis = 'history_24h' | 'history_partial' | 'window_average' | null;
-export type PaceReason = 'partial_coverage' | 'window_average' | 'mixed_plans' | 'aged_with_sessions';
+export type PaceReason = 'partial_coverage' | 'window_average' | 'mixed_plans' | 'aged_with_sessions' | 'assumed_reset';
 export type PaceExclusion =
   | 'paused'
   | 'removing'
@@ -250,6 +250,32 @@ export function windowFreshness(window: PaceWindowInput | null, now: number): Pa
   if (reset !== null && reset <= now) return 'reset_passed';
   const observed = parse(window.observed_at);
   return observed !== null && now - observed <= PACE_FRESH_MS ? 'fresh' : 'aged';
+}
+
+/**
+ * The window that runs now, assumed, for a reading whose reset has passed with
+ * no newer reading: the window reset, so it is taken as empty (0 %) until the
+ * next reset of the same length. The forecast may assume this; moving work may
+ * not (the switch policy scores the same window as no reading,
+ * `quotaWindowScore`). Null when the window length is unknown, so the next
+ * reset cannot be placed. It adds no demand: what the account burned before
+ * its reset either stopped or moved to the measured accounts (a full account's
+ * sessions are switched away), so counting that history again would double it.
+ */
+export function assumedResetWindow(window: PaceWindowInput | null, now: number): PaceWindowInput | null {
+  if (!window || windowFreshness(window, now) !== 'reset_passed') return null;
+  const length = windowLengthMs(window);
+  const reset = parse(window.resets_at);
+  if (length === null || reset === null) return null;
+  const next = reset + (Math.floor((now - reset) / length) + 1) * length;
+  return {
+    used_percent: 0,
+    resets_at: iso(next),
+    limit_seconds: length / 1000,
+    starts_at: iso(next - length),
+    observed_at: null,
+    history: null,
+  };
 }
 
 /**
@@ -539,7 +565,11 @@ export const EXCLUSION_WORDS: Record<PaceExclusion, string> = {
   reset_passed: 'reset passed, no new reading',
 };
 
+/** How an assumed-reset account is named in the sentences. */
+export const ASSUMED_RESET_WORDS = 'assumed reset, not yet read';
+
 function cellText(a: Pick<PaceAccount, 'mark' | 'long' | 'expiring_points'>): string {
+  if (a.long.freshness === 'assumed_reset') return 'assumed reset';
   const expiring = Math.round(a.expiring_points);
   if (expiring >= 1) return `expires ${expiring}`;
   const delta = a.long.delta === null ? null : Math.round(a.long.delta);
@@ -550,6 +580,7 @@ function cellText(a: Pick<PaceAccount, 'mark' | 'long' | 'expiring_points'>): st
 
 function markText(a: Pick<PaceAccount, 'mark' | 'long' | 'short' | 'expiring_points'>, now: number): string {
   const parts: string[] = [];
+  if (a.long.freshness === 'assumed_reset') parts.push('Weekly reset passed, not yet read: assumed empty for the forecast');
   const delta = a.long.delta === null ? null : Math.round(Math.abs(a.long.delta));
   if (a.mark === 'ahead') parts.push(`Ahead of linear pace by ${delta} points`);
   else if (a.mark === 'behind') parts.push(`Behind linear pace by ${delta} points`);
@@ -586,13 +617,19 @@ export function buildEnginePace(input: PaceInput, previous: PreviousVerdict | nu
   const { now, target_percent: T } = input;
   const excluded: EnginePace['excluded'] = [];
   const counted: Array<{ input: PaceAccountInput; long: WindowPace; short: WindowPace | null }> = [];
-  for (const account of input.accounts) {
+  const assumed = new Set<number>();
+  for (const original of input.accounts) {
+    // A passed reset with no newer reading counts as reset (0 %, flagged), not as missing capacity.
+    const reset = exclusion(original, now) === 'reset_passed' ? assumedResetWindow(original.long, now) : null;
+    const account = reset ? { ...original, long: reset } : original;
     const reason = exclusion(account, now);
     if (reason) {
       excluded.push({ account_id: account.id, label: account.label, reason });
       continue;
     }
-    const long = windowPace(account.long!, T, now, LONG_LOOKBACK_MS);
+    if (reset) assumed.add(account.id);
+    const computed = windowPace(account.long!, T, now, LONG_LOOKBACK_MS);
+    const long: WindowPace = reset ? { ...computed, freshness: 'assumed_reset' } : computed;
     const shortFresh = windowFreshness(account.short, now);
     const short =
       account.short && (shortFresh === 'fresh' || shortFresh === 'aged')
@@ -603,6 +640,7 @@ export function buildEnginePace(input: PaceInput, previous: PreviousVerdict | nu
 
   const reasons = new Set<PaceReason>();
   if (excluded.some((e) => e.reason === 'no_reading' || e.reason === 'reset_passed')) reasons.add('partial_coverage');
+  if (assumed.size) reasons.add('assumed_reset');
   const plans = new Set(counted.map((c) => c.input.plan).filter((p): p is string => !!p));
   if (plans.size > 1) reasons.add('mixed_plans');
   for (const c of counted) {
@@ -616,9 +654,11 @@ export function buildEnginePace(input: PaceInput, previous: PreviousVerdict | nu
   const demand = rated.length ? rated.reduce((s, c) => s + (c.long.rate_per_hour ?? 0), 0) : null;
   let basis: DemandBasis = null;
   if (rated.length) {
-    if (counted.some((c) => c.long.rate_basis !== 'history' && c.long.rate_basis !== 'history_partial'))
+    // An assumed window's rate (0 since the reset, or the history before it) does not decide the basis.
+    const measured = counted.filter((c) => !assumed.has(c.input.id));
+    if (measured.some((c) => c.long.rate_basis !== 'history' && c.long.rate_basis !== 'history_partial'))
       basis = 'window_average';
-    else if (counted.some((c) => c.long.rate_basis === 'history_partial')) basis = 'history_partial';
+    else if (measured.some((c) => c.long.rate_basis === 'history_partial')) basis = 'history_partial';
     else basis = 'history_24h';
   }
   if (basis === 'window_average') reasons.add('window_average');
@@ -673,7 +713,8 @@ export function buildEnginePace(input: PaceInput, previous: PreviousVerdict | nu
 
   const accounts: PaceAccount[] = counted.map((c) => {
     const base = {
-      mark: paceMark(c.long.delta),
+      // 0 % by assumption is not "behind pace".
+      mark: assumed.has(c.input.id) ? null : paceMark(c.long.delta),
       long: c.long,
       short: c.short,
       expiring_points: firstWaste.get(c.input.id) ?? 0,
@@ -803,9 +844,11 @@ export function paceText(p: Omit<EnginePace, 'text'>, ctx: TextContext): PaceTex
   const D = p.demand.per_hour;
   const partial = p.reasons.includes('partial_coverage');
   const unmeasured = p.excluded.filter((e) => e.reason === 'no_reading' || e.reason === 'reset_passed' || e.reason === 'login_required');
-  const notCounted = unmeasured.length
-    ? ` Not counted: ${unmeasured.map((e) => `${e.label} (${EXCLUSION_WORDS[e.reason]})`).join(', ')}.`
-    : '';
+  const assumedLabels = p.accounts.filter((a) => a.long.freshness === 'assumed_reset').map((a) => a.label);
+  const notCounted =
+    (unmeasured.length
+      ? ` Not counted: ${unmeasured.map((e) => `${e.label} (${EXCLUSION_WORDS[e.reason]})`).join(', ')}.`
+      : '') + (assumedLabels.length ? ` ${listText(assumedLabels)}: ${ASSUMED_RESET_WORDS}.` : '');
   const basisText =
     p.demand.basis === 'history_24h' ? 'last 24 h' : p.demand.basis === 'history_partial' ? 'since the first reading' : 'window average';
   const horizon = p.horizon_until ? Date.parse(p.horizon_until) : null;

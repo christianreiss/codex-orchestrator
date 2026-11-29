@@ -14,6 +14,7 @@ export type OwnerMaintenanceOperation =
   | 'grok-usage'
   | 'kimi-usage'
   | 'chatgpt-usage'
+  | 'claude-usage'
   | 'skill-source'
   | 'feedback'
   | 'wrapper-rollout'

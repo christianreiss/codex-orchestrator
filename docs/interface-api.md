@@ -957,7 +957,7 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
 Host resource sync (`/skills`, `/sync/bootstrap`) and cron routes resolve the same body/query/header engine hints as auth, including the `clx`, `cgx` and `ckx` user-agent aliases. Invalid, conflicting, or disabled-engine requests fail before resource writes. Shared Skill and instruction inheritance is unchanged.
 
 - `GET /skills` — list registered skills (`slug`, `sha256`, `manifest_sha256`, `display_name`, `description`, `updated_at`, optional `deleted_at`, `managed`, `allow_implicit_invocation`) plus canonical `uri` / `canonical_uri` (`skill://{slug}`) and nullable provenance (`source_type`, `source_repository`, `source_path`, `source_revision`, `source_license`, `bundle_sha256`). For imported skills, `sha256` is the complete bundle digest while `manifest_sha256` remains the raw manifest digest. Auth required. This route remains available for inventory/admin-adjacent clients, but cdx reads Skill content through MCP resources instead of local sync. The code-managed `afk`, `context` and `skill-manager` Skills are always present.
-- `POST /claude/usage/report` — host API key auth. The clx wrapper's fleet-owned statusLine command pushes what Claude Code's own `rate_limits` payload just reported for the account: optional `five_hour`/`seven_day` objects (`used_percent`, `resets_at`), optional `source` (defaults `statusline`). Deliberately push-only: the server holds no Claude OAuth token and calls no Anthropic/claude.ai endpoint for this (unlike `ChatGptUsageService`, which does hold and use one). A report carrying neither window is accepted (`200 {status:"ignored"}`) but stored nowhere, so a stale/absent reading never blanks out the last known one. A window is taken only when it can describe the window running now: `used_percent` is a number of at least 0 (above 100 is stored as 100) and `resets_at`, when sent, is a timestamp ahead of the server clock by no more than the window's length (5 h or 7 d, plus 10 min of clock tolerance). Any other window is left out, including one whose reset already passed (an idle session keeps displaying it); a report left with no window answers `200 {status:"ignored", reason:"no_current_window"}`. The account comes from a live lease of the reporting host, never from the number in the report: with `session_id` it is that session's binding (`404` for a session this host does not hold; an `account_id` that differs answers `200 {status:"ignored", reason:"stale_account"}`); with only `account_id` the host must hold a live lease on that account or the account must be the engine's only one, otherwise `200 {status:"ignored", reason:"session_required"}`; with neither the reading stays unattributed. An insecure host needs its open window (`423 insecure_pending` otherwise; the report is treated as unattended and never opens an approval request). Like the heartbeat of the same running session, an admitted report slides the open window. Publishes `claude.usage.updated` on a stored report. A stored report answers `{status:"ok"}` plus, when the pace cache holds one, `pace: {statusline, computed_at}` for the statusline ([Quota pace](#quota-pace)).
+- `POST /claude/usage/report` — host API key auth. The clx wrapper's fleet-owned statusLine command pushes what Claude Code's own `rate_limits` payload just reported for the account: optional `five_hour`/`seven_day` objects (`used_percent`, `resets_at`), optional `source` (defaults `statusline`). Push is the normal path: a running session's statusline is the reading. The one server-side read is the idle account after a reset ([Claude usage read after a reset](#claude-usage-read-after-a-reset)); it is never triggered by a report. A report carrying neither window is accepted (`200 {status:"ignored"}`) but stored nowhere, so a stale/absent reading never blanks out the last known one. A window is taken only when it can describe the window running now: `used_percent` is a number of at least 0 (above 100 is stored as 100) and `resets_at`, when sent, is a timestamp ahead of the server clock by no more than the window's length (5 h or 7 d, plus 10 min of clock tolerance). Any other window is left out, including one whose reset already passed (an idle session keeps displaying it); a report left with no window answers `200 {status:"ignored", reason:"no_current_window"}`. The account comes from a live lease of the reporting host, never from the number in the report: with `session_id` it is that session's binding (`404` for a session this host does not hold; an `account_id` that differs answers `200 {status:"ignored", reason:"stale_account"}`); with only `account_id` the host must hold a live lease on that account or the account must be the engine's only one, otherwise `200 {status:"ignored", reason:"session_required"}`; with neither the reading stays unattributed. An insecure host needs its open window (`423 insecure_pending` otherwise; the report is treated as unattended and never opens an approval request). Like the heartbeat of the same running session, an admitted report slides the open window. Publishes `claude.usage.updated` on a stored report. A stored report answers `{status:"ok"}` plus, when the pace cache holds one, `pace: {statusline, computed_at}` for the statusline ([Quota pace](#quota-pace)).
 - The `agents` block of `POST /sync/bootstrap` — the served agent document (`AGENTS.md` for Codex, `CLAUDE.md` for Claude). Optional `sha256` supports unchanged responses. Every render replaces a mandatory `cxx:managed-policy` prefix containing Fleet Identity, precedence/safety floor, and Hard Stop Lines, then preserves the canonical base, then replaces the `cxx:managed-features` suffix in fixed Skills, Memory, Projects, BrowserOS, Secrets, API keys in chat, Agent Messaging, Git Director, File Transfer order (a module that is off contributes no block and reports its section absent). Response metadata exposes combined `managed_sha256`, separate `policy_sha256` / nullable `features_sha256`, and mandatory section diagnostics alongside the capability sections. Feature blocks carry triggers, invariants and tool names only; Wake/Cron, Watchdog and Conference procedure lives in the managed `#wake-cron`, `#watchdog` and `#conference` Skills. Static policy modules carry craft only: anything a posture axis grants, asks for or forbids is said once, by the axis. Codex and MCP-enabled Claude Skill guidance makes MCP authoritative for fleet Skill content without overriding higher-level built-in/system Skill requirements; Memory and Secrets retain their safe read/write contracts. The served digest covers all three layers while `base_sha256` remains the canonical body digest. Missing canonical content preserves an existing local document, and per-host overrides still take precedence. When the host has extra instructions (`hosts.agents_extra`, set through `PUT /admin/hosts/{id}/agents-extra`), they are appended after everything else under `## Host-specific instructions (<fqdn>)`, for Codex, Claude, Grok and Kimi alike and independent of the generation mode; the served `sha256`/`size_bytes` cover them, the response gains `host_instructions_sha256` (digest of the trimmed text), and `base_sha256` / `managed_sha256` are unchanged. Without them the response is byte-identical to before and carries no `host_instructions_sha256`. The admin previews (`GET`/`POST /admin/agents/render`) include the same suffix.
 - The `config` block of `POST /sync/bootstrap` — the selected engine's canonical config template, baked into a per-host Codex `config.toml` or Claude JSON config using the authenticated host context. A missing engine-specific template returns `status:missing`; Claude never inherits Codex settings. The Claude `/sync/bootstrap` settings partial remains the preferred native deep-merge path. Optional body fields `username` and `home` allow the server to append a trusted project stanza (`[projects."<home>"] trust_level = "trusted"`) to silence Codex trust warnings for the calling user. Managed MCP uses `cxx communicator mcp <engine>` for supported wrapper releases (0.9.71+), otherwise native HTTP. `X-Wrapper-Version` describes the running caller for this render; it overrides the selected engine's last stored report without persisting it or changing authentication. Missing headers retain stored-version compatibility. The same rule applies to `/sync/bootstrap` config and Claude settings, including the first sync before `/cron/report`. For a Codex host whose reported `client_version` is 0.156.1 or newer (or unreported), profiles are not rendered as `[profiles.*]` tables — that layout makes `codex --profile <name>` fail with "failed to load configuration" — but returned as a `profiles: [{name, sha256, content}]` list beside the body, one `<name>.config.toml` layer each (names limited to `[A-Za-z0-9_-]{1,64}`). The list rides every reply, including `unchanged`, and is repeated under `data`; the key is absent for older Codex builds (which keep the tables) and for Claude. The same object is returned as `config` by `POST /sync/bootstrap`.
   ```toml
@@ -2844,9 +2844,18 @@ sizes only lower the confidence (`mixed_plans`).
 
 **Counted accounts.** Enabled, verified, `refresh_state` not `login_required`, not unlimited, and
 with a measured long window. A reading observed within 10 min is `fresh`; an older one whose
-reset still lies ahead is `aged` and used as a lower bound. Every other account is listed under
-`excluded` with a reason (`paused`, `removing`, `unverified`, `login_required`, `unlimited`,
-`no_reading`, `reset_passed`) and never counts as unused or as full. Emulated windows are not
+reset still lies ahead is `aged` and used as a lower bound. A long window whose reset passed with
+no newer reading is counted as reset: 0 % used (full capacity) until the next reset of the same
+length, with freshness `assumed_reset`, no `mark`, `cell` `assumed reset`, the reason
+`assumed_reset` (low confidence) and the sentence naming it ("Private: assumed reset, not yet
+read."). It adds capacity but no demand: what it burned before the reset either stopped or moved
+to the measured accounts, and counting that history again would double it. The
+forecast may assume; moving work may not: the switch policy keeps scoring that window as no
+reading (`quotaWindowScore`). Every other account is listed under `excluded` with a reason
+(`paused`, `removing`, `unverified`, `login_required`, `unlimited`, `no_reading`, and
+`reset_passed` only when the window length is unknown so the next reset cannot be placed) and
+never counts as unused or as full (2026-11-29; before, every passed reset was excluded and a pool
+could be forecast to run dry while one account had a fresh week). Emulated windows are not
 provider quota and play no part.
 
 **Burn rate.** Codex and Claude keep change-point history: the rows of the last 24 h plus the
@@ -2877,7 +2886,7 @@ counted capacity), left below max(5, 5 %); `on_course` otherwise; `unknown` with
 account or a rate. A displayed verdict holds 15 min, except a move to `hot` or `unknown` and a
 move away from `unknown`. The previous verdict lives in the owner's RAM (a restart starts from
 the raw verdict). `confidence` is `low` with `reasons` (`partial_coverage`, `window_average`,
-`mixed_plans`, `aged_with_sessions`); it never changes the verdict. The model assumes
+`mixed_plans`, `aged_with_sessions`, `assumed_reset`); it never changes the verdict. The model assumes
 expiring-first routing; unless the policy is automatic reset_aware, `assumes_expiring_first` is
 true and real losses will be higher.
 
@@ -2904,7 +2913,7 @@ account are omitted. A cold cache (right after boot) computes once. `EnginePace`
               expiring_points, required_per_hour}],
   excluded: [{account_id, label, reason}],
   text: {headline, sentence, line, statusline, right_now} }
-long/short (WindowPace): {used_percent, observed_at, freshness: fresh|aged|reset_passed|unavailable,
+long/short (WindowPace): {used_percent, observed_at, freshness: fresh|aged|reset_passed|assumed_reset|unavailable,
   resets_at, starts_at, elapsed, expected, delta, rate_per_hour,
   rate_basis: history|history_partial|window_average|null, required_per_hour, projected_own, reaches_target_at}
 ```
@@ -3051,6 +3060,12 @@ ChatGPT (`codex`) and Claude (`claude`) have independent account pools. Provider
   zero is a valid reading. Claude durations are 18000/604800 seconds when the
   corresponding reading exists. These additive display fields need no database
   migration; older clients can keep using the existing percentages and resets.
+  Claude usage also carries `source` (`statusline`, or `server_read` for the
+  server's own read after a reset) and `server_read: {outcome, at, reason} | null`,
+  the server's last read while it still concerns the newest reading (so a
+  successful read shows as `source: server_read` with `server_read: null`, and a
+  failed one names why: `no_window`, `access_expired`, `no_credentials`,
+  `rejected`, `unavailable`).
 - `POST /admin/accounts` — `{engine, payload, label?}`; `payload` is auth JSON text or a Claude API key. Live-validates enrollment and returns account ID and verdict metadata.
 - `PATCH /admin/accounts/:id` — `{label?, state?: "enabled"|"paused"}` → `{status, state, state_changed}`. Paused accounts accept same-account refreshes for existing sessions but receive no new scopes. Every request is audited as `account.updated` (with `actor`); a real state change additionally as `provider_account.state_changed` `{engine, account_id, from, to, actor}` in the same write (a repeat or a rename writes none), and is followed by a policy pass: running scopes on a paused account move to a proven account at once (`unusable`, any policy mode; *Account switch safety*). `DELETE` (state `removing`) does the same.
 - `POST /admin/accounts/:id/credentials` — `{payload}`; validates replacement for the specified engine/account. Known different account identities cannot overwrite it.
@@ -3763,6 +3778,50 @@ Additive fields, so a host can name the account in a sign-in prompt without the 
 unknown, e.g. Grok today); `account_switch` directives carry `account_email` of the target; binding answers
 (`sessionBinding`: acquire, heartbeat, `/auth`, pause, `GET /auth/accounts?session_id=`) carry
 `bound_account_label` and `bound_account_email`.
+
+#### Claude usage read after a reset
+
+Operator request 2026-11-29: an account that passes its reset (plus a grace) without a newer reading
+is read by the server, whether it is idle or a bound session simply has not reported since.
+Claude readings are otherwise pushed by the statusline of a running session
+(`POST /claude/usage/report`); without one, the console and the policy kept the pre-reset figure.
+
+- **When.** For each enabled, unmerged Claude account whose newest `claude_usage_snapshots` row has a
+  window with a figure and a reset: at the earliest such reset + 10 min (the reset grace in `services/account-selection.ts`). The
+  grace covers the statusline's ~5 min report throttle plus the 10 min clock tolerance of the report
+  gate, so a session that is still working reports the new window first and the server never reads
+  it. Deadline-driven owner worker `claude-usage-read` (operation `claude-usage`), off while Claude
+  is switched off fleet-wide; any newer reading re-arms it at the new reset.
+- **How.** `GET https://api.anthropic.com/api/oauth/usage` with the account's verified canonical
+  access token and `anthropic-beta: oauth-2025-04-20`: the read-only call Claude Code's `/usage`
+  makes (`services/claude-usage-read.ts`). `five_hour`/`seven_day` `{utilization: 0..100 | null,
+  resets_at: ISO | null}` go through the same window gate as a report (`reportedClaudeWindow`): a
+  null or missing window is no reading, never 0 %; `utilization` with `resets_at: null` (a window
+  that has not started) is stored as that figure without a reset. The row is stored with
+  `source = 'server_read'`, `host_id` null, merged like a report (quota readings label its windows
+  `claude_server_read`, a report's `claude_statusline`), then `claude.usage.updated` is
+  published, the exhaustion marker is reconciled and the policy evaluates, as after a report.
+- **Never a refresh.** An access token that has expired (or expires within 60 s) is not sent and
+  the refresh token is not spent: the refresh spend below is licensed only to prove an account
+  before work moves onto it, not for a usage read. Outcome `access_expired`; most idle Claude
+  accounts are in this state, so they stay unknown until a login lands (a host upload, the console
+  Verify, a refresh spend before a move). No inference, no login verdict: a 401/403 is recorded as
+  this read's `rejected`, the head is not marked failed.
+- **Bounded.** One durable record per account in `versions` `claude_usage_read:<account_id>` (JSON
+  `attempted_at`, `outcome` `read|no_window|access_expired|no_credentials|rejected|unavailable`,
+  `reason`, `row_id`, `payload_id`, `failures`, `next_at`; no credential material). It applies while
+  `row_id` is still the newest reading. `access_expired`, `rejected` and `no_credentials` are not
+  retried on the same `payload_id` (a new login lifts them); `unavailable` backs off 5 min doubling
+  to 6 h (at least a 429's `Retry-After`); `no_window` waits at least 30 min. At most one read per
+  account per reading, then the backoff.
+- **Until a reading exists.** The switch policy scores a window past its reset as no reading
+  (`quotaWindowScore`), never as its old figure and never as 0 %; an unmeasured idle account gets the
+  existing bounded trial launch (`selectAccount`), nothing more. The pace forecast assumes the window
+  reset ([Quota pace](#quota-pace), `assumed_reset`). The console names the account as "not read since
+  its reset" and never as the least used.
+- **Policy note.** This widens the documented exception for server-side Anthropic calls with a
+  subscription OAuth token (until 2026-11-29 only the identity lookup, `claude-identity.ts`) to this
+  read-only usage GET. Anthropic's Consumer Terms restrict third-party use of such tokens.
 
 #### Refresh spend (Claude, Codex)
 
@@ -5947,7 +6006,7 @@ Responses include canonical IDs, versions and an authenticated `report_url`; cla
 - `GET /admin/accounts/:id/quota-policy` and `PUT /admin/accounts/:id/quota-policy` read/write a complete account override. PUT accepts `{policy: {...}}`; `policy: null` restores inheritance. GET returns `defaults`, nullable `override` and `effective`.
 - Policy fields: `unlimited` boolean; `short_warn_percent` and `long_warn_percent` (integer 1–100 or null to disable warnings); `short_auto_resume` and `long_auto_resume` booleans. Defaults: false, 85, 85, true, false respectively. PayG is an explicit account setting, not provider detection. Unlimited bypasses warnings, quota startup blocks and quota-triggered resume; provider billing remains separately configured.
 - `POST /host/agent-sessions/:id/agent-messaging/quota/get` accepts `{}` and the session bridge token. The answer adds an advisory top-level `pace` when the engine's pace is cached ([Quota pace](#quota-pace)). The `cxx-agent` MCP tool `quota_get` uses this route without an account parameter. Account identity comes from `provider_session_id` supplied at lifecycle registration, validated against the authenticated host/engine's live provider lease. Older unbound sessions report `account_binding_unknown`.
-- Readings include account, engine, policy, status, short/long windows with percentage, actual duration, source, observation timestamp and reset. Missing is not zero; readings older than ten minutes or past reset are stale. Codex/Grok refreshes retain existing throttles; Claude reads only native statusline reports. Grok can report weekly or monthly usage; short-window emulation is opt-in and requires weekly evidence.
+- Readings include account, engine, policy, status, short/long windows with percentage, actual duration, source, observation timestamp and reset. Missing is not zero; readings older than ten minutes or past reset are stale. Codex/Grok refreshes retain existing throttles; Claude readings are native statusline reports, plus the server's read of an account whose window reset with nothing newer reported ([Claude usage read after a reset](#claude-usage-read-after-a-reset)). Grok can report weekly or monthly usage; short-window emulation is opt-in and requires weekly evidence.
 - Fresh threshold crossings notify active sessions of the same account once per session/window/reset/severity. QUOTA/1 notices are informational, bound to the current lifecycle, and never wake an offline session.
 - A native capacity failure plus a fresh exhausted quota window arms reset recovery when enabled. Overload alone and usage without a failed turn cannot arm it. A known long blocker takes precedence. Unknown scope is left for the operator.
 - Claude with several accounts under the `auto` account policy: the failed turn continues on another account instead, and a recovery waits for the earliest reset in the pool rather than for the account it failed on. See *Provider usage-limit refusals and continuing on another account (cxx 0.9.213)*. The rules in this section are the single-account case and apply unchanged to Codex, Grok and Kimi Code, to the `manual` policy and to a pool of one usable account.

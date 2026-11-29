@@ -1354,8 +1354,10 @@ export const chatgptUsageSnapshots = mysqlTable(
 );
 
 // Pushed by the clx wrapper's fleet-owned statusLine command from Claude
-// Code's own `rate_limits` payload -- never fetched by the server itself.
-// See migrations/0024_add_claude_usage_snapshots.sql for why.
+// Code's own `rate_limits` payload (`source` 'statusline'). The one server
+// read is an account whose window reset with nothing newer reported
+// (`source` 'server_read', services/claude-usage-read.ts). See
+// migrations/0024_add_claude_usage_snapshots.sql for why it is not polled.
 export const claudeUsageSnapshots = mysqlTable(
   'claude_usage_snapshots',
   {

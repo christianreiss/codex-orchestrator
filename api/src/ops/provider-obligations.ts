@@ -3,6 +3,8 @@ import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import type { OwnerWorkObligation } from './owner-worker.js';
 import { GROK_USAGE_INTERVAL_MS } from '../services/grok-usage.js';
 import { KIMI_USAGE_INTERVAL_MS } from '../services/kimi-usage.js';
+import { RESET_READ_GRACE_MS } from '../services/account-selection.js';
+import { claudeUsageReadDueAt, claudeUsageReadKey, parseClaudeUsageReadState } from '../services/claude-usage-read.js';
 import { MATTPOCOCK_STATE_KEY } from '../services/mattpocock-skills.js';
 import { FEEDBACK_CONFIG_KEY, FEEDBACK_MODE_KEY } from '../services/feedback/contract.js';
 import type { BuildIdentity } from '../services/feedback/build-identity.js';
@@ -45,6 +47,30 @@ export function kimiUsageObligations(snapshot: OwnerStateSnapshot): OwnerWorkObl
       };
     });
 }
+/**
+ * Claude accounts whose newest reading has a window that reset more than the
+ * grace ago with nothing newer since (`claude-usage-read.ts`). Deadline-driven:
+ * every account with a known reset has one obligation at reset + grace; a newer
+ * report, a recorded attempt (backoff) or a new login changes the revision.
+ */
+export function claudeUsageReadObligations(snapshot: OwnerStateSnapshot): OwnerWorkObligation[] {
+  if (!enabled(snapshot, 'claude')) return [];
+  return snapshot.accounts
+    .all()
+    .filter(
+      (account) => account.engine === 'claude' && account.state === 'enabled' && !account.mergedIntoAccountId,
+    )
+    .flatMap((account) => {
+      const row =
+        [...snapshot.table('claudeUsageSnapshots').by('accountId', account.id)].sort((a, b) => b.id - a.id)[0] ?? null;
+      const state = parseClaudeUsageReadState(snapshot.table('versions').get(claudeUsageReadKey(account.id))?.version);
+      const payloadId = account.payloadId ?? null;
+      const dueAt = claudeUsageReadDueAt({ row, payloadId, state });
+      return dueAt === null || !row
+        ? []
+        : [{ key: String(account.id), revision: `${row.id}:${payloadId ?? 'none'}:${state?.attempted_at ?? 'none'}`, dueAt }];
+    });
+}
 export function chatGptUsageObligations(
   snapshot: OwnerStateSnapshot,
   intervalMs: number,
@@ -72,12 +98,20 @@ export function chatGptUsageObligations(
       .sort((a, b) => b.fetchedAt.localeCompare(a.fetchedAt) || b.id - a.id)[0];
     const fetched = stamp(previous?.fetchedAt);
     const eligible = stamp(previous?.nextEligibleAt);
+    // A window that resets before the next interval is read again just after
+    // its reset (`RESET_READ_GRACE_MS`), so a passed reset is not shown as the
+    // old figure for up to one interval. Only resets after the reading count:
+    // an earlier one says nothing about when the reading goes out of date.
+    const resets = [previous?.primaryResetAt, previous?.secondaryResetAt]
+      .map(stamp)
+      .filter((at) => Number.isFinite(at) && at > fetched);
+    const next = Math.min(fetched + intervalMs, ...resets.map((at) => at + RESET_READ_GRACE_MS));
     return {
       key: id === null ? 'canonical' : String(id),
       revision: String(previous?.id ?? 'new'),
       dueAt:
         previous && Number.isFinite(fetched)
-          ? Math.max(fetched + intervalMs, Number.isFinite(eligible) ? eligible : fetched + 300_000)
+          ? Math.max(next, Number.isFinite(eligible) ? eligible : fetched + 300_000)
           : 0,
     };
   });

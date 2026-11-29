@@ -8,11 +8,13 @@ import { sameQuotaObservation, stageClaudeQuota } from '../control-plane/state/q
  * precedent). Instead, the clx wrapper's fleet-owned statusLine command
  * captures the `rate_limits` object Claude Code itself computes and hands it
  * to the statusLine command's stdin, and reports the already-computed
- * percentages here. This service only ever stores what was reported.
- * The single deliberate exception is `claude-identity.ts`: one OAuth profile
- * lookup per new access token so two subscriptions are not merged into one
- * account (operator decision, 2026-11-26). It never refreshes, polls usage or
- * runs inference.
+ * percentages here. This service only stores what was reported or read.
+ * The deliberate exceptions: `claude-identity.ts`, one OAuth profile lookup per
+ * new access token so two subscriptions are not merged into one account
+ * (operator decision, 2026-11-26); and `claude-usage-read.ts`, one read-only
+ * usage GET for an account whose window reset with nothing newer reported
+ * (operator request, 2026-11-29). Neither refreshes or runs inference, and
+ * nothing polls on an interval.
  */
 
 import { desc, eq, gte, lte, and, isNull } from 'drizzle-orm';

@@ -28,6 +28,7 @@ import { credentialMetadata, inspectCredential } from './auth-generation.js';
 import { HOST_LOGIN_REJECTION_REASON, hostLoginRejectionHost, isHostLoginRejection } from './host-login-rejection.js';
 import { loginHealth } from './account-login-health.js';
 import { quotaWindowScore } from './account-selection.js';
+import { readClaudeUsageReadState } from './claude-usage-read.js';
 import { encodeLeaseModes, readAccountPolicy, selectForLaunch, type AcquireOptions } from './account-policy.js';
 import { accountProof, accountUsable, proofInput } from './account-proof.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -750,9 +751,14 @@ export class ProviderAccountsService {
         .orderBy(desc(claudeUsageSnapshots.id))
         .limit(1);
       const r = rows[0];
+      const read = await readClaudeUsageReadState(reader, accountId);
       return {
         fetched_at: r?.fetchedAt ?? null,
         stale: !r || now - Date.parse(r.fetchedAt) > 600_000,
+        // `statusline` (a running session) or `server_read` (claude-usage-read.ts).
+        source: r?.source ?? null,
+        // The server's last read after a reset, while it still applies to the newest reading.
+        server_read: read && r && read.row_id === r.id ? { outcome: read.outcome, at: read.attempted_at, reason: read.reason } : null,
         short_used_percent: r?.fiveHourUsedPercent ?? null,
         short_resets_at: r?.fiveHourResetsAt ?? null,
         short_limit_seconds: r?.fiveHourUsedPercent != null ? 18000 : null,

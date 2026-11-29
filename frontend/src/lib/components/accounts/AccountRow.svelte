@@ -22,7 +22,7 @@
   import { cn } from "$lib/utils/cn";
   import UsageCell from "./UsageCell.svelte";
   import {
-    displayName, proofLine, drainEndedNote, drainUnavailable, isDraining, liveDrain, rowStatus, sessionsText, usageCells, type StatusTime,
+    displayName, proofLine, drainEndedNote, drainUnavailable, isDraining, liveDrain, rowStatus, serverReadNote, sessionsText, usageCells, type StatusTime,
   } from "./account-state";
   import { accountMark } from "./pace";
   import type { LoginAttemptSummary } from "$lib/api/logins";
@@ -82,6 +82,7 @@
       ? "Emulated quota unavailable: waiting for reliable weekly observations."
       : account.quota_snapshot?.short?.source === "emulated" && account.quota_snapshot.short.status === "stale" ? "Emulated quota stale: work allowed." : null,
   );
+  const readNote = $derived(serverReadNote(account));
   const otherWindows = $derived(
     account.engine === "kimi" ? (account.usage.windows ?? []).filter((window) => window.kind === "month_total" || window.kind === "month_code") : [],
   );
@@ -178,14 +179,14 @@
   </Table.Cell>
   <Table.Cell class="max-sm:order-4 max-sm:basis-[calc(50%-0.375rem)]">
     {#if cells.short || !cells.note}
-      <UsageCell cell={cells.short} column="5-hour" short="5h" accountName={name} {stale} staleSince={account.usage.fetched_at} notes={emulatedNote ? [emulatedNote] : []} />
+      <UsageCell cell={cells.short} column="5-hour" short="5h" accountName={name} {stale} staleSince={account.usage.fetched_at} notes={[emulatedNote, readNote].filter((note): note is string => !!note)} />
     {:else}
       <span class="text-caption text-muted-foreground">{cells.note}</span>
     {/if}
   </Table.Cell>
   <Table.Cell class="max-sm:order-5 max-sm:basis-[calc(50%-0.375rem)]">
     {#if cells.long || !cells.note}
-      <UsageCell cell={cells.long} column="Weekly" short="Wk" accountName={name} {stale} staleSince={account.usage.fetched_at} notes={mark ? [mark] : []} />
+      <UsageCell cell={cells.long} column="Weekly" short="Wk" accountName={name} {stale} staleSince={account.usage.fetched_at} notes={[mark, readNote].filter((note): note is string => !!note)} />
     {:else if cells.short}
       <span class="text-caption text-muted-foreground">{cells.note}</span>
     {/if}
@@ -257,6 +258,10 @@
           <dt class="text-muted-foreground">{window.kind === "month_total" ? "Monthly total" : "Monthly code"}</dt>
           <dd>{window.used_percent}%</dd>
         {/each}
+        {#if readNote}
+          <dt class="text-muted-foreground">Server read</dt>
+          <dd data-testid="server-read">{readNote}</dd>
+        {/if}
         {#if emulatedNote}
           <dt class="text-muted-foreground">Emulated quota</dt>
           <dd>{emulatedNote}</dd>

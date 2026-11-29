@@ -961,9 +961,9 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
   });
 
   // POST /claude/usage/report — clx's fleet-owned statusLine command pushes
-  // what Claude Code's own `rate_limits` payload just reported. This is
-  // deliberately push, never pull: the server holds no Claude OAuth token and
-  // calls no Anthropic/claude.ai endpoint to obtain this number. A report
+  // what Claude Code's own `rate_limits` payload just reported. This route
+  // never pulls: the only server read of Claude usage is the idle account
+  // after a reset (`claude-usage-read.ts`), never triggered from here. A report
   // with no usable window is accepted (200) but stored nowhere.
   app.post('/claude/usage/report', async (req) => {
     await assertApiNotDisabled(versions);
