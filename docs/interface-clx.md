@@ -2524,7 +2524,8 @@ in the `model` phase (`UserPromptSubmit`, `PostToolBatch`, `PreCompact`, `Subage
 evidence is `reload`. `PreToolUse` and an ending `Stop` can follow a request sent before the write and do
 not count. The file must still be the bound account's: the pair the switch wrote, or a change at least 10 s
 old with the repair flag clear (a late refresh of the account left raises it). A launch without gate hooks
-reports nothing. The report is sent once per binding, only while the scope is still bound to that account
+reports nothing, and an idle session reports nothing until its next prompt: a server that lets a
+continuation wait for the report must bound that wait. The report is sent once per binding, only while the scope is still bound to that account
 and generation, and also by a sibling launch that adopted the binding from its heartbeat. A server without
 the route (404 `Route not found`, or 405) is not asked again by the process; a refusal is not retried, other
 failures up to four times.

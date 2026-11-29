@@ -168,3 +168,22 @@ func TestGrokSwitchCompletesWithoutAReportWhenTheLeaderCannotBeAsked(t *testing.
 		t.Fatalf("adoption reported without confirmation: %v", got)
 	}
 }
+
+func TestGrokConfirmationIsBoundedByTheClockForASlowLeader(t *testing.T) {
+	fastConfirm(t, 100*time.Millisecond)
+	r, pool := initializedFixture(t)
+	a := NewSwitchAdapter(r, nil, func(context.Context) (bool, error) { return true, nil }, nil, nil)
+	a.Adoption = &accountpool.AdoptionWatch{Pool: pool}
+	// A leader that answers only when the caller gives up.
+	a.LeaderBearer = func(ctx context.Context) (string, error) {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	started := time.Now()
+	if ready, err := a.SuccessorReady(context.Background(), 0); ready || err == nil {
+		t.Fatalf("ready=%v err=%v", ready, err)
+	}
+	if took := time.Since(started); took > time.Second {
+		t.Fatalf("a slow leader held the supervisor for %v", took)
+	}
+}

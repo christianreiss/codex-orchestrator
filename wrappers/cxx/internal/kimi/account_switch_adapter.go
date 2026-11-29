@@ -259,14 +259,27 @@ func (a *SwitchAdapter) ReportAdoptedAfter(res *accountpool.LeaseResponse, evide
 	if res == nil || a.TurnIdle == nil {
 		return
 	}
-	if a.Adoption == nil {
-		a.Adoption = &accountpool.AdoptionWatch{Pool: a.Pool, Client: a.Client, Logger: a.Logger}
-	}
 	turnIdle := a.TurnIdle
-	a.Adoption.Arm(context.Background(), res.AccountID, accountpool.CommittedGeneration(res), evidence, func() bool {
+	a.adoption().Arm(context.Background(), res.AccountID, accountpool.CommittedGeneration(res), evidence, func() bool {
 		idle, known, started := turnIdle()
 		return known && !idle && started.After(since)
 	})
+}
+
+// ReportAdoptedNow reports res's adoption at once: the caller saw the
+// resumed kimi-code run on it (a successor gate's confirmation). A turn
+// watch armed for the same binding is replaced, never the other way round.
+func (a *SwitchAdapter) ReportAdoptedNow(res *accountpool.LeaseResponse, evidence string) {
+	if res != nil {
+		a.adoption().Report(context.Background(), res.AccountID, accountpool.CommittedGeneration(res), evidence)
+	}
+}
+
+func (a *SwitchAdapter) adoption() *accountpool.AdoptionWatch {
+	if a.Adoption == nil {
+		a.Adoption = &accountpool.AdoptionWatch{Pool: a.Pool, Client: a.Client, Logger: a.Logger}
+	}
+	return a.Adoption
 }
 
 // UrgentOnly hides balancing directives from the supervisor: a restart is

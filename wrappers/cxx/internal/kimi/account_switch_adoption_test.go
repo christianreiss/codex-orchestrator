@@ -93,3 +93,31 @@ func TestKimiAdoptionIsReportedAtTheFirstTurnAfterTheSwitchNotAtTheWrite(t *test
 		})
 	}
 }
+
+func TestKimiAdoptionReportedNowReplacesTheTurnWatch(t *testing.T) {
+	testhome.Isolate(t)
+	generation := int64(3)
+	res := &accountpool.LeaseResponse{AccountID: 8, AccessTokenDigest: "digest-8", BindingGeneration: &generation}
+	pool := &accountpool.Context{Engine: "kimi", SessionID: "lease-k", AccountID: 8, BindingGeneration: generation}
+	client := &adoptionRecorder{}
+	tr := &turn{}
+	a := &SwitchAdapter{Pool: pool, Client: client, TurnIdle: tr.idle, Adoption: &accountpool.AdoptionWatch{Pool: pool, Client: client, Every: 5 * time.Millisecond}}
+	defer a.Adoption.Stop()
+	a.ReportAdoptedAfter(res, accountpool.AdoptedResume, time.Now())
+	// The successor gate saw the resumed process ready.
+	a.ReportAdoptedNow(res, accountpool.AdoptedResume)
+	deadline := time.Now().Add(5 * time.Second)
+	for len(client.reports()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(client.reports()) != 1 {
+		t.Fatal("an observed resume waited for the next turn")
+	}
+	// Done's turn watch for the same binding afterwards changes nothing.
+	a.ReportAdoptedAfter(res, accountpool.AdoptedResume, time.Now())
+	tr.started.Store(time.Now().Add(time.Second).UnixNano())
+	time.Sleep(60 * time.Millisecond)
+	if got := client.reports(); len(got) != 1 || got[0]["evidence"] != accountpool.AdoptedResume {
+		t.Fatalf("reports: %v", got)
+	}
+}
