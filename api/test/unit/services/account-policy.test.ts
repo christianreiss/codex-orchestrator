@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ACCOUNT_POLICY,
+  accountCeiling,
+  fullDrainAllowed,
   parseStoredPolicy,
   poolHeadroomTarget,
   poolRecommendation,
@@ -8,6 +10,7 @@ import {
   rebalanceTarget,
   resetAwareOrder,
   selectForLaunch,
+  withDrains,
   type AccountPolicy,
   type PolicyCandidate,
   type PolicyDrain,
@@ -440,6 +443,49 @@ describe('account drains in the distribution policy', () => {
     const p = drained({}, [drain(2), drain(3), drain(4)]);
     expect(selectForLaunch(p, [c(1, 0, 0), c(2, 40, 40, 5), c(3, 40, 40, 2), c(4, 40, 40, 5)], 95, now)?.id).toBe(3);
     expect(selectForLaunch(p, [c(1, 0, 0), c(2, 40, 40, 5), c(4, 40, 40, 5)], 95, now)?.id).toBe(2);
+  });
+
+  describe('a drain to 100 % (past the ceiling)', () => {
+    // Reset-aware with a hard ceiling of 96, as in production on 2026-11-29.
+    const full = (patch: Partial<PolicyDrain> = {}) => drained({ strategy: 'reset_aware', hard_ceiling: 96 }, [drain(2, { target_percent: 100, past_ceiling: true, ...patch })]);
+
+    it('is allowed only where a refused session goes on by itself: Claude under the auto policy', () => {
+      expect(fullDrainAllowed('claude', { mode: 'auto' })).toBe(true);
+      expect(fullDrainAllowed('claude', { mode: 'manual' })).toBe(false);
+      for (const engine of ['codex', 'grok', 'kimi'] as const) expect(fullDrainAllowed(engine, { mode: 'auto' }), engine).toBe(false);
+      const stored = (engine: 'claude' | 'codex') => ({ account_id: 2, engine, target_percent: 100, pull: false, state: 'active' as const, started_at: '2026-11-26T09:00:00Z',
+        started_by: null, long_resets_at: '2026-11-29T09:00:00Z', until: '2026-11-29T09:00:00Z', ended_at: null, ended_reason: null });
+      expect(withDrains(policy(), [stored('claude')]).drains?.[0]?.past_ceiling).toBe(true);
+      expect(withDrains(policy({ mode: 'manual' }), [stored('claude')]).drains?.[0]).not.toHaveProperty('past_ceiling');
+      expect(withDrains(policy(), [stored('codex')]).drains?.[0]).not.toHaveProperty('past_ceiling');
+    });
+
+    it('keeps its account taking launches and holding its scopes past the ceiling, until 100', () => {
+      const p = full();
+      expect(accountCeiling(p, 2, 96)).toBe(100);
+      expect(accountCeiling(p, 1, 96)).toBe(96);
+      expect(selectForLaunch(p, [c(1, 10, 10), c(2, 98, 98)], 95, now)?.id).toBe(2);
+      expect(rebalanceTarget(p, 2, [c(1, 10, 10), c(2, 99, 99)], longAgo, now, 95)).toBeNull();
+      // At 100 in either window the account is full: launches and the scope go elsewhere.
+      expect(selectForLaunch(p, [c(1, 10, 10), c(2, 100, 97)], 95, now)?.id).toBe(1);
+      expect(rebalanceTarget(p, 2, [c(1, 10, 10), c(2, 100, 97)], longAgo, now, 95)?.id).toBe(1);
+      // A scope on another account at the ceiling may move onto it.
+      expect(rebalanceTarget(p, 1, [c(1, 97, 97), c(2, 98, 98)], longAgo, now, 95)?.id).toBe(2);
+    });
+
+    it('leaves the ceiling in force without past_ceiling, and once the drain is no longer active', () => {
+      for (const p of [full({ past_ceiling: undefined }), full({ state: 'returning' })]) {
+        expect(accountCeiling(p, 2, 96)).toBe(96);
+        expect(selectForLaunch(p, [c(1, 10, 10), c(2, 98, 98)], 95, now)?.id).toBe(1);
+      }
+    });
+
+    it('tells the agent on it to keep working past the ceiling', () => {
+      const view = (id: number, score: number, weekly: number) => ({ id, label: `a${id}`, score, usable: true, weekly });
+      const rec = poolRecommendation(full(), view(2, 98, 98), [view(1, 10, 10), view(2, 98, 98)], 85, 95, true, null);
+      expect(rec).toMatchObject({ action: 'continue' });
+      expect(rec.message).toContain('being drained to 100% weekly usage on purpose');
+    });
   });
 
   it('tells an agent on an open drained account to keep working, not that its account is high', () => {

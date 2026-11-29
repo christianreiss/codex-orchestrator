@@ -18,6 +18,7 @@ import { SettingsService } from './settings.js';
 import { AccountPauseRounds, type PauseReportState, type PauseScopeView } from './account-switch/pause.js';
 import {
   SWITCH_TARGET_RULES,
+  accountCeiling,
   liveSwitchEngines,
   policyCeiling,
   poolHeadroomTarget,
@@ -949,7 +950,7 @@ export class AccountSwitchService {
     const drains = await readStoredDrains(this.db, engine);
     const withDrain = pool.map((a) => {
       const drain = drains.find((d) => d.account_id === a.id);
-      return { ...a, drain: drain ? (drainView(drain, a, ceiling, now) as DrainView) : null };
+      return { ...a, drain: drain ? (drainView(drain, a, accountCeiling(policy, a.id, ceiling), now) as DrainView) : null };
     });
     return {
       policy,

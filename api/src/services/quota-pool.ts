@@ -3,7 +3,7 @@ import type { Database } from '../db/client.js';
 import { authPayloads, providerAccounts } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Engine } from '../util/engine.js';
-import { policyCeiling, readAccountPolicy, readLiveSwitch, type AccountPolicy } from './account-policy.js';
+import { accountCeiling, policyCeiling, readAccountPolicy, readLiveSwitch, type AccountPolicy } from './account-policy.js';
 import { quotaWindowScore } from './account-selection.js';
 import { poolPosition } from './account-switch.js';
 import { quotaAttemptGate, quotaResumeGate, quotaSnapshot, type QuotaRecovery } from './quota-observation.js';
@@ -95,7 +95,7 @@ export async function poolQuotaState(db: Database, engine: Engine, now = Date.no
     if (exhausted) blockers.push({ at: Date.parse(exhausted.until), kind: exhausted.window ?? 'short' });
     for (const w of measured) {
       const at = Date.parse(w.resets_at ?? '');
-      if (Number.isFinite(at) && (quotaWindowScore(w.used_percent, w.resets_at, now) ?? 0) >= ceiling) blockers.push({ at, kind: w.kind });
+      if (Number.isFinite(at) && (quotaWindowScore(w.used_percent, w.resets_at, now) ?? 0) >= accountCeiling(policy, row.id, ceiling)) blockers.push({ at, kind: w.kind });
     }
     const emulated = Date.parse(snapshot.short?.resets_at ?? '');
     if (position.emulation_blocked && Number.isFinite(emulated)) blockers.push({ at: emulated, kind: 'short' });
@@ -113,9 +113,9 @@ export async function poolQuotaState(db: Database, engine: Engine, now = Date.no
   return { policy, ceiling, accounts };
 }
 
-/** Usable accounts that can take work below the ceiling. */
+/** Usable accounts that can take work below their ceiling (a drain past the ceiling has its own, `accountCeiling`). */
 export function poolHeadroom(state: PoolQuotaState): PoolQuotaAccount[] {
-  return state.accounts.filter((a) => a.usable && (a.score ?? 0) < state.ceiling);
+  return state.accounts.filter((a) => a.usable && (a.score ?? 0) < accountCeiling(state.policy, a.id, state.ceiling));
 }
 
 /**

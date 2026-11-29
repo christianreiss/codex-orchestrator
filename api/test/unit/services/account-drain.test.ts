@@ -8,6 +8,7 @@ import { DEFAULT_ACCOUNT_POLICY, drainPulls, liveSwitchKey, readAccountPolicy, s
 import { accountDrainKey, parseDrain } from '../../../src/services/account-drain/store.js';
 import { settleDrains, startDrain, stopDrain } from '../../../src/services/account-drain.js';
 import { recordQuotaExhaustion } from '../../../src/services/quota-exhaustion.js';
+import { poolContinuePossible } from '../../../src/services/quota-pool.js';
 import { readQuotaControls } from '../../../src/routes/auth/index.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 
@@ -94,7 +95,8 @@ describe('starting and stopping an account drain', () => {
     expect(drain).toMatchObject({ account_id: B, engine: 'claude', target_percent: 95, pull: false, state: 'active', started_by: 'operator@example.test' });
     expect(stored(f)).toEqual(drain);
     expect(audits(f, 'provider_account.drain_started')).toHaveLength(1);
-    expect((await readAccountPolicy(f.db, 'claude')).drains).toEqual([{ account_id: B, target_percent: 95, pull: false, state: 'active', started_at: drain.started_at }]);
+    // Claude under the auto policy: the drain may run past the ceiling (`past_ceiling`).
+    expect((await readAccountPolicy(f.db, 'claude')).drains).toEqual([{ account_id: B, target_percent: 95, pull: false, state: 'active', started_at: drain.started_at, past_ceiling: true }]);
     // The read-only list never reaches the stored policy, even when a console sends it back.
     const written = await writeAccountPolicy(f.db, 'claude', { drains: (await readAccountPolicy(f.db, 'claude')).drains, spread: 'eng' });
     expect(written.drains).toHaveLength(1);
@@ -113,8 +115,8 @@ describe('starting and stopping an account drain', () => {
     await expect(start(pool({ engine: 'grok' }), { engine: 'grok' })).rejects.toMatchObject({ status: 409, code: 'account_drain_unsupported_engine' });
     const f = pool({ b: { short: 10, weekly: 90 } });
     await expect(start(f, { target_percent: 49 })).rejects.toMatchObject({ status: 422, param: 'target_percent' });
-    // Balanced: the ceiling is the fleet quota limit (95).
-    await expect(start(f, { target_percent: 96 })).rejects.toMatchObject({ status: 422 });
+    // Balanced under the manual policy: the ceiling is the fleet quota limit (95).
+    await expect(start(pool({ mode: 'manual' }), { target_percent: 96 })).rejects.toMatchObject({ status: 422, extra: { max: 95 } });
     await expect(start(f, { target_percent: 85 })).rejects.toMatchObject({ status: 409, code: 'account_drain_at_target' });
     const stale = pool({ b: { short: 10, weekly: 50, weeklyReset: at(-HOUR) } });
     await expect(start(stale)).rejects.toMatchObject({ status: 409, code: 'account_drain_no_reading' });
@@ -122,6 +124,14 @@ describe('starting and stopping an account drain', () => {
     await expect(start(pool({ engine: 'codex' }), { engine: 'codex', pull: true })).rejects.toMatchObject({ status: 422, param: 'pull' });
     // Kimi likewise: its drains steer launches only.
     await expect(start(pool({ engine: 'kimi' }), { engine: 'kimi', pull: true })).rejects.toMatchObject({ status: 422, param: 'pull' });
+  });
+
+  it('lets a Claude drain under the auto policy go to 100, and keeps the ceiling for manual, Codex and Kimi', async () => {
+    expect(await start(pool(), { target_percent: 100 })).toMatchObject({ target_percent: 100, state: 'active' });
+    await expect(start(pool(), { target_percent: 101 })).rejects.toMatchObject({ status: 422, extra: { max: 100 } });
+    await expect(start(pool({ mode: 'manual' }), { target_percent: 100 })).rejects.toMatchObject({ status: 422, extra: { max: 95 } });
+    for (const engine of ['codex', 'kimi'] as const)
+      await expect(start(pool({ engine }), { engine, target_percent: 100 }), engine).rejects.toMatchObject({ status: 422, extra: { max: 95 } });
   });
 
   it('stops a drain without moving its scopes, idempotently', async () => {
@@ -205,6 +215,35 @@ describe('a drain in the policy passes', () => {
     await recordQuotaExhaustion(h.db, { engine: 'claude', accountId: A, hostId: HOST, sessionId: 's', retryNotBefore: at(48 * HOUR) });
     await new AccountSwitchService(h.db, h.keyring).evaluate('claude');
     expect(stored(h, A)).toMatchObject({ state: 'returning', ended_reason: 'provider_limit' });
+  });
+
+  it('holds a Claude drain to 100 past the ceiling, then hands back after the refusal with a continuation possible', async () => {
+    const f = pool({ a: { short: 20, weekly: 97 }, b: { short: 10, weekly: 10 } });
+    await start(f, { id: A, target_percent: 100 });
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    // 97 is past the ceiling (the fleet quota limit, 95): the scope stays, the drain is open.
+    await switches.evaluate('claude');
+    expect(lease(f).desiredAccountId).toBeNull();
+    const view = await switches.poolView('claude', A, 30, lease(f).boundAt);
+    expect(view.accounts.find((a) => a.id === A)!.drain).toMatchObject({ phase: 'open', target_percent: 100 });
+    expect(view.recommendation.message).toContain('being drained to 100%');
+    expect(view.launch_account_id).toBe(A);
+    // The provider refuses at the weekly limit: the drain is done and the scope goes back at once.
+    await recordQuotaExhaustion(f.db, { engine: 'claude', accountId: A, hostId: HOST, sessionId: 's', retryNotBefore: at(48 * HOUR) });
+    await switches.evaluate('claude');
+    expect(stored(f, A)).toMatchObject({ state: 'returning', ended_reason: 'provider_limit' });
+    expect(lease(f)).toMatchObject({ desiredAccountId: B, desiredReason: 'drain' });
+    // The refused turn can go on elsewhere: the watchdog arms one continuation (watchdogs.ts).
+    expect(await poolContinuePossible(f.db, 'claude', A)).toBe(true);
+  });
+
+  it('counts a Claude drain past the ceiling as room for a session refused elsewhere', async () => {
+    const f = pool({ a: { short: 20, weekly: 97 }, b: { short: 10, weekly: 40 } });
+    await recordQuotaExhaustion(f.db, { engine: 'claude', accountId: B, hostId: HOST, sessionId: 's', retryNotBefore: at(48 * HOUR) });
+    // A at 97 is past the ceiling: without its drain the refused session on B has nowhere to go.
+    expect(await poolContinuePossible(f.db, 'claude', B)).toBe(false);
+    await start(f, { id: A, target_percent: 100 });
+    expect(await poolContinuePossible(f.db, 'claude', B)).toBe(true);
   });
 
   it('removes an ended drain after a day', async () => {

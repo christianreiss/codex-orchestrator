@@ -3459,7 +3459,8 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
 - `POST /admin/accounts/:id/drain` `{target_percent?, pull?}` starts a drain, or changes target and pull of
   the running one (audit `provider_account.drain_started` / `provider_account.drain_updated`). Answer
   `{account_id, drain}`. `target_percent` is the weekly used percent at which the account stops being
-  preferred, a whole number from 50 to the engine's maximum: the hand-over ceiling (`policyCeiling`), for
+  preferred, a whole number from 50 to the engine's maximum: 100 for Claude under the `auto` policy
+  (`fullDrainAllowed`, see *Past the ceiling* below), otherwise the hand-over ceiling (`policyCeiling`), for
   Codex also at most `quota_limit_percent` (Codex refuses launches there). Default `min(95, max)`; outside
   the bounds 422 `validation_failed` with `min` and `max`. `pull: true` (Claude, or an engine whose `account_live_switch_<engine>` is on; 422 elsewhere) also
   moves running scopes of other accounts onto it and makes its drain moves urgent for scopes that can only
@@ -3475,7 +3476,7 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
 
 **Rules** (services/account-policy.ts), applied before the mode check, so they hold under `manual`:
 an account is *open* while its drain is `active`, its weekly reading is below the target and its score is
-below the hand-over ceiling.
+below its ceiling: the hand-over ceiling, or the target for a drain past the ceiling (`accountCeiling`).
 1. Launch: an open drained account takes every new launch (several: earliest weekly reset, then ID).
 2. Hold: a scope on an open drained account stays; strategy moves do not take it away.
 3. Return: once the weekly reading reaches the target (or the drain is `returning`), the scope gets a
@@ -3497,6 +3498,21 @@ drain move (onto the drained account, or back off it at the target) is urgent (`
 the scope on its account until its next launch. For a drained Codex account `quota_week_partition` is reported as `0` (off)
 in the host's quota controls, since the daily share would stop the drain.
 
+**Past the ceiling** (2026-11-29). Where a turn the provider refuses goes on by itself, a drain may run its
+account up to 100 %: Claude switches running sessions live, and under the `auto` policy the refusal marker
+moves the scope and the watchdog arms one continuation on the new account (quota-switch watchdog,
+services/watchdogs.ts). There the drain carries `past_ceiling: true` on the policy, and its target replaces
+the hand-over ceiling for that account only (`drainCeiling` / `accountCeiling`): launch selection, the hold,
+the pull room, strategy moves onto it, the drain `phase` and the quota recovery's pool room
+(`poolHeadroom`, `quotaRecoveryGate`) all use it. Every other account keeps the ceiling. At 100 in either
+window the account is full: a 5-hour refusal sends its scopes elsewhere until that window resets, a weekly
+one ends the drain (`provider_limit`). Peer deliveries and sessions without an agent-bus address get no
+continuation: they stop with the provider's message and use another account at their next launch. Codex,
+Grok and Kimi keep their maximum: their live switching is off by default and at most restarts the backend,
+and a refused running session there is not yet shown to continue on another account; so does Claude under
+`manual`. A running drain keeps `past_ceiling` from the current policy: after a switch to `manual` it
+is bounded by the ceiling again.
+
 **Ends**, latched by every policy pass (also for Codex and Kimi): `target_reached` (weekly reading at the
 target) and `provider_limit` (a refusal marker whose window is not `short`) set `returning`;
 `window_reset` (a weekly reset later than at the start, or `until` passed), `account_unusable` and
@@ -3507,8 +3523,8 @@ ended drain is removed after 24 h.
 `phase` `open|waiting|returning|ended`, `weekly_percent` and `waiting_until`, when a waiting drain opens
 again) and `drain_max_percent` (`null` for Grok). Pool accounts in `quota_pool` and `GET /auth/accounts`
 carry the same `drain`. The policy (`GET /admin/accounts/policy/:engine`, `GET /auth/accounts`) carries a
-read-only `drains` list (`{account_id, target_percent, pull, state, started_at}` of active and returning
-drains); `POST /admin/accounts/policy/:engine` ignores it. `recommendation` for a session on an open
+read-only `drains` list (`{account_id, target_percent, pull, state, started_at, past_ceiling?}` of active and
+returning drains); `POST /admin/accounts/policy/:engine` ignores it. `recommendation` for a session on an open
 drained account is `continue` with "being drained to N % weekly usage on purpose; keep working".
 
 ### Quota stops

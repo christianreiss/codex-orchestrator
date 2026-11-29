@@ -62,18 +62,45 @@ export interface PolicyDrain {
   pull: boolean;
   state: 'active' | 'returning';
   started_at: string;
+  /**
+   * The drain's target replaces the pool ceiling for its account
+   * (`drainCeiling`): set where a drain may go to 100 % (`fullDrainAllowed`),
+   * so a turn the provider refuses continues on another account.
+   */
+  past_ceiling?: boolean;
+}
+
+/**
+ * Whether an engine's drain may take its account past the pool ceiling, up to
+ * 100 %: the provider's refusal at the limit is then the end of the drain
+ * (`provider_limit`), and the session it stopped goes on by itself because the
+ * engine switches running sessions (Claude) and the `auto` policy moves them
+ * and arms one continuation (watchdogs.ts, quota-switch watchdog). Codex,
+ * Grok and Kimi keep the ceiling: their live switching is off by default and
+ * at most restarts the backend, and a refused running session there is not
+ * yet shown to continue on another account.
+ */
+export function fullDrainAllowed(engine: Engine, policy: Pick<AccountPolicy, 'mode'>): boolean {
+  return ALWAYS_LIVE_SWITCH_ENGINES.has(engine) && policy.mode === 'auto';
 }
 
 /** The steering part of stored drains: ended ones have no effect. */
-export function policyDrains(stored: StoredDrain[]): PolicyDrain[] {
+export function policyDrains(stored: StoredDrain[], policy?: Pick<AccountPolicy, 'mode'>): PolicyDrain[] {
   return stored
     .filter((d) => d.state === 'active' || d.state === 'returning')
-    .map((d) => ({ account_id: d.account_id, target_percent: d.target_percent, pull: d.pull, state: d.state as 'active' | 'returning', started_at: d.started_at }));
+    .map((d) => ({
+      account_id: d.account_id,
+      target_percent: d.target_percent,
+      pull: d.pull,
+      state: d.state as 'active' | 'returning',
+      started_at: d.started_at,
+      ...(policy && fullDrainAllowed(d.engine, policy) ? { past_ceiling: true } : {}),
+    }));
 }
 
 /** The policy with the engine's drains attached (owner snapshot readers parse the policy themselves). */
 export function withDrains(policy: AccountPolicy, stored: StoredDrain[]): AccountPolicy {
-  const drains = policyDrains(stored);
+  const drains = policyDrains(stored, policy);
   return drains.length ? { ...policy, drains } : policy;
 }
 
@@ -382,9 +409,28 @@ export function drainOf(policy: AccountPolicy, accountId: number): PolicyDrain |
   return policy.drains?.find((d) => d.account_id === accountId);
 }
 
-/** The drained account takes work now: active, weekly reading below target, score below the ceiling. */
+/**
+ * The ceiling of a drained account: the pool ceiling, or the drain's target
+ * when it runs past the ceiling (`past_ceiling`, a target above it).
+ */
+export function drainCeiling(drain: PolicyDrain | undefined, ceiling: number): number {
+  return drain?.past_ceiling && drain.state === 'active' ? Math.max(ceiling, drain.target_percent) : ceiling;
+}
+
+/** The ceiling that applies to `accountId`: the pool ceiling unless its drain runs past it. */
+export function accountCeiling(policy: AccountPolicy, accountId: number, ceiling: number): number {
+  return policy.drains?.length ? drainCeiling(drainOf(policy, accountId), ceiling) : ceiling;
+}
+
+/** The drained account takes work now: active, weekly reading below target, score below its ceiling. */
 export function drainOpen(drain: PolicyDrain | undefined, account: Ranked, ceiling: number): boolean {
-  return !!drain && drain.state === 'active' && typeof account.weekly === 'number' && account.weekly < drain.target_percent && effective(account.score) < ceiling;
+  return (
+    !!drain &&
+    drain.state === 'active' &&
+    typeof account.weekly === 'number' &&
+    account.weekly < drain.target_percent &&
+    effective(account.score) < drainCeiling(drain, ceiling)
+  );
 }
 
 /** The drain has done its work: target reached by the reading, or latched returning. */
@@ -425,7 +471,7 @@ function drainPull(
   const targets = others.filter((a) => {
     const drain = drainOf(policy, a.id);
     if (!drain?.pull || !drainOpen(drain, a, ceiling)) return false;
-    if ((a.weekly as number) > drain.target_percent - DRAIN_PULL_ROOM_POINTS || effective(a.score) > ceiling - DRAIN_PULL_ROOM_POINTS) return false;
+    if ((a.weekly as number) > drain.target_percent - DRAIN_PULL_ROOM_POINTS || effective(a.score) > drainCeiling(drain, ceiling) - DRAIN_PULL_ROOM_POINTS) return false;
     // An explicit move away since the drain began is never undone.
     return !(explicitBinding(boundReason) && Number.isFinite(bound) && bound >= Date.parse(drain.started_at));
   });
@@ -513,7 +559,7 @@ function preferredTarget<T extends Ranked>(
   ceiling: number,
   now: number = Date.now(),
 ): T | undefined {
-  let headroom = others.filter((a) => effective(a.score) < ceiling);
+  let headroom = others.filter((a) => effective(a.score) < accountCeiling(policy, a.id, ceiling));
   if (policy.drains?.length) {
     const open = openDrains(policy, headroom, ceiling, now);
     if (open.length) return open[0];
@@ -636,7 +682,7 @@ function strategyTarget(
   const ceiling = policyCeiling(policy, limitPercent);
   if (currentScore >= ceiling) {
     const target = preferredTarget(policy, others, ceiling, now);
-    return target && effective(target.score) < ceiling ? target : null;
+    return target && effective(target.score) < accountCeiling(policy, target.id, ceiling) ? target : null;
   }
   const bound = boundAt ? Date.parse(boundAt) : NaN;
   if (Number.isFinite(bound) && now - bound < policy.min_dwell_minutes * 60_000) return null;

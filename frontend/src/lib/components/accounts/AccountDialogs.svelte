@@ -172,6 +172,9 @@
               <Input id="drain-target" class="sm:max-w-32" type="number" min={DRAIN_MIN} max={drainMax} step={1} required value={drainTarget} oninput={(e) => (drainTarget = e.currentTarget.valueAsNumber)} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
             {/snippet}
           </FormField>
+          {#if drainMax === 100 && drainTarget === 100}
+            <p class="text-body-sm text-muted-foreground" aria-live="polite">At 100 the account is used until the provider refuses a turn. A managed session then switches to another account and continues by itself, once. Peer deliveries and sessions outside the agent bus stop with the provider's limit message and use another account at their next launch.</p>
+          {/if}
           {#if drainLive}
             <div class="flex items-start justify-between gap-4">
               <div class="grid gap-1">

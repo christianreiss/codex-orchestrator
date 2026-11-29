@@ -4,7 +4,7 @@ import type { RouteContext } from '../../index.js';
 import type { Database } from '../../../db/client.js';
 import { NotFoundError, ValidationError } from '../../../http/errors.js';
 import { AccountSwitchService, type PoolPosition } from '../../../services/account-switch.js';
-import { policyCeiling, readAccountPolicy } from '../../../services/account-policy.js';
+import { accountCeiling, policyCeiling, readAccountPolicy, type AccountPolicy } from '../../../services/account-policy.js';
 import { drainMaxTarget, drainView, readStoredDrains, startDrain, stopDrain, type DrainAccount } from '../../../services/account-drain.js';
 import { ProviderAccountsService } from '../../../services/provider-accounts.js';
 import { SettingsService } from '../../../services/settings.js';
@@ -32,11 +32,11 @@ type ListedAccount = Awaited<ReturnType<ProviderAccountsService['list']>>[number
 
 export async function withAccountDrains<T extends ListedAccount>(db: Database, rows: T[], now: number) {
   const limit = await limitPercent(db);
-  const perEngine = new Map<string, { ceiling: number; max: number; drains: Awaited<ReturnType<typeof readStoredDrains>> }>();
+  const perEngine = new Map<string, { policy: AccountPolicy; ceiling: number; max: number; drains: Awaited<ReturnType<typeof readStoredDrains>> }>();
   for (const engine of ENGINES) {
     if (!rows.some((r) => r.engine === engine)) continue;
     const policy = await readAccountPolicy(db, engine);
-    perEngine.set(engine, { ceiling: policyCeiling(policy, limit), max: drainMaxTarget(engine, policy, limit), drains: await readStoredDrains(db, engine) });
+    perEngine.set(engine, { policy, ceiling: policyCeiling(policy, limit), max: drainMaxTarget(engine, policy, limit), drains: await readStoredDrains(db, engine) });
   }
   return rows.map((row) => {
     const engine = perEngine.get(row.engine);
@@ -58,7 +58,7 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
     };
     return {
       ...row,
-      drain: drain && engine ? drainView(drain, account, engine.ceiling, now) : null,
+      drain: drain && engine ? drainView(drain, account, accountCeiling(engine.policy, row.id, engine.ceiling), now) : null,
       // Grok is unscored in selection; Codex and Kimi drains steer launches only (no pull).
       drain_max_percent: engine && row.engine !== 'grok' ? engine.max : null,
     };
@@ -82,7 +82,7 @@ export function registerAdminAccountDrainRoutes(app: FastifyInstance, ctx: Route
     const limit = await limitPercent(ctx.db);
     const pool = await switches.pool(engine);
     const drain = (await readStoredDrains(ctx.db, engine)).find((d) => d.account_id === id);
-    return { account_id: id, drain: drain ? drainView(drain, pool.find((a) => a.id === id), policyCeiling(policy, limit)) : null };
+    return { account_id: id, drain: drain ? drainView(drain, pool.find((a) => a.id === id), accountCeiling(policy, id, policyCeiling(policy, limit))) : null };
   };
   app.post('/admin/accounts/:id/drain', { preHandler: app.requireAdmin }, async (req) => {
     const id = idOf((req.params as { id: string }).id);

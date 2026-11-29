@@ -3,7 +3,7 @@ import { ConflictError, ValidationError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { quotaWindowScore, weeklyDeadline } from './account-selection.js';
-import { policyCeiling, readLiveSwitch, type AccountPolicy } from './account-policy.js';
+import { fullDrainAllowed, policyCeiling, readLiveSwitch, type AccountPolicy } from './account-policy.js';
 import { readQuotaExhaustion } from './quota-exhaustion.js';
 import {
   DRAIN_ENDED_KEEP_MS,
@@ -61,13 +61,23 @@ export interface DrainView extends Omit<StoredDrain, 'engine'> {
 export const weeklyScore = (account: Pick<DrainAccount, 'weekly_used_percent' | 'weekly_resets_at'>, now: number) =>
   quotaWindowScore(account.weekly_used_percent, account.weekly_resets_at, now);
 
-/** The highest target an engine's drain may have: the hand-over ceiling, for Codex also the fleet quota limit (Codex refuses launches there). */
+/**
+ * The highest target an engine's drain may have: 100 where a refused session
+ * goes on by itself (`fullDrainAllowed`: Claude under the `auto` policy; the
+ * target is then the account's own ceiling), else the hand-over ceiling, for
+ * Codex also the fleet quota limit (Codex refuses launches there).
+ */
 export function drainMaxTarget(engine: Engine, policy: AccountPolicy, limitPercent: number): number {
+  if (fullDrainAllowed(engine, policy)) return 100;
   const ceiling = policyCeiling(policy, limitPercent);
   return engine === 'codex' ? Math.min(ceiling, limitPercent) : ceiling;
 }
 
-/** A drain as listed: its stored fields and the phase the current readings put it in. */
+/**
+ * A drain as listed: its stored fields and the phase the current readings put
+ * it in. `ceiling` is the account's own (`accountCeiling` of the policy with
+ * its drains), which a drain past the pool ceiling raises to its target.
+ */
 export function drainView(drain: StoredDrain, account: DrainAccount | undefined, ceiling: number, now = Date.now()): DrainView {
   const { engine: _engine, ...stored } = drain;
   const weekly = account && !account.unlimited ? weeklyScore(account, now) : null;
