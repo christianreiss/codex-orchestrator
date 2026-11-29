@@ -155,6 +155,7 @@ describe('ModelDefaultsService', () => {
         model: 'gpt-6.2-astra',
         persistent_efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
         default_effort: 'low',
+        min_cli_version: '0.166.0',
       },
       {
         model: 'gpt-6-astra',

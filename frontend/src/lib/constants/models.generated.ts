@@ -122,6 +122,7 @@ export const MODEL_MIN_CLI_VERSIONS: Record<ModelEngine, Record<string, string>>
   codex: {
     "gpt-6.2-sol": "0.166.0",
     "gpt-6.1-terra": "0.159.0",
+    "gpt-6.2-astra": "0.166.0",
   },
   claude: {
     "claude-fable-5-2": "2.1.321",

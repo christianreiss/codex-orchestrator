@@ -732,9 +732,9 @@ GPT-6.1 Terra without rewriting stored selections. Fleet default remains Astra
 at low. Native context metadata reports 500,000 default / 872,000 maximum;
 Codex owns dynamic context selection, and the fleet adds no fixed context override.
 
-### GPT-6.2 Sol client floor and per-host heal (2026-11-29)
+### GPT-6.2 Sol and Astra client floor and per-host heal (2026-11-29)
 
-`gpt-6.2-sol` requires Codex CLI **0.166.0** or newer (operator decision 2026-11-29;
+`gpt-6.2-sol` and `gpt-6.2-astra` require Codex CLI **0.166.0** or newer (operator decision 2026-11-29, Astra for consistency with Sol; no retired id heals onto Astra today, and the fleet default `gpt-6-astra` has no floor;
 the bundled codex-cli 0.172.0 catalog gives the 6.2 models
 `minimal_client_version: "0.166.0"`). The floor travels in the signed launch
 catalog (`model_catalog.min_cli_versions`), is checked by host-scoped saves and

@@ -6,9 +6,9 @@ tiers, upgrades or offers a model derives from it. Adding or changing a model is
 an edit to that file plus `npm run models:generate` (from `api/`) and the
 registry snapshot (`npx vitest run test/unit/services/model-registry.test.ts -u`).
 
-## GPT-6.2 Sol client floor (2026-11-29)
+## GPT-6.2 Sol and Astra client floor (2026-11-29)
 
-`gpt-6.2-sol` carries `minCliVersion: '0.166.0'` (operator decision; the bundled
+`gpt-6.2-sol` and `gpt-6.2-astra` carry `minCliVersion: '0.166.0'` (operator decision, Astra for consistency with Sol; the bundled
 codex-cli 0.172.0 catalog's `minimal_client_version` for the 6.2 models). The floor
 reaches host-scoped saves, the signed launch catalog (`min_cli_versions`) and the
 wrapper's "run cdx update" check. A retired id heals to its successor per host only

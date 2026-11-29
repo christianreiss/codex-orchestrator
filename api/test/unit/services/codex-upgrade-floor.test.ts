@@ -107,3 +107,29 @@ describe('GPT-6.2 Sol client floor and per-host heal', () => {
     expect((await configs.adminFetch('codex')).validation_error).toBeUndefined();
   });
 });
+
+// Operator decision 2026-11-29: GPT-6.2 Astra gets the same bundled 0.166.0 floor
+// as GPT-6.2 Sol; the generic per-host skip then covers any heal onto it.
+describe('GPT-6.2 Astra client floor', () => {
+  const astra = 'gpt-6.2-astra';
+
+  it('exports the 0.166.0 floor to host-scoped checks and the signed launch catalog', () => {
+    expect(CODEX_MODEL_MIN_CLI_VERSIONS[astra]).toBe('0.166.0');
+    expect(modelLaunchCatalog('codex').min_cli_versions?.[astra]).toBe('0.166.0');
+    for (const version of [null, '0.165.0']) {
+      expect(modelLaunchCatalog('codex', undefined, version).models.map(entry => entry.model)).not.toContain(astra);
+    }
+    expect(modelLaunchCatalog('codex', undefined, '0.166.0').models.map(entry => entry.model)).toContain(astra);
+  });
+
+  it('never heals a host below a successor floor onto that successor', () => {
+    for (const [version, below] of [['0.165.0', true], [null, true], ['0.166.0', false]] as const) {
+      const upgrades = codexModelUpgradesForHost(host(version));
+      for (const [from, to] of Object.entries(LEGACY_MODEL_UPGRADES)) {
+        if (to !== astra && to !== successor) continue;
+        if (below) expect(upgrades).not.toHaveProperty(from);
+        else expect(upgrades[from]).toBe(to);
+      }
+    }
+  });
+});
