@@ -1,5 +1,6 @@
 package io.uggs.orchestrator.core.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -8,6 +9,7 @@ import kotlinx.serialization.Serializable
  * never English labels; the Quotas feature localises them. Engines arrive in fleet order and
  * accounts in the console's order (problems first): keep both orders.
  */
+@Immutable
 @Serializable
 data class AccountsSnapshot(
     @SerialName("generated_at") val generatedAt: String? = null,
@@ -15,9 +17,11 @@ data class AccountsSnapshot(
     val engines: List<EngineAccounts> = emptyList(),
 )
 
+@Immutable
 @Serializable
 data class AccountsAttention(val level: String = "none", val count: Int = 0)
 
+@Immutable
 @Serializable
 data class EngineAccounts(
     val engine: String = "",
@@ -36,6 +40,7 @@ enum class PoolCode(override val wire: String) : WireEnum {
 }
 object PoolCodeSerializer : WireEnumSerializer<PoolCode>("PoolCode", PoolCode.entries, PoolCode.Unknown)
 
+@Immutable
 @Serializable
 data class AccountPool(
     val code: PoolCode = PoolCode.Unknown,
@@ -54,9 +59,11 @@ data class AccountPool(
     @SerialName("draining_account_ids") val drainingAccountIds: List<Long> = emptyList(),
 )
 
+@Immutable
 @Serializable
 data class LeastUsed(@SerialName("account_id") val accountId: Long = 0, val percent: Double? = null)
 
+@Immutable
 @Serializable
 data class PoolUsageLine(
     /** `weekly`, `short` or null ("No usage reported yet"). */
@@ -68,6 +75,7 @@ data class PoolUsageLine(
     val unread: List<UnreadAccount> = emptyList(),
 )
 
+@Immutable
 @Serializable
 data class UnreadAccount(@SerialName("account_id") val accountId: Long = 0, val reason: String? = null)
 
@@ -75,6 +83,7 @@ data class UnreadAccount(@SerialName("account_id") val accountId: Long = 0, val 
 enum class PaceVerdict(override val wire: String) : WireEnum { Room("room"), OnCourse("on_course"), TooHot("too_hot"), NoData("no_data"), Unknown("") }
 object PaceVerdictSerializer : WireEnumSerializer<PaceVerdict>("PaceVerdict", PaceVerdict.entries, PaceVerdict.Unknown)
 
+@Immutable
 @Serializable
 data class EnginePace(
     val verdict: PaceVerdict = PaceVerdict.Unknown,
@@ -99,6 +108,7 @@ enum class UsageCode(override val wire: String) : WireEnum {
 }
 object UsageCodeSerializer : WireEnumSerializer<UsageCode>("UsageCode", UsageCode.entries, UsageCode.Unknown)
 
+@Immutable
 @Serializable
 data class Account(
     val id: Long = 0,
@@ -125,6 +135,7 @@ data class Account(
     @SerialName("pace_mark_kind") val paceMarkKind: String? = null,
 )
 
+@Immutable
 @Serializable
 data class AccountLogin(
     val code: LoginCode = LoginCode.Unknown,
@@ -138,6 +149,7 @@ data class AccountLogin(
     @SerialName("sign_in") val signIn: Boolean = false,
 )
 
+@Immutable
 @Serializable
 data class AccountUsage(
     val code: UsageCode = UsageCode.Unknown,
@@ -147,6 +159,7 @@ data class AccountUsage(
     @SerialName("waiting_reason") val waitingReason: String? = null,
 )
 
+@Immutable
 @Serializable
 data class AccountSessions(val count: Int = 0, val hosts: List<String> = emptyList(), val runner: Boolean = false)
 
@@ -154,6 +167,7 @@ data class AccountSessions(val count: Int = 0, val hosts: List<String> = emptyLi
 enum class UsageLevel(override val wire: String) : WireEnum { Ok("ok"), Warn("warn"), Critical("critical"), None("none"), Unknown("") }
 object UsageLevelSerializer : WireEnumSerializer<UsageLevel>("UsageLevel", UsageLevel.entries, UsageLevel.Unknown)
 
+@Immutable
 @Serializable
 data class UsageWindow(
     /** `short`, `long` or `extra`. */
@@ -172,9 +186,11 @@ data class UsageWindow(
     @SerialName("reading_age") val readingAge: ReadingAge? = null,
 )
 
+@Immutable
 @Serializable
 data class ReadingAge(val value: Double = 0.0, val unit: String = "h")
 
+@Immutable
 @Serializable
 data class AccountScope(
     val id: String? = null,

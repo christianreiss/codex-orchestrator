@@ -1,5 +1,6 @@
 package io.uggs.orchestrator.core.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -7,6 +8,7 @@ import kotlinx.serialization.Serializable
 enum class RoomView(val wire: String) { Live("live"), Active("active"), History("history"), All("all") }
 
 /** `GET /companion/v1/rooms?view=&offset=` (50 per page; `has_more`/`next_offset`). */
+@Immutable
 @Serializable
 data class RoomsPage(
     val enabled: Boolean = true,
@@ -16,6 +18,7 @@ data class RoomsPage(
 )
 
 /** One room: a group, conference or agent scope (`kind`: group, conference, host, project). */
+@Immutable
 @Serializable
 data class Room(
     val id: String = "",
@@ -42,6 +45,7 @@ data class Room(
     val agentMembers: List<RoomMember> get() = members.filter { it.engine != "server" }
 }
 
+@Immutable
 @Serializable
 data class RoomMember(
     val id: String = "",
@@ -55,6 +59,7 @@ data class RoomMember(
     @SerialName("read_through") val readThrough: String? = null,
 )
 
+@Immutable
 @Serializable
 data class RoomLastEvent(
     val id: String? = null,
@@ -70,5 +75,6 @@ enum class RoomPushMode(val wire: String) {
     companion object { fun fromWire(value: String?) = entries.firstOrNull { it.wire == value } }
 }
 
+@Immutable
 @Serializable
 data class RoomPushSetting(val mode: String? = null)

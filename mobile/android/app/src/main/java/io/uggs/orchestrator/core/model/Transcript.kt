@@ -1,5 +1,6 @@
 package io.uggs.orchestrator.core.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -8,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
  * One Portal transcript event. The payload stays free-form JSON (its shape depends on [type]);
  * read it with the null-safe accessors in `Json.kt`. A positive [cursor] identifies the event.
  */
+@Immutable
 @Serializable
 data class TranscriptEvent(
     val cursor: Long = 0,
@@ -23,6 +25,7 @@ data class TranscriptEvent(
 }
 
 /** `GET /companion/v1/agents/:id/events` (`after` cursor or `tail=1`). */
+@Immutable
 @Serializable
 data class EventsPage(
     val events: List<TranscriptEvent> = emptyList(),
@@ -31,6 +34,7 @@ data class EventsPage(
     val deliveries: List<MessageDelivery>? = null,
 )
 
+@Immutable
 @Serializable
 data class MessageDelivery(
     @SerialName("message_id") val messageId: String? = null,
@@ -39,6 +43,7 @@ data class MessageDelivery(
 )
 
 /** `GET /companion/v1/search?q=&scope=all&limit=20&cursor=` (search_protocol 1; `agent_messaging.reveal_content`). */
+@Immutable
 @Serializable
 data class SearchResponse(
     val results: List<SearchHit> = emptyList(),
@@ -46,9 +51,11 @@ data class SearchResponse(
     val truncated: Boolean = false,
 )
 
+@Immutable
 @Serializable
 data class SearchHighlight(val start: Int = -1, val length: Int = 0)
 
+@Immutable
 @Serializable
 data class SearchHit(
     /** `room` or `direct`. */

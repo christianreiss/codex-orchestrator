@@ -1,5 +1,6 @@
 package io.uggs.orchestrator.core.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -8,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** `GET`/`POST /companion/v1/agents`: the Portal snapshot plus the remote (daemon) projection. */
+@Immutable
 @Serializable
 data class AgentsSnapshot(
     val agents: List<AgentSession> = emptyList(),
@@ -17,6 +19,7 @@ data class AgentsSnapshot(
 )
 
 /** `POST /companion/v1/agents` body: device-local read markers (≤ 500) and the shared-read opt-in. */
+@Immutable
 @Serializable
 data class AgentsRequest(
     @SerialName("read_cursors") val readCursors: Map<String, Long>,
@@ -35,6 +38,7 @@ enum class Presence(override val wire: String) : WireEnum {
 object PresenceSerializer : WireEnumSerializer<Presence>("Presence", Presence.entries, Presence.Unknown)
 
 /** One conversation card. Fields the server may omit are nullable; JSON null decodes as absent. */
+@Immutable
 @Serializable
 data class AgentSession(
     val id: String = "",
@@ -80,6 +84,7 @@ data class AgentSession(
     @SerialName("last_operator_message") val lastOperatorMessage: OperatorMessage? = null,
 )
 
+@Immutable
 @Serializable
 data class Activity(
     val state: String? = null,
@@ -91,6 +96,7 @@ data class Activity(
 )
 
 /** Automatic receiver state. [failure] null means healthy; [sources] lists `{source}` objects or plain strings. */
+@Immutable
 @Serializable
 data class Receiver(
     val failure: JsonElement? = null,
@@ -107,10 +113,12 @@ data class Receiver(
 /** Notice severity vocabulary: `important` < `critical` < `blocker`. */
 val NOTICE_SEVERITIES = listOf("important", "critical", "blocker")
 
+@Immutable
 @Serializable
 data class Notice(val id: String? = null, val severity: String? = null, val since: String? = null, val summary: String? = null)
 
 /** The attention view: an unresolved notice (with [severity]) or a plain attention event (without). */
+@Immutable
 @Serializable
 data class Attention(
     val id: String? = null,
@@ -122,9 +130,11 @@ data class Attention(
     val isNotice: Boolean get() = severity in NOTICE_SEVERITIES
 }
 
+@Immutable
 @Serializable
 data class PromptChoice(val label: String = "", val value: String = "")
 
+@Immutable
 @Serializable
 data class PendingPrompt(
     val id: String = "",
@@ -136,6 +146,7 @@ data class PendingPrompt(
     @SerialName("created_at") val createdAt: String? = null,
 )
 
+@Immutable
 @Serializable
 data class Preview(val summary: String? = null, val cursor: Long? = null, @SerialName("created_at") val createdAt: String? = null)
 
@@ -144,6 +155,7 @@ enum class NeedsKind(override val wire: String) : WireEnum { Question("question"
 object NeedsKindSerializer : WireEnumSerializer<NeedsKind>("NeedsKind", NeedsKind.entries, NeedsKind.Unknown)
 
 /** S5 `needs_operator`: why the agent is blocked on the operator. */
+@Immutable
 @Serializable
 data class NeedsOperator(
     val kind: NeedsKind = NeedsKind.Unknown,
@@ -157,6 +169,7 @@ data class NeedsOperator(
 )
 
 /** S5 `last_operator_message`. */
+@Immutable
 @Serializable
 data class OperatorMessage(
     @SerialName("message_id") val messageId: String? = null,
@@ -173,6 +186,7 @@ enum class DeliveryState(override val wire: String) : WireEnum {
 object DeliveryStateSerializer : WireEnumSerializer<DeliveryState>("DeliveryState", DeliveryState.entries, DeliveryState.Unknown)
 
 /** S6 per-message delivery, derived by the server at read time. */
+@Immutable
 @Serializable
 data class Delivery(
     val state: DeliveryState = DeliveryState.Unknown,
@@ -190,6 +204,7 @@ data class Delivery(
 )
 
 /** Response of `POST …/messages` and `…/prompts/:id/answer` (the message view). */
+@Immutable
 @Serializable
 data class SendResponse(
     @SerialName("message_id") val messageId: String? = null,
@@ -201,6 +216,7 @@ data class SendResponse(
 )
 
 /** `POST …/messages/:messageId/cancel`. */
+@Immutable
 @Serializable
 data class CancelResponse(
     @SerialName("message_id") val messageId: String? = null,

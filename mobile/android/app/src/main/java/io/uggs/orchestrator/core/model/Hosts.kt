@@ -1,10 +1,12 @@
 package io.uggs.orchestrator.core.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 // ---- Approvals (`GET /companion/v1/approvals`, `hosts.activate_insecure`) ----
 
+@Immutable
 @Serializable
 data class ApprovalsSnapshot(
     val requests: List<AccessRequest> = emptyList(),
@@ -17,6 +19,7 @@ data class ApprovalsSnapshot(
 )
 
 /** A pending host-access request. [live]: a wrapper still waits for the answer. */
+@Immutable
 @Serializable
 data class AccessRequest(
     val id: Long = 0,
@@ -33,6 +36,7 @@ data class AccessRequest(
     val engine: String? = null,
 )
 
+@Immutable
 @Serializable
 data class AccessWindow(
     @SerialName("host_id") val hostId: Long = 0,
@@ -41,25 +45,31 @@ data class AccessWindow(
     @SerialName("domain_allow") val domainAllow: String? = null,
 )
 
+@Immutable
 @Serializable
 data class FleetWindow(val open: Boolean = false, @SerialName("enabled_until") val enabledUntil: String? = null, val until: String? = null) {
     val deadline: String? get() = enabledUntil ?: until
 }
 
+@Immutable
 @Serializable
 data class DecisionRequest(@SerialName("duration_minutes") val durationMinutes: Int? = null)
 
+@Immutable
 @Serializable
 data class DecisionResponse(@SerialName("request_id") val requestId: Long? = null, val decision: String? = null)
 
+@Immutable
 @Serializable
 data class WindowResponse(@SerialName("host_id") val hostId: Long? = null, @SerialName("enabled_until") val enabledUntil: String? = null)
 
+@Immutable
 @Serializable
 data class FleetCloseResponse(val closed: Boolean = false)
 
 // ---- Hosts (`GET /companion/v1/hosts[?view=fleet]`, `admin.read`) ----
 
+@Immutable
 @Serializable
 data class HostsSnapshot(
     val hosts: List<Host> = emptyList(),
@@ -79,6 +89,7 @@ object HostStatusCodeSerializer : WireEnumSerializer<HostStatusCode>("HostStatus
  * `startable`, `permission_modes`) and the S8 fleet view (`id`, `status`, `reasons`, `daemon`, `access`).
  * Read it through [io.uggs.orchestrator.domain.HostStatus], never field by field in the UI.
  */
+@Immutable
 @Serializable
 data class Host(
     val id: Long? = null,
@@ -107,6 +118,7 @@ data class Host(
     val canStart: Boolean get() = daemon?.startable ?: startable ?: false
 }
 
+@Immutable
 @Serializable
 data class HostDaemon(
     val state: String? = null,
@@ -117,9 +129,11 @@ data class HostDaemon(
     @SerialName("default_cwd") val defaultCwd: String? = null,
 )
 
+@Immutable
 @Serializable
 data class HostAccess(val open: Boolean = false, val until: String? = null, val fleet: Boolean = false)
 
+@Immutable
 @Serializable
 data class HostHealth(
     val state: String? = null,
@@ -130,6 +144,7 @@ data class HostHealth(
 // ---- Starts and daemon sessions ----
 
 /** `POST /companion/v1/daemon-sessions` (the plan's `/start`; the server route is `/daemon-sessions`). */
+@Immutable
 @Serializable
 data class StartRequest(
     @SerialName("host_id") val hostId: Long,
@@ -141,12 +156,15 @@ data class StartRequest(
     @SerialName("permission_mode") val permissionMode: String? = null,
 )
 
+@Immutable
 @Serializable
 data class StartResponse(@SerialName("operation_id") val operationId: String? = null, @SerialName("session_id") val sessionId: String? = null)
 
+@Immutable
 @Serializable
 data class StopResponse(@SerialName("session_id") val sessionId: String? = null, val status: String? = null)
 
+@Immutable
 @Serializable
 data class PermissionModeRequest(
     val mode: String,
@@ -155,6 +173,7 @@ data class PermissionModeRequest(
     val version: Int? = null,
 )
 
+@Immutable
 @Serializable
 data class PermissionModeResponse(
     @SerialName("session_id") val sessionId: String? = null,

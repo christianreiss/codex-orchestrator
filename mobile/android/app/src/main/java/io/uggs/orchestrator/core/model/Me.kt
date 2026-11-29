@@ -1,5 +1,6 @@
 package io.uggs.orchestrator.core.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -8,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 const val REQUIRED_COMPANION_API = 2
 
 /** `GET /companion/v1/me`. Every protocol flag is optional: an absent flag means "not supported". */
+@Immutable
 @Serializable
 data class Me(
     @SerialName("device_id") val deviceId: String? = null,
@@ -55,6 +57,7 @@ object Capability {
 }
 
 /** `POST /companion/v1/pair` → `{device_id, token, firebase, capabilities}`. */
+@Immutable
 @Serializable
 data class PairResponse(
     @SerialName("device_id") val deviceId: String? = null,
@@ -63,10 +66,12 @@ data class PairResponse(
     val capabilities: List<String> = emptyList(),
 )
 
+@Immutable
 @Serializable
 data class PairRequest(val token: String, val name: String)
 
 /** `PATCH /companion/v1/device`; absent fields are left unchanged by the server. */
+@Immutable
 @Serializable
 data class DevicePatch(
     @SerialName("fcm_token") val fcmToken: String? = null,
@@ -75,6 +80,7 @@ data class DevicePatch(
 )
 
 /** `POST /companion/v1/feedback` (strict body on the server: only these keys). */
+@Immutable
 @Serializable
 data class FeedbackRequest(
     @SerialName("client_request_id") val clientRequestId: String,
@@ -85,8 +91,10 @@ data class FeedbackRequest(
     val priority: String? = null,
 )
 
+@Immutable
 @Serializable
 data class FeedbackResponse(val feedback: FeedbackSummary? = null, val replayed: Boolean = false)
 
+@Immutable
 @Serializable
 data class FeedbackSummary(val id: kotlinx.serialization.json.JsonPrimitive? = null, val status: String? = null, val title: String? = null, @SerialName("created_at") val createdAt: String? = null)
