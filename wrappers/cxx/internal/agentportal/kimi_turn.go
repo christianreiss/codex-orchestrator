@@ -82,3 +82,16 @@ func (r *ConnectionRuntime) NativeSessionID() string {
 	}
 	return b.nativeID
 }
+
+// NativeSessionReportedSince reports whether a SessionStart hook reported
+// native session id after since: a kimi-code started then runs that session
+// (the Kimi account-switch restart's successor confirmation).
+func (r *ConnectionRuntime) NativeSessionReportedSince(id string, since time.Time) bool {
+	if r == nil || r.broker == nil || id == "" {
+		return false
+	}
+	b := r.broker
+	b.nativeMu.Lock()
+	defer b.nativeMu.Unlock()
+	return b.nativeReportedID == id && !b.nativeReportedAt.Before(since)
+}

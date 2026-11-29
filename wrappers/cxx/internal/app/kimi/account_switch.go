@@ -151,12 +151,37 @@ func (n *nativeRestart) run(ctx context.Context, args []string, start func(conte
 			return 1, errors.New("Kimi account switch: the native session to resume is unknown")
 		}
 		args = resumeArgs(args, id)
-		if err := prepare(args); err != nil {
-			return 1, fmt.Errorf("Kimi account switch: private home not prepared for the restart: %w", err)
+		// kimi-code starts again only on a private home that is one
+		// complete account (prepare verifies it). A failure keeps it down
+		// and the switch unfinished: the supervisor's next attempt (Resume)
+		// or the retry timer tries again, a bounded number of times.
+		for attempt := 1; ; attempt++ {
+			err := prepare(args)
+			if err == nil {
+				break
+			}
+			if attempt >= switchPrepareAttempts || ctx.Err() != nil {
+				return 1, fmt.Errorf("Kimi account switch: private home not prepared for the restart: %w", err)
+			}
+			fmt.Fprintf(stderr, "ckx: Kimi private home not ready for the restart (%v); retrying\n", err)
+			retry := time.NewTimer(switchPrepareRetry)
+			select {
+			case <-ctx.Done():
+			case <-n.resume:
+			case <-retry.C:
+			}
+			retry.Stop()
 		}
 		fmt.Fprintf(stderr, "ckx: resuming Kimi session %s after the account switch\n", id)
 	}
 }
+
+// switchPrepareAttempts and switchPrepareRetry bound the retries of a
+// private home that could not be prepared for a restart.
+var (
+	switchPrepareAttempts = 10
+	switchPrepareRetry    = 15 * time.Second
+)
 
 // kimiResumeDropped are the options a resumed launch must not repeat: the
 // session choice (replaced by -S <id>) and an initial prompt.
@@ -277,4 +302,24 @@ func (w *syncWatch) Stop() {
 		w.stop()
 		w.stop = nil
 	}
+}
+
+// restartRuntime is the slice of the private runtime a restart prepares.
+type restartRuntime interface {
+	RestoreProjection() error
+	CoherentForStart() error
+}
+
+// prepareKimiRestart readies the private home for a kimi-code restart: the
+// credential files are one complete projection (a write that failed half way
+// is rolled back to the previous account), config.toml is rendered for its
+// endpoint, and both are verified together before anything starts.
+func prepareKimiRestart(rt restartRuntime, configure func() error) error {
+	if err := rt.RestoreProjection(); err != nil {
+		return err
+	}
+	if err := configure(); err != nil {
+		return err
+	}
+	return rt.CoherentForStart()
 }

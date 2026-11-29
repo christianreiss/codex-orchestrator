@@ -993,7 +993,12 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	if connection.Session() == nil {
 		modes = nil
 	}
-	adapter := &native.SwitchAdapter{Modes: modes, Pool: pool, Client: client, Runtime: rt, TurnIdle: connection.KimiTurnIdle, Restarter: restarts, PauseSyncFn: watch.Pause, ResumeSyncFn: watch.Resume, Logger: client.Logger}
+	adapter := &native.SwitchAdapter{Modes: modes, Pool: pool, Client: client, Runtime: rt, TurnIdle: connection.KimiTurnIdle, Restarter: restarts, PauseSyncFn: watch.Pause, ResumeSyncFn: watch.Resume, Logger: client.Logger,
+		// A restart switch is done once the resumed kimi-code's SessionStart
+		// hook reported this launch's native session.
+		SuccessorAck: func(since time.Time) bool {
+			return connection.NativeSessionReportedSince(connection.NativeSessionID(), since)
+		}}
 	// A commit whose answer was lost: the heartbeat adopts the new binding and
 	// the supervisor's repair writes it (restarting kimi-code when needed).
 	pool.OnAdopt(func(accountpool.Adoption) { pool.MarkRepair(); pool.Poke() })
@@ -1007,7 +1012,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 		if account, _ := pool.Binding(); account > 0 {
 			env = native.SetEnv(env, "CXX_PROVIDER_ACCOUNT_ID", strconv.FormatInt(account, 10))
 		}
-		return rt.Configure(exe, cfg, connection.Session() != nil, args)
+		return prepareKimiRestart(rt, func() error { return rt.Configure(exe, cfg, connection.Session() != nil, args) })
 	}, stderr)
 	select {
 	case authErr := <-authFailure:
