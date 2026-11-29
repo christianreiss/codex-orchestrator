@@ -950,7 +950,7 @@ func bootstrapWithProgress(
 		return nil, err, false, summary.ResourceSync{}, summary.ResourceSync{}, nil
 	}
 	defer release()
-	if includeAuth && communicator.PendingAuth(client.BaseURL, "codex", authPath) {
+	if includeAuth && pendingAuthBlocks(client.BaseURL, authPath) {
 		unresolved := errors.New(orchestrator.UnresolvedUploadMessage)
 		return &orchestrator.AuthRetrieveResponse{Status: "offline", Message: unresolved.Error()}, unresolved, false, summary.ResourceSync{}, summary.ResourceSync{}, nil
 	}
@@ -1780,7 +1780,7 @@ func maybePostRunAuthUpload(client *orchestrator.Client, logger *slog.Logger, pa
 		return "final sync unavailable", ui.ToneFail, err
 	}
 	defer release()
-	if communicator.PendingAuth(client.BaseURL, "codex", path) {
+	if pendingAuthBlocks(client.BaseURL, path) {
 		return "upload outcome unknown", ui.ToneFail, errors.New("previous auth upload outcome unresolved; refusing to replay")
 	}
 

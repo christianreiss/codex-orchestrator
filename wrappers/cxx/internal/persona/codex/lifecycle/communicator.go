@@ -9,6 +9,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/authnotice"
 	"io"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
@@ -95,8 +96,14 @@ func sharedAuthOnly(ctx context.Context, client *orchestrator.Client, authPath s
 // CommunicatorWork reuses the established native writers and auth arbitration.
 // It deliberately never enters Run, PreExec, account selection or installation.
 func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.SyncRequest) communicator.SyncResult {
+	// Nothing below reaches the network before the operation runs. In a
+	// regular pass the worker's marker then records no upload; in a
+	// read-back pass it still holds the earlier one.
+	fail := func(err *communicator.SyncError) communicator.SyncResult {
+		return communicator.SyncResult{Error: err, NoAuthCandidate: !req.ReconcileOnly}
+	}
 	if err := codex.GuardFQDN(cfg); err != nil {
-		return communicator.SyncResult{Error: syncError(err)}
+		return fail(syncError(err))
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ca := ""
@@ -105,21 +112,29 @@ func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.
 	}
 	client, err := orchestrator.New(orchestrator.Options{BaseURL: cfg.Orchestrator.BaseURL, APIKey: cfg.Orchestrator.APIKey, AllowInsecure: cfg.Orchestrator.AllowInsecure, CABundlePath: ca, Logger: logger})
 	if err != nil {
-		return communicator.SyncResult{Error: syncError(err)}
+		return fail(syncError(err))
 	}
 	path, err := codex.AuthPath()
 	if err != nil {
-		return communicator.SyncResult{Error: syncError(err)}
+		return fail(syncError(err))
 	}
 	client.Pool = accountpool.Load("codex", path, client.BaseURL)
 	if req.Job.SessionID != "" && client.Pool.AccountID > 0 && req.Job.AccountID != client.Pool.AccountID {
-		return communicator.SyncResult{Error: &communicator.SyncError{Message: "native auth directory belongs to another account"}}
+		return fail(&communicator.SyncError{Message: "native auth directory belongs to another account"})
 	}
 	if req.Job.AccountID > 0 {
 		client.Pool.AccountID = req.Job.AccountID
 	}
 	client.Pool.SessionID = req.Job.SessionID
 	out := communicator.SyncResult{Resources: map[string]communicator.ResourceResult{}}
+	// A marker naming a generation the server already had records no upload
+	// whose outcome matters: no credential the server never saw can be lost
+	// with it. The pass runs as a regular one (cxx 0.9.220 left such markers
+	// after failed retrieve-only passes, 2026-11-29).
+	if req.ReconcileOnly && (req.Operation == "auth" || req.IncludeAuth) && pendingMarkerServerKnown(path) {
+		req.ReconcileOnly = false
+		out.PendingResolved = true
+	}
 	var reconciled *communicator.SyncResult
 	if req.ReconcileOnly {
 		result := reconcileUnknownAuth(ctx, client, path, req.Operation == "bootstrap")
@@ -139,6 +154,7 @@ func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.
 		out.Adopted = result.Adopted
 		out.Deferred = result.Deferred
 		out.Error = syncError(err)
+		out.NoAuthCandidate = !result.Offered
 		if result.Adopted {
 			_ = authnotice.Publish("codex", result.Generation.Digest)
 		}
@@ -185,8 +201,47 @@ func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.
 		out.Adopted = reconciled.Adopted
 		out.Generation = reconciled.Generation
 		out.HostSecure = reconciled.HostSecure
+		// The rest of the pass was content only and sent no candidate.
+		out.PendingResolved = reconciled.PendingResolved
+		out.NoAuthCandidate = reconciled.NoAuthCandidate
 	}
 	return out
+}
+
+// pendingMarkerServerKnown reports a pending-auth marker that names the
+// current, usable auth.json while the canonical-generation ledger lists that
+// exact content (materialized from, or acknowledged as, a verified server
+// canonical; a wrapper-stabilized local generation does not count). The
+// server held these credentials before any upload the marker may record, so
+// no rotated token the server never saw can be lost with it. Unreadable
+// files, invalid markers and an unlisted generation keep the marker.
+func pendingMarkerServerKnown(path string) bool {
+	if current, err := codex.AuthPath(); err != nil || current != path {
+		return false
+	}
+	pending := communicator.PendingMarkerGeneration(path)
+	if pending == "" || pending == "invalid" {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || !codex.IsValidAuthPayload(raw) {
+		return false
+	}
+	sum := sha256.Sum256(raw)
+	generation := codex.AuthGeneration{Exists: true, Digest: hex.EncodeToString(sum[:])}
+	if generation.Digest != pending {
+		return false
+	}
+	known, err := codex.IsCanonicalAuthGeneration(generation)
+	return err == nil && known
+}
+
+// pendingAuthBlocks is communicator.PendingAuth for Codex, except over a
+// marker that names a generation the server already had (see
+// pendingMarkerServerKnown). The marker itself is left to the worker, which
+// drops it on its next pass that sends nothing.
+func pendingAuthBlocks(base, path string) bool {
+	return communicator.PendingAuth(base, "codex", path) && !pendingMarkerServerKnown(path)
 }
 
 // A previous write may have committed. A readback can acknowledge the same
@@ -225,6 +280,11 @@ func reconcileUnknownAuth(ctx context.Context, client *orchestrator.Client, path
 		out.Error = syncError(err)
 		out.Deferred = !acknowledged
 		out.Uploaded = acknowledged
+		// The server holds exactly these credentials, verified: whatever the
+		// interrupted store did, nothing of it is unknown any more, even when
+		// the acknowledgement itself is held (logout intent, a native write).
+		// The read-back sent nothing.
+		out.PendingResolved, out.NoAuthCandidate = true, true
 	} else {
 		// Identical verified credentials retain the existing acknowledgement
 		// behavior even for legacy/unbound jobs. Replacing credentials needs
@@ -254,6 +314,8 @@ func reconcileUnknownAuth(ctx context.Context, client *orchestrator.Client, path
 		out.AuthSynced = true
 		out.Deferred = false
 		out.Error = nil
+		// A verified newer head replaced the interrupted generation.
+		out.PendingResolved, out.NoAuthCandidate = true, true
 		_ = authnotice.Publish("codex", out.Generation)
 	}
 	out.Auth, _ = json.Marshal(resp)

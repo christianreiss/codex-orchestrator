@@ -78,7 +78,20 @@ type SyncResult struct {
 	// local file that can never be offered, such as Claude Code's
 	// dead-token clear). There is no upload whose outcome could be lost, so
 	// the worker drops its pending-auth marker whatever the outcome.
+	//
+	// A persona sets it in a read-back (reconcile_only) pass only when the
+	// marker's earlier upload is resolved too (see PendingResolved): "this
+	// pass sent nothing" alone never clears a marker an earlier pass wrote.
 	NoAuthCandidate bool `json:"no_auth_candidate,omitempty"`
+	// PendingResolved: the marker naming the fenced generation holds no
+	// earlier upload whose outcome is unknown. Either the generation was the
+	// server's before this pass (materialized from or acknowledged as a
+	// verified canonical: Codex's canonical-generation ledger, Claude's
+	// generation.json), so no credential the server never saw can be lost
+	// with it, or a read-back found the server holding exactly these
+	// credentials, verified. The pass is then judged like one without a
+	// marker: only an upload offered in this pass can keep it.
+	PendingResolved bool `json:"pending_resolved,omitempty"`
 	// RetryAtMs (Unix milliseconds) asks the scheduler to run the next auth
 	// pass no later than this after a failure, e.g. when a rejected-canonical
 	// report falls due. Zero leaves the regular backoff alone.
