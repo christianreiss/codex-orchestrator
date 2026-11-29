@@ -15,7 +15,7 @@ import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtim
 
 import { and, asc, desc, eq, gte, lte, isNull, isNotNull, inArray, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { chatgptUsageSnapshots, dashboardGraphQuotaSnapshots } from '../db/schema.js';
+import { chatgptUsageSnapshots } from '../db/schema.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { isoOffsetSeconds, nowIso, parseIso } from '../util/timestamp.js';
 import type { Env } from '../env.js';
@@ -38,7 +38,6 @@ export interface FetchResult {
   error?: string | null;
 }
 
-const transientSnapshots = new WeakSet<object>();
 type ChatGptSnapshotRow = typeof chatgptUsageSnapshots.$inferSelect;
 type ChatGptSnapshotView = ChatGptSnapshotRow & { refreshError?: string | null; refreshAttemptedAt?: string };
 type ChatGptSnapshotInsert = typeof chatgptUsageSnapshots.$inferInsert;
@@ -701,7 +700,6 @@ export class ChatGptUsageService {
       nextEligibleAt: nextEligible,
       createdAt: now,
     });
-    await this.recordGraphSnapshot(row);
     this.log?.info?.({ status, fetched_at: row.fetchedAt }, 'chatgpt.usage refreshed');
     return {
       status,
@@ -782,7 +780,6 @@ export class ChatGptUsageService {
       nextEligibleAt: isoOffsetSeconds(MIN_REFRESH_SECONDS),
       createdAt: now,
     });
-    await this.recordGraphSnapshot(row);
     this.log?.warn?.(
       { reason, http_status: httpStatus, fetched_at: row.fetchedAt },
       'chatgpt.usage refresh failed',
@@ -874,7 +871,6 @@ export class ChatGptUsageService {
             sameQuotaObservation(prior, row)
           ) {
             inserted = { ...row, id: prior.id, createdAt: prior.createdAt } as ChatGptSnapshotRow;
-            transientSnapshots.add(inserted);
             stageChatGptQuota(context.draft, inserted);
             return null;
           }
@@ -912,40 +908,6 @@ export class ChatGptUsageService {
     const row = await this.latestAttempt();
     if (!row) throw new Error('Failed to persist ChatGPT usage snapshot');
     return row;
-  }
-
-  private async recordGraphSnapshot(row: ChatGptSnapshotRow): Promise<void> {
-    if (this.deps.accountId !== undefined || transientSnapshots.has(row)) return;
-    try {
-      const values = {
-        fetchedAt: row.fetchedAt,
-        primaryUsedPercent: row.primaryUsedPercent,
-        primaryLimitSeconds: row.primaryLimitSeconds,
-        secondaryUsedPercent: row.secondaryUsedPercent,
-        secondaryLimitSeconds: row.secondaryLimitSeconds,
-        sparkPrimaryUsedPercent: row.sparkPrimaryUsedPercent,
-        sparkPrimaryLimitSeconds: row.sparkPrimaryLimitSeconds,
-        sparkSecondaryUsedPercent: row.sparkSecondaryUsedPercent,
-        sparkSecondaryLimitSeconds: row.sparkSecondaryLimitSeconds,
-        createdAt: nowIso(),
-        updatedAt: nowIso(),
-      };
-      const owner = ownerRuntimeFor(this.db);
-      if (owner)
-        await mutateOwnerState(owner, {
-          kind: 'provider.chatgpt.graph',
-          payload: { snapshotId: row.id },
-          prepare(context) {
-            context.write(async (tx) => {
-              await tx.insert(dashboardGraphQuotaSnapshots).values(values);
-            });
-            return null;
-          },
-        });
-      else await this.db.insert(dashboardGraphQuotaSnapshots).values(values);
-    } catch {
-      // The snapshot itself is authoritative; graph persistence must not break refresh.
-    }
   }
 }
 
