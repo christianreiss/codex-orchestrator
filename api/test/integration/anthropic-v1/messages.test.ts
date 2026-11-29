@@ -18,6 +18,8 @@ import { extractAnthropicApiKey } from '../../../src/services/claude-key-resolve
 import type { KillSwitch } from '../../../src/services/openai-kill-switch.js';
 import type { ClaudeModelsService } from '../../../src/services/claude-models.js';
 import { CLAUDE_MODEL_LINES, CLAUDE_SUPPORTED_MODELS } from '../../../src/services/claude-models.js';
+import { createRunnerClaudeAdapter } from '../../../src/services/adapters/runner-claude.js';
+import { runnerWebSearchFixture } from '../../helpers/web-search-fixtures.js';
 
 /**
  * Integration tests for /anthropic/v1/*. The Phase 2.8 routes are registered
@@ -964,5 +966,111 @@ describe('kill switch', () => {
       error: { type: 'api_error', code: 'api_disabled' },
     });
     await app.close();
+  });
+});
+
+describe('web_search server tool on the emulated path', () => {
+  const auth = { 'content-type': 'application/json', authorization: `Bearer ${VALID_KEY}`, ...AV };
+  const env = { AUTH_RUNNER_URL: 'http://runner/verify', AUTH_RUNNER_SHARED_SECRET: 's', AUTH_RUNNER_EXEC_TIMEOUT: 60 } as never;
+  const question = [{ role: 'user', content: 'What is the latest stable Python release?' }];
+
+  async function runnerApp(answer: Record<string, unknown> = runnerWebSearchFixture('max-uses')) {
+    const dispatched: Array<Record<string, unknown>> = [];
+    const fetcher = (async (_url: unknown, init?: RequestInit) => {
+      dispatched.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify(answer));
+    }) as typeof fetch;
+    const adapter = createRunnerClaudeAdapter({ env, fetcher, getAuthSnapshot: async () => ({ claudeAiOauth: { accessToken: 't' } }) });
+    return { app: await buildApp({ adapter }), dispatched };
+  }
+
+  it('answers with server_tool_use and web_search_tool_result blocks from the recorded CLI run', async () => {
+    const { app, dispatched } = await runnerApp();
+    const r = await app.inject({
+      method: 'POST', url: '/anthropic/v1/messages', headers: auth,
+      payload: {
+        model: 'claude-opus-5-5', max_tokens: 1024, messages: question,
+        tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 1, allowed_domains: ['python.org', 'nodejs.org'] }],
+      },
+    });
+    expect(r.statusCode, r.payload).toBe(200);
+    const body = JSON.parse(r.payload);
+    expect(body).toMatchObject({ type: 'message', role: 'assistant', stop_reason: 'end_turn', usage: { server_tool_use: { web_search_requests: 1 } } });
+    expect(body.content.map((b: { type: string }) => b.type)).toEqual(['server_tool_use', 'web_search_tool_result', 'server_tool_use', 'web_search_tool_result', 'text']);
+    expect(body.content[1].tool_use_id).toBe(body.content[0].id);
+    expect(body.content[3].content).toEqual({ type: 'web_search_tool_result_error', error_code: 'max_uses_exceeded' });
+    expect(dispatched[0]).toMatchObject({ engine: 'claude', model: 'claude-opus-5-5', web_search: { max_uses: 1, allowed_domains: ['python.org', 'nodejs.org'] } });
+    await app.close();
+  });
+
+  it('streams the same blocks as server-sent events', async () => {
+    const { app } = await runnerApp(runnerWebSearchFixture('blocked-domains'));
+    const r = await app.inject({
+      method: 'POST', url: '/anthropic/v1/messages', headers: auth,
+      payload: { max_tokens: 1024, messages: question, stream: true, tools: [{ type: 'web_search_20250305', name: 'web_search', blocked_domains: ['python.org'] }] },
+    });
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(r.headers['content-type']).toMatch(/text\/event-stream/);
+    const events = r.payload.trim().split('\n\n').map((chunk) => JSON.parse(chunk.split('\n')[1]!.slice('data: '.length)));
+    const starts = events.filter((e) => e.type === 'content_block_start').map((e) => e.content_block.type);
+    expect(starts).toEqual(['server_tool_use', 'web_search_tool_result', 'text', 'server_tool_use', 'web_search_tool_result', 'text']);
+    expect(events.find((e) => e.type === 'content_block_delta' && e.delta.type === 'input_json_delta').delta.partial_json).toMatch(/^\{"query":/);
+    expect(events.find((e) => e.type === 'message_delta').usage.server_tool_use).toEqual({ web_search_requests: 2 });
+    await app.close();
+  });
+
+  it('continues a conversation that carries earlier search blocks', async () => {
+    const { app, dispatched } = await runnerApp();
+    const r = await app.inject({
+      method: 'POST', url: '/anthropic/v1/messages', headers: auth,
+      payload: {
+        max_tokens: 1024,
+        tools: [{ type: 'web_search_20260209', name: 'web_search' }],
+        messages: [
+          ...question,
+          { role: 'assistant', content: [
+            { type: 'server_tool_use', id: 'srvtoolu_01x', name: 'web_search', input: { query: 'python release' } },
+            { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_01x', content: [{ type: 'web_search_result', url: 'https://www.python.org/downloads/', title: 'Downloads', encrypted_content: 'Eq', page_age: null }] },
+            { type: 'text', text: 'Python 3.15.2.' },
+          ] },
+          { role: 'user', content: 'And Node.js?' },
+        ],
+      },
+    });
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(dispatched[0]!.prompt).toContain('[web_search query: "python release"]');
+    expect(dispatched[0]!.prompt).toContain('- Downloads <https://www.python.org/downloads/>');
+    await app.close();
+  });
+
+  it('refuses what it cannot honor before the runner is asked', async () => {
+    const { app, dispatched } = await runnerApp();
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ tools: [{ type: 'web_search_20260209', name: 'web_search' }, { name: 'get_weather', input_schema: { type: 'object' } }] }, 'tools_not_supported'],
+      [{ tools: [{ type: 'web_search_20260209', name: 'web_search', user_location: { type: 'approximate', city: 'Berlin' } }] }, 'unsupported_tool_option'],
+      [{ tools: [{ type: 'web_search_20260209', name: 'web_search', allowed_callers: ['code_execution_20260120'] }] }, 'unsupported_tool_option'],
+      [{ tools: [{ type: 'web_search_20260209', name: 'web_search' }], tool_choice: { type: 'any' } }, 'unsupported_tool_option'],
+    ];
+    for (const [extra, code] of cases) {
+      const r = await app.inject({ method: 'POST', url: '/anthropic/v1/messages', headers: auth, payload: { max_tokens: 64, messages: question, ...extra } });
+      expect(r.statusCode, r.payload).toBe(400);
+      expect(JSON.parse(r.payload)).toMatchObject({ type: 'error', error: { type: 'invalid_request_error', code } });
+    }
+    expect(dispatched).toHaveLength(0);
+    await app.close();
+  });
+
+  it('runs a plain turn for tool_choice none and 502s on a runner without the protocol', async () => {
+    const plain = await runnerApp({ status: 'ok', output: 'no search', input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 });
+    const tools = [{ type: 'web_search_20260209', name: 'web_search' }];
+    const none = await plain.app.inject({ method: 'POST', url: '/anthropic/v1/messages', headers: auth, payload: { max_tokens: 64, messages: question, tools, tool_choice: { type: 'none' } } });
+    expect(none.statusCode, none.payload).toBe(200);
+    expect(JSON.parse(none.payload).content).toEqual([{ type: 'text', text: 'no search' }]);
+    expect(plain.dispatched[0]).not.toHaveProperty('web_search');
+
+    const old = await plain.app.inject({ method: 'POST', url: '/anthropic/v1/messages', headers: auth, payload: { max_tokens: 64, messages: question, tools } });
+    expect(old.statusCode).toBe(502);
+    expect(JSON.parse(old.payload)).toMatchObject({ error: { code: 'runner_bad_response' } });
+    await plain.app.close();
   });
 });

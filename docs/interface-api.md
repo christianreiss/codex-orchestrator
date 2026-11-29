@@ -414,7 +414,9 @@ provider API key stored server-side in `provider_api_keys` (see
   would take the request (the backend engine is on, the runner adapter is wired,
   the backend accepts the controls, the model resolves as below, `/responses` is
   not streaming, no forced tool call on `/v1`, no `tools` on
-  `/anthropic/v1/messages`, a supported `anthropic-version` with its body rules).
+  `/anthropic/v1/messages` except one `web_search` server tool the Claude
+  backend can honor (see [Web search](#web-search-web_search-server-tool)),
+  a supported `anthropic-version` with its body rules).
   While that readiness check fails, the forward runs exactly as without a
   fallback, so the provider's last 401/403/429 passes through unchanged.
   Fallback-capable routes: `chat/completions`, `completions`, `responses`,
@@ -1844,7 +1846,7 @@ Anthropic-compatible Messages API.
 | `top_k` | integer | no | Top-k sampling. Same version rule as `temperature`. |
 | `stop_sequences` | string[] | no | Stop sequences. |
 | `stream` | boolean | no | Enable SSE streaming. |
-| `tools` / `tool_choice` | array / object | no | **Not supported.** A non-empty `tools` array returns 400 `tools_not_supported` rather than silently generating a text-only reply — see "Known deviations" below. |
+| `tools` / `tool_choice` | array / object | no | Only one `web_search` server tool, on the Claude backend — see [Web search](#web-search-web_search-server-tool). Any other tool (client tools, `web_fetch`, code execution, …) returns 400 `tools_not_supported` rather than silently generating a text-only reply. |
 
 `messages[].content` may be a plain string or an array of content blocks:
 - `{type: "text", text: "..."}` for text
@@ -1884,6 +1886,66 @@ OpenAI-format image parts (`image_url`, `input_image`) are automatically convert
 | `message_stop` | Terminal event. |
 
 Currently the full response is emitted in a single `content_block_delta` (not incremental from the runner).
+
+### Web search (`web_search` server tool)
+
+A Messages request may carry the [web search server tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool)
+(`{"type": "web_search_20260209", "name": "web_search", "max_uses": 5}`; also
+`web_search_20250305` and `web_search_20260318`) on both sources of the surface
+(operator decision 2026-11-29):
+
+| | Upstream (provider API key) | Emulated (Claude subscription) |
+|---|---|---|
+| Who searches | Anthropic, billed to the provider key ($10 per 1,000 searches plus tokens) | The Claude Code CLI's native `WebSearch` tool on the runner, on the subscription account; every search also spends a small inner model request of that account |
+| Request | Forwarded byte for byte, every option and every other tool included | Exactly one `web_search` tool and nothing else, on the Claude backend only; no image inputs (the search turn has no file tools to read them) → 400 `unsupported_tool_option` |
+| `max_uses` | Provider-enforced per search | Caps the CLI's `WebSearch` calls (1–50); a call past the cap is denied before it runs and answered as `max_uses_exceeded`. One call normally runs one search, but the CLI allows its inner request up to 8, so the count of searches can exceed `max_uses` in rare cases |
+| `allowed_domains` / `blocked_domains` | Provider-enforced | Enforced: a runner `PreToolUse` hook replaces the domains on every CLI call, and the CLI hands them to the provider's search unchanged. Both at once → 400 `invalid_tool` |
+| `user_location` | Provider-enforced | 400 `unsupported_tool_option` (the CLI search has no location input) |
+| `allowed_callers` (dynamic filtering) | Provider default `["code_execution_20260120"]` on `_20260209`+ | Always a direct call: omitted or a list containing `"direct"` is accepted, a list without it → 400 `unsupported_tool_option`. No code-execution blocks, no `caller` field |
+| `response_inclusion` (`_20260318`) | Provider-enforced | `full` or `excluded` accepted; equivalent, because no nested pairs exist |
+| `cache_control` on the tool | Provider prompt caching | Accepted and ignored (no prompt cache) |
+| `tool_choice` | Provider rules | `auto` or omitted searches as the model decides; `none` runs a turn without search; `any`/`tool` and `disable_parallel_tool_use: true` → 400 `unsupported_tool_option` |
+| Response blocks | Provider blocks unchanged (`server_tool_use`, `web_search_tool_result` with `encrypted_content`/`page_age`, `text` with `web_search_result_location` citations) | `text`, `server_tool_use` (`id` `srvtoolu_…`, `name: "web_search"`, `input: {query}`), `web_search_tool_result` (`tool_use_id`, `content` a list of `{type: "web_search_result", url, title, encrypted_content: "", page_age: null}` or `{type: "web_search_tool_result_error", error_code}`), in transcript order |
+| Citations | `citations` on the cited `text` blocks | Not synthesized: sources stay markdown links in the text (the CLI's search tool instructs the model to link them) |
+| `usage.server_tool_use.web_search_requests` | Provider count | Searches that returned results in this turn |
+| Streaming | Provider SSE unchanged | Synthesized from the completed turn: per block `content_block_start`/`_stop`; a `server_tool_use` starts with `input: {}` and gets its query as one `input_json_delta`; a `web_search_tool_result` arrives whole in its `content_block_start`; `message_delta.usage` carries `server_tool_use` |
+| `stop_reason` | Provider (`end_turn`, `pause_turn`, …) | The CLI's native stop reason; no `pause_turn` (the runner bounds the turn instead: `max_uses + 2` CLI turns, 24 without `max_uses`, and a turn past the bound fails with 502) |
+
+Synthesized on the emulated path: `encrypted_content` is always `""` and
+`page_age` always `null` (the CLI exposes title and URL only), the query of
+every search is the one the model gave the CLI call, and a search the CLI
+reports no id for (a denied or failed call) gets a fresh `srvtoolu_` id. Error
+codes: `max_uses_exceeded` (the hook denied the call), the provider's own code
+when the CLI reports one (`too_many_requests`, `query_too_long`, …),
+`too_many_requests` for the CLI's own session budget, `unavailable` for any
+other failed call.
+
+Replaying a conversation: an `assistant` message's `server_tool_use` (named
+`web_search`) and `web_search_tool_result` blocks are accepted on the emulated
+path and reach the CLI as text (`[web_search query: "…"]`, then the result
+titles and URLs); citations on assistant text are dropped. Blocks the emulated
+path produced **cannot be replayed upstream**: Anthropic rejects a missing or
+modified `encrypted_content` with 400, so a conversation that a fallback
+answered once continues on the emulated path, or without those blocks.
+
+Fallback: a request with only the `web_search` tool falls back like any other
+Messages request, under the same "provably sent nothing" rule. A request the
+emulated path would refuse (another tool next to it, an option from the table
+above, a forcing `tool_choice`, a non-Claude backend on the surface) never arms
+the fallback, so the provider's 401/403/429 passes through unchanged.
+
+Runner contract: the runner's exec request takes `web_search: {max_uses?, allowed_domains?,
+blocked_domains?}` (`docs/auth-runner.md`) and answers with
+`web_search: {protocol: 1, requests, content}`; the API answers 502
+`runner_bad_response` when a runner ignores the field (an older image) rather
+than passing a plain turn off as a search turn.
+
+Engine parity: web search is a feature of the Anthropic surface on the Claude
+backend only. The OpenAI-wire surfaces (`/v1`, `/grok/v1`, `/kimi/v1`) keep
+refusing tools on the emulated source, and `/anthropic/v1` routed to the Codex,
+Grok or Kimi backend answers a `web_search` tool with 400 `tools_not_supported`
+(no fallback); their upstream sources forward whatever the provider supports,
+unchanged.
 
 ### `POST /anthropic/v1/messages/count_tokens`
 
@@ -2006,16 +2068,16 @@ All Anthropic endpoint errors use this envelope (distinct from the OpenAI `{"err
 
 | Status | Error type | When |
 |---|---|---|
-| 400 | `invalid_request_error` | Missing/invalid parameters, `unsupported_stream`, `invalid_max_tokens`, `missing_max_tokens`, `invalid_anthropic_version`, `unsupported_in_api_version` (a construct removed in the requested `anthropic-version`), `empty_messages`, `invalid_message_role`, `invalid_message_role_sequence`, `tools_not_supported` |
+| 400 | `invalid_request_error` | Missing/invalid parameters, `unsupported_stream`, `invalid_max_tokens`, `missing_max_tokens`, `invalid_anthropic_version`, `unsupported_in_api_version` (a construct removed in the requested `anthropic-version`), `empty_messages`, `invalid_message_role`, `invalid_message_role_sequence`, `tools_not_supported`, `unsupported_tool_option` and `invalid_tool` (a `web_search` tool option the emulated path cannot honor, or an invalid one) |
 | 401 | `authentication_error` | Missing or invalid API key |
 | 403 | `permission_error` | Model disabled by administrator (`model_disabled`) |
 | 404 | `not_found_error` | Unknown model id (`model_not_found`), unmatched route |
 | 429 | `rate_limit_error` | Upstream provider quota pressure; not generated by the gateway |
 | 501 | `invalid_request_error` | `/embeddings` (not an Anthropic capability) |
-| 502 | `api_error` | Backend/runner communication failure |
+| 502 | `api_error` | Backend/runner communication failure; `runner_bad_response` also for a runner without the web search protocol |
 | 503 | `api_error` | Backend not configured or API disabled by administrator |
 
-**Known deviations from upstream** (the runner backend shells out to the `claude` CLI rather than calling a raw model endpoint, which is the root constraint behind these): tool-use is not supported — a request with a non-empty `tools` array is rejected up front with 400 `tools_not_supported` rather than silently generating a tool-less text reply; `/messages/count_tokens` returns a character-based estimate, not an exact tokenizer count; model objects omit the `capabilities` tree; error bodies carry no top-level `request_id` field (though the `request-id` response header is set); streaming emits the full response as a single `content_block_delta` (the runner has no token-by-token stream). `max_tokens` and `anthropic-version` are now enforced as upstream requires — no longer a deviation.
+**Known deviations from upstream** (the runner backend shells out to the `claude` CLI rather than calling a raw model endpoint, which is the root constraint behind these): tool use is limited to the `web_search` server tool on the Claude backend (see [Web search](#web-search-web_search-server-tool) for what is synthesized) — any other tool is rejected up front with 400 `tools_not_supported` rather than silently generating a tool-less text reply; `/messages/count_tokens` returns a character-based estimate, not an exact tokenizer count; model objects omit the `capabilities` tree; error bodies carry no top-level `request_id` field (though the `request-id` response header is set); streaming emits the full response as a single `content_block_delta` (the runner has no token-by-token stream). `max_tokens` and `anthropic-version` are now enforced as upstream requires — no longer a deviation.
 
 ### CORS Preflight
 

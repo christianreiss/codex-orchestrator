@@ -81,6 +81,7 @@ import {
   type GatewayWiring,
 } from '../../services/gateway-backends.js';
 import type { Engine } from '../../util/engine.js';
+import { emulatedWebSearch } from '../../services/anthropic-web-search.js';
 
 /** The surface's model operations, in the Anthropic Models API shape. */
 interface AnthropicModels {
@@ -236,7 +237,9 @@ async function mountAnthropicCompatRoutes(
   const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
   const messagesHook = fallbackDispatch(async (req, { backend, models }) => {
     const payload = body(req);
-    if (Array.isArray(payload.tools) && payload.tools.length > 0) throw new Error('tools are not emulated');
+    // The handler's own rule: only the web_search server tool on the Claude
+    // backend; any other tool keeps the provider's answer (no fallback).
+    emulatedWebSearch(payload, backend.engine);
     assertBackendRequestControls(backend.engine, { stream: payload.stream });
     await models.resolveRequestedModel(payload.model, { lenient: true });
   }, { adapter: true, messagesRules: true });
@@ -295,12 +298,8 @@ async function mountAnthropicCompatRoutes(
           param: 'messages',
         });
       }
-      if (Array.isArray(payload.tools) && payload.tools.length > 0) {
-        throw new ApiError(
-          'Tool use is not supported by this backend yet. Remove `tools`/`tool_choice` from the request.',
-          { status: 400, code: 'tools_not_supported', type: 'invalid_request_error', param: 'tools' },
-        );
-      }
+      // Only the web_search server tool is emulated (`anthropic-web-search.ts`).
+      const webSearch = emulatedWebSearch(payload, backend.engine);
       assertBackendRequestControls(backend.engine, { stream: payload.stream });
       const model = await models.resolveRequestedModel(payload.model, lenient(req));
       const params = extractParams(payload, { requireMaxTokens: true });
@@ -319,7 +318,7 @@ async function mountAnthropicCompatRoutes(
       messages = mergeConsecutiveSameRole(messages);
 
       ensureAdapter(adapter);
-      const result = await adapter.messages(messages, model, params, signal);
+      const result = await adapter.messages(messages, model, params, signal, webSearch ? { webSearch } : undefined);
 
       if (payload.stream === true) {
         await writeSseResponse(reply, messageStreamEvents(result));

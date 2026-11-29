@@ -1,0 +1,77 @@
+{
+  "latency_ms": 0,
+  "reachable": true,
+  "output": "The latest stable Python appears to be 3.15.2, released October 25, 2026, per [python.org/downloads](https://www.python.org/downloads/), though the results were inconsistent on some version numbers, so please confirm there. I couldn't check the current Node.js LTS line because the second search hit a usage limit.",
+  "native_stop_reason": "end_turn",
+  "finish_reason": "stop",
+  "usage_known": true,
+  "reasoning_tokens": 164,
+  "input_tokens": 4,
+  "output_tokens": 424,
+  "cache_creation_input_tokens": 4320,
+  "cache_read_input_tokens": 6030,
+  "web_search": {
+    "protocol": 1,
+    "requests": 1,
+    "content": [
+      {
+        "type": "web_search",
+        "id": "srvtoolu_01T2xCEj7Qx2bAzKdayhtJYw",
+        "query": "latest stable Python release version",
+        "results": [
+          {
+            "url": "https://www.python.org/downloads/source/",
+            "title": "Python Source Releases for Source release"
+          },
+          {
+            "url": "https://www.python.org/downloads/",
+            "title": "Download Python"
+          },
+          {
+            "url": "https://www.python.org/doc/versions/",
+            "title": "Python documentation by version"
+          },
+          {
+            "url": "https://blog.python.org/2026/10/python-3150-final-is-here/",
+            "title": "Python 3.15.0 (final) is here!"
+          },
+          {
+            "url": "https://www.python.org/downloads/release/python-3150/",
+            "title": "Python Release Python 3.15.0"
+          },
+          {
+            "url": "https://www.python.org/downloads/windows/",
+            "title": "Python Releases for Windows"
+          },
+          {
+            "url": "https://www.python.org/downloads/release/python-3130/",
+            "title": "Python Release Python 3.13.0"
+          },
+          {
+            "url": "https://www.python.org/downloads/macos/",
+            "title": "Python Releases for macOS"
+          },
+          {
+            "url": "https://discuss.python.org/t/python-3-14-0-final-is-here/104210",
+            "title": "Python 3.14.0 (final) is here! - Core Development - Discussions on Python.org"
+          },
+          {
+            "url": "https://blog.python.org/2025/10/python-3140-final-is-here/",
+            "title": "Python 3.14.0 (final) is here!"
+          }
+        ]
+      },
+      {
+        "type": "web_search",
+        "id": null,
+        "query": "current Node.js LTS version line",
+        "error_code": "max_uses_exceeded"
+      },
+      {
+        "type": "text",
+        "text": "The latest stable Python appears to be 3.15.2, released October 25, 2026, per [python.org/downloads](https://www.python.org/downloads/), though the results were inconsistent on some version numbers, so please confirm there. I couldn't check the current Node.js LTS line because the second search hit a usage limit."
+      }
+    ]
+  },
+  "status": "ok"
+}

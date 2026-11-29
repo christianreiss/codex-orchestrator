@@ -545,6 +545,11 @@ subscription"): when no provider key could take the request, the subscription ba
 spends subscription quota. It never falls back once the provider answered; see
 [the upstream source](interface-api.md). The upstream mode records no token usage. Provider keys are never leased to hosts and never leave the server.
 See [Upstream source](interface-api.md#upstream-source-provider-api-keys).
+The emulated `/anthropic/v1` path refuses client tools, with one exception: a request whose only
+tool is Anthropic's `web_search` server tool runs on the Claude backend as a CLI WebSearch turn
+(domains and `max_uses` enforced by the runner) and answers with `server_tool_use` /
+`web_search_tool_result` blocks; `upstream` forwards it unchanged. See
+[Web search](interface-api.md#web-search-web_search-server-tool).
 
 Each engine has a fleet-wide master switch (Engines page; `GET/POST
 /admin/engines/*`, `versions.<engine>_engine_disabled`). Off suspends the
