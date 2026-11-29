@@ -830,6 +830,22 @@ Live switching stays off until the operator turns on
   on disk, so native never pairs one account's profile with another's
   bearer. The readiness watch is stopped across the commit and restarted on
   the new binding.
+- **Adoption (cxx 0.9.222).** A written file is not the leader's hot-swap.
+  The switch (and a repair) completes, clears the repair flag and runs its
+  done step only when the leader confirms: the wrapper asks
+  `_x.ai/auth/getBearerToken` on the leader's ACP socket (for up to 5 s, the
+  watcher debounces 1 s), keeps only the sha256 of the answer and compares it
+  with the written account's lineage (the digest on disk and the ones the
+  broker issued since). Until then the repair flag stays and the supervisor
+  asks again. The confirmation is reported with the proposed
+  `POST /auth/sessions/adopted {engine: "grok", session_id, account_id,
+  binding_generation, evidence: "principal"}`, once per binding; a server
+  without the route (404 `Route not found`, or 405) is not asked again by the
+  launch. The method name and reply shape are unverified against a released
+  build (`docs/reports/multi-account-grok.md`, step 0 P12): a leader that
+  refuses the method or answers in an unknown shape is not asked again, the
+  switch completes on the write as before, a warning says that native
+  adoption is unconfirmed, and no adoption is reported.
 - **Refused commits (cxx 0.9.221).** A commit refused with 409
   `account_switch_target_unproven` (the target's login is not proven right
   now; the server withdraws the request), `account_switch_target_unavailable`,

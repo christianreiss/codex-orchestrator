@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -33,7 +36,17 @@ var (
 	switchIdleFresh = 10 * time.Second
 	// switchNativeLockWait bounds the wait for native's auth.json.lock.
 	switchNativeLockWait = 2 * time.Second
+	// switchConfirmWait bounds how long SuccessorReady waits for the leader
+	// to serve the written bearer (its file watcher debounces 1 s);
+	// switchConfirmPoll spaces the questions.
+	switchConfirmWait = 5 * time.Second
+	switchConfirmPoll = 250 * time.Millisecond
 )
+
+// ErrLeaderBearerUnsupported: the private leader cannot be asked which
+// bearer it serves (it refused the method, or answered in an unknown shape).
+// Nothing is known either way.
+var ErrLeaderBearerUnsupported = errors.New("Grok leader does not report its bearer")
 
 // SwitchAdapter is Grok's half of a live account switch.
 type SwitchAdapter struct {
@@ -46,8 +59,16 @@ type SwitchAdapter struct {
 	resumeSync func()
 	now        func() time.Time
 	sleep      func(time.Duration)
-	// OnDone runs after a switch or repair is on disk (status, logs).
+	// OnDone runs after a switch or repair is on disk and the leader took
+	// it (status, logs).
 	OnDone func(previousID int64, previousLabel string, res *accountpool.LeaseResponse, reason string)
+	// LeaderBearer returns the sha256 of the bearer the private leader
+	// serves now (agentbus.GrokLeaderBearerDigest), or
+	// ErrLeaderBearerUnsupported. Nil: the leader is not asked.
+	LeaderBearer func(context.Context) (string, error)
+	// Adoption sends the native adoption report once the leader confirmed.
+	Adoption *accountpool.AdoptionWatch
+	Logger   *slog.Logger
 
 	mu        sync.Mutex
 	idleSince time.Time
@@ -57,6 +78,9 @@ type SwitchAdapter struct {
 	// home; a private home dies with its process, so nothing but this
 	// process can repair it.
 	repairSince time.Time
+	// bearerUnsupported: the leader answered that it cannot report its
+	// bearer; it is not asked again by this launch.
+	bearerUnsupported bool
 }
 
 var _ accountpool.SwitchAdapter[string] = (*SwitchAdapter)(nil)
@@ -215,6 +239,8 @@ func (a *SwitchAdapter) Write(ctx context.Context, res *accountpool.LeaseRespons
 	return a.rt.WriteSwitch(ctx, res, expected, a.idleNow)
 }
 
+// Matches: the file already holds res (written, by this adapter or before).
+// It says nothing about the leader; SuccessorReady does.
 func (a *SwitchAdapter) Matches(_ context.Context, res *accountpool.LeaseResponse) (string, bool) {
 	digest, native, err := a.rt.onDisk()
 	if err != nil || res == nil || native != res.AccountID || digest != res.AccessTokenDigest {
@@ -235,7 +261,71 @@ func (a *SwitchAdapter) ResumeSync() {
 	}
 }
 
-// Done: the leader hot-swaps the file within its 1 s debounce. The
+// SuccessorReady is the native adoption of a written switch or repair
+// (accountpool.SuccessorGate, cxx 0.9.222). The leader watches auth.json and
+// hot-swaps the whole credential within its 1 s debounce, but a file write
+// is not that swap: the leader is asked over its ACP socket which bearer its
+// AuthManager serves, and the switch completes when that is the written
+// account's (its digest is in the lineage on disk). That confirmation is
+// reported as accountpool.AdoptedPrincipal. A leader that keeps serving
+// another bearer for switchConfirmWait is not ready yet: the supervisor
+// keeps the repair flag and asks again.
+//
+// A leader that cannot be asked (the method is refused or answers in an
+// unknown shape; it is unverified against a released Grok build) leaves the
+// switch to complete on the write, as before 0.9.222, and sends no adoption
+// report: nobody can say the leader took it.
+func (a *SwitchAdapter) SuccessorReady(ctx context.Context, accountID int64) (bool, error) {
+	if accountID <= 0 {
+		accountID, _ = a.rt.Pool.Binding()
+	}
+	if len(a.rt.lineageDigests(accountID)) == 0 {
+		return false, errors.New("the Grok credentials on disk are not the bound account's")
+	}
+	a.mu.Lock()
+	unsupported := a.bearerUnsupported
+	a.mu.Unlock()
+	if a.LeaderBearer == nil || unsupported {
+		return true, nil
+	}
+	tries := int(switchConfirmWait/switchConfirmPoll) + 1
+	var err error
+	for try := 0; try < tries; try++ {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return false, ctx.Err()
+			case <-time.After(switchConfirmPoll):
+			}
+		}
+		var digest string
+		digest, err = a.LeaderBearer(ctx)
+		if errors.Is(err, ErrLeaderBearerUnsupported) {
+			a.mu.Lock()
+			a.bearerUnsupported = true
+			a.mu.Unlock()
+			a.logger().Warn("Grok leader cannot report its bearer; native adoption of the account switch unconfirmed", "account", accountID)
+			return true, nil
+		}
+		if err == nil && slices.Contains(a.rt.lineageDigests(accountID), digest) {
+			a.Adoption.Report(ctx, accountID, 0, accountpool.AdoptedPrincipal)
+			return true, nil
+		}
+	}
+	if err == nil {
+		err = errors.New("the Grok leader still serves another bearer")
+	}
+	return false, err
+}
+
+func (a *SwitchAdapter) logger() *slog.Logger {
+	if a.Logger != nil {
+		return a.Logger
+	}
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// Done: the leader serves the new account (SuccessorReady). The
 // model-facing ACCOUNT/1 notice comes from the server to the agent sessions
 // of this scope.
 func (a *SwitchAdapter) Done(previousID int64, previousLabel string, res *accountpool.LeaseResponse, _ string, reason string) {
@@ -249,8 +339,28 @@ func (a *SwitchAdapter) Done(previousID int64, previousLabel string, res *accoun
 func (a *SwitchAdapter) PauseRound() (string, bool)                          { return "", false }
 func (a *SwitchAdapter) ReportPause(context.Context, string, string, string) {}
 
+// lineageDigests returns the access-token digests of account's lineage the
+// leader may serve: the one on disk and the ones the broker issued since the
+// write. Nil when the disk holds another account's projection.
+func (r *Runtime) lineageDigests(account int64) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if account <= 0 || r.nativeAccountID != account {
+		return nil
+	}
+	var out []string
+	if digest, err := r.diskDigestLocked(); err == nil {
+		out = append(out, digest)
+	}
+	for _, issued := range r.issued {
+		out = append(out, issued.Digest)
+	}
+	return out
+}
+
 // onDisk returns the access-token digest in AuthPath and the account whose
-// projection it is.
+// projection it is. nativeAccountID names the file, not the leader's memory:
+// the broker's guard, Flush and the lineage check depend on that.
 func (r *Runtime) onDisk() (string, int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

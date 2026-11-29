@@ -69,6 +69,10 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 	// A committed switch is written at once, mid-turn (account_step.go);
 	// the turn boundary above is the fallback.
 	step := newStepSwitch()
+	// The native adoption report follows the switch, never holds it
+	// (account_adopted.go).
+	adoption := &accountpool.AdoptionWatch{Pool: pool, Client: client, Logger: logger}
+	sctx, cancel := context.WithCancel(ctx)
 	serverRound := func() (forming, ready bool) {
 		if _, ready = pausedRound(); ready {
 			return true, true
@@ -188,6 +192,8 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 				logger.Warn("Claude account switch notice unavailable", "err", err)
 			}
 			logger.Info("Claude account switched live", "from", previousID, "to", res.AccountID, "reason", reason)
+			signal := newClaudeAdoption(sctx, pool, authPath, res.Auth)
+			adoption.Arm(sctx, res.AccountID, accountpool.CommittedGeneration(res), accountpool.AdoptedReload, signal.seen)
 		},
 		pauseRound: func() (string, bool) {
 			command, _, ok := pool.Pause(time.Now())
@@ -236,12 +242,15 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 				pool.Poke()
 			}
 		}()
+		// This launch's own Claude Code takes the sibling's file at its next
+		// request like after an own write.
+		signal := newClaudeAdoption(sctx, pool, authPath, nil)
+		adoption.Arm(sctx, a.AccountID, 0, accountpool.AdoptedReload, signal.seen)
 		logger.Info("Claude account switch adopted from sibling session", "from", a.PreviousAccountID, "to", a.AccountID)
 	})
 	connection.SetAccountHandler(accountToolHandler(client, pool))
 	// Siblings read this launch's turn from its session marker.
 	connection.SetClaudeTurnObserver(pool.SetSessionTurn)
-	sctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -276,6 +285,7 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 		cancel()
 		<-done
 		<-paused
+		adoption.Stop()
 		connection.SetClaudeTurnObserver(nil)
 	}
 }

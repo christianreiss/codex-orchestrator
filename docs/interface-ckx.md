@@ -453,6 +453,19 @@ Turn it on only after the two-account live check below passed.
   "switched in place" when the previous and the target login share device id,
   OAuth host and base URL (`kimiSwitchInPlace`, the server side of
   `LiveCompatible`; decided at commit, before the write).
+- **Adoption report (cxx 0.9.222).** Neither the write nor the request to
+  restart is adoption. The wrapper reports it with the proposed
+  `POST /auth/sessions/adopted {engine: "kimi", session_id, account_id,
+  binding_generation, evidence}` once the hooks show the first root turn
+  that started after the switch: in the kimi-code resumed with `-S` on the
+  new account's projection, device id and endpoint (`resume`), or, after an
+  in-place write, in the same process, which rereads the credentials for
+  every request (`reload`). A resume that fails never reports. Kimi's hooks
+  give no ready signal of their own (a resume `SessionStart` of an idle
+  session changes no turn state), so the report waits for the next prompt.
+  It is sent once per binding, only while the scope is still bound to it; a
+  server without the route (404 `Route not found`, or 405) is not asked
+  again by the launch.
 - **Lost commit answer.** A heartbeat that adopts the new binding marks a
   repair; the supervisor fetches the bound account's projection
   (`/auth` retrieve without the runtime's account pin) and performs the same
