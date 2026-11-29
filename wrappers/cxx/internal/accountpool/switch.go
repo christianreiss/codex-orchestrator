@@ -325,6 +325,12 @@ func (c *Context) heldLocked(d *SwitchDirective) bool {
 // inherited session binding stays valid. Returned auth is discarded: the
 // child may have rotated past it.
 func (c *Context) Heartbeat(ctx context.Context, client Client) error {
+	return c.heartbeat(ctx, client, true)
+}
+
+// heartbeat is Heartbeat; restate also repeats a failed statement of the
+// armed switch modes after a successful beat.
+func (c *Context) heartbeat(ctx context.Context, client Client, restate bool) error {
 	if c == nil {
 		return nil
 	}
@@ -346,7 +352,9 @@ func (c *Context) Heartbeat(ctx context.Context, client Client) error {
 		// A statement of the armed modes that failed is repeated here; the
 		// lease keeps what the server last accepted until then. Nothing is
 		// printed: the native TUI owns the terminal.
-		_ = c.restateModes(ctx, client)
+		if restate {
+			_ = c.restateModes(ctx, client)
+		}
 		return nil
 	}
 	var status interface{ HTTPStatus() int }

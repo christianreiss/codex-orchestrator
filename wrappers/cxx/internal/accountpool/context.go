@@ -399,10 +399,12 @@ func sameModes(a, b []string) bool {
 }
 
 // restateModes repeats this lease's acquire with the same session id and
-// account so the server records the armed modes. On the server that is a
-// refresh of the same lease row (its account, binding generation, pause
-// state and ownership stay; `switch_modes` is overwritten, absent clears
-// it). The returned credentials are discarded: the native side owns its file.
+// account so the server records the armed modes. The server keeps the lease
+// row (account, binding generation, pause state, ownership) and overwrites
+// `switch_modes` (absent clears it); as a full acquire it also bumps the
+// account's last selection and, for Grok and Kimi, releases the lease when
+// its projection refresh fails (a heartbeat then re-reserves it). The
+// returned credentials are discarded: the native side owns its file.
 func (c *Context) restateModes(ctx context.Context, client Client) error {
 	c.restateMu.Lock()
 	defer c.restateMu.Unlock()
@@ -423,6 +425,14 @@ func (c *Context) restateModes(ctx context.Context, client Client) error {
 	defer stop()
 	var lease LeaseResponse
 	if err := client.JSON(callCtx, http.MethodPost, "/auth/sessions", body, &lease, 0); err != nil {
+		// A refused repeat acquire may have released the lease (the route
+		// does when the Grok or Kimi projection refresh fails). A heartbeat
+		// now finds that out and re-reserves the same session at once,
+		// instead of the readiness loop meeting a lasting 404 first.
+		var status interface{ HTTPStatus() int }
+		if errors.As(err, &status) {
+			_ = c.heartbeat(ctx, client, false)
+		}
 		return fmt.Errorf("state switch modes: %w", err)
 	}
 	if lease.SessionID != id {
