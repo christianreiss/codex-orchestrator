@@ -2513,6 +2513,16 @@ documented interface.
 - and while the server has begun a pause round for the scope: the switch waits until the round is ready and
   then runs in it (commit with `pause_round`, then `done`).
 
+**What this makes harmless.** Two older edge cases need no guard any more, because a request in flight
+keeps its token and every request issued after the rewrite reads the new file:
+
+- A subagent `model` phase that no hook has touched for 10 minutes no longer counts (`accountgate`
+  `modelStale`), also when its request is in fact still running. That straggler finishes on the old
+  account and its next request uses the new one.
+- On the turn-boundary fallback the writer holds its own turn gate and looks at its siblings once more
+  right before the write. A sibling whose prompt is admitted while the file is being written is not
+  excluded. Its requests read the new file.
+
 **When it happens.** The switch runs when the server issues the directive, so the server's policy
 decides how far before the provider's limit that is (`docs/interface-api.md` → *Distribution policy*):
 at the policy ceiling a move is immediate whatever the dwell. Below it a move waits for

@@ -65,6 +65,14 @@ const (
 // modelStale is how long a model phase that no hook has touched is believed.
 // A turn the user interrupted fires no hook at all; without a limit one such
 // session would keep every pause of its scope from completing.
+//
+// A stale phase can also be a subagent whose request really is still in
+// flight (no completion was seen). Switching then is harmless for Claude
+// (cxx 0.9.222, measured against Claude Code 2.1.332; docs/interface-clx.md,
+// "Mid-turn switch"): a request in flight finishes on the token it started
+// with, and the next request of every thread, subagents included, rereads
+// the rewritten credentials file. So a straggler is not held for, and no
+// round waits on it; the account it started on serves that one request.
 const modelStale = 10 * time.Minute
 
 const (

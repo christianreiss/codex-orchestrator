@@ -2,6 +2,8 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -212,5 +214,46 @@ func TestMidTurnPathKillSwitch(t *testing.T) {
 	off := &stepSwitch{disabled: true, now: time.Now}
 	if switchBoundary(off, noServerRound, newForcedBoundary(gates, nil), func() bool { return false })() {
 		t.Fatal("with the path off a busy scope counted as a boundary")
+	}
+}
+
+// Two sessions of one scope on the turn-boundary fallback (audit A5): the
+// writer's own turn gate is held and it looks at its sibling once more right
+// before the write. A sibling that is in a turn at that look stops the
+// write; a sibling whose prompt is admitted while the file is being written
+// does not, and need not: its requests issued after the rewrite read the new
+// file, a request already in flight finishes on its token (docs/interface-
+// clx.md, "Mid-turn switch").
+func TestTurnGatedWriteAndASiblingAdmittedDuringTheWrite(t *testing.T) {
+	auth := filepath.Join(t.TempDir(), ".credentials.json")
+	writer := accountpool.Load("claude", auth, "https://fleet")
+	sibling := accountpool.Load("claude", auth, "https://fleet")
+	defer writer.StartLeaseless()()
+	defer sibling.StartLeaseless()()
+	ownGate := func(fn func() error) (bool, error) { return true, fn() }
+
+	sibling.SetSessionTurn(false, true) // in a turn
+	wrote := false
+	err := turnGatedWrite(ownGate, writer.SiblingTurns, func() error { wrote = true; return nil })
+	if !errors.Is(err, errTurnBusy) || wrote {
+		t.Fatalf("wrote under a sibling turn seen at the last look: err=%v wrote=%v", err, wrote)
+	}
+
+	sibling.SetSessionTurn(true, true) // between turns at the look
+	err = turnGatedWrite(ownGate, writer.SiblingTurns, func() error {
+		// The sibling's prompt hook admits a turn while the file is written.
+		sibling.SetSessionTurn(false, true)
+		wrote = true
+		return nil
+	})
+	if err != nil || !wrote {
+		t.Fatalf("a prompt admitted during the write aborted it: err=%v wrote=%v", err, wrote)
+	}
+
+	// The own turn running: nothing is written.
+	wrote = false
+	busyGate := func(func() error) (bool, error) { return false, nil }
+	if err := turnGatedWrite(busyGate, writer.SiblingTurns, func() error { wrote = true; return nil }); !errors.Is(err, errTurnBusy) || wrote {
+		t.Fatalf("own turn: err=%v wrote=%v", err, wrote)
 	}
 }

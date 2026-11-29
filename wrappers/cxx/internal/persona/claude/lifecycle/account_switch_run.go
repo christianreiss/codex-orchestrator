@@ -139,13 +139,10 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 				}
 				return generation, applied, err
 			}
-			siblingBusy := false
-			ran, _, err := connection.WhileClaudeTurnIdle(func() error {
-				// A sibling's prompt hook publishes its turn before it returns:
-				// look once more with the own turn gate held.
-				if siblingBusy, _ = pool.SiblingTurns(); siblingBusy {
-					return nil
-				}
+			err = turnGatedWrite(func(fn func() error) (bool, error) {
+				ran, _, err := connection.WhileClaudeTurnIdle(fn)
+				return ran, err
+			}, pool.SiblingTurns, func() error {
 				// Short bound: a native prompt hook may be queued behind us.
 				wctx, cancel := context.WithTimeout(c, 2*time.Second)
 				defer cancel()
@@ -153,8 +150,8 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 				generation, applied, werr = claude.WriteSwitchedAccountIfCurrent(wctx, res.Auth, res.CanonicalDigest, res.VerificationState, expected)
 				return werr
 			})
-			if !ran || siblingBusy {
-				return claude.AuthGeneration{}, false, errTurnBusy
+			if errors.Is(err, errTurnBusy) {
+				return claude.AuthGeneration{}, false, err
 			}
 			return generation, applied, err
 		},
@@ -281,6 +278,32 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 		<-paused
 		connection.SetClaudeTurnObserver(nil)
 	}
+}
+
+// turnGatedWrite is the write of the turn-boundary fallback: with this
+// session's own turn gate held (its prompt hook waits), a sibling's turn is
+// looked at once more and the write is skipped when one runs.
+//
+// A sibling may still start a turn after that look, while the file is being
+// written: its prompt hook does not take this gate. That overlap is benign
+// (cxx 0.9.222, measured against Claude Code 2.1.332): a request already in
+// flight finishes on the token it started with, and every request issued
+// after the rewrite, also inside a turn that began before it, reads the new
+// file. It is the same situation as the mid-turn switch, which writes under
+// running turns on purpose.
+func turnGatedWrite(whileIdle func(func() error) (bool, error), siblings func() (busy, unknown bool), write func() error) error {
+	siblingBusy := false
+	ran, err := whileIdle(func() error {
+		// A sibling's prompt hook publishes its turn before it returns.
+		if siblingBusy, _ = siblings(); siblingBusy {
+			return nil
+		}
+		return write()
+	})
+	if !ran || siblingBusy {
+		return errTurnBusy
+	}
+	return err
 }
 
 // sessionAuthSync is SyncSessionAuth, replaceable in tests.
