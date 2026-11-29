@@ -70,9 +70,14 @@ type Broker struct {
 	turnObserver func(idle, known bool)
 	// kimiTurn is the Kimi root turn as the hooks report it (kimi_turn.go),
 	// read by the Kimi account-switch restart. Guarded by nativeMu.
-	kimiTurn       kimiTurnState
-	accountMu      sync.Mutex
-	accountHandler AccountHandler
+	kimiTurn kimiTurnState
+	// nativeReportedID/At: the last native session a SessionStart hook
+	// reported, and when (the Kimi restart's proof that its successor runs
+	// that session). Guarded by nativeMu.
+	nativeReportedID string
+	nativeReportedAt time.Time
+	accountMu        sync.Mutex
+	accountHandler   AccountHandler
 	// Failure reports of native turns (observations.go): pending until the
 	// server acknowledges one, settled ids answered again without a resend.
 	obsMu        sync.Mutex
@@ -271,6 +276,7 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		b.nativeMu.Lock()
 		if input.NativeID != "" {
 			b.nativeID = input.NativeID
+			b.nativeReportedID, b.nativeReportedAt = input.NativeID, time.Now()
 			b.observeClaudeTurnLocked()
 		}
 		id := b.nativeID

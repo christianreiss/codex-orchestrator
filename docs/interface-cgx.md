@@ -809,7 +809,15 @@ Live switching stays off until the operator turns on
 - **Target rule.** A switch goes only to an equal or higher plan (Free <
   Premium < SuperGrok < SuperGrok Heavy). An unknown plan, or one not read
   successfully within 24 hours, allows the move.
-- **Write.** The launch advertises `switch_modes: ["live"]`. At an all-idle
+- **Write.** The launch can switch live; its lease states
+  `switch_modes: ["live"]` only once the switch supervisor runs under the
+  private leader (cxx 0.9.222: the acquire carries no modes, the running
+  supervisor restates the lease with them, a failed statement is repeated by
+  the heartbeat; a launch whose leader did not come up on the switcher's
+  socket claims nothing). The write is one atomic replacement of
+  `auth.json` (temporary file, fsync, rename) with the runtime's memory
+  moved only after it, so a failure leaves the old account whole; the
+  leader adopts in place and no process restarts. At an all-idle
   leader roster (every resident session and subagent `idle` for 4 s, read
   over the leader's ACP socket), the wrapper takes native's
   `auth.json.lock` without blocking (at most 2 s), then the broker lock,

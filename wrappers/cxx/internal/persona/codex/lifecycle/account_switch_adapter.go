@@ -611,6 +611,9 @@ func (w *restartableAuthWatch) Stop() {
 	}
 }
 
+// codexArmWithin bounds the wait for the receiver app-server to attach.
+var codexArmWithin = 2 * time.Minute
+
 // startAccountSwitcher wires live account switching for one Codex receiver
 // launch that holds a provider lease and advertised the restart mode. It runs
 // the supervisor and the turn publisher (siblings read this launch's turn from
@@ -714,6 +717,10 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, back
 		publishCodexTurns(sctx, pool, backend, ownIdle)
 	}()
 	stopSupervisor := accountpool.StartSupervisor[codex.AuthGeneration](sctx, urgentOnlyPool{pool}, adapter, logger)
+	// The lease states restart only once the app-server the supervisor
+	// restarts exists: without the portal broker, or when it failed to
+	// start, the TUI runs direct and nothing could execute a switch.
+	stopArm := accountpool.ArmWhenReady(sctx, pool, client, adapter.SwitchModes(), backend.Attached, codexArmWithin)
 	stopped := false
 	return func() {
 		if stopped {
@@ -721,6 +728,7 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, back
 		}
 		stopped = true
 		cancel()
+		stopArm()
 		stopSupervisor()
 		<-published
 	}

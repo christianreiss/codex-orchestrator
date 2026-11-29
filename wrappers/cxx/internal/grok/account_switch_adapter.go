@@ -62,8 +62,9 @@ type SwitchAdapter struct {
 var _ accountpool.SwitchAdapter[string] = (*SwitchAdapter)(nil)
 
 // NewSwitchAdapter enables live switching for rt. Call it before the lease
-// is acquired and the broker starts; the pool then advertises
-// SwitchModeLive. pauseSync/resumeSync stop and restart the launch's auth
+// is acquired and the broker starts; the pool can then switch live, and its
+// lease states SwitchModeLive once the supervisor runs
+// (accountpool.StartArmedSupervisor). pauseSync/resumeSync stop and restart the launch's auth
 // readiness (it is bound to one account).
 func NewSwitchAdapter(rt *Runtime, client accountpool.Client, leaderIdle func(context.Context) (bool, error), pauseSync, resumeSync func()) *SwitchAdapter {
 	rt.liveSwitch = true

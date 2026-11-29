@@ -76,8 +76,17 @@ type Context struct {
 	// SwitchModes is what this launch can do when the server moves its scope
 	// to another account ("live", "restart"); empty: switch at the next launch
 	// only, which is every engine without a switch adapter. Set before Start
-	// and never changed afterwards. Sent as `switch_modes` on every acquire.
+	// and never changed afterwards. It is a capability, not a claim: the lease
+	// states modes (`switch_modes`) only once a supervisor that executes them
+	// runs (ArmSwitch, cxx 0.9.222).
 	SwitchModes []string
+	// armedModes is what the running switch supervisor executes (ArmSwitch);
+	// statedModes is what the server last accepted for this lease. A
+	// heartbeat restates the armed modes while the two differ. Guarded by mu.
+	armedModes  []string
+	statedModes []string
+	// restateMu serializes restatements of the lease's modes.
+	restateMu sync.Mutex
 }
 
 // binding is the scope's binding file. account_label and pool_size are
@@ -321,17 +330,106 @@ type LeaseResponse struct {
 	CanonicalLastRefresh string          `json:"canonical_last_refresh"`
 }
 
-// addSwitchModes adds this launch's `switch_modes` to an acquire body (also
-// the heartbeat's re-reservation of a reaped lease).
-func (c *Context) addSwitchModes(body map[string]any) {
+// addSwitchModes adds the modes this launch's running supervisor executes
+// (`switch_modes`) to an acquire body (also the heartbeat's re-reservation of
+// a reaped lease and a restatement) and returns them. A launch whose
+// supervisor does not run yet states none: the server must never accept a
+// directive for a lease nobody executes (2026-11-29, Kimi without the portal
+// advertised restart and then cleared its adapter's modes).
+func (c *Context) addSwitchModes(body map[string]any) []string {
 	if c == nil {
-		return
+		return nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.SwitchModes) > 0 {
-		body["switch_modes"] = append([]string(nil), c.SwitchModes...)
+	if len(c.armedModes) == 0 {
+		return nil
 	}
+	modes := append([]string(nil), c.armedModes...)
+	body["switch_modes"] = modes
+	return modes
+}
+
+// noteStatedModes records the modes the server accepted for this lease.
+func (c *Context) noteStatedModes(modes []string) {
+	c.mu.Lock()
+	c.statedModes = append([]string(nil), modes...)
+	c.mu.Unlock()
+}
+
+// ArmSwitch states modes with this launch's lease. Call it once the switch
+// supervisor that executes them runs (StartArmedSupervisor), never before:
+// until then the lease claims nothing and the server keeps the launch-time
+// choice. A failed statement is repeated by every heartbeat. Empty modes
+// withdraw the claim.
+func (c *Context) ArmSwitch(ctx context.Context, client Client, modes []string) error {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	c.armedModes = append([]string(nil), modes...)
+	c.mu.Unlock()
+	return c.restateModes(ctx, client)
+}
+
+// ArmedModes is what the lease is meant to state (the running supervisor's
+// modes); StatedModes what the server last accepted.
+func (c *Context) ArmedModes() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.armedModes...)
+}
+
+func (c *Context) StatedModes() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.statedModes...)
+}
+
+func sameModes(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// restateModes repeats this lease's acquire with the same session id and
+// account so the server records the armed modes. On the server that is a
+// refresh of the same lease row (its account, binding generation, pause
+// state and ownership stay; `switch_modes` is overwritten, absent clears
+// it). The returned credentials are discarded: the native side owns its file.
+func (c *Context) restateModes(ctx context.Context, client Client) error {
+	c.restateMu.Lock()
+	defer c.restateMu.Unlock()
+	c.mu.Lock()
+	id, account := c.SessionID, c.AccountID
+	same := sameModes(c.armedModes, c.statedModes)
+	c.mu.Unlock()
+	if id == "" || same {
+		// Without a lease the next acquire states the armed modes.
+		return nil
+	}
+	body := map[string]any{"engine": c.Engine, "scope_id": c.ScopeID, "session_id": id, "account_id": account}
+	modes := c.addSwitchModes(body)
+	if communicator.StateRequired(c.baseURL) {
+		body["ownership_mode"] = "connection"
+	}
+	callCtx, stop := context.WithTimeout(ctx, 15*time.Second)
+	defer stop()
+	var lease LeaseResponse
+	if err := client.JSON(callCtx, http.MethodPost, "/auth/sessions", body, &lease, 0); err != nil {
+		return fmt.Errorf("state switch modes: %w", err)
+	}
+	if lease.SessionID != id {
+		return errors.New("state switch modes: the server answered for another session")
+	}
+	c.noteStatedModes(modes)
+	return nil
 }
 
 // acquireLease retries only transient gateway failures. Reusing the original
@@ -464,7 +562,7 @@ func (c *Context) acquire(ctx context.Context, client Client, id string, strict 
 	if communicator.StateRequired(c.baseURL) {
 		body["ownership_mode"] = "connection"
 	}
-	c.addSwitchModes(body)
+	modes := c.addSwitchModes(body)
 	if strict > 0 {
 		body["account_id"] = strict
 	} else if desired != nil {
@@ -499,6 +597,7 @@ func (c *Context) acquire(ctx context.Context, client Client, id string, strict 
 		release()
 		return nil, nil, errors.New("account assignment did not contain verified credentials")
 	}
+	c.noteStatedModes(modes)
 	return &lease, release, nil
 }
 

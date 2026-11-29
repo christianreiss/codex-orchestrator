@@ -24,6 +24,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -649,6 +650,65 @@ func StartSupervisor[G any](ctx context.Context, pool SwitchPool, adapter Switch
 		stopped = true
 		cancel()
 		<-done
+	}
+}
+
+// StartArmedSupervisor is StartSupervisor followed, only when a supervisor
+// runs, by lease.ArmSwitch with the adapter's modes: the lease states
+// `switch_modes` once something executes them, and never for a launch whose
+// supervisor did not start (cxx 0.9.222). A failed statement is repeated by
+// the heartbeats. The returned stop ends the supervisor and withdraws the
+// local claim, so a heartbeat after it states none.
+func StartArmedSupervisor[G any](ctx context.Context, lease *Context, client Client, pool SwitchPool, adapter SwitchAdapter[G], logger *slog.Logger) func() {
+	if lease == nil || pool == nil || adapter == nil || len(adapter.SwitchModes()) == 0 {
+		return func() {}
+	}
+	stop := StartSupervisor(ctx, pool, adapter, logger)
+	if err := lease.ArmSwitch(ctx, client, adapter.SwitchModes()); err != nil && logger != nil {
+		logger.Debug("account switch modes not stated yet; the heartbeat repeats it", "err", err)
+	}
+	return func() {
+		stop()
+		lease.mu.Lock()
+		lease.armedModes = nil
+		lease.mu.Unlock()
+	}
+}
+
+// ArmPollEvery is how often ArmWhenReady looks at its readiness check.
+var ArmPollEvery = 250 * time.Millisecond
+
+// ArmWhenReady states modes with lease once ready reports true, looking every
+// ArmPollEvery for at most within; when it never does, the lease claims
+// nothing. For a launch whose supervisor runs but whose switch also needs a
+// backend that may not come up (Codex: the wrapper-owned app-server the
+// restart mode restarts). The returned stop waits for the watcher and
+// withdraws the local claim.
+func ArmWhenReady(ctx context.Context, lease *Context, client Client, modes []string, ready func() bool, within time.Duration) func() {
+	if lease == nil || len(modes) == 0 || ready == nil {
+		return func() {}
+	}
+	actx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		deadline := time.Now().Add(within)
+		for !ready() {
+			if time.Now().After(deadline) || !sleepCtx(actx, ArmPollEvery) {
+				return
+			}
+		}
+		_ = lease.ArmSwitch(actx, client, modes)
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			cancel()
+			<-done
+			lease.mu.Lock()
+			lease.armedModes = nil
+			lease.mu.Unlock()
+		})
 	}
 }
 

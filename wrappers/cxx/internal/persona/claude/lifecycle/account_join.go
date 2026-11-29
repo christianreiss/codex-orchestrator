@@ -9,6 +9,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 )
 
@@ -55,6 +56,16 @@ var lateJoin = func(ctx context.Context, client *orchestrator.Client) (func(), *
 // lateSwitcher starts the supervisor after a join, replaceable in tests.
 var lateSwitcher = startAccountSwitcher
 
+// lateSwitcherReady reports that lateSwitcher will start a supervisor (it
+// is a no-op without the credentials path). A Claude lease is the scope's
+// claim that this launch executes switches, so the launch joins only when it
+// can (cxx 0.9.222); a lease without a supervisor would leave a pending
+// switch to nobody.
+var lateSwitcherReady = func() bool {
+	_, err := claude.AuthPath()
+	return err == nil
+}
+
 // startLateJoin runs the join attempts for a lease-less launch and returns a
 // stop that ends the supervisor and then releases the lease.
 func startLateJoin(ctx context.Context, client *orchestrator.Client, connection *agentportal.ConnectionRuntime, watch *restartableAuthWatch, logger *slog.Logger) func() {
@@ -77,7 +88,7 @@ func startLateJoin(ctx context.Context, client *orchestrator.Client, connection 
 				return
 			}
 			wait = lateJoinEvery
-			if !lateJoinWanted(jctx, client) {
+			if !lateJoinWanted(jctx, client) || !lateSwitcherReady() {
 				continue
 			}
 			stop, lease, err := lateJoin(jctx, client)

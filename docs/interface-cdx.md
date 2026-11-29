@@ -1867,10 +1867,10 @@ account or the bound one: an older head must not replace a newer native rotation
 The managed MCP tools `account_status` and `account_switch` are served for every engine. Where the
 scope cannot switch live, `account_status` adds `next_launch_account` and `account_switch` answers
 `{bound_account_id, account_switch: null, live_switch: false, next_launch_account_id,
-next_launch_account_label, note}` after recording the choice. An interactive `cdx` launch advertises
-`switch_modes: ["restart"]` (see *Live switching by restart* below); no `cgx`/`ckx` launch advertises
-`switch_modes` yet, so those engines switch at the next launch until their phase-2 adapters land
-(`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
+next_launch_account_label, note}` after recording the choice. An interactive `cdx` launch states
+`switch_modes: ["restart"]` once its switch supervisor and app-server run (see *Live switching by
+restart* below); `cgx` and `ckx` launches state theirs the same way, only once their supervisor runs
+(`interface-cgx.md`, `interface-ckx.md`).
 
 ### Live switching by restart (cdx, 2026-11-28)
 
@@ -1881,8 +1881,12 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
 
 - **Who advertises.** Only an attended, interactive TUI launch whose wrapper owns the app-server
   (`agent_messaging.receiver_enabled`, stdin and stdout on a terminal, no `--remote`, and no Codex
-  subcommand other than `resume`/`fork`) acquires with `switch_modes: ["restart"]` and starts the
-  supervisor. `exec`, `review`, `login`, `mcp`, headless and `--remote` launches advertise nothing, so
+  subcommand other than `resume`/`fork`) starts the supervisor, and its lease states
+  `switch_modes: ["restart"]` once the wrapper-owned app-server has attached (cxx 0.9.222: the
+  acquire itself carries no modes; the statement repeats the acquire with the same session id and
+  account, waits at most two minutes for the app-server and is retried by the heartbeat). A launch
+  whose app-server never came up (no portal broker, or the receiver failed to start, so the TUI runs
+  direct) claims nothing. `exec`, `review`, `login`, `mcp`, headless and `--remote` launches advertise nothing, so
   a scope with one of them running keeps its account until the next launch, as before. Such a launch
   starts its app-server with `-c features.cli_resume_account_check=false`, so a thread started on
   another account may be resumed after the restart. The TUI (attached with `--remote`) is expected to

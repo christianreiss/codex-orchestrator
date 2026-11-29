@@ -372,11 +372,17 @@ Turn it on only after the two-account live check below passed.
   host keeps its account. In-session helpers (`ckx accounts …`, the MCP account
   tools) see that private home as `KIMI_CODE_HOME` and act on the launch.
 - **Advertised mode.** An interactive TUI launch (no `--prompt`, no
-  `execute`, no utility subcommand) advertises `switch_modes: ["restart"]`;
-  every other launch advertises nothing and keeps its launch-time account. A
-  launch whose portal registration did not come up (no hooks) runs no
-  supervisor, although it advertised before registering; its directives stay
-  pending until the next launch. A
+  `execute`, no utility subcommand) with a portal session can restart; every
+  other launch, and one whose portal registration did not come up (no hooks,
+  no native session id), runs no supervisor and keeps its launch-time
+  account. From cxx 0.9.222 the lease states `switch_modes: ["restart"]`
+  only once the supervisor runs: the first acquire carries no modes, and
+  `accountpool.StartArmedSupervisor` repeats the acquire with the same
+  session id and account and the modes (server side a refresh of the same
+  lease row; absent modes clear it). A failed statement is repeated by the
+  next heartbeat. Before, the lease advertised `restart` at acquire and kept
+  it for a launch without a supervisor, so the server could accept an urgent
+  directive nobody executed. A
   restart is visible, so the wrapper acts on urgent directives only (quota
   exhausted, account paused or unverified, operator or agent request); the
   server does not send balancing moves to a restart-only scope either.
@@ -410,9 +416,36 @@ Turn it on only after the two-account live check below passed.
   positional prompt words, plus `-S <session_UUID>`. When the switch does not
   finish within two minutes kimi-code is started again on the credentials in
   place, and a later write stops it again first. The restart refuses to
-  run while the native session id is unknown. A failed write starts kimi-code
-  again at once on the old credentials. A resume that cannot start ends the
-  launch; it never starts a fresh session.
+  run while the native session id is unknown. A resume never starts a fresh
+  session.
+- **One account on disk (cxx 0.9.222).** A projection is `device_id`,
+  `credentials/kimi-code.json`, the regional `credentials/kimi-code-env-*.json`
+  of a `.ai` login, and the provider block of `config.toml`. The wrapper
+  writes the files one by one (each an fsynced atomic rename, the credential
+  kimi-code reads written last) after a snapshot of each; when one write
+  fails, every file already replaced is put back and read back, and the
+  runtime's memory (account, device id, region) moves only after the whole
+  set is on disk. A rollback that cannot be verified marks the private home
+  incoherent. Before every restart `prepare` restores the last complete
+  projection if needed, renders `config.toml` and verifies the credential
+  files and the provider block together; kimi-code starts (also after the
+  two-minute timeout) only on a verified set. A failed write resumes kimi-code
+  only on the restored old set; when that cannot be restored it stays stopped
+  and the next attempt restores first. Before, a `.com` → `.ai` switch whose
+  regional write failed left device id and primary credential of the new
+  account under the old account's memory and config, and kimi-code was
+  resumed on that mix. A regional file of an account left for `.com` stays in
+  the private home; `config.toml` no longer names it.
+- **Done only with a successor (cxx 0.9.222).** After a restart write the
+  switch is not done, announced or its repair flag cleared until a kimi-code
+  started since has reported the launch's exact native session (its
+  `SessionStart` hook); the adapter implements `accountpool.SuccessorGate`,
+  starts the stopped kimi-code itself and waits up to 45 s per attempt. A
+  `prepare` that fails keeps kimi-code down and the launch alive: each
+  supervisor attempt or a 15 s timer retries it, ten times at most, then the
+  launch ends with the error. Before, `Done` ran right after the write, so a
+  `Configure` failure announced a switch while only the original kimi-code
+  had ever run, and the failed prepare ended the launch.
 - **Notice.** Kimi cannot inject a prompt while idle. The wrapper prints
   `ckx: resuming Kimi session … after the account switch` and leaves a switch
   notice that the next `UserPromptSubmit` hook adds to the context. The

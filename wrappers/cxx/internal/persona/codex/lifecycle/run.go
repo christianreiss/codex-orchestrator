@@ -442,8 +442,9 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 				return 1, err
 			}
 			// A receiver launch can move to another account by restarting its
-			// wrapper-owned app-server; it says so with its lease. Whether the
-			// server ever asks is the fleet's live-switch setting.
+			// wrapper-owned app-server; its lease says so once that app-server
+			// is attached and the supervisor runs (startAccountSwitcher).
+			// Whether the server ever asks is the fleet's live-switch setting.
 			if !opts.Headless && attendedTerminal() && codex.ReceiverSwitchCapable(cfg, opts.ExtraArgs, true, true) {
 				client.Pool.SwitchModes = []string{accountpool.SwitchModeRestart}
 			}
