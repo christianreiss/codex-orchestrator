@@ -4,6 +4,7 @@ import type { OwnerWorkObligation } from './owner-worker.js';
 import { GROK_USAGE_INTERVAL_MS } from '../services/grok-usage.js';
 import { KIMI_USAGE_INTERVAL_MS } from '../services/kimi-usage.js';
 import { RESET_READ_GRACE_MS } from '../services/account-selection.js';
+import { claudeUsageReadDueAt, claudeUsageReadKey, parseClaudeUsageReadState } from '../services/claude-usage-read.js';
 import { MATTPOCOCK_STATE_KEY } from '../services/mattpocock-skills.js';
 import { FEEDBACK_CONFIG_KEY, FEEDBACK_MODE_KEY } from '../services/feedback/contract.js';
 import type { BuildIdentity } from '../services/feedback/build-identity.js';
@@ -44,6 +45,30 @@ export function kimiUsageObligations(snapshot: OwnerStateSnapshot): OwnerWorkObl
         revision: `${account.updatedAt}:${previous?.checkedAt ?? 'new'}`,
         dueAt: Number.isFinite(checked) ? checked + KIMI_USAGE_INTERVAL_MS : 0,
       };
+    });
+}
+/**
+ * Claude accounts whose newest reading has a window that reset more than the
+ * grace ago with nothing newer since (`claude-usage-read.ts`). Deadline-driven:
+ * every account with a known reset has one obligation at reset + grace; a newer
+ * report, a recorded attempt (backoff) or a new login changes the revision.
+ */
+export function claudeUsageReadObligations(snapshot: OwnerStateSnapshot): OwnerWorkObligation[] {
+  if (!enabled(snapshot, 'claude')) return [];
+  return snapshot.accounts
+    .all()
+    .filter(
+      (account) => account.engine === 'claude' && account.state === 'enabled' && !account.mergedIntoAccountId,
+    )
+    .flatMap((account) => {
+      const row =
+        [...snapshot.table('claudeUsageSnapshots').by('accountId', account.id)].sort((a, b) => b.id - a.id)[0] ?? null;
+      const state = parseClaudeUsageReadState(snapshot.table('versions').get(claudeUsageReadKey(account.id))?.version);
+      const payloadId = account.payloadId ?? null;
+      const dueAt = claudeUsageReadDueAt({ row, payloadId, state });
+      return dueAt === null || !row
+        ? []
+        : [{ key: String(account.id), revision: `${row.id}:${payloadId ?? 'none'}:${state?.attempted_at ?? 'none'}`, dueAt }];
     });
 }
 export function chatGptUsageObligations(

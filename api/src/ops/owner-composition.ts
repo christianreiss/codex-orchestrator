@@ -75,6 +75,7 @@ export async function composeOwnerServices(
     'grok-usage': (work) => providerUsage('grok-usage', work),
     'kimi-usage': (work) => providerUsage('kimi-usage', work),
     'chatgpt-usage': (work) => providerUsage('chatgpt-usage', work),
+    'claude-usage': (work) => providerUsage('claude-usage', work),
   } satisfies Partial<Record<OwnerMaintenanceOperation, OwnerMaintenanceHandler>>;
   const operations: OwnerMaintenanceOperation[] = [
     'messaging',
@@ -85,6 +86,7 @@ export async function composeOwnerServices(
     'grok-usage',
     'kimi-usage',
     'chatgpt-usage',
+    'claude-usage',
     'skill-source',
     'feedback',
     'wrapper-rollout',

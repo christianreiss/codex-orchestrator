@@ -8,7 +8,7 @@ const {
   poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName, poolDrainText, drainUnavailable, drainEndedNote, entryRank, drainPullOffered,
   loginHealthOf, drainBadge, usageCells, sessionSummary, signInName, poolDetailText,
   runningDrainElsewhere, drainStopHandsBack, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
-  rowStatus, usageState, sessionsText, readingAge,
+  rowStatus, usageState, sessionsText, readingAge, serverReadNote,
 } = (await import(mod)) as typeof import("./account-state");
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
@@ -466,5 +466,18 @@ describe("two-part row status", () => {
     assert.equal(readingAge("2026-11-29T07:48:00Z", now), "12 min ago");
     assert.equal(readingAge("2026-11-20T08:00:00Z", now), "9 days ago");
     assert.equal(readingAge(null, now), "");
+  });
+});
+
+describe("server read after a reset", () => {
+  const base = account({ id: 1 }).usage;
+  it("names a server reading and why the server could not read", () => {
+    assert.equal(serverReadNote({ usage: { ...base, source: "server_read" } }), "Read by the server from Anthropic after the reset; no session had reported since.");
+    assert.equal(serverReadNote({ usage: { ...base, source: "statusline" } }), null);
+    assert.equal(
+      serverReadNote({ usage: { ...base, source: "statusline", server_read: { outcome: "access_expired", at: "2026-11-29T10:10:00Z", reason: null } } }),
+      "Not read since the reset: its access token has expired, and a usage read never spends the refresh token.",
+    );
+    assert.equal(serverReadNote({ usage: { ...base, server_read: { outcome: "read", at: "2026-11-29T10:10:00Z", reason: null } } }), null);
   });
 });

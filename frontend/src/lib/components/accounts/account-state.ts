@@ -149,6 +149,27 @@ export function resetPassed(account: Pick<ProviderAccount, "usage">, now = Date.
 export const unreadText = (account: ProviderAccount, now = Date.now()): string =>
   resetPassed(account, now) ? "not read since its reset" : "no reading yet";
 
+const SERVER_READ_WORDS: Record<NonNullable<ProviderAccount["usage"]["server_read"]>["outcome"], string> = {
+  read: "",
+  no_window: "Anthropic's answer carried no current window",
+  access_expired: "its access token has expired, and a usage read never spends the refresh token",
+  no_credentials: "there is no verified login to read it with",
+  rejected: "Anthropic refused its access token",
+  unavailable: "Anthropic did not answer; the server tries again later",
+};
+
+/**
+ * The usage tooltip line about the server's own read (Claude): that the reading came from it, or why
+ * it could not read the account after its reset. Null when neither applies.
+ */
+export function serverReadNote(account: Pick<ProviderAccount, "usage">): string | null {
+  const { usage } = account;
+  if (usage.source === "server_read") return "Read by the server from Anthropic after the reset; no session had reported since.";
+  const read = usage.server_read;
+  if (!read || read.outcome === "read") return null;
+  return `Not read since the reset: ${SERVER_READ_WORDS[read.outcome]}.`;
+}
+
 /** A usable account below the near-quota level. No reading yet counts as unused, as in the server policy. */
 export const hasHeadroom = (account: ProviderAccount): boolean => isUsable(account) && (poolScore(account) ?? 0) < NEAR_QUOTA_PERCENT;
 

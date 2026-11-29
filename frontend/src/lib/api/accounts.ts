@@ -70,6 +70,10 @@ export interface ProviderAccount {
     weekly_limit_seconds?: number | null;
     checked_at?: string | null;
     error_code?: string | null;
+    /** Claude: who took the newest reading, `statusline` (a running session) or `server_read`. */
+    source?: string | null;
+    /** Claude: the server's last read after a reset while it still concerns the newest reading. */
+    server_read?: { outcome: "read" | "no_window" | "access_expired" | "no_credentials" | "rejected" | "unavailable"; at: string; reason: string | null } | null;
     current_window?: {
       used_percent: number;
       period: "weekly" | "monthly" | null;

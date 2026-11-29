@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { chatGptUsageObligations } from '../../../src/ops/provider-obligations.js';
+import { chatGptUsageObligations, claudeUsageReadObligations } from '../../../src/ops/provider-obligations.js';
 import type { OwnerStateSnapshot } from '../../../src/control-plane/state/store.js';
 import { RESET_READ_GRACE_MS } from '../../../src/services/account-selection.js';
+import { claudeUsageReadKey } from '../../../src/services/claude-usage-read.js';
 
 const NOW = Date.parse('2026-11-29T12:00:00Z');
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -22,6 +23,45 @@ function snapshot(tables: Record<string, Array<Record<string, unknown>>>, settin
 
 const account = (id: number, engine: string, patch: Record<string, unknown> = {}) => ({
   id, engine, state: 'enabled', mergedIntoAccountId: null, payloadId: 100 + id, updatedAt: iso(NOW - 86_400_000), ...patch,
+});
+
+describe('Claude server read obligations', () => {
+  const reading = (id: number, accountId: number, weeklyReset: number) => ({
+    id, accountId, fiveHourUsedPercent: null, fiveHourResetsAt: null, sevenDayUsedPercent: 99, sevenDayResetsAt: iso(weeklyReset),
+  });
+
+  it('arms one read per account at its reset plus the grace, bound session or not', () => {
+    const work = claudeUsageReadObligations(
+      snapshot({
+        accounts: [account(1, 'claude'), account(2, 'claude', { state: 'paused' }), account(3, 'codex')],
+        claudeUsageSnapshots: [reading(5, 1, NOW - 6 * 3_600_000), reading(4, 1, NOW - 7 * 86_400_000)],
+      }),
+    );
+    expect(work).toEqual([{ key: '1', revision: '5:101:none', dueAt: NOW - 6 * 3_600_000 + RESET_READ_GRACE_MS }]);
+  });
+
+  it('follows the recorded backoff and lifts a head-bound outcome on a new login', () => {
+    const state = (outcome: string, payloadId: number) => ({
+      name: claudeUsageReadKey(1),
+      version: JSON.stringify({ attempted_at: iso(NOW), outcome, reason: null, row_id: 5, payload_id: payloadId, failures: 1, next_at: iso(NOW + 600_000) }),
+    });
+    const tables = (outcome: string, payloadId: number) => ({
+      accounts: [account(1, 'claude')],
+      claudeUsageSnapshots: [reading(5, 1, NOW - 3_600_000)],
+      versions: [state(outcome, payloadId)],
+    });
+    expect(claudeUsageReadObligations(snapshot(tables('unavailable', 101)))[0]?.dueAt).toBe(NOW + 600_000);
+    expect(claudeUsageReadObligations(snapshot(tables('access_expired', 101)))).toEqual([]);
+    expect(claudeUsageReadObligations(snapshot(tables('access_expired', 99)))[0]?.dueAt).toBe(NOW - 3_600_000 + RESET_READ_GRACE_MS);
+  });
+
+  it('is off while Claude is switched off fleet-wide', () => {
+    expect(
+      claudeUsageReadObligations(
+        snapshot({ accounts: [account(1, 'claude')], claudeUsageSnapshots: [reading(5, 1, NOW - 3_600_000)] }, { claude_engine_disabled: '1' }),
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe('ChatGPT usage obligations after a reset', () => {
