@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
@@ -52,12 +54,20 @@ func TestCodexRetrieveOnlyPassSettlesTheMarker(t *testing.T) {
 	for _, verification := range []string{"verified", "pending"} {
 		t.Run(verification, func(t *testing.T) {
 			var commands []string
+			var commandsMu sync.Mutex
 			client, _ := sessionAuthClient(t, true, func(w http.ResponseWriter, r *http.Request) {
+				commandsMu.Lock()
 				commands = append(commands, requestCommand(t, r))
+				n := len(commands)
+				commandsMu.Unlock()
+				_ = n
 				sessionAuthReply(w, "valid", verification, "")
 			})
 			result := CommunicatorWork(context.Background(), codexWorkerConfig(client.BaseURL), communicator.SyncRequest{Operation: "auth"})
-			if len(commands) != 1 || commands[0] != "retrieve" {
+			commandsMu.Lock()
+			seen := append([]string(nil), commands...)
+			commandsMu.Unlock()
+			if len(seen) != 1 || seen[0] != "retrieve" {
 				t.Fatalf("commands = %v, want one retrieve", commands)
 			}
 			if !result.NoAuthCandidate {
@@ -75,17 +85,17 @@ func TestCodexRetrieveOnlyPassSettlesTheMarker(t *testing.T) {
 
 func TestCodexUploadWithLostAnswerKeepsTheMarker(t *testing.T) {
 	t.Setenv("CXX_COMMUNICATOR_SYNC", "1")
-	stores := 0
+	var stores atomic.Int32
 	client, _ := sessionAuthClient(t, false, func(w http.ResponseWriter, r *http.Request) {
 		if requestCommand(t, r) == "store" {
-			stores++
+			stores.Add(1)
 		}
 		// The store reached the server; its answer never comes back.
 		panic(http.ErrAbortHandler)
 	})
 	result := CommunicatorWork(context.Background(), codexWorkerConfig(client.BaseURL), communicator.SyncRequest{Operation: "auth"})
-	if stores == 0 || result.Error == nil {
-		t.Fatalf("fixture: stores=%d result=%+v", stores, result)
+	if stores.Load() == 0 || result.Error == nil {
+		t.Fatalf("fixture: stores=%d result=%+v", stores.Load(), result)
 	}
 	if result.NoAuthCandidate || result.PendingResolved {
 		t.Fatalf("an offered upload was reported as none: %+v", result)
@@ -101,10 +111,15 @@ func TestCodexUploadWithLostAnswerKeepsTheMarker(t *testing.T) {
 // it fails like the 0.9.220 pass that left the marker.
 func TestCodexMarkerOverAServerKnownGenerationIsCleared(t *testing.T) {
 	var commands []string
+	var commandsMu sync.Mutex
 	client, path := sessionAuthClient(t, true, func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		commandsMu.Lock()
 		commands = append(commands, body["command"].(string))
+		n := len(commands)
+		commandsMu.Unlock()
+		_ = n
 		if body["command"] != "retrieve" || body["digest"] == nil || body["digest"] == "" {
 			t.Errorf("want a digest retrieve of the known generation, got %v", body)
 		}
@@ -119,7 +134,10 @@ func TestCodexMarkerOverAServerKnownGenerationIsCleared(t *testing.T) {
 	}
 	t.Setenv("CXX_COMMUNICATOR_SYNC", "1")
 	result := CommunicatorWork(context.Background(), codexWorkerConfig(client.BaseURL), communicator.SyncRequest{Operation: "auth", ReconcileOnly: true})
-	if len(commands) != 1 || !result.PendingResolved || !result.NoAuthCandidate || result.Error == nil {
+	commandsMu.Lock()
+	seen := append([]string(nil), commands...)
+	commandsMu.Unlock()
+	if len(seen) != 1 || !result.PendingResolved || !result.NoAuthCandidate || result.Error == nil {
 		t.Fatalf("commands=%v result=%+v", commands, result)
 	}
 	if !communicator.PendingSettled(result, true) {
@@ -187,9 +205,14 @@ func TestCodexMarkerKeptWhileTheUploadOutcomeIsUnknown(t *testing.T) {
 // known generation, the pass offers it again and the answer is lost.
 func TestCodexServerKnownMarkerKeptWhenThePassOwnStoreIsLost(t *testing.T) {
 	var commands []string
+	var commandsMu sync.Mutex
 	client, path := sessionAuthClient(t, true, func(w http.ResponseWriter, r *http.Request) {
+		commandsMu.Lock()
 		commands = append(commands, requestCommand(t, r))
-		if len(commands) == 1 {
+		n := len(commands)
+		commandsMu.Unlock()
+		_ = n
+		if n == 1 {
 			sessionAuthReply(w, "missing", "", "")
 			return
 		}
@@ -198,7 +221,10 @@ func TestCodexServerKnownMarkerKeptWhenThePassOwnStoreIsLost(t *testing.T) {
 	writePendingMarker(t, path)
 	t.Setenv("CXX_COMMUNICATOR_SYNC", "1")
 	result := CommunicatorWork(context.Background(), codexWorkerConfig(client.BaseURL), communicator.SyncRequest{Operation: "auth", ReconcileOnly: true})
-	if len(commands) < 2 || commands[0] != "retrieve" || commands[1] != "store" {
+	commandsMu.Lock()
+	seen := append([]string(nil), commands...)
+	commandsMu.Unlock()
+	if len(seen) < 2 || seen[0] != "retrieve" || seen[1] != "store" {
 		t.Fatalf("fixture: commands=%v", commands)
 	}
 	if !result.PendingResolved || result.NoAuthCandidate || communicator.PendingSettled(result, true) {

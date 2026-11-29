@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -129,11 +130,16 @@ func TestClaudeServerKnownMarkerKeptWhenThePassOwnStoreIsLost(t *testing.T) {
 	path, _ := sessionFixture(t)
 	writeStaleMarker(t, path)
 	var commands []string
+	var commandsMu sync.Mutex
 	cfg := workerConfig(t, func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		commandsMu.Lock()
 		commands = append(commands, body["command"].(string))
-		if len(commands) == 1 {
+		n := len(commands)
+		commandsMu.Unlock()
+		_ = n
+		if n == 1 {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"status": "missing"})
 			return
@@ -142,7 +148,10 @@ func TestClaudeServerKnownMarkerKeptWhenThePassOwnStoreIsLost(t *testing.T) {
 	})
 	t.Setenv("CXX_COMMUNICATOR_SYNC", "1")
 	result := CommunicatorWork(context.Background(), cfg, communicator.SyncRequest{Operation: "auth", ReconcileOnly: true})
-	if len(commands) < 2 || commands[0] != "retrieve" || commands[1] != "store" {
+	commandsMu.Lock()
+	seen := append([]string(nil), commands...)
+	commandsMu.Unlock()
+	if len(seen) < 2 || seen[0] != "retrieve" || seen[1] != "store" {
 		t.Fatalf("fixture: commands=%v", commands)
 	}
 	if !result.PendingResolved || result.NoAuthCandidate || communicator.PendingSettled(result, true) {
