@@ -17,7 +17,9 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -796,6 +798,14 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 			cleanupOK = true
 		}
 	}()
+	// One scope per launch: the binding, session marker and repair flag live in
+	// the private home, which in-session helpers see as KIMI_CODE_HOME. A
+	// commit then moves this launch only, never a sibling whose private
+	// credentials still hold the old account.
+	launchPool := accountpool.Load("kimi", filepath.Join(rt.Home, "auth.json"), cfg.Orchestrator.BaseURL)
+	launchPool.Capable = pool.Capable
+	launchPool.SwitchModes = launchSwitchModes(headless, o.args)
+	pool, client.Pool, rt.Pool = launchPool, launchPool, launchPool
 	release, lease, err := pool.Start(ctx, client, false, func(raw json.RawMessage, _ string, _ bool) (bool, error) {
 		err := rt.Apply(raw, 0)
 		return err == nil, err
@@ -907,8 +917,11 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 			}
 		}
 	}
-	go func() {
-		defer close(refreshDone)
+	// The readiness loop and the communicator auth watch pin the account they
+	// started with; an account switch pauses them across the commit and
+	// starts them again on the new binding (syncWatch).
+	var switchSignal atomic.Int64
+	watch := &syncWatch{start: func() func() {
 		if communicator.SyncManaged(client.BaseURL) {
 			account, session := pool.Binding()
 			stopWatch, err := communicator.WatchAuth(communicator.WithSyncConfig(sessionCtx, cfg), client.BaseURL, "kimi", "", account, session, rt.Socket, func(status communicator.AuthStatus) {
@@ -919,6 +932,10 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 					}
 					stopSession(errKimiAuthEnded)
 				}
+				// A pushed account_switch frame: heartbeat now for the directive.
+				if previous := switchSignal.Swap(status.SwitchSignal); previous != status.SwitchSignal {
+					pool.Poke()
+				}
 			}, func(c context.Context) func() {
 				refreshCtx, cancel := context.WithCancel(c)
 				done := make(chan struct{})
@@ -926,12 +943,19 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 				return func() { cancel(); <-done }
 			})
 			if err == nil {
-				defer stopWatch()
-				<-sessionCtx.Done()
-				return
+				return stopWatch
 			}
 		}
-		runReadiness(sessionCtx)
+		refreshCtx, cancel := context.WithCancel(sessionCtx)
+		done := make(chan struct{})
+		go func() { defer close(done); runReadiness(refreshCtx) }()
+		return func() { cancel(); <-done }
+	}}
+	watch.Start()
+	go func() {
+		defer close(refreshDone)
+		<-sessionCtx.Done()
+		watch.Stop()
 	}()
 	policyFrom := ""
 	if !o.skipBoot {
@@ -961,12 +985,36 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 			launchcard.PrintVerbose(stderr, caps, "ckx", daemonStatus, commStats)
 		}
 	}
+	restarts := newNativeRestart(connection.NativeSessionID)
+	// Without the portal no hooks run: no turn evidence and no native session
+	// id, so the launch never restarts (it advertised before registration).
+	modes := pool.SwitchModes
+	if connection.Session() == nil {
+		modes = nil
+	}
+	adapter := &native.SwitchAdapter{Modes: modes, Pool: pool, Client: client, Runtime: rt, TurnIdle: connection.KimiTurnIdle, Restarter: restarts, PauseSyncFn: watch.Pause, ResumeSyncFn: watch.Resume, Logger: client.Logger}
+	// A commit whose answer was lost: the heartbeat adopts the new binding and
+	// the supervisor's repair writes it (restarting kimi-code when needed).
+	pool.OnAdopt(func(accountpool.Adoption) { pool.MarkRepair(); pool.Poke() })
+	stopSwitch := accountpool.StartSupervisor(sessionCtx, native.UrgentOnly{SwitchPool: pool}, adapter, client.Logger)
+	defer stopSwitch()
 	started = time.Now()
-	code := execute(activityCtx, path, args, env, stdout, stderr, rt, rtkSession)
+	code, err := restarts.run(activityCtx, args, func(c context.Context, args []string) int {
+		return execute(c, path, args, env, stdout, stderr, rt, rtkSession)
+	}, func(args []string) error {
+		// Helpers of the resumed process inherit the switched account.
+		if account, _ := pool.Binding(); account > 0 {
+			env = native.SetEnv(env, "CXX_PROVIDER_ACCOUNT_ID", strconv.FormatInt(account, 10))
+		}
+		return rt.Configure(exe, cfg, connection.Session() != nil, args)
+	}, stderr)
 	select {
-	case err := <-authFailure:
-		return 1, err
+	case authErr := <-authFailure:
+		return 1, authErr
 	default:
+	}
+	if err != nil {
+		return 1, err
 	}
 	return code, nil
 }

@@ -414,7 +414,7 @@ function load(state: Tables, id: string): QuotaStop {
 
 /**
  * The provider scope of a stop: the scope of the lease the stopped session
- * registered with (migration 0160; a Grok launch is a scope of its own, so a
+ * registered with (migration 0161; a Grok or Kimi launch is a scope of its own, so a
  * host often has several on one account), else the scope of the stop's host,
  * engine and account when exactly one has it.
  */

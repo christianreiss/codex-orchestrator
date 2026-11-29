@@ -842,7 +842,7 @@ Live switching stays off until the operator turns on
   <id>`. The exact wording is not yet captured from a real exhausted
   SuperGrok account.
 - **Notice.** The server sends ACCOUNT/1 to the agent sessions of the
-  switched launch (`agent_sessions.provider_session_id`, migration 0160).
+  switched launch (`agent_sessions.provider_session_id`, migration 0161, shared with Kimi).
 - **Identity.** A login without a Grok `user_id` is refused with 409
   `account_identity_missing` whenever the pool has an attributed account or
   the login is an enrolment next to an existing account. It is never filed

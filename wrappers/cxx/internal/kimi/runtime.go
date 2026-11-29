@@ -73,9 +73,16 @@ type Runtime struct {
 	listener                              net.Listener
 	// Selection snapshot for startup/status, independent of mutable process env.
 	oauthHost, baseURL string
-	overlay            string
-	sessionLease       *ipc.Lock
-	privateDirectory   *PrivateDirectory
+	// account is the provider account whose projection this runtime
+	// materialized, and deviceID the device id written beside it. A projection
+	// of another account reaches the private home only through SwitchApply:
+	// kimi-code fixes X-Msh-Device-Id, region and base_url at process start,
+	// so a binding the pool adopted must not rewrite a running process in place.
+	account          int64
+	deviceID         string
+	overlay          string
+	sessionLease     *ipc.Lock
+	privateDirectory *PrivateDirectory
 	// Warnings are launch notices for degraded but working private homes.
 	Warnings []string
 }
@@ -258,7 +265,7 @@ func (r *Runtime) Apply(raw json.RawMessage, generation int64) error {
 			return err
 		}
 	}
-	r.oauthHost, r.baseURL = oauthHost, baseURL
+	r.oauthHost, r.baseURL, r.deviceID = oauthHost, baseURL, envelope.DeviceID
 	if generation > 0 {
 		r.record(credential, generation)
 	}
@@ -274,7 +281,11 @@ func (r *Runtime) record(credential Credential, generation int64) {
 		}
 	}
 	r.issued = next
-	raw, _ := json.Marshal(map[string]any{"account_id": r.Pool.AccountID, "session_id": r.Pool.SessionID, "issued": r.issued})
+	account := r.account
+	if account <= 0 {
+		account = r.Pool.AccountID
+	}
+	raw, _ := json.Marshal(map[string]any{"account_id": account, "session_id": r.Pool.SessionID, "issued": r.issued})
 	_ = AtomicWrite(filepath.Join(r.Dir, "issued.json"), raw, 0o600)
 }
 func (r *Runtime) retrieve(ctx context.Context, refresh bool) (*Projection, Credential, error) {
@@ -293,7 +304,17 @@ func (r *Runtime) retrieve(ctx context.Context, refresh bool) (*Projection, Cred
 // validateProjection applies the same account, generation and access-only
 // credential checks to a lease projection and a later auth response.
 func (r *Runtime) validateProjection(projection *Projection) (Credential, error) {
-	if projection.AccountID != r.Pool.AccountID || projection.VerificationState != "verified" || projection.CanonicalGeneration <= 0 {
+	if projection.AccountID != r.Pool.AccountID || (r.account > 0 && projection.AccountID != r.account) {
+		return Credential{}, errors.New("Kimi auth response changed leased account or lacks verification")
+	}
+	return checkProjection(projection, r.issued)
+}
+
+// checkProjection is the account-independent half of validateProjection:
+// verification, access-only shape, digest, lifetime and generation order
+// against what this runtime issued for the same account.
+func checkProjection(projection *Projection, issued []issuance) (Credential, error) {
+	if projection.VerificationState != "verified" || projection.CanonicalGeneration <= 0 {
 		return Credential{}, errors.New("Kimi auth response changed leased account or lacks verification")
 	}
 	_, credential, err := nativeProjection(projection.Auth)
@@ -310,7 +331,7 @@ func (r *Runtime) validateProjection(projection *Projection) (Credential, error)
 	if err != nil || !expires.After(time.Now().Add(5*time.Second)) {
 		return Credential{}, errors.New("Kimi access token has no remaining lifetime")
 	}
-	if len(r.issued) > 0 && projection.CanonicalGeneration < r.issued[0].Generation {
+	if len(issued) > 0 && projection.CanonicalGeneration < issued[0].Generation {
 		return Credential{}, errors.New("Kimi canonical generation regressed")
 	}
 	return credential, nil
@@ -333,14 +354,24 @@ func (r *Runtime) Initialize(ctx context.Context, leases ...*accountpool.LeaseRe
 			if _, err := r.validateProjection(projection); err != nil {
 				return err
 			}
-			return r.Apply(projection.Auth, projection.CanonicalGeneration)
+			return r.materialize(projection)
 		}
 	}
 	projection, _, err := r.retrieve(ctx, false)
 	if err != nil {
 		return err
 	}
-	return r.Apply(projection.Auth, projection.CanonicalGeneration)
+	return r.materialize(projection)
+}
+
+// materialize writes the first projection of the launch and pins the runtime
+// to its account.
+func (r *Runtime) materialize(projection *Projection) error {
+	if err := r.Apply(projection.Auth, projection.CanonicalGeneration); err != nil {
+		return err
+	}
+	r.account = projection.AccountID
+	return nil
 }
 
 // Refresh renews server readiness without marking a fetched head as issued.
@@ -536,7 +567,7 @@ func (r *Runtime) Configure(executable string, cfg *config.Config, portal bool, 
 		for _, h := range hooks {
 			entry, _ := h.(map[string]any)
 			command, _ := entry["command"].(string)
-			if !strings.Contains(command, " agent poll --hook ") && !strings.HasSuffix(command, " agent native-session") && !strings.HasSuffix(command, " agent activity-event") {
+			if !strings.Contains(command, " agent poll --hook ") && !strings.HasSuffix(command, " agent native-session") && !strings.HasSuffix(command, " agent activity-event") && !strings.HasSuffix(command, " agent watchdog-event") {
 				kept = append(kept, h)
 			}
 		}
@@ -548,6 +579,10 @@ func (r *Runtime) Configure(executable string, cfg *config.Config, portal bool, 
 		for _, event := range []string{"TurnStarted", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionResult", "StopFailure", "Interrupt", "SessionEnd"} {
 			kept = append(kept, map[string]any{"event": event, "command": shellQuote(executable) + " agent activity-event", "timeout": int64(30)})
 		}
+		// A turn that failed on the account's quota (HTTP 429
+		// exceeded_current_quota_error) marks the account exhausted, so the
+		// server can move the session to another account of the pool.
+		kept = append(kept, map[string]any{"event": "StopFailure", "command": shellQuote(executable) + " agent watchdog-event", "timeout": int64(10)})
 		m["hooks"] = kept
 	}
 	prefs := ModelPreferences{Model: selected}

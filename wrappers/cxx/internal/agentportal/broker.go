@@ -67,7 +67,10 @@ type Broker struct {
 	rootTurnIdle bool
 	// turnObserver hears every change of that evidence. Guarded by nativeMu
 	// and called with it held, so it must stay short and local.
-	turnObserver   func(idle, known bool)
+	turnObserver func(idle, known bool)
+	// kimiTurn is the Kimi root turn as the hooks report it (kimi_turn.go),
+	// read by the Kimi account-switch restart. Guarded by nativeMu.
+	kimiTurn       kimiTurnState
 	accountMu      sync.Mutex
 	accountHandler AccountHandler
 }

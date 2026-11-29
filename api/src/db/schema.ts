@@ -1584,7 +1584,8 @@ export const agentSessions = mysqlTable(
     hostId: bigint('host_id', { mode: 'number', unsigned: true }).notNull(),
     launchName: varchar('launch_name', { length: 96 }),
     providerAccountId: bigint('provider_account_id', { mode: 'number', unsigned: true }),
-    /** The provider lease the session registered with (migration 0160); a live switch moves the sessions of its scope. */
+    // The provider lease the session was bound with (migration 0161): an
+    // account switch moves only the sessions of the switching scope.
     providerSessionId: varchar('provider_session_id', { length: 64 }),
     engine: varchar('engine', { length: 16 }).notNull(),
     username: varchar('username', { length: 255 }).notNull(),

@@ -79,7 +79,7 @@ type connection struct {
 	// true for the handshake's ready frame.
 	apiObserved func(levels APILevels, authoritative bool)
 	authChanged func(string, int64)
-	// accountSwitch relays a pushed live account switch (Claude only).
+	// accountSwitch relays a pushed live account switch (Claude and Kimi).
 	accountSwitch func(string)
 	// onTerminate is set when this owner can be stopped remotely; control is
 	// true once the server announced that it may ask.
@@ -276,7 +276,7 @@ func (c *connection) receive() {
 			}
 		case "account_switch":
 			// Metadata only: attached wrappers heartbeat and read the directive.
-			if c.accountSwitch != nil && f.Engine == "claude" {
+			if c.accountSwitch != nil && (f.Engine == "claude" || f.Engine == "kimi") {
 				c.accountSwitch(f.Engine)
 			}
 		case "resident_policy_changed":

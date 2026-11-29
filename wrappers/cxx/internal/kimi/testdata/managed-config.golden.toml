@@ -69,6 +69,11 @@ telemetry = false
   event = "SessionEnd"
   timeout = 30
 
+[[hooks]]
+  command = "'/opt/cxx'\\''s bin/cxx' agent watchdog-event"
+  event = "StopFailure"
+  timeout = 10
+
 [models]
 
   [models."kimi-code/k3"]

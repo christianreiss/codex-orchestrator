@@ -97,6 +97,18 @@ export function normalizeKimiAuth(
     auths: { [KIMI_AUTH_TARGET]: { token: selected.access, token_type: 'bearer' } },
   };
 }
+/**
+ * Whether a running kimi-code can take `to` in place of `from`. kimi-code
+ * re-reads its credentials file on every request but fixes the device id,
+ * OAuth host and base URL at start, so the wrapper rewrites the file under a
+ * running process only for the same three (wrapper `Runtime.LiveCompatible`);
+ * any other pair restarts it with `-S`. Used for the ACCOUNT/1 wording.
+ */
+export function kimiSwitchInPlace(from: Record<string, unknown> | null | undefined, to: Record<string, unknown> | null | undefined): boolean {
+  if (!from || !to || typeof from.device_id !== 'string' || !from.device_id) return false;
+  const origin = (auth: Record<string, unknown>) => [auth.device_id, auth.oauth_host ?? 'https://auth.kimi.com', auth.base_url ?? 'https://api.kimi.com/coding/v1'].join('\n');
+  return origin(from) === origin(to);
+}
 /** Whitelist fields so unrelated credentials cannot reach a runtime. */
 export function projectKimiAuth(auth: Record<string, unknown>): Record<string, unknown> {
   const selected = selectKimiCredential(auth, true);

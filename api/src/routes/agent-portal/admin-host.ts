@@ -198,7 +198,6 @@ export async function registerAgentPortalAdminHostRoutes(
         // A live account switch (binding generation > 1) legitimately moves the session's account.
         const moved=(lease?.bindingGeneration??1)>1;
         if(!registered||registered.hostId!==host.id||registered.engine!==engine||registered.endedAt||(registered.providerAccountId&&registered.providerAccountId!==providerLease.accountId&&!moved)||!lease||lease.hostId!==host.id||lease.engine!==engine||lease.accountId!==providerLease.accountId||(lease.ownershipMode!=='connection'&&Date.parse(lease.expiresAt)<=Date.now()))throw new ForbiddenError('Provider account binding changed');
-        // The lease itself is recorded too (migration 0160): a live switch moves the sessions of the switched scope.
         if(registered.providerAccountId!==lease.accountId||registered.providerSessionId!==lease.id)stageUpdate(command,'agentSessions',sessionId,{providerAccountId:lease.accountId,providerSessionId:lease.id});
         return null;
       }});

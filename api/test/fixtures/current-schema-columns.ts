@@ -211,11 +211,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
     throw new Error('Migration 0158 quota stop inventory changed; cannot project the bootstrap schema');
   tables.set('agent_quota_stops', new Set(stopColumns));
   tables.get('agent_watchdogs')!.add('quota_stop_id');
-  // Migration 0160 records the provider lease an agent session registered with.
-  const agentLease = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0160_agent_session_provider_session.sql'), 'utf8');
-  const agentLeaseColumns = [...agentLease.matchAll(/ALTER TABLE agent_sessions ADD COLUMN ([a-z_]+)/g)].map((m) => m[1]!);
-  if (agentLeaseColumns.join() !== 'provider_session_id')
-    throw new Error('Migration 0160 agent session lease inventory changed; cannot project the bootstrap schema');
-  for (const column of agentLeaseColumns) tables.get('agent_sessions')!.add(column);
+  // Migration 0161 records the provider lease an agent session was bound with.
+  const sessionLease = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0161_agent_session_provider_lease.sql'), 'utf8');
+  if (!/ALTER TABLE agent_sessions ADD COLUMN provider_session_id VARCHAR\(64\) NULL/.test(sessionLease))
+    throw new Error('Migration 0161 agent session lease inventory changed; cannot project the bootstrap schema');
+  tables.get('agent_sessions')!.add('provider_session_id');
   return tables;
 }

@@ -250,6 +250,9 @@ export const grokPlanRule: SwitchTargetRule = ({ from, to, pool }) => {
 };
 
 export const SWITCH_TARGET_RULES: Partial<Record<Engine, SwitchTargetRule>> = { grok: grokPlanRule };
+// Kimi needs no rule: its launches advertise `restart` only, so every usable
+// account is a target, and the wrapper itself adopts a same-device-id pair in
+// place instead of restarting (docs/interface-ckx.md, account switching).
 
 /** Options of a launch reservation (`POST /auth/sessions`). */
 export interface AcquireOptions {
