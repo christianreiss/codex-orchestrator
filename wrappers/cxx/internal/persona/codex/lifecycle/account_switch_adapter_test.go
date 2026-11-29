@@ -260,7 +260,8 @@ func (p *fakeSwitchPool) DropPending(d accountpool.SwitchDirective) {
 		p.pending = nil
 	}
 }
-func (p *fakeSwitchPool) SwitchWake() <-chan struct{} { return make(chan struct{}) }
+func (p *fakeSwitchPool) DropUnsupported(d accountpool.SwitchDirective) { p.DropPending(d) }
+func (p *fakeSwitchPool) SwitchWake() <-chan struct{}                   { return make(chan struct{}) }
 
 func TestCodexSwitchRestartsTheBackendAroundTheWrite(t *testing.T) {
 	f := idleLaunch()

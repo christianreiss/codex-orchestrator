@@ -1952,6 +1952,11 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
   again for five minutes; a request issued again arms at once.
   Before, the Codex client's error carried no machine code, so no refusal was
   recognised and every one was retried every 15 s.
+  Since cxx 0.9.222 an `account_switch_unsupported_engine` refusal is held for
+  one minute only when the launch itself has armed switch modes: the server
+  answers it when the scope's modes intersect to nothing, which a sibling that
+  has not armed yet causes (a Codex launch until its app-server attaches, at
+  most two minutes). An unarmed launch keeps the five minutes. All engines.
 - **Siblings.** A sibling launch whose scope was moved by another session's commit sees the new binding
   at its heartbeat and restarts its own app-server at its next idle point without writing (behind the
   same final idle check, and announced only once its backend is back as above); one that

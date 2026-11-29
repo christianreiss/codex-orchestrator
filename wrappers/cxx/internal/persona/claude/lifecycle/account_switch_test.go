@@ -27,7 +27,8 @@ func (p *fakeSwitchPool) DropPending(d accountpool.SwitchDirective) {
 	p.dropped = append(p.dropped, d)
 	p.pending = nil
 }
-func (p *fakeSwitchPool) SwitchWake() <-chan struct{} { return p.wake }
+func (p *fakeSwitchPool) DropUnsupported(d accountpool.SwitchDirective) { p.DropPending(d) }
+func (p *fakeSwitchPool) SwitchWake() <-chan struct{}                   { return p.wake }
 
 type codedErr string
 

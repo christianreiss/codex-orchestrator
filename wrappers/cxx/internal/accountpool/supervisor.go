@@ -100,6 +100,9 @@ type FlushResult[G any] struct {
 type SwitchPool interface {
 	Pending() *SwitchDirective
 	DropPending(SwitchDirective)
+	// DropUnsupported drops d after an account_switch_unsupported_engine
+	// refusal: the scope's modes were empty at the commit.
+	DropUnsupported(SwitchDirective)
 	SwitchWake() <-chan struct{}
 }
 
@@ -268,7 +271,11 @@ func (s *Supervisor[G]) Perform(ctx context.Context, directive SwitchDirective) 
 		if SwitchCommitFinal(err) {
 			// The session stays on its current account. The server issues a
 			// new directive when the move becomes possible.
-			s.Pool.DropPending(directive)
+			if SwitchErrorCode(err) == "account_switch_unsupported_engine" {
+				s.Pool.DropUnsupported(directive)
+			} else {
+				s.Pool.DropPending(directive)
+			}
 			return SwitchDropped, nil, err
 		}
 		return SwitchRetry, nil, fmt.Errorf("commit account switch: %w", err)

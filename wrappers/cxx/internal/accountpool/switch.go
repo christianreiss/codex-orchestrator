@@ -295,12 +295,39 @@ const SwitchDropHold = 5 * time.Minute
 // server refused for good). The same directive repeated by a heartbeat is not
 // armed again for SwitchDropHold, so a refusal cannot turn into a commit loop.
 func (c *Context) DropPending(d SwitchDirective) {
+	c.dropPending(d, SwitchDropHold)
+}
+
+// SwitchUnarmedHold is how long a directive refused as
+// account_switch_unsupported_engine stays dropped while this launch has
+// armed switch modes of its own. The server answers that when the scope's
+// modes intersect to nothing, which a sibling launch causes for as long as
+// it has not armed yet (a Codex launch until its app-server attaches, up
+// to two minutes); waiting the full SwitchDropHold for it would park an
+// urgent quota move for five minutes.
+const SwitchUnarmedHold = time.Minute
+
+// DropUnsupported drops d after an account_switch_unsupported_engine
+// refusal: for SwitchUnarmedHold when this launch is armed (a sibling may
+// still be arming), else for SwitchDropHold.
+func (c *Context) DropUnsupported(d SwitchDirective) {
+	c.mu.Lock()
+	armed := len(c.armedModes) > 0
+	c.mu.Unlock()
+	if armed {
+		c.dropPending(d, SwitchUnarmedHold)
+		return
+	}
+	c.dropPending(d, SwitchDropHold)
+}
+
+func (c *Context) dropPending(d SwitchDirective, hold time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.PendingSwitch != nil && c.PendingSwitch.AccountID == d.AccountID && c.PendingSwitch.BindingGeneration == d.BindingGeneration {
 		c.PendingSwitch = nil
 	}
-	c.dropped = &droppedSwitch{AccountID: d.AccountID, BindingGeneration: d.BindingGeneration, RequestedAt: d.RequestedAt, At: time.Now()}
+	c.dropped = &droppedSwitch{AccountID: d.AccountID, BindingGeneration: d.BindingGeneration, RequestedAt: d.RequestedAt, At: time.Now(), Hold: hold}
 }
 
 type droppedSwitch struct {
@@ -308,13 +335,14 @@ type droppedSwitch struct {
 	BindingGeneration int64
 	RequestedAt       string
 	At                time.Time
+	Hold              time.Duration
 }
 
 // heldLocked reports a directive dropped within SwitchDropHold.
 func (c *Context) heldLocked(d *SwitchDirective) bool {
 	return d != nil && c.dropped != nil && c.dropped.AccountID == d.AccountID &&
 		c.dropped.BindingGeneration == d.BindingGeneration && c.dropped.RequestedAt == d.RequestedAt &&
-		time.Since(c.dropped.At) < SwitchDropHold
+		time.Since(c.dropped.At) < c.dropped.Hold
 }
 
 // Heartbeat renews the lease and refreshes generation and directive. It is

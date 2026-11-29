@@ -14,6 +14,8 @@ type fakeSupervisorPool struct {
 	mu      sync.Mutex
 	pending *SwitchDirective
 	wake    chan struct{}
+	// unsupported counts DropUnsupported calls.
+	unsupported int
 }
 
 func (p *fakeSupervisorPool) Pending() *SwitchDirective {
@@ -25,6 +27,12 @@ func (p *fakeSupervisorPool) DropPending(SwitchDirective) {
 	p.mu.Lock()
 	p.pending = nil
 	p.mu.Unlock()
+}
+func (p *fakeSupervisorPool) DropUnsupported(d SwitchDirective) {
+	p.mu.Lock()
+	p.unsupported++
+	p.mu.Unlock()
+	p.DropPending(d)
 }
 func (p *fakeSupervisorPool) SwitchWake() <-chan struct{} { return p.wake }
 
