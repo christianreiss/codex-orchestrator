@@ -21,12 +21,12 @@ RUN apt-get update \
 #
 # The SHA256s are the release assets' published digests. A tag can be moved;
 # a digest cannot, so the download is verified before anything is unpacked.
-ARG CODEX_TAG=rust-v0.171.0
-ARG CODEX_VERSION=0.171.0
+ARG CODEX_TAG=rust-v0.172.0
+ARG CODEX_VERSION=0.172.0
 ARG CODEX_ASSET_AMD64=codex-x86_64-unknown-linux-musl.tar.gz
 ARG CODEX_ASSET_ARM64=codex-aarch64-unknown-linux-musl.tar.gz
-ARG CODEX_SHA256_AMD64=01baa2e47809f8597be5b2f8abd4e4dfe3fb5bcb6e504c2fbaaad97056c15e8d
-ARG CODEX_SHA256_ARM64=bcf50b836385e51bd2976ab2bbe92b1b08a1cbe37712eb8dbe378aa78d24871c
+ARG CODEX_SHA256_AMD64=a2342a8f7f68f088be30620ccfe9cb84162c93a6b56177855961cda3ed6be392
+ARG CODEX_SHA256_ARM64=0b99526c185a4425fe96a2214fb7b6a6a7f7c1471883b7afbebe97e15e83e79e
 ARG TARGETARCH
 RUN set -euo pipefail; \
     arch="${TARGETARCH:-amd64}"; \
@@ -72,7 +72,7 @@ RUN set -euo pipefail; \
 # No `|| true`. The previous form installed whatever npm served that minute and
 # swallowed the failure, so a registry hiccup produced an image that claimed
 # dual-engine readiness with no `claude` on PATH at all.
-ARG CLAUDE_CODE_VERSION=2.1.330
+ARG CLAUDE_CODE_VERSION=2.1.332
 RUN set -euo pipefail; \
     npm install -g --no-audit --no-fund "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"; \
     command -v claude >/dev/null || { echo "claude not on PATH after install" >&2; exit 1; }; \
@@ -95,7 +95,7 @@ RUN set -eu; GROK_VERSION="${GROK_VERSION}" node /tmp/install-grok.mjs "${TARGET
 
 # Kimi Code native binary, pinned manifest and SHA-256 verified.
 COPY install-kimi.sh /tmp/install-kimi.sh
-ARG KIMI_VERSION=2.7.2
+ARG KIMI_VERSION=2.8.1
 RUN KIMI_VERSION="${KIMI_VERSION}" sh /tmp/install-kimi.sh "${TARGETARCH:-amd64}" \
     && rm /tmp/install-kimi.sh
 

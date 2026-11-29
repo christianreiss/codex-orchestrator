@@ -687,9 +687,18 @@ editor overrides win.
 | `gpt-6-astra` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `low` |
 | `gpt-6-sol` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `medium` |
 | `gpt-6-luna` | `low`, `medium`, `high`, `xhigh`, `max` | `medium` |
-| `gpt-5.6-sol` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `low` |
-| `gpt-5.6-terra` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `medium` |
 | `gpt-5.6-luna` | `low`, `medium`, `high`, `xhigh`, `max` | `medium` |
+
+GPT-5.6 Sol and GPT-5.6 Terra are deprecated (2026-11-28): the native codex-cli
+0.172.0 account catalog (fetched 2026-11-27T21:38Z) gives both an `upgrade` block with a
+named successor and `retirement_at: 2026-12-23T20:00:00Z` (`gpt-6.2-sol`,
+`gpt-6.1-terra`). They left the catalog, pickers, signed launch catalog and tier data,
+and stored selections heal to the successor, keeping a compatible effort (all six
+efforts match) or else the successor's default. GPT-5.6 Luna carries no upgrade block and
+stays. Provenance caveat: the date comes from one account's catalog and is not yet on
+the public models page. `source=upstream` gateway forwards are not rewritten. A tier
+placement in `versions.model_tier_overrides` for a removed id stays in the database but
+no longer applies.
 
 `gpt-5.4-mini` was retired upstream on 2026-08-31 and is no longer offered; a
 stored override naming it heals to `gpt-6-luna`, the current documented
@@ -722,6 +731,39 @@ GPT-5.6 Terra stays available; the opt-in latest-family policy resolves it to
 GPT-6.1 Terra without rewriting stored selections. Fleet default remains Astra
 at low. Native context metadata reports 500,000 default / 872,000 maximum;
 Codex owns dynamic context selection, and the fleet adds no fixed context override.
+
+### GPT-6.2 Sol and Astra client floor and per-host heal (2026-11-29)
+
+`gpt-6.2-sol` and `gpt-6.2-astra` require Codex CLI **0.166.0** or newer (operator decision 2026-11-29, Astra for consistency with Sol; no retired id heals onto Astra today, and the fleet default `gpt-6-astra` has no floor;
+the bundled codex-cli 0.172.0 catalog gives the 6.2 models
+`minimal_client_version: "0.166.0"`). The floor travels in the signed launch
+catalog (`model_catalog.min_cli_versions`), is checked by host-scoped saves and
+strict host config delivery like GPT-6.1 Terra's, and drives the wrapper's
+"unavailable, run cdx update" message. The launch menu of a host below 0.166.0
+omits the model.
+
+Retired ids heal per host, not fleet-wide: when a successor has a CLI floor above
+the host's observed Codex, the per-host render skips that upgrade and keeps the
+stored retired id. This is generic (any `upgradesFrom` whose successor carries
+`minCliVersion`; today GPT-5.6 Sol → GPT-6.2 Sol at 0.166.0 and GPT-5.6 Terra →
+GPT-6.1 Terra at 0.159.0) and covers the root model, every profile and profile
+sidecar, the native model keys (`review_model`, `agents.default_subagent_model`,
+`memories.*_model`), the per-host model override, and the configured model the
+Model Class Check reports. Efforts stay as authored for a kept id. An unreported
+Codex version counts as not proven, the same fail-closed reading as the strict
+model check, so it keeps the retired id; the host heals on the first sync after
+it reports 0.166.0 or newer. Host-blind normalization is unchanged: admin reads
+and fleet saves still heal, and a saved document then stores the successor.
+
+Consequences:
+
+- Hosts on 0.162–0.165 keep `gpt-5.6-sol`, which the provider retires
+  2026-12-23T20:00Z. They must run `cdx update` before then.
+- An explicit `gpt-6.2-sol` (stored fleet model, profile or host override) and a
+  latest-only policy that maps any Sol model to it remain strict: delivery to a
+  host below 0.166.0 or with an unreported version fails with update guidance, as
+  for GPT-6.1 Terra. A fleet save heals a stored `gpt-5.6-sol` into such an
+  explicit `gpt-6.2-sol`.
 
 ### Sol 6.2 model support (2026-11-18)
 
@@ -2520,6 +2562,64 @@ This is agent-executed guidance shared by all four engines, adopted on the next
 sync/launch, not wrapper-enforced automation. See
 [Automatic repository delivery](interface-api.md#automatic-repository-delivery).
 
+## Native configuration maintenance (Codex 0.172.0)
+
+### Codex 0.172 scope update (2026-11-28)
+
+The Engines native-settings editor now validates the exact published 0.172.0
+schema (`rust-v0.172.0`, commit `3d86e43b075adeba2193ec5c22ac92f55afd82e6`,
+SHA-256 `52fb96b1ff79a51bf9ce31695a4a22d4e80f57591d91bad5747b657f4e612bac`,
+106 root fields). The 0.171 to 0.172 diff only adds fields, so no data migration
+is needed and every 0.171 path still validates. The `code_mode_host_grpc` feature
+retirement from `codex features list` is tracked separately.
+
+New fields require an **observed** 0.172.0 host, in root settings and in every
+profile sidecar, even when false or empty. A 0.171 host or one that reports no
+version is refused at render/sync time with the existing error; older fields keep
+their earlier floors.
+
+- `features.connector_tool_result_passthrough` and `features.realtime_frames_local`
+  (both "under development" in 0.172).
+- `apps.<app>.tools.<tool>.approvals_reviewer` (`user`, `auto_review`,
+  `guardian_subagent`). The app-level and link-level `approvals_reviewer` are older
+  and stay ungated.
+- The Guardian V3 table fields `features.guardianv3.housekeeper`
+  (`batch_timeout_ms`, `routing_instructions`), `reviewer`
+  (`retrieval_instructions`), `max_instruction_tokens` and
+  `message_board_in_memory`. Codex 0.171 fails to load any of them, even an empty
+  `housekeeper` table. `enabled` and the boolean form keep the 0.165 floor.
+- `tui.keymap.agents.next_group` and `previous_group`.
+- `permissions.<profile>.credentials`. 0.171 ignores it, so even an empty table is
+  gated: no older host can honour it, which is the same reasoning as the other
+  paths that 0.171 ignores.
+
+Two native load rules are enforced on root settings, each profile sidecar and
+the merged render document. A saved document that violates them stays readable
+with an editable `validation_error`, is never rewritten, and is not rendered for
+hosts until corrected:
+
+- **Guardian V3 instruction cap** (`resolve_guardian_v3_config`,
+  `codex-rs/core/src/config/mod.rs`): when `max_instruction_tokens` is set, each of
+  `housekeeper.routing_instructions` and `reviewer.retrieval_instructions` (checked
+  in that order) is estimated as the UTF-8 byte length of the text after Rust
+  `trim` (Unicode White_Space; a BOM is not trimmed), divided by 4 and rounded up.
+  More tokens than the cap fails config load, whether Guardian V3 is enabled or
+  not. With a cap of 0, only blank text passes. An omitted cap means uncapped, and
+  the boolean form has no instructions. The cap and the text may come from
+  different layers (structured features over native settings) and are checked once
+  merged.
+- **Credentials** (`CredentialPermissionsToml`): `config.toml` has no credential
+  policy settings yet. Any key, or a value that is not a table, fails 0.172 config
+  load ("there are no fields"), so only `credentials = {}` is accepted. The bundled
+  schema leaves permission profiles open, so this rule is checked explicitly.
+
+Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/config.schema.json)
+and [config resolver](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/config/mod.rs),
+audited 2026-11-28. Both rules were confirmed by probing the 0.171.0 and 0.172.0
+binaries with a throwaway home directory. The opt-in oracle in
+`codex-native-172.test.ts` (`CODEX_NATIVE_TEST_BIN`) loads the same case table
+and the rendered root and profile through the real 0.172 loader.
+
 ## Native configuration maintenance (Codex 0.171.0)
 
 ### Codex 0.171 scope update (2026-11-20)
@@ -2723,6 +2823,32 @@ asynchronous classification always uses conversations), including explicit false
 Stored normalization and migration 0121 remove only these exact feature paths,
 preserving Guardian siblings, literal map names and historical TOML/hash snapshots.
 See the [versioned native feature registry](https://github.com/openai/codex/blob/rust-v0.166.0/codex-rs/features/src/lib.rs).
+
+### 2026-11-29: `features.code_mode_host_grpc` omitted per host (Codex 0.172.0+)
+
+Codex 0.172.0 moves `code_mode_host_grpc` from stable (default on) to removed:
+`codex features list` reports `removed false` whatever the configured value, and
+an explicit `true`/`false` in root or profile `config.toml` loads silently and
+does nothing. 0.163.0–0.171.x still honour it (verified with the 0.171.0 binary:
+an explicit `false` turns the default `true` off). Operator decision 2026-11-29:
+the retirement applies only to hosts on 0.172 or newer; 0.163–0.171 hosts keep
+their explicit opt-out.
+
+The key stays a normal 0.163-gated feature: root and profile input, structured
+and native, is accepted (the 0.172.0 schema still types it as a boolean), and
+stored values are kept on read. Only the per-host render changes: for a host
+whose **observed** Codex is 0.172.0 or newer, `features.code_mode_host_grpc` is
+omitted from root `features`, `native_settings.features` and every profile
+(structured `[profiles.*]` tables and sidecars); a table that only held it is
+dropped. Below 0.172.0 it renders unchanged. An unreported version is not proof
+of 0.172, so nothing is omitted, and the existing 0.163 gate refuses that render
+with update guidance, as before. The table of removed features is
+`CODEX_REMOVED_FEATURE_VERSIONS` (`api/src/services/client-config.ts`).
+
+The version-blind retirement drafted on 2026-11-28 (input rejection, stored-read
+strip, data migration 0157) was withdrawn before it reached main: because fleet
+documents are shared, it would have removed the opt-out from 0.163–0.171 hosts
+too, and a data migration cannot be undone by a later per-host gate.
 
 The previous 0.166.0 audit established the root/profile baseline from the
 published 0.166.0 schema (audited 2026-11-01, SHA-256

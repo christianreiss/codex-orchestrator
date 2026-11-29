@@ -24,7 +24,6 @@ export const CLAUDE_MODEL_OPTIONS: ModelOption[] = [
   { label: "Sonnet 4.6", value: "claude-sonnet-4-6" },
   { label: "Haiku 5.5", value: "claude-haiku-5-5" },
   { label: "Opus 4.6", value: "claude-opus-4-6" },
-  { label: "Opus 4.5", value: "claude-opus-4-5-20251101" },
   { label: "Haiku 4.5", value: "claude-haiku-4-5-20251001" },
 ];
 
@@ -38,8 +37,6 @@ export const CODEX_MODELS: ModelOption[] = [
   { label: "GPT-6 Astra", value: "gpt-6-astra" },
   { label: "GPT-6 Sol", value: "gpt-6-sol" },
   { label: "GPT-6 Luna", value: "gpt-6-luna" },
-  { label: "GPT-5.6 Sol", value: "gpt-5.6-sol" },
-  { label: "GPT-5.6 Terra", value: "gpt-5.6-terra" },
   { label: "GPT-5.6 Luna", value: "gpt-5.6-luna" },
 ];
 
@@ -87,8 +84,6 @@ export const MODEL_EFFORTS: Record<ModelEngine, Record<string, string[]>> = {
     "gpt-6-astra": ["low","medium","high","xhigh","max","ultra"],
     "gpt-6-sol": ["low","medium","high","xhigh","max","ultra"],
     "gpt-6-luna": ["low","medium","high","xhigh","max"],
-    "gpt-5.6-sol": ["low","medium","high","xhigh","max","ultra"],
-    "gpt-5.6-terra": ["low","medium","high","xhigh","max","ultra"],
     "gpt-5.6-luna": ["low","medium","high","xhigh","max"],
   },
   claude: {
@@ -104,7 +99,6 @@ export const MODEL_EFFORTS: Record<ModelEngine, Record<string, string[]>> = {
     "claude-sonnet-4-6": ["low","medium","high"],
     "claude-haiku-5-5": ["low","medium","high","xhigh"],
     "claude-opus-4-6": ["low","medium","high"],
-    "claude-opus-4-5-20251101": [],
     "claude-haiku-4-5-20251001": [],
   },
   grok: {
@@ -126,7 +120,9 @@ export const MODEL_EFFORTS: Record<ModelEngine, Record<string, string[]>> = {
 /** Oldest native CLI that offers a model; absent means no documented floor. */
 export const MODEL_MIN_CLI_VERSIONS: Record<ModelEngine, Record<string, string>> = {
   codex: {
+    "gpt-6.2-sol": "0.166.0",
     "gpt-6.1-terra": "0.159.0",
+    "gpt-6.2-astra": "0.166.0",
   },
   claude: {
     "claude-fable-5-2": "2.1.321",

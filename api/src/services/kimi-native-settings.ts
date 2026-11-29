@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { ValidationError } from '../http/errors.js';
 import { renderGrokNativeToml } from './grok-native-settings.js';
 
-// Audited against MoonshotAI/kimi-code tag @moonshot-ai/kimi-code@2.7.2
-// (56145f849caa305d42acd09b67fb65d11146f887), configSection contributions.
+// Audited against MoonshotAI/kimi-code tag @moonshot-ai/kimi-code@2.8.1
+// (62402f173c5a838a1c1f8fa263b637a22486fa39, re-audited 2026-11-28; no key or
+// provider type changed since 2.7.2), configSection contributions.
 // Fixed schema keys are strict; record names and header/env keys remain literal.
 // Keep the original JSON after validation: parsing must never inject defaults or
 // silently strip an authored setting. Native files/auth/registry state are separate.

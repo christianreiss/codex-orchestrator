@@ -727,6 +727,21 @@ describe('gateway upstream source', () => {
     expect(provider.seen.at(-1)?.url).toBe('/v1/files');
   });
 
+  it('forwards a deprecated model id to the provider unrewritten (the upgrade map applies to emulated only)', async () => {
+    const provider = await fakeProvider((_seen, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{}');
+    });
+    const h = await harness();
+    await h.addKey('openai', KEY_A, provider.base);
+    await h.addKey('anthropic', 'sk-ant-api03-CCCCCCCCCCCCCCCCCCCCCCCC', provider.base);
+    const openai = '{"model":"gpt-5.6-terra","messages":[]}';
+    const claude = '{"model":"claude-opus-4-5-20251101","max_tokens":1,"messages":[]}';
+    await h.app.inject({ method: 'POST', url: '/v1/chat/completions', headers: { authorization: `Bearer ${GW_UP}`, 'content-type': 'application/json' }, payload: openai });
+    await h.app.inject({ method: 'POST', url: '/anthropic/v1/messages', headers: { 'x-api-key': GW_ANT, 'content-type': 'application/json' }, payload: claude });
+    expect(provider.seen.map((s) => s.body.toString())).toEqual([openai, claude]);
+  });
+
   it('forwards the Grok and Kimi surfaces to xAI and Moonshot with their own keys', async () => {
     const provider = await fakeProvider(ok());
     const h = await harness();

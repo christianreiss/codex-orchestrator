@@ -171,11 +171,14 @@ def last_message(text: str) -> Optional[str]:
 class ClaudeAdapter(LoginAdapter):
     """`claude auth login --claudeai [--email X]`, manual-redirect paste.
 
-    2.1.330 prints "If the browser didn't open, visit:", the compact sign-in
+    2.1.332 prints "If the browser didn't open, visit:", the compact sign-in
     link on its own line, then "Paste code here if prompted > " and reads one
     line (`code#state`) from stdin with a non-TTY readline. A line of the wrong
     shape is answered on stderr ("That doesn't look like the full code…") and
     the CLI keeps waiting; a code the server refuses ends the process with 1.
+    From 2.1.332 a login the CLI could not save also ends with 1 (stderr
+    "Couldn't log in: Couldn't save your login. <reason>, then log in again.")
+    instead of claiming "Login successful.".
     """
 
     engine = "claude"
@@ -190,6 +193,9 @@ class ClaudeAdapter(LoginAdapter):
     PROMPT = "Paste code here"
     VISIT = "If the browser didn't open, visit:"
     PROBLEM_PREFIXES = ("That doesn't look like", "That's a web address", "That looks like a verification code", "That address only works")
+    # The two headings of 2.1.332's "Login not saved" error, behind the CLI's
+    # own "Couldn't log in: " prefix.
+    SAVE_FAILED_PREFIXES = ("Couldn't log in: Couldn't save your login", "Couldn't log in: Couldn't confirm that your login was saved")
 
     def argv(self, binary, login_hint):
         argv = [binary, "auth", "login", "--claudeai"]
@@ -228,9 +234,21 @@ class ClaudeAdapter(LoginAdapter):
         return None
 
     def classify_exit(self, returncode, stdout, stderr, home):
+        if returncode != 0:
+            reason = self.save_failure(stderr)
+            if reason:
+                return Outcome("failed", "save_failed", f"The browser sign-in finished, but Claude Code could not save the login inside the sign-in service. The CLI said: {reason}")
         if returncode != 0 and "wasn't accepted" in strip_ansi(stderr + stdout):
             return Outcome("failed", "code_rejected", "That code wasn't accepted. Start a new sign-in to get a new code.")
         return super().classify_exit(returncode, stdout, stderr, home)
+
+    def save_failure(self, stderr):
+        """The CLI's reason when it could not save a finished login, else None."""
+        for line in reversed(strip_ansi(stderr).splitlines()):
+            line = line.strip()
+            if line.startswith(self.SAVE_FAILED_PREFIXES):
+                return sanitize_line(line.split(": ", 1)[1], ())
+        return None
 
     def collect(self, home):
         doc = _read_json(os.path.join(home, self.credential_file))
@@ -249,10 +267,13 @@ class ClaudeAdapter(LoginAdapter):
 class CodexAdapter(LoginAdapter):
     """`codex login --device-auth` with a file credential store.
 
-    0.171.0 prints a welcome banner, "1. Open this link…" with
+    0.172.0 prints a welcome banner, "1. Open this link…" with
     https://auth.openai.com/codex/device, then "2. Enter this one-time code
     (expires in 15 minutes)" and the code on the next line, and polls until the
-    operator approves. No stdin is read.
+    operator approves. No stdin is read. Failures are one stderr line
+    "Error logging in: <reason>" with exit 1; the reasons this adapter names
+    are lower-case in the binary ("device code login is not enabled for this
+    Codex server…", "device auth timed out after 15 minutes").
     """
 
     engine = "codex"
@@ -294,14 +315,14 @@ class CodexAdapter(LoginAdapter):
         return SignIn(url=urls[0], user_code=code, needs_code=False, code_expires_in=int(expires.group(1)) * 60 if expires else None)
 
     def fatal_before_prompt(self, stdout, stderr):
-        text = strip_ansi(stderr + "\n" + stdout)
-        if "Device code login is not enabled" in text:
+        text = strip_ansi(stderr + "\n" + stdout).lower()
+        if "device code login is not enabled" in text:
             return Outcome("failed", "provider_error", "Device code login is not enabled for this account or workspace. Use Upload instead.")
         return None
 
     def classify_exit(self, returncode, stdout, stderr, home):
         text = strip_ansi(stderr + "\n" + stdout).lower()
-        if returncode != 0 and ("expired" in text and "device" in text):
+        if returncode != 0 and ("device auth timed out" in text or ("expired" in text and "device" in text)):
             return Outcome("expired", "expired", "The one-time code expired.")
         fatal = self.fatal_before_prompt(stdout, stderr)
         if returncode != 0 and fatal:

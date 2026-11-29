@@ -109,7 +109,7 @@ const hookEvents = [
   'Notification', 'MessageDisplay', 'SubagentStart', 'SubagentStop', 'TaskCreated', 'TaskCompleted',
   'Stop', 'StopFailure', 'TeammateIdle', 'InstructionsLoaded', 'ConfigChange', 'CwdChanged',
   'DirectoryAdded', 'FileChanged', 'WorktreeCreate', 'WorktreeRemove', 'PreCompact', 'PostCompact',
-  'PreModelSwitch', 'PostModelSwitch', 'Elicitation', 'ElicitationResult', 'SessionEnd',
+  'PreModelSwitch', 'PostModelSwitch', 'Elicitation', 'ElicitationResult', 'SessionEnd', 'PreSkillShellCommand',
 ];
 const pluginSource = z.discriminatedUnion('source', [
   z.object({ source: z.literal('github'), repo: text, ref: text.optional(), sha: text.optional() }).strict(),
@@ -215,14 +215,15 @@ function validateNested(key: string, value: unknown): void {
   }
   if (key === 'hooks' && record(value)) {
     const llmEvents = new Set(['PermissionDenied', 'PostToolBatch', 'PostToolUse', 'PostToolUseFailure', 'PreToolUse', 'Stop', 'SubagentStop', 'TaskCompleted', 'TaskCreated', 'TeammateIdle', 'UserPromptExpansion', 'UserPromptSubmit']);
-    const toolEvents = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied']);
+    const toolEvents = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied', 'PreSkillShellCommand']);
     for (const [event, groups] of Object.entries(value)) {
       for (const [groupIndex, group] of (groups as { hooks: Record<string, unknown>[] }[]).entries()) {
         for (const [hookIndex, entry] of group.hooks.entries()) {
           const path = `hooks.${event}.${groupIndex}.hooks.${hookIndex}`;
           if ((entry.type === 'prompt' && !llmEvents.has(event) && event !== 'PermissionRequest') ||
               (entry.type === 'agent' && !llmEvents.has(event)) ||
-              (entry.type === 'http' && ['SessionStart', 'Setup'].includes(event)))
+              (entry.type === 'http' && ['SessionStart', 'Setup'].includes(event)) ||
+              (event === 'PreSkillShellCommand' && (entry.type === 'prompt' || entry.type === 'agent')))
             fail(`${path}.type`, `hook type ${entry.type} is not supported on ${event}`);
           if ('if' in entry && !toolEvents.has(event)) fail(`${path}.if`, 'if is only evaluated on tool events; this handler would never run');
         }

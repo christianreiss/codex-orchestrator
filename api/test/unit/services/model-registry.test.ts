@@ -39,7 +39,9 @@ import {
   GROK_SUPPORTED_MODELS,
 } from '../../../src/services/grok-models.js';
 import { KIMI_DEFAULT_MODEL, KIMI_SUPPORTED_MODELS, KIMI_MODEL_REASONING_EFFORTS, KIMI_MODEL_DEFAULT_REASONING_EFFORTS } from '../../../src/services/kimi-models.js';
-import { modelTier } from '../../../src/services/model-tiers.js';
+import { modelTier, tierResolver } from '../../../src/services/model-tiers.js';
+import { normalizeSettings } from '../../../src/services/config-normalizer.js';
+import { normalizeClaudeNativeSettings } from '../../../src/services/claude-native-settings.js';
 import { modelDefaultsCatalog } from '../../../src/services/model-defaults.js';
 
 /**
@@ -152,6 +154,34 @@ describe('derived views equal the registry', () => {
     expect(GROK_DEFAULT_MODEL).toBe(MODEL_REGISTRY.grok.defaultModel);
     expect(GROK_MODEL_REASONING_EFFORTS).toEqual(table('grok', (entry) => entry.efforts));
     expect(GROK_MODEL_DEFAULT_REASONING_EFFORTS).toEqual(table('grok', (entry) => entry.defaultEffort ?? undefined));
+  });
+});
+
+describe('deprecated models (2026-11-28)', () => {
+  it('drops GPT-5.6 Sol/Terra and Opus 4.5 from every offered list and heals them to the named successor', () => {
+    const codexOffered = offeredModelIds('codex');
+    const claudeOffered = offeredModelIds('claude');
+    for (const gone of ['gpt-5.6-sol', 'gpt-5.6-terra']) expect(codexOffered).not.toContain(gone);
+    for (const gone of ['claude-opus-4-5-20251101', 'claude-opus-4-5']) expect(claudeOffered).not.toContain(gone);
+    expect(codexOffered).toContain('gpt-5.6-luna');
+    expect(upgradeMap('codex')).toMatchObject({ 'gpt-5.6-sol': 'gpt-6.2-sol', 'gpt-5.6-terra': 'gpt-6.1-terra' });
+    expect(upgradeMap('claude')).toMatchObject({ 'claude-opus-4-5-20251101': 'claude-opus-5-5', 'claude-opus-4-5': 'claude-opus-5-5' });
+    expect(Object.keys(upgradeMap('codex'))).not.toContain('gpt-5.6-luna');
+  });
+
+  it('keeps a stored effort the successor supports and falls back to its default otherwise', () => {
+    expect(normalizeSettings({ model: 'gpt-5.6-terra', model_reasoning_effort: 'ultra' })).toMatchObject({ model: 'gpt-6.1-terra', model_reasoning_effort: 'ultra' });
+    expect(normalizeSettings({ model: 'gpt-5.6-sol' })).toMatchObject({ model: 'gpt-6.2-sol', model_reasoning_effort: 'low' });
+    const opus = normalizeSettings({ model: 'claude-opus-4-5', effortLevel: 'high' }, { engine: 'claude' });
+    expect(opus.model).toBe('claude-opus-5-5');
+    expect(normalizeSettings({ model: 'claude-opus-4-5-20251101' }, { engine: 'claude' }).model).toBe('claude-opus-5-5');
+    expect(normalizeClaudeNativeSettings({ modelSettings: { 'claude-opus-4-5-20251101': { effortLevel: 'high' } } }))
+      .toEqual({ modelSettings: { 'claude-opus-5-5': { effortLevel: 'high' } } });
+  });
+
+  it('ignores a tier placement stored for a removed id', () => {
+    const resolver = tierResolver(JSON.stringify({ claude: { 'claude-opus-4-5-20251101': 1 } }));
+    expect(resolver.tier('claude', 'claude-opus-5-5')).toBe(4);
   });
 });
 

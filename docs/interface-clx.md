@@ -283,6 +283,18 @@ and `--cwd PATH`; unsupported agent-view options receive the lifecycle refusal.
 Plain native `--help` documents the background flags. `--bg`/`--background`
 combined with help still receive the refusal because native background
 preprocessing can precede ordinary help parsing.
+From 2026-11-28 the root flags that create or feed an Anthropic-hosted cloud
+session are refused the same way: `--cloud [description|session_id|url]`, its
+hidden deprecated alias `--remote [...]` and `--environment <environment_id>`
+(self-hosted pool), in separate and `--name=value` forms and after other root
+options. Such a session outlives the process and runs in Anthropic's
+environment, so the managed settings overlay, account lease and session
+identity cannot govern it. Only root arguments before a real subcommand are
+scanned (`plugin tag --remote origin` is unaffected), option values and
+everything after `--` stay opaque, and native `--help` remains available.
+`--teleport [session]`, `--remote-control [name]` and `--rc` stay allowed: they
+run a local, process-owned session. The `cxx native claude` entry uses the same
+guard.
 Command-looking and flag-looking option values remain opaque, including
 `--cwd --json` (a directory value, not permission to open the agent view). Claude rejects
 `--settings` before Remote Control because it cannot carry those settings into
@@ -1295,8 +1307,18 @@ OpenAI totals include both cache buckets and remain null when counts are
 missing. Thinking tokens are reported only when the native result supplies them.
 
 The registry follows the [official settings reference](https://code.claude.com/docs/en/settings-reference),
-checked against Claude Code 2.1.330 on 2026-11-21. `enforceAnthropicSignIn`
-requires native managed settings. Fleet user settings reject it with a scope-specific diagnostic. Validation rejects unknown
+checked against Claude Code 2.1.332 on 2026-11-28. `enforceAnthropicSignIn`
+and `disableDirectMcpSkills` require native managed settings. Fleet user settings reject them with a scope-specific diagnostic.
+Since 2026-11-28 the hook event `PreSkillShellCommand` (Claude Code 2.1.332; runs
+before the shell commands a skill or command injects) is accepted with `command`,
+`http` and `mcp_tool` handlers and with `matcher`/`if` (it is a tool event);
+`prompt` and `agent` handlers are rejected there because Claude Code would block
+every matching command. Naming the event, even with an empty array, requires an
+observed CLI of 2.1.332: older CLIs open an "Unknown hook event" start-up dialog in
+every interactive session, so the host render fails with the usual
+`settings.native_settings` version error instead. `downloadsMirrorUrl`,
+`modelCatalogUrl` and `modelCatalogPublicKey` stay unknown (managed-only or internal,
+not in the settings reference). Validation rejects unknown
 root keys and fields in fixed nested objects, invalid types/enums, malformed
 hook events and handlers, and unsafe JSON keys with HTTP 422. Diagnostics name
 the full `native_settings` path, including array indices; literal dotted keys
@@ -1384,10 +1406,22 @@ and [native fast mode](https://code.claude.com/docs/en/fast-mode). Native metada
 was independently read from managed Claude Code 2.1.322 (binary SHA-256
 `bfb3703ad5380242328459bc62ada4bde8ae7ba57c6e1eeadb9c00e08874c478`).
 
+### Opus 4.5 deprecation (2026-11-28)
+
+Opus 4.5 (`claude-opus-4-5-20251101` and the undated `claude-opus-4-5`) was deprecated
+2026-11-23 with retirement 2027-01-22 and the recommended replacement `claude-opus-5-5`
+(platform.claude.com model-deprecations; this is a Claude API notice). It left the
+catalog, pickers, gateway listing and tier data; stored selections, profiles and
+`modelSettings` keys heal to `claude-opus-5-5`. Opus 4.5 had no CLI effort control, so
+Opus 5.5's default (`medium`) applies unless a compatible effort is stored. Claude Code
+2.1.332's native catalog was re-checked 2026-11-28 and has no other change.
+`source=upstream` gateway forwards are not rewritten. A tier placement in
+`versions.model_tier_overrides` for a removed id stays in the database but no longer applies.
+
 ### Model catalog maintenance (2026-10-12)
 
 The public picker and inference gateway now include Haiku 5.5 and the still-active
-Opus 4.6 and Opus 4.5 (`claude-opus-4-5-20251101`). Selecting Opus 4.6 no longer
+Opus 4.6 (Opus 4.5 was part of this set until it was deprecated 2026-11-23, see below). Selecting Opus 4.6 no longer
 silently upgrades it to 4.8. Haiku 5.5 has a 1M context window and 128k output
 limit; use Claude Code 2.1.293 or later. The runner's current exact CLI pins
 are documented in [the runner contract](auth-runner.md). Restricted Mythos models remain outside the public catalog; plan/provider entitlements are

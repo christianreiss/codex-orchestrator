@@ -240,7 +240,7 @@ arguments and use managed auth without creating an interactive fleet session.
 Managed Claude starts currently refuse `daemon`, `remote-control` (and its
 `rc`, `remote`, `bridge` and native `sync` aliases), and `self-hosted-runner`:
 these services require their own auth and child-session lifecycle integration.
-Their native `--help` remains available, and fleet `clx sync` still synchronizes
+The root flags `--cloud`, `--remote` and `--environment` (Anthropic-hosted cloud sessions) are refused as well. Their native `--help` remains available, and fleet `clx sync` still synchronizes
 managed content. See [the Claude interface](interface-clx.md#native-command-maintenance-cxx-0966)
 for the verified compatibility boundary.
 

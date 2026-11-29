@@ -54,14 +54,16 @@ describe('/admin/model-defaults/:engine', () => {
           default_effort: 'low',
         },
         {
-          model: 'gpt-5.6-sol',
+          model: 'gpt-6.2-sol',
+          min_cli_version: '0.166.0',
           persistent_efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
           default_effort: 'low',
         },
         {
-          model: 'gpt-5.6-terra',
+          model: 'gpt-6.1-terra',
+          min_cli_version: '0.159.0',
           persistent_efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-          default_effort: 'medium',
+          default_effort: 'low',
         },
       ]),
     });

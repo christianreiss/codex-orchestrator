@@ -15,8 +15,13 @@ const CODEX_NO_ULTRA = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 /**
  * Codex: `visibility == "list"` and not officially deprecated or retired in the
  * CLI's `models_cache.json`. `gpt-reserve` and `codex-auto-review` are hidden and
- * stay out. A catalog `upgrade` block is only a nudge, not a deprecation (the
- * GPT-5.6 rows carry one with `retirement_at: null`). Efforts and defaults
+ * stay out. A catalog `upgrade` block without a `retirement_at` is only a
+ * nudge, not a deprecation. GPT-5.6 Sol and Terra carry one WITH a date and a
+ * named successor (`gpt-6.2-sol`, `gpt-6.1-terra`, retirement 2026-12-23T20:00Z,
+ * codex-cli 0.172.0 account catalog fetched 2026-11-27T21:38Z; one account's
+ * catalog, not yet on the public models page): officially deprecated, so they
+ * left the catalog and heal to the successor (precedent: Sonnet 4.5). GPT-5.6
+ * Luna has no upgrade block and stays. Efforts and defaults
  * verified against codex-cli 0.164.0's account catalog, 2026-10-26, and the
  * bundled 0.165.0 catalog, 2026-10-28. Not filtered on `supported_in_api`: the
  * gateway serves through `codex exec` under ChatGPT auth.
@@ -24,13 +29,17 @@ const CODEX_NO_ULTRA = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const CODEX_MODELS = [
   // Official model reference and native 0.170.0 account catalog observed
   // 2026-11-18: public/list, native low, all six persistent efforts. Older
-  // Sol models remain active; no verified minimum CLI or forced upgrade.
-  { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', family: 'sol', tier: 3, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low' },
+  // Sol models remain active. CLI floor 0.166.0 by operator decision
+  // 2026-11-29: the bundled Codex catalog's `minimal_client_version` for the
+  // 6.2 models. GPT-5.6 Sol retires 2026-12-23 (see the header); it heals to
+  // this model, per host only where the observed Codex meets that floor.
+  { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', family: 'sol', tier: 3, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low', minCliVersion: '0.166.0', upgradesFrom: ['gpt-5.6-sol'] },
   // gpt-5.5 was retired for ChatGPT sign-in on 2026-10-14 (the bundled 0.165.0
   // catalog still lists it for API-key sessions); it heals to GPT-6.1 Sol.
   { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', family: 'sol', tier: 3, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low', upgradesFrom: ['gpt-5.5'] },
   // Native availability from CLI 0.159.0 (official models reference, 2026-10-26).
-  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', family: 'terra', tier: 2, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low', minCliVersion: '0.159.0' },
+  // GPT-5.6 Terra retires 2026-12-23 (see the header); it heals to this model.
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', family: 'terra', tier: 2, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low', minCliVersion: '0.159.0', upgradesFrom: ['gpt-5.6-terra'] },
   // UNVERIFIED (2026-10-29): operator report that Luna 6.1 is released. The id
   // follows the 6.1 Sol/Terra pattern, but the codex-cli 0.165.0 account catalog
   // fetched 2026-10-29T06:47Z and the 0.165.0 binary do not list it. Efforts and
@@ -39,16 +48,16 @@ export const CODEX_MODELS = [
   { id: 'gpt-6.1-luna', label: 'GPT-6.1 Luna', family: 'luna', tier: 1, status: 'active', efforts: CODEX_NO_ULTRA, defaultEffort: 'medium', liveCatalogRequired: true },
   // https://learn.chatgpt.com/docs/models and codex-cli 0.169.0's live account
   // catalog, fetched 2026-11-18T06:34:51Z: public/list, native default low,
-  // all six efforts. No verified minimum CLI; GPT-6 Astra remains active.
-  { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', family: 'astra', tier: 5, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low' },
+  // all six efforts; GPT-6 Astra remains active. Codex 0.166.0 floor: the bundled
+  // codex-cli 0.172.0 catalog's minimal_client_version, same as GPT-6.2 Sol
+  // (operator decision 2026-11-29, for consistency with Sol).
+  { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', family: 'astra', tier: 5, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low', minCliVersion: '0.166.0' },
   // Native catalog default is `medium`; `low` by operator decision 2026-10-28,
   // matching the 0.165.0 bundled catalog. Per-host and fleet overrides still win.
   { id: 'gpt-6-astra', label: 'GPT-6 Astra', family: 'astra', tier: 5, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low' },
   // https://learn.chatgpt.com/docs/models, verified 2026-10-26.
   { id: 'gpt-6-sol', label: 'GPT-6 Sol', family: 'sol', tier: 3, status: 'active', efforts: CODEX_FULL, defaultEffort: 'medium', upgradesFrom: ['gpt-5.4'] },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', family: 'luna', tier: 1, status: 'active', efforts: CODEX_NO_ULTRA, defaultEffort: 'medium', upgradesFrom: ['gpt-5.4-mini'] },
-  { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', family: 'sol', tier: 3, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low' },
-  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', family: 'terra', tier: 2, status: 'active', efforts: CODEX_FULL, defaultEffort: 'medium' },
   { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', family: 'luna', tier: 1, status: 'active', efforts: CODEX_NO_ULTRA, defaultEffort: 'medium' },
 ] as const satisfies readonly ModelEntry[];
 
@@ -78,7 +87,9 @@ const CLAUDE_200K = { maxInputTokens: 200_000, maxTokens: 64_000 } as const;
 
 /**
  * Claude: public, non-deprecated models verified 2026-10-28 against the vendor
- * lifecycle table and Claude Code 2.1.312's first-party native catalog.
+ * lifecycle table and Claude Code 2.1.312's first-party native catalog;
+ * re-verified 2026-11-28 against Claude Code 2.1.332's native catalog (no
+ * change besides Opus 4.5, deprecated 2026-11-23 and migrated to Opus 5.5).
  * Restricted-access Mythos models are not general fleet choices.
  *
  * - efforts: persisted native levels (code.claude.com/docs/en/model-config,
@@ -98,7 +109,11 @@ export const CLAUDE_MODELS = [
   { id: 'claude-fable-5-2', label: 'Fable 5.2', family: 'fable', tier: 5, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.321', sessionEfforts: ['max'], advisorRank: 10, api: { ...CLAUDE_1M, line: 'fable' } },
   { id: 'claude-fable-5-1', label: 'Fable 5.1', family: 'fable', tier: 5, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', minCliVersion: '2.1.257', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 9, api: { ...CLAUDE_1M, line: 'fable' } },
   { id: 'claude-fable-5', label: 'Fable 5', family: 'fable', tier: 5, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 8, api: { ...CLAUDE_1M, line: 'fable' } },
-  { id: 'claude-opus-5-5', label: 'Opus 5.5', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.280', sessionEfforts: ['max'], advisorRank: 7, api: { ...CLAUDE_1M, line: 'opus' } },
+  {
+    id: 'claude-opus-5-5', label: 'Opus 5.5', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.280', sessionEfforts: ['max'], advisorRank: 7, api: { ...CLAUDE_1M, line: 'opus' },
+    // Opus 4.5 deprecated 2026-11-23 (retirement 2027-01-22; Claude API notice).
+    upgradesFrom: ['claude-opus-4-5-20251101', 'claude-opus-4-5'],
+  },
   { id: 'claude-opus-5', label: 'Opus 5', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 7, api: { ...CLAUDE_1M, line: 'opus' } },
   {
     id: 'claude-opus-4-8', label: 'Opus 4.8', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 5, api: { ...CLAUDE_1M, line: 'opus' },
@@ -117,7 +132,6 @@ export const CLAUDE_MODELS = [
   { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6', family: 'sonnet', tier: 3, status: 'active', efforts: CLAUDE_CAPPED, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 2, api: { ...CLAUDE_1M, line: 'sonnet' } },
   { id: 'claude-haiku-5-5', label: 'Haiku 5.5', family: 'haiku', tier: 1, status: 'active', efforts: CLAUDE_ADAPTIVE, defaultEffort: 'medium', minCliVersion: '2.1.293', sessionEfforts: ['max'], advisorRank: 4, api: { ...CLAUDE_1M, line: 'haiku' } },
   { id: 'claude-opus-4-6', label: 'Opus 4.6', family: 'opus', tier: 4, status: 'active', efforts: CLAUDE_CAPPED, defaultEffort: 'high', sessionEfforts: ['max'], legacyUserEffort: true, advisorRank: 3, api: { ...CLAUDE_1M, line: 'opus' } },
-  { id: 'claude-opus-4-5-20251101', label: 'Opus 4.5', family: 'opus', tier: 4, status: 'active', efforts: [], defaultEffort: null, aliases: ['claude-opus-4-5'], api: { ...CLAUDE_200K, line: 'opus' } },
   {
     id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5', family: 'haiku', tier: 1, status: 'active', efforts: [], defaultEffort: null, aliases: ['claude-haiku-4-5'], advisorRank: 1, api: { ...CLAUDE_200K, line: 'haiku' },
     upgradesFrom: [
@@ -147,7 +161,8 @@ const GROK_ADAPTIVE = ['low', 'medium', 'high', 'xhigh'] as const;
  * Grok Build 1.0.46's subscription catalog, re-verified 2026-10-03 against the
  * live `cli-chat-proxy.grok.com/v1/models` listing and its `default_model`.
  * API-key catalog ids are separate. `grok-4.7-build-fast` is Grok 4.7 on faster
- * infrastructure (docs/model-tiers.md), so it shares 4.7's class.
+ * infrastructure (docs/model-tiers.md), so it shares 4.7's class. The offline
+ * 1.0.92 fallback list is not a catalog; no authenticated catalog was available 2026-11-28.
  */
 export const GROK_MODELS = [
   { id: 'grok-4.7', label: 'Grok 4.7', family: 'grok', tier: 2, status: 'active', efforts: GROK_ADAPTIVE, defaultEffort: 'high' },
@@ -159,7 +174,8 @@ export const GROK_MODELS = [
 export const GROK_DEFAULT_MODEL = 'grok-4.7';
 
 /**
- * Kimi Code model contract, verified 2026-11-17 against the official model table:
+ * Kimi Code model contract, verified 2026-11-17, re-verified 2026-11-28 (six ids, efforts and
+ * capabilities unchanged) against the official model table:
  * https://www.kimi.com/code/docs/en/kimi-code/models.html
  * Only Pro requires thinking; k3-256k has no video input; Coding Highspeed
  * has thinking but no adjustable effort. Fleet defaults/tier assignments are

@@ -4,14 +4,18 @@ Codex 0.166 rejects newly authored `features.code_mode_tool_description_first`
 (removed) and `features.guardianv2.async_classifier_mode` (ignored) in both
 structured/native root settings and profile sidecars. Stored normalization and
 migration 0121 strip those exact paths while retaining sibling Guardian controls,
-literal map names and historical TOML/hash snapshots.
+literal map names and historical TOML/hash snapshots. Codex 0.172 removes
+`features.code_mode_host_grpc` (it ignores any value) while 0.163–0.171 still
+honour it, so since 2026-11-29 it is retired per host: input is accepted and
+stored, and the render omits it from root and profile sidecars only for a host
+observed on 0.172.0 or newer.
 
 The Engines page authors fleet **user defaults**: Codex `config.toml` and named
 profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `config.toml`. The generic
 editors complement the existing model, effort, posture, MCP and authentication
 controls. This is not a claim that every native file or enterprise policy plane
-can be authored centrally. Coverage was reviewed against Codex 0.171.0
-(2026-11-20), Claude Code 2.1.329 (2026-11-20), Grok Build 1.0.92 (2026-11-21) and Kimi Code 2.7.2 (2026-11-20).
+can be authored centrally. Coverage was reviewed against Codex 0.172.0
+(2026-11-28), Claude Code 2.1.332 (2026-11-28), Grok Build 1.0.92 (2026-11-28) and Kimi Code 2.8.1 (2026-11-28).
 
 | Engine | Centrally authored | Remains native-owned | Decision and reason |
 | --- | --- | --- | --- |
@@ -309,4 +313,19 @@ marketplace `auto_update`, new keymap actions, feature switches, asynchronous
 Guardian elastic sections and `transparent_tcp`) requires 0.171.0, in root
 settings and profile sidecars. `features.rollout_budget` accepts `limit_budget`
 as an alternative to `limit_tokens`; both together are rejected.
-See [current Codex maintenance](interface-cdx.md#native-configuration-maintenance-codex-01710).
+See [Codex 0.171 maintenance](interface-cdx.md#native-configuration-maintenance-codex-01710).
+
+### Codex 0.172 scope update (2026-11-28)
+
+Shared user defaults now cover the 0.172 schema. Everything new in 0.172 requires
+an observed 0.172.0 host, in root settings and profile sidecars, even when false
+or empty: the feature switches `connector_tool_result_passthrough` and
+`realtime_frames_local`, per-tool `approvals_reviewer` under `apps`, the
+Guardian V3 `housekeeper`, `reviewer`, `max_instruction_tokens` and
+`message_board_in_memory` fields, the agents keymap actions `next_group` and
+`previous_group`, and `permissions.<profile>.credentials`. Two native load rules
+are checked at save and render: each Guardian V3 instruction text must fit within
+`max_instruction_tokens` (UTF-8 bytes after trimming, divided by 4 and rounded
+up), even while Guardian V3 is disabled, and `credentials` must be an empty
+table.
+See [current Codex maintenance](interface-cdx.md#native-configuration-maintenance-codex-01720).

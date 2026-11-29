@@ -6,6 +6,28 @@ tiers, upgrades or offers a model derives from it. Adding or changing a model is
 an edit to that file plus `npm run models:generate` (from `api/`) and the
 registry snapshot (`npx vitest run test/unit/services/model-registry.test.ts -u`).
 
+## GPT-6.2 Sol and Astra client floor (2026-11-29)
+
+`gpt-6.2-sol` and `gpt-6.2-astra` carry `minCliVersion: '0.166.0'` (operator decision, Astra for consistency with Sol; the bundled
+codex-cli 0.172.0 catalog's `minimal_client_version` for the 6.2 models). The floor
+reaches host-scoped saves, the signed launch catalog (`min_cli_versions`) and the
+wrapper's "run cdx update" check. A retired id heals to its successor per host only
+when the host's observed Codex meets the successor's floor: below it, or with an
+unreported version, the per-host render keeps the stored retired id
+(`codexModelUpgradesForHost`, root, profiles and sidecars, native model keys and
+the host model override). Host-blind normalization (admin reads, fleet saves) still
+heals. See [the Codex contract](interface-cdx.md#gpt-62-sol-client-floor-and-per-host-heal-2026-11-29).
+
+## Deprecations (2026-11-28)
+
+GPT-5.6 Sol/Terra (retire 2026-12-23, from one account's codex-cli 0.172.0 catalog) and
+Opus 4.5 (retire 2027-01-22, Claude API notice) were removed as entries and listed in
+`upgradesFrom` of `gpt-6.2-sol`, `gpt-6.1-terra` and `claude-opus-5-5`, the repo's
+shape for retired ids. The map applies to stored selections, signed catalogs and the
+emulated gateway; `source=upstream` forwards stay 1:1 (covered by
+`test/integration/gateway-upstream/forward.test.ts`). Tier placements stored for removed
+ids are ignored. No tier changes.
+
 ## Sol 6.2 (2026-11-18)
 
 The [official model reference](https://learn.chatgpt.com/docs/models) and native
@@ -143,7 +165,8 @@ like the others; the `grok_default_model` gateway setting is unchanged.
 2. If its id is not yet seen in a real account catalog, set
    `liveCatalogRequired: true`. Remove it once verified.
 3. If it replaces retired ids, list them in its `upgradesFrom` (this rewrites stored
-   selections fleet-wide on next render; say so in the changelog). A new verified
+   selections fleet-wide on next render, except per host where the observed Codex is
+   below the successor's `minCliVersion`; say so in the changelog). A new verified
    member of a family also becomes that family's latest-only target: with
    latest-only on, older members resolve to it.
 4. `cd api && npm run models:generate` (frontend constants + tier table), then

@@ -1001,3 +1001,9 @@ Checked:
 - Playwright: the new `e2e/admin-accounts-drain.spec.ts` (draining row and group, the drain dialog bounds and pull switch, a manual stop with its command and disabled confirm, a remote resume with its request id), plus the existing `admin-accounts` and `admin-console` specs.
 
 Not run: screenshots, contrast tooling, a screen reader and 400 % zoom.
+
+### Console sign-in: a login the CLI could not save (2026-11-29)
+
+From Claude Code 2.1.332, `claude auth login` can finish the browser sign-in and then fail to save the login (exit 1; earlier releases printed "Login successful." anyway). The sign-in service reports this as `save_failed`. `ProviderLoginFlow`'s failure block names it as its own state (INT-7). The title is "The sign-in could not be saved", and the body is the server message, which carries the CLI's sanitized reason, followed by "Nothing was changed. Start a new sign-in for a new link." (INT-5: what failed, what was kept, the safe next step). The **Login output** disclosure is offered as for other CLI-side failures. There is no retry, because the sign-in service holds no credential to store again. No new component, token or exception.
+
+Checked: `npm run check` (`login-flow.test.ts` gains the case) and `e2e/admin-accounts-login.spec.ts`. Not run: screenshots, contrast tooling, a screen reader and 400 % zoom.

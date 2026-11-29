@@ -50,8 +50,6 @@ describe('config-normalizer constants', () => {
       'gpt-6-astra',
       'gpt-6-sol',
       'gpt-6-luna',
-      'gpt-5.6-sol',
-      'gpt-5.6-terra',
       'gpt-5.6-luna',
     ]);
   });
@@ -73,8 +71,6 @@ describe('config-normalizer constants', () => {
       'gpt-6-astra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
       'gpt-6-sol': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
       'gpt-6-luna': ['low', 'medium', 'high', 'xhigh', 'max'],
-      'gpt-5.6-sol': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-      'gpt-5.6-terra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
       'gpt-5.6-luna': ['low', 'medium', 'high', 'xhigh', 'max'],
     });
     expect(CODEX_MODEL_DEFAULT_REASONING_EFFORTS).toEqual({
@@ -86,9 +82,6 @@ describe('config-normalizer constants', () => {
       'gpt-6-astra': 'low',
       'gpt-6-sol': 'medium',
       'gpt-6-luna': 'medium',
-      // Sol's catalog `default_reasoning_level` is `low`, not `medium`.
-      'gpt-5.6-sol': 'low',
-      'gpt-5.6-terra': 'medium',
       'gpt-5.6-luna': 'medium',
     });
   });
@@ -133,7 +126,6 @@ describe('config-normalizer constants', () => {
       'claude-sonnet-4-6': ['low', 'medium', 'high'],
       'claude-haiku-5-5': ['low', 'medium', 'high', 'xhigh'],
       'claude-opus-4-6': ['low', 'medium', 'high'],
-      'claude-opus-4-5-20251101': [],
       'claude-haiku-4-5-20251001': [],
     });
     expect(CLAUDE_MODEL_DEFAULT_REASONING_EFFORTS).toEqual({
@@ -149,7 +141,6 @@ describe('config-normalizer constants', () => {
       'claude-sonnet-4-6': 'high',
       'claude-haiku-5-5': 'medium',
       'claude-opus-4-6': 'high',
-      'claude-opus-4-5-20251101': null,
       'claude-haiku-4-5-20251001': null,
     });
   });
@@ -158,7 +149,10 @@ describe('config-normalizer constants', () => {
 describe('normalizeStoredModel', () => {
   it('passes through supported models', () => {
     expect(normalizeStoredModel('gpt-6-astra')).toBe('gpt-6-astra');
-    expect(normalizeStoredModel('gpt-5.6-terra')).toBe('gpt-5.6-terra');
+    // GPT-5.6 Sol/Terra are deprecated (retire 2026-12-23): they heal to the successor.
+    expect(normalizeStoredModel('gpt-5.6-terra')).toBe('gpt-6.1-terra');
+    expect(normalizeStoredModel('gpt-5.6-sol')).toBe('gpt-6.2-sol');
+    expect(normalizeStoredModel('gpt-5.6-luna')).toBe('gpt-5.6-luna');
     expect(normalizeStoredModel('gpt-5.3-codex-spark')).toBe('gpt-6-astra');
   });
 
@@ -366,7 +360,7 @@ describe('normalizeReasoningEffort', () => {
     // Astra gained `ultra` in the CLI catalog.
     expect(normalizeReasoningEffortForModel('ultra', 'gpt-6-astra')).toBe('ultra');
     expect(normalizeReasoningEffortForModel('high', 'gpt-6-luna')).toBe('high');
-    expect(normalizeReasoningEffortForModel('ultra', 'gpt-5.6-terra')).toBe('ultra');
+    expect(normalizeReasoningEffortForModel('ultra', 'gpt-6.1-terra')).toBe('ultra');
     expect(normalizeReasoningEffortForModel('ultra', 'gpt-5.6-luna')).toBeNull();
     expect(normalizeReasoningEffortForModel('minimal', 'gpt-6-luna')).toBeNull();
     expect(normalizeReasoningEffortForModel('ultra', 'gpt-6-luna')).toBeNull();
@@ -374,8 +368,10 @@ describe('normalizeReasoningEffort', () => {
 
   it('returns each model native Codex default effort', () => {
     expect(defaultCodexReasoningEffortForModel('gpt-6-astra')).toBe('low');
-    expect(defaultCodexReasoningEffortForModel('gpt-5.6-sol')).toBe('low');
-    expect(defaultCodexReasoningEffortForModel('gpt-5.6-terra')).toBe('medium');
+    expect(defaultCodexReasoningEffortForModel('gpt-6.2-sol')).toBe('low');
+    expect(defaultCodexReasoningEffortForModel('gpt-6.1-terra')).toBe('low');
+    // Deprecated ids are no longer catalog models.
+    expect(defaultCodexReasoningEffortForModel('gpt-5.6-sol')).toBeNull();
     expect(defaultCodexReasoningEffortForModel('unknown')).toBeNull();
   });
 });
@@ -405,6 +401,7 @@ describe('normalizeSettings()', () => {
 
   it('uses the selected Codex model default when effort is absent or incompatible', () => {
     expect(normalizeSettings({ model: 'gpt-5.6-sol' }).model_reasoning_effort).toBe('low');
+    expect(normalizeSettings({ model: 'gpt-5.6-sol', model_reasoning_effort: 'ultra' })).toMatchObject({ model: 'gpt-6.2-sol', model_reasoning_effort: 'ultra' });
     expect(normalizeSettings({
       model: 'gpt-5.5',
       model_reasoning_effort: 'minimal',
@@ -487,7 +484,7 @@ describe('normalizeSettings()', () => {
       ],
     });
     expect(s.profiles).toEqual([
-      { name: 'max', model: 'gpt-5.6-terra', model_reasoning_effort: 'xhigh' },
+      { name: 'max', model: 'gpt-6.1-terra', model_reasoning_effort: 'xhigh' },
       // A retired mini profile keeps its compatible authored effort.
       {
         name: 'tiny',

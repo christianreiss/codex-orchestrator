@@ -31,10 +31,10 @@ class FakeSidecar implements LoginRunnerClient {
   async health() {
     return {
       engines: {
-        claude: { available: true, version: '2.1.330' },
-        codex: { available: true, version: '0.171.0' },
+        claude: { available: true, version: '2.1.332' },
+        codex: { available: true, version: '0.172.0' },
         grok: { available: false, version: '1.0.92', reason: 'not_available_yet' },
-        kimi: { available: false, version: '2.7.2', reason: 'not_available_yet' },
+        kimi: { available: false, version: '2.8.1', reason: 'not_available_yet' },
       },
       max_attempts: 4,
       secret_configured: true,
@@ -232,7 +232,7 @@ describe('ProviderLoginService', () => {
 
     const overview = await service.overview(OTHER);
     expect(overview.service).toEqual({ configured: true, reachable: true });
-    expect(overview.engines.claude).toEqual({ available: true, reason: null, cli_version: '2.1.330' });
+    expect(overview.engines.claude).toEqual({ available: true, reason: null, cli_version: '2.1.332' });
     expect(overview.engines.grok).toMatchObject({ available: false, reason: 'not_available_yet' });
     expect(overview.attempts).toEqual([expect.objectContaining({ attempt_id: started.attempt_id, mine: false, state: 'awaiting_user' })]);
     expect(JSON.stringify(overview)).not.toContain('claude.ai');
@@ -391,6 +391,19 @@ describe('ProviderLoginService', () => {
     expect(failed.failure).toMatchObject({ code: 'prompt_unrecognized', retryable: false });
     expect(failed.transcript).toEqual(['Welcome! press any key']);
     expect(failed.sign_in).toBeNull();
+  });
+
+  it('passes a Claude login the CLI could not save on as save_failed, not retryable', async () => {
+    const { sidecar, service } = setup();
+    const started = await service.start({ mode: 'renew', accountId: 3 }, ME);
+    sidecar.prompt(started.attempt_id);
+    await until(() => service.view(started.attempt_id, ME), (v) => v.state === 'awaiting_user');
+    const message = "The browser sign-in finished, but Claude Code could not save the login inside the sign-in service. The CLI said: Couldn't save your login. Make sure Claude Code can write to its config directory (~/.claude by default) and its credential store, then log in again.";
+    sidecar.set(started.attempt_id, { state: 'failed', sign_in: null, failure: { code: 'save_failed', message }, transcript: ["Couldn't log in: Couldn't save your login. …"] });
+    const failed = await until(() => service.view(started.attempt_id, ME), (v) => v.state === 'failed');
+    expect(failed.failure).toEqual({ code: 'save_failed', message, retryable: false });
+    expect(failed.retry_until).toBeNull();
+    expect(failed.transcript).toEqual(["Couldn't log in: Couldn't save your login. …"]);
   });
 
   it('maps a sidecar expiry and a sidecar restart', async () => {
