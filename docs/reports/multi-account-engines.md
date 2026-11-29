@@ -170,7 +170,12 @@ Turning an engine on is the setting, not code: `POST /admin/accounts/live-switch
 - **Codex** — restart adapter: at an idle point stop the app-server, write the new head into
   `CODEX_HOME/auth.json` under the generation CAS, restart and resume the thread; advertise `restart`
   (urgent only). Quota producer: `usageLimitExceeded` from the app-server stream. Handle
-  `presented_account_id` on the commit. Still lacks: adapter, producer, live test.
+  `presented_account_id` on the commit. Done 2026-11-28 (branch `task/ma-codex-…`): restart adapter
+  (`persona/codex/lifecycle/account_switch_adapter.go`, backend handle `codex.ReceiverBackend`),
+  idle read over `thread/loaded/list`, `usageLimitExceeded` producer (`quota_limit: true`),
+  `presented_account_id` repair, server accepts a switching lease's moved binding. No target rule
+  (none decided). Still lacks: the two-account live test (TUI reconnect after the restart, cross-account
+  thread resume), upstream `auth.lock` cooperation.
 - **Grok** — live adapter in the leader (projection swap, no restart); target rule: equal-or-higher
   plan (decision 5). Producer: credit exhaustion. Scoring: billing window as the long window
   (decision 6). Still lacks: adapter, rule, producer, scoring, live test.

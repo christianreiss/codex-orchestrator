@@ -727,16 +727,19 @@ export class WatchdogsService {
     } });
     // The stop is on record whatever recovery followed: the operator sees what
     // the policies left to them, and a recovery already running is linked.
-    // Kimi: its 429 refusal is that proof too while live switching is off and
-    // no marker is kept; window and reset are worked out as the marker would,
-    // and as for the marker an unlimited or disabled account concludes nothing.
-    const refusal = !exhausted && v.failure === 'capacity' && v.quota_limit === true && session.engine === 'kimi' && session.providerAccountId
-      && !reading?.unlimited && (!reading || reading.account_state === 'enabled')
-      ? quotaExhaustionEnd(Date.now(), v.retry_not_before, reading?.windows ?? []) : null;
-    if (v.failure === 'capacity' && (exhausted || quota || refusal) && session.invocationKind !== 'peer_delivery') {
+    // The provider's refusal is proof on its own, also where no marker is
+    // kept (live switching off) and no reading is full: Codex reports its
+    // structured usageLimitExceeded this way. Its window and reset are only
+    // inferred from the readings; a bare default guess is not shown as a reset.
+    // As for the marker, an unlimited or disabled account concludes nothing
+    // (Kimi reports its 429 refusal the same way, interface-ckx.md).
+    const refused = v.quota_limit === true && !exhausted && session.providerAccountId
+      && !reading?.unlimited && (!reading || reading.account_state === 'enabled') ? quotaExhaustionEnd(Date.now(), v.retry_not_before, reading?.windows ?? []) : null;
+    if (v.failure === 'capacity' && (exhausted || quota || refused) && session.invocationKind !== 'peer_delivery') {
       try {
-        await recordQuotaStop(this.db, { sessionId, proof: exhausted || refusal ? 'quota_limit' : 'reading', accountId: session.providerAccountId ?? null,
-          window: exhausted?.window ?? quota?.kind ?? refusal?.window ?? null, resetAt: exhausted?.until ?? quota?.reset_at ?? refusal?.until ?? null });
+        await recordQuotaStop(this.db, { sessionId, proof: exhausted || refused ? 'quota_limit' : 'reading', accountId: session.providerAccountId ?? null,
+          window: exhausted?.window ?? quota?.kind ?? refused?.window ?? null,
+          resetAt: exhausted?.until ?? quota?.reset_at ?? (refused && refused.source !== 'default' ? refused.until : null) });
       } catch {
         // The failure report itself has been handled; a lost record only hides the stop from the list.
       }

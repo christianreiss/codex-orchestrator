@@ -5,7 +5,7 @@ import type { ProviderAccount } from "../../api/accounts";
 const mod: string = "./account-state.ts";
 const {
   accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText,
-  poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName, poolDrainText, drainUnavailable, drainEndedNote, entryRank,
+  poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName, poolDrainText, drainUnavailable, drainEndedNote, entryRank, drainPullOffered,
 } = (await import(mod)) as typeof import("./account-state");
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
@@ -242,5 +242,18 @@ describe("account drains and usage-limit refusals", () => {
     const status = accountStatus(refused, true, "clx", false, now);
     assert.deepEqual([status.label, status.at, status.atPrefix, status.tone], ["Usage limit reached", "2026-11-28T14:00:00Z", "back", "warning"]);
     assert.equal(accountStatus(refused, true, "clx", false, Date.parse("2026-11-28T15:00:00Z")).label, "Active");
+  });
+});
+
+describe("drain pull offer", () => {
+  it("offers moving running sessions where the engine switches live", () => {
+    assert.equal(drainPullOffered("claude", undefined), true);
+    for (const engine of ["codex", "grok", "kimi"] as const) {
+      assert.equal(drainPullOffered(engine, true), true);
+      assert.equal(drainPullOffered(engine, false), false);
+      // Not loaded yet, or an older server: not offered.
+      assert.equal(drainPullOffered(engine, undefined), false);
+      assert.equal(drainPullOffered(engine, null), false);
+    }
   });
 });

@@ -142,12 +142,14 @@ func TestCommitAndApplySwitch(t *testing.T) {
 	if _, sent := body["switch_mode"]; sent {
 		t.Fatal("a live commit named a switch mode")
 	}
-	// A restart-only engine (Kimi) names the mode, so the ACCOUNT/1 notice says
-	// the backend restarted.
+	// A restart-only launch (Kimi, Codex) names the mode, so the ACCOUNT/1
+	// notice says the backend restarted (or, for Kimi, switched in place).
 	restart := &beatClient{responses: []string{`{"account_id":7,"verification_state":"verified","auth":{}}`}}
+	c.SwitchModes = []string{SwitchModeRestart}
 	if _, err := c.CommitSwitch(context.Background(), restart, SwitchDirective{AccountID: 7, BindingGeneration: 2, Mode: SwitchModeRestart}); err != nil || restart.bodies[0]["switch_mode"] != SwitchModeRestart {
 		t.Fatalf("restart commit body: %v %v", restart.bodies, err)
 	}
+	c.SwitchModes = nil
 	previous, label, err := c.ApplySwitch(res)
 	if err != nil || previous != 3 || label != "a@example.com" || c.AccountID != 7 || c.BindingGeneration != 3 || c.Pending() != nil {
 		t.Fatalf("apply: %d %q %v %+v", previous, label, err, c)

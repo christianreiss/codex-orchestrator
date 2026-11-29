@@ -427,9 +427,10 @@ Turn it on only after the two-account live check below passed.
   watchdog (`watchdog/activity`), whatever the switching setting says; only the
   exhaustion marker waits for `account_live_switch_kimi`.
 - **Quota stop.** The refusal records a stop in `agent_quota_stops` with proof
-  `quota_limit` like Claude's, also while the setting is off (no marker): the
-  window and reset come from the stated `retry_not_before`, else from the
-  readings, else 30 minutes (`quotaExhaustionEnd`, not persisted). An ended
+  `quota_limit` like Claude's and Codex's, also while the setting is off (no
+  marker): the window and reset come from the stated `retry_not_before`, else
+  from the readings; a bare default guess is not shown as the reset (NULL).
+  An unlimited or disabled account records none. An ended
   session on a resident-daemon host resumes from its transcript (`resume`); a
   live Kimi session shows `ckx resume <session>` (`manual`,
   `live_session_engine`), because kimi-code has no idle push that could carry

@@ -297,8 +297,9 @@ func (c *Context) commitSwitch(ctx context.Context, client Client, d SwitchDirec
 	id := c.SessionID
 	c.mu.Unlock()
 	body := map[string]any{"engine": c.Engine, "session_id": id, "scope_id": c.ScopeID, "account_id": d.AccountID, "binding_generation": d.BindingGeneration}
-	if d.Mode == SwitchModeRestart {
-		// The ACCOUNT/1 notice then says the backend restarted and resumed.
+	if c.restartOnly() {
+		// The launch moves by restarting its backend; the server words the
+		// session notice for that.
 		body["switch_mode"] = SwitchModeRestart
 	}
 	if unfinished {
@@ -316,6 +317,23 @@ func (c *Context) commitSwitch(ctx context.Context, client Client, d SwitchDirec
 		return nil, errors.New("account switch did not return verified credentials for the requested account")
 	}
 	return &out, nil
+}
+
+// restartOnly reports a launch that can switch only by restarting its
+// native backend (it advertises "restart" and not "live").
+func (c *Context) restartOnly() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	restart := false
+	for _, mode := range c.SwitchModes {
+		switch mode {
+		case SwitchModeLive:
+			return false
+		case SwitchModeRestart:
+			restart = true
+		}
+	}
+	return restart
 }
 
 // ApplySwitch records a committed switch locally and returns the previous

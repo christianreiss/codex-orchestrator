@@ -241,7 +241,7 @@ func reconcileUnknownAuth(ctx context.Context, client *orchestrator.Client, path
 			serverStamp.Before(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)) || serverStamp.After(time.Now().Add(5*time.Minute)) {
 			return out
 		}
-		result, applyErr := applySessionAuthResponse(ctx, path, resp, SessionAuthSyncResult{Generation: generation})
+		result, applyErr := applySessionAuthResponse(ctx, client.Pool, path, resp, SessionAuthSyncResult{Generation: generation})
 		if applyErr != nil {
 			out.Error = syncError(applyErr)
 			return out
