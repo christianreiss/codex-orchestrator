@@ -403,8 +403,11 @@ Turn it on only after the two-account live check below passed.
   launch; it never starts a fresh session.
 - **Notice.** Kimi cannot inject a prompt while idle. The wrapper prints
   `ckx: resuming Kimi session … after the account switch` and leaves a switch
-  notice that the next `UserPromptSubmit` hook adds to the context; the
-  server's ACCOUNT/1 notice says the backend restarted.
+  notice that the next `UserPromptSubmit` hook adds to the context. The
+  server's ACCOUNT/1 notice says the backend restarted, or that the wrapper
+  "switched in place" when the previous and the target login share device id,
+  OAuth host and base URL (`kimiSwitchInPlace`, the server side of
+  `LiveCompatible`; decided at commit, before the write).
 - **Lost commit answer.** A heartbeat that adopts the new binding marks a
   repair; the supervisor fetches the bound account's projection
   (`/auth` retrieve without the runtime's account pin) and performs the same
@@ -423,6 +426,18 @@ Turn it on only after the two-account live check below passed.
   report also feeds the existing per-engine quota recovery of the session
   watchdog (`watchdog/activity`), whatever the switching setting says; only the
   exhaustion marker waits for `account_live_switch_kimi`.
+- **Quota stop.** The refusal records a stop in `agent_quota_stops` with proof
+  `quota_limit` like Claude's, also while the setting is off (no marker): the
+  window and reset come from the stated `retry_not_before`, else from the
+  readings, else 30 minutes (`quotaExhaustionEnd`, not persisted). An ended
+  session on a resident-daemon host resumes from its transcript (`resume`); a
+  live Kimi session shows `ckx resume <session>` (`manual`,
+  `live_session_engine`), because kimi-code has no idle push that could carry
+  a continuation.
+- **Removed account.** A heartbeat whose account was removed after the lease
+  was renewed answers 200 with `refresh_state: "account_removed"` and no
+  credential fields instead of failing in the refresher; other refresher
+  errors keep failing the heartbeat.
 - **Scoring.** The 5 h window (`limit_5h`) is the short window and the weekly
   window (`limit_7d`) the long one; the monthly windows are observation only.
   A stored Kimi usage reading wakes the account-policy worker.
@@ -456,11 +471,15 @@ seeded with its own `ckx login`; never this machine's own login):
    Check that the terminal is usable afterwards (cursor, echo, colours).
 4. Send a prompt: the answer arrives and the context carries the switch
    notice; `ckx accounts list` shows the launch on B; the Accounts page shows
-   the scope on B and `provider_account.switched` in the audit log.
+   the scope on B and `provider_account.switched` in the audit log. The
+   agent's ACCOUNT/1 notice says "restarted" for two subscriptions with their
+   own device logins (the normal case) and "switched in place" only for two
+   logins that share a device id.
 5. Quota producer: on an account whose quota is spent (or with the server
    answering a stub 429 `exceeded_current_quota_error` through a test
    `base_url`), the failed turn records `provider_account.quota_exhausted`
-   and the launch moves to the other account.
+   and the launch moves to the other account. With the setting off the same
+   turn shows an open stop with proof `quota_limit` on the Watchdogs page.
 6. Turn the setting off again if any step fails.
 
 ### Gateway (`/kimi/v1`)

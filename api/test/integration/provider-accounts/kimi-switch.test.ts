@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray, like } from 'drizzle-orm';
 import {
@@ -25,7 +25,9 @@ import { randomBytes } from 'node:crypto';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
 import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
+import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
+import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { liveSwitchKey, writeAccountPolicy } from '../../../src/services/account-policy.js';
 import { setKimiIdentityFetch } from '../../../src/services/kimi-identity.js';
 import { quotaSnapshot } from '../../../src/services/quota-observation.js';
@@ -82,10 +84,10 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
       await app.close();
     }
   };
-  const agentSession = async (hostId: number, accountId: number, providerSessionId: string | null) => {
+  const agentSession = async (hostId: number, accountId: number, providerSessionId: string | null, agentBusAddressId: string | null = null) => {
     const id = randomUUID(),
       stamp = new Date().toISOString();
-    await db.insert(agentSessions).values({ id, hostId, engine: 'kimi', username: 'fixture', cwd: '/srv', invocationKind: 'interactive',
+    await db.insert(agentSessions).values({ id, hostId, engine: 'kimi', username: 'fixture', cwd: '/srv', invocationKind: 'interactive', agentBusAddressId,
       providerAccountId: accountId, providerSessionId, hostAuthFingerprint: 'a'.repeat(64), bridgeTokenHash: 'b'.repeat(64),
       bridgeExpiresAt: stamp, startedAt: stamp, heartbeatAt: stamp, createdAt: stamp, updatedAt: stamp });
     return id;
@@ -115,12 +117,42 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
       return new Response(JSON.stringify({ user_id: `u-${who}`, email: `${who}@example.invalid` }), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as typeof fetch);
   });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   afterAll(async () => {
     setKimiIdentityFetch(null);
     await cleanup();
     await handle!.pool.end();
   });
   const liveSwitchOn = () => db.insert(versions).values({ name: liveSwitchKey('kimi'), version: '1', updatedAt: new Date().toISOString() });
+
+  it('answers a heartbeat whose account was removed meanwhile instead of failing it', async () => {
+    const a = await enroll('one');
+    await enroll('two');
+    const runs = await host();
+    const lease = 'kimi-lease-777777777777';
+    expect((await post(runs.key, '/auth/sessions', { engine: 'kimi', scope_id: 'kimi-scope-777777777777', session_id: lease, account_id: a, switch_modes: ['restart'] })).status).toBe(200);
+    const beat = () => post(runs.key, '/auth/sessions/heartbeat', { engine: 'kimi', session_id: lease });
+    expect((await beat()).body).toMatchObject({ account_id: a, refresh_state: 'idle' });
+    // The removal lands between the lease renewal and the refresh: the
+    // refresher refuses the removed account.
+    const renew = ProviderAccountsService.prototype.heartbeat;
+    vi.spyOn(ProviderAccountsService.prototype, 'heartbeat').mockImplementation(async function (this: ProviderAccountsService, ...args) {
+      const renewed = await renew.apply(this, args);
+      await db.update(providerAccounts).set({ state: 'removed' }).where(eq(providerAccounts.id, a));
+      return renewed;
+    });
+    const gone = await beat();
+    expect(gone.status, gone.raw).toBe(200);
+    expect(gone.body).toMatchObject({ account_id: a, refresh_state: 'account_removed' });
+    expect(gone.body).not.toHaveProperty('access_token_digest');
+    // Any other refusal of an account that is still there keeps failing the heartbeat.
+    vi.restoreAllMocks();
+    await db.update(providerAccounts).set({ state: 'enabled' }).where(eq(providerAccounts.id, a));
+    await db.update(authPayloads).set({ verificationState: 'failed' }).where(eq(authPayloads.accountId, a));
+    expect(await beat()).toMatchObject({ status: 401, body: { code: 'kimi_login_required' } });
+  });
 
   it('keeps a Kimi launch exactly as before while the setting is off', async () => {
     const a = await enroll('one');
@@ -169,6 +201,39 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     expect(await accountOf(orphan)).toBe(a);
     const again = await post(runs.key, '/auth/sessions/switch', body);
     expect(again.body).toMatchObject({ replayed: true, account_id: b });
+  });
+
+  it('tells the agent whether kimi-code was restarted or switched in place', async () => {
+    // Logins of `two` and `three` share a device id; `one` has another.
+    const a = await enroll('one');
+    const b = await enroll('two');
+    const c = await enroll('three');
+    const runs = await host();
+    await liveSwitchOn();
+    const notices: string[] = [];
+    vi.spyOn(AgentMessagingService.prototype, 'noticeAddresses').mockImplementation(async (_addresses: string[], content: string) => {
+      notices.push(content);
+      return undefined as never;
+    });
+    const scope = 'kimi-scope-666666666666', lease = 'kimi-lease-666666666666';
+    expect((await post(runs.key, '/auth/sessions', { engine: 'kimi', scope_id: scope, session_id: lease, account_id: b, switch_modes: ['restart'] })).status).toBe(200);
+    await agentSession(runs.id, b, lease, randomUUID());
+    const commit = async (target: number) => {
+      const asked = await switches.requestSwitch({ hostId: runs.id, engine: 'kimi', scopeId: scope, target, reason: 'admin' });
+      const done = await post(runs.key, '/auth/sessions/switch', { engine: 'kimi', session_id: lease, scope_id: scope, account_id: target,
+        binding_generation: asked.binding_generation, switch_mode: 'restart' });
+      expect(done.status, done.raw).toBe(200);
+      return notices.at(-1)!;
+    };
+    // Same device id, OAuth host and base URL: the wrapper rewrites the file under the running process.
+    const inPlace = await commit(c);
+    expect(inPlace).toContain('switched in place');
+    expect(inPlace).not.toContain('restarted');
+    // Another device id: kimi-code is stopped and resumed with -S.
+    const restarted = await commit(a);
+    expect(restarted).toContain('restarted the session backend');
+    expect(restarted).not.toContain('in place');
+    expect(notices).toHaveLength(2);
   });
 
   it('moves a restart-only launch for an exhausted account, never to balance', async () => {

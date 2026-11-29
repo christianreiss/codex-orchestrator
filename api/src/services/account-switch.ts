@@ -107,7 +107,8 @@ export function accountSwitchNoticeContent(
   from: PoolAccount | undefined,
   to: PoolAccount | undefined,
   reason: string | null,
-  mode: SwitchMode = 'live',
+  /** `in_place`: a restart-capable launch (Kimi) took the new login without restarting its backend. */
+  mode: SwitchMode | 'in_place' = 'live',
 ): string {
   const usage = (a: PoolAccount | undefined) => {
     if (!a) return 'usage unknown';
@@ -118,7 +119,7 @@ export function accountSwitchNoticeContent(
     return parts.length ? parts.join(', ') : 'no usage reading yet';
   };
   const name = (a: PoolAccount | undefined, id: string) => (a ? `${a.label} (#${a.id})` : id);
-  return `ACCOUNT/1 switched: this ${engine} session now runs on ${name(to, 'the new account')}, ${usage(to)}; previously ${name(from, 'the old account')}, ${usage(from)}. Reason: ${reason ?? 'unspecified'}. ${mode === 'restart' ? 'The wrapper restarted the session backend at an idle point and resumed the conversation' : 'The switch happened at a turn boundary'}; keep working. Quota figures now refer to the new account, and the first request rebuilds the prompt cache. Use account_status for the pool.`;
+  return `ACCOUNT/1 switched: this ${engine} session now runs on ${name(to, 'the new account')}, ${usage(to)}; previously ${name(from, 'the old account')}, ${usage(from)}. Reason: ${reason ?? 'unspecified'}. ${mode === 'restart' ? 'The wrapper restarted the session backend at an idle point and resumed the conversation' : mode === 'in_place' ? 'The wrapper switched in place: the running session backend took the new login without a restart' : 'The switch happened at a turn boundary'}; keep working. Quota figures now refer to the new account, and the first request rebuilds the prompt cache. Use account_status for the pool.`;
 }
 
 /** Where one listed account stands in its engine's pool (`/admin/accounts` `pool`). */

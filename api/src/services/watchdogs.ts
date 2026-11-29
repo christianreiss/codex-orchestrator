@@ -47,7 +47,7 @@ import {
   QUOTA_SWITCH_CONTINUATION,
   QUOTA_SWITCH_FIRST_CHECK_MS,
 } from './watchdog-lifecycle.js';
-import { exhaustionInterruption, recordQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
+import { exhaustionInterruption, quotaExhaustionEnd, recordQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
 import { poolContinuePossible, poolRecoveryApplies } from './quota-pool.js';
 import { AccountSwitchService } from './account-switch.js';
 import { receiverState } from './agent-receiver-state.js';
@@ -727,10 +727,14 @@ export class WatchdogsService {
     } });
     // The stop is on record whatever recovery followed: the operator sees what
     // the policies left to them, and a recovery already running is linked.
-    if (v.failure === 'capacity' && (exhausted || quota) && session.invocationKind !== 'peer_delivery') {
+    // Kimi: its 429 refusal is that proof too while live switching is off and
+    // no marker is kept; window and reset are worked out as the marker would.
+    const refusal = !exhausted && v.failure === 'capacity' && v.quota_limit === true && session.engine === 'kimi' && session.providerAccountId
+      ? quotaExhaustionEnd(Date.now(), v.retry_not_before, reading?.windows ?? []) : null;
+    if (v.failure === 'capacity' && (exhausted || quota || refusal) && session.invocationKind !== 'peer_delivery') {
       try {
-        await recordQuotaStop(this.db, { sessionId, proof: exhausted ? 'quota_limit' : 'reading', accountId: session.providerAccountId ?? null,
-          window: exhausted?.window ?? quota?.kind ?? null, resetAt: exhausted?.until ?? quota?.reset_at ?? null });
+        await recordQuotaStop(this.db, { sessionId, proof: exhausted || refusal ? 'quota_limit' : 'reading', accountId: session.providerAccountId ?? null,
+          window: exhausted?.window ?? quota?.kind ?? refusal?.window ?? null, resetAt: exhausted?.until ?? quota?.reset_at ?? refusal?.until ?? null });
       } catch {
         // The failure report itself has been handled; a lost record only hides the stop from the list.
       }
