@@ -567,7 +567,9 @@ func (c *Context) establish(ctx context.Context, client Client, id string, lease
 	var initialState *communicator.StateClient
 	if stateRequired {
 		var stateErr error
-		initialState, stateErr = communicator.DialState(ctx, c.baseURL, communicator.StateScope{Topic: "provider", ProviderSessionID: id, Engine: c.Engine}, communicator.StateAuth{})
+		initialState, stateErr = dialWithin(ctx, initialAttachWithin, func(ctx context.Context) (*communicator.StateClient, error) {
+			return communicator.DialState(ctx, c.baseURL, communicator.StateScope{Topic: "provider", ProviderSessionID: id, Engine: c.Engine}, communicator.StateAuth{})
+		})
 		if stateErr != nil {
 			release()
 			return nil, fmt.Errorf("provider owner attachment required: %w", stateErr)
@@ -581,6 +583,41 @@ func (c *Context) establish(ctx context.Context, client Client, id string, lease
 	}()
 	var once sync.Once
 	return func() { once.Do(func() { cancel(); <-done; release() }) }, nil
+}
+
+// initialAttachWithin bounds the retries of a launch's first provider
+// attachment. A communicator owner that is handed over to a newly installed
+// cxx (communicator.md, "Owner handover") drains for up to a few seconds; a
+// launch in that gap would otherwise fail with "provider owner attachment
+// required" although the replacement owner answers a moment later.
+var initialAttachWithin = 10 * time.Second
+
+// dialWithin retries dial until it succeeds, ctx ends or within has passed,
+// with a short growing pause between tries. It returns the last error.
+func dialWithin(ctx context.Context, within time.Duration, dial func(context.Context) (*communicator.StateClient, error)) (*communicator.StateClient, error) {
+	deadline := time.Now().Add(within)
+	pause := 200 * time.Millisecond
+	for {
+		state, err := dial(ctx)
+		if err == nil {
+			return state, nil
+		}
+		left := time.Until(deadline)
+		if left <= 0 || ctx.Err() != nil {
+			return nil, err
+		}
+		if pause > left {
+			pause = left
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(pause):
+		}
+		if pause < time.Second {
+			pause *= 2
+		}
+	}
 }
 
 // keepLease holds the provider attachment (or renews a timed lease) until ctx

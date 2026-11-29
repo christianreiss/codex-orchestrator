@@ -969,6 +969,18 @@ goes out about a minute after the clear without relying on luck or backoff:
   never reached the file: the sync sets the repair flag and the turn gate writes
   the bound head, as for `presented_account_id` below.
 
+From cxx 0.9.222 a pending-auth marker also settles when it records no upload
+that could lose a credential (both engines; `docs/communicator.md`): a marker
+naming the current, usable generation that `generation.json` binds to a
+canonical digest the server answered (the leftovers cxx 0.9.220 wrote over
+usable credentials are exactly these), and a read-back that finds the server
+holding exactly the local credentials, verified, or adopts a verified newer
+head. Such a pass reports `pending_resolved`, and the in-process gates no longer
+refuse over the marker. A pass that failed before any network call reports
+`no_auth_candidate`. An upload offered in that pass whose outcome is unknown,
+and every other unresolved case, still keeps the marker and its launch
+diagnostic.
+
 From cxx 0.9.82 the worker exists only on a persistent host
 ([host runtime policy](host-runtime-policy.md)); there the installer keeps it
 present even when agent messaging is disabled, and every Codex/Claude-capable

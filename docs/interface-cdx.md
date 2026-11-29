@@ -371,6 +371,17 @@ from five seconds to one minute, with newer generations handled immediately.
 Final upload runs before optional native updates, and wrapper updates arbitrate
 pending credentials before maintenance cleanup.
 
+From cxx 0.9.222 the communicator's pending-auth marker means only "an upload
+may have been offered" for Codex as well (`docs/communicator.md`). A pass sent an
+auth store exactly when `SessionAuthSyncResult.Offered` is true; any other pass
+reports `no_auth_candidate` and drops the marker, so a failed retrieve-only pass
+(an unverified head, a transport error on the retrieve) no longer blocks every
+later launch and post-run upload. A marker naming the current, usable generation
+that the canonical-generation ledger records as server-known (the leftovers of
+cxx 0.9.220) and a read-back that finds the server holding exactly the local
+`auth.json`, verified, or adopts a verified newer head report `pending_resolved`
+and settle too. An offered store with an unknown outcome still keeps the marker.
+
 On a persistent host the background worker covers both engines, including
 Codex-only hosts with messaging disabled. From cxx 0.9.82 other hosts run no
 worker, so a native change after the last wrapper exits is uploaded at the next

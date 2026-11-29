@@ -3,6 +3,7 @@ package accountpool
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountgate"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 )
 
 // Regression (2026-11-29, biest): a live switch moved the scope to #9, and a
@@ -265,5 +267,45 @@ func TestScopeGateIsHeldOnceUsed(t *testing.T) {
 	accountgate.Hook(shared, accountgate.HookInput{Event: "PreToolUse", SessionID: "old-session"})
 	if gates := c.ScopeGates(); len(gates) != 1 || gates[0] != shared {
 		t.Fatalf("scope gates = %v", gates)
+	}
+}
+
+// A launch that dials its first provider attachment while the communicator
+// owner is being handed over (a few seconds without an owner) retries instead
+// of failing the launch; a refusal that lasts gives up at the bound, and a
+// cancelled launch stops at once.
+func TestInitialProviderAttachRetriesThroughAnOwnerHandover(t *testing.T) {
+	tries := 0
+	gone := errors.New("owner draining")
+	state, err := dialWithin(context.Background(), 5*time.Second, func(context.Context) (*communicator.StateClient, error) {
+		if tries++; tries < 3 {
+			return nil, gone
+		}
+		return &communicator.StateClient{}, nil
+	})
+	if err != nil || state == nil || tries != 3 {
+		t.Fatalf("handover gap not bridged: tries=%d err=%v", tries, err)
+	}
+
+	tries = 0
+	started := time.Now()
+	if _, err := dialWithin(context.Background(), 300*time.Millisecond, func(context.Context) (*communicator.StateClient, error) {
+		tries++
+		return nil, gone
+	}); !errors.Is(err, gone) || tries < 2 {
+		t.Fatalf("lasting refusal: tries=%d err=%v", tries, err)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("bound not kept: %v", elapsed)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	tries = 0
+	if _, err := dialWithin(ctx, 5*time.Second, func(context.Context) (*communicator.StateClient, error) {
+		tries++
+		return nil, gone
+	}); err == nil || tries != 1 {
+		t.Fatalf("cancelled launch kept retrying: tries=%d err=%v", tries, err)
 	}
 }
