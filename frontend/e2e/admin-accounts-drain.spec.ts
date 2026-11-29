@@ -83,7 +83,7 @@ for (const live of [true, false]) {
     await dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" }).fill("90");
     const pull = dialog.getByRole("switch", { name: "Move running sessions onto this account now" });
     if (live) {
-      await expect(dialog).toContainText("can only restart (Codex) keeps its account until its next launch");
+      await expect(dialog).toContainText("can only restart (Codex, or Kimi between devices) restarts at an idle point for each move");
       await pull.click();
     } else {
       await expect(pull).toHaveCount(0);
