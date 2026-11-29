@@ -1,0 +1,96 @@
+package io.uggs.orchestrator.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import io.uggs.orchestrator.R
+import io.uggs.orchestrator.ui.theme.Size
+import io.uggs.orchestrator.ui.theme.Space
+import java.text.DateFormat
+import java.util.Date
+
+/**
+ * What the link banner under the app bar says (PLAN §1.4 Inbox status banner). Live shows nothing.
+ * The shell derives it from the link state and the session health; [asOf] is the time of the data on
+ * screen (wall-clock ms), shown as "showing data from 14:02".
+ */
+@Immutable
+sealed interface LinkBannerState {
+    data object Connecting : LinkBannerState
+    data class Reconnecting(val asOf: Long?) : LinkBannerState
+    data object Offline : LinkBannerState
+    /** A 401 that is not a confirmed revoke: "Can't verify this device · Retry". */
+    data object Unverified : LinkBannerState
+    /** The administrator switched the companion API off. */
+    data object ServiceDisabled : LinkBannerState
+    data object ServerUpdateNeeded : LinkBannerState
+    data object Revoked : LinkBannerState
+}
+
+private data class BannerLook(val icon: ImageVector?, val tone: StatusTone, val text: String, val action: Boolean, val progress: Boolean = false)
+
+@Composable
+private fun LinkBannerState.look(): BannerLook = when (this) {
+    LinkBannerState.Connecting -> BannerLook(null, StatusTone.Neutral, stringResource(R.string.link_connecting), action = false, progress = true)
+    is LinkBannerState.Reconnecting -> BannerLook(AppIcons.Refresh, StatusTone.Warning,
+        asOf?.let { stringResource(R.string.link_reconnecting_as_of, formatClock(it)) } ?: stringResource(R.string.link_reconnecting), action = true)
+    LinkBannerState.Offline -> BannerLook(AppIcons.CloudOff, StatusTone.Neutral, stringResource(R.string.link_offline), action = false)
+    LinkBannerState.Unverified -> BannerLook(AppIcons.Lock, StatusTone.Error, stringResource(R.string.link_unverified), action = true)
+    LinkBannerState.ServiceDisabled -> BannerLook(AppIcons.Warning, StatusTone.Warning, stringResource(R.string.link_service_disabled), action = true)
+    LinkBannerState.ServerUpdateNeeded -> BannerLook(AppIcons.ServerUpdate, StatusTone.Attention, stringResource(R.string.server_update_title), action = true)
+    LinkBannerState.Revoked -> BannerLook(AppIcons.Lock, StatusTone.Error, stringResource(R.string.link_revoked), action = false)
+}
+
+/** Clock time in the device's short format ("14:02"). */
+@Composable
+fun formatClock(epochMs: Long): String {
+    val format = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+    return remember(epochMs) { format.format(Date(epochMs)) }
+}
+
+/**
+ * The status banner below the app bar, only when the link is not Live. A thin tonal strip (no outline):
+ * glyph, sentence, and Retry where retrying helps. Announced politely by TalkBack when it changes.
+ */
+@Composable
+fun LinkBanner(state: LinkBannerState?, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    AnimatedVisibility(state != null, modifier, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        val shown = state ?: return@AnimatedVisibility
+        val look = shown.look()
+        val colors = look.tone.colors()
+        Surface(Modifier.fillMaxWidth().testTag("link-banner").semantics { liveRegion = LiveRegionMode.Polite }, color = if (look.tone == StatusTone.Neutral) MaterialTheme.colorScheme.surfaceContainerHigh else colors.container, contentColor = if (look.tone == StatusTone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else colors.onContainer) {
+            Row(Modifier.heightIn(min = 40.dp).padding(start = Space.s4, end = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                if (look.progress) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else if (look.icon != null) Icon(look.icon, null, Modifier.size(Size.IconSmall))
+                Text(look.text, Modifier.weight(1f).padding(vertical = Space.s2), style = MaterialTheme.typography.bodySmall)
+                if (look.action) TextButton(onRetry, Modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.action_retry)) }
+            }
+        }
+    }
+}

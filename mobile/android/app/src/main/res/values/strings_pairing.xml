@@ -1,0 +1,35 @@
+<resources>
+    <string name="pair_welcome_title">Connect to your Orchestrator</string>
+    <string name="pair_welcome_body">Pair this phone once with your fleet server to follow your agents, answer them and approve access from anywhere.</string>
+    <string name="pair_scan">Scan QR code</string>
+    <string name="pair_enter_code">Enter code</string>
+    <string name="pair_scan_prompt">Scan the pairing code shown in the Orchestrator console</string>
+    <string name="pair_where">Where do I get this?</string>
+    <string name="pair_where_body">Open the Orchestrator console in a browser, then go to Account › Companion devices › Pair companion device. It shows a QR code and the same code as text. Each code works once and expires after a few minutes.</string>
+    <string name="pair_notice_revoked">This device was signed out by the server. Pair it again to continue.</string>
+    <string name="pair_notice_unreadable">The saved pairing could not be read on this phone. Pair it again to continue.</string>
+
+    <string name="pair_code_title">Enter the pairing code</string>
+    <string name="pair_code_body">Copy the code text from the console\'s pairing dialog and paste it here.</string>
+    <string name="pair_code_label">Pairing code</string>
+    <string name="pair_paste">Paste from clipboard</string>
+    <string name="pair_code_not_a_code">This is not a pairing code. Copy the whole code from the console.</string>
+    <string name="pair_code_unsupported">This code is from a newer server. Update the app, then try again.</string>
+    <string name="pair_code_unsafe_server">This code points to an address the app does not trust. Only https server addresses are allowed.</string>
+
+    <string name="pair_confirm_title">Pair this phone</string>
+    <string name="pair_confirm_server">Server</string>
+    <string name="pair_device_name">Device name</string>
+    <string name="pair_device_name_hint">Shown in the console\'s device list</string>
+    <string name="pair_connecting">Connecting…</string>
+    <string name="pair_error_expired">This code expired or was used. Create a new one in the console.</string>
+    <string name="pair_error_offline">Can\'t reach %1$s. Check the connection and try again.</string>
+    <string name="pair_error_untrusted">The connection to %1$s is not secure (certificate not trusted).</string>
+    <string name="pair_error_refused">The server refused this pairing. Create a new code in the console.</string>
+    <string name="pair_error_failed">Pairing did not work. Try again.</string>
+
+    <string name="pair_notifications_title">Stay in the loop</string>
+    <string name="pair_notifications_body">Get a notification when an agent asks you something, replies, or needs your approval. You can change this any time in Settings.</string>
+    <string name="pair_notifications_allow">Allow notifications</string>
+    <string name="pair_not_now">Not now</string>
+</resources>

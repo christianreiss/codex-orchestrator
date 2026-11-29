@@ -34,9 +34,8 @@ class ConnectionStoreTest {
         val paired = store.load() as StoredConnection.Paired
         assertEquals(Connection("https://fleet.example", token, "phone-1", null), paired.connection)
         // The derived file and ledger keys match 0.x, so the outbox and unread state survive the upgrade.
-        val old = io.uggs.orchestrator.Connection("https://fleet.example", token, "phone-1", null)
-        assertEquals(io.uggs.orchestrator.ChatHistoryCache.owner(old), paired.connection.owner)
-        assertEquals(io.uggs.orchestrator.unreadScope("https://fleet.example/", "phone-1"), paired.connection.unreadScope)
+        assertEquals(io.uggs.orchestrator.support.Legacy0102.owner("https://fleet.example", "phone-1", token), paired.connection.owner)
+        assertEquals(io.uggs.orchestrator.support.Legacy0102.unreadScope("https://fleet.example/", "phone-1"), paired.connection.unreadScope)
 
         val firebase = """{"project_id":"fleet-push","application_id":"1:2:android:3"}"""
         val withPush = (ConnectionStore(legacyStore(legacyJson(firebase)), TestCiphers.cipher(key)).load() as StoredConnection.Paired).connection

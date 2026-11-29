@@ -16,10 +16,16 @@ import io.uggs.orchestrator.data.DeviceRevoker
 import io.uggs.orchestrator.data.PairingRepository
 import io.uggs.orchestrator.data.ReadCursorSync
 import io.uggs.orchestrator.data.UnreadLedger
+import io.uggs.orchestrator.data.dictation.DictationClient
+import io.uggs.orchestrator.data.dictation.DictationClips
+import io.uggs.orchestrator.data.dictation.DictationProbe
+import io.uggs.orchestrator.data.dictation.DictationRepository
 import io.uggs.orchestrator.data.outbox.OutboxScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,8 +34,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /**
- * The process graph (manual DI, PLAN §2.2), built once in `Application.onCreate` (AN0b wires it; the 0.x
- * app does not use it yet). It owns process singletons and the current [SessionGraph].
+ * The process graph (manual DI, PLAN §2.2), built once in `OrchestratorApp.onCreate`. It owns process
+ * singletons and the current [SessionGraph].
  *
  * Tests swap the HTTP stack through [networkFactory] before the graph is first used.
  */
@@ -48,12 +54,27 @@ class AppGraph(
     val flags by lazy { PrefsStore(app, FLAGS) }
     val pairing by lazy { PairingRepository(http, connectionStore) }
     val revoker by lazy { DeviceRevoker(connectionStore, http) }
+    val preferences by lazy { AppPreferences(flags) }
+    /**
+     * Dictation (PLAN §1.5): probe and transcription against the fixed home-network service; clips wait in
+     * `cacheDir/dictation` for Retry. Not per pairing: the service does not know the orchestrator.
+     */
+    val dictation by lazy {
+        DictationRepository(DictationClient(), DictationProbe(), DictationClips(File(app.cacheDir, DICTATION_CLIPS), clock), clock).also { repo ->
+            // A network change invalidates the cached availability (the next mic tap probes again).
+            scope.launch { network.available.drop(1).collect { repo.invalidate() } }
+        }
+    }
     /** The process-wide unread ledger (pushes and the agents read share it), in the 0.10.2 `unread-replies` file. */
     val unread by lazy { UnreadLedger(PrefsStore(app, UnreadLedger.PREFERENCES)) { sessionState.value?.connection?.unreadScope } }
 
     private val sessionState = MutableStateFlow<SessionGraph?>(null)
     /** The current pairing's graph; null while unpaired. */
     val session: StateFlow<SessionGraph?> = sessionState.asStateFlow()
+
+    private val endState = MutableStateFlow<SessionEnd?>(null)
+    /** Why the previous pairing ended (shown once on the pairing screen); cleared by a new pairing. */
+    val sessionEnd: StateFlow<SessionEnd?> = endState.asStateFlow()
 
     /**
      * Opens the stored pairing, if any. A pairing that cannot be decrypted is quarantined (never wiped) and the
@@ -63,6 +84,7 @@ class AppGraph(
     @Synchronized fun restore(): StoredConnection {
         scope.launch { withTimeoutOrNull(REVOKE_TIMEOUT_MS) { revoker.revokePending() } }
         val stored = connectionStore.load()
+        if (stored is StoredConnection.Quarantined) endState.value = SessionEnd.Unreadable
         if (stored is StoredConnection.Paired && sessionState.value?.connection != stored.connection) open(stored.connection)
         return stored
     }
@@ -70,6 +92,7 @@ class AppGraph(
     /** A new pairing (after [PairingRepository.pair]) or a restored one. */
     @Synchronized fun open(connection: Connection): SessionGraph {
         sessionState.value?.close()
+        endState.value = null
         unread.activate(connection)
         val graph = SessionGraph(connection, SessionDeps(
             http = http,
@@ -108,8 +131,15 @@ class AppGraph(
     /** The device was revoked on the server: like [signOut], without the revoke call. */
     fun revoked() {
         val graph = synchronized(this) { sessionState.value.also { sessionState.value = null } } ?: return
+        endState.value = SessionEnd.Revoked
         connectionStore.clear()
         scope.launch { wipe(graph); graph.close() }
+    }
+
+    /** Tests replace the whole graph (a new HTTP stack per test server): the session stops, nothing is wiped. */
+    fun close() {
+        synchronized(this) { sessionState.value.also { sessionState.value = null } }?.close()
+        scope.cancel()
     }
 
     /**
@@ -129,6 +159,7 @@ class AppGraph(
         const val FLAGS = "app-flags"
         const val DOWNLOADS = "chat-downloads"
         const val REVOKE_TIMEOUT_MS = 10_000L
+        const val DICTATION_CLIPS = "dictation"
         /** The per-pairing caches besides the outbox (owned by the transcript and room repositories). */
         val SESSION_FILES = listOf(SessionFiles.TRANSCRIPTS, SessionFiles.ROOMS, io.uggs.orchestrator.data.StartRepository.FILE)
     }

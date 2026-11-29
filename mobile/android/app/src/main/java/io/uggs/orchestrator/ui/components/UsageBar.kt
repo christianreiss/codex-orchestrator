@@ -1,0 +1,80 @@
+package io.uggs.orchestrator.ui.components
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.text.style.TextOverflow
+import io.uggs.orchestrator.ui.theme.AppShape
+import io.uggs.orchestrator.ui.theme.AppTheme
+import io.uggs.orchestrator.ui.theme.Motion
+import io.uggs.orchestrator.ui.theme.Size
+import io.uggs.orchestrator.ui.theme.Space
+import io.uggs.orchestrator.ui.theme.tabular
+
+/** The server's usage `level` (console thresholds 80/95, PLAN §1.3 #17). [Unknown]: no reading, no fill. */
+enum class UsageLevel { Ok, Warning, Danger, Unknown }
+
+@Composable
+private fun UsageLevel.fill(): Color = when (this) {
+    UsageLevel.Ok -> MaterialTheme.colorScheme.primary
+    UsageLevel.Warning -> AppTheme.status.warning
+    UsageLevel.Danger -> AppTheme.status.error
+    UsageLevel.Unknown -> Color.Transparent
+}
+
+/**
+ * An 8 dp usage bar. [fraction] null = no reading (empty track, never 0 %). The fill animates with
+ * `animateFloatAsState` (static when animations are off, because Compose scales finite animations).
+ */
+@Composable
+fun UsageBar(fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier) {
+    val target = fraction?.coerceIn(0f, 1f) ?: 0f
+    val animated by animateFloatAsState(target, tween(Motion.BAR_MS, easing = Motion.EmphasizedDecelerate), label = "usage")
+    Box(modifier.fillMaxWidth().height(Size.UsageBar).clip(AppShape.Pill).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        if (fraction != null && level != UsageLevel.Unknown) {
+            // A non-zero reading always shows a sliver, so 1 % is not mistaken for "no reading".
+            Box(Modifier.fillMaxHeight().fillMaxWidth(if (target > 0f) animated.coerceAtLeast(0.015f) else 0f).clip(AppShape.Pill).background(level.fill()))
+        }
+    }
+}
+
+/**
+ * One labelled window ("5h · 42 % · in 1 h 20 m"): label left, percentage (titleSmall, tabular) and reset
+ * right, the bar below. [description] is the spoken sentence; the visuals are cleared from semantics.
+ */
+@Composable
+fun UsageMeter(label: String, percent: String, fraction: Float?, level: UsageLevel, modifier: Modifier = Modifier, reset: String? = null, description: String = listOfNotNull(label, percent, reset).joinToString(", ")) {
+    Column(
+        modifier.clearAndSetSemantics {
+            contentDescription = description
+            if (fraction != null) progressBarRangeInfo = ProgressBarRangeInfo(fraction.coerceIn(0f, 1f), 0f..1f)
+        },
+        verticalArrangement = Arrangement.spacedBy(Space.s1),
+    ) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (reset != null) Text(reset, style = MaterialTheme.typography.labelMedium.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(percent, style = MaterialTheme.typography.titleSmall.tabular, color = if (level == UsageLevel.Danger) AppTheme.status.error else MaterialTheme.colorScheme.onSurface)
+        }
+        UsageBar(fraction, level)
+    }
+}

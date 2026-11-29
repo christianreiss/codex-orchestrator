@@ -1,0 +1,144 @@
+package io.uggs.orchestrator.ui.components
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import io.uggs.orchestrator.R
+import io.uggs.orchestrator.ui.theme.Size
+
+/**
+ * What the shell lends every screen's chrome: the link banner, the Settings avatar and its target.
+ * Provided by `navigation/AppRoot`; features never build their own banner or settings button.
+ */
+@Immutable
+data class ShellChrome(
+    val banner: LinkBannerState? = null,
+    val onRetry: () -> Unit = {},
+    /** Null hides the Settings avatar (e.g. while Settings itself is open). */
+    val onSettings: (() -> Unit)? = null,
+    /** The signed-in user's initial for the avatar; null shows the settings glyph. */
+    val userInitial: String? = null,
+    /** A small dot on the avatar when Settings needs attention (notifications blocked). */
+    val settingsAttention: Boolean = false,
+)
+
+val LocalShellChrome = compositionLocalOf { ShellChrome() }
+
+/**
+ * The Settings avatar button at the end of every top-level app bar (PLAN §1.2): the user's initial on the
+ * primary container, 32 dp inside a 48 dp target.
+ */
+@Composable
+fun SettingsAvatarButton(onClick: () -> Unit, initial: String?, modifier: Modifier = Modifier, attention: Boolean = false) {
+    val description = stringResource(R.string.settings_title)
+    IconButton(onClick, modifier.testTag("settings-avatar").size(Size.TouchMin).semantics { contentDescription = description }) {
+        BadgedBox(badge = { if (attention) Badge(containerColor = MaterialTheme.colorScheme.error) }) {
+            Surface(Modifier.size(Size.AvatarBar), shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (initial.isNullOrBlank()) Icon(AppIcons.Settings, null, Modifier.size(Size.IconSmall))
+                    // The letter is decoration; the button says "Settings".
+                    else Text(initial.take(1).uppercase(), Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A screen with its own top bar (each pane has its own, PLAN §1.7), the link banner below it and, on
+ * top-level screens, the Settings avatar as the last action. [onBack] shows a back arrow and marks the
+ * screen as a detail screen (no avatar). Content gets the scaffold padding; it handles its own gutters.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppScaffold(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    showSettings: Boolean = onBack == null,
+    showBanner: Boolean = true,
+    scrollBehavior: TopAppBarScrollBehavior? = null,
+    titleContent: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    floatingActionButton: @Composable () -> Unit = {},
+    snackbarHost: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.(PaddingValues) -> Unit,
+) {
+    val chrome = LocalShellChrome.current
+    Scaffold(
+        modifier = if (scrollBehavior != null) modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else modifier,
+        topBar = {
+            Column {
+                TopAppBar(
+                    title = {
+                        if (titleContent != null) titleContent() else Column {
+                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                            if (subtitle != null) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    navigationIcon = {
+                        if (onBack != null) IconButton(onBack, Modifier.testTag("back")) { Icon(AppIcons.Back, stringResource(R.string.action_back)) }
+                    },
+                    actions = {
+                        actions()
+                        val open = chrome.onSettings
+                        if (showSettings && open != null) SettingsAvatarButton(open, chrome.userInitial, attention = chrome.settingsAttention)
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ),
+                    scrollBehavior = scrollBehavior,
+                )
+                if (showBanner) LinkBanner(chrome.banner, chrome.onRetry)
+            }
+        },
+        floatingActionButton = floatingActionButton,
+        snackbarHost = snackbarHost,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+    ) { padding ->
+        val direction = LocalLayoutDirection.current
+        Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding(), start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction))) {
+            content(PaddingValues(bottom = padding.calculateBottomPadding()))
+        }
+    }
+}

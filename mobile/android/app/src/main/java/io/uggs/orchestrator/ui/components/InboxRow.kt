@@ -1,0 +1,125 @@
+package io.uggs.orchestrator.ui.components
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Badge
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.uggs.orchestrator.ui.theme.AppShape
+import io.uggs.orchestrator.ui.theme.Size
+import io.uggs.orchestrator.ui.theme.Space
+import io.uggs.orchestrator.ui.theme.tabular
+
+/** From this font scale on, rows stack their metadata under the title and let the title wrap. */
+const val LARGE_TEXT_SCALE = 1.3f
+
+/**
+ * The shared row frame of the Inbox, Search and Hosts lists (PLAN §1.4 row anatomy; agents and rooms look
+ * identical). Min height 64 dp, grows with its content. At large text the title wraps (up to three lines)
+ * and host chip and time move to their own line, so identities stay complete.
+ *
+ * [supporting] is the second line (question, working timer, "You: …", last preview), owned by the feature.
+ * [stateDescription] carries what colour and badges say (e.g. "2 unread replies").
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun InboxRow(
+    title: String,
+    avatar: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    host: String? = null,
+    time: String? = null,
+    unread: Int = 0,
+    selected: Boolean = false,
+    emphasized: Boolean = unread > 0,
+    stateDescription: String? = null,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+    supporting: (@Composable () -> Unit)? = null,
+) {
+    val large = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
+    val colors = MaterialTheme.colorScheme
+    val clickable = if (onClick != null || onLongClick != null) Modifier.combinedClickable(onClick = { onClick?.invoke() }, onLongClick = onLongClick) else Modifier
+    Surface(
+        modifier.fillMaxWidth().semantics(mergeDescendants = true) { if (stateDescription != null) this.stateDescription = stateDescription },
+        shape = AppShape.Card,
+        color = if (selected) colors.secondaryContainer else colors.surface,
+        contentColor = if (selected) colors.onSecondaryContainer else colors.onSurface,
+    ) {
+        Row(
+            clickable.heightIn(min = Size.RowMin).padding(horizontal = Space.s3, vertical = Space.s2),
+            verticalAlignment = if (large) Alignment.Top else Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s3),
+        ) {
+            avatar()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    Text(
+                        title,
+                        Modifier.weight(1f, fill = !large || time == null),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = if (emphasized) FontWeight.Bold else FontWeight.SemiBold,
+                        maxLines = if (large) 3 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!large) {
+                        if (host != null) HostChip(host)
+                        if (time != null) RowTime(time, emphasized)
+                    }
+                    if (unread > 0) UnreadBadge(unread)
+                }
+                if (large && (host != null || time != null)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                        if (host != null) HostChip(host)
+                        if (time != null) RowTime(time, emphasized)
+                    }
+                }
+                supporting?.invoke()
+            }
+            trailing?.invoke(this)
+        }
+    }
+}
+
+@Composable
+private fun RowTime(time: String, emphasized: Boolean) {
+    Text(
+        time,
+        style = MaterialTheme.typography.labelMedium.tabular,
+        color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+    )
+}
+
+/** The unread count badge (primary). Its meaning is also in the row's state description. */
+@Composable
+fun UnreadBadge(count: Int, modifier: Modifier = Modifier) {
+    Badge(modifier, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+        Text(if (count > 99) "99+" else count.toString(), style = MaterialTheme.typography.labelSmall.tabular)
+    }
+}
+
+/** The muted second line of a row (one line at normal text, two at large text). */
+@Composable
+fun RowSupportingText(text: String, modifier: Modifier = Modifier, maxLines: Int = if (LocalDensity.current.fontScale >= LARGE_TEXT_SCALE) 3 else 2) {
+    Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+}
+

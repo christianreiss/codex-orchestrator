@@ -1,0 +1,5 @@
+<resources>
+    <!-- Owned by AN2 (feature/conversation). Carried with ChatMarkdown. -->
+    <string name="chat_copy_code">Copy code</string>
+    <string name="chat_copied">Copied</string>
+</resources>
