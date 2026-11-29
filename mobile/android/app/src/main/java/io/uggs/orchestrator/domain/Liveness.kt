@@ -27,9 +27,17 @@ private val LIVE_PRESENCE = setOf(Presence.Working, Presence.Listening, Presence
 /** Evidence older than this from a legacy receiver heartbeat is not trusted (0.x rule). */
 const val LEGACY_RECEIVER_FRESH_MS = 45_000L
 
-/** Ended: the session finished, or its remote conversation closed. Never listed, never writable. */
-fun isEnded(agent: AgentSession): Boolean = agent.presence == Presence.Ended || agent.liveness == LivenessCode.Ended ||
-    agent.endedAt != null || (agent.daemonSession && agent.remoteStatus in CLOSED_REMOTE)
+/**
+ * Ended: the session finished, or its remote conversation closed. Never listed, never writable.
+ * A daemon conversation is judged by its own remote status and presence only: the remote projection
+ * spreads the bound Portal session (`...bound`), so a resumable conversation whose CLI exited carries the
+ * bound session's `liveness:"ended"` and `ended_at` although it wakes on the next message.
+ */
+fun isEnded(agent: AgentSession): Boolean = if (agent.daemonSession) {
+    agent.remoteStatus in CLOSED_REMOTE || agent.presence == Presence.Ended
+} else {
+    agent.presence == Presence.Ended || agent.liveness == LivenessCode.Ended || agent.endedAt != null
+}
 
 /** The server's connection-owned presence shape (owned control plane, Companion API 2 and late 0.x servers). */
 fun isConnectionShape(agent: AgentSession): Boolean = agent.presenceSource == "connection"

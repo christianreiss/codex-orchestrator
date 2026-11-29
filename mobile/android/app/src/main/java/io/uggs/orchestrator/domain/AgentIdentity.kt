@@ -40,8 +40,8 @@ fun agentTitle(agent: AgentSession): AgentTitle {
     return AgentTitle.Unnamed
 }
 
-/** The host as the server names it; the UI shows its first DNS label ([hostShortName]). */
-fun agentHost(agent: AgentSession?): String? = agent?.let { (it.host ?: it.fqdn)?.trim()?.takeIf(String::isNotBlank) }
+/** The host as the server names it (a blank `host` falls back to `fqdn`, as in 0.x); the UI shows its first DNS label ([hostShortName]). */
+fun agentHost(agent: AgentSession?): String? = agent?.let { listOf(it.host, it.fqdn).firstNotNullOfOrNull { name -> name?.trim()?.takeIf(String::isNotBlank) } }
 
 fun hostShortName(fqdn: String?): String? = fqdn?.trim()?.substringBefore('.')?.takeIf { it.isNotBlank() }
 

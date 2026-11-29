@@ -144,7 +144,7 @@ class OutboxRepository(
 
     /** The worker's loop: pumps until nothing is due; transient failures ask for another run. */
     suspend fun drain(): DrainOutcome {
-        outbox.retryNow()
+        retryNow() // Under the lock: the outbox is not thread-safe, and the worker runs off the main thread.
         repeat(MAX_DRAIN_ROUNDS) {
             pump()
             if (held.value) return DrainOutcome.HeldForSession
