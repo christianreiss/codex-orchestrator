@@ -455,8 +455,8 @@ Commands (CLI pins from `runner/Dockerfile`):
   CLI could not save also exits 1, with `Couldn't log in: Couldn't save your
   login. <reason>, then log in again.` (or `Couldn't confirm that your login
   was saved. …`) on stderr: the sidecar reports `save_failed` with the
-  sanitized reason. The API does not know that code yet and shows it as
-  `prompt_unrecognized` with the message and transcript (2026-11-29). The
+  sanitized reason, and the API passes it on as a non-retryable
+  `save_failed` failure (2026-11-29). The
   credential is `.credentials.json`'s `claudeAiOauth`; the email, when
   present, comes from its `tokenAccount.emailAddress`.
 - Codex 0.172.0: `codex login --device-auth -c

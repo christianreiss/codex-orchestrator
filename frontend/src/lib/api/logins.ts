@@ -16,6 +16,7 @@ export type LoginFailureCode =
   | "prompt_unrecognized"
   | "provider_error"
   | "code_rejected"
+  | "save_failed"
   | "account_identity_mismatch"
   | "account_identity_unavailable"
   | "runner_unreachable"
