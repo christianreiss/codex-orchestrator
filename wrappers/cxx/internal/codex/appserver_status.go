@@ -106,9 +106,18 @@ func threadStatusIdle(status string) bool {
 // AppServerIdle reports whether no thread loaded in the app-server on socket
 // runs a turn. Any error is returned; callers treat it as busy.
 func AppServerIdle(ctx context.Context, socket string) (bool, error) {
+	idle, _, err := AppServerThreads(ctx, socket)
+	return idle, err
+}
+
+// AppServerThreads reads the app-server on socket: whether no loaded thread
+// runs a turn, and how many threads are loaded. A freshly started app-server
+// has none until a client (the --remote TUI reconnecting) resumes one, so a
+// loaded thread after a restart is the TUI's thread reattached.
+func AppServerThreads(ctx context.Context, socket string) (idle bool, loaded int, err error) {
 	c, err := dialAppServer(ctx, socket)
 	if err != nil {
-		return false, err
+		return false, 0, err
 	}
 	defer c.close()
 	var list struct {
@@ -116,10 +125,10 @@ func AppServerIdle(ctx context.Context, socket string) (bool, error) {
 		NextCursor *string  `json:"nextCursor"`
 	}
 	if err := c.call("thread/loaded/list", map[string]any{}, &list); err != nil {
-		return false, err
+		return false, 0, err
 	}
 	if list.NextCursor != nil && *list.NextCursor != "" {
-		return false, errors.New("app-server thread list is incomplete")
+		return false, len(list.Data), errors.New("app-server thread list is incomplete")
 	}
 	for _, id := range list.Data {
 		var read struct {
@@ -130,11 +139,11 @@ func AppServerIdle(ctx context.Context, socket string) (bool, error) {
 			} `json:"thread"`
 		}
 		if err := c.call("thread/read", map[string]any{"threadId": id, "includeTurns": false}, &read); err != nil {
-			return false, err
+			return false, len(list.Data), err
 		}
 		if !threadStatusIdle(read.Thread.Status.Type) {
-			return false, nil
+			return false, len(list.Data), nil
 		}
 	}
-	return true, nil
+	return true, len(list.Data), nil
 }

@@ -8,6 +8,11 @@
 // same socket. The TUI reconnects and resumes its thread; MCP servers and
 // background terminals of the old backend do not survive.
 //
+// A written file is not a finished switch: the adapter is an
+// accountpool.SuccessorGate, so the switch is announced, its repair flag
+// cleared and the server told (ReportAdopted) only once the restarted
+// app-server runs and the TUI's thread is loaded in it again.
+//
 // Because a restart has a visible cost, this adapter acts on urgent
 // directives only (the account is exhausted, paused, removed or unverified,
 // or somebody asked for the move); balancing moves are dropped and wait for
@@ -39,6 +44,10 @@ var errCodexTurnBusy = accountpool.TurnBusyError("a Codex turn started; credenti
 // own turn state in its session marker for siblings of the scope.
 const codexTurnPublishEvery = 5 * time.Second
 
+// codexReattachWait bounds one wait for the TUI to reconnect to a restarted
+// app-server and resume its thread (the TUI retries at 0, 1, 2, 4, 8 s ...).
+const codexReattachWait = 20 * time.Second
+
 type codexFlushResult = accountpool.FlushResult[codex.AuthGeneration]
 
 // codexSwitchDeps holds every step of a Codex switch as a function, so the
@@ -49,13 +58,29 @@ type codexSwitchDeps struct {
 	heartbeat func(context.Context) error
 	// ownIdle reads the launch's app-server: no loaded thread runs a turn.
 	ownIdle func(context.Context) (bool, error)
+	// threadsAt reads the app-server on socket (no backend lock taken): no
+	// loaded thread runs a turn, and how many are loaded.
+	threadsAt func(ctx context.Context, socket string) (idle bool, loaded int, err error)
+	// threads reads the launch's running app-server: how many threads are
+	// loaded (an error when it is down or does not answer).
+	threads func(context.Context) (int, error)
 	// siblings is what the other live launches of the scope publish.
 	siblings func() (busy, unknown bool)
 	// running reports the launch's app-server process alive.
 	running func() bool
-	// restart stops the app-server, runs between, starts it again.
-	restart       func(between func()) error
+	// restart stops the app-server, runs between, starts it again; quiet runs
+	// under the backend lock right before the stop and vetoes it with an
+	// error (codex.ReceiverBackend.RestartIf).
+	restart       func(quiet func(socket string) error, between func()) error
 	ensureRunning func() error
+	// reattachWait bounds how long a successor check waits for the TUI to
+	// reconnect to a running app-server and load its thread again.
+	reattachWait time.Duration
+	// bindingGeneration is the scope's binding: account and generation.
+	bindingGeneration func() (int64, int64)
+	// reportAdopted tells the server the backend runs on the account
+	// (accountpool.Context.ReportAdopted).
+	reportAdopted func(ctx context.Context, accountID, bindingGeneration int64, evidence string) error
 	flush         func(ctx context.Context, relaxed bool) (codexFlushResult, error)
 	commit        func(context.Context, accountpool.SwitchDirective) (*accountpool.LeaseResponse, error)
 	report        func(context.Context, accountpool.SwitchDirective) error
@@ -83,12 +108,27 @@ type codexSwitchDeps struct {
 type AccountSwitchAdapter struct {
 	accountpool.NoSwitchAdapter[codex.AuthGeneration]
 	d *codexSwitchDeps
-	// startedOn is the account the running app-server loaded; a binding that
-	// moved past it (a sibling's switch, a repair) restarts it at an idle.
+	// startedOn is the account the running app-server loaded (or, while it
+	// is down, the account in the file it starts from); a binding that moved
+	// past it (a sibling's switch, a repair) restarts it at an idle.
 	startedOn int64
+	// expectThreads is how many threads the app-server had loaded when it was
+	// last stopped: until one is loaded again, the TUI has not reattached.
+	expectThreads int
+	// adopted is the account and binding generation last reported adopted;
+	// adoptOwed an account whose report failed and is repeated at a beat.
+	adopted   [2]int64
+	adoptOwed int64
+	// owedNotice: a backend restart onto a sibling's switch whose notice
+	// waits for the successor to confirm.
+	owedNotice int64
+	owedFrom   int64
 }
 
-var _ accountpool.SwitchAdapter[codex.AuthGeneration] = (*AccountSwitchAdapter)(nil)
+var (
+	_ accountpool.SwitchAdapter[codex.AuthGeneration] = (*AccountSwitchAdapter)(nil)
+	_ accountpool.SuccessorGate                       = (*AccountSwitchAdapter)(nil)
+)
 
 func newAccountSwitchAdapter(d *codexSwitchDeps) *AccountSwitchAdapter {
 	a := &AccountSwitchAdapter{d: d}
@@ -118,34 +158,196 @@ func (a *AccountSwitchAdapter) SwitchModes() []string {
 // still running on an account the scope has left restarts at an idle point.
 func (a *AccountSwitchAdapter) Heartbeat(ctx context.Context) error {
 	err := a.d.heartbeat(ctx)
-	a.followBinding()
+	a.followBinding(ctx)
 	return err
 }
 
-func (a *AccountSwitchAdapter) followBinding() {
+func (a *AccountSwitchAdapter) followBinding(ctx context.Context) {
 	if err := a.d.ensureRunning(); err != nil && !errors.Is(err, codex.ErrNoReceiverBackend) {
 		a.logger().Warn("Codex app-server is down and did not start again", "err", err)
 	}
+	a.retryAdoptedReport(ctx)
 	bound := a.d.bound()
+	if a.owedNotice > 0 {
+		switch {
+		case a.owedNotice != bound:
+			// The scope moved on again; that move brings its own notice.
+			a.owedNotice = 0
+		case a.d.repairPending():
+			// The supervisor is still finishing this switch or repair;
+			// its Done (or the beat after its ClearRepair) announces it.
+			return
+		default:
+			a.announceFollowed(ctx, bound)
+			return
+		}
+	}
 	// A repair flag means the file may not follow the binding yet: the
 	// supervisor's repair path writes it (and restarts) first.
 	if bound <= 0 || a.startedOn <= 0 || bound == a.startedOn || a.d.repairPending() || !a.Idle() {
 		return
 	}
 	previous := a.startedOn
-	if err := a.d.restart(nil); err != nil {
-		if errors.Is(err, codex.ErrNoReceiverBackend) {
+	if err := a.restartQuiet(nil); err != nil {
+		if errors.Is(err, codex.ErrNoReceiverBackend) || errors.Is(err, accountpool.ErrTurnBusy) {
+			// Nothing stopped: a turn started after the idle check, or
+			// there is no app-server. The next idle beat tries again.
 			return
 		}
-		a.logger().Warn("Codex app-server did not start again after adopting the account switch", "err", err)
+		a.logger().Warn("Codex app-server did not start again after adopting the account switch; retrying at every beat", "err", err)
 	}
+	// Stopped: whatever starts next loads the file, which follows bound.
 	a.startedOn = bound
+	a.owedNotice, a.owedFrom = bound, previous
+	a.announceFollowed(ctx, bound)
+}
+
+// announceFollowed publishes the notice of an adopted sibling switch once
+// the restarted backend runs on it with its thread back.
+func (a *AccountSwitchAdapter) announceFollowed(ctx context.Context, bound int64) {
+	if ready, _ := a.SuccessorReady(ctx, bound); !ready {
+		return
+	}
 	digest := ""
 	if current, err := a.d.current(); err == nil {
 		digest = current.Digest
 	}
-	a.d.notify(digest, codexSwitchNotice(previous, "", bound, "", "a switch made by another session of this credentials directory"))
-	a.logger().Info("Codex backend restarted on the adopted account", "from", previous, "to", bound)
+	a.d.notify(digest, codexSwitchNotice(a.owedFrom, "", bound, "", "a switch made by another session of this credentials directory"))
+	a.logger().Info("Codex backend restarted on the adopted account", "from", a.owedFrom, "to", bound)
+	a.owedNotice, a.owedFrom = 0, 0
+}
+
+// quiet is the final gate of a restart. It runs under the backend's lock
+// immediately before the stop (after the fence and the CAS pre-check), with
+// the socket passed in so it never takes that lock again: the launch's own
+// app-server runs no turn and every sibling publishes an idle turn. It also
+// records how many threads the app-server holds, which must reattach after
+// the start. A turn the TUI starts after this check's answers and before the
+// stop signal is still killed: the app-server cannot be told to stop
+// admitting turns (see codex.ReceiverBackend.RestartIf).
+func (a *AccountSwitchAdapter) quiet(socket string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	idle, loaded, err := a.d.threadsAt(ctx, socket)
+	if err != nil {
+		return accountpool.TurnBusyError("Codex app-server turn state unreadable right before the restart: " + err.Error())
+	}
+	if !idle {
+		return errCodexTurnBusy
+	}
+	if busy, unknown := a.d.siblings(); busy || unknown {
+		return errCodexTurnBusy
+	}
+	a.expectThreads = loaded
+	return nil
+}
+
+func (a *AccountSwitchAdapter) restartQuiet(between func()) error {
+	return a.d.restart(a.quiet, between)
+}
+
+// SuccessorReady (accountpool.SuccessorGate): the credentials file holds
+// accountID (0: the bound account), so is the launch's backend running on it
+// with the TUI's thread back? A backend still on another account restarts
+// here at an idle point; a backend that is down is started. A running one
+// gets up to reattachWait for the TUI to reconnect and load its thread: the
+// strongest signal the wrapper can observe (the app-server answers on its
+// socket and holds a loaded thread again; it cannot see the TUI itself). The
+// first confirmation for an account and binding generation is reported to
+// the server (evidence "reattach").
+func (a *AccountSwitchAdapter) SuccessorReady(ctx context.Context, accountID int64) (bool, error) {
+	if accountID <= 0 {
+		accountID = a.d.bound()
+	}
+	if accountID <= 0 {
+		return false, errors.New("no bound account")
+	}
+	if !a.d.running() {
+		if err := a.d.ensureRunning(); err != nil {
+			return false, fmt.Errorf("Codex app-server is down: %w", err)
+		}
+		// Started from the file, which holds accountID.
+		a.startedOn = accountID
+	}
+	if a.startedOn != accountID {
+		if !a.Idle() {
+			return false, errCodexTurnBusy
+		}
+		previous := a.startedOn
+		err := a.restartQuiet(nil)
+		if errors.Is(err, accountpool.ErrTurnBusy) || errors.Is(err, codex.ErrNoReceiverBackend) {
+			return false, err
+		}
+		a.startedOn = accountID
+		// Somebody else wrote the file (a sibling's switch). Done announces
+		// a switch this supervisor finishes; the repair check has no Done, so
+		// the next beat does once the backend is confirmed.
+		a.owedNotice, a.owedFrom = accountID, previous
+		if err != nil {
+			return false, fmt.Errorf("Codex app-server did not start again: %w", err)
+		}
+	}
+	if err := a.awaitReattach(ctx); err != nil {
+		return false, err
+	}
+	a.reportAdopted(ctx, accountID)
+	return true, nil
+}
+
+// awaitReattach waits (bounded) until the running app-server answers and,
+// when it had threads loaded before its stop, holds one again.
+func (a *AccountSwitchAdapter) awaitReattach(ctx context.Context) error {
+	deadline := time.Now().Add(a.d.reattachWait)
+	for {
+		loaded, err := a.d.threads(ctx)
+		if err == nil && (a.expectThreads == 0 || loaded > 0) {
+			a.expectThreads = 0
+			return nil
+		}
+		if err == nil {
+			err = errors.New("the Codex TUI has not reattached its thread to the restarted app-server yet")
+		}
+		if !time.Now().Before(deadline) || !sleepFor(ctx, 250*time.Millisecond) {
+			return err
+		}
+	}
+}
+
+// reportAdopted tells the server, once per account and binding generation,
+// that the backend demonstrably runs on accountID. A failed report is owed
+// and repeated at the next beats while the binding stays.
+func (a *AccountSwitchAdapter) reportAdopted(ctx context.Context, accountID int64) {
+	bound, generation := a.d.bindingGeneration()
+	if bound != accountID || a.adopted == [2]int64{accountID, generation} {
+		a.adoptOwed = 0
+		return
+	}
+	err := a.d.reportAdopted(ctx, accountID, generation, accountpool.AdoptedReattach)
+	switch {
+	case err == nil, errors.Is(err, accountpool.ErrAdoptedUnsupported):
+		// Reported, or an older server where nobody waits for it.
+		a.adopted, a.adoptOwed = [2]int64{accountID, generation}, 0
+	default:
+		a.adoptOwed = accountID
+		a.logger().Warn("Codex account adoption not reported; retrying at the next beat", "account", accountID, "err", err)
+	}
+}
+
+func (a *AccountSwitchAdapter) retryAdoptedReport(ctx context.Context) {
+	if a.adoptOwed > 0 {
+		a.reportAdopted(ctx, a.adoptOwed)
+	}
+}
+
+func sleepFor(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 // Idle: the launch's own app-server runs no turn, and every sibling of the
@@ -181,11 +383,11 @@ func (a *AccountSwitchAdapter) MarkRepair()            { a.d.markRepair() }
 func (a *AccountSwitchAdapter) RepairPending() bool    { return a.d.repairPending() }
 func (a *AccountSwitchAdapter) RepairSince() time.Time { return a.d.repairSince() }
 
-// ClearRepair: the file now follows the binding. A backend still on another
-// account restarts at the next beat.
+// ClearRepair: the file follows the binding and (SuccessorGate) the backend
+// runs on it. A notice still owed goes out at the next beat.
 func (a *AccountSwitchAdapter) ClearRepair() {
 	a.d.clearRepair()
-	if bound := a.d.bound(); bound > 0 && bound != a.startedOn {
+	if bound := a.d.bound(); a.owedNotice > 0 || bound > 0 && bound != a.startedOn {
 		a.d.poke()
 	}
 }
@@ -198,8 +400,12 @@ func (a *AccountSwitchAdapter) Apply(res *accountpool.LeaseResponse) (int64, str
 
 // Write stops the app-server, CAS-writes the committed head and starts the
 // app-server again, all at one idle point and with no network inside the
-// down window. The start happens whatever the write did.
+// down window. The start happens whatever the write did. written means the
+// credentials are installed, nothing more: SuccessorReady decides whether the
+// backend took them.
 func (a *AccountSwitchAdapter) Write(ctx context.Context, res *accountpool.LeaseResponse, expected codex.AuthGeneration) (codex.AuthGeneration, bool, error) {
+	// A cheap first look; the check that counts runs again right before the
+	// stop, after the fence (which can block) and the CAS pre-check.
 	if !a.Idle() {
 		return codex.AuthGeneration{}, false, errCodexTurnBusy
 	}
@@ -208,6 +414,12 @@ func (a *AccountSwitchAdapter) Write(ctx context.Context, res *accountpool.Lease
 		return codex.AuthGeneration{}, false, err
 	}
 	defer release()
+	if current, ok := a.Matches(ctx, res); ok {
+		// Installed already (an earlier attempt of this switch whose
+		// successor was not ready yet, or a sibling's write): never stop the
+		// backend a second time for it; SuccessorReady owns the backend now.
+		return current, true, nil
+	}
 	if current, err := a.d.current(); err != nil {
 		return codex.AuthGeneration{}, false, err
 	} else if current != expected {
@@ -219,17 +431,21 @@ func (a *AccountSwitchAdapter) Write(ctx context.Context, res *accountpool.Lease
 	var generation codex.AuthGeneration
 	var written bool
 	var writeErr error
-	restartErr := a.d.restart(func() {
+	restartErr := a.restartQuiet(func() {
 		generation, written, writeErr = a.d.write(ctx, res.Auth, expected)
 	})
-	if errors.Is(restartErr, codex.ErrNoReceiverBackend) {
+	if errors.Is(restartErr, codex.ErrNoReceiverBackend) || errors.Is(restartErr, accountpool.ErrTurnBusy) {
+		// Nothing was stopped or written.
 		return codex.AuthGeneration{}, false, restartErr
 	}
 	if written {
 		a.startedOn = res.AccountID
 	}
 	if restartErr != nil {
-		a.logger().Warn("Codex app-server did not start again after the account switch; retrying at every beat", "err", restartErr)
+		// A beat soon: it starts the backend again (ensureRunning).
+		a.d.poke()
+		a.logger().Warn("Codex app-server did not start again after the account switch; retrying at every beat, the switch is not done until it runs",
+			"credentials_written", written, "err", restartErr)
 	}
 	return generation, written, writeErr
 }
@@ -257,9 +473,10 @@ func (a *AccountSwitchAdapter) Done(previousID int64, previousLabel string, res 
 	if previousID == res.AccountID {
 		detail = accountpool.RepairNotice("Codex", res.AccountID, res.AccountLabel) + " The Codex backend was restarted for it and this thread resumed."
 	}
-	if a.startedOn != res.AccountID {
-		// Written by a sibling: this backend restarts at the next idle beat.
-		a.d.poke()
+	// The supervisor calls Done only after SuccessorReady confirmed the
+	// backend on res.AccountID, so the notice is true when it is published.
+	if a.owedNotice == res.AccountID {
+		a.owedNotice, a.owedFrom = 0, 0
 	}
 	a.d.notify(generation.Digest, detail)
 	a.logger().Info("Codex account switched by backend restart", "from", previousID, "to", res.AccountID, "reason", reason)
@@ -409,14 +626,31 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, back
 		}
 		return codex.AppServerIdle(c, socket)
 	}
+	threads := func(c context.Context) (int, error) {
+		socket := backend.Socket()
+		if socket == "" || !backend.Running() {
+			return 0, codex.ErrNoReceiverBackend
+		}
+		_, loaded, err := codex.AppServerThreads(c, socket)
+		return loaded, err
+	}
 	deps := &codexSwitchDeps{
-		modes:         append([]string(nil), pool.SwitchModes...),
-		heartbeat:     func(c context.Context) error { return pool.Heartbeat(c, client) },
-		ownIdle:       ownIdle,
-		siblings:      pool.SiblingTurns,
-		running:       backend.Running,
-		restart:       backend.Restart,
-		ensureRunning: backend.EnsureRunning,
+		modes:             append([]string(nil), pool.SwitchModes...),
+		heartbeat:         func(c context.Context) error { return pool.Heartbeat(c, client) },
+		ownIdle:           ownIdle,
+		threadsAt:         codex.AppServerThreads,
+		threads:           threads,
+		siblings:          pool.SiblingTurns,
+		running:           backend.Running,
+		restart:           backend.RestartIf,
+		ensureRunning:     backend.EnsureRunning,
+		reattachWait:      codexReattachWait,
+		bindingGeneration: pool.BoundGeneration,
+		reportAdopted: func(c context.Context, accountID, generation int64, evidence string) error {
+			rctx, cancel := context.WithTimeout(c, 20*time.Second)
+			defer cancel()
+			return pool.ReportAdopted(rctx, client, accountID, generation, evidence)
+		},
 		flush: func(c context.Context, relaxed bool) (codexFlushResult, error) {
 			fctx, cancel := context.WithTimeout(c, 30*time.Second)
 			defer cancel()
