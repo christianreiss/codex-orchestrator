@@ -804,6 +804,20 @@ func AddEnvironmentBinding(body map[string]any) {
 	}
 }
 
+// BindingSnapshot is the bound account and its binding generation as this
+// process holds them now, read together under one lock. A watchdog
+// observation records it, so a replayed report can tell whether the scope
+// still runs on the account the failed turn ran on.
+func (c *Context) BindingSnapshot() (accountID, generation int64) {
+	if c == nil {
+		return 0, 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.refreshLocked()
+	return c.AccountID, c.BindingGeneration
+}
+
 // Binding returns a coherent identifier-only snapshot for the local communicator.
 func (c *Context) Binding() (int64, string) {
 	if c == nil {

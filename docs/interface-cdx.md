@@ -1931,6 +1931,13 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
   started again after a restart does not report the old limit. `rateLimitExceeded`,
   `serverOverloaded`, spend limits and the message text alone are not a quota signal. Codex's reset time
   is not parsed; the server uses its default window.
+- **Report until acknowledged (cxx 0.9.222).** The receiver keeps each failure report with its
+  observation id (from the native turn id) and sends it again every 15 s beat until the broker
+  answers 2xx, also after a newer turn replaced the failed one. `lastWatchdogTurn` advances only on
+  that answer; a separate marker keeps the local consequences (abandoning held work, the
+  auto-continue) to the first observation. The broker persists and replays the report and Finish
+  carries it if it never got through; see `docs/interface-clx.md` → *Failure reports survive a
+  failed upload*.
 
 ### Account drains and quota stops (server only)
 

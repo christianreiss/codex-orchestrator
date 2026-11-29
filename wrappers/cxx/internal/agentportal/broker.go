@@ -73,6 +73,14 @@ type Broker struct {
 	kimiTurn       kimiTurnState
 	accountMu      sync.Mutex
 	accountHandler AccountHandler
+	// Failure reports of native turns (observations.go): pending until the
+	// server acknowledges one, settled ids answered again without a resend.
+	obsMu        sync.Mutex
+	obsPending   map[string]watchdogObservation
+	obsSettled   map[string]settledObservation
+	obsInflight  map[string]bool
+	obsWake      chan struct{}
+	obsRetryBase time.Duration
 }
 
 func (s *Session) StartBroker(parent context.Context) (*Broker, error) {
@@ -102,8 +110,14 @@ func (s *Session) StartBroker(parent context.Context) (*Broker, error) {
 	broker := &Broker{
 		session: s, ctx: brokerCtx, cancel: brokerCancel,
 		dir: dir, socketPath: socketPath, listener: listener,
-		requests: make(map[uint64]context.CancelFunc),
+		requests:   make(map[uint64]context.CancelFunc),
+		obsPending: map[string]watchdogObservation{}, obsSettled: map[string]settledObservation{},
+		obsInflight: map[string]bool{}, obsWake: make(chan struct{}, 1), obsRetryBase: observationRetryBase,
 	}
+	if broker.loadObservations() {
+		broker.wakeObservations()
+	}
+	go broker.runObservationReplay()
 	broker.server = &http.Server{
 		Handler:           broker,
 		ReadHeaderTimeout: 3 * time.Second,
@@ -239,6 +253,9 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// Local observation only. Finish carries the retained cause; hooks
 			// cannot hold native shutdown hostage to an API request.
 			_ = json.NewEncoder(w).Encode(map[string]bool{"recorded": true})
+			return
+		}
+		if b.watchdogActivity(w, raw, r.Header.Get(WatchdogObservationHeader)) {
 			return
 		}
 	}

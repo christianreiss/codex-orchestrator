@@ -81,6 +81,12 @@ func (r *ConnectionRuntime) Close(status, summary string) error {
 		defer r.stopHeartbeat()
 		var brokerErr error
 		if r.broker != nil {
+			// A failure report the server never acknowledged goes out once
+			// more, and what is still left rides on Finish (its last carrier:
+			// no later process holds this session's bridge).
+			flushCtx, flushCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			r.session.carryObservation(r.broker.flushObservations(flushCtx))
+			flushCancel()
 			brokerErr = r.broker.Close()
 		}
 		r.restore()
@@ -92,6 +98,9 @@ func (r *ConnectionRuntime) Close(status, summary string) error {
 		var portalErr *PortalError
 		if errors.As(finishErr, &portalErr) && portalErr.Code == "agent_session_finished" {
 			finishErr = nil // Already ended remotely; no resurrection or replay.
+		}
+		if finishErr == nil {
+			r.broker.discardObservations()
 		}
 		r.closeErr = errors.Join(brokerErr, finishErr)
 	})
