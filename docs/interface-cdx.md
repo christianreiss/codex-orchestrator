@@ -3540,6 +3540,8 @@ Wrapper-owned command help (`-h`/`--help`, including nested command groups) retu
 
 The installer distinguishes **engine maintenance** (CLI updates and configuration sync) from native CLI **availability**. An available CLI may accompany `INCOMPLETE` maintenance. Host-name failures identify the machine and configured host, explain how to check/correct the identity, and preserve full repair commands in minimal or redirected logs. The host identity guard still blocks mismatched hosts. See [installer diagnostics](OVERVIEW.md#installer-and-maintenance-diagnostics-cxx-09175) for recovery and conditional retry hints.
 
+Persona links (cxx 0.9.222): after an engine change the assignment refresh adds the `cdx`/`clx`/`cgx`/`ckx` links of newly assigned engines and removes those of retired ones (only links that resolve to this cxx) in every directory that holds them; an unwritable directory is reported as a "Persona links" doctor warning with the repair commands. See [communicator.md → Persona links](communicator.md#persona-links-cxx-09222).
+
 ## Fourth-engine contract: Kimi Code
 
 Kimi (`ENGINE_KIMI`, `ckx`) participates in the same fleet assignment, master

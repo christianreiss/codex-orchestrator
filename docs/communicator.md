@@ -1185,6 +1185,22 @@ routing, identical-read coalescing, unknown write outcomes, signed engine
 selection, and six real MCP processes across all four engines reconnecting after
 both remote disconnect and local owner crash.
 
+## Persona links (cxx 0.9.222)
+
+The authoritative assignment refresh (cron run, maintenance forced by engine drift,
+including a launch refused with host-scope `engine_disabled`, and `cxx update`)
+reconciles the persona links in the canonical cxx directory and in every PATH directory
+that already holds one of this cxx's links. Missing links for assigned engines are
+created first: relative `cxx` beside the artifact, the absolute canonical path elsewhere,
+staged and renamed into place only while the name is free. Links for engines the server
+explicitly reported as not assigned are then removed, and only when they are symlinks
+resolving to this cxx. Foreign files, other targets, and suspended or unprobed engines are
+never touched. A directory the process cannot write is skipped silently at runtime (no
+sudo). `cxx doctor` (from the newest signed config on disk, no API) and the engine
+doctors report the remaining drift as a "Persona links" warning with the repair
+commands. Windows has no persona links. (2026-11-29: lab.uggs.io kept a stale `cdx` and
+got no `clx` after its engines changed from Codex to Claude.)
+
 ## Central sync ownership (cxx 0.9.73)
 
 `CXX_COMMUNICATOR_SYNC_ENABLED=true`, together with the transport flag, adds the

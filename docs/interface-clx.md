@@ -1067,7 +1067,24 @@ Engine-specific details:
   filed that login as the other account's credentials. The login-expiry advisory
   (startup and `clx status`) appends the same `Sign in as …` sentence. The mismatch
   check runs only against a real scope binding; without one the account an answer was
-  for is named but no mismatch is claimed. An in-session `/login` has no such check.
+  for is named but no mismatch is claimed.
+  From cxx 0.9.222 an in-session `/login` is checked too. The session sync that uploads it
+  compares the account the store answer filed the login under (`account_id`, with
+  `account_label` and `account_created`) with the scope's binding. When they differ,
+  running sessions get one auth notice ("Claude was signed in as Work (#2) on this host
+  (/login), but this host's Claude sessions are bound to Private (#1). …") saying what
+  follows: with a verified head for the bound account the next sync reports
+  `presented_account_id` and the bound head is written back (a repair, forced after 150 s
+  at the latest); otherwise the session keeps the new login while the host stays bound.
+  It also says how to switch (`account_switch`, `clx accounts use <id>`) or sign in again.
+  The account the server last filed the local login under is kept in
+  `~/.clx/auth/filed-account.json` (no token); accepted uploads, `valid` retrieves,
+  `presented_account_id` answers and adoptions set it, a rotation does not, so neither a
+  rotation nor a repeated sync of the same generation repeats the notice. Without a
+  record, a pending repair flag (an earlier switch whose write is outstanding) suppresses
+  it. A refused store carries no account and gives no notice; post-run and idle uploads
+  are not checked. The repair notice that follows names the replaced login's account. The
+  binding never moves because of a login.
 - Settings file mirrored to `~/.clx/config/settings.json` after the canonical
   `~/.claude/settings.json` is written.
 - `CLAUDE_MD` env exported to the synced AGENTS path so the upstream CLI
@@ -3567,6 +3584,8 @@ Wrapper-owned command help (`-h`/`--help`, including nested command groups) retu
 ## Installer and maintenance error reporting (cxx 0.9.175)
 
 The installer distinguishes **engine maintenance** (CLI updates and configuration sync) from native CLI **availability**. An available CLI may accompany `INCOMPLETE` maintenance. Host-name failures identify the machine and configured host, explain how to check/correct the identity, and preserve full repair commands in minimal or redirected logs. The host identity guard still blocks mismatched hosts. See [installer diagnostics](OVERVIEW.md#installer-and-maintenance-diagnostics-cxx-09175) for recovery and conditional retry hints.
+
+Persona links (cxx 0.9.222): after an engine change the assignment refresh adds the `cdx`/`clx`/`cgx`/`ckx` links of newly assigned engines and removes those of retired ones (only links that resolve to this cxx) in every directory that holds them; an unwritable directory is reported as a "Persona links" doctor warning with the repair commands. See [communicator.md → Persona links](communicator.md#persona-links-cxx-09222).
 
 ## Fourth-engine contract: Kimi Code
 

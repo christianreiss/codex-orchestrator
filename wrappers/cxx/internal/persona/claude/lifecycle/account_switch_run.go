@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -165,6 +166,12 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 			detail := accountSwitchNotice(previousID, previousLabel, res.AccountID, res.AccountLabel, reason)
 			if previousID == res.AccountID {
 				detail = accountRepairNotice(res.AccountID, res.AccountLabel)
+				// The file held a login the server filed under another
+				// account: say so, since a /login with another account
+				// (session_login.go) ends here too.
+				if filed, err := claude.FiledAccount(ctx); err == nil && filed > 0 && filed != res.AccountID {
+					detail += fmt.Sprintf(" The replaced file held a login of account #%d (a sign-in with another account, or an earlier switch that had not been written); use `clx accounts use %d` to move this host to that account instead.", filed, filed)
+				}
 			}
 			if err := authnotice.PublishDetail("claude", generation.Digest, detail); err != nil {
 				logger.Warn("Claude account switch notice unavailable", "err", err)
@@ -206,7 +213,8 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 	// its commit and its write, so the adoption is checked like any other
 	// binding the file may not follow yet.
 	pool.OnAdopt(func(a accountpool.Adoption) {
-		pool.MarkRepair()
+		// The file still holds the previous account's login until checked.
+		pool.MarkRepairFrom(a.PreviousAccountID, false)
 		// The sibling writes right after its commit (no network in between,
 		// scope already quiet); a short settle keeps the re-registered
 		// watcher from starting on the old account's file. Losing that race
