@@ -5,11 +5,31 @@ export interface Selection { engine: Engine | null; model: string | null }
 export interface ChattyStatus {
   visible: boolean; ready: boolean; enabled: boolean; knowledge_version: string;
   engines: Array<{ engine: Engine; ready: boolean; reason: string | null; default_model: string | null; models: Array<{ id: string; display_name: string }> }>;
+  /** The operator's running request, so the closed launcher can show it (also one started in another tab). Absent on an older API. */
+  active?: { id: string; phase: ChattyPhase } | null;
+}
+export type ChattyCardTone = 'success' | 'warning' | 'danger' | 'neutral';
+/** A server-built entity card (host, account, workflow run) with live fields; the panel re-checks its shape. */
+export interface ChattyCard {
+  type: 'card'; kind: 'host' | 'account' | 'workflow_run'; kicker: string; title: string;
+  status: { label: string; tone: ChattyCardTone } | null;
+  updated: { label: string; at: string } | null;
+  fields: Array<{ label: string; value: string; tone?: ChattyCardTone }>;
+  meters: Array<{ label: string; percent: number; resets_at: string | null }>;
+  path: string; link_label: string;
+}
+/** GET /admin/chatty/starters: the Overview's "Needs you" rows as questions, plus page starters. */
+export interface ChattyStarters {
+  needs_you: Array<{ id: string; label: string; detail?: string; prompt: string; count: number; tone: 'danger' | 'warning' | 'info' }>;
+  failed: string[];
+  calm: boolean;
+  page: Array<{ label: string; prompt: string }>;
 }
 /** Server-resolved reply elements; `path` is base-relative and built from an allowlisted template. */
 export type ChattyElement =
   | { type: 'link'; kind: string; label: string; path: string }
   | { type: 'suggestion'; text: string }
+  | ChattyCard
   | ChattyActionElement;
 /** Fresh server re-check of an action button for this admin session; nothing is executed. */
 export type ChattyProposalCheck =
@@ -70,15 +90,22 @@ export interface ChattySnapshot {
 }
 /** Body of POST /admin/chatty/actions/:id/decision. A wrong or missing confirm_text on a danger preview is a 409 `chatty_confirm_text`. */
 export interface ChattyDecision { generation: number; approve: boolean; confirm_text?: string; note?: string }
-export const chattyKeys = { status: ['chatty', 'status'] as const, session: ['chatty', 'session'] as const };
+export const chattyKeys = { status: ['chatty', 'status'] as const, session: ['chatty', 'session'] as const, starters: ['chatty', 'starters'] as const };
 export const fetchChattyStatus = () => api.get<ChattyStatus>('/admin/chatty/status');
 export const fetchChattySession = (before?: number) => api.get<ChattySnapshot>(`/admin/chatty/session${before ? `?before=${before}` : ''}`);
+export const fetchChattyStarters = (context: { page: string; kind?: string }) => {
+  const query = new URLSearchParams({ page: context.page, ...(context.kind ? { kind: context.kind } : {}) });
+  return api.get<ChattyStarters>(`/admin/chatty/starters?${query}`);
+};
 /** Only stable route identifiers; never DOM, query parameters or unsaved fields. */
-export function chattyContext(path: string) {
+export function chattyContext(path: string): { page: string; kind?: string; id?: string } {
   const route = path.slice('/admin'.length).split('/').filter(Boolean);
-  const kinds = { hosts: 'host', projects: 'project', accounts: 'account' } as const;
+  const kinds = { hosts: 'host', projects: 'project' } as const;
   const kind = kinds[route[0] as keyof typeof kinds];
-  if (kind && route[1]) return { page: route[0], kind, id: decodeURIComponent(route[1]) };
-  if (route[0] === 'authoring' && route[1] === 'skills' && route[2]) return { page: 'authoring/skills', kind: 'skill', id: decodeURIComponent(route[2]) };
+  const id = (i: number) => decodeURIComponent(route[i]!);
+  if (kind && route[1]) return { page: route[0]!, kind, id: id(1) };
+  if (route[0] === 'library' && route[1] === 'skills' && route[2]) return { page: 'library/skills', kind: 'skill', id: id(2) };
+  if (route[0] === 'workflows' && route[1] === 'definitions' && route[2]) return { page: 'workflows', kind: 'workflow', id: id(2) };
+  if (route[0] === 'workflows' && route[1] === 'runs' && route[2]) return { page: 'workflows', kind: 'workflow_run', id: id(2) };
   return { page: route[0] ?? 'dashboard' };
 }

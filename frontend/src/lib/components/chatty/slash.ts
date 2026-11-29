@@ -76,10 +76,18 @@ export function parseSlash(input: string): SlashResult {
   return null;
 }
 
-/** Menu entries for a draft that is still a bare command word ("/", "/st"). */
+/**
+ * Menu entries for a draft that is still a bare command word ("/", "/st").
+ * With a prefix typed, the nearest command comes first: an exact name, then
+ * the shortest completion. A bare "/" keeps the list's own order.
+ */
 export function slashMatches(input: string): SlashCommand[] {
   const match = /^\/([a-z]*)$/i.exec(input);
   if (!match) return [];
   const prefix = match[1]!.toLowerCase();
-  return SLASH_COMMANDS.filter((c) => c.name.startsWith(prefix));
+  const found = SLASH_COMMANDS.filter((c) => c.name.startsWith(prefix));
+  return prefix ? [...found].sort((a, b) => Number(b.name === prefix) - Number(a.name === prefix) || a.name.length - b.name.length) : found;
 }
+
+/** Local commands act in the panel; they run even while a request is active or the conversation is loading. */
+export const isLocalCommand = (input: string) => parseSlash(input)?.kind === "local";

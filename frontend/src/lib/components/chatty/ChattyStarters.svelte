@@ -1,0 +1,114 @@
+<script lang="ts">
+  /**
+   * Chatty's empty conversation. The server reads the Overview's "Needs you"
+   * signals with the operator's own permissions (GET /admin/chatty/starters)
+   * and returns each non-zero row with the Overview's sentence and count, so
+   * the two never disagree; a zero or unreadable signal is not offered. Below
+   * them sit questions for the current page. Every starter sends an ordinary
+   * question with the page context. Without an answer from the server, the
+   * page questions come from the console's own list.
+   */
+  import { toStore } from "svelte/store";
+  import { createQuery } from "@tanstack/svelte-query";
+  import { chattyKeys, fetchChattyStarters, type ChattyStarters } from "$lib/api/chatty";
+  import ChattyMascot, { type MascotPose } from "./ChattyMascot.svelte";
+  import CircleAlert from "@lucide/svelte/icons/circle-alert";
+  import Info from "@lucide/svelte/icons/info";
+  import MessageSquarePlus from "@lucide/svelte/icons/message-square-plus";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+
+  type Props = {
+    context: { page: string; kind?: string };
+    canSend: boolean;
+    /** Chatty can't reach an AI: the starters stay visible but say why they wait. */
+    offline: boolean;
+    fallback: string[];
+    onSend: (text: string) => void;
+    onCommand: (text: string) => void;
+    onHelp: () => void;
+  };
+  let { context, canSend, offline, fallback, onSend, onCommand, onHelp }: Props = $props();
+
+  const starters = createQuery(toStore(() => ({
+    queryKey: [...chattyKeys.starters, context.page, context.kind ?? null],
+    queryFn: () => fetchChattyStarters(context),
+    staleTime: 30_000,
+    retry: false,
+  })));
+  const data = $derived<ChattyStarters | undefined>($starters.data);
+  const rows = $derived(Array.isArray(data?.needs_you) ? data.needs_you : []);
+  const pageQuestions = $derived(Array.isArray(data?.page) ? data.page.map((p) => p.prompt) : $starters.isError || data ? fallback : []);
+  const pose = $derived<MascotPose>(offline ? "trouble" : rows.length ? "needs-you" : data?.calm ? "done" : "idle");
+  const headline = $derived(
+    offline ? "I can't reach an AI right now."
+    : rows.length ? (rows.length === 1 ? "One thing wants you." : `${rows.length} things want you.`)
+    : data?.calm ? "All quiet. Nothing needs you."
+    : "Hi, I'm Chatty.",
+  );
+  const lead = $derived(
+    offline ? "Your questions can wait here; the settings say what is missing."
+    : rows.length ? "Pick one and I'll walk you through it. Before I change anything, I show you the change."
+    : data?.calm ? "A good moment for the questions you've been saving. I'll show you any change before I make it."
+    : "Ask me about your fleet, or have me change something. I'll show you the change before I make it.",
+  );
+  const toneIcon = { danger: TriangleAlert, warning: CircleAlert, info: Info } as const;
+</script>
+
+<div class="chatty-empty mx-auto flex max-w-md flex-col py-8">
+  <div class="flex flex-col items-center text-center">
+    <ChattyMascot size={56} {pose} />
+    <p class="mt-4 text-h2 font-semibold">{headline}</p>
+    <p class="mt-1 text-body text-muted-foreground">{lead}</p>
+  </div>
+
+  {#if $starters.isPending}
+    <p class="mt-6 text-center text-body-sm text-muted-foreground" role="status">Checking what needs you…</p>
+  {:else if rows.length}
+    <ul class="mt-6 space-y-2" aria-label="Needs you">
+      {#each rows as row (row.id)}
+        {@const Icon = toneIcon[row.tone]}
+        <li>
+          <button type="button" class="chatty-element starter-row tone-{row.tone}" disabled={!canSend} onclick={() => onSend(row.prompt)}>
+            <Icon size={16} class="mt-0.5 shrink-0 tone-icon" aria-hidden="true" />
+            <span class="min-w-0 flex-1">
+              <span class="block break-words font-medium">{row.label}</span>
+              {#if row.detail}<span class="block break-words text-caption text-muted-foreground">{row.detail}</span>{/if}
+            </span>
+            <span class="starter-ask text-caption text-muted-foreground" aria-hidden="true">Ask</span>
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+  {#if Array.isArray(data?.failed) && data.failed.length}
+    <p class="mt-3 text-center text-caption text-muted-foreground">I couldn't read {data.failed.join(", ")}, so this may not be everything.</p>
+  {/if}
+
+  {#if pageQuestions.length}
+    <div class="mt-6 flex flex-wrap justify-center gap-2" role="group" aria-label="Questions to start with">
+      {#each pageQuestions as question (question)}
+        <button type="button" class="chatty-element chatty-suggestion" disabled={!canSend} onclick={() => onSend(question)}>
+          <MessageSquarePlus size={16} class="shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{question}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+  <p class="mt-5 text-center text-body-sm text-muted-foreground">
+    Try <button type="button" class="chatty-command" onclick={() => onCommand("/status")}>/status</button>, <button type="button" class="chatty-command" onclick={() => onCommand("@")}>@</button> to point at something, or <button type="button" class="chatty-command" onclick={onHelp}>/help</button>
+  </p>
+</div>
+
+<style>
+  .starter-row { display: flex; width: 100%; align-items: flex-start; gap: .625rem; border: 1px solid hsl(var(--border)); border-radius: var(--radius-sm); background: hsl(var(--card)); padding: .625rem .75rem; text-align: left; font-size: .875rem; line-height: 1.25rem; transition: background-color var(--dur, .12s); }
+  .starter-row:hover:not(:disabled) { background: hsl(var(--accent)); }
+  .starter-row:hover:not(:disabled) .starter-ask { color: hsl(var(--foreground)); }
+  .starter-row:disabled { cursor: not-allowed; opacity: .6; }
+  .starter-row:focus-visible, .chatty-command:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+  .tone-danger :global(.tone-icon) { color: hsl(var(--destructive)); }
+  .tone-warning :global(.tone-icon) { color: hsl(var(--warning)); }
+  .tone-info :global(.tone-icon) { color: hsl(var(--info)); }
+  .starter-ask { align-self: center; flex-shrink: 0; }
+  .chatty-command { border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: 0 .375rem; font-family: var(--font-mono, ui-monospace, monospace); color: hsl(var(--foreground)); }
+  .chatty-command:hover { background: hsl(var(--accent)); }
+  @media (any-pointer: coarse) { .chatty-command { min-height: 44px; min-width: 44px; } }
+</style>

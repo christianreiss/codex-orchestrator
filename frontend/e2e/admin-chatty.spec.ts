@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { Selection } from '../src/lib/api/chatty';
 import { CHATTY_RICH_EVENTS, installFixtures } from './admin-fixtures';
-import { ANSWER, HOST, PREVIEWS, READY_STATUS, SWITCH_REQUEST, chattyFixtures, engineChange } from './chatty-fixtures';
+import { ANSWER, BUSY_STARTERS, HOST, PREVIEWS, READY_STATUS, SWITCH_REQUEST, chattyFixtures, engineChange } from './chatty-fixtures';
 
 const panelOf = (page: Page) => page.getByRole('complementary', { name: 'Chatty' });
 const phonePanelOf = (page: Page) => page.getByRole('dialog', { name: 'Chatty' });
@@ -229,17 +229,33 @@ test('local slash commands stay in the panel; templates send ordinary text; the 
   await page.goto('/admin/hosts');
   await page.getByRole('button', { name: 'Open Chatty' }).click();
   const panel = panelOf(page);
-  await expect(panel.getByText("Hi, I'm Chatty.")).toBeVisible();
+  await expect(panel.getByText('All quiet. Nothing needs you.')).toBeVisible();
   const field = panel.getByRole('textbox', { name: 'Message to Chatty' });
   await field.fill('/');
-  await expect(panel.getByRole('list', { name: 'Chatty commands' }).getByRole('button')).toHaveCount(10);
+  const commands = panel.getByRole('listbox', { name: 'Chatty commands' });
+  await expect(commands.getByRole('option')).toHaveCount(10);
+  // A textbox with a suggestion list: focus stays in the field, arrows move the active option.
+  await expect(field).toHaveAttribute('aria-controls', (await commands.getAttribute('id'))!);
+  await field.press('ArrowDown');
+  const second = commands.getByRole('option').nth(1);
+  await expect(second).toHaveAttribute('aria-selected', 'true');
+  await expect(field).toHaveAttribute('aria-activedescendant', (await second.getAttribute('id'))!);
+  await expect(field).toBeFocused();
+  // The nearest command comes first once a prefix is typed.
+  await field.fill('/he');
+  await expect(commands.getByRole('option').first()).toContainText('/help');
   // Escape closes the innermost layer (the command menu) and keeps the panel open.
   await field.press('Escape');
-  await expect(panel.getByRole('list', { name: 'Chatty commands' })).toHaveCount(0);
+  await expect(commands).toHaveCount(0);
   await expect(panel).toBeVisible();
   await field.fill('/help');
   await field.press('Enter');
   await expect(panel.getByRole('heading', { name: 'Commands' })).toBeVisible();
+  // Escape from the panel closes the command list before it minimizes anything.
+  await panel.getByRole('heading', { name: 'Chatty' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(panel.getByRole('heading', { name: 'Commands' })).toHaveCount(0);
+  await expect(panel).toBeVisible();
   await field.fill('/new');
   await field.press('Enter');
   await expect.poll(() => cleared).toBe(1);
@@ -413,13 +429,19 @@ test('Chatty action buttons navigate directly or expand an inline change card fo
   await expect(card.getByText('Codex, Claude')).toBeVisible();
   expect(await page.getByRole('dialog').count()).toBe(0);
   expect((await new AxeBuilder({ page }).include('aside[aria-label="Chatty"]').analyze()).violations).toEqual([]);
-  // Not now collapses the card; nothing ran.
+  // Not now collapses the card and returns focus to its button; nothing ran.
   await card.getByRole('button', { name: 'Not now' }).click();
   await expect(card).toHaveCount(0);
+  await expect(group.getByRole('button', { name: /Enable Claude on console\.example\.test/ })).toBeFocused();
   expect(posts).toEqual([]);
   await group.getByRole('button', { name: /Enable Claude on console\.example\.test/ }).click();
   await card.getByRole('button', { name: 'Enable Claude' }).click();
   await expect.poll(() => posts).toEqual([{ path: '/admin/hosts/1/engines', body: { engines: ['codex', 'claude'] } }]);
+  await expect(card.getByText(`Enable Claude on ${host}: done.`)).toBeVisible();
+  expect(verifications.filter(v => v === token('enable'))).toHaveLength(3);
+  // Minimizing keeps the receipt: the panel owns each card's state, keyed by its proposal.
+  await panel.getByRole('button', { name: 'Minimize Chatty' }).click();
+  await page.getByRole('button', { name: 'Open Chatty' }).click();
   await expect(card.getByText(`Enable Claude on ${host}: done.`)).toBeVisible();
   expect(verifications.filter(v => v === token('enable'))).toHaveLength(3);
 
@@ -430,6 +452,11 @@ test('Chatty action buttons navigate directly or expand an inline change card fo
   await expect(go).toBeDisabled();
   await danger.getByRole('textbox').fill('console.example');
   await expect(go).toBeDisabled();
+  // A half-typed name survives a minimize, too.
+  await panel.getByRole('button', { name: 'Minimize Chatty' }).click();
+  await page.getByRole('button', { name: 'Open Chatty' }).click();
+  await expect(danger.getByRole('textbox')).toHaveValue('console.example');
+  await expect(danger.getByRole('textbox')).toHaveAttribute('autocapitalize', 'none');
   await danger.getByRole('textbox').fill(host);
   await expect(go).toBeEnabled();
   await go.click();
@@ -546,4 +573,171 @@ test('the minimized launcher follows an active run until it needs the operator',
   await expect(launcher).toHaveAccessibleName('Open Chatty, a change needs your OK');
   expect(sessions).toBeGreaterThan(before);
   await expect(launcher.getByText('!')).toBeVisible();
+});
+
+test('starters mirror the Overview: non-zero rows only, one-click questions, and a note for what could not be read', async ({ page }) => {
+  const messages: Array<Record<string, unknown>> = [];
+  const asked: string[] = [];
+  await chattyFixtures(page, () => ({
+    events: [], starters: BUSY_STARTERS,
+    handle: (path, body) => {
+      if (path === '/admin/chatty/messages') { messages.push(body as Record<string, unknown>); return { id: 'r', status: 'queued' }; }
+      return undefined;
+    },
+  }));
+  page.on('request', (r) => { if (r.url().includes('/admin/chatty/starters')) asked.push(new URL(r.url()).search); });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/hosts');
+  await page.getByRole('button', { name: 'Open Chatty' }).click();
+  const panel = panelOf(page);
+  await expect(panel.getByText('3 things want you.')).toBeVisible();
+  const rows = panel.getByRole('list', { name: 'Needs you' }).getByRole('button');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText('2 hosts are waiting for temporary access approval');
+  await expect(panel.getByText("I couldn't read feedback, so this may not be everything.")).toBeVisible();
+  expect(asked[0]).toBe('?page=hosts');
+  expect((await new AxeBuilder({ page }).include('aside[aria-label="Chatty"]').analyze()).violations).toEqual([]);
+  await rows.nth(1).click();
+  await expect.poll(() => messages.length).toBe(1);
+  expect(messages[0]).toMatchObject({ text: BUSY_STARTERS.needs_you[1]!.prompt, context: { page: 'hosts' } });
+  expect(messages[0]!.mentions).toBeUndefined();
+});
+
+test('@ mentions: a keyboard suggestion list, removable chips, and only the chosen objects are sent', async ({ page }) => {
+  const messages: Array<Record<string, unknown>> = [];
+  await chattyFixtures(page, () => ({
+    events: [],
+    handle: (path, body) => {
+      if (path === '/admin/hosts') return { hosts: [{ id: 8, fqdn: HOST, status: 'online' }, { id: 9, fqdn: 'web012.example.org', status: 'online' }, { id: 3, fqdn: 'build-web01', status: 'offline' }] };
+      if (path === '/admin/chatty/messages') { messages.push(body as Record<string, unknown>); return { id: 'r', status: 'queued' }; }
+      return undefined;
+    },
+  }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/dashboard');
+  await page.getByRole('button', { name: 'Open Chatty' }).click();
+  const panel = panelOf(page);
+  const field = panel.getByRole('textbox', { name: 'Message to Chatty' });
+  await field.pressSequentially('Is @web01');
+  const list = panel.getByRole('listbox', { name: 'Things to mention' });
+  await expect(list.getByRole('option').first()).toContainText(HOST);
+  await expect(list.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+  await expect(field).toBeFocused();
+  expect((await new AxeBuilder({ page }).include('aside[aria-label="Chatty"]').analyze()).violations).toEqual([]);
+  await field.press('Enter');
+  await expect(field).toHaveValue(`Is @${HOST} `);
+  await expect(list).toHaveCount(0);
+  const chip = panel.getByRole('button', { name: `Remove the mention of ${HOST}` });
+  await expect(chip).toBeVisible();
+  // A second mention, then removed again with its chip.
+  await field.pressSequentially('or @build');
+  await field.press('Tab');
+  await panel.getByRole('button', { name: 'Remove the mention of build-web01' }).click();
+  await expect(field).toHaveValue(`Is @${HOST} or `);
+  await expect(field).toBeFocused();
+  await field.pressSequentially('down?');
+  await field.press('Enter');
+  await expect.poll(() => messages.length).toBe(1);
+  expect(messages[0]).toMatchObject({ text: `Is @${HOST} or down?`, mentions: [{ kind: 'host', id: '8' }] });
+  await expect(chip).toHaveCount(0);
+});
+
+test('entity cards show live fields with meters and times, link into the console and refuse tampered payloads', async ({ page }) => {
+  const card = (extra: Record<string, unknown> = {}) => ({
+    type: 'card', kind: 'account', kicker: 'Account · Claude', title: 'Claude Max (ops)', status: { label: 'Signed in', tone: 'success' },
+    updated: { label: 'Usage read', at: '2026-11-29T13:58:00Z' },
+    fields: [{ label: 'Login', value: 'Signed in' }, { label: 'Hosts', value: '3 leased' }],
+    meters: [{ label: '5 h', percent: 62, resets_at: '2026-11-29T16:00:00Z' }, { label: 'Week', percent: 91, resets_at: null }],
+    path: '/accounts', link_label: 'Open accounts', ...extra,
+  });
+  const events = [
+    { id: 1, kind: 'user', runId: 'r', createdAt: '2026-11-29T14:00:00Z', body: { text: 'How is the Claude account doing?' } },
+    { id: 2, kind: 'answer', runId: 'r', createdAt: '2026-11-29T14:00:05Z', body: {
+      text: 'It is busy this week.', engine: 'claude', model: 'claude-test', sources: [],
+      elements: [
+        card(),
+        { type: 'card', kind: 'host', kicker: 'Host', title: HOST, status: null, updated: { label: 'Last contact', at: '2026-11-29T13:59:00Z' }, fields: [{ label: 'Engines', value: 'Codex, Claude' }, { label: 'Access', value: 'Needs temporary access', tone: 'warning' }], meters: [], path: '/hosts/8', link_label: 'Open host' },
+        card({ title: 'Tampered', path: 'https://evil.example' }),
+        card({ title: 'Too full', meters: [{ label: '5 h', percent: 400, resets_at: null }] }),
+      ],
+    } },
+  ];
+  await chattyFixtures(page, () => ({ events }));
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/admin/dashboard');
+    await page.getByRole('button', { name: 'Open Chatty' }).click();
+    const log = (width < 768 ? phonePanelOf(page) : panelOf(page)).getByRole('log');
+    const account = log.getByRole('article', { name: 'Account · Claude: Claude Max (ops)' });
+    await expect(account).toBeVisible();
+    await expect(log.locator('.chatty-entity')).toHaveCount(2);
+    await expect(log.getByText('Tampered')).toHaveCount(0);
+    await expect(account.getByRole('meter', { name: '5 h' })).toHaveAttribute('aria-valuenow', '62');
+    await expect(account.locator('time').first()).toHaveAttribute('datetime', /2026-11-29T1[36]/);
+    // Measured once the panel's slide-in has settled.
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const host = log.getByRole('article', { name: `Host: ${HOST}` });
+    await expect(host.getByText('Needs temporary access')).toBeVisible();
+    expect((await new AxeBuilder({ page }).include('.chatty-dock').analyze()).violations).toEqual([]);
+    await host.getByRole('link', { name: 'Open host' }).click();
+    await expect(page).toHaveURL(/\/admin\/hosts\/8$/);
+  }
+});
+
+test('an action card whose check fails offers Check again instead of closing, and nothing sends before the conversation loads', async ({ page }) => {
+  const future = new Date(Date.now() + 10 * 60_000).toISOString();
+  const proposal = 'v1.bGVnYWN5.enable.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  let failCheck = true;
+  const events = [
+    { id: 1, kind: 'user', runId: 'run', createdAt: '2026-11-29T14:00:00Z', body: { text: 'Enable Claude there' } },
+    { id: 2, kind: 'answer', runId: 'run', createdAt: '2026-11-29T14:00:05Z', body: { text: 'Here you go.', engine: 'codex', model: 'test', sources: [],
+      elements: [{ type: 'action', action: 'host.engine.enable', risk: 'confirm', label: 'Enable Claude on console.example.test', params: { host: 1, engine: 'claude' }, proposal, expires_at: future }] } },
+  ];
+  await chattyFixtures(page, () => ({ events }));
+  await page.route('**/admin/chatty/proposals/verify', (route) => failCheck
+    ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ status: 'error', error: { code: 'unavailable', message: 'Service unavailable' } }) })
+    : route.fulfill({ json: { status: 'ok', data: {
+      available: true, action: 'host.engine.enable', risk: 'confirm', label: 'Enable Claude on console.example.test', title: 'Enable Claude on console.example.test?', summary: ['Claude becomes available.'],
+      confirm_label: 'Enable Claude', confirm_text: null, target: { kind: 'host', id: 1, name: 'console.example.test' },
+      plan: { host_id: 1, engine: 'claude', engines_before: ['codex'], engines_after: ['codex', 'claude'] }, params: {}, expires_at: future } } }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/dashboard');
+  await page.getByRole('button', { name: 'Open Chatty' }).click();
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: /Enable Claude on console\.example\.test/ }).click();
+  const card = panel.getByRole('region', { name: 'Enable Claude on console.example.test' });
+  await expect(card.getByText('Could not check this suggestion.', { exact: false })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Show the change' })).toHaveCount(0);
+  failCheck = false;
+  await card.getByRole('button', { name: 'Check again' }).click();
+  await expect(panel.getByRole('button', { name: 'Enable Claude', exact: true })).toBeVisible();
+});
+
+test('the composer says why a message cannot be sent while the conversation has not loaded', async ({ page }) => {
+  let messages = 0;
+  await chattyFixtures(page, () => ({ events: [], handle: (path) => { if (path === '/admin/chatty/messages') messages++; return undefined; } }));
+  await page.route('**/admin/chatty/session', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ status: 'error', error: { code: 'boom', message: 'Database unavailable' } }) }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/dashboard');
+  await page.getByRole('button', { name: 'Open Chatty' }).click();
+  const panel = panelOf(page);
+  const field = panel.getByRole('textbox', { name: 'Message to Chatty' });
+  await field.fill('/status');
+  await field.press('Escape');
+  await field.press('Enter');
+  await expect(panel.getByText("The conversation hasn't loaded yet. Your draft stays here.")).toBeVisible();
+  await expect(field).toHaveValue('/status');
+  expect(messages).toBe(0);
+});
+
+test('the closed launcher shows a request started in another tab from the status, without opening the conversation', async ({ page }) => {
+  let sessions = 0;
+  await chattyFixtures(page, () => ({ events: [], status: { ...READY_STATUS, active: { id: 'run-elsewhere', phase: 'thinking' } }, active: { id: 'run-elsewhere', status: 'running', generation: 1, steps: 1, phase: 'thinking' } }));
+  page.on('request', (r) => { if (r.url().endsWith('/admin/chatty/session')) sessions++; });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/hosts');
+  const launcher = page.getByRole('button', { name: /^Open Chatty/ });
+  await expect(launcher).toHaveAccessibleName('Open Chatty, working');
+  await expect(launcher.locator('svg')).toHaveAttribute('data-pose', 'thinking');
+  expect(sessions).toBeGreaterThan(0);
 });

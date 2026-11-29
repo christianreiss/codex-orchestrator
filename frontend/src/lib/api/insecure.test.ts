@@ -43,6 +43,7 @@ registerHooks({
     if (specifier === "@tanstack/svelte-query") return { url: QUERY_STUB, shortCircuit: true };
     if (specifier === "../constants/engines") return nextResolve("../constants/engines.ts", context);
     if (specifier === "./client") return { url: CLIENT_STUB, shortCircuit: true };
+    if (specifier === "./insecure-window") return nextResolve("./insecure-window.ts", context);
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {

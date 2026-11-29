@@ -10,7 +10,7 @@
   import { base } from "$app/paths";
   import { formatDateTime, formatTime } from "$lib/utils/format";
   import type { ChattyPreview } from "$lib/api/chatty";
-  import type { CardState } from "./presentation";
+  import type { ProposalCardState } from "./proposals.svelte";
   import { Button } from "$lib/components/ui/button";
   import { ReadonlyCodeBlock } from "$lib/components/ui/code-block";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
@@ -18,7 +18,6 @@
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import CircleHelp from "@lucide/svelte/icons/circle-help";
-  import ExternalLink from "@lucide/svelte/icons/external-link";
   import FilePen from "@lucide/svelte/icons/file-pen";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Lock from "@lucide/svelte/icons/lock";
@@ -28,7 +27,7 @@
   type Props = {
     domId: string;
     preview: ChattyPreview;
-    cardState: CardState;
+    cardState: ProposalCardState;
     expiresAt?: string | null;
     now?: number;
     busy?: boolean;
@@ -45,12 +44,14 @@
     onConfirm?: (confirmText: string) => void;
     onReject?: (note: string) => void;
     onNavigate?: (event: MouseEvent, path: string) => void;
+    /** The server check did not answer (`check_failed`): check again. */
+    onRecheck?: () => void;
     /** What the operator typed (name, note), kept by the panel so minimizing does not lose it (INT-3). */
     draftInputs?: { typed: string; note: string; declining: boolean };
   };
   let {
     domId, preview, cardState, expiresAt = null, now = Date.now(), busy = false, error = null, summary = [], note = null, receiptAt = null,
-    footnote, withNote = true, technical = null, onConfirm, onReject, onNavigate, draftInputs = $bindable(),
+    footnote, withNote = true, technical = null, onConfirm, onReject, onNavigate, onRecheck, draftInputs = $bindable(),
   }: Props = $props();
 
   const danger = $derived(preview.risk === "danger");
@@ -83,8 +84,11 @@
   async function back() { declining = false; await tick(); (section?.querySelector(".chatty-not-now") as HTMLElement | null)?.focus(); }
   const typedOk = $derived(!danger || !preview.confirm_text || typed.trim() === preview.confirm_text);
   const technicalText = $derived(technical ? JSON.stringify(technical, null, 2) : "");
+  /** "Show the change" only offers something when there is something to show. */
+  const hasDetail = $derived(preview.changes.length > 0 || preview.consequences.length > 0 || !!technicalText);
   const caption = $derived(
     cardState === "checking" ? "Checking the current state…"
+    : cardState === "check_failed" ? "Change · not checked"
     : live ? (danger ? "Dangerous change · needs your OK" : "Change · needs your OK")
     : cardState === "applied" ? "Change · done"
     : cardState === "approved" ? "Change · approved"
@@ -121,7 +125,7 @@
   {#if preview.target}
     <p class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-body-sm text-muted-foreground">
       <span class="min-w-0 break-all">{preview.target.label} · <span class="text-foreground">{preview.target.name}</span></span>
-      {#if href}<a class="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={href} onclick={open}>Open<ExternalLink size={14} aria-hidden="true" /></a>{/if}
+      {#if href}<a class="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={href} onclick={open}>Open</a>{/if}
     </p>
   {/if}
 
@@ -129,13 +133,23 @@
 
   {#if cardState === "checking"}
     <p class="mt-3 flex items-center gap-2 text-body-sm text-muted-foreground"><LoaderCircle size={16} class="chatty-spin shrink-0" aria-hidden="true" />Checking the suggestion against the current state…</p>
+  {:else if cardState === "check_failed"}
+    <div class="mt-3 flex items-start gap-2 rounded bg-warning-muted px-3 py-2 text-body-sm text-warning-muted-foreground">
+      <CircleHelp size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
+      <p class="min-w-0 break-words">Could not check this suggestion. Nothing was changed; the connection or the server did not answer.</p>
+    </div>
+    <div class="chatty-card-actions mt-3 flex flex-wrap gap-2">
+      <Button variant="default" class="chatty-element chatty-recheck" onclick={() => onRecheck?.()}>Check again</Button>
+      <Button variant="outline" class="chatty-element chatty-not-now" onclick={() => onReject?.("")}>Close</Button>
+    </div>
   {:else if cardState === "pending" && expired}
     <p class="mt-3 text-body-sm text-muted-foreground">This proposal expired. Ask Chatty again to have it prepared anew.</p>
   {:else if live}
     {#if danger && preview.confirm_text && !declining}
       <div class="mt-3 space-y-1.5">
         <label for={`${domId}-confirm`} class="block text-body-sm">Type <span class="break-all font-mono font-medium">{preview.confirm_text}</span> to confirm</label>
-        <input id={`${domId}-confirm`} bind:value={typed} autocomplete="off" spellcheck="false" disabled={busy}
+        <input id={`${domId}-confirm`} bind:value={typed} autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" disabled={busy}
+          aria-describedby={typedOk ? undefined : `${domId}-lock`}
           class="chatty-input w-full min-w-0 rounded border border-input bg-background px-3 py-1.5 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         {#if !typedOk}<p id={`${domId}-lock`} class="text-caption text-muted-foreground">The button unlocks when the name matches.</p>{/if}
       </div>
@@ -144,7 +158,7 @@
       <form class="mt-3 space-y-2" onsubmit={(e) => { e.preventDefault(); onReject?.(reason.trim()); }}>
         <label for={`${domId}-note`} class="block text-body-sm">Anything Chatty should do instead? <span class="text-muted-foreground">(optional)</span></label>
         <input id={`${domId}-note`} bind:this={noteInput} bind:value={reason} onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); void back(); } }} maxlength="500" disabled={busy} placeholder="For example: only on web02"
-          class="chatty-input w-full min-w-0 rounded border border-input bg-background px-3 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+          class="chatty-input w-full min-w-0 rounded border border-input bg-background px-3 py-1.5 placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         <div class="chatty-card-actions flex flex-wrap gap-2">
           <Button type="submit" variant="outline" disabled={busy} class="chatty-element">Leave it unchanged</Button>
           <Button type="button" variant="ghost" disabled={busy} class="chatty-element" onclick={() => void back()}>Back</Button>
@@ -183,7 +197,7 @@
     <p class="mt-3 text-body-sm text-muted-foreground">The request ended or the proposal expired; nothing was changed by it.</p>
   {/if}
 
-  {#if finished}
+  {#if finished && hasDetail}
     <button type="button" class="chatty-element mt-2 inline-flex items-center gap-1 rounded px-1 py-0.5 text-body-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       aria-expanded={showChange} onclick={() => (showChange = !showChange)}>
       <ChevronRight size={16} class="shrink-0 transition-transform {showChange ? 'rotate-90' : ''}" aria-hidden="true" />{showChange ? "Hide the change" : "Show the change"}

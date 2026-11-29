@@ -56,10 +56,23 @@ export const ANSWER = [
   },
 ];
 
+/** The starters endpoint's calm answer on the hosts page. */
+export const CALM_STARTERS = { needs_you: [], failed: [], calm: true, page: [{ label: 'Which hosts need attention?', prompt: 'Which hosts need attention?' }, { label: 'Which hosts have not checked in lately?', prompt: 'Which hosts have not checked in lately?' }] };
+export const BUSY_STARTERS = {
+  needs_you: [
+    { id: 'approvals', label: '2 hosts are waiting for temporary access approval', prompt: 'Which hosts are waiting for temporary access approval, and what should I check before approving?', count: 2, tone: 'warning' },
+    { id: 'runner', label: '1 engine fails login verification', prompt: 'Which engine fails login verification, and how do I fix it?', count: 1, tone: 'danger' },
+    { id: 'accounts', label: '3 accounts need attention or are near quota', detail: '1 near quota', prompt: 'Which accounts need attention or are near quota?', count: 3, tone: 'warning' },
+  ],
+  failed: ['feedback'], calm: false,
+  page: [{ label: 'Which hosts need attention?', prompt: 'Which hosts need attention?' }],
+};
+
 export interface ChattyScenario {
   events: unknown[];
   active?: Record<string, unknown> | null;
   status?: Record<string, unknown>;
+  starters?: Record<string, unknown>;
   selection?: { engine: string | null; model: string | null };
   /** Called for every request the panel makes; return undefined for the default. */
   handle?: (path: string, body: unknown) => unknown;
@@ -72,6 +85,7 @@ export async function chattyFixtures(page: Page, scenario: () => ChattyScenario)
     const handled = s.handle?.(path, body);
     if (handled !== undefined) return handled;
     if (path === "/admin/chatty/status") return s.status ?? READY_STATUS;
+    if (path === "/admin/chatty/starters") return s.starters ?? CALM_STARTERS;
     if (path === "/admin/chatty/session") return { generation: 1, selection: s.selection ?? { engine: null, model: null }, events: s.events, active: s.active ?? null, has_older: false };
     return undefined;
   });

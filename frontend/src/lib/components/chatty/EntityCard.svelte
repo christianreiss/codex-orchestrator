@@ -1,0 +1,72 @@
+<script lang="ts">
+  /**
+   * A live entity card in a Chatty answer (host, account, workflow run). The
+   * server reads the entity with the operator's permission when it sends the
+   * answer and checks every field; the panel checks the shape again
+   * (elements.ts `entityCard`) and shows only what passed. It reuses the
+   * console's own meter and timestamp, so the card reads like the page it
+   * links to. The time line says when the shown state was reported.
+   */
+  import { base } from "$app/paths";
+  import { Badge, type BadgeVariant } from "$lib/components/ui/badge";
+  import { Timestamp } from "$lib/components/page";
+  import UsageMeter from "$lib/components/dashboard/UsageMeter.svelte";
+  import type { CardTone, EntityCardData } from "./elements";
+  import Server from "@lucide/svelte/icons/server";
+  import UserRoundCog from "@lucide/svelte/icons/user-round-cog";
+  import Waypoints from "@lucide/svelte/icons/waypoints";
+
+  let { card, onNavigate }: { card: EntityCardData; onNavigate: (event: MouseEvent, path: string) => void } = $props();
+  const icons = { host: Server, account: UserRoundCog, workflow_run: Waypoints } as const;
+  const Icon = $derived(icons[card.kind]);
+  const badge: Record<CardTone, BadgeVariant> = { success: "success", warning: "warning", danger: "danger", neutral: "secondary" };
+  const toneText: Record<CardTone, string> = { success: "text-success", warning: "text-warning", danger: "text-destructive", neutral: "" };
+</script>
+
+<article class="chatty-entity my-3 min-w-0 rounded-lg border bg-card p-3" aria-label={`${card.kicker}: ${card.title}`}>
+  <header class="flex min-w-0 items-start gap-2">
+    <Icon size={16} class="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+    <div class="min-w-0 flex-1">
+      <p class="text-caption text-muted-foreground">{card.kicker}</p>
+      <h3 class="break-words text-body font-semibold">{card.title}</h3>
+    </div>
+    {#if card.status}<Badge variant={badge[card.status.tone]} class="shrink-0">{card.status.label}</Badge>{/if}
+  </header>
+
+  {#if card.fields.length}
+    <dl class="entity-fields mt-2 grid min-w-0 gap-x-3 gap-y-1 text-body-sm">
+      {#each card.fields as field (field.label)}
+        <dt class="text-muted-foreground">{field.label}</dt>
+        <dd class="min-w-0 break-words {field.tone ? toneText[field.tone] : ''}">{field.value}</dd>
+      {/each}
+    </dl>
+  {/if}
+
+  {#if card.meters.length}
+    <div class="mt-3 space-y-2">
+      {#each card.meters as meter (meter.label)}
+        <div class="min-w-0">
+          <UsageMeter usedPercent={meter.percent} label={meter.label} valueLabel={`${meter.percent}%`} inline class="entity-meter" />
+          {#if meter.resets_at}<p class="mt-0.5 text-caption text-muted-foreground">Resets <Timestamp value={meter.resets_at} live /></p>{/if}
+        </div>
+      {/each}
+    </div>
+  {/if}
+
+  <footer class="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+    {#if card.updated}<p class="text-caption text-muted-foreground">{card.updated.label} <Timestamp value={card.updated.at} live /></p>{/if}
+    <a class="chatty-element ml-auto inline-flex items-center rounded text-body-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      href={`${base}${card.path}`} onclick={(e) => onNavigate(e, card.path)}>{card.link_label}</a>
+  </footer>
+</article>
+
+<style>
+  .entity-fields { grid-template-columns: minmax(5.5rem, auto) 1fr; }
+  /* Narrow answers (390 px phone, 320 px reflow): label above value, meter label above its bar. */
+  .chatty-entity { container-type: inline-size; }
+  @container (max-width: 18rem) {
+    .entity-fields { grid-template-columns: 1fr; }
+    .entity-fields dd { margin-bottom: .25rem; }
+  }
+  .chatty-entity :global(.entity-meter > span:first-child) { width: 4.5rem; }
+</style>

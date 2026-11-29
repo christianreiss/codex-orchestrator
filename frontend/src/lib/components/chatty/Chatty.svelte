@@ -12,6 +12,7 @@
   import { base } from "$app/paths";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { authStore } from "$lib/stores/auth";
+  import type { Capability } from "$lib/auth/capabilities";
   import { pageLabel } from "$lib/stores/page-label";
   import { getBreadcrumbs } from "$lib/nav";
   import { api, ApiError } from "$lib/api/client";
@@ -25,12 +26,17 @@
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import { engineLabel, isEngine } from "$lib/constants/engines";
   import { parseSlash } from "./slash";
-  import ChattyMascot from "./ChattyMascot.svelte";
+  import { mentionPayload, type MentionCandidate } from "./mentions";
+  import { ProposalCards } from "./proposals.svelte";
+  import { fetchHosts, fetchProjects, fetchSkills } from "$lib/api/quicksearch";
+  import { accountsApi } from "$lib/api/accounts";
+  import { workflowsApi } from "$lib/api/workflows";
+  import ChattyMascot, { type MascotPose } from "./ChattyMascot.svelte";
+  import ChattyStarters from "./ChattyStarters.svelte";
   import ChattyMessage from "./ChattyMessage.svelte";
   import ActivityRun from "./ActivityRun.svelte";
   import ChangeCard from "./ChangeCard.svelte";
   import ChattyComposer from "./ChattyComposer.svelte";
-  import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import CircleHelp from "@lucide/svelte/icons/circle-help";
@@ -63,16 +69,22 @@
   let contextDroppedFor = $state<string | null>(null);
   let retryMessage = $state<{ id: string; text: string; generation: number; context: ReturnType<typeof chattyContext> | null } | null>(null);
   let clock = $state(Date.now());
+  let mentions = $state<MentionCandidate[]>([]);
+  const proposals = new ProposalCards();
+  /** Clear asks once while a request (and maybe a change) is still running. */
+  let confirmClear = $state(false);
 
   const can = $derived($authStore.can("chatty.use"));
-  const status = createQuery(toStore(() => ({ queryKey: [...chattyKeys.status, $authStore.user?.id], queryFn: fetchChattyStatus, enabled: can, retry: false })));
-  /** A run that was active when the panel closed keeps the session and its stream alive, so the launcher stays honest. */
+  // No polling (idle-network guard): a request started in another tab of this browser arrives over a
+  // BroadcastChannel; one started elsewhere shows when this tab regains focus.
+  const status = createQuery(toStore(() => ({ queryKey: [...chattyKeys.status, $authStore.user?.id], queryFn: fetchChattyStatus, enabled: can, retry: false, refetchOnWindowFocus: true })));
+  /** An active run keeps the session and its stream alive while the panel is closed, so the launcher stays honest. */
   let watching = $state(false);
   const session = createQuery(toStore(() => ({ queryKey: [...chattyKeys.session, $authStore.user?.id], queryFn: () => fetchChattySession(), enabled: (dock.open || watching) && can, retry: false })));
   const ready = $derived(!!$status.data?.ready);
   const active = $derived($session.data?.active ?? null);
   const phase = $derived(phaseOf(active));
-  $effect(() => { watching = !!active; });
+  $effect(() => { watching = !!active || !!$status.data?.active; });
   const selectionLocked = $derived(busy || !!active || !$session.data);
   const events = $derived([...($session.data?.generation === olderGeneration ? older : []), ...($session.data?.events ?? [])].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i));
   const items = $derived(timeline(events));
@@ -91,7 +103,7 @@
   let cardDrafts = $state<Record<string, { typed: string; note: string; declining: boolean }>>({});
   const unavailableReason = $derived(reasonText($status.data?.engines.find((e) => e.reason)?.reason));
   const latestAnswer = $derived(latestAnswerId(events));
-  const canSend = $derived(ready && !busy && (!active || phase === "waiting_input"));
+  const canSend = $derived(ready && !busy && !!$session.data && (!active || phase === "waiting_input"));
   const stoppable = $derived(!!active && phase !== "waiting_input");
   const working = $derived(phase === "queued" || phase === "thinking" || phase === "tool");
   const needsYou = $derived(phase === "waiting_confirmation" && !pendingExpired);
@@ -101,10 +113,29 @@
     : phase === "waiting_confirmation" && pendingExpired ? "The proposal expired"
     : stateCaption(phase, ready),
   );
-  const liveStep = $derived.by(() => {
-    const last = items.at(-1);
-    return last?.type === "activity" && isLive(last.runId, active) ? last.steps.at(-1)?.label ?? "" : "";
+  /** The live run already shows what it is doing; the bare "Thinking…" line covers a run with no step yet. */
+  const liveRun = $derived.by(() => { const last = items.at(-1); return last?.type === "activity" && isLive(last.runId, active); });
+  /** The launcher (closed panel) reads the status poll; the open panel reads its session. */
+  const launcherPhase = $derived(active ? phase : ($status.data?.active?.phase ?? null));
+  const launcherWorking = $derived(launcherPhase === "queued" || launcherPhase === "thinking" || launcherPhase === "tool");
+  const launcherNeedsYou = $derived(active ? needsYou : launcherPhase === "waiting_confirmation");
+  // A finished request shows a content face for a few seconds; a failed one shows trouble until the next question.
+  let doneFlash = $state(false);
+  let lastActiveId: string | null = null;
+  $effect(() => {
+    const id = active?.id ?? null;
+    if (lastActiveId && !id) { doneFlash = true; const timer = setTimeout(() => { doneFlash = false; }, 4_000); lastActiveId = id; return () => clearTimeout(timer); }
+    lastActiveId = id;
   });
+  const troubled = $derived.by(() => { const last = items.at(-1); return last?.type === "notice" && last.tone !== "muted"; });
+  const pose = $derived<MascotPose>(
+    !ready ? "trouble"
+    : launcherWorking ? "thinking"
+    : launcherNeedsYou || launcherPhase === "waiting_input" ? "needs-you"
+    : troubled ? "trouble"
+    : doneFlash ? "done"
+    : "idle",
+  );
 
   // Page context: stable route identifiers only, plus the page's own name for the chip.
   const path = $derived(page.url.pathname.replace(base, "") || "/");
@@ -119,12 +150,25 @@
   });
   const sendContext = () => (contextDropped ? null : chattyContext(page.url.pathname));
 
+  // `@` candidates: loaded the first time the operator types `@`, each list only with its read permission.
+  let mentionsWanted = $state(false);
+  const mentionSource = (key: string, capability: Capability, load: () => Promise<MentionCandidate[]>) =>
+    createQuery(toStore(() => ({ queryKey: ["chatty", "mentions", key], queryFn: load, enabled: mentionsWanted && can && $authStore.can(capability), staleTime: 60_000, retry: false })));
+  const mentionHosts = mentionSource("hosts", "hosts.read", async () => (await fetchHosts()).map((h) => ({ kind: "host" as const, id: String(h.id), label: h.fqdn })));
+  const mentionAccounts = mentionSource("accounts", "auth.read_metadata", async () => (await accountsApi.list()).accounts.map((a) => ({ kind: "account" as const, id: String(a.id), label: a.label })));
+  const mentionProjects = mentionSource("projects", "projects.read", async () => (await fetchProjects()).map((p) => ({ kind: "project" as const, id: p.slug, label: p.slug })));
+  const mentionWorkflows = mentionSource("workflows", "workflows.read", async () => (await workflowsApi.list({ status: "active" })).items.map((w) => ({ kind: "workflow" as const, id: w.slug, label: w.slug })));
+  const mentionSkills = mentionSource("skills", "content.read", async () => (await fetchSkills()).map((k) => ({ kind: "skill" as const, id: k.slug, label: k.slug })));
+  const mentionCandidates = $derived([$mentionHosts, $mentionAccounts, $mentionProjects, $mentionWorkflows, $mentionSkills].flatMap((q) => q.data ?? []));
+  const mentionsLoading = $derived([$mentionHosts, $mentionAccounts, $mentionProjects, $mentionWorkflows, $mentionSkills].some((q) => q.isFetching && !q.data));
+
   // Drafts belong to the conversation (INT-8) and survive a reload.
   const key = $derived(draftKey($authStore.user?.id, $session.data?.generation));
   $effect(() => { const k = key; if (k) untrack(() => { if (!draft) draft = loadDraft(k); }); });
   function draftChanged() { draftRevision++; saveDraft(key, draft); }
 
   const refresh = () => qc.invalidateQueries({ queryKey: chattyKeys.session });
+  const refreshAll = () => { void qc.invalidateQueries({ queryKey: chattyKeys.status }); return refresh(); };
   function followLatest() { followingLatest = true; unreadOutput = false; bottom?.scrollIntoView({ block: "end", behavior: "instant" }); }
   function trackReading() { if (timelineEl) followingLatest = timelineEl.scrollHeight - timelineEl.scrollTop - timelineEl.clientHeight < 64; if (followingLatest) unreadOutput = false; }
 
@@ -183,15 +227,17 @@
     const submittedRevision = draftRevision;
     if (!message.trim() || !canSend || !$session.data) return;
     const generation = $session.data.generation;
+    // Mentions belong to the composer's draft; a starter or suggestion sends none.
+    const sent = fromComposer ? mentionPayload(mentions.filter((m) => text.includes(`@${m.label}`))) : [];
     followingLatest = true;
     await operation(async () => {
       if (active && phase === "waiting_input") await api.post(`/admin/chatty/runs/${active.id}/answer`, { text: message, generation });
       else {
         if (!retryMessage || retryMessage.text !== message || retryMessage.generation !== generation) retryMessage = { id: crypto.randomUUID(), text: message, generation, context: sendContext() };
-        await api.post("/admin/chatty/messages", { client_message_id: retryMessage.id, generation, text: message, context: retryMessage.context });
+        await api.post("/admin/chatty/messages", { client_message_id: retryMessage.id, generation, text: message, context: retryMessage.context, ...(sent.length ? { mentions: sent } : {}) });
       }
       retryMessage = null;
-      if (fromComposer && draftRevision === submittedRevision) { draft = ""; draftChanged(); }
+      if (fromComposer && draftRevision === submittedRevision) { draft = ""; mentions = []; draftChanged(); }
     });
   }
   /** Retry repeats the answered request as a new message (a new client_message_id). */
@@ -205,13 +251,16 @@
     if (!active) return;
     await operation(() => api.post(`/admin/chatty/runs/${active.id}/cancel`));
   }
+  /** Clears the conversation but keeps the draft; asks once while a request or change is still active. */
   async function clear() {
     if (busy) return;
-    const resetRevision = draftRevision;
+    if ((active || applying) && !confirmClear) { confirmClear = true; return; }
+    confirmClear = false;
     await operation(async () => {
       await api.delete("/admin/chatty/session");
-      saveDraft(key, "");
-      older = []; olderGeneration = 0; if (draftRevision === resetRevision) draft = ""; retryMessage = null; decisions = {};
+      older = []; olderGeneration = 0; retryMessage = null; decisions = {}; proposals.clear();
+      // The draft moves to the new conversation's key.
+      void tick().then(() => saveDraft(key, draft));
     });
     await tick();
     input?.focus();
@@ -234,8 +283,9 @@
     if (!approve && note) body.note = note;
     try {
       await api.post(`/admin/chatty/actions/${id}/decision`, body);
-      decisions = { ...decisions, [id]: {} };
+      // Busy until the card shows the new state, so a second confirm cannot land in between.
       await refresh();
+      decisions = { ...decisions, [id]: {} };
     } catch (e) {
       const text = e instanceof ApiError && e.code === "chatty_confirm_text"
         ? "The server did not accept the name. Type it exactly as shown; if it still fails, reload this tab and ask Chatty to prepare the change again."
@@ -268,10 +318,15 @@
     (element?.querySelector(danger || safe ? ".chatty-not-now" : ".chatty-confirm") as HTMLElement | null ?? element)?.focus();
   }
   function panelKeys(event: KeyboardEvent) {
-    if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); void closePanel(); }
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault(); event.stopPropagation();
+    // The innermost layer first: the command list, the pending clear question, then the panel.
+    if (showHelp) { showHelp = false; input?.focus(); return; }
+    if (confirmClear) { confirmClear = false; return; }
+    void closePanel();
   }
 
-  /** Page-aware starters; they send ordinary questions with the page context. Live "needs you" starters are phase B. */
+  /** Page questions when the starters endpoint does not answer; the server's list is the same. */
   const starters = $derived.by(() => {
     const kind = routeContext.kind, at = routeContext.page;
     if (kind === "host") return ["Explain this host's current state", "Which engines can this host use?"];
@@ -309,9 +364,16 @@
   $effect(() => {
     if (!(dock.open || watching) || !can) return;
     const stream = new EventSource("/admin/chatty/events");
-    stream.addEventListener("changed", () => { void refresh(); });
-    stream.onopen = () => { void refresh(); };
+    stream.addEventListener("changed", () => { void refreshAll(); tabs?.postMessage({ user: $authStore.user?.id }); });
+    stream.onopen = () => { void refreshAll(); };
     return () => stream.close();
+  });
+  /** Tells this operator's other tabs that the conversation changed; they re-read the status (never content). */
+  let tabs: BroadcastChannel | null = null;
+  onMount(() => {
+    tabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("codex-chatty");
+    if (tabs) tabs.onmessage = (event: MessageEvent<{ user?: number }>) => { if (event.data?.user === $authStore.user?.id) void refreshAll(); };
+    return () => { tabs?.close(); tabs = null; };
   });
   onMount(() => {
     const show = (event: Event) => { const text = (event as CustomEvent<{ text?: string } | undefined>).detail?.text; void openPanel(text); };
@@ -324,16 +386,17 @@
 
 {#if can && $status.data?.visible}
   {#if !dock.open}
-    <button bind:this={launcher} type="button" class="chatty-launcher" aria-label={`Open Chatty${!ready ? ", no AI access available" : needsYou ? ", a change needs your OK" : phase === "waiting_input" ? ", Chatty asked you something" : working ? ", working" : ""}`}
-      title={!ready ? "Chatty · no AI access available" : needsYou ? "Chatty · a change needs your OK (C)" : "Chatty (C)"} onclick={() => void openPanel()}>
-      <ChattyMascot size={42} thinking={working} />
-      {#if !ready}<span class="offline" aria-hidden="true"></span>{:else if needsYou || phase === "waiting_input"}<span class="needs-you" aria-hidden="true">!</span>{/if}
+    <button bind:this={launcher} type="button" class="chatty-launcher" aria-label={`Open Chatty${!ready ? ", no AI access available" : launcherNeedsYou ? ", a change needs your OK" : launcherPhase === "waiting_input" ? ", Chatty asked you something" : launcherWorking ? ", working" : ""}`}
+      title={!ready ? "Chatty · no AI access available" : launcherNeedsYou ? "Chatty · a change needs your OK (C)" : launcherWorking ? "Chatty · working (C)" : "Chatty (C)"} onclick={() => void openPanel()}>
+      <ChattyMascot size={42} {pose} />
+      {#if !ready}<span class="offline" aria-hidden="true"></span>{:else if launcherNeedsYou || launcherPhase === "waiting_input"}<span class="needs-you" aria-hidden="true">!</span>{:else if launcherWorking}<span class="working" aria-hidden="true"></span>{/if}
     </button>
   {:else}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <aside class="chatty-dock" class:wide={dock.wide} role={dock.phone ? "dialog" : undefined} aria-modal={dock.phone ? "true" : undefined} aria-label="Chatty" onkeydown={panelKeys}>
+    <!-- A complementary landmark beside the page; on phones a modal dialog (an aside may not take role="dialog"). -->
+    <svelte:element this={dock.phone ? "div" : "aside"} class="chatty-dock" class:wide={dock.wide} role={dock.phone ? "dialog" : undefined} aria-modal={dock.phone ? "true" : undefined} aria-label="Chatty" onkeydown={panelKeys}>
       <header class="flex h-12 shrink-0 items-center gap-2 border-b px-3">
-        <ChattyMascot size={24} thinking={working} />
+        <ChattyMascot size={24} {pose} />
         <div class="min-w-0 flex-1">
           <h2 bind:this={heading} tabindex="-1" class="rounded-sm text-body font-semibold leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Chatty</h2>
           <p class="truncate text-caption leading-tight {phase === 'waiting_confirmation' && !pendingExpired ? 'text-primary' : 'text-muted-foreground'}" aria-live="polite">{caption}</p>
@@ -367,21 +430,12 @@
             <Button variant="outline" size="sm" onclick={() => void $session.refetch()}><RotateCcw size={14} aria-hidden="true" />Try again</Button>
           </div>
         {:else if events.length === 0}
-          <div class="chatty-empty mx-auto flex max-w-sm flex-col items-center py-12 text-center">
-            <ChattyMascot size={56} />
-            <p class="mt-4 text-h2 font-semibold">Hi, I'm Chatty.</p>
-            <p class="mt-1 text-body text-muted-foreground">Ask me about your fleet, or let me change something for you. I always show you the change before I make it.</p>
-            <div class="mt-6 flex flex-wrap justify-center gap-2" role="group" aria-label="Questions to start with">
-              {#each starters as starter (starter)}
-                <button type="button" class="chatty-element chatty-suggestion" disabled={!canSend} onclick={() => void send(starter)}><span class="min-w-0 break-words">{starter}</span></button>
-              {/each}
-            </div>
-            <p class="mt-4 text-body-sm text-muted-foreground">Try <button type="button" class="chatty-command" onclick={() => { draft = "/status"; draftChanged(); input?.focus(); }}>/status</button> <button type="button" class="chatty-command" onclick={() => { draft = "/quota"; draftChanged(); input?.focus(); }}>/quota</button> or <button type="button" class="chatty-command" onclick={() => { showHelp = true; }}>/help</button></p>
-          </div>
+          <ChattyStarters context={routeContext} {canSend} offline={!ready} fallback={starters} onSend={(text) => void send(text)}
+            onCommand={(text) => { draft = text; draftChanged(); input?.focus(); }} onHelp={() => { showHelp = true; }} />
         {/if}
         {#each chatTurns as turn (turn.key)}
           {#if turn.type === "user"}
-            <ChattyMessage event={turn.item.event} latest={false} asking={false} {canSend} {clock} retryable={false}
+            <ChattyMessage event={turn.item.event} latest={false} asking={false} {canSend} {clock} retryable={false} {proposals}
               onSend={(text) => void send(text)} onRetry={() => {}} onOther={() => input?.focus()} onNavigate={(e, target) => void navigate(e, target)} />
           {:else}
             {@const info = turnMeta(turn, events)}
@@ -393,10 +447,10 @@
               {#if item.type === "message"}
                 {@const event = item.event}
                 <ChattyMessage {event} latest={event.id === latestAnswer} asking={event.kind === "question" && active?.id === event.runId && phase === "waiting_input"}
-                  {canSend} {clock} retryable={!changed && !!retryText(events, event.id)} onSend={(text) => void send(text)} onRetry={() => void retry(event.id)}
+                  {canSend} {clock} {proposals} retryable={!changed && !!retryText(events, event.id)} onSend={(text) => void send(text)} onRetry={() => void retry(event.id)}
                   onOther={() => input?.focus()} onNavigate={(e, target) => void navigate(e, target)} />
               {:else if item.type === "activity"}
-                <ActivityRun steps={item.steps} live={item === items.at(-1) && isLive(item.runId, active)} />
+                <ActivityRun steps={item.steps} live={item === items.at(-1) && isLive(item.runId, active)} {phase} />
               {:else if item.type === "action"}
                 {@const body = item.event.body}
                 {@const cardState = cardStateOf(item.event, item.results, active)}
@@ -427,7 +481,7 @@
             </MessageFrame>
           {/if}
         {/each}
-        {#if working && !liveStep && !applying}
+        {#if working && !liveRun && !applying}
           <p class="my-2 flex items-center gap-2 text-body-sm text-muted-foreground">
             <span class="chatty-pulse h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true"></span>
             {phase === "queued" ? "Waiting for a free slot…" : phase === "tool" ? "Working…" : "Thinking…"}
@@ -435,21 +489,30 @@
         {/if}
         <div bind:this={bottom} class="h-2"></div>
       </div>
-      <p class="sr-only" aria-live="polite">{liveStep}</p>
 
       <div class="shrink-0 space-y-2 px-3 empty:hidden">
         {#if unreadOutput}<button type="button" class="chatty-strip" onclick={followLatest}><ArrowDown size={16} aria-hidden="true" />Show new messages</button>{/if}
-        {#if pendingCardId && phase === "waiting_confirmation" && !pendingVisible}<button type="button" class="chatty-strip text-primary" onclick={() => void jumpToPending(true)}><ArrowUp size={16} aria-hidden="true" />Needs your OK: review the change</button>{/if}
+        {#if pendingCardId && phase === "waiting_confirmation" && !pendingVisible}<button type="button" class="chatty-strip text-primary" onclick={() => void jumpToPending(true)}>Needs your OK: review the change</button>{/if}
         {#if !ready}
           <p class="pt-2 text-body-sm text-muted-foreground">Chatty can't reach an AI right now{unavailableReason ? `: ${unavailableReason}` : ""}.{draft.trim() ? " Your draft stays here." : ""}{#if $authStore.can("chatty.manage")}{" "}<a class="text-primary underline-offset-4 hover:underline" href={`${base}/settings#chatty`} onclick={(e) => void navigate(e, "/settings#chatty")}>Chatty settings</a>{/if}</p>
         {/if}
+        {#if confirmClear}
+          <div class="chatty-confirm-clear pt-2 text-body-sm" role="alert">
+            <p>{applying ? "A change is being applied right now." : "Chatty is still working on a request."} Clear the conversation anyway? Your draft stays.</p>
+            <div class="mt-2 flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" class="chatty-element" disabled={busy} onclick={() => void clear()}>Clear anyway</Button>
+              <Button variant="ghost" size="sm" class="chatty-element" onclick={() => { confirmClear = false; input?.focus(); }}>Keep it</Button>
+            </div>
+          </div>
+        {/if}
         {#if error || ($session.error && $session.data)}<p class="pt-2 text-body-sm text-destructive" role="alert">{error || $session.error?.message}</p>{/if}
       </div>
-      <ChattyComposer bind:draft bind:input {contextLabel} {canSend} {stoppable} {busy} answering={phase === "waiting_input"} offline={!ready} waiting={phase === "waiting_confirmation"} expiredProposal={pendingExpired}
+      <ChattyComposer bind:draft bind:input bind:mentions {mentionCandidates} {mentionsLoading} {contextLabel} {canSend} {stoppable} {busy} answering={phase === "waiting_input"}
+        offline={!ready} notLoaded={!$session.data} waiting={phase === "waiting_confirmation"} {applying} expiredProposal={pendingExpired}
         engines={$status.data.engines} selection={$session.data?.selection} {selectionLocked} {showHelp}
-        onDraft={draftChanged} onSubmit={(text) => void send(text, true)} onStop={() => void stop()}
+        onDraft={draftChanged} onSubmit={(text) => void send(text, true)} onStop={() => void stop()} onMentionsWanted={() => { mentionsWanted = true; }}
         onDropContext={() => { contextDroppedFor = page.url.pathname; }} onSelect={(engine, model) => void select(engine, model)} onCloseHelp={() => { showHelp = false; }} />
-    </aside>
+    </svelte:element>
   {/if}
 {/if}
 
@@ -457,15 +520,13 @@
   :global(.chatty-suggestion) { display: inline-flex; max-width: 100%; align-items: center; gap: .5rem; min-height: 2rem; border: 1px dashed hsl(var(--input)); border-radius: var(--radius-sm); background: hsl(var(--background)); padding: .25rem .75rem; text-align: left; font-size: .875rem; line-height: 1.25rem; transition: background-color var(--dur, .12s); }
   :global(.chatty-suggestion:hover:not(:disabled)) { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
   :global(.chatty-suggestion:disabled) { cursor: not-allowed; opacity: .5; }
-  :global(.chatty-suggestion:focus-visible), .chatty-command:focus-visible, .chatty-strip:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+  :global(.chatty-suggestion:focus-visible), .chatty-strip:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   :global(.chatty-action-danger) { border: 1px solid hsl(var(--destructive)); color: hsl(var(--destructive)); }
   :global(.chatty-details summary), :global(.chatty-source summary) { list-style: none; }
   :global(.chatty-details summary::-webkit-details-marker), :global(.chatty-source summary::-webkit-details-marker) { display: none; }
   :global(.chatty-details[open] > summary .chatty-disclosure), :global(.chatty-source[open] > summary .chatty-disclosure) { transform: rotate(90deg); }
   :global(.chatty-details summary:focus-visible) { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   @media (any-pointer: coarse) { :global(.chatty-element) { min-height: 44px; } :global(.chatty-icon-button) { min-width: 44px; min-height: 44px; } }
-  .chatty-command { border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: 0 .375rem; font-family: var(--font-mono, ui-monospace, monospace); color: hsl(var(--foreground)); }
-  .chatty-command:hover { background: hsl(var(--accent)); }
   .chatty-strip { display: flex; width: 100%; min-height: 2.25rem; align-items: center; justify-content: center; gap: .5rem; margin-top: .5rem; border: 1px solid hsl(var(--border)); border-radius: var(--radius-sm); background: hsl(var(--card)); font-size: .875rem; font-weight: 500; }
   .chatty-strip:hover { background: hsl(var(--accent)); }
   .chatty-pulse { animation: chatty-pulse 1.2s ease-in-out infinite; }
@@ -475,9 +536,11 @@
   .chatty-launcher:focus-visible, :global(.chatty-icon-button:focus-visible) { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
   :global(.chatty-icon-button) { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; border-radius: var(--radius-sm); color: hsl(var(--muted-foreground)); }
   :global(.chatty-icon-button:hover) { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
-  .offline, .needs-you { position: absolute; right: 3px; top: 3px; box-shadow: 0 0 0 2px hsl(var(--background)); }
+  .offline, .needs-you, .working { position: absolute; right: 3px; top: 3px; box-shadow: 0 0 0 2px hsl(var(--background)); }
   /* Two shapes, not two colours (VIS-4): a hollow ring for offline, a filled badge with "!" for "needs you". */
   .offline { width: 10px; height: 10px; border-radius: 100%; border: 2px solid hsl(var(--muted-foreground)); background: hsl(var(--background)); }
+  /* Working: a small filled dot, the same shape family as the panel's pulse. */
+  .working { width: 10px; height: 10px; border-radius: 100%; background: hsl(var(--primary)); }
   .needs-you { display: grid; place-items: center; min-width: 16px; height: 16px; right: -4px; top: -4px; border-radius: 100%; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: 11px; font-weight: 700; line-height: 1; }
 
   /* Overlay (768-1439 px, and wide below 1680 px): floating, non-modal, below the top bar. */
@@ -490,6 +553,11 @@
   }
   @media (min-width: 1680px) {
     .chatty-dock.wide { position: relative; inset: auto; z-index: auto; flex-shrink: 0; height: 100%; width: 560px; border-width: 0 0 0 1px; border-radius: 0; box-shadow: none; }
+  }
+  /* Short viewports (landscape phones, zoomed windows): the whole column scrolls instead of squeezing the conversation to nothing. */
+  @media (max-height: 420px) {
+    .chatty-dock { overflow-y: auto; }
+    .chatty-dock > [role="log"] { flex: none; min-height: 14rem; }
   }
   /* Phone (< 768 px): full-screen modal sheet above the tab bar; the shell behind it is inert. */
   @media (max-width: 767px) {
