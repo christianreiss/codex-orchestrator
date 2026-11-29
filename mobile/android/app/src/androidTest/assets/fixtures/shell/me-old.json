@@ -1,0 +1,7 @@
+{
+  "device_id": "test-device",
+  "name": "Chris",
+  "capabilities": ["agent_portal.read", "admin.read"],
+  "notifications": true,
+  "companion_api": 1
+}

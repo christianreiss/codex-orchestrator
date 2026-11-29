@@ -234,9 +234,11 @@ private fun ShellContent(
             }
         }
 
-        // A sheet whose capability went away closes (checked again on every capability change).
+        // A sheet whose capability went away closes (checked again on every capability change). The effect
+        // reads the live sheet and Me, never values captured by an older composition: a deep link can open
+        // a sheet before the first composition's effects have run.
         val open = sheet?.takeIf { sheetAllowed(it, me) }
-        LaunchedEffect(open, sheet) { if (open == null && sheet != null) sheet = null }
+        LaunchedEffect(open, sheet) { if (sheet?.let { !sheetAllowed(it, currentMe) } == true) sheet = null }
         when (open) {
             is ShellSheet.Approval -> ApprovalSheetEntry(session, open.id, navigator) { sheet = null }
             is ShellSheet.Start -> StartSheetEntry(session, open.host, navigator) { sheet = null }

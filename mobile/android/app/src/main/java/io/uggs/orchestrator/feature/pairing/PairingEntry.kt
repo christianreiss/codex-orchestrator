@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -40,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,7 +78,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import io.uggs.orchestrator.R
-import kotlinx.coroutines.launch
 import io.uggs.orchestrator.app.AppGraph
 import io.uggs.orchestrator.app.SessionEnd
 import io.uggs.orchestrator.ui.components.AppIcons
@@ -87,6 +88,7 @@ import io.uggs.orchestrator.ui.theme.Motion
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 import io.uggs.orchestrator.ui.theme.monospace
+import kotlinx.coroutines.launch
 
 /**
  * The pairing flow (PLAN §1.4, full screen): Welcome → (Scan | Enter code) → Confirm → Notifications → the
@@ -142,13 +144,29 @@ private fun defaultDeviceName(): String {
     return (if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model").trim().ifBlank { "Android" }.take(PairingViewModel.MAX_NAME)
 }
 
-/** A centred, width-limited, scrollable step body that keeps clear of the system bars and the keyboard. */
+/**
+ * A centred, width-limited, scrollable step body that keeps clear of the system bars and the keyboard.
+ * [actions] stay pinned under the body, above the keyboard, so the step's button is reachable while typing
+ * and at large font sizes; a divider shows while the body has more content below.
+ */
 @Composable
-private fun StepColumn(modifier: Modifier = Modifier, top: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun StepColumn(
+    modifier: Modifier = Modifier,
+    top: (@Composable () -> Unit)? = null,
+    actions: (@Composable ColumnScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scroll = rememberScrollState()
     Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
         top?.invoke()
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.padding(horizontal = Space.s6, vertical = Space.s6).widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s4), content = content)
+        }
+        if (actions != null) {
+            if (scroll.canScrollForward) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Column(Modifier.padding(horizontal = Space.s6, vertical = Space.s3).widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s2), content = actions)
+            }
         }
     }
 }
@@ -221,7 +239,7 @@ private fun Notice(text: String, tone: StatusTone) {
 private fun EnterCodeStep(state: PairingUiState, onText: (String) -> Unit, onSubmit: () -> Unit, onBack: () -> Unit) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    StepColumn(Modifier.testTag("pairing-code"), top = { StepTopBar(onBack) }) {
+    StepColumn(Modifier.testTag("pairing-code"), top = { StepTopBar(onBack) }, content = {
         Text(stringResource(R.string.pair_code_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(R.string.pair_code_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
@@ -235,7 +253,9 @@ private fun EnterCodeStep(state: PairingUiState, onText: (String) -> Unit, onSub
             minLines = 4,
             maxLines = 8,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalAlignment = Alignment.CenterVertically) {
+    }, actions = {
+        // Side by side when they fit; at large font sizes Continue wraps under Paste instead of being squeezed.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s2, Alignment.End), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             OutlinedButton({
                 scope.launch { clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.let(onText) }
             }, Modifier.heightIn(min = Size.TouchMin).testTag("pair-paste")) {
@@ -244,13 +264,13 @@ private fun EnterCodeStep(state: PairingUiState, onText: (String) -> Unit, onSub
             Spacer(Modifier.weight(1f))
             Button(onSubmit, Modifier.heightIn(min = Size.TouchMin).testTag("pair-continue"), enabled = state.pastedText.isNotBlank()) { Text(stringResource(R.string.action_continue)) }
         }
-    }
+    })
 }
 
 @Composable
 private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConnect: () -> Unit, onBack: () -> Unit) {
     val code = state.code ?: return
-    StepColumn(Modifier.testTag("pairing-confirm"), top = { StepTopBar(onBack, enabled = !state.connecting) }) {
+    StepColumn(Modifier.testTag("pairing-confirm"), top = { StepTopBar(onBack, enabled = !state.connecting) }, content = {
         Text(stringResource(R.string.pair_confirm_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
         Surface(Modifier.fillMaxWidth(), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Row(Modifier.padding(Space.s4), horizontalArrangement = Arrangement.spacedBy(Space.s3), verticalAlignment = Alignment.CenterVertically) {
@@ -275,6 +295,7 @@ private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConne
             keyboardActions = KeyboardActions(onDone = { onConnect() }),
         )
         if (state.error != null) Notice(pairErrorText(state.error, code.host), StatusTone.Error)
+    }, actions = {
         Button(onConnect, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-connect"), enabled = !state.connecting && state.deviceName.isNotBlank()) {
             if (state.connecting) {
                 CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
@@ -282,7 +303,7 @@ private fun ConfirmStep(state: PairingUiState, onName: (String) -> Unit, onConne
                 Text(stringResource(R.string.pair_connecting))
             } else Text(stringResource(R.string.action_connect))
         }
-    }
+    })
 }
 
 @Composable

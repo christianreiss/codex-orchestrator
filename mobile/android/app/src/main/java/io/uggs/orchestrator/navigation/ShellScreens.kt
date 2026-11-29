@@ -76,7 +76,8 @@ fun ServerUpdateScreen(server: String, onRetry: () -> Unit, onSignOut: () -> Uni
 /** A route this device may not open (PLAN §1.2): never another screen in its place. */
 @Composable
 fun NotAvailableScreen(onHome: () -> Unit, onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
-    AppScaffold(stringResource(R.string.not_available_title), modifier.testTag("screen-not-available"), onBack = onBack, showSettings = false) {
+    // The body carries the title; the bar only holds the way back.
+    AppScaffold("", modifier.testTag("screen-not-available"), onBack = onBack, showSettings = false) {
         EmptyState(
             stringResource(R.string.not_available_title), icon = AppIcons.Lock, body = stringResource(R.string.not_available_body),
             tone = StatusTone.Neutral, primary = StateAction(stringResource(R.string.not_available_home), onHome),

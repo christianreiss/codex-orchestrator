@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -34,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -55,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -284,7 +288,7 @@ private fun NotificationsSection(state: SettingsUiState, health: NotificationHea
             icon = AppIcons.Device,
             below = {
                 Column(Modifier.padding(start = Size.Icon + Space.s4, top = Space.s1), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                    StatusWord(word, tone)
+                    StatusWord(word, tone, maxLines = Int.MAX_VALUE)
                     if (!health.allowed) Button(onAllow, Modifier.heightIn(min = Size.TouchMin).testTag("settings-allow-notifications")) { Text(stringResource(R.string.settings_notifications_allow)) }
                 }
             },
@@ -303,7 +307,21 @@ private fun AppearanceSection(current: Appearance, onChange: (Appearance) -> Uni
                 Triple(Appearance.Light, R.string.settings_theme_light, AppIcons.LightMode),
                 Triple(Appearance.Dark, R.string.settings_theme_dark, AppIcons.DarkMode),
             )
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = Space.s3).testTag("settings-theme")) {
+            // Three segments truncate at large font sizes ("Syst…"); there the choice is a radio list instead.
+            if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) {
+                Column(Modifier.fillMaxWidth().padding(top = Space.s2).selectableGroup().testTag("settings-theme")) {
+                    options.forEach { (value, label, _) ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("theme-${value.name.lowercase()}")
+                                .selectable(current == value, role = Role.RadioButton) { onChange(value) },
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
+                        ) {
+                            RadioButton(current == value, onClick = null)
+                            Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = Space.s3).testTag("settings-theme")) {
                 options.forEachIndexed { index, (value, label, icon) ->
                     SegmentedButton(
                         selected = current == value,
@@ -333,7 +351,7 @@ private fun DictationSection(availability: DictationAvailability, testing: Boole
             supporting = stringResource(R.string.settings_dictation_body),
             below = {
                 Row(Modifier.padding(start = Size.Icon + Space.s4, top = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-                    Box(Modifier.weight(1f)) { StatusWord(word, tone, Modifier.testTag("settings-dictation-status")) }
+                    Box(Modifier.weight(1f)) { StatusWord(word, tone, Modifier.testTag("settings-dictation-status"), maxLines = Int.MAX_VALUE) }
                     OutlinedButton(onTest, Modifier.heightIn(min = Size.TouchMin).testTag("settings-dictation-test"), enabled = !testing) {
                         if (testing) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.size(Space.s2)) }
                         Text(stringResource(R.string.settings_dictation_test))
@@ -441,3 +459,6 @@ private fun LicencesSheet(onDismiss: () -> Unit) {
         }
     }
 }
+
+/** From this font scale on, choices that would truncate in a segmented row are shown as a radio list. */
+private const val LARGE_FONT_SCALE = 1.5f
