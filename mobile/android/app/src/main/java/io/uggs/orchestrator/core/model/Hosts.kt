@@ -91,7 +91,7 @@ data class Host(
     val engines: List<String> = emptyList(),
     val daemon: HostDaemon? = null,
     val access: HostAccess? = null,
-    @SerialName("pending_requests") val pendingRequests: Int = 0,
+    @SerialName("pending_requests") val pendingRequests: Int? = null,
     @SerialName("last_seen_at") val lastSeenAt: String? = null,
     // Default (daemon-only) view.
     @SerialName("default_cwd") val defaultCwdLegacy: String? = null,

@@ -1,0 +1,21 @@
+{"status":"ok","data":{"generated_at":"2026-11-29T10:00:00.000Z","processed_read_cursors":{"7b0f6c1e-0000-4000-8000-000000000001":12},
+"agents":[
+ {"id":"7b0f6c1e-0000-4000-8000-000000000001","engine":"claude","host":"build-02.example.org","username":"chris","cwd":"/srv/app",
+  "launch_name":"Claudia","task_title":"Fix the flake","session_name":null,"status":"active","presence":"working","presence_source":"connection",
+  "activity":{"state":"working","expires_at":null},"relay_ready":true,"receiver":null,"active_turn_id":"m-5","active_turn_started_at":"2026-11-29T09:58:00.000Z",
+  "started_at":"2026-11-29T08:00:00.000Z","last_event_at":"2026-11-29T09:59:30.000Z","ended_at":null,"read_only":false,
+  "notices":[{"id":"n1","severity":"critical","summary":"Disk almost full","since":"2026-11-29T09:00:00.000Z"}],
+  "pending_prompt":{"id":"p1","question":"Deploy now?","options":["Yes","No"],"answer_mode":"both","choices":[{"label":"Yes","value":"yes"},{"label":"No","value":"no"}],"version":3,"created_at":"2026-11-29T09:59:00.000Z"},
+  "reply_cursor":12,"read_cursor":10,"unread_reply_count":2,"daemon_session":false,"liveness":"live",
+  "needs_operator":{"kind":"question","since":"2026-11-29T09:59:00.000Z","summary":"Deploy now?","prompt_id":"p1","prompt_version":3,"answer_mode":"both","choices":["Yes","No"]},
+  "last_operator_message":{"message_id":"m-5","client_message_id":"c-5","created_at":"2026-11-29T09:57:59.000Z",
+   "delivery":{"state":"working","reason":null,"attempts":1,"max_attempts":12,"retry_at":null,"waiting_for_receiver":false,"accepted_at":"2026-11-29T09:58:00.000Z","read_at":"2026-11-29T09:58:01.000Z","processing_at":"2026-11-29T09:58:02.000Z","replied_at":null,"updated_at":"2026-11-29T09:58:02.000Z"}},
+  "a_field_from_the_future":{"nested":[1,2,3]}},
+ {"id":"7b0f6c1e-0000-4000-8000-000000000002","engine":"codex","fqdn":"gpu-01.example.org","presence":"idle","presence_source":"connection",
+  "daemon_session":true,"remote_status":"idle","permission_mode":"plan","relay_ready":false,"liveness":"sleeping","needs_operator":null,"last_operator_message":null},
+ {"id":"7b0f6c1e-0000-4000-8000-000000000003","engine":"grok","presence":"teleporting","liveness":"hibernating",
+  "needs_operator":{"kind":"something_new","since":null,"summary":null},
+  "last_operator_message":{"message_id":"m-9","delivery":{"state":"beamed_up","updated_at":"2026-11-29T09:00:00.000Z"}}},
+ {"id":"7b0f6c1e-0000-4000-8000-000000000004","presence":"listening","presence_source":"receiver","receiver":{"heartbeat_at":"2026-11-29T09:59:50.000Z","failure":null,"sources":["portal"]},
+  "activity":{"state":"idle","expires_at":"2026-11-29T10:00:30.000Z"}}
+]}}

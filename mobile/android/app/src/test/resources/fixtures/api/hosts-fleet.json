@@ -1,0 +1,6 @@
+{"status":"ok","data":{"generated_at":"2026-11-29T10:00:00.000Z","fleet_window":{"open":true,"until":"2026-11-29T11:00:00.000Z"},"hosts":[
+ {"id":3,"fqdn":"build-02.example.org","short_name":"build-02","secure":false,"engines":["claude","codex"],"last_seen_at":"2026-11-29T09:59:00.000Z",
+  "daemon":{"state":"green","slots_total":4,"slots_free":2,"sessions_running":1,"startable":true,"default_cwd":"/srv"},"reasons":[],"status":"ready",
+  "access":{"open":true,"until":"2026-11-29T11:00:00.000Z","fleet":true},"pending_requests":1},
+ {"id":4,"fqdn":"old-01.example.org","short_name":"old-01","secure":true,"engines":[],"last_seen_at":null,"daemon":null,"reasons":["host_access_blocked"],
+  "status":"problem","access":null,"pending_requests":null}]}}
