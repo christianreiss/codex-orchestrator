@@ -232,5 +232,11 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/ALTER TABLE companion_devices ADD COLUMN push_protocol TINYINT NOT NULL DEFAULT 1/.test(pushProtocol))
     throw new Error('Migration 0165 companion push protocol inventory changed; cannot project the bootstrap schema');
   tables.get('companion_devices')!.add('push_protocol');
+  // Migration 0166 records per-message delivery receipts and the terminal reason.
+  const receipts = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0166_agent_message_receipts.sql'), 'utf8');
+  const receiptColumns = ['read_at VARCHAR(100) NULL', 'processing_at VARCHAR(100) NULL', 'replied_at VARCHAR(100) NULL', 'terminal_reason VARCHAR(32) NULL'];
+  if (!receiptColumns.every((column) => receipts.includes(`ALTER TABLE agent_messages ADD COLUMN ${column}`)))
+    throw new Error('Migration 0166 agent message receipt inventory changed; cannot project the bootstrap schema');
+  for (const column of receiptColumns) tables.get('agent_messages')!.add(column.split(' ')[0]!);
   return tables;
 }

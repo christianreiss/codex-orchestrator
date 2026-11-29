@@ -27,9 +27,10 @@ export interface CompanionLiveSources {
   authorize(token: string | undefined): Promise<readonly string[] | { capabilities: readonly string[]; expiresAt: string }>;
   /**
    * `listener()` without scopes wakes every pre-API-2 scope. `unknownSessions`
-   * marks a change to transcripts of unnamed sessions, so no session hint is sent.
+   * describes transcript changes: `true` when they cannot be attributed (no session
+   * hint is sent), or the ids of the sessions whose transcript advanced (hinted).
    */
-  subscribe?(listener: (scopes?: readonly CompanionScope[], options?: { unknownSessions?: boolean }) => void): () => void;
+  subscribe?(listener: (scopes?: readonly CompanionScope[], options?: { unknownSessions?: boolean | readonly string[] }) => void): () => void;
   revisions(): Promise<CompanionRevisions>;
   /** Rooms whose members are currently working; ephemeral, never persisted. */
   roomActivity?(): Promise<readonly RoomActivity[]>;
@@ -149,9 +150,19 @@ export function ownedScopeChanges(previous: OwnerStateSnapshot, next: OwnerState
     }
   return scopes;
 }
-/** True when the owned portal event head advanced (a transcript event of some session). */
-export function portalEventsAdvanced(previous: OwnerStateSnapshot, next: OwnerStateSnapshot): boolean {
-  return previous.setting(PORTAL_EVENT_HEAD) !== next.setting(PORTAL_EVENT_HEAD);
+/**
+ * Transcript changes between two owner snapshots: `false` when the portal event head
+ * stayed, otherwise the sessions whose `portalEventCursor` moved, or `true` when the
+ * head moved and no remaining session's cursor did (unattributable, so no hint).
+ */
+export function portalEventsAdvanced(previous: OwnerStateSnapshot, next: OwnerStateSnapshot): boolean | string[] {
+  if (previous.setting(PORTAL_EVENT_HEAD) === next.setting(PORTAL_EVENT_HEAD)) return false;
+  const before = previous.sessions;
+  const ids = next.sessions
+    .all()
+    .filter((session) => before.get(session.id)?.portalEventCursor !== session.portalEventCursor)
+    .map((session) => session.id);
+  return ids.length ? ids : true;
 }
 /** Owner connection presence by attachment topic. */
 export function presenceScopes(topic: string | undefined): CompanionScope[] {
@@ -241,8 +252,14 @@ export class CompanionLive {
     // A watched table change carries no ids and leaves collected hints in place:
     // the publishes that accompany session and room actions supply them.
     this.unsubscribeState = this.sources.subscribe?.((scopes, options) => {
+      const sessions = options?.unknownSessions;
       if (!scopes) this.unknownHints();
-      else if (options?.unknownSessions && this.clients.size) this.hints.sessionsUnknown = true;
+      else if (sessions === true && this.clients.size) this.hints.sessionsUnknown = true;
+      else if (Array.isArray(sessions) && this.clients.size)
+        for (const id of sessions) {
+          if (UUID.test(id)) this.hints.sessions.add(id.toLowerCase());
+          else this.hints.sessionsUnknown = true;
+        }
       this.schedule(...(scopes ?? LEGACY_SCOPES));
     });
     this.interval.unref();

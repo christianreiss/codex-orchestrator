@@ -93,10 +93,34 @@ import {
   type EventTransactionOptions,
   type ClaimedMessage,
 } from '../agent-portal.js';
+import { deliveryTerminal, deliveryView, type TerminalReason } from './delivery-view.js';
 
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 const lost = () =>
   new ConflictError('Message is no longer owned by this delivery', 'agent_message_lease_lost');
+/** Enqueue without an owning native instance: the agent is gone, not a lease race. */
+const offline = () =>
+  new ConflictError('The agent is offline. Messages cannot be queued for it.', 'agent_offline');
+/**
+ * Wakes the companion `agents` scope with a session hint, the admin console and
+ * this session's idle receiver hold. Sent after the owner commit, never from `prepare`.
+ */
+const sessionChanged = (sessionId: string) =>
+  wsPublisher.publish('agent_portal.sessions.changed', { session_id: sessionId });
+/** Operator messages whose delivery the companion tracks (both write a `user_message`). */
+const TRACKED_KINDS = ['message', 'answer'];
+/** `deliveries` keeps terminal messages this long after their last change. */
+const RECENT_DELIVERY_MS = 10 * 60_000;
+const MAX_DELIVERIES = 50;
+const NEEDS_SUMMARY_MAX = 200;
+/** Plain, single-line and at most 200 characters, for `needs_operator.summary`. */
+function plainSummary(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.replace(/\s+/gu, ' ').trim();
+  if (!text) return null;
+  const chars = [...text];
+  return chars.length <= NEEDS_SUMMARY_MAX ? text : chars.slice(0, NEEDS_SUMMARY_MAX - 1).join('') + '…';
+}
 function enabled(snapshot: OwnerStateSnapshot): void {
   if (!isTruthyFlagValue(snapshot.setting('agent_portal_enabled'), false))
     throw new ServiceUnavailableError('Agent sessions are disabled', 'agent_portal_disabled');
@@ -155,6 +179,15 @@ function instance(
     throw notReady();
   return native.instanceId;
 }
+/** Runs an owning-instance check for enqueue, reporting a missing owner as `agent_offline`. */
+function owning(check: () => unknown): void {
+  try {
+    check();
+  } catch (error) {
+    if (error instanceof ConflictError && error.code === 'agent_message_lease_lost') throw offline();
+    throw error;
+  }
+}
 const notReady = () =>
   new ConflictError('Agent is not listening for portal messages', 'agent_relay_not_ready');
 /** The same readiness `instance(..., true)` enforces, without the native/presence proof. */
@@ -189,6 +222,39 @@ function releaseAnswer(
     expiresAt: reopen ? prompt.expiresAt : now,
     version: prompt.version + 1,
   });
+}
+
+/** Notice severities that block the agent (`severitySchema`: important < critical < blocker). */
+const BLOCKING_SEVERITIES = ['blocker', 'critical'];
+/**
+ * What the operator is asked for, first match wins: an open question, a blocking
+ * notice, another notice, then a plain attention event (severity-only attention is a notice).
+ */
+function needsOperator(
+  prompt: { id: string; question: string; options: string[]; answer_mode: string; choices: Array<{ label: string }>; version: number; created_at: string } | null,
+  notices: ReadonlyArray<{ severity: string; since: string; summary: unknown }>,
+  attention: { since: string; summary: unknown } | null,
+) {
+  if (prompt)
+    return {
+      kind: 'question' as const,
+      since: prompt.created_at,
+      summary: plainSummary(prompt.question),
+      prompt_id: prompt.id,
+      prompt_version: prompt.version,
+      answer_mode: prompt.answer_mode,
+      choices: prompt.choices.length ? prompt.choices.map((c) => c.label) : prompt.options,
+    };
+  const notice = notices.find((n) => BLOCKING_SEVERITIES.includes(n.severity)) ?? notices[0];
+  if (notice)
+    return {
+      kind: BLOCKING_SEVERITIES.includes(notice.severity) ? ('blocker' as const) : ('notice' as const),
+      since: notice.since,
+      summary: plainSummary(notice.summary),
+      severity: notice.severity,
+    };
+  if (attention) return { kind: 'attention' as const, since: attention.since, summary: plainSummary(attention.summary) };
+  return null;
 }
 
 /** Portal metadata is owner RAM; only explicit message/event bodies read cold storage. */
@@ -319,7 +385,7 @@ export class OwnedPortal {
         expires_at: new Date(drain.deadline(snapshot, 'session', id)!).toISOString(),
       };
     }
-    return mutateOwnerState(this.runtime, {
+    const registered = await mutateOwnerState(this.runtime, {
       kind: 'portal.register',
       principal: `host:${host.id}`,
       payload: json({ ...input, sessionId: id, bridgeToken: sha256(token) }),
@@ -408,6 +474,8 @@ export class OwnedPortal {
         return { enabled: true, session_id: id, bridge_token: token, expires_at: expiresAt };
       },
     });
+    sessionChanged(id);
+    return registered;
   }
   async heartbeat(
     id: string,
@@ -427,7 +495,8 @@ export class OwnedPortal {
         ? current.activeTurnId
         : normalizeOptionalText(input.activeTurnId, 255);
     const relay = input.relayAction === 'close' ? 0 : input.relayAction === 'poll' ? 1 : current.relayEnabled;
-    if (status !== current.status || turn !== current.activeTurnId || relay !== current.relayEnabled)
+    const changed = status !== current.status || turn !== current.activeTurnId || relay !== current.relayEnabled;
+    if (changed)
       await mutateOwnerState(this.runtime, {
         kind: 'portal.state',
         payload: json({ id, input }),
@@ -467,6 +536,7 @@ export class OwnedPortal {
           return null;
         },
       });
+    if (changed) sessionChanged(id);
     return {
       enabled: true,
       expires_at: new Date(ownedCredentialDeadline(this.snapshot(), 'session', id)).toISOString(),
@@ -527,7 +597,7 @@ export class OwnedPortal {
         ? this.authority(s, id, options.bridge.token, options.bridge.hostId, options.bridge.allowEnded)
         : visiblePortalSession(s, id);
     };
-    return mutateOwnerState(this.runtime, {
+    const result = await mutateOwnerState(this.runtime, {
       kind: 'portal.event',
       responseAuthorization: options.terminal ? 'commit' : undefined,
       principal: admin ? `admin:${admin.user.id}` : `portal:${id}`,
@@ -612,6 +682,28 @@ export class OwnedPortal {
               'Message is not current accepted instruction',
               'agent_message_not_active',
             );
+          // Receipts stamp once; a repeated receipt keeps the first time.
+          const field = input.type === 'message_read' ? 'readAt' : 'processingAt';
+          if (!message[field]) stageUpdate(ctx, 'agentMessages', message.id, { [field]: now, updatedAt: now });
+        }
+        if (input.type === 'assistant_message' || input.type === 'waiting_input') {
+          // The reply names its instruction (`agent_receiver_reply`), or answers the active turn.
+          const named =
+            typeof normalized.payload.message_id === 'string'
+              ? ctx.draft.table('agentMessages').by('messageId', normalized.payload.message_id)[0]
+              : undefined;
+          const target =
+            named?.sessionId === id
+              ? named
+              : session.activeTurnId
+                ? ctx.draft
+                    .table('agentMessages')
+                    .by('sessionId', id)
+                    .filter((m) => m.status === 'accepted' && m.upstreamId === session.activeTurnId)
+                    .sort((a, b) => b.id - a.id)[0]
+                : undefined;
+          if (target && target.status === 'accepted' && TRACKED_KINDS.includes(target.kind) && !target.repliedAt)
+            stageUpdate(ctx, 'agentMessages', target.id, { repliedAt: now, updatedAt: now });
         }
         if (normalized.prompt) {
           for (const old of ctx.draft.table('agentPrompts').by('sessionId', id))
@@ -732,6 +824,8 @@ export class OwnedPortal {
           });
       },
     });
+    sessionChanged(id);
+    return result;
   }
   async enqueue(
     admin: PortalActor,
@@ -797,7 +891,7 @@ export class OwnedPortal {
         }
         live(session);
         if (kind === 'message') {
-          instance(this.runtime, ctx.snapshot, session, false);
+          owning(() => instance(this.runtime, ctx.snapshot, session, false));
           this.expireQueued(ctx, session.id, now);
           if (!portalListening(this.runtime, session)) {
             assertMessageHoldable(session);
@@ -807,7 +901,7 @@ export class OwnedPortal {
               .filter((m) => m.kind === 'message' && ['queued', 'leased'].includes(m.status)).length;
             if (waiting >= AGENT_PORTAL_MAX_WAITING_MESSAGES) throw queueFullError();
           }
-        } else instance(this.runtime, ctx.snapshot, session);
+        } else owning(() => instance(this.runtime, ctx.snapshot, session));
         let answerPrompt: Readonly<StateRow<'agentPrompts'>> | undefined;
         if (kind === 'answer') {
           const prompt = ctx.snapshot.table('agentPrompts').get(input.promptId!);
@@ -867,6 +961,10 @@ export class OwnedPortal {
           lastError: null,
           acceptedAt: null,
           canceledAt: null,
+          readAt: null,
+          processingAt: null,
+          repliedAt: null,
+          terminalReason: null,
           createdAt: now,
           updatedAt: now,
         };
@@ -913,16 +1011,63 @@ export class OwnedPortal {
     const snapshot = this.snapshot(),
       current = snapshot.table('agentMessages').by('messageId', String((reply as Record<string, Json>).message_id))[0],
       session = snapshot.sessions.get(input.sessionId);
+    sessionChanged(input.sessionId);
     const view = (
       current ? this.enqueuedView(current, session?.closeRequestedAt ?? null) : reply
     ) as Record<string, unknown>;
-    // Derived at response time, so receipt replays report the current wait.
-    if (kind !== 'message') return view;
+    // Derived at response time, so receipt replays report the current wait and
+    // delivery; the stored idempotency receipt never carries either.
+    const delivery = current && session && kind !== 'close' ? { delivery: this.delivery(current, session) } : {};
+    if (kind !== 'message') return { ...view, ...delivery };
     return {
       ...view,
       waiting_for_receiver:
         view.status === 'queued' && !(session && portalListening(this.runtime, session)),
+      ...delivery,
     };
+  }
+  /** The S6 delivery object of one message row, from owner RAM only. */
+  private delivery(row: Readonly<StateRow<'agentMessages'>>, session: Readonly<StateRow<'agentSessions'>>) {
+    return deliveryView(row, { activeTurnId: session.activeTurnId, listening: portalListening(this.runtime, session) });
+  }
+  /**
+   * Delivery of the session's operator messages that can still change, or changed in
+   * the last ten minutes, newest first and at most 50: receipts outside an events page.
+   */
+  deliveries(sessionId: string, at = Date.now()) {
+    const snapshot = this.snapshot(),
+      session = visiblePortalSession(snapshot, sessionId),
+      since = new Date(at - RECENT_DELIVERY_MS).toISOString();
+    return snapshot
+      .table('agentMessages')
+      .by('sessionId', sessionId)
+      .filter((m) => TRACKED_KINDS.includes(m.kind))
+      .sort((a, b) => b.id - a.id)
+      .map((m) => ({ row: m, delivery: this.delivery(m, session) }))
+      .filter(
+        ({ row, delivery }) =>
+          row.updatedAt >= since ||
+          // Accepted messages advance only while they are the active turn.
+          (!deliveryTerminal(delivery) && (row.status !== 'accepted' || row.upstreamId === session.activeTurnId)),
+      )
+      .slice(0, MAX_DELIVERIES)
+      .map(({ row, delivery }) => ({ message_id: row.messageId, client_message_id: row.clientMessageId, delivery }));
+  }
+  /** `user_message` events gain the message's `client_message_id` and current `delivery` (never stored). */
+  decorateEvents<T extends { type?: unknown; payload: Record<string, unknown> }>(sessionId: string, events: T[]): T[] {
+    const snapshot = this.snapshot(),
+      session = snapshot.sessions.get(sessionId);
+    if (!session) return events;
+    return events.map((event) => {
+      const messageId = event.payload.message_id;
+      if (event.type !== 'user_message' || typeof messageId !== 'string') return event;
+      const row = snapshot.table('agentMessages').by('messageId', messageId)[0];
+      if (!row || row.sessionId !== sessionId) return event;
+      return {
+        ...event,
+        payload: { ...event.payload, client_message_id: row.clientMessageId, delivery: this.delivery(row, session) },
+      };
+    });
   }
   /** Lazy TTL sweep for one session; claim applies the same rule while delivering. */
   private expireQueued(ctx: OwnerMutationContext, sessionId: string, now: string): void {
@@ -933,9 +1078,10 @@ export class OwnedPortal {
         canceledAt: now,
         leaseOwner: null,
         leaseUntil: null,
+        terminalReason: 'expired',
         updatedAt: now,
       });
-      stageUndeliveredNotice(ctx, row, now, this.keyring);
+      stageUndeliveredNotice(ctx, row, now, this.keyring, 'expired');
     }
   }
   /** Operator withdrawal of a message nobody has been offered yet. */
@@ -974,6 +1120,7 @@ export class OwnedPortal {
           canceledAt: now,
           leaseOwner: null,
           leaseUntil: null,
+          terminalReason: 'withdrawn',
           updatedAt: now,
         });
         stagePortalEvent(ctx, {
@@ -987,12 +1134,14 @@ export class OwnedPortal {
             delivery_status: 'canceled',
             author: user.displayName,
             canceled_by: 'operator',
+            reason: 'withdrawn',
           }),
           createdAt: now,
         });
         return null;
       },
     });
+    sessionChanged(input.sessionId);
     const after = find(this.snapshot());
     return { ...messageView(after as AgentMessage), already_canceled: false };
   }
@@ -1009,7 +1158,7 @@ export class OwnedPortal {
   async forceClose(admin: PortalActor, input: { sessionId: string; clientMessageId: string; note?: string }) {
     const note = normalizeCloseNote(input.note),
       clientId = normalizeUuid(input.clientMessageId, 'client_message_id');
-    return mutateOwnerState(this.runtime, {
+    const result = await mutateOwnerState(this.runtime, {
       kind: 'portal.force-close',
       principal: `admin:${admin.user.id}`,
       id: clientId,
@@ -1057,6 +1206,8 @@ export class OwnedPortal {
         };
       },
     });
+    sessionChanged(input.sessionId);
+    return result;
   }
   async claim(
     id: string,
@@ -1087,7 +1238,8 @@ export class OwnedPortal {
         .some((h) => h.status === 'armed')
     )
       return null;
-    let offeredInstance: string | undefined;
+    let offeredInstance: string | undefined,
+      changed = false;
     const result = await mutateOwnerState(this.runtime, {
       kind: 'portal.claim',
       principal: `portal:${id}`,
@@ -1114,21 +1266,27 @@ export class OwnedPortal {
           )
             throw lost();
           if (row.status === 'queued' && row.nextAttemptAt > now) return null;
-          if (
-            row.adminUserId === null ||
-            ctx.snapshot.table('adminUsers').get(row.adminUserId)?.active !== 1 ||
-            (row.attempts >= AGENT_PORTAL_MAX_DELIVERY_ATTEMPTS && row.status === 'queued') ||
-            queuedMessageExpired(row, Date.parse(now))
-          ) {
+          // The first condition that holds names the reason.
+          const reason: TerminalReason | null =
+            row.adminUserId === null || ctx.snapshot.table('adminUsers').get(row.adminUserId)?.active !== 1
+              ? 'operator_inactive'
+              : row.attempts >= AGENT_PORTAL_MAX_DELIVERY_ATTEMPTS && row.status === 'queued'
+                ? 'attempts_exhausted'
+                : queuedMessageExpired(row, Date.parse(now))
+                  ? 'expired'
+                  : null;
+          if (reason) {
             stageUpdate(ctx, 'agentMessages', row.id, {
               status: 'canceled',
               canceledAt: now,
               leaseOwner: null,
               leaseUntil: null,
+              terminalReason: reason,
               updatedAt: now,
             });
             releaseAnswer(ctx, row, now);
-            stageUndeliveredNotice(ctx, row, now, this.keyring);
+            stageUndeliveredNotice(ctx, row, now, this.keyring, reason);
+            changed = true;
             continue;
           }
           const [body] = await this.db
@@ -1138,7 +1296,8 @@ export class OwnedPortal {
             .limit(1);
           if (!body) throw new Error('Portal body missing');
           const attempts = row.status === 'leased' ? row.attempts : row.attempts + 1;
-          if (row.status !== 'leased')
+          if (row.status !== 'leased') {
+            changed = true;
             stageUpdate(ctx, 'agentMessages', row.id, {
               status: 'leased',
               attempts,
@@ -1149,6 +1308,7 @@ export class OwnedPortal {
               ownerBindingGeneration: session.bindingGeneration,
               updatedAt: now,
             });
+          }
           return json({
             message_id: row.messageId,
             sequence: row.id,
@@ -1164,6 +1324,8 @@ export class OwnedPortal {
         return null;
       },
     });
+    // Only a real change publishes: the event also ends this receiver's idle hold.
+    if (changed) sessionChanged(id);
     if (!result) return null;
     const snapshot = this.snapshot(),
       session = check(snapshot),
@@ -1198,7 +1360,7 @@ export class OwnedPortal {
         throw new ForbiddenError('Agent bridge belongs to another host', 'agent_bridge_host_mismatch');
       return session;
     };
-    return mutateOwnerState(this.runtime, {
+    const result = await mutateOwnerState(this.runtime, {
       kind: 'portal.ack',
       principal: `portal:${id}`,
       id: `${input.leaseOwner}:${input.outcome}`,
@@ -1267,19 +1429,24 @@ export class OwnedPortal {
             updatedAt: now,
           });
         } else {
+          // `failed`: the receiver refused the instruction; `retry` past the limit ran out.
+          const reason: TerminalReason = input.outcome === 'failed' ? 'refused' : 'attempts_exhausted';
           next = stageUpdate(ctx, 'agentMessages', row.id, {
             status: 'dead',
             lastError: error ?? 'delivery failed',
             leaseOwner: null,
             leaseUntil: null,
+            terminalReason: reason,
             updatedAt: now,
           });
           releaseAnswer(ctx, row, now);
-          stageUndeliveredNotice(ctx, row, now, this.keyring);
+          stageUndeliveredNotice(ctx, row, now, this.keyring, reason);
         }
         return json(messageView(next as AgentMessage));
       },
     });
+    sessionChanged(id);
+    return result;
   }
   async resolve(admin: PortalActor, id: string, noticeId: string, eventId: string) {
     const snapshot = this.snapshot(),
@@ -1414,6 +1581,34 @@ export class OwnedPortal {
         .all()
         .find((r) => r.oldSessionId === session.id || r.newSessionId === session.id);
       const taskTitle = session.taskTitleNativeId === session.upstreamSessionId ? session.taskTitle : null;
+      const pendingPrompt = prompt
+        ? {
+            id: prompt.id,
+            question: decrypt(prompt.questionEnc, this.keyring),
+            options: this.decode<string[]>(prompt.optionsEnc, []),
+            attachments: prompt.eventId ? (eventMap.get(prompt.eventId)?.payload.attachments ?? []) : [],
+            answer_mode: prompt.answerMode ?? 'both',
+            choices: this.decode<Array<{ label: string; value: string }>>(prompt.choicesEnc, []),
+            version: prompt.version,
+            created_at: prompt.createdAt,
+          }
+        : null;
+      const attentionView =
+        sessionNotices[0] ??
+        (!session.endedAt &&
+        session.portalAttentionCursor > session.portalAttentionClearedCursor &&
+        attention && !attention.payload.severity
+          ? { since: attention.createdAt, summary: attention.payload.summary ?? null }
+          : null);
+      const messages = snapshot
+        .table('agentMessages')
+        .by('sessionId', session.id)
+        .filter((m) => TRACKED_KINDS.includes(m.kind))
+        .sort((a, b) => b.id - a.id);
+      const turn = session.activeTurnId
+        ? messages.find((m) => m.status === 'accepted' && m.upstreamId === session.activeTurnId)
+        : undefined;
+      const lastOperator = messages[0];
       return {
         id: session.id,
         reboot: reboot
@@ -1451,18 +1646,12 @@ export class OwnedPortal {
         relay_enabled: session.relayEnabled === 1,
         relay_heartbeat_at: session.relayHeartbeatAt,
         active_turn_id: session.activeTurnId,
-        active_turn_started_at: null,
+        active_turn_started_at: turn?.acceptedAt ?? null,
         started_at: session.startedAt,
         heartbeat_at: session.heartbeatAt,
         last_event_at: session.portalLastEventAt,
         notices: sessionNotices,
-        attention:
-          sessionNotices[0] ??
-          (!session.endedAt &&
-          session.portalAttentionCursor > session.portalAttentionClearedCursor &&
-          attention && !attention.payload.severity
-            ? { since: attention.createdAt, summary: attention.payload.summary ?? null }
-            : null),
+        attention: attentionView,
         ended_at: session.endedAt,
         expires_at: session.expiresAt,
         close_requested_at: session.closeRequestedAt,
@@ -1470,16 +1659,16 @@ export class OwnedPortal {
           ? { requested_at: session.closeRequestedAt ?? close.createdAt, state: closeState(close.status) }
           : null,
         read_only: !!session.endedAt,
-        pending_prompt: prompt
+        pending_prompt: pendingPrompt,
+        // A daemon conversation's `sleeping` is set by the remote projection merge.
+        liveness: session.endedAt ? 'ended' : connected ? 'live' : 'offline',
+        needs_operator: needsOperator(pendingPrompt, sessionNotices, sessionNotices.length ? null : attentionView),
+        last_operator_message: lastOperator
           ? {
-              id: prompt.id,
-              question: decrypt(prompt.questionEnc, this.keyring),
-              options: this.decode(prompt.optionsEnc, []),
-              attachments: prompt.eventId ? (eventMap.get(prompt.eventId)?.payload.attachments ?? []) : [],
-              answer_mode: prompt.answerMode ?? 'both',
-              choices: this.decode(prompt.choicesEnc, []),
-              version: prompt.version,
-              created_at: prompt.createdAt,
+              message_id: lastOperator.messageId,
+              client_message_id: lastOperator.clientMessageId,
+              created_at: lastOperator.createdAt,
+              delivery: this.delivery(lastOperator, session),
             }
           : null,
       };

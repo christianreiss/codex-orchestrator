@@ -5,6 +5,7 @@ import {
   OWNED_TABLE_SCOPES,
   ScopeRevisions,
   ownedScopeChanges,
+  portalEventsAdvanced,
   presenceScopes,
   publisherScopes,
   scopeAllowed,
@@ -364,11 +365,17 @@ describe('companion API 2 live fan-out (S1)', () => {
     await vi.advanceTimersByTimeAsync(60);
     expect(changed(socket)[0]).not.toHaveProperty('sessions');
     socket.frames = [];
-    // A portal event head advance names no session: the hint is dropped.
+    // A portal event head advance no session cursor explains: the hint is dropped.
     wsPublisher.publish('agent_portal.sessions.changed', { session_id: S1 });
-    (wake as (scopes?: readonly string[], options?: { unknownSessions?: boolean }) => void)(['agents'], { unknownSessions: true });
+    (wake as (scopes?: readonly string[], options?: { unknownSessions?: boolean | readonly string[] }) => void)(['agents'], { unknownSessions: true });
     await vi.advanceTimersByTimeAsync(60);
     expect(changed(socket)[0]).not.toHaveProperty('sessions');
+    socket.frames = [];
+    // An attributed advance hints its sessions, together with the published ones.
+    wsPublisher.publish('agent_portal.sessions.changed', { session_id: S1 });
+    (wake as (scopes?: readonly string[], options?: { unknownSessions?: boolean | readonly string[] }) => void)(['agents'], { unknownSessions: [S2.toUpperCase()] });
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)[0]?.sessions).toEqual([D1, S1, S2].sort());
   });
 
   it('adds a room hint from agent_room_chat.changed for room readers', async () => {
@@ -514,6 +521,30 @@ describe('owner table -> companion scope map (S1.1)', () => {
     expect(transition((d) => d.upsert('versions', setting('claude_engine_disabled', '1') as never))).toEqual(['me', 'quotas']);
     expect(transition((d) => d.upsert('versions', setting('insecure_fleet_window_until', '2026') as never))).toEqual(['approvals', 'me']);
     expect(transition((d) => d.upsert('versions', setting('agent_portal_enabled', '1') as never))).toEqual(['me']);
+  });
+  it('attributes a portal event head advance to the sessions whose cursor moved', () => {
+    const a = randomUUID(),
+      b = randomUUID();
+    const state = new OwnerStateStore(
+      new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, {
+        versions: [{ name: 'owner_portal_event_id', version: '5', updatedAt: device.createdAt }],
+        agentSessions: [{ id: a, portalEventCursor: 4 }, { id: b, portalEventCursor: 5 }],
+      } as unknown as StateSeed),
+    );
+    const step = (mutate: (draft: ReturnType<OwnerStateStore['begin']>) => void) => {
+      const before = state.snapshot(), draft = state.begin();
+      mutate(draft);
+      state.publish(draft.seal({ ...state.revision(), sequence: state.revision().sequence + 1n }));
+      return portalEventsAdvanced(before, state.snapshot());
+    };
+    const head = (version: string) => ({ name: 'owner_portal_event_id', version, updatedAt: device.createdAt });
+    expect(step((d) => d.upsert('agentSessions', { ...d.table('agentSessions').get(a)!, activity: {} } as never))).toBe(false);
+    expect(step((d) => {
+      d.upsert('agentSessions', { ...d.table('agentSessions').get(a)!, portalEventCursor: 6 } as never);
+      d.upsert('versions', head('6') as never);
+    })).toEqual([a]);
+    // The head moved for a session that is gone: nothing to name.
+    expect(step((d) => d.upsert('versions', head('7') as never))).toBe(true);
   });
   it('wakes me for a new follow, not for re-writing the same follow', () => {
     expect(transition((d) => d.upsert('companionFollows', { deviceId: 'device', sessionId: 's1' } as never))).toEqual([]);

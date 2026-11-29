@@ -4414,6 +4414,44 @@ fields. Clients treat an absent field as "not supported".
 
 #### Agent snapshot and delivery
 
+Owned control-plane path only; the legacy DB path omits every field below.
+
+- `GET`/`POST /companion/v1/agents` (and `GET /admin/agent-sessions`): each session adds
+  - `liveness`: `ended` (the session ended), `live` (an owner connection is present and the session is not read-only; the same predicate as `presence` ∈ `working`/`listening`/`idle`), `offline` otherwise. `sleeping` (a resumable daemon conversation on a startable host) is set by the remote projection merge of the "Hosts fleet view, approvals, starts" package. `presence`, `presence_source:"connection"` and `activity` keep their shape.
+  - `needs_operator`: `{kind, since, summary, …}` or `null`, first match wins: an open `pending_prompt` (any `answer_mode`) → `kind:"question"` with `prompt_id`, `prompt_version`, `answer_mode` and `choices` (labels); an unresolved notice with severity `blocker` or `critical` → `kind:"blocker"`; another unresolved notice (`important`) → `kind:"notice"`; an attention event that is not severity-only → `kind:"attention"`. Notice kinds carry `severity` with the stored notice vocabulary (`important` < `critical` < `blocker`, as `notices[].severity`). `summary` is the question or notice summary, whitespace-collapsed and at most 200 characters, or null.
+  - `active_turn_started_at`: `accepted_at` of the accepted message whose `upstream_id` is the session's `active_turn_id`, else null.
+  - `last_operator_message`: `{message_id, client_message_id, created_at, delivery}` for the newest operator message or answer, else null.
+- Delivery object, derived at read time from the `agent_messages` row (`services/agent-portal/delivery-view.ts`), never stored:
+  `{state, reason, attempts, max_attempts:12, retry_at, waiting_for_receiver, accepted_at, read_at, processing_at, replied_at, updated_at}`. `waiting_for_receiver` is the existing send-response predicate (`queued` and the receiver not ready). `state`, first match wins:
+
+| Condition | `state` | `reason` |
+|---|---|---|
+| `canceled`, `terminal_reason = withdrawn` | `withdrawn` | null |
+| `canceled`, `terminal_reason = expired` | `expired` | null |
+| other `canceled`, or `dead` | `failed` | `terminal_reason` (`session_ended`, `attempts_exhausted`, `refused`, `operator_inactive`); a `dead` row without one (before 0166) → `attempts_exhausted`; a `canceled` row without one → null |
+| `replied_at` set | `replied` | null |
+| `processing_at` set | `working` | null |
+| `read_at` set | `read` | null |
+| `accepted` | `delivered` | null |
+| `leased` | `delivering` | null |
+| `queued`, `attempts > 0` and a stored `last_error` | `retrying` (`retry_at` = next attempt) | null |
+| `queued` while another turn is active (`active_turn_id` set and not this message's) | `waiting` | `busy` |
+| `queued` while the receiver is not ready | `waiting` | `receiver_not_ready` |
+| other `queued` | `queued` | null |
+
+  A message whose turn ends without a reply keeps the last receipt state (`working` after `message_processing`).
+- Stamps (each once, the first time wins; every stamp also sets `updated_at`): the `message_read` / `message_processing` receipts (still gated on the accepted message whose `upstream_id` is the active turn) set `read_at` / `processing_at`. An `assistant_message` or `waiting_input` sets `replied_at` on the accepted operator message named by `payload.message_id` (what `agent_receiver_reply` sends), otherwise on the accepted message of the active turn. `payload.reply_to` is an event cursor, not a message id, and is not resolved.
+- `terminal_reason`: `withdrawn` (operator cancel route), `expired` (24 h TTL, at claim time or on the next send), at claim time `operator_inactive` (author missing or disabled), then `attempts_exhausted` (12 attempts while queued), then `expired`; ack `outcome:"failed"` → `refused`, ack `retry` past the limit → `attempts_exhausted`; pending messages at session end → `session_ended`. Relay close and switching the portal off still cancel pending messages without a reason (`failed`, reason null).
+- Undelivered notices (`message_canceled`, `server:message-dead:<id>`) carry `reason` and a matching `summary`: "Not delivered within 24 h; it expired.", "Delivery failed after N attempts.", "The agent refused this message.", "The session ended before this was delivered.", "Not delivered: the operator session is no longer active."; without a reason the earlier text stays. The operator cancel event keeps its summary and `canceled_by:"operator"` and adds `reason:"withdrawn"`.
+- Where delivery appears:
+  - `GET /companion/v1/agents/{id}/events` (and `GET /admin/agent-sessions/{id}/events`): each `user_message` event payload gains `client_message_id` and `delivery`; the page gains top-level `deliveries: [{message_id, client_message_id, delivery}]`, newest first, at most 50, for the session's operator messages and answers that can still change (queued, leased, or accepted as the active turn) or changed in the last ten minutes. It is also present on a page without new events, so receipts outside the 250-event tail and changes without an event (lease, retry) are visible.
+  - `POST /companion/v1/agents/{id}/messages` and `…/prompts/{promptId}/answer` (and the admin console send route) responses gain `delivery`, computed at response time, also on idempotent replays.
+  - `last_operator_message.delivery` in the snapshot.
+- Migration 0166 adds `agent_messages.read_at`, `processing_at`, `replied_at` (`VARCHAR(100) NULL`) and `terminal_reason` (`VARCHAR(32) NULL`).
+- Offline enqueue: a message send whose session has no owning native instance (native control or owner presence missing) answers 409 `agent_offline` ("The agent is offline. Messages cannot be queued for it.") instead of `agent_message_lease_lost`, after the unchanged idempotent replay lookup. Still 409, so 0.10.2 classifies it as before. `agent_message_lease_lost` stays for genuine lease loss on claim and ack.
+- Live: the owned portal publishes `agent_portal.sessions.changed {session_id}` after each committed register, state change, event, send, answer, close, cancel, ack, and each claim that leased or canceled a message (an empty claim publishes nothing, so idle receiver holds stay idle). A portal event head advance is attributed to the sessions whose event cursor moved and hints them; only an advance no remaining session explains drops the `sessions` hint. This supersedes the two "Live" statements that a head advance always drops the hint and that the owned path publishes nothing.
+- `/me.delivery_protocol` stays `0` until the consolidation package sets it to `1`.
+
 #### Rooms live view
 
 - **`GET /companion/v1/rooms?view=live`** (`agent_messaging.read`) lists the rooms an operator can talk to now. The schema shared with the admin and agent-bridge lists accepts the value too, so those lists can be filtered the same way. A group, conference or scope room is included when both hold:
