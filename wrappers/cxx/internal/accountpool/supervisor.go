@@ -169,6 +169,28 @@ type AttemptObserver interface {
 	Holding() bool
 }
 
+// SuccessorGate is implemented by an adapter whose new credentials only take
+// effect through a successor of the native process (a restarted backend, a
+// resumed session): Codex, Grok and Kimi in restart mode. A written switch or
+// repair completes, clears the repair flag and is announced only once
+// SuccessorReady confirms that the native side runs on accountID (0: the
+// account the scope is bound to now, asked by the repair check); until then
+// the repair flag stays set and the supervisor tries again at every poll
+// (cxx 0.9.222). An adapter without it completes on the write (Claude:
+// Claude Code rereads the file before its next request).
+type SuccessorGate interface {
+	SuccessorReady(ctx context.Context, accountID int64) (bool, error)
+}
+
+// successorReady asks the adapter's SuccessorGate, if any.
+func (s *Supervisor[G]) successorReady(ctx context.Context, accountID int64) (bool, error) {
+	gate, ok := s.Adapter.(SuccessorGate)
+	if !ok {
+		return true, nil
+	}
+	return gate.SuccessorReady(ctx, accountID)
+}
+
 // Supervisor runs the switch loop of one launch over an adapter.
 type Supervisor[G any] struct {
 	Pool    SwitchPool
@@ -282,6 +304,20 @@ func (s *Supervisor[G]) Finish(ctx context.Context, c *CommittedSwitch[G]) (Swit
 		}
 		// The repair flag is still set: every poll tries again.
 		return SwitchIncomplete, nil, errors.New("account switch committed but the new credentials could not be written; retrying at every poll")
+	}
+	if ready, err := s.successorReady(ctx, c.Res.AccountID); !ready {
+		// The credentials are in place, the native side is not on them yet
+		// (its successor did not start or did not confirm). Not done: the
+		// repair flag stays, nothing is announced, and the next attempt finds
+		// the file written (Matches) and asks again.
+		if err == nil {
+			err = errors.New("successor not ready")
+		}
+		if c.Attempts < SwitchFinishTries && ctx.Err() == nil {
+			return SwitchIncomplete, c, fmt.Errorf("account switch written but the native side has not taken it yet; retrying: %w", err)
+		}
+		a.ResumeSync()
+		return SwitchIncomplete, nil, fmt.Errorf("account switch written but the native side has not taken it; retrying at every poll: %w", err)
 	}
 	a.ClearRepair()
 	a.ResumeSync()
@@ -454,7 +490,13 @@ func (s *Supervisor[G]) Run(ctx context.Context) {
 			return nil
 		}
 		if flushed.Bound == nil {
-			// The file already belongs to the bound account.
+			// The file already belongs to the bound account. A native side
+			// that has not taken it yet (SuccessorGate) keeps the flag.
+			if ready, err := s.successorReady(ctx, 0); !ready {
+				logger.Debug("account repair: credentials follow the binding, the native side does not yet", "err", err)
+				s.reportPause(ctx, round, PauseStateFailed, "successor not ready")
+				return nil
+			}
 			a.ClearRepair()
 			s.reportPause(ctx, round, PauseStateDone, "")
 			return nil

@@ -120,3 +120,110 @@ func TestSwitchNoticeTextPerEngine(t *testing.T) {
 		}
 	}
 }
+
+// successorAdapter is a restart-mode adapter: the write succeeds, but the
+// native successor (a restarted backend, a resumed session) confirms the new
+// account only after notReady refusals.
+type successorAdapter struct {
+	stepAdapter
+	notReady  int
+	asked     []int64
+	repairSet []bool
+}
+
+func (a *successorAdapter) MarkRepair()  { a.mu.Lock(); a.repair = true; a.mu.Unlock() }
+func (a *successorAdapter) ClearRepair() { a.mu.Lock(); a.repair = false; a.mu.Unlock() }
+func (a *successorAdapter) RepairPending() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.repair
+}
+
+func (a *successorAdapter) SuccessorReady(_ context.Context, accountID int64) (bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.asked = append(a.asked, accountID)
+	a.repairSet = append(a.repairSet, a.repair)
+	if a.notReady > 0 {
+		a.notReady--
+		a.steps = append(a.steps, "successor:down")
+		return false, errors.New("configure failed")
+	}
+	a.steps = append(a.steps, "successor:ready")
+	return true, nil
+}
+
+// A restart-mode switch whose credentials were written but whose successor
+// did not start is not done: no notice, the repair flag stays, and it
+// completes once the successor confirms (2026-11-29, Kimi: Configure failed
+// after a good write, the supervisor called Done anyway).
+func TestRestartSwitchCompletesOnlyOnceTheSuccessorIsReady(t *testing.T) {
+	pool := &fakeSupervisorPool{pending: &SwitchDirective{AccountID: 7, BindingGeneration: 2, Reason: "quota", Urgent: true}, wake: make(chan struct{}, 1)}
+	adapter := &successorAdapter{stepAdapter: stepAdapter{pool: pool, done: make(chan struct{})}, notReady: 2}
+	pool.wake <- struct{}{}
+	s := &Supervisor[int]{Pool: pool, Adapter: adapter, PollEvery: time.Hour, GateEvery: time.Millisecond, RetryEvery: time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	finished := make(chan struct{})
+	go func() { s.Run(ctx); close(finished) }()
+	select {
+	case <-adapter.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("switch never completed")
+	}
+	cancel()
+	<-finished
+	got := strings.Join(adapter.steps, ",")
+	if strings.Count(got, "done") != 1 || !strings.HasSuffix(got, "successor:ready,done") || strings.Count(got, "successor:down") != 2 {
+		t.Fatalf("steps = %s", got)
+	}
+	if strings.Index(got, "done") < strings.LastIndex(got, "successor:down") {
+		t.Fatalf("announced before the successor was ready: %s", got)
+	}
+	for i, set := range adapter.repairSet {
+		if !set {
+			t.Fatalf("repair flag cleared before the successor confirmed (ask %d)", i)
+		}
+	}
+	for _, id := range adapter.asked {
+		if id != 7 {
+			t.Fatalf("asked for account %d, want the committed 7", id)
+		}
+	}
+	if adapter.RepairPending() {
+		t.Fatal("repair flag left set after the successor confirmed")
+	}
+}
+
+// The repair check does not clear the flag while the file follows the
+// binding but the successor is not running on it.
+func TestRepairWaitsForTheSuccessor(t *testing.T) {
+	pool := &fakeSupervisorPool{wake: make(chan struct{}, 1)}
+	adapter := &successorAdapter{stepAdapter: stepAdapter{pool: pool, done: make(chan struct{}), repair: true}, notReady: 1}
+	s := &Supervisor[int]{Pool: pool, Adapter: adapter, PollEvery: 5 * time.Millisecond, GateEvery: time.Millisecond, RetryEvery: time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	finished := make(chan struct{})
+	go func() { s.Run(ctx); close(finished) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		adapter.mu.Lock()
+		cleared, asked := !adapter.repair, len(adapter.asked)
+		adapter.mu.Unlock()
+		if cleared {
+			if asked < 2 {
+				t.Fatalf("repair cleared after %d successor checks", asked)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("repair never cleared")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	cancel()
+	<-finished
+	adapter.mu.Lock()
+	defer adapter.mu.Unlock()
+	if adapter.asked[0] != 0 {
+		t.Fatalf("repair asked for account %d, want 0 (the bound one)", adapter.asked[0])
+	}
+}
