@@ -2218,7 +2218,9 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   the Accounts page.
 - **Live switch.** The unit is the scope (host, user, native credential directory): every session sharing
   `~/.claude/.credentials.json` moves together. A pending switch arrives in acquire/heartbeat/`/auth`
-  responses; a communicator `account_switch` frame triggers an immediate heartbeat. The wrapper waits for a
+  responses; a communicator `account_switch` frame triggers an immediate heartbeat. From cxx 0.9.222 the
+  switch is flushed, committed and written at once, mid-turn (see *Mid-turn switch* below); what follows
+  in this bullet is the fallback path. The wrapper waits for a
   turn boundary: the receiver hooks report no running turn (a `UserPromptSubmit` waits while the switch is
   written), no sibling launch reports one, and every transcript of the scope written in the last 15 minutes
   has ended its turn and been quiet for 20 s, so launches without a receiver are covered. With the policy's `pause` on, the server can make that moment instead of waiting for it (see *Pause, switch, resume* below). It then flushes a pending rotation of the old account, commits with `POST /auth/sessions/switch`
@@ -2414,6 +2416,7 @@ the model a token it could not have seen earlier:
 | How does a turn continue after a Stop hook answers `block`? | With another model request and no `UserPromptSubmit`. A held `Stop` delays it. |
 | Does a finished background task start its turn through `UserPromptSubmit`? | Yes. |
 | Does Esc fire a hook? | No. The transcript gets a user entry `[Request interrupted by user]`. |
+| Does a rewritten `.credentials.json` reach the next request of a running turn? (cxx 0.9.222) | Yes. See *Mid-turn switch* below. |
 | Not measured | `PreCompact` before compaction, a channel-delivered peer message arriving in an idle session, a scheduled wakeup. |
 
 An interactive session also runs a side request one or two seconds after each `Stop` (prompt
@@ -2475,9 +2478,49 @@ normally clears within seconds, so a young flag on a busy scope says nothing. In
 without a directive the repair check ends the round whatever it finds: `done` when the file already
 belongs to the bound account or once it has written it, `failed` when it cannot check.
 
+### Mid-turn switch (cxx 0.9.222)
+
+Claude only. Quota is used while a turn runs, not while sessions sit idle. A switch off an account near
+its ceiling that waits for a turn boundary therefore mostly comes after the provider refused the turn,
+and that includes a scope-wide gap between model requests. So a committed switch is written at once,
+whatever the sessions of the scope are doing. Nobody is held, and no pause file is written.
+
+**Evidence.** Measured against Claude Code 2.1.332 with a local stand-in for the API (`ANTHROPIC_BASE_URL`
+pointing at a stub that records the bearer token of every request; a private `CLAUDE_CONFIG_DIR` with
+synthetic credentials; no provider account involved):
+
+| Question | Answer |
+| --- | --- |
+| Does a request inside a running turn use a `.credentials.json` rewritten since the previous request? | Yes. A headless turn with three tool rounds whose tools rewrote the file (temporary file plus rename, as the wrapper writes it) sent four requests with four tokens, each one the token written just before it. |
+| In a subagent? | Yes. The consecutive requests of a subagent (it ran in the background of the main thread) each carried the token written just before them; the main thread's next request also had the newest. |
+| Across processes, with a request in flight? | Two processes sharing the directory, each with a request in flight for 8 s; the file was rewritten from outside after 5 s. Both requests finished on the old token and none was repeated. The next request of each process (the same turn) carried the new token. |
+| Why? | Before every model request Claude Code runs its OAuth refresh check, which first compares the file's mtime with the last one it saw and drops its cached credentials when it changed. |
+| Not measured | Interactive mode (the same request path as headless). Whether the provider accepts the earlier turns' thinking-block signatures under the other account: a switch at a turn boundary sends those blocks too, so a mid-turn switch adds no new case. |
+
+**The write.** The same strict generation CAS as at a turn boundary, without the own turn gate. A rotation
+of the old account that landed first is flushed and the write repeated. A refresh of the old account that
+was already in flight can still save its tokens over the new file afterwards. The background session sync
+then uploads that login under its own account and sets the repair flag, because the file no longer holds
+the bound account's login, and the repair is written mid-turn the same way. Repairs no longer wait for a
+quiet scope either. The wrapper does not take Claude Code's internal `.oauth_refresh.lock`, which is not a
+documented interface.
+
+**Fallback.** The turn-boundary path above, with the forced boundary below, runs instead
+
+- when `CXX_CLAUDE_SWITCH_AT=turn` is set for the launch,
+- for 10 minutes after three mid-turn writes in a row did not go through (a CAS lost to rotations, a write
+  error), so a scope whose file keeps changing is held at its hooks,
+- and while the server has begun a pause round for the scope: the switch waits until the round is ready and
+  then runs in it (commit with `pause_round`, then `done`).
+
+**When it happens.** The switch runs when the server issues the directive, so the server's policy
+decides how far before the provider's limit that is (`docs/interface-api.md` → *Distribution policy*):
+at the policy ceiling a move is immediate whatever the dwell. Below it a move waits for
+`min_dwell_minutes` (`exhaust` and `reset_aware` from `soft_ceiling`, `balanced` by its band).
+
 ### Forced boundaries, lease-less launches and the next-launch account (cxx 0.9.222)
 
-Claude only. Observed on 2026-11-29: an admin switch off an account at 99 % waited 50 minutes,
+Claude only. A forced boundary is the fallback of the mid-turn switch above. Observed on 2026-11-29: an admin switch off an account at 99 % waited 50 minutes,
 because two busy sessions (one with background subagents, one headless) never left a common gap and
 neither counted as pause-capable on the server. When the only leased session was killed nobody could
 run the switch; a new launch started on the 99 % account, and `clx resume` refused to start at all.

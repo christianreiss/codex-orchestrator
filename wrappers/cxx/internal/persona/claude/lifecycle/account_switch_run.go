@@ -66,21 +66,22 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 		}
 		return scopeTranscriptsQuiet(projects, time.Now())
 	}
+	// A committed switch is written at once, mid-turn (account_step.go);
+	// the turn boundary above is the fallback.
+	step := newStepSwitch()
+	serverRound := func() (forming, ready bool) {
+		if _, ready = pausedRound(); ready {
+			return true, true
+		}
+		_, _, forming = pool.Pause(time.Now())
+		return forming, false
+	}
+	serverReady := func() bool { _, ready := pausedRound(); return ready }
 	deps := &accountSwitchDeps{
 		pool:      pool,
 		force:     force,
 		heartbeat: func(c context.Context) error { return pool.Heartbeat(c, client) },
-		idle: func() bool {
-			// A ready pause round is a turn boundary made on purpose: every
-			// thread of every session waits at a hook or runs a tool.
-			if _, paused := pausedRound(); paused {
-				return true
-			}
-			if force.Active() {
-				return force.Ready()
-			}
-			return naturalIdle() || force.Ready()
-		},
+		idle:      switchBoundary(step, serverRound, force, naturalIdle),
 		flush: func(c context.Context, relaxed bool) (flushResult, error) {
 			fctx, cancel := context.WithTimeout(c, 30*time.Second)
 			defer cancel()
@@ -122,13 +123,17 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 			defer release()
 			var generation claude.AuthGeneration
 			var applied bool
-			if _, paused := pausedRound(); paused || force.Active() {
+			if ungated, midTurn := writeBoundary(step, serverReady, force); ungated {
 				// Every session of the scope is held at a hook, this one too,
 				// so there is no turn gate to take: its prompt hook is among
-				// the held ones.
+				// the held ones. Or the write is a mid-turn one: every
+				// session takes the new file at its next request.
 				wctx, cancel := context.WithTimeout(c, 2*time.Second)
 				defer cancel()
 				generation, applied, err = claude.WriteSwitchedAccountIfCurrent(wctx, res.Auth, res.CanonicalDigest, res.VerificationState, expected)
+				if midTurn {
+					step.Record(err == nil && applied)
+				}
 				return generation, applied, err
 			}
 			siblingBusy := false

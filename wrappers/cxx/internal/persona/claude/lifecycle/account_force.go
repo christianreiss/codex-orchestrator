@@ -1,5 +1,10 @@
 // Forced boundary: the wrapper's own pause round (cxx 0.9.222).
 //
+// This is the fallback path. A switch is normally written mid-turn as soon
+// as it is committed (account_step.go); the turn boundary and this forced
+// boundary only run when that path is turned off (CXX_CLAUDE_SWITCH_AT=turn)
+// or has missed several writes in a row.
+//
 // A live switch waits for a moment in which no session of the scope runs a
 // turn (account_turn.go), or for a pause round the server drives
 // (account_pause.go). On a busy host neither may come: two sessions with

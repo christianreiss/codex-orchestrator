@@ -3,10 +3,11 @@
 // The server keeps one desired account per scope (all sessions sharing
 // ~/.claude). The engine-agnostic supervisor (accountpool.Supervisor) learns
 // about a pending directive (heartbeat poll, communicator push, /auth
-// responses), waits for a turn boundary, flushes the old account's pending
-// native rotation, commits the switch server-side and only then writes the
-// new credentials. Claude Code reloads the credentials file when its mtime
-// changes, before its next request.
+// responses), flushes the old account's pending native rotation, commits the
+// switch server-side and only then writes the new credentials. Claude Code
+// reloads the credentials file when its mtime changes, before its next model
+// request, also inside a running turn; so the write happens at once, mid-turn
+// (account_step.go), and a turn boundary is only the fallback.
 //
 // This file is Claude's adapter: accountSwitchDeps holds the Claude steps as
 // functions (replaceable in tests), and the names below are thin wrappers
