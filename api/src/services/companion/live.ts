@@ -1,6 +1,11 @@
 import { wsPublisher } from '../../ws/publisher.js';
+import type { OwnedTableName } from '../../control-plane/state/catalog.js';
+import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 
-export type CompanionScope = 'me' | 'agents' | 'approvals' | 'hosts' | 'rooms';
+export type CompanionScope = 'me' | 'agents' | 'approvals' | 'hosts' | 'rooms' | 'quotas';
+/** What a source change without a scope list wakes (the pre-API-2 behaviour). */
+const LEGACY_SCOPES: readonly CompanionScope[] = ['me', 'agents', 'approvals', 'hosts', 'rooms'];
+const ALL_SCOPES: readonly CompanionScope[] = [...LEGACY_SCOPES, 'quotas'];
 export interface CompanionSocket {
   readyState: number;
   bufferedAmount: number;
@@ -12,13 +17,175 @@ export interface RoomActivity {
   room_id: string;
   actors: ReadonlyArray<{ address_id: string; name: string; state: string }>;
 }
+export interface CompanionRevisions {
+  agents: string;
+  approvals: string;
+  hosts?: string;
+  quotas?: string;
+}
 export interface CompanionLiveSources {
   authorize(token: string | undefined): Promise<readonly string[] | { capabilities: readonly string[]; expiresAt: string }>;
-  subscribe?(listener: () => void): () => void;
-  revisions(): Promise<{ agents: string; approvals: string; hosts?: string }>;
+  /**
+   * `listener()` without scopes wakes every pre-API-2 scope. `unknownSessions`
+   * marks a change to transcripts of unnamed sessions, so no session hint is sent.
+   */
+  subscribe?(listener: (scopes?: readonly CompanionScope[], options?: { unknownSessions?: boolean }) => void): () => void;
+  revisions(): Promise<CompanionRevisions>;
   /** Rooms whose members are currently working; ephemeral, never persisted. */
   roomActivity?(): Promise<readonly RoomActivity[]>;
+  /** Extra conversation ids a physical Portal session is listed under (daemon bindings). */
+  sessionAliases?(sessionIds: readonly string[]): readonly string[];
 }
+
+/** Every scope needs all of its capabilities; a scope missing here is never sent. */
+export const SCOPE_CAPABILITIES: Readonly<Record<CompanionScope, readonly string[]>> = Object.freeze({
+  me: [],
+  rooms: ['agent_messaging.read'],
+  agents: ['agent_portal.read'],
+  hosts: ['admin.read'],
+  approvals: ['hosts.activate_insecure'],
+  quotas: ['admin.read', 'auth.read_metadata'],
+});
+export function scopeAllowed(scope: string, capabilities: readonly string[]): boolean {
+  const required = Object.hasOwn(SCOPE_CAPABILITIES, scope) ? SCOPE_CAPABILITIES[scope as CompanionScope] : undefined;
+  return !!required && required.every((capability) => capabilities.includes(capability));
+}
+
+/** Admin event types that change the companion accounts/quota read. */
+const QUOTA_EVENTS = new Set([
+  'accounts.updated',
+  'accounts.login.updated',
+  'chatgpt.usage.updated',
+  'claude.usage.updated',
+  'quota.pace.updated',
+  'quota.policy.updated',
+  'quota.stops.changed',
+  'provider.scope.switch',
+]);
+/** The scopes one admin event type invalidates. Payloads never reach a frame (except UUID hints). */
+export function publisherScopes(type: string): CompanionScope[] {
+  if (type === 'companion.devices.changed') return ['me'];
+  if (QUOTA_EVENTS.has(type)) return ['quotas'];
+  if (type === 'engine.state.changed') return ['agents', 'hosts', 'approvals', 'quotas'];
+  if (/^(host\.|engine\.)/.test(type)) return ['agents', 'hosts', 'approvals'];
+  if (/^agent_room_chat\./.test(type)) return ['rooms'];
+  if (/^(agent_portal\.|agent_messaging\.)/.test(type)) return ['agents', 'rooms'];
+  if (/^insecure\./.test(type)) return ['approvals'];
+  if (/^(companion\.|user\.|admin\.user\.|settings\.)/.test(type)) return [...LEGACY_SCOPES];
+  return [];
+}
+
+/** Owned table -> scopes for the owner state watch (table identity changes). */
+export const OWNED_TABLE_SCOPES = Object.freeze({
+  adminUsers: ['me'],
+  hosts: ['hosts', 'agents', 'approvals'],
+  hostDaemons: ['hosts', 'agents'],
+  hostDaemonSessions: ['agents', 'hosts'],
+  agentSessions: ['agents'],
+  agentPrompts: ['agents'],
+  agentMessages: ['agents'],
+  insecureAuthRequests: ['approvals', 'hosts'],
+  insecureDomainAllows: ['approvals'],
+  agentBusConferences: ['rooms'],
+  agentRoomEvents: ['rooms'],
+  agentBusMessages: ['rooms'],
+  providerAccounts: ['quotas'],
+  providerAccountSessions: ['quotas'],
+  quotaEmulationStates: ['quotas'],
+  authCanonicalHeads: ['quotas'],
+  chatgptUsageSnapshots: ['quotas'],
+  claudeUsageSnapshots: ['quotas'],
+  grokUsageSnapshots: ['quotas'],
+  kimiUsageSnapshots: ['quotas'],
+} satisfies Partial<Record<OwnedTableName, readonly CompanionScope[]>>);
+/** `versions` keys the accounts/quota read depends on (policies, drains, pace, engine switches). */
+const QUOTA_SETTING = /^(quota_|account_|engine_)|_engine_disabled$/u;
+const PORTAL_EVENT_HEAD = 'owner_portal_event_id';
+const ROOM_CHANGE_HEAD = 'owner_room_change_seq';
+/** Device columns `/me` reports; push cursors, token digests and visibility never wake `me`. */
+const ME_DEVICE_FIELDS = ['userId', 'name', 'notifications', 'pushProtocol', 'readSyncProtocol', 'expiresAt', 'revokedAt'] as const;
+
+function changedSettings(previous: OwnerStateSnapshot, next: OwnerStateSnapshot): string[] {
+  const old = new Map(previous.settings.all().map((row) => [row.name, row.version]));
+  const current = new Map(next.settings.all().map((row) => [row.name, row.version]));
+  return [...new Set([...old.keys(), ...current.keys()])].filter((key) => old.get(key) !== current.get(key));
+}
+function devicesChangedForMe(previous: OwnerStateSnapshot, next: OwnerStateSnapshot): boolean {
+  const before = previous.table('companionDevices'), after = next.table('companionDevices');
+  if (before.size !== after.size) return true;
+  return after.all().some((row) => {
+    const old = before.get(row.id);
+    return !old || ME_DEVICE_FIELDS.some((field) => old[field] !== row[field]);
+  });
+}
+function followKeys(snapshot: OwnerStateSnapshot, table: 'companionFollows' | 'companionDaemonFollows'): string {
+  return snapshot
+    .table(table)
+    .all()
+    .map((row) => { const r = row as { deviceId: string; sessionId?: string; daemonSessionId?: string }; return `${r.deviceId}:${r.sessionId ?? r.daemonSessionId}`; })
+    .sort()
+    .join(',');
+}
+/** The scopes an owner state transition invalidates. */
+export function ownedScopeChanges(previous: OwnerStateSnapshot, next: OwnerStateSnapshot): Set<CompanionScope> {
+  const scopes = new Set<CompanionScope>();
+  for (const [table, mapped] of Object.entries(OWNED_TABLE_SCOPES) as Array<[OwnedTableName, readonly CompanionScope[]]>)
+    if (previous.table(table) !== next.table(table)) for (const scope of mapped) scopes.add(scope);
+  if (previous.table('companionDevices') !== next.table('companionDevices') && devicesChangedForMe(previous, next))
+    scopes.add('me');
+  // `/me.follows`; a re-follow that rewrites the same rows stays quiet.
+  for (const table of ['companionFollows', 'companionDaemonFollows'] as const)
+    if (previous.table(table) !== next.table(table) && followKeys(previous, table) !== followKeys(next, table))
+      scopes.add('me');
+  if (previous.table('versions') !== next.table('versions'))
+    for (const key of changedSettings(previous, next)) {
+      // owner_* heads advance on every event; the portal event head is how the
+      // owned path announces a new transcript event, the room head a room change.
+      if (!key.startsWith('owner_')) scopes.add('me');
+      if (key === PORTAL_EVENT_HEAD) scopes.add('agents');
+      if (key === ROOM_CHANGE_HEAD) scopes.add('rooms');
+      if (QUOTA_SETTING.test(key)) scopes.add('quotas');
+      if (key.startsWith('insecure_')) scopes.add('approvals');
+    }
+  return scopes;
+}
+/** True when the owned portal event head advanced (a transcript event of some session). */
+export function portalEventsAdvanced(previous: OwnerStateSnapshot, next: OwnerStateSnapshot): boolean {
+  return previous.setting(PORTAL_EVENT_HEAD) !== next.setting(PORTAL_EVENT_HEAD);
+}
+/** Owner connection presence by attachment topic. */
+export function presenceScopes(topic: string | undefined): CompanionScope[] {
+  if (topic === 'daemon') return ['agents', 'hosts'];
+  if (topic === 'provider') return ['agents', 'quotas'];
+  return ['agents', 'rooms'];
+}
+/** Per-scope `epoch:sequence` revisions, advanced only by changes mapped to that scope. */
+export class ScopeRevisions {
+  private readonly counts = new Map<CompanionScope, number>();
+  bump(scopes: Iterable<CompanionScope>): void {
+    for (const scope of scopes) this.counts.set(scope, (this.counts.get(scope) ?? 0) + 1);
+  }
+  value(epoch: string, scope: CompanionScope): string {
+    return `${epoch}:${this.counts.get(scope) ?? 0}`;
+  }
+}
+
+/** At most this many ids per hint; a larger set is omitted (the client refreshes what is open). */
+export const MAX_FRAME_HINTS = 50;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+interface Hints {
+  sessions: Set<string>;
+  rooms: Set<string>;
+  /** A change of that scope with no id was seen: the frame carries no hint. */
+  sessionsUnknown: boolean;
+  roomsUnknown: boolean;
+}
+const emptyHints = (): Hints => ({ sessions: new Set(), rooms: new Set(), sessionsUnknown: false, roomsUnknown: false });
+function hintId(payload: unknown, key: string): string | undefined {
+  const value = payload && typeof payload === 'object' ? (payload as Record<string, unknown>)[key] : undefined;
+  return typeof value === 'string' && UUID.test(value) ? value.toLowerCase() : undefined;
+}
+
 /** A `room_activity` frame is valid for this long unless renewed; clients expire it themselves. */
 export const ROOM_ACTIVITY_TTL_S = 8;
 const ROOM_ACTIVITY_RENEW_MS = 4_000;
@@ -55,7 +222,8 @@ export class CompanionLive {
   private scheduled?: ReturnType<typeof setTimeout>;
   private running?: Promise<void>;
   private pending = new Set<CompanionScope>();
-  private previous?: { agents: string; approvals: string; hosts?: string };
+  private previous?: CompanionRevisions;
+  private hints = emptyHints();
   private stopped = false;
   /** room id -> signature of the last frame sent; renewed while the room stays active. */
   private activeRooms = new Map<string, string>();
@@ -70,16 +238,37 @@ export class CompanionLive {
       }, ROOM_ACTIVITY_RENEW_MS);
       this.activity.unref();
     }
-    this.unsubscribeState = this.sources.subscribe?.(() => this.schedule('me', 'agents', 'approvals', 'hosts', 'rooms'));
-    this.interval.unref();
-    this.unsubscribe = wsPublisher.subscribe(({ type }) => {
-      if (/^(host\.|engine\.)/.test(type)) this.schedule('agents', 'hosts', 'approvals');
-      else if (/^agent_room_chat\./.test(type)) this.schedule('rooms');
-      else if (/^(agent_portal\.|agent_messaging\.)/.test(type)) this.schedule('agents', 'rooms');
-      else if (/^insecure\./.test(type)) this.schedule('approvals');
-      else if (/^(companion\.|user\.|admin\.user\.|settings\.)/.test(type))
-        this.schedule('me', 'agents', 'approvals', 'hosts', 'rooms');
+    // A watched table change carries no ids and leaves collected hints in place:
+    // the publishes that accompany session and room actions supply them.
+    this.unsubscribeState = this.sources.subscribe?.((scopes, options) => {
+      if (!scopes) this.unknownHints();
+      else if (options?.unknownSessions && this.clients.size) this.hints.sessionsUnknown = true;
+      this.schedule(...(scopes ?? LEGACY_SCOPES));
     });
+    this.interval.unref();
+    this.unsubscribe = wsPublisher.subscribe(({ type, payload }) => {
+      const scopes = publisherScopes(type);
+      if (!scopes.length) return;
+      this.schedule(...scopes);
+      if (this.stopped || !this.clients.size) return;
+      // Only events about transcript or room content touch the hints; an event
+      // of that kind without a usable id means "unknown", so the frame drops them.
+      if (type.startsWith('agent_portal.')) {
+        const id = hintId(payload, 'session_id');
+        if (id) this.hints.sessions.add(id);
+        else this.hints.sessionsUnknown = true;
+      }
+      if (type.startsWith('agent_room_chat.') || type.startsWith('agent_messaging.')) {
+        const id = type.startsWith('agent_room_chat.') ? hintId(payload, 'room_id') : undefined;
+        if (id) this.hints.rooms.add(id);
+        else this.hints.roomsUnknown = true;
+      }
+    });
+  }
+
+  private unknownHints(): void {
+    this.hints.sessionsUnknown = true;
+    this.hints.roomsUnknown = true;
   }
 
   attach(socket: CompanionSocket, token: string | undefined): void {
@@ -89,7 +278,8 @@ export class CompanionLive {
     socket.on('close', cleanup);
     socket.on('error', cleanup);
     this.send(client, { type: 'hello', ...wsPublisher.cursor(), resync: true });
-    this.schedule('me', 'agents', 'approvals', 'hosts', 'rooms');
+    this.schedule(...ALL_SCOPES);
+    this.unknownHints();
   }
 
   private send(client: Client, frame: Record<string, unknown>): void {
@@ -131,6 +321,8 @@ export class CompanionLive {
   private async flush(): Promise<void> {
     const scopes = this.pending;
     this.pending = new Set();
+    const hints = this.hints;
+    this.hints = emptyHints();
     try {
       const checked = await Promise.all(
         [...this.clients].map(async (client) => {
@@ -156,6 +348,7 @@ export class CompanionLive {
       if (!authorized.length || this.stopped) return;
       const next = await bounded(this.sources.revisions());
       if (next.agents !== this.previous?.agents) scopes.add('agents');
+      if (next.quotas !== this.previous?.quotas) scopes.add('quotas');
       if (next.approvals !== this.previous?.approvals) scopes.add('approvals');
       if (next.hosts !== this.previous?.hosts) {
         scopes.add('hosts');
@@ -165,6 +358,8 @@ export class CompanionLive {
         scopes.add('agents');
       }
       this.previous = next;
+      const sessions = this.hintList(hints.sessionsUnknown, hints.sessions, true);
+      const rooms = this.hintList(hints.roomsUnknown, hints.rooms, false);
       for (const client of authorized) {
         // The revision snapshot may await I/O in legacy fixtures. Recheck before delivery.
         try {
@@ -172,24 +367,30 @@ export class CompanionLive {
           client.capabilities = 'capabilities' in current ? current.capabilities : current;
           if ('expiresAt' in current && Date.parse(current.expiresAt) <= Date.now()) { this.close(client, 4001); continue; }
         } catch (error) { this.close(client, (error as { status?: number }).status === 401 ? 4001 : 1013); continue; }
-        const allowed = [...scopes].filter(
-          (scope) =>
-            scope === 'me' ||
-            client.capabilities.includes(
-              scope === 'rooms' ? 'agent_messaging.read' : scope === 'agents'
-                ? 'agent_portal.read'
-                : scope === 'hosts'
-                  ? 'admin.read'
-                  : 'hosts.activate_insecure',
-            ),
-        );
-        if (allowed.length) this.send(client, { type: 'changed', scopes: allowed, ...wsPublisher.cursor() });
+        const allowed = [...scopes].filter((scope) => scopeAllowed(scope, client.capabilities));
+        if (allowed.length)
+          this.send(client, {
+            type: 'changed',
+            scopes: allowed,
+            ...(sessions && allowed.includes('agents') ? { sessions } : {}),
+            ...(rooms && allowed.includes('rooms') ? { rooms } : {}),
+            ...wsPublisher.cursor(),
+          });
 
       }
       if (scopes.has('agents') || scopes.has('rooms')) await this.refreshActivity();
     } catch {
       for (const client of this.clients) this.close(client, 1013);
     }
+  }
+
+  /** Hint ids for one frame, or undefined when unknown, empty or above the bound. */
+  private hintList(unknown: boolean, ids: ReadonlySet<string>, aliases: boolean): string[] | undefined {
+    if (unknown || !ids.size) return undefined;
+    const all = new Set(ids);
+    if (aliases && this.sources.sessionAliases)
+      for (const id of this.sources.sessionAliases([...ids])) if (UUID.test(id)) all.add(id.toLowerCase());
+    return all.size <= MAX_FRAME_HINTS ? [...all].sort() : undefined;
   }
 
   /**

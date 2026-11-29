@@ -3,6 +3,17 @@ import { readFile } from 'node:fs/promises';
 import { createSign } from 'node:crypto';
 import type { Env } from '../../env.js';
 
+/** Silent bookkeeping pushes; approvals, questions, replies and rooms stay HIGH. */
+const NORMAL_PRIORITY_KINDS = new Set(['read', 'room_read', 'resolved']);
+/** Android delivery options for one data push (priority, and a collapse key for `resolved`). */
+export function fcmAndroidOptions(data: Readonly<Record<string, string>>, ttl: number): Record<string, string> {
+  return {
+    priority: NORMAL_PRIORITY_KINDS.has(data.kind ?? '') ? 'NORMAL' : 'HIGH',
+    ttl: `${Math.max(0, ttl)}s`,
+    ...(data.kind === 'resolved' && data.item_id ? { collapse_key: `resolved:${data.item_id}` } : {}),
+  };
+}
+
 export class FcmSendError extends Error { constructor(message: string, readonly definitelyNotSent: boolean) { super(message); } }
 
 /** Minimal FCM HTTP v1 transport. Credentials never travel to the app or logs. */
@@ -48,7 +59,7 @@ export class FcmTransport {
         method: 'POST',
         headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: { token, data, android: { priority: 'HIGH', ttl: `${Math.max(0, ttl)}s` } },
+          message: { token, data, android: fcmAndroidOptions(data, ttl) },
         }),
         signal: AbortSignal.timeout(10_000),
       },

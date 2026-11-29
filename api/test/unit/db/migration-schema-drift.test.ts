@@ -467,6 +467,7 @@ describe('migrations against the test baseline', () => {
       'provider_account_sessions.adopted_generation',
       'provider_account_sessions.adopted_at',
       'provider_account_sessions.previous_account_id',
+      'companion_devices.push_protocol',
     ]);
   });
 

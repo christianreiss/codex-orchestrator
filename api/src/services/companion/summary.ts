@@ -192,11 +192,17 @@ export async function companionPreviews(
   });
 }
 
+/**
+ * Push kind for one portal event. `pushProtocol` 2 devices also get a waiting-input
+ * prompt with `answer_mode` as `question`, followed or not; protocol 1 is unchanged.
+ */
 export function notificationKind(
   type: string,
   followed: boolean,
   payload: Record<string, unknown> = {},
-): 'attention' | 'reply' | null {
+  pushProtocol = 1,
+): 'attention' | 'reply' | 'question' | null {
+  if (pushProtocol >= 2 && type === 'waiting_input' && payload.answer_mode) return 'question';
   if (payload.severity && ['assistant_message', 'waiting_input', 'attention'].includes(type))
     return followed ? 'reply' : null;
   if (type === 'waiting_input' && payload.answer_mode) return followed ? 'reply' : null;
