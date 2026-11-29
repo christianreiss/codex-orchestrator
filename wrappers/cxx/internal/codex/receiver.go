@@ -55,8 +55,9 @@ func receiverExitError(err error) error {
 // can restart: the receiver transport is on, both ends are a terminal and the
 // command is the interactive TUI (a prompt, resume or fork) without a
 // user --remote. The launch decides this before it reserves its account
-// lease, which states it as `switch_modes: ["restart"]`; whether the server
-// then really comes up is the backend's (ReceiverBackend.Attached).
+// lease, as a capability only: the lease states `switch_modes: ["restart"]`
+// once the backend is attached (ReceiverBackend.Attached) and the switch
+// supervisor runs (accountpool.Context.ArmWhenReady).
 func ReceiverSwitchCapable(cfg *config.Config, args []string, stdinTTY, stdoutTTY bool) bool {
 	if cfg == nil || !cfg.AgentMessaging.ReceiverEnabled || !stdinTTY || !stdoutTTY {
 		return false
