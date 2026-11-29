@@ -12,6 +12,7 @@ import {
 } from '../../../src/services/gateway-route.js';
 import { UpstreamNotSentError } from '../../../src/services/gateway-upstream/not-sent.js';
 import { ApiError } from '../../../src/http/errors.js';
+import { API_SURFACE_IDS } from '../../../src/services/api-surfaces.js';
 import type { ApiFallback, ApiSource, SurfaceRouting } from '../../../src/services/api-surfaces.js';
 
 function surface(source: ApiSource, fallback: ApiFallback) {
@@ -97,8 +98,8 @@ describe('resolveRequestRoute', () => {
     expect(surfaceRouting.sourceFor).toHaveBeenCalledTimes(1);
   });
 
-  it('defaults to emulated without a fallback when the routing has no source', async () => {
-    expect(await resolveRequestRoute({} as FastifyRequest, { backendFor: async () => 'codex' }, 'grok')).toEqual({
+  it.each(API_SURFACE_IDS)('defaults to emulated without a fallback when the routing has no source (%s)', async (surfaceId) => {
+    expect(await resolveRequestRoute({} as FastifyRequest, { backendFor: async () => 'codex' }, surfaceId)).toEqual({
       primary: 'emulated', fallback: null, pinned: false,
     });
   });
