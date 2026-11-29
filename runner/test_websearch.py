@@ -108,6 +108,28 @@ class HookTest(unittest.TestCase):
                              {"query": "q", "allowed_domains": ["a.test"]})
 
 
+    def test_hook_fails_closed(self):
+        with tempfile.TemporaryDirectory() as home:
+            settings, _mcp = websearch.prepare(home, {"allowed_domains": ["a.test"]})
+            command = json.loads(settings)["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+            policy_path = os.path.join(home, websearch.POLICY_FILE)
+            for corrupt in ("{not json", None):
+                if corrupt is None:
+                    os.remove(policy_path)
+                else:
+                    with open(policy_path, "w", encoding="utf-8") as fh:
+                        fh.write(corrupt)
+                proc = subprocess.run(command, shell=True, input=json.dumps({"tool_input": {"query": "q"}}),
+                                      capture_output=True, text=True, timeout=20, cwd=home, env={})
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                out = json.loads(proc.stdout)["hookSpecificOutput"]
+                self.assertEqual(out["permissionDecision"], "deny")
+                self.assertNotIn(websearch.DENY_MARKER, out["permissionDecisionReason"])
+            out = io.StringIO()
+            websearch.hook_main(os.path.join(home, "missing.json"), io.StringIO("not json"), out)
+            self.assertEqual(json.loads(out.getvalue())["hookSpecificOutput"]["permissionDecision"], "deny")
+
+
 class CommandTest(unittest.TestCase):
     def test_only_the_web_search_tool_and_no_inherited_settings(self):
         with tempfile.TemporaryDirectory() as home:

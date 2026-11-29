@@ -46,6 +46,8 @@ describe('emulatedWebSearch', () => {
     expect(emulatedWebSearch({}, 'claude')).toBeNull();
     expect(emulatedWebSearch({ tools: [] }, 'claude')).toBeNull();
     expect(emulatedWebSearch({ tools: [tool()], tool_choice: { type: 'none' } }, 'claude')).toBeNull();
+    const image = { type: 'image', source: { type: 'url', url: 'https://a.test/x.png' } };
+    expect(emulatedWebSearch({ tools: [tool()], tool_choice: { type: 'none' }, messages: [{ role: 'user', content: [image] }] }, 'claude')).toBeNull();
   });
 
   it('refuses every other tool, also next to web_search', () => {

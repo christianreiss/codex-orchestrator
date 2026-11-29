@@ -39,6 +39,13 @@ DENY_REASON = (
     f"{DENY_MARKER}. The web search limit for this request is reached. "
     "Do not search again; answer with the information already gathered."
 )
+# Answer of a hook that could not read its policy or state: a failing hook
+# must never let an unfiltered search through (a non-zero exit other than 2
+# is non-blocking in Claude Code), so it denies instead.
+FAIL_REASON = (
+    "cxx-web-search: hook_failed. Web search is unavailable for this request. "
+    "Do not search again; answer without it."
+)
 # Turn ceiling of a run without `max_uses`. Every WebSearch call is one CLI
 # turn; a run that reaches the ceiling fails instead of answering.
 DEFAULT_MAX_TURNS = 24
@@ -168,6 +175,20 @@ def hook_decision(policy: dict, tool_input: dict, calls_before: int) -> dict:
 def hook_main(policy_path: str, stdin=None, stdout=None) -> int:
     stdin = stdin or sys.stdin
     stdout = stdout or sys.stdout
+    try:
+        decision = _hook_decide(policy_path, stdin)
+    except Exception:  # fail closed: any failure denies the call
+        decision = {"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": FAIL_REASON,
+        }}
+    stdout.write(json.dumps(decision))
+    stdout.flush()
+    return 0
+
+
+def _hook_decide(policy_path: str, stdin) -> dict:
     with open(policy_path, encoding="utf-8") as fh:
         policy = json.load(fh)
     event = json.load(stdin)
@@ -186,9 +207,7 @@ def hook_main(policy_path: str, stdin=None, stdout=None) -> int:
             state.truncate()
             state.write(str(calls + 1))
             state.flush()
-    stdout.write(json.dumps(decision))
-    stdout.flush()
-    return 0
+    return decision
 
 
 # ---------------------------------------------------------------------------
@@ -352,6 +371,12 @@ def parse_stream_result(stdout: str) -> Optional[dict]:
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "hook":
-        sys.exit(hook_main(sys.argv[2]))
+        try:
+            sys.exit(hook_main(sys.argv[2]))
+        except SystemExit:
+            raise
+        except BaseException:
+            sys.exit(2)  # exit 2 blocks the tool call
+
     sys.stderr.write("usage: websearch.py hook <policy.json>\n")
     sys.exit(2)

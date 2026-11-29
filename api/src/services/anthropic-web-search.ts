@@ -163,17 +163,15 @@ export function emulatedWebSearch(payload: Record<string, unknown>, engine: Engi
     throw invalidTool('tools.0: Use allowed_domains or blocked_domains, not both.', 'tools.0');
   }
 
-  assertNoImages(payload.messages);
-
   const choice = payload.tool_choice;
-  if (choice == null) return policy;
+  if (choice == null) return withoutImages(policy, payload.messages);
   if (typeof choice !== 'object' || Array.isArray(choice)) throw invalidTool('tool_choice: Must be an object.', 'tool_choice');
   const { type: choiceType, disable_parallel_tool_use: noParallel } = choice as Record<string, unknown>;
   if (noParallel === true) {
     throw unsupportedOption('tool_choice.disable_parallel_tool_use: This backend cannot prevent parallel web searches.', 'tool_choice.disable_parallel_tool_use');
   }
   if (choiceType === 'none') return null;
-  if (choiceType === 'auto') return policy;
+  if (choiceType === 'auto') return withoutImages(policy, payload.messages);
   if (choiceType === 'any' || choiceType === 'tool') {
     throw unsupportedOption('tool_choice: This backend cannot force a web search; use {"type": "auto"}.', 'tool_choice.type');
   }
@@ -181,6 +179,12 @@ export function emulatedWebSearch(payload: Record<string, unknown>, engine: Engi
 }
 
 const IMAGE_BLOCK_TYPES = new Set(['image', 'image_url', 'input_image']);
+
+/** A search turn cannot read images; `tool_choice: none` runs as a plain turn and keeps them. */
+function withoutImages(policy: WebSearchPolicy, messages: unknown): WebSearchPolicy {
+  assertNoImages(messages);
+  return policy;
+}
 
 function assertNoImages(messages: unknown): void {
   if (!Array.isArray(messages)) return;
