@@ -113,6 +113,7 @@ path ships switched off. Claude's behaviour is unchanged.
 - **Drains** (merged from `main` 2026-11-29): drain moves (`reason: "drain"`) are re-derived like policy
   moves and count as not urgent, so a restart-only scope is never moved by a drain; drain `pull` needs the
   engine's live switching (`readLiveSwitch`), and drains latch for every engine before the gate.
+  Design: [account-drain-design.md](account-drain-design.md); pacing: [quota-pace-design.md](quota-pace-design.md).
 - **Commit answers.** `POST /auth/sessions/switch` answers Claude/Codex with the full head and
   Grok/Kimi with the access-only projection from the central owner (`switchCommitShape`); an unknown
   engine is refused before the commit. Proven over MySQL for Grok (`live-switch-gate.test.ts`).
