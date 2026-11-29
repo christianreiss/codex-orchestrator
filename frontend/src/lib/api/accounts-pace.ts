@@ -5,8 +5,8 @@
 import type { AuthEngine } from "./auth";
 
 export type PaceVerdict = "room" | "on_course" | "hot" | "unknown";
-export type PaceFreshness = "fresh" | "aged" | "reset_passed" | "unavailable";
-export type PaceReason = "partial_coverage" | "window_average" | "mixed_plans" | "aged_with_sessions";
+export type PaceFreshness = "fresh" | "aged" | "reset_passed" | "assumed_reset" | "unavailable";
+export type PaceReason = "partial_coverage" | "window_average" | "mixed_plans" | "aged_with_sessions" | "assumed_reset";
 export type PaceExclusion = "paused" | "removing" | "unverified" | "login_required" | "unlimited" | "no_reading" | "reset_passed";
 export type PaceDemandBasis = "history_24h" | "history_partial" | "window_average" | null;
 

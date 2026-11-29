@@ -35,8 +35,10 @@ export function messageStreamEvents(message: ClaudeMessageResponse): AnthropicSs
   const id = message.id || `msg_${randomHex(12)}`;
   const model = message.model || CLAUDE_DEFAULT_MODEL;
   const usage = anthropicWireUsage(message.usage);
+  const content = message.content ?? [];
+  if (content.some((block) => block.type !== 'text')) return serverToolStreamEvents(id, model, message, usage);
   let text = '';
-  for (const block of message.content ?? []) {
+  for (const block of content) {
     if (block.type === 'text') {
       text = block.text;
       break;
@@ -101,6 +103,77 @@ export function messageStreamEvents(message: ClaudeMessageResponse): AnthropicSs
     },
     { event: 'message_stop', data: { type: 'message_stop' } },
   ];
+}
+
+/**
+ * The event sequence of a web search turn: every block in order, as the
+ * Messages API streams it. A `server_tool_use` block starts with an empty
+ * input and receives its query as one `input_json_delta`; a
+ * `web_search_tool_result` arrives whole in its `content_block_start`;
+ * `message_delta.usage` carries `server_tool_use`.
+ */
+function serverToolStreamEvents(
+  id: string,
+  model: string,
+  message: ClaudeMessageResponse,
+  usage: ReturnType<typeof anthropicWireUsage>,
+): AnthropicSseEvent[] {
+  const events: AnthropicSseEvent[] = [{
+    event: 'message_start',
+    data: {
+      type: 'message_start',
+      message: {
+        id,
+        type: 'message',
+        role: 'assistant',
+        content: [],
+        model,
+        stop_reason: null,
+        stop_sequence: null,
+        usage: {
+          input_tokens: usage.input_tokens,
+          cache_creation_input_tokens: usage.cache_creation_input_tokens,
+          cache_read_input_tokens: usage.cache_read_input_tokens,
+          output_tokens: 0,
+        },
+      },
+    },
+  }];
+  message.content.forEach((block, index) => {
+    if (block.type === 'text') {
+      events.push(
+        { event: 'content_block_start', data: { type: 'content_block_start', index, content_block: { type: 'text', text: '' } } },
+        { event: 'content_block_delta', data: { type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text } } },
+      );
+    } else if (block.type === 'server_tool_use') {
+      events.push(
+        { event: 'content_block_start', data: { type: 'content_block_start', index, content_block: { ...block, input: {} } } },
+        {
+          event: 'content_block_delta',
+          data: { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } },
+        },
+      );
+    } else {
+      events.push({ event: 'content_block_start', data: { type: 'content_block_start', index, content_block: block } });
+    }
+    events.push({ event: 'content_block_stop', data: { type: 'content_block_stop', index } });
+  });
+  events.push(
+    {
+      event: 'message_delta',
+      data: {
+        type: 'message_delta',
+        delta: { stop_reason: message.stop_reason ?? null, stop_sequence: message.stop_sequence ?? null },
+        usage: {
+          output_tokens: usage.output_tokens,
+          ...(usage.output_tokens_details ? { output_tokens_details: usage.output_tokens_details } : {}),
+          ...(usage.server_tool_use ? { server_tool_use: usage.server_tool_use } : {}),
+        },
+      },
+    },
+    { event: 'message_stop', data: { type: 'message_stop' } },
+  );
+  return events;
 }
 
 /**

@@ -57,8 +57,10 @@ export async function quotaSnapshot(db: Pick<Database, 'select'>, accountId: num
   } else if (engine === 'claude') {
     const r = state ? state.table('claudeUsageSnapshots').all().filter(row => row.accountId === accountId).sort((a, b) => b.id - a.id)[0] : (await db.select().from(claudeUsageSnapshots).where(eq(claudeUsageSnapshots.accountId, accountId)).orderBy(desc(claudeUsageSnapshots.id)).limit(1))[0];
     latest = r;
-    add('short', r?.fiveHourUsedPercent, r?.fiveHourResetsAt, 18000, r?.fetchedAt, 'claude_statusline');
-    add('long', r?.sevenDayUsedPercent, r?.sevenDayResetsAt, 604800, r?.fetchedAt, 'claude_statusline');
+    // A reading the server took itself after a reset (claude-usage-read.ts) is not a statusline report.
+    const source = r?.source === 'server_read' ? 'claude_server_read' : 'claude_statusline';
+    add('short', r?.fiveHourUsedPercent, r?.fiveHourResetsAt, 18000, r?.fetchedAt, source);
+    add('long', r?.sevenDayUsedPercent, r?.sevenDayResetsAt, 604800, r?.fetchedAt, source);
   } else if (engine === 'kimi') {
     const r = state ? state.table('kimiUsageSnapshots').get(accountId) : (await db.select().from(kimiUsageSnapshots).where(eq(kimiUsageSnapshots.accountId, accountId)).limit(1))[0];
     latest = r;

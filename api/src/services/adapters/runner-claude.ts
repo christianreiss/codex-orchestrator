@@ -34,6 +34,13 @@ import {
   stopReasonFor,
 } from '../transport-capabilities.js';
 import { nativeTokenCount, runnerExecUrl } from './runner-openai.js';
+import {
+  runnerWebSearch,
+  webSearchContent,
+  type ServerToolUseBlock,
+  type WebSearchPolicy,
+  type WebSearchToolResultBlock,
+} from '../anthropic-web-search.js';
 
 export interface ClaudeMessage {
   role: 'user' | 'assistant' | 'system';
@@ -65,13 +72,18 @@ export interface ClaudeUsage {
   cache_read_input_tokens: number | null;
   reasoning_tokens?: number | null;
   usage_known?: boolean;
+  /** Present only on a web search turn (`messages(..., { webSearch })`). */
+  server_tool_use?: { web_search_requests: number };
 }
+
+export type ClaudeResponseBlock = { type: 'text'; text: string } | ServerToolUseBlock | WebSearchToolResultBlock;
 
 export interface ClaudeMessageResponse {
   id: string;
   type: 'message';
   role: 'assistant';
-  content: Array<{ type: 'text'; text: string }>;
+  /** One text block, except on a web search turn (text, `server_tool_use`, `web_search_tool_result`). */
+  content: ClaudeResponseBlock[];
   model: string;
   /**
    * Null when the CLI reported no stop reason.
@@ -81,12 +93,21 @@ export interface ClaudeMessageResponse {
   usage: ClaudeUsage;
 }
 
+export interface ClaudeTurnOptions {
+  /**
+   * Run the turn with the CLI's native web search, bounded by this policy
+   * (`anthropic-web-search.ts`). Claude backend only; the route validates it.
+   */
+  webSearch?: WebSearchPolicy;
+}
+
 export interface RunnerClaudeAdapter {
   messages(
     messages: ClaudeMessage[],
     model: string,
     params: ClaudeRequestParams,
     signal?: AbortSignal,
+    options?: ClaudeTurnOptions,
   ): Promise<ClaudeMessageResponse>;
 }
 
@@ -128,8 +149,14 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
   const getAuth = deps.getAuthSnapshot ?? (async () => null);
 
   return {
-    async messages(messages, model, params, signal) {
+    async messages(messages, model, params, signal, options) {
       signal?.throwIfAborted();
+      const webSearch = options?.webSearch;
+      if (webSearch && engine !== ENGINE_CLAUDE) {
+        throw new ApiError(`Web search is not supported by the ${ENGINE_LABELS[engine]} CLI transport`, {
+          status: 400, code: 'tools_not_supported', type: 'invalid_request_error', param: 'tools',
+        });
+      }
       // Codex has nowhere to put a system instruction: fold it into the
       // transcript as a leading `system:` line, exactly how a system turn
       // reaches Codex through `/v1`. Grok cannot accept `max_tokens`, which
@@ -187,6 +214,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
       };
       if (maxTokens !== undefined && maxTokens !== null) payload.max_tokens = maxTokens;
       if (system !== undefined && system !== null) payload.system = system;
+      if (webSearch) payload.web_search = webSearch;
 
       const headers: Record<string, string> = { 'content-type': 'application/json' };
       if (secret) headers['x-runner-auth'] = secret;
@@ -244,17 +272,30 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
           });
         }
 
+        // A runner without the web search protocol ignores the field and
+        // answers a plain turn: refuse that answer instead of passing it off
+        // as a search turn that happened to search nothing.
+        const transcript = webSearch ? runnerWebSearch(obj.web_search) : null;
+        if (webSearch && !transcript) {
+          throw new ApiError('The runner does not support web search; update the auth runner.', {
+            status: 502,
+            code: 'runner_bad_response',
+            type: 'api_error',
+          });
+        }
+
         activeSignal.throwIfAborted();
         deps.onExecSuccess?.(auth);
 
         const output = typeof obj.output === 'string' ? obj.output : '';
         const usage = extractUsage(obj, engine);
+        if (transcript) usage.server_tool_use = { web_search_requests: transcript.requests };
 
         return {
           id: 'msg_' + randomHex16(),
           type: 'message',
           role: 'assistant',
-          content: [{ type: 'text', text: output }],
+          content: transcript ? webSearchContent(transcript, output) : [{ type: 'text', text: output }],
           model,
           stop_reason: stopReasonFor(capabilities, engine === ENGINE_KIMI ? null : anthropicStopReason(obj)),
           stop_sequence: null,

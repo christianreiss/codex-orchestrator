@@ -727,6 +727,57 @@ describe('gateway upstream source', () => {
     expect(provider.seen.at(-1)?.url).toBe('/v1/files');
   });
 
+  it('passes the web_search server tool, its result blocks and SSE events through unchanged', async () => {
+    // Shapes from the Messages API web search reference; spacing kept odd on purpose.
+    const answer = JSON.stringify({
+      id: 'msg_up', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', stop_sequence: null,
+      content: [
+        { type: 'server_tool_use', id: 'srvtoolu_01WYG3ziw53XMcoyKL4XcZmE', name: 'web_search', input: { query: 'claude shannon birth date' } },
+        { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_01WYG3ziw53XMcoyKL4XcZmE', content: [
+          { type: 'web_search_result', url: 'https://en.wikipedia.org/wiki/Claude_Shannon', title: 'Claude Shannon - Wikipedia', encrypted_content: 'EqgfCioIARgBIiQ3YTAwMjY1Mi1m', page_age: 'April 30, 2025' },
+        ] },
+        { type: 'text', text: 'Claude Shannon was born on April 30, 1916.', citations: [
+          { type: 'web_search_result_location', url: 'https://en.wikipedia.org/wiki/Claude_Shannon', title: 'Claude Shannon - Wikipedia', encrypted_index: 'Eo8BCioIAhgBIiQy', cited_text: 'Claude Elwood Shannon (April 30, 1916 – February 24, 2001)' },
+        ] },
+      ],
+      usage: { input_tokens: 6039, output_tokens: 931, server_tool_use: { web_search_requests: 1 } },
+    }).replace('"usage":', '"usage" :  ');
+    const sse = [
+      'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_up","type":"message","role":"assistant","content":[],"usage":{"input_tokens":5,"output_tokens":0}}}\n\n',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srvtoolu_xyz789","name":"web_search","input":{}}}\n\n',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"query\\":\\"quantum\\"}"}}\n\n',
+      'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"srvtoolu_xyz789","content":{"type":"web_search_tool_result_error","error_code":"max_uses_exceeded"}}}\n\n',
+      'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+      'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":9,"server_tool_use":{"web_search_requests":1}}}\n\n',
+      'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+    ].join('');
+    const provider = await fakeProvider((seen, res) => {
+      const streaming = JSON.parse(seen.body.toString()).stream === true;
+      res.writeHead(200, { 'content-type': streaming ? 'text/event-stream' : 'application/json' });
+      res.end(streaming ? sse : answer);
+    });
+    const h = await harness();
+    await h.addKey('anthropic', 'sk-ant-api03-CCCCCCCCCCCCCCCCCCCCCCCC', provider.base);
+    const tools = '[{"type":"web_search_20260209","name":"web_search","max_uses":5,"user_location":{"type":"approximate","country":"DE"},"allowed_callers":["code_execution_20260120"]}, {"name":"get_weather","input_schema":{"type":"object"}}]';
+    const body = (stream: boolean) =>
+      `{"model":"claude-opus-5-5","max_tokens":1024,"stream":${stream},"tools":  ${tools},"tool_choice":{"type":"auto"},"messages":[{"role":"user","content":"When was Claude Shannon born?"}]}`;
+
+    const json = await h.app.inject({ method: 'POST', url: '/anthropic/v1/messages', headers: { 'x-api-key': GW_ANT, 'content-type': 'application/json' }, payload: body(false) });
+    expect(json.statusCode, json.payload).toBe(200);
+    expect(json.payload).toBe(answer);
+    expect(json.headers['x-gateway-source']).toBeUndefined();
+
+    const address = await h.app.listen({ host: '127.0.0.1', port: 0 });
+    const streamed = await request(`${address}/anthropic/v1/messages`, {
+      method: 'POST', headers: { 'x-api-key': GW_ANT, 'content-type': 'application/json' }, body: body(true),
+    });
+    expect(streamed.statusCode).toBe(200);
+    expect(streamed.headers['content-type']).toBe('text/event-stream');
+    expect(await streamed.body.text()).toBe(sse);
+    expect(provider.seen.map((seen) => seen.body.toString())).toEqual([body(false), body(true)]);
+  });
+
   it('forwards a deprecated model id to the provider unrewritten (the upgrade map applies to emulated only)', async () => {
     const provider = await fakeProvider((_seen, res) => {
       res.writeHead(200, { 'content-type': 'application/json' });

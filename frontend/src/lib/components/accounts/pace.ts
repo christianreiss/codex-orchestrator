@@ -30,6 +30,7 @@ export const REASON_WORDS: Record<PaceReason, string> = {
   window_average: "There is no usage history to measure a rate, so the pace is the average since the window started.",
   mixed_plans: "The accounts are on different plans, so their points are not the same size; the agents figure is left out.",
   aged_with_sessions: "An account with running sessions last reported its usage more than an hour ago.",
+  assumed_reset: "An account's weekly reset passed and nothing has read it since: the forecast assumes it reset (0 %) until a reading arrives. Moving work onto it still needs a reading.",
 };
 
 export function basisText(basis: PaceDemandBasis): string {
@@ -86,8 +87,12 @@ export function ceilingText(band: NonNullable<EnginePace["band"]>): string {
   return `${lead} ${rate}${detail ? ` (${detail})` : ""}`;
 }
 
-/** "86 %", or "≥86 %" for an aged reading: usage only grows within a window, so it is a lower bound. */
+/**
+ * "86 %", or "≥86 %" for an aged reading: usage only grows within a window, so it is a lower bound.
+ * A window assumed reset after its reset passed is "0 % (assumed)".
+ */
 export function usedText(window: Pick<PaceWindow, "used_percent" | "freshness">): string {
+  if (window.freshness === "assumed_reset") return `${Math.round(window.used_percent)} % (assumed)`;
   return `${window.freshness === "aged" ? "≥" : ""}${Math.round(window.used_percent)} %`;
 }
 

@@ -18,6 +18,7 @@ import grok
 import kimi
 import oauth_refresh
 import runner_engines
+import websearch
 from chatty import register_chatty
 from exec_process import ExecCancelled, NativeOutputError, run_prompt_process
 from images import ImageLimits, ImagePolicyError, materialize_images
@@ -1291,6 +1292,13 @@ class ExecRequest(BaseModel):
         ge=MIN_EXEC_TIMEOUT_SECONDS,
         le=MAX_EXEC_TIMEOUT_SECONDS,
     )
+    web_search: Optional[dict] = Field(
+        None,
+        description=(
+            "Claude only: run the turn with the CLI's native WebSearch tool, bounded by "
+            "max_uses / allowed_domains / blocked_domains (see websearch.py)"
+        ),
+    )
 
 
 def _materialize_exec_images(images: list[ExecImageInput], home_dir: str) -> list[str]:
@@ -1388,6 +1396,17 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
 
     engine = payload.engine
     timeout = payload.timeout_seconds or 30.0
+    web_search_policy = None
+    if payload.web_search is not None:
+        if engine != "claude":
+            raise HTTPException(400, f"{engine} exec does not support web_search")
+        try:
+            web_search_policy = websearch.validate_options(payload.web_search)
+        except websearch.PolicyError as exc:
+            raise HTTPException(400, str(exc)) from None
+        if payload.images:
+            # The search turn has no file tools, so the CLI could not read them.
+            raise HTTPException(400, "web_search cannot be combined with image inputs")
     if engine in ("grok", "kimi"):
         backend = grok if engine == "grok" else kimi
         supplied = [name for name in ("max_tokens", "temperature", "top_p", "top_k", "stop_sequences")
@@ -1403,6 +1422,8 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
     try:
         timeout = payload.timeout_seconds or 30.0
         image_paths = _materialize_exec_images(payload.images or [], home_dir)
+        if web_search_policy is not None:
+            return _exec_claude_web_search(payload, prompt, env, home_dir, web_search_policy, timeout, cancelled)
         if engine == "claude":
             cmd = _build_claude_exec_cmd(
                 prompt,
@@ -1504,6 +1525,51 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
         return result
     finally:
         shutil.rmtree(home_dir, ignore_errors=True)
+
+
+def _exec_claude_web_search(
+    payload: ExecRequest,
+    prompt: str,
+    env: dict,
+    home_dir: str,
+    policy: dict,
+    timeout: float,
+    cancelled: Optional[threading.Event],
+) -> dict:
+    """A Claude turn whose only tool is the CLI's native WebSearch (see websearch.py).
+
+    Same result contract as the plain Claude exec, plus `web_search`: the
+    protocol marker the API requires before it answers with search blocks,
+    the provider searches that ran and the ordered text/search blocks.
+    """
+    cmd = websearch.build_command(
+        CLAUDE_CLI_PATH, prompt, home_dir=home_dir, policy=policy,
+        model=payload.model, system=payload.system,
+    )
+    start = time.perf_counter()
+    # The private HOME is the working directory: the CLI has no file tools,
+    # and nothing under the runner's own directory is in reach.
+    proc = run_prompt_process(cmd, env=env, timeout=timeout, cancelled=cancelled, cwd=home_dir)
+    result: dict = {"latency_ms": int((time.perf_counter() - start) * 1000), "reachable": True}
+    parsed = websearch.parse_stream_result((proc.stdout or "").strip())
+    if proc.returncode != 0 or parsed is None or parsed["is_error"]:
+        # The stream carries the whole transcript; only the terminal result
+        # text or stderr may become the error message.
+        stderr = (proc.stderr or "").strip()
+        if parsed is not None and parsed["error_subtype"] == "error_max_turns":
+            message = f"claude web search turn exceeded {websearch.max_turns(policy)} turns"
+        elif parsed is not None and parsed["output"]:
+            message = parsed["output"]
+        elif proc.returncode == 0 and parsed is None:
+            message = "claude exec returned an unexpected output format"
+        else:
+            message = stderr
+        result.update(status="fail", output="", error=message[-500:] if message else "claude exec failed")
+        return result
+    parsed.pop("is_error")
+    parsed.pop("error_subtype")
+    result.update(parsed, status="ok")
+    return result
 
 
 @app.get("/exec")

@@ -33,6 +33,7 @@ import { sha256 } from '../../../src/security/hash.js';
 import type { Engine } from '../../../src/util/engine.js';
 import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
+import { runnerWebSearchFixture } from '../../helpers/web-search-fixtures.js';
 
 const GW = `sk-cdx-${'1'.repeat(64)}`; // unpinned: follows the surface defaults
 const GW_UPF = `sk-cdx-${'2'.repeat(64)}`; // pinned upstream, fallback emulated
@@ -155,8 +156,9 @@ async function harness(
   });
   cleanups.push(() => owner.close());
   const runner = vi.fn(async (_url: unknown, init?: RequestInit) => {
-    const body = JSON.parse(String(init?.body)) as { engine: Engine };
-    return new Response(JSON.stringify(RUNNER_RESULTS[body.engine]));
+    const body = JSON.parse(String(init?.body)) as { engine: Engine; web_search?: unknown };
+    // A web search turn answers with the recorded Claude CLI run.
+    return new Response(JSON.stringify(body.web_search ? runnerWebSearchFixture('max-uses') : RUNNER_RESULTS[body.engine]));
   });
   vi.stubGlobal('fetch', runner);
   const keyring = testKeyring();
@@ -451,6 +453,57 @@ describe('upstream source with the emulated fallback', () => {
       expectNoGatewayHeaders(reply);
     }
     expect(h.runner).not.toHaveBeenCalled();
+  });
+
+  it('falls back with the web_search server tool only when the forward sent nothing, and never with other tools', async () => {
+    const webSearch = { tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 1 }] };
+    const unconfigured = await harness();
+    const searched = await messages(unconfigured, ANT_UPF, webSearch);
+    expect(searched.statusCode, searched.body).toBe(200);
+    expectFallback(searched, 'upstream_unconfigured');
+    expect(searched.json().content.map((b: { type: string }) => b.type)).toContain('web_search_tool_result');
+    expect(searched.json().usage.server_tool_use).toEqual({ web_search_requests: 1 });
+    expect(unconfigured.dispatched()).toMatchObject({ engine: 'claude', web_search: { max_uses: 1 } });
+
+    const answer = '{"type":"error","error":{"type":"rate_limit_error"}}';
+    const limited = await fakeProvider(status(429, answer));
+    const h = await harness();
+    await h.addKey('anthropic', ANT_KEY, limited.base);
+    const refused = await messages(h, ANT_UPF, webSearch);
+    expect(refused.statusCode, refused.body).toBe(200);
+    expectFallback(refused, 'upstream_refused');
+    const passThrough = [
+      // Another tool next to web_search is never emulated.
+      { tools: [...webSearch.tools, { name: 't', input_schema: { type: 'object' } }] },
+      // Neither is an option the emulated search cannot honor.
+      { tools: [{ type: 'web_search_20260209', name: 'web_search', user_location: { type: 'approximate', country: 'DE' } }] },
+      { tools: webSearch.tools, tool_choice: { type: 'tool', name: 'web_search' } },
+    ];
+    const calls = h.runner.mock.calls.length;
+    for (const extra of passThrough) {
+      const reply = await messages(h, ANT_UPF, extra);
+      expect(reply.statusCode, reply.body).toBe(429);
+      expect(reply.payload).toBe(answer);
+      expectNoGatewayHeaders(reply);
+    }
+    expect(h.runner.mock.calls.length).toBe(calls);
+
+    // A committed provider error stays the answer.
+    const failing = await fakeProvider(status(500, '{"type":"error","error":{"type":"api_error"}}'));
+    const committed = await harness();
+    await committed.addKey('anthropic', ANT_KEY, failing.base);
+    const fiveHundred = await messages(committed, ANT_UPF, webSearch);
+    expect(fiveHundred.statusCode).toBe(500);
+    expectNoGatewayHeaders(fiveHundred);
+    expect(committed.runner).not.toHaveBeenCalled();
+
+    // The Anthropic surface routed to a non-Claude backend has no web search to fall back to.
+    const foreign = await harness({ settings: [['api_surface_backend_anthropic', 'codex']] });
+    await foreign.addKey('anthropic', ANT_KEY, limited.base);
+    const codex = await messages(foreign, ANT_UPF, webSearch);
+    expect(codex.statusCode).toBe(429);
+    expectNoGatewayHeaders(codex);
+    expect(foreign.runner).not.toHaveBeenCalled();
   });
 
   it('passes the last 429 through while the backend engine is switched off', async () => {
