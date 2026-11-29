@@ -35,6 +35,24 @@ export function policySummary(policy: { mode: string; strategy: string } | null 
   return `Automatic, ${STRATEGY_OPTIONS.find((option) => option.value === policy.strategy)?.label ?? "Balanced"}`;
 }
 
+/**
+ * The saved policy as short facts for the one-line summary above the policy form:
+ * ["Automatic", "Expiring first", "Soft 95 % · hard 100 %", "Dwell 15 min", "Pausing off"].
+ * `pause` is left out on engines without pause rounds.
+ */
+export function policyFacts(policy: {
+  mode: string; strategy: string; soft_ceiling: number; hard_ceiling: number; min_dwell_minutes: number;
+  spread?: string; spread_points?: number; pause?: "on" | "off";
+}): string[] {
+  const pausing = policy.pause === undefined ? [] : [policy.pause === "on" ? "Pausing on" : "Pausing off"];
+  if (policy.mode === "manual") return ["Manual", ...pausing];
+  const strategy = STRATEGY_OPTIONS.find((option) => option.value === policy.strategy);
+  const limits = usesCeilings((strategy?.value ?? "balanced") as PolicyStrategyName)
+    ? `Soft ${policy.soft_ceiling} % · hard ${policy.hard_ceiling} %`
+    : `Band ${({ eng: "tight", normal: "normal", locker: "loose" } as Record<string, string>)[policy.spread ?? "normal"] ?? policy.spread} (${policy.spread_points ?? SPREAD_POINTS[(policy.spread ?? "normal") as keyof typeof SPREAD_POINTS] ?? "?"} points)`;
+  return ["Automatic", strategy?.label ?? policy.strategy, limits, `Dwell ${policy.min_dwell_minutes} min`, ...pausing];
+}
+
 /** Strategies that fill accounts to the soft and hard limit; Balanced uses the band instead. */
 export const usesCeilings = (strategy: PolicyStrategyName): boolean => strategy !== "balanced";
 

@@ -2,8 +2,10 @@
   /**
    * Distribution policy of one engine's account pool: when the fleet moves work between accounts.
    * Saved explicitly (INT-3): the draft stays until the server confirms, and a background refresh
-   * never overwrites unsaved edits.
+   * never overwrites unsaved edits. At a glance the saved policy is one line of facts; the form
+   * opens on "Change policy" (or a link to #account-policy) and stays open while it has edits.
    */
+  import { page } from "$app/state";
   import { untrack } from "svelte";
   import { derived, toStore } from "svelte/store";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -17,7 +19,7 @@
   import { RangeSlider } from "$lib/components/ui/slider";
   import { Section, StateBlock, DraftGuard, SaveState } from "$lib/components/page";
   import SegmentedControl from "$lib/components/page/SegmentedControl.svelte";
-  import { ceilingsFrom, policyIssues, usesCeilings, SPREAD_POINTS, STRATEGY_OPTIONS } from "./account-policy";
+  import { ceilingsFrom, policyFacts, policyIssues, usesCeilings, SPREAD_POINTS, STRATEGY_OPTIONS } from "./account-policy";
 
   const MODE_OPTIONS = [
     { value: "auto", label: "Automatic", explanation: "The server picks the account for new sessions and requests a switch when the strategy says so." },
@@ -103,6 +105,11 @@
   }
   const edit = (change: Partial<AccountPolicy>) => { if (draft) { draft = { ...draft, ...change }; saved = false; $save.reset(); } };
   const prefix = $derived(`policy-${engine}`);
+  let editing = $state(false);
+  // A link to the form (the pace panel's "Change the distribution policy") opens it.
+  $effect(() => { if (page.url.hash === "#account-policy") editing = true; });
+  const showForm = $derived(editing || dirty);
+  const facts = $derived($query.data ? [...policyFacts($query.data), ...(!always && liveBaseline !== null ? [liveBaseline ? "Live switching on" : "Live switching off"] : [])] : []);
   const label = $derived(ENGINE_META[engine].label);
 </script>
 
@@ -114,7 +121,22 @@
   {:else if !draft}
     <StateBlock state="loading" />
   {:else}
-    <form class="grid max-w-3xl gap-5" onsubmit={submit}>
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <p class="text-body-sm" data-testid="policy-summary">
+        <span class="sr-only">Saved policy:{" "}</span>{#each facts as fact, i (fact)}{#if i > 0}<span class="text-muted-foreground">{" · "}</span>{/if}<span class={i === 0 ? "font-medium" : ""}>{fact}</span>{/each}
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-expanded={showForm}
+        aria-controls={`${prefix}-form`}
+        disabled={dirty}
+        title={dirty ? "Save or undo your changes first" : undefined}
+        onclick={() => (editing = !editing)}
+      >{showForm ? "Close" : canManage ? "Change policy" : "Show policy"}</Button>
+    </div>
+    {#if showForm}
+    <form id={`${prefix}-form`} class="grid max-w-3xl gap-5" onsubmit={submit}>
       <fieldset class="grid gap-4" disabled={!canManage || $save.isPending}>
         <!-- Each choice is a card with its consequence on it: the difference between the options is the explanation. -->
         <div class="grid gap-2">
@@ -256,5 +278,6 @@
         </div>
       {/if}
     </form>
+    {/if}
   {/if}
 </Section>

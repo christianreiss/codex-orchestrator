@@ -11,6 +11,7 @@
   import { quotaStopsApi, quotaStopsKeys, quotaStopsQuery, type QuotaStop } from "$lib/api/quota-stops";
   import { authStore } from "$lib/stores/auth";
   import * as Table from "$lib/components/ui/table";
+  import { Badge } from "$lib/components/ui/badge";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
   import { CopyButton } from "$lib/components/ui/copy-button";
   import RowActions, { type RowAction } from "$lib/components/data-table/RowActions.svelte";
@@ -47,9 +48,10 @@
   });
 
   const stops = $derived($query.data?.stops ?? []);
+  const openCount = $derived(stops.filter(isOpenStop).length);
   const plan = $derived(resuming ? quotaStopResumePlan(resuming) : null);
   const agentName = (stop: QuotaStop) => stop.agent.launch_name ?? stop.native_session_id.slice(0, 8);
-  function actions(stop: QuotaStop): RowAction[] {
+  function stopActions(stop: QuotaStop): RowAction[] {
     const live = stop.state === "open" || stop.state === "recovering";
     return [
       ...(isOpenStop(stop) ? [{ label: stop.resume?.mode === "manual" ? "Show resume command…" : "Resume…", onClick: () => { error = null; requestId = crypto.randomUUID(); resuming = stop; } }] : []),
@@ -62,8 +64,15 @@
   <Section
     id="quota-stops"
     title="Sessions stopped at a usage limit"
-    description="Turns the provider ended at a usage limit, and what became of them. The account policy and the quota policy's automatic resume handle most; a stop they leave waits here."
+    description="Turns the provider ended at a usage limit. The account policy and automatic resume handle most; a stop they leave waits here."
   >
+    {#snippet actions()}
+      {#if openCount > 0}<Badge variant="warning">{openCount} waiting</Badge>{/if}
+    {/snippet}
+    {#if $query.data && stops.length === 0}
+      <!-- Nothing to act on: one line, not an empty table. -->
+      <p class="text-body-sm text-muted-foreground" data-testid="quota-stops-empty">None right now. A session appears here when a turn fails at a provider usage limit.</p>
+    {:else}
     <DataTable
       reflow
       items={stops}
@@ -103,11 +112,12 @@
             {#if stop.resolved_at && !isOpenStop(stop) && stop.state !== "recovering"}<div class="text-caption text-muted-foreground"><Timestamp value={stop.resolved_at} /></div>{/if}
           </Table.Cell>
           <Table.Cell class="w-10 text-right max-sm:absolute max-sm:right-1 max-sm:top-1 max-sm:w-auto">
-            {#if canManage && actions(stop).length}<RowActions actions={actions(stop)} label={`Actions for ${agentName(stop)}`} />{/if}
+            {#if canManage && stopActions(stop).length}<RowActions actions={stopActions(stop)} label={`Actions for ${agentName(stop)}`} />{/if}
           </Table.Cell>
         </Table.Row>
       {/snippet}
     </DataTable>
+    {/if}
   </Section>
 {/if}
 

@@ -211,15 +211,17 @@
     {/snippet}
   </DataTable>
 
+  <!-- What needs a hand first (stopped sessions), then how the pool fares, where it runs, and the lever last. -->
+  <QuotaStops />
+
   <PacePanel engines={scope === "all" ? $fleet.enabled : [scope]} {policyEngine} />
 
+  {#if policyEngine === "claude"}
+    <AccountScopes engine="claude" accounts={accounts} {canManage} />
+  {/if}
   {#if policyEngine}
     {#key policyEngine}<AccountPolicy engine={policyEngine} {canManage} />{/key}
-    {#if policyEngine === "claude"}
-      <AccountScopes engine="claude" accounts={accounts} {canManage} />
-    {/if}
   {/if}
-  <QuotaStops />
 </PageShell>
 
 {#snippet accountRow(account: ProviderAccount, nested: boolean)}

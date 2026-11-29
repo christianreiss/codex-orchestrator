@@ -141,3 +141,52 @@ export function verdictAnnouncement(
     .map((pace) => `${label(pace.engine)} quota pace is now ${VERDICTS[pace.verdict].label}.`)
     .join(" ");
 }
+
+/**
+ * The server headline without its leading verdict word, for the line beside the verdict badge:
+ * "Room to spare: 52 points expire unused" gives "52 points expire unused". Empty when the
+ * headline is only the word ("On course"), so the word is never shown twice.
+ */
+export function headlineDetail(pace: Pick<EnginePace, "verdict" | "text">): string {
+  const word = (VERDICTS[pace.verdict] ?? VERDICTS.unknown).label;
+  const headline = (pace.text.headline ?? "").trim();
+  if (headline === word) return "";
+  return headline.startsWith(`${word}:`) ? headline.slice(word.length + 1).trim() : headline;
+}
+
+/**
+ * Where the current pace sits against the band that uses everything without running dry, as
+ * percentages of one 0..max scale (max: 1.2 × the largest of the three rates). Null without a
+ * band or without any rate above zero: nothing to draw, never a zero.
+ */
+export function paceBandGeometry(pace: Pick<EnginePace, "band" | "demand">): { floor: number; ceiling: number; now: number | null } | null {
+  if (!pace.band) return null;
+  const { floor_per_hour: floor, ceiling_per_hour: ceiling } = pace.band;
+  const now = pace.demand.per_hour;
+  const top = Math.max(floor, ceiling, now ?? 0) * 1.2;
+  if (!Number.isFinite(top) || top <= 0) return null;
+  const at = (x: number) => Math.min(100, Math.max(0, (x / top) * 100));
+  return { floor: at(floor), ceiling: at(ceiling), now: now === null ? null : at(now) };
+}
+
+/** "1.1–2.7 points/h": the pool rates that use what expires and never run dry. */
+export const bandRangeText = (band: NonNullable<EnginePace["band"]>): string =>
+  `${rateText(band.floor_per_hour)}–${rateText(band.ceiling_per_hour)} points/h`;
+
+/** The band's accessible name: the same numbers the labels beside it show. */
+export function bandLabel(pace: Pick<EnginePace, "band" | "demand">): string {
+  if (!pace.band) return "";
+  const now = pace.demand.per_hour === null ? "Current pace unavailable" : `Current pace ${rateText(pace.demand.per_hour)} points/h`;
+  return `${now}. ${bandRangeText(pace.band)} uses what expires without running dry.`;
+}
+
+/** "52 points", "Nothing", or "—" while the pace is unknown (unavailable is never zero). */
+export function wasteTotalText(pace: Pick<EnginePace, "demand" | "waste">): string {
+  if (pace.demand.per_hour === null) return "—";
+  const total = Math.round(pace.waste.total);
+  return total >= 1 ? `${total} points` : "Nothing";
+}
+
+/** "3 of 3", or "—" when no account is counted. */
+export const roomNowText = (pace: Pick<EnginePace, "now">): string =>
+  pace.now.counted > 0 ? `${pace.now.with_room} of ${pace.now.counted}` : "—";

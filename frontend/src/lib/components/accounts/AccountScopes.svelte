@@ -40,7 +40,7 @@
   const reasons = { policy: "policy", admin: "an admin", host: "the host", agent: "an agent", drain: "a drain" } as const;
 </script>
 
-<Section title={`Active ${label} scopes`} description="One row per host and user. All sessions of that user on that host share one credential file, so they always run on the same account.">
+<Section title={`Active ${label} scopes`} description="Which account each host and user runs on now. A switch moves all sessions of that user on that host, because they share one credential file.">
   <DataTable
     reflow
     items={$query.data}
@@ -55,18 +55,17 @@
     {#snippet head()}
       <Table.Head>Host</Table.Head>
       <Table.Head>Account</Table.Head>
-      <Table.Head>Sessions</Table.Head>
+      <Table.Head class="text-right">Sessions</Table.Head>
       <Table.Head>Pending switch</Table.Head>
       <Table.Head class="w-10"><span class="sr-only">Actions</span></Table.Head>
     {/snippet}
     {#snippet row(scope)}
       <Table.Row>
         <Table.Cell class="min-w-40"><a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${scope.host_id}`}>{scope.host_fqdn}</a></Table.Cell>
-        <Table.Cell>
-          <div class="font-medium">{scope.account_label}</div>
-          {#if scope.bound_at}<div class="text-caption text-muted-foreground">Since <Timestamp value={scope.bound_at} /></div>{/if}
+        <Table.Cell class="whitespace-nowrap">
+          <span class="font-medium">{scope.account_label}</span>{#if scope.bound_at}<span class="text-caption text-muted-foreground">{" · since "}<Timestamp value={scope.bound_at} /></span>{/if}
         </Table.Cell>
-        <Table.Cell class="whitespace-nowrap text-body-sm"><span class="text-muted-foreground sm:hidden">Sessions:&nbsp;</span>{scope.sessions}</Table.Cell>
+        <Table.Cell class="whitespace-nowrap text-body-sm tabular-nums sm:text-right"><span class="text-muted-foreground sm:hidden">Sessions:{" "}</span>{scope.sessions}</Table.Cell>
         <Table.Cell class="text-body-sm">
           {@const pausing = scopePauseStatus({ pending: scope.account_switch !== null, sessions: scope.sessions, pause: scope.pause })}
           {#if scope.account_switch}
@@ -85,7 +84,7 @@
           {/if}
         </Table.Cell>
         <Table.Cell class="whitespace-nowrap text-right max-sm:text-left">
-          {#if canManage}<Button variant="outline" size="sm" onclick={() => (target = scope)}>Switch to…</Button>{/if}
+          {#if canManage}<Button variant="outline" size="sm" class="whitespace-nowrap" onclick={() => (target = scope)}>Switch to…</Button>{/if}
         </Table.Cell>
       </Table.Row>
     {/snippet}

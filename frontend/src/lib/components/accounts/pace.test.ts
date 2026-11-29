@@ -99,3 +99,35 @@ it("announces only verdict changes, never the first load", () => {
   assert.equal(pace.verdictAnnouncement(before, [examples.hot], label), "Claude quota pace is now Too hot.");
   assert.equal(pace.verdictAnnouncement(before, [{ engine: "codex", verdict: "hot" }], label), "");
 });
+
+it("glanceable pace summary", async (t) => {
+  const base = { verdict: "room" as const, text: { headline: "Room to spare: 52 points expire unused", sentence: "", line: "", statusline: "", right_now: "" } };
+  await t.test("strips the verdict word from the headline and never repeats it", () => {
+    assert.equal(pace.headlineDetail(base), "52 points expire unused");
+    assert.equal(pace.headlineDetail({ verdict: "on_course", text: { ...base.text, headline: "On course" } }), "");
+    assert.equal(pace.headlineDetail({ verdict: "hot", text: { ...base.text, headline: "Too hot: dry in 2 d 17 h" } }), "dry in 2 d 17 h");
+    assert.equal(pace.headlineDetail({ verdict: "hot", text: { ...base.text, headline: "Something else" } }), "Something else");
+  });
+  await t.test("places floor, ceiling and the current pace on one scale", () => {
+    const band = { floor_per_hour: 1, ceiling_per_hour: 2.5, add_to_floor: null, add_to_ceiling: null, agents_to_floor: null, agents_to_ceiling: null };
+    const g = pace.paceBandGeometry({ band, demand: { per_hour: 0.5, basis: null, recent_per_hour: null, active_sessions: 0, per_agent_per_hour: null } });
+    assert.ok(g);
+    assert.equal(Math.round(g.ceiling), 83);
+    assert.equal(Math.round(g.floor), 33);
+    assert.equal(Math.round(g.now ?? -1), 17);
+    const hot = pace.paceBandGeometry({ band, demand: { per_hour: 5, basis: null, recent_per_hour: null, active_sessions: 0, per_agent_per_hour: null } });
+    assert.equal(Math.round(hot?.now ?? -1), 83);
+    assert.equal(pace.paceBandGeometry({ band: null, demand: { per_hour: 1, basis: null, recent_per_hour: null, active_sessions: 0, per_agent_per_hour: null } }), null);
+    const unknownNow = pace.paceBandGeometry({ band, demand: { per_hour: null, basis: null, recent_per_hour: null, active_sessions: 0, per_agent_per_hour: null } });
+    assert.equal(unknownNow?.now, null);
+    assert.equal(pace.bandRangeText(band), "1.0–2.5 points/h");
+  });
+  await t.test("shows unknown as a dash, never as zero", () => {
+    const demand = { per_hour: null, basis: null, recent_per_hour: null, active_sessions: 0, per_agent_per_hour: null };
+    assert.equal(pace.wasteTotalText({ demand, waste: { total: 0, by_account: [] } }), "—");
+    assert.equal(pace.wasteTotalText({ demand: { ...demand, per_hour: 1 }, waste: { total: 0.4, by_account: [] } }), "Nothing");
+    assert.equal(pace.wasteTotalText({ demand: { ...demand, per_hour: 1 }, waste: { total: 51.9, by_account: [] } }), "52 points");
+    assert.equal(pace.roomNowText({ now: { with_room: 0, counted: 0, next_short_reset_at: null } }), "—");
+    assert.equal(pace.roomNowText({ now: { with_room: 2, counted: 3, next_short_reset_at: null } }), "2 of 3");
+  });
+});
