@@ -1,12 +1,12 @@
 import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { agentSessions, hosts, providerAccounts, providerAccountSessions } from '../db/schema.js';
-import { ConflictError, NotFoundError, ServiceUnavailableError } from '../http/errors.js';
+import { agentSessions, authPayloads, hosts, providerAccounts, providerAccountSessions } from '../db/schema.js';
+import { ApiError, ConflictError, NotFoundError, ServiceUnavailableError } from '../http/errors.js';
 import type { Keyring } from '../security/keyring.js';
 import { nowIso } from '../util/timestamp.js';
 import type { Engine } from '../util/engine.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
-import { ownedAccount } from '../control-plane/streams/provider-leases.js';
+import { ownedAccount, ownedAccountUsable } from '../control-plane/streams/provider-leases.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { appendAuditLog, persistAuditLog } from './audit-log.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -64,6 +64,8 @@ const unsupported = () =>
 export interface SwitchDirective {
   account_id: number;
   account_label: string;
+  /** The provider's own e-mail of the target (null: unknown), for a sign-in prompt naming the account. */
+  account_email: string | null;
   binding_generation: number;
   reason: SwitchReason;
   requested_at: string | null;
@@ -287,14 +289,79 @@ function refusedLongEnough(key: string, now: number): boolean {
 /** How long an operator, host or agent request may wait for its scope before it is withdrawn. */
 export const SWITCH_REQUEST_TTL_MS = 24 * 3_600_000;
 
+/**
+ * A move onto a login the provider rejects within this long is rolled back to
+ * the account the scope ran on before (when that one is usable and proven).
+ */
+export const ROLLBACK_WINDOW_MS = 15 * 60_000;
+
+/**
+ * Without an adoption report (a wrapper before 0.9.222) a continuation after
+ * a switch waits at least this long after the move, or for evidence that the
+ * session runs on the new account (a usage report filed under it).
+ */
+export const ADOPTION_FALLBACK_GRACE_MS = 120_000;
+
+/** Whether a lease's native CLI runs on the scope's current binding (`adoptionForLease`). */
+export interface ScopeAdoption {
+  scope_id: string;
+  account_id: number;
+  binding_generation: number;
+  adopted_generation: number | null;
+  adopted_at: string | null;
+  bound_at: string | null;
+  previous_account_id: number | null;
+  /** Some lease of the scope has ever reported adoption (a 0.9.222+ wrapper). */
+  reports: boolean;
+  /** adopted_generation >= binding_generation */
+  adopted: boolean;
+}
+
+/** Recent withdrawals and blocked moves per scope, for the console (in memory). */
+const recentWithdrawals = new Map<string, { withdrawn: string; at: string; to_account_id: number | null; requested_reason: string | null; proof_gap: string | null }>();
+const SCOPE_NOTE_MS = 6 * 3_600_000;
+const scopeKeyOf = (engine: string, hostId: number, scopeId: string) => `${engine}:${hostId}:${scopeId}`;
+
 /** Unfinished credential writes already audited (host, engine, scope, binding generation). */
 const unfinishedWrites = new Set<string>();
+
+/**
+ * Which agent rows move with a scope's switch. Agent sessions record their
+ * provider account for quota notices, quota_get and the quota continuation.
+ * One bound through a live lease of this scope (`provider_session_id`,
+ * migration 0161) moves with it, so a Grok or Kimi launch (one scope each)
+ * takes only its own sessions along. One without that record carries no
+ * scope, so it moves only when no other live scope of this host and engine
+ * still uses the previous account; otherwise it heals on its next
+ * registration. `leases` are the host's live leases of the engine BEFORE the
+ * move. A replay (`repair`) moves the rows of this scope that are not on the
+ * target yet, and rows without a lease record only when they are still on the
+ * scope's previous account.
+ */
+function recentOf(engine: string, row: Lease) {
+  const note = recentWithdrawals.get(scopeKeyOf(engine, row.hostId, row.scopeId));
+  return note && Date.now() - Date.parse(note.at) <= SCOPE_NOTE_MS ? note : null;
+}
+
+function agentRowFilter(leases: readonly Lease[], scopeId: string, from: number | null, target: number, repair: boolean) {
+  const own = new Set(leases.filter((r) => r.scopeId === scopeId).map((r) => r.id));
+  const live = new Set(leases.map((r) => r.id));
+  const shared = from !== null && leases.some((r) => r.scopeId !== scopeId && r.accountId === from);
+  return (r: { providerSessionId: string | null; providerAccountId: number | null }) => {
+    if (r.providerAccountId === target) return false;
+    if (r.providerSessionId && live.has(r.providerSessionId)) return own.has(r.providerSessionId) && (repair || r.providerAccountId === from);
+    if (from === null || r.providerAccountId !== from) return false;
+    return !shared;
+  };
+}
 
 const liveLease = (row: Lease, now: string) => row.ownershipMode === 'connection' || row.expiresAt > now;
 const generationOf = (row: Pick<Lease, 'bindingGeneration'>) => row.bindingGeneration ?? 1;
 
 /** Bound accounts without a proven target already raised (engine, host, scope, account), with when. */
 const blockedMoves = new Map<string, number>();
+/** The bound account's proof gap when its move was blocked (scope view). */
+const blockedGaps = new Map<string, ProofGap | null>();
 const BLOCKED_MOVE_REPEAT_MS = 6 * 3_600_000;
 
 const EXPLICIT_REASONS: ReadonlySet<SwitchReason> = new Set(['admin', 'host', 'agent']);
@@ -385,7 +452,7 @@ export class AccountSwitchService {
         return {
           id: a.id,
           label: a.label,
-          email: a.label.includes('@') ? a.label : null,
+          email: a.provider_email ?? (a.label.includes('@') ? a.label : null),
           state: a.state,
           // The head's verdict, whatever the account state (a paused account
           // keeps reading verified); `state` and `proven` say the rest.
@@ -409,10 +476,16 @@ export class AccountSwitchService {
   }
 
   private async label(engine: Engine, id: number): Promise<string> {
+    return (await this.identity(engine, id)).label;
+  }
+
+  /** The account's label and the provider's own e-mail (null: unknown), for sign-in prompts on hosts. */
+  async identity(engine: Engine, id: number): Promise<{ label: string; email: string | null }> {
     try {
-      return (await this.accounts.get(id, engine)).label;
+      const account = await this.accounts.get(id, engine);
+      return { label: account.label, email: account.providerEmail ?? (account.label.includes('@') ? account.label : null) };
     } catch {
-      return `#${id}`;
+      return { label: `#${id}`, email: null };
     }
   }
 
@@ -422,9 +495,11 @@ export class AccountSwitchService {
     const accounts = pool ?? (await this.pool(row.engine as Engine));
     const usable = this.usable(accounts, row.accountId);
     const reason = (row.desiredReason as SwitchReason | null) ?? 'admin';
+    const who = await this.identity(row.engine as Engine, row.desiredAccountId);
     return {
       account_id: row.desiredAccountId,
-      account_label: await this.label(row.engine as Engine, row.desiredAccountId),
+      account_label: who.label,
+      account_email: who.email,
       binding_generation: generationOf(row),
       reason,
       requested_at: row.desiredAt ?? null,
@@ -468,11 +543,150 @@ export class AccountSwitchService {
     // lease that never can. A wrapper that can announces itself again when
     // it reads false (a lease the server re-reserved has lost the flag).
     const capable = this.pauses.capable(hostId, engine, sessionId);
+    const bound = await this.identity(engine, row.accountId);
     return {
       binding_generation: generationOf(row),
       account_switch: await this.directiveFor(row, undefined, modes),
       ...(capable === null ? {} : { pause_capable: capable }),
+      // The bound account, named for a sign-in prompt (additive).
+      bound_account_label: bound.label,
+      bound_account_email: bound.email,
+      // POST /auth/sessions/adopted is available; the generation this lease last reported.
+      adoption_report: true,
+      adopted_generation: row.adoptedGeneration ?? null,
     };
+  }
+
+  /**
+   * A launch's native CLI now runs on the credentials of `generation`
+   * (`POST /auth/sessions/adopted`, cxx 0.9.222+). Idempotent: the stored
+   * generation only grows. A generation the scope has not reached, or an
+   * account that is not the scope's at that generation, is refused (409
+   * `account_switch_stale`); a report for an older generation is accepted and
+   * changes nothing. The quota and login continuations after a switch wait
+   * for this report (`adoptionForLease`).
+   */
+  async recordAdoption(input: { hostId: number; engine: Engine; sessionId: string; accountId: number; generation: number }): Promise<{ adopted_generation: number; binding_generation: number; current: boolean }> {
+    const { hostId, engine, sessionId, generation } = input;
+    const accountId = (await this.accounts.canonicalId(input.accountId, engine)) ?? input.accountId;
+    const now = nowIso();
+    const check = (row: Lease | undefined) => {
+      if (!row || row.hostId !== hostId || row.engine !== engine || !liveLease(row, now)) throw new NotFoundError('Account session not found');
+      const bound = generationOf(row);
+      if (generation > bound || (generation === bound && row.accountId !== accountId))
+        throw new ConflictError('The reported binding is not this session\'s', 'account_switch_stale', { binding_generation: bound, account_id: row.accountId });
+      const next = Math.max(row.adoptedGeneration ?? 0, generation);
+      return { row, bound, next, changed: next !== (row.adoptedGeneration ?? null) };
+    };
+    const owner = ownerRuntimeFor(this.db);
+    let result: { bound: number; next: number };
+    if (owner) {
+      result = (await mutateOwnerState(owner, {
+        kind: 'provider.session.adopted',
+        payload: { hostId, engine, sessionId, accountId, generation },
+        prepare({ snapshot, draft, write }) {
+          const { row, bound, next, changed } = check(snapshot.table('providerAccountSessions').get(sessionId));
+          if (changed) {
+            draft.upsert('providerAccountSessions', { ...row, adoptedGeneration: next, adoptedAt: now });
+            write((tx) => tx.update(providerAccountSessions).set({ adoptedGeneration: next, adoptedAt: now }).where(eq(providerAccountSessions.id, sessionId)));
+          }
+          return { bound, next } as never;
+        },
+      })) as unknown as { bound: number; next: number };
+    } else {
+      result = await this.db.transaction(async (tx) => {
+        const [row] = await tx.select().from(providerAccountSessions).where(eq(providerAccountSessions.id, sessionId)).for('update');
+        const { bound, next, changed } = check(row);
+        if (changed) await tx.update(providerAccountSessions).set({ adoptedGeneration: next, adoptedAt: now }).where(eq(providerAccountSessions.id, sessionId));
+        return { bound, next };
+      });
+    }
+    return { adopted_generation: result.next, binding_generation: result.bound, current: result.next >= result.bound };
+  }
+
+  /**
+   * Whether the native CLI of a lease runs on the scope's current binding
+   * (docs/interface-api.md → Native adoption). `reports` says whether this
+   * lease's wrapper reports adoption at all (it reported once, or a sibling
+   * of the scope did); without it the caller applies the documented fallback.
+   */
+  async adoptionForLease(hostId: number, engine: Engine, leaseId: string): Promise<ScopeAdoption | null> {
+    const rows = await this.leases({ hostId, engine });
+    const row = rows.find((r) => r.id === leaseId);
+    if (!row) return null;
+    const scope = rows.filter((r) => r.scopeId === row.scopeId);
+    const adopted = row.adoptedGeneration ?? null;
+    return {
+      scope_id: row.scopeId,
+      account_id: row.accountId,
+      binding_generation: generationOf(row),
+      adopted_generation: adopted,
+      adopted_at: row.adoptedAt ?? null,
+      bound_at: row.boundAt ?? row.createdAt,
+      previous_account_id: row.previousAccountId ?? null,
+      reports: adopted !== null || scope.some((r) => r.adoptedGeneration !== null && r.adoptedGeneration !== undefined),
+      adopted: adopted !== null && adopted >= generationOf(row),
+    };
+  }
+
+  /**
+   * The accounts a running scope could really move to now, by the same rules
+   * a switch uses: live switching on, every lease of the scope advertising a
+   * mode, a restart-only scope only on an urgent move (the account it runs on
+   * cannot carry on or is at its ceiling), the engine's target rule (Grok:
+   * plan), a proven login and room below the target's ceiling. The quota and
+   * login continuations decide with this, so they never wait for a switch
+   * that cannot come.
+   */
+  async continuationTargets(input: { hostId: number; engine: Engine; leaseId: string | null; fromAccountId: number }): Promise<{ targets: PoolAccount[]; blocked: null | 'live_switch_off' | 'no_scope' | 'scope_cannot_switch' | 'restart_not_urgent' | 'no_eligible_target' }> {
+    const { hostId, engine } = input;
+    if (!(await readLiveSwitch(this.db, engine))) return { targets: [], blocked: 'live_switch_off' };
+    if (!input.leaseId) return { targets: [], blocked: 'no_scope' };
+    const all = await this.leases({ hostId, engine });
+    const row = all.find((r) => r.id === input.leaseId);
+    if (!row) return { targets: [], blocked: 'no_scope' };
+    const modes = scopeSwitchModes(engine, all.filter((r) => r.scopeId === row.scopeId));
+    if (!modes.length) return { targets: [], blocked: 'scope_cannot_switch' };
+    const [pool, policy, limit] = await Promise.all([this.pool(engine), readAccountPolicy(this.db, engine), this.limitPercent()]);
+    const ceiling = policyCeiling(policy, limit);
+    const from = row.accountId;
+    if (!modes.includes('live')) {
+      const bound = pool.find((a) => a.id === from);
+      // A refusal on the bound account makes it full (score 100, `exhausted_until`).
+      if (!switchUrgent('policy', this.usable(pool, from), bound?.score ?? null, accountCeiling(policy, from, ceiling))) return { targets: [], blocked: 'restart_not_urgent' };
+    }
+    const targets = pool.filter(
+      (a) =>
+        a.id !== from &&
+        a.id !== input.fromAccountId &&
+        this.proven(pool, a.id) &&
+        this.targetAllowed(engine, from, a.id, modes, pool) &&
+        !a.exhausted_until &&
+        !a.emulation_blocked &&
+        (a.score ?? 0) < accountCeiling(policy, a.id, ceiling),
+    );
+    return { targets, blocked: targets.length ? null : 'no_eligible_target' };
+  }
+
+  /**
+   * A session on `accountId` failed with "Login expired" / 401. A free live
+   * check of the account (no refresh spend) settles whether the provider
+   * rejects the login; a definitive rejection marks the head failed, and the
+   * policy pass that follows moves the scope off it — back to the account it
+   * ran on before when the move was less than ROLLBACK_WINDOW_MS ago
+   * (`rebalance`). A login the check proves is no account failure (the
+   * session's own credentials are stale: adoption, not the account).
+   */
+  async authFailure(input: { hostId: number; engine: Engine; leaseId: string | null; accountId: number; actor?: string | null }): Promise<{ account_rejected: boolean; rolled_back_to: number | null }> {
+    const { engine, accountId } = input;
+    const live = await this.proveTarget(engine, accountId, 'auth_failure', input.actor ?? null, 'auth_failure');
+    const rejected = live.code === 'rejected' || live.code === 'login_required';
+    if (!rejected) return { account_rejected: false, rolled_back_to: null };
+    await this.evaluate(engine).catch(() => 0);
+    if (!input.leaseId) return { account_rejected: true, rolled_back_to: null };
+    const row = (await this.leases({ hostId: input.hostId, engine })).find((r) => r.id === input.leaseId);
+    const back = row?.desiredAccountId && row.desiredReason === 'unusable' && row.desiredAccountId === row.previousAccountId ? row.desiredAccountId : null;
+    return { account_rejected: true, rolled_back_to: back };
   }
 
   /** When the scope of a session was bound to its account (null: unknown session). */
@@ -628,6 +842,17 @@ export class AccountSwitchService {
         if (audit) await persistAuditLog(tx, { hostId, action: audit.action, details: JSON.stringify(audit.details), createdAt: now });
       });
     }
+    if (audit?.action === 'provider_account.switch_withdrawn') {
+      if (recentWithdrawals.size > 2000) recentWithdrawals.clear();
+      const d = audit.details;
+      recentWithdrawals.set(scopeKeyOf(engine, hostId, scopeId), {
+        withdrawn: String(d.withdrawn ?? 'requested'),
+        at: now,
+        to_account_id: typeof d.to_account_id === 'number' ? d.to_account_id : null,
+        requested_reason: typeof d.requested_reason === 'string' ? d.requested_reason : null,
+        proof_gap: typeof d.proof_gap === 'string' ? d.proof_gap : null,
+      });
+    }
     wsPublisher.publish('accounts.updated', { host_id: hostId, scope_id: scopeId });
     if (changes.desiredAccountId) wsPublisher.publish('provider.scope.switch', { host_id: hostId, engine, scope_id: scopeId });
   }
@@ -724,7 +949,8 @@ export class AccountSwitchService {
       binding_generation: generation,
       account_switch: {
         account_id: target,
-        account_label: await this.label(engine, target),
+        account_label: (await this.identity(engine, target)).label,
+        account_email: (await this.identity(engine, target)).email,
         binding_generation: generation,
         reason,
         requested_at: requestedAt,
@@ -736,7 +962,7 @@ export class AccountSwitchService {
   }
 
   /** Audit row for a pending request that ends without a switch. */
-  private withdrawal(engine: Engine, scopeId: string, row: Lease, why: string, by: SwitchReason, actor: string | null) {
+  private withdrawal(engine: Engine, scopeId: string, row: Lease, why: string, by: SwitchReason, actor: string | null, proofGap: ProofGap | null = null) {
     return {
       action: 'provider_account.switch_withdrawn',
       details: {
@@ -749,6 +975,7 @@ export class AccountSwitchService {
         withdrawn: why,
         by,
         actor,
+        ...(proofGap ? { proof_gap: proofGap } : {}),
       },
     };
   }
@@ -792,8 +1019,13 @@ export class AccountSwitchService {
     if (!session) throw new NotFoundError('Account session not found');
     if (!(await this.scopeModes(engine, rows)).length) throw unsupported();
     const target = (await this.accounts.canonicalId(input.accountId, engine)) ?? input.accountId;
-    if (session.accountId === target && generationOf(session) === generation + 1)
-      return { previous_account_id: null, account_id: target, binding_generation: generation + 1, reason: null, moved_addresses: [], replayed: true };
+    if (session.accountId === target && generationOf(session) === generation + 1) {
+      // A replay is answered only once the agent-row projection agrees with
+      // the binding: a commit whose agent rows never moved (an older server
+      // that moved them in a second step and died between) is repaired here.
+      const repaired = await this.commitScope({ hostId, engine, scopeId, sessionId, target, generation, pauseRound: undefined, boundAt: nowIso(), audit: null });
+      return { previous_account_id: null, account_id: target, binding_generation: generation + 1, reason: null, moved_addresses: repaired.moved, replayed: true };
+    }
     if (session.desiredAccountId !== target || generationOf(session) !== generation)
       throw new ConflictError('The switch request is no longer pending', 'account_switch_stale');
     // A commit inside a pause round must still be inside it: once the round
@@ -801,18 +1033,26 @@ export class AccountSwitchService {
     this.pauses.assertCommit(session, input.pauseRound);
     const pauseDetails = this.pauses.commitDetails(session, input.pauseRound);
     const pool = await this.pool(engine);
-    const withdraw = (why: string) =>
+    const withdraw = (why: string, gap: ProofGap | null = null) =>
       this.updateScope(
         hostId,
         engine,
         scopeId,
         { accountId: session.accountId, generation },
         { desiredAccountId: null, desiredReason: null, desiredAt: null },
-        this.withdrawal(engine, scopeId, session, why, 'host', null),
+        this.withdrawal(engine, scopeId, session, why, 'host', null, gap),
       );
     if (!this.usable(pool, target)) {
       await withdraw('target_unavailable');
       throw new ConflictError('The target account is not enabled and verified', 'account_switch_target_unavailable');
+    }
+    // The engine's own target rule on fresh readings (Grok: the plan), as at
+    // request time: a target that changed while the request waited (a
+    // SuperGrok Heavy account observed Free since) withdraws the request.
+    const commitModes = await this.scopeModes(engine, rows);
+    if (!this.targetAllowed(engine, session.accountId, target, commitModes, pool)) {
+      await withdraw('target_unavailable');
+      throw new ConflictError('The target account cannot take over this running session', 'account_switch_target_unavailable', { withdrawn: 'target_unavailable', rule: 'engine_target_rule' });
     }
     // The proof may have gone stale while the request waited for its turn
     // boundary. The commit does not probe: it withdraws, starts a live check
@@ -820,7 +1060,7 @@ export class AccountSwitchService {
     // refuses. The code is one every wrapper drops (`supervisor.go`).
     const proof = input.targetProof ?? { proven: this.proven(pool, target), gap: this.gapOf(pool, target) };
     if (!proof.proven) {
-      await withdraw('target_unproven');
+      await withdraw('target_unproven', proof.gap);
       if (this.prover)
         void this.prover(engine, target, { reason: 'switch_commit', actor: null, trigger: 'commit_unproven' }).catch(() => undefined);
       throw new ConflictError("The target account's login is not proven to work right now; the switch was withdrawn", 'account_switch_target_unavailable', {
@@ -842,51 +1082,183 @@ export class AccountSwitchService {
       }
     }
     const boundAt = nowIso();
-    await this.updateScope(
+    // One serialized step moves the leases, the agent rows and the audit row,
+    // after re-checking everything a concurrent change could have broken
+    // (docs/interface-api.md → Account switch safety, commit atomicity).
+    const committed = await this.commitScope({
       hostId,
       engine,
       scopeId,
-      { accountId: session.accountId, generation, desired: target },
-      { accountId: target, bindingGeneration: generation + 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt, boundReason: session.desiredReason ?? null },
-      {
-        action: 'provider_account.switched',
-        details: {
-          engine,
-          scope_id: scopeId,
-          session_id: sessionId,
-          from_account_id: session.accountId,
-          to_account_id: target,
-          reason: session.desiredReason ?? null,
-          binding_generation: generation + 1,
-          ...(pauseDetails ? { pause: pauseDetails } : {}),
-        },
+      sessionId,
+      target,
+      generation,
+      pauseRound: input.pauseRound,
+      boundAt,
+      onTargetUnavailable: () => withdraw('target_unavailable'),
+      audit: {
+        engine,
+        scope_id: scopeId,
+        session_id: sessionId,
+        from_account_id: session.accountId,
+        to_account_id: target,
+        reason: session.desiredReason ?? null,
+        binding_generation: generation + 1,
+        ...(pauseDetails ? { pause: pauseDetails } : {}),
       },
-    );
-    const movedAddresses = await this.moveAgentSessions(hostId, engine, scopeId, session.accountId, target);
-    const owner = ownerRuntimeFor(this.db);
-    if (owner) {
-      const account = ownedAccount(owner.state.snapshot(), target, engine);
-      if (account)
-        await mutateOwnerState(owner, {
-          kind: 'provider.account.selected',
-          payload: { id: target },
-          prepare({ draft, write }) {
-            draft.upsert('providerAccounts', { ...account, lastSelectedAt: boundAt });
-            write((tx) => tx.update(providerAccounts).set({ lastSelectedAt: boundAt }).where(eq(providerAccounts.id, target)));
-            return null;
-          },
-        });
-    } else {
-      await this.db.update(providerAccounts).set({ lastSelectedAt: boundAt }).where(eq(providerAccounts.id, target));
-    }
+    });
+    if (committed.replayed)
+      return { previous_account_id: null, account_id: target, binding_generation: generation + 1, reason: null, moved_addresses: committed.moved, replayed: true };
     return {
       previous_account_id: session.accountId,
       account_id: target,
       binding_generation: generation + 1,
       reason: session.desiredReason ?? null,
-      moved_addresses: movedAddresses,
+      moved_addresses: committed.moved,
       replayed: false,
     };
+  }
+
+  /**
+   * The serialized half of a commit: inside ONE owner command (or one SQL
+   * transaction) it re-reads the scope's live leases and re-checks the source
+   * binding, generation and pending target, that every lease of the scope can
+   * still switch (a sibling that joined without a switch mode makes the
+   * commit stale), the named pause round and its deadline, and that the
+   * target is still enabled with a usable head; then it moves every lease,
+   * the agent rows bound through the scope and the target's
+   * `last_selected_at`, and writes the `switched` audit row. A replay (the
+   * scope already carries the target at `generation + 1`) moves no lease and
+   * writes no audit row; it only repairs agent rows of the scope that are not
+   * on the bound account yet. `audit: null` asks for a repair only.
+   */
+  private async commitScope(input: {
+    hostId: number;
+    engine: Engine;
+    scopeId: string;
+    sessionId: string;
+    target: number;
+    generation: number;
+    pauseRound: string | undefined;
+    boundAt: string;
+    audit: Record<string, unknown> | null;
+    /** The target turned unusable inside the step: the request is withdrawn, nothing moved. */
+    onTargetUnavailable?: () => Promise<void>;
+  }): Promise<{ replayed: boolean; moved: string[] }> {
+    try {
+      return await this.commitScopeOnce(input);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'account_switch_target_unavailable' && input.onTargetUnavailable) {
+        await input.onTargetUnavailable().catch(() => undefined);
+        throw new ConflictError('The target account is not enabled and verified; the switch was withdrawn', 'account_switch_target_unavailable', { withdrawn: 'target_unavailable' });
+      }
+      throw err;
+    }
+  }
+
+  private async commitScopeOnce(input: {
+    hostId: number;
+    engine: Engine;
+    scopeId: string;
+    sessionId: string;
+    target: number;
+    generation: number;
+    pauseRound: string | undefined;
+    boundAt: string;
+    audit: Record<string, unknown> | null;
+  }): Promise<{ replayed: boolean; moved: string[] }> {
+    const { hostId, engine, scopeId, sessionId, target, generation, boundAt } = input;
+    const pauses = this.pauses;
+    const owner = ownerRuntimeFor(this.db);
+    const now = nowIso();
+    /** Decides from the scope's rows what the step does; throws on every stale case. */
+    const decide = (rows: Lease[], targetUsable: () => boolean): { replayed: boolean; session: Lease } => {
+      const session = rows.find((r) => r.id === sessionId);
+      if (!session) throw new NotFoundError('Account session not found');
+      if (session.accountId === target && generationOf(session) === generation + 1) return { replayed: true, session };
+      if (input.audit === null) return { replayed: true, session };
+      if (rows.some((r) => r.accountId !== session.accountId || generationOf(r) !== generation) || session.desiredAccountId !== target)
+        throw new ConflictError('The switch request is no longer pending', 'account_switch_stale');
+      if (!scopeSwitchModes(engine, rows).length)
+        throw new ConflictError('A launch of this scope cannot switch any more; the switch waits', 'account_switch_stale', { cause: 'scope_cannot_switch' });
+      pauses.assertCommit(session, input.pauseRound);
+      if (!targetUsable()) throw new ConflictError('The target account is not enabled and verified', 'account_switch_target_unavailable', { withdrawn: null });
+      return { replayed: false, session };
+    };
+    if (owner) {
+      const moved: string[] = [];
+      const outcome = (await mutateOwnerState(owner, {
+        kind: 'provider.scope.commit',
+        payload: { hostId, engine, scopeId, sessionId, target, generation, pauseRound: input.pauseRound ?? null, repair: input.audit === null } as never,
+        prepare(command) {
+          const { snapshot, draft, write } = command;
+          const all = snapshot.table('providerAccountSessions').all().filter((r) => r.hostId === hostId && r.engine === engine && liveLease(r, now));
+          const rows = all.filter((r) => r.scopeId === scopeId);
+          const { replayed, session } = decide(rows, () => {
+            const account = ownedAccount(snapshot, target, engine);
+            return !!account && account.id === target && ownedAccountUsable(snapshot, account);
+          });
+          const from = replayed ? (session.previousAccountId ?? null) : session.accountId;
+          const moves = agentRowFilter(all, scopeId, from, target, replayed);
+          moved.length = 0;
+          for (const row of draft.table('agentSessions').all()) {
+            if (row.hostId !== hostId || row.engine !== engine || row.endedAt || !moves(row)) continue;
+            stageUpdate(command, 'agentSessions', row.id, { providerAccountId: target });
+            if (row.agentBusAddressId) moved.push(row.agentBusAddressId);
+          }
+          if (replayed) return { replayed: true } as never;
+          const changes = { accountId: target, bindingGeneration: generation + 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt, boundReason: session.desiredReason ?? null, previousAccountId: session.accountId };
+          for (const row of rows) draft.upsert('providerAccountSessions', { ...row, ...changes });
+          const account = ownedAccount(snapshot, target, engine)!;
+          draft.upsert('providerAccounts', { ...account, lastSelectedAt: boundAt });
+          write(async (tx) => {
+            await tx
+              .update(providerAccountSessions)
+              .set(changes)
+              .where(and(eq(providerAccountSessions.hostId, hostId), eq(providerAccountSessions.engine, engine), eq(providerAccountSessions.scopeId, scopeId)));
+            await tx.update(providerAccounts).set({ lastSelectedAt: boundAt }).where(eq(providerAccounts.id, target));
+            await persistAuditLog(tx, { hostId, action: 'provider_account.switched', details: JSON.stringify(input.audit), createdAt: now });
+          });
+          return { replayed: false } as never;
+        },
+      })) as unknown as { replayed: boolean };
+      if (!outcome.replayed) {
+        wsPublisher.publish('accounts.updated', { host_id: hostId, scope_id: scopeId });
+      }
+      return { replayed: outcome.replayed, moved };
+    }
+    const result = await this.db.transaction(async (tx) => {
+      const all = (
+        await tx
+          .select()
+          .from(providerAccountSessions)
+          .where(and(eq(providerAccountSessions.hostId, hostId), eq(providerAccountSessions.engine, engine)))
+          .for('update')
+      ).filter((r) => liveLease(r, now));
+      const rows = all.filter((r) => r.scopeId === scopeId);
+      const [account] = await tx.select().from(providerAccounts).where(eq(providerAccounts.id, target)).for('update');
+      const [head] = account?.payloadId ? await tx.select({ verificationState: authPayloads.verificationState }).from(authPayloads).where(eq(authPayloads.id, account.payloadId)) : [];
+      const { replayed, session } = decide(rows, () => !!account && account.engine === engine && accountUsable({ state: account.state, verificationState: head?.verificationState ?? null, refreshState: null }));
+      const from = replayed ? (session.previousAccountId ?? null) : session.accountId;
+      const moves = agentRowFilter(all, scopeId, from, target, replayed);
+      const candidates = (
+        await tx
+          .select({ id: agentSessions.id, address: agentSessions.agentBusAddressId, providerSessionId: agentSessions.providerSessionId, providerAccountId: agentSessions.providerAccountId })
+          .from(agentSessions)
+          .where(and(eq(agentSessions.hostId, hostId), eq(agentSessions.engine, engine), isNull(agentSessions.endedAt)))
+      ).filter(moves);
+      if (candidates.length) await tx.update(agentSessions).set({ providerAccountId: target }).where(inArray(agentSessions.id, candidates.map((r) => r.id)));
+      const moved = candidates.map((r) => r.address).filter((a): a is string => !!a);
+      if (replayed) return { replayed: true, moved };
+      await tx
+        .update(providerAccountSessions)
+        .set({ accountId: target, bindingGeneration: generation + 1, desiredAccountId: null, desiredReason: null, desiredAt: null, boundAt, boundReason: session.desiredReason ?? null, previousAccountId: session.accountId })
+        .where(and(eq(providerAccountSessions.hostId, hostId), eq(providerAccountSessions.engine, engine), eq(providerAccountSessions.scopeId, scopeId)));
+      await tx.update(providerAccounts).set({ lastSelectedAt: boundAt }).where(eq(providerAccounts.id, target));
+      await persistAuditLog(tx, { hostId, action: 'provider_account.switched', details: JSON.stringify(input.audit), createdAt: now });
+      return { replayed: false, moved };
+    });
+    if (!result.replayed) wsPublisher.publish('accounts.updated', { host_id: hostId, scope_id: scopeId });
+    return result;
   }
 
   /**
@@ -908,61 +1280,6 @@ export class AccountSwitchService {
       details: JSON.stringify({ engine, scope_id: scopeId, account_id: accountId, binding_generation: generation }),
       createdAt: nowIso(),
     });
-  }
-
-  /**
-   * Agent sessions record their provider account for quota notices and
-   * quota_get. One bound through a live lease of this scope
-   * (`provider_session_id`, migration 0161) moves with it, so a Grok or Kimi
-   * launch (one scope each) takes only its own sessions along. One without
-   * that record carries no scope, so it moves only when no other live scope
-   * of this host and engine still uses the previous account; otherwise it
-   * heals on its next registration.
-   */
-  private async moveAgentSessions(hostId: number, engine: Engine, scopeId: string, from: number, to: number): Promise<string[]> {
-    const leases = await this.leases({ hostId, engine });
-    // Sessions bound through this scope's leases (migration 0161) move with it.
-    // A session without a recorded live lease moves only when no other scope on
-    // the host still runs on the old account (Kimi gives every launch a scope).
-    const own = new Set(leases.filter((r) => r.scopeId === scopeId).map((r) => r.id));
-    const live = new Set(leases.map((r) => r.id));
-    const shared = leases.some((r) => r.scopeId !== scopeId && r.accountId === from);
-    const moves = (r: { providerSessionId: string | null }) =>
-      r.providerSessionId && live.has(r.providerSessionId) ? own.has(r.providerSessionId) : !shared;
-    if (shared && !own.size) return [];
-    const owner = ownerRuntimeFor(this.db);
-    const moved: string[] = [];
-    if (owner) {
-      await mutateOwnerState(owner, {
-        kind: 'session.provider.switch',
-        payload: { hostId, engine, from, to },
-        prepare(command) {
-          const rows = command.draft
-            .table('agentSessions')
-            .all()
-            .filter((r) => r.hostId === hostId && r.engine === engine && r.providerAccountId === from && !r.endedAt && moves(r));
-          moved.length = 0;
-          for (const row of rows) {
-            stageUpdate(command, 'agentSessions', row.id, { providerAccountId: to });
-            if (row.agentBusAddressId) moved.push(row.agentBusAddressId);
-          }
-          return null;
-        },
-      });
-      return moved;
-    }
-    const where = and(
-      eq(agentSessions.hostId, hostId),
-      eq(agentSessions.engine, engine),
-      eq(agentSessions.providerAccountId, from),
-      isNull(agentSessions.endedAt),
-    );
-    const rows = (await this.db.select({ id: agentSessions.id, address: agentSessions.agentBusAddressId, providerSessionId: agentSessions.providerSessionId })
-      .from(agentSessions).where(where)).filter(moves);
-    if (!rows.length) return moved;
-    for (const row of rows) if (row.address) moved.push(row.address);
-    await this.db.update(agentSessions).set({ providerAccountId: to }).where(and(where, inArray(agentSessions.id, rows.map((r) => r.id))));
-    return moved;
   }
 
   /** The engine's own rule whether a running scope may move between two accounts (`SWITCH_TARGET_RULES`). */
@@ -1008,6 +1325,16 @@ export class AccountSwitchService {
       }));
   }
 
+  /** A blocked move of the scope's bound account still on record (`raiseBlockedMove`). */
+  private attentionOf(engine: Engine, row: Lease): { kind: 'no_proven_target'; at: string; bound_proof_gap: ProofGap | null } | null {
+    const key = `${engine}:${row.hostId}:${row.scopeId}:${row.accountId}`;
+    const at = blockedMoves.get(key);
+    if (at === undefined || Date.now() - at > BLOCKED_MOVE_REPEAT_MS) return null;
+    // A move requested since then resolves it.
+    if (row.desiredAccountId) return null;
+    return { kind: 'no_proven_target', at: new Date(at).toISOString(), bound_proof_gap: blockedGaps.get(key) ?? null };
+  }
+
   /** Live scopes of an engine with their binding (admin view). */
   async scopes(engine: Engine, known?: PoolAccount[]) {
     const rows = await this.leases({ engine });
@@ -1040,6 +1367,12 @@ export class AccountSwitchService {
           pause: this.pauses.view(group) as PauseScopeView | null,
           /** What every launch of the scope can do on a switch (empty: launch-time selection only). */
           switch_modes: modes,
+          /** The account the scope ran on before its last switch (null: bound at launch). */
+          previous_account_id: first.previousAccountId ?? null,
+          /** The bound account cannot carry on and no proven account can take the scope (raised by the policy pass). */
+          attention: this.attentionOf(engine, first),
+          /** The scope's most recent withdrawn switch request within the last 6 hours. */
+          last_withdrawal: recentOf(engine, first),
         };
       }),
     );
@@ -1229,10 +1562,21 @@ export class AccountSwitchService {
       // must not hide an allowed account behind it.
       const allowed = this.allowedCandidates(engine, scope.account_id, scope.switch_modes, pool);
       let move: { target: { id: number }; reason: 'policy' | 'drain' | 'unusable' } | null;
+      if (boundUsable) blockedMoves.delete(`${engine}:${scope.host_id}:${scope.scope_id}:${scope.account_id}`);
       if (!boundUsable) {
         const others = allowed.filter((c) => c.id !== scope.account_id);
-        const target = selectForLaunch({ ...policy, mode: 'auto' }, others, policy.hard_ceiling, Date.now());
+        // A move onto a login the provider rejected right away goes back to
+        // the account the scope ran on before, when that one can still take it.
+        const back = await this.rollbackTarget(engine, scope, pool);
+        const target = back ?? selectForLaunch({ ...policy, mode: 'auto' }, others, policy.hard_ceiling, Date.now());
         move = target ? { target, reason: 'unusable' } : null;
+        if (back && pending?.account_id !== back.id)
+          await appendAuditLog(this.db, {
+            hostId: scope.host_id,
+            action: 'provider_account.switch_rolled_back',
+            details: JSON.stringify({ engine, scope_id: scope.scope_id, from_account_id: scope.account_id, to_account_id: back.id, bound_at: scope.bound_at, bound_proof_gap: this.gapOf(pool, scope.account_id) }),
+            createdAt: nowIso(),
+          }).catch(() => undefined);
         if (!move) await this.raiseBlockedMove(engine, scope.host_id, scope.scope_id, scope.account_id, pool);
       } else if (!automatic) {
         move = null;
@@ -1277,6 +1621,30 @@ export class AccountSwitchService {
   }
 
   /**
+   * The account to roll a scope back to: its previous account, when the
+   * switch onto the (now unusable) bound account is less than
+   * ROLLBACK_WINDOW_MS old and the previous account is usable, allowed by the
+   * engine's rule, not exhausted, and proven — or proven by a free live check
+   * now (no refresh spend). Null: the policy's normal pick applies.
+   */
+  private async rollbackTarget(
+    engine: Engine,
+    scope: { account_id: number; bound_at: string | null; previous_account_id: number | null; switch_modes: SwitchMode[] },
+    pool: PoolAccount[],
+  ): Promise<{ id: number; score: number | null; weekly: number | null; active: number; lastSelectedAt: string | null; weeklyResetsAt: string | null } | null> {
+    const previous = scope.previous_account_id;
+    const at = scope.bound_at ? Date.parse(scope.bound_at) : NaN;
+    if (!previous || previous === scope.account_id || !Number.isFinite(at) || Date.now() - at > ROLLBACK_WINDOW_MS) return null;
+    const account = pool.find((a) => a.id === previous);
+    if (!account || !this.usable(pool, previous) || account.exhausted_until || !this.targetAllowed(engine, scope.account_id, previous, scope.switch_modes, pool)) return null;
+    if (!account.proven) {
+      const live = await this.proveTarget(engine, previous, 'rollback', null, 'rollback_target');
+      if (!live.ok) return null;
+    }
+    return this.choices([account])[0] ?? null;
+  }
+
+  /**
    * A scope's bound account cannot carry on and no proven account can take
    * it: it stays, and the operator learns of it once per scope and account
    * (audit `provider_account.move_blocked` and an `accounts.updated` event
@@ -1288,6 +1656,8 @@ export class AccountSwitchService {
     if (now - (blockedMoves.get(key) ?? -Infinity) < BLOCKED_MOVE_REPEAT_MS) return;
     if (blockedMoves.size > 2000) blockedMoves.clear();
     blockedMoves.set(key, now);
+    if (blockedGaps.size > 2000) blockedGaps.clear();
+    blockedGaps.set(key, this.gapOf(pool, accountId));
     const candidates = pool
       .filter((a) => a.id !== accountId && a.state !== 'removed')
       .map((a) => ({ account_id: a.id, proof_gap: a.proof_gap }));

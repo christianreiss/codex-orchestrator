@@ -464,6 +464,9 @@ describe('migrations against the test baseline', () => {
       'agent_watchdogs.quota_stop_id',
       'agent_sessions.provider_session_id',
       'provider_accounts.provider_email',
+      'provider_account_sessions.adopted_generation',
+      'provider_account_sessions.adopted_at',
+      'provider_account_sessions.previous_account_id',
     ]);
   });
 

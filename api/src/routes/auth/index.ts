@@ -8,7 +8,7 @@ import { ownedEngineState } from '../../control-plane/state/messaging.js';
 import { UnauthorizedError, ForbiddenError } from '../../http/errors.js';
 import { insecureWindowActive } from '../../services/insecure-window.js';
 import { quotaSnapshot } from '../../services/quota-observation.js';
-import { persistAuditLog } from '../../services/audit-log.js';
+import { appendAuditLog, persistAuditLog } from '../../services/audit-log.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { recordAuthCall, flushAuthCalls, uninstallOwnedHost } from './owner.js';
 import { readQuotaPolicy } from '../../services/quota-policy.js';
@@ -211,6 +211,8 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
   });
 
   const accounts = new ProviderAccountsService(ctx.db, ctx.keyring);
+  /** How many other accounts a new launch tries when its pick cannot be used (`POST /auth/sessions`). */
+  const LAUNCH_FALLBACK_ATTEMPTS = 2;
   // Explicit host and agent requests prove an unproven target live first.
   const switches = new AccountSwitchService(ctx.db, ctx.keyring, { prover: accountProverFor(ctx) });
   // Binding generation, pending switch and (for pools) the quota recommendation.
@@ -315,103 +317,125 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     const prefer = payload.prefer_account_id === undefined || payload.prefer_account_id === null ? undefined : accountIdFrom(payload.prefer_account_id);
     if (payload.prefer_account_id !== undefined && payload.prefer_account_id !== null && prefer === undefined)
       throw new ValidationError('prefer_account_id must be an account ID', { param: 'prefer_account_id' });
-    const lease = await accounts.acquire(
-      host.id,
-      engine,
-      scope,
-      sessionId,
-      quota.quota_limit_percent,
-      preferred,
-      ownershipMode,
-      { switchModes: payload.switch_modes, prefer },
-    );
-    quota = await readQuotaControls(ctx, host.vip === 1, engine, lease.account.id);
-    if (engine === ENGINE_GROK) {
-      try {
-        const snapshot = await createGrokAuthOwner({ db: ctx.db, keyring: ctx.keyring, runner }).ensureFresh({
-          accountId: lease.account.id,
-          sourceHostId: host.id,
-          sessionId,
-          bootstrapSession: true,
-        });
-        return {
-          account_id: lease.account.id,
-          account_label: lease.account.label,
-          session_id: sessionId,
-          ownership_mode: 'ownership_mode' in lease ? lease.ownership_mode : 'timed',
-          expires_at: lease.expires_at,
-          access_expires_at: snapshot.expires_at,
-          auth: snapshot.auth,
-          canonical_digest: snapshot.digest,
-          canonical_last_refresh: snapshot.last_refresh,
-          canonical_generation: snapshot.canonical_generation,
-          access_token_digest: snapshot.access_token_digest,
-          verification_state: 'verified',
-          refresh_state: snapshot.refresh_state,
-          usage: { supported: false },
-          ...quota,
-          ...(await sessionExtras(host.id, engine, sessionId)),
-        };
-      } catch (error) {
-        await accounts.release(host.id, engine, sessionId);
-        throw error;
+    // A launch whose picked account turns out unusable (Grok/Kimi: the
+    // central refresh is refused; Claude/Codex: no servable verified head)
+    // is retried here on another account, at most LAUNCH_FALLBACK_ATTEMPTS
+    // times, each audited (`provider_account.launch_fallback`). Only a NEW
+    // scope without an explicit `account_id` falls back: a launch joining a
+    // live scope keeps the scope's account (the policy moves the whole scope),
+    // and a transient failure (runner down, timeout) is answered as before.
+    const exclude: number[] = [];
+    for (let attempt = 0; ; attempt += 1) {
+      const lease = await accounts.acquire(
+        host.id,
+        engine,
+        scope,
+        sessionId,
+        quota.quota_limit_percent,
+        preferred,
+        ownershipMode,
+        { switchModes: payload.switch_modes, prefer: exclude.length ? undefined : prefer, exclude },
+      );
+      const mayFallBack = preferred === undefined && !lease.joined && attempt < LAUNCH_FALLBACK_ATTEMPTS;
+      const fallBack = async (code: string, reason: string | null) => {
+        exclude.push(lease.account.id);
+        await appendAuditLog(ctx.db, {
+          hostId: host.id,
+          engine,
+          action: 'provider_account.launch_fallback',
+          details: JSON.stringify({ engine, account_id: lease.account.id, scope_id: scope, session_id: sessionId, code, reason, attempt: attempt + 1, excluded: [...exclude] }),
+          createdAt: nowIso(),
+        }).catch((err) => req.log.warn({ err }, 'launch fallback audit failed'));
+      };
+      const who = { account_label: lease.account.label, account_email: lease.account.providerEmail ?? (lease.account.label.includes('@') ? lease.account.label : null) };
+      quota = await readQuotaControls(ctx, host.vip === 1, engine, lease.account.id);
+      if (engine === ENGINE_GROK || engine === ENGINE_KIMI) {
+        try {
+          const snapshot = await (engine === ENGINE_KIMI ? createKimiAuthOwner : createGrokAuthOwner)({ db: ctx.db, keyring: ctx.keyring, runner }).ensureFresh({
+            accountId: lease.account.id,
+            sourceHostId: host.id,
+            sessionId,
+            bootstrapSession: true,
+          });
+          return {
+            account_id: lease.account.id,
+            ...who,
+            session_id: sessionId,
+            ownership_mode: 'ownership_mode' in lease ? lease.ownership_mode : 'timed',
+            expires_at: lease.expires_at,
+            access_expires_at: snapshot.expires_at,
+            auth: snapshot.auth,
+            canonical_digest: snapshot.digest,
+            canonical_last_refresh: snapshot.last_refresh,
+            canonical_generation: snapshot.canonical_generation,
+            access_token_digest: snapshot.access_token_digest,
+            verification_state: 'verified',
+            refresh_state: snapshot.refresh_state,
+            usage: engine === ENGINE_KIMI ? await readKimiUsage(ctx.db, lease.account.id) : { supported: false },
+            adoption_report: true,
+            ...quota,
+            ...(await sessionExtras(host.id, engine, sessionId)),
+          };
+        } catch (error) {
+          await accounts.release(host.id, engine, sessionId);
+          const code = (error as { code?: unknown }).code;
+          // Definitive: the refresh grant was refused, or the account cannot serve at all.
+          if (mayFallBack && (code === 'grok_login_required' || code === 'kimi_login_required' || code === 'account_unavailable')) {
+            await fallBack(String(code), error instanceof Error ? error.message : null);
+            continue;
+          }
+          throw error;
+        }
       }
-    }
-if (engine === ENGINE_KIMI) {
-      try {
-        const snapshot = await createKimiAuthOwner({ db: ctx.db, keyring: ctx.keyring, runner }).ensureFresh({
-          accountId: lease.account.id,
-          sourceHostId: host.id,
-          sessionId,
-          bootstrapSession: true,
-        });
-        return {
-          account_id: lease.account.id,
-          account_label: lease.account.label,
-          session_id: sessionId,
-          ownership_mode: 'ownership_mode' in lease ? lease.ownership_mode : 'timed',
-          expires_at: lease.expires_at,
-          access_expires_at: snapshot.expires_at,
-          auth: snapshot.auth,
-          canonical_digest: snapshot.digest,
-          canonical_last_refresh: snapshot.last_refresh,
-          canonical_generation: snapshot.canonical_generation,
-          access_token_digest: snapshot.access_token_digest,
-          verification_state: 'verified',
-          refresh_state: snapshot.refresh_state,
-          usage: await readKimiUsage(ctx.db, lease.account.id),
-          ...quota,
-          ...(await sessionExtras(host.id, engine, sessionId)),
-        };
-      } catch (error) {
-        await accounts.release(host.id, engine, sessionId);
-        throw error;
+      const row = await runnerValidation.resolveCanonicalPayload(engine, lease.account.id);
+      const auth = row ? runnerValidation.canonicalAuthFromPayload(row) : null;
+      // A launch that joins a live scope shares its credentials file and with it
+      // the scope's account, also one that was paused or lost its verification
+      // meanwhile. It cannot be bound elsewhere on its own; the policy moves the
+      // whole scope, and this launch then carries the directive like its siblings.
+      const unusable = lease.account.state !== 'enabled' || row?.verificationState !== 'verified';
+      if (!row || !auth || (unusable && mayFallBack)) await accounts.release(host.id, engine, sessionId);
+      if (unusable && (await readLiveSwitch(ctx.db, engine)))
+        await switches.evaluate(engine).catch((err) => app.log.warn({ err }, 'account policy evaluation failed'));
+      if (mayFallBack && (!row || !auth || unusable)) {
+        await fallBack(!row || !auth ? 'no_credentials' : 'head_unusable', row?.verificationReason ?? null);
+        continue;
       }
+      if (!row || !auth) throw new ServiceUnavailableError('Selected account is unavailable', 'account_unavailable');
+      return {
+        account_id: lease.account.id,
+        ...who,
+        session_id: sessionId,
+        ownership_mode: 'ownership_mode' in lease ? lease.ownership_mode : 'timed',
+        expires_at: lease.expires_at,
+        auth,
+        canonical_digest: row.sha256,
+        canonical_last_refresh: row.lastRefresh,
+        verification_state: row.verificationState,
+        adoption_report: true,
+        ...quota,
+        ...(await sessionExtras(host.id, engine, sessionId)),
+      };
     }
-    const row = await runnerValidation.resolveCanonicalPayload(engine, lease.account.id);
-    const auth = row ? runnerValidation.canonicalAuthFromPayload(row) : null;
-    // A launch that joins a live scope shares its credentials file and with it
-    // the scope's account, also one that was paused or lost its verification
-    // meanwhile. It cannot be bound elsewhere on its own; the policy moves the
-    // whole scope, and this launch then carries the directive like its siblings.
-    const unusable = lease.account.state !== 'enabled' || row?.verificationState !== 'verified';
-    if (!row || !auth) await accounts.release(host.id, engine, sessionId);
-    if (unusable && (await readLiveSwitch(ctx.db, engine)))
-      await switches.evaluate(engine).catch((err) => app.log.warn({ err }, 'account policy evaluation failed'));
-    if (!row || !auth) throw new ServiceUnavailableError('Selected account is unavailable', 'account_unavailable');
-    return {
-      account_id: lease.account.id,
-      account_label: lease.account.label,
-      session_id: sessionId,
-      ownership_mode: 'ownership_mode' in lease ? lease.ownership_mode : 'timed',
-      expires_at: lease.expires_at,
-      auth,
-      canonical_digest: row.sha256,
-      canonical_last_refresh: row.lastRefresh,
-      verification_state: row.verificationState,
-      ...quota,
-      ...(await sessionExtras(host.id, engine, sessionId)),
-    };
+  });
+  // POST /auth/sessions/adopted — the launch's native CLI now runs on the
+  // credentials of this binding (cxx 0.9.222+; docs/interface-api.md →
+  // Native adoption). Idempotent; continuations after a switch wait for it.
+  app.post('/auth/sessions/adopted', async (req) => {
+    await assertApiNotDisabled(versions);
+    const host = await hostAuth.authenticate(req);
+    const payload = readPayload(req.body);
+    const engine = resolveAuthRequestEngine(req, payload);
+    // From a running session, like a heartbeat: also on a suspended engine.
+    assertHostEngineAssigned(host, engine);
+    await maybeEnforceInsecure(insecure, host, 'retrieve', req.clientIp, true);
+    const sessionId = opaqueId(payload.session_id, 'session_id');
+    const accountId = accountIdFrom(payload.account_id);
+    if (accountId === undefined) throw new ValidationError('account_id is required', { param: 'account_id' });
+    const generation = payload.binding_generation;
+    if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1)
+      throw new ValidationError('binding_generation must be a positive integer', { param: 'binding_generation' });
+    return switches.recordAdoption({ hostId: host.id, engine, sessionId, accountId, generation });
   });
   app.post('/auth/sessions/heartbeat', async (req) => {
     await assertApiNotDisabled(versions);
@@ -705,6 +729,8 @@ if (engine === ENGINE_KIMI) {
     const binding = {
       account_id: committed.account_id,
       account_label: account.label,
+      account_email: account.providerEmail ?? (account.label.includes('@') ? account.label : null),
+      adoption_report: true,
       session_id: sessionId,
       binding_generation: committed.binding_generation,
       previous_account_id: committed.previous_account_id,

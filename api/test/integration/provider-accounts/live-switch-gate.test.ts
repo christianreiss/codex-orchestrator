@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import * as schema from '../../../src/db/schema.js';
@@ -29,15 +29,15 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
   const env = { INSTALLATION_ID: 'live-switch-gate', ENCRYPTION_ACTIVE_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
     PUBLIC_BASE_URL: 'https://fleet.test', STATIC_ROOT: '', INSECURE_GRACE_MINUTES: 60 } as Parameters<typeof buildHostApiTestApp>[0]['env'];
   const created: number[] = [];
-  const grok = (who: string) => ({
+  const grok = (who: string, expiresInMs = 7200_000) => ({
     [GROK_AUTH_SCOPE]: {
       auth_mode: 'oidc', key: `fixture-${who}-access-token-123456789`, refresh_token: `fixture-${who}-refresh-token-123456789`,
-      create_time: new Date(Date.now() - 1000).toISOString(), expires_at: new Date(Date.now() + 7200_000).toISOString(),
+      create_time: new Date(Date.now() - 1000).toISOString(), expires_at: new Date(Date.now() + expiresInMs).toISOString(),
       oidc_issuer: GROK_OIDC_ISSUER, oidc_client_id: GROK_OIDC_CLIENT_ID, user_id: `fixture-user-${who}`, email: `${who}@example.invalid`,
     },
   });
-  const enroll = async (who: string) =>
-    (await store.storeCandidate({ engine: 'grok', auth: grok(who), sourceHostId: null, requireLastRefresh: false, logAction: 'test.grok.login', enrollAccount: true })).account_id!;
+  const enroll = async (who: string, expiresInMs?: number) =>
+    (await store.storeCandidate({ engine: 'grok', auth: grok(who, expiresInMs), sourceHostId: null, requireLastRefresh: false, logAction: 'test.grok.login', enrollAccount: true })).account_id!;
   const host = async () => {
     const key = `sk-gate-${randomUUID().replaceAll('-', '')}`;
     const at = new Date().toISOString();
@@ -112,5 +112,44 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
     expect(again.body).toMatchObject({ replayed: true, account_id: b });
     expect(again.raw).not.toMatch(/refresh_token|fixture-two-refresh/);
     expect((await accounts.session(runs.id, 'grok', session)).accountId).toBe(b);
+  });
+
+  describe('launch fallback (#18)', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    it('retries a new Grok launch on another account when the picked one\'s refresh is refused, and audits it', async () => {
+      // A: verified, but its access token has expired and the provider refuses the refresh grant.
+      const a = await enroll('dead', -60_000);
+      const b = await enroll('alive');
+      vi.stubGlobal('fetch', vi.fn(async (url: string | URL) => {
+        const target = String(url);
+        if (target.includes('.well-known')) return new Response(JSON.stringify({ issuer: GROK_OIDC_ISSUER, token_endpoint: `${GROK_OIDC_ISSUER}/oauth2/token` }), { status: 200 });
+        if (target.includes('/oauth2/token')) return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+        return new Response('{}', { status: 404 });
+      }));
+      const runs = await host();
+      // The launch prefers A softly (as `accounts use` would); the refusal moves it to B.
+      const acquired = await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, prefer_account_id: a });
+      expect(acquired.status).toBe(200);
+      expect(acquired.body).toMatchObject({ account_id: b, adoption_report: true });
+      // Additive: the provider e-mail when the server knows one (Grok stores none yet), else null.
+      expect(acquired.body).toHaveProperty('account_email');
+      const audit = (await db.select().from(logs).where(eq(logs.action, 'provider_account.launch_fallback'))).map((r) => JSON.parse(r.details ?? '{}'));
+      expect(audit).toEqual([expect.objectContaining({ account_id: a, code: 'grok_login_required', attempt: 1 })]);
+      expect((await accounts.session(runs.id, 'grok', session)).accountId).toBe(b);
+    });
+
+    it('does not fall back for a launch that names its account explicitly', async () => {
+      const a = await enroll('dead', -60_000);
+      await enroll('alive');
+      vi.stubGlobal('fetch', vi.fn(async (url: string | URL) => {
+        const target = String(url);
+        if (target.includes('.well-known')) return new Response(JSON.stringify({ issuer: GROK_OIDC_ISSUER, token_endpoint: `${GROK_OIDC_ISSUER}/oauth2/token` }), { status: 200 });
+        return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+      }));
+      const runs = await host();
+      const refused = await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, account_id: a });
+      expect(refused.status).not.toBe(200);
+      expect((await db.select().from(logs).where(eq(logs.action, 'provider_account.launch_fallback')))).toHaveLength(0);
+    });
   });
 });

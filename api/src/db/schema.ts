@@ -265,6 +265,12 @@ export const providerAccountSessions = mysqlTable(
     // What this lease's launch can do on a switch (migration 0155): a
     // comma-separated subset of `live`, `restart`; NULL: it cannot switch.
     switchModes: varchar('switch_modes', { length: 32 }),
+    // Native adoption (migration 0164): the binding generation this lease's
+    // launch reported as adopted by its CLI (`POST /auth/sessions/adopted`).
+    adoptedGeneration: int('adopted_generation', { unsigned: true }),
+    adoptedAt: varchar('adopted_at', { length: 100 }),
+    // Scope-wide: the account bound before the last switch (rollback).
+    previousAccountId: bigint('previous_account_id', { mode: 'number', unsigned: true }),
   },
   (t) => ({
     accountIdx: index('idx_account_session_active').on(t.accountId, t.expiresAt),

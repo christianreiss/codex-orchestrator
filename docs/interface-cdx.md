@@ -1858,9 +1858,14 @@ The managed MCP tools `account_status` and `account_switch` are served for every
 scope cannot switch live, `account_status` adds `next_launch_account` and `account_switch` answers
 `{bound_account_id, account_switch: null, live_switch: false, next_launch_account_id,
 next_launch_account_label, note}` after recording the choice. An interactive `cdx` launch advertises
-`switch_modes: ["restart"]` (see *Live switching by restart* below); no `cgx`/`ckx` launch advertises
-`switch_modes` yet, so those engines switch at the next launch until their phase-2 adapters land
-(`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
+`switch_modes: ["restart"]` (see *Live switching by restart* below). Since phase 2 (merged
+2026-11-28) interactive Kimi `ckx` launches advertise `restart` too (`interface-ckx.md` → *Account
+switching*), and Grok interactive private-leader launches `live` (`interface-cgx.md` → *Several Grok
+subscriptions and live switching*); headless and `--no-leader` runs advertise nothing and switch at the
+next launch. The server still moves a running scope only while `account_live_switch_<engine>` is on
+(default off) and every live lease of the scope shares a mode (`interface-api.md` → *Live switching
+gate*). Turning the setting on is not proof the provider accepts the move: each engine needs its
+two-account live test first (`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
 
 ### Live switching by restart (cdx, 2026-11-28)
 
@@ -1895,8 +1900,10 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
   start is retried at every heartbeat), resume the auth watch. A generation change after the flush (a
   native rotation, a sibling's write) is a CAS miss: no restart, the supervisor flushes again.
 - **Refused commits (cxx 0.9.221).** A commit refused with 409
-  `account_switch_target_unproven` (the target's login is not proven right
-  now; the server withdraws the request), `account_switch_target_unavailable`,
+  `account_switch_target_unavailable` (also when the target's login is not
+  proven right now: the server withdraws the request and says
+  `withdrawn: target_unproven`), `account_switch_target_unproven` (the code
+  of an explicit switch request refused for the same reason),
   `account_switch_stale`, `account_switch_unsupported_engine`, or with 401,
   drops the directive: the launch keeps its account and does not retry; an
   unchanged repeat of the same request (same `requested_at`) is not armed

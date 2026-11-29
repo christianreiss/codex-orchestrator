@@ -870,7 +870,8 @@ export class ProviderAccountsService {
       if (!account) {
         const candidates = [];
         const proven = new Set<number>();
-        for (const a of accounts.filter((r) => r.state === 'enabled')) {
+        const excluded = new Set(options.exclude ?? []);
+        for (const a of accounts.filter((r) => r.state === 'enabled' && !excluded.has(r.id))) {
           if (!a.payloadId) continue;
           const row = (await tx.select().from(authPayloads).where(eq(authPayloads.id, a.payloadId)))[0];
           const refresh = await this.refreshState(tx, engine, a.id);
@@ -939,6 +940,7 @@ export class ProviderAccountsService {
           desiredAt: pinned?.desiredAt ?? null,
           boundAt: pinned?.boundAt ?? now,
           boundReason: pinned?.boundReason ?? null,
+          previousAccountId: pinned?.previousAccountId ?? null,
           switchModes,
         })
         .onDuplicateKeyUpdate({ set: { expiresAt, switchModes } });
@@ -946,7 +948,7 @@ export class ProviderAccountsService {
         .update(providerAccounts)
         .set({ lastSelectedAt: now })
         .where(eq(providerAccounts.id, account.id));
-      return { account, session_id: sessionId, expires_at: expiresAt };
+      return { account, session_id: sessionId, expires_at: expiresAt, joined: !!pinned };
     });
   }
 
@@ -1004,30 +1006,54 @@ export class ProviderAccountsService {
     await this.drainRemoved();
   }
 
-  async update(id: number, changes: { label?: string; state?: 'enabled' | 'paused' | 'removing' }) {
+  /**
+   * Renames an account or changes its state. A state change is audited as
+   * `provider_account.state_changed` {engine, account_id, from, to, actor} in
+   * the same write as the change (a no-op or label-only change writes none of
+   * it); `account.updated` keeps recording every request. Returns what changed
+   * so the caller can let the policy move scopes off a paused account.
+   */
+  async update(
+    id: number,
+    changes: { label?: string; state?: 'enabled' | 'paused' | 'removing' },
+    actor: string | null = null,
+  ): Promise<{ engine: Engine; from: string; to: string; state_changed: boolean }> {
+    const stateAudit = (account: { id: number; engine: string; state: string }, now: string) =>
+      changes.state !== undefined && changes.state !== account.state
+        ? { action: 'provider_account.state_changed', details: JSON.stringify({ engine: account.engine, account_id: account.id, from: account.state, to: changes.state, actor }), createdAt: now }
+        : null;
     const owner=ownerRuntimeFor(this.db);
     if(owner){
-      await mutateOwnerState(owner,{kind:'provider.account.update',payload:{id,...changes},prepare({snapshot,draft,write}){
+      const outcome = (await mutateOwnerState(owner,{kind:'provider.account.update',payload:{id,...changes,actor},prepare({snapshot,draft,write}){
         const account=ownedAccount(snapshot,id);if(!account)throw new NotFoundError('Provider account not found');
         if(account.state==='removed'||account.state==='removing')throw new ConflictError('Account is being removed');
         const now=nowIso();draft.upsert('providerAccounts',{...account,...changes,updatedAt:now});
-        write(async tx=>{await tx.update(providerAccounts).set({...changes,updatedAt:now}).where(eq(providerAccounts.id,account.id));await persistAuditLog(tx, {action:'account.updated',details:JSON.stringify({account_id:account.id,...changes}),createdAt:now});});return null;
-      }});await this.drainRemoved();wsPublisher.publish('accounts.updated',{account_id:id});return;
+        const changed=stateAudit(account,now);
+        write(async tx=>{await tx.update(providerAccounts).set({...changes,updatedAt:now}).where(eq(providerAccounts.id,account.id));await persistAuditLog(tx, {action:'account.updated',details:JSON.stringify({account_id:account.id,...changes,actor}),createdAt:now});if(changed)await persistAuditLog(tx,changed);});
+        return {engine:account.engine,from:account.state,to:changes.state??account.state,state_changed:!!changed} as never;
+      }})) as unknown as { engine: Engine; from: string; to: string; state_changed: boolean };
+      await this.drainRemoved();wsPublisher.publish('accounts.updated',{account_id:id,...(outcome.state_changed?{state:outcome.to}:{})});return outcome;
     }
     const account = await this.get(id);
     if (account.state === 'removed' || account.state === 'removing')
       throw new ConflictError('Account is being removed');
-    await this.db
-      .update(providerAccounts)
-      .set({ ...changes, updatedAt: nowIso() })
-      .where(eq(providerAccounts.id, id));
-    await persistAuditLog(this.db, {
-      action: 'account.updated',
-      details: JSON.stringify({ account_id: id, ...changes }),
-      createdAt: nowIso(),
+    const now = nowIso();
+    const changed = stateAudit(account, now);
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(providerAccounts)
+        .set({ ...changes, updatedAt: now })
+        .where(eq(providerAccounts.id, id));
+      await persistAuditLog(tx, {
+        action: 'account.updated',
+        details: JSON.stringify({ account_id: id, ...changes, actor }),
+        createdAt: now,
+      });
+      if (changed) await persistAuditLog(tx, changed);
     });
     await this.drainRemoved();
-    wsPublisher.publish('accounts.updated', { account_id: id });
+    wsPublisher.publish('accounts.updated', { account_id: id, ...(changed ? { state: changes.state } : {}) });
+    return { engine: account.engine as Engine, from: account.state, to: changes.state ?? account.state, state_changed: !!changed };
   }
 
   async drainRemoved() {

@@ -5,7 +5,7 @@ import { createDbFake } from '../../helpers/db-fake.js';
 import { registerCapabilityStack } from '../../helpers/capability-stack.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { envelopePlugin } from '../../../src/http/plugins/envelope.js';
-import { providerAccounts } from '../../../src/db/schema.js';
+import { logs, providerAccounts } from '../../../src/db/schema.js';
 const apps: ReturnType<typeof Fastify>[] = [];
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.close();
@@ -93,5 +93,33 @@ describe('admin provider account routes', () => {
         })
       ).statusCode,
     ).toBe(422);
+  });
+  it('persists a pause, audits the state change with its actor once, and answers what changed (#9)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ status: 'ok', reachable: true }), { status: 200 })));
+    const { app, db } = await build('owner');
+    await app.inject({ method: 'POST', url: '/admin/accounts', payload: { engine: 'claude', label: 'DLS', payload: 'sk-ant-api03-private-provider-account-pause' } });
+    const paused = await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { state: 'paused' } });
+    expect(paused.statusCode).toBe(200);
+    expect(paused.json()).toMatchObject({ state: 'paused', state_changed: true });
+    expect((db.tables.get(providerAccounts) ?? [])[0]).toMatchObject({ state: 'paused' });
+    const again = await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { state: 'paused' } });
+    expect(again.json()).toMatchObject({ state: 'paused', state_changed: false });
+    const audits = (db.tables.get(logs) ?? []).filter((r) => (r as { action: string }).action === 'provider_account.state_changed');
+    expect(audits).toHaveLength(1);
+    expect(JSON.parse((audits[0] as { details: string }).details)).toMatchObject({ engine: 'claude', account_id: 1, from: 'enabled', to: 'paused' });
+  });
+  it('Verify runs a live check and reports its outcome, also for a paused account (#20)', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ status: 'ok', reachable: true }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { app } = await build('owner');
+    await app.inject({ method: 'POST', url: '/admin/accounts', payload: { engine: 'claude', label: 'Live', payload: 'sk-ant-api03-private-provider-account-verify' } });
+    const calls = fetchMock.mock.calls.length;
+    const verified = await app.inject({ method: 'POST', url: '/admin/accounts/1/verify', payload: {} });
+    expect(verified.statusCode).toBe(200);
+    expect(verified.json()).toMatchObject({ verification_state: 'verified', live_check: { ok: true, code: 'proven' } });
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
+    await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { state: 'paused' } });
+    const paused = await app.inject({ method: 'POST', url: '/admin/accounts/1/verify', payload: {} });
+    expect(paused.json()).toMatchObject({ verification_state: 'verified', live_check: { code: 'proven' } });
   });
 });

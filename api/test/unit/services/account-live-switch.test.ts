@@ -324,3 +324,207 @@ describe('Grok live switching (multi-account phase 2)', () => {
     expect(requested.account_switch).toMatchObject({ account_id: 2 });
   });
 });
+
+describe('switch safety: atomic commit, in-step revalidation, adoption, rollback, launch fallback (2026-11-29)', () => {
+  const fetched = new Date(Date.now() - 60_000).toISOString();
+  const resets = new Date(Date.now() + 10 * 86_400_000).toISOString();
+  const grokReading = (accountId: number, used: number, plan: string | null) => ({
+    accountId, planName: plan, planFetchedAt: fetched, planErrorCode: null, usedPercent: used, periodType: 'monthly',
+    periodStartsAt: fetched, periodResetsAt: resets, shared: 0, fetchedAt: fetched, checkedAt: fetched, errorCode: null,
+  });
+  const agent = (id: string, engine: string, accountId: number, providerSessionId: string | null) => ({
+    id, hostId: 1, engine, providerAccountId: accountId, providerSessionId, agentBusAddressId: `${id}-address`, endedAt: null, status: 'active',
+  });
+  const patchRow = (h: ReturnType<typeof harness>, table: string, key: unknown, patch: Record<string, unknown>) =>
+    mutateOwnerState(h.owner, {
+      kind: 'test.row.patch',
+      payload: {},
+      prepare(command) {
+        stageUpdate(command, table as never, key as never, patch as never);
+        return null;
+      },
+    });
+
+  it('moves leases and agent rows in one step, and a replay repairs agent rows a partial commit left behind', async () => {
+    const h = harness('claude', {}, { seed: { agentSessions: [agent('agent-a', 'claude', 1, A)] } });
+    await h.session(A);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    const requested = await service.requestSwitch({ hostId: 1, engine: 'claude', scopeId: SCOPE, target: 2, reason: 'host' });
+    const gen = requested.binding_generation;
+    // An older server moved the leases in one step and the agent rows in a
+    // second one; it died in between: the scope is on 2, the agent row on 1.
+    await h.patchScope({ accountId: 2, bindingGeneration: gen + 1, desiredAccountId: null, desiredReason: null, desiredAt: null, previousAccountId: 1 });
+    expect(h.owner.state.snapshot().table('agentSessions').get('agent-a')?.providerAccountId).toBe(1);
+    const replay = await service.commitSwitch({ hostId: 1, engine: 'claude', sessionId: A, scopeId: SCOPE, accountId: 2, generation: gen, credentialsReady: true });
+    expect(replay).toMatchObject({ replayed: true, account_id: 2, moved_addresses: ['agent-a-address'] });
+    expect(h.owner.state.snapshot().table('agentSessions').get('agent-a')?.providerAccountId).toBe(2);
+    expect(h.audits().filter((a) => a.action === 'provider_account.switched')).toHaveLength(0);
+  });
+
+  it('a normal commit moves the agent rows together with the leases and records the previous account', async () => {
+    const h = harness('claude', {}, { seed: { agentSessions: [agent('agent-a', 'claude', 1, A)] } });
+    await h.session(A);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    const requested = await service.requestSwitch({ hostId: 1, engine: 'claude', scopeId: SCOPE, target: 2, reason: 'host' });
+    const committed = await service.commitSwitch({ hostId: 1, engine: 'claude', sessionId: A, scopeId: SCOPE, accountId: 2, generation: requested.binding_generation, credentialsReady: true });
+    expect(committed).toMatchObject({ replayed: false, previous_account_id: 1, moved_addresses: ['agent-a-address'] });
+    expect(h.lease(A)).toMatchObject({ accountId: 2, previousAccountId: 1 });
+    expect(h.owner.state.snapshot().table('agentSessions').get('agent-a')?.providerAccountId).toBe(2);
+    expect(h.audits().filter((a) => a.action === 'provider_account.switched')).toHaveLength(1);
+  });
+
+  it('refuses a Codex commit when a sibling without a switch mode joined the scope meanwhile (Q4)', async () => {
+    const h = harness('codex', { [liveSwitchKey('codex')]: '1' });
+    await h.session(A, ['live']);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    const requested = await service.requestSwitch({ hostId: 1, engine: 'codex', scopeId: SCOPE, target: 2, reason: 'host' });
+    await expect(
+      service.commitSwitch({
+        hostId: 1, engine: 'codex', sessionId: A, scopeId: SCOPE, accountId: 2, generation: requested.binding_generation, credentialsReady: true,
+        // Runs after the commit's own checks, before the serialized step: the race window.
+        prepareTarget: async () => {
+          await acquireOwnedProvider(h.owner, 1, 'codex', SCOPE, B, 90, undefined, 'connection', {});
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'account_switch_stale' });
+    expect([h.lease(A).accountId, h.lease(B).accountId]).toEqual([1, 1]);
+  });
+
+  it('refuses a Claude commit whose named pause round ended while it was in flight (Q4)', async () => {
+    const h = harness('claude');
+    await h.session(A);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    const requested = await service.requestSwitch({ hostId: 1, engine: 'claude', scopeId: SCOPE, target: 2, reason: 'host' });
+    await h.patchScope({ pauseRound: 'round-1', pauseDeadline: new Date(Date.now() + 120_000).toISOString() });
+    await expect(
+      service.commitSwitch({
+        hostId: 1, engine: 'claude', sessionId: A, scopeId: SCOPE, accountId: 2, generation: requested.binding_generation, credentialsReady: true, pauseRound: 'round-1',
+        prepareTarget: async () => h.patchScope({ pauseRound: null, pauseDeadline: null }),
+      }),
+    ).rejects.toMatchObject({ code: 'account_switch_pause_expired' });
+    expect(h.lease(A).accountId).toBe(1);
+  });
+
+  it('withdraws a Grok commit whose target was observed on a lower plan since the request (G2)', async () => {
+    const h = harness('grok', { [liveSwitchKey('grok')]: '1' }, { seed: { grokUsageSnapshots: [grokReading(1, 80, 'SuperGrok Heavy'), grokReading(2, 10, 'SuperGrok Heavy')] } });
+    await acquireOwnedProvider(h.owner, 1, 'grok', SCOPE, A, 90, undefined, 'connection', { switchModes: ['live'], prefer: 1 });
+    h.attach(A);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    const requested = await service.requestSwitch({ hostId: 1, engine: 'grok', scopeId: SCOPE, target: 2, reason: 'host' });
+    await patchRow(h, 'grokUsageSnapshots', 2, { planName: 'Free' });
+    await expect(
+      service.commitSwitch({ hostId: 1, engine: 'grok', sessionId: A, scopeId: SCOPE, accountId: 2, generation: requested.binding_generation, credentialsReady: true }),
+    ).rejects.toMatchObject({ code: 'account_switch_target_unavailable' });
+    expect(h.lease(A)).toMatchObject({ accountId: 1, desiredAccountId: null, bindingGeneration: requested.binding_generation });
+    expect(h.audits().some((a) => a.action === 'provider_account.switch_withdrawn' && a.details.withdrawn === 'target_unavailable')).toBe(true);
+  });
+
+  it('records native adoption idempotently and refuses a binding the scope does not have', async () => {
+    const h = harness('claude');
+    await h.session(A);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    const gen = h.lease(A).bindingGeneration;
+    expect(await service.adoptionForLease(1, 'claude', A)).toMatchObject({ reports: false, adopted: false, adopted_generation: null });
+    await expect(service.recordAdoption({ hostId: 1, engine: 'claude', sessionId: A, accountId: 2, generation: gen })).rejects.toMatchObject({ code: 'account_switch_stale' });
+    await expect(service.recordAdoption({ hostId: 1, engine: 'claude', sessionId: A, accountId: 1, generation: gen + 1 })).rejects.toMatchObject({ code: 'account_switch_stale' });
+    expect(await service.recordAdoption({ hostId: 1, engine: 'claude', sessionId: A, accountId: 1, generation: gen })).toMatchObject({ adopted_generation: gen, current: true });
+    expect(await service.recordAdoption({ hostId: 1, engine: 'claude', sessionId: A, accountId: 1, generation: gen })).toMatchObject({ adopted_generation: gen, current: true });
+    // A switch moves the binding on; the adoption of the new generation is still missing.
+    const requested = await service.requestSwitch({ hostId: 1, engine: 'claude', scopeId: SCOPE, target: 2, reason: 'host' });
+    await service.commitSwitch({ hostId: 1, engine: 'claude', sessionId: A, scopeId: SCOPE, accountId: 2, generation: requested.binding_generation, credentialsReady: true });
+    expect(await service.adoptionForLease(1, 'claude', A)).toMatchObject({ reports: true, adopted: false, adopted_generation: gen, binding_generation: gen + 1, previous_account_id: 1 });
+    // A late report of the old generation changes nothing.
+    expect(await service.recordAdoption({ hostId: 1, engine: 'claude', sessionId: A, accountId: 1, generation: gen })).toMatchObject({ adopted_generation: gen, current: false });
+    await service.recordAdoption({ hostId: 1, engine: 'claude', sessionId: A, accountId: 2, generation: gen + 1 });
+    expect(await service.adoptionForLease(1, 'claude', A)).toMatchObject({ adopted: true });
+    expect(await service.sessionBinding(1, 'claude', A)).toMatchObject({ adoption_report: true, adopted_generation: gen + 1, bound_account_label: 'account-2@example.test' });
+  });
+
+  it('names real continuation targets with the switch rules: modes, plan, proof (Q1)', async () => {
+    // Grok lease without a switch mode: nothing can move it.
+    const g = harness('grok', { [liveSwitchKey('grok')]: '1' }, { seed: { grokUsageSnapshots: [grokReading(1, 99, 'SuperGrok'), grokReading(2, 10, 'SuperGrok')] } });
+    await acquireOwnedProvider(g.owner, 1, 'grok', SCOPE, A, 90, undefined, 'connection', { prefer: 1 });
+    expect(await new AccountSwitchService(g.handle, testKeyring()).continuationTargets({ hostId: 1, engine: 'grok', leaseId: A, fromAccountId: 1 })).toMatchObject({ targets: [], blocked: 'scope_cannot_switch' });
+    // Grok SuperGrok session, the only account with room is Free: no target.
+    const p = harness('grok', { [liveSwitchKey('grok')]: '1' }, { seed: { grokUsageSnapshots: [grokReading(1, 99, 'SuperGrok'), grokReading(2, 10, 'Free')] } });
+    await acquireOwnedProvider(p.owner, 1, 'grok', SCOPE, A, 90, undefined, 'connection', { switchModes: ['live'], prefer: 1 });
+    expect(await new AccountSwitchService(p.handle, testKeyring()).continuationTargets({ hostId: 1, engine: 'grok', leaseId: A, fromAccountId: 1 })).toMatchObject({ targets: [], blocked: 'no_eligible_target' });
+    // Claude: the other proven account with room is a target.
+    const c = harness('claude');
+    await c.session(A);
+    const found = await new AccountSwitchService(c.handle, testKeyring()).continuationTargets({ hostId: 1, engine: 'claude', leaseId: A, fromAccountId: 1 });
+    expect(found.blocked).toBeNull();
+    expect(found.targets.map((a) => a.id)).toEqual([2]);
+  });
+
+  it('rolls a scope back to its previous account when the new login is rejected right after the move', async () => {
+    const h = harness('claude', {}, { accounts: 3 });
+    await h.session(A);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    const requested = await service.requestSwitch({ hostId: 1, engine: 'claude', scopeId: SCOPE, target: 2, reason: 'host' });
+    await service.commitSwitch({ hostId: 1, engine: 'claude', sessionId: A, scopeId: SCOPE, accountId: 2, generation: requested.binding_generation, credentialsReady: true });
+    await patchRow(h, 'authPayloads', 2, { verificationState: 'failed' });
+    await service.evaluate('claude');
+    expect(h.lease(A)).toMatchObject({ accountId: 2, desiredAccountId: 1, desiredReason: 'unusable' });
+    expect(h.audits().some((a) => a.action === 'provider_account.switch_rolled_back' && a.details.to_account_id === 1)).toBe(true);
+    // Outside the window the policy's own pick applies instead.
+    const late = harness('claude', {}, { accounts: 3 });
+    await late.session(A);
+    const lateService = new AccountSwitchService(late.handle, testKeyring());
+    await late.patchScope({ accountId: 2, previousAccountId: 1, boundAt: new Date(Date.now() - 20 * 60_000).toISOString() });
+    await patchRow(late, 'authPayloads', 2, { verificationState: 'failed' });
+    await patchRow(late, 'providerAccounts', 1, { lastSelectedAt: new Date().toISOString() });
+    await lateService.evaluate('claude');
+    expect(late.audits().some((a) => a.action === 'provider_account.switch_rolled_back')).toBe(false);
+    expect(late.lease(A).desiredReason).toBe('unusable');
+  });
+
+  it('keeps a retried launch off the excluded account and says when a launch joined a live scope', async () => {
+    const h = harness('claude', {}, { accounts: 3 });
+    const first = (await acquireOwnedProvider(h.owner, 1, 'claude', SCOPE, A, 90, undefined, 'connection', { exclude: [1, 2] })) as { account: { id: number }; joined: boolean };
+    expect(first).toMatchObject({ account: { id: 3 }, joined: false });
+    const sibling = (await acquireOwnedProvider(h.owner, 1, 'claude', SCOPE, B, 90, undefined, 'connection', { exclude: [3] })) as { account: { id: number }; joined: boolean };
+    // Joining the live scope keeps its account; the exclusion applies to new scopes only.
+    expect(sibling).toMatchObject({ account: { id: 3 }, joined: true });
+    await expect(acquireOwnedProvider(h.owner, 1, 'claude', 'z'.repeat(32), C, 90, undefined, 'connection', { exclude: [1, 2, 3] })).rejects.toMatchObject({ code: 'account_unavailable' });
+  });
+
+  it.each(['grok', 'codex', 'kimi'] as const)('%s: a refusal is recorded with live switching off, so the next launch avoids the account (Q2)', async (engine) => {
+    const at = new Date().toISOString();
+    const later = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    const usage =
+      engine === 'grok'
+        ? { grokUsageSnapshots: [grokReading(1, 2, null), grokReading(2, 30, null)] }
+        : engine === 'kimi'
+          ? { kimiUsageSnapshots: [1, 2].map((id) => ({ accountId: id, fiveHourUsedPercent: id === 1 ? 2 : 30, fiveHourResetsAt: later, weeklyUsedPercent: id === 1 ? 2 : 30, weeklyResetsAt: resets, errorCode: null, fetchedAt: fetched, checkedAt: fetched })) }
+          : { chatgptUsageSnapshots: [1, 2].map((id) => ({ id, accountId: id, status: 'ok', primaryUsedPercent: id === 1 ? 2 : 30, primaryResetAt: later, primaryLimitSeconds: 18000, secondaryUsedPercent: id === 1 ? 2 : 30, secondaryResetAt: resets, secondaryLimitSeconds: 604800, fetchedAt: fetched, createdAt: at })) };
+    const h = harness(engine, {}, { seed: usage as unknown as Record<string, unknown[]> });
+    // A launch on A whose turn the provider refused with its usage limit.
+    const held = (await acquireOwnedProvider(h.owner, 1, engine, SCOPE, A, 90, undefined, 'connection', {})) as { account: { id: number } };
+    expect(held.account.id).toBe(1);
+    expect(await readLiveSwitch(h.handle, engine)).toBe(false);
+    const { recordQuotaExhaustion } = await import('../../../src/services/quota-exhaustion.js');
+    expect(await recordQuotaExhaustion(h.handle, { engine, accountId: 1, hostId: 1, sessionId: A })).not.toBeNull();
+    const next = (await acquireOwnedProvider(h.owner, 1, engine, 'n'.repeat(32), B, 90, undefined, 'connection', {})) as { account: { id: number } };
+    expect(next.account.id).toBe(2);
+  });
+
+  it('audits a pause (owner path) and the policy moves running scopes off the paused account (#9)', async () => {
+    const h = harness('claude', {}, { accounts: 3 });
+    await h.session(A);
+    const { ProviderAccountsService } = await import('../../../src/services/provider-accounts.js');
+    const accounts = new ProviderAccountsService(h.handle, testKeyring());
+    const result = await accounts.update(1, { state: 'paused' }, 'operator@example.test');
+    expect(result).toMatchObject({ engine: 'claude', from: 'enabled', to: 'paused', state_changed: true });
+    expect(h.audits().filter((a) => a.action === 'provider_account.state_changed').map((a) => a.details)).toEqual([
+      { engine: 'claude', account_id: 1, from: 'enabled', to: 'paused', actor: 'operator@example.test' },
+    ]);
+    // A repeated pause and a rename change no state and write no state audit.
+    expect((await accounts.update(1, { state: 'paused' }, null)).state_changed).toBe(false);
+    await accounts.update(1, { label: 'Renamed' }, null);
+    expect(h.audits().filter((a) => a.action === 'provider_account.state_changed')).toHaveLength(1);
+    await new AccountSwitchService(h.handle, testKeyring()).evaluate('claude');
+    expect(h.lease(A)).toMatchObject({ accountId: 1, desiredReason: 'unusable' });
+    expect([2, 3]).toContain(h.lease(A).desiredAccountId);
+  });
+});

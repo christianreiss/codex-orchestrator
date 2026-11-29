@@ -32,6 +32,8 @@ export interface ProofInput {
   accessExpiresAt: string | null;
   /** Grok/Kimi central refresh state, or `login_required` from a host rejection report. */
   refreshState?: string | null;
+  /** auth_payloads.refresh_expires_at: a refresh token past it needs a new login (`login_required`). */
+  refreshExpiresAt?: string | null;
 }
 
 export interface Proof {
@@ -44,6 +46,10 @@ export function accountProof(input: ProofInput, now = Date.now()): Proof {
   if (input.state !== 'enabled') return { proven: false, gap: 'account_unusable' };
   if (input.verificationState !== 'verified') return { proven: false, gap: 'not_verified' };
   if (input.refreshState === 'login_required') return { proven: false, gap: 'login_required' };
+  if (input.refreshExpiresAt) {
+    const refreshEnds = Date.parse(input.refreshExpiresAt);
+    if (Number.isFinite(refreshEnds) && refreshEnds <= now) return { proven: false, gap: 'login_required' };
+  }
   if (input.accessExpiresAt !== null) {
     const expires = Date.parse(input.accessExpiresAt);
     if (!Number.isFinite(expires) || expires <= now + ACCESS_PROOF_MARGIN_MS) return { proven: false, gap: 'access_expired' };
@@ -72,6 +78,7 @@ export interface ProofPayload {
   verificationState?: string | null;
   verificationCheckedAt?: string | null;
   accessExpiresAt?: string | null;
+  refreshExpiresAt?: string | null;
   credentialKind?: string | null;
 }
 
@@ -107,5 +114,6 @@ export function proofInput(
     verificationCheckedAt: payload?.verificationCheckedAt ?? null,
     accessExpiresAt: expires ?? (oauth ? '' : null),
     refreshState,
+    refreshExpiresAt: payload?.refreshExpiresAt ?? null,
   };
 }

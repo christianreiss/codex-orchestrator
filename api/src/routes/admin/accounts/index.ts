@@ -192,11 +192,22 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
     return metadata(result);
   });
   app.patch('/admin/accounts/:id', { preHandler: app.requireAdmin }, async (req) => {
-    await accounts.update(idOf((req.params as { id: string }).id), parse(update, req.body));
-    return { status: 'ok' };
+    const id = idOf((req.params as { id: string }).id);
+    const changes = parse(update, req.body);
+    const result = await accounts.update(id, changes, req.admin?.user.email ?? null);
+    if (result.state_changed) {
+      req.log.info({ account_id: id, engine: result.engine, from: result.from, to: result.to }, 'provider account state changed');
+      // A paused account cannot carry on: the policy moves its running scopes
+      // to a proven account now (an `unusable` move, any policy mode). A
+      // resumed one may take scopes back under the automatic policy.
+      await switches.evaluate(result.engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
+    }
+    return { status: 'ok', state: result.to, state_changed: result.state_changed };
   });
   app.delete('/admin/accounts/:id', { preHandler: app.requireAdmin }, async (req) => {
-    await accounts.update(idOf((req.params as { id: string }).id), { state: 'removing' });
+    const id = idOf((req.params as { id: string }).id);
+    const result = await accounts.update(id, { state: 'removing' }, req.admin?.user.email ?? null);
+    if (result.state_changed) await switches.evaluate(result.engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
     return { status: 'ok' };
   });
   app.post('/admin/accounts/:id/credentials', { preHandler: app.requireAdmin }, async (req) => {
@@ -215,12 +226,32 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
     wsPublisher.publish('accounts.updated', { account_id: account.id });
     return metadata(result);
   });
+  // Verify is a real live check (docs/interface-api.md → Account switch
+  // safety, decision 3): an enabled account is proven through the live-proof
+  // service, which may spend a Claude/Codex refresh token when that is
+  // spend-safe (nobody holds the account). The answer says what happened
+  // (`live_check`); `verification_state` is the head's verdict afterwards.
+  // A paused account, or a quarantined candidate awaiting its verdict, is
+  // checked by the runner probe as before (no spend).
+  const prover = accountProverFor(ctx);
   app.post('/admin/accounts/:id/verify', { preHandler: app.requireAdmin }, async (req) => {
     const account = await accounts.get(idOf((req.params as { id: string }).id));
     const engine = account.engine as Engine;
-    const row =
-      (await validation.resolvePendingQuarantine?.(engine, account.id)) ??
-      (await validation.resolveCanonicalPayload(engine, account.id));
+    const actor = req.admin?.user.email ?? null;
+    const quarantined = (await validation.resolvePendingQuarantine?.(engine, account.id)) ?? null;
+    if (account.state === 'enabled' && !quarantined) {
+      const live = await prover(engine, account.id, { allowSpend: true, reason: 'admin_verify', actor, trigger: 'admin', timeoutMs: VERIFY_TIMEOUT_MS });
+      const head = await validation.resolveCanonicalPayload(engine, account.id);
+      wsPublisher.publish('accounts.updated', { account_id: account.id });
+      return {
+        account_id: account.id,
+        verification_state: head?.verificationState ?? 'pending',
+        reason: live.reason ?? head?.verificationReason ?? null,
+        probe: live.code !== 'unverifiable' && live.code !== 'no_credentials' && live.code !== 'account_unusable',
+        live_check: { ok: live.ok, code: live.code, reason: live.reason ?? null },
+      };
+    }
+    const row = quarantined ?? (await validation.resolveCanonicalPayload(engine, account.id));
     const decoded = validation.validateCanonicalPayload(row);
     if (!row || !decoded) throw new ValidationError('Account has no usable credential payload');
     const result = await store.ensureServedVerification({
@@ -240,9 +271,18 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
       verification_state: result.state,
       reason: result.reason,
       probe: result.probe,
+      live_check: {
+        ok: result.state === 'verified' && !!result.probe,
+        // A paused account's login is checked all the same (it is not a move target, so this is no proof for one).
+        code: result.state === 'failed' && result.probe ? 'rejected' : result.probe && result.state === 'verified' ? 'proven' : 'unavailable',
+        reason: result.reason ?? null,
+      },
     };
   });
 }
+
+/** A Verify may refresh and probe; it gets more time than a switch's synchronous proof. */
+const VERIFY_TIMEOUT_MS = 25_000;
 
 function decode(payload: string, engine: Engine): Record<string, unknown> {
   try {

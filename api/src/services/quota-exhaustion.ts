@@ -4,7 +4,6 @@ import { providerAccountSessions, versions } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Engine } from '../util/engine.js';
 import { nowIso } from '../util/timestamp.js';
-import { readLiveSwitch } from './account-policy.js';
 import { appendAuditLog } from './audit-log.js';
 import { quotaSnapshot } from './quota-observation.js';
 import { SettingsService } from './settings.js';
@@ -201,10 +200,12 @@ async function hostRunsOn(db: Database, hostId: number, engine: Engine, accountI
 
 /**
  * Records that the provider refused a turn of `sessionId` on `accountId` with
- * its usage limit. Only engines with live switching keep the marker: only
- * there another account can take over the running session. Returns the marker
- * that holds afterwards, or null when nothing may be concluded (another
- * engine, an account the host does not run on, an unlimited or removed one).
+ * its usage limit. Every engine keeps the marker, whether or not its live
+ * switching is on: it informs launch selection (a new launch goes to another
+ * account while one has room) as well as the live policy. Continuing the
+ * refused turn elsewhere stays gated on live switching (`quota-pool.ts`).
+ * Returns the marker that holds afterwards, or null when nothing may be
+ * concluded (an account the host does not run on, an unlimited or removed one).
  */
 export async function recordQuotaExhaustion(
   db: Database,
@@ -212,7 +213,6 @@ export async function recordQuotaExhaustion(
 ): Promise<QuotaExhaustion | null> {
   const { engine, accountId, hostId, sessionId } = input;
   const now = input.now ?? Date.now();
-  if (!(await readLiveSwitch(db, engine))) return null;
   const snapshot = await quotaSnapshot(db, accountId, engine, now);
   // An account without a quota cannot run out; a removed one takes no work anyway.
   if (!snapshot || snapshot.unlimited || snapshot.account_state === 'removed') return null;

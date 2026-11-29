@@ -12,11 +12,14 @@
  *    `login_required`, or the refresh token itself has expired.
  * 2. `failed`   — the last verification failed for another reason.
  * 3. `pending`  — no head, or the head was never verified.
- * 4. `ok`       — proven (account-proof.ts), or verified with a valid access
- *    token and a check no older than the verification worker's longest
- *    re-check interval plus grace (`checkMaxAgeMs`).
+ * 4. `ok`       — proven (account-proof.ts), judged on the login alone (a
+ *    paused account with a proven login reads `ok`). `ok` and `proven` agree
+ *    for every enabled account: the console never shows a login as OK that a
+ *    move would refuse as unproven.
  * 5. `unchecked`— verified, but the access token has expired (or its expiry is
- *    unknown for an OAuth login) or nothing has checked it for too long.
+ *    unknown for an OAuth login) or no check within the proof window
+ *    (`PROOF_MAX_AGE_MS`; the policy worker re-proves enabled accounts before
+ *    it runs out, so a healthy pool stays `ok`).
  */
 import { accountProof, type ProofInput } from './account-proof.js';
 
@@ -33,7 +36,7 @@ export interface LoginHealthInput extends Omit<ProofInput, 'state'> {
   refreshExpiresAt: string | null;
   /** The head is an OAuth login (it has an access token that expires). */
   oauth: boolean;
-  /** A check older than this no longer counts for `ok` without a proof. */
+  /** @deprecated `ok` now means proven; kept so older callers still type-check. */
   checkMaxAgeMs?: number;
 }
 
@@ -56,12 +59,5 @@ export function loginHealth(input: LoginHealthInput, now = Date.now()): LoginHea
   if (!input.hasHead || input.verificationState !== 'verified') return 'pending';
   const accessExpiresAt = proofAccessExpiry(input.accessExpiresAt, input.oauth);
   // Login health judges the login, not the account's lifecycle: a paused account can still have a good login.
-  if (accountProof({ ...input, accessExpiresAt, state: 'enabled' }, now).proven) return 'ok';
-  if (accessExpiresAt !== null) {
-    const expires = Date.parse(accessExpiresAt);
-    if (!Number.isFinite(expires) || expires <= now) return 'unchecked';
-  }
-  const checked = input.verificationCheckedAt ? Date.parse(input.verificationCheckedAt) : NaN;
-  if (!Number.isFinite(checked)) return 'unchecked';
-  return now - checked <= (input.checkMaxAgeMs ?? DEFAULT_LOGIN_CHECK_MAX_AGE_MS) ? 'ok' : 'unchecked';
+  return accountProof({ ...input, accessExpiresAt, state: 'enabled' }, now).proven ? 'ok' : 'unchecked';
 }

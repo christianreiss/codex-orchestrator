@@ -381,8 +381,10 @@ Turn it on only after the two-account live check below passed.
   exhausted, account paused or unverified, operator or agent request); the
   server does not send balancing moves to a restart-only scope either.
 - **Refused commits (cxx 0.9.221).** A commit refused with 409
-  `account_switch_target_unproven` (the target's login is not proven right
-  now; the server withdraws the request), `account_switch_target_unavailable`,
+  `account_switch_target_unavailable` (also when the target's login is not
+  proven right now: the server withdraws the request and says
+  `withdrawn: target_unproven`), `account_switch_target_unproven` (the code
+  of an explicit switch request refused for the same reason),
   `account_switch_stale`, `account_switch_unsupported_engine`, or with 401,
   drops the directive: the launch keeps its account and does not retry; an
   unchanged repeat of the same request (same `requested_at`) is not armed

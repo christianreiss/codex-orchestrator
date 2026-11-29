@@ -830,8 +830,10 @@ Live switching stays off until the operator turns on
   the launch stays on its account and the credentials on disk stay as they
   are (interface-api.md → *Account switch safety*).
 - **Refused commits (cxx 0.9.221).** A commit refused with 409
-  `account_switch_target_unproven` (the target's login is not proven right
-  now; the server withdraws the request), `account_switch_target_unavailable`,
+  `account_switch_target_unavailable` (also when the target's login is not
+  proven right now: the server withdraws the request and says
+  `withdrawn: target_unproven`), `account_switch_target_unproven` (the code
+  of an explicit switch request refused for the same reason),
   `account_switch_stale`, `account_switch_unsupported_engine`, or with 401,
   drops the directive: the launch keeps its account and does not retry; an
   unchanged repeat of the same request (same `requested_at`) is not armed

@@ -2242,13 +2242,27 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   flush failed and the supervisor retried for ever, even after the server had failed the account. The
   switched write is fenced on the clear's own generation, so a native login that lands meanwhile still wins.
 - **Refused commits (cxx 0.9.221, all engines).** A commit refused with 409 `account_switch_stale`,
-  `account_switch_target_unavailable`, `account_switch_target_unproven` (the target's login is not proven
-  right now; the server withdraws the request) or `account_switch_unsupported_engine`, or with 401, drops the
+  `account_switch_target_unavailable` (also when the target's login is not proven right now: the server
+  withdraws the request and says `withdrawn: target_unproven`), `account_switch_target_unproven` (the code of an
+  explicit switch request refused for the same reason) or `account_switch_unsupported_engine`, or with 401, drops the
   directive: the session stays on its current account and the supervisor does not retry. A heartbeat that
   repeats exactly the same request (account, binding generation and `requested_at`) does not arm it again for
   five minutes; a request the server issues again (new `requested_at`, e.g. once the target is proven) or a
   new binding generation arms at once. Codex, Grok and Kimi commit through the Codex client, whose error now carries
   the machine code too: before, none of their refusals was recognised and every one was retried every 15 s.
+- **Native adoption report (server 2026-11-29, for cxx 0.9.222).** When an acquire, commit or binding answer
+  carries `adoption_report: true`, the wrapper calls `POST /auth/sessions/adopted`
+  `{engine, session_id, account_id, binding_generation}` once the native CLI runs on that binding's
+  credentials: after it wrote them following a commit and the CLI took them (Claude: at the next request
+  after the switch; restart adapters: after the restarted backend came up), and once at launch. It is
+  idempotent; 409 `account_switch_stale` means the report names a binding the scope does not have (drop it,
+  the next directive or heartbeat tells the current one). The server's quota and login continuations after a
+  switch wait for this report; without any report from the scope they wait 2 minutes after the move or for a
+  usage report filed under the new account (interface-api.md → *Native adoption*).
+- **Account identity (server 2026-11-29).** Acquire and commit answers carry `account_email` beside
+  `account_label`, directives carry `account_email` of the target, and binding answers carry
+  `bound_account_label` / `bound_account_email`, so a sign-in prompt can name the account without
+  `quota_pool.accounts[]` (null when the server knows no e-mail).
 - `clx accounts use <id|auto>`, the agent tools `account_status` / `account_switch` (fleet Skill
   `#account-switch`) and the Accounts page request switches. Codex, Grok and Kimi report
   `account_switch_unsupported_engine` while their live-switch setting is off or their scope advertises no

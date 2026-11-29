@@ -2977,9 +2977,9 @@ ChatGPT (`codex`) and Claude (`claude`) have independent account pools. Provider
   corresponding reading exists. These additive display fields need no database
   migration; older clients can keep using the existing percentages and resets.
 - `POST /admin/accounts` — `{engine, payload, label?}`; `payload` is auth JSON text or a Claude API key. Live-validates enrollment and returns account ID and verdict metadata.
-- `PATCH /admin/accounts/:id` — `{label?, state?: "enabled"|"paused"}`. Paused accounts accept same-account refreshes for existing sessions but receive no new scopes.
+- `PATCH /admin/accounts/:id` — `{label?, state?: "enabled"|"paused"}` → `{status, state, state_changed}`. Paused accounts accept same-account refreshes for existing sessions but receive no new scopes. Every request is audited as `account.updated` (with `actor`); a real state change additionally as `provider_account.state_changed` `{engine, account_id, from, to, actor}` in the same write (a repeat or a rename writes none), and is followed by a policy pass: running scopes on a paused account move to a proven account at once (`unusable`, any policy mode; *Account switch safety*). `DELETE` (state `removing`) does the same.
 - `POST /admin/accounts/:id/credentials` — `{payload}`; validates replacement for the specified engine/account. Known different account identities cannot overwrite it.
-- `POST /admin/accounts/:id/verify` — live runner verification; returns verdict metadata only.
+- `POST /admin/accounts/:id/verify` — a real live check, answering `{account_id, verification_state, reason, probe, live_check: {ok, code, reason}}`. An enabled account goes through `proveAccountLive` with `allowSpend` (an expired Claude/Codex access token is refreshed only when that is spend-safe, *Refresh spend*), budget 25 s; `live_check.code` is the live-proof code (`proven`, `rejected`, `login_required`, `unverifiable`, `rotated_elsewhere`, `unavailable`, `no_credentials`, `account_unusable`). A paused account or a quarantined candidate gets the runner probe of its head (no spend) and `proven`/`rejected`/`unavailable`. `verification_state` is the head's verdict afterwards. Before 2026-11-29 an expired-access head answered its stored verdict without any check.
 - `DELETE /admin/accounts/:id` — stops new assignments immediately (`removing`); after sessions release (or legacy timed grants expire), clears encrypted payload bodies and auth entries and retains an identity tombstone (`removed`). For Claude the tombstone keeps the account removed: a host that still holds the login gets 409 `account_removed` on `POST /auth` `command=store` (its local credentials stay untouched; nothing is enrolled), and `/sync/bootstrap` rejects the candidate and serves the launch its assigned account as for any rejected candidate. Only an explicit enrollment (`enroll: true` from `clx accounts add`, `POST /admin/accounts`, an untargeted seed command) or an operator replacement on another account releases the tombstone's identity.
 - `POST /auth/sessions` — host-key/IP/security gated `{engine, scope_id, session_id, account_id?, ownership_mode?}`. IDs are opaque strings of 16–64 characters; `scope_id` represents the native auth directory. Returns `ownership_mode` plus verified `auth`, `account_id`, `account_label`, `session_id`, `expires_at`, `canonical_digest`, `canonical_last_refresh` and existing quota controls. Omitting `ownership_mode` selects renewable timed ownership for legacy clients; `connection` explicitly opts into provider-stream ownership. Retries preserve the mode of the existing grant. Retries with one session ID are idempotent. An optional account ID supports retaining an already active native child, rather than a user pin. The initial Grok access projection uses this freshly acquired, unexpired host/account grant before its provider stream is attached; this bootstrap allowance is server-internal and does not authorize reactive renewal without a live connection.
 - `POST /auth/sessions/heartbeat` — `{engine, session_id}` validates a connection-owned reservation from RAM without a durable renewal. Negotiated clients stop this polling after authenticated connection ownership is confirmed. For legacy timed reservations only, it extends a live, host-owned lease by five minutes; expired/foreign sessions are rejected with 404. Wrappers heartbeat every 90 s (cxx 0.9.121; 30 s before) and answer a 404 (a host that slept past the TTL) by re-reserving the same `session_id` through `POST /auth/sessions` with their `scope_id` and bound `account_id` (from cxx 0.9.211 also `ownership_mode: "connection"` where the lease was connection-owned; earlier wrappers get a timed lease back), discarding the returned auth; a lease landing on another account is released and retried on the next tick. Paused, unverified, or removed accounts refuse the re-reservation. A connection-owned Claude reservation of a host that has had neither a provider attachment nor a heartbeat for five minutes is removed by the account policy worker (every 60 s while Claude reservations exist): a wrapper that was killed, or whose host went down, never releases, and its reservation would keep pinning the scope to its account. Only a reservation whose holder has sent a heartbeat to this owner process is removed that way. The heartbeat of a connection-owned reservation comes from the switch supervisor (cxx 0.9.207), which also answers the 404 above by re-reserving, so a suspended laptop recovers; an older Claude wrapper only redials its attachment and would run on without a reservation, its token uploads refused with `404`. Its reservation therefore stays until release, as do those the owner has not heard from since its start. Absence is counted in memory from the owner's start, never from a stored timestamp. Other engines keep their connection-owned reservations until release, because their wrappers do not re-reserve, and internal reservations (host 0) end with their task. Reservations of a deleted host are removed in the same pass, for every engine (the table has no foreign key to `hosts`). A Kimi heartbeat whose account was removed after the lease was renewed answers 200 with `refresh_state: "account_removed"` and without the credential fields instead of failing in the refresher; any other refresher error still fails it.
@@ -3565,7 +3565,79 @@ gateway request that only moves the check time of a proven head does not.
 
 **Payloads.** `GET /admin/accounts` rows carry `proven` and `proof_gap`; pool accounts in `quota_pool` and
 `GET /auth/accounts` carry `proven` and `proof_gap`, and their `verified` is false for a Grok/Kimi account at
-`login_required`.
+`login_required`. `login_health` agrees with the proof (2026-11-29): `ok` exactly when the login is proven
+(judged on the login alone, so a paused account can read `ok`), `unchecked` for a verified login without a
+check in the proof window or with an access token that would not outlast it, `rejected` also when the refresh
+token's own expiry (`refresh_expires_at`) has passed, which is now a proof gap too (`login_required`).
+`GET /admin/accounts/scopes` rows add `previous_account_id`, `attention` (`{kind: "no_proven_target", at,
+bound_proof_gap}` while the policy cannot move the scope off its unusable account; cleared once a move is
+requested or the account recovers) and `last_withdrawal` (`{withdrawn, at, to_account_id, requested_reason,
+proof_gap}`, the scope's latest withdrawn request within 6 hours; in memory, an API restart forgets it).
+
+#### Commit atomicity and in-step checks (2026-11-29)
+
+`POST /auth/sessions/switch` moves the scope in ONE serialized step: one owner command (or one SQL
+transaction) re-reads the scope's live leases and re-checks, after every asynchronous part of the commit
+(pool read, Grok/Kimi renewal), that every lease is still on the source account and generation with this
+target pending, that every lease of the scope still advertises a switch mode (a sibling that joined
+without one: 409 `account_switch_stale`, `cause: "scope_cannot_switch"`), that a named pause round is still
+running and inside its deadline (409 `account_switch_pause_expired`), and that the target is still enabled
+with a usable head (409 `account_switch_target_unavailable`, request withdrawn). In the same step it moves
+every lease (recording `previous_account_id`), the agent rows bound through the scope (as before: by
+`provider_session_id`, else host-wide when no other scope still uses the old account), the target's
+`last_selected_at`, and writes `provider_account.switched`. Before, the agent rows moved in a second step; a
+crash between left the scheduler and the quota gate on the old account while the wrapper ran on the new one.
+A replayed commit (scope already at `generation + 1` on the target) writes no audit row but repairs agent
+rows of the scope that are not on the bound account yet before it answers. The engine's target rule is
+applied at commit time on fresh readings as at request time: a Grok target observed on a lower plan since
+the request withdraws it (409 `account_switch_target_unavailable`, `rule: "engine_target_rule"`).
+
+#### Native adoption (2026-11-29)
+
+The binding moving on the server does not mean the running CLI uses the new login yet (the wrapper may lose
+the commit answer or be unable to write the credentials). A launch reports adoption with
+`POST /auth/sessions/adopted` `{engine, session_id, account_id, binding_generation}` (host-authenticated,
+like a heartbeat also on a suspended engine) once its native CLI runs on the credentials of that binding —
+after a switch, and once at launch. Idempotent: `provider_account_sessions.adopted_generation` only grows
+(`adopted_at` records when). A generation above the scope's, or the current generation with another
+account, answers 409 `account_switch_stale` `{binding_generation, account_id}`; an older generation is
+accepted and changes nothing. Answer: `{adopted_generation, binding_generation, current}`. Acquire, commit
+and binding answers carry `adoption_report: true` (the endpoint exists; wrappers call it only when they see
+the field) and the binding answers `adopted_generation`. The quota and login continuations after a switch
+wait for `adopted_generation >= binding_generation` of the session's lease; for a lease of a wrapper that
+never reported (no lease of its scope has an `adopted_generation`), the documented fallback applies:
+evidence that the session runs on the new account, or `ADOPTION_FALLBACK_GRACE_MS` (2 minutes) after the
+move (see *Quota continuation* below).
+
+#### Rollback and launch fallback (2026-11-29)
+
+- **Rollback.** When the account a scope was just moved onto turns out unusable (its login rejected, head
+  failed, `login_required`) less than 15 minutes (`ROLLBACK_WINDOW_MS`) after the move, the policy pass moves
+  the scope back to `previous_account_id` when that account is usable, allowed by the engine's rule, not
+  exhausted and proven (or proven by a free live check now): a request with reason `unusable`, audited as
+  `provider_account.switch_rolled_back` `{engine, scope_id, from_account_id, to_account_id, bound_at,
+  bound_proof_gap}`. Otherwise the normal `unusable` pick applies. A watchdog `auth` failure ("Login
+  expired" / 401) triggers a free live check of the account first (`AccountSwitchService.authFailure`).
+- **Launch fallback.** `POST /auth/sessions` for a NEW scope without `account_id` retries on another
+  account, at most twice, when the picked account turns out unusable: Grok/Kimi `ensureFresh` refused
+  definitively (`grok_login_required`, `kimi_login_required`, `account_unavailable`), Claude/Codex without a
+  servable verified head. Each retry excludes the failed accounts (`exclude`, both acquire paths) and is
+  audited as `provider_account.launch_fallback` `{engine, account_id, scope_id, session_id, code, reason,
+  attempt, excluded}`. A launch joining a live scope, one with an explicit `account_id`, and transient errors
+  (runner down, timeout) answer as before. A soft `prefer_account_id` applies to the first pick only.
+- **Refusals with live switching off.** A provider refusal (usage limit) is recorded as the account's
+  exhaustion marker for every engine, also while `account_live_switch_<engine>` is off: it informs launch
+  selection (a new launch goes to another account while one has room). Continuing the refused turn on
+  another account stays gated on live switching.
+
+#### Account identity for sign-in prompts (2026-11-29)
+
+Additive fields, so a host can name the account in a sign-in prompt without the pool list:
+`POST /auth/sessions` and `POST /auth/sessions/switch` answers carry `account_email` beside `account_label`
+(the provider's own e-mail, `provider_accounts.provider_email`, or the label when it is an e-mail; null when
+unknown, e.g. Grok today); `account_switch` directives carry `account_email` of the target; binding answers
+(`sessionBinding`: acquire, heartbeat, `/auth`, pause, `GET /auth/accounts?session_id=`) carry
+`bound_account_label` and `bound_account_email`.
 
 #### Refresh spend (Claude, Codex)
 

@@ -288,8 +288,10 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     for (const id of [a, b])
       await db.insert(kimiUsageSnapshots).values({ accountId: id, fiveHourUsedPercent: 40, fiveHourResetsAt: later, weeklyUsedPercent: 30, weeklyResetsAt: later, fetchedAt: now, checkedAt: now });
     const input = { engine: 'kimi' as const, accountId: a, hostId: runs.id, sessionId: randomUUID() };
-    // Off: the refusal is not recorded and nothing moves.
-    expect(await recordQuotaExhaustion(db, input)).toBeNull();
+    // Off: the refusal is recorded (it steers new launches) but nothing running moves.
+    expect(await recordQuotaExhaustion(db, input)).toMatchObject({ host_id: runs.id });
+    await switches.evaluate('kimi');
+    expect((await switches.sessionBinding(runs.id, 'kimi', 'kimi-lease-444444444444')).account_switch).toBeNull();
     await liveSwitchOn();
     await writeAccountPolicy(db, 'kimi', { mode: 'auto' });
     // What the StopFailure hook's watchdog report records (watchdogs.activity).

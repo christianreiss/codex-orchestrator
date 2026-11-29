@@ -221,5 +221,11 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/ALTER TABLE provider_accounts ADD COLUMN provider_email VARCHAR\(254\) NULL/.test(accountEmail))
     throw new Error('Migration 0163 provider account e-mail inventory changed; cannot project the bootstrap schema');
   tables.get('provider_accounts')!.add('provider_email');
+  // Migration 0164 records native adoption per lease and the scope's previous account.
+  const adoption = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0164_provider_session_adoption.sql'), 'utf8');
+  const adoptionColumns = [...adoption.matchAll(/ALTER TABLE provider_account_sessions ADD COLUMN ([a-z_]+)/g)].map((m) => m[1]!);
+  if (adoptionColumns.join() !== 'adopted_generation,adopted_at,previous_account_id')
+    throw new Error('Migration 0164 provider session adoption inventory changed; cannot project the bootstrap schema');
+  for (const column of adoptionColumns) tables.get('provider_account_sessions')!.add(column);
   return tables;
 }

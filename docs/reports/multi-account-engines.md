@@ -92,8 +92,9 @@ apply policy moves at the next launch and have no `accounts list|add|use`, no `a
 
 ## Implementation state (2026-11-28)
 
-Phase 1 (order-of-work steps 1–4 plus notification parity, docs and dashboard) is on branch
-`task/multiacct-ec72d2c8-…`, not merged. Operator decisions 2–7 are applied as recorded below;
+Phase 1 (order-of-work steps 1–4 plus notification parity, docs and dashboard) and phase 2 (the
+Codex, Grok and Kimi switch adapters, below) are merged into main (2026-11-28; correction
+2026-11-29: this section said "not merged"). Operator decisions 2–7 are applied as recorded below;
 decision 1 (live tests with two real accounts) is still open, which is why every non-Claude switch
 path ships switched off. Claude's behaviour is unchanged.
 
@@ -189,7 +190,8 @@ Turning an engine on is the setting, not code: `POST /admin/accounts/live-switch
 - **Kimi** — restart via `-S <session>` resume; `live` only between accounts sharing a device id
   (decision 7), never a pre-seeded fleet device id. Producer: 429
   `exceeded_current_quota_error`. Scoring: weekly window long, 5h short, monthly observation only.
-  Phase 2 (branch `task/ma-kimi-…`, not merged): restart adapter (`internal/kimi/account_switch_adapter.go`,
+  Phase 2 (branch `task/ma-kimi-…`, merged into main 2026-11-28 with the Codex and Grok phase 2,
+  `f49dd0560`, `feb98bc11`): restart adapter (`internal/kimi/account_switch_adapter.go`,
   urgent directives only, interactive launches only), per-launch scope, the live-versus-restart decision
   made on the host after the commit (same device id, OAuth host and base URL: rewrite in place; so no
   server target rule), `StopFailure` → `agent watchdog-event` producer, scoring tests, migration 0161

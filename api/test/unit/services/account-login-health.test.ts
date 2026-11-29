@@ -1,5 +1,6 @@
+import { accountProof } from '../../../src/services/account-proof.js';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LOGIN_CHECK_MAX_AGE_MS, loginHealth, proofAccessExpiry, type LoginHealthInput } from '../../../src/services/account-login-health.js';
+import { loginHealth, proofAccessExpiry, type LoginHealthInput } from '../../../src/services/account-login-health.js';
 import { codexEmail } from '../../../src/services/codex-identity.js';
 import { hostLoginRejectionHost, hostLoginRejectionReason } from '../../../src/services/host-login-rejection.js';
 
@@ -49,16 +50,23 @@ describe('loginHealth', () => {
     expect(loginHealth(base({ hasHead: false, verificationState: null, verificationCheckedAt: null, accessExpiresAt: null }), now)).toBe('pending');
   });
 
-  it('keeps ok while the verification worker ladder has not passed its longest interval, then unchecked', () => {
-    expect(loginHealth(base({ verificationCheckedAt: iso(-2 * HOUR) }), now)).toBe('ok');
-    expect(loginHealth(base({ verificationCheckedAt: iso(-DEFAULT_LOGIN_CHECK_MAX_AGE_MS - MIN), accessExpiresAt: iso(3 * DAY) }), now)).toBe('unchecked');
-    expect(loginHealth(base({ verificationCheckedAt: iso(-2 * HOUR), checkMaxAgeMs: HOUR }), now)).toBe('unchecked');
+  it('is ok exactly while the login is proven: a check older than the proof window is unchecked', () => {
+    expect(loginHealth(base({ verificationCheckedAt: iso(-10 * MIN) }), now)).toBe('ok');
+    // Agrees with the proof the switch gate applies (PROOF_MAX_AGE_MS = 30 min).
+    expect(loginHealth(base({ verificationCheckedAt: iso(-31 * MIN) }), now)).toBe('unchecked');
+    expect(loginHealth(base({ verificationCheckedAt: iso(-2 * HOUR) }), now)).toBe('unchecked');
     expect(loginHealth(base({ verificationCheckedAt: null }), now)).toBe('unchecked');
   });
 
-  it('access about to expire is not proven but still ok while valid; past expiry it is unchecked', () => {
-    expect(loginHealth(base({ accessExpiresAt: iso(5 * MIN) }), now)).toBe('ok');
+  it('an access token about to expire is not proven, so not ok', () => {
+    expect(loginHealth(base({ accessExpiresAt: iso(5 * MIN) }), now)).toBe('unchecked');
     expect(loginHealth(base({ accessExpiresAt: iso(-MIN) }), now)).toBe('unchecked');
+  });
+
+  it('never reads ok for a login whose refresh token expired, and the proof agrees', () => {
+    const input = base({ refreshExpiresAt: iso(-MIN) });
+    expect(loginHealth(input, now)).toBe('rejected');
+    expect(accountProof({ ...input, state: 'enabled', accessExpiresAt: input.accessExpiresAt }, now)).toEqual({ proven: false, gap: 'login_required' });
   });
 
   it('never treats an OAuth head with unknown expiry as an API key', () => {

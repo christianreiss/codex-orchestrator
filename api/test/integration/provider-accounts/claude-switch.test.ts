@@ -174,7 +174,7 @@ describe.skipIf(!handle)('Claude account identity and live switching on MySQL', 
     expect(committed).toMatchObject({ previous_account_id: a, account_id: b, binding_generation: g + 1, moved_addresses: [] });
     for (const id of ['lease-one-bbbbbbbbbbbb', 'lease-two-bbbbbbbbbbbb']) {
       expect((await accounts.session(1, 'claude', id)).accountId).toBe(b);
-      expect(await switches.sessionBinding(1, 'claude', id)).toEqual({ binding_generation: g + 1, account_switch: null });
+      expect(await switches.sessionBinding(1, 'claude', id)).toMatchObject({ binding_generation: g + 1, account_switch: null, adoption_report: true, adopted_generation: null });
     }
     // A new launch joining the scope inherits the moved binding.
     const joined = await accounts.acquire(1, 'claude', scope, 'lease-three-bbbbbbbbbb', 95);

@@ -342,6 +342,12 @@ export interface AcquireOptions {
   switchModes?: unknown;
   /** Soft account preference (`prefer_account_id`): used when that account can take the launch. */
   prefer?: number;
+  /**
+   * Accounts a NEW scope must not get (a launch retried after its first pick
+   * could not be used, routes/auth `POST /auth/sessions`). A launch joining a
+   * live scope keeps the scope's account regardless.
+   */
+  exclude?: readonly number[];
 }
 
 function withPoints(policy: StoredAccountPolicy): AccountPolicy {

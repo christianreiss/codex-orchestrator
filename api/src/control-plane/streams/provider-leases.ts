@@ -38,7 +38,8 @@ export function freshBindingGeneration(now: number = Date.now()): number {
 
 /**
  * A lease outside any pause round that has not proven its hooks
- * (services/account-switch/pause.ts) and advertises no switch mode.
+ * (services/account-switch/pause.ts), advertises no switch mode, has reported
+ * no native adoption and has no previous account.
  */
 export const NO_PAUSE = {
   pauseCapable: 0,
@@ -48,6 +49,9 @@ export const NO_PAUSE = {
   pauseReportedAt: null,
   pauseReadyAt: null,
   switchModes: null,
+  adoptedGeneration: null,
+  adoptedAt: null,
+  previousAccountId: null,
 } as const;
 
 /** The pause of a lease as its provider stream carries it to the session (null: run). */
@@ -281,7 +285,7 @@ export async function acquireOwnedProvider(
   const switchModes = encodeSwitchModes(options.switchModes);
   return (await mutateOwnerState(owner, {
     kind: 'provider.session.acquire',
-    payload: { hostId, engine, scopeId, sessionId, threshold, preferred: preferred ?? null, ownershipMode, prefer: options.prefer ?? null, switchModes },
+    payload: { hostId, engine, scopeId, sessionId, threshold, preferred: preferred ?? null, ownershipMode, prefer: options.prefer ?? null, switchModes, exclude: [...(options.exclude ?? [])] },
     prepare({ snapshot: s, draft, write }) {
       const now = new Date().toISOString();
       const sessions = s
@@ -303,7 +307,9 @@ export async function acquireOwnedProvider(
       let proofFallback = false;
       if (!account) {
         const nowMs = Date.now();
-        const usable = accounts.filter((a) => ownedAccountUsable(s, a));
+        // A launch retried after its first pick failed (`exclude`, routes/auth) never gets that account again.
+        const excluded = new Set(options.exclude ?? []);
+        const usable = accounts.filter((a) => ownedAccountUsable(s, a) && !excluded.has(a.id));
         const proven = new Set(usable.filter((a) => ownedAccountProof(s, a, nowMs).proven).map((a) => a.id));
         const candidates = usable.map((a) => ({
           id: a.id,
@@ -375,6 +381,11 @@ export async function acquireOwnedProvider(
         // What this launch can do on a switch is its own statement, never
         // the scope's; a repeated acquire states it again.
         switchModes,
+        // Native adoption is this lease's own report (POST /auth/sessions/adopted);
+        // the account before the scope's last switch is the scope's.
+        adoptedGeneration: previous?.adoptedGeneration ?? null,
+        adoptedAt: previous?.adoptedAt ?? null,
+        previousAccountId: scope?.previousAccountId ?? null,
       };
       draft.upsert('providerAccountSessions', lease);
       draft.upsert('providerAccounts', { ...account, lastSelectedAt: now });
@@ -390,6 +401,8 @@ export async function acquireOwnedProvider(
         session_id: sessionId,
         expires_at: expiresAt,
         ownership_mode: mode,
+        // The launch joined a live scope (or repeated its own reservation): its account was not chosen now.
+        joined: !!pinned,
         ...(proofFallback ? { proof_fallback: true } : {}),
       } as unknown as Json;
     },
@@ -398,6 +411,8 @@ export async function acquireOwnedProvider(
     session_id: string;
     expires_at: string;
     ownership_mode: string;
+    /** The launch joined a live scope (or repeated its reservation): the account was not chosen now. */
+    joined: boolean;
     /** No usable account of the pool was proven; selection used the stored verdict. */
     proof_fallback?: boolean;
   };
