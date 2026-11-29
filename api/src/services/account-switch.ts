@@ -28,6 +28,9 @@ import {
   rebalanceMove,
   rebalanceTarget,
   scopeSwitchModes,
+  ALWAYS_LIVE_SWITCH_ENGINES,
+  decodeSwitchModes,
+  encodeSwitchModes,
   drainOf,
   drainReached,
   selectForLaunch,
@@ -152,7 +155,7 @@ export function accountSwitchNoticeContent(
     return parts.length ? parts.join(', ') : 'no usage reading yet';
   };
   const name = (a: PoolAccount | undefined, id: string) => (a ? `${a.label} (#${a.id})` : id);
-  return `ACCOUNT/1 switched: this ${engine} session now runs on ${name(to, 'the new account')}, ${usage(to)}; previously ${name(from, 'the old account')}, ${usage(from)}. Reason: ${reason ?? 'unspecified'}. ${mode === 'restart' ? 'The wrapper restarted the session backend at an idle point and resumed the conversation' : mode === 'in_place' ? 'The wrapper switched in place: the running session backend took the new login without a restart' : 'The switch happened at a turn boundary'}; keep working. Quota figures now refer to the new account, and the first request rebuilds the prompt cache. Use account_status for the pool.`;
+  return `ACCOUNT/1 switched: this ${engine} session now runs on ${name(to, 'the new account')}, ${usage(to)}; previously ${name(from, 'the old account')}, ${usage(from)}. Reason: ${reason ?? 'unspecified'}. ${mode === 'restart' ? 'The wrapper restarted the session backend at an idle point and resumed the conversation' : mode === 'in_place' ? 'The wrapper switched in place: the running session backend took the new login without a restart' : 'The wrapper rewrote the login right away; the next model request uses it (a request already in flight finishes on the old login)'}; keep working. Quota figures now refer to the new account, and the first request rebuilds the prompt cache. Use account_status for the pool.`;
 }
 
 /** Where one listed account stands in its engine's pool (`/admin/accounts` `pool`). */
@@ -294,28 +297,6 @@ export const SWITCH_REQUEST_TTL_MS = 24 * 3_600_000;
  * the account the scope ran on before (when that one is usable and proven).
  */
 export const ROLLBACK_WINDOW_MS = 15 * 60_000;
-
-/**
- * Without an adoption report (a wrapper before 0.9.222) a continuation after
- * a switch waits at least this long after the move, or for evidence that the
- * session runs on the new account (a usage report filed under it).
- */
-export const ADOPTION_FALLBACK_GRACE_MS = 120_000;
-
-/** Whether a lease's native CLI runs on the scope's current binding (`adoptionForLease`). */
-export interface ScopeAdoption {
-  scope_id: string;
-  account_id: number;
-  binding_generation: number;
-  adopted_generation: number | null;
-  adopted_at: string | null;
-  bound_at: string | null;
-  previous_account_id: number | null;
-  /** Some lease of the scope has ever reported adoption (a 0.9.222+ wrapper). */
-  reports: boolean;
-  /** adopted_generation >= binding_generation */
-  adopted: boolean;
-}
 
 /** Recent withdrawals and blocked moves per scope, for the console (in memory). */
 const recentWithdrawals = new Map<string, { withdrawn: string; at: string; to_account_id: number | null; requested_reason: string | null; proof_gap: string | null }>();
@@ -554,7 +535,84 @@ export class AccountSwitchService {
       // POST /auth/sessions/adopted is available; the generation this lease last reported.
       adoption_report: true,
       adopted_generation: row.adoptedGeneration ?? null,
+      // POST /auth/sessions/modes restates `switch_modes` without an acquire.
+      modes_restate: true,
     };
+  }
+
+  /**
+   * A launch restates what it can do on a switch (`POST /auth/sessions/modes`,
+   * cxx 0.9.222+): only this lease's `switch_modes` changes (absent or empty:
+   * cannot switch). No acquire: the account's last selection, admission, the
+   * Grok/Kimi projection and the lease's binding stay as they are. A scope
+   * left without a common mode has its pending switch withdrawn
+   * (`withdrawUnexecutable`).
+   */
+  async restateModes(input: { hostId: number; engine: Engine; sessionId: string; switchModes: unknown }): Promise<{ session_id: string; switch_modes: SwitchMode[]; scope_switch_modes: SwitchMode[]; withdrawn: boolean }> {
+    const { hostId, engine, sessionId } = input;
+    const stored = encodeSwitchModes(input.switchModes);
+    const now = nowIso();
+    const check = (row: Lease | undefined) => {
+      if (!row || row.hostId !== hostId || row.engine !== engine || !liveLease(row, now)) throw new NotFoundError('Account session not found');
+      return row;
+    };
+    const owner = ownerRuntimeFor(this.db);
+    let scopeId: string;
+    if (owner) {
+      scopeId = (await mutateOwnerState(owner, {
+        kind: 'provider.session.modes',
+        payload: { hostId, engine, sessionId, switchModes: stored },
+        prepare({ snapshot, draft, write }) {
+          const row = check(snapshot.table('providerAccountSessions').get(sessionId));
+          if ((row.switchModes ?? null) !== stored) {
+            draft.upsert('providerAccountSessions', { ...row, switchModes: stored });
+            write((tx) => tx.update(providerAccountSessions).set({ switchModes: stored }).where(eq(providerAccountSessions.id, sessionId)));
+          }
+          return row.scopeId as never;
+        },
+      })) as unknown as string;
+    } else {
+      scopeId = await this.db.transaction(async (tx) => {
+        const [row] = await tx.select().from(providerAccountSessions).where(eq(providerAccountSessions.id, sessionId)).for('update');
+        const lease = check(row);
+        if ((lease.switchModes ?? null) !== stored) await tx.update(providerAccountSessions).set({ switchModes: stored }).where(eq(providerAccountSessions.id, sessionId));
+        return lease.scopeId;
+      });
+    }
+    const withdrawn = await this.withdrawUnexecutable(hostId, engine, scopeId);
+    const rows = await this.leases({ hostId, engine, scopeId });
+    return { session_id: sessionId, switch_modes: decodeSwitchModes(stored), scope_switch_modes: await this.scopeModes(engine, rows), withdrawn };
+  }
+
+  /**
+   * A pending switch of a Codex, Grok or Kimi scope whose launches no longer
+   * share a switch mode is a directive nobody executes: it is withdrawn
+   * (`provider_account.switch_withdrawn`, `withdrawn: "scope_cannot_switch"`).
+   * Claude scopes always switch live. Called after a restatement, an acquire
+   * and a release, and by the policy pass (a pending lease whose arming
+   * window ran out). True when it withdrew one.
+   */
+  async withdrawUnexecutable(hostId: number, engine: Engine, scopeId: string): Promise<boolean> {
+    if (ALWAYS_LIVE_SWITCH_ENGINES.has(engine)) return false;
+    const rows = await this.leases({ hostId, engine, scopeId });
+    const first = rows[0];
+    if (!first?.desiredAccountId || first.desiredAccountId === first.accountId) return false;
+    if (scopeSwitchModes(engine, rows).length) return false;
+    try {
+      await this.updateScope(
+        hostId,
+        engine,
+        scopeId,
+        { accountId: first.accountId, generation: generationOf(first), desired: first.desiredAccountId },
+        { desiredAccountId: null, desiredReason: null, desiredAt: null },
+        this.withdrawal(engine, scopeId, first, 'scope_cannot_switch', 'host', null),
+      );
+      return true;
+    } catch (error) {
+      // A concurrent change of the scope decides; the next pass looks again.
+      if (error instanceof ConflictError || error instanceof NotFoundError) return false;
+      throw error;
+    }
   }
 
   /**
@@ -564,7 +622,7 @@ export class AccountSwitchService {
    * account that is not the scope's at that generation, is refused (409
    * `account_switch_stale`); a report for an older generation is accepted and
    * changes nothing. The quota and login continuations after a switch wait
-   * for this report (`adoptionForLease`).
+   * for this report (`continueAdoption` in quota-pool.ts).
    */
   async recordAdoption(input: { hostId: number; engine: Engine; sessionId: string; accountId: number; generation: number }): Promise<{ adopted_generation: number; binding_generation: number; current: boolean }> {
     const { hostId, engine, sessionId, generation } = input;
@@ -605,70 +663,6 @@ export class AccountSwitchService {
   }
 
   /**
-   * Whether the native CLI of a lease runs on the scope's current binding
-   * (docs/interface-api.md → Native adoption). `reports` says whether this
-   * lease's wrapper reports adoption at all (it reported once, or a sibling
-   * of the scope did); without it the caller applies the documented fallback.
-   */
-  async adoptionForLease(hostId: number, engine: Engine, leaseId: string): Promise<ScopeAdoption | null> {
-    const rows = await this.leases({ hostId, engine });
-    const row = rows.find((r) => r.id === leaseId);
-    if (!row) return null;
-    const scope = rows.filter((r) => r.scopeId === row.scopeId);
-    const adopted = row.adoptedGeneration ?? null;
-    return {
-      scope_id: row.scopeId,
-      account_id: row.accountId,
-      binding_generation: generationOf(row),
-      adopted_generation: adopted,
-      adopted_at: row.adoptedAt ?? null,
-      bound_at: row.boundAt ?? row.createdAt,
-      previous_account_id: row.previousAccountId ?? null,
-      reports: adopted !== null || scope.some((r) => r.adoptedGeneration !== null && r.adoptedGeneration !== undefined),
-      adopted: adopted !== null && adopted >= generationOf(row),
-    };
-  }
-
-  /**
-   * The accounts a running scope could really move to now, by the same rules
-   * a switch uses: live switching on, every lease of the scope advertising a
-   * mode, a restart-only scope only on an urgent move (the account it runs on
-   * cannot carry on or is at its ceiling), the engine's target rule (Grok:
-   * plan), a proven login and room below the target's ceiling. The quota and
-   * login continuations decide with this, so they never wait for a switch
-   * that cannot come.
-   */
-  async continuationTargets(input: { hostId: number; engine: Engine; leaseId: string | null; fromAccountId: number }): Promise<{ targets: PoolAccount[]; blocked: null | 'live_switch_off' | 'no_scope' | 'scope_cannot_switch' | 'restart_not_urgent' | 'no_eligible_target' }> {
-    const { hostId, engine } = input;
-    if (!(await readLiveSwitch(this.db, engine))) return { targets: [], blocked: 'live_switch_off' };
-    if (!input.leaseId) return { targets: [], blocked: 'no_scope' };
-    const all = await this.leases({ hostId, engine });
-    const row = all.find((r) => r.id === input.leaseId);
-    if (!row) return { targets: [], blocked: 'no_scope' };
-    const modes = scopeSwitchModes(engine, all.filter((r) => r.scopeId === row.scopeId));
-    if (!modes.length) return { targets: [], blocked: 'scope_cannot_switch' };
-    const [pool, policy, limit] = await Promise.all([this.pool(engine), readAccountPolicy(this.db, engine), this.limitPercent()]);
-    const ceiling = policyCeiling(policy, limit);
-    const from = row.accountId;
-    if (!modes.includes('live')) {
-      const bound = pool.find((a) => a.id === from);
-      // A refusal on the bound account makes it full (score 100, `exhausted_until`).
-      if (!switchUrgent('policy', this.usable(pool, from), bound?.score ?? null, accountCeiling(policy, from, ceiling))) return { targets: [], blocked: 'restart_not_urgent' };
-    }
-    const targets = pool.filter(
-      (a) =>
-        a.id !== from &&
-        a.id !== input.fromAccountId &&
-        this.proven(pool, a.id) &&
-        this.targetAllowed(engine, from, a.id, modes, pool) &&
-        !a.exhausted_until &&
-        !a.emulation_blocked &&
-        (a.score ?? 0) < accountCeiling(policy, a.id, ceiling),
-    );
-    return { targets, blocked: targets.length ? null : 'no_eligible_target' };
-  }
-
-  /**
    * A session on `accountId` failed with "Login expired" / 401. A free live
    * check of the account (no refresh spend) settles whether the provider
    * rejects the login; a definitive rejection marks the head failed, and the
@@ -687,6 +681,11 @@ export class AccountSwitchService {
     const row = (await this.leases({ hostId: input.hostId, engine })).find((r) => r.id === input.leaseId);
     const back = row?.desiredAccountId && row.desiredReason === 'unusable' && row.desiredAccountId === row.previousAccountId ? row.desiredAccountId : null;
     return { account_rejected: true, rolled_back_to: back };
+  }
+
+  /** The scope of a live lease of this host (null: unknown session). */
+  async scopeOf(hostId: number, engine: Engine, sessionId: string): Promise<string | null> {
+    return (await this.leases({ hostId, engine })).find((r) => r.id === sessionId)?.scopeId ?? null;
   }
 
   /** When the scope of a session was bound to its account (null: unknown session). */
@@ -1445,7 +1444,7 @@ export class AccountSwitchService {
   /**
    * Clears requests that can no longer happen: the target was paused, removed
    * or lost its verification, or an operator, host or agent request has waited
-   * `SWITCH_REQUEST_TTL_MS` for a turn boundary that never came (no wrapper
+   * `SWITCH_REQUEST_TTL_MS` for a switch that never came (no wrapper
    * that can switch, a session that never goes idle). Policy requests are
    * re-derived on every pass and need no age limit; under the manual policy
    * the strategy asks for nothing, so its pending requests are withdrawn
@@ -1550,6 +1549,13 @@ export class AccountSwitchService {
     for (const scope of await this.scopes(engine, pool)) {
       const boundUsable = this.usable(pool, scope.account_id);
       const pending = scope.account_switch;
+      // A request of any reason that no launch of the scope can execute any
+      // more (modes cleared, a pending lease whose arming window ran out) is
+      // withdrawn, whatever the policy.
+      if (pending && !scope.switch_modes.length) {
+        await this.withdrawUnexecutable(scope.host_id, engine, scope.scope_id).catch(() => false);
+        continue;
+      }
       // Under the manual policy a usable bound account stays; an `unusable`
       // request left over from when it could not carry on is withdrawn below.
       if (!automatic && boundUsable && pending?.reason !== 'unusable') continue;

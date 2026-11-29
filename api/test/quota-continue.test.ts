@@ -18,7 +18,7 @@ import {
   recordQuotaExhaustion,
   reconcileQuotaExhaustion,
 } from '../src/services/quota-exhaustion.js';
-import { poolContinuePossible, poolRecoveryApplies, quotaRecoveryGate, QUOTA_SWITCH_WAIT_MS } from '../src/services/quota-pool.js';
+import { CONTINUE_ADOPTION_GRACE_MS, poolContinuePossible, poolRecoveryApplies, quotaRecoveryGate, QUOTA_SWITCH_WAIT_MS } from '../src/services/quota-pool.js';
 import { quotaResumeGate, quotaSnapshot } from '../src/services/quota-observation.js';
 import {
   quotaContinuationPending,
@@ -276,10 +276,11 @@ describe('a provider usage limit marks the account exhausted', () => {
     expect(await recordQuotaExhaustion(f.db, { engine: 'claude', accountId: A, hostId: HOST + 1, sessionId: 's' })).toBeNull();
     const unlimited = pool({ quotaPolicy: { unlimited: true } });
     expect(await recordQuotaExhaustion(unlimited.db, { engine: 'claude', accountId: A, hostId: HOST, sessionId: 's' })).toBeNull();
+    // Every engine keeps the marker, live switching on or off: it steers new launches.
     for (const engine of ['codex', 'grok', 'kimi'] as const) {
       const other = pool({ engine });
-      expect(await recordQuotaExhaustion(other.db, { engine, accountId: A, hostId: HOST, sessionId: 's' })).toBeNull();
-      expect(other.state.snapshot().setting(quotaExhaustedKey(A))).toBeFalsy();
+      expect(await recordQuotaExhaustion(other.db, { engine, accountId: A, hostId: HOST, sessionId: 's' })).not.toBeNull();
+      expect(other.state.snapshot().setting(quotaExhaustedKey(A))).toBeTruthy();
     }
   });
 
@@ -312,11 +313,12 @@ describe('a Grok credit exhaustion with live switching on (multi-account phase 2
     expect(f.state.snapshot().setting(quotaExhaustedKey(A))).toBeFalsy();
   });
 
-  it('concludes nothing while the operator has live switching off', async () => {
+  it('marks the account but moves nothing while the operator has live switching off', async () => {
     const f = pool({ engine: 'grok' }), a = await idleOnA(f);
     await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
-    expect(f.state.snapshot().setting(quotaExhaustedKey(A))).toBeFalsy();
+    expect(f.state.snapshot().setting(quotaExhaustedKey(A))).toBeTruthy();
     expect(lease(f).desiredAccountId).toBeNull();
+    expect(continuation(f)).toBeUndefined();
   });
 });
 
@@ -459,7 +461,8 @@ describe('a quota-failed Claude turn continues on the next pool account', () => 
     for (const engine of ['codex', 'grok', 'kimi']) {
       const f = pool({ engine }), a = await idleOnA(f);
       await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
-      expect(f.state.snapshot().setting(quotaExhaustedKey(A))).toBeFalsy();
+      // The refusal is recorded (it steers new launches); nothing moves or continues.
+      expect(f.state.snapshot().setting(quotaExhaustedKey(A))).toBeTruthy();
       expect(watchdogs(f)).toHaveLength(0);
       expect(lease(f).desiredAccountId).toBeNull();
     }
@@ -697,8 +700,8 @@ describe('sessions stopped at a usage limit', () => {
     const retry = at(2 * HOUR);
     const live = pool({ engine: 'kimi', noDaemon: true }), a = await idleOnA(live);
     await new WatchdogsService(live.db, live.keyring).activity(a.id, live.token, quotaFailure(live, { retry_not_before: retry }));
-    // No marker and no recovery (the setting is off), but the stop is on record with the provider's reset.
-    expect(live.state.snapshot().setting(quotaExhaustedKey(A))).toBeFalsy();
+    // The marker steers launches; no recovery (the setting is off), but the stop is on record with the provider's reset.
+    expect(live.state.snapshot().setting(quotaExhaustedKey(A))).toBeTruthy();
     expect(watchdogs(live)).toHaveLength(0);
     expect(stops(live)).toEqual([expect.objectContaining({ state: 'open', engine: 'kimi', proof: 'quota_limit', accountId: A, nativeSessionId: a.native, resetAt: retry })]);
     // A live Kimi session has no idle push for a continuation: the list shows the command.
@@ -726,11 +729,11 @@ describe('sessions stopped at a usage limit', () => {
 
   it('records a Codex refusal as a stop with live switching off and continues the live session on resume', async () => {
     const { resumeQuotaStop, listQuotaStops } = await import('../src/services/quota-stops.js');
-    // cdx reports its structured usageLimitExceeded as quota_limit; the gate
-    // is off, so no exhaustion marker is kept and no reading is full.
+    // cdx reports its structured usageLimitExceeded as quota_limit; the marker
+    // is kept for launch selection, though no reading is full.
     const f = pool({ engine: 'codex', mode: 'manual', noDaemon: true }), a = await idleOnA(f);
     await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
-    expect(marker(f)).toBeNull();
+    expect(marker(f)).toMatchObject({ source: 'default', window: null });
     expect(stops(f)).toHaveLength(1);
     expect(stops(f)[0]).toMatchObject({ state: 'open', proof: 'quota_limit', accountId: A, nativeSessionId: a.native, quotaWindow: null, resetAt: null });
     const listed = await listQuotaStops(f.db);
@@ -751,11 +754,11 @@ describe('sessions stopped at a usage limit', () => {
 
   it('records a Grok credit exhaustion as a stop the operator continues in the live session', async () => {
     const { resumeQuotaStop, listQuotaStops } = await import('../src/services/quota-stops.js');
-    // cgx reports the credit-exhaustion StopFailure as quota_limit; with live
-    // switching off no marker is kept, and the monthly reading is not full.
+    // cgx reports the credit-exhaustion StopFailure as quota_limit; the marker
+    // is kept for launch selection, and the monthly reading is not full.
     const f = pool({ engine: 'grok', mode: 'manual', noDaemon: true }), a = await idleOnA(f);
     await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
-    expect(marker(f)).toBeNull();
+    expect(marker(f)).not.toBeNull();
     expect(stops(f)).toHaveLength(1);
     expect(stops(f)[0]).toMatchObject({ state: 'open', proof: 'quota_limit', accountId: A, nativeSessionId: a.native, engine: 'grok' });
     const listed = (await listQuotaStops(f.db)).stops[0]!;
@@ -858,6 +861,20 @@ describe('sessions stopped at a usage limit', () => {
     expect(away.f.state.snapshot().table('agentSchedules').all()).toHaveLength(0);
   });
 
+  it('leaves a headless run without a receiver a resumable stop instead of a continuation', async () => {
+    const { listQuotaStops } = await import('../src/services/quota-stops.js');
+    // `clx -p`: auto policy and an account with room, but nothing can take a
+    // delivery in the session, so no continuation is armed; the stop is on record.
+    const f = pool({ noDaemon: false, quotaPolicy: { short_auto_resume: false } }), a = await idleOnA(f, { invocationKind: 'execute' }, false);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    expect(continuation(f)).toBeUndefined();
+    expect(stops(f)).toHaveLength(1);
+    expect(stops(f)[0]).toMatchObject({ state: 'open', proof: 'quota_limit', accountId: A, nativeSessionId: a.native });
+    // The run ends with its turn; the resident daemon can resume it on the operator's word.
+    await patch(f, 'agentSessions', a.id, { endedAt: f.now });
+    expect((await listQuotaStops(f.db)).stops[0]!.resume).toMatchObject({ mode: 'resume', command: `clx resume ${a.native}` });
+  });
+
   it('dismisses a stop and ends the recovery the operator started for it', async () => {
     const { resumeQuotaStop, dismissQuotaStop } = await import('../src/services/quota-stops.js');
     const { f, stop } = await stopped();
@@ -909,5 +926,378 @@ describe('sessions stopped at a usage limit', () => {
     const open = await stopped();
     expect(await pruneQuotaStops(open.f.db, Date.parse(open.stop().stoppedAt) + QUOTA_STOP_RETENTION_MS * 2)).toBe(0);
     expect(open.stop().state).toBe('open');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Account switch safety (2026-11-29): adoption, attribution, idle delivery,
+// scope capability, turn identity and rejected logins.
+// ---------------------------------------------------------------------------
+
+const leasePatch = (f: Fixture, value: Record<string, unknown>) => patch(f, 'providerAccountSessions' as 'agentSessions', 'lease-a', value);
+/** The scope's switch as `commitSwitch` leaves it: lease and agent row on B, generation 2. */
+async function switchedToB(f: Fixture, sessionId: string, extra: Record<string, unknown> = {}) {
+  await leasePatch(f, { accountId: B, bindingGeneration: 2, boundAt: new Date().toISOString(), boundReason: 'policy', previousAccountId: A, desiredAccountId: null, desiredReason: null, desiredAt: null, ...extra });
+  await patch(f, 'agentSessions', sessionId, { providerAccountId: B });
+}
+const adminEventsOf = (f: Fixture, type: string) => f.fake.inserts.filter((x) => (x.values as Record<string, unknown>).type === type);
+
+describe('a continuation after a switch waits until the session uses the new login', () => {
+  it('holds the continuation until the launch reports the new binding adopted', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await leasePatch(f, { adoptedGeneration: 1, adoptedAt: f.now });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    const dog = continuation(f)!;
+    const run = () => f.state.snapshot().table('agentScheduleRuns').by('scheduleId', dog.scheduleId)[0]!;
+    // The binding and the agent row moved, the wrapper has not adopted generation 2 yet.
+    await switchedToB(f, a.id);
+    await tickOwnedSchedules(f.db, f.keyring, soon());
+    expect(run()).toMatchObject({ status: 'capacity_wait', lastError: 'quota_switch_wait' });
+    expect(scheduleMessages(f)).toHaveLength(0);
+    await leasePatch(f, { adoptedGeneration: 2, adoptedAt: new Date().toISOString() });
+    await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + 30_000));
+    expect(scheduleMessages(f)).toHaveLength(1);
+  });
+
+  it('bounds the wait for a launch that reports adoption but stays silent (an idle session reports only at its next request)', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await leasePatch(f, { adoptedGeneration: 1, adoptedAt: f.now });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    await switchedToB(f, a.id);
+    await tickOwnedSchedules(f.db, f.keyring, soon());
+    expect(scheduleMessages(f)).toHaveLength(0);
+    // No report of generation 2 ever arrives: the grace after the move ends the wait.
+    await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + CONTINUE_ADOPTION_GRACE_MS + 5_000));
+    expect(scheduleMessages(f)).toHaveLength(1);
+  });
+
+  it('gives a wrapper that never reports adoption a grace period, or less with a reading on the new account', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    await switchedToB(f, a.id);
+    await tickOwnedSchedules(f.db, f.keyring, soon());
+    expect(scheduleMessages(f)).toHaveLength(0);
+    // The statusline of the host files a reading under B after the move: its CLI answers on that login.
+    await mutateOwnerState(f.owner, { kind: 'test.reading', payload: {}, prepare: (ctx) => {
+      ctx.draft.upsert('claudeUsageSnapshots', { id: 77, accountId: B, hostId: HOST, source: 'statusline', fiveHourUsedPercent: 21, fiveHourResetsAt: at(2 * HOUR), sevenDayUsedPercent: 30, sevenDayResetsAt: at(72 * HOUR), fetchedAt: new Date(Date.now() + 1000).toISOString(), createdAt: new Date(Date.now() + 1000).toISOString() } as never);
+      return null;
+    } });
+    await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + 30_000));
+    expect(scheduleMessages(f)).toHaveLength(1);
+
+    // Without any evidence the grace decides.
+    const g = pool(), b = await idleOnA(g, { providerSessionId: 'lease-a' });
+    await new WatchdogsService(g.db, g.keyring).activity(b.id, g.token, quotaFailure(g));
+    await switchedToB(g, b.id, { boundAt: at(-3 * 60_000) });
+    await tickOwnedSchedules(g.db, g.keyring, soon());
+    expect(scheduleMessages(g)).toHaveLength(1);
+  });
+
+  it('does not take a reading filed by another launch of the host on the new account as evidence', async () => {
+    const f = pool({ secondScope: true }), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    // scope-2 already runs on B; its statusline files under B for this host.
+    await patch(f, 'providerAccountSessions' as 'agentSessions', 'lease-c', { accountId: B });
+    await switchedToB(f, a.id);
+    await mutateOwnerState(f.owner, { kind: 'test.reading', payload: {}, prepare: (ctx) => {
+      ctx.draft.upsert('claudeUsageSnapshots', { id: 78, accountId: B, hostId: HOST, source: 'statusline', fiveHourUsedPercent: 21, fiveHourResetsAt: at(2 * HOUR), sevenDayUsedPercent: 30, sevenDayResetsAt: at(72 * HOUR), fetchedAt: new Date(Date.now() + 1000).toISOString(), createdAt: new Date(Date.now() + 1000).toISOString() } as never);
+      return null;
+    } });
+    await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + 30_000));
+    expect(scheduleMessages(f)).toHaveLength(0);
+    // The grace still ends the wait.
+    await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + CONTINUE_ADOPTION_GRACE_MS + 5_000));
+    expect(scheduleMessages(f)).toHaveLength(1);
+  });
+
+  it('never takes an agent row that moved without the scope binding for a switch', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    await patch(f, 'agentSessions', a.id, { providerAccountId: B });
+    await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + 5 * 60_000));
+    expect(scheduleMessages(f)).toHaveLength(0);
+  });
+});
+
+describe('a refusal belongs to the run it came from', () => {
+  it('does not mark the account a scope just moved to with a late refusal of the one it left', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    // The progress of the failed turn predates the switch.
+    const before = at(-60_000);
+    await switchedToB(f, a.id);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f, { last_progress_at: before }));
+    expect(marker(f, B)).toBeNull();
+    expect(continuation(f)).toBeUndefined();
+    // Still visible as a stop, without an account.
+    expect(f.state.snapshot().table('agentQuotaStops').all()).toEqual([expect.objectContaining({ state: 'open', accountId: null })]);
+  });
+
+  it('follows the stamped account and binding generation of a 0.9.222 report', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await switchedToB(f, a.id);
+    // A stamped refusal of generation 1 (account A): never B's.
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f, { account_id: A, binding_generation: 1 }));
+    expect(marker(f, B)).toBeNull();
+    // A stamp that names an account the scope never ran on is not believed.
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f, { account_id: 9, binding_generation: 2 }));
+    expect(marker(f, B)).toBeNull();
+    // The new run's own refusal marks B.
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f, { account_id: B, binding_generation: 2 }));
+    expect(marker(f, B)).not.toBeNull();
+    expect((await new WatchdogsService(f.db, f.keyring).snapshot(a.id, f.token))).toMatchObject({ failure_account_v1: true });
+  });
+});
+
+describe('an automatic continuation only where the receiver takes it while idle', () => {
+  it('records a manual stop with a notice for a live Kimi session, and continues a Claude one', async () => {
+    const f = pool({ engine: 'kimi', liveSwitch: true }), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    expect(continuation(f)).toBeUndefined();
+    const [stop] = f.state.snapshot().table('agentQuotaStops').all();
+    expect(stop).toMatchObject({ state: 'open', engine: 'kimi', watchdogId: null });
+    expect(adminEventsOf(f, 'quota.stop.manual')).toHaveLength(1);
+    expect(JSON.stringify(adminEventsOf(f, 'quota.stop.manual')[0]!.values)).toContain('no_idle_delivery');
+    // A repeated report of the same turn does not repeat the notice.
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    expect(adminEventsOf(f, 'quota.stop.manual')).toHaveLength(1);
+
+    const g = pool(), b = await idleOnA(g, { providerSessionId: 'lease-a' });
+    await new WatchdogsService(g.db, g.keyring).activity(b.id, g.token, quotaFailure(g));
+    expect(continuation(g)).toBeDefined();
+    expect(adminEventsOf(g, 'quota.stop.manual')).toHaveLength(0);
+  });
+});
+
+describe('a continuation elsewhere only where this scope can really switch', () => {
+  it('takes the reset recovery for a Grok launch that advertises no switch mode', async () => {
+    const f = pool({ engine: 'grok', liveSwitch: true }), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await leasePatch(f, { switchModes: null });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    expect(continuation(f)).toBeUndefined();
+    const { scopeMoveTargets, poolQuotaState } = await import('../src/services/quota-pool.js');
+    const state = await poolQuotaState(f.db, 'grok');
+    expect(await scopeMoveTargets(f.db, 'grok', state, { hostId: HOST, leaseId: 'lease-a', fromAccountId: A })).toMatchObject({ blocked: 'scope_cannot_switch' });
+  });
+
+  it('does not move a SuperGrok session to a Free account', async () => {
+    const f = pool({ engine: 'grok', liveSwitch: true }), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await patch(f, 'grokUsageSnapshots' as 'agentSessions', B as unknown as string, { planName: 'Free' });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    expect(continuation(f)).toBeUndefined();
+    const { scopeMoveTargets, poolQuotaState } = await import('../src/services/quota-pool.js');
+    expect(await scopeMoveTargets(f.db, 'grok', await poolQuotaState(f.db, 'grok'), { hostId: HOST, leaseId: 'lease-a', fromAccountId: A })).toMatchObject({ blocked: 'no_eligible_target' });
+    // Equal plans: a target.
+    const g = pool({ engine: 'grok', liveSwitch: true }), b = await idleOnA(g, { providerSessionId: 'lease-a' });
+    await new WatchdogsService(g.db, g.keyring).activity(b.id, g.token, quotaFailure(g));
+    expect(continuation(g)).toBeDefined();
+  });
+
+  it('stops waiting for a switch the scope lost the ability to make', async () => {
+    const f = pool({ engine: 'grok', liveSwitch: true }), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    const dog = continuation(f)!;
+    await leasePatch(f, { switchModes: null, desiredAccountId: null });
+    await tickOwnedSchedules(f.db, f.keyring, soon());
+    const run = f.state.snapshot().table('agentScheduleRuns').by('scheduleId', dog.scheduleId)[0]!;
+    expect(run.lastError).not.toBe('quota_switch_wait');
+  });
+
+  it('continues a Claude session registered with its lease', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    expect(continuation(f)).toMatchObject({ lastError: 'quota_switch', quotaAccountId: A });
+  });
+});
+
+describe('the failed turn is fenced by its identity, not by a time window', () => {
+  const armed = '2026-11-26T12:00:00.000Z';
+  const T = Date.parse(armed);
+  const iso = (ms: number) => new Date(T + ms).toISOString();
+  const record = (state: string, changed: number, started: number) => ({ activity: { state, changed_at: iso(changed), turn_started_at: iso(started) }, endedAt: null });
+
+  it('supersedes on a turn that began after the failure, however quickly it ended', () => {
+    // A user turn started at T+5 s and finished at T+8 s.
+    expect(quotaContinueFence(record('idle', 8_000, 5_000), armed, T + 20_000)).toBe('superseded');
+    expect(quotaContinueFence(record('idle', 8_000, 5_000), armed, T + 60_000)).toBe('superseded');
+    expect(quotaContinueFence(record('idle', 18_000, 16_000), armed, T + 20_000)).toBe('superseded');
+    expect(quotaContinueFence(record('working', 16_000, 16_000), armed, T + 20_000)).toBe('superseded');
+  });
+
+  it('keeps delayed evidence of the failed turn itself', () => {
+    // The failed turn began at T-30 s; its idle report came 20 s after the failure.
+    expect(quotaContinueFence(record('idle', 20_000, -30_000), armed, T + 25_000)).toBe('clear');
+    // Its start was only reported after the failure, with the evidence age.
+    expect(quotaContinueFence(record('idle', 3_000, 1_000), armed, T + 25_000)).toBe('clear');
+    // Still running: deferred.
+    expect(quotaContinueFence(record('working', -30_000, -30_000), armed, T + 25_000)).toBe('busy');
+  });
+
+  it('fences the queued continuation again when the receiver claims it', async () => {
+    const { claimOwnedDelivery } = await import('../src/services/agent-messaging/owned-claim.js');
+    const run = async (turnAt: number | null) => {
+      const f = pool(), a = await idleOnA(f);
+      await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+      await patch(f, 'agentSessions', a.id, { providerAccountId: B });
+      await tickOwnedSchedules(f.db, f.keyring, soon());
+      expect(scheduleMessages(f)[0]).toMatchObject({ status: 'queued' });
+      const armedAt = Date.parse(continuation(f)!.createdAt), session = f.state.snapshot().sessions.get(a.id)!;
+      const activity = session.activity as Record<string, unknown>, receiver = session.receiver as { generation: string };
+      // Queued while the failed turn was the newest; then (or not) the user typed.
+      if (turnAt !== null) await patch(f, 'agentSessions', a.id, { activity: { ...activity, sequence: 5, changed_at: new Date(armedAt + turnAt + 3_000).toISOString(), turn_started_at: new Date(armedAt + turnAt).toISOString() } });
+      else await patch(f, 'agentSessions', a.id, { activity: { ...activity, turn_started_at: new Date(armedAt - 30_000).toISOString() } });
+      // A current wrapper, due now, with the live native control it claims through.
+      await patch(f, 'agentBusAddresses' as 'agentSessions', a.addressId, { adapterCapabilities: { execution_contract_version: 2, watchdog_protocol_version: 1 } });
+      for (const m of scheduleMessages(f)) await patch(f, 'agentBusMessages' as 'agentSessions', m.id, { nextAttemptAt: new Date(Date.now() - 1000).toISOString() });
+      const instance = randomUUID();
+      await mutateOwnerState(f.owner, { kind: 'test.native', payload: {}, prepare: (ctx) => {
+        ctx.draft.upsert('agentNativeControls', { sessionId: a.id, instanceId: instance, bindingGeneration: 1, status: 'ready' } as never);
+        return null;
+      } });
+      f.presence.attach({ connectionId: randomUUID(), hostId: HOST, username: 'root', scope: { topic: 'session', session_id: a.id, binding_generation: 1, native_instance_id: instance } });
+      const delivery = await claimOwnedDelivery(f.db, f.owner, f.keyring, { targetAddressIds: [a.addressId], leaseOwner: `session:${a.id}`, claimId: randomUUID(),
+        relayGeneration: null, skipReceiveCapable: false, receiverGeneration: receiver.generation, informationalOnly: false, smartQueue: false, peerBatch: false });
+      return { f, delivery };
+    };
+    // A turn that began at T+8 s, or at T+16 s, after the queueing: unsent, ended.
+    for (const turnAt of [8_000, 16_000]) {
+      const { f, delivery } = await run(turnAt);
+      expect(delivery).toBeNull();
+      expect(continuation(f)).toMatchObject({ status: 'disabled', lastError: 'quota_continue_superseded' });
+    }
+    // Only the failed turn itself on record: delivered.
+    const { f, delivery } = await run(null);
+    expect(delivery).not.toBeNull();
+    expect(continuation(f)!.status).not.toBe('disabled');
+  });
+
+  it('records when a turn begins in the activity reducer', async () => {
+    const { acceptActivity } = await import('../src/services/agent-activity.js');
+    const generation = randomUUID(), now = Date.parse('2026-11-26T12:00:10.000Z');
+    const session = (activity: unknown) => ({ activity, engine: 'claude', upstreamSessionId: 'native-1', bindingGeneration: 1, endedAt: null,
+      receiver: { generation, native_session_id: 'native-1', heartbeat_at: new Date(now).toISOString(), failure: null, probes: { peer: {} } } });
+    const input = (sequence: number, state: 'idle' | 'working', age = 0) => ({ generation, binding_generation: 1, native_session_id: 'native-1', sequence, state, wait_reason: null, source: 'claude-hooks' as const, evidence_age_ms: age });
+    const idle = acceptActivity(session(null), input(1, 'idle'), now, true)!;
+    expect(idle.turn_started_at).toBeUndefined();
+    const working = acceptActivity(session(idle), input(2, 'working', 1500), now + 1000, true)!;
+    expect(working.turn_started_at).toBe(new Date(now + 1000 - 1500).toISOString());
+    const done = acceptActivity(session(working), input(3, 'idle'), now + 9000, true)!;
+    expect(done.turn_started_at).toBe(working.turn_started_at);
+  });
+});
+
+describe('a turn whose login the provider rejected', () => {
+  const authFailure = (f: Fixture, extra: Record<string, unknown> = {}) => ({ last_progress_at: f.now, failure: 'auth' as const, ...extra });
+
+  it('arms exactly one continuation on a proven account and delivers it once the session uses that login', async () => {
+    const f = pool({ b: { short: 20, weekly: 30 } }), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await leasePatch(f, { adoptedGeneration: 1 });
+    const dogs = new WatchdogsService(f.db, f.keyring);
+    const view = await dogs.activity(a.id, f.token, authFailure(f));
+    const dog = continuation(f)!;
+    expect(dog.taskKey.startsWith(`quota-switch:auth:${a.native}:`)).toBe(true);
+    expect(dog).toMatchObject({ status: 'capacity_wait', lastError: 'auth_switch', quotaAccountId: A, quotaWindow: 'auth' });
+    expect(view).toMatchObject({ terminate_requested: false, progress_timeout_seconds: null });
+    // A second report of the same turn arms nothing more.
+    await dogs.activity(a.id, f.token, authFailure(f));
+    expect(watchdogs(f)).toHaveLength(1);
+    await tickOwnedSchedules(f.db, f.keyring, soon());
+    expect(scheduleMessages(f)).toHaveLength(0);
+    await switchedToB(f, a.id, { adoptedGeneration: 2 });
+    await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + 30_000));
+    expect(scheduleMessages(f)).toHaveLength(1);
+    const body = decrypt(String((f.fake.inserts.find((x) => (x.values as Record<string, unknown>).id === scheduleMessages(f)[0]!.id)!.values as Record<string, unknown>).contentEnc), f.keyring);
+    expect(body).toMatch(/rejected the login .* now continues on account beta@example\.test \(#2\)/);
+    // The continuation meets a rejected login again: it stops, no second one.
+    await patch(f, 'agentWatchdogs', dog.id, { quotaAttempts: 1, status: 'watching' });
+    await dogs.activity(a.id, f.token, authFailure(f));
+    expect(f.fake.updates.some((x) => x.set.status === 'blocked' && x.set.lastError === 'auth_rejected')).toBe(true);
+    expect(watchdogs(f).filter((w) => ['watching', 'recovering', 'capacity_wait'].includes(w.status))).toHaveLength(0);
+  });
+
+  it('stops the recovery visibly when no proven account can take the session', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await patch(f, 'providerAccounts', B, { state: 'paused' });
+    const dogs = new WatchdogsService(f.db, f.keyring);
+    const own = await dogs.enable({ target: `agent:${a.addressId}`, task_key: 'my-task', continuation: 'Continue my task.', duration_seconds: 3600, progress_timeout_seconds: 600 }, `agent:${a.addressId}`, a.id);
+    await dogs.activity(a.id, f.token, authFailure(f));
+    expect(continuation(f)).toBeUndefined();
+    expect(f.state.snapshot().table('agentWatchdogs').get(own.id) ?? null).toSatisfy((row: { status?: string; lastError?: string } | null) => !row || (row.status === 'blocked' && row.lastError === 'auth_rejected'));
+    expect(f.fake.updates.some((x) => x.set.status === 'blocked' && x.set.lastError === 'auth_rejected')).toBe(true);
+    expect(adminEventsOf(f, 'agent.auth_stopped')).toHaveLength(1);
+  });
+
+  it('ends a continuation whose switch never comes', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, authFailure(f));
+    const dog = continuation(f)!;
+    await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + QUOTA_SWITCH_WAIT_MS + 60_000));
+    expect(f.fake.updates.some((x) => x.set.status === 'blocked' && x.set.lastError === 'auth_switch_late')).toBe(true);
+    expect(scheduleMessages(f)).toHaveLength(0);
+    expect(dog.quotaWindow).toBe('auth');
+  });
+});
+
+describe('a failure report names its observation (cxx 0.9.222, watchdog_observation_v1)', () => {
+  const OBS = 'b'.repeat(32), OTHER = 'c'.repeat(32);
+  const full = { short: 100, shortReset: at(4 * HOUR), weekly: 40 };
+  const stops = (f: Fixture) => f.state.snapshot().table('agentQuotaStops').all();
+
+  it('applies a replayed observation once: no second marker, stop or notice', async () => {
+    const f = pool({ mode: 'manual', a: full, b: { short: 100, shortReset: at(5 * HOUR), weekly: 30 }, noDaemon: true });
+    const a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    const service = new WatchdogsService(f.db, f.keyring);
+    await service.activity(a.id, f.token, quotaFailure(f, { observation_id: OBS, account_id: A, binding_generation: 1 }));
+    const stored = f.state.snapshot().setting(quotaExhaustedKey(A));
+    expect(stored).not.toBeNull();
+    expect(stops(f)).toEqual([expect.objectContaining({ version: 1, accountId: A })]);
+    // The lost acknowledgement: the broker sends the same observation again.
+    expect(await service.activity(a.id, f.token, quotaFailure(f, { observation_id: OBS, account_id: A, binding_generation: 1 }))).toMatchObject({ watchdog_observation_v1: true });
+    expect(stops(f)).toEqual([expect.objectContaining({ version: 1 })]);
+    expect(f.state.snapshot().setting(quotaExhaustedKey(A))).toBe(stored);
+    expect(f.state.snapshot().sessions.get(a.id)!.activity).toMatchObject({ state: 'idle', watchdog_observations: [expect.objectContaining({ id: OBS })] });
+    // Another failed turn is another observation.
+    await service.activity(a.id, f.token, quotaFailure(f, { observation_id: OTHER }));
+    expect(stops(f)).toEqual([expect.objectContaining({ version: 2 })]);
+  });
+
+  it('arms no second continuation for a replay after the first one ended', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    const service = new WatchdogsService(f.db, f.keyring);
+    await service.activity(a.id, f.token, quotaFailure(f, { observation_id: OBS }));
+    const dog = continuation(f)!;
+    expect(dog).toBeDefined();
+    await patch(f, 'agentWatchdogs', dog.id, { status: 'stopped', lastError: 'finished' });
+    await service.activity(a.id, f.token, quotaFailure(f, { observation_id: OBS }));
+    expect(watchdogs(f).filter((w) => quotaSwitchWatchdog(w))).toHaveLength(1);
+  });
+
+  it('marks the account a delayed refusal names, not the one the scope moved to (refusal, 503, switch, replay)', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    const failedAt = at(-60_000);
+    // The refusal on A never reached the server (503); the policy moved the scope to B meanwhile.
+    await switchedToB(f, a.id);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f, { last_progress_at: failedAt, observation_id: OBS, account_id: A, binding_generation: 1 }));
+    expect(marker(f, A)).not.toBeNull();
+    expect(marker(f, B)).toBeNull();
+    // The stop names A; the failed turn continues on B, where the scope runs now.
+    expect(stops(f)).toEqual([expect.objectContaining({ accountId: A, state: 'recovering' })]);
+  });
+
+  it('applies the observation a Finish carries without arming a continuation of the ending session', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await switchedToB(f, a.id);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f, { last_progress_at: at(-60_000), observation_id: OBS, account_id: A, binding_generation: 1 }), { finishing: true });
+    expect(marker(f, A)).not.toBeNull();
+    expect(marker(f, B)).toBeNull();
+    expect(continuation(f)).toBeUndefined();
+    expect(stops(f)).toEqual([expect.objectContaining({ accountId: A })]);
+  });
+
+  it('does not let an old stamp of the previous account mark it a day after the switch', async () => {
+    const f = pool(), a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await switchedToB(f, a.id, { boundAt: at(-25 * HOUR) });
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f, { last_progress_at: at(-26 * HOUR), observation_id: OBS, account_id: A, binding_generation: 1 }));
+    expect(marker(f, A)).toBeNull();
+    expect(marker(f, B)).toBeNull();
   });
 });

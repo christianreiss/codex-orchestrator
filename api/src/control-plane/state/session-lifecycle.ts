@@ -203,12 +203,13 @@ export function stageSessionWatchdogs(
       continue;
     }
     if (row.deadlineAt <= now) stageStopWatchdog(context, row, 'expired', 'deadline', now);
-    else if (cause === 'user_stop' || cause === 'blocked')
+    // A rejected login is not recovered by a restart, which meets the same login again.
+    else if (cause === 'user_stop' || cause === 'blocked' || cause === 'auth')
       stageStopWatchdog(
         context,
         row,
         cause === 'user_stop' ? 'disabled' : 'blocked',
-        cause === 'user_stop' ? 'user_stop' : 'provider_error',
+        cause === 'user_stop' ? 'user_stop' : cause === 'auth' ? 'auth_rejected' : 'provider_error',
         now,
       );
     else if (row.status === 'watching') {

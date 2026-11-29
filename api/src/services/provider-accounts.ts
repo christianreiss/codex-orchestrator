@@ -28,7 +28,7 @@ import { credentialMetadata, inspectCredential } from './auth-generation.js';
 import { HOST_LOGIN_REJECTION_REASON, hostLoginRejectionHost, isHostLoginRejection } from './host-login-rejection.js';
 import { loginHealth } from './account-login-health.js';
 import { quotaWindowScore } from './account-selection.js';
-import { encodeSwitchModes, readAccountPolicy, selectForLaunch, type AcquireOptions } from './account-policy.js';
+import { encodeLeaseModes, readAccountPolicy, selectForLaunch, type AcquireOptions } from './account-policy.js';
 import { accountProof, accountUsable, proofInput } from './account-proof.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { decrypt } from '../security/secret-box.js';
@@ -840,7 +840,7 @@ export class ProviderAccountsService {
     }
     if (preferred !== undefined) preferred = await this.canonicalId(preferred, engine);
     const soft = options.prefer === undefined ? undefined : await this.canonicalId(options.prefer, engine);
-    const switchModes = encodeSwitchModes(options.switchModes);
+    const switchModes = encodeLeaseModes(options.switchModes, options.switchModesPending);
     await this.drainRemoved();
     const policy = await readAccountPolicy(this.db, engine);
     return this.db.transaction(async (tx) => {

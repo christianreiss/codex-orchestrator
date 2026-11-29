@@ -2257,8 +2257,24 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   after the switch; restart adapters: after the restarted backend came up), and once at launch. It is
   idempotent; 409 `account_switch_stale` means the report names a binding the scope does not have (drop it,
   the next directive or heartbeat tells the current one). The server's quota and login continuations after a
-  switch wait for this report; without any report from the scope they wait 2 minutes after the move or for a
-  usage report filed under the new account (interface-api.md → *Native adoption*).
+  switch wait for this report; without it the lease's continuation waits 2 minutes after the move or, for
+  Claude, for a statusline reading filed under the new account (interface-api.md → *Native adoption*,
+  *Continuation gates*).
+- **Stamped failures and `auth` (server 2026-11-29, for cxx 0.9.222).** When the watchdog snapshot carries
+  `failure_account_v1: true`, the wrapper stamps every `failure: capacity` or `failure: auth` activity report
+  with the `account_id` and `binding_generation` of the run that failed, so a late refusal from the account
+  a scope just left never marks the account it moved to. `failure: auth` reports a provider-rejected login
+  ("Login expired", 401); it is never recovered by a restart. Kimi (`kimi-hooks-v1`) has no idle delivery,
+  so its quota continuations stay manual (interface-api.md → *Login rejections and stamped failures*).
+- **Failure observations (server 2026-11-29, for cxx 0.9.222).** The registration answer and the watchdog
+  snapshot carry `watchdog_observation_v1: true`. With it the broker sends `observation_id`, `account_id`
+  and `binding_generation` upstream on every failure report and keeps replaying an unacknowledged one: the
+  server dedupes by (session, `observation_id`) for 24 hours (at most 32 ids per session), so a replay has
+  no second effect. A stamped report is attributed to the account it names when that is the lease's current
+  binding at that generation, or its `previous_account_id` at an older one (for 24 hours after the switch),
+  so "refusal, 503, switch, replay" marks the refused account and never the new one; a replay after a
+  switch therefore need not be dropped. Finish applies `watchdog_observation` the same way, before the
+  session ends, without arming a continuation (interface-api.md → *Failure observations*).
 - **Account identity (server 2026-11-29).** Acquire and commit answers carry `account_email` beside
   `account_label`, directives carry `account_email` of the target, and binding answers carry
   `bound_account_label` / `bound_account_email`, so a sign-in prompt can name the account without

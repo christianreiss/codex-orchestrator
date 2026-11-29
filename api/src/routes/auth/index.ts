@@ -16,7 +16,7 @@ import { ProviderAccountsService } from '../../services/provider-accounts.js';
 import { AccountSwitchService, accountSwitchNoticeContent, readLiveSwitch } from '../../services/account-switch.js';
 import { accountProverFor, SERVER_RENEWAL_MIN_VALIDITY_S } from '../../services/account-live-proof.js';
 import { accountProof, proofInput } from '../../services/account-proof.js';
-import { decodeSwitchModes, encodeSwitchModes } from '../../services/account-policy.js';
+import { decodeSwitchModes, encodeLeaseModes } from '../../services/account-policy.js';
 import { quotaContinuationPending } from '../../services/watchdog-lifecycle.js';
 import { reconcileQuotaExhaustion } from '../../services/quota-exhaustion.js';
 import { AgentMessagingService } from '../../services/agent-messaging.js';
@@ -313,7 +313,9 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     const ownershipMode = payload.ownership_mode === 'connection' ? 'connection' : 'timed';
     // What this launch can do on a switch (live, restart), and a soft choice
     // of account for it (`<engine> accounts use` while live switching is off).
-    encodeSwitchModes(payload.switch_modes);
+    // `switch_modes_pending: true` (cxx 0.9.222): no modes yet, stated by
+    // POST /auth/sessions/modes once the switch supervisor runs.
+    encodeLeaseModes(payload.switch_modes, payload.switch_modes_pending);
     const prefer = payload.prefer_account_id === undefined || payload.prefer_account_id === null ? undefined : accountIdFrom(payload.prefer_account_id);
     if (payload.prefer_account_id !== undefined && payload.prefer_account_id !== null && prefer === undefined)
       throw new ValidationError('prefer_account_id must be an account ID', { param: 'prefer_account_id' });
@@ -334,9 +336,12 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
         quota.quota_limit_percent,
         preferred,
         ownershipMode,
-        { switchModes: payload.switch_modes, prefer: exclude.length ? undefined : prefer, exclude },
+        { switchModes: payload.switch_modes, switchModesPending: payload.switch_modes_pending, prefer: exclude.length ? undefined : prefer, exclude },
       );
       const mayFallBack = preferred === undefined && !lease.joined && attempt < LAUNCH_FALLBACK_ATTEMPTS;
+      // A launch that joined (or restated) without a mode the scope shares
+      // leaves a pending switch nobody executes: withdrawn.
+      if (lease.joined) await switches.withdrawUnexecutable(host.id, engine, scope).catch(() => false);
       const fallBack = async (code: string, reason: string | null) => {
         exclude.push(lease.account.id);
         await appendAuditLog(ctx.db, {
@@ -373,6 +378,7 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
             refresh_state: snapshot.refresh_state,
             usage: engine === ENGINE_KIMI ? await readKimiUsage(ctx.db, lease.account.id) : { supported: false },
             adoption_report: true,
+            modes_restate: true,
             ...quota,
             ...(await sessionExtras(host.id, engine, sessionId)),
           };
@@ -413,6 +419,7 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
         canonical_last_refresh: row.lastRefresh,
         verification_state: row.verificationState,
         adoption_report: true,
+        modes_restate: true,
         ...quota,
         ...(await sessionExtras(host.id, engine, sessionId)),
       };
@@ -435,7 +442,29 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     const generation = payload.binding_generation;
     if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1)
       throw new ValidationError('binding_generation must be a positive integer', { param: 'binding_generation' });
-    return switches.recordAdoption({ hostId: host.id, engine, sessionId, accountId, generation });
+    // What the wrapper observed (cxx 0.9.222: request, reload, reattach,
+    // principal, resume). Informational: any adoption report counts the same;
+    // a value this server does not know is kept for the answer, not refused.
+    const evidence = payload.evidence;
+    if (evidence !== undefined && evidence !== null && (typeof evidence !== 'string' || !/^[a-z][a-z_]{0,31}$/.test(evidence)))
+      throw new ValidationError('evidence must be a short lower-case word', { param: 'evidence' });
+    const adopted = await switches.recordAdoption({ hostId: host.id, engine, sessionId, accountId, generation });
+    return { ...adopted, evidence: typeof evidence === 'string' ? evidence : null };
+  });
+  // POST /auth/sessions/modes — restates this lease's `switch_modes` without
+  // an acquire (cxx 0.9.222+; docs/interface-api.md → Restating switch
+  // modes): no last-selection bump, no admission, no Grok/Kimi projection
+  // refresh. Absent or empty modes: the launch cannot switch.
+  app.post('/auth/sessions/modes', async (req) => {
+    await assertApiNotDisabled(versions);
+    const host = await hostAuth.authenticate(req);
+    const payload = readPayload(req.body);
+    const engine = resolveAuthRequestEngine(req, payload);
+    // From a running session, like a heartbeat: also on a suspended engine.
+    assertHostEngineAssigned(host, engine);
+    await maybeEnforceInsecure(insecure, host, 'retrieve', req.clientIp, true);
+    const sessionId = opaqueId(payload.session_id, 'session_id');
+    return switches.restateModes({ hostId: host.id, engine, sessionId, switchModes: payload.switch_modes });
   });
   app.post('/auth/sessions/heartbeat', async (req) => {
     await assertApiNotDisabled(versions);
@@ -482,7 +511,11 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     const host = await hostAuth.authenticate(req);
     const payload = readPayload(req.body);
     const engine = resolveAuthRequestEngine(req, payload);
-    await accounts.release(host.id, engine, opaqueId(payload.session_id, 'session_id'));
+    const sessionId = opaqueId(payload.session_id, 'session_id');
+    const leaving = (await switches.scopeOf(host.id, engine, sessionId).catch(() => null)) ?? null;
+    await accounts.release(host.id, engine, sessionId);
+    // The launches left may share no mode any more (only pending ones remain).
+    if (leaving) await switches.withdrawUnexecutable(host.id, engine, leaving).catch(() => false);
     return { status: 'ok' };
   });
 
@@ -731,6 +764,7 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
       account_label: account.label,
       account_email: account.providerEmail ?? (account.label.includes('@') ? account.label : null),
       adoption_report: true,
+      modes_restate: true,
       session_id: sessionId,
       binding_generation: committed.binding_generation,
       previous_account_id: committed.previous_account_id,

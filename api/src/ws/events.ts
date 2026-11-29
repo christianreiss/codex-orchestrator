@@ -35,6 +35,9 @@ export const WS_EVENT_TYPES = [
   'quota.pace.updated',
   'accounts.updated',
   'quota.stops.changed',
+  // Notices: a quota stop left manual (no idle delivery), a session stopped on a rejected login.
+  'quota.stop.manual',
+  'agent.auth_stopped',
   // Console sign-in progress: attempt id, account id and state only.
   'accounts.login.updated',
   'provider.scope.switch',

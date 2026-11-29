@@ -33,6 +33,18 @@ export interface ReceiverState {
 }
 export const RECEIVER_FRESH_MS = 45_000;
 
+/**
+ * Whether a server-started delivery reaches the session while it sits idle at
+ * its prompt. `kimi-hooks-v1` has no idle push: it claims only at the next
+ * user prompt or Stop (docs/interface-ckx.md), so an automatic continuation
+ * would wait for a person. A receiver that does not name its protocol is
+ * judged by its engine.
+ */
+export function receiverIdleDelivery(receiver: Pick<ReceiverState, 'protocol'> | null | undefined, engine: string): boolean {
+  const protocol = receiver?.protocol ?? ({ codex: 'codex-queue-v1', claude: 'claude-channel-v1', grok: 'grok-acp-v1', kimi: 'kimi-hooks-v1' } as Record<string, string>)[engine];
+  return protocol !== undefined && protocol !== 'kimi-hooks-v1';
+}
+
 export type ReceiverDeliveryCapabilities = Pick<ReceiverState,
   'delivery_timing_v1' | 'immediate_claim_notice_v1' | 'queue_delivery_v1' | 'peer_batch_v1' | 'claim_gate_v1'>;
 

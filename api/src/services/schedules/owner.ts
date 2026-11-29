@@ -141,6 +141,7 @@ async function advance(
     const override = !!watchdog?.quotaStopId || !!run.quotaRecovery?.stop_id;
     // The account the turn failed on is where the interruption was seen, not
     // where the recovery has to happen: see `quotaRecoveryGate`.
+    const current = target?.currentSessionId ? draft.table('agentSessions').get(target.currentSessionId) : undefined;
     const gate: QuotaGate =
       target && !isEngine(target.engine)
         ? { stop: 'quota_policy_disabled' }
@@ -148,8 +149,9 @@ async function advance(
             engine: (target?.engine ?? 'codex') as Engine,
             quota: q,
             target,
-            session: target?.currentSessionId ? draft.table('agentSessions').get(target.currentSessionId) : null,
+            session: current ?? null,
             switchSince: quotaSwitch ? watchdog!.createdAt : null,
+            scope: current && !current.endedAt ? { hostId: current.hostId, leaseId: current.providerSessionId ?? null } : null,
             override,
             now: now.getTime(),
           });

@@ -13,7 +13,13 @@ import {
 // The caller owns the transaction; ordinary Wake/Cron schedules are never touched.
 type WatchdogDb = Pick<Database, 'select' | 'update'>;
 export const WATCHDOG_LIVE = ['watching', 'recovering', 'capacity_wait'];
-export const WATCHDOG_FAILURES = ['capacity', 'crash', 'hang', 'user_stop', 'blocked'] as const;
+/**
+ * `auth`: the provider rejected the session's login ("Login expired", 401).
+ * Never recovered by terminating or restarting (that would only meet the same
+ * login again): at most one continuation on another proven account follows
+ * (watchdogs.ts), otherwise the recovery stops with `auth_rejected`.
+ */
+export const WATCHDOG_FAILURES = ['capacity', 'crash', 'hang', 'user_stop', 'blocked', 'auth'] as const;
 export type WatchdogFailure = (typeof WATCHDOG_FAILURES)[number];
 
 /**
@@ -29,13 +35,25 @@ export const quotaSwitchWatchdog = (row: { taskKey?: string | null; createdBy?: 
   !!row.taskKey?.startsWith(QUOTA_SWITCH_TASK) && !!row.createdBy?.startsWith('quota:');
 /** How soon after the failure the recovery first looks whether the session has moved. */
 export const QUOTA_SWITCH_FIRST_CHECK_MS = 10_000;
-/** The failed turn's own idle report may arrive this long after the failure report. */
+/** The failed turn's own idle report may arrive this long after the failure report (records without `turn_started_at`). */
 export const QUOTA_CONTINUE_GRACE_MS = 15_000;
+/** A turn start evidenced this little after the failure report still counts as the failed turn's (report timing). */
+export const QUOTA_CONTINUE_START_MARGIN_MS = 2_000;
 const QUOTA_SWITCH_ACCOUNT = '{{account}}';
 export const QUOTA_SWITCH_CONTINUATION =
   'The previous turn failed on a provider quota limit and now continues on ' +
   QUOTA_SWITCH_ACCOUNT +
   '. Continue where you left off; check quota_get before heavy work; do not invent new work. Quota figures now refer to that account (account_status shows the pool). If that task is already finished or was canceled, say so and stop.';
+/** The task-key prefix of a continuation after a rejected login (`quota-switch:auth:<native>:<ms>`). */
+export const AUTH_SWITCH_TASK = QUOTA_SWITCH_TASK + 'auth:';
+export const authSwitchWatchdog = (row: { taskKey?: string | null; createdBy?: string | null }): boolean =>
+  quotaSwitchWatchdog(row) && !!row.taskKey?.startsWith(AUTH_SWITCH_TASK);
+/** `agent_watchdogs.quota_window` of a continuation after a rejected login: no quota window, the switch is what it waits for. */
+export const AUTH_SWITCH_WINDOW = 'auth';
+export const AUTH_SWITCH_CONTINUATION =
+  'The previous turn failed because the provider rejected the login of the account it ran on; the session now continues on ' +
+  QUOTA_SWITCH_ACCOUNT +
+  '. Continue where you left off; do not invent new work. Quota figures now refer to that account (account_status shows the pool). If that task is already finished or was canceled, say so and stop.';
 /** The continuation as delivered: it names the account the session runs on now. */
 export function quotaSwitchContinuation(content: string, account: { id: number | null; label: string | null }): string {
   const name =
@@ -71,12 +89,28 @@ export function quotaContinueFence(
       ? (session.activity as {
           state?: unknown;
           changed_at?: unknown;
+          turn_started_at?: unknown;
           turn_proof?: { state?: unknown; observed_at_ms?: unknown } | null;
         } | null)
       : null;
   if (!record || typeof record !== 'object') return 'clear';
-  const limit = Date.parse(armedAt) + QUOTA_CONTINUE_GRACE_MS;
   const proof = record.turn_proof;
+  // The failed turn's identity: the turn that began last before the failure.
+  // A record that knows when its newest turn began (agent-activity.ts) needs
+  // no time window: a turn that began after the failure is another turn,
+  // however quickly it finished, and any later idle evidence without a new
+  // beginning is the failed turn's own (a delayed Stop, a reconnect).
+  const started = typeof record.turn_started_at === 'string' ? Date.parse(record.turn_started_at) : NaN;
+  if (Number.isFinite(started)) {
+    if (started > Date.parse(armedAt) + QUOTA_CONTINUE_START_MARGIN_MS) return 'superseded';
+    const proofBusy =
+      !!proof && typeof proof === 'object' && proof.state === 'active' &&
+      now - (typeof proof.observed_at_ms === 'number' ? proof.observed_at_ms : 0) < QUOTA_CONTINUE_ACTIVE_STALE_MS;
+    if (proof && typeof proof === 'object' && typeof proof.state === 'string') return proofBusy ? 'busy' : 'clear';
+    return record.state === 'working' || record.state === 'waiting' ? 'busy' : 'clear';
+  }
+  // Records written before turn starts were kept: the grace window below.
+  const limit = Date.parse(armedAt) + QUOTA_CONTINUE_GRACE_MS;
   if (proof && typeof proof === 'object' && typeof proof.state === 'string') {
     const observed = typeof proof.observed_at_ms === 'number' ? proof.observed_at_ms : 0;
     if (proof.state === 'active')
@@ -194,12 +228,12 @@ export async function finishSessionWatchdogsLocked(
   for (const row of rows) {
     if (row.deadlineAt <= now) {
       await stopWatchdogLocked(tx, row, 'expired', 'deadline', now);
-    } else if (cause === 'user_stop' || cause === 'blocked') {
+    } else if (cause === 'user_stop' || cause === 'blocked' || cause === 'auth') {
       await stopWatchdogLocked(
         tx,
         row,
         cause === 'user_stop' ? 'disabled' : 'blocked',
-        cause === 'user_stop' ? 'user_stop' : 'provider_error',
+        cause === 'user_stop' ? 'user_stop' : cause === 'auth' ? 'auth_rejected' : 'provider_error',
         now,
       );
     } else if (row.status === 'watching') {

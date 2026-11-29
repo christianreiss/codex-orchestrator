@@ -24,6 +24,8 @@ async function fixture() {
       progress_timeout_seconds: null,
       terminate_requested: false,
       binding_generation: 1,
+      failure_account_v1: true as const,
+      watchdog_observation_v1: true as const,
     };
   });
   const app = Fastify({ logger: false });
@@ -87,6 +89,8 @@ describe('Watchdog real HTTP keep-alives', () => {
       progress_timeout_seconds: null,
       terminate_requested: false,
       binding_generation: 1,
+      failure_account_v1: true as const,
+      watchdog_observation_v1: true as const,
     });
     f.read.mockImplementationOnce(() => new Promise((resolve) => (resolveRead = resolve)));
     const s = await open(f.origin);
@@ -106,6 +110,8 @@ describe('Watchdog real HTTP keep-alives', () => {
       progress_timeout_seconds: null,
       terminate_requested: false,
       binding_generation: 1,
+      failure_account_v1: true as const,
+      watchdog_observation_v1: true as const,
     }));
     f.read.mockRejectedValueOnce(new ForbiddenError('revoked'));
     const s = await open(f.origin);

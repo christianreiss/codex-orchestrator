@@ -3,6 +3,10 @@ import {
   acceptActivity,
   activityView,
   activityInputSchema,
+  appliedObservations,
+  observationApplied,
+  withAppliedObservation,
+  WATCHDOG_OBSERVATION_MAX,
   type ActivityInput,
 } from '../../../src/services/agent-activity.js';
 const now = Date.parse('2026-10-11T12:00:00Z');
@@ -104,6 +108,20 @@ describe('native activity observation', () => {
       source: 'portal-question',
       wait_reason: 'input',
     });
+  });
+  it('keeps applied watchdog observations across activity reports, bounded by count and age', () => {
+    const id = (n: number) => n.toString(16).padStart(32, '0');
+    let activity: unknown = withAppliedObservation(null, id(1), now);
+    expect(observationApplied(activity, id(1), now)).toBe(true);
+    // A new activity report carries them forward.
+    activity = acceptActivity({ ...session, activity }, input, now);
+    expect(observationApplied(activity, id(1), now)).toBe(true);
+    expect(activityView({ ...session, activity }, now).state).toBe('working');
+    for (let n = 2; n <= WATCHDOG_OBSERVATION_MAX + 5; n += 1) activity = withAppliedObservation(activity, id(n), now);
+    expect(appliedObservations(activity, now)).toHaveLength(WATCHDOG_OBSERVATION_MAX);
+    expect(observationApplied(activity, id(1), now)).toBe(false);
+    // A day later nothing is remembered (the broker keeps its spool as long).
+    expect(observationApplied(activity, id(WATCHDOG_OBSERVATION_MAX + 5), now + 24 * 3_600_000)).toBe(false);
   });
   it('validates wire state and bounded ages', () => {
     expect(activityInputSchema.safeParse(input).success).toBe(true);

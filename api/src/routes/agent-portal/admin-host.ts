@@ -30,10 +30,51 @@ import { assertHostEngineEnabled } from '../../services/host-engine-policy.js';
 import { readFleetEngineState } from '../../services/engine-switch.js';
 import { createAgentMessagingService, messagingHostEligible } from '../../services/agent-messaging.js';
 import { WATCHDOG_FAILURES } from '../../services/watchdog-lifecycle.js';
+import { WatchdogsService } from '../../services/watchdogs.js';
+import { WATCHDOG_OBSERVATION_ID } from '../../services/agent-activity.js';
 import { isInternalHost } from '../../services/internal-hosts.js';
 
 const BRIDGE_TOKEN_HEADER = 'x-agent-bridge-token';
 const JSON_OBJECT_SCHEMA = z.object({}).catchall(z.unknown());
+
+/**
+ * The watchdog activity report a Finish `watchdog_observation` stands for
+ * (cxx 0.9.222: `observation_id`, `failure`, `observed_at`, `binding_generation`,
+ * optional `native_session_id`, `quota_limit`, `retry_not_before`,
+ * `termination_unconfirmed`, `last_progress_at`, `account_id`). Null when it is
+ * not one: an unknown shape is ignored, never a reason to refuse the Finish.
+ */
+export function finishObservationReport(raw: unknown): Record<string, unknown> | null {
+  const v = z
+    .object({
+      observation_id: z.string().regex(WATCHDOG_OBSERVATION_ID),
+      failure: z.enum(WATCHDOG_FAILURES),
+      observed_at: z.string().optional(),
+      last_progress_at: z.string().optional(),
+      native_session_id: z.string().optional(),
+      quota_limit: z.boolean().optional(),
+      retry_not_before: z.string().optional(),
+      termination_unconfirmed: z.boolean().optional(),
+      account_id: z.number().int().optional(),
+      binding_generation: z.number().int().optional(),
+    })
+    .safeParse(raw);
+  if (!v.success) return null;
+  const o = v.data;
+  const progress = o.last_progress_at ?? o.observed_at;
+  if (!progress) return null;
+  return {
+    last_progress_at: progress,
+    failure: o.failure,
+    observation_id: o.observation_id,
+    ...(o.native_session_id ? { native_session_id: o.native_session_id } : {}),
+    ...(o.quota_limit ? { quota_limit: true } : {}),
+    ...(o.retry_not_before ? { retry_not_before: o.retry_not_before } : {}),
+    ...(o.termination_unconfirmed ? { termination_unconfirmed: true } : {}),
+    ...(o.account_id && o.account_id > 0 ? { account_id: o.account_id } : {}),
+    ...(o.binding_generation && o.binding_generation > 0 ? { binding_generation: o.binding_generation } : {}),
+  };
+}
 
 export async function registerAgentPortalAdminHostRoutes(
   app: FastifyInstance,
@@ -41,6 +82,7 @@ export async function registerAgentPortalAdminHostRoutes(
 ): Promise<void> {
   const portal = createAgentPortalService(ctx.db, ctx.env, ctx.keyring);
   const messaging = createAgentMessagingService(ctx.db, ctx.env, ctx.keyring);
+  const watchdogs = new WatchdogsService(ctx.db, ctx.keyring);
   const events = createAdminEventsService(ctx.db);
 
   app.get('/admin/agent-portal/state', { preHandler: app.requireAdmin }, async () =>
@@ -244,6 +286,9 @@ export async function registerAgentPortalAdminHostRoutes(
       capabilities: {
         portal: portalResult.enabled,
         agent_messaging: messagingResult.enabled === true,
+        // Watchdog failure reports carry `observation_id` / `account_id` /
+        // `binding_generation` and Finish `watchdog_observation` (cxx 0.9.222).
+        watchdog_observation_v1: true,
       },
       ...(messagingResult.address
         ? {
@@ -351,8 +396,22 @@ export async function registerAgentPortalAdminHostRoutes(
     const id = stringParam(req.params, 'id');
     const token = requireBridgeToken(req);
     const body = z
-      .object({ status: z.enum(['completed', 'failed']), summary: z.string().optional(), watchdog_failure: z.enum(WATCHDOG_FAILURES).optional() })
+      .object({ status: z.enum(['completed', 'failed']), summary: z.string().optional(), watchdog_failure: z.enum(WATCHDOG_FAILURES).optional(), watchdog_observation: z.unknown().optional() })
       .parse(req.body ?? {});
+    // The newest failure report the wrapper could not deliver (cxx 0.9.222,
+    // `watchdog_observation_v1`) is applied as that report first, while the
+    // session is still live, so a refusal whose upload failed still marks the
+    // account it names. Deduped by its id; never fails the Finish.
+    if (body.watchdog_observation !== undefined) {
+      const report = finishObservationReport(body.watchdog_observation);
+      if (report) {
+        try {
+          await watchdogs.activity(id, token, report, { finishing: true });
+        } catch (error) {
+          req.log.warn({ session_id: id, code: (error as { code?: unknown })?.code ?? 'unknown' }, 'Finish watchdog observation not applied');
+        }
+      }
+    }
     const [portalEnabled, messagingEnabled] = await Promise.all([portal.isEnabled(), messaging.isEnabled()]);
     const portalResult = portalEnabled ? await portal.finishAgent(id, token, body) : null;
     const messagingResult = messagingEnabled ? await messaging.finishSession(id, token, body.status, body.watchdog_failure) : null;

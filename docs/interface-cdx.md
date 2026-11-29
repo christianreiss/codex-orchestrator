@@ -1867,6 +1867,15 @@ next launch. The server still moves a running scope only while `account_live_swi
 gate*). Turning the setting on is not proof the provider accepts the move: each engine needs its
 two-account live test first (`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
 
+Restating modes (server 2026-11-29, for cxx 0.9.222): when a lease, heartbeat or commit answer carries
+`modes_restate: true`, a launch that arms or clears its modes later sends `POST /auth/sessions/modes
+{engine, session_id, switch_modes}` instead of a repeat `POST /auth/sessions`. The route changes only
+`switch_modes` (no `last_selected_at` bump, no admission, no Grok/Kimi projection refresh or release); 404
+means the lease is gone (re-reserve it with the heartbeat). A launch that will arm later sends
+`switch_modes_pending: true` (and no `switch_modes`) at acquire, so its scope's other launches can still
+be switched for the 5 minutes it takes to arm. An older server has no route (404 `Route not found`): fall
+back to the repeat acquire. See `interface-api.md` → *Restating switch modes*.
+
 ### Live switching by restart (cdx, 2026-11-28)
 
 A running Codex caches `auth.json` in memory and refuses to reload another ChatGPT `account_id`, so

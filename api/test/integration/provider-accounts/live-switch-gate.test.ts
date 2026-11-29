@@ -114,6 +114,57 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
     expect((await accounts.session(runs.id, 'grok', session)).accountId).toBe(b);
   });
 
+  it('records a native adoption report with its evidence, idempotently, and refuses a binding the scope does not have', async () => {
+    const a = await enroll('one');
+    const runs = await host();
+    const acquired = await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, account_id: a });
+    expect(acquired.status).toBe(200);
+    expect(acquired.body.adoption_report).toBe(true);
+    const gen = (await db.select().from(providerAccountSessions).where(eq(providerAccountSessions.id, session)))[0]!.bindingGeneration!;
+    const report = { engine: 'grok', session_id: session, account_id: a, binding_generation: gen, evidence: 'principal' };
+    const first = await post(runs.key, '/auth/sessions/adopted', report);
+    expect(first).toMatchObject({ status: 200, body: { adopted_generation: gen, binding_generation: gen, current: true, evidence: 'principal' } });
+    expect((await post(runs.key, '/auth/sessions/adopted', report)).body).toMatchObject({ adopted_generation: gen, current: true });
+    // Without evidence (older drafts) it is the same report.
+    expect((await post(runs.key, '/auth/sessions/adopted', { ...report, evidence: undefined })).body).toMatchObject({ adopted_generation: gen, evidence: null });
+    expect((await post(runs.key, '/auth/sessions/adopted', { ...report, evidence: 'Not A Word!' })).status).toBe(422);
+    expect((await post(runs.key, '/auth/sessions/adopted', { ...report, binding_generation: gen + 1 })).body).toMatchObject({ code: 'account_switch_stale' });
+    const [row] = await db.select().from(providerAccountSessions).where(eq(providerAccountSessions.id, session));
+    expect(row).toMatchObject({ adoptedGeneration: gen });
+  });
+
+  it('restates switch modes without an acquire, keeps a pending launch out of the scope, and withdraws a switch nobody executes', async () => {
+    const a = await enroll('one');
+    const b = await enroll('two');
+    const runs = await host();
+    await db.insert(versions).values({ name: liveSwitchKey('grok'), version: '1', updatedAt: new Date().toISOString() });
+    const first = await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, account_id: a, switch_modes: ['live'] });
+    expect(first).toMatchObject({ status: 200, body: { modes_restate: true, adoption_report: true } });
+    const sibling = 'gate-session-bbbbbbbbbb';
+    const joined = await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: sibling, account_id: a, switch_modes_pending: true });
+    expect(joined.status).toBe(200);
+    const row = async (id: string) => (await db.select().from(providerAccountSessions).where(eq(providerAccountSessions.id, id)))[0]!;
+    expect((await row(sibling)).switchModes).toBe('');
+    expect((await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: sibling, switch_modes_pending: 'yes' })).status).toBe(422);
+    // The pending launch does not block the scope while it arms.
+    const asked = await switches.requestSwitch({ hostId: runs.id, engine: 'grok', scopeId: scope, target: b, reason: 'admin' });
+    expect(asked.account_switch).toMatchObject({ account_id: b, mode: 'live' });
+    const selected = (await db.select().from(providerAccounts).where(eq(providerAccounts.id, a)))[0]!.lastSelectedAt;
+    const before = await row(sibling);
+    const stated = await post(runs.key, '/auth/sessions/modes', { engine: 'grok', session_id: sibling, switch_modes: ['live', 'restart'] });
+    expect(stated).toMatchObject({ status: 200, body: { session_id: sibling, switch_modes: ['live', 'restart'], scope_switch_modes: ['live'], withdrawn: false } });
+    expect(await row(sibling)).toMatchObject({ switchModes: 'live,restart', accountId: a, bindingGeneration: before.bindingGeneration, expiresAt: before.expiresAt, desiredAccountId: b });
+    expect((await db.select().from(providerAccounts).where(eq(providerAccounts.id, a)))[0]!.lastSelectedAt).toBe(selected);
+    expect((await post(runs.key, '/auth/sessions/modes', { engine: 'grok', session_id: sibling, switch_modes: ['hot'] })).status).toBe(422);
+    expect((await post(runs.key, '/auth/sessions/modes', { engine: 'grok', session_id: 'gate-session-unknownxx', switch_modes: ['live'] })).status).toBe(404);
+    // Cleared: nobody in the scope can execute the pending switch any more.
+    const cleared = await post(runs.key, '/auth/sessions/modes', { engine: 'grok', session_id: sibling });
+    expect(cleared).toMatchObject({ status: 200, body: { switch_modes: [], scope_switch_modes: [], withdrawn: true } });
+    expect(await row(session)).toMatchObject({ desiredAccountId: null, accountId: a });
+    const withdrawals = (await db.select().from(logs).where(eq(logs.action, 'provider_account.switch_withdrawn'))).filter((l) => l.hostId === runs.id);
+    expect(withdrawals.map((l) => JSON.parse(l.details!))).toEqual([expect.objectContaining({ withdrawn: 'scope_cannot_switch', to_account_id: b })]);
+  });
+
   describe('launch fallback (#18)', () => {
     afterEach(() => vi.unstubAllGlobals());
     it('retries a new Grok launch on another account when the picked one\'s refresh is refused, and audits it', async () => {

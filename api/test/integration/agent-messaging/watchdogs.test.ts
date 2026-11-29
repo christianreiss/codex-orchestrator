@@ -341,6 +341,19 @@ describe.skipIf(!handle)('bounded task watchdogs on MySQL', { timeout: 120000 },
         .status,
     ).toBe('canceled');
   });
+  it('applies a failure observation once and keeps its id on the session (cxx 0.9.222)', async () => {
+    const a = await agent('codex'),
+      w = await enable(a);
+    const report = { last_progress_at: new Date().toISOString(), failure: 'crash' as const, observation_id: 'd'.repeat(32) };
+    await watchdogs.activity(a.id, a.token, report);
+    const row = async () => (await db.select().from(agentWatchdogs).where(eq(agentWatchdogs.id, w.id)))[0];
+    const first = await row();
+    expect(first!.lastError).toBe('crash');
+    const [session] = await db.select().from(agentSessions).where(eq(agentSessions.id, a.id));
+    expect(session!.activity).toMatchObject({ watchdog_observations: [expect.objectContaining({ id: 'd'.repeat(32) })] });
+    expect(await watchdogs.activity(a.id, a.token, report)).toMatchObject({ watchdog_observation_v1: true });
+    expect(await row()).toEqual(first);
+  });
   it('backs off repeated capacity failures', async () => {
     const a = await agent('codex'),
       w = await enable(a);

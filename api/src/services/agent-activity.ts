@@ -39,7 +39,72 @@ export const activityInputSchema = z
     'Only waiting activity has a wait reason',
   );
 export type ActivityInput = z.infer<typeof activityInputSchema>;
-export type ActivityRecord = ActivityInput & { received_at: string; expires_at: string; changed_at: string };
+export type ActivityRecord = ActivityInput & {
+  received_at: string;
+  expires_at: string;
+  changed_at: string;
+  /**
+   * When the newest turn of the session began (server clock, the report's
+   * receipt minus its evidence age): the first report that shows the session
+   * busy (`working`/`waiting`, or an `active` native turn proof) after one that
+   * did not, or a proof whose sequence skipped an intervening turn. Carried
+   * forward across reports and receiver generations. The quota continuation
+   * fences on it (`quotaContinueFence`): a turn that BEGAN after the failure is
+   * a different turn, however quickly it finished.
+   */
+  turn_started_at?: string;
+  /** Watchdog failure observations already applied to the session (`appliedObservations`). */
+  watchdog_observations?: AppliedObservation[];
+};
+
+/**
+ * Watchdog failure observations (cxx 0.9.222, `watchdog_observation_v1`): the
+ * wrapper's broker names every failed native turn with a 32-hex id and
+ * replays an unacknowledged report, or carries it on Finish. The ids already
+ * applied are kept in the session's `activity` record, newest last, at most
+ * WATCHDOG_OBSERVATION_MAX and none older than WATCHDOG_OBSERVATION_MAX_AGE_MS
+ * (the broker's own spool bounds), so a replay has no second effect. They live
+ * as long as the session row, which is the dedupe key's other half.
+ */
+export const WATCHDOG_OBSERVATION_MAX = 32;
+export const WATCHDOG_OBSERVATION_MAX_AGE_MS = 24 * 3_600_000;
+export const WATCHDOG_OBSERVATION_ID = /^[a-f0-9]{32}$/;
+export interface AppliedObservation {
+  id: string;
+  at: string;
+}
+export function appliedObservations(activity: unknown, now = Date.now()): AppliedObservation[] {
+  const list = activity && typeof activity === 'object' ? (activity as { watchdog_observations?: unknown }).watchdog_observations : undefined;
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((o): o is AppliedObservation => !!o && typeof o === 'object' && typeof (o as AppliedObservation).id === 'string' && typeof (o as AppliedObservation).at === 'string')
+    .filter((o) => now - Date.parse(o.at) < WATCHDOG_OBSERVATION_MAX_AGE_MS)
+    .slice(-WATCHDOG_OBSERVATION_MAX);
+}
+export function observationApplied(activity: unknown, id: string, now = Date.now()): boolean {
+  return appliedObservations(activity, now).some((o) => o.id === id);
+}
+/** The session's activity record with `id` noted as applied (the record itself unchanged otherwise). */
+export function withAppliedObservation(activity: unknown, id: string, now = Date.now()): Record<string, unknown> {
+  const base = activity && typeof activity === 'object' ? (activity as Record<string, unknown>) : {};
+  const kept = appliedObservations(activity, now).filter((o) => o.id !== id);
+  return { ...base, watchdog_observations: [...kept, { id, at: new Date(now).toISOString() }].slice(-WATCHDOG_OBSERVATION_MAX) };
+}
+
+const busyState = (state: unknown, proof: unknown) =>
+  state === 'working' || state === 'waiting' || (!!proof && typeof proof === 'object' && (proof as { state?: unknown }).state === 'active');
+
+/** The turn start a new report implies, or the previous one carried forward. */
+function turnStart(previous: ActivityRecord | null, input: ActivityInput, now: number): string | undefined {
+  const evidence = new Date(now - input.evidence_age_ms).toISOString();
+  const was = previous ? busyState(previous.state, previous.turn_proof) : false;
+  if (busyState(input.state, input.turn_proof) && !was) return evidence;
+  // Two lifecycle events between idle proofs: a whole turn ran between the reports.
+  const before = previous?.turn_proof, after = input.turn_proof;
+  if (before && after && before.epoch === after.epoch && before.state === 'idle' && after.state === 'idle' && after.sequence > before.sequence + 1)
+    return evidence;
+  return previous?.turn_started_at;
+}
 type Session = {
   activity?: unknown;
   receiver?: unknown;
@@ -92,11 +157,16 @@ export function acceptActivity(
     previous.state === input.state &&
     previous.wait_reason === input.wait_reason &&
     (previous.receiver_bound === true || Date.parse(previous.expires_at) > now);
+  const started = turnStart(previous, input, now);
+  // Applied watchdog observations outlive the activity report they sat beside.
+  const observations = appliedObservations(session.activity, now);
   return {
     ...input,
     received_at: received,
     expires_at: new Date(now + ACTIVITY_FRESH_MS - input.evidence_age_ms).toISOString(),
     changed_at: same ? previous.changed_at : received,
+    ...(started ? { turn_started_at: started } : {}),
+    ...(observations.length ? { watchdog_observations: observations } : {}),
   };
 }
 

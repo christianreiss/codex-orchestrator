@@ -14,7 +14,7 @@ import { ownerPresence } from '../presence.js';
 import type { OwnerStateSnapshot } from '../state/store.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '../../http/errors.js';
 import { quotaWindowScore } from '../../services/account-selection.js';
-import { accountPolicyKey, encodeSwitchModes, parseStoredPolicy, selectForLaunch, withDrains, type AcquireOptions } from '../../services/account-policy.js';
+import { accountPolicyKey, encodeLeaseModes, parseStoredPolicy, selectForLaunch, withDrains, type AcquireOptions } from '../../services/account-policy.js';
 import { ownedDrains } from '../../services/account-drain/store.js';
 import { DEFAULT_QUOTA_POLICY, quotaPolicySchema } from '../../services/quota-policy.js';
 import { ownedQuotaExhaustion } from '../../services/quota-exhaustion.js';
@@ -282,7 +282,7 @@ export async function acquireOwnedProvider(
   ownershipMode: 'timed' | 'connection' = 'connection',
   options: AcquireOptions = {},
 ) {
-  const switchModes = encodeSwitchModes(options.switchModes);
+  const switchModes = encodeLeaseModes(options.switchModes, options.switchModesPending);
   return (await mutateOwnerState(owner, {
     kind: 'provider.session.acquire',
     payload: { hostId, engine, scopeId, sessionId, threshold, preferred: preferred ?? null, ownershipMode, prefer: options.prefer ?? null, switchModes, exclude: [...(options.exclude ?? [])] },

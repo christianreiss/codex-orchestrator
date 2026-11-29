@@ -3233,7 +3233,9 @@ hash in `identity_key`); a default label becomes the account e-mail.
 default `auto`/`balanced`/`normal`/90/99/15 and `off`/120/90 (see *Pause rounds* below). The band words are 10, 20 and 30 percentage points. The
 score is `max(short, weekly)` used percent.
 - `balanced`: launches take the least used account; a running scope moves once its account is more than
-  the band above the least used one.
+  the band above the least used one. At or above `soft_ceiling` (since 2026-11-29) it moves to the least
+  used account below `soft_ceiling` (ties: fewer sessions, then the lower ID), band or not; with none
+  below it the band rule applies.
 - `exhaust`: accounts are used in ID order up to `soft_ceiling`, then the next; when all are above it,
   up to `hard_ceiling`.
 - `reset_aware` ("Expiring first"): the ceilings of `exhaust`, but in the order of the weekly resets
@@ -3262,7 +3264,12 @@ score is `max(short, weekly)` used percent.
   *Account switch safety*).
 - Every target of an automatic move is a proven account (*Account switch safety*).
 - Automatic moves wait `min_dwell_minutes` after the last change (prompt caches are organization-scoped);
-  an account at the quota limit moves immediately when another has headroom. Launches skip accounts
+  an account at the quota limit moves immediately when another has headroom. Since 2026-11-29 a scope on
+  an account at or above `soft_ceiling` also moves without the dwell, in every strategy, but only to an
+  account below `soft_ceiling` (and below its own ceiling): the scope then dwells on its new account, and
+  the account it left is at the ceiling, so it cannot bounce straight back. A move between accounts both at
+  or above `soft_ceiling` still waits for the dwell. Such a move stays a non-urgent `policy` move: a
+  restart-only scope (Codex, Grok or Kimi without `live`) still waits for its next launch. Launches skip accounts
   blocked by emulated quota while others remain.
 - The evaluator runs after every Claude usage report and every 60 s, and when a launch joins a scope
   whose account is paused or no longer verified. A scope on such an account is moved to the best proven
@@ -3338,8 +3345,11 @@ binding file and ignores every answer below it).
   Older wrappers ignore the field and keep waiting for the confirmation.
 - A launch that joins a live scope takes that scope's account, also a paused or unverified one: the
   sessions share one credentials file. It is not bound elsewhere on its own; the policy moves the scope.
-- The wrapper waits for the next turn boundary, uploads any pending rotation of the old account, then
-  calls `POST /auth/sessions/switch` `{engine, session_id, scope_id, account_id, binding_generation}`.
+- The wrapper uploads any pending rotation of the old account, then calls `POST /auth/sessions/switch`
+  (Claude with cxx 0.9.222 at once, also mid-turn: it rewrites the credentials right away and Claude Code
+  re-reads them before every model request, while a request already in flight finishes on the old token;
+  older Claude wrappers and the fallback wait for a turn boundary; restart engines at an idle point)
+  with `{engine, session_id, scope_id, account_id, binding_generation}`.
   The server compares account and generation (409 `account_switch_stale` otherwise), moves every row of
   the scope, increments the generation, clears the request and returns `{account_id, account_label,
   session_id, binding_generation, previous_account_id, replayed, auth, canonical_digest,
@@ -3371,13 +3381,14 @@ binding file and ignores every answer below it).
   no notice; its continuation names the account (see *Provider usage-limit refusals and continuing on
   another account*).
 - A pending request ends without a switch when it is taken back, when its target is paused, removed or
-  no longer verified, or when an operator, host or agent request has waited 24 hours for a turn boundary
+  no longer verified, or when an operator, host or agent request has waited 24 hours without being committed
   (checked on every evaluator pass, also under the `manual` policy). Each such end writes
   `provider_account.switch_withdrawn` with `withdrawn` (`requested`, `readings`, `target_unavailable`,
   `target_unproven`, `expired`, `manual`). A switch requested by the policy carries `reason` `policy`, `drain` or
   `unusable` (*Account switch safety*), an explicit one `admin`, `host` or `agent`. A change of the distribution policy writes `account.policy.updated` with the admin, the
   previous and the new policy.
-- **Pause rounds** (cxx 0.9.216; policy `pause: on`). The turn boundary a switch waits for needs every
+- **Pause rounds** (cxx 0.9.216; policy `pause: on`). From cxx 0.9.222 Claude switches mid-turn and needs
+  no round; a round still serves wrappers before 0.9.222 and the turn-boundary fallback. The turn boundary a switch waits for needs every
   session of the scope to be between turns at once, which on a busy host rarely happens. The server can
   make that moment: it asks every session of the scope to hold itself at its next hook, records who was
   asked and who reported back, and releases everyone after the switch.
@@ -3596,23 +3607,52 @@ the request withdraws it (409 `account_switch_target_unavailable`, `rule: "engin
 
 The binding moving on the server does not mean the running CLI uses the new login yet (the wrapper may lose
 the commit answer or be unable to write the credentials). A launch reports adoption with
-`POST /auth/sessions/adopted` `{engine, session_id, account_id, binding_generation}` (host-authenticated,
+`POST /auth/sessions/adopted` `{engine, session_id, account_id, binding_generation, evidence?}` (host-authenticated,
 like a heartbeat also on a suspended engine) once its native CLI runs on the credentials of that binding —
 after a switch, and once at launch. Idempotent: `provider_account_sessions.adopted_generation` only grows
 (`adopted_at` records when). A generation above the scope's, or the current generation with another
 account, answers 409 `account_switch_stale` `{binding_generation, account_id}`; an older generation is
-accepted and changes nothing. Answer: `{adopted_generation, binding_generation, current}`. Acquire, commit
+accepted and changes nothing. `evidence` names what the wrapper observed (cxx 0.9.222: `request`, `reload`,
+`reattach`, `principal`, `resume`); it is informational, every report counts the same, and a value outside
+`^[a-z][a-z_]{0,31}$` answers 422. Answer: `{adopted_generation, binding_generation, current, evidence}`. Acquire, commit
 and binding answers carry `adoption_report: true` (the endpoint exists; wrappers call it only when they see
 the field) and the binding answers `adopted_generation`. The quota and login continuations after a switch
-wait for `adopted_generation >= binding_generation` of the session's lease; for a lease of a wrapper that
-never reported (no lease of its scope has an `adopted_generation`), the documented fallback applies:
-evidence that the session runs on the new account, or `ADOPTION_FALLBACK_GRACE_MS` (2 minutes) after the
-move (see *Quota continuation* below).
+wait for `adopted_generation >= binding_generation` of the session's lease, never longer than 2 minutes after
+the move: an idle Claude or Kimi session reports only at its next model request (which the continuation itself
+is), a Codex launch stops reporting after about a minute of server errors, and a wrapper before 0.9.222 never
+reports (for it a Claude statusline reading on the new account also counts; see *Continuation gates*).
+
+#### Restating switch modes (2026-11-29)
+
+For cxx 0.9.222, whose launches state `switch_modes` only once their switch supervisor runs:
+
+- **`POST /auth/sessions/modes`** `{engine, session_id, switch_modes}` (host-authenticated; like a
+  heartbeat also on a suspended engine). Replaces this lease's `switch_modes` and nothing else: no
+  acquire, so no `last_selected_at` bump, no admission, no Grok/Kimi projection refresh or release; the
+  account, binding generation, `expires_at` and pause state stay. Absent or empty `switch_modes`: the
+  launch cannot switch. Modes are validated as on acquire (422). An unknown lease, or one of another host
+  or engine, answers 404. Answer: `{session_id, switch_modes, scope_switch_modes, withdrawn}`
+  (`scope_switch_modes`: what the scope shares now, empty while the engine's live switching is off).
+  Acquire, heartbeat/binding and commit answers carry `modes_restate: true` when the route exists.
+- **Pending modes.** An acquire may send `switch_modes_pending: true` without `switch_modes`: the launch
+  will state its modes with the route above once its supervisor runs (stored as the empty string,
+  `switch_modes = ''`; NULL keeps meaning "cannot switch", an older wrapper). The scope's common modes
+  leave such a lease out for 5 minutes from the lease's `created_at` (a repeat acquire keeps it); after that
+  a lease that never stated modes counts as unable to switch, so a supervisor that died before arming never
+  lets its scope switch without it. A scope of only pending leases cannot switch. A pending lease's own
+  explicit `account_id` change on a later acquire is refused like any lease without modes. A non-boolean
+  value is 422.
+- **Withdrawal.** A pending switch of a Codex, Grok or Kimi scope whose leases no longer share a mode
+  (a restatement cleared one, a launch without modes joined, a release left only pending launches, a
+  pending launch's window ran out) is withdrawn: `provider_account.switch_withdrawn` with
+  `withdrawn: "scope_cannot_switch"`, `by: "host"`, whatever the request's reason. The restatement,
+  acquire and release routes do it at once; the policy pass catches the rest. Claude scopes always switch
+  live and are never withdrawn for this.
 
 #### Rollback and launch fallback (2026-11-29)
 
 - **Rollback.** When the account a scope was just moved onto turns out unusable (its login rejected, head
-  failed, `login_required`) less than 15 minutes (`ROLLBACK_WINDOW_MS`) after the move, the policy pass moves
+  failed, `login_required`) less than 15 minutes after the move, the policy pass moves
   the scope back to `previous_account_id` when that account is usable, allowed by the engine's rule, not
   exhausted and proven (or proven by a free live check now): a request with reason `unusable`, audited as
   `provider_account.switch_rolled_back` `{engine, scope_id, from_account_id, to_account_id, bound_at,
@@ -3823,8 +3863,8 @@ A quota stop is the record of a native session whose turn failed at a provider u
 (`agent_quota_stops`, services/quota-stops.ts, owner runtime). It is written from the watchdog activity
 report (`POST /host/agent-sessions/:id/watchdog/activity`) when `failure: "capacity"` comes with proof:
 `proof: "quota_limit"` for the provider's refusal (`quota_limit: true`: Claude, and Codex from its
-structured `usageLimitExceeded`), also where no exhaustion marker is kept because the engine's live
-switching is off; its window and reset then come from the marker or are inferred from the readings, and a
+structured `usageLimitExceeded`), also while the engine's live switching is off (the exhaustion marker is
+written either way since 2026-11-29); its window and reset come from the marker or are inferred from the readings, and a
 bare 30-minute default is stored as no reset. `proof: "reading"` for a fresh 100 % reading of a provider
 window. Never for `peer_delivery`
 sessions: their delivery owns the recovery. One live stop per address and native session (`open_key`); a
@@ -3894,7 +3934,8 @@ can therefore still read 93 %, and the pool would send more work to it. The refu
 **Exhaustion marker.** `POST /host/agent-sessions/:id/watchdog/activity` accepts `quota_limit: true`
 next to `failure: "capacity"`: the provider refused the turn with a usage limit of the account (not an
 overload). `retry_not_before` then carries the reset the provider printed, when the wrapper could read it.
-For an engine with live switching (Claude) the server marks the session's account as exhausted:
+The server marks the account the refused run was on as exhausted, for every engine and whether or not
+its live switching is on (since 2026-11-29; before, only while `account_live_switch_<engine>` was on):
 
 - Stored in `versions` as `account_quota_exhausted_<account id>` (JSON `{at, until, window, source,
   short_resets_at, long_resets_at, host_id, session_id}`), so it survives a restart. No schema change.
@@ -3902,7 +3943,8 @@ For an engine with live switching (Claude) the server marks the session's accoun
   Otherwise it is the reset of the measured window that is furthest along, if that is at 75 % or more,
   capped at 5 hours (`window_reset`). Otherwise it is 30 minutes (`default`), after which the account is
   simply tried again.
-- Not marked: other engines, unlimited (PayG) accounts, removed accounts and accounts the reporting host
+- Not marked: unlimited (PayG) accounts, a refusal not attributable to the run's account (see *Login
+  rejections and stamped failures*), removed accounts and accounts the reporting host
   holds no live lease on. A second refusal never replaces a stronger or longer marker.
 - While it holds, the account scores 100 wherever the pool is scored: launch selection, the live-switch
   evaluator, `quota_pool`, `GET /auth/accounts` and `GET /admin/accounts` (`pool.score`). The evaluator
@@ -3924,7 +3966,7 @@ then held back only by its readings, as before.
 
 Kimi (multi-account phase 2) sends `quota_limit: true` from its `StopFailure` hook when kimi-code names
 the failure `APIProviderQuotaExhaustedError` (HTTP 429 `exceeded_current_quota_error`), without
-`retry_not_before`; the marker is written once `account_live_switch_kimi` is on. A Kimi usage reading does
+`retry_not_before`; the marker is written also while `account_live_switch_kimi` is off. A Kimi usage reading does
 not end it early, so it ends at `until`. Rate limits and an overloaded provider send `capacity` without
 `quota_limit`. See [interface-ckx.md](interface-ckx.md), account switching.
 
@@ -3952,6 +3994,30 @@ queued reads the pool:
 
 Other engines, the `manual` policy and a pool with one usable account keep the gate of the single
 account described under *Account quota warnings and reset recovery*.
+
+**Continuation gates (2026-11-29).**
+
+- *Real targets.* The targets are those of the session's own scope, by the switch's rules: live switching
+  on, every launch of the scope advertises a switch mode, a restart-only scope moves only when the switch
+  is urgent, the engine's target rule (Grok: plan readings of the last 24 h, equal or higher plan), a
+  proven login with room. Without a real target no continuation is armed and the reset recovery applies at
+  once; a waiting recovery stops waiting for a switch (`quota_switch_wait`) as soon as its scope loses
+  its target.
+- *Native adoption.* A continuation after a switch is held (`quota_switch_wait`) until the running launch
+  uses the new binding: it reported adoption of the lease's current `binding_generation`, or 120 s passed
+  after `bound_at` (for every launch, reporting or not: the wait is always bounded). For Claude a
+  statusline reading the host filed for the new account after `bound_at` also counts, but only while no
+  other launch on that host outside this scope is bound to that account.
+- *Idle delivery.* A receiver without idle delivery (`kimi-hooks-v1`) gets no automatic continuation. The
+  quota stop stays open as manual and one admin event `quota.stop.manual` (`quota_stop_id`,
+  `session_id`, `engine`, `reason: "no_idle_delivery"`) is recorded (per API process; a restart may
+  repeat it).
+- *Turn identity.* The continuation is fenced by the failed turn's identity, both when it is queued and
+  when the receiver claims it. Activity records carry `turn_started_at` (set when a record turns busy,
+  back-dated by `evidence_age_ms`, or on an idle-to-idle turn proof that skips a sequence number); a turn
+  that started more than 2 s after the continuation was armed ends it unsent
+  (`quota_continue_superseded`), however quickly it finished. Late idle evidence of the failed turn itself
+  still counts as clear. Records without `turn_started_at` keep the 15 s grace window.
 
 **Reset recovery on the refusal alone.** Reset recovery is armed by a failed turn plus a fresh reading of
 100 %. A refused account often reads less. With cxx 0.9.213 the marker counts as that proof when all of
@@ -4514,8 +4580,10 @@ the next managed sync restores its block.
 ## Watchdog (wrapper 0.9.36+)
 
 From wrapper 0.9.45, `POST /host/agent-sessions/:id/finish` accepts optional
-`watchdog_failure: capacity|crash|hang|user_stop|blocked` alongside `status` and
-`summary`. The wrapper retries the same terminal body after an ambiguous response;
+`watchdog_failure: capacity|crash|hang|user_stop|blocked|auth` alongside `status` and
+`summary` (`auth` since 2026-11-29: a finish on a rejected login stops the watchdog `blocked` /
+`auth_rejected`) and, from cxx 0.9.222, `watchdog_observation`, the failure report the broker could not
+deliver (see *Failure observations* below). The wrapper retries the same terminal body after an ambiguous response;
 the exit classification no longer depends on a separate best-effort activity report.
 Both Portal and messaging-only finish paths finalize the currently bound Watchdog
 in the same transaction as session termination. A completed ordinary client without
@@ -4565,8 +4633,46 @@ No keep-alive generates a model turn or updates progress. Transport backpressure
 closes the stream rather than buffering unbounded frames; Fastify shutdown drains it.
 
 Activity reports real output/CPU/tools and classified failure only; heartbeat is not
-progress. Failure is `capacity|crash|hang|user_stop|blocked`, with optional native ID
-and provider `retry_not_before`. `quota_limit: true` with `capacity` says the provider
+progress. Failure is `capacity|crash|hang|user_stop|blocked|auth`, with optional native ID
+and provider `retry_not_before`.
+
+**Login rejections and stamped failures (2026-11-29).** `failure` adds `auth`: the provider rejected
+the login of the account the turn ran on ("Login expired", 401). The server reports it to the account
+switch (`authFailure`: a free live check, then the policy pass, which may roll a fresh switch back) and
+arms at most one continuation (task key `quota-switch:auth:<native>:<ms>`), only when the session's
+scope has a proven account with room to move to, or the switch rolled back to one. Otherwise the
+session's watchdog stops `blocked` / `auth_rejected` and an admin event `agent.auth_stopped` is
+recorded (`session_id`, `address_id`, `engine`, `account_id`, `account_rejected`, `rolled_back_to`,
+`reason`). A second `auth` failure after the continuation ran stops it with `auth_rejected`. The auth
+continuation also stops with `auth_session_ended` when the session ends, or `auth_switch_late` when the
+scope has not moved and adopted within the switch wait (20 minutes). A `peer_delivery` session gets
+neither a continuation nor a re-delivery: its message was already accepted and may have acted.
+
+Optional `account_id` and `binding_generation` (positive integers) name the run a failure came from.
+Wrappers send them only when the watchdog snapshot carries `failure_account_v1: true`. A stamped report is
+attributed only to the lease's current account (same generation) or its `previous_account_id` (older
+generation), otherwise to no account. An unstamped refusal reported after the scope was rebound past
+`last_progress_at` is not attributed to the current account. An unattributed usage-limit refusal writes
+no exhaustion marker; its quota stop is still recorded, with `account_id: null`. A stamped refusal of the
+`previous_account_id` marks that account exhausted although the host no longer holds a lease on it, for
+24 hours after the switch (`bound_at`); later it concludes nothing.
+
+**Failure observations (2026-11-29, for cxx 0.9.222).** The registration answer
+(`POST /host/agent-sessions` `capabilities`) and the watchdog snapshot carry
+`watchdog_observation_v1: true`. Then a wrapper's broker sends `observation_id` (32 lowercase hex, one
+failed native turn) beside `account_id` and `binding_generation` on every failure report, and replays a
+report whose answer it lost. The server keeps the ids it applied per session (in the session's `activity`
+record, at most 32, none older than 24 hours): a report whose `observation_id` was already applied
+answers the snapshot again and changes nothing, so a replay writes no second exhaustion marker, live
+check, quota stop, continuation or notice. A report that is ignored (another native session) or refused
+is not noted. Finish (`POST /host/agent-sessions/:id/finish`) accepts the newest unacknowledged
+observation as `watchdog_observation` (`observation_id`, `failure`, `observed_at`, optional
+`last_progress_at` (else `observed_at`), `native_session_id`, `quota_limit`, `retry_not_before`,
+`termination_unconfirmed`, `account_id`, `binding_generation`; other keys such as `engine`, `version` and
+`session_id` are ignored) and applies it as that activity report, with the same attribution and
+deduplication, before the session ends. It arms no continuation of the ending session; the marker, the
+live check of a rejected login and the quota stop apply as for a live report. A malformed observation or
+one that fails is skipped; the Finish itself never fails because of it. `quota_limit: true` with `capacity` says the provider
 refused the turn with a usage limit of the account, as opposed to an overload (cxx 0.9.213
 sends it from the Claude `StopFailure` hook; see *Provider usage-limit refusals and
 continuing on another account*). Stale native hooks are ignored. Capacity/crash/hang

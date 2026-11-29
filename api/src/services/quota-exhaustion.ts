@@ -165,9 +165,21 @@ export function exhaustionInterruption(
   };
 }
 
-/** A live lease of the host on the account: the refusal can only be about an account the host runs on. */
+/** How long after a scope's switch a refusal stamped with the account it left still counts (the broker's spool bound). */
+const PREVIOUS_ACCOUNT_MS = 24 * 3_600_000;
+
+/**
+ * A live lease of the host on the account, or one whose scope was moved off
+ * it in the last day (`previous_account_id`): the refusal can only be about an
+ * account the host runs on, or ran on until its last switch (a stamped report
+ * of the run that failed there, delivered late: watchdogs.ts `failedAccount`).
+ */
 async function hostRunsOn(db: Database, hostId: number, engine: Engine, accountId: number): Promise<boolean> {
   const now = nowIso();
+  const since = Date.now() - PREVIOUS_ACCOUNT_MS;
+  type Row = { accountId: number; previousAccountId?: number | null; boundAt?: string | null };
+  const ranOn = (r: Row) =>
+    r.accountId === accountId || (r.previousAccountId === accountId && Date.parse(r.boundAt ?? '') > since);
   const owner = ownerRuntimeFor(db);
   if (owner) {
     owner.assertOwner();
@@ -179,23 +191,22 @@ async function hostRunsOn(db: Database, hostId: number, engine: Engine, accountI
         (r) =>
           r.hostId === hostId &&
           r.engine === engine &&
-          r.accountId === accountId &&
+          ranOn(r) &&
           (r.ownershipMode === 'connection' || r.expiresAt > now),
       );
   }
   const rows = await db
-    .select({ id: providerAccountSessions.id })
+    .select({ accountId: providerAccountSessions.accountId, previousAccountId: providerAccountSessions.previousAccountId, boundAt: providerAccountSessions.boundAt })
     .from(providerAccountSessions)
     .where(
       and(
         eq(providerAccountSessions.hostId, hostId),
         eq(providerAccountSessions.engine, engine),
-        eq(providerAccountSessions.accountId, accountId),
+        or(eq(providerAccountSessions.accountId, accountId), eq(providerAccountSessions.previousAccountId, accountId)),
         or(eq(providerAccountSessions.ownershipMode, 'connection'), gt(providerAccountSessions.expiresAt, now)),
       ),
-    )
-    .limit(1);
-  return rows.length > 0;
+    );
+  return rows.some(ranOn);
 }
 
 /**

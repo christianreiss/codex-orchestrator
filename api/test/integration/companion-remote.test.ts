@@ -256,7 +256,7 @@ describe.skipIf(!handle)('companion remote conversations with MySQL', () => {
     const response = await register();
     expect(response.statusCode, response.body).toBe(200);
     const reg = response.json();
-    expect(reg.capabilities).toEqual({ portal: true, agent_messaging: true });
+    expect(reg.capabilities).toEqual({ portal: true, agent_messaging: true, watchdog_observation_v1: true });
     expect((await register()).statusCode).toBe(200);
     expect((await daemon.session(logical)).sessionId).toBe(reg.session_id);
     await portal.addAgentEvent(

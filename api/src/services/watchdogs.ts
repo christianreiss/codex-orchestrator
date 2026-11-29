@@ -46,15 +46,31 @@ import {
   QUOTA_SWITCH_TASK,
   QUOTA_SWITCH_CONTINUATION,
   QUOTA_SWITCH_FIRST_CHECK_MS,
+  AUTH_SWITCH_TASK,
+  AUTH_SWITCH_WINDOW,
+  AUTH_SWITCH_CONTINUATION,
+  authSwitchWatchdog,
+  WATCHDOG_FAILURES,
+  type WatchdogFailure,
 } from './watchdog-lifecycle.js';
 import { exhaustionInterruption, quotaExhaustionEnd, recordQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
-import { poolContinuePossible, poolRecoveryApplies } from './quota-pool.js';
+import { continueLeases, poolContinuePossible, poolRecoveryApplies } from './quota-pool.js';
 import { AccountSwitchService } from './account-switch.js';
-import { receiverState } from './agent-receiver-state.js';
+import { accountProverFor } from './account-live-proof.js';
+import { loadEnv, type Env } from '../env.js';
+import { receiverIdleDelivery, receiverState } from './agent-receiver-state.js';
 import { daemonResidentFor } from './host-daemon/policy.js';
 import { recordQuotaStop } from './quota-stops.js';
+import { observationApplied, withAppliedObservation, WATCHDOG_OBSERVATION_ID } from './agent-activity.js';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
+/** What the account side did about a rejected login (`AccountSwitchService.authFailure`). */
+export interface AuthFailureOutcome {
+  account_rejected: boolean;
+  rolled_back_to: number | null;
+}
+/** Quota stops whose manual-only notice went out (no idle delivery), so a repeated report says it once. */
+const noticedManualStops = new Set<string>();
 type Watchdog = typeof agentWatchdogs.$inferSelect;
 export { WATCHDOG_LIVE, watchdogRetryTime } from './watchdog-lifecycle.js';
 export const watchdogEnableInput = z
@@ -470,7 +486,10 @@ export class WatchdogsService {
   async snapshot(sessionId: string, token: string) {
     const session = await this.bridge(sessionId, token);
     const state = ownerRuntimeFor(this.db)?.state.snapshot();
-    if (state) return { server_time: new Date().toISOString(), ...watchdogPolicy(state, state.sessions.get(sessionId)!) };
+    // `failure_account_v1`: this server accepts `failure: "auth"` and a failure
+    // stamped with the `account_id` / `binding_generation` it ran on; `watchdog_observation_v1`: it dedupes
+    // reports by `observation_id` and applies Finish `watchdog_observation`.
+    if (state) return { server_time: new Date().toISOString(), ...watchdogPolicy(state, state.sessions.get(sessionId)!), failure_account_v1: true as const, watchdog_observation_v1: true as const };
     const [row] = session.agentBusAddressId
       ? await this.db
           .select()
@@ -507,30 +526,104 @@ export class WatchdogsService {
         ['capacity', 'hang', 'crash'].includes(row.lastError ?? '') &&
         WATCHDOG_LIVE.includes(row.status),
       binding_generation: session.bindingGeneration ?? 0,
+      failure_account_v1: true as const,
+      watchdog_observation_v1: true as const,
     };
   }
-  async activity(sessionId: string, token: string, raw: unknown) {
+  /**
+   * The account a reported failure happened on. A report stamped with the
+   * account and binding generation of the failed run (cxx 0.9.222+) names it,
+   * held to what the session's scope was bound to (now, or before its last
+   * switch). An unstamped report is the scope's current account, unless the
+   * scope was switched after the failed turn's last progress: then the failure
+   * came from the account it left, and nothing is concluded about the new one.
+   * Null: not attributable.
+   */
+  private async failedAccount(
+    session: { hostId: number; engine: string; providerAccountId: number | null; providerSessionId?: string | null },
+    v: { last_progress_at: string; account_id?: number; binding_generation?: number },
+  ): Promise<number | null> {
+    const leases = await continueLeases(this.db, session.engine as Engine, { hostId: session.hostId, leaseId: session.providerSessionId ?? null });
+    const lease = leases?.lease;
+    if (v.account_id !== undefined) {
+      if (!lease) return v.account_id === session.providerAccountId ? v.account_id : null;
+      if (v.binding_generation !== undefined && v.binding_generation !== (lease.bindingGeneration ?? 1))
+        return v.binding_generation < (lease.bindingGeneration ?? 1) && v.account_id === lease.previousAccountId ? v.account_id : null;
+      return v.account_id === lease.accountId ? v.account_id : null;
+    }
+    if (!lease) return session.providerAccountId ?? null;
+    const bound = Date.parse(lease.boundAt ?? '');
+    if ((lease.boundReason || lease.previousAccountId != null) && Number.isFinite(bound) && bound > Date.parse(v.last_progress_at)) return null;
+    return lease.accountId;
+  }
+  /**
+   * A watchdog activity report. With `observation_id` (cxx 0.9.222,
+   * `watchdog_observation_v1`) a report the session already applied answers
+   * its snapshot again without a second effect: no second exhaustion marker,
+   * live check, stop, continuation or notice. `finishing`: the report comes
+   * with the session's Finish (`watchdog_observation`), so no continuation of
+   * the running session is armed; everything else applies as for a live report.
+   */
+  async activity(sessionId: string, token: string, raw: unknown, opts: { finishing?: boolean } = {}) {
+    const peek = raw && typeof raw === 'object' ? (raw as { observation_id?: unknown }).observation_id : undefined;
+    const observation = typeof peek === 'string' && WATCHDOG_OBSERVATION_ID.test(peek) ? peek : null;
+    if (observation && observationApplied((await this.bridge(sessionId, token)).activity, observation)) return this.snapshot(sessionId, token);
+    const result = await this.applyActivity(sessionId, token, raw, opts);
+    if (observation && !(result && typeof result === 'object' && 'ignored' in result)) {
+      try {
+        await this.noteObservation(sessionId, observation);
+      } catch {
+        // Applied but not noted: a replay may repeat its (idempotent) effects.
+      }
+    }
+    return result;
+  }
+  /** Notes `id` as applied in the session's activity record (owner command or SQL). */
+  private async noteObservation(sessionId: string, id: string) {
+    const owner = ownerRuntimeFor(this.db);
+    if (owner) {
+      await mutateOwnerState(owner, { kind: 'watchdog.observation', payload: { sessionId, observationId: id }, prepare: (context) => {
+        const row = context.draft.table('agentSessions').get(sessionId);
+        if (row) stageUpdate(context, 'agentSessions', sessionId, { activity: withAppliedObservation(row.activity, id) });
+        return null;
+      } });
+      return;
+    }
+    await this.db.transaction(async (tx) => {
+      const [row] = await tx.select({ activity: agentSessions.activity }).from(agentSessions).where(eq(agentSessions.id, sessionId)).for('update');
+      if (row) await tx.update(agentSessions).set({ activity: withAppliedObservation(row.activity, id) }).where(eq(agentSessions.id, sessionId));
+    });
+  }
+  private async applyActivity(sessionId: string, token: string, raw: unknown, opts: { finishing?: boolean }) {
     const v = z
       .object({
         last_progress_at: wireUtcDateTime,
-        failure: z.enum(['capacity', 'crash', 'hang', 'user_stop', 'blocked']).optional(),
+        failure: z.enum(WATCHDOG_FAILURES).optional(),
         native_session_id: z.string().optional(),
         retry_not_before: wireUtcDateTime.optional(),
         quota_limit: z.boolean().optional(),
         termination_unconfirmed: z.boolean().optional(),
+        // The run the failure happened on (cxx 0.9.222+, `failure_account_v1`).
+        account_id: z.number().int().positive().optional(),
+        binding_generation: z.number().int().positive().optional(),
+        // One failed native turn (cxx 0.9.222, `watchdog_observation_v1`); deduped in `activity`.
+        observation_id: z.string().regex(WATCHDOG_OBSERVATION_ID).optional(),
       })
       .strict()
       .parse(raw);
     const session = await this.bridge(sessionId, token),
       now = new Date().toISOString();
     if (v.native_session_id && v.native_session_id !== session.upstreamSessionId) return { ignored: true };
+    // Every refusal belongs to the run it came from: a late refusal of the
+    // account a scope just left must never mark the account it moved to.
+    const failedOn = v.failure === 'capacity' || v.failure === 'auth' ? await this.failedAccount(session, v) : session.providerAccountId;
     // The provider refused the turn with its usage limit: that is the account
     // being exhausted, whatever the last reading said. Recorded first, so the
     // pool moves the scope and the recovery below sees the pool as it is now.
     let exhausted: QuotaExhaustion | null = null;
-    if (v.failure === 'capacity' && v.quota_limit === true && session.providerAccountId) {
+    if (v.failure === 'capacity' && v.quota_limit === true && failedOn) {
       try {
-        exhausted = await recordQuotaExhaustion(this.db, { engine: session.engine as Engine, accountId: session.providerAccountId,
+        exhausted = await recordQuotaExhaustion(this.db, { engine: session.engine as Engine, accountId: failedOn,
           hostId: session.hostId, sessionId, retryNotBefore: v.retry_not_before });
         if (exhausted) await new AccountSwitchService(this.db, this.keyring).evaluate(session.engine as Engine);
       } catch {
@@ -538,15 +631,20 @@ export class WatchdogsService {
         // worker evaluates the pool again within a minute.
       }
     }
-    if (ownerRuntimeFor(this.db)) return this.activityOwned(sessionId, token, v, exhausted);
-    if (v.failure === 'capacity' && session.providerAccountId && session.upstreamSessionId) {
-      const snapshot = await quotaSnapshot(this.db, session.providerAccountId, session.engine as Engine);
+    // The provider rejected the login: prove the account (a definitive
+    // rejection marks it failed) and let the policy move the scope off it, or
+    // back to the account it left right before (account-switch.ts).
+    let auth: AuthFailureOutcome | null = null;
+    if (v.failure === 'auth' && failedOn) auth = await this.reportAuthFailure(session, failedOn);
+    if (ownerRuntimeFor(this.db)) return this.activityOwned(sessionId, token, v, exhausted, failedOn, auth, opts.finishing === true);
+    if (v.failure === 'capacity' && failedOn && session.upstreamSessionId) {
+      const snapshot = await quotaSnapshot(this.db, failedOn, session.engine as Engine);
       const interruption = quotaInterruption(snapshot, v.quota_limit === true, v.retry_not_before);
       // Where the pool decides the recovery, the reset of this one account is
       // no time to wait for: the first check comes soon and the gate
       // (`quotaRecoveryGate`) produces whatever wait the pool needs. Arming a
       // recovery on the refusal alone is the owner runtime's (`activityOwned`).
-      const pooled = !!(interruption || exhausted) && await poolRecoveryApplies(this.db, session.engine as Engine, session.providerAccountId);
+      const pooled = !!(interruption || exhausted) && await poolRecoveryApplies(this.db, session.engine as Engine, failedOn);
       if (pooled) v.retry_not_before = undefined;
       if (interruption) {
         let current = await this.forSession(sessionId);
@@ -561,7 +659,7 @@ export class WatchdogsService {
         )).limit(1) : [];
         if (scheduled) {
           await this.db.update(agentScheduleRuns).set({ quotaRecovery: {
-            account_id: session.providerAccountId, native_session_id: session.upstreamSessionId,
+            account_id: failedOn, native_session_id: session.upstreamSessionId,
             window: interruption.kind, reset_at: interruption.reset_at,
             attempts: scheduled.quotaRecovery?.attempts ?? 0, attempt_at: scheduled.quotaRecovery?.attempt_at ?? null,
           } }).where(eq(agentScheduleRuns.id, scheduled.id));
@@ -575,7 +673,7 @@ export class WatchdogsService {
           }, `quota:${sessionId}`, sessionId);
         }
         if (current && WATCHDOG_LIVE.includes(current.status)) {
-          await this.db.update(agentWatchdogs).set({ quotaAccountId: session.providerAccountId,
+          await this.db.update(agentWatchdogs).set({ quotaAccountId: failedOn,
             quotaWindow: interruption.kind, quotaResetAt: interruption.reset_at,
             ...(current.created_by.startsWith('quota:') && interruption.reset_at ? { deadlineAt: new Date(Math.max(Date.now() + 604800000, Date.parse(interruption.reset_at) + 86400000)).toISOString() } : {}),
           }).where(eq(agentWatchdogs.id, current.id));
@@ -603,8 +701,8 @@ export class WatchdogsService {
         await this.stop(tx, row, 'expired', 'deadline', now);
         return;
       }
-      if (v.failure === 'blocked') {
-        await this.stop(tx, row, 'blocked', 'provider_error', now);
+      if (v.failure === 'blocked' || v.failure === 'auth') {
+        await this.stop(tx, row, 'blocked', v.failure === 'auth' ? 'auth_rejected' : 'provider_error', now);
         return;
       }
       if (v.failure === 'user_stop') {
@@ -636,9 +734,32 @@ export class WatchdogsService {
     });
     return this.snapshot(sessionId, token);
   }
-  private async activityOwned(sessionId: string, token: string, v: { last_progress_at: string; failure?: 'capacity'|'crash'|'hang'|'user_stop'|'blocked'; retry_not_before?: string; quota_limit?: boolean; termination_unconfirmed?:boolean }, exhausted: QuotaExhaustion | null = null) {
+  /**
+   * After the provider rejected a session's login: the account is proven
+   * live (a definitive rejection marks it failed) and the policy moves the
+   * scope off it, rolling a fresh switch back to the account it left
+   * (`AccountSwitchService.authFailure`). Never fails the report.
+   */
+  private async reportAuthFailure(session: { hostId: number; engine: string; providerSessionId?: string | null }, accountId: number): Promise<AuthFailureOutcome | null> {
+    let env: Env | null = null;
+    try {
+      env = loadEnv();
+    } catch {
+      // No runner configuration here (tests, tools): no live check, nothing is concluded about the account.
+    }
+    const switches = new AccountSwitchService(this.db, this.keyring, env ? { prover: accountProverFor({ db: this.db, keyring: this.keyring, env }) } : {});
+    try {
+      return await switches.authFailure({ hostId: session.hostId, engine: session.engine as Engine, leaseId: session.providerSessionId ?? null, accountId, actor: null });
+    } catch {
+      // The failure report itself must still reach the watchdog.
+    }
+    return null;
+  }
+  private async activityOwned(sessionId: string, token: string, v: { last_progress_at: string; failure?: WatchdogFailure; retry_not_before?: string; quota_limit?: boolean; termination_unconfirmed?:boolean }, exhausted: QuotaExhaustion | null = null, failedOn: number | null = null, auth: AuthFailureOutcome | null = null, finishing = false) {
     const owner = ownerRuntimeFor(this.db)!, session = await this.bridge(sessionId, token);
-    const reading = v.failure === 'capacity' && session.providerAccountId && session.upstreamSessionId ? await quotaSnapshot(this.db, session.providerAccountId, session.engine as Engine) : null;
+    const engine = session.engine as Engine;
+    const scope = { hostId: session.hostId, leaseId: session.providerSessionId ?? null };
+    const reading = v.failure === 'capacity' && failedOn && session.upstreamSessionId ? await quotaSnapshot(this.db, failedOn, engine) : null;
     // A fresh reading of 100 %, or the provider's own refusal with a known
     // window. The refusal alone arms a reset recovery only where one can run to
     // its end: that recovery terminates the session, and only a resident daemon
@@ -651,19 +772,35 @@ export class WatchdogsService {
     // Where the pool decides the recovery, the reset of this one account is no
     // time to wait for: the first check comes soon and the gate
     // (`quotaRecoveryGate`) produces whatever wait the pool needs.
-    const pooled = !!(quota || exhausted) && !!session.providerAccountId && await poolRecoveryApplies(this.db, session.engine as Engine, session.providerAccountId);
-    // A turn the provider's quota ended can go on at once where the pool has
-    // room: the session stays, its scope switches at this turn boundary, and one
-    // continuation follows the switch. That is the account policy's decision
-    // (`auto`); only a wait for a reset needs the quota policy's auto-resume.
+    const pooled = !!(quota || exhausted) && !!failedOn && await poolRecoveryApplies(this.db, engine, failedOn);
+    // A turn the provider's quota ended (or whose login it rejected) can go on
+    // at once where this very scope can switch to an account with room: the
+    // session stays, its scope switches at this turn boundary, and one
+    // continuation follows the switch, once the session uses the new login
+    // (`quotaRecoveryGate`). That is the account policy's decision (`auto`);
+    // only a wait for a reset needs the quota policy's auto-resume. A receiver
+    // that cannot take a delivery while idle (Kimi) gets none: it would wait
+    // for a person while the console showed it as automatic.
+    const authFailed = v.failure === 'auth' && !!failedOn;
     let continues = false;
-    if ((quota || exhausted) && session.providerAccountId && session.upstreamSessionId && session.agentBusAddressId && session.invocationKind !== 'peer_delivery') {
+    let manual: string | null = null;
+    if (!finishing && (quota || exhausted || authFailed) && failedOn && session.upstreamSessionId && session.agentBusAddressId && session.invocationKind !== 'peer_delivery') {
       const state = owner.state.snapshot(), receiver = receiverState(session.receiver);
       const live = state.table('agentWatchdogs').by('targetAddressId', session.agentBusAddressId).some(row => WATCHDOG_LIVE.includes(row.status));
       const pending = state.table('agentScheduleRuns').by('targetAddressId', session.agentBusAddressId).some(row => row.persistent && ['waiting','queued','leased','accepted','recovering','capacity_wait'].includes(row.status));
-      if (!live && !pending && receiver && !receiver.failure && receiver.probes.peer && await poolContinuePossible(this.db, session.engine as Engine, session.providerAccountId)) {
+      const attached = !!receiver && !receiver.failure && !!receiver.probes.peer;
+      // After a rejected login the scope may already be back on the account it
+      // left (a rollback): that is a target as well, if it has room.
+      const possible = !live && !pending && attached && (
+        await poolContinuePossible(this.db, engine, failedOn, Date.now(), scope) ||
+        (authFailed && auth?.rolled_back_to != null && await poolContinuePossible(this.db, engine, failedOn, Date.now()))
+      );
+      if (possible && !receiverIdleDelivery(receiver, engine)) manual = 'no_idle_delivery';
+      else if (possible) {
         try {
-          await this.enable({ target: `agent:${session.agentBusAddressId}`, task_key: `${QUOTA_SWITCH_TASK}${session.upstreamSessionId}:${Date.now()}`, continuation: QUOTA_SWITCH_CONTINUATION, duration_seconds: 7200, progress_timeout_seconds: 600 }, `quota:${sessionId}`, sessionId);
+          await this.enable(authFailed
+            ? { target: `agent:${session.agentBusAddressId}`, task_key: `${AUTH_SWITCH_TASK}${session.upstreamSessionId}:${Date.now()}`, continuation: AUTH_SWITCH_CONTINUATION, duration_seconds: 7200, progress_timeout_seconds: 600 }
+            : { target: `agent:${session.agentBusAddressId}`, task_key: `${QUOTA_SWITCH_TASK}${session.upstreamSessionId}:${Date.now()}`, continuation: QUOTA_SWITCH_CONTINUATION, duration_seconds: 7200, progress_timeout_seconds: 600 }, `quota:${sessionId}`, sessionId);
           continues = true;
         } catch (error) {
           // A session that cannot carry a watchdog (an older wrapper, a binding
@@ -672,7 +809,7 @@ export class WatchdogsService {
         }
       }
     }
-    if (!continues && quota && session.providerAccountId && session.upstreamSessionId) {
+    if (!continues && quota && failedOn && session.upstreamSessionId) {
       const state = owner.state.snapshot();
       const current = await this.forSession(sessionId);
       const message = !current ? state.table('agentBusMessages').by('deliverySessionId', sessionId).filter(row => row.targetAddressId === session.agentBusAddressId).sort((a,b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined;
@@ -684,6 +821,7 @@ export class WatchdogsService {
     }
     const now = new Date().toISOString(), progress = new Date(Math.min(Date.parse(v.last_progress_at), Date.parse(now))).toISOString();
     const current = owner.state.snapshot().table('agentWatchdogs').by('targetAddressId', session.agentBusAddressId!).find(row => row.nativeSessionId === session.upstreamSessionId && WATCHDOG_LIVE.includes(row.status));
+    let authStopped = false;
     if (!quota && !v.failure && (!current || progress <= current.lastProgressAt)) return this.snapshot(sessionId, token);
     await mutateOwnerState(owner, { kind: 'watchdog.activity', payload: { sessionId, progress, failure: v.failure ?? null }, prepare: async context => {
       const live = await this.bridge(sessionId, token);
@@ -692,23 +830,33 @@ export class WatchdogsService {
       if (row && quotaSwitchWatchdog(row)) {
         // Neither terminated nor timed: it looks shortly whether the scope has
         // moved, and further failure reports of the same turn change nothing.
-        if (row.status === 'watching' && v.failure === 'capacity' && live.providerAccountId) {
+        const armedNow = row.status === 'watching' && !!failedOn;
+        if (armedNow && (v.failure === 'capacity' || (v.failure === 'auth' && authSwitchWatchdog(row)))) {
           const at = new Date(Date.parse(now) + QUOTA_SWITCH_FIRST_CHECK_MS).toISOString();
-          stageUpdate(context, 'agentWatchdogs', row.id, { quotaAccountId: live.providerAccountId, quotaWindow: exhausted?.window ?? quota?.kind ?? null,
-            quotaResetAt: exhausted?.until ?? quota?.reset_at ?? null, status: 'capacity_wait', lastError: 'quota_switch', updatedAt: now });
+          stageUpdate(context, 'agentWatchdogs', row.id, v.failure === 'auth'
+            ? { quotaAccountId: failedOn, quotaWindow: AUTH_SWITCH_WINDOW, quotaResetAt: null, status: 'capacity_wait', lastError: 'auth_switch', updatedAt: now }
+            : { quotaAccountId: failedOn, quotaWindow: exhausted?.window ?? quota?.kind ?? null,
+                quotaResetAt: exhausted?.until ?? quota?.reset_at ?? null, status: 'capacity_wait', lastError: 'quota_switch', updatedAt: now });
           stageUpdate(context, 'agentSchedules', row.scheduleId, { atTime: at, nextDueAt: at, updatedAt: now });
+        } else if (v.failure === 'auth' && row.quotaAttempts > 0) {
+          // The one continuation already ran and met a rejected login: no second one.
+          stageStopWatchdog(context, row, 'blocked', 'auth_rejected', now);
+          authStopped = true;
         } else if (v.failure === 'blocked' || v.failure === 'user_stop') stageStopWatchdog(context, row, v.failure === 'blocked' ? 'blocked' : 'disabled', v.failure === 'blocked' ? 'provider_error' : 'user_stop', now);
         return null;
       }
-      if (quota && live.providerAccountId && live.upstreamSessionId) {
+      if (quota && failedOn && live.upstreamSessionId) {
         const message = !row ? context.draft.table('agentBusMessages').by('deliverySessionId', sessionId).filter(item => item.targetAddressId === live.agentBusAddressId).sort((a,b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined;
         const run = message ? context.draft.table('agentScheduleRuns').by('messageId', message.id).find(item => item.persistent && ['queued','leased','accepted','recovering','capacity_wait'].includes(item.status)) : undefined;
-        if (run) stageUpdate(context, 'agentScheduleRuns', run.id, { quotaRecovery: { account_id: live.providerAccountId, native_session_id: live.upstreamSessionId, window: quota.kind, reset_at: quota.reset_at, attempts: run.quotaRecovery?.attempts ?? 0, attempt_at: run.quotaRecovery?.attempt_at ?? null, stop_id: run.quotaRecovery?.stop_id ?? null } });
-        if (row) stageUpdate(context, 'agentWatchdogs', row.id, { quotaAccountId: live.providerAccountId, quotaWindow: quota.kind, quotaResetAt: quota.reset_at, ...(row.createdBy.startsWith('quota:') && quota.reset_at ? { deadlineAt: new Date(Math.max(Date.now() + 604800000, Date.parse(quota.reset_at) + 86400000)).toISOString() } : {}) });
+        if (run) stageUpdate(context, 'agentScheduleRuns', run.id, { quotaRecovery: { account_id: failedOn, native_session_id: live.upstreamSessionId, window: quota.kind, reset_at: quota.reset_at, attempts: run.quotaRecovery?.attempts ?? 0, attempt_at: run.quotaRecovery?.attempt_at ?? null, stop_id: run.quotaRecovery?.stop_id ?? null } });
+        if (row) stageUpdate(context, 'agentWatchdogs', row.id, { quotaAccountId: failedOn, quotaWindow: quota.kind, quotaResetAt: quota.reset_at, ...(row.createdBy.startsWith('quota:') && quota.reset_at ? { deadlineAt: new Date(Math.max(Date.now() + 604800000, Date.parse(quota.reset_at) + 86400000)).toISOString() } : {}) });
       }
       if (!row) return null;
       if (row.deadlineAt <= now) { stageStopWatchdog(context, row, 'expired', 'deadline', now); return null; }
       if (v.failure === 'blocked' || v.failure === 'user_stop') { stageStopWatchdog(context, row, v.failure === 'blocked' ? 'blocked' : 'disabled', v.failure === 'blocked' ? (v.termination_unconfirmed ? 'termination_unconfirmed' : 'provider_error') : 'user_stop', now); return null; }
+      // A recovery that restarts or re-prompts the session would only meet the
+      // rejected login again: it stops, visibly.
+      if (v.failure === 'auth') { stageStopWatchdog(context, row, 'blocked', 'auth_rejected', now); authStopped = true; return null; }
       if (progress > row.lastProgressAt) stageUpdate(context, 'agentWatchdogs', row.id, { lastProgressAt: progress, updatedAt: now });
       if (v.failure && row.status === 'watching') {
         if (row.createdBy === 'supervisor') {
@@ -725,21 +873,44 @@ export class WatchdogsService {
       }
       return null;
     } });
+    // A rejected login that nothing continues is the operator's to see: one
+    // notice per report (the wrapper reports a failed turn once).
+    if (authFailed && !continues) {
+      try {
+        await createAdminEventsService(this.db).record({ type: 'agent.auth_stopped', hostId: session.hostId, payload: {
+          session_id: sessionId, address_id: session.agentBusAddressId, engine, account_id: failedOn,
+          account_rejected: auth?.account_rejected ?? null, rolled_back_to: auth?.rolled_back_to ?? null,
+          reason: authStopped ? 'auth_rejected' : session.invocationKind === 'peer_delivery' ? 'peer_delivery' : 'no_continuation',
+        } });
+      } catch {
+        // The report has been handled; a lost notice only hides it from the log.
+      }
+    }
     // The stop is on record whatever recovery followed: the operator sees what
     // the policies left to them, and a recovery already running is linked.
     // The provider's refusal is proof on its own, also where no marker is
-    // kept (live switching off) and no reading is full: Codex reports its
-    // structured usageLimitExceeded this way. Its window and reset are only
-    // inferred from the readings; a bare default guess is not shown as a reset.
-    // As for the marker, an unlimited or disabled account concludes nothing
-    // (Kimi reports its 429 refusal the same way, interface-ckx.md).
-    const refused = v.quota_limit === true && !exhausted && session.providerAccountId
+    // kept and no reading is full: Codex reports its structured
+    // usageLimitExceeded this way. Its window and reset are only inferred from
+    // the readings; a bare default guess is not shown as a reset. As for the
+    // marker, an unlimited or disabled account concludes nothing (Kimi reports
+    // its 429 refusal the same way, interface-ckx.md). A refusal that cannot be
+    // attributed to an account (it came from before the scope's switch) is
+    // still a stop, without an account.
+    const refused = v.quota_limit === true && !exhausted && failedOn
       && !reading?.unlimited && (!reading || reading.account_state === 'enabled') ? quotaExhaustionEnd(Date.now(), v.retry_not_before, reading?.windows ?? []) : null;
-    if (v.failure === 'capacity' && (exhausted || quota || refused) && session.invocationKind !== 'peer_delivery') {
+    const unattributed = v.quota_limit === true && !failedOn;
+    if (v.failure === 'capacity' && (exhausted || quota || refused || unattributed) && session.invocationKind !== 'peer_delivery') {
       try {
-        await recordQuotaStop(this.db, { sessionId, proof: exhausted || refused ? 'quota_limit' : 'reading', accountId: session.providerAccountId ?? null,
+        const stop = await recordQuotaStop(this.db, { sessionId, proof: exhausted || refused || unattributed ? 'quota_limit' : 'reading', accountId: failedOn ?? null,
           window: exhausted?.window ?? quota?.kind ?? refused?.window ?? null,
-          resetAt: exhausted?.until ?? quota?.reset_at ?? (refused && refused.source !== 'default' ? refused.until : null) });
+          resetAt: (exhausted && exhausted.source !== 'default' ? exhausted.until : null) ?? quota?.reset_at ?? (refused && refused.source !== 'default' ? refused.until : null) });
+        // Automation that cannot happen is not shown as automatic: the stop
+        // stays open for the operator, who is told why.
+        if (stop && manual && !noticedManualStops.has(stop)) {
+          if (noticedManualStops.size > 2000) noticedManualStops.clear();
+          noticedManualStops.add(stop);
+          await createAdminEventsService(this.db).record({ type: 'quota.stop.manual', hostId: session.hostId, payload: { quota_stop_id: stop, session_id: sessionId, engine, reason: manual } });
+        }
       } catch {
         // The failure report itself has been handled; a lost record only hides the stop from the list.
       }

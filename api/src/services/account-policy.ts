@@ -226,6 +226,39 @@ export function encodeSwitchModes(input: unknown): string | null {
   return modes.size ? SWITCH_MODES.filter((m) => modes.has(m)).join(',') : null;
 }
 
+/**
+ * The stored `switch_modes` of a lease from an acquire: the stated modes, or
+ * for a launch that sends `switch_modes_pending: true` and no modes the empty
+ * string (cxx 0.9.222: "my switch supervisor states them once it runs"); null
+ * for a launch that cannot switch (an older wrapper). No migration: the
+ * column stays nullable VARCHAR, and every reader decodes '' to no modes.
+ */
+export function encodeLeaseModes(modes: unknown, pending: unknown): string | null {
+  if (pending !== undefined && pending !== null && typeof pending !== 'boolean')
+    throw new ValidationError('switch_modes_pending must be true or false', { param: 'switch_modes_pending' });
+  const stated = encodeSwitchModes(modes);
+  if (stated) return stated;
+  return pending === true ? SWITCH_MODES_PENDING : null;
+}
+
+/** Stored `switch_modes` of a lease whose launch will state its modes once its switch supervisor runs. */
+export const SWITCH_MODES_PENDING = '';
+
+/**
+ * How long a lease that announced its modes as pending is left out of its
+ * scope's intersection (from the lease's `createdAt`). After it a lease that
+ * never stated modes counts as unable to switch, so a supervisor that crashed
+ * before arming never lets its scope be switched without it.
+ */
+export const SWITCH_MODES_ARMING_MS = 5 * 60_000;
+
+/** A lease whose modes are still pending inside the arming window. */
+export function switchModesArming(lease: { switchModes?: string | null; createdAt?: string | null }, now = Date.now()): boolean {
+  if (lease.switchModes !== SWITCH_MODES_PENDING) return false;
+  const created = Date.parse(lease.createdAt ?? '');
+  return Number.isFinite(created) && now - created < SWITCH_MODES_ARMING_MS;
+}
+
 export function decodeSwitchModes(stored: string | null | undefined): SwitchMode[] {
   if (!stored) return [];
   const parts = new Set(stored.split(','));
@@ -236,13 +269,21 @@ export function decodeSwitchModes(stored: string | null | undefined): SwitchMode
  * The modes every lease of a scope advertises. A Claude scope always switches
  * live; any other scope with one lease that advertises nothing (an older
  * wrapper, a launch without an adapter) cannot be switched at all, exactly like
- * a Claude sibling that cannot reach a turn boundary blocks its scope.
+ * an older Claude sibling that cannot reach a turn boundary blocks a turn-gated switch. A lease
+ * whose modes are still pending (`switch_modes_pending`, inside
+ * `SWITCH_MODES_ARMING_MS`) is left out; a scope of only such leases cannot
+ * switch.
  */
-export function scopeSwitchModes(engine: Engine, leases: readonly { switchModes?: string | null }[]): SwitchMode[] {
+export function scopeSwitchModes(
+  engine: Engine,
+  leases: readonly { switchModes?: string | null; createdAt?: string | null }[],
+  now = Date.now(),
+): SwitchMode[] {
   if (ALWAYS_LIVE_SWITCH_ENGINES.has(engine)) return ['live'];
-  if (!leases.length) return [];
+  const counted = leases.filter((lease) => !switchModesArming(lease, now));
+  if (!counted.length) return [];
   let common: SwitchMode[] = [...SWITCH_MODES];
-  for (const lease of leases) {
+  for (const lease of counted) {
     const own = decodeSwitchModes(lease.switchModes);
     common = common.filter((m) => own.includes(m));
   }
@@ -340,6 +381,8 @@ export const SWITCH_TARGET_RULES: Partial<Record<Engine, SwitchTargetRule>> = { 
 export interface AcquireOptions {
   /** The launch's `switch_modes` (validated by `encodeSwitchModes`). */
   switchModes?: unknown;
+  /** `switch_modes_pending: true`: the launch states its modes once its switch supervisor runs (`encodeLeaseModes`). */
+  switchModesPending?: unknown;
   /** Soft account preference (`prefer_account_id`): used when that account can take the launch. */
   prefer?: number;
   /**
@@ -769,16 +812,36 @@ function strategyTarget(
     return target && effective(target.score) < accountCeiling(policy, target.id, ceiling) ? target : null;
   }
   const bound = boundAt ? Date.parse(boundAt) : NaN;
-  if (Number.isFinite(bound) && now - bound < policy.min_dwell_minutes * 60_000) return null;
-  if (policy.strategy === 'reset_aware') return resetAwareMove(policy, current, others, now);
-  if (policy.strategy === 'exhaust') {
-    if (currentScore < policy.soft_ceiling) return null;
-    const target = exhaustTarget(policy, candidates);
-    return target.id !== currentId && effective(target.score) < currentScore ? target : null;
+  const dwelling = Number.isFinite(bound) && now - bound < policy.min_dwell_minutes * 60_000;
+  // At or over the soft ceiling the account is about to fill: a move to an
+  // account below it does not wait for the dwell (cxx 0.9.222 switches
+  // mid-turn, so waiting only spends the last of the account). Only a move
+  // below the soft ceiling skips it, so the scope then dwells on its new
+  // account and cannot bounce straight back (the old one is at the ceiling).
+  const atSoft = currentScore >= policy.soft_ceiling;
+  if (dwelling && !atSoft) return null;
+  const belowSoft = (t: PolicyCandidate | null): PolicyCandidate | null =>
+    t && effective(t.score) < policy.soft_ceiling && effective(t.score) < accountCeiling(policy, t.id, ceiling) ? t : null;
+  if (policy.strategy === 'reset_aware') {
+    const target = resetAwareMove(policy, current, others, now);
+    return dwelling ? belowSoft(target) : target;
   }
-  const lowest = [...others].sort(
+  if (policy.strategy === 'exhaust') {
+    if (!atSoft) return null;
+    const target = exhaustTarget(policy, candidates);
+    const moves = target.id !== currentId && effective(target.score) < currentScore ? target : null;
+    return dwelling ? belowSoft(moves) : moves;
+  }
+  const byUse = [...others].sort(
     (a, b) => effective(a.score) - effective(b.score) || a.active - b.active || a.id - b.id,
-  )[0]!;
+  );
+  // Balanced at the soft ceiling: the least used account below it, band or not.
+  if (atSoft) {
+    const room = byUse.find((a) => belowSoft(a));
+    if (room) return room;
+    if (dwelling) return null;
+  }
+  const lowest = byUse[0]!;
   return currentScore - effective(lowest.score) > policy.spread_points ? lowest : null;
 }
 
@@ -870,7 +933,7 @@ export function poolRecommendation(
       return {
         action: 'switch',
         account_id: planned.id,
-        message: `Account ${bound.label} reached its drain target of ${drain.target_percent}% weekly usage. The pool policy moves this session to ${planned.label} at a turn boundary; keep working.`,
+        message: `Account ${bound.label} reached its drain target of ${drain.target_percent}% weekly usage. The pool policy moves this session to ${planned.label} while it runs; keep working.`,
       };
   }
   // A reset-aware move comes while the bound account is still low: say that the
@@ -881,7 +944,7 @@ export function poolRecommendation(
     return {
       action: 'continue',
       account_id: null,
-      message: `${bound.score === null ? `Account ${bound.label} has no usage reading yet` : `Account ${bound.label} is at ${pct(bound.score)}`}. The pool policy moves this session to ${early.label} at a turn boundary: ${earlyReason}; keep working.`,
+      message: `${bound.score === null ? `Account ${bound.label} has no usage reading yet` : `Account ${bound.label} is at ${pct(bound.score)}`}. The pool policy moves this session to ${early.label} while it runs: ${earlyReason}; keep working.`,
     };
   const pool = accounts
     .filter((a) => a.id !== bound?.id)
@@ -917,7 +980,7 @@ export function poolRecommendation(
     };
     const next = because(best) ? `, to ${best.label}${because(best)}` : '';
     return planned
-      ? { action: 'switch', account_id: planned.id, message: `${head} The pool policy moves this session to ${planned.label}${because(planned)} at a turn boundary; keep working.` }
+      ? { action: 'switch', account_id: planned.id, message: `${head} The pool policy moves this session to ${planned.label}${because(planned)} while it runs; keep working.` }
       : { action: 'continue', account_id: null, message: `${head} Keep working; the pool policy moves this session before the limit${next}.` };
   }
   return { action: 'switch', account_id: best.id, message: `${head} Switch to ${best.label} with #account-switch; keep working.` };

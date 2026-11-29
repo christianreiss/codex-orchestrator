@@ -49,6 +49,37 @@ describe('account distribution policy', () => {
     expect(rebalanceTarget(p, 1, [acct(1, 96), acct(2, 10)], justBound, now, 95)?.id).toBe(2);
   });
 
+  it('at the soft ceiling a move to an account below it skips the dwell, in every strategy', () => {
+    const justBound = new Date(now - 60_000).toISOString();
+    // Balanced: at 90 the least used account below the ceiling takes over at once, inside the band too.
+    const b = policy();
+    expect(rebalanceTarget(b, 1, [acct(1, 90), acct(2, 75), acct(3, 80)], justBound, now)?.id).toBe(2);
+    expect(rebalanceTarget(b, 1, [acct(1, 90), acct(2, 75)], longAgo, now)?.id).toBe(2);
+    // Tie on score: fewer sessions, then the lower id.
+    expect(rebalanceTarget(b, 1, [acct(1, 92), acct(2, 60, 3), acct(3, 60, 1)], justBound, now)?.id).toBe(3);
+    // Below the soft ceiling the dwell holds and the band decides afterwards.
+    expect(rebalanceTarget(b, 1, [acct(1, 89), acct(2, 10)], justBound, now)).toBeNull();
+    expect(rebalanceTarget(b, 1, [acct(1, 89), acct(2, 10)], longAgo, now)?.id).toBe(2);
+    // No account below the soft ceiling: stay inside the dwell; after it the band rule as before.
+    expect(rebalanceTarget(b, 1, [acct(1, 94), acct(2, 91)], justBound, now)).toBeNull();
+    expect(rebalanceTarget(b, 1, [acct(1, 94), acct(2, 91)], longAgo, now)).toBeNull();
+    // The scope just moved onto 75 does not bounce back to the account at 90.
+    expect(rebalanceTarget(b, 2, [acct(1, 90), acct(2, 75)], justBound, now)).toBeNull();
+    // Exhaust: past the soft ceiling the next account below it takes over at once.
+    const e = policy({ strategy: 'exhaust' });
+    expect(rebalanceTarget(e, 1, [acct(1, 90), acct(2, 0)], justBound, now)?.id).toBe(2);
+    // Only accounts below the hard ceiling: exhaust keeps filling in id order, dwell or not.
+    expect(rebalanceTarget(e, 1, [acct(1, 92), acct(2, 91)], justBound, now)).toBeNull();
+    expect(rebalanceTarget(e, 1, [acct(1, 92), acct(2, 91)], longAgo, now)).toBeNull();
+    // A later account past the soft ceiling moves to an earlier one only after the dwell.
+    expect(rebalanceTarget(e, 2, [acct(1, 91), acct(2, 93)], justBound, now)).toBeNull();
+    expect(rebalanceTarget(e, 2, [acct(1, 91), acct(2, 93)], longAgo, now)?.id).toBe(1);
+    // Reset-aware: the same rule.
+    const r = policy({ strategy: 'reset_aware' });
+    expect(rebalanceTarget(r, 1, [acct(1, 91), acct(2, 30)], justBound, now)?.id).toBe(2);
+    expect(rebalanceTarget(r, 1, [acct(1, 89), acct(2, 30)], justBound, now)).toBeNull();
+  });
+
   it('exhaust: fills accounts in order to the soft ceiling, then to the hard ceiling', () => {
     const p = policy({ strategy: 'exhaust' });
     expect(selectForLaunch(p, [acct(2, 10), acct(1, 50)], 95, now)?.id).toBe(1);
@@ -260,9 +291,13 @@ describe('reset-aware strategy (use expiring quota first)', () => {
 
   it('uses its own hard ceiling for the immediate move, not the fleet limit', () => {
     const at = (score: number) => [{ ...wednesday, score }, thursday, sunday];
-    // 97 is past the fleet limit of 95 but below the hard ceiling of 99: the dwell holds.
-    expect(rebalanceTarget(p, 2, at(97), justBound, tuesday, 95)).toBeNull();
+    // 97 is past the fleet limit of 95 but below the hard ceiling of 99. It is past the soft
+    // ceiling, so a move to an account below that (Thursday, 70) skips the dwell.
+    expect(rebalanceTarget(p, 2, at(97), justBound, tuesday, 95)?.id).toBe(3);
     expect(rebalanceTarget(p, 2, at(97), idle, tuesday, 95)?.id).toBe(3);
+    // Every other account at or past the soft ceiling too: the dwell holds.
+    const full = [{ ...wednesday, score: 97 }, { ...thursday, score: 92 }, { ...sunday, score: 91 }];
+    expect(rebalanceTarget(p, 2, full, justBound, tuesday, 95)).toBeNull();
     expect(rebalanceTarget(p, 2, at(99), justBound, tuesday, 95)?.id).toBe(3);
     // Nothing else below the hard ceiling: stay.
     expect(rebalanceTarget(p, 2, [{ ...wednesday, score: 99 }, { ...thursday, score: 99 }], justBound, tuesday, 95)).toBeNull();
@@ -315,7 +350,7 @@ describe('reset-aware strategy (use expiring quota first)', () => {
     const accounts = [view(1, 92, 100), view(2, 40, 9), view(3, 10, 120)];
     const planned = poolRecommendation(p, accounts[0]!, accounts, 85, 95, true, 2);
     expect(planned).toMatchObject({ action: 'switch', account_id: 2 });
-    expect(planned.message).toContain('moves this session to acct2 (its weekly quota resets in 9 h, the soonest with room) at a turn boundary');
+    expect(planned.message).toContain('moves this session to acct2 (its weekly quota resets in 9 h, the soonest with room) while it runs');
     // Nothing planned yet (dwell): the message names where the session will go.
     const waiting = poolRecommendation(p, accounts[0]!, accounts, 85, 95, true, null);
     expect(waiting).toMatchObject({ action: 'continue', account_id: null });
@@ -323,13 +358,13 @@ describe('reset-aware strategy (use expiring quota first)', () => {
     // Other strategies and accounts without a proven reset keep the plain wording.
     expect(poolRecommendation(policy(), accounts[0]!, accounts, 85, 95, true, 2).message).not.toContain('weekly quota');
     const blind = [view(1, 92, null), view(2, 40, null)];
-    expect(poolRecommendation(p, blind[0]!, blind, 85, 95, true, 2).message).toContain('moves this session to acct2 at a turn boundary');
+    expect(poolRecommendation(p, blind[0]!, blind, 85, 95, true, 2).message).toContain('moves this session to acct2 while it runs');
     // The operator's case: the bound account is the fresh one at 15 %, far below any
     // warning, and the session still moves. The message says it is for the reset.
     const fresh = [view(1, 15, 119), view(2, 55, 23), view(3, 70, 47)];
     const early = poolRecommendation(p, fresh[0]!, fresh, 85, 95, true, 2);
     expect(early).toMatchObject({ action: 'continue', account_id: null });
-    expect(early.message).toBe('Account acct1 is at 15%. The pool policy moves this session to acct2 at a turn boundary: its weekly quota resets in 23 h, the soonest with room; keep working.');
+    expect(early.message).toBe('Account acct1 is at 15%. The pool policy moves this session to acct2 while it runs: its weekly quota resets in 23 h, the soonest with room; keep working.');
     // No move planned, another strategy or an engine without live switching: the plain line.
     expect(poolRecommendation(p, fresh[0]!, fresh, 85, 95, true, null).message).toBe('Account acct1 is at 15%.');
     expect(poolRecommendation(policy(), fresh[0]!, fresh, 85, 95, true, 2).message).toBe('Account acct1 is at 15%.');
