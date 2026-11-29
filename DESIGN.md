@@ -339,7 +339,7 @@ This is a source audit, not a live visual acceptance report. All 45 `+page.svelt
 | Unknown route / unexpected page error | Catch-all throws 404; current `+error.svelte` uses `PageShell` and `StateBlock` with retry and Overview recovery | Check title, recovery and keyboard path in the surrounding frame |
 | Sidebar (brand row, hubs and pages, account menu with appearance, manual, shortcuts and sign-out), top bar (breadcrumb, degraded live-updates, temporary-access and unhandled-reports chips, search), mobile menu, hub/project navigation | App shell, registry (hub pages as `Sidebar` and `MobileNav` children, utility pages in the account menu), `ProjectTabsNav`, page-label store for detail breadcrumbs, `appearance.svelte.ts` shared by the account menu and the top-bar failure alert | All destinations reachable at touch widths; no contradictory active locations; indicators hidden at zero and without the read capability, a connected live transport shows no chip, and the temporary-access count read from the fleet-wide summary on every page; a failed appearance save stays in the header after the menu closes |
 | Cmd/Ctrl-K, global search, shortcuts help | Command palette, search modal, shortcuts components | Focus entry/exit, no results, accessible selection; shortcuts do not intercept typing; "Sign in to a provider account" and per-account "Renew login" (needs `auth.login`) open Accounts with `?login=`; a switched-off engine's views are not offered, Recent included; old page names and Settings row aliases still find their page |
-| Chatty assistant | Shared shell assistant and chatty components (English panel; Chatty answers in the language it is asked in) | Docked non-modal assistant (≥1440 px pushes main, 768–1439 px overlay, phone sheet); availability/role gates, per-user drafts, activity runs instead of tool names, an inline change card for every mutation (server-executed tools and console action buttons) with before → after rows and a typed name for danger (server-enforced), "Not now" with a note, starters, slash commands, model chip, Stop; server-verified answer links (navigate in place, phone panel minimizes), latest-answer suggestion chips |
+| Chatty assistant | Shared shell assistant and chatty components (English panel; Chatty answers in the language it is asked in) | Docked non-modal assistant (≥1440 px pushes main, 768–1439 px overlay, phone sheet); availability/role gates, per-user drafts, activity runs instead of tool names, an inline change card for every mutation (server-executed tools and console action buttons) with before → after rows and a typed name for danger (server-enforced), "Not now" with a note, Needs-you starters, slash commands and `@` mentions in one suggestion list, entity cards, mascot poses, model chip, Stop; server-verified answer links (navigate in place, phone panel minimizes), latest-answer suggestion chips |
 | Client/session detail and attachments | Portal components inside Agents | Directory, retained chats, attention, timeline, composer, uploads, remote sessions, close/reconnect states |
 | Host creation, quick VM, seed auth and insecure approval popup | Host sheets/dialogs and shared `SeedAuthPanel` (Sign in here, Upload, One-time command) | One upload UI for subscription/host auth, including the console sign-in tab (provider API keys are entered on the API keys page's Provider keys tab); focus return, pending/error, safety consequences |
 | Project About/settings, card editor, report creation/detail | Project and report sheets/dialogs | Preserve originating selection and draft; destructive scope clear |
@@ -430,12 +430,13 @@ VIS-1/2/3/4/5, INT-2/3/4/5/7, ACC-1/3/4/5. No new exception. Browser captures,
 automated checks and outstanding manual acceptance are recorded with delivery;
 shared composition alone does not certify every setup step or provider login.
 
-No design exceptions were approved at adoption; EX-1 was added 2026-10-19, EX-2 on 2026-11-05. The baseline debt in section 8 is pending migration, not a permanent exemption. Use this format for subsequent reviewed decisions:
+No design exceptions were approved at adoption; EX-1 was added 2026-10-19, EX-2 on 2026-11-05, EX-3 on 2026-11-29. The baseline debt in section 8 is pending migration, not a permanent exemption. Use this format for subsequent reviewed decisions:
 
 | Exception ID | Rule | Exact surface | User need / alternative | Verification | Owner / decision date | Review or removal condition |
 | --- | --- | --- | --- | --- | --- | --- |
 | EX-1 | VIS-5 | Overview (`/admin/dashboard`) host and account count tiles (`StatStrip variant="tiles"`), below Needs you | Operators open the console to see fleet size first; each tile links to its owner page (Hosts, Accounts) and the per-engine split is shown inline. Alternative: the inline strip. | Visual check in both themes; `admin-design.spec.ts` sweep | Christian Reiß / 2026-10-19 | Remove (back to the inline strip) if the counts stop answering an operator question or no longer link to their owning page |
 | EX-2 | VIS-3 (table density) | Every `ui/table` / `DataTable` consumer | The design guidelines ask for a user-selectable density; operators get one density per table instead. Ops tables are fixed-purpose, and one density keeps a single tested layout for sticky headers, touch rows and reflow. Alternative: page-level comparison views or filters | `admin-design.spec.ts` reflow sweep; table rules in VIS-2/VIS-3 | Christian Reiß / 2026-11-05 | Revisit when operators report a measured need for a denser or roomier comparison view |
+| EX-3 | INT-3 (Escape) | Chatty overlay (768–1439 px, `frontend/src/lib/components/chatty/Chatty.svelte`) | The overlay is non-modal so the page stays usable beside it; Escape in the page belongs to the page (search fields, menus, dialogs), so it does not minimize Chatty. Alternative: the Minimize button, `C`, or Escape inside the panel | `admin-chatty.spec.ts` dock and Escape layering tests | Christian Reiß / 2026-11-29 | Revisit if operators report the overlay is hard to dismiss from the page |
 
 ### Server-retention settings slice (2026-10-24)
 
@@ -542,8 +543,7 @@ asks for the typed name on danger (the server enforces it and answers 409
 that Chatty continues from. Its outcome (applied, not carried out, outcome unknown,
 declined, refused) stays on the card (INT-5/6); a settled card folds to that receipt
 with "Show the change". A locked danger confirm stays legible (solid muted button with a lock
-glyph, "The button unlocks when the name matches."; dashed outlines belong to
-suggestions only). While declining, the typed-name field steps aside; its value
+glyph, "The button unlocks when the name matches."). While declining, the typed-name field steps aside; its value
 returns with Back. "Needs your OK" appears only
 while the card's buttons are out of view. Focus follows the decision (INT-4, ACC-1):
 opening the panel on a waiting card and the "Needs your OK" strip both focus
@@ -601,6 +601,59 @@ overlay, 390/320 phone, a touch phone, wide, loading, slash menu, model picker, 
 form, approved, expired, long host name; light and dark) from
 `e2e/admin-chatty-screens.spec.ts` (run only with `CHATTY_SCREENS_DIR`). Manual
 screen-reader and IME checks were not performed.
+
+### Chatty phase B: starters, mentions, entity cards (2026-11-29)
+
+**Starters (INT-8, VIS-4).** The empty conversation leads with the Overview's
+"Needs you" rows, built by the server from the same rules (shared parity fixture),
+with the same sentence and count; a zero or unreadable signal is not offered and an
+unreadable one is named ("I couldn't read feedback, so this may not be
+everything."). Each row is one button with a tone icon, an "Ask →" cue and the
+accessible name "Ask about: <row>"; page questions follow as solid-bordered
+suggestion chips (follow-up suggestions use the same chip). Disabled starters stay
+legible (ACC-2): muted surface, no opacity. All quiet reads "All quiet. Nothing needs
+you."; offline names the reason once, in the lead, with the settings link.
+
+**Voice.** A warm, dry colleague: short sentences, first person, no exclamation
+marks, no sparkles, no gradients ("3 things want you.", "I couldn't check this
+one, so nothing changed. The server didn't answer.").
+
+**Mascot (VIS-5).** Poses idle, thinking, needs-you, done and trouble follow the
+request phase in the header (28 px, heavier strokes below 32 px) and on the
+launcher. Poses swap static shapes with a cross-fade of at most 120 ms; reduced
+motion removes the fade and the ponder. The launcher adds a shape per state:
+a filled dot while working, the "!" badge when a change or question waits, a
+slashed ring when offline (VIS-4). It reads `status.active`, so a request from
+another tab shows without opening the conversation.
+
+**Suggestion list (ACC-1, deviation from the APG combobox).** `/` commands and
+`@` mentions share one list under the field. A textarea may not take
+`role="combobox"` (ARIA in HTML; Axe `aria-allowed-role`), so the field keeps its
+textbox role with `aria-autocomplete="list"`, `aria-controls` and
+`aria-activedescendant` pointing into a `listbox` of `option`s; focus never leaves
+the field. Arrows move, Enter or Tab choose, Escape dismisses, the nearest match
+comes first, and a footer says when more matches exist (the keyboard hint is hidden
+on coarse pointers). One polite live line in the composer announces the list state
+and blocked sends; the sr-only step region beside `role="log"` is gone. Mentions
+become removable chips (24 px, 44 px hit area through a pseudo-element, ACC-3).
+
+**Entity cards.** Host, account and workflow-run cards reuse the dashboard
+`UsageMeter` and `Timestamp`: kicker, title, a status badge, at most six fields,
+up to three meters ("Near its limit" in words from 90 %, VIS-4) and when the shown
+state was reported. Labels stack under values below 18 rem (390 and 320 px).
+
+**Action-button cards (INT-3, INT-5).** The panel keeps each card's state by its
+proposal, so a minimize keeps the open card, its check, the receipt and a half-typed
+name. A check that did not answer shows "Check again" and "Close" (quiet buttons)
+instead of closing; "Show the change" appears only when there is something to show;
+"Not now" returns focus to the button, which shows its open state with a chevron.
+
+Applicable rules: NAV-3, VIS-1/2/4/5, INT-3/4/5/7/8, ACC-1/2/3/4. Exception EX-3
+(below). Evidence: `frontend/e2e/admin-chatty.spec.ts` (starters, mentions with
+`@web01`, entity cards at 1440 and 390 with Axe, failed check, not-loaded send
+reason, launcher from status, card state across a minimize) and the phase B captures
+in `e2e/admin-chatty-screens.spec.ts` (b01–b30). Manual screen-reader checks were
+not performed.
 
 ### Room reactions, pins and search slice (2026-10-29)
 

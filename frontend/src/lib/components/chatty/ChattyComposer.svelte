@@ -75,7 +75,7 @@
   type Option = { key: string; primary: string; secondary: string; command?: SlashCommand; mention?: MentionCandidate };
   const options = $derived<Option[]>(slashList.length
     ? slashList.map((c) => ({ key: `c:${c.name}`, primary: `/${c.name}${c.args ? ` ${c.args}` : ""}`, secondary: c.description, command: c }))
-    : found.items.map((m) => ({ key: `m:${m.kind}:${m.id}`, primary: m.label, secondary: MENTION_KIND_LABEL[m.kind], mention: m })));
+    : found.items.map((m) => ({ key: `m:${m.kind}:${m.id}`, primary: m.label, secondary: m.detail ? `${MENTION_KIND_LABEL[m.kind]} · ${m.detail}` : MENTION_KIND_LABEL[m.kind], mention: m })));
   /** The list shows while there is something to say: options, loading, nothing found, or the mention limit. */
   const listOpen = $derived(options.length > 0 || !!token);
   let active = $state(0);
@@ -198,10 +198,10 @@
           {/each}
         </ul>
       {/if}
-      <p class="border-t px-3 py-1.5 text-caption text-muted-foreground {options.length ? '' : 'border-t-0'}" aria-hidden="true">
+      <p class="border-t px-3 py-1.5 text-caption text-muted-foreground {options.length ? '' : 'border-t-0'}" class:keys-hint={slashList.length > 0 || (options.length > 0 && !found.more)} aria-hidden="true">
         {#if slashList.length}↑↓ to move · Enter to choose · Esc to close
         {:else if full}You can mention up to {MAX_MENTIONS} things in one message.
-        {:else if options.length}{found.more ? `${found.more} more · keep typing to narrow it down` : "↑↓ to move · Enter to choose · Esc to close"}
+        {:else if options.length}{#if found.more}{found.more} more · keep typing to narrow it down{:else}↑↓ to move · Enter to choose · Esc to close{/if}
         {:else if mentionsLoading}Loading what you can mention…
         {:else}Nothing by that name. Hosts, accounts, projects, workflows and skills can be mentioned.{/if}
       </p>
@@ -274,4 +274,6 @@
   .chatty-help { max-height: min(45vh, 20rem); }
   @media (max-height: 560px) { .chatty-suggestions ul { max-height: 9rem; } }
   @media (any-pointer: coarse) { .send-button, .suggestion-row { min-height: 44px; } .send-button { min-width: 44px; } }
+  /* Keyboard hints mean nothing to a finger. */
+  @media (pointer: coarse) { .keys-hint { display: none; } }
 </style>

@@ -20,14 +20,22 @@ failures may fall back to the next usable engine; manual selection never silentl
 changes engine. Replies identify the engine and model. Grok refresh uses the
 existing centralized owner; all runner homes contain access-only projections.
 
-The panel is one mounted `<aside aria-label="Chatty">` (`frontend/src/lib/components/chatty/`):
-docked beside main from 1440 px (400 px; the 560 px wide mode docks from 1680 px),
-a non-modal overlay from 768 px, a full-screen modal sheet below (the shell is
-`inert`). `C` toggles it outside text fields; Escape minimizes and returns focus
-to the launcher. While a run is active the session query and `/admin/chatty/events`
-stay open after a minimize, so the launcher's thinking pose and "needs you" badge
-follow the run; with no active run a closed panel makes no Chatty requests besides
-status. Status events render as activity lines (live while running, then
+The panel is one mounted element labelled "Chatty" (`frontend/src/lib/components/chatty/`):
+an `<aside>` docked beside main from 1440 px (400 px; the 560 px wide mode docks
+from 1680 px) or as a non-modal overlay from 768 px, and below 768 px a
+full-screen `<div role="dialog" aria-modal="true">` sheet (the shell is `inert`;
+an `aside` may not take the dialog role). `C` toggles it outside text fields;
+Escape closes the innermost layer first (suggestion list, Commands, a pending
+Clear question), then minimizes and returns focus to the launcher. The 1024 px
+overlay is non-modal, so Escape from the page does not minimize it (DESIGN.md
+exception register). While a run is active the session query and
+`/admin/chatty/events` stay open after a minimize, so the launcher follows the
+run. `GET /admin/chatty/status` carries `active: {id, phase} | null`: a closed
+panel shows a run started in another tab from it (working dot, "!" when it needs
+the operator). The console does not poll (idle-network guard): tabs of the same
+browser tell each other over a `BroadcastChannel` (status re-read, no content),
+and the status query re-reads on window focus. With no active run a closed panel
+makes no Chatty requests besides status. Status events render as activity lines (live while running, then
 collapsed to "Looked up N things"); an event with only `text` and no `activity`,
 as older APIs stored them, renders as "Working…", never as a tool name. Answers
 show the mascot and the engine label (", fallback" when the chosen engine was not
@@ -41,9 +49,16 @@ button turns into a labelled Stop while a request is active. A `/` menu offers
 local commands (`/model`, `/wide`, `/new` = `/clear`, `/help`), which never call
 `/admin/chatty/messages`, and prompt templates (`/status`, `/quota`, `/host`,
 `/explain`, `/why`), which send ordinary text. A removable "On: <page>" chip sends
-the page as `context`; removed, the message carries `context: null`. Clear
-(header menu, or `/new`) starts a new conversation without confirmation. The
-unsent draft is kept per user and generation in `localStorage`. Enter sends;
+the page as `context`; removed, the message carries `context: null`. Page
+context kinds are `host`, `project`, `skill` (`/library/skills/<slug>`),
+`workflow` (`/workflows/definitions/<slug>`) and `workflow_run`
+(`/workflows/runs/<id>`); the server reads each with the matching read tool.
+Clear (header menu, or `/new`) starts a new conversation and keeps the unsent
+draft; while a request or change is still running it asks once ("Clear anyway?").
+Send is blocked with a stated reason (not loaded yet, no AI access, a change
+waits for a decision, still working, proposal expired); only panel commands and
+command typos act then. The unsent draft is kept per user and generation in
+`localStorage`. Enter sends;
 Shift+Enter inserts a newline. The settings card on `/admin/settings#chatty`
 controls availability, engine priority and concurrency. Deactivation stops active
 model calls. The API kill switch also suspends the worker.
@@ -152,6 +167,59 @@ conversation. Only the latest answer offers its suggestions; a suggestion is sen
 as an ordinary user message and cannot approve an action. Mutations Chatty itself
 performs still go through the confirmation card below; action buttons (next
 section) are executed by the console through the ordinary admin endpoints.
+
+## Starters, mentions and entity cards
+
+**Starters.** An empty conversation reads `GET /admin/chatty/starters?page=&kind=`.
+The server evaluates the Overview's "Needs you" signals (access approvals, agents
+waiting, open temporary access, runner login failures, accounts needing attention
+or near quota, quota stops, unclaimed feedback) with the operator's own read
+capabilities and returns each non-zero row with the Overview's sentence, count and
+tone plus a question to send (`needs_you`); a signal the role cannot read is
+omitted, one that failed is named in `failed`, and `calm` is true only when every
+signal answered with zero. `page` lists questions for the current page or entity.
+The Overview computed these rules in the console only, so phase B ported them to
+`api/src/services/chatty/needs-you.ts` instead of reusing a server helper; the
+shared fixture `api/test/fixtures/needs-you-parity.json` is asserted by both
+`api/test/unit/chatty/needs-you.test.ts` and
+`frontend/src/lib/components/dashboard/needs-you-parity.test.ts`, so a rule change
+on one side fails until the other follows. A starter sends an ordinary question
+with the page context. Without an answer from the endpoint the panel falls back to
+its own page questions.
+
+**Mentions.** Typing `@` in the composer offers hosts, accounts, projects, workflows
+and skills from the console's own list endpoints, each list only with its read
+capability and loaded the first time `@` is typed. The field keeps the textbox
+role with `aria-autocomplete="list"`, `aria-controls` and `aria-activedescendant`
+(a textarea may not take `role="combobox"`); focus stays in the field, arrows move,
+Enter or Tab choose, Escape dismisses, and a footer says when more matches exist.
+Chosen mentions show as removable chips. `POST /admin/chatty/messages` takes
+`mentions: [{kind, id}]` (at most five; `host` and `account` by numeric ID,
+`project` and `skill` by slug, `workflow` by slug or ID). Before the first model
+turn the coordinator reads each mention through the same read tool as page context
+(`host_read`, `account_read`, `project_read`, `workflow_read`, `skill_read`) after
+checking the caller's capability; a mention the role cannot read, or that does not
+exist, is dropped and counted, and a status step says how many were left out. The
+read snapshots are bounded and given to the model as data. The user event stores
+the mentions with the message.
+
+**Entity cards.** An answer may carry up to three cards. The model writes
+`{"type":"card","kind":"host|account|workflow_run","ref":"…"}`; the server resolves
+the reference with the operator's read capability (`hosts.read`,
+`auth.read_metadata`, `workflows.read`) and stores
+`{type:"card", kind, kicker, title, status, updated, fields, meters, path,
+link_label}`: at most six bounded label/value fields with a tone from a fixed set,
+at most three meters (percent 0–100) and the time the shown state was reported
+("Last contact", "Usage read"). `ui_links_check` also checks `cards`. The console
+checks the shape again (closed kinds, console path, bounds) and renders nothing
+for a tampered or stale card; cards reuse the dashboard `UsageMeter` and the
+`Timestamp` component and link through the SvelteKit router.
+
+**Mascot.** The face shows `idle`, `thinking` (with the 1.8 s ponder), `needs-you`,
+`done` (for a few seconds after a request finishes) or `trouble` (no AI access, or
+the last request failed), in the header and on the launcher. Poses swap static
+shapes with a cross-fade of at most 120 ms; reduced motion removes the fade and the
+ponder.
 
 ## Action buttons
 

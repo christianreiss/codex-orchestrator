@@ -6,7 +6,8 @@
  */
 
 export type MentionKind = "host" | "account" | "project" | "workflow" | "skill";
-export interface MentionCandidate { kind: MentionKind; id: string; label: string }
+/** `detail` tells similar names apart in the list (a host's status, an account's engine). */
+export interface MentionCandidate { kind: MentionKind; id: string; label: string; detail?: string }
 export interface Mention { kind: MentionKind; id: string }
 /** The API takes at most five. */
 export const MAX_MENTIONS = 5;

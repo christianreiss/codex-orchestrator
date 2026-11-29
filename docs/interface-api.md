@@ -5199,10 +5199,11 @@ Chat content is encrypted and never broadcast on global admin WS.
 
 | Endpoint | Contract |
 | --- | --- |
-| `GET /admin/chatty/status` | Visibility, actual provider/engine/model/runner readiness and knowledge digest. |
+| `GET /admin/chatty/status` | Visibility, actual provider/engine/model/runner readiness, knowledge digest and `active: {id, phase} \| null` (the caller's running request, so a closed panel can show it). |
+| `GET /admin/chatty/starters` | Query `page?`, `kind?` (strict; other parameters 422). `{needs_you: [{id, label, detail?, prompt, count, tone}], failed: string[], calm, page: [{label, prompt}]}`: the Overview's non-zero "Needs you" rows read with the caller's capabilities (same sentence and count), the names of sources that failed, whether every source answered zero, and questions for the page. Requires `chatty.use`. |
 | `GET /admin/chatty/session` | Current generation, selection, last 100 events, active request (`{id, status, generation, steps, phase, started_at, pending_action_id}`); optional before cursor. |
 | `PUT /admin/chatty/selection` | engine/model, each nullable; null engine selects automatically. |
-| `POST /admin/chatty/messages` | client_message_id UUID, generation, text, optional typed page/entity context; deduplicated durable queue admission. |
+| `POST /admin/chatty/messages` | client_message_id UUID, generation, text, optional typed page/entity context (`kind` host, project, skill, account, workflow, workflow_run), optional `mentions: [{kind, id}]` (at most 5; host, account, project, workflow, skill); deduplicated durable queue admission. Mentions the caller cannot read, or that do not exist, are dropped and counted in a status step. |
 | `POST /admin/chatty/runs/:id/answer` | generation and text; resumes the user's pending question. |
 | `POST /admin/chatty/runs/:id/cancel` | Stops the user's request; completed changes remain. |
 | `POST /admin/chatty/actions/:id/decision` | `{generation, approve, confirm_text?, note?}` (strict; both strings ≤500). Applies only to the user's current unexpired action. Approving a `danger` preview requires `confirm_text` equal to its `preview.confirm_text`, otherwise 409 `chatty_confirm_text` and nothing runs. `approve:false` with an optional `note` re-queues the run for one closing answer. |
@@ -5231,6 +5232,16 @@ not internal and the caller's role holds its read capability. Elements are store
 encrypted with the event, follow reload/multi-tab snapshots and are deleted by
 `DELETE /admin/chatty/session`. A suggestion is sent as an ordinary user message;
 it never approves an action.
+
+An element may also be an entity card (at most three per answer, phase B):
+`{type:"card", kind, kicker, title, status: {label, tone} | null, updated: {label, at} | null,
+fields: [{label, value, tone?}], meters: [{label, percent, resets_at}], path, link_label}`.
+`kind` is `host`, `account` or `workflow_run`; the model writes only
+`{type:"card", kind, ref}` and the server reads the entity with the caller's read
+capability (`hosts.read`, `auth.read_metadata`, `workflows.read`). `tone` is
+`success`, `warning`, `danger` or `neutral`; at most six fields and three meters,
+`percent` is 0–100, times are ISO 8601. `ui_links_check` accepts `cards` beside
+`links` and reports their availability.
 
 An element may also be an action button:
 `{type:"action", action, risk, label, params, proposal, expires_at}` (at most three per

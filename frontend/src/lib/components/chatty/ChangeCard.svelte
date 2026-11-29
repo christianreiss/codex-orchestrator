@@ -136,11 +136,12 @@
   {:else if cardState === "check_failed"}
     <div class="mt-3 flex items-start gap-2 rounded bg-warning-muted px-3 py-2 text-body-sm text-warning-muted-foreground">
       <CircleHelp size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
-      <p class="min-w-0 break-words">Could not check this suggestion. Nothing was changed; the connection or the server did not answer.</p>
+      <p class="min-w-0 break-words">I couldn't check this one, so nothing changed. The server didn't answer.</p>
     </div>
-    <div class="chatty-card-actions mt-3 flex flex-wrap gap-2">
-      <Button variant="default" class="chatty-element chatty-recheck" onclick={() => onRecheck?.()}>Check again</Button>
-      <Button variant="outline" class="chatty-element chatty-not-now" onclick={() => onReject?.("")}>Close</Button>
+    <!-- A retry is not the loudest thing in the panel: quiet buttons, side by side. -->
+    <div class="mt-3 flex flex-wrap gap-2">
+      <Button variant="outline" size="sm" class="chatty-element chatty-recheck" onclick={() => onRecheck?.()}>Check again</Button>
+      <Button variant="ghost" size="sm" class="chatty-element chatty-not-now" onclick={() => onReject?.("")}>Close</Button>
     </div>
   {:else if cardState === "pending" && expired}
     <p class="mt-3 text-body-sm text-muted-foreground">This proposal expired. Ask Chatty again to have it prepared anew.</p>
@@ -173,7 +174,7 @@
         <Button variant="outline" class="chatty-element chatty-not-now" disabled={busy} onclick={() => { if (withNote) void decline(); else onReject?.(""); }}>Not now</Button>
       </div>
     {/if}
-    <p class="mt-2 text-caption text-muted-foreground">{#if expiresAt}Valid until <time datetime={expiresAt} title={formatDateTime(expiresAt)} aria-label={formatDateTime(expiresAt)}>{formatTime(expiresAt)}</time>.{" "}{/if}{footnote}</p>
+    <div class="mt-2 text-caption text-muted-foreground">{#if expiresAt}<p>Valid until <time datetime={expiresAt} title={formatDateTime(expiresAt)} aria-label={formatDateTime(expiresAt)}>{formatTime(expiresAt)}</time>.</p>{/if}<p>{footnote}</p></div>
   {:else if cardState === "approved"}
     <p class="mt-3 flex items-center gap-2 text-body-sm text-muted-foreground"><LoaderCircle size={16} class="chatty-spin shrink-0" aria-hidden="true" />Approved. Chatty is applying it…</p>
   {:else if cardState === "applied"}

@@ -47,7 +47,10 @@
       {#each card.meters as meter (meter.label)}
         <div class="min-w-0">
           <UsageMeter usedPercent={meter.percent} label={meter.label} valueLabel={`${meter.percent}%`} inline class="entity-meter" />
-          {#if meter.resets_at}<p class="mt-0.5 text-caption text-muted-foreground">Resets <Timestamp value={meter.resets_at} live /></p>{/if}
+          {#if meter.percent >= 90 || meter.resets_at}
+            <!-- The bar's colour is not the only cue (VIS-4): a high meter says so in words. -->
+            <p class="mt-0.5 text-caption text-muted-foreground">{#if meter.percent >= 90}<span class="font-medium text-destructive">Near its limit</span>{meter.resets_at ? " · " : ""}{/if}{#if meter.resets_at}{meter.percent >= 90 ? "resets" : "Resets"} <Timestamp value={meter.resets_at} live />{/if}</p>
+          {/if}
         </div>
       {/each}
     </div>

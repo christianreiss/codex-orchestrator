@@ -538,8 +538,8 @@ async function accountCard(c: ToolContext, id: number): Promise<CardData | null>
     updated: typeof usage.fetched_at === 'string' ? { label: 'Usage read', at: usage.fetched_at } : null,
     fields: [],
     meters: [
-      ...meter('5 h', usage.short_used_percent, usage.short_resets_at),
-      ...meter('Week', usage.weekly_used_percent, usage.weekly_resets_at),
+      ...meter('5-hour', usage.short_used_percent, usage.short_resets_at),
+      ...meter('Weekly', usage.weekly_used_percent, usage.weekly_resets_at),
     ],
     path: '/accounts',
     link_label: 'Open Accounts',
@@ -576,7 +576,8 @@ async function workflowRunCard(c: ToolContext, id: string): Promise<CardData | n
     status: outcome ?? status,
     updated: typeof run.updated_at === 'string' ? { label: 'Updated', at: run.updated_at } : null,
     fields: [
-      ...(workflow ? [{ label: 'Workflow', value: workflow }] : []),
+      // A run usually carries its workflow's title; the field only adds something when they differ.
+      ...(workflow && workflow !== String(run.title || '') ? [{ label: 'Workflow', value: workflow }] : []),
       ...(outcome && status ? [{ label: 'Status', value: status.label }] : []),
       ...(typeof run.started_at === 'string' ? [] : [{ label: 'Started', value: 'Not yet' }]),
     ],

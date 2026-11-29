@@ -154,8 +154,8 @@
   let mentionsWanted = $state(false);
   const mentionSource = (key: string, capability: Capability, load: () => Promise<MentionCandidate[]>) =>
     createQuery(toStore(() => ({ queryKey: ["chatty", "mentions", key], queryFn: load, enabled: mentionsWanted && can && $authStore.can(capability), staleTime: 60_000, retry: false })));
-  const mentionHosts = mentionSource("hosts", "hosts.read", async () => (await fetchHosts()).map((h) => ({ kind: "host" as const, id: String(h.id), label: h.fqdn })));
-  const mentionAccounts = mentionSource("accounts", "auth.read_metadata", async () => (await accountsApi.list()).accounts.map((a) => ({ kind: "account" as const, id: String(a.id), label: a.label })));
+  const mentionHosts = mentionSource("hosts", "hosts.read", async () => (await fetchHosts()).map((h) => ({ kind: "host" as const, id: String(h.id), label: h.fqdn, ...(h.status ? { detail: h.status } : {}) })));
+  const mentionAccounts = mentionSource("accounts", "auth.read_metadata", async () => (await accountsApi.list()).accounts.map((a) => ({ kind: "account" as const, id: String(a.id), label: a.label, detail: engineLabel(a.engine) })));
   const mentionProjects = mentionSource("projects", "projects.read", async () => (await fetchProjects()).map((p) => ({ kind: "project" as const, id: p.slug, label: p.slug })));
   const mentionWorkflows = mentionSource("workflows", "workflows.read", async () => (await workflowsApi.list({ status: "active" })).items.map((w) => ({ kind: "workflow" as const, id: w.slug, label: w.slug })));
   const mentionSkills = mentionSource("skills", "content.read", async () => (await fetchSkills()).map((k) => ({ kind: "skill" as const, id: k.slug, label: k.slug })));
@@ -396,7 +396,7 @@
     <!-- A complementary landmark beside the page; on phones a modal dialog (an aside may not take role="dialog"). -->
     <svelte:element this={dock.phone ? "div" : "aside"} class="chatty-dock" class:wide={dock.wide} role={dock.phone ? "dialog" : undefined} aria-modal={dock.phone ? "true" : undefined} aria-label="Chatty" onkeydown={panelKeys}>
       <header class="flex h-12 shrink-0 items-center gap-2 border-b px-3">
-        <ChattyMascot size={24} {pose} />
+        <ChattyMascot size={28} {pose} />
         <div class="min-w-0 flex-1">
           <h2 bind:this={heading} tabindex="-1" class="rounded-sm text-body font-semibold leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Chatty</h2>
           <p class="truncate text-caption leading-tight {phase === 'waiting_confirmation' && !pendingExpired ? 'text-primary' : 'text-muted-foreground'}" aria-live="polite">{caption}</p>
@@ -430,7 +430,8 @@
             <Button variant="outline" size="sm" onclick={() => void $session.refetch()}><RotateCcw size={14} aria-hidden="true" />Try again</Button>
           </div>
         {:else if events.length === 0}
-          <ChattyStarters context={routeContext} {canSend} offline={!ready} fallback={starters} onSend={(text) => void send(text)}
+          <ChattyStarters context={routeContext} {canSend} offline={!ready} fallback={starters} offlineReason={unavailableReason}
+            settingsHref={$authStore.can("chatty.manage") ? `${base}/settings#chatty` : null} onSettings={(e) => void navigate(e, "/settings#chatty")} onSend={(text) => void send(text)}
             onCommand={(text) => { draft = text; draftChanged(); input?.focus(); }} onHelp={() => { showHelp = true; }} />
         {/if}
         {#each chatTurns as turn (turn.key)}
@@ -493,7 +494,7 @@
       <div class="shrink-0 space-y-2 px-3 empty:hidden">
         {#if unreadOutput}<button type="button" class="chatty-strip" onclick={followLatest}><ArrowDown size={16} aria-hidden="true" />Show new messages</button>{/if}
         {#if pendingCardId && phase === "waiting_confirmation" && !pendingVisible}<button type="button" class="chatty-strip text-primary" onclick={() => void jumpToPending(true)}>Needs your OK: review the change</button>{/if}
-        {#if !ready}
+        {#if !ready && (events.length > 0 || !$session.data)}
           <p class="pt-2 text-body-sm text-muted-foreground">Chatty can't reach an AI right now{unavailableReason ? `: ${unavailableReason}` : ""}.{draft.trim() ? " Your draft stays here." : ""}{#if $authStore.can("chatty.manage")}{" "}<a class="text-primary underline-offset-4 hover:underline" href={`${base}/settings#chatty`} onclick={(e) => void navigate(e, "/settings#chatty")}>Chatty settings</a>{/if}</p>
         {/if}
         {#if confirmClear}
@@ -517,9 +518,10 @@
 {/if}
 
 <style>
-  :global(.chatty-suggestion) { display: inline-flex; max-width: 100%; align-items: center; gap: .5rem; min-height: 2rem; border: 1px dashed hsl(var(--input)); border-radius: var(--radius-sm); background: hsl(var(--background)); padding: .25rem .75rem; text-align: left; font-size: .875rem; line-height: 1.25rem; transition: background-color var(--dur, .12s); }
+  :global(.chatty-suggestion) { display: inline-flex; max-width: 100%; align-items: center; gap: .5rem; min-height: 2rem; border: 1px solid hsl(var(--border)); border-radius: var(--radius-sm); background: hsl(var(--background)); padding: .25rem .75rem; text-align: left; font-size: .875rem; line-height: 1.25rem; transition: background-color var(--dur, .12s); }
   :global(.chatty-suggestion:hover:not(:disabled)) { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
-  :global(.chatty-suggestion:disabled) { cursor: not-allowed; opacity: .5; }
+  /* Disabled without opacity (ACC-2): readable, quiet surface, not-allowed cursor. */
+  :global(.chatty-suggestion:disabled) { cursor: not-allowed; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
   :global(.chatty-suggestion:focus-visible), .chatty-strip:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   :global(.chatty-action-danger) { border: 1px solid hsl(var(--destructive)); color: hsl(var(--destructive)); }
   :global(.chatty-details summary), :global(.chatty-source summary) { list-style: none; }
@@ -538,10 +540,12 @@
   :global(.chatty-icon-button:hover) { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
   .offline, .needs-you, .working { position: absolute; right: 3px; top: 3px; box-shadow: 0 0 0 2px hsl(var(--background)); }
   /* Two shapes, not two colours (VIS-4): a hollow ring for offline, a filled badge with "!" for "needs you". */
-  .offline { width: 10px; height: 10px; border-radius: 100%; border: 2px solid hsl(var(--muted-foreground)); background: hsl(var(--background)); }
+  .offline { width: 14px; height: 14px; border-radius: 100%; border: 2px solid hsl(var(--muted-foreground)); background: hsl(var(--background)); }
+  /* A slash through the ring: "off" reads without colour (VIS-4). */
+  .offline::after { content: ""; position: absolute; left: 50%; top: -1px; bottom: -1px; width: 2px; background: hsl(var(--muted-foreground)); transform: translateX(-50%) rotate(45deg); }
   /* Working: a small filled dot, the same shape family as the panel's pulse. */
-  .working { width: 10px; height: 10px; border-radius: 100%; background: hsl(var(--primary)); }
-  .needs-you { display: grid; place-items: center; min-width: 16px; height: 16px; right: -4px; top: -4px; border-radius: 100%; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: 11px; font-weight: 700; line-height: 1; }
+  .working { width: 12px; height: 12px; border-radius: 100%; background: hsl(var(--primary)); }
+  .needs-you { display: grid; place-items: center; min-width: 18px; height: 18px; right: -5px; top: -5px; border-radius: 100%; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: 12px; font-weight: 700; line-height: 1; }
 
   /* Overlay (768-1439 px, and wide below 1680 px): floating, non-modal, below the top bar. */
   .chatty-dock { position: fixed; z-index: 45; top: 3.5rem; right: .75rem; bottom: .75rem; width: min(400px, calc(100vw - 1.5rem)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--background)); color: hsl(var(--foreground)); box-shadow: var(--shadow-pop); animation: chatty-open 160ms ease-out; }

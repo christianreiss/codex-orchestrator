@@ -647,7 +647,7 @@ test('entity cards show live fields with meters and times, link into the console
     type: 'card', kind: 'account', kicker: 'Account · Claude', title: 'Claude Max (ops)', status: { label: 'Signed in', tone: 'success' },
     updated: { label: 'Usage read', at: '2026-11-29T13:58:00Z' },
     fields: [{ label: 'Login', value: 'Signed in' }, { label: 'Hosts', value: '3 leased' }],
-    meters: [{ label: '5 h', percent: 62, resets_at: '2026-11-29T16:00:00Z' }, { label: 'Week', percent: 91, resets_at: null }],
+    meters: [{ label: '5-hour', percent: 62, resets_at: '2026-11-29T16:00:00Z' }, { label: 'Weekly', percent: 91, resets_at: null }],
     path: '/accounts', link_label: 'Open accounts', ...extra,
   });
   const events = [
@@ -658,7 +658,7 @@ test('entity cards show live fields with meters and times, link into the console
         card(),
         { type: 'card', kind: 'host', kicker: 'Host', title: HOST, status: null, updated: { label: 'Last contact', at: '2026-11-29T13:59:00Z' }, fields: [{ label: 'Engines', value: 'Codex, Claude' }, { label: 'Access', value: 'Needs temporary access', tone: 'warning' }], meters: [], path: '/hosts/8', link_label: 'Open host' },
         card({ title: 'Tampered', path: 'https://evil.example' }),
-        card({ title: 'Too full', meters: [{ label: '5 h', percent: 400, resets_at: null }] }),
+        card({ title: 'Too full', meters: [{ label: '5-hour', percent: 400, resets_at: null }] }),
       ],
     } },
   ];
@@ -672,7 +672,7 @@ test('entity cards show live fields with meters and times, link into the console
     await expect(account).toBeVisible();
     await expect(log.locator('.chatty-entity')).toHaveCount(2);
     await expect(log.getByText('Tampered')).toHaveCount(0);
-    await expect(account.getByRole('meter', { name: '5 h' })).toHaveAttribute('aria-valuenow', '62');
+    await expect(account.getByRole('meter', { name: '5-hour' })).toHaveAttribute('aria-valuenow', '62');
     await expect(account.locator('time').first()).toHaveAttribute('datetime', /2026-11-29T1[36]/);
     // Measured once the panel's slide-in has settled.
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -706,7 +706,7 @@ test('an action card whose check fails offers Check again instead of closing, an
   const panel = panelOf(page);
   await panel.getByRole('button', { name: /Enable Claude on console\.example\.test/ }).click();
   const card = panel.getByRole('region', { name: 'Enable Claude on console.example.test' });
-  await expect(card.getByText('Could not check this suggestion.', { exact: false })).toBeVisible();
+  await expect(card.getByText("I couldn't check this one", { exact: false })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Show the change' })).toHaveCount(0);
   failCheck = false;
   await card.getByRole('button', { name: 'Check again' }).click();

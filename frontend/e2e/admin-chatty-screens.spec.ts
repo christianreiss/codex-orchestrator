@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ANSWER, HOST, PREVIEWS, READY_STATUS, SWITCH_REQUEST, chattyFixtures, engineChange, type ChattyScenario } from "./chatty-fixtures";
+import { ANSWER, BUSY_STARTERS, HOST, PREVIEWS, READY_STATUS, SWITCH_REQUEST, chattyFixtures, engineChange, type ChattyScenario } from "./chatty-fixtures";
 
 /**
  * Design-review captures of the Chatty panel (PLAN §6). Not part of the gate:
@@ -10,6 +10,30 @@ const dir = process.env.CHATTY_SCREENS_DIR;
 test.skip(!dir, "set CHATTY_SCREENS_DIR to capture the Chatty design-review screenshots");
 
 const at = (minute: number) => `2026-11-29T14:${String(minute).padStart(2, "0")}:10Z`;
+const MENTION_HOSTS = { hosts: [{ id: 8, fqdn: HOST, status: "online" }, { id: 9, fqdn: "web012.example.org", status: "online" }, { id: 3, fqdn: "build-web01", status: "offline" }] };
+const accountCard = { type: "card", kind: "account", kicker: "Account · Claude", title: "Claude Max (ops)", status: { label: "Signed in", tone: "success" },
+  updated: { label: "Usage read", at: at(1) }, fields: [{ label: "Login", value: "Signed in" }, { label: "Leases", value: "3 hosts" }],
+  meters: [{ label: "5-hour", percent: 62, resets_at: "2026-11-29T16:00:00Z" }, { label: "Weekly", percent: 91, resets_at: "2026-12-02T08:00:00Z" }], path: "/accounts", link_label: "Open accounts" };
+const hostCard = { type: "card", kind: "host", kicker: "Host", title: HOST, status: { label: "Offline", tone: "danger" }, updated: { label: "Last contact", at: "2026-11-29T12:01:00Z" },
+  fields: [{ label: "Engines", value: "Codex, Claude" }, { label: "Version", value: "cxx 0.9.231" }, { label: "Access", value: "Needs temporary access", tone: "warning" }, { label: "VIP", value: "No" }],
+  meters: [], path: "/hosts/8", link_label: "Open host" };
+const runCard = { type: "card", kind: "workflow_run", kicker: "Workflow run", title: "Nightly release check", status: { label: "Running", tone: "neutral" }, updated: { label: "Last update", at: at(3) },
+  fields: [{ label: "Started", value: "14:01" }, { label: "Tasks", value: "3 of 5 done" }], meters: [], path: "/workflows/runs/7c1d", link_label: "Open run" };
+const PROPOSAL = "v1.bGVnYWN5.enable.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const ACTION_ANSWER = [
+  { id: 1, kind: "user", runId: "run", createdAt: at(2), body: { text: `Can ${HOST} also run Claude?` } },
+  { id: 2, kind: "answer", runId: "run", createdAt: at(2), body: { text: `Yes. ${HOST} runs Codex only; Claude has a free account. I can enable it for you.`, engine: "claude", model: "claude-test", sources: [],
+    elements: [{ type: "action", action: "host.engine.enable", risk: "confirm", label: `Enable Claude on ${HOST}`, params: { host: 8, engine: "claude" }, proposal: PROPOSAL, expires_at: at(17) }] } },
+];
+const VERIFIED = { available: true, action: "host.engine.enable", risk: "confirm", label: `Enable Claude on ${HOST}`, title: `Enable Claude on ${HOST}?`, summary: [`${HOST} gets Claude at its next sync.`, "Running Codex sessions keep going."],
+  confirm_label: "Enable Claude", confirm_text: null, target: { kind: "host", id: 8, name: HOST }, plan: { host_id: 8, engine: "claude", engines_before: ["codex"], engines_after: ["codex", "claude"] }, params: {}, expires_at: at(17) };
+type Verify = "hold" | "ok" | "fail";
+async function verifyAs(page: Page, mode: Verify) {
+  await page.route("**/admin/chatty/proposals/verify", (route) => mode === "hold" ? new Promise(() => {})
+    : mode === "fail" ? route.fulfill({ status: 503, json: { status: "error", error: { message: "Service unavailable", code: "unavailable" } } })
+    : route.fulfill({ json: { status: "ok", data: VERIFIED } }));
+}
+const openAction = async (p: Page) => { await p.getByRole("button", { name: new RegExp(`Enable Claude on ${HOST.replace(/\./g, "\\.")}`) }).click(); };
 const scenarios: Record<string, () => ChattyScenario> = {
   empty: () => ({ events: [] }),
   answer: () => ({ events: ANSWER }),
@@ -30,6 +54,15 @@ const scenarios: Record<string, () => ChattyScenario> = {
   approved: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending", at(32)),
     { id: 5, kind: "result", runId: "run", createdAt: at(3), body: { id: "act-engines", status: "approved", outcome: "approved", summary: [] } }],
     active: { id: "run", status: "running", generation: 1, steps: 4, phase: "tool", started_at: at(2), pending_action_id: null } }),
+  starters: () => ({ events: [], starters: BUSY_STARTERS }),
+  quiet: () => ({ events: [] }),
+  offline: () => ({ events: [], status: { ...READY_STATUS, ready: false, engines: READY_STATUS.engines.map((e) => ({ ...e, ready: false, reason: "runner_unavailable" })) } }),
+  mention: () => ({ events: ANSWER, handle: (path) => (path === "/admin/hosts" ? MENTION_HOSTS : undefined) }),
+  cards: () => ({ events: [{ id: 1, kind: "user", runId: "r", createdAt: at(1), body: { text: "How are web01, the Claude account and the nightly run doing?" } },
+    { id: 2, kind: "status", runId: "r", createdAt: at(1), body: { activity: { kind: "read", label: `Read host ${HOST}` } } },
+    { id: 3, kind: "answer", runId: "r", createdAt: at(2), body: { text: `**${HOST}** has been offline for two hours. The Claude account is fine for now but close to its weekly limit, and the nightly run is past halfway.`,
+      engine: "claude", model: "claude-test", sources: [], elements: [hostCard, accountCard, runCard] } }] }),
+  action: () => ({ events: ACTION_ANSWER, handle: (path) => (path === "/admin/hosts/8/engines" ? { host: { id: 8, fqdn: HOST } } : undefined) }),
   expired: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending", at(3))] }),
   nondanger: () => ({ events: [{ id: 1, kind: "user", runId: "run", createdAt: at(2), body: { text: `Make ${HOST} a VIP host` } },
     { id: 3, kind: "action", runId: "run", createdAt: at(2), body: { id: "act-vip", tool: "host_vip", description: "Turn VIP on or off.", arguments: PREVIEWS.host_vip_on!.arguments, before: PREVIEWS.host_vip_on!.before, status: "pending", expires_at: at(32), href: "/admin/hosts/8", preview: PREVIEWS.host_vip_on!.preview } }],
@@ -51,7 +84,7 @@ const scenarios: Record<string, () => ChattyScenario> = {
 };
 
 async function capture(page: Page, name: string, width: number, height: number, scheme: "light" | "dark", scenario: keyof typeof scenarios, path = "/admin/hosts", wide = false,
-  prepare?: (page: Page) => Promise<void>, options: { loading?: boolean; loadFailure?: boolean } = {}) {
+  prepare?: (page: Page) => Promise<void>, options: { loading?: boolean; loadFailure?: boolean; verify?: Verify } = {}) {
   const current = scenarios[scenario]!;
   // Each capture starts without a saved draft from the previous one.
   await page.addInitScript(() => { try { for (const k of Object.keys(localStorage)) if (k.startsWith("chatty:draft:")) localStorage.removeItem(k); } catch { /* capture only */ } });
@@ -65,6 +98,7 @@ async function capture(page: Page, name: string, width: number, height: number, 
   if (options.loading) await page.route("**/admin/chatty/session", () => new Promise(() => {}));
   else if (options.loadFailure) await page.route("**/admin/chatty/session", (route) => route.fulfill({ status: 503, json: { status: "error", error: { message: "The database is not reachable", code: "db_unavailable" } } }));
   else await page.unroute("**/admin/chatty/session");
+  if (options.verify) await verifyAs(page, options.verify);
   await page.goto(path);
   await page.getByRole("button", { name: "Open Chatty" }).click();
   const panel = page.getByLabel("Chatty", { exact: true });
@@ -122,5 +156,51 @@ test.describe("touch", () => {
   test("Chatty screens on a touch phone (light)", async ({ page }) => {
     await capture(page, "20-confirm-touch-phone", 390, 844, "light", "confirm");
     await capture(page, "21-answer-touch-phone", 390, 844, "light", "answer");
+  });
+});
+
+/** Phase B states (starters, poses, mentions, entity cards, action-button cards, launcher), across the viewport matrix. */
+const typeMention = async (p: Page) => { await p.getByRole("textbox", { name: "Message to Chatty" }).pressSequentially("Is @web0"); await expect(p.getByRole("option").first()).toBeVisible(); };
+const withChip = async (p: Page) => { await typeMention(p); await p.keyboard.press("Enter"); await p.keyboard.type("still offline?"); };
+const minimize = async (p: Page) => { await p.getByRole("button", { name: "Minimize Chatty" }).click(); };
+for (const scheme of ["light", "dark"] as const) {
+  test(`Chatty phase B screens (${scheme})`, async ({ page }) => {
+    test.setTimeout(240_000);
+    await capture(page, "b01-starters-docked", 1440, 900, scheme, "starters");
+    await capture(page, "b02-quiet-docked", 1440, 900, scheme, "quiet");
+    await capture(page, "b03-offline-trouble-docked", 1440, 900, scheme, "offline");
+    await capture(page, "b04-mention-picker-docked", 1440, 900, scheme, "mention", "/admin/hosts", false, typeMention);
+    await capture(page, "b05-mention-chip-docked", 1440, 900, scheme, "mention", "/admin/hosts", false, withChip);
+    await capture(page, "b06-cards-docked", 1440, 900, scheme, "cards");
+    await capture(page, "b07-action-checking", 1440, 900, scheme, "action", "/admin/hosts", false, openAction, { verify: "hold" });
+    await capture(page, "b08-action-pending", 1440, 900, scheme, "action", "/admin/hosts", false, openAction, { verify: "ok" });
+    await capture(page, "b09-action-applied", 1440, 900, scheme, "action", "/admin/hosts", false, async (p) => { await openAction(p); await p.getByRole("button", { name: "Enable Claude", exact: true }).click(); await expect(p.getByText("done.", { exact: false })).toBeVisible(); }, { verify: "ok" });
+    await capture(page, "b10-action-check-failed", 1440, 900, scheme, "action", "/admin/hosts", false, openAction, { verify: "fail" });
+    await capture(page, "b11-launcher-working", 1440, 900, scheme, "running", "/admin/hosts", false, minimize);
+    await capture(page, "b12-launcher-needs-you", 1440, 900, scheme, "confirm", "/admin/hosts", false, minimize);
+    await capture(page, "b13-launcher-offline", 1440, 900, scheme, "offline", "/admin/hosts", false, minimize);
+    await capture(page, "b14-thinking-docked", 1440, 900, scheme, "running");
+    await capture(page, "b15-starters-wide", 1920, 1080, scheme, "starters", "/admin/hosts", true);
+    await capture(page, "b16-cards-wide", 1920, 1080, scheme, "cards", "/admin/hosts", true);
+    await capture(page, "b17-starters-overlay", 1024, 768, scheme, "starters");
+    await capture(page, "b18-cards-overlay", 1024, 768, scheme, "cards");
+    await capture(page, "b19-mention-overlay", 1024, 768, scheme, "mention", "/admin/hosts", false, typeMention);
+    await capture(page, "b20-starters-tablet", 768, 1024, scheme, "starters");
+    await capture(page, "b21-cards-tablet", 768, 1024, scheme, "cards");
+    await capture(page, "b22-starters-phone", 390, 844, scheme, "starters");
+    await capture(page, "b23-cards-phone", 390, 844, scheme, "cards");
+    await capture(page, "b24-mention-phone", 390, 844, scheme, "mention", "/admin/hosts", false, typeMention);
+    await capture(page, "b25-action-pending-phone", 390, 844, scheme, "action", "/admin/hosts", false, openAction, { verify: "ok" });
+    await capture(page, "b26-starters-320", 320, 640, scheme, "starters");
+    await capture(page, "b27-cards-320", 320, 640, scheme, "cards");
+  });
+}
+
+test.describe("phase B touch", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("Chatty phase B screens on a touch phone (light)", async ({ page }) => {
+    await capture(page, "b28-starters-touch", 390, 844, "light", "starters");
+    await capture(page, "b29-mention-chip-touch", 390, 844, "light", "mention", "/admin/hosts", false, withChip);
+    await capture(page, "b30-cards-touch", 390, 844, "light", "cards");
   });
 });

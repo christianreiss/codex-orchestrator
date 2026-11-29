@@ -20,6 +20,7 @@
   import ActionProposal from "./ActionProposal.svelte";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import BookOpen from "@lucide/svelte/icons/book-open";
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import FolderKanban from "@lucide/svelte/icons/folder-kanban";
   import Library from "@lucide/svelte/icons/library";
@@ -122,6 +123,7 @@
             {@const expired = isExpired(action, clock)}
             <Button variant="secondary" size="sm" class="chatty-element max-w-full justify-start text-left {action.risk === 'danger' ? 'chatty-action-danger' : ''}" disabled={expired} data-chatty-action aria-expanded={proposals.isOpen(action.proposal)} onclick={(e: MouseEvent) => runAction(e, action)}>
               <Icon size={16} aria-hidden="true" class="shrink-0" /><span class="min-w-0 break-words">{action.label}<span class="sr-only">{riskHint[action.risk]}{expired ? ", expired" : ""}</span></span>
+              {#if !expired}<ChevronDown size={16} aria-hidden="true" class="shrink-0 transition-transform {proposals.isOpen(action.proposal) ? 'rotate-180' : ''}" />{/if}
             </Button>
           {/if}
         {/each}

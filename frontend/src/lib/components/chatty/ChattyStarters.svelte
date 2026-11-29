@@ -16,6 +16,7 @@
   import Info from "@lucide/svelte/icons/info";
   import MessageSquarePlus from "@lucide/svelte/icons/message-square-plus";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import ArrowRight from "@lucide/svelte/icons/arrow-right";
 
   type Props = {
     context: { page: string; kind?: string };
@@ -23,11 +24,16 @@
     /** Chatty can't reach an AI: the starters stay visible but say why they wait. */
     offline: boolean;
     fallback: string[];
+    /** Why no AI answers (server reason text), shown in the offline lead instead of a second notice. */
+    offlineReason?: string | null;
+    /** Chatty settings, for an operator who may change them. */
+    settingsHref?: string | null;
+    onSettings?: (event: MouseEvent) => void;
     onSend: (text: string) => void;
     onCommand: (text: string) => void;
     onHelp: () => void;
   };
-  let { context, canSend, offline, fallback, onSend, onCommand, onHelp }: Props = $props();
+  let { context, canSend, offline, fallback, offlineReason = null, settingsHref = null, onSettings, onSend, onCommand, onHelp }: Props = $props();
 
   const starters = createQuery(toStore(() => ({
     queryKey: [...chattyKeys.starters, context.page, context.kind ?? null],
@@ -46,7 +52,7 @@
     : "Hi, I'm Chatty.",
   );
   const lead = $derived(
-    offline ? "Your questions can wait here; the settings say what is missing."
+    offline ? `${offlineReason ? `${offlineReason[0]!.toUpperCase()}${offlineReason.slice(1)}. ` : ""}Your questions can wait here until it's back.`
     : rows.length ? "Pick one and I'll walk you through it. Before I change anything, I show you the change."
     : data?.calm ? "A good moment for the questions you've been saving. I'll show you any change before I make it."
     : "Ask me about your fleet, or have me change something. I'll show you the change before I make it.",
@@ -54,11 +60,11 @@
   const toneIcon = { danger: TriangleAlert, warning: CircleAlert, info: Info } as const;
 </script>
 
-<div class="chatty-empty mx-auto flex max-w-md flex-col py-8">
+<div class="chatty-empty mx-auto flex max-w-md flex-col py-6">
   <div class="flex flex-col items-center text-center">
     <ChattyMascot size={56} {pose} />
     <p class="mt-4 text-h2 font-semibold">{headline}</p>
-    <p class="mt-1 text-body text-muted-foreground">{lead}</p>
+    <p class="mt-1 text-body text-muted-foreground">{lead}{#if offline && settingsHref}{" "}<a class="text-primary underline-offset-4 hover:underline" href={settingsHref} onclick={(e) => onSettings?.(e)}>Chatty settings</a>{/if}</p>
   </div>
 
   {#if $starters.isPending}
@@ -71,10 +77,10 @@
           <button type="button" class="chatty-element starter-row tone-{row.tone}" disabled={!canSend} onclick={() => onSend(row.prompt)}>
             <Icon size={16} class="mt-0.5 shrink-0 tone-icon" aria-hidden="true" />
             <span class="min-w-0 flex-1">
-              <span class="block break-words font-medium">{row.label}</span>
+              <span class="sr-only">Ask about: </span><span class="block break-words font-medium">{row.label}</span>
               {#if row.detail}<span class="block break-words text-caption text-muted-foreground">{row.detail}</span>{/if}
             </span>
-            <span class="starter-ask text-caption text-muted-foreground" aria-hidden="true">Ask</span>
+            <span class="starter-ask" aria-hidden="true">Ask<ArrowRight size={14} /></span>
           </button>
         </li>
       {/each}
@@ -101,13 +107,15 @@
 <style>
   .starter-row { display: flex; width: 100%; align-items: flex-start; gap: .625rem; border: 1px solid hsl(var(--border)); border-radius: var(--radius-sm); background: hsl(var(--card)); padding: .625rem .75rem; text-align: left; font-size: .875rem; line-height: 1.25rem; transition: background-color var(--dur, .12s); }
   .starter-row:hover:not(:disabled) { background: hsl(var(--accent)); }
-  .starter-row:hover:not(:disabled) .starter-ask { color: hsl(var(--foreground)); }
-  .starter-row:disabled { cursor: not-allowed; opacity: .6; }
+  .starter-row:hover:not(:disabled) .starter-ask { color: hsl(var(--primary)); }
+  /* Disabled without opacity (ACC-2): readable text, a quiet surface, no "Ask". */
+  .starter-row:disabled { cursor: not-allowed; background: hsl(var(--muted)); }
+  .starter-row:disabled .starter-ask { visibility: hidden; }
   .starter-row:focus-visible, .chatty-command:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   .tone-danger :global(.tone-icon) { color: hsl(var(--destructive)); }
   .tone-warning :global(.tone-icon) { color: hsl(var(--warning)); }
   .tone-info :global(.tone-icon) { color: hsl(var(--info)); }
-  .starter-ask { align-self: center; flex-shrink: 0; }
+  .starter-ask { display: inline-flex; align-items: center; gap: .25rem; align-self: center; flex-shrink: 0; font-size: .875rem; font-weight: 500; color: hsl(var(--foreground)); }
   .chatty-command { border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: 0 .375rem; font-family: var(--font-mono, ui-monospace, monospace); color: hsl(var(--foreground)); }
   .chatty-command:hover { background: hsl(var(--accent)); }
   @media (any-pointer: coarse) { .chatty-command { min-height: 44px; min-width: 44px; } }

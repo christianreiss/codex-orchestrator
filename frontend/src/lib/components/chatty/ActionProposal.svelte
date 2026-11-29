@@ -146,7 +146,7 @@
   error={card.error}
   summary={card.summary}
   receiptAt={card.receiptAt}
-  footnote="Runs through the page's own action, with your permissions; Chatty does not run it."
+  footnote="Runs through the page's own action, with your permissions."
   withNote={false}
   bind:draftInputs={card.drafts}
   onConfirm={() => void confirm()}

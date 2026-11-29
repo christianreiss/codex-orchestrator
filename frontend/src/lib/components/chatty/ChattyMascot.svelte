@@ -14,19 +14,22 @@
   let { size = 24, pose = "idle", thinking = false, class: className = "" }: { size?: number; pose?: MascotPose; thinking?: boolean; class?: string } = $props();
   const shown = $derived<MascotPose>(thinking ? "thinking" : pose);
   const face = "hsl(var(--primary-foreground))";
+  /** Below 32 px the 2.4 unit strokes thin to about a pixel; thicker lines keep the poses readable in the header. */
+  const stroke = $derived(size < 32 ? 3.4 : 2.4);
+  const eye = $derived(size < 32 ? 3 : 2.4);
 </script>
 
 <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true" class="chatty-mascot {className}" class:thinking={shown === "thinking"} data-pose={shown}>
   <path d="M10 8h28a5 5 0 0 1 5 5v20a5 5 0 0 1-5 5H22l-9 6v-6h-3a5 5 0 0 1-5-5V13a5 5 0 0 1 5-5Z" fill="currentColor" />
   <!-- idle: open eyes, a small smile -->
   <g class="pose" class:on={shown === "idle"}>
-    <g fill={face}><circle cx="17" cy="22" r="2.4"/><circle cx="31" cy="22" r="2.4"/></g>
-    <path d="M18 29q6 5 12 0" fill="none" stroke={face} stroke-width="2.4" stroke-linecap="round"/>
+    <g fill={face}><circle cx="17" cy="22" r={eye}/><circle cx="31" cy="22" r={eye}/></g>
+    <path d="M18 29q6 5 12 0" fill="none" stroke={face} stroke-width={stroke} stroke-linecap="round"/>
   </g>
   <!-- thinking: eyes up and to the side, mouth pursed -->
   <g class="pose" class:on={shown === "thinking"}>
-    <g fill={face}><circle cx="19" cy="20" r="2.4"/><circle cx="33" cy="20" r="2.4"/></g>
-    <path d="M21 30h6" fill="none" stroke={face} stroke-width="2.4" stroke-linecap="round"/>
+    <g fill={face}><circle cx="19" cy="20" r={eye}/><circle cx="33" cy="20" r={eye}/></g>
+    <path d="M21 30h6" fill="none" stroke={face} stroke-width={stroke} stroke-linecap="round"/>
   </g>
   <!-- needs-you: wide eyes, raised brows, a small "o" -->
   <g class="pose" class:on={shown === "needs-you"}>
@@ -36,13 +39,13 @@
   </g>
   <!-- done: content, closed eyes, a wider smile -->
   <g class="pose" class:on={shown === "done"}>
-    <path d="M14 22.5q3-3 6 0M28 22.5q3-3 6 0" fill="none" stroke={face} stroke-width="2.4" stroke-linecap="round"/>
-    <path d="M17 28q7 6.5 14 0" fill="none" stroke={face} stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M14 22.5q3-3 6 0M28 22.5q3-3 6 0" fill="none" stroke={face} stroke-width={stroke} stroke-linecap="round"/>
+    <path d="M17 28q7 6.5 14 0" fill="none" stroke={face} stroke-width={stroke} stroke-linecap="round"/>
   </g>
   <!-- trouble: flat eyes, a wavering mouth -->
   <g class="pose" class:on={shown === "trouble"}>
-    <path d="M14.5 22h5M28.5 22h5" fill="none" stroke={face} stroke-width="2.4" stroke-linecap="round"/>
-    <path d="M18 31q3-3 6 0t6 0" fill="none" stroke={face} stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M14.5 22h5M28.5 22h5" fill="none" stroke={face} stroke-width={stroke} stroke-linecap="round"/>
+    <path d="M18 31q3-3 6 0t6 0" fill="none" stroke={face} stroke-width={stroke} stroke-linecap="round"/>
   </g>
 </svg>
 

@@ -21,8 +21,14 @@ page stays usable; the widen button makes it 560 px, which docks from 1680 px an
 floats over the page below that. On smaller screens it floats over the page, and
 on a phone it fills the screen. **Escape** or the minimize button closes it; the
 conversation and your unsent draft stay. While a request is still running, the
-minimized Chatty button keeps up with it and shows a **!** badge when a change
-needs your OK.
+minimized Chatty button keeps up with it: a dot while she works, a **!** badge when
+a change or a question needs you, a slashed ring when no AI is reachable. A request
+started in another tab shows there too.
+
+An empty conversation starts with what needs you, the same rows and counts as
+the Overview's "Needs you" card; select one to ask about it. "All quiet" means every
+signal answered with nothing to do. Below that are questions for the page you are
+on. Clear keeps your unsent draft and asks once while a request is still running.
 
 While Chatty works, one line says what she is doing ("Read host web01…");
 afterwards the steps fold into "Looked up N things", which you can expand. The
@@ -35,8 +41,12 @@ model (an engine without access shows why). The "On: <page>" chip sends the page
 you are on as context; remove it to ask without it. Type `/` for commands:
 `/status`, `/quota`, `/host <name>`, `/explain`, `/why <agent>` send a ready-made
 question; `/model`, `/wide`, `/new` (same as `/clear`) and `/help` only change the
-panel and never reach the AI. Enter sends, Shift+Enter adds a line. The command
-palette's "Ask Chatty: …" opens the panel with your text, unsent.
+panel and never reach the AI. Type `@` to point at a host, account, project,
+workflow or skill: pick it from the list (arrows and Enter, or Tab) and it becomes
+a chip you can remove. Chatty reads what you mention with your permissions; anything
+you may not read is left out, and she says how many. Enter sends, Shift+Enter adds
+a line. The command palette's "Ask Chatty: …" opens the panel with your text,
+unsent.
 
 ## What she can administer
 
@@ -83,7 +93,10 @@ An answer can end with buttons. "Do I have a host example.com?" can be answered
 with "Yes" plus an **Open host example.com** button; other buttons open a project,
 skill, workflow, run, the Accounts page, a console page or a help article. Chips
 with a speech-bubble icon are suggested follow-up questions: selecting one sends
-exactly that text as your next message. Only the newest answer offers them.
+exactly that text as your next message. Only the newest answer offers them. An
+answer can also show a card for a host, an account or a workflow run with its
+current state (status, engines, quota meters, when it last reported) and a link
+to its page.
 
 Chatty names the target, and the server checks that it exists and that your role
 may read it before it builds the button and its label. She cannot produce external
@@ -93,7 +106,9 @@ continue the same conversation. Besides links, an answer can offer up to three
 action buttons (for example "Enable Claude on example.com"). Filter buttons only
 navigate. Any change expands the same kind of change card in place, naming the
 target and the effect; dangerous ones require typing the host name. Confirming calls the same function as the
-page button, with your permissions; Chatty does not run it. Proposals expire after
+page button, with your permissions; Chatty does not run it. If the check before the
+card does not answer, the card says so and offers **Check again**. An open card and
+what you typed on it stay when you minimize the panel. Proposals expire after
 15 minutes or on a new login or Clear.
 
 ## Application administration boundary
