@@ -7,6 +7,8 @@ const account = (id: number, label: string, short: number | null, weekly: number
   email: label,
   state: 'enabled',
   verified: true,
+  proven: true,
+  proof_gap: null,
   short_used_percent: short,
   short_resets_at: null,
   weekly_used_percent: weekly,

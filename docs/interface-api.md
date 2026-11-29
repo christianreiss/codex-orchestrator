@@ -3243,13 +3243,15 @@ score is `max(short, weekly)` used percent.
     expiring account until the reset.
   - The quota limit for immediate moves and for `recommendation` is `hard_ceiling`, as in `exhaust`.
     `recommendation.message` names the weekly reset behind a reset-aware pick.
-- `manual`: no automatic moves.
+- `manual`: no automatic moves, except off a bound account that cannot carry on (see *Account switch safety*).
+- Every target of an automatic move is a proven account (*Account switch safety*).
 - Automatic moves wait `min_dwell_minutes` after the last change (prompt caches are organization-scoped);
   an account at the quota limit moves immediately when another has headroom. Launches skip accounts
   blocked by emulated quota while others remain.
 - The evaluator runs after every Claude usage report and every 60 s, and when a launch joins a scope
-  whose account is paused or no longer verified. A scope on such an account is moved to the best usable
-  account, also when only one usable account is left.
+  whose account is paused or no longer verified. A scope on such an account is moved to the best proven
+  account at once, under `auto` and `manual`, also when only one is left; with none it stays and the
+  operator is told (`provider_account.move_blocked`).
 
 **Live switching gate** (multi-account parity, phase 1). Claude scopes always switch live. A Codex,
 Grok or Kimi scope switches only when both hold:
@@ -3307,7 +3309,8 @@ any generation the scope had before (its rows are gone, but a wrapper remembers 
 binding file and ignores every answer below it).
 - `POST /auth/sessions/switch-request` — `{engine, session_id, account_id: <id>|"auto", reason?: "agent"}`
   records a pending switch (`reason` `host` or `agent`); the target must be enabled, verified and of the same
-  engine (409 `account_switch_target_unavailable`). Requesting the bound account clears a pending request.
+  engine (409 `account_switch_target_unavailable`), and its login proven, live if need be (409
+  `account_switch_target_unproven`, *Account switch safety*). Requesting the bound account clears a pending request.
   Returns `{binding_generation, account_switch}`.
 - Acquire, heartbeat and `/auth` responses carry `binding_generation` and `account_switch`
   `{account_id, account_label, binding_generation, reason, requested_at, bound_account_usable}` or null; a
@@ -3331,7 +3334,9 @@ binding file and ignores every answer below it).
   the same request returns the same binding and the credentials again with `replayed: true` and
   `previous_account_id: null`, without a second move, audit row or notice. Any other mismatch stays 409
   `account_switch_stale`. The target's credentials are read before the binding moves: when they cannot
-  be served the answer is 503 `account_unavailable` and the request stays pending.
+  be served the answer is 503 `account_unavailable` and the request stays pending. A target whose proof
+  went stale, or (Grok/Kimi) whose renewal fails, withdraws the request with 409
+  `account_switch_target_unavailable` (*Account switch safety*).
 - Optional `credential_write: "unfinished"` on the commit (cxx 0.9.211) reports that the credentials of
   the committed switch are still not on disk. The server writes one audit row
   `provider_account.switch_write_unfinished` per scope and binding generation and answers as usual.
@@ -3353,7 +3358,7 @@ binding file and ignores every answer below it).
   no longer verified, or when an operator, host or agent request has waited 24 hours for a turn boundary
   (checked on every evaluator pass, also under the `manual` policy). Each such end writes
   `provider_account.switch_withdrawn` with `withdrawn` (`requested`, `readings`, `target_unavailable`,
-  `expired`). A change of the distribution policy writes `account.policy.updated` with the admin, the
+  `target_unproven`, `expired`). A change of the distribution policy writes `account.policy.updated` with the admin, the
   previous and the new policy.
 - **Pause rounds** (cxx 0.9.216; policy `pause: on`). The turn boundary a switch waits for needs every
   session of the scope to be between turns at once, which on a busy host rarely happens. The server can
@@ -3431,7 +3436,7 @@ add `quota_pool`, and the agent `quota_get` answer adds `pool`. From cxx 0.9.209
 account lease.
 
 - `quota_pool` contains `{recommendation, policy{mode,strategy}, bound_account_id, headroom, launch_account_id,
-  live_switch, accounts[]}`. Each account is `{id, label, state, verified, short_used_percent, short_resets_at,
+  live_switch, accounts[]}`. Each account is `{id, label, state, verified, proven, proof_gap, short_used_percent, short_resets_at,
   weekly_used_percent, weekly_resets_at, fetched_at, score, emulation_blocked, exhausted_until}`.
 - From cxx 0.9.219 servers add `quota_pool.pace` and `accounts[].pace` (see [Quota pace](#quota-pace));
   `GET /auth/accounts` adds `pace` and `accounts[].pace` the same way.
@@ -3451,6 +3456,92 @@ re-evaluates immediately); `GET /admin/accounts/scopes` (`?engine=claude`) lists
 pending switch and `pause` (`{pausable, blocked_by: [{session_id, reason: timed_lease|no_hooks|detached}], round: {id, deadline, ready_at, sessions: [{session_id, state, reported_at}]}|null, last: {round, outcome, at, asked, paused, blocker, detail}|null, retry_at}`; `null` without the owner runtime); `POST /admin/accounts/scopes/switch` `{engine, host_id, scope_id, account_id|"auto"}`
 requests a switch with reason `admin`.
 
+### Account switch safety
+
+Moving running work to another provider account is a production decision (operator requirement,
+2026-11-29). A move happens only when the TARGET account's login is **proven** to work on the server
+right now; otherwise nothing moves and the session stays where it is. This holds for Claude, Codex,
+Grok and Kimi. Background: on 2026-11-29 the reset-aware strategy moved every Claude scope to an
+account whose head still read `verified` although its access token had expired three days earlier and
+its refresh token was dead; the server never probes such a head (`unverifiableWithoutRefreshSpend`).
+
+**Proof** (`services/account-proof.ts`, pure). An account is proven when it is enabled, its head is
+`verified`, for an OAuth head the access token is valid for at least 15 more minutes
+(`ACCESS_PROOF_MARGIN_MS`), its `verification_checked_at` (a runner probe, or provider-accepted gateway
+traffic) is at most 30 minutes old (`PROOF_MAX_AGE_MS`), and for Grok/Kimi the central refresh state is
+not `login_required`. The access expiry is the `auth_payloads.access_expires_at` column; an OAuth head
+(`credential_kind` set and not `api_key`) without one counts as expired, a legacy head without
+credential metadata is judged by its check alone. A failed proof names its gap: `account_unusable`,
+`not_verified`, `login_required`, `access_expired`, `check_stale`, `never_checked`.
+
+**Bound accounts are not targets.** The account a scope already runs on carries on by its stored
+verdict (enabled, `verified`, not `login_required`): a stale check on it never moves the scope. A Grok
+or Kimi account at `login_required` is not usable at all: no launch, no move onto it, and scopes on it
+move off.
+
+**Gate points** (no bypass):
+- Policy passes: every target of a policy or drain move, including drain pull targets and the account a
+  returning drain hands its scopes to, is a proven account. A pending `policy`/`drain` request whose target
+  lost its proof is retargeted or withdrawn (`readings`).
+- Explicit requests (`POST /admin/accounts/scopes/switch`, `POST /auth/sessions/switch-request`, the
+  quota-stop resume under `manual`): an unproven target is proven live first, synchronously, within about
+  8 s. Not proven: 409 `account_switch_target_unproven` with `proof_gap` and, when a live check ran,
+  `live_check` (`rejected`, `login_required`, `unverifiable`, `unavailable`, …) and `live_reason`; nothing is
+  recorded. `account_id: "auto"` picks among proven accounts; with none it proves the account the policy
+  would pick. Policy and drain requests never run a live check.
+- Commit (`POST /auth/sessions/switch`): predicate only, no probe. Claude and Codex are judged on the
+  exact head the commit then serves. A stale proof withdraws the request (`provider_account.switch_withdrawn`,
+  `withdrawn: "target_unproven"`), starts a live check in the background (a policy request returns once the
+  account is proven) and answers 409 `account_switch_target_unavailable` with
+  `{withdrawn: "target_unproven", proof_gap}`; the binding does not move. The code is one every wrapper
+  already drops (cxx `supervisor.go`), so no wrapper change is needed. A replayed commit is not judged again.
+- Grok/Kimi commit: the server renews the target (`ensureFresh`, at least 15 minutes of validity)
+  BEFORE the binding moves. A renewal that fails withdraws the request (`target_unavailable`) and answers 409
+  `account_switch_target_unavailable` with `{withdrawn: "target_unavailable", cause}`; the binding stays.
+  The answer serves the projection renewed before the commit.
+- Quota continuation: `poolContinuePossible` and the switch wait of `quotaRecoveryGate` count only proven
+  accounts with room (`poolMoveTargets`). Room only on unproven accounts waits for the failed account's
+  reset and looks again every 5 minutes.
+- Drain start (`POST /admin/accounts/:id/drain`): a new drain on an unproven account proves it live first
+  (about 8 s); not proven: 409 `account_drain_target_unproven` (`live_check`, `live_reason`). Changing
+  target or pull of a running drain needs no proof.
+- Launch selection (`POST /auth/sessions`, internal leases, rescue media) prefers proven accounts. When no
+  usable account of the pool is proven (runner down, idle pool), it falls back to the stored `verified` rule
+  and logs a warning (at most one per engine and 10 minutes). The strict `account_id` pin and joining a live
+  scope are not moves and keep the stored rule.
+- Advice: in `quota_pool` / `GET /auth/accounts`, `headroom` and `recommendation` count other accounts
+  only when proven; `launch_account_id` follows the launch rule above.
+
+**Dead bound account.** When the bound account is not usable (paused, failed, `login_required`), the policy
+moves its scope off under ANY mode (`auto` and `manual`), at once (no dwell), onto a proven account only
+(reason `policy`, urgent). With no proven account the scope stays, and the operator gets one audit row
+`provider_account.move_blocked` (`engine`, `scope_id`, `account_id`, `reason: "bound_account_unusable"`,
+`bound_proof_gap`, `candidates: [{account_id, proof_gap}]`) and one `accounts.updated` event with
+`attention: "no_proven_target"` per scope and account, again after 6 hours while it lasts.
+
+**Live proof** (`services/account-live-proof.ts`, `proveAccountLive(deps, engine, accountId, {allowSpend,
+reason, actor, trigger})`): Claude/Codex with a valid access token get a free runner probe
+(`ensureServedVerification` with `forceLive`); with an expired access token only the refresh-spend hook
+(`spendRefresh`, runner-refresh package) may prove it, and only when the caller allows a spend; without it
+the result is `unverifiable`. Grok/Kimi run the central `ensureFresh` and then a forced probe. The verdict
+is always the proof of the head as stored afterwards: a cached or unprobed `verified` is no proof. A
+definitive rejection is stored by the probe (head `failed`; Grok/Kimi `login_required`), audited as
+`provider_account.live_check_failed` (`engine`, `account_id`, `code`, `reason`, `actor`, `trigger`) and
+published as `accounts.updated`; a timeout or runner outage stores nothing. Concurrent checks of one account
+share one probe.
+
+**Pre-verification.** The policy worker runs while a live scope, a drain or a pool (two or more usable
+accounts of an enabled engine) exists. After each pass it live-proves pool accounts whose check is 20
+minutes old or more, or whose access token would not outlast the proof: at most 3 per pass, at most one
+attempt per account every 10 minutes whatever the outcome, oldest check first, expired Claude/Codex access
+tokens with `allowSpend`. The worker also runs a pass at once when a head's verdict, access expiry, a Grok/Kimi
+refresh state or an account's proof changes (a failed verdict no longer waits for the 60 s tick); a
+gateway request that only moves the check time of a proven head does not.
+
+**Payloads.** `GET /admin/accounts` rows carry `proven` and `proof_gap`; pool accounts in `quota_pool` and
+`GET /auth/accounts` carry `proven` and `proof_gap`, and their `verified` is false for a Grok/Kimi account at
+`login_required`.
+
 ### Account drain
 
 An operator can load one account up to a weekly target and then hand its sessions back to the pool: a
@@ -3467,7 +3558,9 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
   moves running scopes of other accounts onto it and makes its drain moves urgent for scopes that can only
   restart (rule 4 and the paragraph after the rules). 409 `account_drain_unsupported_engine` (Grok: unscored
   in selection), `account_drain_unavailable` (paused, unverified, unlimited or removed),
-  `account_drain_no_reading` (no current weekly reading with a proven reset), `account_drain_at_target`.
+  `account_drain_no_reading` (no current weekly reading with a proven reset), `account_drain_at_target`,
+  `account_drain_target_unproven` (a new drain on an account whose login is not proven and a live check did
+  not prove it; *Account switch safety*).
 - `DELETE /admin/accounts/:id/drain` stops it (`ended`, reason `stopped`; idempotent, `drain: null`
   without one). Its scopes stay until the policy moves them.
 - Both use `auth.manage`; both re-evaluate the pool at once and publish `accounts.updated`.
@@ -3487,6 +3580,7 @@ below its ceiling: the hand-over ceiling, or the target for a drain past the cei
    5 points of room below target and ceiling, the scope's dwell has passed, and the scope was not moved by
    an admin, host or agent since the drain began (`provider_account_sessions.bound_reason`).
    A reached drain is no target of launches or moves while another account remains.
+Pull targets and the account a returning drain hands its scopes to must be proven (*Account switch safety*).
 
 `drain` requests are re-derived on every pass like `policy` ones and are never withdrawn for age. With
 `pause: on` the return of a reached drain is urgent (a pause round at once, as at the ceiling); with

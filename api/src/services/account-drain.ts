@@ -41,6 +41,8 @@ export interface DrainAccount {
   weekly_used_percent: number | null;
   weekly_resets_at: string | null;
   exhausted_until?: string | null;
+  /** The login is proven to work right now (`PoolAccount.proven`); a new drain needs it. */
+  proven?: boolean;
 }
 
 /** Resets closer together than this are the same window (as for the exhaustion marker). */
@@ -174,6 +176,11 @@ export async function startDrain(
     pull?: boolean;
     actor: string | null;
     now?: number;
+    /**
+     * A live proof of the account when its stored proof is stale (≤ ~8 s):
+     * a drain steers launches and, with `pull`, running sessions onto it.
+     */
+    prove?: () => Promise<{ ok: boolean; code: string; reason?: string | null }>;
   },
 ): Promise<StoredDrain> {
   const { engine, account } = input;
@@ -196,6 +203,16 @@ export async function startDrain(
     throw new ConflictError('The account has no current weekly usage reading with a known reset', 'account_drain_no_reading');
   if (weekly >= target) throw new ConflictError(`The account is already at ${Math.round(weekly)}% weekly usage`, 'account_drain_at_target', { weekly_percent: weekly });
   const existing = await readStoredDrain(db, input.accountId);
+  // A new drain makes the account the target of launches (and with `pull`
+  // of running sessions): its login must be proven to work now. Changing
+  // the target or pull of a running drain moves nothing new onto it.
+  if (existing?.state !== 'active' && account.proven !== true) {
+    const live = input.prove ? await input.prove() : null;
+    if (!live?.ok)
+      throw new ConflictError("The account's login is not proven to work right now; no drain was started", 'account_drain_target_unproven', {
+        ...(live ? { live_check: live.code, ...(live.reason ? { live_reason: live.reason } : {}) } : {}),
+      });
+  }
   if (existing?.state === 'active') {
     if (existing.target_percent === target && existing.pull === pull) return existing;
     const next = { ...existing, target_percent: target, pull };

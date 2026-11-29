@@ -822,6 +822,12 @@ Live switching stays off until the operator turns on
   on disk, so native never pairs one account's profile with another's
   bearer. The readiness watch is stopped across the commit and restarted on
   the new binding.
+- **Target proof (server, 2026-11-29).** The server renews the target's
+  login before it moves the binding and refuses a target whose login is not
+  proven; either answers 409 `account_switch_target_unavailable` with the
+  request withdrawn, which the supervisor already drops. Nothing moved, so
+  the launch stays on its account and the credentials on disk stay as they
+  are (interface-api.md → *Account switch safety*).
 - **Repair.** A committed switch whose write did not land is retried at every
   gate and, after about five minutes, reported as `credential_write:
   unfinished`. Repair state is per launch; the shared repair flag of the home
