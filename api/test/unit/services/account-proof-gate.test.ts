@@ -122,6 +122,16 @@ describe('proof inputs and the usable rule', () => {
     expect(accountProof(proofInput('enabled', { verificationState: 'verified', verificationCheckedAt: checked, accessExpiresAt: undefined })).proven).toBe(true);
   });
 
+  it('judges a server-refreshed Grok/Kimi head by its check and refresh state, not its short access lifetime', () => {
+    const checked = at(-MIN);
+    // Kimi issues 15-minute tokens; the server renews them on demand and before every commit.
+    expect(accountProof(proofInput('enabled', { verificationState: 'verified', verificationCheckedAt: checked, credentialKind: 'kimi_oauth', accessExpiresAt: at(5 * MIN) })).proven).toBe(true);
+    expect(accountProof(proofInput('enabled', { verificationState: 'verified', verificationCheckedAt: checked, credentialKind: 'grok_oauth', accessExpiresAt: at(-HOUR) })).proven).toBe(true);
+    expect(accountProof(proofInput('enabled', { verificationState: 'verified', verificationCheckedAt: checked, credentialKind: 'kimi_oauth' }, 'login_required')).proven).toBe(false);
+    // A Claude head with the same expiry is not proven.
+    expect(accountProof(proofInput('enabled', { verificationState: 'verified', verificationCheckedAt: checked, credentialKind: 'claude_oauth', accessExpiresAt: at(5 * MIN) })).gap).toBe('access_expired');
+  });
+
   it('makes a Grok/Kimi login_required unusable although the head reads verified', () => {
     expect(accountUsable({ state: 'enabled', verificationState: 'verified', refreshState: 'login_required' })).toBe(false);
     expect(accountUsable({ state: 'enabled', verificationState: 'verified', refreshState: 'idle' })).toBe(true);
@@ -321,10 +331,26 @@ describe('a bound account that cannot carry on', () => {
         scopes: [{ lease: 'lease-1', scope: 'scope-1', account: 1, boundAgo: MIN }],
       });
       expect(await new AccountSwitchService(f.db, f.keyring).evaluate('claude')).toBe(1);
-      expect(f.lease('lease-1')).toMatchObject({ desiredAccountId: 2, desiredReason: 'policy' });
+      expect(f.lease('lease-1')).toMatchObject({ desiredAccountId: 2, desiredReason: 'unusable' });
       const directive = await new AccountSwitchService(f.db, f.keyring).directiveFor(f.lease('lease-1'));
       expect(directive).toMatchObject({ bound_account_usable: false, urgent: true });
     });
+
+  it('keeps its unusable request under the manual policy and withdraws it once the bound account carries on', async () => {
+    const f = gate({
+      policy: { mode: 'manual' },
+      accounts: [{ id: 1, verificationState: 'failed' }, { id: 2 }],
+      scopes: [{ lease: 'lease-1', scope: 'scope-1', account: 1, boundAgo: MIN }],
+    });
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    expect(await switches.evaluate('claude')).toBe(1);
+    await switches.evaluate('claude');
+    expect(f.lease('lease-1')).toMatchObject({ desiredAccountId: 2, desiredReason: 'unusable' });
+    await f.patchPayload(1, { verificationState: 'verified' });
+    await switches.evaluate('claude');
+    expect(f.lease('lease-1')).toMatchObject({ accountId: 1, desiredAccountId: null });
+    expect(f.audits('provider_account.switch_withdrawn').at(-1)).toMatchObject({ withdrawn: 'readings' });
+  });
 
   it('stays without a proven target and raises one attention event and audit', async () => {
     const f = gate({

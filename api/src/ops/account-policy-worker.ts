@@ -108,7 +108,9 @@ export async function preverifyAccounts(
       const checked = payload?.verificationCheckedAt ? Date.parse(payload.verificationCheckedAt) : NaN;
       const expires = payload?.accessExpiresAt ? Date.parse(payload.accessExpiresAt) : NaN;
       const stale = !Number.isFinite(checked) || now - checked >= PREVERIFY_AFTER_MS;
-      const expiring = Number.isFinite(expires) && expires <= now + ACCESS_PROOF_MARGIN_MS + PROOF_MAX_AGE_MS - PREVERIFY_AFTER_MS;
+      // Grok/Kimi tokens are renewed by the server on demand; only their check ages.
+      const serverRefreshed = engine === 'grok' || engine === 'kimi';
+      const expiring = !serverRefreshed && Number.isFinite(expires) && expires <= now + ACCESS_PROOF_MARGIN_MS + PROOF_MAX_AGE_MS - PREVERIFY_AFTER_MS;
       if (!stale && !expiring) continue;
       due.push({ engine, id: account.id, checked: Number.isFinite(checked) ? checked : -Infinity });
     }

@@ -3243,7 +3243,8 @@ score is `max(short, weekly)` used percent.
     expiring account until the reset.
   - The quota limit for immediate moves and for `recommendation` is `hard_ceiling`, as in `exhaust`.
     `recommendation.message` names the weekly reset behind a reset-aware pick.
-- `manual`: no automatic moves, except off a bound account that cannot carry on (see *Account switch safety*).
+- `manual`: no automatic moves, except off a bound account that cannot carry on (reason `unusable`, see
+  *Account switch safety*).
 - Every target of an automatic move is a proven account (*Account switch safety*).
 - Automatic moves wait `min_dwell_minutes` after the last change (prompt caches are organization-scoped);
   an account at the quota limit moves immediately when another has headroom. Launches skip accounts
@@ -3358,7 +3359,8 @@ binding file and ignores every answer below it).
   no longer verified, or when an operator, host or agent request has waited 24 hours for a turn boundary
   (checked on every evaluator pass, also under the `manual` policy). Each such end writes
   `provider_account.switch_withdrawn` with `withdrawn` (`requested`, `readings`, `target_unavailable`,
-  `target_unproven`, `expired`). A change of the distribution policy writes `account.policy.updated` with the admin, the
+  `target_unproven`, `expired`). A switch requested by the policy carries `reason` `policy`, `drain` or
+  `unusable` (*Account switch safety*), an explicit one `admin`, `host` or `agent`. A change of the distribution policy writes `account.policy.updated` with the admin, the
   previous and the new policy.
 - **Pause rounds** (cxx 0.9.216; policy `pause: on`). The turn boundary a switch waits for needs every
   session of the scope to be between turns at once, which on a busy host rarely happens. The server can
@@ -3466,12 +3468,14 @@ account whose head still read `verified` although its access token had expired t
 its refresh token was dead; the server never probes such a head (`unverifiableWithoutRefreshSpend`).
 
 **Proof** (`services/account-proof.ts`, pure). An account is proven when it is enabled, its head is
-`verified`, for an OAuth head the access token is valid for at least 15 more minutes
-(`ACCESS_PROOF_MARGIN_MS`), its `verification_checked_at` (a runner probe, or provider-accepted gateway
-traffic) is at most 30 minutes old (`PROOF_MAX_AGE_MS`), and for Grok/Kimi the central refresh state is
+`verified`, for an OAuth head the access token is valid for at least 15 more minutes,
+its `verification_checked_at` (a runner probe, or provider-accepted gateway
+traffic) is at most 30 minutes old, and for Grok/Kimi the central refresh state is
 not `login_required`. The access expiry is the `auth_payloads.access_expires_at` column; an OAuth head
 (`credential_kind` set and not `api_key`) without one counts as expired, a legacy head without
-credential metadata is judged by its check alone. A failed proof names its gap: `account_unusable`,
+credential metadata is judged by its check alone. Grok and Kimi heads are judged without the expiry
+rule: the server renews their access tokens on demand (Kimi issues 15-minute tokens) and renews the
+target before every commit, so their check and refresh state decide. A failed proof names its gap: `account_unusable`,
 `not_verified`, `login_required`, `access_expired`, `check_stale`, `never_checked`.
 
 **Bound accounts are not targets.** The account a scope already runs on carries on by its stored
@@ -3495,10 +3499,11 @@ move off.
   account is proven) and answers 409 `account_switch_target_unavailable` with
   `{withdrawn: "target_unproven", proof_gap}`; the binding does not move. The code is one every wrapper
   already drops (cxx `supervisor.go`), so no wrapper change is needed. A replayed commit is not judged again.
-- Grok/Kimi commit: the server renews the target (`ensureFresh`, at least 15 minutes of validity)
+- Grok/Kimi commit: the server renews the target (`ensureFresh`, at least 2 minutes of validity left)
   BEFORE the binding moves. A renewal that fails withdraws the request (`target_unavailable`) and answers 409
   `account_switch_target_unavailable` with `{withdrawn: "target_unavailable", cause}`; the binding stays.
-  The answer serves the projection renewed before the commit.
+  The answer then serves the projection as the session now bound to the account (lease and attached
+  provider stream are checked), which reuses the token just renewed.
 - Quota continuation: `poolContinuePossible` and the switch wait of `quotaRecoveryGate` count only proven
   accounts with room (`poolMoveTargets`). Room only on unproven accounts waits for the failed account's
   reset and looks again every 5 minutes.
@@ -3508,13 +3513,17 @@ move off.
 - Launch selection (`POST /auth/sessions`, internal leases, rescue media) prefers proven accounts. When no
   usable account of the pool is proven (runner down, idle pool), it falls back to the stored `verified` rule
   and logs a warning (at most one per engine and 10 minutes). The strict `account_id` pin and joining a live
-  scope are not moves and keep the stored rule.
+  scope are not moves and keep the stored rule. A soft `prefer_account_id` is honoured only among the
+  accounts the launch may choose from: an unproven preferred account is passed over while another account
+  is proven.
 - Advice: in `quota_pool` / `GET /auth/accounts`, `headroom` and `recommendation` count other accounts
   only when proven; `launch_account_id` follows the launch rule above.
 
 **Dead bound account.** When the bound account is not usable (paused, failed, `login_required`), the policy
-moves its scope off under ANY mode (`auto` and `manual`), at once (no dwell), onto a proven account only
-(reason `policy`, urgent). With no proven account the scope stays, and the operator gets one audit row
+moves its scope off under ANY mode (`auto` and `manual`), at once (no dwell), onto a proven account only,
+with the switch reason `unusable`: always urgent (`switchUrgent`), re-derived on every pass like `policy`
+requests, never withdrawn because the policy is `manual`, and withdrawn (`readings`) once the bound account
+can carry on again. With no proven account the scope stays, and the operator gets one audit row
 `provider_account.move_blocked` (`engine`, `scope_id`, `account_id`, `reason: "bound_account_unusable"`,
 `bound_proof_gap`, `candidates: [{account_id, proof_gap}]`) and one `accounts.updated` event with
 `attention: "no_proven_target"` per scope and account, again after 6 hours while it lasts.

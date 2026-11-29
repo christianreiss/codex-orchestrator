@@ -240,6 +240,8 @@ export function switchUrgent(
   drainPulls = false,
 ): boolean {
   if (reason === 'drain' && drainPulls) return true;
+  // The policy's move off a bound account that cannot carry on.
+  if (reason === 'unusable') return true;
   const derived = reason === 'policy' || reason === 'drain';
   return !derived || !boundUsable || (boundScore ?? 0) >= ceiling;
 }

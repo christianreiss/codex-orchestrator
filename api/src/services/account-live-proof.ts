@@ -9,7 +9,7 @@ import { inspectCredential } from './auth-generation.js';
 import { createCanonicalAuthStoreService, unverifiableWithoutRefreshSpend, type CanonicalAuthStoreService } from './canonical-auth-store.js';
 import { createGrokAuthOwner } from './grok-auth-owner.js';
 import { createKimiAuthOwner } from './kimi-auth-owner.js';
-import { accountProof, ACCESS_PROOF_MARGIN_MS, proofInput } from './account-proof.js';
+import { accountProof, proofInput } from './account-proof.js';
 import { resolveProviderAccount } from './provider-account-reference.js';
 import { createRunnerClient, type RunnerClient } from './runner-client.js';
 import { createRunnerValidationService, type RunnerValidationService } from './runner-validation.js';
@@ -91,6 +91,9 @@ export interface AccountLiveProofDeps {
   ensureFresh?: (engine: 'grok' | 'kimi', accountId: number, deadlineMs: number) => Promise<unknown>;
 }
 
+/** How long a Grok/Kimi token must stay valid after a proof or a switch renewal (Kimi issues 900 s tokens). */
+export const SERVER_RENEWAL_MIN_VALIDITY_S = 120;
+
 /** The default budget of a synchronous proof (explicit switch, drain start). */
 export const LIVE_PROOF_TIMEOUT_MS = 8_000;
 
@@ -165,15 +168,16 @@ async function prove(deps: AccountLiveProofDeps, engine: Engine, accountId: numb
   const store = deps.store ?? createCanonicalAuthStoreService({ db: deps.db, keyring: deps.keyring, runnerValidation: validation as RunnerValidationService, runner: deps.runner });
 
   if (engine === ENGINE_GROK || engine === ENGINE_KIMI) {
-    // The server is the single refresher: renew when the access token would
-    // not outlast the proof margin, so a proven head is also usable.
+    // The server is the single refresher and renews on demand (a switch
+    // renews its target before it moves): a token about to lapse is renewed
+    // here, the engine's own short lifetime (Kimi: 15 minutes) is no failure.
     const deadline = Math.min(6000, options.timeoutMs ?? 6000);
     try {
       if (deps.ensureFresh) await deps.ensureFresh(engine, account.id, deadline);
       else
         await (engine === ENGINE_KIMI ? createKimiAuthOwner : createGrokAuthOwner)({ db: deps.db, keyring: deps.keyring, runner: deps.runner }).ensureFresh({
           accountId: account.id,
-          minValiditySeconds: Math.ceil(ACCESS_PROOF_MARGIN_MS / 1000),
+          minValiditySeconds: SERVER_RENEWAL_MIN_VALIDITY_S,
           deadlineMs: deadline,
         });
     } catch (err) {

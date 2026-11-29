@@ -14,7 +14,7 @@ import { recordAuthCall, flushAuthCalls, uninstallOwnedHost } from './owner.js';
 import { readQuotaPolicy } from '../../services/quota-policy.js';
 import { ProviderAccountsService } from '../../services/provider-accounts.js';
 import { AccountSwitchService, accountSwitchNoticeContent, readLiveSwitch } from '../../services/account-switch.js';
-import { accountProverFor } from '../../services/account-live-proof.js';
+import { accountProverFor, SERVER_RENEWAL_MIN_VALIDITY_S } from '../../services/account-live-proof.js';
 import { accountProof, proofInput } from '../../services/account-proof.js';
 import { decodeSwitchModes, encodeSwitchModes } from '../../services/account-policy.js';
 import { quotaContinuationPending } from '../../services/watchdog-lifecycle.js';
@@ -649,7 +649,6 @@ if (engine === ENGINE_KIMI) {
     // Grok and Kimi: the server renews the target before the binding moves.
     // A renewal that fails withdraws the request (409, nothing moved) instead
     // of leaving the scope bound to an account it cannot get a token for.
-    let fresh: Awaited<ReturnType<ReturnType<typeof createGrokAuthOwner>['ensureFresh']>> | undefined;
     const projectionOwner = projection ? (engine === ENGINE_KIMI ? createKimiAuthOwner : createGrokAuthOwner)({ db: ctx.db, keyring: ctx.keyring, runner }) : null;
     const committed = await switches.commitSwitch({
       hostId: host.id,
@@ -664,7 +663,7 @@ if (engine === ENGINE_KIMI) {
       ...(projectionOwner
         ? {
             prepareTarget: async () => {
-              fresh = (await projectionOwner.ensureFresh({ accountId: targetId, minValiditySeconds: 900 })) as typeof fresh;
+              await projectionOwner.ensureFresh({ accountId: targetId, minValiditySeconds: SERVER_RENEWAL_MIN_VALIDITY_S });
             },
           }
         : {}),
@@ -714,14 +713,14 @@ if (engine === ENGINE_KIMI) {
     if (projectionOwner) {
       // Grok and Kimi: the server is the single refresher. The switching
       // launch gets the target's access-only projection, exactly what its
-      // acquire would have served, never the refresh credential. A fresh
-      // commit serves what was renewed before it; a replay asks again, now
-      // as the session that is bound to the account.
-      const snapshot = fresh ?? (await projectionOwner.ensureFresh({
+      // acquire would have served, never the refresh credential. It is read
+      // as the session now bound to the account (lease and attached stream
+      // are checked); the token was renewed before the binding moved.
+      const snapshot = await projectionOwner.ensureFresh({
         accountId: committed.account_id,
         sourceHostId: host.id,
         sessionId,
-      }));
+      });
       return {
         ...binding,
         access_expires_at: snapshot.expires_at,

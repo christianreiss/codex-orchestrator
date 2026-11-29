@@ -43,8 +43,14 @@ import type { AccountProver, LiveProofResult } from './account-live-proof.js';
 
 type Lease = typeof providerAccountSessions.$inferSelect;
 /** Who asked for a switch. `policy` and `drain` requests are re-derived on every pass; the others stand. */
-export type SwitchReason = 'policy' | 'drain' | 'admin' | 'host' | 'agent';
-const derived = (reason: string | null | undefined) => reason === 'policy' || reason === 'drain';
+/**
+ * Who asked for a switch. `policy` and `drain` requests are re-derived on
+ * every pass; the others stand. `unusable` is the policy's urgent move off a
+ * bound account that cannot carry on (any mode, no dwell, proven target only):
+ * re-derived like `policy`, but never withdrawn by the manual policy.
+ */
+export type SwitchReason = 'policy' | 'drain' | 'unusable' | 'admin' | 'host' | 'agent';
+const derived = (reason: string | null | undefined) => reason === 'policy' || reason === 'drain' || reason === 'unusable';
 
 export { liveSwitchEngines, readLiveSwitch };
 
@@ -381,7 +387,9 @@ export class AccountSwitchService {
           label: a.label,
           email: a.label.includes('@') ? a.label : null,
           state: a.state,
-          verified: position.usable,
+          // The head's verdict, whatever the account state (a paused account
+          // keeps reading verified); `state` and `proven` say the rest.
+          verified: a.verification_state === 'verified' && a.refresh_state !== 'login_required',
           proven: position.usable && a.proven === true,
           proof_gap: position.usable ? (a.proven === true ? null : (a.proof_gap ?? 'never_checked')) : (a.proof_gap ?? 'account_unusable'),
           short_used_percent: num(usage.short_used_percent),
@@ -1187,23 +1195,26 @@ export class AccountSwitchService {
     let requested = 0;
     for (const scope of await this.scopes(engine, pool)) {
       const boundUsable = this.usable(pool, scope.account_id);
-      if (!automatic && boundUsable) continue;
       const pending = scope.account_switch;
-      // Admin and agent requests stand; a policy or drain request follows the
-      // readings (a policy one while the policy is automatic, or while the
-      // bound account cannot carry on).
-      if (pending && !(pending.reason === 'drain' || (pending.reason === 'policy' && (policy.mode === 'auto' || !boundUsable)))) continue;
+      // Under the manual policy a usable bound account stays; an `unusable`
+      // request left over from when it could not carry on is withdrawn below.
+      if (!automatic && boundUsable && pending?.reason !== 'unusable') continue;
+      // Admin and agent requests stand; a policy, drain or unusable request
+      // follows the readings (a policy one only while the policy is automatic).
+      if (pending && !(pending.reason === 'drain' || pending.reason === 'unusable' || (pending.reason === 'policy' && policy.mode === 'auto'))) continue;
       // A scope whose launches cannot switch keeps its account until the next launch.
       if (!scope.switch_modes.length) continue;
       // The engine's rule filters before the policy picks: a vetoed favourite
       // must not hide an allowed account behind it.
       const allowed = this.allowedCandidates(engine, scope.account_id, scope.switch_modes, pool);
-      let move: { target: { id: number }; reason: 'policy' | 'drain' } | null;
+      let move: { target: { id: number }; reason: 'policy' | 'drain' | 'unusable' } | null;
       if (!boundUsable) {
         const others = allowed.filter((c) => c.id !== scope.account_id);
         const target = selectForLaunch({ ...policy, mode: 'auto' }, others, policy.hard_ceiling, Date.now());
-        move = target ? { target, reason: 'policy' } : null;
+        move = target ? { target, reason: 'unusable' } : null;
         if (!move) await this.raiseBlockedMove(engine, scope.host_id, scope.scope_id, scope.account_id, pool);
+      } else if (!automatic) {
+        move = null;
       } else {
         move = rebalanceMove(policy, scope.account_id, allowed, scope.bound_at, Date.now(), limitPercent, scope.bound_reason);
       }
