@@ -1,0 +1,21 @@
+# Libraries added for the 1.0 rebuild (PLAN §2.2). The pre-1.0 dependencies are still declared
+# inline in app/build.gradle.kts; they move here when the old UI is removed.
+[versions]
+kotlin = "2.2.10"
+kotlinx-serialization = "1.9.0"
+# The unit-test classpath already resolves coroutines-core to 1.9.0 (Compose/Lifecycle); test matches it.
+kotlinx-coroutines = "1.9.0"
+work = "2.11.2"
+turbine = "1.1.0"
+
+[libraries]
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
+androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
+compose-material3-adaptive-navigation-suite = { module = "androidx.compose.material3:material3-adaptive-navigation-suite" }
+compose-material3-windowsizeclass = { module = "androidx.compose.material3:material3-window-size-class" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
+turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
+
+[plugins]
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
