@@ -1,0 +1,58 @@
+/**
+ * Sessions stopped at a usage limit, in words (`GET /admin/quota-stops`).
+ *
+ * Pure and import-free at runtime (type imports are erased) so `node --test`
+ * can load it.
+ */
+import type { QuotaStop } from "../../api/quota-stops";
+
+/** The stop's state as the operator reads it. */
+export function quotaStopStateText(stop: Pick<QuotaStop, "state" | "resume_mode" | "last_error">): string {
+  switch (stop.state) {
+    case "open":
+      return stop.last_error ? `Stopped; the last resume ended (${stop.last_error.replaceAll("_", " ")})` : "Stopped";
+    case "recovering":
+      return stop.resume_mode === "continue" ? "Continuing after the switch or reset" : stop.resume_mode === "resume" ? "Resuming after the reset" : "Recovery running";
+    case "resumed":
+      return "Resumed";
+    case "dismissed":
+      return "Marked handled";
+    case "superseded":
+      return "Went on without a resume";
+    case "expired":
+      return "Expired";
+  }
+}
+
+/** Which usage window stopped it. */
+export function quotaStopWindowText(stop: Pick<QuotaStop, "window" | "proof">): string {
+  const window = stop.window === "short" ? "5-hour limit" : stop.window === "long" ? "Weekly limit" : "Usage limit";
+  return stop.proof === "quota_limit" ? `${window}, refused by the provider` : `${window}, reading at 100%`;
+}
+
+const MANUAL_REASON: Record<string, string> = {
+  target_unavailable: "The agent is archived or disabled.",
+  native_session_changed: "Another session runs at this agent now.",
+  live_session_engine: "Only a running Claude session can be continued from here.",
+  receiver_unavailable: "The session's channel receiver is not attached.",
+  host_not_persistent: "This host has no resident daemon to resume the session.",
+};
+
+/** What the Resume dialog says will happen, and whether it can happen from here. */
+export function quotaStopResumePlan(stop: Pick<QuotaStop, "resume" | "engine">): { remote: boolean; text: string } {
+  const resume = stop.resume;
+  if (!resume) return { remote: false, text: "This stop is closed." };
+  if (resume.mode === "continue")
+    return {
+      remote: true,
+      text: "The running session gets one message to continue its task, once its scope has switched to an account with room or its limit has reset. Under the manual policy the switch is requested as well.",
+    };
+  if (resume.mode === "resume")
+    return {
+      remote: true,
+      text: "The host's resident daemon resumes the session from its own transcript once an account has room or the limit has reset, with up to 3 attempts. A missing transcript stops it; no fresh session is started.",
+    };
+  return { remote: false, text: `${(resume.reason && MANUAL_REASON[resume.reason]) || "This session cannot be resumed from here."} Run the command on the host as its user, in its directory.` };
+}
+
+export const isOpenStop = (stop: Pick<QuotaStop, "state">): boolean => stop.state === "open";

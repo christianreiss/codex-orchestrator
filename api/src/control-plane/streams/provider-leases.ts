@@ -14,7 +14,8 @@ import { ownerPresence } from '../presence.js';
 import type { OwnerStateSnapshot } from '../state/store.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '../../http/errors.js';
 import { quotaWindowScore } from '../../services/account-selection.js';
-import { accountPolicyKey, encodeSwitchModes, parseStoredPolicy, selectForLaunch, type AcquireOptions } from '../../services/account-policy.js';
+import { accountPolicyKey, encodeSwitchModes, parseStoredPolicy, selectForLaunch, withDrains, type AcquireOptions } from '../../services/account-policy.js';
+import { ownedDrains } from '../../services/account-drain/store.js';
 import { DEFAULT_QUOTA_POLICY, quotaPolicySchema } from '../../services/quota-policy.js';
 import { ownedQuotaExhaustion } from '../../services/quota-exhaustion.js';
 import { grokPoolWindow } from '../../services/grok-usage.js';
@@ -188,16 +189,18 @@ function unlimited(s: OwnerStateSnapshot, engine: Engine, id: number) {
     return false;
   }
 }
-/** Quota position of an account for selection: the score and the weekly reset the policy may race. */
-function position(s: OwnerStateSnapshot, engine: Engine, id: number): { score: number | null; weeklyResetsAt: string | null } {
+/** Quota position of an account for selection: the score, the weekly window as scored (drains) and the weekly reset the policy may race. */
+function position(s: OwnerStateSnapshot, engine: Engine, id: number): { score: number | null; weekly: number | null; weeklyResetsAt: string | null } {
   // Unlimited quota never expires, so it has no reset to race.
-  if (unlimited(s, engine, id)) return { score: 0, weeklyResetsAt: null };
+  if (unlimited(s, engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null };
   const now = Date.now();
   // The provider refused a turn on this account with its usage limit: a new
   // launch goes elsewhere while any other account has room.
   const exhausted = !!ownedQuotaExhaustion(s, id, now);
   let values: Array<number | null>;
   let weeklyResetsAt: string | null;
+  // Grok has one window; it counts as weekly (drains) only for a weekly period.
+  let grokWeekly: number | null | undefined;
   if (engine === 'grok') {
     // The billing window is the long window (operator decision 6), as in `poolPosition`.
     const r = s.table('grokUsageSnapshots').get(id);
@@ -206,6 +209,7 @@ function position(s: OwnerStateSnapshot, engine: Engine, id: number): { score: n
       now,
     );
     values = [billing.score];
+    grokWeekly = billing.weekly;
     weeklyResetsAt = billing.weekly_resets_at;
   } else if (engine === 'kimi') {
     const r = s.table('kimiUsageSnapshots').get(id);
@@ -235,7 +239,7 @@ function position(s: OwnerStateSnapshot, engine: Engine, id: number): { score: n
     weeklyResetsAt = weekly?.reset ?? null;
   }
   const present = values.filter((x): x is number => x !== null);
-  return { score: exhausted ? 100 : present.length ? Math.max(...present) : null, weeklyResetsAt };
+  return { score: exhausted ? 100 : present.length ? Math.max(...present) : null, weekly: grokWeekly !== undefined ? grokWeekly : (values[1] ?? null), weeklyResetsAt };
 }
 export async function acquireOwnedProvider(
   owner: OwnerRuntime,
@@ -291,7 +295,7 @@ export async function acquireOwnedProvider(
             return false;
           }
         });
-        const policy = parseStoredPolicy(s.setting(accountPolicyKey(engine)));
+        const policy = withDrains(parseStoredPolicy(s.setting(accountPolicyKey(engine))), ownedDrains(s, engine));
         // A soft preference (`prefer_account_id`, an account chosen for the
         // next launch) wins when that account can take the launch at all;
         // otherwise the policy chooses as if nothing had been asked.
@@ -327,6 +331,7 @@ export async function acquireOwnedProvider(
         desiredReason: scope?.desiredReason ?? null,
         desiredAt: scope?.desiredAt ?? null,
         boundAt: scope?.boundAt ?? now,
+        boundReason: scope?.boundReason ?? null,
         // That its hooks run is this lease's own proof and is never taken
         // from another row. A running pause round is the scope's: a lease
         // that joins is asked like the others and has not answered yet.

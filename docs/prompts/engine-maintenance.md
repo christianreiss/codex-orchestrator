@@ -195,6 +195,13 @@ erfüllte Delegation oder eingehaltene Isolation.
   den gebauten Stand; bei nativen Formaten zusätzlich deren tatsächlichen
   Parser oder sichere native Probes. Keine unbemerkten Änderungen an echter
   Anmeldung, aktiven Sessions oder Produktionsdaten für Tests.
+- Wenn sich ein CLI-Pin in `runner/Dockerfile` ändert: die Login-Fixtures in
+  `runner/fixtures/login/` mit genau dem neuen Pin neu aufzeichnen (Vorgehen und
+  erlaubte Nachbearbeitung in deren `README.md`; wegwerfbares `HOME`, CLI nach
+  Ausgabe von Link bzw. Code beenden, niemals eine Anmeldung abschließen) und
+  `runner/test_login_adapters.py` grün halten. Erkennt der Adapter die neue
+  Ausgabe nicht, schlägt „Hier anmelden“ geschlossen fehl
+  (`prompt_unrecognized`) — Adapter anpassen, nicht die Prüfung lockern.
 - Prüfe nach Integration alle gemeinsam betroffenen Pfade. Bei Fehlern Ursache
   beheben und passende Checks wiederholen; keine Assertions abschwächen,
   Fehler verstecken oder fehlende Nachweise als bestanden zählen.

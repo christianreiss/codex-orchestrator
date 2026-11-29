@@ -168,6 +168,8 @@ describe('switch modes and the live-switching gate', () => {
     expect(switchUrgent('policy', true, 40, 96)).toBe(false);
     expect(switchUrgent('policy', true, 96, 96)).toBe(true);
     expect(switchUrgent('policy', false, 10, 96)).toBe(true);
+    expect(switchUrgent('drain', true, 40, 96)).toBe(false);
+    expect(switchUrgent('drain', false, 40, 96)).toBe(true);
     expect(switchUrgent('agent', true, 10, 96)).toBe(true);
     expect(switchUrgent('host', true, null, 96)).toBe(true);
   });

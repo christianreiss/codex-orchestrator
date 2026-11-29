@@ -207,6 +207,32 @@ describe('connection-owned Git registrations', () => {
     await withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, () => h.git.release({ worktree_path: '/repo', deregister: true }, h.host));
   });
 
+  it('marks a registration as the caller\'s own only for the authenticated native session', async () => {
+    const h = setup(), args = { worktree_path: '/repo', clone_dir: '/repo/.git', engine: 'codex', username: 'root', branch: 'work' };
+    await withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, () => h.git.register(args, h.host));
+    const worktrees = async (list: Promise<Record<string, unknown>>) =>
+      ((await list).clones as Array<{ worktrees: Array<Record<string, unknown>> }>)[0]!.worktrees;
+    for (const detail of ['full', 'summary']) {
+      const own = await withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, () => worktrees(h.git.list({ worktree_path: '/repo', scope: 'clone', detail }, h.host)));
+      expect(own[0]).toMatchObject({ worktree_path: '/repo', owned_by_you: true });
+      // Without a proven caller the Director cannot tell, so it says nothing.
+      expect(Object.keys((await worktrees(h.git.list({ worktree_path: '/repo', scope: 'clone', detail }, h.host)))[0]!)).not.toContain('owned_by_you');
+      const forged = await withNativePrincipal({ sessionId: h.sessionId, bridgeToken: 'not-the-token' }, () => worktrees(h.git.list({ worktree_path: '/repo', scope: 'clone', detail }, h.host)));
+      expect(Object.keys(forged[0]!)).not.toContain('owned_by_you');
+    }
+    const foreignId = randomUUID(), foreignAddress = randomUUID(), foreignToken = 'foreign-native';
+    await mutateOwnerState(h.owner, { kind: 'test.foreign-native', payload: {}, prepare(ctx) {
+      const session = ctx.snapshot.sessions.get(h.sessionId)!;
+      ctx.draft.upsert('agentSessions', { ...session, id: foreignId, agentBusAddressId: foreignAddress, bridgeTokenHash: sha256(foreignToken) });
+      const address = ctx.snapshot.addresses.get(session.agentBusAddressId!)!;
+      ctx.draft.upsert('agentBusAddresses', { ...address, id: foreignAddress, address: 'agent:' + foreignAddress, currentSessionId: foreignId });
+      return null;
+    } });
+    const peer = await withNativePrincipal({ sessionId: foreignId, bridgeToken: foreignToken }, () => worktrees(h.git.list({ worktree_path: '/repo', scope: 'clone' }, h.host)));
+    expect(peer[0]).toMatchObject({ worktree_path: '/repo', owned_by_you: false });
+    await withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, () => h.git.release({ worktree_path: '/repo', deregister: true }, h.host));
+  });
+
   it('registers once then reads occupancy without SQL or commands, preserving uncertain exclusion', async () => {
     const h = setup();
     const args = {

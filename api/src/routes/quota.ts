@@ -18,6 +18,7 @@ import { quotaPolicySchema, quotaPolicyKey, readQuotaPolicy } from '../services/
 import { quotaSnapshot } from '../services/quota-observation.js';
 import { ProviderAccountsService } from '../services/provider-accounts.js';
 import { AccountSwitchService } from '../services/account-switch.js';
+import { agentPaceSummary, readEnginePace } from '../services/quota-pace/cache.js';
 import { ValidationError } from '../http/errors.js';
 import { WatchdogsService } from '../services/watchdogs.js';
 import { parseEngine, type Engine } from '../util/engine.js';
@@ -97,12 +98,16 @@ export async function registerQuotaRoutes(app: FastifyInstance, ctx: RouteContex
     }
     const snapshot = await quotaSnapshot(ctx.db, session.providerAccountId, session.engine as Engine);
     if (!snapshot) return { status: 'unavailable', reason: 'account_unavailable', short: null, long: null };
+    // Advisory pool pace, from the cache only; present even for a single account.
+    const cached = readEnginePace(session.engine as Engine);
+    const pace = cached ? { pace: agentPaceSummary(cached) } : {};
     // In a pool the bound account's quota is not the agent's limit.
     try {
       const view = await new AccountSwitchService(ctx.db, ctx.keyring).poolView(session.engine as Engine, session.providerAccountId);
       if (view.accounts.length > 1)
         return {
           ...snapshot,
+          ...pace,
           pool: {
             recommendation: view.recommendation,
             policy: { mode: view.policy.mode, strategy: view.policy.strategy },
@@ -112,6 +117,6 @@ export async function registerQuotaRoutes(app: FastifyInstance, ctx: RouteContex
     } catch {
       // Pool details are advisory.
     }
-    return snapshot;
+    return { ...snapshot, ...pace };
   });
 }

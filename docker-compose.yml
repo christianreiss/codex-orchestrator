@@ -66,6 +66,8 @@ services:
       AUTH_RUNNER_IP_BYPASS: ${AUTH_RUNNER_IP_BYPASS:-0}
       AUTH_RUNNER_BYPASS_SUBNETS: ${AUTH_RUNNER_BYPASS_SUBNETS:-172.28.0.0/16,172.30.0.0/16}
       AUTH_RUNNER_SHARED_SECRET: ${AUTH_RUNNER_SHARED_SECRET:-}
+      AUTH_LOGIN_URL: ${AUTH_LOGIN_URL:-http://auth-login:8080}
+      AUTH_LOGIN_SHARED_SECRET: ${AUTH_LOGIN_SHARED_SECRET:-}
       TRUST_X_FORWARDED: ${TRUST_X_FORWARDED:-0}
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
       MCP_ALLOW_REQUEST_HOST_ORIGIN: ${MCP_ALLOW_REQUEST_HOST_ORIGIN:-0}
@@ -79,8 +81,10 @@ services:
       DATA_ROOT: /app/storage
     volumes:
       - ${DATA_ROOT:-/var/docker_data/codex-auth.example.com}/store:/app/storage
+    # auth_login is shared with the auth-login sidecar only (console sign-in).
     networks:
       - codex_auth
+      - auth_login
     read_only: true
     tmpfs:
       - /tmp
@@ -179,6 +183,50 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Console provider sign-in (docs/auth-runner.md "auth-login sidecar"). The
+  # auth-runner image, started in `login` mode, so it runs exactly the pinned
+  # CLIs. Each attempt is one vendor CLI login in a private 0700 home on the
+  # /logins tmpfs, in its own process group; the credential stays there only
+  # until the API stores it or 15 minutes pass. Optional: the api has no
+  # depends_on on it, and installs without it show "Sign in here" unavailable.
+  # Its network is shared with the api alone (not MySQL, not the runner) and
+  # is an ordinary bridge, because the OAuth exchange needs internet egress.
+  # No env_file: .env holds the database root password and the secretbox key.
+  auth-login:
+    build:
+      context: ./runner
+    command: ["login"]
+    environment:
+      LOGIN_SHARED_SECRET: ${AUTH_LOGIN_SHARED_SECRET:-}
+      LOGIN_HOME_PARENT: /logins
+      # The engine version probes at boot write their caches here, not into
+      # the read-only root.
+      HOME: /tmp
+    networks:
+      - auth_login
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /logins:size=128m,mode=0700,uid=65534,gid=65534
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Four concurrent Node/Rust CLIs plus uvicorn; threads count against this.
+    pids_limit: 512
+    mem_limit: 2g
+    cpus: 2
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).status == 200 else 1)\"",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
   # Fleet Advisor (opt-in: --profile advisor or COMPOSE_PROFILES=advisor).
   # Runs `cxx daemon run` for a server-owned host the API provisions itself and
   # never lists; each advisor is one daemon session. Its credential arrives via
@@ -247,3 +295,11 @@ networks:
       config:
         - subnet: ${CODEX_AUTH_SUBNET:-172.30.250.0/24}
           gateway: ${CODEX_AUTH_GATEWAY:-172.30.250.1}
+  # api <-> auth-login only. Outside the AUTH_RUNNER_BYPASS_SUBNETS defaults
+  # (172.28.0.0/16, 172.30.0.0/16) on purpose: the sidecar is no runner.
+  auth_login:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${AUTH_LOGIN_SUBNET:-172.31.250.0/24}
+          gateway: ${AUTH_LOGIN_GATEWAY:-172.31.250.1}

@@ -6,6 +6,7 @@ import { SettingsService } from './settings.js';
 import { appendAuditLog } from './audit-log.js';
 import { nowIso } from '../util/timestamp.js';
 import { selectAccount, selectionOrder, trialDue, weeklyDeadline, type AccountChoice } from './account-selection.js';
+import { readStoredDrains, type StoredDrain } from './account-drain/store.js';
 
 /**
  * Per-engine distribution policy for a provider account pool.
@@ -46,6 +47,34 @@ const policySchema = z
 export type StoredAccountPolicy = z.infer<typeof policySchema>;
 export interface AccountPolicy extends StoredAccountPolicy {
   spread_points: number;
+  /**
+   * The engine's account drains that still steer (active or returning),
+   * read from `versions` with the policy and never stored with it. Read-only
+   * on the policy GET; see `drainOf` and services/account-drain.ts.
+   */
+  drains?: PolicyDrain[];
+}
+
+/** What the rules need of an account drain (services/account-drain/store.ts). */
+export interface PolicyDrain {
+  account_id: number;
+  target_percent: number;
+  pull: boolean;
+  state: 'active' | 'returning';
+  started_at: string;
+}
+
+/** The steering part of stored drains: ended ones have no effect. */
+export function policyDrains(stored: StoredDrain[]): PolicyDrain[] {
+  return stored
+    .filter((d) => d.state === 'active' || d.state === 'returning')
+    .map((d) => ({ account_id: d.account_id, target_percent: d.target_percent, pull: d.pull, state: d.state as 'active' | 'returning', started_at: d.started_at }));
+}
+
+/** The policy with the engine's drains attached (owner snapshot readers parse the policy themselves). */
+export function withDrains(policy: AccountPolicy, stored: StoredDrain[]): AccountPolicy {
+  const drains = policyDrains(stored);
+  return drains.length ? { ...policy, drains } : policy;
 }
 
 export const DEFAULT_ACCOUNT_POLICY: StoredAccountPolicy = {
@@ -169,10 +198,12 @@ export function scopeSwitchModes(engine: Engine, leases: readonly { switchModes?
  * Whether a move must happen in the running session rather than at the next
  * launch: an explicit request (operator, host, agent), or the account the
  * scope runs on cannot carry on (paused, removed, unverified, exhausted or at
- * the policy ceiling). Balancing moves are not urgent.
+ * the policy ceiling). Balancing and drain moves (both re-derived from the
+ * readings) are not urgent.
  */
 export function switchUrgent(reason: string | null | undefined, boundUsable: boolean, boundScore: number | null, ceiling: number): boolean {
-  return (reason ?? 'admin') !== 'policy' || !boundUsable || (boundScore ?? 0) >= ceiling;
+  const derived = reason === 'policy' || reason === 'drain';
+  return !derived || !boundUsable || (boundScore ?? 0) >= ceiling;
 }
 
 /**
@@ -244,7 +275,7 @@ export function parseStoredPolicy(raw: string | null | undefined): AccountPolicy
 }
 
 export async function readAccountPolicy(db: Database, engine: Engine): Promise<AccountPolicy> {
-  return parseStoredPolicy(await new SettingsService(db).getString(accountPolicyKey(engine)));
+  return withDrains(parseStoredPolicy(await new SettingsService(db).getString(accountPolicyKey(engine))), await readStoredDrains(db, engine));
 }
 
 export async function writeAccountPolicy(
@@ -255,9 +286,12 @@ export async function writeAccountPolicy(
 ): Promise<AccountPolicy> {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch))
     throw new ValidationError('policy must be an object');
+  // `drains` is read-only (account drains have their own routes): a console
+  // that sends back what it read must not fail the strict schema.
+  const { drains: _readOnly, ...input } = patch as Record<string, unknown>;
   const current = await readAccountPolicy(db, engine);
-  const { spread_points: _ignored, ...stored } = current;
-  const parsed = policySchema.safeParse({ ...stored, ...(patch as Record<string, unknown>) });
+  const { spread_points: _ignored, drains: _drains, ...stored } = current;
+  const parsed = policySchema.safeParse({ ...stored, ...input });
   if (!parsed.success) throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid account policy');
   await new SettingsService(db).set(accountPolicyKey(engine), JSON.stringify(parsed.data));
   // The policy moves running sessions between subscriptions: who changed it,
@@ -268,12 +302,15 @@ export async function writeAccountPolicy(
       details: JSON.stringify({ engine, actor, before: stored, after: parsed.data }),
       createdAt: nowIso(),
     });
-  return withPoints(parsed.data);
+  const written = withPoints(parsed.data);
+  return current.drains ? { ...written, drains: current.drains } : written;
 }
 
 export interface PolicyCandidate extends AccountChoice {
   /** Unmeasured accounts count as unused for comparisons. */
   score: number | null;
+  /** The weekly window as scored (null: no current reading). Only drains read it. */
+  weekly?: number | null;
 }
 
 const effective = (score: number | null) => score ?? 0;
@@ -295,6 +332,81 @@ interface Ranked {
   score: number | null;
   weeklyResetsAt?: string | null;
   active?: number;
+  /** The weekly window as scored; only account drains read it. */
+  weekly?: number | null;
+}
+
+/**
+ * Account drains (services/account-drain.ts). A drain is an operator override
+ * on top of the strategy, applied before the mode check so it holds under the
+ * manual policy too: starting a drain is the explicit instruction.
+ * 1. Launch: the open drained account wins.
+ * 2. Hold: a scope on an open drained account stays; the ceiling still applies.
+ * 3. Return: once the account reached its target (or was latched returning) its
+ *    scopes move to the policy's pick among the other accounts at once, without
+ *    the dwell; with no headroom elsewhere they stay.
+ * 4. Pull (`pull`): a scope elsewhere moves onto the open drained account when
+ *    it has DRAIN_PULL_ROOM_POINTS of room below its target and the ceiling,
+ *    the scope's dwell has passed, and nobody (admin, host, agent) moved that
+ *    scope since the drain began.
+ * A reached drain is no target of launches or moves while any other account
+ * remains, so a target below the strategy's own thresholds cannot bounce a
+ * scope back and forth. Several drains: earliest weekly reset first, then ID.
+ */
+export const DRAIN_PULL_ROOM_POINTS = 5;
+
+export function drainOf(policy: AccountPolicy, accountId: number): PolicyDrain | undefined {
+  return policy.drains?.find((d) => d.account_id === accountId);
+}
+
+/** The drained account takes work now: active, weekly reading below target, score below the ceiling. */
+export function drainOpen(drain: PolicyDrain | undefined, account: Ranked, ceiling: number): boolean {
+  return !!drain && drain.state === 'active' && typeof account.weekly === 'number' && account.weekly < drain.target_percent && effective(account.score) < ceiling;
+}
+
+/** The drain has done its work: target reached by the reading, or latched returning. */
+export function drainReached(drain: PolicyDrain | undefined, account: Ranked): boolean {
+  return !!drain && (drain.state === 'returning' || (typeof account.weekly === 'number' && account.weekly >= drain.target_percent));
+}
+
+const spent = (policy: AccountPolicy, account: Ranked) => drainReached(drainOf(policy, account.id), account);
+
+function drainOrder<T extends Ranked>(accounts: T[], now: number): T[] {
+  const deadline = (a: T) => weeklyDeadline(a.weeklyResetsAt, now) ?? Infinity;
+  return [...accounts].sort((a, b) => (deadline(a) === deadline(b) ? a.id - b.id : deadline(a) < deadline(b) ? -1 : 1));
+}
+
+function openDrains<T extends Ranked>(policy: AccountPolicy, accounts: T[], ceiling: number, now: number): T[] {
+  return drainOrder(accounts.filter((a) => drainOpen(drainOf(policy, a.id), a, ceiling)), now);
+}
+
+/** The accounts other than reached drains, or all of them when nothing else remains. */
+function unspent<T extends Ranked>(policy: AccountPolicy, accounts: T[]): T[] {
+  if (!policy.drains?.length) return accounts;
+  const rest = accounts.filter((a) => !spent(policy, a));
+  return rest.length ? rest : accounts;
+}
+
+const explicitBinding = (reason: string | null | undefined) => reason === 'admin' || reason === 'host' || reason === 'agent';
+
+function drainPull(
+  policy: AccountPolicy,
+  others: PolicyCandidate[],
+  boundAt: string | null,
+  boundReason: string | null,
+  ceiling: number,
+  now: number,
+): PolicyCandidate | null {
+  const bound = boundAt ? Date.parse(boundAt) : NaN;
+  if (Number.isFinite(bound) && now - bound < policy.min_dwell_minutes * 60_000) return null;
+  const targets = others.filter((a) => {
+    const drain = drainOf(policy, a.id);
+    if (!drain?.pull || !drainOpen(drain, a, ceiling)) return false;
+    if ((a.weekly as number) > drain.target_percent - DRAIN_PULL_ROOM_POINTS || effective(a.score) > ceiling - DRAIN_PULL_ROOM_POINTS) return false;
+    // An explicit move away since the drain began is never undone.
+    return !(explicitBinding(boundReason) && Number.isFinite(bound) && bound >= Date.parse(drain.started_at));
+  });
+  return drainOrder(targets, now)[0] ?? null;
 }
 
 /** 0: below the soft ceiling, 1: below the hard ceiling, 2: at or above it. */
@@ -356,6 +468,11 @@ export function selectForLaunch(
   now: number,
 ): PolicyCandidate | null {
   if (!candidates.length) return null;
+  if (policy.drains?.length) {
+    const open = openDrains(policy, candidates, policyCeiling(policy, threshold), now);
+    if (open.length) return open[0]!;
+    candidates = unspent(policy, candidates);
+  }
   if (exhausts(policy)) return exhaustTarget(policy, candidates);
   if (resetAware(policy)) return resetAwareLaunch(policy, candidates, threshold, now);
   return selectAccount(candidates, threshold, now) as PolicyCandidate | null;
@@ -373,7 +490,12 @@ function preferredTarget<T extends Ranked>(
   ceiling: number,
   now: number = Date.now(),
 ): T | undefined {
-  const headroom = others.filter((a) => effective(a.score) < ceiling);
+  let headroom = others.filter((a) => effective(a.score) < ceiling);
+  if (policy.drains?.length) {
+    const open = openDrains(policy, headroom, ceiling, now);
+    if (open.length) return open[0];
+    headroom = unspent(policy, headroom);
+  }
   if (resetAware(policy)) return resetAwareOrder(policy, headroom, now)[0];
   if (exhausts(policy))
     return (
@@ -420,9 +542,17 @@ function exhaustTarget(policy: AccountPolicy, candidates: PolicyCandidate[]): Po
   );
 }
 
+/** A move of a running scope and who asks for it: the strategy (`policy`) or an account drain (`drain`). */
+export interface RebalanceMove {
+  target: PolicyCandidate;
+  reason: 'policy' | 'drain';
+}
+
 /**
  * Where a running scope should move, or null to stay. `boundAt` is when the
- * scope last changed account; moves wait for the minimum dwell.
+ * scope last changed account; moves wait for the minimum dwell. `boundReason`
+ * is why it did (null: at launch); a drain never pulls a scope that was moved
+ * explicitly after the drain began.
  */
 export function rebalanceTarget(
   policy: AccountPolicy,
@@ -431,10 +561,49 @@ export function rebalanceTarget(
   boundAt: string | null,
   now: number,
   limitPercent = 100,
+  boundReason: string | null = null,
+): PolicyCandidate | null {
+  return rebalanceMove(policy, currentId, candidates, boundAt, now, limitPercent, boundReason)?.target ?? null;
+}
+
+export function rebalanceMove(
+  policy: AccountPolicy,
+  currentId: number,
+  candidates: PolicyCandidate[],
+  boundAt: string | null,
+  now: number,
+  limitPercent = 100,
+  boundReason: string | null = null,
+): RebalanceMove | null {
+  const current = candidates.find((a) => a.id === currentId);
+  if (policy.drains?.length && current) {
+    const others = candidates.filter((a) => a.id !== currentId);
+    const ceiling = policyCeiling(policy, limitPercent);
+    const own = drainOf(policy, currentId);
+    if (drainReached(own, current)) {
+      // Back to the pool at once; never onto another drain that is done.
+      const target = preferredTarget(policy, others.filter((a) => !spent(policy, a)), ceiling, now);
+      return target ? { target, reason: 'drain' } : null;
+    }
+    if (drainOpen(own, current, ceiling)) return null;
+    const pulled = drainPull(policy, others, boundAt, boundReason, ceiling, now);
+    if (pulled) return { target: pulled, reason: 'drain' };
+  }
+  const target = strategyTarget(policy, currentId, unspent(policy, candidates.filter((a) => a.id !== currentId)), current, boundAt, now, limitPercent);
+  return target ? { target, reason: 'policy' } : null;
+}
+
+function strategyTarget(
+  policy: AccountPolicy,
+  currentId: number,
+  others: PolicyCandidate[],
+  current: PolicyCandidate | undefined,
+  boundAt: string | null,
+  now: number,
+  limitPercent: number,
 ): PolicyCandidate | null {
   if (policy.mode !== 'auto') return null;
-  const current = candidates.find((a) => a.id === currentId);
-  const others = candidates.filter((a) => a.id !== currentId);
+  const candidates = current ? [current, ...others] : others;
   if (!others.length) return null;
   // The bound account left the pool (paused or unverified): move to the best one.
   if (!current) return selectForLaunch(policy, others, policy.hard_ceiling, now);
@@ -467,6 +636,8 @@ export interface PoolAccountView {
   usable: boolean;
   /** Weekly reset of the newest reading (see `AccountChoice.weeklyResetsAt`). */
   weeklyResetsAt?: string | null;
+  /** The weekly window as scored (account drains). */
+  weekly?: number | null;
 }
 
 export interface PoolRecommendation {
@@ -530,6 +701,25 @@ export function poolRecommendation(
   const pct = (score: number | null) => (score === null ? 'no reading' : `${Math.round(score)}%`);
   const others = accounts.filter((a) => a.usable && a.id !== bound?.id);
   const boundScore = bound ? effective(bound.score) : 0;
+  // A drained account is high on purpose: no warning, and no advice to move.
+  const drain = bound ? drainOf(policy, bound.id) : undefined;
+  if (bound && drain && drainOpen(drain, bound, policyCeiling(policy, limitPercent)))
+    return {
+      action: 'continue',
+      account_id: null,
+      message: `Account ${bound.label} is being drained to ${drain.target_percent}% weekly usage on purpose (now ${pct(bound.weekly ?? null)}); keep working. ${
+        liveSwitch ? 'The pool policy moves this session to another account when it reaches the target.' : 'Once it reaches the target, new launches use another account.'
+      }`,
+    };
+  if (bound && drain && liveSwitch && drainReached(drain, bound)) {
+    const planned = plannedTarget !== null ? others.find((a) => a.id === plannedTarget) : undefined;
+    if (planned)
+      return {
+        action: 'switch',
+        account_id: planned.id,
+        message: `Account ${bound.label} reached its drain target of ${drain.target_percent}% weekly usage. The pool policy moves this session to ${planned.label} at a turn boundary; keep working.`,
+      };
+  }
   // A reset-aware move comes while the bound account is still low: say that the
   // session changes accounts for the weekly reset, not because of its usage.
   const early = bound && boundScore < warnPercent && liveSwitch ? others.find((a) => a.id === plannedTarget) : undefined;

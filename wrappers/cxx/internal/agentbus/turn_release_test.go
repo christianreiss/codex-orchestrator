@@ -382,6 +382,81 @@ func TestStopRingsOnceAboutReadWorkThatBlocksReception(t *testing.T) {
 	}
 }
 
+// Feedback 19e9f896: a session held an accepted request for five hours and was
+// told only that nothing arrives "until you do". Nothing reopens reception while
+// the work stays held, so the ring says that and names the read-only tools that
+// still show what a peer sent.
+func TestHeldWorkRingSaysHowToReadWithoutFinishingTheWork(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ring := func(session string, box *mailbox, end *turnEnd) string {
+		t.Helper()
+		t.Setenv(envSessionID, session)
+		var out bytes.Buffer
+		if err := emitHook(&out, hookEventStop, box, end); err != nil {
+			t.Fatal(err)
+		}
+		var hook map[string]any
+		if err := json.Unmarshal(out.Bytes(), &hook); err != nil {
+			t.Fatalf("no ring: %q", out.String())
+		}
+		reason, _ := hook["reason"].(string)
+		return reason
+	}
+	work := []heldDelivery{{MessageID: "work-1", Kind: "work", Sender: "Thekla"}}
+
+	held := ring("51515151-5151-4515-8515-515151515151", &mailbox{}, &turnEnd{stillHeld: work, blocked: true})
+	for _, want := range []string{"until you do", "progress reply", "agent_wait", "agent_message_get", "still delivered later", "will not ring again"} {
+		if !strings.Contains(held, want) {
+			t.Errorf("held work ring lacks %q: %q", want, held)
+		}
+	}
+
+	portal := ring("52525252-5252-4525-8525-525252525252", &mailbox{}, &turnEnd{receiverReady: true, blocked: true,
+		stillHeld: []heldDelivery{{MessageID: "portal-1", Kind: "portal"}}})
+	if !strings.Contains(portal, "until you do") || strings.Contains(portal, "agent_wait") {
+		t.Errorf("a Portal instruction needs no work advice: %q", portal)
+	}
+
+	// Coordination reception was negotiated, so held work alone would not pause
+	// anything: the receiver being down does, and a result would not change that.
+	down := ring("53535353-5353-4535-8535-535353535353", &mailbox{}, &turnEnd{coordination: true, stillHeld: work, blocked: true})
+	if !strings.Contains(down, "not ready") || !strings.Contains(down, "cxx agent doctor") || !strings.Contains(down, "agent_wait") || strings.Contains(down, "until you do") {
+		t.Errorf("ring behind an unready receiver blames the held work: %q", down)
+	}
+
+	waiting := ring("54545454-5454-4545-8545-545454545454",
+		&mailbox{Pending: []mailboxEntry{{MessageID: "next", From: mailboxPeer{Alias: "Thekla"}}}}, &turnEnd{receiverReady: true, blocked: true})
+	if !strings.Contains(waiting, "agent_message_get") || !strings.Contains(waiting, "progress reply") || !strings.Contains(waiting, "does not release") {
+		t.Errorf("ring behind held work does not say how to read the waiting message: %q", waiting)
+	}
+}
+
+func TestTurnEndKnowsWhenOnlyTheReceiverPausesReception(t *testing.T) {
+	var runs atomic.Int32
+	dir := t.TempDir()
+	owner := ownerFixture(t, filepath.Join(dir, ownerSocketName), &runs)
+	owner.tracker.receiver.queueDeliveryV1 = true
+	owner.tracker.items["read-work"] = &channelPending{claimID: "claim-work", workKind: "request", sender: "Thekla", cancel: func() {}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); owner.run(ctx, io.Discard) }()
+	defer func() { cancel(); <-done }()
+	waitOwner(t, owner)
+	t.Setenv(envSocket, filepath.Join(dir, "portal.sock"))
+	t.Setenv(envSessionID, owner.client.id)
+	transcript := writeTranscript(t, absorbedChannel("read-work"))
+
+	if end := releaseAtTurnEnd(transcript, 3*time.Second); end == nil || !end.coordination || len(end.stillHeld) != 0 || end.blocked {
+		t.Fatalf("a ready coordination receiver must not ring about held work: %+v", end)
+	}
+	owner.tracker.receiver.mu.Lock()
+	owner.tracker.receiver.connected = false
+	owner.tracker.receiver.mu.Unlock()
+	if end := releaseAtTurnEnd(transcript, 3*time.Second); end == nil || !end.coordination || end.receiverReady || len(end.stillHeld) != 1 {
+		t.Fatalf("an unready coordination receiver must be reported as the cause: %+v", end)
+	}
+}
+
 // End to end on the receiver loop: the first message is read and the turn ends
 // without agent_listen. Before this fix the loop stayed on held_delivery for
 // good; a turn-end release must let it claim and push the next one unprompted.

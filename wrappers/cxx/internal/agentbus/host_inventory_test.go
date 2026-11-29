@@ -49,7 +49,7 @@ func isolateHostConfig(t *testing.T) string {
 
 func TestAgentListOutsideLifecycleRefusesFleetFlagsAndNamesSearchedConfig(t *testing.T) {
 	dir := isolateHostConfig(t)
-	for _, args := range [][]string{{"--scope", "project"}, {"--host", "3"}, {"--limit", "5"}} {
+	for _, args := range [][]string{{"--scope", "project"}, {"--host", "3"}, {"--fqdn", "web01.example.org"}, {"--limit", "5"}} {
 		var stdout, stderr bytes.Buffer
 		if code := RunCommand(append([]string{"list"}, args...), strings.NewReader(""), &stdout, &stderr, "test"); code != 1 {
 			t.Fatalf("%v: code %d", args, code)

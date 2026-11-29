@@ -204,6 +204,11 @@ describe('pause rounds', () => {
     await h2.patchScope(requested(t0));
     // The account being left is paused or lost its verification.
     expect(await h2.rounds.tick('claude', input({ usable: (id) => id === 2 }), t0 + 1000)).toEqual({ started: 1, aborted: 0 });
+    // A drain that reached its target hands its scopes back as urgently.
+    const h4 = harness();
+    await h4.session(A);
+    await h4.patchScope({ ...requested(t0), desiredReason: 'drain' });
+    expect(await h4.rounds.tick('claude', input({ urgent: (id) => id === 1 }), t0 + 1000)).toEqual({ started: 1, aborted: 0 });
     // But never for a target that is gone: the evaluator withdraws that request.
     const h3 = harness();
     await h3.session(A);

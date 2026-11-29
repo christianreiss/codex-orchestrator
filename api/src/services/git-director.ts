@@ -493,6 +493,7 @@ export function summarizeCloneEntry(entry: Record<string, unknown>): Record<stri
     worktrees: worktrees.slice(0, LIST_SUMMARY_WORKTREE_CAP).map((w) => ({
       worktree_id: w['worktree_id'],
       worktree_path: w['worktree_path'],
+      ...('owned_by_you' in w ? { owned_by_you: w['owned_by_you'] } : {}),
       username: w['username'],
       engine: w['engine'],
       branch: w['branch'],
@@ -2710,10 +2711,24 @@ export class GitDirectorService {
     return this.worktreeWireRows(this.rows(tx, 'gitWorktrees')?.filter(row => row.cloneId === cloneId) ?? (this.rows(tx, 'gitWorktrees')?.filter(row => row.cloneId === cloneId) ?? await tx.select().from(gitWorktrees).where(eq(gitWorktrees.cloneId, cloneId)).limit(200)), now);
   }
 
+  /**
+   * The authenticated native session asking, when the transport proved one.
+   * A native child shares its parent's binding, so "yours" covers both. Null
+   * means the Director cannot tell (host MCP without a bridge, admin reads,
+   * legacy mode): `owned_by_you` is then left out rather than reported false.
+   */
+  private callerSessionId(): string | null {
+    const principal = currentNativePrincipal(), snapshot = this.snapshot();
+    if (!principal || !snapshot) return null;
+    try { return ownedBridge(snapshot, principal.sessionId, principal.bridgeToken).session.id; } catch { return null; }
+  }
+
   private worktreeWireRows(all: GitWorktree[], now: string): Array<Record<string, unknown>> {
     const rows = all.filter((row) => this.snapshot() ? ['active','uncertain'].includes(row.status) : row.status === 'active' && !isExpired(row.expiresAt, now));
     rows.sort((a, b) => (a.worktreePath < b.worktreePath ? -1 : 1));
+    const caller = rows.length ? this.callerSessionId() : null;
     return rows.map((row) => ({
+      ...(caller ? { owned_by_you: row.agentSessionId === caller } : {}),
       worktree_id: row.id,
       worktree_path: row.worktreePath,
       username: row.username,

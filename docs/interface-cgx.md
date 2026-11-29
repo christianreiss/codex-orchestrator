@@ -782,7 +782,8 @@ dim pool note (see `docs/interface-clx.md` → *Pools on the card, `status`,
 `doctor` and the statusline*). The bound account is the leased one, even when
 the `/auth` answer predates the lease. A Grok launch that cannot switch live
 (headless, `--no-leader`, live switching off) keeps any emulated-budget
-"pause" suggestion, because its run stays on its account. The
+"pause" suggestion, because its run stays on its account; Kimi keeps it
+too. From cxx 0.9.219 a server that computes quota pace adds a dim `Pace: <line>` under the pool note and `pace | verdict=… | <line>` in the minimal form (see `docs/interface-clx.md` → *Quota pace*). Grok pace always uses the window average (no stored history), so its confidence is low. The
 provider-owned billing endpoint may change; source
 contract: [official CLI billing handler](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/extensions/billing.rs).
 
@@ -894,6 +895,15 @@ An engine switched off fleet-wide (Admin → Engines → Engine master switches;
   keeps working but returns `refresh_state:"suspended"`: the server no longer refreshes the Grok
   grant, so a running session ends when its access token expires.
 
+
+## Console sign-in (not available yet)
+
+Accounts → "Sign in here" reports Grok as `available: false`, `reason:
+"not_available_yet"`. A console login would also need exactly one refresher,
+which a dedicated device login provides, but no attended console run of
+`grok login --device-auth` has been observed yet; seeding stays the one-time
+command or Upload. See `docs/interface-api.md` → *Console provider sign-in*
+and the engine-parity delta in `AGENTS.md`.
 
 ## Subscription auth and canonical ownership
 
@@ -1512,7 +1522,7 @@ this host's signed config and calls `POST /host/agent-messaging/list` with the
 host key, printing a read-only host-scope inventory (`scope: "host"`) with
 presence, resumable session ids and live/accepted work counts. `--scope host`
 forces that path inside a lifecycle too. Only `--engine` and `--online` apply;
-`--scope fleet|directory|checkout|project`, `--host`, `--limit` and `--offset`
+`--scope fleet|directory|checkout|project`, `--host`, `--fqdn`, `--limit` and `--offset`
 are refused outside a lifecycle rather than silently dropped. Nothing is sent or
 claimed. When no signed config with messaging enabled is found the error names
 every searched path (under `sudo`, HOME/XDG_CONFIG_HOME select the install).
@@ -1528,6 +1538,13 @@ change between pages. `online: true` returns only live peers. Messaging
 `client_message_id` values must be UUIDs. Permanent request rejections no longer
 recommend retrying the unchanged payload; uncertain transport/server failures
 and HTTP 408/429 retain the original-UUID retry hint.
+
+`agent_list` also accepts `fqdn`: one host name or a list of up to 50, matched
+case-insensitively with trailing dots ignored, returning only agents on those
+hosts (`cxx agent list --fqdn a.example,b.example`, repeatable). The filter
+applies before paging and, like `--host`, narrows the population `coverage`
+describes; an unknown fqdn returns `total: 0`. Outside a managed lifecycle
+`--fqdn` is refused like `--host`.
 
 Managed Grok starts with a private leader (`CXX_GROK_SOCKET`) select automatic
 reception even if an old project MCP entry runs `cxx agent mcp` without `--auto`.
@@ -1992,6 +2009,10 @@ From cxx 0.9.74, managed MCP errors preserve the original request ID and bounded
 result verification before retrying with the original work identifiers. The stdio
 adapter never replays a call. A local `503 communicator_unavailable` supplies
 `retryable: true` when the request provably never reached the control channel.
+From cxx 0.9.220 that error also names the cause and, when the owner reports it, since
+when (`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
+`failed_attempts`; for example a handshake refused with HTTP 502 during a server
+deploy), from validated values and fixed wording only (`docs/communicator.md`).
 For approved idempotent content reads, the adapter also supplies a retry hint
 after a gateway failure. Retry an individual read if it was part of a batch.
 
@@ -2261,6 +2282,9 @@ by repeating the same terminal receipt within its existing budget.
 `cgx secret store SLUG --file PATH` / `--stdin` (cxx 0.9.210) saves a fleet
 credential through MCP `secret_store` without the value entering model context;
 see [the shared command contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210).
+`cgx secret exec --env NAME=SLUG -- COMMAND` (cxx 0.9.220) replaces itself with
+`COMMAND`, with the named fleet secrets read through MCP `secret_get` into that
+command's environment only; see [the shared command contract](interface-cdx.md#local-command-with-fleet-secrets-in-its-environment-cxx-09219).
 
 
 ## Optional emulated short quota (cxx 0.9.150)
