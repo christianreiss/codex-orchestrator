@@ -775,7 +775,7 @@ export class WatchdogsService {
     const pooled = !!(quota || exhausted) && !!failedOn && await poolRecoveryApplies(this.db, engine, failedOn);
     // A turn the provider's quota ended (or whose login it rejected) can go on
     // at once where this very scope can switch to an account with room: the
-    // session stays, its scope switches at this turn boundary, and one
+    // session stays, its scope switches (Claude at once, mid-turn too), and one
     // continuation follows the switch, once the session uses the new login
     // (`quotaRecoveryGate`). That is the account policy's decision (`auto`);
     // only a wait for a reset needs the quota policy's auto-resume. A receiver

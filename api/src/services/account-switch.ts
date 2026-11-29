@@ -28,6 +28,7 @@ import {
   rebalanceMove,
   rebalanceTarget,
   scopeSwitchModes,
+  SWITCH_MODES_ARMING_MS,
   ALWAYS_LIVE_SWITCH_ENGINES,
   decodeSwitchModes,
   encodeSwitchModes,
@@ -579,7 +580,7 @@ export class AccountSwitchService {
         return lease.scopeId;
       });
     }
-    const withdrawn = await this.withdrawUnexecutable(hostId, engine, scopeId);
+    const withdrawn = await this.withdrawUnexecutable(hostId, engine, scopeId, sessionId);
     const rows = await this.leases({ hostId, engine, scopeId });
     return { session_id: sessionId, switch_modes: decodeSwitchModes(stored), scope_switch_modes: await this.scopeModes(engine, rows), withdrawn };
   }
@@ -591,13 +592,24 @@ export class AccountSwitchService {
    * Claude scopes always switch live. Called after a restatement, an acquire
    * and a release, and by the policy pass (a pending lease whose arming
    * window ran out). True when it withdrew one.
+   *
+   * Not while a lease without stated modes is younger than the arming window:
+   * a cxx 0.9.222 launch acquires without modes (and without
+   * `switch_modes_pending`) and states them seconds later, once its switch
+   * supervisor runs; withdrawing at its join would drop an operator's switch
+   * for nothing. The switch itself stays blocked meanwhile (`scopeSwitchModes`
+   * counts such a lease as cannot-switch). `settled` names a lease that just
+   * stated its modes explicitly (a restatement), which is not still arming.
    */
-  async withdrawUnexecutable(hostId: number, engine: Engine, scopeId: string): Promise<boolean> {
+  async withdrawUnexecutable(hostId: number, engine: Engine, scopeId: string, settled: string | null = null): Promise<boolean> {
     if (ALWAYS_LIVE_SWITCH_ENGINES.has(engine)) return false;
     const rows = await this.leases({ hostId, engine, scopeId });
     const first = rows[0];
     if (!first?.desiredAccountId || first.desiredAccountId === first.accountId) return false;
     if (scopeSwitchModes(engine, rows).length) return false;
+    const now = Date.now();
+    const arming = rows.some((r) => r.id !== settled && !r.switchModes && now - Date.parse(r.createdAt) < SWITCH_MODES_ARMING_MS);
+    if (arming) return false;
     try {
       await this.updateScope(
         hostId,

@@ -394,7 +394,12 @@ export async function quotaRecoveryGate(
     const adoption = await continueAdoption(db, engine, input.scope, now);
     // The scope's binding is the authority: an agent row that is ahead of (or
     // behind) the lease is no switch the session made.
-    if (adoption && adoption.account_id !== accountId) return { wait_until: new Date(now + QUOTA_SWITCH_POLL_MS).toISOString(), reason: 'quota_switch_wait' };
+    if (adoption && adoption.account_id !== accountId) {
+      // Bounded like any wait for a switch: after it the failed account's own gate decides.
+      const since = Date.parse(input.switchSince ?? '');
+      if (Number.isFinite(since) && now - since >= QUOTA_SWITCH_WAIT_MS) return single();
+      return { wait_until: new Date(now + QUOTA_SWITCH_POLL_MS).toISOString(), reason: 'quota_switch_wait' };
+    }
     // No live lease (a session registered without one, or one that just lost it): the agent row decides, as before.
     if (!adoption) return null;
     if (adoption.ready) return null;

@@ -146,7 +146,7 @@ const WITHDRAWALS: Record<string, string> = {
   target_unproven: "its login is not proven right now",
   target_unavailable: "the account is no longer enabled and verified",
   readings: "the readings that asked for it no longer hold",
-  expired: "it waited 24 hours without a gap between turns",
+  expired: "it waited 24 hours without being applied",
   manual: "the distribution policy is manual",
   requested: "cancelled",
   stale: "the scope's binding changed meanwhile",

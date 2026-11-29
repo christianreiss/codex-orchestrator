@@ -3647,8 +3647,12 @@ For cxx 0.9.222, whose launches state `switch_modes` only once their switch supe
 - **Withdrawal.** A pending switch of a Codex, Grok or Kimi scope whose leases no longer share a mode
   (a restatement cleared one, a launch without modes joined, a release left only pending launches, a
   pending launch's window ran out) is withdrawn: `provider_account.switch_withdrawn` with
-  `withdrawn: "scope_cannot_switch"`, `by: "host"`, whatever the request's reason. The restatement,
-  acquire and release routes do it at once; the policy pass catches the rest. Claude scopes always switch
+  `withdrawn: "scope_cannot_switch"`, `by: "host"`, whatever the request's reason. Not while a lease
+  without stated modes (NULL or pending) is younger than the 5-minute arming window, other than the one
+  that just cleared its modes by restatement: a cxx 0.9.222 launch acquires without modes and without
+  `switch_modes_pending` and states them seconds later, so its join must not drop an operator's switch.
+  The switch itself stays blocked meanwhile. The restatement, acquire and release routes check at once;
+  the policy pass catches the rest once the window has passed. Claude scopes always switch
   live and are never withdrawn for this.
 
 #### Rollback and launch fallback (2026-11-29)

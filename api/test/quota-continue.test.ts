@@ -1016,6 +1016,12 @@ describe('a continuation after a switch waits until the session uses the new log
     await patch(f, 'agentSessions', a.id, { providerAccountId: B });
     await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + 5 * 60_000));
     expect(scheduleMessages(f)).toHaveLength(0);
+    // That wait is bounded too: past the switch wait the failed account's own gate decides (a reset wait, no poll every 15 s).
+    await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + QUOTA_SWITCH_WAIT_MS + 60_000));
+    const dog = continuation(f)!;
+    const run = f.state.snapshot().table('agentScheduleRuns').by('scheduleId', dog.scheduleId)[0];
+    expect(scheduleMessages(f)).toHaveLength(0);
+    expect(run?.lastError ?? dog.lastError).not.toBe('quota_switch_wait');
   });
 });
 

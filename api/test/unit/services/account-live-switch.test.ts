@@ -619,8 +619,38 @@ describe('restating switch modes and pending modes (cxx 0.9.222)', () => {
     const other = new AccountSwitchService(g.handle, testKeyring());
     await other.requestSwitch({ hostId: 1, engine: 'codex', scopeId: SCOPE, target: g.lease(A).accountId === 1 ? 2 : 1, reason: 'host' });
     await g.session(B);
+    // A launch without modes may be a cxx 0.9.222 one that arms seconds later: the request stands for the window.
+    expect(await other.withdrawUnexecutable(1, 'codex', SCOPE)).toBe(false);
+    expect(g.lease(A).desiredAccountId).not.toBeNull();
+    expect(await other.liveForSession(1, 'codex', A)).toBe(false);
+    await mutateOwnerState(g.owner, {
+      kind: 'test.lease.age',
+      payload: {},
+      prepare(command) {
+        stageUpdate(command, 'providerAccountSessions', B, { createdAt: ago(SWITCH_MODES_ARMING_MS + 1_000) } as never);
+        return null;
+      },
+    });
     expect(await other.withdrawUnexecutable(1, 'codex', SCOPE)).toBe(true);
     expect(g.lease(A).desiredAccountId).toBeNull();
+  });
+
+  it('keeps an operator switch when a cxx 0.9.222 launch joins without modes and arms them seconds later', async () => {
+    const h = harness('codex', { [liveSwitchKey('codex')]: '1' });
+    await h.session(A, ['restart']);
+    const service = new AccountSwitchService(h.handle, testKeyring());
+    const target = h.lease(A).accountId === 1 ? 2 : 1;
+    await service.requestSwitch({ hostId: 1, engine: 'codex', scopeId: SCOPE, target, reason: 'admin' });
+    // The new launch acquires with no switch_modes and no pending flag (what 0.9.222 sends).
+    await h.session(B);
+    expect(await service.withdrawUnexecutable(1, 'codex', SCOPE)).toBe(false);
+    await service.evaluate('codex');
+    expect(h.lease(A).desiredAccountId).toBe(target);
+    // Its supervisor runs and states restart: the switch is executable again and still pending.
+    const answer = await service.restateModes({ hostId: 1, engine: 'codex', sessionId: B, switchModes: ['restart'] });
+    expect(answer).toMatchObject({ scope_switch_modes: ['restart'], withdrawn: false });
+    expect(h.lease(A).desiredAccountId).toBe(target);
+    expect(h.audits().some((a) => a.action === 'provider_account.switch_withdrawn')).toBe(false);
   });
 
   it('never withdraws for Claude, whose scopes always switch live', async () => {
