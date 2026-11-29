@@ -72,3 +72,41 @@ enum class RoomPushMode(val wire: String) {
 
 @Serializable
 data class RoomPushSetting(val mode: String? = null)
+
+/**
+ * `POST /companion/v1/rooms/read`: a page of [events] (oldest first, free-form room events) with the
+ * history cursor [nextBefore]; with `after` (room_delta_protocol 1) a delta page: [resync] asks for a full
+ * read, [nextAfter] is the change cursor the page is current to, [hasMore] asks for the next delta page.
+ */
+@Serializable
+data class RoomReadPage(
+    @SerialName("room_id") val roomId: String? = null,
+    val room: Room? = null,
+    val events: List<kotlinx.serialization.json.JsonObject> = emptyList(),
+    @SerialName("next_before") val nextBefore: String? = null,
+    @SerialName("next_after") val nextAfter: Long? = null,
+    val resync: Boolean = false,
+    @SerialName("has_more") val hasMore: Boolean = false,
+)
+
+/** `GET /companion/v1/rooms/changes?after=`: rooms changed after a change cursor (room_delta_protocol 1). */
+@Serializable
+data class RoomChangesPage(
+    val enabled: Boolean = true,
+    val rooms: List<RoomChange> = emptyList(),
+    @SerialName("next_after") val nextAfter: Long? = null,
+    val resync: Boolean = false,
+    @SerialName("has_more") val hasMore: Boolean = false,
+)
+
+@Serializable
+data class RoomChange(@SerialName("room_id") val roomId: String = "", val seq: Long? = null)
+
+/** `POST /companion/v1/rooms/manage` (strict server schema). */
+@Serializable
+data class RoomManageRequest(
+    @SerialName("client_request_id") val clientRequestId: String,
+    @SerialName("room_id") val roomId: String,
+    val action: String,
+    @SerialName("address_id") val addressId: String? = null,
+)
