@@ -8,7 +8,7 @@ import { resumedNativeAttachment } from '../../control-plane/state/native-resume
 import { adminAudit } from '../../control-plane/state/admin.js';
 import { mutateOwnerState, ownerRuntimeFor, type OwnerRuntime } from '../../control-plane/state/runtime.js';
 import { coordinationSession, coordinationProtocol, coordinationPresent, stageScopeReconciliation } from '../../control-plane/state/coordination.js';
-import { claimContinuouslyHeld, nativeClaimAttachment, ownedClaimView, ownedClaimBlockers, stageClaimReconciliation, stageClaimAnnouncement, stageClaimActivation, stageClaimPromotion, stageWaitingClaimRefusal } from '../../control-plane/state/resource-claims.js';
+import { claimContinuouslyHeld, claimReleaseRule, nativeClaimAttachment, ownedClaimView, ownedClaimBlockers, stageClaimReconciliation, stageClaimAnnouncement, stageClaimActivation, stageClaimPromotion, stageWaitingClaimRefusal } from '../../control-plane/state/resource-claims.js';
 import { stageCoordinationNotice, type CoordinationNoticeOptions } from '../../control-plane/state/coordination-notices.js';
 import { ownedReceiverReady } from '../../control-plane/streams/receiver.js';
 import { receiverReady, receiverState } from '../agent-receiver-state.js';
@@ -59,6 +59,14 @@ function resumeProof(owner: OwnerRuntime, snapshot: OwnerStateSnapshot, claim: R
   if (claim.ownershipMode !== 'connection' || !claim.nativeInstanceId || claim.state !== 'uncertain' ||
       !['owner_restart', 'disconnected'].includes(claim.uncertaintyReason ?? '')) return undefined;
   return resumedNativeAttachment(owner, snapshot, claim.sessionId, claim.generation, session);
+}
+
+const SAME_AGENT_HINT =
+  '. It is your own claim from an earlier binding or lifecycle: continue it with resource_claim_status({claim_id,renew:true}) or release it with resource_claim_release.';
+const SAME_AGENT_RELEASE_HINT =
+  '. It is your own claim from an earlier binding or lifecycle; it cannot be renewed in its state (waiting or reported unknown): release it with resource_claim_release and acquire a new claim if the work continues.';
+function soleAgentReleaseNotice(releaser: string, claim: Claim, reason: string) {
+  return `CLAIM/1\n${releaser} released your ${claim.state} resource claim ${claim.id} for ${claim.purpose} as the only agent present while you were disconnected. Reason: ${reason}\nIt is no longer held. Acquire a new claim with a new client_request_id before any further mutation of its resources. This is coordination, not work authorization.`;
 }
 
 export class ResourceClaims {
@@ -141,7 +149,7 @@ export class ResourceClaims {
           ...(c.state === 'uncertain' ? { recovery: {
             method: 'POST', path: '/admin/agent-messaging/scopes/resolve',
             claim_id: c.id, operator_required: true,
-            instruction: 'Operator must verify the operation has ended and provide an audited reason; never take over an uncertain resource.'
+            instruction: 'The owner, or the same launch from a later binding, may release it once the operation ended; otherwise an operator verifies the operation ended and resolves it with an audited reason. Never take over an uncertain resource.'
           }} : {}),
         };
       });
@@ -311,7 +319,7 @@ export class ResourceClaims {
           const continuation = claim && resumedInstance &&
             resumeProof(owner,snapshot,claim,currentSession)?.scope.native_instance_id === resumedInstance;
           if (!originalOwner && !continuation)
-            throw claimConnectionError(owner, snapshot, currentSession, 'Original native connection or proven completed transcript continuation required', claim?.sessionId === currentSession.id ? claim.nativeInstanceId : undefined);
+            throw claimConnectionError(owner, snapshot, currentSession, 'Original native connection, a later binding of the same launch, or a resumed transcript whose earlier lifecycle is detached is required', claim?.sessionId === currentSession.id ? claim.nativeInstanceId : undefined);
         }, prepare: ctx => {
         const session = coordinationSession(owner,ctx.snapshot,id,token,true)!;
         let claim = ctx.draft.table('agentResourceClaims').get(body.claim_id); if (!claim) throw new NotFoundError('Claim not found');
@@ -321,10 +329,10 @@ export class ResourceClaims {
           stageClaimAnnouncement(ctx,this.core.keyring,claim.sessionId,{ action: 'response', claim_id: claim.id, response: body.response, responder: id });
           return ownedClaimView(claim, owner) as Json;
         }
-        if (claim.sessionId !== id && body.renew) {
+        if ((claim.sessionId !== id || claim.generation !== session.bindingGeneration) && body.renew) {
           const attachment = resumeProof(owner,ctx.draft.view(),claim,session);
           if (attachment && attachment.scope.native_instance_id === resumedInstance) {
-            const previousSessionId = claim.sessionId;
+            const previousSessionId = claim.sessionId, previousGeneration = claim.generation;
             const collision = ctx.draft.table('agentResourceClaims').by('sessionId', session.id)
               .find(row => row.id !== claim!.id && row.requestId === claim!.requestId);
             if (collision) {
@@ -337,14 +345,17 @@ export class ResourceClaims {
               stageUpdate(ctx,'agentResourceClaims',collision.id,{ requestId: randomUUID(), state: 'released', uncertaintyReason: null, blockers: [{ id: claim.id, session_id: session.id, state: 'continued' }], updatedAt: new Date().toISOString() });
             }
             claim = stageUpdate(ctx,'agentResourceClaims',claim.id,{ sessionId: session.id, generation: session.bindingGeneration, nativeInstanceId: attachment.scope.native_instance_id!, state: 'active', uncertaintyReason: null, updatedAt: new Date().toISOString() });
-            const event = { action: 'resumed', claim_id: claim.id, previous_session_id: previousSessionId, session_id: session.id, native_session_id: session.upstreamSessionId, superseded_waiting_claim_id: collision?.id ?? null };
+            const event = { action: 'resumed', claim_id: claim.id, previous_session_id: previousSessionId, previous_generation: previousGeneration, session_id: session.id, generation: session.bindingGeneration, native_session_id: session.upstreamSessionId, superseded_waiting_claim_id: collision?.id ?? null };
             ctx.write(tx => persistAuditLog(tx, { hostId: session.hostId, engine: session.engine, action: 'resource_claim.resumed', details: JSON.stringify(event), createdAt: new Date().toISOString() }));
             stageClaimAnnouncement(ctx,this.core.keyring,previousSessionId,event);
-            stageClaimAnnouncement(ctx,this.core.keyring,session.id,event);
+            if (previousSessionId !== session.id) stageClaimAnnouncement(ctx,this.core.keyring,session.id,event);
           }
         }
-        if (claim.sessionId !== id) throw new ForbiddenError('Claim belongs to another session');
-        if (claim.generation !== session.bindingGeneration) throw new ConflictError('Claim belongs to an older binding','claim_generation_stale');
+        // Read-only status never transfers ownership; tell the same agent how to continue or release.
+        const ownHint = claim.state === 'released' || !resumedNativeAttachment(owner,ctx.snapshot,claim.sessionId,claim.generation,session) ? ''
+          : resumeProof(owner,ctx.snapshot,claim,session) ? SAME_AGENT_HINT : SAME_AGENT_RELEASE_HINT;
+        if (claim.sessionId !== id) throw new ForbiddenError('Claim belongs to another session' + ownHint);
+        if (claim.generation !== session.bindingGeneration) throw new ConflictError('Claim belongs to an older binding' + ownHint,'claim_generation_stale');
         const proof = claimContinuouslyHeld(owner,ctx.snapshot,claim);
         if (body.renew && claim.state === 'uncertain' && ['owner_restart','disconnected'].includes(claim.uncertaintyReason ?? '') && proof) {
           claim = stageUpdate(ctx,'agentResourceClaims',claim.id,{ state: 'active', uncertaintyReason: null, updatedAt: new Date().toISOString() });
@@ -440,21 +451,40 @@ export class ResourceClaims {
       .parse(input);
     const owner = ownerRuntimeFor(this.core.db);
     if (owner) {
-      const result = await mutateOwnerState(owner,{ kind: 'coordination.claim.release', principal: id ? `session:${id}` : `admin:${operatorId ?? 'unknown'}`, payload: body, authorize: snapshot => { const session = coordinationSession(owner,snapshot,id,token,true); const claim = snapshot.claims.get(body.claim_id); if (session && claim && claim.state !== 'released' && (claim.sessionId !== session.id || claim.generation !== session.bindingGeneration || !claimContinuouslyHeld(owner,snapshot,claim))) throw new ConflictError('Original owner proof required to release this claim.' + CLAIM_RECOVERY_GUIDANCE,'claim_owner_uncertain'); }, prepare: ctx => {
+      // Presence is not snapshot state: the rule is re-evaluated by authorize at commit.
+      const rule = (snapshot: OwnerStateSnapshot, session: ScopeSession | null, claim: Claim | undefined) =>
+        session && claim && claim.state !== 'released' ? claimReleaseRule(owner, snapshot, claim, session, body.outcome, CLAIM_RECOVERY_GUIDANCE) : null;
+      const result = await mutateOwnerState(owner,{ kind: 'coordination.claim.release', principal: id ? `session:${id}` : `admin:${operatorId ?? 'unknown'}`, payload: body, authorize: snapshot => { rule(snapshot, coordinationSession(owner,snapshot,id,token,true), snapshot.claims.get(body.claim_id)); }, prepare: ctx => {
         const session = coordinationSession(owner,ctx.snapshot,id,token,true), claim = ctx.draft.table('agentResourceClaims').get(body.claim_id);
         if (!claim) throw new NotFoundError('Claim not found');
-        if (session && (claim.sessionId !== id || claim.generation !== session.bindingGeneration)) throw new ForbiddenError('Claim belongs to a different session binding');
         if (!session && !operatorId) throw new ForbiddenError('Operator required');
-        if (session && claim.state !== 'released' && !claimContinuouslyHeld(owner,ctx.snapshot,claim)) throw new ConflictError('Original native connection required to release this claim.' + CLAIM_RECOVERY_GUIDANCE,'claim_owner_uncertain');
+        const applied = rule(ctx.snapshot, session, claim);
         if (operatorId) adminAudit(ctx,'agent_coordination.resolved',{claim_id:claim.id,admin_user_id:operatorId,outcome:body.outcome,reason:body.reason});
         const state = body.outcome === 'unknown' ? 'uncertain' : 'released';
-        if (claim.state === 'released') return ownedClaimView(claim, owner) as Json;
-        const updated = stageUpdate(ctx,'agentResourceClaims',claim.id,{ state, uncertaintyReason: state === 'uncertain' ? 'reported_unknown' : null, updatedAt: new Date().toISOString() });
-        stageClaimAnnouncement(ctx,this.core.keyring,claim.sessionId,{ action: state, claim_id: claim.id, reason: body.reason, ...(operatorId ? { operator_id: operatorId } : {}) });
+        // Never disclose a foreign owner's native instance (it is that owner's proof).
+        const foreign = (view: ReturnType<typeof ownedClaimView>) => ({ ...view, native_instance_id: null });
+        if (claim.state === 'released') return (session && claim.sessionId !== session.id ? foreign(ownedClaimView(claim, owner)) : ownedClaimView(claim, owner)) as Json;
+        const now = new Date().toISOString();
+        const updated = stageUpdate(ctx,'agentResourceClaims',claim.id,{ state, uncertaintyReason: state === 'uncertain' ? 'reported_unknown' : null, updatedAt: now });
+        const byOther = Boolean(session && applied !== 'owner');
+        stageClaimAnnouncement(ctx,this.core.keyring,claim.sessionId,{ action: state, claim_id: claim.id, reason: body.reason, ...(operatorId ? { operator_id: operatorId } : {}), ...(byOther ? { released_by_session_id: session!.id, release_rule: applied } : {}) });
+        if (byOther) {
+          // Self-service release outside the original connection: audited like the automatic releases.
+          adminAudit(ctx, applied === 'sole_agent' ? 'agent_coordination.sole_agent_release' : 'agent_coordination.same_agent_release', {
+            claim_id: claim.id, owner_session_id: claim.sessionId, owner_generation: claim.generation,
+            session_id: session!.id, generation: session!.bindingGeneration, agent_id: session!.agentBusAddressId,
+            rule: applied, outcome: body.outcome, reason: body.reason, previous_state: claim.state, previous_reason: claim.uncertaintyReason,
+          }, now, session!.hostId);
+          if (claim.sessionId !== session!.id) stageClaimAnnouncement(ctx,this.core.keyring,session!.id,{ action: state, claim_id: claim.id, reason: body.reason, released_by_session_id: session!.id, release_rule: applied });
+          const ownerSession = ctx.draft.table('agentSessions').get(claim.sessionId);
+          if (applied === 'sole_agent' && ownerSession && !ownerSession.endedAt)
+            stageCoordinationNotice(ctx, this.core.keyring, ownerSession, soleAgentReleaseNotice(session!.launchName ?? session!.id, claim, body.reason));
+        }
         if (!session && claim.state === 'waiting' && state === 'released') stageWaitingClaimRefusal(ctx,this.core.keyring,claim,body.reason);
         // Hand freed resources to the queue in the same commit, before any later acquisition.
         stageClaimPromotion(ctx,owner,this.core.keyring);
-        return ownedClaimView(updated, owner) as Json;
+        const view = ownedClaimView(updated, owner);
+        return { ...(applied === 'sole_agent' ? foreign(view) : view), ...(byOther ? { release_rule: applied } : {}) } as Json;
       } });
       wsPublisher.publish('agent_coordination.changed',{}); return result as ReturnType<typeof ownedClaimView>;
     }
@@ -467,7 +497,8 @@ export class ResourceClaims {
           .from(agentResourceClaims)
           .where(eq(agentResourceClaims.id, body.claim_id));
         if (!claim) throw new NotFoundError('Claim not found');
-        if (session && (claim.sessionId !== id || claim.generation !== session.bindingGeneration))
+        // The same launch may release its own claim from a later binding (a client restart).
+        if (session && (claim.sessionId !== id || claim.generation > session.bindingGeneration))
           throw new ForbiddenError('Claim belongs to a different session binding');
         if (!session && !operatorId) throw new ForbiddenError('Operator required');
         const state = body.outcome === 'unknown' ? 'uncertain' : 'released';

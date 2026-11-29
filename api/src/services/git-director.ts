@@ -13,7 +13,7 @@ import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { claimContinuouslyHeld, nativeClaimAttachment } from '../control-plane/state/resource-claims.js';
 import type { Resource } from './agent-coordination/model.js';
-import { holderAttached, holderReleasable } from '../control-plane/state/owner-liveness.js';
+import { bindingReleasable, holderAttached } from '../control-plane/state/owner-liveness.js';
 import { activeHostEngines } from './host-engine-policy.js';
 import { ownedMessagingHost, ownedEngineState, ownedBridge } from '../control-plane/state/messaging.js';
 import type { Json } from '../control-plane/commands.js';
@@ -829,18 +829,21 @@ export class GitDirectorService {
     const snapshot = this.snapshot(db);
     if (snapshot) {
       const owner = ownerRuntimeFor(this.deps.db)!;
-      const gone = (row: GitWorktree) => holderReleasable(owner, snapshot, row.agentSessionId, Date.parse(now));
+      // A row that only now loses its proof starts its continuation window now.
+      const gone = (row: GitWorktree, since: string | null = row.updatedAt) =>
+        bindingReleasable(owner, snapshot, row.agentSessionId, row.agentBindingGeneration, since, Date.parse(now));
       const lostProof = snapshot.table('gitWorktrees').by('status', 'active').filter(row => !this.registrationProof(row, snapshot));
       // An uncertain registration is exclusion kept for an owner that may
       // reconnect. Once that owner is gone (ended, or offline past the
-      // reconnect grace) and no same-transcript successor is present, nothing
-      // can come back for it: abandon it, which frees the path for every other
-      // session, and take its open merge requests with it. A row that only now
+      // reconnect grace, or moved to a newer binding or successor that did not
+      // continue it within that grace), nothing can come back for it: abandon
+      // it, which frees the path for every other session, and take its open
+      // merge requests with it. A row that only now
       // lost its proof to an already-gone owner skips the uncertain step.
       const abandoned = [
         ...snapshot.table('gitWorktrees').by('status', 'uncertain').filter(row =>
           ['disconnected', 'owner_restart'].includes(row.uncertaintyReason ?? '') && gone(row)),
-        ...lostProof.filter(gone),
+        ...lostProof.filter(row => gone(row, now)),
       ];
       const abandonedIds = new Set(abandoned.map(row => row.id));
       const uncertain = lostProof.filter(row => !abandonedIds.has(row.id));

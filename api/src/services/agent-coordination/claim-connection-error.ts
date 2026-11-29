@@ -66,11 +66,11 @@ export function claimConnectionError(
         recovery: {
           diagnostic_commands: ['cxx communicator status', `${alias} doctor`],
           action:
-            'Inspect the communicator on this host. Reconnect the original managed native process; naming or context updates do not establish connection proof. Coordinate any stale shared-owner restart with its active users.',
+            'Inspect the communicator on this host. Reconnect the managed native process; naming or context updates do not establish connection proof. Coordinate any stale shared-owner restart with its active users.',
           retry:
-            'After proof is restored, retry acquire with the same client_request_id; for an existing claim use resource_claim_status with claim_id and renew:true.',
+            'After proof is restored, retry acquire with the same client_request_id; for an existing claim use resource_claim_status with claim_id and renew:true. A later binding of the same launch or a resumed exact transcript can continue its own disconnected claim this way once the earlier binding is detached.',
           uncertain_outcome:
-            'Do not take over, clear, or revive an unknown operation. The proven original owner must confirm it ended, or an operator must resolve it with evidence.',
+            'Do not take over or revive an unknown operation by renewal. The same agent may release it once the operation ended; the only agent present may release it with outcome completed or canceled; otherwise an operator resolves it with evidence.',
         },
       },
     },

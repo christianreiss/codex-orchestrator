@@ -373,7 +373,7 @@ describe('captured timed Git registration drain',()=>{
 
 
 describe('exact transcript Git continuation', () => {
-  it.each(['same', 'foreign-transcript', 'old-attached'])('rebinds only a completed detached lifecycle and never carries merge permission (%s)', async (scenario) => {
+  it.each(['same', 'foreign-transcript', 'old-attached'])('rebinds only a detached lifecycle of the same transcript and never carries merge permission (%s)', async (scenario) => {
     const h = setup();
     const claim = await h.service.claims.acquire(h.sessionId, h.token, { client_request_id: randomUUID(), purpose: 'merge continuation', resources: [{ kind: 'path', host_id: 1, path: '/repo' }, { kind: 'git', host_id: 1, common_dir: '/repo/.git', branch: 'main' }] });
     const args = { worktree_path: '/repo', clone_dir: '/repo/.git', engine: 'codex', username: 'root', branch: 'work' };
@@ -413,6 +413,43 @@ describe('exact transcript Git continuation', () => {
       await expect(register()).rejects.toThrow('retains exclusion');
       expect(h.state.snapshot().table('gitWorktrees').get(String(registered.worktree_id))?.agentSessionId).toBe(h.sessionId);
     }
+  });
+});
+
+describe('Git continuation after a client restart of the same launch (feedback e2b5faec)', () => {
+  const GRACE = 5 * 60_000;
+  const args = { worktree_path: '/repo', clone_dir: '/repo/.git', engine: 'codex', username: 'root', branch: 'work' };
+  const restarted = async () => {
+    const h = setup();
+    const claim = await h.service.claims.acquire(h.sessionId, h.token, { client_request_id: randomUUID(), purpose: 'commit on main', resources: [{ kind: 'path', host_id: 1, path: '/repo' }, { kind: 'git', host_id: 1, common_dir: '/repo/.git', branch: 'main' }] });
+    const registered = await withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, () => h.git.register(args, h.host));
+    h.live.detach();
+    await mutateOwnerState(h.owner, { kind: 'test.same-launch-rebind', payload: {}, prepare(ctx) {
+      const session = ctx.snapshot.sessions.get(h.sessionId)!;
+      ctx.draft.upsert('agentSessions', { ...session, bindingGeneration: 9 });
+      ctx.draft.upsert('agentBusAddresses', { ...ctx.snapshot.addresses.get(session.agentBusAddressId!)!, bindingGeneration: 9 });
+      return null;
+    } });
+    h.presence.attach({ connectionId: randomUUID(), hostId: 1, username: 'root', scope: { topic: 'session', session_id: h.sessionId, binding_generation: 9, native_instance_id: randomUUID() } });
+    await h.service.reconcileOwned();
+    await h.git.reconcileOwned();
+    const row = () => h.state.snapshot().table('gitWorktrees').get(String(registered.worktree_id))!;
+    expect(row()).toMatchObject({ status: 'uncertain', agentBindingGeneration: 1 });
+    return { h, claim, row };
+  };
+  it('re-registers and merges again once the later binding continues its claim', async () => {
+    const { h, claim, row } = await restarted();
+    expect(await h.service.claims.status(h.sessionId, h.token, { claim_id: claim.id, renew: true })).toMatchObject({ state: 'active', generation: 9 });
+    expect(await withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, () => h.git.register(args, h.host))).toMatchObject({ registered: true, rebound: true });
+    expect(row()).toMatchObject({ status: 'active', agentSessionId: h.sessionId, agentBindingGeneration: 9 });
+    const lease = await withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, () => h.git.requestMerge({ worktree_path: '/repo', target_branch: 'main', client_request_id: randomUUID(), changed_paths: ['src/main.ts'] }, h.host));
+    expect(lease.verdict).toBe('allow');
+  });
+  it('abandons the old binding\'s registration after the grace while the same launch stays attached', async () => {
+    const { h, row } = await restarted();
+    const later = new GitDirectorService({ db: h.fake as unknown as Database, settings: new SettingsService(h.fake as unknown as Database), now: () => new Date(Date.now() + GRACE + 30_000).toISOString() });
+    await later.reconcileOwned();
+    expect(row()).toMatchObject({ status: 'abandoned' });
   });
 });
 

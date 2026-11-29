@@ -307,7 +307,8 @@ describe('served document size budget', () => {
       // 2026-10-25: +1100 for shared-native-child safety and exact-proof recovery.
       // 2026-11-04: +500 for the one-line session greeting in the Model Class Check.
       // 2026-11-05: +500 for the always-present formal/informal Address Form policy line.
-      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(31_000);
+      // 2026-11-29: +200 for own-claim and sole-agent claim release (operator decision).
+      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(31_200);
       expect(out.body).toContain('Before heavy work or large delegation call `quota_get`');
       expect(out.body).toContain('report unavailable and continue authorized work');
       expect(out.body).toContain('`#reboot-safe` before `agent_reboot`');
@@ -418,9 +419,11 @@ describe('served document byte invariance', () => {
     // 2026-11-21: fresh-start requires an authenticated operator or admin action.
     // 2026-11-22: one-line project changelog hint in the Projects section.
     // 2026-11-25: documented the Slop review path for unbound workspaces.
-    expect(out.features_sha256).toBe('f5ebe8dae7493f9b6347133fea3eb8b51c16dcef2913d8f6d50ab522108f4f04');
-    expect(out.managed_sha256).toBe('173fc939996cc4436e9a3a17bdf6b904ccbba8952b6367558778b701f15536f0');
-    expect(sha256(out.body)).toBe('ad73d651ede167f2b283a599134fa6184ad1a3abaeffe044802a341d9352788b');
+    // 2026-11-29: an agent may continue or release its own claim from a later binding or resumed transcript,
+    // and the only agent present may release a stale foreign claim (operator decision).
+    expect(out.features_sha256).toBe('6f633dc88ad5ef9eed51ca25beeb221f4cb303c190117c1426faac2ebd980ec4');
+    expect(out.managed_sha256).toBe('ad176918e2564f94421038721f30fc61a9451ce7b5a370e30b0d7546d63eef19');
+    expect(sha256(out.body)).toBe('007bd8d5de0675535a1ddac823839203992694584162fb3f18e0f4afc79a65b6');
   });
 });
 
@@ -1296,7 +1299,8 @@ describe('shared native-child and connection-proof guidance', () => {
       'instead of renaming that session', 'the parent coordinates session naming',
       'A shared UUID explains attribution limits', 'historical files or a session/generation rebind',
       'claim_connection_required', 'cxx communicator status', 'do not restore proof',
-      'same acquire request UUID', 'completed-transcript continuation', 'never permits takeover'])
+      'same acquire request UUID', 'Own claim of an earlier binding/resumed transcript', 'renew:true',
+      'Sole agent present (owner offline 60s+', "Never a connected\nagent's active claim", 'never permits takeover'])
       expect(out.body).toContain(text);
     expect(renderManagedAgentFeatures(out.body, context(engine, { agentMessaging: enabled() })).body).toBe(out.body);
   });

@@ -233,16 +233,26 @@ task resource paths and coordinate claim IDs with the parent. The shared address
 alone does not identify a filesystem writer or explain a historical generation rebind.
 
 `resource_claim_release` reports completed, canceled or unknown with a reason.
-Unknown outcomes, ended owners and lost attachments retain resources as uncertain;
-there is no general self-takeover based on a matching session or agent name.
-An exact original native attachment may recover a disconnected/owner-restart claim.
-A different lifecycle can continue it only after the old lifecycle reported completed,
-detached and the server proves the same native transcript, address, host, username,
-engine and host-credential fingerprint. Use the existing claim ID with
+Unknown outcomes and lost attachments retain resources as uncertain; a matching agent
+name or address alone never grants anything (a fresh conversation reuses the address).
+An exact original native attachment may recover a disconnected/owner-restart claim, also
+after a rebind of the same launch to a newer binding generation while it reports the
+claim in `active_claim_ids`. The same agent may continue it explicitly once the claim's
+own binding is detached: the same launch (session) at a newer binding generation after a
+client restart, or another lifecycle with the same native transcript, address, host,
+username, engine and host-credential fingerprint whose predecessor is no longer attached
+(it need not have reported completion). Use the existing claim ID with
 `resource_claim_status({claim_id, renew:true})`; read-only status never transfers it.
-`reported_unknown`, running/failed/foreign lifecycles and ambiguous external operations
-remain blocked. The proven original owner may confirm the operation ended, or an
-operator may resolve it with evidence and an audit record.
+The same agent may instead release it with `resource_claim_release`.
+Operator decision 2026-11-29: when an agent is the only one present, it may release an
+`uncertain` or `waiting` claim of any owner itself (outcome completed or canceled): the
+owner and its transcript successors are not attached and were last seen 60+ seconds ago,
+the API has been up for the 5-minute reconnect grace, no other agent is attached or was
+seen within 60 seconds on a host the claim names (the whole fleet for a remote target),
+and no other agent holds a live merge lease there. It is audited
+(`agent_coordination.sole_agent_release`) and the owner gets a `CLAIM/1` notice. An
+active claim of a connected agent is never released by anyone but its owner or an
+operator. See `docs/interface-api.md` for the refusal codes.
 
 `claim_connection_required` retains HTTP 409 and includes `extra.claim_connection`
 with the caller's session ID, binding generation, authenticated host ID/FQDN, engine,
@@ -322,7 +332,7 @@ claims for explicit resolution. Production rollout requires its own authorizatio
 
 ## Claim and workspace refinements (2026-10-24)
 
-Legacy timed waiting claims begin with a 180-second expiry and may renew without authorizing a write; new connection-owned claims retain their native attachment fence. Negotiation remains 120 seconds; uncertain claims cannot be taken over; only the proven reconnect/completed-transcript recovery described above may renew them. Blockers include overlapping waiting claims ahead in arrival order (`state: "waiting"`; a legacy timed waiter only until its expiry). Without the owner runtime the legacy path applies that order on acquire and status only: its waiters are granted by their own polling and receive no grant notice. Blockers carry purpose, resources, owner address/name and, for uncertain outcomes, the supported audited operator endpoint `/admin/agent-messaging/scopes/resolve`. Owner metadata is loaded only for overlapping claims. A live same-session Git lease does not block its own claims.
+Legacy timed waiting claims begin with a 180-second expiry and may renew without authorizing a write; new connection-owned claims retain their native attachment fence. Negotiation remains 120 seconds; uncertain claims cannot be taken over; only the reconnect or same-agent continuation described above may renew them, and only the same agent or the sole-agent release may release them without an operator. Blockers include overlapping waiting claims ahead in arrival order (`state: "waiting"`; a legacy timed waiter only until its expiry). Without the owner runtime the legacy path applies that order on acquire and status only: its waiters are granted by their own polling and receive no grant notice. Blockers carry purpose, resources, owner address/name and, for uncertain outcomes, the supported audited operator endpoint `/admin/agent-messaging/scopes/resolve`. Owner metadata is loaded only for overlapping claims. A live same-session Git lease does not block its own claims.
 
 Unmanaged SSH targets use `{kind:"remote",fqdn:"mx1.example.org",service:"mail"}`.
 The compatibility field `fqdn` also accepts a single-label hostname such as

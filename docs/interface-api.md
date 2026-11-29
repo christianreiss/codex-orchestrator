@@ -1425,9 +1425,22 @@ All four engine config GET/store routes share the revision contract: `revision` 
   `session_ended` / `owner_offline`) and the Director marks its registration
   `abandoned`, expires its merge grant and withdraws its other open requests
   (notice `registration_abandoned`), which frees the `worktree_path` for any
-  session. Kept: anything a successor on the same native transcript that is
-  present (attached or within its own grace) can still continue, and claims
-  whose owner reported the outcome `unknown` (operator resolve only).
+  session. A holder binding also counts as gone once its launch moved on to a
+  newer binding generation (a client restart or rebind of the same session),
+  measured from when the row last changed: its own attachment at the newer
+  generation does not keep the old binding alive. An unended successor on the
+  same native transcript gets the reconnect grace from its own start (and from
+  when the row last changed) to continue a claim or registration explicitly;
+  it no longer keeps the predecessor's exclusion for as long as it is present
+  (2026-11-29, feedback e2b5faec: a successor that never continued it blocked
+  every other agent indefinitely). Kept: claims whose owner reported the
+  outcome `unknown` (released only by the same agent, the sole-agent release or
+  an operator). The exact native instance that took a claim, attached to the
+  same launch at a newer generation and reporting it in `active_claim_ids`,
+  turns it active again under that generation by itself (`recovered` event with
+  `previous_generation`). When such a release hits a holder whose later
+  binding, or a successor on its transcript, is attached, that session gets a
+  non-waking `CLAIM/1` notice that the claim is no longer held.
   The same tick finalizes owner-mode sessions that never finished: a session
   with no attachment whose bridge credential lapsed ends as `failed` with the
   `server:abandoned` event (so a returning wrapper's `agent_session_finished`
@@ -5449,7 +5462,7 @@ proof (cxx < 0.9.125), `proof_state` is `client_too_old` with
 and start a new managed session instead of reconnecting. It does not disclose
 credentials, native-instance IDs or another owner's proof and does not relax any
 ownership check. See the coordination contract for exact-instance reconnect,
-completed-transcript continuation and operations whose outcome remains unknown.
+same-agent continuation and operations whose outcome remains unknown.
 
 Server-owned advisor sessions are outside it: no registration `scope_context`,
 `agent_context_get` → `enabled:false, reason:"internal_host"`, and claim/room
@@ -5897,15 +5910,25 @@ Owner command views share only a private, non-serialized runtime-metadata scope 
 Native session finish runs its post-finish fleet coordination maintenance outside the ended native session request scope. On the owner path it awaits durable claim/presence reconciliation, while the existing coordination worker dispatches persisted scope events independently; an unrelated event backlog does not extend the terminal acknowledgement. Pending events remain eligible after owner restart. The legacy path retains its combined tick. The authenticated finish retains committed-action response authorization; invalid bridge credentials, reconciliation failures and unrelated binding changes remain rejected.
 
 
-### Explicit native lock continuation (cxx 0.9.131)
+### Explicit native lock continuation (cxx 0.9.131; widened 2026-11-29)
 
-A resumed native transcript may explicitly continue a connection resource claim with `resource_claim_status({claim_id,renew:true})` after the previous managed lifecycle reported `completed` and detached. Recovery requires the same nonempty native transcript, canonical agent address, host, username, engine and host-credential fingerprint; the current address binding and exact native attachment are fenced again at commit. It transfers the same claim ID/resources and atomically records the old/new session audit. Read-only status does not transfer ownership. A running, failed, foreign or still-attached lifecycle cannot be adopted. A `reported_unknown` outcome stays uncertain; renewing never clears it. The proven original owner may report the operation ended with an explicit release, or an operator may resolve it.
+The same agent may explicitly continue a disconnected connection resource claim with `resource_claim_status({claim_id,renew:true})` once the claim's own binding is detached (no session or receiver stream of that session and generation is attached). The same agent is either the same managed launch (session ID, authenticated by its bridge credential) at a newer binding generation, for example after a client restart, or another lifecycle with the same nonempty native transcript, canonical agent address, host, username, engine and host-credential fingerprint whose predecessor is no longer attached. The predecessor need not have reported `completed`: a crashed lifecycle is never finalized. The caller must hold its address binding (enabled, unarchived, current session and generation) and be attached with a native instance; the address binding and exact native attachment are fenced again at commit, so an operator disable of the address stays a fence. Continuation keeps the claim ID/resources, rebinds it to the caller's session, generation and native instance, and records the `resource_claim.resumed` audit with `previous_session_id`/`previous_generation`. Read-only status does not transfer ownership; for the same agent its `claim_generation_stale`/`Claim belongs to another session` refusal names renew and release. A still-attached original binding, a foreign transcript or user, and a revoked host credential cannot continue it. A `reported_unknown` outcome stays uncertain; renewing never clears it.
 
-`git_register` supports the same completed-transcript continuation for an uncertain connection registration. Rebinding withdraws all prior pending/allowed merge requests in the same transaction, so the resumed owner must obtain a fresh merge grant. Git mutations and release require the actual authenticated native session binding; host authentication alone cannot release another agent's registration. Operator-only eviction retains its separate authorization.
+#### Releasing a claim the caller does not continuously hold (2026-11-29)
 
-The `claim_owner_uncertain`, `resource_claim_conflict` and registration-proof `git_director_owner_uncertain` errors name these separate recovery steps. Reconnect the original native instance, or continue the exact completed and detached transcript; explicitly renew each disconnected claim with `resource_claim_status({claim_id,renew:true})`, then re-run `git_register` with the same absolute checkout and current clone/branch/HEAD facts before retrying release or requesting a fresh merge lease. Recovering a claim does not recover the Git registration. The error's operator scope-resolution path is the fallback when original proof cannot be established, not a substitute for proof; foreign owners and `reported_unknown` outcomes retain exclusion.
+`resource_claim_release` (`POST /host/agent-sessions/:id/agent-messaging/claims/release`, body unchanged: `claim_id`, `outcome`, `reason`) applies the first matching rule; existing wrappers need no update.
 
-These are server coordination fences, not filesystem/process locks: successful continuation does not certify that an arbitrary detached external subprocess stopped. Owners must complete their external operation before reporting lifecycle completion. Genuine unknown operations are not recovered by time or transcript identity alone. Legacy timed Board rows retain their original ownership mode; malformed or missing timed deadlines require explicit resolution rather than automatic reclaim. Connection Board rows are never expired by this compatibility sweep.
+1. `owner`: the continuously connected original owner, as before.
+2. `same_agent`: the same agent as defined above, or a restarted process of the same launch and binding whose original native instance is gone, while the claim is not continuously held. Any outcome, including `unknown` (which leaves it `uncertain`/`reported_unknown`).
+3. `sole_agent`: the only agent present may release another owner's claim when all hold: the caller is attached with a native instance; the claim is `uncertain` or `waiting` (never `active`); no binding of the owner, nor a successor on its transcript, is attached, and the owner was last seen at least 60 seconds ago; the owner runtime has been up for at least the 5-minute reconnect grace (after an API restart every agent first gets time to reattach); no other agent session on a host the claim names, or anywhere in the fleet when it names a `remote` target, is attached or was seen within 60 seconds (server-internal advisor hosts excepted); no other agent holds a live Git merge lease on those hosts; and the outcome is `completed` or `canceled`.
+
+Rules 2 and 3 are re-evaluated at commit, record an admin event (`agent_coordination.same_agent_release` or `agent_coordination.sole_agent_release` with claim, owner session and generation, caller session, generation and agent ID, rule, outcome, reason and the previous state/reason), announce `released_by_session_id` and `release_rule` to the owner's and the caller's scope rooms, and return `release_rule` in the claim view. Rule 3 also sends the owner session, when not ended, a non-waking `CLAIM/1` notice telling it to acquire a new claim before further mutation. Otherwise the refusal stays `409 claim_owner_uncertain` with `extra.release_refusal` one of `caller_not_connected`, `claim_active`, `owner_connected`, `owner_recently_connected`, `owner_restart_window`, `other_agent_present`, `merge_lease_live` or `unknown_outcome`. Uncertain blockers carry `recovery.self_release` and `recovery.sole_agent_release` (both `true`); a `reported_unknown` blocker keeps the operator resolve path but no longer marks it as the only way out (`operator_required: false`). The legacy SQL path (no owner runtime) lets the same session release its claim from a later binding generation and has no sole-agent rule.
+
+`git_register` supports the same continuation for an uncertain connection registration. Rebinding withdraws all prior pending/allowed merge requests in the same transaction, so the resumed owner must obtain a fresh merge grant. Git mutations and release require the actual authenticated native session binding; host authentication alone cannot release another agent's registration. Operator-only eviction retains its separate authorization.
+
+The `claim_owner_uncertain`, `resource_claim_conflict` and registration-proof `git_director_owner_uncertain` errors name these separate recovery steps. Reconnect the original native instance, or continue from a later binding of the same launch or the resumed transcript; explicitly renew each disconnected claim with `resource_claim_status({claim_id,renew:true})` (or release it), then re-run `git_register` with the same absolute checkout and current clone/branch/HEAD facts before requesting a fresh merge lease. Recovering a claim does not recover the Git registration. A foreign owner's stale claim stays excluded unless the sole-agent release applies; the operator scope-resolution path remains the fallback.
+
+These are server coordination fences, not filesystem/process locks: successful continuation does not certify that an arbitrary detached external subprocess stopped. Owners must complete their external operation before reporting lifecycle completion. Genuine unknown operations are never renewed by time or transcript identity; they are released only by the same agent, the sole-agent release or an operator. Legacy timed Board rows retain their original ownership mode; malformed or missing timed deadlines require explicit resolution rather than automatic reclaim. Connection Board rows are never expired by this compatibility sweep.
 
 If the resumed session already queued an identical acquire with the original client request UUID, continuation cancels that waiting alias atomically and preserves the original grant ID. Cached acquire receipts retain their original waiting ID; status of that released alias returns `continued_by_claim_id` so callers can inspect the continued grant. Different work under the same UUID is rejected.
 
