@@ -1,5 +1,43 @@
 # Android companion
 
+## Dictation (Android 0.10.2)
+
+The composer of direct chats and rooms has a **Dictate** button (microphone). Tapping it
+records with the same recorder as an audio attachment (microphone permission, at most five
+minutes). **Done** sends the clip to the internal speech-to-text service and appends the
+recognized text to the draft, separated by one space, for review before sending. Nothing is
+sent automatically. **Discard** drops the clip, and **Cancel** while the text is being made
+stops the job on the service as well. At the five-minute limit the recording stops and is
+turned into text as if **Done** had been tapped; it still only fills the draft. The local clip
+is deleted in every case.
+
+- **Service:** VoiceTrans on cnt.eulie.de (`https://mcp-voice.eulie.de`, faster-whisper
+  `large-v3-turbo`, language detected automatically). The app calls it directly: `POST /upload`,
+  then the MCP tools `transcribe_submit` (`upload_id`, a fresh `idempotency_key`, `wait_seconds`
+  2), `transcribe_status` every 1.5 s while the job runs (so **Cancel** acts within one poll), `transcribe_result` and, on cancel,
+  `transcribe_cancel`. Source: `Dictation.kt` (`DictationClient`).
+- **Internal network only.** VoiceTrans has no login; its Caddy only answers 10.0.0.0/8. The
+  orchestrator server (docker01) cannot reach it, so there is no relay through the server.
+  On mobile data or any other outside network the button reports "Dictation works only on the
+  home network or VPN." and the rest of the chat keeps working. Other refusals read "busy"
+  (`queue_full`, 503), "No speech was recognized" (`invalid_audio`, empty text) or "failed".
+- **Trust:** `network_security_config.xml` trusts the user CA store for `mcp-voice.eulie.de`
+  as for `codex-auth.uggs.io`; both carry certificates of the uggs.io Service CA that the
+  operator installs on the phone. The address is therefore a build constant
+  (`DICTATION_SERVER`), not a setting.
+- **Privacy:** the audio leaves the phone for a second host. VoiceTrans deletes it after the
+  job but keeps the result JSON (with the text) for 24 hours, readable by any client on the
+  internal network (`list_jobs` lists jobs without text; `transcribe_result` returns it to
+  anyone who knows the job id).
+- **Speed:** about 0.6 × the clip length on cnt plus a few seconds; a cold service took 25 s
+  for a 3 s clip. Jobs on VoiceTrans run one after another, so a long transcription queued by
+  someone else delays dictation.
+- **Tests:** `DictationTest` (unit, MockWebServer with VoiceTrans 0.1.0 response shapes) and
+  `CompanionUiTest.dictationRecordsIntoTheDraftWithoutAttaching` run anywhere. Two opt-in cases need
+  the internal network and the uggs.io root in the device's user CA store:
+  `DictationLiveTest` with `-e dictationClip /data/local/tmp/<clip>.m4a [-e dictationExpect <word>]`,
+  and the UI case with `-e dictationLive true` (records the emulator microphone, then Done).
+
 ## Redesign and message queue (Android 0.10.x)
 
 Visual and UX rework against the new native standard [`android-design.md`](android-design.md).

@@ -281,7 +281,7 @@ private fun roomQuote(t: Texts, messages: List<ChatMessage>, id: String, unavail
                     }
                 }
                 RecipientChips(state.recipients, members, writable && state.pendingSend == null) { state.recipients = it }
-                ChatUploadControls(model, "room:$id", writable && !state.busy && state.pendingSend == null) { attach, camera ->
+                ChatUploadControls(model, "room:$id", writable && !state.busy && state.pendingSend == null, onDictated = { state.draft = appendDictation(state.draft, it) }) { attach, camera, talk ->
                     // An unconfirmed send is retried before anything new goes out, keeping the room's order.
                     ChatComposer(state.draft, { state.draft = it }, stringResource(R.string.room_message_hint),
                         canSend = writable && !state.busy && uploads.all { it.state == "ready" } && (state.draft.isNotBlank() || uploads.isNotEmpty() || state.pendingSend != null),
@@ -291,6 +291,7 @@ private fun roomQuote(t: Texts, messages: List<ChatMessage>, id: String, unavail
                         mediaActions = {
                             IconButton(onClick = attach, enabled = writable && state.pendingSend == null) { CompanionIcon(CompanionSymbol.Attach, stringResource(R.string.room_attach_files)) }
                             if (state.draft.isEmpty()) IconButton(onClick = camera, enabled = writable && state.pendingSend == null) { CompanionIcon(CompanionSymbol.Camera, stringResource(R.string.chat_take_photo)) }
+                            talk?.let { IconButton(onClick = it.start, enabled = it.enabled && writable && state.pendingSend == null, modifier = Modifier.testTag("dictate")) { CompanionIcon(CompanionSymbol.Dictate, stringResource(R.string.dictation_start)) } }
                         }) { state.send(uploads.map { it.id }, model::roomSent) }
                 }
             }

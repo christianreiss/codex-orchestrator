@@ -191,7 +191,7 @@ import org.json.JSONObject
                     }
                 }
             }
-            val composer: @Composable (() -> Unit, () -> Unit) -> Unit = { attach, camera ->
+            val composer: @Composable (() -> Unit, () -> Unit, DictationAction?) -> Unit = { attach, camera, talk ->
                 if (!buttonsOnly) {
                     val hasAttachments = !(model.chatUploads[sessionId].isNullOrEmpty())
                     ChatComposer(model.draft, { model.draft = it }, stringResource(if (prompt != null) R.string.chat_your_answer else R.string.chat_message),
@@ -200,6 +200,7 @@ import org.json.JSONObject
                             if (sessionId != null && model.can("agent_portal.manage")) {
                                 IconButton(onClick = attach, enabled = writable && !model.busy) { CompanionIcon(CompanionSymbol.Attach, stringResource(R.string.chat_attach)) }
                                 if (model.draft.isEmpty()) IconButton(onClick = camera, enabled = writable && !model.busy) { CompanionIcon(CompanionSymbol.Camera, stringResource(R.string.chat_take_photo)) }
+                                talk?.let { IconButton(onClick = it.start, enabled = it.enabled && writable && !model.busy, modifier = Modifier.testTag("dictate")) { CompanionIcon(CompanionSymbol.Dictate, stringResource(R.string.dictation_start)) } }
                             }
                         }) {
                         followLatest = true; newMessages = false
@@ -214,8 +215,8 @@ import org.json.JSONObject
                 }
             }
             // Keep capture launchers and an active recorder alive when prompt modes change.
-            if (sessionId != null && model.can("agent_portal.manage")) ChatUploadControls(model, sessionId, writable && !model.busy, composer)
-            else composer({}, {})
+            if (sessionId != null && model.can("agent_portal.manage")) ChatUploadControls(model, sessionId, writable && !model.busy, onDictated = { model.draft = appendDictation(model.draft, it) }, composer = composer)
+            else composer({}, {}, null)
         }
     }
 }

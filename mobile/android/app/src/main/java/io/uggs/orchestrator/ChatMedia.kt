@@ -27,6 +27,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -35,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -61,9 +65,27 @@ suspend fun copyChatFile(context: Context, uri: Uri): Triple<File, String, Strin
     } catch(e: Exception) { file.delete(); throw e }
 }
 
+/**
+ * Attachments, capture and dictation for one composer. [composer] receives the attach and
+ * camera actions plus the dictation action, which is null when [onDictated] is not given.
+ * Dictation records with the same recorder as an audio attachment, but sends the clip to
+ * the speech-to-text service and hands back text instead of attaching the file.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun ChatUploadControls(model: CompanionModel, session: String, enabled: Boolean, composer: @Composable (() -> Unit, () -> Unit) -> Unit) {
+@Composable internal fun ChatUploadControls(
+    model: CompanionModel, session: String, enabled: Boolean, onDictated: ((String) -> Unit)? = null,
+    composer: @Composable (attach: () -> Unit, camera: () -> Unit, talk: DictationAction?) -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val dictationTexts = mapOf(
+        DictationException.Reason.Unreachable to stringResource(R.string.dictation_unreachable),
+        DictationException.Reason.Busy to stringResource(R.string.dictation_busy),
+        DictationException.Reason.NoSpeech to stringResource(R.string.dictation_no_speech),
+        DictationException.Reason.Failed to stringResource(R.string.dictation_failed),
+    )
+    var dictating by remember { mutableStateOf(false) }
+    var transcribing by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val audioFailed = stringResource(R.string.media_audio_failed)
     val audioUnavailable = stringResource(R.string.media_audio_unavailable_error)
     val micPermission = stringResource(R.string.media_mic_permission)
@@ -83,22 +105,37 @@ suspend fun copyChatFile(context: Context, uri: Uri): Triple<File, String, Strin
         override fun createIntent(context: Context, input: Uri): Intent = super.createIntent(context, input).putExtra("android.intent.extra.durationLimit", 900)
     } }
     val video = rememberLauncherForActivityResult(videoContract) { ok -> if (ok) captureFile?.let { model.addCapturedFile(session, it, "video.mp4", "video/mp4") } else captureFile?.delete() }
-    fun stopAudio() {
-        try { recorder?.stop(); audioFile?.let { model.addCapturedFile(session, it, "audio.m4a", "audio/mp4") } }
-        catch(e: Exception) { audioFile?.delete(); model.chatError(e.message ?: audioFailed) }
-        finally { recorder?.release(); recorder = null; recording = false }
+    fun transcribe(file: File) {
+        val deliver = onDictated ?: run { file.delete(); return }
+        transcribing = scope.launch {
+            try { deliver(DictationClient().transcribe(file, "audio/mp4")) }
+            catch (e: DictationException) { model.chatError(dictationTexts.getValue(e.reason)) }
+            finally { file.delete(); transcribing = null }
+        }
     }
-    fun recordAudio() {
+    /** Stops the recorder; [keep] false discards the clip (dictation "Discard") without reporting recorder errors. */
+    fun stopAudio(keep: Boolean = true) {
+        val forDictation = dictating
+        val file = audioFile
+        try {
+            recorder?.stop()
+            if (file != null) { if (!keep) file.delete() else if (forDictation) transcribe(file) else model.addCapturedFile(session, file, "audio.m4a", "audio/mp4") }
+        }
+        catch(e: Exception) { file?.delete(); if (keep) model.chatError(if (forDictation) audioFailed else e.message ?: audioFailed) }
+        finally { recorder?.release(); recorder = null; recording = false; dictating = false; audioFile = null }
+    }
+    fun recordAudio(forDictation: Boolean = false) {
         try {
             val file = File(context.cacheDir, "chat-audio-${UUID.randomUUID()}.m4a"); audioFile = file
             @Suppress("DEPRECATION") val next = MediaRecorder()
             next.setAudioSource(MediaRecorder.AudioSource.MIC); next.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            next.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); next.setMaxDuration(900000); next.setOutputFile(file.absolutePath)
+            next.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); next.setMaxDuration(if (forDictation) DICTATION_MAX_MS else 900000); next.setOutputFile(file.absolutePath)
             next.setOnInfoListener { _, what, _ -> if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) stopAudio() }
-            recorder = next; next.prepare(); next.start(); recording = true
-        } catch(e: Exception) { recorder?.release(); recorder = null; recording = false; model.chatError(e.message ?: audioUnavailable) }
+            recorder = next; dictating = forDictation; next.prepare(); next.start(); recording = true
+        } catch(e: Exception) { recorder?.release(); recorder = null; recording = false; dictating = false; model.chatError(if (forDictation) audioUnavailable else e.message ?: audioUnavailable) }
     }
     val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if(granted) recordAudio() else model.chatError(micPermission) }
+    val dictationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if(granted) recordAudio(forDictation = true) else model.chatError(micPermission) }
     fun capture(mime: String): Uri {
         val file = File(context.cacheDir, "chat-capture-${UUID.randomUUID()}.${if(mime == "image") "jpg" else "mp4"}")
         captureFile = file
@@ -109,7 +146,7 @@ suspend fun copyChatFile(context: Context, uri: Uri): Triple<File, String, Strin
         if (granted) runCatching { if(captureKind == "image") photo.launch(capture("image")) else video.launch(capture("video")) }.onFailure { model.chatError(cameraUnavailable) }
         else model.chatError(cameraPermissionNeeded)
     }
-    DisposableEffect(Unit) { onDispose { runCatching { recorder?.stop() }; recorder?.release() } }
+    DisposableEffect(Unit) { onDispose { runCatching { recorder?.stop() }; recorder?.release(); if (dictating) audioFile?.delete() } }
     if (menu) ModalBottomSheet(onDismissRequest = { menu = false }, shape = SheetShape, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
             Text(stringResource(R.string.media_add_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 12.dp))
@@ -149,13 +186,31 @@ suspend fun copyChatFile(context: Context, uri: Uri): Triple<File, String, Strin
             }
         }
     }
-    if (recording) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (recording && dictating) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("dictation-recording"), verticalAlignment = Alignment.CenterVertically) {
+        CompanionIcon(CompanionSymbol.Dictate, tint = MaterialTheme.colorScheme.error)
+        Text(stringResource(R.string.dictation_listening), Modifier.weight(1f).padding(horizontal = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
+        TextButton(onClick = { stopAudio(keep = false) }) { Text(stringResource(R.string.dictation_discard)) }
+        TextButton(onClick = { stopAudio() }) { Text(stringResource(R.string.dictation_done)) }
+    } else if (recording) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         CompanionIcon(CompanionSymbol.Audio, tint = MaterialTheme.colorScheme.error)
         Text(stringResource(R.string.media_recording), Modifier.weight(1f).padding(horizontal = 12.dp))
         TextButton(onClick = { stopAudio() }) { Text(stringResource(R.string.media_stop)) }
     }
-    composer({ if (enabled && !recording) { focus.clearFocus(); menu = true } }, { if (enabled && !recording) { captureKind = "image"; cameraPermission.launch(Manifest.permission.CAMERA) } })
+    if (transcribing != null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("dictation-transcribing"), verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        Text(stringResource(R.string.dictation_transcribing), Modifier.weight(1f).padding(horizontal = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
+        TextButton(onClick = { transcribing?.cancel() }) { Text(stringResource(R.string.action_cancel)) }
+    }
+    val idle = enabled && !recording
+    composer(
+        { if (idle) { focus.clearFocus(); menu = true } },
+        { if (idle) { captureKind = "image"; cameraPermission.launch(Manifest.permission.CAMERA) } },
+        if (onDictated == null) null else DictationAction(idle && transcribing == null) { if (idle && transcribing == null) dictationPermission.launch(Manifest.permission.RECORD_AUDIO) },
+    )
 }
+
+/** The composer's Dictate button: [enabled] is false while a recording or transcription runs. */
+internal class DictationAction(val enabled: Boolean, val start: () -> Unit)
 
 @Composable private fun AttachmentOption(label: String, symbol: CompanionSymbol, enabled: Boolean, action: () -> Unit) {
     Surface(onClick = action, enabled = enabled, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface) {

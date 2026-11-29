@@ -1,5 +1,6 @@
 # 2026-11-29
 
+- Android Companion 0.10.2: a **Dictate** button (microphone) in the composer of direct chats and rooms. Speak, tap **Done**, and the recognized text is added to the draft for review; nothing is sent on its own. The speech-to-text runs on VoiceTrans on cnt.eulie.de (Whisper large-v3-turbo), which the phone calls directly, so dictation works only on the home network or VPN; elsewhere the button says so. VoiceTrans keeps the recognized text for 24 hours, readable inside the internal network. No server change.
 - Agent messaging (cxx 0.9.220): the wrapper's `agent_list` MCP tool now accepts and forwards `role`, so `agent_list {role:"<slug>"}` lists only the agents holding that role, as the roles Skill describes. Before, the wrapper dropped the filter and returned every agent.
 - Account drains with **Move running sessions onto this account now** (`pull`) now also move Codex sessions, and Kimi sessions between devices, that can only switch by restarting: such a drain's moves onto the drained account and back off it at the target are urgent, so `cdx`/`ckx` restart their backend at an idle point instead of keeping the account until the next launch. A drain without `pull` keeps today's behaviour, and nothing moves while the engine's **Live switching** is off. The drain dialog's hint says so.
 

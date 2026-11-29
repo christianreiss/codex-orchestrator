@@ -200,6 +200,15 @@
     <string name="media_ready">Bereit zum Senden</string>
     <string name="media_recording">Audio wird aufgenommen…</string>
     <string name="media_stop">Stopp</string>
+    <string name="dictation_start">Diktieren</string>
+    <string name="dictation_listening">Ich höre zu…</string>
+    <string name="dictation_done">Fertig</string>
+    <string name="dictation_discard">Verwerfen</string>
+    <string name="dictation_transcribing">Sprache wird zu Text…</string>
+    <string name="dictation_unreachable">Diktieren geht nur im Heimnetz oder über VPN.</string>
+    <string name="dictation_busy">Das Diktieren ist gerade ausgelastet. Versuch es gleich noch einmal.</string>
+    <string name="dictation_no_speech">Es wurde keine Sprache erkannt.</string>
+    <string name="dictation_failed">Das Diktieren ist fehlgeschlagen. Versuch es noch einmal.</string>
     <string name="media_preview_unavailable">Bildvorschau nicht verfügbar</string>
     <string name="media_attachment_unavailable">Anhang nicht verfügbar</string>
     <string name="media_retry_download">Download wiederholen</string>

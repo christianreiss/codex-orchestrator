@@ -1482,6 +1482,47 @@ class CompanionUiTest {
         compose.waitUntil(10000) { compose.onAllNodesWithTag("attachment-previews").fetchSemanticsNodes().isEmpty() }
     }
 
+    /**
+     * Dictate records with the attachment recorder and never attaches the clip. With
+     * `-e dictationLive true` (internal network, uggs CA in the user store) Done also goes
+     * through the real speech-to-text service and must come back as text or "no speech",
+     * never as "unreachable".
+     */
+    @Test fun dictationRecordsIntoTheDraftWithoutAttaching() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.RECORD_AUDIO)
+        waitForAgentRows(session)
+        compose.onNodeWithText("project").performClick()
+        compose.waitUntil(10000) { compose.onAllNodes(hasSetTextAction() and hasContentDescription("Message")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasSetTextAction() and hasContentDescription("Message")).performClick().performTextInput("Draft")
+        compose.onNodeWithContentDescription("Dictate").performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("dictation-recording").fetchSemanticsNodes().isNotEmpty() }
+        screenshot("dictation-recording")
+        compose.onNodeWithText("Discard").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("dictation-recording").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("attachment-previews").assertDoesNotExist()
+        compose.onNodeWithTag("dictation-transcribing").assertDoesNotExist()
+        compose.onNodeWithText("Draft").assertExists()
+        if (InstrumentationRegistry.getArguments().getString("dictationLive") != "true") return
+
+        compose.onNodeWithContentDescription("Dictate").performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("dictation-recording").fetchSemanticsNodes().isNotEmpty() }
+        android.os.SystemClock.sleep(2500)
+        compose.onNodeWithText("Done").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("dictation-transcribing").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Dictate").assertIsNotEnabled()
+        screenshot("dictation-transcribing")
+        compose.waitUntil(120000) { compose.onAllNodesWithTag("dictation-transcribing").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Dictation works only on the home network or VPN.").assertDoesNotExist()
+        compose.onNodeWithText("Dictation failed. Try again.").assertDoesNotExist()
+        // The emulator microphone records silence or noise: either text joined the draft or the no-speech notice shows.
+        val noSpeech = compose.onAllNodesWithText("No speech was recognized.").fetchSemanticsNodes().isNotEmpty()
+        val dictated = compose.onAllNodes(hasSetTextAction() and hasContentDescription("Message") and hasText("Draft ", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        Assert.assertTrue("Dictation must end in text or the no-speech notice", noSpeech || dictated)
+        compose.onNodeWithTag("attachment-previews").assertDoesNotExist()
+        screenshot("dictation-result")
+    }
+
     @Test fun audioRecordingSurvivesButtonOnlyPromptChanges() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.RECORD_AUDIO)

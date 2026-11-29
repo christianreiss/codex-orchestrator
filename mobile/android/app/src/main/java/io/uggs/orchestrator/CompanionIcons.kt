@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.KeyboardVoice
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
@@ -46,7 +47,7 @@ import androidx.compose.ui.unit.dp
 
 internal enum class CompanionSymbol {
     History, Quotas, Back, Forward, Up, Down, More, MoreVertical, Search, Chat, Group, Conference, Shield, Close, Check,
-    Scan, Computer, Terminal, Attach, Camera, Send, Reply, Photo, Video, Audio, File,
+    Scan, Computer, Terminal, Attach, Camera, Send, Reply, Photo, Video, Audio, File, Dictate,
     Add, Waiting, Read, Failed, Hosts, Tools, Notifications, SignOut, Refresh,
 }
 
@@ -77,6 +78,7 @@ internal fun CompanionSymbol.vector(): ImageVector = when (this) {
     CompanionSymbol.Photo -> Icons.Rounded.Image
     CompanionSymbol.Video -> Icons.Rounded.Videocam
     CompanionSymbol.Audio -> Icons.Rounded.Mic
+    CompanionSymbol.Dictate -> Icons.Rounded.KeyboardVoice
     CompanionSymbol.File -> Icons.AutoMirrored.Rounded.InsertDriveFile
     CompanionSymbol.Add -> Icons.Rounded.Add
     CompanionSymbol.Waiting -> Icons.Rounded.Schedule

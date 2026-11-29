@@ -201,6 +201,15 @@
     <string name="media_ready">Ready to send</string>
     <string name="media_recording">Recording audio…</string>
     <string name="media_stop">Stop</string>
+    <string name="dictation_start">Dictate</string>
+    <string name="dictation_listening">Listening…</string>
+    <string name="dictation_done">Done</string>
+    <string name="dictation_discard">Discard</string>
+    <string name="dictation_transcribing">Turning speech into text…</string>
+    <string name="dictation_unreachable">Dictation works only on the home network or VPN.</string>
+    <string name="dictation_busy">Dictation is busy right now. Try again in a moment.</string>
+    <string name="dictation_no_speech">No speech was recognized.</string>
+    <string name="dictation_failed">Dictation failed. Try again.</string>
     <string name="media_preview_unavailable">Image preview unavailable</string>
     <string name="media_attachment_unavailable">Attachment unavailable</string>
     <string name="media_retry_download">Retry download</string>

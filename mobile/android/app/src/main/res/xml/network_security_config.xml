@@ -13,4 +13,12 @@
             <certificates src="user" />
         </trust-anchors>
     </domain-config>
+    <!-- Dictation: the speech-to-text service on the internal network, signed by the same private CA. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">mcp-voice.eulie.de</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </domain-config>
 </network-security-config>
