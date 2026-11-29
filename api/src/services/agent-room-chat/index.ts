@@ -71,6 +71,7 @@ import {
   type RoomMember,
   type RoomListView,
 } from './contracts.js';
+import { isLiveRoom, lastEventView, roomCounts } from './live-view.js';
 
 export interface RoomActor {
   sessionId?: string;
@@ -79,6 +80,11 @@ export interface RoomActor {
   name?: string;
   /** Companion device that acted; its siblings receive room read-sync jobs. */
   deviceId?: string;
+}
+/** Companion directory extras: working session ids (null: unknown) and room-content access. */
+export interface RoomListDetails {
+  working: ReadonlySet<string> | null;
+  reveal: boolean;
 }
 const actorKey = (a: RoomActor, s: AgentSession | null) =>
   s ? `agent:${s.agentBusAddressId}` : `admin:${a.adminId}`;
@@ -219,7 +225,49 @@ export class AgentRoomChat {
       return { room, owner: `room:${actorKey(actor, session)}` };
     });
   }
-  async list(actor: RoomActor, offset = 0, view: RoomListView = 'active') {
+  /**
+   * Room directory. With `details` (the companion directory only) every row gains member,
+   * online and working counts and the newest event; admin and agent-bridge lists pass none
+   * and keep their output.
+   */
+  async list(actor: RoomActor, offset = 0, view: RoomListView = 'active', details?: RoomListDetails) {
+    const result = await this.directory(actor, offset, view);
+    if (!details || !result.enabled || !result.rooms.length) return result;
+    const newest = await this.newestEvents(result.rooms.map((r) => r.id));
+    return {
+      ...result,
+      rooms: result.rooms.map((room) => ({
+        ...room,
+        ...roomCounts(room, details.working),
+        last_event: lastEventView(newest.get(room.id), details.reveal),
+      })),
+    };
+  }
+  /** Newest canonical event per room (cold bodies, one indexed read per room); undecodable rows are skipped. */
+  private async newestEvents(ids: string[]): Promise<Map<string, RoomEvent>> {
+    const rows = await Promise.all(
+      ids.map(async (id) => {
+        const [row] = await this.db
+          .select()
+          .from(agentRoomEvents)
+          .where(eq(agentRoomEvents.roomId, id))
+          .orderBy(desc(agentRoomEvents.createdAt), desc(agentRoomEvents.id))
+          .limit(1);
+        return row;
+      }),
+    );
+    const out = new Map<string, RoomEvent>();
+    for (const row of rows) {
+      if (!row) continue;
+      try {
+        out.set(row.roomId, this.decode(row));
+      } catch {
+        /* An undecodable body yields no last event, never a failed directory. */
+      }
+    }
+    return out;
+  }
+  private async directory(actor: RoomActor, offset: number, view: RoomListView) {
     const owned=this.owned();if(owned)return owned.list(actor,offset,view);
     if (!(await this.bus.isEnabled()))
       return { enabled: false, rooms: [], has_more: false, next_offset: null };
@@ -275,7 +323,8 @@ export class AgentRoomChat {
       ];
       const rooms: Room[] = [];
       ids.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
-      for (const { id } of ids.slice(offset, offset + 50)) {
+      // `live` builds every candidate, filters, then pages below; the other views page ids.
+      for (const { id } of view === 'live' ? ids : ids.slice(offset, offset + 50)) {
         let room: Room;
         try {
           room = await this.room(tx, id, session);
@@ -311,6 +360,14 @@ export class AgentRoomChat {
           read_at: read?.readAt ?? null,
           last_activity_at: last?.createdAt ?? room.created_at,
         });
+      }
+      if (view === 'live') {
+        const now = nowIso(),
+          live = rooms
+            .filter((room) => isLiveRoom(room, now))
+            .sort((a, b) => b.last_activity_at!.localeCompare(a.last_activity_at!) || b.id.localeCompare(a.id));
+        const more = live.length > offset + 50;
+        return { enabled: true, rooms: live.slice(offset, offset + 50), has_more: more, next_offset: more ? offset + 50 : null };
       }
       return {
         enabled: true,
@@ -359,10 +416,16 @@ export class AgentRoomChat {
       );
     return { read_at: read?.readAt ?? null, unread: Number(unread?.n ?? 0) };
   }
-  private async deliveries(tx: AgentMessagingDb, events: RoomEvent[]) {
+  /** Per-recipient receipts; operator reads (`raw`) add the bus status and its times. */
+  private async deliveries(tx: AgentMessagingDb, events: RoomEvent[], raw = false) {
     if (!events.length) return;
     const receipts = await tx
-      .select({ delivery: agentRoomDeliveries, status: agentBusMessages.status })
+      .select({
+        delivery: agentRoomDeliveries,
+        status: agentBusMessages.status,
+        acceptedAt: agentBusMessages.acceptedAt,
+        updatedAt: agentBusMessages.updatedAt,
+      })
       .from(agentRoomDeliveries)
       .leftJoin(agentBusMessages, eq(agentBusMessages.id, agentRoomDeliveries.messageId))
       .where(
@@ -377,6 +440,7 @@ export class AgentRoomChat {
         .map((r) => ({
           address_id: r.delivery.addressId,
           status: r.delivery.reason ?? r.status ?? 'unknown',
+          ...(raw ? { raw_status: r.status ?? null, accepted_at: r.acceptedAt ?? null, updated_at: r.updatedAt ?? null } : {}),
         }));
   }
   /**
@@ -570,7 +634,7 @@ export class AgentRoomChat {
       const events = found
         .map((r) => this.decode(r))
         .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
-      await this.deliveries(tx, events);
+      await this.deliveries(tx, events, !session && !!actor.adminId);
       const annotations = await this.annotations(tx, actor, session, room.id, events);
       const marks = await tx.select().from(agentRoomAgentReads).where(eq(agentRoomAgentReads.roomId, room.id));
       if (owned) owned.access(actor, body.room_id);
@@ -790,7 +854,7 @@ export class AgentRoomChat {
       }
       events.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
       const candidates = events.slice(0, body.limit);
-      await this.deliveries(tx, candidates);
+      await this.deliveries(tx, candidates, !session && !!actor.adminId);
       const annotations = await this.annotations(tx, actor, session, room.id, candidates, new Set(rows.map((r) => r.id)));
       // Include delivery metadata in the byte budget; never truncate an event
       // or advance the cursor past an event omitted from this response.

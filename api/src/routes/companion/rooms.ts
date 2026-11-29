@@ -7,6 +7,8 @@ import { CompanionDevices } from '../../services/companion/devices.js';
 import { AgentRoomChat } from '../../services/agent-room-chat/index.js';
 import { createAgentMessagingService } from '../../services/agent-messaging.js';
 import { createAdminEventsService } from '../../services/admin-events.js';
+import { createAgentPortalService } from '../../services/agent-portal.js';
+import { roleHasCapability } from '../../security/capabilities.js';
 import { roomListSchema } from '../../services/agent-room-chat/contracts.js';
 import { ROOM_PUSH_MODES } from '../../services/companion/room-push.js';
 import { roomPinSchema, roomReactionSchema, SlidingWindowLimiter } from '../../services/agent-room-chat/annotations.js';
@@ -24,16 +26,42 @@ export function registerCompanionRooms(app: FastifyInstance, ctx: RouteContext) 
   const bus = createAgentMessagingService(ctx.db, ctx.env, ctx.keyring);
   const rooms = new AgentRoomChat(ctx.db, ctx.env, ctx.keyring, bus);
   const audit = createAdminEventsService(ctx.db);
+  const portal = createAgentPortalService(ctx.db, ctx.env, ctx.keyring);
   /** Reaction and pin toggles per device (per API process). */
   const annotationLimit = new SlidingWindowLimiter(60, 60_000, 'Too many reactions or pins. Try again in a minute.');
   const actor = async (req: FastifyRequest, capability: Capability) => {
     const { user, device } = await devices.authenticate(req.headers.authorization, capability);
     return { adminId: user.id, name: user.name, deviceId: device.id };
   };
+  /** Session ids whose activity is `working`: the same source as the live `room_activity` frame. */
+  const working = async (): Promise<ReadonlySet<string> | null> => {
+    try {
+      if (!(await portal.isEnabled())) return new Set();
+      return new Set(
+        (await portal.listAgentsSnapshot()).sessions
+          .filter((s) => (s.activity as { state?: string } | null)?.state === 'working')
+          .map((s) => String(s.id)),
+      );
+    } catch {
+      // The directory never fails on the activity source; `working_count` is then absent.
+      return null;
+    }
+  };
+  // A request that names a view (companion API 2) adds member/online/working counts,
+  // `last_event` and `my_mode`. Without `view` (the plasmoid, older APKs) the output is unchanged.
   app.get('/companion/v1/rooms', async (req) => {
-    const author = await actor(req, 'agent_messaging.read');
+    const { user, device } = await devices.authenticate(req.headers.authorization, 'agent_messaging.read');
+    const author = { adminId: user.id, name: user.name, deviceId: device.id };
     const { offset, view } = roomListSchema.parse(req.query);
-    return rooms.list(author, offset, view);
+    if ((req.query as Record<string, unknown> | undefined)?.view === undefined) return rooms.list(author, offset, view);
+    const result = await rooms.list(author, offset, view, {
+      working: await working(),
+      // Room bodies are guarded by the room-content grant, as on rooms/read.
+      reveal: roleHasCapability(user.accessLevel, 'agent_messaging.reveal_content'),
+    });
+    const rows = [];
+    for (const room of result.rooms) rows.push({ ...room, my_mode: await devices.roomPreference(device.id, room.id) });
+    return { ...result, rooms: rows };
   });
   app.get('/companion/v1/rooms/candidates', async (req) => {
     await actor(req, 'agent_messaging.manage');
