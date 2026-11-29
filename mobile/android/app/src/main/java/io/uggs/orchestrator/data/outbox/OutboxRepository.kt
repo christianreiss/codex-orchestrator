@@ -93,13 +93,36 @@ class OutboxRepository(
     }
 
     /**
-     * One attempt of entry [id]; null when it is unknown, already in flight, held, or there is no session.
-     * A definitive rejection marks it failed (shown as "Not sent"); a transient one schedules a retry.
+     * One attempt of entry [id]; null when it is unknown, already in flight, held, not yet its turn, or there
+     * is no session. Per conversation only the oldest unconfirmed entry is sent, so a newer message never
+     * overtakes an older one that is in flight or waiting for its backoff; once the oldest is confirmed or
+     * refused for good, the next one goes out. A definitive rejection marks the entry failed (shown as
+     * "Not sent"); a transient one schedules a retry.
      */
     suspend fun attempt(id: String): OutboxResult? {
+        val conversation = lock.withLock { outbox.entry(id)?.conversation } ?: return null
+        var result = send(id) ?: return null
+        val first = result
+        // The conversation's next entry may go now, unless this one still blocks it (transient failure, hold).
+        while (result is OutboxResult.Accepted || (result as OutboxResult.Rejected).kind == FailureKind.Definitive) {
+            val next = lock.withLock { nextDue(conversation) } ?: break
+            result = send(next) ?: break
+        }
+        return first
+    }
+
+    /** The due, idle head of [conversation], if any. */
+    private fun nextDue(conversation: String): String? {
+        val head = head(conversation) ?: return null
+        return head.id.takeIf { it !in inFlightIds.value && head.nextAttemptAt <= clock.elapsed() && !held.value }
+    }
+
+    private fun head(conversation: String): OutboxEntry? = outbox.entries.firstOrNull { !it.failed && it.conversation == conversation }
+
+    private suspend fun send(id: String): OutboxResult? {
         val entry = lock.withLock {
             val e = outbox.entry(id) ?: return null
-            if (held.value || id in inFlightIds.value) return null
+            if (held.value || id in inFlightIds.value || head(e.conversation)?.id != id) return null
             inFlightIds.update { it + id }
             e
         }
@@ -138,7 +161,8 @@ class OutboxRepository(
             outbox.entries.filter { !it.failed }.groupBy { it.conversation }.values.map { it.first() }
                 .filter { it.id !in inFlightIds.value && it.nextAttemptAt <= now && canSend(it) }
         }
-        for (entry in due) attempt(entry.id)
+        // One head per conversation and pass: the next entry waits for the next pump, which re-checks [canSend].
+        for (entry in due) send(entry.id)
         return lock.withLock { outbox.entries.filter { !it.failed && it.nextAttemptAt > clock.elapsed() }.minOfOrNull { it.nextAttemptAt } }
     }
 
