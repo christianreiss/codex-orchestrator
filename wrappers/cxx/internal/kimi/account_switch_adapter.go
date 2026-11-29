@@ -40,6 +40,11 @@ type NativeRestarter interface {
 	// Stopped reports whether a Stop is in effect (no Resume and no restart
 	// timeout started kimi-code again since).
 	Stopped() bool
+	// WhileStopped runs write only while kimi-code is held down for the
+	// switch, fenced against the restart's preparation and start.
+	WhileStopped(write func() error) error
+	// Running reports a started kimi-code that no Stop is ending.
+	Running() bool
 }
 
 // SwitchAdapter is Kimi Code's half of an account switch inside a running
@@ -207,20 +212,36 @@ func (a *SwitchAdapter) Write(ctx context.Context, res *accountpool.LeaseRespons
 		if err := a.Restarter.Stop(ctx); err != nil {
 			return "", false, err
 		}
-	} else if err := a.Runtime.RestoreProjection(); err != nil {
-		// An earlier attempt left the private home half changed; kimi-code
-		// stays stopped until it holds one account again.
-		return "", false, err
 	}
-	digest, err := a.Runtime.SwitchApply(ctx, res, expected)
-	if err != nil {
-		// Resume only on one complete projection: the previous one, which
-		// the failed write rolled back (or which is put back now). When it
-		// cannot be, kimi-code stays stopped and the next attempt retries.
-		if restoreErr := a.Runtime.RestoreProjection(); restoreErr != nil {
-			return "", false, fmt.Errorf("%w; kimi-code stays stopped until the private home holds one account: %v", err, restoreErr)
+	// The write runs only while kimi-code is held down, never while the
+	// restart prepares or starts it.
+	var digest string
+	coherent := true
+	err = a.Restarter.WhileStopped(func() error {
+		// An earlier attempt may have left the private home half changed.
+		if err := a.Runtime.RestoreProjection(); err != nil {
+			coherent = false
+			return err
 		}
-		a.Restarter.Resume()
+		written, err := a.Runtime.SwitchApply(ctx, res, expected)
+		if err != nil {
+			// The failed write rolled the previous projection back; one
+			// that could not be verified is retried here.
+			if restoreErr := a.Runtime.RestoreProjection(); restoreErr != nil {
+				coherent = false
+				return fmt.Errorf("%w; kimi-code stays stopped until the private home holds one account: %v", err, restoreErr)
+			}
+			return err
+		}
+		digest = written
+		return nil
+	})
+	if err != nil {
+		// Resume only on one complete projection (the previous one); when
+		// it is not, kimi-code stays stopped and the next attempt retries.
+		if coherent {
+			a.Restarter.Resume()
+		}
 		return "", false, err
 	}
 	a.restarted = true
@@ -256,7 +277,7 @@ func (a *SwitchAdapter) SuccessorReady(ctx context.Context, accountID int64) (bo
 	}
 	deadline := time.Now().Add(wait)
 	for {
-		if !a.stopped() && (a.SuccessorAck == nil || a.SuccessorAck(a.awaitSince)) {
+		if a.Restarter.Running() && (a.SuccessorAck == nil || a.SuccessorAck(a.awaitSince)) {
 			a.awaitSince = time.Time{}
 			return true, nil
 		}

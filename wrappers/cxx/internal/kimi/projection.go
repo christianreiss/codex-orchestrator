@@ -25,7 +25,7 @@ import (
 // replaced back and reads them back. The runtime's memory moves only after
 // the whole set is on disk. When even the rollback cannot be verified the
 // runtime is marked incoherent: no native start is allowed (CoherentForStart)
-// until RestoreProjection has written the last complete set again
+// until RestoreProjection has put that set back and read it back
 // (2026-11-29: A .com -> B .ai, the regional write failed, memory said A,
 // device and primary credential were B, and kimi-code was resumed).
 
@@ -124,7 +124,8 @@ func (r *Runtime) applyProjection(raw json.RawMessage) (AuthEnvelope, Credential
 	for i, f := range files {
 		if err := writeProjectionFile(f.path, f.data, 0o600); err != nil {
 			if rollbackErr := rollbackProjection(before[:i+1]); rollbackErr != nil {
-				r.incoherent = true
+				// Kept for RestoreProjection, which retries exactly this set.
+				r.incoherent, r.rollback = true, before[:i+1]
 				return envelope, credential, fmt.Errorf("%w: %v (rollback: %v)", ErrProjectionIncoherent, err, rollbackErr)
 			}
 			return envelope, credential, err
@@ -132,48 +133,46 @@ func (r *Runtime) applyProjection(raw json.RawMessage) (AuthEnvelope, Credential
 	}
 	r.oauthHost, r.baseURL, r.deviceID = oauthHost, baseURL, envelope.DeviceID
 	r.applied = append(json.RawMessage(nil), raw...)
-	r.incoherent = false
+	r.incoherent, r.rollback = false, nil
 	return envelope, credential, nil
 }
 
-// rollbackProjection puts the snapshots back (the last one may be a write
-// that failed half way) and verifies every file on disk again.
+// rollbackProjection puts back every snapshot whose file no longer holds it
+// (the last one may be a write that failed before its rename and never
+// changed anything) and decides by reading every file back: an error that
+// changed nothing on disk is no incoherence.
 func rollbackProjection(before []fileSnapshot) error {
 	var errs []error
 	for i := len(before) - 1; i >= 0; i-- {
+		if before[i].holds() {
+			continue
+		}
 		if err := before[i].restore(); err != nil {
 			errs = append(errs, err)
 		}
 	}
+	var lost []error
 	for _, s := range before {
 		if !s.holds() {
-			errs = append(errs, fmt.Errorf("%s not restored", filepath.Base(s.path)))
+			lost = append(lost, fmt.Errorf("%s not restored", filepath.Base(s.path)))
 		}
 	}
-	return errors.Join(errs...)
+	if len(lost) == 0 {
+		return nil
+	}
+	return errors.Join(append(lost, errs...)...)
 }
 
-// credentialsCoherentLocked reports whether device_id and the credential
-// files on disk are exactly the projection the runtime last applied.
+// credentialsCoherentLocked reports whether the credential files are one
+// complete projection: nothing applied yet is not, and neither is a write
+// whose rollback could not be verified. A file changed by kimi-code itself
+// (a native /login) is not the wrapper's to overwrite and does not count.
 func (r *Runtime) credentialsCoherentLocked() error {
 	if r.incoherent {
 		return ErrProjectionIncoherent
 	}
 	if len(r.applied) == 0 {
 		return errors.New("Kimi private home has no projection yet")
-	}
-	envelope, credential, err := nativeProjection(r.applied)
-	if err != nil {
-		return err
-	}
-	files, _, _, err := r.projectionFiles(envelope, credential)
-	if err != nil {
-		return err
-	}
-	for _, f := range files {
-		if raw, err := os.ReadFile(f.path); err != nil || !bytes.Equal(raw, f.data) {
-			return fmt.Errorf("%w: %s does not hold the applied projection", ErrProjectionIncoherent, filepath.Base(f.path))
-		}
 	}
 	return nil
 }
@@ -197,8 +196,9 @@ func (r *Runtime) configCoherentLocked() error {
 	return nil
 }
 
-// RestoreProjection makes the credential files the last complete projection
-// again when a write left them half changed; nil when they already are.
+// RestoreProjection puts back the files of the last complete projection that
+// a failed write left changed and could not verify; nil when no such write
+// is outstanding.
 func (r *Runtime) RestoreProjection() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -206,18 +206,14 @@ func (r *Runtime) RestoreProjection() error {
 }
 
 func (r *Runtime) restoreProjectionLocked() error {
-	if r.credentialsCoherentLocked() == nil {
+	if !r.incoherent {
 		return nil
 	}
-	if len(r.applied) == 0 {
-		return ErrProjectionIncoherent
-	}
-	r.incoherent = false
-	if _, _, err := r.applyProjection(r.applied); err != nil {
-		r.incoherent = true
+	if err := rollbackProjection(r.rollback); err != nil {
 		return fmt.Errorf("%w: restoring the previous account failed: %v", ErrProjectionIncoherent, err)
 	}
-	return r.credentialsCoherentLocked()
+	r.incoherent, r.rollback = false, nil
+	return nil
 }
 
 // CoherentForStart is the gate before kimi-code starts (or resumes): the

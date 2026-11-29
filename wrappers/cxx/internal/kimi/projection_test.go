@@ -18,6 +18,14 @@ import (
 
 func (f *fakeSwitchRuntime) RestoreProjection() error { return nil }
 
+func (f *fakeRestarter) WhileStopped(write func() error) error {
+	if !f.down {
+		return errors.New("not held")
+	}
+	return write()
+}
+func (f *fakeRestarter) Running() bool { return !f.down }
+
 // restoringRuntime is a fake runtime whose rollback can fail.
 type restoringRuntime struct {
 	*fakeSwitchRuntime
@@ -115,7 +123,9 @@ func TestKimiSwitchWriteIsAllOrNothing(t *testing.T) {
 				if r.Account() != 7 || r.deviceID != deviceA || r.oauthHost != "https://auth.kimi.com" {
 					t.Fatalf("memory moved: account %d device %s host %s", r.Account(), r.deviceID, r.oauthHost)
 				}
-				if !sticky {
+				// A first write that fails changes nothing on disk: that is
+				// no incoherence, even while every later write fails too.
+				if !sticky || write == 1 {
 					if got := readHome(t, r); got != before {
 						t.Fatalf("disk not the old account: %+v, want %+v", got, before)
 					}
@@ -127,7 +137,7 @@ func TestKimiSwitchWriteIsAllOrNothing(t *testing.T) {
 				if !errors.Is(err, ErrProjectionIncoherent) {
 					t.Fatalf("unverified rollback not reported: %v", err)
 				}
-				if write > 1 && r.CoherentForStart() == nil {
+				if r.CoherentForStart() == nil {
 					t.Fatal("a half-written home may start")
 				}
 				if r.RestoreProjection() == nil {
@@ -231,6 +241,8 @@ func TestKimiRestartSwitchIsDoneOnlyWhenTheSuccessorConfirms(t *testing.T) {
 	c := &accountpool.CommittedSwitch[string]{Res: res, Directive: accountpool.SwitchDirective{AccountID: 8, Reason: "quota", Urgent: true}, Expected: "digest-7"}
 	pool.MarkRepair()
 	done := func() int { return strings.Count(logs.String(), "Kimi account switched") }
+	// A session report alone is not enough while no successor runs.
+	acked = true
 	for i := 0; i < 2; i++ {
 		outcome, next, err := s.Finish(context.Background(), c)
 		if outcome != accountpool.SwitchIncomplete || next == nil || err == nil {
@@ -244,6 +256,7 @@ func TestKimiRestartSwitchIsDoneOnlyWhenTheSuccessorConfirms(t *testing.T) {
 		// live-compatible with it.
 		rt.live = true
 	}
+	acked = false
 	// Started, but the session not confirmed yet: still not done.
 	if outcome, next, _ := s.Finish(context.Background(), c); outcome != accountpool.SwitchIncomplete || done() != 0 {
 		t.Fatalf("unconfirmed successor: %v", outcome)
@@ -256,5 +269,21 @@ func TestKimiRestartSwitchIsDoneOnlyWhenTheSuccessorConfirms(t *testing.T) {
 	}
 	if done() != 1 || pool.RepairPending() || rs.stops != 1 {
 		t.Fatalf("done=%d repair=%v stops=%d", done(), pool.RepairPending(), rs.stops)
+	}
+}
+
+// RestoreProjection acts only on a write it could not verify: a credential
+// kimi-code changed itself (a native /login) is not overwritten.
+func TestKimiRestoreLeavesANativeChangeAlone(t *testing.T) {
+	r := switchRuntime(t, 7, "token-a", strings.Repeat("a", 32))
+	native := []byte(`{"access_token":"native-login"}`)
+	if err := os.WriteFile(r.AuthPath, native, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RestoreProjection(); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(r.AuthPath); !bytes.Equal(raw, native) {
+		t.Fatalf("restore overwrote the native login: %s", raw)
 	}
 }

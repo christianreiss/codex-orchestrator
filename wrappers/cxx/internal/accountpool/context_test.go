@@ -558,3 +558,44 @@ type modesAdapter struct {
 }
 
 func (a modesAdapter) SwitchModes() []string { return a.modes }
+
+// releasedClient refuses the first repeat acquire and, like the server,
+// has released the lease then: the heartbeat answers 404 until a
+// re-reservation.
+type releasedClient struct {
+	heartbeatClient
+	refused, released bool
+}
+
+func (r *releasedClient) JSON(ctx context.Context, method, path string, in, out any, retries int) error {
+	switch {
+	case path == "/auth/sessions" && !r.refused:
+		r.refused, r.released = true, true
+		r.requests = append(r.requests, path+"#refused")
+		return statusError(503)
+	case path == "/auth/sessions/heartbeat" && r.released:
+		r.requests = append(r.requests, path+"#404")
+		return statusError(404)
+	case path == "/auth/sessions":
+		r.released = false
+	}
+	return r.heartbeatClient.JSON(ctx, method, path, in, out, retries)
+}
+
+// A refused statement checks the lease at once and re-reserves a released
+// one with the armed modes, instead of leaving a lasting 404 to the launch.
+func TestRefusedStatementReReservesAReleasedLease(t *testing.T) {
+	c := Load("kimi", filepath.Join(t.TempDir(), "auth.json"), "https://fleet")
+	c.AccountID, c.SessionID = 3, "session-0123456789"
+	f := &releasedClient{heartbeatClient: heartbeatClient{account: 3}}
+	if err := c.ArmSwitch(context.Background(), f, []string{SwitchModeRestart}); err == nil {
+		t.Fatal("refused statement reported success")
+	}
+	want := []string{"/auth/sessions#refused", "/auth/sessions/heartbeat#404", "/auth/sessions"}
+	if strings.Join(f.requests, ",") != strings.Join(want, ",") {
+		t.Fatalf("requests %v, want %v", f.requests, want)
+	}
+	if got := c.StatedModes(); len(got) != 1 || got[0] != SwitchModeRestart {
+		t.Fatalf("re-reserved lease stated %v", got)
+	}
+}

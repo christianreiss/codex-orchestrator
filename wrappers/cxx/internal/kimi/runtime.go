@@ -81,9 +81,11 @@ type Runtime struct {
 	account  int64
 	deviceID string
 	// applied is the last projection whose whole file set reached disk;
-	// incoherent: a failed write could not be rolled back (projection.go).
+	// incoherent: a failed write could not be rolled back, and rollback is
+	// the snapshot set RestoreProjection retries (projection.go).
 	applied          json.RawMessage
 	incoherent       bool
+	rollback         []fileSnapshot
 	overlay          string
 	sessionLease     *ipc.Lock
 	privateDirectory *PrivateDirectory

@@ -378,9 +378,12 @@ Turn it on only after the two-account live check below passed.
   account. From cxx 0.9.222 the lease states `switch_modes: ["restart"]`
   only once the supervisor runs: the first acquire carries no modes, and
   `accountpool.StartArmedSupervisor` repeats the acquire with the same
-  session id and account and the modes (server side a refresh of the same
-  lease row; absent modes clear it). A failed statement is repeated by the
-  next heartbeat. Before, the lease advertised `restart` at acquire and kept
+  session id and account and the modes. Server side that keeps the lease
+  row (account, binding generation, pause state, ownership) and overwrites
+  `switch_modes` (absent clears it), but it is a full acquire: it bumps the
+  account's `last_selected_at`, ensures a fresh projection and releases the
+  lease when that refresh fails (the heartbeat then re-reserves it). A
+  failed statement is repeated by the next heartbeat. Before, the lease advertised `restart` at acquire and kept
   it for a launch without a supervisor, so the server could accept an urgent
   directive nobody executed. A
   restart is visible, so the wrapper acts on urgent directives only (quota
@@ -425,13 +428,19 @@ Turn it on only after the two-account live check below passed.
   kimi-code reads written last) after a snapshot of each; when one write
   fails, every file already replaced is put back and read back, and the
   runtime's memory (account, device id, region) moves only after the whole
-  set is on disk. A rollback that cannot be verified marks the private home
-  incoherent. Before every restart `prepare` restores the last complete
-  projection if needed, renders `config.toml` and verifies the credential
-  files and the provider block together; kimi-code starts (also after the
-  two-minute timeout) only on a verified set. A failed write resumes kimi-code
-  only on the restored old set; when that cannot be restored it stays stopped
-  and the next attempt restores first. Before, a `.com` → `.ai` switch whose
+  set is on disk. Whether the rollback worked is decided by reading every
+  file back (a write that failed before its rename changed nothing); one
+  that cannot be verified marks the private home incoherent, and only then
+  does `RestoreProjection` retry that same snapshot set (a file kimi-code
+  changed itself is never overwritten). Switch writes run only while
+  kimi-code is held down (`WhileStopped`); the restart leaves the hold under
+  the same lock before it prepares, and `Resume` does nothing while
+  kimi-code runs, so no write overlaps a preparation or start. Before every
+  restart `prepare` restores an unverified rollback, renders `config.toml`
+  and verifies the provider block against the credentials' endpoint;
+  kimi-code starts (also after the two-minute timeout) only on a verified
+  set. A failed write resumes kimi-code only on the old set; when that
+  cannot be verified it stays stopped and the next attempt restores first. Before, a `.com` → `.ai` switch whose
   regional write failed left device id and primary credential of the new
   account under the old account's memory and config, and kimi-code was
   resumed on that mix. A regional file of an account left for `.com` stays in
