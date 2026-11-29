@@ -1,0 +1,234 @@
+import { eq, gt, inArray, or } from 'drizzle-orm';
+import { agentQuotaStops, hosts, providerAccountSessions } from '../../db/schema.js';
+import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
+import { ProviderAccountsService } from '../provider-accounts.js';
+import { poolPosition } from '../account-switch.js';
+import { withAccountDrains } from '../../routes/admin/accounts/drain.js';
+import { readFleetEngineState } from '../engine-switch.js';
+import { readEnginePace } from '../quota-pace/cache.js';
+import type { EnginePace } from '../quota-pace.js';
+import { ENGINES, type Engine } from '../../util/engine.js';
+import type { RouteContext } from '../../routes/index.js';
+import {
+  accountRank,
+  displayName,
+  enginePools,
+  extraWindows,
+  isDefaultLabel,
+  isNearQuota,
+  isUsable,
+  poolCoveredIds,
+  poolScore,
+  poolState,
+  poolUsageText,
+  readingAge,
+  rowStatus,
+  serverReadNote,
+  sessionHosts,
+  sortAccounts,
+  usageCells,
+  usageLevel,
+  type AccountRow,
+  type UsageCell,
+} from '../account-view.js';
+
+/** `pace.verdict` as the companion names it. */
+const PACE_VERDICT = { room: 'room', on_course: 'on_course', hot: 'too_hot', unknown: 'no_data' } as const;
+
+const shortName = (fqdn: string | null | undefined, id: number) => (fqdn ? fqdn.split('.')[0] || fqdn : `#${id}`);
+const passed = (iso: string | null, now: number) => {
+  const at = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(at) && at <= now;
+};
+
+type Lease = Pick<typeof providerAccountSessions.$inferSelect, 'hostId' | 'engine' | 'scopeId' | 'accountId' | 'desiredAccountId' | 'boundReason' | 'ownershipMode' | 'expiresAt'>;
+
+/** Live leases, host FQDNs and open quota stops: metadata only, from the owner snapshot when there is one. */
+async function fleetRows(ctx: RouteContext, now: string) {
+  const owner = ownerRuntimeFor(ctx.db);
+  if (owner) {
+    owner.assertOwner();
+    const state = owner.state.snapshot();
+    const leases = state.table('providerAccountSessions').all().filter((r) => r.ownershipMode === 'connection' || r.expiresAt > now);
+    const fqdns = new Map<number, string>();
+    for (const id of new Set(leases.map((r) => r.hostId))) {
+      const host = state.table('hosts').get(id);
+      if (host) fqdns.set(id, host.fqdn);
+    }
+    const stops = state.table('agentQuotaStops').all().filter((r) => r.state === 'open');
+    return { leases: leases as Lease[], fqdns, stops: stops.map((r) => r.engine) };
+  }
+  const leases = (await ctx.db
+    .select()
+    .from(providerAccountSessions)
+    .where(or(eq(providerAccountSessions.ownershipMode, 'connection'), gt(providerAccountSessions.expiresAt, now)))) as Lease[];
+  const ids = [...new Set(leases.map((r) => r.hostId))].filter((id) => id > 0);
+  const fqdns = new Map<number, string>(
+    ids.length ? (await ctx.db.select({ id: hosts.id, fqdn: hosts.fqdn }).from(hosts).where(inArray(hosts.id, ids))).map((h) => [h.id, h.fqdn]) : [],
+  );
+  const stops = await ctx.db.select({ engine: agentQuotaStops.engine }).from(agentQuotaStops).where(eq(agentQuotaStops.state, 'open'));
+  return { leases, fqdns, stops: stops.map((r) => r.engine) };
+}
+
+function windowsOf(row: AccountRow, now: number) {
+  const cells = usageCells(row);
+  // The console greys nothing for a stale reading but captions it; Grok readings are never stale there.
+  const stale = row.usage.stale && row.engine !== 'grok';
+  const observed = row.usage.fetched_at;
+  const window = (slot: 'short' | 'long' | 'extra', cell: UsageCell) => {
+    const emulated = cell.kind === 'emulated';
+    const at = emulated ? (row.quota_snapshot?.short?.observed_at ?? null) : observed;
+    return {
+      slot,
+      kind: cell.kind,
+      label_hours: cell.hours,
+      emulated,
+      used_percent: cell.used,
+      level: usageLevel(cell.used),
+      resets_at: cell.reset,
+      reset_passed: passed(cell.reset, now),
+      observed_at: at,
+      stale,
+      reading_age: stale && cell.used !== null ? readingAge(at, now) : null,
+    };
+  };
+  return {
+    windows: [
+      ...(cells.short ? [window('short', cells.short)] : []),
+      ...(cells.long ? [window('long', cells.long)] : []),
+      ...extraWindows(row).map((w) => window('extra', { kind: w.kind, hours: null, used: w.used_percent, reset: w.resets_at })),
+    ],
+    note: cells.note,
+  };
+}
+
+function paceOf(pace: EnginePace | null) {
+  if (!pace) return null;
+  return {
+    verdict: PACE_VERDICT[pace.verdict] ?? 'no_data',
+    confidence: pace.confidence,
+    since: pace.verdict_since,
+    with_room: pace.now.with_room,
+    counted: pace.now.counted,
+    computed_at: pace.computed_at,
+  };
+}
+
+/**
+ * `GET /companion/v1/accounts`: the console's account rows judged by the same
+ * rules (`account-view.ts`), as codes. Credential-free and maintenance-free:
+ * the listing never decrypts a body and never runs `drainRemoved()`, and the
+ * pace comes from the owner cache only (`null` while it is cold; the pace
+ * worker fills it). Engines switched off fleet-wide, or without an account,
+ * are omitted.
+ */
+export async function companionAccounts(ctx: RouteContext) {
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const enabled = await readFleetEngineState(ctx.db);
+  const listed = (await new ProviderAccountsService(ctx.db, ctx.keyring).list(undefined, { maintenance: false, decryptBodies: false })).filter(
+    (account) => account.state !== 'removed' && enabled[account.engine as Engine],
+  );
+  const rows = (await withAccountDrains(ctx.db, listed.map((account) => ({ ...account, pool: poolPosition(account, nowMs) })), nowMs)) as unknown as AccountRow[];
+  const { leases, fqdns, stops } = await fleetRows(ctx, now);
+  const pools = enginePools(rows, nowMs);
+  const covered = poolCoveredIds(rows, nowMs);
+  const engines = ENGINES.flatMap((engine) => {
+    const pool = pools.find((p) => p.engine === engine);
+    if (!pool) return [];
+    const state = poolState(pool);
+    const line = poolUsageText(pool, nowMs);
+    const cached = readEnginePace(engine);
+    const marks = new Map((cached?.accounts ?? []).map((a) => [a.account_id, a]));
+    return [
+      {
+        engine,
+        ceiling_percent: pool.accounts[0]?.drain_ceiling_percent ?? null,
+        pool: {
+          code: state.code,
+          tone: state.tone,
+          count: state.count,
+          accounts: pool.accounts.length,
+          usable: pool.usable.length,
+          with_headroom: pool.headroom.length,
+          avg_short_percent: pool.avgShort,
+          avg_weekly_percent: pool.avgWeekly,
+          short_reporting: pool.shortReporting,
+          weekly_reporting: pool.weeklyReporting,
+          least_used: line?.least_used ?? null,
+          usage_line: line,
+          draining_account_ids: pool.draining.map((a) => a.id),
+        },
+        pace: paceOf(cached),
+        stops_open: stops.filter((e) => e === engine).length,
+        accounts: sortAccounts(pool.accounts, nowMs).map((row) => {
+          const status = rowStatus(row, true, nowMs);
+          const { windows, note } = windowsOf(row, nowMs);
+          const mark = marks.get(row.id);
+          return {
+            id: row.id,
+            name: displayName(row),
+            email: row.provider_email ?? row.email ?? null,
+            label: isDefaultLabel(row.label) ? null : row.label,
+            state: row.state,
+            unlimited: row.quota_policy?.unlimited === true,
+            rank: accountRank(row, nowMs),
+            login: {
+              code: status.login.code,
+              tone: status.login.tone,
+              proof_gap: row.proven === false,
+              proof_gap_code: row.proven === false ? (row.proof_gap ?? null) : null,
+              checked_at: row.login_checked_at ?? row.verification_checked_at ?? null,
+              rejected_host: row.login_rejected_host ?? null,
+              access_expires_at: row.access_expires_at ?? null,
+              sign_in: status.login.signIn,
+            },
+            usage: status.usage,
+            sessions: {
+              count: status.sessions,
+              hosts: sessionHosts(row).map((id) => shortName(fqdns.get(id), id)),
+              runner: row.sessions.some((s) => s.host_id === 0),
+            },
+            in_use: status.sessions > 0,
+            near_quota: isNearQuota(row),
+            pool_covered: covered.has(row.id),
+            usable: isUsable(row),
+            score: poolScore(row),
+            windows,
+            note,
+            server_read: serverReadNote(row),
+            // No mark for an account whose pace is assumed (the server sets `mark` null then).
+            pace_mark: !mark?.mark || mark.long.delta == null ? null : Math.round(mark.long.delta),
+            pace_mark_kind: mark?.mark ?? null,
+          };
+        }),
+        scopes: scopesOf(leases.filter((l) => l.engine === engine), fqdns),
+      },
+    ];
+  });
+  const critical = engines.filter((e) => e.pool.code === 'logins_attention' || e.pool.code === 'no_usable').length;
+  const warning = engines.filter((e) => e.pool.code !== 'ok' || e.pace?.verdict === 'too_hot').length;
+  return {
+    generated_at: now,
+    attention: { level: critical ? 'critical' : warning ? 'warning' : 'none', count: warning },
+    engines,
+  };
+}
+
+/** One row per live scope (host + native credential directory), as `AccountSwitchService.scopes` groups them, without its pool read. */
+function scopesOf(leases: Lease[], fqdns: ReadonlyMap<number, string>) {
+  const groups = new Map<string, Lease>();
+  for (const lease of leases) {
+    if (lease.hostId <= 0) continue;
+    const key = `${lease.hostId}\u0000${lease.scopeId}`;
+    if (!groups.has(key)) groups.set(key, lease);
+  }
+  return [...groups.values()].map((first) => ({
+    id: first.scopeId,
+    host_id: first.hostId,
+    host_short_name: shortName(fqdns.get(first.hostId), first.hostId),
+    account_id: first.accountId,
+    bound_reason: first.boundReason ?? null,
+    pending_switch_account_id: first.desiredAccountId && first.desiredAccountId !== first.accountId ? first.desiredAccountId : null,
+  }));
+}

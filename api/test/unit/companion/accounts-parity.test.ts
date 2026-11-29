@@ -1,0 +1,302 @@
+/**
+ * Parity of the server port `src/services/account-view.ts` with the console's
+ * `frontend/src/lib/components/accounts/account-state.ts`: the same
+ * `GET /admin/accounts` rows go through both, and every server code must map
+ * to the console's label through the table documented in
+ * docs/interface-api.md › Companion API 2 › Accounts. A rule changed on one
+ * side only fails here.
+ *
+ * The console module is import-free at runtime; it is loaded through a string
+ * path (as frontend-path-coverage.test.ts does) so `tsc` never pulls the
+ * frontend's `$lib` types into the api program.
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import * as view from '../../../src/services/account-view.js';
+import type { AccountRow, LoginCode, PoolCode, UsageCode, UsageNote } from '../../../src/services/account-view.js';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const NOW = Date.parse('2026-11-29T08:00:00Z');
+const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
+
+type Row = AccountRow & Record<string, unknown>;
+interface Times { label: string; at: string }
+interface ConsoleModule {
+  accountStatus(a: Row, engineOn: boolean, poolCovered: boolean, now: number, withUsage?: boolean): { tone: string; label: string; signIn: boolean };
+  rowStatus(a: Row, engineOn: boolean, hosts: Map<number, string>, poolCovered: boolean, now: number): { login: { tone: string; label: string; signIn: boolean }; usage: { kind: string; label: string; times: Times[] } | null; sessions: number };
+  usageCells(a: Row): { short: { label: string | null; used: number | null; reset: string | null } | null; long: { label: string | null; used: number | null; reset: string | null } | null; note: string | null };
+  enginePools(rows: Row[]): Array<{ engine: string; pooled: boolean; nearQuota: boolean; best: Row | null; avgShort: number | null; avgWeekly: number | null; usable: Row[]; headroom: Row[]; attention: Row[]; unchecked: Row[]; draining: Row[]; high: Row[] }>;
+  poolState(pool: unknown): { tone: string; label: string };
+  poolUsageText(pool: unknown, now?: number): string;
+  serverReadNote(a: Row): string | null;
+  unreadText(a: Row, now: number): string;
+  resetPassed(a: Row, now: number): boolean;
+  poolCoveredIds(rows: Row[]): Set<number>;
+  sortAccounts(rows: Row[]): Row[];
+  entryRank(entry: { kind: 'account'; account: Row }): number;
+  displayName(a: Row): string;
+  isNearQuota(a: Row): boolean;
+  readingAge(at: string | null, now: number): string;
+}
+let web: ConsoleModule;
+beforeAll(async () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  web = (await import(join(REPO, 'frontend/src/lib/components/accounts/account-state.ts'))) as ConsoleModule;
+});
+afterAll(() => vi.useRealTimers());
+
+// --- The documented code ↔ console label tables -----------------------------
+
+const LOGIN_LABEL: Record<LoginCode, string> = {
+  removing: 'Removing', rejected: 'Sign-in needed', failed: 'Login failed', paused: 'Paused', engine_off: 'Engine off',
+  pending: 'Not verified yet', limit: 'Usage limit reached', unchecked: 'Login not checked', unproven: 'Login not recently checked', ok: 'Login OK',
+};
+/** The row status says "OK" for a proven login (`rowStatus`). */
+const ROW_LOGIN_LABEL: Record<LoginCode, string> = { ...LOGIN_LABEL, ok: 'OK' };
+const USAGE_LABEL: Record<UsageCode, { kind: string; label: string; time: string | null }> = {
+  active: { kind: 'active', label: 'Active', time: null },
+  cooldown_refused: { kind: 'cooldown', label: 'Cooldown', time: 'Back' },
+  cooldown_ceiling: { kind: 'cooldown', label: 'Cooldown', time: 'Resets' },
+  draining: { kind: 'draining', label: 'Draining', time: 'Ends' },
+  drain_waiting: { kind: 'draining', label: 'Draining', time: 'Back' },
+  drain_queued: { kind: 'draining', label: 'Drain queued', time: null },
+  drain_done: { kind: 'draining', label: 'Drain done', time: 'Done' },
+};
+const POOL_LABEL = (code: PoolCode, n: number): string =>
+  ({
+    logins_attention: `${n} ${n === 1 ? 'login needs' : 'logins need'} attention`,
+    no_usable: 'No usable account',
+    logins_unchecked: `${n} ${n === 1 ? 'login' : 'logins'} not checked`,
+    pool_near_quota: 'Pool near quota',
+    near_quota: 'Near quota',
+    ok: 'OK',
+  })[code];
+const POOL_TONE = { ok: 'success', warning: 'warning', danger: 'danger' } as const;
+const NOTE_TEXT: Record<UsageNote, string> = {
+  unsupported: 'Quota not reported by this provider',
+  no_reading: 'Usage unavailable',
+  waiting: 'Waiting for usage data',
+};
+const UNREAD_TEXT = { reset_passed: 'not read since its reset', never_read: 'no reading yet' } as const;
+const SERVER_READ_TEXT: Record<string, string> = {
+  read_by_server: 'Read by the server from Anthropic after the reset; no session had reported since.',
+  no_window: "Not read since the reset: Anthropic's answer carried no current window.",
+  access_expired: 'Not read since the reset: its access token has expired, and a usage read never spends the refresh token.',
+  no_credentials: 'Not read since the reset: there is no verified login to read it with.',
+  rejected: 'Not read since the reset: Anthropic refused its access token.',
+  unavailable: 'Not read since the reset: Anthropic did not answer; the server tries again later.',
+};
+const cellLabel = (cell: view.UsageCell) =>
+  cell.kind === 'emulated' ? `Emulated ${cell.hours}h` : cell.kind === 'monthly' ? 'Monthly' : cell.kind === 'period' ? 'Period' : null;
+const usageLineText = (line: view.PoolUsageLine | null, rows: Row[]) => {
+  if (!line) return '';
+  const cover = line.reporting < line.of ? ` (${line.reporting} of ${line.of})` : '';
+  const parts = [line.window === 'weekly' ? `Weekly ${line.percent}% avg${cover}` : line.window === 'short' ? `5-hour ${line.percent}% avg${cover}` : 'No usage reported yet'];
+  const name = (id: number) => view.displayName(rows.find((r) => r.id === id)!);
+  if (line.least_used) parts.push(`Least used ${name(line.least_used.account_id)} ${line.least_used.percent}%`);
+  // In the order the server lists them: the phone renders `unread` as sent.
+  for (const reason of [...new Set(line.unread.map((u) => u.reason))]) {
+    const names = line.unread.filter((u) => u.reason === reason).map((u) => name(u.account_id));
+    if (names.length) parts.push(`${names.join(', ')}: ${UNREAD_TEXT[reason]}`);
+  }
+  return parts.join(' · ');
+};
+const ageText = (age: ReturnType<typeof view.readingAge>) => (age ? `${age.value} ${age.unit} ago` : '');
+
+// --- Fixtures: every login, usage and drain state, engines and readings -----
+
+let nextId = 1;
+function row(patch: Partial<Row> = {}): Row {
+  const id = (patch.id as number | undefined) ?? nextId++;
+  return {
+    id, engine: 'claude', label: `Account ${id}`, state: 'enabled', verification_state: 'verified', verification_reason: null, verification_checked_at: at(-5),
+    generation: 1, refresh_state: 'idle', login_health: 'ok', proven: true, proof_gap: null, login_checked_at: at(-5), access_expires_at: at(120), sessions: [],
+    usage: { fetched_at: at(-2), stale: false, short_used_percent: 10, short_resets_at: at(100), weekly_used_percent: 20, weekly_resets_at: at(3000) },
+    pool: { score: 20, short: 10, weekly: 20, usable: true },
+    drain: null, drain_ceiling_percent: 95, quota_policy: { unlimited: false },
+    ...patch,
+  } as Row;
+}
+const usage = (short: number | null, weekly: number | null, extra: Partial<AccountRow['usage']> = {}): AccountRow['usage'] => ({
+  fetched_at: at(-2), stale: false, short_used_percent: short, short_resets_at: at(100), weekly_used_percent: weekly, weekly_resets_at: at(3000), ...extra,
+});
+const scored = (short: number | null, weekly: number | null, more: Partial<Row> = {}): Partial<Row> => ({
+  usage: usage(short, weekly), pool: { score: short === null && weekly === null ? null : Math.max(short ?? 0, weekly ?? 0), short, weekly, usable: true }, ...more,
+});
+const drain = (patch: Partial<view.DrainRow>): view.DrainRow => ({
+  state: 'active', phase: 'open', target_percent: 95, weekly_percent: 71, until: at(4000), ended_at: null, waiting_until: null, ...patch,
+});
+const session = (host_id: number) => ({ id: `s${host_id}-${nextId++}`, host_id, expires_at: at(5) });
+
+const fixtures: Row[] = [
+  // Logins
+  row({ state: 'removing', sessions: [session(3)] }),
+  row({ login_health: 'rejected', refresh_state: 'login_required', proven: false, proof_gap: 'login_required' }),
+  row({ login_health: 'failed', verification_state: 'failed', verification_reason: 'bad token', proven: false, proof_gap: 'not_verified', pool: { score: 20, usable: false } }),
+  row({ state: 'paused', pool: { score: 20, usable: false } }),
+  row({ login_health: 'pending', verification_state: 'pending', proven: false, proof_gap: 'not_verified', pool: { score: null, usable: false } }),
+  row({ login_health: 'unchecked', proven: false, proof_gap: 'access_expired', access_expires_at: at(-3 * 1440) }),
+  row({ login_health: 'ok', proven: false, proof_gap: 'check_stale' }),
+  row({ login_health: undefined, proven: undefined, access_expires_at: at(-60) }),
+  // Usage
+  row({ sessions: [session(3), session(4), session(0)] }),
+  row({ quota_exhausted: { until: at(240) }, sessions: [session(3)] }),
+  row({ quota_exhausted: { until: at(-10) } }),
+  row({ ...scored(97, 40), drain_ceiling_percent: 90 }),
+  row({ ...scored(97, 40), drain_ceiling_percent: null }),
+  row({ ...scored(88, 99), drain_ceiling_percent: 90, usage: { ...usage(88, 99), weekly_resets_at: at(-5) } }),
+  row({ drain: drain({}), ...scored(30, 88) }),
+  row({ drain: drain({ phase: 'waiting', waiting_until: at(90), waiting_reason: 'short_window' }) }),
+  row({ drain: drain({ phase: 'waiting', waiting_reason: 'no_reading' }) }),
+  row({ drain: drain({ phase: 'queued' }) }),
+  row({ drain: drain({ state: 'returning', phase: 'returning', ended_at: at(-30) }) }),
+  row({ drain: drain({ state: 'ended', phase: 'ended', ended_at: at(-30) }) }),
+  // Readings: emulated, stale, no reading, unlimited, unsupported
+  row({ quota_snapshot: { short: { source: 'emulated', used_percent: 42.4, limit_seconds: 28800, resets_at: at(200) } } }),
+  row({ usage: { ...usage(50, 60), stale: true, fetched_at: '2026-11-27T13:00:00Z' } }),
+  row({ ...scored(null, null) }),
+  row({ ...scored(null, null), label: 'Claude', email: 'ops@example.test' }),
+  row({ ...scored(99, 99), quota_policy: { unlimited: true }, pool: { score: 0, short: null, weekly: null, usable: true } }),
+  row({ engine: 'codex', label: 'ChatGPT', usage: { ...usage(null, null), supported: false }, pool: { score: null, usable: true } }),
+  row({ engine: 'codex', label: 'ChatGPT 2', ...scored(85, 81) }),
+  row({ engine: 'codex', ...scored(91, 96) }),
+  // A window past its reset (scored as no reading) and the server's own read after a reset
+  row({ usage: { ...usage(40, 86), weekly_resets_at: at(-20) }, pool: { score: 40, short: 40, weekly: null, usable: true } }),
+  row({ usage: { ...usage(55, 70), short_resets_at: at(-1), weekly_resets_at: at(-1) }, pool: { score: null, short: null, weekly: null, usable: true } }),
+  row({ usage: { ...usage(5, 30), source: 'server_read' } }),
+  ...['read', 'no_window', 'access_expired', 'no_credentials', 'rejected', 'unavailable'].map((outcome) =>
+    row({ usage: { ...usage(null, null), source: 'statusline', server_read: { outcome, at: at(-3), reason: null } }, pool: { score: null, short: null, weekly: null, usable: true } })),
+  // Thresholds: near quota at 80 (and headroom below it)
+  row({ ...scored(80, 10) }),
+  row({ ...scored(79, 10) }),
+  // Grok: monthly, weekly, an unnamed period, none yet, none at all
+  ...[
+    { used_percent: 40, period: 'monthly', resets_at: at(20_000) },
+    { used_percent: 82, period: 'weekly', resets_at: at(5000) },
+    { used_percent: 12, period: null, resets_at: null },
+  ].map((current_window) => row({ engine: 'grok', label: 'Grok', usage: { fetched_at: at(-1), stale: true, short_used_percent: null, short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null, checked_at: at(-1), current_window }, pool: { score: null, usable: true } })),
+  row({ engine: 'grok', usage: { fetched_at: null, stale: true, short_used_percent: null, short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null, checked_at: at(-1), current_window: null }, pool: { score: null, usable: true } }),
+  row({ engine: 'grok', usage: { fetched_at: null, stale: true, short_used_percent: null, short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null, current_window: null }, pool: { score: null, usable: true } }),
+  // Kimi: windows with month totals, none
+  row({ engine: 'kimi', label: 'Kimi Code 2', usage: { fetched_at: at(-3), stale: false, windows: [
+    { kind: 'five_hour', used_percent: 33, resets_at: at(60) }, { kind: 'weekly', used_percent: 79, resets_at: at(4000) },
+    { kind: 'month_total', used_percent: 12, resets_at: null }, { kind: 'month_code', used_percent: 4, resets_at: null },
+  ] }, pool: { score: 79, short: 33, weekly: 79, usable: true } }),
+  row({ engine: 'kimi', usage: { fetched_at: null, stale: true, windows: [] }, pool: { score: null, usable: true } }),
+];
+
+// Pools of their own: no usable account, a whole pool near quota, one login broken.
+const poolSets: Row[][] = [
+  fixtures,
+  [row({ id: 901, state: 'paused', pool: { score: 10, usable: false } }), row({ id: 902, state: 'paused', pool: { score: 10, usable: false } })],
+  [row({ id: 903, ...scored(90, 90) }), row({ id: 904, ...scored(85, 10) })],
+  [row({ id: 905, ...scored(90, 90) }), row({ id: 906, ...scored(10, 10), verification_state: 'failed', login_health: 'failed' })],
+  [row({ id: 907, ...scored(10, 87) }), row({ id: 908, ...scored(null, null) })],
+  [row({ id: 909, ...scored(null, 86), login_health: 'unchecked', proven: false }), row({ id: 910, ...scored(null, 15), label: 'DLS' }), row({ id: 911, ...scored(3, 79) })],
+  [row({ id: 920, label: 'Private', usage: { ...usage(55, 86), short_resets_at: at(-1), weekly_resets_at: at(-1) }, pool: { score: null, short: null, weekly: null, usable: true } }), row({ id: 921, label: 'DLS', ...scored(10, 15) })],
+  [row({ id: 922, ...scored(null, null) }), row({ id: 923, ...scored(10, 15) }), row({ id: 924, ...scored(20, 30) }), row({ id: 925, usage: { ...usage(55, 86), weekly_resets_at: at(-1) }, pool: { score: 55, short: 55, weekly: null, usable: true } })],
+  [row({ id: 926, label: 'Fresh', ...scored(null, null) }), row({ id: 927, label: 'Private', usage: { ...usage(55, 86), weekly_resets_at: at(-1), short_resets_at: at(-1) }, pool: { score: null, short: null, weekly: null, usable: true } }), row({ id: 928, label: 'DLS', ...scored(10, 15) })],
+  [row({ id: 913, engine: 'codex', ...scored(91, 96) })],
+  [row({ id: 914, ...scored(80, 10) }), row({ id: 915, ...scored(10, 80) })],
+  [row({ id: 916, ...scored(79, 10) }), row({ id: 917, ...scored(10, 80) })],
+  // Grok as the server scores it: the billing window is the score, a monthly one no weekly value.
+  [row({ id: 918, engine: 'grok', usage: fixtures.find((r) => r.engine === 'grok')!.usage, pool: { score: 40, short: null, weekly: null, usable: true } }), row({ id: 919, engine: 'grok', usage: fixtures.find((r) => r.engine === 'grok')!.usage, pool: { score: 82, short: null, weekly: 82, usable: true } })],
+  [row({ id: 912, engine: 'grok', usage: fixtures.find((r) => r.engine === 'grok')!.usage, pool: { score: null, usable: true } })],
+];
+
+describe('account view parity with the console', () => {
+  it('reads every login state as the console does, in both status forms', () => {
+    const seen = new Set<string>();
+    for (const engineOn of [true, false]) {
+      for (const account of fixtures) {
+        for (const withUsage of [true, false]) {
+          const code = view.accountStatus(account, engineOn, NOW, withUsage);
+          const web1 = web.accountStatus(account, engineOn, false, NOW, withUsage);
+          expect([LOGIN_LABEL[code.code], code.tone, code.signIn], `#${account.id} engineOn=${engineOn} withUsage=${withUsage}`).toEqual([web1.label, web1.tone, web1.signIn]);
+          seen.add(code.code);
+        }
+        const mine = view.rowStatus(account, engineOn, NOW);
+        const theirs = web.rowStatus(account, engineOn, new Map(), false, NOW);
+        expect([ROW_LOGIN_LABEL[mine.login.code], mine.login.tone, mine.login.signIn, mine.sessions], `row #${account.id}`).toEqual([theirs.login.label, theirs.login.tone, theirs.login.signIn, theirs.sessions]);
+      }
+    }
+    expect([...seen].sort()).toEqual(Object.keys(LOGIN_LABEL).sort());
+  });
+
+  it('reads every usage state as the console does, with the same time', () => {
+    const seen = new Set<string>();
+    for (const account of fixtures) {
+      const mine = view.rowStatus(account, true, NOW).usage;
+      const theirs = web.rowStatus(account, true, new Map(), false, NOW).usage;
+      if (!mine || !theirs) {
+        expect([mine, theirs], `#${account.id}`).toEqual([null, null]);
+        continue;
+      }
+      seen.add(mine.code);
+      const expected = USAGE_LABEL[mine.code];
+      expect([expected.kind, expected.label], `#${account.id}`).toEqual([theirs.kind, theirs.label]);
+      const time = theirs.times[0];
+      expect(time ? [time.label, time.at] : null, `#${account.id} time`).toEqual(mine.until ? [expected.time, mine.until] : null);
+      if (mine.code === 'draining' || mine.code === 'drain_waiting' || mine.code === 'drain_queued') expect(mine.target_percent).toBe(account.drain!.target_percent);
+    }
+    expect([...seen].sort()).toEqual(Object.keys(USAGE_LABEL).sort());
+  });
+
+  it('maps every reading to the console usage cells and notes', () => {
+    const notes = new Set<string>();
+    for (const account of fixtures) {
+      const mine = view.usageCells(account);
+      const theirs = web.usageCells(account);
+      const cell = (c: view.UsageCell | null) => (c ? { label: cellLabel(c), used: c.used, reset: c.reset } : null);
+      expect({ short: cell(mine.short), long: cell(mine.long), note: mine.note ? NOTE_TEXT[mine.note] : null }, `#${account.id}`).toEqual(theirs);
+      if (mine.note) notes.add(mine.note);
+      expect(view.isNearQuota(account), `#${account.id} near quota`).toBe(web.isNearQuota(account));
+      expect(view.displayName(account)).toBe(web.displayName(account));
+      const note = view.serverReadNote(account);
+      expect(note === null ? null : SERVER_READ_TEXT[note], `#${account.id} server read`).toBe(web.serverReadNote(account));
+      expect(view.resetPassed(account, NOW)).toBe(web.resetPassed(account, NOW));
+      expect(UNREAD_TEXT[view.unreadText(account, NOW)]).toBe(web.unreadText(account, NOW));
+    }
+    expect([...notes].sort()).toEqual(Object.keys(NOTE_TEXT).sort());
+  });
+
+  it('judges pools, their usage line and covered accounts as the console does', () => {
+    const codes = new Set<string>();
+    for (const rows of poolSets) {
+      const mine = view.enginePools(rows, NOW);
+      const theirs = web.enginePools(rows);
+      expect(mine.map((p) => p.engine)).toEqual(theirs.map((p) => p.engine));
+      mine.forEach((pool, i) => {
+        const other = theirs[i]!;
+        const ids = (list: Row[] | AccountRow[]) => list.map((a) => a.id);
+        expect({ pooled: pool.pooled, near: pool.nearQuota, best: pool.best?.id ?? null, short: pool.avgShort, weekly: pool.avgWeekly, usable: ids(pool.usable), headroom: ids(pool.headroom), attention: ids(pool.attention), unchecked: ids(pool.unchecked), draining: ids(pool.draining), high: ids(pool.high) }, pool.engine)
+          .toEqual({ pooled: other.pooled, near: other.nearQuota, best: other.best?.id ?? null, short: other.avgShort, weekly: other.avgWeekly, usable: ids(other.usable), headroom: ids(other.headroom), attention: ids(other.attention), unchecked: ids(other.unchecked), draining: ids(other.draining), high: ids(other.high) });
+        const state = view.poolState(pool);
+        codes.add(state.code);
+        expect({ label: POOL_LABEL(state.code, state.count), tone: POOL_TONE[state.tone] }, `${pool.engine} badge`).toEqual(web.poolState(other));
+        expect(usageLineText(view.poolUsageText(pool, NOW), rows), `${pool.engine} line`).toBe(web.poolUsageText(other, NOW));
+        expect(ids(pool.unread), `${pool.engine} unread`).toEqual(ids((other as unknown as { unread: Row[] }).unread));
+      });
+      expect([...view.poolCoveredIds(rows, NOW)].sort()).toEqual([...web.poolCoveredIds(rows)].sort());
+    }
+    expect([...codes].sort()).toEqual(['logins_attention', 'logins_unchecked', 'near_quota', 'no_usable', 'ok', 'pool_near_quota']);
+  });
+
+  it('orders and ranks accounts as the console does', () => {
+    expect(view.sortAccounts(fixtures, NOW).map((a) => a.id)).toEqual(web.sortAccounts(fixtures).map((a) => a.id));
+    for (const account of fixtures) expect(view.accountRank(account, NOW), `#${account.id}`).toBe(web.entryRank({ kind: 'account', account }));
+  });
+
+  it('ages readings and colours bars as the console does', () => {
+    for (const reading of [null, at(-12), '2026-11-27T13:00:00Z', '2026-11-20T08:00:00Z', at(0), 'not a time'])
+      expect(ageText(view.readingAge(reading, NOW))).toBe(web.readingAge(reading, NOW));
+    // UsageCell.svelte: `used >= <danger> ? "bg-destructive" : used >= <warning> ? "bg-warning"`.
+    const source = readFileSync(join(REPO, 'frontend/src/lib/components/accounts/UsageCell.svelte'), 'utf8');
+    const match = /used >= (\d+) \? "bg-destructive" : used !== null && used >= (\d+) \? "bg-warning"/.exec(source);
+    expect(match, 'UsageCell.svelte thresholds').not.toBeNull();
+    expect([view.USAGE_CRITICAL_PERCENT, view.USAGE_WARN_PERCENT]).toEqual([Number(match![1]), Number(match![2])]);
+    expect([79.9, 80, 94.9, 95, null].map(view.usageLevel)).toEqual(['ok', 'warn', 'warn', 'critical', 'none']);
+  });
+});

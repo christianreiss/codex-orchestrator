@@ -625,9 +625,19 @@ export class ProviderAccountsService {
    * Account rows for the console and the pool. `loginCheckMaxAgeMs` bounds how
    * old a verification may be for `login_health: ok` without a proof (the
    * route passes the verification worker's longest re-check interval + grace).
+   *
+   * `maintenance: false` skips the `drainRemoved()` pass (no writes), and
+   * `decryptBodies: false` never reads a credential body (companion
+   * `GET /companion/v1/accounts`). What only a body can answer then falls
+   * back to metadata: no Claude plan name, the Codex e-mail only from the
+   * `provider_email` column, and a Claude/Codex head without credential kind
+   * or access expiry counts as an OAuth login of unknown expiry, so it reads
+   * `login_health: unchecked`, never `ok`. Both default to `true`, which is
+   * the console's listing unchanged.
    */
-  async list(engine?: Engine, options: { loginCheckMaxAgeMs?: number } = {}) {
-    await this.drainRemoved();
+  async list(engine?: Engine, options: { loginCheckMaxAgeMs?: number; maintenance?: boolean; decryptBodies?: boolean } = {}) {
+    const decryptBodies = options.decryptBodies !== false;
+    if (options.maintenance !== false) await this.drainRemoved();
     const nowMs = Date.now();
     const owner=ownerRuntimeFor(this.db); owner?.assertOwner();
     const accounts = owner ? owner.state.snapshot().accounts.all().filter(a=>!engine||a.engine===engine).sort((a,b)=>a.id-b.id) : await this.db
@@ -661,7 +671,7 @@ export class ProviderAccountsService {
           let accessExpiresAt: string | null = payload?.accessExpiresAt ?? null;
           let credentialKind: string | null = payload?.credentialKind ?? null;
           let codexLoginEmail: string | null = null;
-          const needsBody = !!payload && ((a.engine === 'claude' && payload.verificationState === 'verified') || a.engine === 'codex' || (!credentialKind && (a.engine === 'claude' || a.engine === 'codex')));
+          const needsBody = decryptBodies && !!payload && ((a.engine === 'claude' && payload.verificationState === 'verified') || a.engine === 'codex' || (!credentialKind && (a.engine === 'claude' || a.engine === 'codex')));
           const body = needsBody && payload ? owner ? (await this.db.select({body:authPayloads.body}).from(authPayloads).where(eq(authPayloads.id,payload.id)))[0]?.body : ('body' in payload ? payload.body : null) : null;
           if (typeof body === 'string' && body) {
             try {
@@ -673,7 +683,9 @@ export class ProviderAccountsService {
               if (a.engine === 'codex') codexLoginEmail = codexEmail(auth);
             } catch { /* Unreadable metadata stays unavailable; account listing still works. */ }
           }
-          const oauth = credentialKind !== null ? credentialKind !== 'api_key' : a.engine === 'grok' || a.engine === 'kimi';
+          // Without the body a Claude/Codex head lacking metadata cannot be told from an API key: judged as OAuth of unknown expiry.
+          const unknownHead = !decryptBodies && !!payload && (a.engine === 'claude' || a.engine === 'codex') && (credentialKind === null || accessExpiresAt === null) && credentialKind !== 'api_key';
+          const oauth = unknownHead || (credentialKind !== null ? credentialKind !== 'api_key' : a.engine === 'grok' || a.engine === 'kimi');
           // A host reported that the provider refused this login's refresh:
           // only a new login repairs it, which is what `login_required` says.
           const loginRejected =
@@ -685,7 +697,7 @@ export class ProviderAccountsService {
           const refreshExpiresAt = payload?.refreshExpiresAt ?? null;
           // Whether this login is proven to work right now: the condition for
           // making the account the target of a move (account-proof.ts).
-          const proof = accountProof(proofInput(a.state, payload, refreshState ?? (refresh?.state ?? null), accessExpiresAt), nowMs);
+          const proof = accountProof(proofInput(a.state, payload, refreshState ?? (refresh?.state ?? null), accessExpiresAt ?? (unknownHead ? '' : null)), nowMs);
           const health = loginHealth(
             { hasHead: !!payload, verificationState, verificationCheckedAt, accessExpiresAt, refreshState, refreshExpiresAt, oauth, checkMaxAgeMs: options.loginCheckMaxAgeMs },
             nowMs,
