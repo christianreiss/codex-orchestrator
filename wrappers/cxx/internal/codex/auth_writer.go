@@ -1305,3 +1305,57 @@ func unsupportedDirectorySync(err error) bool {
 func WriteAssignedAccountIfCurrent(payload json.RawMessage, expected AuthGeneration, switching bool) (AuthWriteResult, error) {
 	return writeAuthPayloadContext(context.Background(), payload, &expected, switching)
 }
+
+// WriteSwitchedAccountIfCurrent stores the head of the account a live switch
+// committed (restart mode), as an exact CAS on the generation the switch
+// supervisor flushed. It writes beside the active TUI child: the caller has
+// stopped the launch's app-server, so no backend holds the old account in
+// memory, and starts it again right after. Only the switch supervisor calls
+// it. A false result without error is a CAS miss (a native or sibling write
+// won, or a logout intent holds the file).
+func WriteSwitchedAccountIfCurrent(ctx context.Context, payload json.RawMessage, expected AuthGeneration) (AuthGeneration, bool, error) {
+	if !expected.Exists || expected.Digest == "" {
+		return AuthGeneration{}, false, errors.New("switched account write needs the exact current generation")
+	}
+	if !isValidAuthRaw(payload) {
+		return AuthGeneration{}, false, errors.New("switched account credentials are not usable")
+	}
+	result, err := writeAuthPayloadContext(ctx, payload, &expected)
+	if err != nil || !result.Written {
+		return AuthGeneration{}, false, err
+	}
+	return generationOf(payload), true, nil
+}
+
+// HoldsUnconfirmedLoginOtherThan reports that the generation expected is a
+// usable native login no verified server response produced or acknowledged
+// (a native rotation or login since the last canonical write or accepted
+// upload), and that it is not the credential pair in assigned. Writing
+// assigned over it destroys the only local copy of that login; only a caller
+// whose own exchange shows the server holds or refused it may do so.
+func HoldsUnconfirmedLoginOtherThan(expected AuthGeneration, assigned json.RawMessage) (bool, error) {
+	if !expected.Exists {
+		return false, nil
+	}
+	path, err := AuthPath()
+	if err != nil {
+		return false, err
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if generationOf(raw) != expected || !isValidAuthRaw(raw) {
+		// Another file than the snapshot (the CAS refuses the write anyway),
+		// or nothing usable to lose.
+		return false, nil
+	}
+	known, err := canonicalGenerationKnownAt(path, expected)
+	if err != nil || known {
+		return false, err
+	}
+	return !SameAuthCredentials(raw, assigned), nil
+}

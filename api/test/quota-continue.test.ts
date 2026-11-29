@@ -686,6 +686,31 @@ describe('sessions stopped at a usage limit', () => {
     expect(stops(peer)).toHaveLength(0);
   });
 
+  it('records a Codex refusal as a stop with live switching off and continues the live session on resume', async () => {
+    const { resumeQuotaStop, listQuotaStops } = await import('../src/services/quota-stops.js');
+    // cdx reports its structured usageLimitExceeded as quota_limit; the gate
+    // is off, so no exhaustion marker is kept and no reading is full.
+    const f = pool({ engine: 'codex', mode: 'manual', noDaemon: true }), a = await idleOnA(f);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    expect(marker(f)).toBeNull();
+    expect(stops(f)).toHaveLength(1);
+    expect(stops(f)[0]).toMatchObject({ state: 'open', proof: 'quota_limit', accountId: A, nativeSessionId: a.native, quotaWindow: null, resetAt: null });
+    const listed = await listQuotaStops(f.db);
+    expect(listed.stops[0]!.resume).toMatchObject({ mode: 'continue' });
+    const result = await resumeQuotaStop(f.db, f.keyring, resumeDeps(f), stops(f)[0]!.id, { expected_version: 1, client_request_id: randomUUID() }, 'admin:1');
+    expect(result.stop).toMatchObject({ state: 'recovering', resume_mode: 'continue' });
+    expect(result.switch_requested).toBe(false);
+    expect(continuation(f)).toMatchObject({ quotaStopId: stops(f)[0]!.id, status: 'capacity_wait', quotaAccountId: A });
+    // A Codex capacity failure without the refusal or a full reading is no stop.
+    const unproven = pool({ engine: 'codex', mode: 'manual', noDaemon: true }), b = await idleOnA(unproven);
+    await new WatchdogsService(unproven.db, unproven.keyring).activity(b.id, unproven.token, { last_progress_at: unproven.now, failure: 'capacity' });
+    expect(stops(unproven)).toHaveLength(0);
+    // Grok and Kimi report no refusal; a live session of theirs stays manual.
+    const grok = pool({ engine: 'grok', mode: 'manual', noDaemon: true }), c = await idleOnA(grok);
+    await new WatchdogsService(grok.db, grok.keyring).activity(c.id, grok.token, quotaFailure(grok));
+    expect((await listQuotaStops(grok.db)).stops[0]!.resume).toMatchObject({ mode: 'manual', reason: 'live_session_engine' });
+  });
+
   it('links the recovery that already runs instead of arming a second one', async () => {
     // Auto policy with room on B: the automatic continuation is armed.
     const f = pool({ a: both }), a = await idleOnA(f);

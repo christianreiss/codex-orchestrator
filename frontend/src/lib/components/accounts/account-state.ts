@@ -9,6 +9,7 @@
  * count only when no usable account has headroom (`nearQuotaCounted`).
  */
 import type { ProviderAccount } from "../../api/accounts";
+import type { Engine } from "../../constants/engines";
 
 export const NEAR_QUOTA_PERCENT = 80;
 
@@ -46,6 +47,14 @@ export function drainEndedNote(account: Pick<ProviderAccount, "drain">): { text:
   const drain = account.drain;
   return drain?.state === "ended" ? { text: `Drain ended: ${drainEndText(drain.ended_reason)}`, at: drain.ended_at } : null;
 }
+
+/**
+ * Whether the drain dialog offers `pull` (move running sessions now): Claude
+ * always switches live, any other engine once its live switching is on
+ * (`liveSwitch` from `GET /admin/accounts/live-switch/:engine`; unknown is off).
+ * The server refuses `pull` otherwise.
+ */
+export const drainPullOffered = (engine: Engine, liveSwitch: boolean | null | undefined): boolean => engine === "claude" || liveSwitch === true;
 
 /** Why "Drain…" cannot be used on this account, or null when it can. */
 export function drainUnavailable(account: ProviderAccount): string | null {

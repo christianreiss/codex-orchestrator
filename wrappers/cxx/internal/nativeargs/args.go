@@ -282,6 +282,17 @@ func Has(engine string, args []string, names ...string) bool {
 
 var codexCommands = strings.Fields("exec e review login logout mcp app-server completion sandbox debug apply a resume fork cloud features help agents archive unarchive delete queue plugin remote-control exec-server migrate-rollouts migrate-nfs-db update doctor")
 
+// IsCodexCommand reports a native Codex subcommand name (as opposed to a
+// prompt or profile positional).
+func IsCodexCommand(name string) bool {
+	for _, cmd := range codexCommands {
+		if cmd == name {
+			return true
+		}
+	}
+	return false
+}
+
 var grokCommands = strings.Fields("agent clone completions cursor-worker worker dashboard doctor du disk-usage export help inspect leader login logout mcp memory models plugin sessions setup trace update usage version v worktree wrap install upgrade")
 
 // Command returns an unconsumed native command. Grok uses the current variadic

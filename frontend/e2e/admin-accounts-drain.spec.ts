@@ -2,9 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Account drains and sessions stopped at a usage limit on Accounts, against mocked admin routes.
 const reset = "2026-12-01T12:00:00Z";
-function account(id: number, label: string, weekly: number, drain: Record<string, unknown> | null = null) {
+function account(id: number, label: string, weekly: number, drain: Record<string, unknown> | null = null, engine = "claude") {
   return {
-    id, engine: "claude", label, state: "enabled", verification_state: "verified", verification_reason: null, verification_checked_at: reset, generation: 1, refresh_state: "idle",
+    id, engine, label, state: "enabled", verification_state: "verified", verification_reason: null, verification_checked_at: reset, generation: 1, refresh_state: "idle",
     usage: { supported: true, fetched_at: reset, checked_at: reset, stale: false, current_window: null, short_used_percent: 20, short_resets_at: reset, weekly_used_percent: weekly, weekly_resets_at: reset },
     sessions: [], drain, drain_max_percent: 95,
   };
@@ -22,8 +22,9 @@ function stop(id: string, name: string, mode: "continue" | "manual", reason: str
   };
 }
 
-async function fixtures(page: Page) {
-  const accounts = [account(1, "Claude Alpha", 88, activeDrain), account(2, "Claude Beta", 30)];
+async function fixtures(page: Page, engine = "claude", liveSwitch: boolean | null = null) {
+  const name = engine === "claude" ? "Claude" : "Codex";
+  const accounts = [account(1, `${name} Alpha`, 88, activeDrain, engine), account(2, `${name} Beta`, 30, null, engine)];
   const stops = [stop("s1", "Manual agent", "manual", "host_not_persistent"), stop("s2", "Live agent", "continue", null)];
   const writes: Array<{ method: string; path: string; body: unknown }> = [];
   await page.route("**/admin/**", async (route) => {
@@ -36,6 +37,7 @@ async function fixtures(page: Page) {
     else if (path === "/admin/setup/status") body = { setup_complete: true, next_actions: [], checks: [], critical_complete: true, wizard: { completed_at: reset } };
     else if (path === "/admin/ws/info") body = { enabled: false };
     else if (path === "/admin/accounts" && method === "GET") body = { accounts };
+    else if (path === `/admin/accounts/live-switch/${engine}` && method === "GET" && liveSwitch !== null) body = { engine, live_switch: liveSwitch };
     else if (path === "/admin/quota-stops" && method === "GET") body = { stops, open_count: stops.filter((s) => s.state === "open").length, recovering_count: 0, server_time: "2026-11-28T10:00:00Z" };
     else if (method !== "GET") {
       const payload = request.postData() ? request.postDataJSON() : {};
@@ -70,6 +72,27 @@ test("a draining account reads as draining, not near quota, and another can be d
   await dialog.getByRole("button", { name: "Start drain" }).click();
   await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 90, pull: true } });
 });
+
+for (const live of [true, false]) {
+  test(`a Codex drain offers moving running sessions only with live switching ${live ? "on" : "off"}`, async ({ page }) => {
+    const writes = await fixtures(page, "codex", live);
+    await page.goto("/admin/accounts?open=codex");
+    await rowOf(page, /^Codex Beta/).getByRole("button", { name: "Actions for Codex Beta" }).click();
+    await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" }).fill("90");
+    const pull = dialog.getByRole("switch", { name: "Move running sessions onto this account now" });
+    if (live) {
+      await expect(dialog).toContainText("can only restart (Codex) keeps its account until its next launch");
+      await pull.click();
+    } else {
+      await expect(pull).toHaveCount(0);
+      await expect(dialog).toContainText("Running Codex sessions keep their account; only new sessions come here.");
+    }
+    await dialog.getByRole("button", { name: "Start drain" }).click();
+    await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 90, pull: live } });
+  });
+}
 
 test("stopped sessions offer a remote resume or the command to run by hand", async ({ page }) => {
   const writes = await fixtures(page);

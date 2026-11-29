@@ -2199,9 +2199,9 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   `clx auth login` replaces the login. This holds whether the lease names another account or the bound
   one: an older head must not replace a newer rotation.
   A missing, cleared or logged-out file, a file the wrapper materialized or whose upload was
-  acknowledged, and a file holding the assigned pair are written as before. Codex has the same
-  launch-time write without this check; Grok and Kimi refresh centrally and hold no refreshable login to
-  lose.
+  acknowledged, and a file holding the assigned pair are written as before. `cdx` applies the same
+  guard to `auth.json` (see `interface-cdx.md` → *Multiple provider accounts*); Grok and Kimi refresh
+  centrally and hold no refreshable login to lose.
 
 ### Continuing a quota-failed turn on another account (cxx 0.9.213)
 

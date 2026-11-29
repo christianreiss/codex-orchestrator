@@ -14,7 +14,7 @@ import { recordAuthCall, flushAuthCalls, uninstallOwnedHost } from './owner.js';
 import { readQuotaPolicy } from '../../services/quota-policy.js';
 import { ProviderAccountsService } from '../../services/provider-accounts.js';
 import { AccountSwitchService, accountSwitchNoticeContent, readLiveSwitch } from '../../services/account-switch.js';
-import { encodeSwitchModes } from '../../services/account-policy.js';
+import { decodeSwitchModes, encodeSwitchModes } from '../../services/account-policy.js';
 import { quotaContinuationPending } from '../../services/watchdog-lifecycle.js';
 import { reconcileQuotaExhaustion } from '../../services/quota-exhaustion.js';
 import { AgentMessagingService } from '../../services/agent-messaging.js';
@@ -2202,8 +2202,10 @@ async function enforceAccountSession(
   const session = await accounts.session(hostId, engine, opaqueId(payload.session_id, 'session_id'));
   const accountId = accountIdFrom(payload.account_id);
   // A sibling process may have committed a live switch for this scope before
-  // this wrapper's next heartbeat; the lease is authoritative.
-  if (accountId !== undefined && accountId !== session.accountId && engine !== ENGINE_CLAUDE)
+  // this wrapper's next heartbeat; the lease is authoritative. Outside Claude
+  // that holds only for a lease that advertised switch_modes: an older wrapper
+  // never follows a moved binding, so its mismatch stays an error.
+  if (accountId !== undefined && accountId !== session.accountId && engine !== ENGINE_CLAUDE && decodeSwitchModes(session.switchModes).length === 0)
     throw new ValidationError('Account does not match session');
   payload.account_id = session.accountId;
 }

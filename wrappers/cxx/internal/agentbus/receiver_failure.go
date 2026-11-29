@@ -44,6 +44,11 @@ func (r *autoReceiver) observeFailure(ctx context.Context, nativeID string) erro
 			if retry != "" {
 				body["retry_not_before"] = retry
 			}
+			// Codex: the structured usage limit of the bound account, which
+			// the server records as exhausted and moves the scope away from.
+			if quota, ok := r.queue.(interface{ quotaLimitFailure() bool }); ok && failure == "capacity" && quota.quotaLimitFailure() {
+				body["quota_limit"] = true
+			}
 		}
 		_ = r.client.sessionPost(ctx, "watchdog/activity", body, nil)
 	}

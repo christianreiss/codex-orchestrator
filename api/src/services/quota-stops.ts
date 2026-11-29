@@ -26,7 +26,7 @@ import type { QuotaRecovery } from './quota-observation.js';
  * recorded when a turn fails with capacity and the limit is proven; it shows
  * the operator what the automatic recovery (account policy `auto`, quota
  * policy auto-resume) leaves to them, and lets them resume it once:
- * - `continue`: a live Claude session with its receiver gets one continuation
+ * - `continue`: a live Claude or Codex session with its receiver gets one continuation
  *   through the non-terminating quota-switch watchdog, after the switch or the
  *   reset (`quotaRecoveryGate`).
  * - `resume`: an ended session on a resident-daemon host is resumed from its
@@ -297,7 +297,9 @@ export function quotaStopResume(
   const session = address.currentSessionId ? state.table('agentSessions').get(address.currentSessionId) : undefined;
   const live = !!session && !session.endedAt && session.upstreamSessionId === stop.nativeSessionId;
   if (live) {
-    if (address.engine !== 'claude') return { mode: 'manual', reason: 'live_session_engine' };
+    // Claude and Codex report the refusal from a live receiver (cdx: the
+    // structured usageLimitExceeded), so their continuation can follow it.
+    if (address.engine !== 'claude' && address.engine !== 'codex') return { mode: 'manual', reason: 'live_session_engine' };
     const receiver = receiverState(session!.receiver);
     if (!receiver || receiver.failure || !receiver.probes.peer || !attached(session!, receiver.generation))
       return { mode: 'manual', reason: 'receiver_unavailable' };
