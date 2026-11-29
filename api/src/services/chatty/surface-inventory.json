@@ -407,6 +407,7 @@
       "GET /admin/chatty/session",
       "GET /admin/chatty/settings",
       "GET /admin/chatty/sources/:id",
+      "GET /admin/chatty/starters",
       "GET /admin/chatty/status",
       "GET /admin/daemon-sessions/:id",
       "GET /admin/communicators",

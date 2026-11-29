@@ -355,6 +355,13 @@ export function discoveryActivity(
   }
 }
 
+/** Mentions that could not be read (no read permission, or nothing by that name) are left out and said so. */
+export function mentionActivity(read: number, dropped: number): ChattyActivity {
+  const left = dropped === 1 ? '1 mention' : `${dropped} mentions`;
+  const kept = read ? ` Read ${read === 1 ? 'the other one' : `the other ${read}`}.` : '';
+  return { kind: 'check', label: `Left out ${left}: not found, or not readable with your permissions.${kept}` };
+}
+
 /** Label for a step that failed. `subject` is the tool when it resolved. */
 export function errorActivity(subject: PresentableTool | undefined, args: Record<string, unknown>, message: string): ChattyActivity {
   const reason = message.replace(/\s+/g, ' ').trim().slice(0, 200) || 'it failed';

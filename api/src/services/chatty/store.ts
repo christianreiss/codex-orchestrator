@@ -216,7 +216,7 @@ export class ChattyStore {
   }
   async submit(
     actor: ChattyActor,
-    input: { client_message_id: string; generation: number; text: string; context?: unknown },
+    input: { client_message_id: string; generation: number; text: string; context?: unknown; mentions?: unknown[] },
   ) {
     const result = this.owned ? await this.owned.submit(actor, input) : await this.submitOnce(actor, input);
     this.submitted();
@@ -225,7 +225,7 @@ export class ChattyStore {
 
   private async submitOnce(
     actor: ChattyActor,
-    input: { client_message_id: string; generation: number; text: string; context?: unknown },
+    input: { client_message_id: string; generation: number; text: string; context?: unknown; mentions?: unknown[] },
   ) {
     await this.session(actor.userId);
     return this.db.transaction(async (tx) => {
@@ -276,7 +276,7 @@ export class ChattyStore {
         createdAt: now(),
         updatedAt: now(),
       });
-      await this.event(db, session, id, 'user', { text: input.text, context: input.context ?? null });
+      await this.event(db, session, id, 'user', { text: input.text, context: input.context ?? null, ...(input.mentions?.length ? { mentions: input.mentions } : {}) });
       return { id, status: 'queued' };
     });
   }

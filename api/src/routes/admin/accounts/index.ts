@@ -55,6 +55,21 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return result.data;
 }
 
+/**
+ * The rows `GET /admin/accounts` serves: the list with login health, pool position and drains.
+ * Chatty's starters read the same rows so their "Needs you" counts match the Overview.
+ */
+export async function listConsoleAccounts(ctx: Pick<RouteContext, 'db' | 'keyring' | 'env'>, accounts = new ProviderAccountsService(ctx.db, ctx.keyring)) {
+  const now = Date.now();
+  // Same scoring as the live-switching pool, so the console's quota state
+  // agrees with what agents are told (`poolRecommendation`).
+  // A verification counts for `login_health: ok` while the worker's longest re-check interval (plus grace) has not passed.
+  const ttl = Math.max(0, Number(ctx.env.AUTH_RUNNER_VERIFY_TTL_SECONDS ?? 900));
+  const loginCheckMaxAgeMs = Math.max(ttl, Number(ctx.env.AUTH_RUNNER_VERIFY_MAX_INTERVAL_SECONDS ?? 21600)) * 1000 + LOGIN_CHECK_GRACE_MS;
+  const listed = await accounts.list(undefined, { loginCheckMaxAgeMs });
+  return withAccountDrains(ctx.db, listed.map((account) => ({ ...account, pool: poolPosition(account, now) })), now);
+}
+
 export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: RouteContext) {
   const accounts = new ProviderAccountsService(ctx.db, ctx.keyring);
   const validation = createRunnerValidationService({ db: ctx.db, keyring: ctx.keyring });
@@ -107,16 +122,9 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
   app.delete('/admin/accounts/logins/:id', { preHandler: app.requireAdmin, ...noStore }, async (req) =>
     logins.cancel(loginIdOf((req.params as { id: string }).id), actorOf(req)),
   );
-  app.get('/admin/accounts', { preHandler: [adminSpaHtmlPreHandler(ctx), app.requireAdmin] }, async () => {
-    const now = Date.now();
-    // Same scoring as the live-switching pool, so the console's quota state
-    // agrees with what agents are told (`poolRecommendation`).
-    // A verification counts for `login_health: ok` while the worker's longest re-check interval (plus grace) has not passed.
-    const ttl = Math.max(0, Number(ctx.env.AUTH_RUNNER_VERIFY_TTL_SECONDS ?? 900));
-    const loginCheckMaxAgeMs = Math.max(ttl, Number(ctx.env.AUTH_RUNNER_VERIFY_MAX_INTERVAL_SECONDS ?? 21600)) * 1000 + LOGIN_CHECK_GRACE_MS;
-    const listed = await accounts.list(undefined, { loginCheckMaxAgeMs });
-    return { accounts: await withAccountDrains(ctx.db, listed.map((account) => ({ ...account, pool: poolPosition(account, now) })), now) };
-  });
+  app.get('/admin/accounts', { preHandler: [adminSpaHtmlPreHandler(ctx), app.requireAdmin] }, async () => ({
+    accounts: await listConsoleAccounts(ctx, accounts),
+  }));
   // An operator's switch or drain onto an unproven account proves it live first.
   const switches = new AccountSwitchService(ctx.db, ctx.keyring, { prover: accountProverFor(ctx) });
   const engineOf = (value: unknown): Engine => {

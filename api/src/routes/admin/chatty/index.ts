@@ -12,6 +12,8 @@ import { messageSchema, selectionSchema, settingsSchema } from '../../../service
 import { capabilityChecker } from '../../../services/chatty/elements.js';
 import { verifyProposal } from '../../../services/chatty/actions.js';
 import { onPhaseChange } from '../../../services/chatty/store.js';
+import { contextSchema } from '../../../services/chatty/contracts.js';
+import { createStartersReader } from './starters.js';
 
 function parse<S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S> {
   const result = schema.safeParse(value);
@@ -48,6 +50,13 @@ export async function registerAdminChattyRoutes(app: FastifyInstance, ctx: Route
   app.get('/admin/chatty/session', { preHandler: app.requireAdmin }, async (req) => {
     const { before } = parse(z.object({ before: z.coerce.number().int().positive().optional() }), req.query);
     return ok(await chatty.snapshot(actor(req).userId, before));
+  });
+  // Read-only: what the empty state offers. Counts follow the Overview's Needs-you rules (services/chatty/needs-you.ts).
+  const starters = createStartersReader(ctx, app.log);
+  app.get('/admin/chatty/starters', { preHandler: app.requireAdmin }, async (req) => {
+    const query = parse(z.object({ page: contextSchema.shape.page.optional(), kind: contextSchema.shape.kind }).strict(), req.query);
+    const user = await chatty.store.authorize(actor(req));
+    return ok(await starters({ can: capabilityChecker(user.accessLevel), userId: user.id, page: query.page, kind: query.kind }));
   });
   app.put('/admin/chatty/selection', { preHandler: app.requireAdmin }, async (req) => {
     await chatty.choose(actor(req).userId, parse(selectionSchema, req.body));

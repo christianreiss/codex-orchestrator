@@ -292,6 +292,39 @@ describe.skipIf(!handle)('Chatty durable lifecycle (isolated MySQL)', () => {
     expect(followUp).not.toContain('/hosts/42');
     expect(followUp).not.toContain('elements_omitted');
   });
+  it('reads @ mentions as bounded snapshots with the operator\'s capability, dropping and counting the rest', async () => {
+    const read = (name: string, capability: ChattyTool['capability'], run: ChattyTool['run']): ChattyTool => ({
+      name, description: name, capability, write: false, confirm: false, parameters: {}, parse: (args) => args as Record<string, unknown>, run,
+    });
+    const tools = [
+      // A capability this operator does not hold for the run: the host mention is dropped, never read.
+      read('host_read', 'hosts.manage', vi.fn(async () => ({ fqdn: 'secret.example' }))),
+      read('account_read', 'auth.read_metadata', async (_c, a) => ({ id: a.id, label: 'Claude Max', notes: 'x'.repeat(5000), api_key: 'sk-hidden' })),
+      read('project_read', 'projects.read', async () => { throw new Error('Project not found'); }),
+    ];
+    const co = coordinator(tools, [{ kind: 'answer', text: 'Claude Max has headroom.', sources: [] }]);
+    const request = await store.submit(actor, {
+      ...input('How is @Claude Max, @web01 and @apollo?'),
+      mentions: [{ kind: 'account', id: '3' }, { kind: 'host', id: '8' }, { kind: 'project', id: 'apollo' }, { kind: 'account', id: '3' }],
+    });
+    const user = await store.authorize(actor);
+    const spy = vi.spyOn(co.store, 'authorize').mockResolvedValue({ ...user, accessLevel: 'viewer' });
+    await co.tick();
+    await waitFor(request.id, 'succeeded');
+    spy.mockRestore();
+    expect(vi.mocked(tools[0]!.run).mock.calls.length).toBe(0);
+    const prompt = vi.mocked(co.inference.run).mock.calls[0]![0] as string;
+    expect(prompt).toContain('"role":"mentions"');
+    expect(prompt).toContain('Claude Max');
+    expect(prompt).toContain('"dropped":2');
+    expect(prompt).not.toContain('secret.example');
+    expect(prompt).not.toContain('sk-hidden');
+    expect(prompt).toContain('Request a narrower read'); // the 5000-character note was bounded
+    const events = await store.events(actor.userId, 1);
+    expect(events.find((e) => e.runId === request.id && e.kind === 'user')!.body).toMatchObject({ mentions: [{ kind: 'account', id: '3' }, { kind: 'host', id: '8' }, { kind: 'project', id: 'apollo' }, { kind: 'account', id: '3' }] });
+    const status = events.find((e) => e.runId === request.id && e.kind === 'status')!;
+    expect(status.body).toMatchObject({ activity: { kind: 'check', label: 'Left out 2 mentions: not found, or not readable with your permissions. Read the other one.' } });
+  });
   it('resolves host buttons from real rows and never for internal or unknown hosts', async () => {
     const visible = `${prefix}.example.com`;
     const internal = `${prefix}-runner.internal`;

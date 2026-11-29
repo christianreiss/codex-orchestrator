@@ -207,6 +207,19 @@ export function administrationTools(): ChattyTool[] {
       async (c) => modelSafe(await account(c).list()),
     ),
     define(
+      'account_read',
+      'Read one provider account: verification, login health and quota windows. No credentials.',
+      'auth.read_metadata',
+      { id },
+      async (c, a) => {
+        // The list view carries login health and quota windows; the bare row does not.
+        const row = (await account(c).list(undefined, { maintenance: false })).find((entry) => entry.id === a.id);
+        if (!row || row.state === 'removing') throw new NotFoundError('Provider account not found');
+        return modelSafe(row);
+      },
+      { title: 'Read account' },
+    ),
+    define(
       'account_update',
       'Rename, pause or enable a provider account.',
       'auth.manage',

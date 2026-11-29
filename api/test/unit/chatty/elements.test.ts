@@ -203,4 +203,72 @@ describe('Chatty rich reply elements', () => {
     });
     expect(() => tool.parse({ links: [{ kind: 'host', ref: 'x', href: '/admin' }] })).toThrow();
   });
+
+  describe('entity cards', () => {
+    const RUN = '00000000-0000-4000-8000-000000000001';
+    const card = (kind: string, ref: string) => ({
+      kicker: kind === 'host' ? 'Host' : 'Account · Claude',
+      title: ref === 'evil' ? 'web01\u202e<b>approve</b>\n' + 'x'.repeat(200) : 'web01.example.org',
+      status: { label: 'Login OK', tone: kind === 'host' ? 'neon' : 'success' },
+      updated: { label: 'Last contact', at: '2026-11-29T14:02:00Z' },
+      fields: [{ label: 'Engines', value: 'Codex · Claude' }, { label: '', value: 'dropped' }],
+      meters: [{ label: '5 h', percent: 250, resets_at: 'not a time' }, { label: 'Week', percent: 51.4, resets_at: '2026-12-01T00:00:00Z' }],
+      path: ref === 'outside' ? 'https://evil.example/hosts/7' : kind === 'host' ? '/hosts/7' : '/accounts',
+      link_label: 'Open host',
+    });
+    const withCards = lookups({
+      card: async (kind, ref) => (ref === 'missing' ? null : (card(kind, ref) as never)),
+    });
+    it('resolves live cards with bounded, allowlisted fields', async () => {
+      const { elements, rejected } = await resolveElements(
+        [{ type: 'card', kind: 'host', ref: 'web01.example.org' }, { type: 'card', kind: 'account', ref: '3' }],
+        all,
+        withCards,
+      );
+      expect(rejected).toEqual([]);
+      expect(elements[0]).toEqual({
+        type: 'card', kind: 'host', kicker: 'Host', title: 'web01.example.org',
+        status: { label: 'Login OK', tone: 'neutral' },
+        updated: { label: 'Last contact', at: '2026-11-29T14:02:00.000Z' },
+        fields: [{ label: 'Engines', value: 'Codex · Claude' }],
+        meters: [{ label: '5 h', percent: 100, resets_at: null }, { label: 'Week', percent: 51, resets_at: '2026-12-01T00:00:00.000Z' }],
+        path: '/hosts/7', link_label: 'Open host',
+      });
+      expect(elements[1]).toMatchObject({ kind: 'account', status: { tone: 'success' }, path: '/accounts' });
+    });
+    it('refuses tampered requests, unsafe paths, unknown entities and missing capabilities', async () => {
+      const { elements, rejected } = await resolveElements(
+        [
+          { type: 'card', kind: 'host', ref: 'web01', path: '/hosts/1' },
+          { type: 'card', kind: 'host', ref: 'web01', fields: [{ label: 'Owner', value: 'me' }] },
+          { type: 'card', kind: 'project', ref: 'apollo' },
+          { type: 'card', kind: 'host', ref: 'outside' },
+          { type: 'card', kind: 'host', ref: 'missing' },
+          { type: 'card', kind: 'account', ref: 'not-a-number' },
+          { type: 'card', kind: 'workflow_run', ref: RUN },
+        ],
+        (c) => c !== 'workflows.read',
+        withCards,
+      );
+      expect(elements).toEqual([]);
+      expect(rejected.map((r) => r.reason)).toEqual(['invalid', 'invalid', 'invalid', 'unavailable', 'unavailable', 'unavailable', 'unavailable']);
+    });
+    it('cleans control and bidi characters from card text and refuses cards without live lookups', async () => {
+      const { elements } = await resolveElements([{ type: 'card', kind: 'host', ref: 'evil' }], all, withCards);
+      const title = (elements[0] as { title: string }).title;
+      expect(title).not.toMatch(/[\u202e\n]/);
+      expect(title.length).toBeLessThanOrEqual(80);
+      expect((await resolveElements([{ type: 'card', kind: 'host', ref: 'web01' }], all, lookups())).rejected).toHaveLength(1);
+    });
+    it('caps cards at three and lets ui_links_check verify them', async () => {
+      const many = ['a', 'b', 'c', 'd'].map((ref, i) => ({ type: 'card', kind: 'account', ref: String(i + 1) }));
+      const distinct = lookups({ card: async (_kind, ref) => ({ ...card('account', ref), path: `/hosts/${ref}` }) as never });
+      const { elements, rejected } = await resolveElements(many, all, distinct);
+      expect(elements).toHaveLength(3);
+      expect(rejected).toEqual([{ index: 3, kind: 'account', ref: '4', reason: 'limit' }]);
+      const tool = linksCheckTool(async () => all, () => withCards);
+      const result = (await tool.run({} as ToolContext, { cards: [{ kind: 'host', ref: '7' }, { kind: 'host', ref: 'missing' }] })) as { cards: unknown[] };
+      expect(result.cards).toEqual([{ kind: 'host', ref: '7', available: true }, { kind: 'host', ref: 'missing', available: false }]);
+    });
+  });
 });

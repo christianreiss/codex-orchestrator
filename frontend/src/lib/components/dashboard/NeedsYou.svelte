@@ -18,15 +18,13 @@
   import { useFleetEngines } from "$lib/engines/fleet-engines";
   import { insecureApprovalsPendingQuery } from "$lib/api/overview";
   import { insecureSummaryQuery } from "$lib/api/insecure";
-  import { isInsecureWindowActive } from "$lib/api/hosts";
   import { feedbackApi, feedbackKeys } from "$lib/api/feedback";
   import { agentSessionsQueryOptions, type AgentSessionsResponse } from "$lib/api/agentSessions";
   import { accountsQuery } from "$lib/api/accounts";
   import { quotaStopsQuery } from "$lib/api/quota-stops";
   import { createRunnerStateQuery } from "$lib/api/runner";
-  import { loginNeedsRenewal, nearQuotaCounted, needsAttention } from "$lib/components/accounts/account-state";
-  import { clientClock, countAwaitingAnswer } from "$lib/portal/clients";
-  import { failedRunnerEngines } from "./runner-state";
+  import { clientClock } from "$lib/portal/clients";
+  import { accessSignal, accountsSignal, agentsSignal, runnerSignal } from "./needs-you-signals";
   import { needsYou, type NeedsYouId, type Source } from "./needs-you";
   import { cn } from "$lib/utils/cn";
 
@@ -72,26 +70,10 @@
       approvals: read(canReadHosts, $approvals, (data) => data.requests?.length ?? 0),
       agents: $sessions.data?.enabled === false
         ? { status: "hidden" }
-        : read(canReadAgents, $sessions, (data) => countAwaitingAnswer(data.sessions ?? [], clientClock(data, $sessions.dataUpdatedAt, now), data.timings ?? {})),
-      access: read(canReadHosts, $access, (data) => ({
-        windows: (data.hosts ?? []).filter((host) => isInsecureWindowActive(host)).length,
-        fleetUntil: data.fleet_window?.open ? (data.fleet_window.until ?? null) : null,
-      })),
-      runner: read(auth.can("admin.read"), $runner, (data) => failedRunnerEngines(data.runner, $fleet.enabled).length),
-      accounts: read(auth.can("auth.read_metadata"), $accounts, (data) => {
-        const rows = (data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine));
-        // Pool-aware like the Accounts page: a high account is not waiting on anyone while another usable account of its engine has headroom.
-        const high = new Set(nearQuotaCounted(rows).map((account) => account.id));
-        const listed = rows.filter((account) => needsAttention(account) || high.has(account.id));
-        // One account whose login needs renewal: the row opens its renewal directly.
-        const renew = listed.length === 1 && loginNeedsRenewal(listed[0]!) && auth.can("auth.login") ? listed[0]!.id : null;
-        return {
-          attention: rows.filter(needsAttention).length,
-          nearQuota: high.size,
-          either: listed.length,
-          renew,
-        };
-      }),
+        : read(canReadAgents, $sessions, (data) => agentsSignal(data.sessions ?? [], clientClock(data, $sessions.dataUpdatedAt, now), data.timings ?? {})),
+      access: read(canReadHosts, $access, (data) => accessSignal(data.hosts ?? [], data.fleet_window)),
+      runner: read(auth.can("admin.read"), $runner, (data) => runnerSignal(data.runner, $fleet.enabled)),
+      accounts: read(auth.can("auth.read_metadata"), $accounts, (data) => accountsSignal(data.accounts ?? [], $fleet.isEnabled, auth.can("auth.login"))),
       stops: read(canReadStops, $stops, (data) => data.open_count ?? 0),
       feedback: read(canReadFeedback, $feedback, (data) => data.open ?? 0),
     }),

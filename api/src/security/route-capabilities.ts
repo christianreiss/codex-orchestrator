@@ -64,6 +64,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/chatty/proposals/verify': cap('chatty.use'),
   'DELETE /admin/chatty/session': cap('chatty.use'),
   'GET /admin/chatty/sources/:id': cap('chatty.use'),
+  'GET /admin/chatty/starters': cap('chatty.use'),
   'GET /admin/chatty/events': cap('chatty.use'),
   'GET /admin/chatty/settings': cap('chatty.manage'),
   'PUT /admin/chatty/settings': cap('chatty.manage'),

@@ -1,0 +1,57 @@
+{
+  "description": "One set of raw response rows and the Needs-you rows both the Overview (frontend needs-you-signals.ts + needs-you.ts) and Chatty's starters (api services/chatty/needs-you.ts) must derive from them. Grok is switched off fleet-wide.",
+  "now": "2026-11-29T14:00:00.000Z",
+  "enabled_engines": ["codex", "claude", "kimi"],
+  "can_login": true,
+  "approvals": 2,
+  "stops": 1,
+  "feedback": 3,
+  "agents": {
+    "timings": { "heartbeat_fresh_seconds": 45, "relay_fresh_seconds": 60, "working_fresh_seconds": 600 },
+    "sessions": [
+      { "id": "a1", "presence": "listening", "presence_source": "connection", "relay_ready": true, "read_only": false, "heartbeat_at": "2026-11-29T13:59:55.000Z", "ended_at": null, "attention": null, "pending_prompt": { "id": "p1" } },
+      { "id": "a2", "presence": "listening", "presence_source": "heartbeat", "relay_ready": true, "read_only": false, "heartbeat_at": "2026-11-29T13:58:00.000Z", "ended_at": null, "attention": { "severity": null }, "pending_prompt": null },
+      { "id": "a3", "presence": "listening", "presence_source": "connection", "relay_ready": true, "read_only": true, "heartbeat_at": "2026-11-29T13:59:55.000Z", "ended_at": null, "attention": null, "pending_prompt": { "id": "p3" } },
+      { "id": "a4", "presence": "working", "presence_source": "connection", "relay_ready": true, "read_only": false, "heartbeat_at": "2026-11-29T13:59:55.000Z", "active_turn_started_at": "2026-11-29T13:59:30.000Z", "ended_at": null, "attention": { "severity": null }, "pending_prompt": null },
+      { "id": "a5", "presence": "idle", "presence_source": "connection", "relay_ready": false, "read_only": false, "heartbeat_at": "2026-11-29T13:59:55.000Z", "ended_at": null, "attention": { "severity": "warning" }, "pending_prompt": null },
+      { "id": "a6", "presence": "listening", "presence_source": "connection", "relay_ready": true, "read_only": false, "heartbeat_at": "2026-11-29T13:59:55.000Z", "ended_at": "2026-11-29T13:50:00.000Z", "attention": null, "pending_prompt": { "id": "p6" } }
+    ]
+  },
+  "access": {
+    "hosts": [
+      { "secure": false, "insecure_enabled_until": "2026-11-29T14:10:00.000Z" },
+      { "secure": false, "insecure_enabled_until": "2026-11-29T13:59:00.000Z" },
+      { "secure": true, "insecure_enabled_until": "2026-11-29T14:10:00.000Z" }
+    ],
+    "fleet_window": { "open": false, "until": null }
+  },
+  "runner": {
+    "configured": true,
+    "ready": true,
+    "engines": { "codex": { "state": "ok" }, "claude": { "state": "fail" }, "grok": { "state": "fail" } },
+    "last_result": { "kimi": { "state": "fail" } }
+  },
+  "accounts": [
+    { "id": 1, "engine": "codex", "state": "enabled", "verification_state": "verified", "login_health": "ok", "usage": { "short_used_percent": 90, "weekly_used_percent": 40 }, "pool": { "usable": true, "score": 90 }, "drain": null, "quota_policy": { "unlimited": false } },
+    { "id": 2, "engine": "codex", "state": "enabled", "verification_state": "verified", "login_health": "ok", "usage": { "short_used_percent": 40, "weekly_used_percent": 20 }, "pool": { "usable": true, "score": 40 }, "drain": null, "quota_policy": { "unlimited": false } },
+    { "id": 3, "engine": "claude", "state": "enabled", "verification_state": "verified", "login_health": "ok", "usage": { "short_used_percent": 85, "weekly_used_percent": 60 }, "pool": { "usable": true, "score": 85 }, "drain": null, "quota_policy": { "unlimited": false } },
+    { "id": 4, "engine": "claude", "state": "enabled", "verification_state": "failed", "login_health": "rejected", "usage": { "short_used_percent": null, "weekly_used_percent": null }, "pool": { "usable": false, "score": null }, "drain": null, "quota_policy": { "unlimited": false } },
+    { "id": 5, "engine": "kimi", "state": "enabled", "verification_state": "failed", "login_health": "failed", "usage": { "short_used_percent": 95, "weekly_used_percent": 95 }, "pool": { "usable": false, "score": 95 }, "drain": { "state": "active" }, "quota_policy": { "unlimited": false } },
+    { "id": 6, "engine": "grok", "state": "enabled", "verification_state": "failed", "login_health": "rejected", "usage": { "short_used_percent": 99, "weekly_used_percent": 99 }, "pool": { "usable": false, "score": 99 }, "drain": null, "quota_policy": { "unlimited": false } }
+  ],
+  "expected": {
+    "agents": 2,
+    "access": { "windows": 1, "fleetUntil": null },
+    "runner": 2,
+    "accounts": { "attention": 2, "nearQuota": 1, "either": 3, "renew": null },
+    "rows": [
+      { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are waiting for temporary access approval" },
+      { "id": "agents", "count": 2, "tone": "warning", "href": "/agents", "text": "2 agents are waiting for your answer" },
+      { "id": "access", "count": 1, "tone": "warning", "href": "/hosts?insecure=1", "text": "1 temporary access window is open" },
+      { "id": "runner", "count": 2, "tone": "danger", "href": "/dashboard?tab=runner", "text": "2 engines fail login verification" },
+      { "id": "accounts", "count": 3, "tone": "danger", "href": "/accounts", "text": "3 accounts need attention or are near quota", "detail": "2 need attention · 1 near quota" },
+      { "id": "stops", "count": 1, "tone": "warning", "href": "/accounts#quota-stops", "text": "1 session stopped at a usage limit waits for a resume" },
+      { "id": "feedback", "count": 3, "tone": "info", "href": "/reports", "text": "3 unclaimed feedback reports" }
+    ]
+  }
+}

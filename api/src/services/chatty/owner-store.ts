@@ -140,7 +140,7 @@ export class OwnedChattyStore {
   }
   async submit(
     actor: ChattyActor,
-    input: { client_message_id: string; generation: number; text: string; context?: unknown },
+    input: { client_message_id: string; generation: number; text: string; context?: unknown; mentions?: unknown[] },
   ) {
     await this.session(actor.userId);
     let result: { id: string; status: string } | undefined;
@@ -202,7 +202,7 @@ export class OwnedChattyStore {
         };
         c.draft.upsert('chattyRuns', row);
         c.write((tx) => tx.insert(chattyRuns).values(row));
-        this.event(c, session, id, 'user', { text: input.text, context: input.context ?? null });
+        this.event(c, session, id, 'user', { text: input.text, context: input.context ?? null, ...(input.mentions?.length ? { mentions: input.mentions } : {}) });
         result = { id, status: 'queued' };
         return null;
       },

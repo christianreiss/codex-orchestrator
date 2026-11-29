@@ -43,6 +43,14 @@ describe('Chatty contracts', () => {
       }).success,
     ).toBe(false);
   });
+  it('accepts at most five typed mentions and refuses free-form ones', () => {
+    const base = { client_message_id: crypto.randomUUID(), generation: 1, text: '@web01 status?' };
+    expect(messageSchema.safeParse({ ...base, mentions: [{ kind: 'host', id: '8' }, { kind: 'account', id: '3' }] }).success).toBe(true);
+    expect(messageSchema.safeParse({ ...base, mentions: Array.from({ length: 6 }, (_, i) => ({ kind: 'host', id: String(i) })) }).success).toBe(false);
+    expect(messageSchema.safeParse({ ...base, mentions: [{ kind: 'secret', id: 'x' }] }).success).toBe(false);
+    expect(messageSchema.safeParse({ ...base, mentions: [{ kind: 'host', id: '8', label: 'web01' }] }).success).toBe(false);
+    expect(messageSchema.safeParse({ ...base, context: { page: 'workflows', kind: 'workflow_run', id: crypto.randomUUID() } }).success).toBe(true);
+  });
   it('removes credential fields recursively', () => {
     expect(
       modelSafe({
