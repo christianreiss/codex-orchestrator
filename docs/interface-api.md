@@ -5200,12 +5200,12 @@ Chat content is encrypted and never broadcast on global admin WS.
 | Endpoint | Contract |
 | --- | --- |
 | `GET /admin/chatty/status` | Visibility, actual provider/engine/model/runner readiness and knowledge digest. |
-| `GET /admin/chatty/session` | Current generation, selection, last 100 events, active request; optional before cursor. |
+| `GET /admin/chatty/session` | Current generation, selection, last 100 events, active request (`{id, status, generation, steps, phase, started_at, pending_action_id}`); optional before cursor. |
 | `PUT /admin/chatty/selection` | engine/model, each nullable; null engine selects automatically. |
 | `POST /admin/chatty/messages` | client_message_id UUID, generation, text, optional typed page/entity context; deduplicated durable queue admission. |
 | `POST /admin/chatty/runs/:id/answer` | generation and text; resumes the user's pending question. |
 | `POST /admin/chatty/runs/:id/cancel` | Stops the user's request; completed changes remain. |
-| `POST /admin/chatty/actions/:id/decision` | generation and approve boolean; applies only to the user's current unexpired action. |
+| `POST /admin/chatty/actions/:id/decision` | `{generation, approve, confirm_text?, note?}` (strict; both strings ≤500). Applies only to the user's current unexpired action. Approving a `danger` preview requires `confirm_text` equal to its `preview.confirm_text`, otherwise 409 `chatty_confirm_text` and nothing runs. `approve:false` with an optional `note` re-queues the run for one closing answer. |
 | `POST /admin/chatty/proposals/verify` | proposal (opaque action-button token). Read-only re-check for the current admin session and conversation generation; returns `{available:false, reason, detail}` or `{available:true, action, risk, label, title, summary, confirm_label, confirm_text, target, plan, params, expires_at}`. Executes nothing. |
 | `DELETE /admin/chatty/session` | Deletes content, cancels work and advances the generation across devices; content-free retry tombstones remain. |
 | `GET /admin/chatty/events` | Cookie-authenticated personal SSE change notifications; reconnect fetches the canonical snapshot. |
@@ -5213,8 +5213,9 @@ Chat content is encrypted and never broadcast on global admin WS.
 | `GET /admin/chatty/settings` | Installation settings and limits. |
 | `PUT /admin/chatty/settings` | enabled, engine_order (all four once), concurrency (1–2), queue_limit (1–100), steps (2–24), timeout_seconds (30–120). |
 
-409 means stale generation, changed action target, expired decision or conflicting
-request. 503 means no usable AI access. Queue admission has no success semantics:
+409 means stale generation, changed action target, expired decision, conflicting
+request or (`chatty_confirm_text`) a danger approval without the exact typed name.
+503 means no usable AI access. Queue admission has no success semantics:
 only a committed action receipt proves a mutation. Detailed lifecycle, supported
 tools, exclusions and rollout requirements: [Chatty](chatty.md).
 
@@ -5243,12 +5244,50 @@ and that the change is not a no-op, then writes the label and signs `proposal`
 (HMAC with the active encryption key, bound to admin user, admin session and
 conversation generation; valid 15 minutes). The console runs `safe` actions as
 navigation. For any other action it calls `POST /admin/chatty/proposals/verify`,
-shows the returned description in a confirmation dialog (typing `confirm_text` for
+shows the returned description for confirmation (typing `confirm_text` for
 `danger`), re-verifies on confirm and then calls the existing endpoint for the
 operation: `POST /admin/hosts/:id/engines`, `POST /admin/hosts/:id/auto-update`,
 `POST /admin/hosts/:id/insecure/disable`, `POST /admin/accounts/:id/verify` or
 `POST /admin/versions/check`. Chatty's own server never executes these operations
 and records no Chatty receipt for them.
+
+**Presentation fields (Chatty overhaul phase A, 2026-11-29).** Every field is
+server-built from the tool registry, the parsed arguments, the target snapshot and
+the tool result, never from model prose; older events lack them and keep their
+earlier fields.
+
+- `active.phase` is `queued`, `thinking` (a model turn), `tool` (a tool or an
+  approved change is executing in this API process), `waiting_input` or
+  `waiting_confirmation`; `started_at` is the run's creation time and
+  `pending_action_id` names the pending action while waiting for confirmation.
+  `tool` is an in-process overlay; a run executing in another API process reads
+  `thinking` until its next event. Both SSE paths notify on phase changes.
+- A `status` progress event: `{text, activity: {kind, label, target?}, engine,
+  model, fallback}`. `kind` is `discover` (tool discovery), `docs` (documentation),
+  `read` or `check`; `label` is human ("Read host web01.example.org", "Searched the
+  docs: Hosts") and `text` repeats it for older clients; `target` is
+  `{kind, id, name}` when the step concerns one entity. A failed step is
+  `{text, error: true, activity: {kind: "error", label: "Couldn't read host 8: …"}}`.
+  Terminal statuses (`status: cancelled|failed|unknown`) are unchanged.
+- An `action` event adds `preview: {title, target, changes, consequences, risk,
+  confirm_label, confirm_text}`. `target` is `{kind, id, name, label, href?}` or
+  null (`href` is base-relative, like element paths); `changes` are display strings
+  `{field, label, before, after}` (bounded, never JSON); `risk` is `confirm` or
+  `danger`; `confirm_text` is the exact text to type for `danger`, otherwise null.
+  **Change:** the event's `before` now holds only the changed fields of the target;
+  the complete snapshot stays sealed for the execution-time target check.
+- A `result` event adds `outcome` (`approved`, `rejected`, `applied` for
+  `succeeded`, `refused` for `failed`, `unknown`) and `summary: string[]`
+  (for example "Codex removed from web01.example.org"); a rejection carries `note`.
+
+Risk is derived from the change, not the tool flag: removing an engine from a
+host, any `*_delete`/`*_remove` tool, retiring an account, changing a host's
+`secure` flag, turning off TLS verification for a host, suspending an engine
+fleet-wide and disabling an admin user are `danger`. A `danger` change always waits
+for confirmation, also from a tool that would otherwise run directly.
+**Behavior change:** a console from before this release cannot send
+`confirm_text`, so it cannot approve a danger card (409 `chatty_confirm_text`,
+whose message asks to reload).
 
 The typed administration registry includes confirmed mutations for workflow
 definitions, roles/proposals, quota policies, server retention and fleet

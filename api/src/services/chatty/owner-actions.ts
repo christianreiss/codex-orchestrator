@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { administrationProjection } from './administration-projection.js';
 import { eq } from 'drizzle-orm';
-import { chattyActions } from '../../db/schema.js';
+import { chattyActions, chattyRuns } from '../../db/schema.js';
 import {
   mutateOwnerState,
   withOwnerActionIdentity,
@@ -15,6 +15,18 @@ import type { OwnedTableName } from '../../control-plane/state/catalog.js';
 import { ConflictError, ForbiddenError } from '../../http/errors.js';
 import { roleHasCapability } from '../../security/capabilities.js';
 import { modelSafe, signature, type ChattyActor } from './contracts.js';
+import { present, refusedSummary, unknownSummary } from './presentation.js';
+import {
+  actionEvent,
+  appliedReceipt,
+  assertConfirmText,
+  parksFor,
+  rejectedReceipt,
+  rejectionMessage,
+  sealedPreview,
+  type DecisionExtra,
+  type SealedAction,
+} from './decisions.js';
 import { checkSnapshot, requireTool, type ChattyTool, type ToolContext } from './tools.js';
 import type { ChattyStore, Run, RunState } from './store.js';
 
@@ -101,11 +113,15 @@ export class OwnedChattyActions {
     if (!roleHasCapability(user.accessLevel, tool.capability))
       throw new ForbiddenError('Required tool capability was revoked');
   }
+  /** Returns true when the run parked for the operator's decision. */
   async prepare(run: Run, tool: ChattyTool, args: Record<string, unknown>, state: RunState, elapsed: number) {
     const owner = this.store.owner;
     this.check(run, tool, owner.state.snapshot());
     const proof = signature(ownerToolProjection(tool.name, args, owner.state.snapshot()));
     const before = await tool.snapshot!(this.core.context(run), args);
+    const shown = present(tool, args, before);
+    // A danger diff always waits for the operator, whatever the tool's own flag says.
+    const parked = parksFor(tool, shown);
     await mutateOwnerState(owner, {
       kind: 'chatty.action.prepare',
       payload: { run: run.id, tool: tool.name },
@@ -123,8 +139,14 @@ export class OwnedChattyActions {
           userId: run.userId,
           generation: run.generation,
           tool: tool.name,
-          status: tool.confirm ? 'pending' : 'approved',
-          payloadEnc: this.core.store.seal({ args, before, proof }),
+          status: parked ? 'pending' : 'approved',
+          payloadEnc: this.core.store.seal({
+            args,
+            before,
+            proof,
+            preview: shown.preview,
+            done: shown.done,
+          } satisfies SealedAction),
           resultEnc: null,
           expiresAt,
           createdAt: stamp,
@@ -133,28 +155,37 @@ export class OwnedChattyActions {
         c.draft.upsert('chattyActions', action);
         c.write((tx) => tx.insert(chattyActions).values(action));
         stageUpdate(c, 'chattyRuns', run.id, {
-          status: tool.confirm ? 'waiting_confirmation' : 'running',
+          status: parked ? 'waiting_confirmation' : 'running',
           stateEnc: this.core.store.seal(state),
           steps: fresh.steps + 1,
           activeMs: fresh.activeMs + elapsed,
           updatedAt: stamp,
-          ...(tool.confirm ? { claimId: null, leaseUntil: null } : {}),
+          ...(parked ? { claimId: null, leaseUntil: null } : {}),
         });
-        this.store.event(c, run, run.id, 'action', {
-          id,
-          tool: tool.name,
-          description: tool.description,
-          arguments: modelSafe(args),
-          before: safe(before),
-          status: action.status,
-          href: tool.href?.(args),
-          expires_at: expiresAt,
-        });
+        this.store.event(c, run, run.id, 'action', { ...actionEvent(id, tool, args, shown, parked), expires_at: expiresAt });
         return null;
       },
     });
+    return parked;
   }
-  async decide(actor: ChattyActor, id: string, approve: boolean, generation: number) {
+  /** Sealed action payload and, for a rejection, the run's sealed state: both are cold columns. */
+  private async cold(id: string, runId: string | undefined) {
+    const [action] = await this.core.store.db
+      .select({ payload: chattyActions.payloadEnc })
+      .from(chattyActions)
+      .where(eq(chattyActions.id, id));
+    const [run] = runId
+      ? await this.core.store.db.select({ state: chattyRuns.stateEnc }).from(chattyRuns).where(eq(chattyRuns.id, runId))
+      : [];
+    return {
+      sealed: action ? this.core.store.open<SealedAction>(action.payload) : undefined,
+      state: run ? this.core.store.open<RunState>(run.state) : undefined,
+    };
+  }
+  async decide(actor: ChattyActor, id: string, approve: boolean, generation: number, extra: DecisionExtra = {}) {
+    const hot = this.store.owner.state.snapshot().table('chattyActions').get(id);
+    const { sealed, state } = await this.cold(id, approve ? undefined : hot?.runId);
+    const preview = sealed && hot ? sealedPreview(this.core.tools.find((t) => t.name === hot.tool), sealed) : undefined;
     await mutateOwnerState(this.store.owner, {
       kind: 'chatty.action.decide',
       payload: { id, approve, generation },
@@ -173,23 +204,43 @@ export class OwnedChattyActions {
           throw new ConflictError('Decision expired or is no longer pending');
         if (c.snapshot.table('chattyRuns').get(action.runId)?.status !== 'waiting_confirmation')
           throw new ConflictError('Request is no longer awaiting confirmation');
+        // The payload is immutable after preparation, so the cold read above is current.
+        if (!sealed || action.runId !== hot?.runId) throw new ConflictError('Decision expired or is no longer pending');
+        if (approve) assertConfirmText(preview, extra.confirm_text);
+        else if (!state) throw new ConflictError('Request is no longer awaiting confirmation');
         const stamp = new Date().toISOString();
         stageUpdate(c, 'chattyActions', id, { status: approve ? 'approved' : 'rejected', updatedAt: stamp });
         stageUpdate(c, 'chattyRuns', action.runId, {
           adminSessionId: actor.sessionId,
-          status: approve ? 'queued' : 'cancelled',
+          status: 'queued',
+          ...(state
+            ? {
+                stateEnc: this.core.store.seal({
+                  ...state,
+                  closing: true,
+                  messages: [...state.messages, rejectionMessage(preview?.title, extra.note)],
+                } satisfies RunState),
+              }
+            : {}),
           updatedAt: stamp,
         });
-        this.store.event(c, session, action.runId, 'result', {
-          id,
-          tool: action.tool,
-          status: approve ? 'approved' : 'rejected',
-        });
+        this.store.event(
+          c,
+          session,
+          action.runId,
+          'result',
+          approve
+            ? { id, tool: action.tool, status: 'approved', outcome: 'approved', summary: [] }
+            : rejectedReceipt(id, action.tool, preview, extra.note),
+        );
         return null;
       },
     });
   }
-  async fail(run: Run, id: string) {
+  async fail(run: Run, id: string, reason = 'No change was committed. Read the current target before retrying.') {
+    const hot = this.store.owner.state.snapshot().table('chattyActions').get(id);
+    const { sealed } = await this.cold(id, undefined).catch(() => ({ sealed: undefined }));
+    const preview = sealed && hot ? sealedPreview(this.core.tools.find((t) => t.name === hot.tool), sealed) : undefined;
     await mutateOwnerState(this.store.owner, {
       kind: 'chatty.action.fail',
       payload: { id },
@@ -202,6 +253,8 @@ export class OwnedChattyActions {
           id,
           tool: action.tool,
           status: 'failed',
+          outcome: 'refused',
+          summary: refusedSummary(preview, reason),
           text: 'No change was committed. Read the current target before retrying.',
         });
         return null;
@@ -219,11 +272,8 @@ export class OwnedChattyActions {
       .from(chattyActions)
       .where(eq(chattyActions.id, id));
     if (!cold) throw new Error('Missing Chatty action payload');
-    const { args, before, proof } = this.core.store.open<{
-      args: Record<string, unknown>;
-      before: unknown;
-      proof: string;
-    }>(cold.payload);
+    const sealed = this.core.store.open<SealedAction>(cold.payload);
+    const { args, before, proof } = sealed;
     const guard = (s: OwnerStateSnapshot) => {
       this.check(run, tool, s);
       if (signature(ownerToolProjection(tool.name, args, s)) !== proof)
@@ -245,7 +295,7 @@ export class OwnedChattyActions {
     });
     let receipt: unknown;
     const finalize = (c: OwnerMutationContext, result: unknown) => {
-      receipt = { id, tool: tool.name, status: 'succeeded', result: safe(result), href: tool.href?.(args) };
+      receipt = appliedReceipt(id, tool, args, safe(result), sealed);
       stageUpdate(c, 'chattyActions', id, {
         status: 'succeeded',
         resultEnc: this.core.store.seal(receipt),
@@ -319,6 +369,8 @@ export class OwnedChattyActions {
               id,
               tool: tool.name,
               status: 'unknown',
+              outcome: 'unknown',
+              summary: unknownSummary(sealedPreview(tool, sealed)),
               text: 'The operation outcome is uncertain. Inspect the target before retrying.',
             });
           }

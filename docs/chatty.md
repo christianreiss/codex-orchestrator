@@ -215,8 +215,44 @@ and the re-verification before every execution take the place of single use.
 
 Ordinary clear instructions may execute directly. Ambiguous requests produce a
 persisted question. Destructive, security, account and fleet configuration changes
-produce a concrete action card containing the tool, arguments and target snapshot.
-Decisions expire after 30 minutes. The action transaction locks the conversation
+produce a concrete action card. Decisions expire after 30 minutes.
+
+Every write, including one that runs directly, carries a server-built **preview**
+(`api/src/services/chatty/presentation.ts`): a title that names the change and its
+target ("Remove Codex from web01.example.org"), before → after rows as display
+strings, consequences, a risk and an object-named confirm label. Hand-written
+presenters cover host engines, host deletion and the host toggles, provider
+accounts, engine switches, admin users, schedules, gateway-key state and the quota
+tools; every other tool gets a generic diff of its changed fields, or the explicit
+consequence "No field changes shown". The event's `before` holds only the changed
+fields; the complete target snapshot and the preview are sealed with the action.
+Receipts say what happened in words (`outcome` and `summary`); the raw request and
+result remain available as technical detail.
+
+**Danger is derived from the change and enforced by the server.** Removing an engine
+from a host, deleting or removing anything (`*_delete`, `*_remove`), retiring an
+account, changing a host's secure flag, turning off a host's TLS verification,
+suspending an engine fleet-wide and disabling an admin user are `danger`. A danger
+change always waits for confirmation, even from a tool that otherwise runs
+directly, and approving it requires `confirm_text` equal to the preview's
+`confirm_text` (the target's name). The check reads the sealed preview, never the
+event or the request; a missing or wrong text is a 409 `chatty_confirm_text` and
+nothing runs. A console from before this change cannot send the text and has to be
+reloaded to approve a danger card.
+
+**Declining is a conversation turn.** `approve: false` with an optional note (≤500
+characters) records a `rejected` receipt, adds the decision and the note to the
+run's sealed state and queues the run for exactly one closing model step. That
+step answers; it cannot run a tool (a tool call there ends the run with "Okay, I
+left it unchanged."). It counts against the step budget, and Stop still cancels it.
+
+Progress is recorded as human activity lines, never as tool names: each tool has a
+title ("Read host"), and a step reads "Read host web01.example.org", "Looked for the
+right tool", "Searched the docs: Hosts" or, when it failed, "Couldn't read host 8:
+Host not found". `active.phase` reports `queued`, `thinking`, `tool`,
+`waiting_input` or `waiting_confirmation`; `tool` is known only to the API process
+running the step. Previews, activity lines and receipt summaries are not replayed
+to the model. The action transaction locks the conversation
 and target, checks the current user/session/capability and generation, compares the
 target snapshot, executes the domain service and commits an encrypted receipt.
 A changed target fails the old action. Database changes and the successful receipt
