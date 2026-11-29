@@ -157,7 +157,9 @@ class RoomsRepositoryTest {
         h.handler = { _, _, _ -> status(503) }
         // Sign-out before any cache restore or write.
         h.seedCache(content)
-        h.repository(cacheWriter = h.freshRoomWriter()).clear()
+        val first = h.freshRoomWriter()
+        h.repository(cacheWriter = first).clear()
+        first.flush() // the new process's writer deletes the file; savedCacheText() flushes only the old one
         assertNull(h.savedCacheText())
         // Content access lost before any cache restore: the unread content on disk goes too.
         h.seedCache(content)
