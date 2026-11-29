@@ -258,8 +258,9 @@ export function windowFreshness(window: PaceWindowInput | null, now: number): Pa
  * next reset of the same length. The forecast may assume this; moving work may
  * not (the switch policy scores the same window as no reading,
  * `quotaWindowScore`). Null when the window length is unknown, so the next
- * reset cannot be placed. History is kept: it is the demand seen before the
- * reset, which went somewhere.
+ * reset cannot be placed. It adds no demand: what the account burned before
+ * its reset either stopped or moved to the measured accounts (a full account's
+ * sessions are switched away), so counting that history again would double it.
  */
 export function assumedResetWindow(window: PaceWindowInput | null, now: number): PaceWindowInput | null {
   if (!window || windowFreshness(window, now) !== 'reset_passed') return null;
@@ -273,7 +274,7 @@ export function assumedResetWindow(window: PaceWindowInput | null, now: number):
     limit_seconds: length / 1000,
     starts_at: iso(next - length),
     observed_at: null,
-    history: window.history ?? null,
+    history: null,
   };
 }
 

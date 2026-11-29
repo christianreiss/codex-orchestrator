@@ -33,11 +33,13 @@ export function createProviderUsageCommands(db: Database, env: Env, keyring: Key
       if (result.stored) {
         // Same follow-ups as a stored statusline report (POST /claude/usage/report).
         wsPublisher.publish('claude.usage.updated', { fetched_at: result.stored.fetchedAt });
+        // Awaited so a failure reaches the worker's error log; the stored reading and the
+        // read record already changed the obligation, so the retry does not ask Anthropic again.
         await reconcileQuotaExhaustion(db, ENGINE_CLAUDE, accountId, {
           short_resets_at: result.stored.fiveHourResetsAt,
           long_resets_at: result.stored.sevenDayResetsAt,
-        }).catch(() => false);
-        void new AccountSwitchService(db, keyring).evaluate(ENGINE_CLAUDE).catch(() => undefined);
+        });
+        await new AccountSwitchService(db, keyring).evaluate(ENGINE_CLAUDE);
       }
       return { observed: true };
     }

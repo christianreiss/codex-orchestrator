@@ -255,6 +255,18 @@ describe('quota pace: a reset that passed without a new reading', () => {
     expect(counted.verdict).not.toBe('hot');
   });
 
+  it('adds capacity but not the pre-reset burn: work that filled the account moved or stopped', () => {
+    // Private gained 39 points in the 24 h before its reset (the heavy-burn case of the incident).
+    const base = pool();
+    const [first, ...rest] = base.accounts;
+    const heavy: PaceInput = { ...base, accounts: [{ ...first!, long: { ...first!.long!, history: rows(-3, [-30, 60], [-4, 99]) } }, ...rest] };
+    const pace = buildEnginePace(heavy, null);
+    const ics = buildEnginePace({ ...heavy, accounts: heavy.accounts.filter((a) => a.label === 'ICS') }, null);
+    expect(pace.demand.per_hour).toBeCloseTo(ics.demand.per_hour!, 9);
+    expect(pace.dry).toEqual([]);
+    expect(pace.accounts.find((a) => a.label === 'Private')!.long.rate_per_hour).toBe(0);
+  });
+
   it('keeps the measured accounts deciding the demand basis', () => {
     const pace = buildEnginePace(pool(), null);
     expect(pace.demand.basis).toBe('history_24h');

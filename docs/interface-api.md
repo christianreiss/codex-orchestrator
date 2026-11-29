@@ -2786,7 +2786,8 @@ reset still lies ahead is `aged` and used as a lower bound. A long window whose 
 no newer reading is counted as reset: 0 % used (full capacity) until the next reset of the same
 length, with freshness `assumed_reset`, no `mark`, `cell` `assumed reset`, the reason
 `assumed_reset` (low confidence) and the sentence naming it ("Private: assumed reset, not yet
-read."). Its history still counts toward demand (the burn before the reset happened). The
+read."). It adds capacity but no demand: what it burned before the reset either stopped or moved
+to the measured accounts, and counting that history again would double it. The
 forecast may assume; moving work may not: the switch policy keeps scoring that window as no
 reading (`quotaWindowScore`). Every other account is listed under `excluded` with a reason
 (`paused`, `removing`, `unverified`, `login_required`, `unlimited`, `no_reading`, and
@@ -3735,7 +3736,8 @@ Claude readings are otherwise pushed by the statusline of a running session
   resets_at: ISO | null}` go through the same window gate as a report (`reportedClaudeWindow`): a
   null or missing window is no reading, never 0 %; `utilization` with `resets_at: null` (a window
   that has not started) is stored as that figure without a reset. The row is stored with
-  `source = 'server_read'`, `host_id` null, merged like a report, then `claude.usage.updated` is
+  `source = 'server_read'`, `host_id` null, merged like a report (quota readings label its windows
+  `claude_server_read`, a report's `claude_statusline`), then `claude.usage.updated` is
   published, the exhaustion marker is reconciled and the policy evaluates, as after a report.
 - **Never a refresh.** An access token that has expired (or expires within 60 s) is not sent and
   the refresh token is not spent: the refresh spend below is licensed only to prove an account
