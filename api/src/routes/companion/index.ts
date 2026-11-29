@@ -26,7 +26,8 @@ import { startCompanionPush } from '../../services/companion/push.js';
 import { companionReadCursors } from '../../services/companion/reads.js';
 import { companionPreviews } from '../../services/companion/summary.js';
 import { CompanionRemote, companionStartSchema, contactPrompt } from '../../services/companion/remote.js';
-import { CompanionLive } from '../../services/companion/live.js';
+import { CompanionLive, ScopeRevisions, ownedScopeChanges, portalEventsAdvanced, presenceScopes } from '../../services/companion/live.js';
+import { buildIdentity } from '../../services/feedback/build-identity.js';
 import { SettingsService } from '../../services/settings.js';
 import { registerWebsocketTransport } from '../../ws/transport.js';
 import { wsPublisher } from '../../ws/publisher.js';
@@ -98,6 +99,8 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     if (!(await portal.isEnabled()))
       throw new ServiceUnavailableError('Agent portal is disabled', 'agent_portal_disabled');
   };
+  // Owner mode: one counter per scope, advanced by the same table map that wakes it.
+  const scopeRevisions = new ScopeRevisions();
   const live = new CompanionLive({
     authorize: async (token) => {
       await checkEnabled();
@@ -105,11 +108,16 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
       return { capabilities: capabilitiesForRole(user.accessLevel), expiresAt: device.expiresAt };
     },
     subscribe: listener => {
-      const owner = ownerRuntimeFor(ctx.db); if (!owner) return subscribeActivityObservations(ctx.db, listener);
-      const tables = ['adminUsers','companionDevices','versions','hosts','agentSessions','agentPrompts','insecureAuthRequests','hostDaemons','hostDaemonSessions','agentBusConferences','agentRoomEvents'] as const;
+      const owner = ownerRuntimeFor(ctx.db); if (!owner) return subscribeActivityObservations(ctx.db, () => listener());
       let previous = owner.state.snapshot();
-      const state = owner.state.subscribe(next => { const changed = tables.some(table => next.table(table) !== previous.table(table)); previous = next; if (changed) listener(); });
-      const presence = ownerPresence(owner).subscribe(listener); return () => { state(); presence(); };
+      const state = owner.state.subscribe(next => { const scopes = ownedScopeChanges(previous, next), unknownSessions = portalEventsAdvanced(previous, next); previous = next; if (scopes.size) { scopeRevisions.bump(scopes); listener([...scopes], { unknownSessions }); } });
+      const presence = ownerPresence(owner).subscribe(change => listener(presenceScopes(change.attachment.scope.topic))); return () => { state(); presence(); };
+    },
+    // A remote (daemon) conversation is listed under its daemon session id.
+    sessionAliases: (ids) => {
+      const owner = ownerRuntimeFor(ctx.db); if (!owner) return [];
+      const bindings = owner.state.snapshot().table('hostDaemonPortalBindings');
+      return ids.flatMap(id => bindings.all().filter(b => b.portalSessionId === id).map(b => b.daemonSessionId));
     },
     // Room typing/working indicator: room members whose agent activity is `working`.
     roomActivity: async () => {
@@ -123,7 +131,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     },
     revisions: async () => {
       const owner = ownerRuntimeFor(ctx.db);
-      if (owner) { const revision = owner.state.revision(); const value = `${revision.epoch}:${revision.sequence}`; return { agents: value, approvals: value, hosts: value }; }
+      if (owner) { const { epoch } = owner.state.revision(); return { agents: scopeRevisions.value(epoch, 'agents'), approvals: scopeRevisions.value(epoch, 'approvals'), hosts: scopeRevisions.value(epoch, 'hosts'), quotas: scopeRevisions.value(epoch, 'quotas') }; }
       const enabled = await portal.isEnabled();
       const snapshot = enabled ? await portal.listAgentsSnapshot() : null;
       const cursor = enabled ? await portal.latestEventCursor() : 0;
@@ -242,6 +250,17 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         search_protocol: 1,
         // Messages to a connected-but-busy agent wait (`waiting_for_receiver`) and can be canceled.
         portal_queue_protocol: 1,
+        // Companion API 2 (app 1.0). The client requires companion_api >= 2. Each
+        // *_protocol flag turns 1 once its server package has landed.
+        companion_api: 2,
+        server_version: buildIdentity().commit,
+        device_expires_at: device.expiresAt,
+        push_protocol: device.pushProtocol ?? 1,
+        resolved_push_protocol: 1,
+        accounts_protocol: 0,
+        delivery_protocol: 0,
+        rooms_live_protocol: 0,
+        hosts_fleet_protocol: 0,
         // The operator's room actor key: room events with this `actor` are the operator's own.
         actor: `admin:${user.id}`,
         name: user.name,
@@ -263,9 +282,18 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     });
     app.patch('/companion/v1/device', async (req) => {
       const { device } = await auth(req);
+      const raw = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      if ('push_protocol' in raw && raw.push_protocol !== 1 && raw.push_protocol !== 2)
+        throw new ApiError('push_protocol must be 1 or 2', {
+          status: 400,
+          code: 'invalid_push_protocol',
+          type: 'invalid_request_error',
+          param: 'push_protocol',
+        });
       const body = z
         .object({
           read_sync_protocol: z.literal(1).optional(),
+          push_protocol: z.union([z.literal(1), z.literal(2)]).optional(),
           fcm_token: z.string().min(1).max(4096).nullable().optional(),
           notifications: z.boolean().optional(),
           visible_session_id: z.guid().nullable().optional(),
@@ -390,7 +418,6 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         if (linked) await remote.follow(device.id, linked.id, true);
         else await follow(device.id, id(req));
       }
-      wsPublisher.publish('companion.devices.changed', {});
       reply.code(202);
       return result;
     });
@@ -449,7 +476,6 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         if (linked) await remote.follow(device.id, linked.id, true);
         else await follow(device.id, params.id);
       }
-      wsPublisher.publish('companion.devices.changed', {});
       reply.code(202);
       return result;
     });
@@ -493,7 +519,6 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         `admin:${user.id}`,
         { deviceId: device.id, content: body.task || 'Kontakt herstellen', author: user.name },
       );
-      wsPublisher.publish('companion.devices.changed', {});
       reply.code(202);
       return result;
     });

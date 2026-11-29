@@ -1,9 +1,18 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CompanionLive,
+  OWNED_TABLE_SCOPES,
+  ScopeRevisions,
+  ownedScopeChanges,
+  presenceScopes,
+  publisherScopes,
+  scopeAllowed,
   type CompanionLiveSources,
   type CompanionSocket,
 } from '../../../src/services/companion/live.js';
+import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
+import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { UnauthorizedError } from '../../../src/http/errors.js';
 
@@ -250,5 +259,310 @@ describe('companion room activity frames', () => {
     hub.attach(socket, 'device');
     await vi.advanceTimersByTimeAsync(10_000);
     expect(activity(socket)).toEqual([]);
+  });
+});
+
+describe('companion API 2 live fan-out (S1)', () => {
+  const S1 = '11111111-1111-4111-8111-111111111111';
+  const S2 = '33333333-3333-4333-8333-333333333333';
+  const R1 = '44444444-4444-4444-8444-444444444444';
+  const D1 = '55555555-5555-4555-8555-555555555555';
+  const ALL_CAPS = ['agent_portal.read', 'agent_messaging.read', 'admin.read', 'hosts.activate_insecure', 'auth.read_metadata'];
+  let hub: CompanionLive;
+  let sources: CompanionLiveSources;
+  let wake: (scopes?: readonly string[]) => void;
+  let caps: Record<string, string[]>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    caps = { device: ALL_CAPS };
+    sources = {
+      subscribe: (listener) => { wake = listener as typeof wake; return () => {}; },
+      authorize: vi.fn(async (token: string | undefined) => caps[token ?? ''] ?? []),
+      revisions: vi.fn().mockResolvedValue({ agents: 'a', approvals: 'a', hosts: 'a', quotas: 'a' }),
+      sessionAliases: (ids) => (ids.includes(S1) ? [D1] : []),
+    };
+    hub = new CompanionLive(sources);
+  });
+  afterEach(async () => {
+    await hub.stop();
+    vi.useRealTimers();
+  });
+  async function connect(token = 'device') {
+    const socket = new Socket();
+    hub.attach(socket, token);
+    await vi.advanceTimersByTimeAsync(60);
+    socket.frames = [];
+    return socket;
+  }
+  const changed = (socket: Socket) =>
+    socket.frames.filter((f) => f.type === 'changed') as unknown as Array<{ scopes: string[]; sessions?: string[]; rooms?: string[] }>;
+
+  it('maps admin event types to scopes; device changes wake only me', async () => {
+    expect(publisherScopes('companion.devices.changed')).toEqual(['me']);
+    expect(publisherScopes('agent_portal.sessions.changed')).toEqual(['agents', 'rooms']);
+    expect(publisherScopes('agent_messaging.message.changed')).not.toContain('me');
+    expect(publisherScopes('engine.state.changed')).toEqual(['agents', 'hosts', 'approvals', 'quotas']);
+    for (const type of ['accounts.updated', 'accounts.login.updated', 'chatgpt.usage.updated', 'claude.usage.updated', 'quota.pace.updated', 'quota.policy.updated', 'quota.stops.changed', 'provider.scope.switch'])
+      expect(publisherScopes(type)).toEqual(['quotas']);
+    expect(publisherScopes('companion.other')).toEqual(['me', 'agents', 'approvals', 'hosts', 'rooms']);
+    expect(publisherScopes('control_state.changed')).toEqual([]);
+    const socket = await connect();
+    wsPublisher.publish('companion.devices.changed', {});
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)).toEqual([expect.objectContaining({ scopes: ['me'] })]);
+    socket.frames = [];
+    wsPublisher.publish('agent_portal.sessions.changed', { session_id: S1 });
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket).flatMap((f) => f.scopes)).not.toContain('me');
+  });
+
+  it('adds a bounded, UUID-only session hint (with its daemon alias) for agents readers only', async () => {
+    caps.portal = ['agent_portal.read'];
+    caps.rooms = ['agent_messaging.read'];
+    const socket = await connect();
+    const portalOnly = await connect('portal');
+    const roomsOnly = await connect('rooms');
+    socket.frames = []; portalOnly.frames = [];
+    wsPublisher.publish('agent_portal.sessions.changed', { session_id: S1 });
+    wsPublisher.publish('agent_portal.sessions.changed', { session_id: S2 });
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)).toEqual([expect.objectContaining({ scopes: ['agents', 'rooms'], sessions: [S1, S2, D1].sort() })]);
+    expect(changed(socket)[0]).not.toHaveProperty('rooms');
+    expect(changed(portalOnly)).toEqual([expect.objectContaining({ scopes: ['agents'], sessions: [S1, S2, D1].sort() })]);
+    expect(changed(roomsOnly)).toEqual([{ type: 'changed', scopes: ['rooms'], epoch: expect.any(String), sequence: expect.any(String), ts: expect.any(String) }]);
+    socket.frames = [];
+    for (let i = 0; i < 51; i++)
+      wsPublisher.publish('agent_portal.sessions.changed', { session_id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}` });
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)).toHaveLength(1);
+    expect(changed(socket)[0]).not.toHaveProperty('sessions');
+  });
+
+  it('drops the hint when a change of that scope has no id, keeps it across table-watch changes', async () => {
+    const socket = await connect();
+    wsPublisher.publish('agent_portal.sessions.changed', { session_id: S1 });
+    wake(['agents']);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)[0]?.sessions).toEqual([D1, S1].sort());
+    socket.frames = [];
+    wsPublisher.publish('agent_portal.sessions.changed', { session_id: S1 });
+    wsPublisher.publish('agent_portal.sessions.changed', {});
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)).toHaveLength(1);
+    expect(changed(socket)[0]).not.toHaveProperty('sessions');
+    socket.frames = [];
+    // Bus traffic and host events say nothing about transcripts: the session hint survives.
+    wsPublisher.publish('agent_portal.sessions.changed', { session_id: S1 });
+    wsPublisher.publish('agent_messaging.message.changed', {});
+    wsPublisher.publish('host.updated', {});
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)[0]?.sessions).toEqual([D1, S1].sort());
+    expect(changed(socket)[0]).not.toHaveProperty('rooms');
+    socket.frames = [];
+    wsPublisher.publish('agent_portal.sessions.changed', { session_id: S1 });
+    wake();
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)[0]).not.toHaveProperty('sessions');
+    socket.frames = [];
+    // A portal event head advance names no session: the hint is dropped.
+    wsPublisher.publish('agent_portal.sessions.changed', { session_id: S1 });
+    (wake as (scopes?: readonly string[], options?: { unknownSessions?: boolean }) => void)(['agents'], { unknownSessions: true });
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)[0]).not.toHaveProperty('sessions');
+  });
+
+  it('adds a room hint from agent_room_chat.changed for room readers', async () => {
+    const socket = await connect();
+    wsPublisher.publish('agent_room_chat.changed', { room_id: R1 });
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)).toEqual([expect.objectContaining({ scopes: ['rooms'], rooms: [R1] })]);
+    expect(changed(socket)[0]).not.toHaveProperty('sessions');
+    socket.frames = [];
+    wsPublisher.publish('agent_room_chat.changed', { room_id: R1 });
+    wsPublisher.publish('agent_portal.sessions.changed', { session_id: S2 });
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)[0]).toMatchObject({ rooms: [R1], sessions: [S2] });
+    socket.frames = [];
+    wsPublisher.publish('agent_room_chat.changed', { room_id: R1 });
+    wsPublisher.publish('agent_messaging.message.changed', {});
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)[0]).not.toHaveProperty('rooms');
+  });
+
+  it('sends quotas only with admin.read and auth.read_metadata', async () => {
+    caps.viewer = ['admin.read'];
+    const full = await connect();
+    const partial = await connect('viewer');
+    full.frames = [];
+    wsPublisher.publish('accounts.updated', {});
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(full)).toEqual([expect.objectContaining({ scopes: ['quotas'] })]);
+    expect(changed(partial)).toEqual([]);
+    vi.mocked(sources.revisions).mockResolvedValue({ agents: 'a', approvals: 'a', hosts: 'a', quotas: 'b' });
+    wake(['me']);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(full).at(-1)?.scopes).toEqual(['me', 'quotas']);
+    expect(changed(partial).at(-1)?.scopes).toEqual(['me']);
+  });
+
+  it('never delivers an unknown scope', async () => {
+    const socket = await connect();
+    wake(['bogus', 'me']);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)).toEqual([expect.objectContaining({ scopes: ['me'] })]);
+    expect(scopeAllowed('bogus', ALL_CAPS)).toBe(false);
+    expect(scopeAllowed('toString', ALL_CAPS)).toBe(false);
+    expect(scopeAllowed('me', [])).toBe(true);
+  });
+
+  it('gives a pre-1.0 client (no auth.read_metadata) exactly its five scopes', async () => {
+    caps.old = ['agent_portal.read', 'agent_messaging.read', 'admin.read', 'hosts.activate_insecure'];
+    const socket = new Socket();
+    hub.attach(socket, 'old');
+    await vi.advanceTimersByTimeAsync(60);
+    expect(socket.frames[0]).toMatchObject({ type: 'hello', resync: true });
+    expect(changed(socket)).toEqual([{ type: 'changed', scopes: ['me', 'agents', 'approvals', 'hosts', 'rooms'], epoch: expect.any(String), sequence: expect.any(String), ts: expect.any(String) }]);
+  });
+
+  it('advances per-scope revisions only for the mapped scope', async () => {
+    const counters = new ScopeRevisions();
+    vi.mocked(sources.revisions).mockImplementation(async () => ({
+      agents: counters.value('e', 'agents'),
+      approvals: counters.value('e', 'approvals'),
+      hosts: counters.value('e', 'hosts'),
+      quotas: counters.value('e', 'quotas'),
+    }));
+    const socket = await connect();
+    counters.bump(['me']);
+    wake(['me']);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)).toEqual([expect.objectContaining({ scopes: ['me'] })]);
+    socket.frames = [];
+    counters.bump(['approvals']);
+    wake(['approvals']);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(changed(socket)).toEqual([expect.objectContaining({ scopes: ['approvals'] })]);
+    expect(counters.value('e', 'approvals')).toBe('e:1');
+    expect(counters.value('e', 'agents')).toBe('e:0');
+  });
+});
+
+describe('owner table -> companion scope map (S1.1)', () => {
+  type View = { size: number; all(): unknown[]; get(id: unknown): unknown };
+  const view = (rows: Array<Record<string, unknown>> = []): View => ({
+    size: rows.length,
+    all: () => rows,
+    get: (id) => rows.find((r) => r.id === id),
+  });
+  function fakeSnapshot(views: Record<string, View>, settings: Array<{ name: string; version: string }> = []) {
+    return {
+      table: (name: string) => (views[name] ??= view()),
+      settings: { all: () => settings },
+    } as unknown as OwnerStateSnapshot;
+  }
+  it.each(Object.entries(OWNED_TABLE_SCOPES))('%s wakes exactly its mapped scopes', (table, scopes) => {
+    // Share every view except the changed table.
+    const shared: Record<string, View> = {};
+    const a = fakeSnapshot(shared), b = fakeSnapshot(new Proxy(shared, { get: (t, p: string) => (p === table ? view([{ id: 1 }]) : (t[p] ??= view())) }));
+    expect([...ownedScopeChanges(a, b)].sort()).toEqual([...scopes].sort());
+  });
+  it('maps the documented tables', () => {
+    expect(OWNED_TABLE_SCOPES).toMatchObject({
+      adminUsers: ['me'],
+      hostDaemonSessions: ['agents', 'hosts'],
+      agentMessages: ['agents'],
+      insecureAuthRequests: ['approvals', 'hosts'],
+      agentBusMessages: ['rooms'],
+      kimiUsageSnapshots: ['quotas'],
+      authCanonicalHeads: ['quotas'],
+    });
+  });
+
+  const device = { id: 'device', userId: 1, name: 'Pixel', tokenHash: 'h', readSyncProtocol: 1, pushProtocol: 1, notifications: 1, eventCursor: 10, roomChangeCursor: 0, visibleSessionId: null, visibleUntil: null, createdAt: '2026-01-01T00:00:00.000Z', lastSeenAt: '2026-01-01T00:00:00.000Z', expiresAt: '2999-01-01T00:00:00.000Z', revokedAt: null, pushTokenDigest: 'd' };
+  function store() {
+    return new OwnerStateStore(
+      new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, {
+        companionDevices: [device],
+        companionFollows: [{ deviceId: 'device', sessionId: 's1' }],
+        versions: [
+          { name: 'owner_portal_event_id', version: '1', updatedAt: device.createdAt },
+          { name: 'quota_policy_claude', version: '{}', updatedAt: device.createdAt },
+        ],
+      } as unknown as StateSeed),
+    );
+  }
+  function transition(mutate: (draft: ReturnType<OwnerStateStore['begin']>) => void) {
+    const state = store();
+    const before = state.snapshot();
+    const draft = state.begin();
+    mutate(draft);
+    state.publish(draft.seal({ ...state.revision(), sequence: 1n }));
+    return [...ownedScopeChanges(before, state.snapshot())].sort();
+  }
+  it('keeps me quiet for push-cursor, token and visibility writes', () => {
+    expect(transition((d) => d.upsert('companionDevices', { ...device, eventCursor: 11, roomChangeCursor: 4 } as never))).toEqual([]);
+    expect(transition((d) => d.upsert('companionDevices', { ...device, notifications: 0 } as never))).toEqual(['me']);
+    expect(transition((d) => d.upsert('companionDevices', { ...device, pushProtocol: 2 } as never))).toEqual(['me']);
+  });
+  it('diffs versions by key: owner_* heads never wake me, quota keys wake quotas', () => {
+    const setting = (name: string, version: string) => ({ name, version, updatedAt: device.createdAt });
+    // The owned portal announces a new transcript event only through its event head.
+    expect(transition((d) => d.upsert('versions', setting('owner_portal_event_id', '2') as never))).toEqual(['agents']);
+    expect(transition((d) => d.upsert('versions', setting('owner_room_change_seq', '9') as never))).toEqual(['rooms']);
+    expect(transition((d) => d.upsert('versions', setting('owner_admin_event_id', '9') as never))).toEqual([]);
+    expect(transition((d) => d.upsert('versions', setting('quota_policy_claude', '{"x":1}') as never))).toEqual(['me', 'quotas']);
+    expect(transition((d) => d.upsert('versions', setting('claude_engine_disabled', '1') as never))).toEqual(['me', 'quotas']);
+    expect(transition((d) => d.upsert('versions', setting('insecure_fleet_window_until', '2026') as never))).toEqual(['approvals', 'me']);
+    expect(transition((d) => d.upsert('versions', setting('agent_portal_enabled', '1') as never))).toEqual(['me']);
+  });
+  it('wakes me for a new follow, not for re-writing the same follow', () => {
+    expect(transition((d) => d.upsert('companionFollows', { deviceId: 'device', sessionId: 's1' } as never))).toEqual([]);
+    expect(transition((d) => d.upsert('companionFollows', { deviceId: 'device', sessionId: 's2' } as never))).toEqual(['me']);
+  });
+  it('routes owner presence by topic', () => {
+    expect(presenceScopes('daemon')).toEqual(['agents', 'hosts']);
+    expect(presenceScopes('provider')).toEqual(['agents', 'quotas']);
+    expect(presenceScopes('receiver')).toEqual(['agents', 'rooms']);
+  });
+});
+
+describe('device PATCH stays quiet when nothing changed (S1.4, S3)', () => {
+  async function fixture(token: string | null) {
+    const { ownerWorkerFixture } = await import('../../helpers/owner-worker.js');
+    const { testKeyring, loadTestEnv } = await import('../../helpers/test-keyring.js');
+    const { encrypt } = await import('../../../src/security/secret-box.js');
+    const { CompanionDevices } = await import('../../../src/services/companion/devices.js');
+    const keyring = testKeyring();
+    const enc = token ? encrypt(token, keyring) : null;
+    const f = await ownerWorkerFixture({
+      adminUsers: [{ id: 1, active: 1, accessLevel: 'owner' }],
+      companionDevices: [{ id: 'device', userId: 1, readSyncProtocol: 1, pushProtocol: 1, notifications: 1, revokedAt: null, expiresAt: '2999-01-01T00:00:00.000Z', pushTokenDigest: enc ? 'digest' : null }],
+    } as unknown as StateSeed);
+    Object.assign(f.db, { select: () => ({ from: () => ({ where: async () => [{ token: enc }] }) }) });
+    const devices = new CompanionDevices({ db: f.db, env: loadTestEnv(), keyring } as never);
+    return { f, devices };
+  }
+  it('skips the write and the publish for an unchanged FCM token, writes a new one', async () => {
+    const { f, devices } = await fixture('fcm-token-a');
+    const publish = vi.spyOn(wsPublisher, 'publish');
+    await devices.patch('device', { fcm_token: 'fcm-token-a' });
+    expect(f.runtime.execute).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalledWith('companion.devices.changed', expect.anything());
+    await devices.patch('device', { fcm_token: 'fcm-token-b' });
+    expect(f.runtime.execute).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledWith('companion.devices.changed', {});
+    publish.mockRestore();
+    await f.close();
+  });
+  it('treats a cleared token on a device without one as unchanged and writes push_protocol', async () => {
+    const { f, devices } = await fixture(null);
+    await devices.patch('device', { fcm_token: null });
+    expect(f.runtime.execute).not.toHaveBeenCalled();
+    await devices.patch('device', { push_protocol: 1 });
+    expect(f.runtime.execute).not.toHaveBeenCalled();
+    await devices.patch('device', { push_protocol: 2 });
+    expect(f.runtime.execute).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(f.runtime.execute).mock.calls[0]![0]).toMatchObject({ kind: 'companion.settings', payload: { pushProtocol: 2, tokenChanged: false } });
+    await f.close();
   });
 });

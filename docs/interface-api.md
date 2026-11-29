@@ -4260,6 +4260,45 @@ needs to remain connected. See [Android setup](android-companion.md).
 
 Agent push data also carries `conversation_key` (`agent:<id>`), `agent_id`, `agent_name`, `sender_name`, `engine`, `event_id` and `ts`; a question (`waiting_input`) adds `prompt_id`, `answer_mode` when set, and `options`, a JSON string of at most six `{id,label}` answer buttons (answer with `answer` and `metadata.choice_value` set to the id). Room pushes (`kind:room`) follow the device's per-room mode: `default` for replies to the operator's messages and word-boundary mentions of the operator, `follow` for every message by someone else, `mute` for none; own messages, membership notes, events older than one hour and a room reported visible never notify. Enqueue and send require `agent_messaging.read` and `agent_messaging.reveal_content`. Room push data (strings): `room_id`, `target_id`, `event_id`, `conversation_key` (`room:<id>`), `room_title`, `sender_name`, `engine`, `reason` (`mention`|`reply`|`follow`; `request` reserved), `summary` (neutral text, at most 160 characters; never message content) and `ts`. The cursor is `companion_devices.room_change_cursor` into `agent_room_changes`; pairing starts it at the current head. `/companion/v1/ws` additionally sends ephemeral `{type:"room_activity",room_id,actors:[{address_id,name,state}],ttl_s:8}` frames to `agent_messaging.read` clients while a room member's native agent activity is `working`. They are renewed every four seconds and cleared with `actors:[]`/`ttl_s:0`; the server never persists them.
 
+### Companion API 2 (app 1.0)
+
+Additive to everything above: older APKs (≤ 0.10.2) and the Plasma widget keep
+their routes, fields, defaults and error codes. New behaviour lives on the owned
+control-plane path; the legacy DB path keeps its responses and may lack the new
+fields. Clients treat an absent field as "not supported".
+
+#### Live
+
+`GET /companion/v1/ws` (the native WebSocket; there is no `/live` route):
+
+- Scopes are `me`, `agents`, `approvals`, `hosts`, `rooms` and the new `quotas`. Each needs an explicit capability set and is sent only when the device holds all of it: `me` none, `rooms` `agent_messaging.read`, `agents` `agent_portal.read`, `hosts` `admin.read`, `approvals` `hosts.activate_insecure`, `quotas` `admin.read` + `auth.read_metadata` (as `/quotas`). An unknown scope is never sent. Older APKs ignore `quotas`.
+- Owner state watch, by table: `adminUsers` → `me`; `companionDevices` → `me` only when a field `/me` reports changes (`name`, `notifications`, `push_protocol`, `read_sync_protocol`, expiry, revocation; push cursors, token digests and visibility never wake it); `companionFollows`/`companionDaemonFollows` → `me` when the followed set changes; `versions` is diffed by key: any key except `owner_*` heads → `me`, the portal event head `owner_portal_event_id` (how the owned path announces a new transcript event) → `agents`, the room change head `owner_room_change_seq` → `rooms`, `quota_*`/`account_*`/`engine_*`/`*_engine_disabled` → `quotas`, `insecure_*` (fleet window) → `approvals`; `hosts` → `hosts`, `agents`, `approvals`; `hostDaemons`, `hostDaemonSessions` → `hosts`, `agents`; `agentSessions`, `agentPrompts`, `agentMessages` → `agents`; `insecureAuthRequests` → `approvals`, `hosts`; `insecureDomainAllows` → `approvals`; `agentBusConferences`, `agentRoomEvents`, `agentBusMessages` → `rooms`; `providerAccounts`, `providerAccountSessions`, `quotaEmulationStates`, `authCanonicalHeads` and the four `*UsageSnapshots` tables → `quotas`. Owner connection presence: `daemon` attachments → `agents`, `hosts`; `provider` → `agents`, `quotas`; others → `agents`, `rooms`.
+- Admin events: `companion.devices.changed` → `me` only; `accounts.updated`, `accounts.login.updated`, `chatgpt.usage.updated`, `claude.usage.updated`, `quota.pace.updated`, `quota.policy.updated`, `quota.stops.changed`, `provider.scope.switch` → `quotas`; `engine.state.changed` → `agents`, `hosts`, `approvals`, `quotas`; other `host.*`/`engine.*` → `agents`, `hosts`, `approvals`; `agent_room_chat.*` → `rooms`; `agent_portal.*`/`agent_messaging.*` → `agents`, `rooms`; `insecure.*` → `approvals`; other `companion.*`, `user.*`, `admin.user.*`, `settings.*` → the five pre-1.0 scopes.
+- Message send, prompt answer and daemon start no longer publish `companion.devices.changed`; their table changes and Portal publishes reach the right scope. Follow changes still do. `PATCH /companion/v1/device` with the FCM token the device already registered writes nothing and publishes nothing.
+- Revisions are per scope (`epoch:sequence`, the sequence counted per scope), so one change no longer marks `agents`, `approvals` and `hosts` changed together.
+- Hints: a `changed` frame may carry `sessions: [uuid]` (with `agents`) and `rooms: [uuid]` (with `rooms`), collected in the debounce window from `agent_portal.sessions.changed {session_id}` and `agent_room_chat.changed {room_id}`. A Portal session bound to a daemon conversation also lists the daemon session id. Only UUIDs are forwarded, at most 50 per list. The list is omitted when larger, on attach/resync, when the portal event head advanced in the same window (the owned path writes transcript events without naming the session), when an `agent_portal.*` event without a session UUID arrives (sessions), and when an `agent_room_chat.*` event without a room UUID or any `agent_messaging.*` event arrives (rooms). Other table-watch changes, host and bus events keep it. The owned Portal path publishes no `agent_portal.sessions.changed` today, so in production session hints come from the receiver publish only until the delivery package adds publishes. Without a hint the client refreshes what is open. Example: `{"type":"changed","scopes":["agents"],"sessions":["…"],"epoch":"…","sequence":"…","ts":"…"}`.
+
+#### /me and device
+
+- `GET /companion/v1/me` adds `companion_api: 2`, `server_version` (the build's git commit, null when unknown), `device_expires_at`, `push_protocol` (the device's stored value), `resolved_push_protocol: 1`, and `accounts_protocol`, `delivery_protocol`, `rooms_live_protocol`, `hosts_fleet_protocol`, each `0` until its server package lands. All earlier flags stay. App 1.0 requires `companion_api >= 2`.
+- `PATCH /companion/v1/device` accepts `push_protocol` (integer `1` or `2`); any other value is 400 `invalid_push_protocol`. Migration 0165 adds `companion_devices.push_protocol TINYINT NOT NULL DEFAULT 1`; 0.10.x never sends the field and stays at 1.
+
+#### Pushes
+
+- `kind:"resolved"` (protocol 2 devices only; 0.10.2 would show an unknown kind as "Agent update"): `ref` `approval|prompt|notice`, `target_id` (the conversation id, or the host id for approvals), `item_id` (request, prompt or notice id), `resolution` `approved|denied|expired|answered|withdrawn|handled`, `resolved_at`. Sent once per device and item, and only to a device that was shown the item (its approval, question or notice push reached `sent`, `uncertain` or the outbox), when the host-access request leaves pending, the prompt is answered or expires, or the notice is resolved. Source key `resolved:<ref>:<item_id>`; collapse key `resolved:<item_id>`.
+- Android priority: `read`, `room_read` and `resolved` are NORMAL; approvals, questions, replies, attention, rooms and quota stay HIGH. The server sends no unread-summary push.
+- Approval pushes (all devices) add `fqdn`, `request_ip` (may be empty), `engine`, `requested_at` and `expires_at`.
+- Pushes that carry a pending prompt add `prompt_version` and, for one to three choices, `choices` (a JSON array of labels). Protocol 2 devices get a waiting-input prompt with `answer_mode` as `kind:"question"` whether or not the conversation is followed; protocol 1 devices keep the earlier behaviour.
+- Quota pushes already carry `account_id` and `resets_at`; `pool_code` is not sent yet (it needs the accounts derivation of the "Accounts" package).
+
+#### Agent snapshot and delivery
+
+#### Rooms live view
+
+#### Hosts fleet view, approvals, starts
+
+#### Accounts
+
 ## Agent Wake / Cron schedules
 
 - `GET /admin/schedules` — paginated definitions (`limit` 1..200, default 100; `after=next_cursor`), without prompts. Requires `agent_messaging.read`; an HTML request serves the SPA.

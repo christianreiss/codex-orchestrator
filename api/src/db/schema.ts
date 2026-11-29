@@ -2317,6 +2317,8 @@ export const companionDevices = mysqlTable('companion_devices', {
   name: varchar('name', { length: 100 }).notNull(),
   tokenHash: char('token_hash', { length: 64 }).notNull(),
   readSyncProtocol: tinyint('read_sync_protocol').notNull().default(0),
+  /** Push payload protocol (0165): 1 = 0.10.x set, 2 = also `resolved`/`question`. */
+  pushProtocol: tinyint('push_protocol').notNull().default(1),
   fcmTokenEnc: longtext('fcm_token_enc'),
   notifications: tinyint('notifications').notNull().default(1),
   eventCursor: bigint('event_cursor', { mode: 'number', unsigned: true }).notNull().default(0),

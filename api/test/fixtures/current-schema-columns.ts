@@ -227,5 +227,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (adoptionColumns.join() !== 'adopted_generation,adopted_at,previous_account_id')
     throw new Error('Migration 0164 provider session adoption inventory changed; cannot project the bootstrap schema');
   for (const column of adoptionColumns) tables.get('provider_account_sessions')!.add(column);
+  // Migration 0165 records the companion device's push payload protocol.
+  const pushProtocol = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0165_companion_device_push_protocol.sql'), 'utf8');
+  if (!/ALTER TABLE companion_devices ADD COLUMN push_protocol TINYINT NOT NULL DEFAULT 1/.test(pushProtocol))
+    throw new Error('Migration 0165 companion push protocol inventory changed; cannot project the bootstrap schema');
+  tables.get('companion_devices')!.add('push_protocol');
   return tables;
 }

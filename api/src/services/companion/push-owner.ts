@@ -23,7 +23,7 @@ import { agentPushData, roomJobData, roomPushAllowed, roomPushCandidates, type R
 import { roleHasCapability } from '../../security/capabilities.js';
 import { decrypt } from '../../security/secret-box.js';
 import { isTruthyFlagValue } from '../settings.js';
-import { stalePendingReason } from '../insecure-window.js';
+import { PENDING_APPROVAL_TTL_MS, stalePendingReason } from '../insecure-window.js';
 import { companionVisible } from './presence.js';
 import { FcmTransport, FcmSendError } from './fcm.js';
 import { decodeSummaryPayload, eventSummary, notificationKind } from './summary.js';
@@ -50,6 +50,7 @@ const TABLES = [
   'adminUsers',
   'insecureAuthRequests',
   'agentSessions',
+  'agentPrompts',
   'agentChatNotices',
   'hostDaemonPortalBindings',
   'hostDaemonSessions',
@@ -65,6 +66,49 @@ const TABLES = [
 const QUOTA_TABLES = ['providerAccounts', 'chatgptUsageSnapshots', 'claudeUsageSnapshots', 'grokUsageSnapshots', 'kimiUsageSnapshots'] as const;
 type Device = Readonly<StateRow<'companionDevices'>>;
 type Job = Readonly<StateRow<'companionNotifications'>>;
+type Snapshot = OwnerStateSnapshot;
+type ResolvedRef = 'approval' | 'prompt' | 'notice';
+/** Source jobs whose push may be on a screen: a `resolved` push clears it there. */
+const SHOWN_STATES = new Set(['sent', 'uncertain', 'outbox']);
+const RESOLVED_KEY = /^resolved:(approval|prompt|notice):(.+)$/;
+const pushProtocol = (d: Device) => Number(d.pushProtocol ?? 1);
+
+/** How an item left pending, or null while it is still pending (S4 `resolved`). */
+export function itemResolution(
+  snapshot: Snapshot,
+  ref: ResolvedRef,
+  itemId: string,
+  fallbackAt: string,
+  now = Date.now(),
+): { resolution: string; resolvedAt: string } | null {
+  if (ref === 'approval') {
+    const r = snapshot.table('insecureAuthRequests').get(Number(itemId));
+    if (r?.status === 'pending' && !stalePendingReason(r, now)) return null;
+    const resolution = r?.status === 'approved' ? 'approved' : r?.status === 'denied' ? 'denied' : 'expired';
+    return { resolution, resolvedAt: r?.resolvedAt ?? fallbackAt };
+  }
+  if (ref === 'prompt') {
+    const p = snapshot.table('agentPrompts').get(itemId);
+    if (p?.status === 'open') return null;
+    return p?.status === 'answered'
+      ? { resolution: 'answered', resolvedAt: p.answeredAt ?? fallbackAt }
+      : { resolution: 'withdrawn', resolvedAt: p?.expiresAt ?? fallbackAt };
+  }
+  const n = snapshot.table('agentChatNotices').get(itemId);
+  if (n && !n.resolvedAt) return null;
+  return { resolution: 'handled', resolvedAt: n?.resolvedAt ?? fallbackAt };
+}
+
+/** Bounded answer labels for a question push: a JSON array of 1..3 labels, otherwise null. */
+export function questionChoices(payload: Record<string, unknown>): string | null {
+  const labels = Array.isArray(payload.choices)
+    ? (payload.choices as Array<{ label?: unknown }>).map((c) => c?.label)
+    : Array.isArray(payload.options)
+      ? (payload.options as unknown[])
+      : [];
+  const clean = labels.filter((l): l is string => typeof l === 'string' && !!l.trim()).map((l) => Array.from(l).slice(0, 60).join(''));
+  return clean.length >= 1 && clean.length <= 3 && clean.length === labels.length ? JSON.stringify(clean) : null;
+}
 
 /** Only actual source advancement and persisted business deadlines produce work. */
 export class OwnerCompanionPush {
@@ -111,6 +155,14 @@ export class OwnerCompanionPush {
     const d = this.device(snapshot, job.deviceId);
     if (!d || Date.parse(job.expiresAt) <= Date.now()) return;
     const user = snapshot.table('adminUsers').get(d.userId)!;
+    if (job.kind === 'resolved') {
+      const key = RESOLVED_KEY.exec(job.sourceKey);
+      if (!key || pushProtocol(d) < 2) return;
+      return roleHasCapability(user.accessLevel, key[1] === 'approval' ? 'hosts.activate_insecure' : 'agent_portal.reveal_transcript')
+        ? d
+        : undefined;
+    }
+    if (job.kind === 'question' && pushProtocol(d) < 2) return;
     if (job.kind === 'quota') {
       const account = snapshot.table('providerAccounts').get(Number(job.targetId));
       return quotaPushAllowed(user.accessLevel) && account && account.state !== 'removed' &&
@@ -182,6 +234,11 @@ export class OwnerCompanionPush {
     const head = Number(snapshot.setting('owner_portal_event_id') ?? 0);
     const roomHead = Number(snapshot.setting(ROOM_CHANGE_HEAD_SETTING) ?? 0);
     const hasAccounts = snapshot.table('providerAccounts').all().some((a) => a.state !== 'removed' && !a.mergedIntoAccountId);
+    const jobsByDevice = new Map<string, Job[]>();
+    for (const j of snapshot.table('companionNotifications').all())
+      if (jobsByDevice.get(j.deviceId)?.push(j) === undefined) jobsByDevice.set(j.deviceId, [j]);
+    const promptsByEvent = new Map<number, Readonly<StateRow<'agentPrompts'>>>();
+    for (const p of snapshot.table('agentPrompts').all()) if (p.eventId) promptsByEvent.set(p.eventId, p);
     for (const d of snapshot.table('companionDevices').all())
       if (this.device(snapshot, d.id)) {
         if (d.eventCursor < head)
@@ -190,6 +247,15 @@ export class OwnerCompanionPush {
         if (roomCursor < roomHead)
           work.push({ key: `rooms:${d.id}`, dueAt: 0, revision: `${roomCursor}:${roomHead}` });
         const user = snapshot.table('adminUsers').get(d.userId)!;
+        if (pushProtocol(d) >= 2) {
+          const jobs = jobsByDevice.get(d.id) ?? [];
+          const done = new Set(jobs.filter((j) => j.kind === 'resolved').map((j) => j.sourceKey));
+          for (const j of jobs) {
+            const item = this.resolvedSource(snapshot, j, user.accessLevel, promptsByEvent);
+            if (item && !done.has(`resolved:${item.ref}:${item.itemId}`))
+              work.push({ key: `resolved:${d.id}:${j.id}`, dueAt: 0, revision: `${item.ref}:${item.itemId}` });
+          }
+        }
         if (quotaPushAllowed(user.accessLevel) && hasAccounts)
           work.push({ key: `quota:${d.id}`, dueAt: 0, revision: dependencyRevision(snapshot, QUOTA_TABLES) });
         if (roleHasCapability(user.accessLevel, 'hosts.activate_insecure'))
@@ -208,6 +274,34 @@ export class OwnerCompanionPush {
           }
       }
     return work;
+  }
+  /** The item a shown source job pushed, when it has left pending since. */
+  private resolvedSource(
+    snapshot: Snapshot,
+    job: Job,
+    accessLevel: string,
+    promptsByEvent?: ReadonlyMap<number, Readonly<StateRow<'agentPrompts'>>>,
+  ): { ref: ResolvedRef; itemId: string; targetId: string } | null {
+    if (!SHOWN_STATES.has(job.state)) return null;
+    let item: { ref: ResolvedRef; itemId: string; targetId: string } | null = null;
+    const approval = /^approval:(\d+)$/.exec(job.sourceKey);
+    const notice = /^notice:([0-9a-f-]{36}):/.exec(job.sourceKey);
+    const event = /^event:(\d+)$/.exec(job.sourceKey);
+    if (job.kind === 'approval' && approval) {
+      const r = snapshot.table('insecureAuthRequests').get(Number(approval[1]));
+      item = { ref: 'approval', itemId: approval[1]!, targetId: r ? String(r.hostId) : '' };
+    } else if (notice) item = { ref: 'notice', itemId: notice[1]!, targetId: job.targetId };
+    else if (event && ['reply', 'attention', 'question'].includes(job.kind)) {
+      const eventId = Number(event[1]);
+      const prompt = promptsByEvent
+        ? promptsByEvent.get(eventId)
+        : snapshot.table('agentPrompts').all().find((p) => p.eventId === eventId);
+      if (prompt) item = { ref: 'prompt', itemId: prompt.id, targetId: job.targetId };
+    }
+    if (!item) return null;
+    if (!roleHasCapability(accessLevel, item.ref === 'approval' ? 'hosts.activate_insecure' : 'agent_portal.reveal_transcript'))
+      return null;
+    return itemResolution(snapshot, item.ref, item.itemId, job.createdAt) ? item : null;
   }
   private enqueue(
     c: OwnerMutationContext,
@@ -278,6 +372,16 @@ export class OwnerCompanionPush {
         const deviceId = rest[0]!;
         const d = this.device(c.snapshot, deviceId);
         if (!d) return null;
+        if (kind === 'resolved') {
+          const source = c.snapshot.table('companionNotifications').get(rest[1] ?? '');
+          const user = c.snapshot.table('adminUsers').get(d.userId)!;
+          const item = source && pushProtocol(d) >= 2 ? this.resolvedSource(c.snapshot, source, user.accessLevel) : null;
+          // Outlive the source job, so retention never removes this one first and re-pushes.
+          if (item)
+            this.enqueue(c, d, `resolved:${item.ref}:${item.itemId}`, 'resolved', item.targetId,
+              new Date(Math.max(Date.parse(source!.expiresAt) + 1000, Date.now() + 3600_000)).toISOString());
+          return null;
+        }
         if (kind === 'approval') {
           const raw = c.snapshot.table('insecureAuthRequests').get(Number(rest[1]));
           if (raw) {
@@ -371,7 +475,7 @@ export class OwnerCompanionPush {
               .all()
               .some((f) => f.deviceId === d.id && f.daemonSessionId === target);
           const payload = decodeSummaryPayload(event.payloadEnc, this.ctx),
-            notification = notificationKind(event.eventType, follows, payload);
+            notification = notificationKind(event.eventType, follows, payload, pushProtocol(d));
           if (
             !notification ||
             Date.parse(event.createdAt) < Date.now() - 3600_000 ||
@@ -474,7 +578,27 @@ export class OwnerCompanionPush {
       });
     } else if (job.kind === 'read') {
       data.event_cursor = String(snapshot.table('companionReads').get([device.userId, job.targetId])?.readCursor ?? 0);
-    } else if (job.kind !== 'approval') {
+    } else if (job.kind === 'resolved') {
+      const key = RESOLVED_KEY.exec(job.sourceKey);
+      const resolved = key && itemResolution(snapshot, key[1] as ResolvedRef, key[2]!, job.createdAt);
+      if (!key || !resolved) {
+        await finish('canceled');
+        return { status: 'delivered' };
+      }
+      Object.assign(data, { ref: key[1]!, item_id: key[2]!, resolution: resolved.resolution, resolved_at: resolved.resolvedAt });
+    } else if (job.kind === 'approval') {
+      // Extra keys for the 1.0 approval sheet; older APKs ignore them.
+      const r = snapshot.table('insecureAuthRequests').get(Number(job.targetId));
+      const requested = r ? Date.parse(r.requestedAt) : NaN;
+      if (r)
+        Object.assign(data, {
+          fqdn: snapshot.table('hosts').get(r.hostId)?.fqdn ?? '',
+          request_ip: r.requestIp ?? '',
+          engine: r.engine,
+          requested_at: r.requestedAt,
+          expires_at: Number.isFinite(requested) ? new Date(requested + PENDING_APPROVAL_TTL_MS).toISOString() : '',
+        });
+    } else {
       const source = /^notice:([0-9a-f-]{36}):/.exec(job.sourceKey),
         notice = source ? snapshot.table('agentChatNotices').get(source[1]!) : undefined;
       const eventId = notice?.eventId ?? Number(/^event:(\d+)$/.exec(job.sourceKey)?.[1]);
@@ -508,6 +632,10 @@ export class OwnerCompanionPush {
           payload,
         }),
       );
+      const prompt = data.prompt_id ? snapshot.table('agentPrompts').get(data.prompt_id) : undefined;
+      if (prompt) data.prompt_version = String(prompt.version);
+      const choices = data.prompt_id ? questionChoices(payload) : null;
+      if (choices) data.choices = choices;
       if (notice) {
         data.notice_id = notice.id;
         data.severity = notice.severity;
