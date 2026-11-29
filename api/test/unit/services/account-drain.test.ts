@@ -573,7 +573,8 @@ describe('drain view phases', () => {
     expect(view({ weekly_resets_at: at(-HOUR) })).toMatchObject({ phase: 'waiting', waiting_reason: 'no_reading', waiting_until: null });
     const back = at(3 * HOUR);
     expect(view({ score: 100, exhausted_until: back })).toMatchObject({ phase: 'waiting', waiting_reason: 'provider_limit', waiting_until: back });
-    expect(view({ score: 97, short_used_percent: 97 })).toMatchObject({ phase: 'waiting', waiting_reason: 'short_window', waiting_until: acct().short_resets_at });
+    const shortReset = at(2 * HOUR);
+    expect(view({ score: 97, short_used_percent: 97, short_resets_at: shortReset })).toMatchObject({ phase: 'waiting', waiting_reason: 'short_window', waiting_until: shortReset });
     // Weekly 85 below the target of 90, but the pool ceiling is 80.
     expect(view({ score: 85, weekly_used_percent: 85 }, 80)).toMatchObject({ phase: 'waiting', waiting_reason: 'ceiling', waiting_until: null });
     expect(view({ weekly_used_percent: 91, score: 91 })).toMatchObject({ phase: 'returning', waiting_reason: null });
