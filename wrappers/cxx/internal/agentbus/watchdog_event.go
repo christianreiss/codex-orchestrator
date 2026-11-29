@@ -15,6 +15,9 @@ func watchdogHookFailure(v map[string]any) string {
 	if stringArg(v, "subagent_type") != "" || stringArg(v, "subagentType") != "" {
 		return ""
 	}
+	if failure, ok := kimiHookFailure(v); ok {
+		return failure
+	}
 	event := stringArg(v, "hook_event_name")
 	if event == "" {
 		event = stringArg(v, "hookEventName")
@@ -58,7 +61,7 @@ func watchdogHookFailure(v map[string]any) string {
 // stopFailureText is the provider's own wording of a failed turn. It is only
 // classified here; none of it is forwarded.
 func stopFailureText(v map[string]any) string {
-	return strings.Join([]string{stringArg(v, "error_details"), stringArg(v, "errorDetails"), stringArg(v, "last_assistant_message"), stringArg(v, "lastAssistantMessage")}, "\n")
+	return strings.Join([]string{stringArg(v, "error_details"), stringArg(v, "errorDetails"), stringArg(v, "last_assistant_message"), stringArg(v, "lastAssistantMessage"), stringArg(v, "error_message")}, "\n")
 }
 
 // usageLimitHook reports whether this hook runs under the engine whose account
@@ -104,6 +107,9 @@ func usageLimitText(text string) bool {
 // from a transient capacity shortage. Only the former says anything about the
 // account: the server marks it exhausted and moves the scope to another one.
 func watchdogHookQuotaLimit(v map[string]any) bool {
+	if quota, ok := kimiHookQuotaLimit(v); ok {
+		return quota
+	}
 	if !usageLimitHook() || watchdogHookFailure(v) != "capacity" {
 		return false
 	}

@@ -307,7 +307,7 @@ writes into `config.toml`:
 - Model-initiated `agent_listen` stays available.
 
 Full managed hook table (`internal/kimi/runtime.go`, `[[hooks]]`, each
-`timeout = 30`; executable is the running cxx binary, shell-quoted):
+`timeout = 30` unless noted; executable is the running cxx binary, shell-quoted):
 
 | Event | Command suffix | Purpose |
 |---|---|---|
@@ -321,6 +321,7 @@ Full managed hook table (`internal/kimi/runtime.go`, `[[hooks]]`, each
 | `PermissionRequest` | `agent activity-event` | Waiting for approval |
 | `PermissionResult` | `agent activity-event` | Working after approval result |
 | `StopFailure` | `agent activity-event` | Idle after stop failure |
+| `StopFailure` | `agent watchdog-event` (`timeout = 10`) | Capacity failure to the watchdog; quota exhaustion marks the account |
 | `Interrupt` | `agent activity-event` | Idle after interruption |
 | `SessionEnd` | `agent activity-event` | Idle at session end |
 
@@ -331,6 +332,11 @@ existing Claude ring onto Kimi's hook protocol: `UserPromptSubmit` prints the
 pending-message notice as plain text on stdout and exits 0; `Stop` with pending
 deliveries prints the continuation text on stderr and exits 2 (block);
 nothing pending, or any error, is an empty exit 0 (Kimi hooks fail open).
+A blocking `Stop` reports no turn activity (the turn goes on, and its
+continuation starts with `TurnStarted`); only a `Stop` that lets the turn end
+reports idle. `UserPromptSubmit` also carries the credential notice (for
+example "now runs on account …" after an account switch) when the mailbox is
+empty.
 
 The same ring includes operator portal deliveries via mailbox entries with
 `source: "portal"`, independently of peer messages. `agent_listen` reads the
@@ -352,6 +358,133 @@ readiness and triggers registration for a new generation. Older servers that
 only support heartbeat leases retain the 15-second renewal path. Kimi advertises
 a waiting native turn with no idle delivery capacity. Queued messages stay in
 the mailbox until the model listens, even across receiver state updates.
+
+### Account switching (multi-account phase 2, 2026-11-28)
+
+Off by default: nothing below runs until the fleet setting
+`account_live_switch_kimi` is on (`POST /admin/accounts/live-switch/kimi`).
+Turn it on only after the two-account live check below passed.
+
+- **Scope.** Every `ckx` launch is its own account scope: the binding, session
+  marker and repair flag live in the launch's private `KIMI_CODE_HOME`
+  (`<private home>/auth.json` is the pool's state file, never a credential).
+  A switch therefore moves exactly one launch; a sibling launch on the same
+  host keeps its account. In-session helpers (`ckx accounts …`, the MCP account
+  tools) see that private home as `KIMI_CODE_HOME` and act on the launch.
+- **Advertised mode.** An interactive TUI launch (no `--prompt`, no
+  `execute`, no utility subcommand) advertises `switch_modes: ["restart"]`;
+  every other launch advertises nothing and keeps its launch-time account. A
+  launch whose portal registration did not come up (no hooks) runs no
+  supervisor, although it advertised before registering; its directives stay
+  pending until the next launch. A
+  restart is visible, so the wrapper acts on urgent directives only (quota
+  exhausted, account paused or unverified, operator or agent request); the
+  server does not send balancing moves to a restart-only scope either.
+- **Why restart.** kimi-code re-reads `credentials/kimi-code.json` on every
+  request, but `X-Msh-Device-Id`, the region (`oauth_host`) and `base_url` are
+  fixed at process start, and every Kimi login has its own device id (minted
+  by its seeding login). After the commit the wrapper compares the new
+  projection with the running process: same device id, OAuth host and base
+  URL → the file is rewritten in place (no restart); anything else → restart.
+  No server-side target rule is needed (`SWITCH_TARGET_RULES` has no Kimi
+  entry): any usable account is a target, and the pairing only decides live
+  versus restart on the host.
+- **Sequence.** At an idle point (the hooks reported the end of the root turn
+  at least 3 s ago; no hook evidence counts as busy) the supervisor pauses the
+  readiness loop and the communicator auth watch, commits
+  (`POST /auth/sessions/switch` with `switch_mode: "restart"`), stops
+  kimi-code (SIGTERM, then kill after the grace period) before the new
+  projection reaches the file, writes it under a CAS on the access-token
+  digest, re-pins the runtime to the new account, restarts the sync on the new
+  binding, re-renders `config.toml` (region, hooks) and starts kimi-code again
+  with the original options minus `--session`/`--continue`/`--prompt` and
+  positional prompt words, plus `-S <session_UUID>`. When the switch does not
+  finish within two minutes kimi-code is started again on the credentials in
+  place, and a later write stops it again first. The restart refuses to
+  run while the native session id is unknown. A failed write starts kimi-code
+  again at once on the old credentials. A resume that cannot start ends the
+  launch; it never starts a fresh session.
+- **Notice.** Kimi cannot inject a prompt while idle. The wrapper prints
+  `ckx: resuming Kimi session … after the account switch` and leaves a switch
+  notice that the next `UserPromptSubmit` hook adds to the context. The
+  server's ACCOUNT/1 notice says the backend restarted, or that the wrapper
+  "switched in place" when the previous and the target login share device id,
+  OAuth host and base URL (`kimiSwitchInPlace`, the server side of
+  `LiveCompatible`; decided at commit, before the write).
+- **Lost commit answer.** A heartbeat that adopts the new binding marks a
+  repair; the supervisor fetches the bound account's projection
+  (`/auth` retrieve without the runtime's account pin) and performs the same
+  write. The readiness loop never rewrites a running process onto another
+  account: a projection for an account other than the one the runtime holds
+  is refused without ending the session.
+- **Quota producer.** The `StopFailure` hook runs `agent watchdog-event`. The
+  Kimi dialect reads `error_type`/`error_message` (kimi-code 2.5.3 and 2.8.1:
+  hook payload `errorType: error.name`, converted to snake_case).
+  `APIProviderQuotaExhaustedError` (HTTP 429 with code or type
+  `exceeded_current_quota_error`) reports `failure: capacity` plus
+  `quota_limit: true`, so the server marks the account exhausted and requests
+  an urgent move; `APIProviderRateLimitError` and
+  `APIProviderOverloadedError` report capacity only and never mark the
+  account. Subagent failures and other classes are not reported. The capacity
+  report also feeds the existing per-engine quota recovery of the session
+  watchdog (`watchdog/activity`), whatever the switching setting says; only the
+  exhaustion marker waits for `account_live_switch_kimi`.
+- **Quota stop.** The refusal records a stop in `agent_quota_stops` with proof
+  `quota_limit` like Claude's and Codex's, also while the setting is off (no
+  marker): the window and reset come from the stated `retry_not_before`, else
+  from the readings; a bare default guess is not shown as the reset (NULL).
+  An unlimited or disabled account records none. An ended
+  session on a resident-daemon host resumes from its transcript (`resume`); a
+  live Kimi session shows `ckx resume <session>` (`manual`,
+  `live_session_engine`), because kimi-code has no idle push that could carry
+  a continuation.
+- **Removed account.** A heartbeat whose account was removed after the lease
+  was renewed answers 200 with `refresh_state: "account_removed"` and no
+  credential fields instead of failing in the refresher; other refresher
+  errors keep failing the heartbeat.
+- **Scoring.** The 5 h window (`limit_5h`) is the short window and the weekly
+  window (`limit_7d`) the long one; the monthly windows are observation only.
+  A stored Kimi usage reading wakes the account-policy worker.
+- **Agent sessions.** Migration 0161 records the provider lease an agent
+  session was bound with (`agent_sessions.provider_session_id`), so a switch
+  moves only the switching launch's agent session even while a sibling launch
+  on the same host still runs on the old account.
+- **`/me` shape.** Confirmed against kimi-code, not the live API:
+  `packages/oauth/src/managed-userinfo.ts` `parseManagedUserInfoPayload`
+  (2.8.1, commit 62402f17) requires a top-level non-empty string `user_id` and
+  reads an optional `email`. The server parser accepts that plus integer ids
+  and a `data`/`user` envelope; a payload without an id is `unavailable`, so a
+  login during an outage or after a shape change keeps getting 503
+  `account_identity_unavailable` instead of being filed under a guess.
+
+Post-deploy live check (needs two real Kimi Code subscriptions, A and B, each
+seeded with its own `ckx login`; never this machine's own login):
+
+1. `ckx accounts list` shows A and B with distinct labels from `/me`. If the
+   API log shows `kimi identity: /me response lacks user_id`, the live shape
+   differs: capture the field names (not values) and adapt `parseUser`.
+2. Turn on `account_live_switch_kimi`. Start `ckx` interactively, send one
+   prompt, wait for the answer.
+3. Ask for the switch from inside the session (the model runs `ckx accounts use <B>`
+   through its shell tool, or calls the `account_switch` MCP tool), or use the Accounts
+   page "Switch". A `ckx accounts use` from another terminal has no live scope there and
+   only records a preference for the next launch.
+   Expect within about a minute: `ckx: native Kimi stopped: switching the Kimi
+   account; resuming this session`, then `ckx: resuming Kimi session
+   session_… after the account switch`; the TUI shows the same conversation.
+   Check that the terminal is usable afterwards (cursor, echo, colours).
+4. Send a prompt: the answer arrives and the context carries the switch
+   notice; `ckx accounts list` shows the launch on B; the Accounts page shows
+   the scope on B and `provider_account.switched` in the audit log. The
+   agent's ACCOUNT/1 notice says "restarted" for two subscriptions with their
+   own device logins (the normal case) and "switched in place" only for two
+   logins that share a device id.
+5. Quota producer: on an account whose quota is spent (or with the server
+   answering a stub 429 `exceeded_current_quota_error` through a test
+   `base_url`), the failed turn records `provider_account.quota_exhausted`
+   and the launch moves to the other account. With the setting off the same
+   turn shows an open stop with proof `quota_limit` on the Watchdogs page.
+6. Turn the setting off again if any step fails.
 
 ### Gateway (`/kimi/v1`)
 

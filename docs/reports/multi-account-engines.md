@@ -87,7 +87,7 @@ apply policy moves at the next launch and have no `accounts list|add|use`, no `a
 | `ckx login` refuses a dashed-UUID device id (`app/kimi/login.go` `validDeviceID`), while the server (`kimi-auth.ts`), the runtime (`kimi/runtime.go`) and the runner accept it. kimi-code mints a dashed UUID when no `device_id` file exists. | Fixed: `validDeviceID` delegates to `native.ValidDeviceID` (checked 2026-11-28). |
 | A second Kimi subscription logged in with `ckx login` replaces the only Kimi account's credentials: Kimi logins carry no identity, so the sole account takes the upload (`provider-accounts.ts`), and the login retries its generation conflict against it. | Fixed in phase 1: `/me` identity, another user gets 409 `account_enroll_required`, a `/me` outage gets a retryable 503. |
 | The switch-commit route returns the full canonical credential. | Fixed in phase 1: Grok/Kimi get the access-only projection (`switchCommitShape`). |
-| The Kimi poll hook reports `Stop` activity before deciding to block (`agentbus/kimi.go`). | Minor; filed as orchestrator feedback. |
+| The Kimi poll hook reports `Stop` activity before deciding to block (`agentbus/kimi.go`). | Fixed in phase 2: a blocking `Stop` reports nothing; only a `Stop` that ends the turn reports idle. |
 | `docs/interface-cdx.md` said leases heartbeat every 30 s; the code uses 90 s (`accountpool/context.go`). | Corrected with this report. |
 
 ## Implementation state (2026-11-28)
@@ -180,9 +180,15 @@ Turning an engine on is the setting, not code: `POST /admin/accounts/live-switch
   plan (decision 5). Producer: credit exhaustion. Scoring: billing window as the long window
   (decision 6). Still lacks: adapter, rule, producer, scoring, live test.
 - **Kimi** — restart via `-S <session>` resume; `live` only between accounts sharing a device id
-  (decision 7; target rule), never a pre-seeded fleet device id. Producer: 429
+  (decision 7), never a pre-seeded fleet device id. Producer: 429
   `exceeded_current_quota_error`. Scoring: weekly window long, 5h short, monthly observation only.
-  Still lacks: adapter, rule, producer, scoring, `/me` response shape verified live, live test.
+  Phase 2 (branch `task/ma-kimi-…`, not merged): restart adapter (`internal/kimi/account_switch_adapter.go`,
+  urgent directives only, interactive launches only), per-launch scope, the live-versus-restart decision
+  made on the host after the commit (same device id, OAuth host and base URL: rewrite in place; so no
+  server target rule), `StopFailure` → `agent watchdog-event` producer, scoring tests, migration 0161
+  (`agent_sessions.provider_session_id`, the switching launch's agent session moves alone), `/me` shape
+  confirmed against kimi-code 2.8.1 source. Still lacks: the two-account live test
+  (`docs/interface-ckx.md`, post-deploy live check).
 - **All three** — refresh usage after a switch; `VERSION` bump at merge; flip the setting only after
   the engine's two-account live test passes.
 
@@ -190,8 +196,8 @@ Turning an engine on is the setting, not code: `POST /admin/accounts/live-switch
 
 - No non-Claude launch sets `Context.SwitchModes` yet, so turning a setting on changes nothing until
   the adapter lands (by design).
-- Kimi `/me`: shape assumed (`user_id` at the top level, `data`/`user` wrappers tolerated); unverified
-  against the live API.
+- Kimi `/me`: shape confirmed against kimi-code's own parser (`parseManagedUserInfoPayload`, top-level
+  `user_id`, optional `email`; 2.8.1), not yet against the live API.
 - A Grok login without `user_id` in a pool of one is still filed under the sole account.
 - A Codex host whose native login is another identity now gets its assigned account served on
   bootstrap instead of enrolling it.

@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { agentSessions, hosts, providerAccounts, providerAccountSessions } from '../db/schema.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '../http/errors.js';
@@ -107,7 +107,8 @@ export function accountSwitchNoticeContent(
   from: PoolAccount | undefined,
   to: PoolAccount | undefined,
   reason: string | null,
-  mode: SwitchMode = 'live',
+  /** `in_place`: a restart-capable launch (Kimi) took the new login without restarting its backend. */
+  mode: SwitchMode | 'in_place' = 'live',
 ): string {
   const usage = (a: PoolAccount | undefined) => {
     if (!a) return 'usage unknown';
@@ -118,7 +119,7 @@ export function accountSwitchNoticeContent(
     return parts.length ? parts.join(', ') : 'no usage reading yet';
   };
   const name = (a: PoolAccount | undefined, id: string) => (a ? `${a.label} (#${a.id})` : id);
-  return `ACCOUNT/1 switched: this ${engine} session now runs on ${name(to, 'the new account')}, ${usage(to)}; previously ${name(from, 'the old account')}, ${usage(from)}. Reason: ${reason ?? 'unspecified'}. ${mode === 'restart' ? 'The wrapper restarted the session backend at an idle point and resumed the conversation' : 'The switch happened at a turn boundary'}; keep working. Quota figures now refer to the new account, and the first request rebuilds the prompt cache. Use account_status for the pool.`;
+  return `ACCOUNT/1 switched: this ${engine} session now runs on ${name(to, 'the new account')}, ${usage(to)}; previously ${name(from, 'the old account')}, ${usage(from)}. Reason: ${reason ?? 'unspecified'}. ${mode === 'restart' ? 'The wrapper restarted the session backend at an idle point and resumed the conversation' : mode === 'in_place' ? 'The wrapper switched in place: the running session backend took the new login without a restart' : 'The switch happened at a turn boundary'}; keep working. Quota figures now refer to the new account, and the first request rebuilds the prompt cache. Use account_status for the pool.`;
 }
 
 /** Where one listed account stands in its engine's pool (`/admin/accounts` `pool`). */
@@ -772,8 +773,16 @@ export class AccountSwitchService {
    * session heals on its next registration.
    */
   private async moveAgentSessions(hostId: number, engine: Engine, scopeId: string, from: number, to: number): Promise<string[]> {
-    const others = (await this.leases({ hostId, engine })).filter((r) => r.scopeId !== scopeId && r.accountId === from);
-    if (others.length) return [];
+    const leases = await this.leases({ hostId, engine });
+    // Sessions bound through this scope's leases (migration 0161) move with it.
+    // A session without a recorded live lease moves only when no other scope on
+    // the host still runs on the old account (Kimi gives every launch a scope).
+    const own = new Set(leases.filter((r) => r.scopeId === scopeId).map((r) => r.id));
+    const live = new Set(leases.map((r) => r.id));
+    const shared = leases.some((r) => r.scopeId !== scopeId && r.accountId === from);
+    const moves = (r: { providerSessionId: string | null }) =>
+      r.providerSessionId && live.has(r.providerSessionId) ? own.has(r.providerSessionId) : !shared;
+    if (shared && !own.size) return [];
     const owner = ownerRuntimeFor(this.db);
     const moved: string[] = [];
     if (owner) {
@@ -784,7 +793,7 @@ export class AccountSwitchService {
           const rows = command.draft
             .table('agentSessions')
             .all()
-            .filter((r) => r.hostId === hostId && r.engine === engine && r.providerAccountId === from && !r.endedAt);
+            .filter((r) => r.hostId === hostId && r.engine === engine && r.providerAccountId === from && !r.endedAt && moves(r));
           moved.length = 0;
           for (const row of rows) {
             stageUpdate(command, 'agentSessions', row.id, { providerAccountId: to });
@@ -801,9 +810,11 @@ export class AccountSwitchService {
       eq(agentSessions.providerAccountId, from),
       isNull(agentSessions.endedAt),
     );
-    for (const row of await this.db.select({ address: agentSessions.agentBusAddressId }).from(agentSessions).where(where))
-      if (row.address) moved.push(row.address);
-    await this.db.update(agentSessions).set({ providerAccountId: to }).where(where);
+    const rows = (await this.db.select({ id: agentSessions.id, address: agentSessions.agentBusAddressId, providerSessionId: agentSessions.providerSessionId })
+      .from(agentSessions).where(where)).filter(moves);
+    if (!rows.length) return moved;
+    for (const row of rows) if (row.address) moved.push(row.address);
+    await this.db.update(agentSessions).set({ providerAccountId: to }).where(and(where, inArray(agentSessions.id, rows.map((r) => r.id))));
     return moved;
   }
 

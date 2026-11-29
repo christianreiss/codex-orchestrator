@@ -1927,8 +1927,9 @@ Wire contract: `docs/interface-api.md` → *Account drain* and *Quota stops*.
   `proof: "quota_limit"`, also while `account_live_switch_codex` is off; a fresh 100 % ChatGPT
   reading still records one with `proof: "reading"`. A live Codex session with its receiver is
   continued from the console like Claude's (`continue`); an ended one is resumed by a resident
-  daemon, otherwise by hand with `cdx resume <native session id>`. Grok and Kimi Code report no
-  usage limit at all yet, so they get no quota stops.
+  daemon, otherwise by hand with `cdx resume <native session id>`. Grok reports no usage limit
+  at all yet, so it gets no quota stops; Kimi Code reports its 429 refusal and gets them
+  ([interface-ckx.md](interface-ckx.md), account switching).
 - **Failure classes (codex 0.172).** The receiver classifies a failed turn by its structured
   `codexErrorInfo` first: `usageLimitExceeded` and `rateLimitExceeded` are capacity (not retried
   at once), `serverOverloaded`, `flexUnavailable` and `policyCapacityUnavailable` transient

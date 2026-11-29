@@ -178,18 +178,46 @@ func runKimiPoll(event string, stdin io.Reader, stdout, stderr io.Writer) error 
 	if client.receiver(ctx, "native", map[string]string{"native_session_id": input.ID}, nil) != nil {
 		return nil
 	}
-	if client.receiver(ctx, "activity-hook", agentportal.ActivityHook{NativeID: input.ID, Event: event}, nil) != nil {
+	report := func() bool {
+		return client.receiver(ctx, "activity-hook", agentportal.ActivityHook{NativeID: input.ID, Event: event}, nil) == nil
+	}
+	// A prompt is busy whatever the mailbox holds: report it first.
+	if event != hookEventStop && !report() {
 		return nil
 	}
 	box, err := peekMailbox(5 * time.Second)
-	if err != nil || box == nil || len(box.Pending) == 0 {
-		return nil
+	if err != nil || box == nil {
+		box = &mailbox{}
 	}
 	var out bytes.Buffer
-	if emitHook(&out, event, box, nil) != nil {
+	// A prompt also carries credential and content notices (a live account
+	// switch says which account the session now runs on), mailbox or not.
+	if len(box.Pending) > 0 || event == hookEventPrompt {
+		if emitHook(&out, event, box, nil) != nil {
+			out.Reset()
+		}
+	}
+	// A Stop that continues the turn is no turn boundary: report idle only
+	// for a Stop that lets the turn end. The continuation starts with
+	// TurnStarted, so a blocking Stop reports nothing at all.
+	if event == hookEventStop && !kimiStopBlocks(out.Bytes()) && !report() {
+		return nil
+	}
+	if out.Len() == 0 {
 		return nil
 	}
 	return emitKimiHook(event, out.Bytes(), stdout, stderr)
+}
+
+// kimiStopBlocks reports whether emitHook's Stop output continues the turn.
+func kimiStopBlocks(raw []byte) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var out struct {
+		Reason string `json:"reason"`
+	}
+	return json.Unmarshal(raw, &out) == nil && out.Reason != ""
 }
 func emitKimiHook(event string, raw []byte, stdout, stderr io.Writer) error {
 	var out struct {

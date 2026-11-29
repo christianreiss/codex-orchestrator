@@ -654,6 +654,38 @@ describe('sessions stopped at a usage limit', () => {
     expect(stops(peer)).toHaveLength(0);
   });
 
+  it('records a Kimi refusal as a resumable stop while Kimi live switching is off', async () => {
+    const { listQuotaStops, resumeQuotaStop } = await import('../src/services/quota-stops.js');
+    const retry = at(2 * HOUR);
+    const live = pool({ engine: 'kimi', noDaemon: true }), a = await idleOnA(live);
+    await new WatchdogsService(live.db, live.keyring).activity(a.id, live.token, quotaFailure(live, { retry_not_before: retry }));
+    // No marker and no recovery (the setting is off), but the stop is on record with the provider's reset.
+    expect(live.state.snapshot().setting(quotaExhaustedKey(A))).toBeFalsy();
+    expect(watchdogs(live)).toHaveLength(0);
+    expect(stops(live)).toEqual([expect.objectContaining({ state: 'open', engine: 'kimi', proof: 'quota_limit', accountId: A, nativeSessionId: a.native, resetAt: retry })]);
+    // A live Kimi session has no idle push for a continuation: the list shows the command.
+    expect((await listQuotaStops(live.db)).stops[0]!.resume).toMatchObject({ mode: 'manual', reason: 'live_session_engine', command: `ckx resume ${a.native}` });
+    // Without a stated reset and without readings no default guess is shown as the reset.
+    const unstated = pool({ engine: 'kimi', noDaemon: true }), u = await idleOnA(unstated);
+    await new WatchdogsService(unstated.db, unstated.keyring).activity(u.id, unstated.token, quotaFailure(unstated));
+    expect(stops(unstated)[0]).toMatchObject({ proof: 'quota_limit', resetAt: null });
+    // An ended session on a resident-daemon host is resumed from its transcript.
+    const home = pool({ engine: 'kimi' }), h = await idleOnA(home);
+    await new WatchdogsService(home.db, home.keyring).activity(h.id, home.token, quotaFailure(home, { retry_not_before: retry }));
+    await patch(home, 'agentSessions', h.id, { endedAt: home.now });
+    const stop = stops(home)[0]!;
+    const result = await resumeQuotaStop(home.db, home.keyring, resumeDeps(home), stop.id, { expected_version: stop.version, client_request_id: randomUUID() }, 'admin:1');
+    expect(result.stop).toMatchObject({ state: 'recovering', resume_mode: 'resume' });
+    // An unlimited account concludes nothing, as for Claude.
+    const unlimited = pool({ engine: 'kimi', noDaemon: true, quotaPolicy: { unlimited: true } }), n = await idleOnA(unlimited);
+    await new WatchdogsService(unlimited.db, unlimited.keyring).activity(n.id, unlimited.token, quotaFailure(unlimited));
+    expect(stops(unlimited)).toHaveLength(0);
+    // A transient capacity failure without the refusal is no stop.
+    const transient = pool({ engine: 'kimi', noDaemon: true }), t = await idleOnA(transient);
+    await new WatchdogsService(transient.db, transient.keyring).activity(t.id, transient.token, { last_progress_at: transient.now, failure: 'capacity' });
+    expect(stops(transient)).toHaveLength(0);
+  });
+
   it('records a Codex refusal as a stop with live switching off and continues the live session on resume', async () => {
     const { resumeQuotaStop, listQuotaStops } = await import('../src/services/quota-stops.js');
     // cdx reports its structured usageLimitExceeded as quota_limit; the gate
@@ -673,7 +705,7 @@ describe('sessions stopped at a usage limit', () => {
     const unproven = pool({ engine: 'codex', mode: 'manual', noDaemon: true }), b = await idleOnA(unproven);
     await new WatchdogsService(unproven.db, unproven.keyring).activity(b.id, unproven.token, { last_progress_at: unproven.now, failure: 'capacity' });
     expect(stops(unproven)).toHaveLength(0);
-    // Grok and Kimi report no refusal; a live session of theirs stays manual.
+    // A live Grok (or Kimi) session stays manual: no idle push carries a continuation.
     const grok = pool({ engine: 'grok', mode: 'manual', noDaemon: true }), c = await idleOnA(grok);
     await new WatchdogsService(grok.db, grok.keyring).activity(c.id, grok.token, quotaFailure(grok));
     expect((await listQuotaStops(grok.db)).stops[0]!.resume).toMatchObject({ mode: 'manual', reason: 'live_session_engine' });

@@ -731,7 +731,10 @@ export class WatchdogsService {
     // kept (live switching off) and no reading is full: Codex reports its
     // structured usageLimitExceeded this way. Its window and reset are only
     // inferred from the readings; a bare default guess is not shown as a reset.
-    const refused = v.quota_limit === true && !exhausted && session.providerAccountId ? quotaExhaustionEnd(Date.now(), v.retry_not_before, reading?.windows ?? []) : null;
+    // As for the marker, an unlimited or disabled account concludes nothing
+    // (Kimi reports its 429 refusal the same way, interface-ckx.md).
+    const refused = v.quota_limit === true && !exhausted && session.providerAccountId
+      && !reading?.unlimited && (!reading || reading.account_state === 'enabled') ? quotaExhaustionEnd(Date.now(), v.retry_not_before, reading?.windows ?? []) : null;
     if (v.failure === 'capacity' && (exhausted || quota || refused) && session.invocationKind !== 'peer_delivery') {
       try {
         await recordQuotaStop(this.db, { sessionId, proof: exhausted || refused ? 'quota_limit' : 'reading', accountId: session.providerAccountId ?? null,

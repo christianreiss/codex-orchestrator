@@ -81,6 +81,9 @@ func (b *Broker) activityHook(w http.ResponseWriter, raw []byte) {
 		b.rootTurnIdle = claudeRootTurnIdle(h, b.rootTurnIdle, quiet)
 		b.observeClaudeTurnLocked()
 	}
+	if h.Event != "" && b.session.Engine == "kimi" {
+		b.kimiTurn = b.kimiTurn.next(h, quiet, time.Now())
+	}
 	proofEvent := h.Event
 	if b.session.Engine == "kimi" {
 		switch h.Event {

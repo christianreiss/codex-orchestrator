@@ -213,6 +213,10 @@ export function switchUrgent(reason: string | null | undefined, boundUsable: boo
  */
 export type SwitchTargetRule = (input: { engine: Engine; from: number; to: number; modes: readonly SwitchMode[] }) => boolean;
 export const SWITCH_TARGET_RULES: Partial<Record<Engine, SwitchTargetRule>> = {};
+// Kimi needs no rule: its launches advertise `restart` only, so every usable
+// account is a target, and the wrapper itself adopts a same-device-id pair in
+// place instead of restarting (docs/interface-ckx.md, account switching).
+
 
 /** Options of a launch reservation (`POST /auth/sessions`). */
 export interface AcquireOptions {

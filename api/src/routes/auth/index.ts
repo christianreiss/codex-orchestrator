@@ -40,8 +40,9 @@ import { compareRfc3339, nowIso } from '../../util/timestamp.js';
 import { isEngine, type Engine, ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../util/engine.js';
 import { createGrokAuthOwner } from '../../services/grok-auth-owner.js';
 import { createKimiAuthOwner } from '../../services/kimi-auth-owner.js';
+import { resolveProviderAccount } from '../../services/provider-account-reference.js';
 import { grokProjectionMetadata } from '../../services/grok-auth.js';
-import { kimiProjectionMetadata } from '../../services/kimi-auth.js';
+import { kimiProjectionMetadata, kimiSwitchInPlace } from '../../services/kimi-auth.js';
 import { wsPublisher } from '../../ws/publisher.js';
 
 import { ClientVersionsService } from '../../services/client-versions.js';
@@ -425,11 +426,21 @@ if (engine === ENGINE_KIMI) {
     if (engine !== ENGINE_GROK && engine !== ENGINE_KIMI)
       return { ...heartbeat, ...(await sessionExtras(host.id, engine, sessionId)) };
     if (!(await readFleetEngineState(ctx.db))[engine]) return { ...heartbeat, refresh_state: 'suspended' };
-    const snapshot = await (engine === ENGINE_KIMI ? createKimiAuthOwner : createGrokAuthOwner)({ db: ctx.db, keyring: ctx.keyring, runner }).ensureFresh({
-      accountId: heartbeat.account_id,
-      sourceHostId: host.id,
-      sessionId,
-    });
+    let snapshot: Awaited<ReturnType<ReturnType<typeof createKimiAuthOwner>['ensureFresh']>>;
+    try {
+      snapshot = await (engine === ENGINE_KIMI ? createKimiAuthOwner : createGrokAuthOwner)({ db: ctx.db, keyring: ctx.keyring, runner }).ensureFresh({
+        accountId: heartbeat.account_id,
+        sourceHostId: host.id,
+        sessionId,
+      });
+    } catch (error) {
+      // Kimi: the account was removed after the lease was renewed. The lease
+      // holds and its directive is what moves the launch off, so the
+      // heartbeat answers without credentials instead of failing.
+      const account = engine === ENGINE_KIMI ? await resolveProviderAccount(ctx.db, heartbeat.account_id, engine) : null;
+      if (engine !== ENGINE_KIMI || (account && account.state !== 'removed')) throw error;
+      return { ...heartbeat, refresh_state: 'account_removed', ...(await sessionExtras(host.id, engine, sessionId)) };
+    }
     return {
       ...heartbeat,
       canonical_generation: snapshot.canonical_generation,
@@ -646,13 +657,20 @@ if (engine === ENGINE_KIMI) {
       // Best effort: the switch is committed; a failed notice must not undo it.
       try {
         const pool = await switches.pool(engine);
+        // A launch that restarted its backend for the switch says so (phase 2 adapters).
+        let mode: 'live' | 'restart' | 'in_place' = payload.switch_mode === 'restart' ? 'restart' : 'live';
+        // Kimi restarts only for a login with another device id, OAuth host or
+        // base URL; between two logins that share them it swaps the file in place.
+        if (engine === ENGINE_KIMI && mode === 'restart' && ready && committed.previous_account_id) {
+          const from = await runnerValidation.resolveCanonicalPayload(engine, await accounts.canonicalId(committed.previous_account_id, engine));
+          if (kimiSwitchInPlace(from ? runnerValidation.canonicalAuthFromPayload(from) : null, runnerValidation.canonicalAuthFromPayload(ready))) mode = 'in_place';
+        }
         const content = accountSwitchNoticeContent(
           engine,
           pool.find((a) => a.id === committed.previous_account_id),
           pool.find((a) => a.id === committed.account_id),
           committed.reason,
-          // A launch that restarted its backend for the switch says so (phase 2 adapters).
-          payload.switch_mode === 'restart' ? 'restart' : 'live',
+          mode,
         );
         const noticeId = quotaNoticeId(`account-switch:${host.id}:${engine}:${opaqueId(payload.scope_id, 'scope_id')}:${committed.binding_generation}`);
         await new AgentMessagingService(ctx.db, ctx.env, ctx.keyring).noticeAddresses(noticed, content, noticeId);
