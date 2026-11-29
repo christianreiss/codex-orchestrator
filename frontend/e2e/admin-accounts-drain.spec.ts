@@ -2,11 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Account drains and sessions stopped at a usage limit on Accounts, against mocked admin routes.
 const reset = "2026-12-01T12:00:00Z";
-function account(id: number, label: string, weekly: number, drain: Record<string, unknown> | null = null, engine = "claude", max = 95) {
+function account(id: number, label: string, weekly: number, drain: Record<string, unknown> | null = null, engine = "claude", max = 95, handover = max) {
   return {
     id, engine, label, state: "enabled", verification_state: "verified", verification_reason: null, verification_checked_at: reset, generation: 1, refresh_state: "idle",
     usage: { supported: true, fetched_at: reset, checked_at: reset, stale: false, current_window: null, short_used_percent: 20, short_resets_at: reset, weekly_used_percent: weekly, weekly_resets_at: reset },
-    sessions: [], drain, drain_max_percent: max,
+    sessions: [], drain, drain_max_percent: max, drain_ceiling_percent: handover,
   };
 }
 const activeDrain = {
@@ -22,9 +22,9 @@ function stop(id: string, name: string, mode: "continue" | "manual", reason: str
   };
 }
 
-async function fixtures(page: Page, engine = "claude", liveSwitch: boolean | null = null, max = 95) {
+async function fixtures(page: Page, engine = "claude", liveSwitch: boolean | null = null, max = 95, handover = max) {
   const name = engine === "claude" ? "Claude" : "Codex";
-  const accounts = [account(1, `${name} Alpha`, 88, activeDrain, engine, max), account(2, `${name} Beta`, 30, null, engine, max)];
+  const accounts = [account(1, `${name} Alpha`, 88, activeDrain, engine, max, handover), account(2, `${name} Beta`, 30, null, engine, max, handover)];
   const stops = [stop("s1", "Manual agent", "manual", "host_not_persistent"), stop("s2", "Live agent", "continue", null)];
   const writes: Array<{ method: string; path: string; body: unknown }> = [];
   await page.route("**/admin/**", async (route) => {
@@ -73,19 +73,22 @@ test("a draining account reads as draining, not near quota, and another can be d
   await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 90, pull: true } });
 });
 
-test("a Claude drain to 100 says what happens at the provider's limit", async ({ page }) => {
-  const writes = await fixtures(page, "claude", null, 100);
+test("a Claude drain past the ceiling says what happens at the provider's limit", async ({ page }) => {
+  const writes = await fixtures(page, "claude", null, 100, 90);
   await page.goto("/admin/accounts?open=claude");
   await rowOf(page, /^Claude Beta/).getByRole("button", { name: "Actions for Claude Beta" }).click();
   await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
   const dialog = page.getByRole("dialog");
   const target = dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" });
-  const hint = dialog.getByText("At 100 the account is used until the provider refuses a turn.", { exact: false });
+  const hint = dialog.getByText("the pool's hand-over ceiling, this account keeps taking work", { exact: false });
+  // The default stays within the ceiling.
+  await expect(target).toHaveValue("90");
   await expect(hint).toHaveCount(0);
   await target.fill("100");
   await expect(hint).toBeVisible();
+  await expect(dialog).toContainText("Above 90%");
   await expect(dialog).toContainText("continues by itself, once");
-  await target.fill("99");
+  await target.fill("90");
   await expect(hint).toHaveCount(0);
   await target.fill("100");
   await dialog.getByRole("button", { name: "Start drain" }).click();

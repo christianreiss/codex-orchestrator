@@ -67,6 +67,8 @@ export interface ProviderAccount {
   drain?: AccountDrain | null;
   /** The highest drain target this account's engine allows; null where drains are not available (Grok). */
   drain_max_percent?: number | null;
+  /** The highest target within the hand-over ceiling; above it (up to `drain_max_percent`) the account runs past the ceiling. */
+  drain_ceiling_percent?: number | null;
 }
 
 /**

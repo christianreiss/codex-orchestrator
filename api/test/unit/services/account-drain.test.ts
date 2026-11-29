@@ -8,7 +8,7 @@ import { DEFAULT_ACCOUNT_POLICY, drainPulls, liveSwitchKey, readAccountPolicy, s
 import { accountDrainKey, parseDrain } from '../../../src/services/account-drain/store.js';
 import { settleDrains, startDrain, stopDrain } from '../../../src/services/account-drain.js';
 import { recordQuotaExhaustion } from '../../../src/services/quota-exhaustion.js';
-import { poolContinuePossible } from '../../../src/services/quota-pool.js';
+import { poolContinuePossible, poolHeadroom, poolQuotaState } from '../../../src/services/quota-pool.js';
 import { readQuotaControls } from '../../../src/routes/auth/index.js';
 import type { RouteContext } from '../../../src/routes/index.js';
 
@@ -134,6 +134,12 @@ describe('starting and stopping an account drain', () => {
       await expect(start(pool({ engine }), { engine, target_percent: 100 }), engine).rejects.toMatchObject({ status: 422, extra: { max: 95 } });
   });
 
+  it('keeps the default target within the ceiling and passes it only when asked for', async () => {
+    const lowCeiling = { name: 'account_policy_claude', version: JSON.stringify({ ...DEFAULT_ACCOUNT_POLICY, strategy: 'reset_aware', soft_ceiling: 80, hard_ceiling: 90 }) };
+    expect(await start(pool({ extraVersions: [lowCeiling] }))).toMatchObject({ target_percent: 90 });
+    expect(await start(pool({ extraVersions: [lowCeiling] }), { target_percent: 100 })).toMatchObject({ target_percent: 100 });
+  });
+
   it('stops a drain without moving its scopes, idempotently', async () => {
     const f = pool();
     await start(f, { id: A });
@@ -235,6 +241,24 @@ describe('a drain in the policy passes', () => {
     expect(lease(f)).toMatchObject({ desiredAccountId: B, desiredReason: 'drain' });
     // The refused turn can go on elsewhere: the watchdog arms one continuation (watchdogs.ts).
     expect(await poolContinuePossible(f.db, 'claude', A)).toBe(true);
+  });
+
+  it('treats a 5-hour refusal on a Claude drain to 100 as full although the reading lags, and keeps the drain', async () => {
+    const f = pool({ a: { short: 97, weekly: 60 }, b: { short: 10, weekly: 10 } });
+    await start(f, { id: A, target_percent: 100 });
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    await switches.evaluate('claude');
+    expect(lease(f).desiredAccountId).toBeNull();
+    const marker = await recordQuotaExhaustion(f.db, { engine: 'claude', accountId: A, hostId: HOST, sessionId: 's', retryNotBefore: at(2 * HOUR) });
+    expect(marker?.window).toBe('short');
+    await switches.evaluate('claude');
+    // The 5-hour window passes with its reset: the drain stays, but takes nothing until then.
+    expect(stored(f, A)).toMatchObject({ state: 'active' });
+    expect(lease(f)).toMatchObject({ desiredAccountId: B });
+    const view = await switches.poolView('claude', A, 30, lease(f).boundAt);
+    expect(view.accounts.find((a) => a.id === A)!.drain).toMatchObject({ phase: 'waiting' });
+    expect(view.launch_account_id).toBe(B);
+    expect(poolHeadroom(await poolQuotaState(f.db, 'claude')).map((a) => a.id)).toEqual([B]);
   });
 
   it('counts a Claude drain past the ceiling as room for a session refused elsewhere', async () => {

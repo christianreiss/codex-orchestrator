@@ -68,7 +68,11 @@ export const weeklyScore = (account: Pick<DrainAccount, 'weekly_used_percent' | 
  * Codex also the fleet quota limit (Codex refuses launches there).
  */
 export function drainMaxTarget(engine: Engine, policy: AccountPolicy, limitPercent: number): number {
-  if (fullDrainAllowed(engine, policy)) return 100;
+  return fullDrainAllowed(engine, policy) ? 100 : drainHandover(engine, policy, limitPercent);
+}
+
+/** The highest target that stays within the hand-over ceiling: the default's bound, and the maximum where a drain cannot pass the ceiling. */
+export function drainHandover(engine: Engine, policy: AccountPolicy, limitPercent: number): number {
   const ceiling = policyCeiling(policy, limitPercent);
   return engine === 'codex' ? Math.min(ceiling, limitPercent) : ceiling;
 }
@@ -180,7 +184,8 @@ export async function startDrain(
   if (!account || account.state !== 'enabled' || !account.verified || account.unlimited)
     throw new ConflictError('Only an enabled, verified account with a usage limit can be drained', 'account_drain_unavailable');
   const max = drainMaxTarget(engine, input.policy, input.limitPercent);
-  const target = input.target_percent ?? Math.min(DRAIN_DEFAULT_TARGET, max);
+  // Past the ceiling only when asked for: the default stays within it.
+  const target = input.target_percent ?? Math.min(DRAIN_DEFAULT_TARGET, drainHandover(engine, input.policy, input.limitPercent));
   if (!Number.isInteger(target) || target < DRAIN_MIN_TARGET || target > max)
     throw new ValidationError(`target_percent must be a whole number from ${DRAIN_MIN_TARGET} to ${max}`, { param: 'target_percent', extra: { min: DRAIN_MIN_TARGET, max } });
   const pull = input.pull === true;

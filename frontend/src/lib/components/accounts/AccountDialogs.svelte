@@ -47,6 +47,7 @@
   let drainPull = $state(false);
   const drainAccount = $derived(dialog?.kind === "drain" ? dialog.account : null);
   const drainMax = $derived(drainAccount?.drain_max_percent ?? 100);
+  const drainHandover = $derived(drainAccount?.drain_ceiling_percent ?? drainMax);
   const drainEngine = $derived(drainAccount?.engine ?? null);
   const drainLiveQuery = createQuery(
     derived(toStore(() => drainEngine), (engine) => ({
@@ -62,8 +63,8 @@
   $effect(() => {
     if (dialog?.kind !== "drain") return;
     const current = dialog.account.drain;
-    const max = dialog.account.drain_max_percent ?? 100;
-    drainTarget = current && isDraining(dialog.account) ? current.target_percent : Math.min(95, max);
+    const handover = dialog.account.drain_ceiling_percent ?? dialog.account.drain_max_percent ?? 100;
+    drainTarget = current && isDraining(dialog.account) ? current.target_percent : Math.min(95, handover);
     drainPull = !!(current && isDraining(dialog.account) && current.pull);
   });
   const usageLine = (account: ProviderAccount) => {
@@ -172,8 +173,8 @@
               <Input id="drain-target" class="sm:max-w-32" type="number" min={DRAIN_MIN} max={drainMax} step={1} required value={drainTarget} oninput={(e) => (drainTarget = e.currentTarget.valueAsNumber)} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
             {/snippet}
           </FormField>
-          {#if drainMax === 100 && drainTarget === 100}
-            <p class="text-body-sm text-muted-foreground" aria-live="polite">At 100 the account is used until the provider refuses a turn. A managed session then switches to another account and continues by itself, once. Peer deliveries and sessions outside the agent bus stop with the provider's limit message and use another account at their next launch.</p>
+          {#if drainTarget > drainHandover && drainTarget <= drainMax}
+            <p class="text-body-sm text-muted-foreground" aria-live="polite">Above {drainHandover}%, the pool's hand-over ceiling, this account keeps taking work up to the target and can reach the provider's limit. A managed session whose turn is refused switches to another account and continues by itself, once. Peer deliveries and sessions outside the agent bus stop with the provider's limit message and use another account at their next launch.</p>
           {/if}
           {#if drainLive}
             <div class="flex items-start justify-between gap-4">

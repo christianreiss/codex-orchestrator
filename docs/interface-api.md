@@ -3461,7 +3461,8 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
   `{account_id, drain}`. `target_percent` is the weekly used percent at which the account stops being
   preferred, a whole number from 50 to the engine's maximum: 100 for Claude under the `auto` policy
   (`fullDrainAllowed`, see *Past the ceiling* below), otherwise the hand-over ceiling (`policyCeiling`), for
-  Codex also at most `quota_limit_percent` (Codex refuses launches there). Default `min(95, max)`; outside
+  Codex also at most `quota_limit_percent` (Codex refuses launches there). Default `min(95, handover)`, where
+  `handover` is that ceiling-bound maximum (`drainHandover`), so only an explicit target passes the ceiling; outside
   the bounds 422 `validation_failed` with `min` and `max`. `pull: true` (Claude, or an engine whose `account_live_switch_<engine>` is on; 422 elsewhere) also
   moves running scopes of other accounts onto it and makes its drain moves urgent for scopes that can only
   restart (rule 4 and the paragraph after the rules). 409 `account_drain_unsupported_engine` (Grok: unscored
@@ -3521,7 +3522,8 @@ ended drain is removed after 24 h.
 
 **Payloads.** `GET /admin/accounts` rows carry `drain` (`null` or the stored fields without `engine`, plus
 `phase` `open|waiting|returning|ended`, `weekly_percent` and `waiting_until`, when a waiting drain opens
-again) and `drain_max_percent` (`null` for Grok). Pool accounts in `quota_pool` and `GET /auth/accounts`
+again), `drain_max_percent` and `drain_ceiling_percent` (the highest target within the hand-over ceiling;
+above it, up to `drain_max_percent`, the drain runs past the ceiling; both `null` for Grok). Pool accounts in `quota_pool` and `GET /auth/accounts`
 carry the same `drain`. The policy (`GET /admin/accounts/policy/:engine`, `GET /auth/accounts`) carries a
 read-only `drains` list (`{account_id, target_percent, pull, state, started_at, past_ceiling?}` of active and
 returning drains); `POST /admin/accounts/policy/:engine` ignores it. `recommendation` for a session on an open
