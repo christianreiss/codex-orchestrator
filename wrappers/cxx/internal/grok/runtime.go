@@ -74,6 +74,16 @@ type Runtime struct {
 	privateDirectory *PrivateDirectory
 	// Warnings are launch notices for degraded but working private homes.
 	Warnings []string
+
+	// nativeAccountID is the account whose projection is in AuthPath (r.mu).
+	// issued belongs to its generation lineage. While it differs from the
+	// pool binding (a live switch committed, its write outstanding) the
+	// broker serves no token: native must not combine one account's profile
+	// with another's bearer.
+	nativeAccountID int64
+	// liveSwitch: this launch advertises live account switching (set once
+	// before the broker starts).
+	liveSwitch bool
 }
 
 // Native home assets carried into the private GROK_HOME, decided against the
@@ -285,6 +295,9 @@ func (r *Runtime) Apply(raw json.RawMessage, generation int64) error {
 }
 func tokenDigest(token string) string { return nativeengine.TokenDigest(token) }
 func (r *Runtime) record(credential Credential, generation int64) {
+	if r.nativeAccountID == 0 {
+		r.nativeAccountID, _ = r.Pool.Binding()
+	}
 	i := issuance{Generation: generation, Digest: tokenDigest(credential.Key), ExpiresAt: credential.ExpiresAt}
 	next := []issuance{i}
 	for _, old := range r.issued {
@@ -293,7 +306,7 @@ func (r *Runtime) record(credential Credential, generation int64) {
 		}
 	}
 	r.issued = next
-	raw, _ := json.Marshal(map[string]any{"account_id": r.Pool.AccountID, "session_id": r.Pool.SessionID, "issued": r.issued})
+	raw, _ := json.Marshal(map[string]any{"account_id": r.nativeAccountID, "session_id": r.Pool.SessionID, "issued": r.issued})
 	_ = AtomicWrite(filepath.Join(r.Dir, "issued.json"), raw, 0o600)
 }
 func (r *Runtime) retrieve(ctx context.Context, refresh bool) (*Projection, Credential, error) {
@@ -337,7 +350,15 @@ func (r *Runtime) retrieve(ctx context.Context, refresh bool) (*Projection, Cred
 // validateProjection applies the same account, generation and access-only
 // credential checks to a lease projection and a later auth response.
 func (r *Runtime) validateProjection(projection *Projection) (Credential, error) {
-	if projection.AccountID != r.Pool.AccountID || projection.VerificationState != "verified" || projection.CanonicalGeneration <= 0 {
+	account, _ := r.Pool.Binding()
+	return r.validateFor(projection, account)
+}
+
+// validateFor checks a projection of account. The generation regression
+// check applies within the lineage on disk only: another account's
+// generations are independent (a live switch).
+func (r *Runtime) validateFor(projection *Projection, account int64) (Credential, error) {
+	if projection.AccountID != account || projection.VerificationState != "verified" || projection.CanonicalGeneration <= 0 {
 		return Credential{}, errors.New("Grok auth response changed leased account or lacks verification")
 	}
 	_, _, credential, err := nativeProjection(projection.Auth)
@@ -354,7 +375,7 @@ func (r *Runtime) validateProjection(projection *Projection) (Credential, error)
 	if err != nil || !expires.Equal(credential.ExpiresAt) {
 		return Credential{}, errors.New("Grok access-token expiry mismatch")
 	}
-	if len(r.issued) > 0 && projection.CanonicalGeneration < r.issued[0].Generation {
+	if len(r.issued) > 0 && (r.nativeAccountID == 0 || r.nativeAccountID == account) && projection.CanonicalGeneration < r.issued[0].Generation {
 		return Credential{}, errors.New("Grok canonical generation regressed")
 	}
 	if !credential.ExpiresAt.After(time.Now().Add(5 * time.Second)) {
@@ -380,6 +401,7 @@ func (r *Runtime) Initialize(ctx context.Context, leases ...*accountpool.LeaseRe
 			if _, err := r.validateProjection(projection); err != nil {
 				return err
 			}
+			r.nativeAccountID = projection.AccountID
 			return r.Apply(projection.Auth, projection.CanonicalGeneration)
 		}
 	}
@@ -387,6 +409,7 @@ func (r *Runtime) Initialize(ctx context.Context, leases ...*accountpool.LeaseRe
 	if err != nil {
 		return err
 	}
+	r.nativeAccountID = projection.AccountID
 	return r.Apply(projection.Auth, projection.CanonicalGeneration)
 }
 
@@ -492,6 +515,12 @@ func (r *Runtime) StartAuthBroker(ctx context.Context) error {
 			return
 		}
 		defer r.mu.Unlock()
+		if account, _ := r.Pool.Binding(); r.liveSwitch && account != r.nativeAccountID {
+			// A committed switch whose projection is not on disk yet: the
+			// switch write replaces the whole credential, profile included.
+			http.Error(w, "Grok authentication pending", http.StatusServiceUnavailable)
+			return
+		}
 		projection, credential, err := r.retrieve(callCtx, in.Refresh)
 		if err != nil {
 			http.Error(w, "Grok subscription authentication unavailable", http.StatusServiceUnavailable)

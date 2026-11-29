@@ -211,12 +211,48 @@ export function switchUrgent(reason: string | null | undefined, boundUsable: boo
  * another (phase 2: Grok equal-or-higher plan when plans are known, Kimi live
  * only between accounts sharing a device id). Absent: every usable account.
  */
-export type SwitchTargetRule = (input: { engine: Engine; from: number; to: number; modes: readonly SwitchMode[] }) => boolean;
-export const SWITCH_TARGET_RULES: Partial<Record<Engine, SwitchTargetRule>> = {};
+export type SwitchTargetRule = (input: {
+  engine: Engine;
+  from: number;
+  to: number;
+  modes: readonly SwitchMode[];
+  /** What the pool knows about its accounts (absent: nothing beyond the ids). */
+  pool?: readonly SwitchTargetAccount[];
+}) => boolean;
+/** One account as a target rule sees it. */
+export interface SwitchTargetAccount {
+  id: number;
+  /** The provider plan's name (`ProviderPlan.name`) while it is trusted; null: unknown. */
+  plan?: string | null;
+}
+
+/** Grok plan tiers, lowest first, by the names `grokPlanName` stores (tier slug names or the provider's display text). */
+const GROK_PLAN_RANK: Record<string, number> = { free: 0, premium: 1, supergrok: 2, supergrokheavy: 3 };
+
+/** The tier of a stored Grok plan name, or null for an unknown or unmapped one ("Premium+" stays unmapped). */
+export function grokPlanRank(name: string | null | undefined): number | null {
+  if (!name) return null;
+  const key = name.toLowerCase().replace(/[\s_-]/g, '');
+  return Object.hasOwn(GROK_PLAN_RANK, key) ? GROK_PLAN_RANK[key]! : null;
+}
+
+/**
+ * Grok (operator decision 5): a running session moves only to an account of
+ * an equal or higher plan, since the model it runs may not exist on a lower
+ * one. Only known plans decide: an unknown or unmapped plan on either side
+ * allows the move, so a settings outage never blocks failover.
+ */
+export const grokPlanRule: SwitchTargetRule = ({ from, to, pool }) => {
+  const rank = (id: number) => grokPlanRank(pool?.find((a) => a.id === id)?.plan);
+  const current = rank(from);
+  const target = rank(to);
+  return current === null || target === null || target >= current;
+};
+
+export const SWITCH_TARGET_RULES: Partial<Record<Engine, SwitchTargetRule>> = { grok: grokPlanRule };
 // Kimi needs no rule: its launches advertise `restart` only, so every usable
 // account is a target, and the wrapper itself adopts a same-device-id pair in
 // place instead of restarting (docs/interface-ckx.md, account switching).
-
 
 /** Options of a launch reservation (`POST /auth/sessions`). */
 export interface AcquireOptions {

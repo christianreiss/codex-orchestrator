@@ -330,5 +330,9 @@ python3 scripts/check-engine-parity.py
 | `api/test/integration/provider-accounts/live-switch-gate.test.ts` | MySQL route test of the projection switch commit on Grok; Kimi takes the same `switchCommitShape` branch, pinned in `account-live-switch.test.ts`. |
 | `wrappers/cxx/internal/app/grok/accounts.go` | Grok wiring of the shared `accountscli` command; the Kimi wiring is `internal/app/kimi/accounts.go`. |
 | `wrappers/cxx/internal/app/grok/accounts_test.go` | Grok `accounts` dispatch fixtures; Kimi has `internal/app/kimi/accounts_test.go`. |
-| `wrappers/cxx/internal/grok/account_switch_adapter.go` | Grok phase-1 stub switch adapter; Kimi has its own in `internal/kimi/account_switch_adapter.go`. |
-| `wrappers/cxx/internal/grok/account_switch_adapter_test.go` | Grok stub adapter test; Kimi has `internal/kimi/account_switch_adapter_test.go`. |
+| `wrappers/cxx/internal/grok/account_switch_adapter.go` | Grok live switch adapter (private-home projection write); Kimi has its own in `internal/kimi/account_switch_adapter.go`. |
+| `wrappers/cxx/internal/grok/account_switch_adapter_test.go` | Grok switch adapter tests; Kimi has `internal/kimi/account_switch_adapter_test.go`. |
+| `wrappers/cxx/internal/app/grok/account_switch.go` | Grok launch auth-readiness restart across a live switch; Kimi's launch wiring lives in `internal/app/kimi`. |
+| `wrappers/cxx/internal/app/grok/account_switch_test.go` | Tests the Grok readiness restart and unnamed-login retry; Kimi launch tests live in `internal/app/kimi`. |
+| `wrappers/cxx/internal/agentbus/watchdog_grok.go` | Grok credit-exhaustion wording and leader-roster idle gate; Kimi's hook classification is separate. |
+| `wrappers/cxx/internal/agentbus/watchdog_grok_test.go` | Tests the Grok credit wording and leader roster; Kimi's hooks have dedicated tests. |

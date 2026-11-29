@@ -783,8 +783,10 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
   `used_percent` (a number, not an integer), `period` (`weekly`, `monthly`,
   or null), `resets_at`, `fetched_at`, and `stale`. `starts_at` is included
   when the provider reported the period start. Codex and Claude
-  responses never carry `grok_usage`. The field is display-only: it does not
-  enable quota hard-fail, account balancing, or another provider call. A
+  responses never carry `grok_usage`. The field itself is display-only: it
+  does not enable quota hard-fail or another provider call. From 2026-11-28
+  the server scores the same reading for account selection and live switching
+  (see the account policy below). A
   missing account or an unreadable snapshot is `{status:"unavailable"}`.
 - `/auth` native credential normalization: Codex selection matches native
   `AuthDotJson`: explicit `auth_mode` wins; otherwise a present top-level
@@ -2947,7 +2949,7 @@ not an HTTP API route. All local receiver operations require the signed
 
 Operator-consolidated duplicate account IDs remain same-engine compatibility aliases: auth/bootstrap, launch reservations and Claude usage reports resolve them to the surviving account, including for existing live session IDs. Aliases never appear as separate available accounts.
 
-ChatGPT (`codex`) and Claude (`claude`) have independent account pools. Provider identities identify accounts; access/refresh fingerprints identify credentials and login lineage, not distinct subscriptions. Migrated identities are recovered from their canonical head when `identity_key` is unset. Fresh opaque tokens reuse the sole non-retired engine account or their explicit session/host assignment. A distinct Claude identity can enroll another account automatically on a secure host; this is a deliberate Claude-only delta kept by operator decision (2026-11-28), not a gap. Codex, Grok and Kimi follow the stricter rule of the multi-account plan (2026-11-28): a host sync never enrolls a new identity (secure host 409 `account_enroll_required`, insecure host 403 `account_enroll_insecure_host`; `/sync/bootstrap` then serves the assigned account), only `enroll: true` (`cdx|cgx|ckx accounts add`), `POST /admin/accounts` or a seed command does; the first account of an empty pool still enrolls. A removed identity stays removed for host uploads (409 `account_removed`) until an explicit enrolment. Identity keys: Codex `sha256(codex:<account_id>[:<chatgpt_user_id>])` (one ChatGPT workspace seat; an account still keyed by `account_id` alone is upgraded once on its next upload, never split), Grok `sha256(grok:<user_id>)`, Kimi `sha256(kimi:<oauth_host>:<user_id>)` from `GET {base_url}/me` (bearer only, official region pairs only, 5 s timeout, cached like the Claude profile lookup; while it is unavailable every Kimi login of a non-empty pool, a sole account included, and every enrolment gets the retryable 503 `account_identity_unavailable` with `Retry-After`, audited `refused`, because Kimi hosts upload only logins, never rotations; the server-owned refresh writes its account directly and is unaffected). Unattributable logins in a pool of two or more are refused instead of overwriting an account. Additional opaque accounts require explicit `POST /admin/accounts` or an untargeted seed command. With multiple accounts, an unassigned opaque upload returns HTTP 409 `account_assignment_required` without creating an account. Replacing a known account can explicitly supply `account_id`; known cross-account identity/lineage conflicts remain HTTP 409 `account_identity_mismatch`. Existing runner validation, quarantine, generation/CAS, replay protection and secretbox encryption apply within each account.
+ChatGPT (`codex`) and Claude (`claude`) have independent account pools. Provider identities identify accounts; access/refresh fingerprints identify credentials and login lineage, not distinct subscriptions. Migrated identities are recovered from their canonical head when `identity_key` is unset. Fresh opaque tokens reuse the sole non-retired engine account or their explicit session/host assignment. A distinct Claude identity can enroll another account automatically on a secure host; this is a deliberate Claude-only delta kept by operator decision (2026-11-28), not a gap. Codex, Grok and Kimi follow the stricter rule of the multi-account plan (2026-11-28): a host sync never enrolls a new identity (secure host 409 `account_enroll_required`, insecure host 403 `account_enroll_insecure_host`; `/sync/bootstrap` then serves the assigned account), only `enroll: true` (`cdx|cgx|ckx accounts add`), `POST /admin/accounts` or a seed command does; the first account of an empty pool still enrolls. A removed identity stays removed for host uploads (409 `account_removed`) until an explicit enrolment. Identity keys: Codex `sha256(codex:<account_id>[:<chatgpt_user_id>])` (one ChatGPT workspace seat; an account still keyed by `account_id` alone is upgraded once on its next upload, never split), Grok `sha256(grok:<user_id>)`, Kimi `sha256(kimi:<oauth_host>:<user_id>)` from `GET {base_url}/me` (bearer only, official region pairs only, 5 s timeout, cached like the Claude profile lookup; while it is unavailable every Kimi login of a non-empty pool, a sole account included, and every enrolment gets the retryable 503 `account_identity_unavailable` with `Retry-After`, audited `refused`, because Kimi hosts upload only logins, never rotations; the server-owned refresh writes its account directly and is unaffected). Unattributable logins in a pool of two or more are refused instead of overwriting an account. A Grok login without `user_id` is refused with 409 `account_identity_missing` (not retryable; nothing is stored) whenever the pool already has an attributed account or the login is an enrolment next to an existing account; it is never filed under the sole account. An operator naming the account (`POST /admin/accounts/:id/credentials`) and a pool of unattributed legacy accounts keep the rules above. Additional opaque accounts require explicit `POST /admin/accounts` or an untargeted seed command. With multiple accounts, an unassigned opaque upload returns HTTP 409 `account_assignment_required` without creating an account. Replacing a known account can explicitly supply `account_id`; known cross-account identity/lineage conflicts remain HTTP 409 `account_identity_mismatch`. Existing runner validation, quarantine, generation/CAS, replay protection and secretbox encryption apply within each account.
 
 - `GET /admin/accounts` — session-gated metadata list: `accounts[]` with `id`, `engine`, `label`, lifecycle state, verification verdict/reason/time, generation, normalized short/weekly quota percentages, reset times, observation time/staleness, and active host sessions. Never returns credential bytes or provider identity fingerprints. The same URL serves the Accounts SPA for HTML navigation. Every row carries `pool: {score, short, weekly, usable, emulation_blocked}`, computed by the same rule as the live-switching pool (`poolPosition` in `account-switch.ts`): `short` and `weekly` are the windows as scored (`null` once their reset has passed or without a reading), `score` is their maximum, `0` for an unlimited account, `100` when an emulated budget blocks it or the provider has refused the account with its usage limit (`exhausted_until`, see *Provider usage-limit refusals and continuing on another account*) and `null` without a reading; `usable` means enabled and verified. The console judges an engine with more than one usable account as a pool: its accounts at 80% or more count as "near quota" (Overview Needs you, Accounts and Engines totals) only when no usable account of that engine is below 80% or still unmeasured. Single-account engines keep the per-account rule. Accounts and the Overview's Provider usage show an engine with several accounts as one collapsible group whose header averages `short`/`weekly` over the usable accounts reporting them.
 
@@ -3231,8 +3233,10 @@ score is `max(short, weekly)` used percent.
     reading is stale) and one more than 8 days ahead are unknown. Unknown sorts after every dated account
     and never pulls a running scope over. Unlimited accounts have no reset.
   - Launches: a never-measured idle account still takes one launch per ten minutes to publish a reading;
-    an account whose recorded reset has passed does not. If no account has a known reset (Grok reports no
-    usage), the launch falls back to the balanced choice.
+    an account whose recorded reset has passed does not. If no account has a known reset, the launch falls
+    back to the balanced choice.
+  - Grok (2026-11-28) scores its billing window (`current_window.used_percent`) as the long window; only a
+    weekly period is a weekly reset, so a monthly one sorts as unknown. A passed reset is no reading.
   - A running scope leaves an account at or above `soft_ceiling` for one below it. Between accounts on the
     same side of the ceilings it only moves towards a weekly reset at least 1 h earlier than its own and
     at least 30 min away, on an account with at least 5 points of room below that ceiling. It stays on an
@@ -3258,8 +3262,10 @@ Grok or Kimi scope switches only when both hold:
   (`provider_account_sessions.switch_modes`, migration 0155; never inherited, restated by every
   acquire). `live`: the native CLI adopts new credentials in place; `restart`: the wrapper restarts its
   backend at an idle point (Codex app-server, Kimi `-S`). An interactive `cdx` TUI launch advertises
-  `restart` (phase 2, see `interface-cdx.md` → *Live switching by restart*); no wrapper advertises a mode
-  for Grok or Kimi yet, so the gate stays closed for them whatever the setting says.
+  `restart` (phase 2, see `interface-cdx.md` → *Live switching by restart*). Grok (cxx, 2026-11-28)
+  advertises `live` for an interactive launch under the wrapper's private leader, with a scope of its own
+  per launch; headless and `--no-leader` Grok runs advertise nothing (`docs/interface-cgx.md`). No wrapper
+  advertises a mode for Kimi yet, so the gate stays closed for it whatever the setting says.
 - `/auth` and `/sync/bootstrap` with a `session_id` take the lease's account as authoritative. A
   presented `account_id` that differs (a sibling committed a switch before this wrapper's next
   heartbeat) is replaced by the lease's account for Claude and for any lease that advertised
@@ -3275,7 +3281,10 @@ account changes at the next launch. With the gate open:
   scope can adopt credentials in place, else `restart`). A scope whose launches can only `restart` gets policy moves only when
   urgent; balancing waits for the next launch. `GET /admin/accounts/scopes` rows carry `switch_modes`.
 - A per-engine target rule (the target-rule table in `account-policy.ts`) can refuse a target for a running
-  scope (phase 2: Grok equal-or-higher plan, Kimi live only between accounts sharing a device id).
+  scope (phase 2: Grok equal-or-higher plan, Kimi live only between accounts sharing a device id). The rule
+  sees the pool's plans: Grok refuses a target whose plan ranks below the bound account's (Free < Premium <
+  SuperGrok < SuperGrok Heavy); an unknown plan or one not read within 24 h allows it. Refused targets are
+  filtered out before the policy chooses; an explicit target gets 409 `account_switch_target_unavailable`.
 - `POST /auth/sessions/switch` answers per engine: Claude and Codex (the host owns the refresh) get the full
   canonical head as below; Grok and Kimi (the server is the single refresher) get the target's access-only
   projection with the fields of their acquire answer (`auth`, `access_token_digest`, `access_expires_at`,
@@ -3510,9 +3519,11 @@ bare 30-minute default is stored as no reset. `proof: "reading"` for a fresh 100
 window. Never for `peer_delivery`
 sessions: their delivery owns the recovery. One live stop per address and native session (`open_key`); a
 repeated report refreshes the open stop. A recovery that already runs for the session (a watchdog, a
-pending persistent delivery) is linked and the stop starts as `recovering`, never armed twice. Detection
-gap: Grok reports no `quota_limit`, so its stops do not appear; see the engine deltas in
-interface-cdx.md and interface-clx.md. Kimi (multi-account phase 2) reports its 429 refusal with
+pending persistent delivery) is linked and the stop starts as `recovering`, never armed twice. Grok
+(multi-account phase 2) reports its credit-exhaustion `StopFailure` with `quota_limit: true`, also
+`proof: "quota_limit"` while `account_live_switch_grok` is off; a live Grok session with its receiver
+attached resumes `continue` (the Grok receiver submits the continuation at the next idle boundary), an
+ended one `resume` or `manual` as for the other engines (interface-cgx.md, quota producer). Kimi (multi-account phase 2) reports its 429 refusal with
 `quota_limit: true` from its `StopFailure` hook; like Codex's it is `proof: "quota_limit"` also while
 `account_live_switch_kimi` is off. A live Kimi session resumes `manual` (`live_session_engine`: kimi-code
 has no idle push for a continuation), an ended one on a resident daemon host by `resume`. A refusal on an
@@ -3535,12 +3546,14 @@ hand), `expired` after 7 days or when the address is archived. WS `quota.stops.c
   `host_not_persistent`), `command` the line to run on the host (`clx|cdx|cgx|ckx resume <native id>`).
 - `POST /admin/quota-stops/:id/resume` `{expected_version, client_request_id}` resumes an open stop once;
   the same `client_request_id` answers again without a second effect. Answer `{stop, switch_requested}`.
-  `continue` (a live Claude or Codex session with its receiver attached): one continuation through the
+  `continue` (a live Claude, Codex or Grok session with its receiver attached): one continuation through the
   non-terminating quota-switch watchdog, its text prefixed "An operator asked to resume this session.";
   it waits like the automatic one (`quotaRecoveryGate`: at once after a committed switch, else the
   earliest reset + 60 s). Under the `manual` account policy the resume also requests the switch of the
-  session's provider scope (`target: auto`, reason `admin`) when exactly one scope of that host, engine and
-  account exists; otherwise the continuation waits for the reset. `resume` (an ended session on a host
+  session's provider scope (`target: auto`, reason `admin`): the scope of the lease the session registered
+  with (`agent_sessions.provider_session_id`, migration 0161; each interactive Grok or Kimi launch is its own
+  scope), else the one scope of that host, engine and account when exactly one exists; otherwise the
+  continuation waits for the reset. `resume` (an ended session on a host
   whose resident daemon serves the user): a persistent `once` schedule (600 s progress timeout, 3 recovery
   attempts) resumes the exact native transcript; a missing transcript blocks it
   (`schedule_transcript_missing`), never a fresh session. Its run carries `quotaRecovery.stop_id` and waits

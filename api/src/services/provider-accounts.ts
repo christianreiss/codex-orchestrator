@@ -34,7 +34,7 @@ import { createRunnerValidationService } from './runner-validation.js';
 import { resolveProviderAccount } from './provider-account-reference.js';
 import { withGrokAccountLock } from './grok-auth-lock.js';
 import { withKimiAccountLock } from './kimi-auth-lock.js';
-import { readGrokUsage } from './grok-usage.js';
+import { grokPoolWindow, readGrokUsage } from './grok-usage.js';
 import { readKimiUsage } from './kimi-usage.js';
 import { chatGptPlanName, claudePlanName, providerPlan } from './provider-plan.js';
 import { claudeAccessToken, claudeIdentityValue, lookupClaudeIdentity, type ClaudeIdentityLookup } from './claude-identity.js';
@@ -394,6 +394,26 @@ export class ProviderAccountsService {
     }
     account ??= accounts.find((a) => a.id === matched?.accountId || a.payloadId === matched?.id);
     account ??= accounts.find((a) => a.identityKey === key);
+    // Grok names a subscription only by the login's `user_id`. A login without
+    // one (native profile enrichment failed) may be another person's, and Grok
+    // hosts never upload rotations (the server is the single refresher), so it
+    // is not filed under the sole attributed account, nor enrolled as a new one
+    // next to existing accounts. Retrying the same login cannot help: 409.
+    // An operator's explicit target and a pool of unattributed legacy accounts
+    // keep the rules below. A host's account hint or session binding is no
+    // proof, so this runs before the target is applied; a known credential of
+    // the account (same lineage) still is.
+    const operatorTarget = target !== undefined && sourceHostId == null && !targetIsHint;
+    if (engine === 'grok' && !identityKey && !account && !operatorTarget) {
+      const live = accounts.filter((a) => a.state !== 'removed');
+      if (enrollAccount ? live.length > 0 : live.some((a) => accountIdentity(a))) {
+        await this.auditUnresolved(identity, { status: 'unidentifiable' }, refusal, 'refused');
+        throw new ConflictError(
+          'This Grok login names no user, so it cannot be matched to a subscription; nothing was stored. Run cgx login again.',
+          'account_identity_missing',
+        );
+      }
+    }
     if (target !== undefined) {
       const requested = await this.get(target, engine);
       const requestedIdentity = accountIdentity(requested);
@@ -784,9 +804,11 @@ export class ProviderAccountsService {
           const unlimited = (await readQuotaPolicy(tx, engine, a.id)).effective.unlimited;
           // The provider's own refusal outranks the readings: nothing new lands there.
           const exhausted = !unlimited && !!(await readQuotaExhaustion(tx, a.id));
+          // Grok scores its billing window as the long window (operator decision 6).
+          const billing = 'current_window' in usage ? grokPoolWindow(usage.current_window, Date.now()) : null;
           const scores = [
             quotaWindowScore(usage.short_used_percent, usage.short_resets_at, Date.now()),
-            quotaWindowScore(usage.weekly_used_percent, usage.weekly_resets_at, Date.now()),
+            billing ? billing.score : quotaWindowScore(usage.weekly_used_percent, usage.weekly_resets_at, Date.now()),
           ].filter((x): x is number => x !== null);
           candidates.push({
             id: a.id,
@@ -795,7 +817,7 @@ export class ProviderAccountsService {
             active: sessions.filter((s) => s.accountId === a.id).length,
             lastSelectedAt: a.lastSelectedAt,
             // Unlimited quota never expires, so it has no reset to race.
-            weeklyResetsAt: unlimited ? null : usage.weekly_resets_at,
+            weeklyResetsAt: unlimited ? null : billing ? billing.weekly_resets_at : usage.weekly_resets_at,
           });
         }
         const admitted = [];

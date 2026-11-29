@@ -107,6 +107,12 @@ func usageLimitText(text string) bool {
 // from a transient capacity shortage. Only the former says anything about the
 // account: the server marks it exhausted and moves the scope to another one.
 func watchdogHookQuotaLimit(v map[string]any) bool {
+	// Grok reads its own credit wording (watchdog_grok.go), Kimi its
+	// structured StopFailure kind (watchdog_event_kimi.go); Codex reports
+	// its limit through the receiver, not this hook.
+	if grokHook() {
+		return grokCreditExhausted(v)
+	}
 	if quota, ok := kimiHookQuotaLimit(v); ok {
 		return quota
 	}

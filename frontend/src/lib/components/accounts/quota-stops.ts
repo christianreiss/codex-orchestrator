@@ -33,7 +33,7 @@ export function quotaStopWindowText(stop: Pick<QuotaStop, "window" | "proof">): 
 const MANUAL_REASON: Record<string, string> = {
   target_unavailable: "The agent is archived or disabled.",
   native_session_changed: "Another session runs at this agent now.",
-  live_session_engine: "Only a running Claude or Codex session can be continued from here.",
+  live_session_engine: "Only a running Claude, Codex or Grok session can be continued from here; resume a Kimi session on its host.",
   receiver_unavailable: "The session's channel receiver is not attached.",
   host_not_persistent: "This host has no resident daemon to resume the session.",
 };

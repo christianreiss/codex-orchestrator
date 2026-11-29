@@ -3,13 +3,17 @@ package accountscli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
@@ -209,5 +213,42 @@ func TestPrintAccountsMatchesClaudeTable(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in:\n%s", want, out.String())
 		}
+	}
+}
+
+// Grok: every running launch is its own scope, so each one is asked.
+func TestUseAsksEveryLaunchScopeWhenEachSessionIsItsOwn(t *testing.T) {
+	client := &fakeClient{live: true}
+	spec, _ := fixture(t, client, "grok")
+	spec.EachSession = true
+	home, _ := os.UserHomeDir()
+	server := sha256.Sum256([]byte("https://fleet"))
+	markers := filepath.Join(home, ".grok", ".cxx-account-"+hex.EncodeToString(server[:8])+".sessions")
+	if err := os.MkdirAll(markers, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"session_id": "0123456789abcdef", "pid": os.Getpid(), "started_at": time.Now().UTC()})
+	if err := os.WriteFile(filepath.Join(markers, "0123456789abcdef.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CXX_PROVIDER_SESSION_ID", "abcdef0123456789")
+	var stdout, stderr bytes.Buffer
+	if code := Run(context.Background(), spec, []string{"use", "5"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "switch to #5 b@x requested") {
+		t.Fatalf("code=%d out=%s err=%s", code, stdout.String(), stderr.String())
+	}
+	var asked []any
+	for _, b := range client.bodies {
+		if b["reason"] == "host" {
+			asked = append(asked, b["session_id"])
+		}
+	}
+	if len(asked) != 2 || asked[0] != "abcdef0123456789" || asked[1] != "0123456789abcdef" {
+		t.Fatalf("asked %v", asked)
+	}
+	// A scope that cannot switch live is skipped; with none left, the next launch.
+	client.refuse = "account_switch_unsupported_engine"
+	stdout.Reset()
+	if code := Run(context.Background(), spec, []string{"use", "5"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "recorded for the next Grok launch") {
+		t.Fatalf("fallback: code=%d out=%s", code, stdout.String())
 	}
 }

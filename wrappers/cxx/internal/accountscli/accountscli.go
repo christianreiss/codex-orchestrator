@@ -37,6 +37,9 @@ type Spec struct {
 	// Add signs in through an isolated home and uploads the login with
 	// `enroll: true`. exit is the process code on failure (0: err decides).
 	Add func(ctx context.Context, args []string, stdout, stderr io.Writer) (*EnrollResult, int, error)
+	// EachSession: every running launch is its own scope (Grok's private
+	// homes), so `use` asks for the switch once per live session.
+	EachSession bool
 }
 
 // EnrollResult is the server's answer to an enrollment upload.
@@ -247,10 +250,14 @@ func use(ctx context.Context, spec Spec, args []string, stdout, stderr io.Writer
 	}
 	if sessions := poolview.Sessions(pool); view.LiveSwitch && len(sessions) > 0 {
 		var res *accountpool.SwitchRequestResult
-		for _, session := range sessions {
-			res, err = accountpool.RequestSwitch(callCtx, client, spec.Engine, session, target, "host")
-			if err == nil || !notFound(err) {
-				break
+		if spec.EachSession {
+			res, err = requestEachSession(callCtx, client, spec.Engine, sessions, target)
+		} else {
+			for _, session := range sessions {
+				res, err = accountpool.RequestSwitch(callCtx, client, spec.Engine, session, target, "host")
+				if err == nil || !notFound(err) {
+					break
+				}
 			}
 		}
 		switch {
@@ -296,6 +303,31 @@ func use(ctx context.Context, spec Spec, args []string, stdout, stderr io.Writer
 	}
 	terminalui.Say(stdout, spec.Prefix, terminalui.ToneOK, "accounts", fmt.Sprintf("%s recorded for the next %s launch; running sessions keep their account", name(account.ID, account.Label), spec.Product))
 	return 0
+}
+
+// requestEachSession asks for the switch of every session's scope. The answer
+// is the first scope that switches (else the last that answered); a scope
+// that cannot switch live is skipped, other errors stop.
+func requestEachSession(ctx context.Context, client accountpool.Client, engine string, sessions []string, target any) (*accountpool.SwitchRequestResult, error) {
+	var res *accountpool.SwitchRequestResult
+	var last error
+	for _, session := range sessions {
+		r, err := accountpool.RequestSwitch(ctx, client, engine, session, target, "host")
+		switch {
+		case err == nil:
+			if res == nil || res.AccountSwitch == nil {
+				res = r
+			}
+		case notFound(err) || errorCode(err) == "account_switch_unsupported_engine":
+			last = err
+		default:
+			return nil, err
+		}
+	}
+	if res != nil {
+		return res, nil
+	}
+	return nil, last
 }
 
 func add(ctx context.Context, spec Spec, args []string, stdout, stderr io.Writer) int {
