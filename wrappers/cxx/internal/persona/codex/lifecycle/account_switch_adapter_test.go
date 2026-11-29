@@ -561,6 +561,47 @@ func TestCodexAdoptionReport(t *testing.T) {
 	}
 }
 
+type codexAdoptStatus int
+
+func (e codexAdoptStatus) Error() string   { return fmt.Sprintf("HTTP %d", int(e)) }
+func (e codexAdoptStatus) HTTPStatus() int { return int(e) }
+
+// A report that keeps failing stops after accountpool.AdoptedReportTries
+// attempts; a refusal (4xx) is not repeated at all.
+func TestCodexAdoptionReportIsBounded(t *testing.T) {
+	f := idleLaunch()
+	f.adoptErr = errors.New("connection reset")
+	a, _, outcome, _, err := performSwitch(t, f)
+	if err != nil || outcome != accountpool.SwitchDone {
+		t.Fatalf("switch: %v %v", outcome, err)
+	}
+	for i := 0; i < 2*accountpool.AdoptedReportTries; i++ {
+		_ = a.Heartbeat(context.Background())
+	}
+	if len(f.adoptions) != accountpool.AdoptedReportTries {
+		t.Fatalf("attempts: %d (%v), want %d", len(f.adoptions), f.adoptions, accountpool.AdoptedReportTries)
+	}
+
+	f = idleLaunch()
+	f.adoptErr = codexAdoptStatus(409)
+	a, _, _, _, _ = performSwitch(t, f)
+	_ = a.Heartbeat(context.Background())
+	_ = a.Heartbeat(context.Background())
+	if len(f.adoptions) != 1 {
+		t.Fatalf("refusal repeated: %v", f.adoptions)
+	}
+
+	f = idleLaunch()
+	f.adoptErr = codexAdoptStatus(503)
+	a, _, _, _, _ = performSwitch(t, f)
+	f.adoptErr = nil
+	_ = a.Heartbeat(context.Background())
+	_ = a.Heartbeat(context.Background())
+	if len(f.adoptions) != 2 {
+		t.Fatalf("5xx not retried once: %v", f.adoptions)
+	}
+}
+
 func TestCodexSwitchFoundWrittenBySibling(t *testing.T) {
 	f := idleLaunch()
 	a := newAccountSwitchAdapter(f.deps())

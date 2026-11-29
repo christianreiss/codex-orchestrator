@@ -48,9 +48,9 @@ const (
 	DefaultAdoptionPoll    = time.Second
 	DefaultAdoptionMaxWait = 12 * time.Hour
 	DefaultAdoptionRetry   = 15 * time.Second
-	// adoptionReportTries bounds the retries of a report that failed for
-	// another reason than a missing route or a refusal.
-	adoptionReportTries = 4
+	// AdoptedReportTries bounds the attempts of a report that failed for
+	// another reason than a missing route or a refusal (every engine).
+	AdoptedReportTries = 4
 )
 
 func (w *AdoptionWatch) logger() *slog.Logger {
@@ -184,7 +184,7 @@ func (w *AdoptionWatch) send(ctx context.Context, key adoptionKey, evidence stri
 			logger.Debug("native adoption report refused", "account", key.account, "err", err)
 			return
 		}
-		if try >= adoptionReportTries {
+		if try >= AdoptedReportTries {
 			logger.Warn("native adoption not reported", "account", key.account, "err", err)
 			return
 		}

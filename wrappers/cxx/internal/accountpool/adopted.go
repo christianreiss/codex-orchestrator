@@ -74,6 +74,17 @@ func (c *Context) ReportAdopted(ctx context.Context, client Client, accountID, b
 	return err
 }
 
+// AdoptedReportSettled reports whether a ReportAdopted result needs no
+// retry: sent, a server without the route (nobody waits for it), or a
+// refusal (4xx), which a repeat would only meet again.
+func AdoptedReportSettled(err error) bool {
+	if err == nil || errors.Is(err, ErrAdoptedUnsupported) {
+		return true
+	}
+	var status interface{ HTTPStatus() int }
+	return errors.As(err, &status) && status.HTTPStatus() >= http.StatusBadRequest && status.HTTPStatus() < http.StatusInternalServerError
+}
+
 // adoptedRouteMissing reports a server without the route at all, as opposed
 // to one that answered "not found" for this session.
 func adoptedRouteMissing(err error) bool {

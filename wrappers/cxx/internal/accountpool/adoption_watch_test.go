@@ -129,10 +129,10 @@ func TestAdoptionWatchRetriesAFailedReportABoundedNumberOfTimes(t *testing.T) {
 	client := &watchClient{err: adoptedErr{503, "unavailable"}}
 	w := fastWatch(pool, client)
 	w.Report(context.Background(), 9, 4, AdoptedResume)
-	waitFor(t, "report not retried", func() bool { return len(client.reports()) >= adoptionReportTries })
+	waitFor(t, "report not retried", func() bool { return len(client.reports()) >= AdoptedReportTries })
 	time.Sleep(50 * time.Millisecond)
 	w.Stop()
-	if got := client.reports(); len(got) != adoptionReportTries {
+	if got := client.reports(); len(got) != AdoptedReportTries {
 		t.Fatalf("tries: %d", len(got))
 	}
 	// A refusal (4xx other than the missing route) is not retried.

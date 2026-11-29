@@ -115,10 +115,12 @@ type AccountSwitchAdapter struct {
 	// expectThreads is how many threads the app-server had loaded when it was
 	// last stopped: until one is loaded again, the TUI has not reattached.
 	expectThreads int
-	// adopted is the account and binding generation last reported adopted;
-	// adoptOwed an account whose report failed and is repeated at a beat.
-	adopted   [2]int64
-	adoptOwed int64
+	// adopted is the account and binding generation last reported adopted
+	// (or given up on); adoptOwed an account whose report failed and is
+	// repeated at a beat, adoptTries the attempts made for it.
+	adopted    [2]int64
+	adoptOwed  int64
+	adoptTries int
 	// owedNotice: a backend restart onto a sibling's switch whose notice
 	// waits for the successor to confirm.
 	owedNotice int64
@@ -320,18 +322,29 @@ func (a *AccountSwitchAdapter) awaitReattach(ctx context.Context) error {
 
 // reportAdopted tells the server, once per account and binding generation,
 // that the backend demonstrably runs on accountID. A failed report is owed
-// and repeated at the next beats while the binding stays.
+// and repeated at the next beats while the binding stays, at most
+// accountpool.AdoptedReportTries times; a refusal (4xx) is not repeated.
 func (a *AccountSwitchAdapter) reportAdopted(ctx context.Context, accountID int64) {
 	bound, generation := a.d.bindingGeneration()
 	if bound != accountID || a.adopted == [2]int64{accountID, generation} {
-		a.adoptOwed = 0
+		a.adoptOwed, a.adoptTries = 0, 0
 		return
 	}
+	if a.adoptOwed != accountID {
+		a.adoptTries = 0
+	}
+	a.adoptTries++
 	err := a.d.reportAdopted(ctx, accountID, generation, accountpool.AdoptedReattach)
 	switch {
-	case err == nil, errors.Is(err, accountpool.ErrAdoptedUnsupported):
-		// Reported, or an older server where nobody waits for it.
-		a.adopted, a.adoptOwed = [2]int64{accountID, generation}, 0
+	case accountpool.AdoptedReportSettled(err):
+		// Reported, an older server where nobody waits for it, or refused.
+		if err != nil && !errors.Is(err, accountpool.ErrAdoptedUnsupported) {
+			a.logger().Warn("Codex account adoption report refused", "account", accountID, "err", err)
+		}
+		a.adopted, a.adoptOwed, a.adoptTries = [2]int64{accountID, generation}, 0, 0
+	case a.adoptTries >= accountpool.AdoptedReportTries:
+		a.adopted, a.adoptOwed, a.adoptTries = [2]int64{accountID, generation}, 0, 0
+		a.logger().Warn("Codex account adoption not reported; giving up", "account", accountID, "err", err)
 	default:
 		a.adoptOwed = accountID
 		a.logger().Warn("Codex account adoption not reported; retrying at the next beat", "account", accountID, "err", err)
