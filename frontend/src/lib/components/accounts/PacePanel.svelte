@@ -125,7 +125,7 @@
               </div>
               <p class="flex items-center gap-1.5 text-caption text-muted-foreground" aria-hidden="true">
                 <span class="inline-block h-2.5 w-4 rounded-sm bg-primary/25 ring-1 ring-inset ring-primary/45"></span>
-                Uses what expires, never dry: {bandRangeText(p.band)}
+                Target pace {bandRangeText(p.band)}: slower leaves quota unused at its reset, faster runs the pool dry before the next reset
               </p>
             </div>
           {:else}
