@@ -23,6 +23,7 @@ import {
   poolUsageText,
   readingAge,
   rowStatus,
+  serverReadNote,
   sessionHosts,
   sortAccounts,
   usageCells,
@@ -136,7 +137,7 @@ export async function companionAccounts(ctx: RouteContext) {
     const pool = pools.find((p) => p.engine === engine);
     if (!pool) return [];
     const state = poolState(pool);
-    const line = poolUsageText(pool);
+    const line = poolUsageText(pool, nowMs);
     const cached = readEnginePace(engine);
     const marks = new Map((cached?.accounts ?? []).map((a) => [a.account_id, a]));
     return [
@@ -195,7 +196,9 @@ export async function companionAccounts(ctx: RouteContext) {
             score: poolScore(row),
             windows,
             note,
-            pace_mark: mark?.long.delta == null ? null : Math.round(mark.long.delta),
+            server_read: serverReadNote(row),
+            // No mark for an account whose pace is assumed (the server sets `mark` null then).
+            pace_mark: !mark?.mark || mark.long.delta == null ? null : Math.round(mark.long.delta),
             pace_mark_kind: mark?.mark ?? null,
           };
         }),

@@ -29,7 +29,10 @@ interface ConsoleModule {
   usageCells(a: Row): { short: { label: string | null; used: number | null; reset: string | null } | null; long: { label: string | null; used: number | null; reset: string | null } | null; note: string | null };
   enginePools(rows: Row[]): Array<{ engine: string; pooled: boolean; nearQuota: boolean; best: Row | null; avgShort: number | null; avgWeekly: number | null; usable: Row[]; headroom: Row[]; attention: Row[]; unchecked: Row[]; draining: Row[]; high: Row[] }>;
   poolState(pool: unknown): { tone: string; label: string };
-  poolUsageText(pool: unknown): string;
+  poolUsageText(pool: unknown, now?: number): string;
+  serverReadNote(a: Row): string | null;
+  unreadText(a: Row, now: number): string;
+  resetPassed(a: Row, now: number): boolean;
   poolCoveredIds(rows: Row[]): Set<number>;
   sortAccounts(rows: Row[]): Row[];
   entryRank(entry: { kind: 'account'; account: Row }): number;
@@ -76,15 +79,27 @@ const NOTE_TEXT: Record<UsageNote, string> = {
   no_reading: 'Usage unavailable',
   waiting: 'Waiting for usage data',
 };
+const UNREAD_TEXT = { reset_passed: 'not read since its reset', never_read: 'no reading yet' } as const;
+const SERVER_READ_TEXT: Record<string, string> = {
+  read_by_server: 'Read by the server from Anthropic after the reset; no session had reported since.',
+  no_window: "Not read since the reset: Anthropic's answer carried no current window.",
+  access_expired: 'Not read since the reset: its access token has expired, and a usage read never spends the refresh token.',
+  no_credentials: 'Not read since the reset: there is no verified login to read it with.',
+  rejected: 'Not read since the reset: Anthropic refused its access token.',
+  unavailable: 'Not read since the reset: Anthropic did not answer; the server tries again later.',
+};
 const cellLabel = (cell: view.UsageCell) =>
   cell.kind === 'emulated' ? `Emulated ${cell.hours}h` : cell.kind === 'monthly' ? 'Monthly' : cell.kind === 'period' ? 'Period' : null;
 const usageLineText = (line: view.PoolUsageLine | null, rows: Row[]) => {
   if (!line) return '';
   const cover = line.reporting < line.of ? ` (${line.reporting} of ${line.of})` : '';
   const parts = [line.window === 'weekly' ? `Weekly ${line.percent}% avg${cover}` : line.window === 'short' ? `5-hour ${line.percent}% avg${cover}` : 'No usage reported yet'];
-  if (line.least_used) {
-    const best = rows.find((r) => r.id === line.least_used!.account_id)!;
-    parts.push(`Least used ${view.displayName(best)} ${line.least_used.percent === null ? '(no reading yet)' : `${line.least_used.percent}%`}`);
+  const name = (id: number) => view.displayName(rows.find((r) => r.id === id)!);
+  if (line.least_used) parts.push(`Least used ${name(line.least_used.account_id)} ${line.least_used.percent}%`);
+  // In the order the server lists them: the phone renders `unread` as sent.
+  for (const reason of [...new Set(line.unread.map((u) => u.reason))]) {
+    const names = line.unread.filter((u) => u.reason === reason).map((u) => name(u.account_id));
+    if (names.length) parts.push(`${names.join(', ')}: ${UNREAD_TEXT[reason]}`);
   }
   return parts.join(' · ');
 };
@@ -147,6 +162,12 @@ const fixtures: Row[] = [
   row({ engine: 'codex', label: 'ChatGPT', usage: { ...usage(null, null), supported: false }, pool: { score: null, usable: true } }),
   row({ engine: 'codex', label: 'ChatGPT 2', ...scored(85, 81) }),
   row({ engine: 'codex', ...scored(91, 96) }),
+  // A window past its reset (scored as no reading) and the server's own read after a reset
+  row({ usage: { ...usage(40, 86), weekly_resets_at: at(-20) }, pool: { score: 40, short: 40, weekly: null, usable: true } }),
+  row({ usage: { ...usage(55, 70), short_resets_at: at(-1), weekly_resets_at: at(-1) }, pool: { score: null, short: null, weekly: null, usable: true } }),
+  row({ usage: { ...usage(5, 30), source: 'server_read' } }),
+  ...['read', 'no_window', 'access_expired', 'no_credentials', 'rejected', 'unavailable'].map((outcome) =>
+    row({ usage: { ...usage(null, null), source: 'statusline', server_read: { outcome, at: at(-3), reason: null } }, pool: { score: null, short: null, weekly: null, usable: true } })),
   // Thresholds: near quota at 80 (and headroom below it)
   row({ ...scored(80, 10) }),
   row({ ...scored(79, 10) }),
@@ -174,6 +195,9 @@ const poolSets: Row[][] = [
   [row({ id: 905, ...scored(90, 90) }), row({ id: 906, ...scored(10, 10), verification_state: 'failed', login_health: 'failed' })],
   [row({ id: 907, ...scored(10, 87) }), row({ id: 908, ...scored(null, null) })],
   [row({ id: 909, ...scored(null, 86), login_health: 'unchecked', proven: false }), row({ id: 910, ...scored(null, 15), label: 'DLS' }), row({ id: 911, ...scored(3, 79) })],
+  [row({ id: 920, label: 'Private', usage: { ...usage(55, 86), short_resets_at: at(-1), weekly_resets_at: at(-1) }, pool: { score: null, short: null, weekly: null, usable: true } }), row({ id: 921, label: 'DLS', ...scored(10, 15) })],
+  [row({ id: 922, ...scored(null, null) }), row({ id: 923, ...scored(10, 15) }), row({ id: 924, ...scored(20, 30) }), row({ id: 925, usage: { ...usage(55, 86), weekly_resets_at: at(-1) }, pool: { score: 55, short: 55, weekly: null, usable: true } })],
+  [row({ id: 926, label: 'Fresh', ...scored(null, null) }), row({ id: 927, label: 'Private', usage: { ...usage(55, 86), weekly_resets_at: at(-1), short_resets_at: at(-1) }, pool: { score: null, short: null, weekly: null, usable: true } }), row({ id: 928, label: 'DLS', ...scored(10, 15) })],
   [row({ id: 913, engine: 'codex', ...scored(91, 96) })],
   [row({ id: 914, ...scored(80, 10) }), row({ id: 915, ...scored(10, 80) })],
   [row({ id: 916, ...scored(79, 10) }), row({ id: 917, ...scored(10, 80) })],
@@ -230,6 +254,10 @@ describe('account view parity with the console', () => {
       if (mine.note) notes.add(mine.note);
       expect(view.isNearQuota(account), `#${account.id} near quota`).toBe(web.isNearQuota(account));
       expect(view.displayName(account)).toBe(web.displayName(account));
+      const note = view.serverReadNote(account);
+      expect(note === null ? null : SERVER_READ_TEXT[note], `#${account.id} server read`).toBe(web.serverReadNote(account));
+      expect(view.resetPassed(account, NOW)).toBe(web.resetPassed(account, NOW));
+      expect(UNREAD_TEXT[view.unreadText(account, NOW)]).toBe(web.unreadText(account, NOW));
     }
     expect([...notes].sort()).toEqual(Object.keys(NOTE_TEXT).sort());
   });
@@ -248,7 +276,8 @@ describe('account view parity with the console', () => {
         const state = view.poolState(pool);
         codes.add(state.code);
         expect({ label: POOL_LABEL(state.code, state.count), tone: POOL_TONE[state.tone] }, `${pool.engine} badge`).toEqual(web.poolState(other));
-        expect(usageLineText(view.poolUsageText(pool), rows), `${pool.engine} line`).toBe(web.poolUsageText(other));
+        expect(usageLineText(view.poolUsageText(pool, NOW), rows), `${pool.engine} line`).toBe(web.poolUsageText(other, NOW));
+        expect(ids(pool.unread), `${pool.engine} unread`).toEqual(ids((other as unknown as { unread: Row[] }).unread));
       });
       expect([...view.poolCoveredIds(rows, NOW)].sort()).toEqual([...web.poolCoveredIds(rows)].sort());
     }

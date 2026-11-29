@@ -71,6 +71,10 @@ export interface AccountRow {
     weekly_resets_at?: string | null;
     weekly_limit_seconds?: number | null;
     windows?: UsageWindowRow[];
+    /** Claude: who took the newest reading, `statusline` or `server_read`. */
+    source?: string | null;
+    /** Claude: the server's last read after a reset, while it concerns the newest reading. */
+    server_read?: { outcome: string; at: string; reason: string | null } | null;
     current_window?: { used_percent: number; period: string | null; resets_at: string | null } | null;
   };
   quota_snapshot?: { short?: { source: string; used_percent: number; limit_seconds: number | null; resets_at: string | null; observed_at?: string | null } | null } | null;
@@ -118,6 +122,31 @@ export const isUsable = (account: AccountRow): boolean =>
 export function poolScore(account: AccountRow): number | null {
   if (account.pool) return account.pool.score;
   return account.quota_policy?.unlimited ? 0 : peakUsage(account);
+}
+
+/**
+ * Raw readings: whether a window the account was read in has reset since that reading (console
+ * `resetPassed`); the server then scores it as no reading until a new one arrives.
+ */
+export function resetPassed(account: Pick<AccountRow, 'usage'>, now: number): boolean {
+  const { usage } = account;
+  return ([[usage.short_used_percent, usage.short_resets_at], [usage.weekly_used_percent, usage.weekly_resets_at]] as const)
+    .some(([used, reset]) => typeof used === 'number' && !!reset && Date.parse(reset) <= now);
+}
+
+/** Why an account has no pool score (console `unreadText`): read once but a reset passed since, or never read. */
+export const unreadText = (account: AccountRow, now: number): 'reset_passed' | 'never_read' =>
+  resetPassed(account, now) ? 'reset_passed' : 'never_read';
+
+/**
+ * The server's own read of a Claude account (console `serverReadNote`): `read_by_server` when the
+ * reading came from it, else why it could not read the account after its reset; null otherwise.
+ */
+export function serverReadNote(account: Pick<AccountRow, 'usage'>): string | null {
+  const { usage } = account;
+  if (usage.source === 'server_read') return 'read_by_server';
+  const read = usage.server_read;
+  return !read || read.outcome === 'read' ? null : read.outcome;
 }
 
 export const hasHeadroom = (account: AccountRow): boolean => isUsable(account) && (poolScore(account) ?? 0) < NEAR_QUOTA_PERCENT;
@@ -323,7 +352,10 @@ export interface EnginePool {
   pooled: boolean;
   headroom: AccountRow[];
   high: AccountRow[];
+  /** Lowest score among usable accounts whose login is OK and that have a reading. */
   best: AccountRow | null;
+  /** Usable accounts whose login is OK but whose usage is unknown now (never read, or a reset passed since). */
+  unread: AccountRow[];
   nearQuota: boolean;
   attention: AccountRow[];
   unchecked: AccountRow[];
@@ -343,9 +375,12 @@ export function enginePools(accounts: readonly AccountRow[], now: number): Engin
     const headroom = usable.filter(hasHeadroom);
     const high = mine.filter((account) => !isDraining(account) && (isNearQuota(account) || (isUsable(account) && !hasHeadroom(account))));
     const pooled = usable.length > 1;
-    const best = usable.filter((account) => loginHealthOf(account, now) === 'ok').sort((a, b) => (poolScore(a) ?? 0) - (poolScore(b) ?? 0) || a.id - b.id)[0] ?? null;
+    // Least used is a measured claim: an account without a current reading is unknown, not 0 %.
+    const ok = usable.filter((account) => loginHealthOf(account, now) === 'ok');
+    const best = ok.filter((account) => poolScore(account) !== null).sort((a, b) => poolScore(a)! - poolScore(b)! || a.id - b.id)[0] ?? null;
+    const unread = ok.filter((account) => poolScore(account) === null);
     return {
-      engine, accounts: mine, usable, pooled, headroom, high, best,
+      engine, accounts: mine, usable, pooled, headroom, high, best, unread,
       nearQuota: pooled ? headroom.length === 0 : high.length > 0,
       attention: mine.filter((account) => needsAttention(account, now)),
       unchecked: mine.filter((account) => loginUnchecked(account, now)),
@@ -377,12 +412,14 @@ export interface PoolUsageLine {
   /** Usable accounts behind the average, of all usable accounts. */
   reporting: number;
   of: number;
-  /** The least-used account whose login is OK; `percent` null: no reading yet. */
-  least_used: { account_id: number; percent: number | null } | null;
+  /** The least-used read account whose login is OK, named only when there is a choice. */
+  least_used: { account_id: number; percent: number } | null;
+  /** Usable accounts with an OK login but no current reading, with why ("Private: not read since its reset"). */
+  unread: Array<{ account_id: number; reason: 'reset_passed' | 'never_read' }>;
 }
 
 /** The header's muted summary (console `poolUsageText`) as numbers; null where the console shows nothing. */
-export function poolUsageText(pool: EnginePool): PoolUsageLine | null {
+export function poolUsageText(pool: EnginePool, now: number): PoolUsageLine | null {
   if (!pool.usable.length) return null;
   // Grok and Kimi Code report other windows (period, monthly); their rows show them, the pool score does not.
   if (!pool.reporting && pool.usable.some((account) => peakUsage(account) !== null)) return null;
@@ -391,8 +428,13 @@ export function poolUsageText(pool: EnginePool): PoolUsageLine | null {
     pool.avgWeekly !== null ? { window: 'weekly' as const, percent: pool.avgWeekly, reporting: pool.weeklyReporting }
       : pool.avgShort !== null ? { window: 'short' as const, percent: pool.avgShort, reporting: pool.shortReporting }
         : { window: null, percent: null, reporting: 0 };
-  const score = pool.best ? poolScore(pool.best) : null;
-  return { ...lead, of, least_used: pool.best ? { account_id: pool.best.id, percent: score === null ? null : Math.round(score) } : null };
+  const read = pool.usable.filter((account) => loginHealthOf(account, now) === 'ok' && poolScore(account) !== null).length;
+  const named = pool.best && (read > 1 || !pool.unread.length) ? pool.best : null;
+  // Grouped by reason in the console's order: reset passed first, then never read.
+  const unread = (['reset_passed', 'never_read'] as const).flatMap((reason) =>
+    pool.unread.filter((account) => unreadText(account, now) === reason).map((account) => ({ account_id: account.id, reason })),
+  );
+  return { ...lead, of, least_used: named ? { account_id: named.id, percent: Math.round(poolScore(named)!) } : null, unread };
 }
 
 /** Ids of high accounts whose engine pool has headroom elsewhere (console `poolCoveredIds`). */
