@@ -594,11 +594,12 @@ func toolCatalogJSON() []byte {
 		tool("agent_translate", "Translate a German launch name to its canonical agent UUID, or a UUID to its current/latest name. Names are reused after launch end plus 24 hours; preserve UUIDs for durable references.", map[string]any{"value": map[string]any{"type": "string", "minLength": 1, "maxLength": 96}}, []string{"value"}),
 		tool("agent_session_name", "Give your current session a concise, descriptive name for the Android dashboard. Call once on your first turn before your first response, even when that turn is only a question; naming is setup, not the task. By default existing native or assigned task titles are preserved. For a new task after /clear or a continuation, pass replace=true to explicitly update the fleet task title; this never changes your agent identity or native personal name.", map[string]any{"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "replace": map[string]any{"type": "boolean", "default": false, "description": "Explicitly replace the fleet task title for a new task. Default preserves an existing title."}}, []string{"name"}),
 		tool("agent_task_result", "Finish an accepted work delivery with an explicit domain outcome. Wake jobs need this result and no peer reply. Succeeded is an agent report, not independent verification. If the lease was lost and the work is now ambiguous (accepted_lease_lost), this is refused for good: never rerun the work; send the measured outcome to the requester with agent_send in the same conversation, naming the message id.", map[string]any{"message_id": map[string]any{"type": "string"}, "claim_id": deliveryClaimProperty(), "task_result": taskResultProperties()}, []string{"message_id", "task_result"}),
-		tool("agent_list", "Discover peers, excluding yourself. scope=directory matches your canonical directory on this host; scope=checkout matches the same Git root on this host including subdirectories, excluding other worktrees; scope=project includes subdirectories, linked worktrees and clones sharing origin across hosts. Default scope=fleet. online=true returns present sessions, not proof of editing. Returns task titles and match reasons; coverage reports missing workspace metadata. Use name to filter, fqdn (one host name or up to 50, case-insensitive, trailing dot ignored) to list only agents on those hosts, and next_offset as offset to page. No messages are returned.", map[string]any{
+		tool("agent_list", "Discover peers, excluding yourself. scope=directory matches your canonical directory on this host; scope=checkout matches the same Git root on this host including subdirectories, excluding other worktrees; scope=project includes subdirectories, linked worktrees and clones sharing origin across hosts. Default scope=fleet. online=true returns present sessions, not proof of editing. Returns task titles and match reasons; coverage reports missing workspace metadata. Use name to filter, role (a role slug) to list only its active holders, fqdn (one host name or up to 50, case-insensitive, trailing dot ignored) to list only agents on those hosts, and next_offset as offset to page. No messages are returned.", map[string]any{
 			"scope":  map[string]any{"type": "string", "enum": []string{"fleet", "directory", "checkout", "project"}},
 			"engine": map[string]any{"type": "string", "enum": []string{"codex", "claude", "grok", "kimi"}},
 			"online": map[string]any{"type": "boolean"},
 			"name":   map[string]any{"type": "string", "minLength": 1, "maxLength": 96},
+			"role":   map[string]any{"type": "string", "minLength": 1, "maxLength": 64, "description": "Role slug; only addresses actively holding it are listed. The server trims and lowercases it."},
 			"fqdn":   map[string]any{"anyOf": []any{fqdnProperty, map[string]any{"type": "array", "items": fqdnProperty, "minItems": 1, "maxItems": 50}}},
 			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
 			"offset": map[string]any{"type": "integer", "minimum": 0, "maximum": 9007199254740991},
@@ -1165,7 +1166,7 @@ func callMCPTool(ctx context.Context, client *sessionClient, channelState *chann
 		if value := stringArg(args, "engine"); value != "" {
 			body["engine"] = value
 		}
-		copyOptional(args, body, "scope", "name", "fqdn", "limit", "offset")
+		copyOptional(args, body, "scope", "name", "role", "fqdn", "limit", "offset")
 		if err := client.post(ctx, "list", body, &out); err != nil {
 			return nil, err
 		}

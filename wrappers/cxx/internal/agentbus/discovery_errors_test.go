@@ -102,6 +102,64 @@ func TestMCPDiscoveryForwardsFqdnFilter(t *testing.T) {
 	}
 }
 
+// The server's list route accepts a role slug and keeps only its active
+// holders; the managed roles Skill tells agents to call agent_list {role}.
+func TestMCPDiscoveryForwardsRoleFilter(t *testing.T) {
+	var body map[string]any
+	client := &sessionClient{id: "fixture", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body = nil
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"addresses":[],"total":0}`))}, nil
+	})}}
+	if _, err := callMCPTool(context.Background(), client, nil, "agent_list", map[string]any{"scope": "project", "online": true, "role": "Reviewer"}); err != nil {
+		t.Fatal(err)
+	}
+	// Forwarded untouched; trimming and lowercasing are the server's.
+	if body["role"] != "Reviewer" || body["scope"] != "project" || body["include_offline"] != false {
+		t.Fatal(body)
+	}
+	if _, err := callMCPTool(context.Background(), client, nil, "agent_list", map[string]any{"scope": "fleet"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := body["role"]; present {
+		t.Fatal("absent role must not be sent", body)
+	}
+
+	var catalog []struct {
+		Name   string `json:"name"`
+		Schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		} `json:"inputSchema"`
+	}
+	if err := json.Unmarshal(toolCatalogJSON(), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range catalog {
+		if tool.Name != "agent_list" {
+			continue
+		}
+		var role struct {
+			Type      string `json:"type"`
+			MinLength int    `json:"minLength"`
+			MaxLength int    `json:"maxLength"`
+		}
+		raw, ok := tool.Schema.Properties["role"]
+		if ok {
+			if err := json.Unmarshal(raw, &role); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Same bounds as the server's zod schema: 1..64 characters.
+		if !ok || role.Type != "string" || role.MinLength != 1 || role.MaxLength != 64 {
+			t.Fatalf("agent_list must advertise role as a 1..64 character string: %s", raw)
+		}
+		return
+	}
+	t.Fatal("agent_list missing")
+}
+
 func TestAgentListCatalogAdvertisesFqdnStringOrList(t *testing.T) {
 	var catalog []struct {
 		Name   string `json:"name"`
