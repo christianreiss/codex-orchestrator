@@ -19,8 +19,8 @@ function overview(attempts: LoginAttemptSummary[] = []): LoginOverview {
   return {
     service: { configured: true, reachable: true },
     engines: {
-      codex: { available: true, reason: null, cli_version: "0.171.0" },
-      claude: { available: true, reason: null, cli_version: "2.1.330" },
+      codex: { available: true, reason: null, cli_version: "0.172.0" },
+      claude: { available: true, reason: null, cli_version: "2.1.332" },
       grok: { available: false, reason: "not_available_yet", cli_version: null },
       kimi: { available: false, reason: "not_available_yet", cli_version: null },
     },
@@ -97,6 +97,15 @@ describe("failures and final states", () => {
     assert.equal(failureView({ code: "verification_failed", message: "m", retryable: false }, context).retry, false);
     assert.equal(failureView({ code: "prompt_unrecognized", message: "m", retryable: false }, context).transcript, true);
     assert.match(failureView({ code: "provider_error", message: "device code login is not enabled", retryable: false }, context).body, /Upload stays available/);
+  });
+
+  it("names a login the CLI could not save, keeps its reason and offers the output", () => {
+    const view = failureView({ code: "save_failed", message: "The CLI said: Couldn't save your login.", retryable: false }, context);
+    assert.equal(view.title, "The sign-in could not be saved");
+    assert.match(view.body, /^The CLI said: Couldn't save your login\. Nothing was changed\. Start a new sign-in/);
+    assert.equal(view.transcript, true);
+    assert.equal(view.retry, false);
+    assert.equal(view.restart, true);
   });
 
   it("says nothing changed when a sign-in expired, was cancelled or interrupted", () => {

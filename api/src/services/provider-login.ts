@@ -57,6 +57,7 @@ export type LoginFailureCode =
   | 'prompt_unrecognized'
   | 'provider_error'
   | 'code_rejected'
+  | 'save_failed'
   | 'account_identity_mismatch'
   | 'account_identity_unavailable'
   | 'runner_unreachable'
@@ -726,6 +727,9 @@ function mapSidecarFailure(next: SidecarAttemptView): { code: LoginFailureCode; 
   const message = next.failure?.message ?? 'The sign-in ended.';
   if (code === 'code_rejected') return { code: 'code_rejected', message };
   if (code === 'provider_error') return { code: 'provider_error', message };
+  // The CLI finished the browser sign-in but could not save the login in the
+  // sidecar's home (Claude 2.1.332+); nothing is held, so not retryable.
+  if (code === 'save_failed') return { code: 'save_failed', message };
   if (next.state === 'cancelled' || next.state === 'closed') return { code: 'interrupted', message: 'The sign-in service ended this sign-in.' };
   // Unrecognised output, a CLI that exited without a credential, or anything
   // else the adapter could not vouch for: fail closed with the transcript.

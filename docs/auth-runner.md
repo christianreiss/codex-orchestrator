@@ -447,18 +447,26 @@ SIGKILL to the group and remove the home. Startup removes every
 
 Commands (CLI pins from `runner/Dockerfile`):
 
-- Claude 2.1.330: `claude auth login --claudeai [--email <hint>]`. It
+- Claude 2.1.332: `claude auth login --claudeai [--email <hint>]`. It
   prints `https://claude.ai/oauth/authorize?z-…` and reads `code#state`
   from a non-TTY stdin line. A malformed line gets a complaint and the CLI
   keeps waiting (`input_problem`); a refused code exits 1
-  (`code_rejected`). The credential is `.credentials.json`'s
-  `claudeAiOauth`; the email, when present, comes from its
-  `tokenAccount.emailAddress`.
-- Codex 0.171.0: `codex login --device-auth -c
+  (`code_rejected`). From 2.1.332 a finished browser sign-in whose login the
+  CLI could not save also exits 1, with `Couldn't log in: Couldn't save your
+  login. <reason>, then log in again.` (or `Couldn't confirm that your login
+  was saved. …`) on stderr: the sidecar reports `save_failed` with the
+  sanitized reason, and the API passes it on as a non-retryable
+  `save_failed` failure (2026-11-29). The
+  credential is `.credentials.json`'s `claudeAiOauth`; the email, when
+  present, comes from its `tokenAccount.emailAddress`.
+- Codex 0.172.0: `codex login --device-auth -c
   cli_auth_credentials_store="file"`. It prints
   `https://auth.openai.com/codex/device` and a one-time code; stdin is
   closed. The credential is `auth.json` as written; the email comes from
-  the id token. "Device code login is not enabled" is `provider_error`.
+  the id token. Failures are `Error logging in: <reason>` with exit 1:
+  `device code login is not enabled for this Codex server…` (matched without
+  regard to case) is `provider_error`, `device auth timed out after 15
+  minutes` is `expired`.
 - Grok and Kimi report `available: false`, `reason: "not_available_yet"`.
 
 Fail closed: only an allowlisted URL (Claude `https://claude.ai` or

@@ -3013,10 +3013,10 @@ always-enforced list (`api/src/security/authorization-mode.ts`), so
 {
   "service": { "configured": true, "reachable": true },
   "engines": {
-    "codex":  { "available": true,  "reason": null, "cli_version": "0.171.0" },
-    "claude": { "available": true,  "reason": null, "cli_version": "2.1.330" },
+    "codex":  { "available": true,  "reason": null, "cli_version": "0.172.0" },
+    "claude": { "available": true,  "reason": null, "cli_version": "2.1.332" },
     "grok":   { "available": false, "reason": "not_available_yet", "cli_version": "1.0.92" },
-    "kimi":   { "available": false, "reason": "not_available_yet", "cli_version": "2.7.2" }
+    "kimi":   { "available": false, "reason": "not_available_yet", "cli_version": "2.8.1" }
   },
   "limits": { "max_open_attempts": 4 },
   "attempts": [
@@ -3094,6 +3094,7 @@ no sign-in URL or code; `mine` marks the caller's own attempts.
 | `prompt_unrecognized` | no | the CLI printed output the adapter could not vouch for, ended without a prompt, or exited without a usable credential file; `transcript` shows the sanitized output |
 | `provider_error` | no | the CLI ended with a provider message, e.g. Codex "device code login is not enabled" for the account or workspace (Upload stays available) |
 | `code_rejected` | no | the provider refused the pasted Claude code |
+| `save_failed` | no | the browser sign-in finished, but the Claude CLI (2.1.332+) could not save the login inside the sign-in service; `message` carries the CLI's sanitized reason, `transcript` its output, nothing was stored (2026-11-29) |
 | `account_identity_mismatch` | no | renew: the login belongs to another provider account; nothing changed |
 | `account_identity_unavailable` | yes | the provider identity could not be proven right now |
 | `runner_unreachable` | yes | the auth runner could not verify the credential right now |

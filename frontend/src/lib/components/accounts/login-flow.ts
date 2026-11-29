@@ -127,6 +127,8 @@ export function failureView(failure: LoginFailure | null, context: LoginContext)
       return { ...base, title: "The sign-in service stopped answering", body: retry ? `${message} The signed-in credential is held; try storing it again.` : `${message} Nothing was changed. Upload and the one-time command still work.` };
     case "code_rejected":
       return { ...base, title: `${context.provider} refused the code`, body: `${message} Nothing was changed. Start a new sign-in for a new link.` };
+    case "save_failed":
+      return { ...base, title: "The sign-in could not be saved", body: `${message} Nothing was changed. Start a new sign-in for a new link.`, transcript: true };
     case "provider_error":
       return { ...base, title: `${context.provider} ended the sign-in`, body: `${message} Nothing was changed. Upload stays available.`, transcript: true };
     case "prompt_unrecognized":
