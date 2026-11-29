@@ -82,6 +82,7 @@ so this list cannot drift from the code.
 - `POST /verify-claude` — Claude credential probe.
 - `POST /verify-grok` — read-only Grok subscription credential probe.
 - `POST /verify-kimi` — read-only Kimi subscription credential probe.
+- `POST /refresh-claude` / `POST /refresh-codex` — one deliberate OAuth refresh, called only by the API's fenced refresh-spend service.
 - `GET /skills/generate` / `POST /skills/generate` — readiness probe / structured skill draft.
 - `GET /skills/assist` / `POST /skills/assist` — readiness probe / skill draft revision.
 - `GET /projects/assist` / `POST /projects/assist` — readiness probe / project draft revision.
@@ -606,6 +607,40 @@ cancellation, the runner terminates any remaining group members before removing
 the private home. Output is bounded to 256 KiB.
 Malformed JSON is 502 `chatty_invalid_output`; native errors do not expose stderr.
 This is completed-step transport, not provider token streaming.
+
+### `POST /refresh-claude` / `POST /refresh-codex`
+
+The only runner endpoints that spend a refresh token. Body: `auth_json`
+(the canonical Claude or Codex payload, refresh token included) and optional
+`timeout_seconds` (default 15). They write no `$HOME`, run no CLI and send
+exactly one request to the provider token endpoint, shaped like the pinned CLI's
+own (Claude Code 2.1.332: `https://platform.claude.com/v1/oauth/token`, its
+client id, the stored `scopes`; Codex 0.172.0: `https://auth.openai.com/oauth/token`,
+client id `app_EMoamEEZ73f0CkXaXp7hrann`, scope `openid profile email`), with
+redirects disabled. `runner/oauth_refresh.py` records why: neither CLI can be held
+to one send (Claude Code retries an `invalid_scope` refresh with the same token)
+and a CLI run reports failures only as free text, while the API's spend fence
+must know whether the token was consumed. `test_oauth_refresh.py` fails when a
+Dockerfile CLI pin moves without the recorded request shape being re-checked.
+
+Returns `status` (`ok` only for `refreshed`), `outcome`
+(`refreshed` | `invalid_grant` | `rotated_elsewhere` | `unavailable`),
+`consumed` (`true`: the submitted token is spent; `false`: provably not;
+`null`: unknown — never send it again), `definitive`, `reachable`, `latency_ms`,
+optional `provider_status`, a sanitized OAuth `error_code`, our own `reason`
+(never a provider body), and on `refreshed` the `updated_auth`: the submitted
+payload with the rotated tokens merged in and a new `last_refresh`. Classification:
+an explicit reuse code (`refresh_token_reused`) or reuse wording in an
+`invalid_grant` is `rotated_elsewhere`; other `invalid_grant` (and Codex
+`refresh_token_expired` / `refresh_token_invalidated`) is `invalid_grant` —
+Anthropic answers a bare `invalid_grant` for both a revoked family and a reused
+token. A connection that never opened, HTTP 429, and the codes
+`temporarily_unavailable`, `server_error`, `invalid_scope`, `invalid_client`,
+`unauthorized_client`, `invalid_request` are `unavailable` with `consumed:false`;
+a timeout after sending, an unrecognized error, or an unreadable 200 is
+`unavailable` with `consumed` `null` (or `true` for the 200). A payload without
+refresh material, an API key, or a foreign Claude OAuth client is HTTP 400
+before anything is sent.
 
 ### `POST /verify-kimi`
 

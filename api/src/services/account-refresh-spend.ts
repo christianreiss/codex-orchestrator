@@ -1,0 +1,465 @@
+/**
+ * The one server path that spends a Claude or Codex refresh token: it lets an
+ * idle account be proven live before work moves onto it (contract decision 6,
+ * docs/interface-api.md → Account switch safety → Refresh spend).
+ *
+ * Both providers rotate the refresh token per use and punish reuse (Anthropic
+ * revokes the whole family, OpenAI locks reuse out after a short grace), and
+ * every host's native CLI holds the same grant. So a spend happens only when
+ * nobody could be refreshing the same token, and at most once per token:
+ *
+ * - spend safety: no live lease on the account (any host), no non-ended agent
+ *   session bound to it on an online host, no host that fetched the current head
+ *   within one lease TTL + detach grace, and the access token expired longer
+ *   than the CLIs' native refresh window. Otherwise `holder_present`.
+ * - one spender: the per-account lock serializes spenders (MySQL GET_LOCK, or
+ *   the owner queue), a durable intent row fences the base head before the send,
+ *   and the refreshed login lands as a pending candidate whose promotion is a
+ *   CAS on the base head — a host upload that lands meanwhile wins.
+ * - an intent left `refreshing` (owner lost mid-spend) becomes `uncertain` and
+ *   its token is never sent again; only a new head (host upload, new login)
+ *   lifts the fence.
+ */
+import { randomUUID } from 'node:crypto';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import type { Database } from '../db/client.js';
+import { agentSessions, authPayloads, hostAuthStates, hosts, providerAccountSessions, versions } from '../db/schema.js';
+import type { Keyring } from '../security/keyring.js';
+import { ServiceUnavailableError } from '../http/errors.js';
+import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
+import { patchCanonicalPayload } from '../control-plane/streams/canonical-state.js';
+import { DETACHED_LEASE_GRACE_MS } from '../control-plane/streams/provider-leases.js';
+import { wsPublisher } from '../ws/publisher.js';
+import { ENGINE_CLAUDE, ENGINE_CODEX, type Engine } from '../util/engine.js';
+import { nowIso } from '../util/timestamp.js';
+import { appendAuditLog } from './audit-log.js';
+import { accountProven } from './account-proof.js';
+import { inspectCredential, refreshCredentialExpired } from './auth-generation.js';
+import { createCanonicalAuthStoreService } from './canonical-auth-store.js';
+import { isFleetEngineEnabled } from './engine-switch.js';
+import { hostPresenceViews } from './host-presence.js';
+import { makeAccountLock } from './provider-account-lock.js';
+import { resolveProviderAccount } from './provider-account-reference.js';
+import type { RunnerClient, RunnerRefreshResult } from './runner-client.js';
+import { createRunnerValidationService } from './runner-validation.js';
+import type { MessagingHost } from './agent-messaging/types.js';
+
+/** Timed provider leases live this long per acquire/renew (provider-accounts.ts). */
+export const PROVIDER_LEASE_TTL_MS = 300_000;
+/** A host that fetched the head this recently may still be running on it. */
+export const HOLDER_SEEN_WINDOW_MS = PROVIDER_LEASE_TTL_MS + DETACHED_LEASE_GRACE_MS;
+/**
+ * How long past access expiry a running CLI could still be refreshing the head.
+ * Codex refreshes within 5 minutes of its JWT expiry and Claude Code at expiry;
+ * one lease TTL more lets that host's upload of the rotated login land.
+ */
+export const NATIVE_REFRESH_WINDOW_MS = 5 * 60_000 + PROVIDER_LEASE_TTL_MS;
+/** How long a second spender waits for the account lock before giving up. */
+const LOCK_WAIT_MS = 60_000;
+const SPEND_LOCK_PENDING = 'oauth_spend_refresh_pending';
+const withRefreshSpendLock = makeAccountLock({ engine: 'oauth_spend', label: 'OAuth' });
+
+export type SpendRefreshCode = 'holder_present' | 'login_rejected' | 'rotated_elsewhere' | 'runner_unavailable' | 'unverifiable';
+export type SpendRefreshResult = { ok: true } | { ok: false; code: SpendRefreshCode; reason: string };
+/** Who asked, for the audit trail. Optional: the proof service's hook is `(engine, accountId)`. */
+export interface SpendRefreshContext {
+  actor?: string | null;
+  trigger?: string | null;
+}
+export type SpendRefresh = (engine: Engine, accountId: number, context?: SpendRefreshContext) => Promise<SpendRefreshResult>;
+
+export interface AccountRefreshSpendDeps {
+  db: Database;
+  keyring: Keyring;
+  runner: RunnerClient;
+}
+
+export type RefreshSpendState = 'idle' | 'refreshing' | 'captured' | 'done' | 'uncertain' | 'rejected' | 'rotated' | 'superseded';
+/** Durable fence, one `versions` row per account. Holds no credential material. */
+export interface RefreshSpendIntent {
+  engine: Engine;
+  state: RefreshSpendState;
+  attempt_id: string;
+  base_payload_id: number;
+  base_digest: string;
+  base_generation: number;
+  candidate_payload_id: number | null;
+  error_code: string | null;
+  started_at: string;
+  updated_at: string;
+}
+
+export type RefreshSpendHolderKind = 'lease' | 'agent_session' | 'host_fetch' | 'access_recent';
+export interface RefreshSpendHolder {
+  kind: RefreshSpendHolderKind;
+  detail: string;
+}
+
+export const refreshSpendIntentKey = (accountId: number) => `account_refresh_spend:${accountId}`;
+
+const fail = (code: SpendRefreshCode, reason: string): SpendRefreshResult => ({ ok: false, code, reason });
+const FENCED =
+  'an earlier refresh of this login has an unknown outcome; its token is never sent again until a host upload or a new login replaces the head';
+
+/**
+ * Who might be refreshing the account's current head right now. Empty means a
+ * server-side spend cannot race a native refresh of the same token.
+ */
+export async function findRefreshSpendHolders(
+  db: Database,
+  engine: Engine,
+  accountId: number,
+  headPayloadId: number,
+  accessExpiresAt: string | null,
+  now = Date.now(),
+): Promise<RefreshSpendHolder[]> {
+  const holders: RefreshSpendHolder[] = [];
+  const expires = accessExpiresAt ? Date.parse(accessExpiresAt) : NaN;
+  if (!Number.isFinite(expires) || expires > now - NATIVE_REFRESH_WINDOW_MS) {
+    holders.push({
+      kind: 'access_recent',
+      detail: Number.isFinite(expires)
+        ? `access token expired less than ${NATIVE_REFRESH_WINDOW_MS / 60_000} min ago; a running CLI may be refreshing it`
+        : 'access token expiry is unknown',
+    });
+  }
+  const owner = ownerRuntimeFor(db);
+  owner?.assertOwner();
+  const snapshot = owner?.state.snapshot();
+  const seenSince = now - HOLDER_SEEN_WINDOW_MS;
+
+  const leases = snapshot
+    ? snapshot.table('providerAccountSessions').all().filter((row) => row.accountId === accountId)
+    : await db.select().from(providerAccountSessions).where(eq(providerAccountSessions.accountId, accountId));
+  for (const lease of leases) {
+    if (lease.ownershipMode === 'connection' || Date.parse(lease.expiresAt) > now)
+      holders.push({ kind: 'lease', detail: `live ${lease.engine} lease on host ${lease.hostId}` });
+  }
+
+  const sessions = snapshot
+    ? snapshot.table('agentSessions').all().filter((row) => row.providerAccountId === accountId && !row.endedAt)
+    : await db
+        .select({ id: agentSessions.id, hostId: agentSessions.hostId, engine: agentSessions.engine })
+        .from(agentSessions)
+        .where(and(eq(agentSessions.providerAccountId, accountId), isNull(agentSessions.endedAt)));
+  const hostIds = [...new Set(sessions.map((row) => row.hostId))];
+  if (hostIds.length) {
+    const hostRows = (
+      snapshot
+        ? hostIds.map((id) => snapshot.table('hosts').get(id)).filter((row) => row !== undefined)
+        : await db.select().from(hosts).where(inArray(hosts.id, hostIds))
+    ) as unknown as MessagingHost[];
+    const presence = await hostPresenceViews(db, hostRows);
+    for (const session of sessions) {
+      if (presence.get(session.hostId)?.presence === 'online')
+        holders.push({ kind: 'agent_session', detail: `agent session ${session.id} on online host ${session.hostId}` });
+    }
+  }
+
+  const fetched = snapshot
+    ? snapshot.table('hostAuthStates').all().filter((row) => row.engine === engine && row.payloadId === headPayloadId)
+    : await db
+        .select()
+        .from(hostAuthStates)
+        .where(and(eq(hostAuthStates.engine, engine), eq(hostAuthStates.payloadId, headPayloadId)));
+  for (const row of fetched) {
+    const seen = Date.parse(row.seenAt);
+    if (!Number.isFinite(seen) || seen > seenSince)
+      holders.push({ kind: 'host_fetch', detail: `host ${row.hostId} fetched this login at ${row.seenAt}` });
+  }
+  return holders;
+}
+
+export async function readRefreshSpendIntent(db: Database, accountId: number): Promise<RefreshSpendIntent | null> {
+  const owner = ownerRuntimeFor(db);
+  const raw = owner
+    ? owner.state.snapshot().table('versions').get(refreshSpendIntentKey(accountId))?.version
+    : (await db.select({ version: versions.version }).from(versions).where(eq(versions.name, refreshSpendIntentKey(accountId))))[0]?.version;
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as RefreshSpendIntent;
+    return parsed && typeof parsed === 'object' && typeof parsed.state === 'string' ? parsed : null;
+  } catch {
+    // An unreadable fence is still a fence: never treat it as permission.
+    return { engine: ENGINE_CLAUDE, state: 'uncertain', attempt_id: '', base_payload_id: -1, base_digest: '', base_generation: 0, candidate_payload_id: null, error_code: 'intent_unreadable', started_at: '', updated_at: '' };
+  }
+}
+
+async function writeRefreshSpendIntent(db: Database, accountId: number, intent: RefreshSpendIntent): Promise<void> {
+  const row = { name: refreshSpendIntentKey(accountId), version: JSON.stringify(intent), updatedAt: intent.updated_at };
+  const owner = ownerRuntimeFor(db);
+  if (owner) {
+    await mutateOwnerState(owner, {
+      kind: 'account.refresh_spend.intent',
+      payload: { account_id: accountId, state: intent.state },
+      prepare(ctx) {
+        ctx.draft.upsert('versions', row);
+        ctx.write((tx) => tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } }));
+        return null;
+      },
+    });
+    return;
+  }
+  await db.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } });
+}
+
+/**
+ * The proof service's injectable hook. The returned function is exactly
+ * `spendRefresh(engine, accountId)`; concurrent calls for one account on this
+ * instance share one attempt, and every other caller waits on the account lock
+ * and then finds the head already proven (or fenced).
+ */
+export function createAccountRefreshSpender(deps: AccountRefreshSpendDeps): SpendRefresh {
+  const inflight = new Map<string, Promise<SpendRefreshResult>>();
+  return (engine, accountId, context = {}) => {
+    const key = `${engine}:${accountId}`;
+    const running = inflight.get(key);
+    if (running) return running;
+    const attempt = spendRefreshOnce(deps, engine, accountId, context).finally(() => {
+      if (inflight.get(key) === attempt) inflight.delete(key);
+    });
+    inflight.set(key, attempt);
+    return attempt;
+  };
+}
+
+async function spendRefreshOnce(
+  deps: AccountRefreshSpendDeps,
+  engine: Engine,
+  accountId: number,
+  context: SpendRefreshContext,
+): Promise<SpendRefreshResult> {
+  if (engine !== ENGINE_CLAUDE && engine !== ENGINE_CODEX)
+    return fail('unverifiable', `${engine} logins are refreshed by the central owner, not by a runner spend`);
+  const refresh = engine === ENGINE_CLAUDE ? deps.runner.refreshClaude : deps.runner.refreshCodex;
+  if (!deps.runner.isConfigured() || !refresh) return fail('runner_unavailable', 'auth runner is not configured');
+  if (!(await isFleetEngineEnabled(deps.db, engine))) return fail('unverifiable', `${engine} is switched off fleet-wide`);
+  try {
+    return await withRefreshSpendLock(
+      deps.db,
+      accountId,
+      (owner) => spendLocked(deps, owner.db, engine, accountId, context),
+      Date.now() + LOCK_WAIT_MS,
+    );
+  } catch (err) {
+    if (err instanceof ServiceUnavailableError && err.code === SPEND_LOCK_PENDING)
+      return fail('runner_unavailable', 'another refresh spend of this account is still running');
+    return fail('runner_unavailable', `refresh spend failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300));
+  }
+}
+
+async function spendLocked(
+  deps: AccountRefreshSpendDeps,
+  lockDb: Database,
+  engine: Engine,
+  accountId: number,
+  context: SpendRefreshContext,
+): Promise<SpendRefreshResult> {
+  const { db, keyring, runner } = deps;
+  const validation = createRunnerValidationService({ db, keyring });
+  const store = createCanonicalAuthStoreService({ db, keyring, runnerValidation: validation, runner });
+  const actor = context.actor ?? null;
+  const trigger = context.trigger ?? null;
+
+  const account = await resolveProviderAccount(db, accountId, engine);
+  if (!account || account.id !== accountId || account.engine !== engine) return fail('unverifiable', 'account not found');
+  const head = await validation.resolveCanonicalPayload(engine, accountId);
+  const full = validation.validateCanonicalPayload(head);
+  if (!head || !full || head.accountId !== accountId) return fail('unverifiable', 'account has no readable canonical login');
+
+  const audit = (action: string, details: Record<string, unknown>) =>
+    appendAuditLog(db, {
+      hostId: null,
+      engine,
+      action,
+      details: JSON.stringify({ engine, account_id: accountId, actor, trigger, ...details }),
+      createdAt: nowIso(),
+    });
+  const liveCheckFailed = async (code: SpendRefreshCode, reason: string, extra: Record<string, unknown> = {}) => {
+    await audit('provider_account.live_check_failed', { code, reason, ...extra });
+    wsPublisher.publish('accounts.updated', { account_id: accountId });
+  };
+
+  const intent = await readRefreshSpendIntent(lockDb, accountId);
+  const write = (next: RefreshSpendIntent) => writeRefreshSpendIntent(lockDb, accountId, { ...next, updated_at: nowIso() });
+
+  async function probeAndPromote(fence: RefreshSpendIntent, candidateId: number): Promise<SpendRefreshResult> {
+    const candidate = (await db.select().from(authPayloads).where(eq(authPayloads.id, candidateId)))[0];
+    const parsed = candidate ? validation.validateCanonicalPayload(candidate) : null;
+    if (!candidate || !parsed || candidate.accountId !== accountId || candidate.verificationState !== 'pending') {
+      const current = await validation.resolveCanonicalPayload(engine, accountId);
+      if (current?.id === candidateId) {
+        await write({ ...fence, state: 'done' });
+        return { ok: true };
+      }
+      await write({ ...fence, state: 'uncertain', error_code: 'candidate_missing' });
+      await audit('provider_account.refresh_spend', { phase: 'uncertain', attempt_id: fence.attempt_id, error_code: 'candidate_missing' });
+      return fail('unverifiable', FENCED);
+    }
+    const verdict = engine === ENGINE_CLAUDE ? await runner.verifyClaude({ authJson: parsed.auth }) : await runner.verify({ authJson: parsed.auth });
+    if (verdict.ok) {
+      const promoted = await store.promoteRefreshSpendCandidate(candidateId, head!);
+      const current = await validation.resolveCanonicalPayload(engine, accountId);
+      if (promoted || current?.id === candidateId) {
+        await write({ ...fence, state: 'done', error_code: null });
+        await audit('provider_account.refresh_spend', { phase: 'promoted', attempt_id: fence.attempt_id, base_payload_id: fence.base_payload_id, payload_id: candidateId });
+        wsPublisher.publish('accounts.updated', { account_id: accountId });
+        return { ok: true };
+      }
+      const reason = 'the login changed while the refreshed one was probed; the newer head wins';
+      await write({ ...fence, state: 'superseded', error_code: 'head_moved' });
+      await liveCheckFailed('rotated_elsewhere', reason, { attempt_id: fence.attempt_id, payload_id: candidateId });
+      return fail('rotated_elsewhere', reason);
+    }
+    if (verdict.definitive && verdict.reachable) {
+      const reason = `refreshed login was rejected by the provider${verdict.reason ? `: ${verdict.reason}` : ''}`.slice(0, 500);
+      await patchCanonicalPayload(db, candidateId, { verificationState: 'failed', verificationCheckedAt: nowIso(), verificationReason: reason });
+      await store.failRefreshSpendHead({ engine, accountId, digest: fence.base_digest, reason });
+      await write({ ...fence, state: 'rejected', error_code: 'probe_rejected' });
+      await liveCheckFailed('login_rejected', reason, { attempt_id: fence.attempt_id, payload_id: candidateId });
+      return fail('login_rejected', reason);
+    }
+    // Keep `captured`: the next attempt re-probes this candidate and never re-sends.
+    return fail(
+      'runner_unavailable',
+      `login refreshed and kept; its free probe was inconclusive${verdict.reason ? `: ${verdict.reason}` : ''}`.slice(0, 300),
+    );
+  }
+
+  // The fence names the base head it was written for. A different head (host
+  // upload, new login) is a different token and lifts it.
+  if (intent && intent.base_payload_id === head.id) {
+    switch (intent.state) {
+      case 'refreshing':
+        await write({ ...intent, state: 'uncertain', error_code: 'owner_lost_after_send' });
+        await audit('provider_account.refresh_spend', { phase: 'uncertain', attempt_id: intent.attempt_id, error_code: 'owner_lost_after_send' });
+        return fail('unverifiable', FENCED);
+      case 'uncertain':
+        return fail('unverifiable', FENCED);
+      case 'captured':
+        return intent.candidate_payload_id ? probeAndPromote(intent, intent.candidate_payload_id) : fail('unverifiable', FENCED);
+      case 'rejected':
+        return fail('login_rejected', 'the provider rejected this login\'s refresh token');
+      case 'rotated':
+        return fail('rotated_elsewhere', 'this login\'s refresh token was already used elsewhere');
+      case 'done':
+      case 'superseded':
+        return fail('unverifiable', 'this login\'s refresh token was already spent once');
+      case 'idle':
+        break;
+    }
+  }
+
+  if (account.state !== 'enabled') return fail('unverifiable', `account is ${account.state}`);
+  if (head.verificationState !== 'verified') return fail('unverifiable', `login is ${head.verificationState}`);
+  const identity = inspectCredential(full.auth, engine);
+  if (!identity || (identity.kind !== 'claude_oauth' && identity.kind !== 'codex_oauth'))
+    return fail('unverifiable', 'login is not a refreshable OAuth subscription login');
+  // A second spender lands here after the first promoted: nothing to spend.
+  if (
+    accountProven({
+      state: account.state,
+      verificationState: head.verificationState,
+      verificationCheckedAt: head.verificationCheckedAt,
+      accessExpiresAt: identity.accessExpiresAt,
+    })
+  )
+    return { ok: true };
+  if (!identity.refresh) return fail('unverifiable', 'login carries no refresh token');
+  if (refreshCredentialExpired(identity)) return fail('unverifiable', 'login refresh token has expired');
+  const expires = identity.accessExpiresAt ? Date.parse(identity.accessExpiresAt) : NaN;
+  if (Number.isFinite(expires) && expires > Date.now())
+    return fail('unverifiable', 'access token is still valid: a free probe proves it, no refresh is needed');
+
+  const holders = await findRefreshSpendHolders(db, engine, accountId, head.id, identity.accessExpiresAt);
+  if (holders.length) return fail('holder_present', holders.map((holder) => holder.detail).join('; ').slice(0, 500));
+
+  const started = nowIso();
+  const fence: RefreshSpendIntent = {
+    engine,
+    state: 'refreshing',
+    attempt_id: randomUUID(),
+    base_payload_id: head.id,
+    base_digest: head.sha256,
+    base_generation: head.generation ?? 0,
+    candidate_payload_id: null,
+    error_code: null,
+    started_at: started,
+    updated_at: started,
+  };
+  await write(fence);
+  await audit('provider_account.refresh_spend', { phase: 'started', attempt_id: fence.attempt_id, base_payload_id: head.id });
+
+  let result: RunnerRefreshResult;
+  try {
+    result = await (engine === ENGINE_CLAUDE ? runner.refreshClaude! : runner.refreshCodex!)({ authJson: full.auth });
+  } catch {
+    result = { outcome: 'unavailable', consumed: null, reason: 'runner client failed; outcome unknown' };
+  }
+
+  switch (result.outcome) {
+    case 'refreshed': {
+      if (!result.updated_auth) {
+        await write({ ...fence, state: 'uncertain', error_code: 'refreshed_without_replacement' });
+        await audit('provider_account.refresh_spend', { phase: 'uncertain', attempt_id: fence.attempt_id, error_code: 'refreshed_without_replacement' });
+        return fail('runner_unavailable', 'runner refreshed the login but returned no replacement');
+      }
+      let candidateId: number;
+      try {
+        const stored = await store.storeCandidate({
+          engine,
+          accountId,
+          auth: result.updated_auth,
+          sourceHostId: null,
+          requireLastRefresh: false,
+          logAction: 'auth.refresh_spend',
+          runnerPending: true,
+          runnerFailureReason: 'refresh spend: awaiting a free probe of the refreshed login',
+          expectedCanonicalDigest: head.sha256,
+          sourceKind: 'runner',
+        });
+        candidateId = stored.pending_payload_id;
+      } catch (err) {
+        await write({ ...fence, state: 'uncertain', error_code: 'candidate_store_failed' });
+        await audit('provider_account.refresh_spend', { phase: 'uncertain', attempt_id: fence.attempt_id, error_code: 'candidate_store_failed' });
+        return fail('runner_unavailable', `refreshed login could not be stored: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300));
+      }
+      const candidate = (await db.select().from(authPayloads).where(eq(authPayloads.id, candidateId)))[0];
+      if (!candidate || candidate.id === head.id || candidate.verificationState !== 'pending' || candidate.accountId !== accountId) {
+        // Store CAS lost: a host upload became the head while the runner refreshed.
+        const reason = 'a host uploaded a newer login while the server refreshed; the host upload wins';
+        await write({ ...fence, state: 'superseded', error_code: 'head_moved' });
+        await liveCheckFailed('rotated_elsewhere', reason, { attempt_id: fence.attempt_id });
+        return fail('rotated_elsewhere', reason);
+      }
+      const captured: RefreshSpendIntent = { ...fence, state: 'captured', candidate_payload_id: candidateId };
+      await write(captured);
+      return probeAndPromote(captured, candidateId);
+    }
+    case 'invalid_grant': {
+      const reason = `provider rejected the refresh token: ${result.reason}`.slice(0, 500);
+      await write({ ...fence, state: 'rejected', error_code: result.error_code ?? 'invalid_grant' });
+      await store.failRefreshSpendHead({ engine, accountId, digest: head.sha256, reason });
+      await liveCheckFailed('login_rejected', reason, { attempt_id: fence.attempt_id, error_code: result.error_code ?? null });
+      return fail('login_rejected', reason);
+    }
+    case 'rotated_elsewhere': {
+      const reason = `refresh token was already used elsewhere: ${result.reason}`.slice(0, 500);
+      await write({ ...fence, state: 'rotated', error_code: result.error_code ?? 'refresh_token_reused' });
+      await liveCheckFailed('rotated_elsewhere', reason, { attempt_id: fence.attempt_id, error_code: result.error_code ?? null });
+      return fail('rotated_elsewhere', reason);
+    }
+    case 'unavailable':
+    default: {
+      if (result.consumed === false) {
+        // Provably not consumed: lift the fence so a later attempt may send.
+        await write({ ...fence, state: 'idle', error_code: result.error_code ?? 'not_consumed' });
+        await audit('provider_account.refresh_spend', { phase: 'not_sent', attempt_id: fence.attempt_id, reason: result.reason });
+        return fail('runner_unavailable', result.reason);
+      }
+      await write({ ...fence, state: 'uncertain', error_code: result.consumed ? 'spent_without_replacement' : 'outcome_unknown' });
+      await audit('provider_account.refresh_spend', { phase: 'uncertain', attempt_id: fence.attempt_id, reason: result.reason });
+      return fail('runner_unavailable', `${result.reason}; ${FENCED}`.slice(0, 500));
+    }
+  }
+}

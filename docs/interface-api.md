@@ -3451,6 +3451,73 @@ re-evaluates immediately); `GET /admin/accounts/scopes` (`?engine=claude`) lists
 pending switch and `pause` (`{pausable, blocked_by: [{session_id, reason: timed_lease|no_hooks|detached}], round: {id, deadline, ready_at, sessions: [{session_id, state, reported_at}]}|null, last: {round, outcome, at, asked, paused, blocker, detail}|null, retry_at}`; `null` without the owner runtime); `POST /admin/accounts/scopes/switch` `{engine, host_id, scope_id, account_id|"auto"}`
 requests a switch with reason `admin`.
 
+### Account switch safety
+
+#### Refresh spend (Claude, Codex)
+
+The server never probes an OAuth head whose access token expired: a probe would have to spend the refresh
+token, and both providers rotate it per use and punish reuse (Anthropic revokes the whole family, OpenAI
+locks reuse out after a short grace) while every host's native CLI holds the same grant
+(`unverifiableWithoutRefreshSpend`, `canonical-auth-store.ts`). An idle Claude or Codex account therefore
+cannot be proven live by a probe alone. The refresh spend (`api/src/services/account-refresh-spend.ts`) is
+the one server path that spends such a token, deliberately and at most once.
+
+`createAccountRefreshSpender({db, keyring, runner})` returns `spendRefresh(engine, accountId, context?)`
+(`context`: optional `{actor, trigger}` for the audit trail), the hook `proveAccountLive` injects. It
+answers `{ok: true}` or `{ok: false, code, reason}`:
+
+| `code` | Meaning |
+| --- | --- |
+| `holder_present` | Something may be refreshing the same token; nothing was sent. |
+| `login_rejected` | The provider rejected the refresh token (`invalid_grant`), or rejected the freshly refreshed access token. The head is marked `failed`. |
+| `rotated_elsewhere` | The token was already used (`refresh_token_reused` or reuse wording), or a host upload became the head during the spend and won. Not marked failed. |
+| `runner_unavailable` | Runner or provider unreachable, or the refreshed login's probe was inconclusive (the refreshed login is kept and the next call only re-probes it). |
+| `unverifiable` | Not spendable: Grok/Kimi (central owner), engine switched off, account not `enabled`, head not `verified`, no refresh token, refresh token expired, access token still valid (a free probe proves it), or the token is fenced (below). |
+
+**Spend safety.** All four must hold, else `holder_present`:
+
+- no live lease on the account on any host (`provider_account_sessions`: `ownership_mode = connection`, or
+  `expires_at` in the future);
+- no non-ended `agent_sessions` row with `provider_account_id` = the account on an online host
+  (`hostPresenceViews`);
+- no `host_auth_states` row on the current head seen within the holder window: lease TTL (300 s) plus the
+  detached-lease grace (300 s);
+- the access token expired more than 10 min ago (the native refresh window) (Codex refreshes within 5 min
+  of expiry, Claude Code at expiry; plus one lease TTL for that host's upload to land).
+
+**One spender.** The spend runs under a per-account lock (`makeAccountLock`, a MySQL named lock
+`cxx:oauth_spend:…`, or the owner queue; a waiter gives up after 60 s with `runner_unavailable`).
+Concurrent calls on one spender instance share one attempt. Before sending, a durable intent is written
+to `versions` row `account_refresh_spend:<account_id>` (JSON: `engine`, `state`, `attempt_id`,
+`base_payload_id`, `base_digest`, `base_generation`, `candidate_payload_id`, `error_code`, `started_at`,
+`updated_at`; no credential material). The fence applies only while the account head is still
+`base_payload_id`; a new head (host upload, new login) lifts it.
+
+| `state` | Next call on the same head |
+| --- | --- |
+| `refreshing` | The previous owner was lost after sending: becomes `uncertain`, answers `unverifiable`, never re-sends. |
+| `uncertain` | Outcome unknown (runner timeout or reset, refreshed without bytes, candidate store failed): `unverifiable`. |
+| `captured` | The refreshed login is stored as a pending candidate: re-probe and promote it, never re-send. |
+| `rejected` / `rotated` / `done` / `superseded` | Terminal for this head: `login_rejected` / `rotated_elsewhere` / `unverifiable`. |
+| `idle` | The runner proved nothing was consumed (connection never opened, runner 4xx, HTTP 429, `temporarily_unavailable`, `server_error`, `invalid_scope`, …): a later call may send. |
+
+**Flow.** Lock → re-read head and intent → spend-safety checks → intent `refreshing` → the runner's
+Claude or Codex refresh route (one token-endpoint request, see docs/auth-runner.md) →
+on `refreshed`, the replacement is stored as a pending candidate (`source_kind = runner`, parent = base)
+with CAS on the base digest; if a host upload became the head meanwhile the store refuses it and the answer is
+`rotated_elsewhere` → intent `captured` → free probe of the new access token (`/verify` or `/verify-claude`,
+refresh-stripped) → promotion with CAS on the base head (`promoteRefreshSpendCandidate`). The promoted head
+carries a fresh `verification_checked_at` and the new `access_expires_at`, so `accountProof` holds.
+`invalid_grant` fails the head only while it is still the verified base digest (`failRefreshSpendHead`).
+
+Audits: `provider_account.refresh_spend` `{engine, account_id, actor, trigger, phase: started|promoted|uncertain|not_sent, attempt_id, …}`;
+`provider_account.live_check_failed` `{engine, account_id, code, reason, actor, trigger, …}` for
+`login_rejected` and `rotated_elsewhere`. Both publish `accounts.updated`; a failed head also publishes
+`auth.invalidated`.
+
+Residual risk, by design of the checks: a host that fetched the head long ago and whose wrapper later
+falls back to its local copy during an API outage would replay the spent token.
+
 ### Account drain
 
 An operator can load one account up to a weekly target and then hand its sessions back to the pool: a

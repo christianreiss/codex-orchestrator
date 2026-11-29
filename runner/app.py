@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 import grok
 import kimi
+import oauth_refresh
 import runner_engines
 from chatty import register_chatty
 from exec_process import ExecCancelled, NativeOutputError, run_prompt_process
@@ -202,9 +203,10 @@ def _codex_probe_auth(auth_json: dict) -> dict:
 
 
 def _prepare_codex_env(auth_json: dict) -> tuple[dict, str, str]:
-    # Every temp HOME this runner writes is refresh-incapable: no endpoint —
+    # Every temp HOME this runner writes is refresh-incapable: no CLI endpoint —
     # verify, exec, or the skills/memories drafts — may ever spend the fleet's
-    # rotating refresh token (see _codex_probe_auth).
+    # rotating refresh token (see _codex_probe_auth). The deliberate, fenced
+    # spend is /refresh-codex, which writes no HOME (oauth_refresh.py).
     auth_json = _codex_probe_auth(auth_json)
     if DEBUG_DUMP_ENABLED:
         # Debug helper: persist the incoming auth.json so it can be inspected from the container.
@@ -403,8 +405,9 @@ def _claude_version(env: Optional[dict] = None) -> str:
 def _prepare_claude_env(auth_json: dict) -> tuple[dict, str, str]:
     """Set up a temp HOME for Claude CLI validation/execution.
 
-    Always writes refresh-stripped credentials: no runner endpoint may ever
-    rotate the shared OAuth grant (see _claude_probe_credentials).
+    Always writes refresh-stripped credentials: no CLI endpoint may ever
+    rotate the shared OAuth grant (see _claude_probe_credentials). The
+    deliberate, fenced spend is /refresh-claude, which writes no HOME.
     """
     # Apply the same projection to optional debug captures as to the CLI HOME.
     # A persistent debug file must not retain the fleet's spendable refresh grant.
@@ -1164,6 +1167,28 @@ def verify_claude(payload: VerifyRequest, request: Request):
         raise
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+class RefreshRequest(BaseModel):
+    auth_json: dict = Field(..., description="canonical auth payload whose refresh token is spent")
+    timeout_seconds: Optional[float] = Field(
+        None, description="Timeout for the one token-endpoint request (seconds)"
+    )
+
+
+# The only endpoints that may spend a refresh token. They write no HOME, run no
+# CLI and send exactly one token request; the orchestrator calls them only
+# from its fenced refresh-spend service (see oauth_refresh.py).
+@app.post("/refresh-claude")
+def refresh_claude(payload: RefreshRequest, request: Request):
+    _require_runner_auth(request)
+    return oauth_refresh.refresh_claude(payload.auth_json, payload.timeout_seconds)
+
+
+@app.post("/refresh-codex")
+def refresh_codex(payload: RefreshRequest, request: Request):
+    _require_runner_auth(request)
+    return oauth_refresh.refresh_codex(payload.auth_json, payload.timeout_seconds)
 
 
 @app.get("/skills/generate")

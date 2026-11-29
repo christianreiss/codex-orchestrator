@@ -42,7 +42,7 @@ import type {
   NormalizedAuthEntry,
   RunnerValidationService,
 } from './runner-validation.js';
-import { ENGINE_CLAUDE, ENGINE_GROK, ENGINE_KIMI, ENGINE_HOST_FIELDS } from '../util/engine.js';
+import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINE_HOST_FIELDS } from '../util/engine.js';
 import { normalizeGrokAuth, projectGrokAuth, selectGrokCredential } from './grok-auth.js';
 import { normalizeKimiAuth, projectKimiAuth, projectKimiRunnerAuth, selectKimiCredential } from './kimi-auth.js';
 import { withGrokAccountLock } from './grok-auth-lock.js';
@@ -206,6 +206,18 @@ export interface CanonicalAuthStoreService {
    * head with that digest and an access token the refresh was due for.
    */
   recordHostLoginRejection(input: HostLoginRejectionInput): Promise<HostLoginRejectionOutcome>;
+  /**
+   * Refresh spend (account-refresh-spend.ts): promote a runner-refreshed
+   * Claude/Codex candidate stored pending, only while `base` is still the
+   * account head. False when a host upload (or anything else) moved it.
+   */
+  promoteRefreshSpendCandidate(payloadId: number, base: CanonicalPayloadRow): Promise<boolean>;
+  /**
+   * Refresh spend: the provider definitively rejected the head's refresh
+   * token. Fails the head only while it is still the verified head with that
+   * digest; false when it moved on or was not verified.
+   */
+  failRefreshSpendHead(input: { engine: Engine; accountId: number; digest: string; reason: string }): Promise<boolean>;
 }
 
 export interface HostLoginRejectionInput extends HostLoginRejectionReport {
@@ -1552,7 +1564,31 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     });
   }
 
-  return { storeCandidate, servedVerificationSnapshot, ensureServedVerification, recordGrokRefreshCandidate, promoteGrokRefreshCandidate, recordKimiRefreshCandidate, promoteKimiRefreshCandidate, recordHostLoginRejection };
+  async function promoteRefreshSpendCandidate(payloadId: number, base: CanonicalPayloadRow): Promise<boolean> {
+    const engine = base.engine as Engine;
+    if (!base.accountId || (engine !== ENGINE_CLAUDE && engine !== ENGINE_CODEX))
+      throw new ConflictError('Refresh spend promotes only account-scoped Claude/Codex heads', 'refresh_spend_invalid');
+    return withEngineStoreLock(`${engine}:${base.accountId}`, () =>
+      promotePendingQuarantine(payloadId, engine, base, nowIso(), base.accountId!));
+  }
+
+  async function failRefreshSpendHead(input: { engine: Engine; accountId: number; digest: string; reason: string }): Promise<boolean> {
+    const { engine, accountId, digest } = input;
+    return withEngineStoreLock(`${engine}:${accountId}`, async () => {
+      const row = await runnerValidation.resolveCanonicalPayload(engine, accountId);
+      if (!row || row.sha256 !== digest || row.accountId !== accountId || row.verificationState !== 'verified') return false;
+      await patchCanonicalPayload(db, row.id, {
+        verificationState: 'failed',
+        verificationCheckedAt: nowIso(),
+        verificationReason: input.reason.slice(0, 500),
+      });
+      wsPublisher.publish('auth.invalidated', { engine, account_id: accountId });
+      wsPublisher.publish('accounts.updated', { account_id: accountId });
+      return true;
+    });
+  }
+
+  return { storeCandidate, servedVerificationSnapshot, ensureServedVerification, recordGrokRefreshCandidate, promoteGrokRefreshCandidate, recordKimiRefreshCandidate, promoteKimiRefreshCandidate, recordHostLoginRejection, promoteRefreshSpendCandidate, failRefreshSpendHead };
 }
 
 export async function touchHostAuthFields(
