@@ -3462,7 +3462,8 @@ drain. It is an override on top of the distribution policy, not a strategy, and 
   preferred, a whole number from 50 to the engine's maximum: the hand-over ceiling (`policyCeiling`), for
   Codex also at most `quota_limit_percent` (Codex refuses launches there). Default `min(95, max)`; outside
   the bounds 422 `validation_failed` with `min` and `max`. `pull: true` (Claude, or an engine whose `account_live_switch_<engine>` is on; 422 elsewhere) also
-  moves running scopes of other accounts onto it. 409 `account_drain_unsupported_engine` (Grok: unscored
+  moves running scopes of other accounts onto it and makes its drain moves urgent for scopes that can only
+  restart (rule 4 and the paragraph after the rules). 409 `account_drain_unsupported_engine` (Grok: unscored
   in selection), `account_drain_unavailable` (paused, unverified, unlimited or removed),
   `account_drain_no_reading` (no current weekly reading with a proven reset), `account_drain_at_target`.
 - `DELETE /admin/accounts/:id/drain` stops it (`ended`, reason `stopped`; idempotent, `drain: null`
@@ -3488,9 +3489,12 @@ below the hand-over ceiling.
 `drain` requests are re-derived on every pass like `policy` ones and are never withdrawn for age. With
 `pause: on` the return of a reached drain is urgent (a pause round at once, as at the ceiling); with
 `pause: off` it waits for a natural gap between turns, so the account can pass the target until then,
-bounded by the ceiling and the provider. Codex and Kimi drains steer launches only: running sessions keep
-their account until they exit (also once live switching is on, a scope that can only restart its backend
-is never moved by a drain: drain moves are not urgent). For a drained Codex account `quota_week_partition` is reported as `0` (off)
+bounded by the ceiling and the provider. Without live switching, Codex and Kimi drains steer launches
+only: running sessions keep their account until they exit. With it on, a scope that can only restart its
+backend (Codex, Kimi between devices) is moved by a drain only when the drain has `pull: true`: such a
+drain move (onto the drained account, or back off it at the target) is urgent (`switchUrgent`,
+`drainPulls`), so the wrapper restarts at an idle point; a drain without `pull` is not urgent and leaves
+the scope on its account until its next launch. For a drained Codex account `quota_week_partition` is reported as `0` (off)
 in the host's quota controls, since the daily share would stop the drain.
 
 **Ends**, latched by every policy pass (also for Codex and Kimi): `target_reached` (weekly reading at the

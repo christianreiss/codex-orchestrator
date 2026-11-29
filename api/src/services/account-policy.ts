@@ -196,14 +196,34 @@ export function scopeSwitchModes(engine: Engine, leases: readonly { switchModes?
 
 /**
  * Whether a move must happen in the running session rather than at the next
- * launch: an explicit request (operator, host, agent), or the account the
- * scope runs on cannot carry on (paused, removed, unverified, exhausted or at
- * the policy ceiling). Balancing and drain moves (both re-derived from the
- * readings) are not urgent.
+ * launch: an explicit request (operator, host, agent), the account the scope
+ * runs on cannot carry on (paused, removed, unverified, exhausted or at the
+ * policy ceiling), or a drain move of a drain started with `pull` (`drainPulls`):
+ * pulling is the operator's instruction to move running sessions, onto the
+ * drained account and back off it, also where that means a restart. Balancing
+ * moves and drain moves without `pull` (both re-derived from the readings) are
+ * not urgent. Live switching still gates every move: an engine with it off has
+ * no switchable scopes.
  */
-export function switchUrgent(reason: string | null | undefined, boundUsable: boolean, boundScore: number | null, ceiling: number): boolean {
+export function switchUrgent(
+  reason: string | null | undefined,
+  boundUsable: boolean,
+  boundScore: number | null,
+  ceiling: number,
+  drainPulls = false,
+): boolean {
+  if (reason === 'drain' && drainPulls) return true;
   const derived = reason === 'policy' || reason === 'drain';
   return !derived || !boundUsable || (boundScore ?? 0) >= ceiling;
+}
+
+/**
+ * Whether a drain move between these accounts belongs to a drain started with
+ * `pull`: the drain of the target (a pull onto it) or of the bound account (a
+ * return off it). Only steering drains (active, returning) are on the policy.
+ */
+export function drainPulls(policy: AccountPolicy, boundId: number, targetId: number | null | undefined): boolean {
+  return [boundId, targetId].some((id) => typeof id === 'number' && policy.drains?.some((d) => d.account_id === id && d.pull) === true);
 }
 
 /**

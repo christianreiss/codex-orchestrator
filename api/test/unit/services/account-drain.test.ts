@@ -4,7 +4,7 @@ import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { stageUpdate } from '../../../src/control-plane/state/rows.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
-import { DEFAULT_ACCOUNT_POLICY, readAccountPolicy, writeAccountPolicy } from '../../../src/services/account-policy.js';
+import { DEFAULT_ACCOUNT_POLICY, drainPulls, liveSwitchKey, readAccountPolicy, switchUrgent, writeAccountPolicy, writeLiveSwitch } from '../../../src/services/account-policy.js';
 import { accountDrainKey, parseDrain } from '../../../src/services/account-drain/store.js';
 import { settleDrains, startDrain, stopDrain } from '../../../src/services/account-drain.js';
 import { recordQuotaExhaustion } from '../../../src/services/quota-exhaustion.js';
@@ -223,6 +223,74 @@ describe('a drain in the policy passes', () => {
     await mutateOwnerState(f.owner, { kind: 'test.patch', payload: {}, prepare: (ctx) => { stageUpdate(ctx, 'chatgptUsageSnapshots', 2 as never, { secondaryUsedPercent: 61 }); return null; } });
     expect(await new AccountSwitchService(f.db, f.keyring).evaluate('codex')).toBe(0);
     expect(stored(f)).toMatchObject({ state: 'returning', ended_reason: 'target_reached' });
+  });
+
+  describe('a Codex scope that can only restart', () => {
+    /** Codex with live switching on and the fixture scope advertising `restart` only. */
+    async function restartOnly(options: { a?: Reading; b?: Reading } = {}) {
+      const f = pool({ engine: 'codex', extraVersions: [{ name: liveSwitchKey('codex'), version: '1' }], ...options });
+      await mutateOwnerState(f.owner, { kind: 'test.patch', payload: {}, prepare: (ctx) => {
+        stageUpdate(ctx, 'providerAccountSessions', 'lease-a', { switchModes: 'restart' });
+        return null;
+      } });
+      return f;
+    }
+    const setCodexWeekly = (f: Fixture, snapshotId: number, weekly: number) =>
+      mutateOwnerState(f.owner, { kind: 'test.patch', payload: {}, prepare: (ctx) => { stageUpdate(ctx, 'chatgptUsageSnapshots', snapshotId as never, { secondaryUsedPercent: weekly }); return null; } });
+    const directive = async (f: Fixture) => (await new AccountSwitchService(f.db, f.keyring).sessionBinding(HOST, 'codex', 'lease-a')).account_switch;
+
+    it('is pulled onto a drain with pull, as an urgent restart', async () => {
+      const f = await restartOnly();
+      await start(f, { engine: 'codex', pull: true });
+      await new AccountSwitchService(f.db, f.keyring).evaluate('codex');
+      expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: B, desiredReason: 'drain' });
+      expect(await directive(f)).toMatchObject({ account_id: B, reason: 'drain', urgent: true, mode: 'restart' });
+    });
+
+    it('stays on its account for a drain without pull until its next launch', async () => {
+      const f = await restartOnly();
+      await start(f, { engine: 'codex' });
+      await new AccountSwitchService(f.db, f.keyring).evaluate('codex');
+      expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: null });
+    });
+
+    it('is handed back off a reached drain with pull at once, and kept there without pull', async () => {
+      for (const pull of [true, false]) {
+        const f = await restartOnly({ b: { short: 10, weekly: 10 } });
+        await start(f, { engine: 'codex', id: A, target_percent: 60, pull });
+        await setCodexWeekly(f, 1, 61);
+        await new AccountSwitchService(f.db, f.keyring).evaluate('codex');
+        expect(stored(f, A), `pull ${pull}`).toMatchObject({ state: 'returning', ended_reason: 'target_reached' });
+        if (pull) {
+          expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: B, desiredReason: 'drain' });
+          expect(await directive(f)).toMatchObject({ account_id: B, urgent: true, mode: 'restart' });
+        } else {
+          expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: null });
+        }
+      }
+    });
+
+    it('is not moved by a drain with pull once live switching is off again', async () => {
+      const f = await restartOnly();
+      await start(f, { engine: 'codex', pull: true });
+      await writeLiveSwitch(f.db, 'codex', false, 'operator@example.test');
+      expect(await new AccountSwitchService(f.db, f.keyring).evaluate('codex')).toBe(0);
+      expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: null });
+    });
+
+    it('calls only drain moves of a drain with pull urgent', async () => {
+      const f = await restartOnly();
+      await start(f, { engine: 'codex', pull: true });
+      const policy = await readAccountPolicy(f.db, 'codex');
+      // B is drained with pull: a pull onto it and a return off it both count.
+      expect(drainPulls(policy, A, B)).toBe(true);
+      expect(drainPulls(policy, B, A)).toBe(true);
+      expect(drainPulls(policy, A, 99)).toBe(false);
+      expect(switchUrgent('drain', true, 40, 96, true)).toBe(true);
+      expect(switchUrgent('drain', true, 40, 96, false)).toBe(false);
+      // `pull` never turns a balancing move urgent.
+      expect(switchUrgent('policy', true, 40, 96, true)).toBe(false);
+    });
   });
 
   it('switches the Codex week partition off for a drained account only', async () => {

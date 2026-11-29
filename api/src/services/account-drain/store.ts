@@ -27,7 +27,10 @@ export interface StoredDrain {
   engine: Engine;
   /** Stop preferring the account once its weekly window reaches this used percent. */
   target_percent: number;
-  /** Move running scopes of other accounts onto this one (live-switch engines only). */
+  /**
+   * Move running scopes of other accounts onto this one and back off it at the
+   * target, restart-only scopes included (live-switch engines only).
+   */
   pull: boolean;
   started_at: string;
   started_by: string | null;

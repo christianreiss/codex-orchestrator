@@ -1,3 +1,7 @@
+# 2026-11-29
+
+- Account drains with **Move running sessions onto this account now** (`pull`) now also move Codex sessions, and Kimi sessions between devices, that can only switch by restarting: such a drain's moves onto the drained account and back off it at the target are urgent, so `cdx`/`ckx` restart their backend at an idle point instead of keeping the account until the next launch. A drain without `pull` keeps today's behaviour, and nothing moves while the engine's **Live switching** is off. The drain dialog's hint says so.
+
 # 2026-11-28
 
 - Codex, Grok and Kimi, several accounts (phase 1 of multi-account parity): running scopes of these engines can now be moved between accounts like Claude's, behind a new per-engine setting **Live switching** on the Accounts policy form. It is off by default ("Not yet verified with two real accounts"); while it is off nothing changes, and new launches keep choosing their account from the pool policy. Even when it is on, only launches whose wrapper says it can switch are moved, and no Codex, Grok or Kimi wrapper can yet, so the setting has no effect until the per-engine switch adapters ship. Claude is unaffected and always switches live.

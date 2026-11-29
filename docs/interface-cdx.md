@@ -1918,8 +1918,10 @@ Wire contract: `docs/interface-api.md` → *Account drain* and *Quota stops*.
 
 - **Drain.** A Codex account can be drained to a weekly target, at most `quota_limit_percent`
   (Codex refuses launches above it). Drains steer new launches. `pull` is refused while
-  `account_live_switch_codex` is off; with it on, the drain dialog offers it, but a drain move is not
-  urgent, so a restart-only `cdx` scope still keeps its account until its next launch. While the drain runs, `/auth` reports
+  `account_live_switch_codex` is off; with it on, the drain dialog offers it, and a drain with `pull`
+  sends its moves (onto the drained account, and back off it at the target) as urgent, so a restart-only
+  `cdx` scope restarts its app-server at an idle point to follow them. A drain without `pull` is not
+  urgent: such a scope keeps its account until its next launch. While the drain runs, `/auth` reports
   `quota_week_partition: 0` for that account, so the daily allowance does not stop the drain.
   `quota_pool.accounts[].drain` carries the drain.
 - **Quota stop.** A receiver whose turn failed with the structured `usageLimitExceeded` reports

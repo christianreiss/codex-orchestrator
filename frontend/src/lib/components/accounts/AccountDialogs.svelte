@@ -176,7 +176,7 @@
             <div class="flex items-start justify-between gap-4">
               <div class="grid gap-1">
                 <span id="drain-pull-label" class="text-body-sm font-medium">Move running sessions onto this account now</span>
-                <p id="drain-pull-hint" class="text-body-sm text-muted-foreground">Running scopes of other accounts switch here at their next gap between turns (or when paused for it). Each switch rebuilds the prompt cache. Scopes an operator, host or agent moved since the drain began stay where they are.{#if drainAccount.engine !== "claude"} Only scopes whose sessions switch in place move; a scope whose sessions can only restart (Codex) keeps its account until its next launch.{/if} Off: only new sessions come here.</p>
+                <p id="drain-pull-hint" class="text-body-sm text-muted-foreground">Running scopes of other accounts switch here at their next gap between turns (or when paused for it), and move back to the other accounts once the target is reached. Each switch rebuilds the prompt cache. Scopes an operator, host or agent moved since the drain began stay where they are.{#if drainAccount.engine !== "claude"} A scope whose sessions can only restart (Codex, or Kimi between devices) restarts at an idle point for each move; with this off it moves neither way until its next launch.{/if} Off: only new sessions come here.</p>
               </div>
               <Switch checked={drainPull} onCheckedChange={(on) => (drainPull = on)} disabled={busy} aria-labelledby="drain-pull-label" aria-describedby="drain-pull-hint" />
             </div>

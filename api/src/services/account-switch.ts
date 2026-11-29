@@ -31,6 +31,7 @@ import {
   drainReached,
   selectForLaunch,
   switchUrgent,
+  drainPulls,
   type AccountPolicy,
   type PoolRecommendation,
   type SwitchMode,
@@ -381,13 +382,14 @@ export class AccountSwitchService {
       reason,
       requested_at: row.desiredAt ?? null,
       bound_account_usable: usable,
-      urgent: await this.urgent(row.engine as Engine, reason, usable, accounts.find((a) => a.id === row.accountId)?.score ?? null),
+      urgent: await this.urgent(row.engine as Engine, reason, usable, accounts.find((a) => a.id === row.accountId)?.score ?? null, row.accountId, row.desiredAccountId),
       ...(mode ? { mode } : {}),
     };
   }
 
-  private async urgent(engine: Engine, reason: string, usable: boolean, score: number | null): Promise<boolean> {
-    return switchUrgent(reason, usable, score, policyCeiling(await readAccountPolicy(this.db, engine), await this.limitPercent()));
+  private async urgent(engine: Engine, reason: string, usable: boolean, score: number | null, boundId: number, targetId: number): Promise<boolean> {
+    const policy = await readAccountPolicy(this.db, engine);
+    return switchUrgent(reason, usable, score, policyCeiling(policy, await this.limitPercent()), drainPulls(policy, boundId, targetId));
   }
 
   /**
@@ -644,7 +646,7 @@ export class AccountSwitchService {
         reason,
         requested_at: requestedAt,
         bound_account_usable: this.usable(pool, first.accountId),
-        urgent: await this.urgent(engine, reason, this.usable(pool, first.accountId), pool.find((a) => a.id === first.accountId)?.score ?? null),
+        urgent: await this.urgent(engine, reason, this.usable(pool, first.accountId), pool.find((a) => a.id === first.accountId)?.score ?? null, first.accountId, target),
         ...(engine === 'claude' || !modes.length ? {} : { mode: modes.includes('live') ? ('live' as const) : ('restart' as const) }),
       },
     };
@@ -1056,10 +1058,12 @@ export class AccountSwitchService {
       const move = rebalanceMove(policy, scope.account_id, allowed, scope.bound_at, Date.now(), limitPercent, scope.bound_reason);
       let target = move?.target ?? null;
       // A scope that can only restart its backend is moved only when it
-      // cannot carry on; a balancing or drain move waits for the next launch.
+      // cannot carry on or a drain with `pull` moves it; a balancing move, or
+      // a drain move without `pull`, waits for the next launch.
       if (target && !scope.switch_modes.includes('live')) {
         const bound = pool.find((a) => a.id === scope.account_id);
-        if (!switchUrgent(move!.reason, this.usable(pool, scope.account_id), bound?.score ?? null, policyCeiling(policy, limitPercent))) target = null;
+        const pulls = drainPulls(policy, scope.account_id, target.id);
+        if (!switchUrgent(move!.reason, this.usable(pool, scope.account_id), bound?.score ?? null, policyCeiling(policy, limitPercent), pulls)) target = null;
       }
       if (pending && target?.id === pending.account_id) continue;
       if (!target) {
