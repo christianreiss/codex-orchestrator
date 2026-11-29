@@ -84,7 +84,9 @@ report and `public/admin`.
 | --- | --- | --- | --- | --- |
 | CDX-SCHEMA-172 | Codex | Official 0.172.0 schema adds paths the editor did not accept | Fixed: 0.172 schema adopted, per-host 0.172.0 gate for every new path, Guardian V3 instruction cap and empty-only `permissions.<p>.credentials` checked at save and render; linear-time trim follow-up | `79dcc903d`, `cac93a337` |
 | CDX-STAMPS-1128 | all | Coverage stamps in `NATIVE_CONFIG_SCOPES.md` and the editor | Fixed | `905c0f3af` |
-| CDX-RETIRE-GRPC-172 | Codex | `features.code_mode_host_grpc` removed upstream | Fixed: rejected on input, healed on read, migration `0157` | `6a499d97e` |
+| CDX-RETIRE-GRPC-172 | Codex | `features.code_mode_host_grpc` removed upstream | First version-blind (`6a499d97e`, migration 0157); per operator decision 2026-11-29 replaced by a per-host render gate (omitted for observed Codex ≥ 0.172.0), migration 0157 removed before release | `6a499d97e`, `75a09b963` |
+| CDX-SOL-FLOOR | Codex | `gpt-6.2-sol` had no client floor; heals were host-blind | Fixed per operator decision 2026-11-29: `minCliVersion` 0.166.0; upgrades whose successor's floor is above the host's observed Codex are skipped at per-host render | `ca0aa17a5` |
+| LOGIN-FIXTURES-1129 | Codex, Claude | Runner pins moved; web-login fixtures (from main) recorded at the old pins | Fixed: real pre-auth re-recordings at Claude 2.1.332 / Codex 0.172.0, new `save_failed` code end to end, two Codex adapter bugs fixed | `28c4e3c54`, `eb37fc824` |
 | CDX-MODEL-56-RETIRE | Codex | GPT-5.6 Sol/Terra deprecated with named successors (retire 2026-12-23) | Fixed: removed, heal to `gpt-6.2-sol` / `gpt-6.1-terra`; e2e/fixture follow-up | `b1f142d28`, `af82d8b31` |
 | CLX-MODEL-OPUS45 | Claude | Opus 4.5 deprecated 2026-11-23 (retire 2027-01-22) | Fixed: removed, heals to `claude-opus-5-5` (Sonnet 4.5 precedent) | `b1f142d28` |
 | CDX-RUNNER-PIN-172 | Codex | Runner pin 0.171.0 behind stable | Fixed: 0.172.0 | `66b8c443f` |
@@ -145,11 +147,19 @@ follow-up replaced a quadratic trim regex (about 29 s on a 200,000-space input)
 with a linear scan.
 
 `code_mode_host_grpc` moved to `removed` in 0.172. Native 0.172 loads any value
-silently and ignores it, while 0.171 still honours it. Following the 0.166
-precedent, the key is now rejected for new input, healed on stored read and
-removed from stored documents by migration `0157_codex_172_retired_grpc.sql`. The
-trade-off is that this is version-blind: hosts on 0.163–0.171 lose an explicit
-opt-out. The native default there was `true`, so only an explicit `false` is lost.
+silently and ignores it, while 0.171 still honours it (default `true`, an
+explicit `false` turns it off). The first fix (`6a499d97e`) followed the 0.166
+precedent and retired it version-blind, with migration 0157. Per the operator
+decision of 2026-11-29 that was replaced (`75a09b963`): the key stays authorable
+and stored (it is an ordinary 0.163-gated feature again) and the per-host render
+omits it from root features, `native_settings.features` and every profile layer
+only for hosts that reported Codex 0.172.0 or newer. Hosts on 0.163–0.171 keep
+their explicit value; an unreported host is still refused by the 0.163 gate.
+Migration 0157 was removed before release: it existed only on this branch and was
+applied only to this run's destroyed test database (the migrator sorts whatever
+files ship, so the number gap is harmless). It could not stay, because fleet
+documents are shared by all hosts and the migration would have deleted the
+opt-out the older hosts keep.
 
 `mcp_lazy_stdio_startup` is now stable and on. A fixture probe on 0.171 and 0.172
 started every stdio server at session start in 12 cold and warm runs, so the lazy
@@ -180,7 +190,12 @@ Models/effort:
 - GPT-5.6 Luna has no upgrade block and stays.
 - `gpt-6.1-luna` is still absent from the bundled catalog, the account cache and
   the models page, so it stays `liveCatalogRequired`.
-- Bundled `minimal_client_version` 0.166.0 for the 6.2 models is still not adopted.
+- GPT-6.2 Sol: per the operator decision of 2026-11-29 it now has
+  `minCliVersion` 0.166.0 (the bundled catalog's `minimal_client_version`,
+  verified in the 0.172.0 binary). Heals are skipped per host when the
+  successor's floor is above the host's observed Codex (unreported counts as
+  below), so a 0.162–0.165 host keeps a stored GPT-5.6 Sol and its effort. GPT-6.2
+  Astra has the same bundled floor but no registry floor (not in the decision).
 - **Tiering unchanged.** The Astra default tier 5 is the registry default; the
   operator placements of 2026-11-26 (`versions.model_tier_overrides`) were not
   touched. A stored override for a removed id is ignored; a test covers that.
@@ -382,38 +397,91 @@ frontend check were repeated on the final tree with identical results.
 | Runner `ruff check .` / `pytest -q` (clean venv) | clean / 285 passed, 2 skipped |
 | Runner image `podman build` + in-image version probes | passed (see Runner pins) |
 | MySQL tier (disposable 8.4.13; `admin-settings`, `admin-engines`, `engines`, `db-migrations`, `gateway-upstream`, `v1`, `anthropic-v1`, `wrapper-v2`, `host-api`, Codex/Claude/Kimi/Grok migration tests) | 81 files, 570 of 587 tests passed as the unprivileged `codex` user; all 17 failures were environment: `CREATE DATABASE` denied and `SUPER`/binlog for triggers. Rerun of those 8 files as root: 18 of 21 passed, 3 timeouts (`baseline-recovery` ×2, `kimi-engine`). With `--testTimeout`/`--hookTimeout` raised: `kimi-engine` and 9 of 10 `baseline-recovery` tests passed. The remaining one, "recovers the distributed baseline then applies every shipped migration", has a hard-coded 120 s timeout and took 151 s; it also times out at base `0b40c83af` (130 s, same container), so it is pre-existing and environment-bound (slow container I/O), not caused by this run |
-| Migration 0157 | applied once ("1 applied; 139 already up to date"), second run "nothing to do: 140 migration(s) already applied", data unchanged; `codex-172-retired-grpc-migration` and `codex-166` DB tests pass |
 
 Not run: the full Playwright suite and the cross-browser config (only the
 affected specs), the Agents preview "Model Class Check" in a browser (the
 registry tiers are unchanged and `managed-agents-features.test.ts` passes), and
-any real-auth managed launch. **Runner login fixtures:** §4 requires re-recording
-`runner/fixtures/login/` with each new pin and keeping
-`runner/test_login_adapters.py` green. Neither exists on `origin/main` or this
-branch yet; they belong to the parallel web-login workstream, which must record
-them against Codex 0.172.0, Claude Code 2.1.332 and Kimi Code 2.8.1.
+any real-auth managed launch. The MySQL tier above ran before the 2026-11-29
+follow-up and was not repeated; the follow-up removed migration 0157 and changed
+no SQL.
+
+## Follow-up 2026-11-29: operator decisions and merge of main
+
+The coordinating session accepted the run and decided the open points:
+
+1. GPT-6.2 Sol gets `minCliVersion` 0.166.0 so 0.162–0.165 hosts are not healed
+   onto it: `ca0aa17a5`. `codexModelUpgradesForHost` skips any upgrade whose
+   successor's floor is above the host's observed Codex (unreported counts as
+   below) in root, profiles, sidecars, native model keys, host overrides and
+   the Model Class Check; host-less fleet normalization is unchanged.
+2. The gRPC retirement applies only to hosts on Codex 0.172.0 or newer:
+   `75a09b963` (see Codex above; migration 0157 removed).
+3. The early heals (GPT-5.6 → 6.x, Opus 4.5 → 5.5) stay as they are.
+4. The cloud-flag subcommand blind spot and CDX-MCP-LAZY-172 stay open (listed
+   under Limits).
+5. No `VERSION` bump: the release ships as cxx 0.9.220, which main carries.
+
+Main `8f659871d` (quota pace, feedback sweep, web login, account drain and quota
+stops with migrations 0154/0158) was merged with a normal merge (`8f0bc5a38`).
+Conflicts: `CHANGELOG.md` (both lists kept) and `docs/auth-runner.md` (Kimi pin
+paragraph plus the new Auth-login sidecar section). `public/admin` took neither
+side and was rebuilt; the merge first also dropped the hand-maintained
+`error.css`, `error-logo.svg` and `manual/articles/*.md`, which `e84ca0a90`
+restored from main. `models.generated.ts`, `docs/model-tiers.md` and the wrapper
+golden fixtures were regenerated from the merged sources.
+
+Web-login fixtures (`28c4e3c54`, `eb37fc824`): real pre-auth recordings in
+throwaway homes with the pinned binaries (Claude 2.1.332 `auth login --claudeai`
+with and without `--email`, byte-identical to 2.1.330 apart from the hint; Codex
+0.172.0 `login --device-auth`, only the banner version changed; device code
+requested and left to expire, values redacted). No sign-in was completed and no
+real account was used. `.synth` fixtures carry provenance in
+`runner/fixtures/login/README.md`. New: `claude-2.1.332-save-failed.synth.stderr`
+with the exact 2.1.332 string ("Couldn't log in: Couldn't save your login. …"),
+located in the binary's `auth login` module (telemetry `Login not saved`). The
+adapter reports it as `save_failed` (not retryable), and the API and console pass
+it through ("The sign-in could not be saved"). Two existing Codex adapter bugs
+were fixed: the "device code login is not enabled" match was case-sensitive and
+never matched the real lower-case line, and a device-auth timeout now maps to
+`expired`. A test now fails when a fixture name does not carry the Dockerfile pin.
+
+Checks on the final tree (`18d59a7b4`; the commit after it changes only this report):
+
+| Check | Result |
+| --- | --- |
+| API `npx tsc --noEmit` | passed |
+| API `npm run lint` | 1 error, 229 warnings. The error is `no-control-regex` in `api/src/services/provider-login.ts:42` (`CODE_FORBIDDEN`), unchanged from main's web-login commit `a99bfcb4c`; pre-existing on main |
+| API `env -u TEST_USE_DB npx vitest run` (under the shared lock) | 624 files passed, 1 failed, 157 skipped; 9,672 tests passed, 1 failed, 1,409 skipped. Only the pre-existing `engine-parity.test.ts` residual-path check fails |
+| `scripts/check-engine-parity.py` | 205 residual files, 203 exemptions, 2 untriaged (pre-existing), 0 stale |
+| `make test` in `wrappers/` (`GOTOOLCHAIN=auto`, default `TMPDIR`) | passed: 84 packages ok, merge-manifest and publish-release preflight regressions passed |
+| Go `go build ./...`, `go vet ./...` | passed |
+| Frontend `npm run check` | 0 errors, 1 pre-existing warning, 1,136 tests passed, slop clean |
+| Frontend `npm run build` | passed; `public/admin` rebuilt |
+| Playwright (`admin-native-settings`, `admin-model-tiers`, `admin-codex-terra`, `admin-console`, `admin-settings-refresh`, `admin-accounts-login`) | 127 passed (the webServer rebuild reproduced the committed `public/admin` byte for byte) |
+| Runner `python3 -m unittest test_login_adapters` | 49 tests OK |
+| Runner `pytest -q` (venv) / `ruff check .` | 334 passed, 2 skipped / clean |
+
 
 ## Limits and open points
 
-- **Version-blind gRPC retirement:** hosts still on Codex 0.163–0.171 lose an
-  explicit `code_mode_host_grpc = false`.
 - **Early heals:** GPT-5.6 Sol/Terra heal about 25 days before their 2026-12-23
   retirement and Opus 4.5 about two months before 2027-01-22. The GPT-5.6
   evidence is one account's catalog; the Opus notice is a Claude API notice.
   Upstream (provider-key) gateway forwards are not rewritten (tested).
-- **Heal target below the bundled client floor:** `gpt-6.2-sol` has no
-  `minCliVersion`, while the bundled catalog lists `minimal_client_version`
-  0.166.0 for the 6.2 models. Healed hosts on 0.162.1–0.165 could be pointed at a
-  model their CLI does not list. This is the standing "not adopted" decision for
-  the 6.2 floor, now with more exposure; adopt `minCliVersion: '0.166.0'` if the
-  operator wants it.
-- **CDX-MCP-LAZY-172:** one real-auth managed launch plus a first `agent_*` call
+- **GPT-6.2 Sol floor and fleet saves:** a host below 0.166.0 keeps a stored
+  GPT-5.6 Sol only while the stored document still names it. Any fleet save
+  (even of an unrelated field) heals the stored document to an explicit
+  `gpt-6.2-sol`, and an explicit floored model fails strict delivery for a host
+  below its floor ("run cdx update"), the documented Terra contract. Un-healed
+  hosts keep a model the provider retires on 2026-12-23T20:00Z, so they must
+  update Codex before then.
+- **CDX-MCP-LAZY-172 (left open by operator decision):** one real-auth managed launch plus a first `agent_*` call
   is still open. Mitigation if it fails: `features.mcp_lazy_stdio_startup = false`
   for managed 0.172+ hosts.
 - **Guardian V3 cap across files:** a cap in root settings with the text in a
   profile sidecar (or the reverse) is not checked across files; whether native
   Codex combines them is unverified.
-- **Claude cloud-flag guard:** `-p plugin --cloud x` can still pass, because a
+- **Claude cloud-flag guard (left open by operator decision):** `-p plugin --cloud x` can still pass, because a
   subcommand-looking prompt word ends the root scan (the same pre-existing blind
   spot as `NativeSubcommandIndex`). No test covers a variadic option before the
   flag (`--tools Bash --cloud`). Remote Control/teleport with the overlay and
@@ -439,19 +507,21 @@ them against Codex 0.172.0, Claude Code 2.1.332 and Kimi Code 2.8.1.
 ## Delivery and cleanup
 
 - Integration branch `task/engine-maint-ec72d2c8-9ecc-4297-9e1f-4127a6618788`,
-  base `0b40c83af`. Not merged into `main`, not pushed, not deployed; the
+  base `0b40c83af`, with main `8f659871d` merged in (`8f0bc5a38`). Not merged into `main`, not pushed, not deployed; the
   coordinating session does that.
 - **Production Go changed:** yes (`wrappers/cxx/internal/claude/runtime_auth.go`,
   `wrappers/cxx/internal/app/claude/main.go`, CLX-CLOUD-FLAGS). `wrappers/Makefile`
-  `VERSION` was deliberately not bumped (0.9.218); the coordinating session
-  assigns it.
+  `VERSION` was not bumped: per the coordinating session the release ships
+  everything as cxx 0.9.220, which main already carries, and nothing has been
+  deployed since 0.9.218.
 - **Runner pins changed:** yes, Codex 0.172.0, Claude Code 2.1.332, Kimi 2.8.1;
   Grok unchanged. No repo code parses login output and this branch changes no
   login grammar, but the Claude pin brings two upstream transcript changes: the
   2.1.331 shorter Console sign-in link and 2.1.332 `auth login` exiting 1 with a
-  reason when a claude.ai login cannot be saved. The login fixtures for all three
-  new pins still have to be recorded by the web-login workstream.
-- **Migration:** `0157_codex_172_retired_grpc.sql` (0154–0156 left free).
+  reason when a claude.ai login cannot be saved. After merging main (which brought
+  the web-login sidecar) the login fixtures were re-recorded at the new pins and
+  the save failure is reported as `save_failed` (see the 2026-11-29 follow-up).
+- **Migrations:** none. `0157_codex_172_retired_grpc.sql` was added and then removed before release (operator decision 2026-11-29); main's 0154 and 0158 are untouched.
 - **Tiering unchanged** for all four engines.
 - Likely conflict hotspots with parallel workstreams: `native-config-support.ts`,
   `codex-native-settings.ts`, `config-normalizer.ts`, `model-registry/data.ts`
