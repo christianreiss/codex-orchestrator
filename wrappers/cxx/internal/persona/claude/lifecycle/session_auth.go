@@ -99,6 +99,17 @@ var scopeInUse = func(client *orchestrator.Client) bool {
 // for arbitration before any remote generation can replace them. The caller
 // supplies a deadline and decides whether an active session permits polling.
 func SyncSessionAuth(ctx context.Context, client *orchestrator.Client, logger *slog.Logger) (SessionAuthSyncResult, error) {
+	var seen filedLogin
+	result, err := syncSessionAuth(ctx, client, logger, &seen)
+	if result.Adopted && seen.resp != nil && seen.resp.AccountID > 0 {
+		// The file now holds the answer's head, whatever it held before.
+		seen.account = seen.resp.AccountID
+	}
+	noticeLoginOfOtherAccount(ctx, client, logger, seen, result.Generation)
+	return result, err
+}
+
+func syncSessionAuth(ctx context.Context, client *orchestrator.Client, logger *slog.Logger, seen *filedLogin) (SessionAuthSyncResult, error) {
 	fencePath, _ := claude.AuthPath()
 	release, fenceErr := communicator.Fence(ctx, client.BaseURL, "claude", fencePath)
 	if fenceErr != nil {
@@ -165,6 +176,7 @@ func SyncSessionAuth(ctx context.Context, client *orchestrator.Client, logger *s
 	if resp == nil || !strings.EqualFold(strings.TrimSpace(resp.VerificationState), "verified") {
 		return result, ErrSessionAuthUnverified
 	}
+	*seen = observeFiledLogin(boundBefore, resp, attemptedUpload)
 	if mismatch := boundAccountMismatch(boundBefore, resp, snap); mismatch != nil {
 		if scopeInUse(client) {
 			client.Pool.MarkRepair()

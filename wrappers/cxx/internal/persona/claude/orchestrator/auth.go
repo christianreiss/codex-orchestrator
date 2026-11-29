@@ -36,6 +36,11 @@ type AuthRetrieveResponse struct {
 	// PresentedAccountID names the account whose login the request's digest
 	// is, when that is another account than the one the answer is for.
 	PresentedAccountID int64 `json:"presented_account_id,omitempty"`
+	// AccountLabel and AccountCreated come with a store answer: the label of
+	// the account the server filed the candidate under, and whether that
+	// upload enrolled it as a new account.
+	AccountLabel   string `json:"account_label,omitempty"`
+	AccountCreated bool   `json:"account_created,omitempty"`
 
 	Status                      string               `json:"status"`
 	Action                      string               `json:"action,omitempty"`
