@@ -54,6 +54,7 @@ import { DEFAULT_CODEX_MODEL } from './codex-model-upgrades.js';
 import { GROK_DEFAULT_MODEL } from './grok-models.js';
 import { KIMI_DEFAULT_MODEL } from './kimi-models.js';
 import { normalizeClaudeModel, normalizeStoredModel } from './config-normalizer.js';
+import { codexModelUpgradesForHost } from './codex-model-support.js';
 import {
   AGENTS_GENERATION_MODE_KEY,
   baseBodyForMode,
@@ -916,10 +917,12 @@ if (engine === ENGINE_KIMI) {
     );
     return { engine, model: typeof pick === 'string' ? pick.trim() : KIMI_DEFAULT_MODEL };
   }
+  // Same per-host heal as the rendered config.toml, so the reported model is the launched one.
+  const upgrades = codexModelUpgradesForHost(host);
   return {
     engine,
     model:
-      normalizeStoredModel(host.modelOverride ?? null) ?? normalizeStoredModel(fleet) ?? DEFAULT_CODEX_MODEL,
+      normalizeStoredModel(host.modelOverride ?? null, upgrades) ?? normalizeStoredModel(fleet, upgrades) ?? DEFAULT_CODEX_MODEL,
   };
 }
 

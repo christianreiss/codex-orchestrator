@@ -1,6 +1,6 @@
 import { kimiNativeOwnedPaths, migrateStoredKimiNativeSettings, normalizeKimiNativeSettings, renderKimiNativeToml } from './kimi-native-settings.js';
 import type { ModelPolicy } from './model-policy.js';
-import { assertCodexSettingsModelSupport } from './codex-model-support.js';
+import { assertCodexSettingsModelSupport, codexModelUpgradesForHost } from './codex-model-support.js';
 import { assertClaudeSettingsModelSupport } from './claude-model-support.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { persistAuditLog } from './audit-log.js';
@@ -247,6 +247,55 @@ export function codexUsesProfileFiles(clientVersion: string | null | undefined):
   const version = typeof clientVersion === 'string' ? clientVersion.match(/\d+\.\d+\.\d+/)?.[0] : undefined;
   if (!version) return true;
   return versionCompare(version, CODEX_PROFILE_FILES_MIN_VERSION) >= 0;
+}
+
+/**
+ * Features a Codex release removed: from that version on it loads any
+ * configured value and ignores it, while older releases still honour it.
+ * `code_mode_host_grpc` was stable (default on) in 0.163-0.171 and is removed
+ * in 0.172.0 (operator decision 2026-11-29: the retirement applies only to
+ * hosts on 0.172 or newer). Fleet documents keep the authored value.
+ */
+export const CODEX_REMOVED_FEATURE_VERSIONS: Readonly<Record<string, string>> = {
+  code_mode_host_grpc: '0.172.0',
+};
+
+/**
+ * Omit removed features from root/native and profile/native `features` for a
+ * host whose observed Codex has removed them. An unreported version is not
+ * proven to be new, so nothing is omitted; any such feature is 0.163-gated and
+ * `assertNativeConfigSupport` refuses an unreported host as before. Never
+ * mutates its input; a table emptied by the omission is dropped.
+ */
+export function omitCodexRemovedFeatures(settings: unknown, clientVersion: string | null | undefined): unknown {
+  const observed = typeof clientVersion === 'string' ? clientVersion.match(/\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b/)?.[0] : undefined;
+  if (!observed || !settings || typeof settings !== 'object' || Array.isArray(settings)) return settings;
+  const removed = Object.entries(CODEX_REMOVED_FEATURE_VERSIONS)
+    .filter(([, version]) => versionCompare(observed, version) >= 0)
+    .map(([key]) => key);
+  if (removed.length === 0) return settings;
+  const withoutRemoved = (scope: Record<string, unknown>): Record<string, unknown> => {
+    const features = scope.features;
+    if (!features || typeof features !== 'object' || Array.isArray(features)
+      || !removed.some((key) => Object.hasOwn(features, key))) return scope;
+    const kept = { ...(features as Record<string, unknown>) };
+    for (const key of removed) delete kept[key];
+    const out = { ...scope, features: kept };
+    if (Object.keys(kept).length === 0) delete (out as Record<string, unknown>).features;
+    return out;
+  };
+  const layer = (scope: Record<string, unknown>): Record<string, unknown> => {
+    const out = withoutRemoved(scope);
+    const native = out.native_settings;
+    return native && typeof native === 'object' && !Array.isArray(native)
+      ? { ...out, native_settings: withoutRemoved(native as Record<string, unknown>) }
+      : out;
+  };
+  const root = layer(settings as Record<string, unknown>);
+  return Array.isArray(root.profiles)
+    ? { ...root, profiles: root.profiles.map((profile) =>
+      profile && typeof profile === 'object' && !Array.isArray(profile) ? layer(profile as Record<string, unknown>) : profile) }
+    : root;
 }
 
 /**
@@ -669,9 +718,14 @@ export interface HostRenderOptions {
 
 export function renderTomlForHost(opts: HostRenderOptions): RenderResult {
   const engine = opts.engine ?? ENGINE_CODEX;
-  assertNativeConfigSupport(opts.settings, opts.host, engine);
+  // Host-blind saves heal every retired id; a host whose Codex is below the
+  // successor's floor keeps the stored id (codexModelUpgradesForHost).
+  const codexUpgrades = engine === ENGINE_CODEX ? codexModelUpgradesForHost(opts.host) : undefined;
+  // Root, native and profile layers at once, so sidecars inherit the omission.
+  const settings = engine === ENGINE_CODEX ? omitCodexRemovedFeatures(opts.settings, opts.host?.clientVersion) : opts.settings;
+  assertNativeConfigSupport(settings, opts.host, engine);
   const settingsWithOverrides = applyPostureToSettings(
-    applyHostModelOverrides(asRecord(opts.settings), opts.host, engine),
+    applyHostModelOverrides(asRecord(settings), opts.host, engine),
     opts.securityLevels,
     engine,
   );
@@ -680,7 +734,7 @@ export function renderTomlForHost(opts: HostRenderOptions): RenderResult {
   const normalized =
     engine === ENGINE_KIMI ? normalizeKimiSettings(settingsWithOverrides, true) : engine === ENGINE_GROK
       ? normalizeGrokSettings(settingsWithOverrides)
-      : normalizeSettings(settingsWithOverrides, { applyCodexDefaults: engine === ENGINE_CODEX, engine });
+      : normalizeSettings(settingsWithOverrides, { applyCodexDefaults: engine === ENGINE_CODEX, engine, codexUpgrades });
   let withManaged = injectManagedMcp(engine === ENGINE_GROK ? withGrokNativeMcp(normalized) : normalized, {
     host: opts.host,
     baseUrl: opts.baseUrl,
@@ -718,7 +772,7 @@ export function renderTomlForHost(opts: HostRenderOptions): RenderResult {
             ENGINE_CODEX,
           );
           let profileSettings = injectManagedMcp(
-            normalizeSettings(profileInput, { applyCodexDefaults: false, engine: ENGINE_CODEX }),
+            normalizeSettings(profileInput, { applyCodexDefaults: false, engine: ENGINE_CODEX, codexUpgrades }),
             { ...opts, engine: ENGINE_CODEX },
           );
           if (managedMcpInjected) profileSettings = injectManagedCodexNativeSkillPolicy(profileSettings);
@@ -975,13 +1029,14 @@ function applyHostModelOverrides(
     return out;
   }
   const out = { ...settings };
+  const upgrades = codexModelUpgradesForHost(host);
   const rawModelOverride = host.modelOverride ?? null;
-  const modelOverride = normalizeStoredModel(rawModelOverride);
-  const effectiveModel = modelOverride ?? normalizeStoredModel(out['model']);
+  const modelOverride = normalizeStoredModel(rawModelOverride, upgrades);
+  const effectiveModel = modelOverride ?? normalizeStoredModel(out['model'], upgrades);
   const effortOverrideRaw = normalizeReasoningEffort(host.reasoningEffortOverride ?? null);
   const effortOverride =
     modelOverride !== null
-      ? (normalizeStoredCodexEffort(effortOverrideRaw, rawModelOverride) ??
+      ? (normalizeStoredCodexEffort(effortOverrideRaw, rawModelOverride, upgrades) ??
         defaultCodexReasoningEffortForModel(modelOverride))
       : normalizeReasoningEffortForModel(effortOverrideRaw, effectiveModel);
 
@@ -996,7 +1051,7 @@ function applyHostModelOverrides(
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
       const profile = { ...(entry as Record<string, unknown>) };
       if (normalizeName(profile['name']) !== activeProfile) return profile;
-      const profileModel = modelOverride ?? normalizeStoredModel(profile['model']) ?? effectiveModel;
+      const profileModel = modelOverride ?? normalizeStoredModel(profile['model'], upgrades) ?? effectiveModel;
       const profileEffort =
         modelOverride !== null
           ? effortOverride

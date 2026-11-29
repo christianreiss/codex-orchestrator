@@ -29,9 +29,11 @@ const CODEX_NO_ULTRA = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const CODEX_MODELS = [
   // Official model reference and native 0.170.0 account catalog observed
   // 2026-11-18: public/list, native low, all six persistent efforts. Older
-  // Sol models remain active; no verified minimum CLI or forced upgrade.
-  // GPT-5.6 Sol retires 2026-12-23 (see the header); it heals to this model.
-  { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', family: 'sol', tier: 3, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low', upgradesFrom: ['gpt-5.6-sol'] },
+  // Sol models remain active. CLI floor 0.166.0 by operator decision
+  // 2026-11-29: the bundled Codex catalog's `minimal_client_version` for the
+  // 6.2 models. GPT-5.6 Sol retires 2026-12-23 (see the header); it heals to
+  // this model, per host only where the observed Codex meets that floor.
+  { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', family: 'sol', tier: 3, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low', minCliVersion: '0.166.0', upgradesFrom: ['gpt-5.6-sol'] },
   // gpt-5.5 was retired for ChatGPT sign-in on 2026-10-14 (the bundled 0.165.0
   // catalog still lists it for API-key sessions); it heals to GPT-6.1 Sol.
   { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', family: 'sol', tier: 3, status: 'active', efforts: CODEX_FULL, defaultEffort: 'low', upgradesFrom: ['gpt-5.5'] },

@@ -369,11 +369,13 @@ describe('client-config: renderToml', () => {
       host: {
         modelOverride: null,
         reasoningEffortOverride: null,
+        clientVersion: '0.172.0',
       } as never,
       baseUrl: null,
       apiKey: null,
     });
-    // Deprecated GPT-5.6 Terra renders as its successor, keeping the authored effort.
+    // Deprecated GPT-5.6 Terra renders as its successor on a host that meets the
+    // successor's CLI floor, keeping the authored effort (codex-upgrade-floor.test.ts).
     expect(inherited.content).toContain('model = "gpt-6.1-terra"');
     expect(inherited.content).toContain('model_reasoning_effort = "ultra"');
 

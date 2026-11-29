@@ -68,9 +68,9 @@ describe('current model policy', () => {
     expect(catalog.default_model).toBe('gpt-6-astra');
     expect(catalog.models.find(entry => entry.model === 'gpt-6.2-sol')).toEqual({
       model: 'gpt-6.2-sol', default_effort: 'low',
-      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], session_efforts: [],
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], session_efforts: [], min_cli_version: '0.166.0',
     });
-    expect(catalog.min_cli_versions).not.toHaveProperty('gpt-6.2-sol');
+    expect(catalog.min_cli_versions).toHaveProperty('gpt-6.2-sol', '0.166.0');
   });
   it('does not revive a manually disabled successor or fall back to an older generation', async () => {
     const db = database('grok', 'grok-4.7');

@@ -14,7 +14,7 @@ export const FORCE_UPGRADE_REASONING_EFFORT = 'high';
 export const LEGACY_MODEL_UPGRADES: Readonly<Record<string, string>> = upgradeMap('codex');
 
 /** Known deprecated ids only: custom provider model names remain untouched. */
-export function upgradeCodexModelId(value: string): string {
+export function upgradeCodexModelId(value: string, upgrades: Readonly<Record<string, string>> = LEGACY_MODEL_UPGRADES): string {
   const key = value.trim();
-  return Object.hasOwn(LEGACY_MODEL_UPGRADES, key) ? LEGACY_MODEL_UPGRADES[key]! : value;
+  return Object.hasOwn(upgrades, key) ? upgrades[key]! : value;
 }

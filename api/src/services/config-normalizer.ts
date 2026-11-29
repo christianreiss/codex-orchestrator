@@ -28,7 +28,7 @@
 
 import { createHash } from 'node:crypto';
 import { ValidationError } from '../http/errors.js';
-import { CODEX_RETIRED_FEATURE_KEYS, retiredFeatureMessage, normalizeCodexNativeSettings, normalizeStoredCodexNativeSettings, validateCodexFeatureDocument, validateCodexMcpOAuthSemantics, type CodexApprovalPolicy } from './codex-native-settings.js';
+import { CODEX_RETIRED_FEATURE_KEYS, normalizeCodexNativeSettings, normalizeStoredCodexNativeSettings, validateCodexFeatureDocument, validateCodexMcpOAuthSemantics, type CodexApprovalPolicy } from './codex-native-settings.js';
 import { CODEX_WEB_SEARCH_VALUES, type CodexWebSearch } from './agent-security-levels.js';
 import { CLAUDE_LEGACY_MODEL_UPGRADES as CLAUDE_MODEL_UPGRADES, CLAUDE_MODEL_REASONING_EFFORTS, CLAUDE_MODEL_ENV_KEYS, CLAUDE_SUPPORTED_MODELS, claudeCanonicalModelId, normalizeClaudeModelReference } from './claude-models.js';
 import { claudeSettingsFastModeDeprecated } from './claude-fast-mode.js';
@@ -181,20 +181,25 @@ export function normalizeInt(value: unknown): number | null {
   return null;
 }
 
-export function normalizeStoredModel(value: unknown): string | null {
+/**
+ * `upgrades` defaults to the host-blind map. A per-host render passes
+ * `codexModelUpgradesForHost(host)`, which omits upgrades the host's observed
+ * Codex cannot run, so the stored retired id is kept for that host.
+ */
+export function normalizeStoredModel(value: unknown, upgrades: Readonly<Record<string, string>> = LEGACY_MODEL_UPGRADES): string | null {
   const s = normalizeString(value);
   if (s === null) return null;
-  const upgraded = legacyUpgrade(LEGACY_MODEL_UPGRADES, s);
+  const upgraded = legacyUpgrade(upgrades, s);
   if (upgraded !== undefined) return upgraded;
   if (SUPPORTED_MODELS.includes(s)) return s;
   // Pass-through any other model so wrappers can self-test newer models.
   return s;
 }
 
-export function isLegacyModelUpgrade(value: unknown): boolean {
+export function isLegacyModelUpgrade(value: unknown, upgrades: Readonly<Record<string, string>> = LEGACY_MODEL_UPGRADES): boolean {
   const s = normalizeString(value);
   if (s === null) return false;
-  return legacyUpgrade(LEGACY_MODEL_UPGRADES, s) !== undefined;
+  return legacyUpgrade(upgrades, s) !== undefined;
 }
 
 export function normalizeSupportedModel(value: unknown): string | null {
@@ -246,10 +251,10 @@ export function defaultCodexReasoningEffortForModel(model: string | null): strin
 }
 
 /** Preserve compatible effort; only known retired references receive successor defaults. */
-export function normalizeStoredCodexEffort(value: unknown, rawModel: unknown): string | null {
-  const model = normalizeStoredModel(rawModel);
+export function normalizeStoredCodexEffort(value: unknown, rawModel: unknown, upgrades: Readonly<Record<string, string>> = LEGACY_MODEL_UPGRADES): string | null {
+  const model = normalizeStoredModel(rawModel, upgrades);
   return normalizeReasoningEffortForModel(value, model)
-    ?? (isLegacyModelUpgrade(rawModel) ? defaultCodexReasoningEffortForModel(model) : null);
+    ?? (isLegacyModelUpgrade(rawModel, upgrades) ? defaultCodexReasoningEffortForModel(model) : null);
 }
 
 /** Claude settings.json `effortLevel`, constrained by the selected Claude model
@@ -367,7 +372,7 @@ export function validateCodexFeatureAuthoring(raw: unknown): void {
         delete features[key];
         if (key === 'codex_hooks' && features.hooks === undefined) features.hooks = value;
       } else if (DROPPED_FEATURE_KEYS.includes(key) || key === 'guardianv2.thread_context') {
-        throw new ValidationError(retiredFeatureMessage(`${path}.features.${key}`, key), { param: `${path}.features.${key}` });
+        throw new ValidationError(`${path}.features.${key} is removed or deprecated; omit it`, { param: `${path}.features.${key}` });
       }
     }
     if (Object.hasOwn(asRecord(features.guardianv2), 'thread_context')) {
@@ -378,13 +383,13 @@ export function validateCodexFeatureAuthoring(raw: unknown): void {
   }
 }
 
-function normalizeProfiles(value: unknown): Array<Record<string, unknown>> {
+function normalizeProfiles(value: unknown, upgrades: Readonly<Record<string, string>>): Array<Record<string, unknown>> {
   if (!Array.isArray(value)) return [];
   const out: Array<Record<string, unknown>> = [];
   for (const entry of value) {
     if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
       const input = entry as Record<string, unknown>;
-      const native = normalizeStoredCodexNativeSettings(input.native_settings, input.features);
+      const native = normalizeStoredCodexNativeSettings(input.native_settings, input.features, upgrades);
       if (native && Object.keys(native).length > 0 && (typeof input.name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(input.name))) {
         throw new ValidationError('A native profile needs a file-safe name of 1–64 letters, digits, underscores or hyphens', { param: 'profiles.name' });
       }
@@ -394,9 +399,9 @@ function normalizeProfiles(value: unknown): Array<Record<string, unknown>> {
       if (webSearch !== null) profile.web_search = webSearch;
       if (profile.features !== undefined) profile.features = normalizeFeatures(profile.features);
       const rawModel = profile.model;
-      const model = normalizeStoredModel(rawModel);
-      const reasoning = normalizeStoredCodexEffort(profile.model_reasoning_effort, rawModel)
-        ?? ((profile.model_reasoning_effort != null || isLegacyModelUpgrade(rawModel)) && model !== null
+      const model = normalizeStoredModel(rawModel, upgrades);
+      const reasoning = normalizeStoredCodexEffort(profile.model_reasoning_effort, rawModel, upgrades)
+        ?? ((profile.model_reasoning_effort != null || isLegacyModelUpgrade(rawModel, upgrades)) && model !== null
           ? defaultCodexReasoningEffortForModel(model) : null);
       if (model !== null) profile.model = model;
       else delete profile.model;
@@ -424,9 +429,15 @@ function normalizeMcpServers(value: unknown): Array<Record<string, unknown>> {
  */
 export function normalizeSettings(
   raw: unknown,
-  opts: { applyCodexDefaults?: boolean; engine?: 'codex' | 'claude' | 'grok' | 'kimi' } = {},
+  opts: {
+    applyCodexDefaults?: boolean;
+    engine?: 'codex' | 'claude' | 'grok' | 'kimi';
+    /** Codex retired-id upgrades; per-host renders pass `codexModelUpgradesForHost(host)`. */
+    codexUpgrades?: Readonly<Record<string, string>>;
+  } = {},
 ): NormalizedSettings {
   const applyCodexDefaults = opts.applyCodexDefaults ?? true;
+  const upgrades = opts.codexUpgrades ?? LEGACY_MODEL_UPGRADES;
   const engine = opts.engine ?? (applyCodexDefaults ? 'codex' : 'claude');
   const isCodex = engine === 'codex';
   // 0071 explicitly migrates saved documents. New authoring must never silently
@@ -445,13 +456,13 @@ export function normalizeSettings(
       }
     }
   }
-  const native = isCodex ? normalizeStoredCodexNativeSettings(asRecord(raw).native_settings, asRecord(raw).features) : undefined;
+  const native = isCodex ? normalizeStoredCodexNativeSettings(asRecord(raw).native_settings, asRecord(raw).features, upgrades) : undefined;
   const settings = asRecord(raw);
   const rawModel = settings.model ?? (applyCodexDefaults ? DEFAULT_CODEX_MODEL : undefined);
-  const model = engine === 'claude' ? normalizeClaudeModel(rawModel) : normalizeStoredModel(rawModel);
+  const model = engine === 'claude' ? normalizeClaudeModel(rawModel) : normalizeStoredModel(rawModel, upgrades);
 
   const personality = normalizePersonality(settings.personality) ?? 'friendly';
-  const reasoning = normalizeStoredCodexEffort(settings.model_reasoning_effort, rawModel)
+  const reasoning = normalizeStoredCodexEffort(settings.model_reasoning_effort, rawModel, upgrades)
     ?? (applyCodexDefaults
       ? defaultCodexReasoningEffortForModel(model) ?? DEFAULT_CODEX_REASONING_EFFORT
       : null);
@@ -482,7 +493,7 @@ export function normalizeSettings(
     notice: asRecord(settings.notice),
     sandbox_workspace_write: asRecord(settings.sandbox_workspace_write),
     shell_environment_policy: normalizeShellEnvironmentPolicy(settings.shell_environment_policy),
-    profiles: normalizeProfiles(settings.profiles),
+    profiles: normalizeProfiles(settings.profiles, upgrades),
     mcp_servers: normalizeMcpServers(settings.mcp_servers),
   };
 

@@ -732,6 +732,39 @@ GPT-6.1 Terra without rewriting stored selections. Fleet default remains Astra
 at low. Native context metadata reports 500,000 default / 872,000 maximum;
 Codex owns dynamic context selection, and the fleet adds no fixed context override.
 
+### GPT-6.2 Sol client floor and per-host heal (2026-11-29)
+
+`gpt-6.2-sol` requires Codex CLI **0.166.0** or newer (operator decision 2026-11-29;
+the bundled codex-cli 0.172.0 catalog gives the 6.2 models
+`minimal_client_version: "0.166.0"`). The floor travels in the signed launch
+catalog (`model_catalog.min_cli_versions`), is checked by host-scoped saves and
+strict host config delivery like GPT-6.1 Terra's, and drives the wrapper's
+"unavailable, run cdx update" message. The launch menu of a host below 0.166.0
+omits the model.
+
+Retired ids heal per host, not fleet-wide: when a successor has a CLI floor above
+the host's observed Codex, the per-host render skips that upgrade and keeps the
+stored retired id. This is generic (any `upgradesFrom` whose successor carries
+`minCliVersion`; today GPT-5.6 Sol → GPT-6.2 Sol at 0.166.0 and GPT-5.6 Terra →
+GPT-6.1 Terra at 0.159.0) and covers the root model, every profile and profile
+sidecar, the native model keys (`review_model`, `agents.default_subagent_model`,
+`memories.*_model`), the per-host model override, and the configured model the
+Model Class Check reports. Efforts stay as authored for a kept id. An unreported
+Codex version counts as not proven, the same fail-closed reading as the strict
+model check, so it keeps the retired id; the host heals on the first sync after
+it reports 0.166.0 or newer. Host-blind normalization is unchanged: admin reads
+and fleet saves still heal, and a saved document then stores the successor.
+
+Consequences:
+
+- Hosts on 0.162–0.165 keep `gpt-5.6-sol`, which the provider retires
+  2026-12-23T20:00Z. They must run `cdx update` before then.
+- An explicit `gpt-6.2-sol` (stored fleet model, profile or host override) and a
+  latest-only policy that maps any Sol model to it remain strict: delivery to a
+  host below 0.166.0 or with an unreported version fails with update guidance, as
+  for GPT-6.1 Terra. A fleet save heals a stored `gpt-5.6-sol` into such an
+  explicit `gpt-6.2-sol`.
+
 ### Sol 6.2 model support (2026-11-18)
 
 The official [Codex model reference](https://learn.chatgpt.com/docs/models) names
@@ -2682,19 +2715,31 @@ Stored normalization and migration 0121 remove only these exact feature paths,
 preserving Guardian siblings, literal map names and historical TOML/hash snapshots.
 See the [versioned native feature registry](https://github.com/openai/codex/blob/rust-v0.166.0/codex-rs/features/src/lib.rs).
 
-### 2026-11-28: `features.code_mode_host_grpc` retired (Codex 0.172.0)
+### 2026-11-29: `features.code_mode_host_grpc` omitted per host (Codex 0.172.0+)
 
-Codex 0.172.0 moves `code_mode_host_grpc` from stable/true to removed
-(`codex features list` reports `removed false` whatever the configured value; an
-explicit `true`/`false` in root or profile `config.toml` loads silently and does
-nothing). New native and structured root/profile input is rejected with
-"removed in Codex 0.172.0; the native CLI ignores it", whatever the value. Stored
-normalization and data-only migration 0157 remove only the exact
-`features.code_mode_host_grpc` paths (root, `native_settings`, `profiles[i]`),
-preserving siblings, literal map names, profile order, other engines and
-historical TOML/hash snapshots. Trade-off: the retirement is version-blind, so
-0.163-0.171 hosts lose an explicit opt-out (the native default there was true);
-only an explicit `false` ever had an effect.
+Codex 0.172.0 moves `code_mode_host_grpc` from stable (default on) to removed:
+`codex features list` reports `removed false` whatever the configured value, and
+an explicit `true`/`false` in root or profile `config.toml` loads silently and
+does nothing. 0.163.0–0.171.x still honour it (verified with the 0.171.0 binary:
+an explicit `false` turns the default `true` off). Operator decision 2026-11-29:
+the retirement applies only to hosts on 0.172 or newer; 0.163–0.171 hosts keep
+their explicit opt-out.
+
+The key stays a normal 0.163-gated feature: root and profile input, structured
+and native, is accepted (the 0.172.0 schema still types it as a boolean), and
+stored values are kept on read. Only the per-host render changes: for a host
+whose **observed** Codex is 0.172.0 or newer, `features.code_mode_host_grpc` is
+omitted from root `features`, `native_settings.features` and every profile
+(structured `[profiles.*]` tables and sidecars); a table that only held it is
+dropped. Below 0.172.0 it renders unchanged. An unreported version is not proof
+of 0.172, so nothing is omitted, and the existing 0.163 gate refuses that render
+with update guidance, as before. The table of removed features is
+`CODEX_REMOVED_FEATURE_VERSIONS` (`api/src/services/client-config.ts`).
+
+The version-blind retirement drafted on 2026-11-28 (input rejection, stored-read
+strip, data migration 0157) was withdrawn before it reached main: because fleet
+documents are shared, it would have removed the opt-out from 0.163–0.171 hosts
+too, and a data migration cannot be undone by a later per-host gate.
 
 The previous 0.166.0 audit established the root/profile baseline from the
 published 0.166.0 schema (audited 2026-11-01, SHA-256
