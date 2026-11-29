@@ -57,10 +57,10 @@ class AppGraph(
 
     /**
      * Opens the stored pairing, if any. A pairing that cannot be decrypted is quarantined (never wiped) and the
-     * app shows pairing again. The 0.x transcript cache is deleted once.
+     * app shows pairing again. A sign-out revoke that did not get through is sent again. (The 0.x transcript
+     * caches are deleted by the session's transcript repository.)
      */
     @Synchronized fun restore(): StoredConnection {
-        deleteLegacyCaches()
         scope.launch { withTimeoutOrNull(REVOKE_TIMEOUT_MS) { revoker.revokePending() } }
         val stored = connectionStore.load()
         if (stored is StoredConnection.Paired && sessionState.value?.connection != stored.connection) open(stored.connection)
@@ -74,6 +74,7 @@ class AppGraph(
         val graph = SessionGraph(connection, SessionDeps(
             http = http,
             dir = app.noBackupFilesDir,
+            downloads = File(File(app.cacheDir, DOWNLOADS), connection.owner.take(16)),
             cipher = cipher,
             network = network.available,
             clock = clock,
@@ -111,26 +112,22 @@ class AppGraph(
         scope.launch { wipe(graph); graph.close() }
     }
 
-    /** Removes every per-pairing file: the outbox and pending starts through their owners, then the caches. */
+    /**
+     * Removes everything of the pairing: each repository discards its own state and files ([SessionGraph.wipe]);
+     * the files are then deleted by name as well, in case a writer could not finish.
+     */
     private suspend fun wipe(graph: SessionGraph) {
-        graph.background()
         unread.clear()
-        graph.outbox.clear(); graph.outbox.flush()
-        graph.starts.clear()
+        runCatching { graph.wipe() }
         (SESSION_FILES + SessionFiles.OUTBOX).forEach { File(app.noBackupFilesDir, it).delete() }
-    }
-
-    private fun deleteLegacyCaches() {
-        if (flags.getBoolean(LEGACY_CACHES_DELETED, false)) return
-        SessionFiles.LEGACY_CACHES.forEach { File(app.noBackupFilesDir, it).delete() }
-        flags.edit { putBoolean(LEGACY_CACHES_DELETED, true) }
+        File(app.cacheDir, DOWNLOADS).deleteRecursively()
     }
 
     companion object {
         /** Swapped by instrumentation tests (MockWebServer + okhttp-tls) before the graph is created. */
         @Volatile var networkFactory: HttpClientFactory = HttpClientFactory.Default
         const val FLAGS = "app-flags"
-        const val LEGACY_CACHES_DELETED = "legacy_caches_deleted"
+        const val DOWNLOADS = "chat-downloads"
         const val REVOKE_TIMEOUT_MS = 10_000L
         /** The per-pairing caches besides the outbox (owned by the transcript and room repositories). */
         val SESSION_FILES = listOf(SessionFiles.TRANSCRIPTS, SessionFiles.ROOMS, io.uggs.orchestrator.data.StartRepository.FILE)

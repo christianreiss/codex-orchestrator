@@ -110,6 +110,34 @@ class SessionGraphTest {
         assertEquals(SessionHealth.Ok, graph.me.health.value)
     }
 
+    @Test fun roomFramesReachTheRoomsRepositoryAfterMe() = runBlocking {
+        val graph = build()
+        api.on("GET /me", ok("""{"device_id":"d1","companion_api":2,"capabilities":["agent_messaging.read","agent_messaging.reveal_content"]}"""))
+        api.on("GET /rooms", ok("""{"rooms":[{"id":"r1","status":"open","members":[]}],"has_more":false}"""))
+        graph.foreground()
+        until { graph.rooms.directory.value.data?.rooms?.isNotEmpty() == true }
+        val paths = api.requests.map { "${it.method} ${it.path!!.removePrefix("/companion/v1").substringBefore('?')}" }.filter { it != "GET /ws" }
+        assertTrue("rooms are read only after /me", paths.indexOf("GET /me") < paths.indexOf("GET /rooms"))
+        val reads = api.calls("GET /rooms").size
+        socket!!.send("""{"type":"changed","scopes":["rooms"],"rooms":["r1"]}""")
+        until { api.calls("GET /rooms").size > reads }
+        socket!!.send("""{"type":"room_activity","room_id":"r1","actors":[{"address_id":"a1","name":"Builder","state":"working"}],"ttl_s":30}""")
+        until { graph.rooms.activeActors("r1").isNotEmpty() }
+        assertEquals("a1", graph.rooms.activeActors("r1").single().addressId)
+    }
+
+    @Test fun wipeDiscardsEveryPerPairingFile() = runBlocking {
+        val graph = build()
+        graph.outbox.restore(graph.connection.owner)
+        graph.outbox.setDraft("s1", "draft", null)
+        graph.outbox.flush()
+        assertTrue(java.io.File(tmp.root, io.uggs.orchestrator.core.store.SessionFiles.OUTBOX).exists())
+        graph.wipe()
+        val left = tmp.root.listFiles().orEmpty().filter { it.isFile }.map { it.name }
+        assertTrue("left behind: $left", left.isEmpty())
+        assertTrue(graph.outbox.snapshot.value.isEmpty)
+    }
+
     @Test fun backgroundStopsTheLink() = runBlocking {
         val graph = build()
         graph.foreground()

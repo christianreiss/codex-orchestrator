@@ -27,6 +27,12 @@ import io.uggs.orchestrator.data.RefreshReason
 import io.uggs.orchestrator.data.SearchRepository
 import io.uggs.orchestrator.data.SessionHealth
 import io.uggs.orchestrator.data.StartRepository
+import io.uggs.orchestrator.data.attachments.AttachmentRepository
+import io.uggs.orchestrator.data.outbox.ConversationKeys
+import io.uggs.orchestrator.data.rooms.RoomsRepository
+import io.uggs.orchestrator.data.transcript.TranscriptRepository
+import io.uggs.orchestrator.core.model.Capability
+import io.uggs.orchestrator.core.model.Me
 import io.uggs.orchestrator.data.outbox.ChatOutbox
 import io.uggs.orchestrator.data.outbox.OutboxRepository
 import io.uggs.orchestrator.data.outbox.OutboxScheduler
@@ -70,6 +76,8 @@ class SessionDeps(
     val reads: ReadCursorSync = ReadCursorSync.None,
     /** Background delivery of outbox ops (AN5's `OutboxWorker`). */
     val outboxScheduler: OutboxScheduler = OutboxScheduler.None,
+    /** This pairing's attachment download cache (`cacheDir/chat-downloads/…`); deleted at sign-out. */
+    val downloads: File = File(dir, "chat-downloads"),
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 )
 
@@ -99,6 +107,16 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
     val starts = StartRepository(api, EncryptedFileStore(File(deps.dir, StartRepository.FILE), deps.cipher, StartRepository.MAX_BYTES), connection.owner, clock)
     val feedback = FeedbackRepository(outbox, now)
 
+    private val roomsWriter = BlobWriter(EncryptedFileStore(File(deps.dir, SessionFiles.ROOMS), deps.cipher, SessionFiles.ROOMS_MAX_BYTES))
+    private val transcriptsWriter = BlobWriter(EncryptedFileStore(File(deps.dir, SessionFiles.TRANSCRIPTS), deps.cipher, SessionFiles.TRANSCRIPTS_MAX_BYTES))
+    val rooms = RoomsRepository(scope, { api }, outbox, roomsWriter, clock, connection.owner)
+    /** Also deletes the 0.x transcript caches (and their `.bak`) at each cache restore. */
+    val transcripts = TranscriptRepository(scope, { api }, outbox, transcriptsWriter, clock, connection.owner, agents::agent, { listOf(deps.dir) })
+    val attachments = AttachmentRepository(api, scope, deps.downloads)
+
+    /** The `/me` the content repositories were last told about; null until the first `/me` (their reads wait for it). */
+    @Volatile private var appliedMe: Me? = null
+
     /** A server that is too old holds the link until a later `/me` says otherwise. */
     private val hold: StateFlow<LinkState?> = me.health
         .map { if (it == SessionHealth.ServerTooOld) LinkState.ServerTooOld else null }
@@ -107,16 +125,27 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
     val live = LiveConnection({ api.webSocket(it) }, scope, deps.network, me::verify, clock, hold)
 
     val sync = SyncCoordinator(scope, mapOf(
-        LiveScopes.ME to listOf(handler { me.refresh(it) }),
-        LiveScopes.AGENTS to listOf(handler { agents.refresh(it) }),
+        LiveScopes.ME to listOf(handler { me.refresh(it); me.current?.let { current -> applyMe(current) } }),
+        LiveScopes.AGENTS to listOf(handler { agents.refresh(it) }, ScopeHandler { trigger -> if (appliedMe != null) transcripts.onInvalidation(trigger.sessions) }),
+        LiveScopes.ROOMS to listOf(ScopeHandler { trigger -> if (appliedMe != null) rooms.refresh(reasonOf(trigger.reason), trigger.rooms) }),
         LiveScopes.APPROVALS to listOf(handler { approvals.refresh(it) }),
         LiveScopes.HOSTS to listOf(handler { hosts.refresh(it) }),
         LiveScopes.QUOTAS to listOf(handler { accounts.refresh(it) }),
-        // AN0a ports: transcripts (session hints) and rooms (room hints) register here once merged.
     ), now)
 
-    private fun handler(refresh: suspend (RefreshReason) -> Unit) = ScopeHandler { trigger ->
-        refresh(when (trigger.reason) { SyncReason.Live -> RefreshReason.Live; SyncReason.Resync -> RefreshReason.Resync; SyncReason.Backstop -> RefreshReason.Backstop })
+    private fun reasonOf(reason: SyncReason) = when (reason) { SyncReason.Live -> RefreshReason.Live; SyncReason.Resync -> RefreshReason.Resync; SyncReason.Backstop -> RefreshReason.Backstop }
+    private fun handler(refresh: suspend (RefreshReason) -> Unit) = ScopeHandler { trigger -> refresh(reasonOf(trigger.reason)) }
+
+    /**
+     * Hands `/me` to the content repositories before any of their reads: rooms and transcripts drop what a
+     * lost capability no longer allows (their own rules); uploads go with the right to send them.
+     */
+    private suspend fun applyMe(current: Me) {
+        rooms.applyMe(current)
+        transcripts.applyMe(current)
+        if (!current.can(Capability.PORTAL_MANAGE)) attachments.clearWhere { !ConversationKeys.isRoom(it) }
+        if (!current.can(Capability.MESSAGING_MANAGE)) attachments.clearWhere(ConversationKeys::isRoom)
+        appliedMe = current
     }
 
     /** The session ended on the server (confirmed revoke): the app signs out locally. */
@@ -124,17 +153,29 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
 
     init {
         scope.launch { outboxWriter.drain() }
+        scope.launch { roomsWriter.drain() }
+        scope.launch { transcriptsWriter.drain() }
         scope.launch {
             outbox.restore(connection.owner)
             starts.migrateLegacy(deps.legacyStart(), deps.clearLegacyStart)
         }
+        // Offline content renders before the server answers; live data loaded meanwhile wins.
+        scope.launch { rooms.restoreCache() }
+        scope.launch { transcripts.restoreCache() }
         // Connectivity returned: retries are due now and the link tries at once.
         scope.launch {
             deps.network.drop(1).filter { it }.collect { outbox.retryNow(); live.reconnectNow(); pumpOutbox() }
         }
         scope.launch { live.events.filterIsInstance<LiveEvent.Connected>().collect { pumpOutbox() } }
         // After each agents read, sends to agents that can take them again go out.
-        scope.launch { agents.snapshot.mapNotNull { it.data }.distinctUntilChanged().collect { pumpOutbox() } }
+        // An authoritative agents read also evicts cached chats that ended or vanished.
+        scope.launch {
+            agents.snapshot.mapNotNull { it.data }.distinctUntilChanged().collect { snapshot ->
+                if (appliedMe != null && !agents.portalDisabled.value) transcripts.reconcile(snapshot.agents)
+                pumpOutbox()
+            }
+        }
+        scope.launch { live.events.filterIsInstance<LiveEvent.RoomActivity>().collect { rooms.onActivity(it.frame) } }
         // Capabilities changed: every other scope re-reads under the new permissions.
         scope.launch {
             me.me.mapNotNull { it.data?.capabilities?.toSet() }.distinctUntilChanged().drop(1).collect { sync.refreshAll(SyncReason.Resync) }
@@ -195,11 +236,25 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
     /** The app went to the background: the link stops (pushes take over). */
     fun background() { live.stop() }
 
+    /**
+     * Sign-out or revoke: every repository discards its own state and files (outbox entries and drafts,
+     * pending starts, room and transcript caches, uploads and downloads), and the writers reach the disk.
+     */
+    suspend fun wipe() {
+        background()
+        attachments.clear()
+        rooms.clear()
+        transcripts.clear()
+        outbox.clear()
+        starts.clear()
+        outbox.flush(); roomsWriter.flush(); transcriptsWriter.flush()
+    }
+
     /** Sign-out or revoke: the link stops and nothing of this pairing keeps running. */
     fun close() {
         live.stop()
         sync.close()
-        outboxWriter.close()
+        outboxWriter.close(); roomsWriter.close(); transcriptsWriter.close()
         scope.cancel()
     }
 
