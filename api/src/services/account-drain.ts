@@ -309,6 +309,9 @@ export async function startAccountDrain(
   const at = new Date(now).toISOString();
   const result = await mutateEngineDrains(db, engine, (drains) => {
     const own = drains.find((d) => d.account_id === input.accountId) ?? null;
+    // A change of a running drain skipped the start checks (proof, target):
+    // when that drain ended meanwhile, this would start a new one unchecked.
+    if (editing && own?.state !== 'active') throw new ConflictError('The drain changed; retry', 'account_drain_changed');
     const others = drains.filter((d) => d.account_id !== input.accountId && d.state === 'active');
     const writes: DrainWrite[] = others.map((d) => supersede(d, input.accountId, input.actor, now));
     let next: StoredDrain;

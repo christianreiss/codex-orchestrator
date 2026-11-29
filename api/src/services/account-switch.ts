@@ -1231,14 +1231,7 @@ export class AccountSwitchService {
       let move: { target: { id: number }; reason: 'policy' | 'drain' | 'unusable' } | null;
       if (!boundUsable) {
         const others = allowed.filter((c) => c.id !== scope.account_id);
-        // A stopped drain's hand-back keeps moves off its account; the urgent
-        // move takes it only when nothing else remains (as a launch would).
-        const now = Date.now();
-        const free = others.filter((c) => {
-          const back = handBackOf(policy, c.id);
-          return !back || now >= Date.parse(back.until);
-        });
-        const target = selectForLaunch({ ...policy, mode: 'auto' }, free.length ? free : others, policy.hard_ceiling, now);
+        const target = selectForLaunch({ ...policy, mode: 'auto' }, others, policy.hard_ceiling, Date.now());
         move = target ? { target, reason: 'unusable' } : null;
         if (!move) await this.raiseBlockedMove(engine, scope.host_id, scope.scope_id, scope.account_id, pool);
       } else if (!automatic) {

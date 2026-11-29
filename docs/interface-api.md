@@ -3524,7 +3524,7 @@ moves its scope off under ANY mode (`auto` and `manual`), at once (no dwell), on
 with the switch reason `unusable`: always urgent (`switchUrgent`), re-derived on every pass like `policy`
 requests, never withdrawn because the policy is `manual`, and withdrawn (`readings`) once the bound account
 can carry on again. An account still handing back a stopped drain's scopes (rule 5) is taken only when no
-other proven account remains. With no proven account the scope stays, and the operator gets one audit row
+other proven account remains (`selectForLaunch`). With no proven account the scope stays, and the operator gets one audit row
 `provider_account.move_blocked` (`engine`, `scope_id`, `account_id`, `reason: "bound_account_unusable"`,
 `bound_proof_gap`, `candidates: [{account_id, proof_gap}]`) and one `accounts.updated` event with
 `attention: "no_proven_target"` per scope and account, again after 6 hours while it lasts.

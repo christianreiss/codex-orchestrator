@@ -6,7 +6,7 @@ import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { acquireOwnedProvider } from '../../../src/control-plane/streams/provider-leases.js';
 import { AccountSwitchService, poolPosition } from '../../../src/services/account-switch.js';
 import { DEFAULT_ACCOUNT_POLICY, readAccountPolicy } from '../../../src/services/account-policy.js';
-import { startDrain } from '../../../src/services/account-drain.js';
+import { readStoredDrain, startDrain } from '../../../src/services/account-drain.js';
 import { poolContinuePossible, poolMoveTargets, poolQuotaState, quotaRecoveryGate } from '../../../src/services/quota-pool.js';
 import { proveAccountLive, type AccountLiveProofDeps, type LiveProofResult } from '../../../src/services/account-live-proof.js';
 import { accountUsable, proofInput, accountProof } from '../../../src/services/account-proof.js';
@@ -319,6 +319,20 @@ describe('drain start', () => {
       status: 409, code: 'account_drain_target_unproven', extra: { live_check: 'unavailable' },
     });
     expect(await startDrain(f.db, await input(async () => ({ ok: true, code: 'proven' })))).toMatchObject({ account_id: 2, state: 'active' });
+  });
+
+  it('leaves the running drain of another account alone when an unproven start is refused', async () => {
+    const f = gate({ accounts: [{ id: 1, weekly: 40 }, { id: 2, weekly: 40, checkedAgo: 2 * HOUR }] });
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    const input = async (accountId: number) => ({
+      engine: 'claude' as const, accountId, account: (await switches.pool('claude')).find((a) => a.id === accountId),
+      policy: await readAccountPolicy(f.db, 'claude'), limitPercent: 95, actor: 'operator@example.test',
+      prove: async (): Promise<LiveProofResult> => ({ ok: false, code: 'unavailable', reason: 'runner down' }),
+    });
+    expect(await startDrain(f.db, await input(1))).toMatchObject({ account_id: 1, state: 'active' });
+    await expect(startDrain(f.db, await input(2))).rejects.toMatchObject({ code: 'account_drain_target_unproven' });
+    expect(await readStoredDrain(f.db, 1)).toMatchObject({ state: 'active', ended_reason: null });
+    expect(await readStoredDrain(f.db, 2)).toBeNull();
   });
 });
 
