@@ -67,8 +67,10 @@ _REUSE = re.compile(r"already\s+(?:been\s+)?used|\breused\b|has\s+been\s+used", 
 # Codex's own permanent-failure codes (codex-rs classify_refresh_token_failure).
 _CODEX_REUSED = {"refresh_token_reused"}
 _CODEX_DEAD = {"refresh_token_expired", "refresh_token_invalidated", "invalid_grant"}
-# The provider explicitly declined without consuming the token.
-_NOT_CONSUMED = {"temporarily_unavailable", "server_error", "invalid_scope", "invalid_client", "unauthorized_client", "invalid_request"}
+# The provider rejected the request itself (4xx) before looking at the grant.
+# server_error / temporarily_unavailable and every 5xx stay unknown: a provider
+# can fail after it already rotated the grant, and a re-send would be reuse.
+_NOT_CONSUMED = {"invalid_scope", "invalid_client", "unauthorized_client", "invalid_request"}
 
 
 def _now_rfc3339() -> str:
@@ -173,7 +175,7 @@ def _classify_failure(response: httpx.Response, engine: str, started: float) -> 
             "invalid_grant", consumed=True, reachable=True, started=started, provider_status=status, error_code=code,
             reason=f"provider rejected the refresh token ({code})",
         )
-    if status == 429 or code in _NOT_CONSUMED:
+    if status == 429 or (status < 500 and code in _NOT_CONSUMED):
         return _result(
             "unavailable", consumed=False, reachable=True, started=started, provider_status=status, error_code=code,
             reason=f"provider declined the refresh request without consuming it (HTTP {status}{', ' + code if code else ''})",

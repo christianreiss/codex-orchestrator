@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import mysql from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
-import { eq, inArray, like } from 'drizzle-orm';
+import { eq, inArray, like, or } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import * as schema from '../../../src/db/schema.js';
 import {
@@ -130,15 +130,17 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     await db.delete(versions).where(like(versions.name, 'account_refresh_spend:%'));
     await db.delete(providerAccountSessions);
     await db.delete(agentSessions);
-    await db.delete(hostAuthStates);
-    if (createdHosts.length) await db.delete(hosts).where(inArray(hosts.id, createdHosts.splice(0)));
+    if (createdHosts.length) {
+      await db.delete(hostAuthStates).where(inArray(hostAuthStates.hostId, createdHosts));
+      await db.delete(hosts).where(inArray(hosts.id, createdHosts.splice(0)));
+    }
     await db.delete(authCanonicalHeads);
     await db.delete(authEntries);
     await db.delete(schema.claudeUsageSnapshots);
     await db.delete(schema.chatgptUsageSnapshots);
     await db.delete(authPayloads);
     await db.delete(providerAccounts);
-    await db.delete(logs);
+    await db.delete(logs).where(or(like(logs.action, 'provider_account.%'), like(logs.action, 'auth.%'), like(logs.action, 'test.%')));
   };
   beforeEach(async () => {
     await cleanup();

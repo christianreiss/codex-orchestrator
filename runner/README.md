@@ -634,10 +634,11 @@ an explicit reuse code (`refresh_token_reused`) or reuse wording in an
 `invalid_grant` is `rotated_elsewhere`; other `invalid_grant` (and Codex
 `refresh_token_expired` / `refresh_token_invalidated`) is `invalid_grant` —
 Anthropic answers a bare `invalid_grant` for both a revoked family and a reused
-token. A connection that never opened, HTTP 429, and the codes
-`temporarily_unavailable`, `server_error`, `invalid_scope`, `invalid_client`,
-`unauthorized_client`, `invalid_request` are `unavailable` with `consumed:false`;
-a timeout after sending, an unrecognized error, or an unreadable 200 is
+token. A connection that never opened, HTTP 429, and a 4xx with the codes
+`invalid_scope`, `invalid_client`, `unauthorized_client`, `invalid_request` are
+`unavailable` with `consumed:false`; a timeout after sending, any 5xx (including
+`server_error` / `temporarily_unavailable`, since the provider may fail after
+rotating the grant), an unrecognized error, or an unreadable 200 is
 `unavailable` with `consumed` `null` (or `true` for the 200). A payload without
 refresh material, an API key, or a foreign Claude OAuth client is HTTP 400
 before anything is sent.

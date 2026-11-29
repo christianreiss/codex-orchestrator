@@ -185,7 +185,7 @@ export async function readRefreshSpendIntent(db: Database, accountId: number): P
   }
 }
 
-async function writeRefreshSpendIntent(db: Database, accountId: number, intent: RefreshSpendIntent): Promise<void> {
+export async function writeRefreshSpendIntent(db: Database, accountId: number, intent: RefreshSpendIntent): Promise<void> {
   const row = { name: refreshSpendIntentKey(accountId), version: JSON.stringify(intent), updatedAt: intent.updated_at };
   const owner = ownerRuntimeFor(db);
   if (owner) {
