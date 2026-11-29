@@ -49,6 +49,7 @@ import {
   type RoomListView,
   type RoomEvent,
 } from './contracts.js';
+import { isLiveRoom } from './live-view.js';
 const terminal = new Set(['completed', 'dead', 'expired', 'canceled', 'ambiguous']);
 const authorKey = (actor: RoomActor, session: AgentSession | null) =>
   session ? 'agent:' + session.agentBusAddressId : 'admin:' + actor.adminId;
@@ -253,12 +254,51 @@ export class OwnedRoomChat {
     });
     return { room, owner: 'room:' + authorKey(actor, session) };
   }
+  /** Directory row: the room plus the operator's unread count, read position and last activity. */
+  private listed(snapshot: OwnerStateSnapshot, actor: RoomActor, session: AgentSession | null, room: Room): Room {
+    const head = roomHead(snapshot, room.id),
+      read = actor.adminId ? snapshot.table('agentRoomReads').get([room.id, actor.adminId]) : undefined;
+    return {
+      ...room,
+      unread:
+        read?.unreadCount ??
+        Math.max(0, (head?.eventCount ?? 0) - (head?.actorCounts[authorKey(actor, session)] ?? 0)),
+      read_at: read?.readAt ?? null,
+      last_activity_at: head?.lastAt ?? room.created_at,
+    };
+  }
+  /**
+   * `view=live`: every group, conference and scope room is built and filtered first
+   * (`isLiveRoom`), then sorted by last activity and paged, so pages stay full.
+   */
+  private live(snapshot: OwnerStateSnapshot, actor: RoomActor, session: AgentSession | null, offset: number) {
+    const now = nowIso(),
+      rooms: Room[] = [];
+    for (const { id } of [
+      ...snapshot.table('agentBusGroups').all(),
+      ...snapshot.table('agentBusConferences').all(),
+      ...snapshot.table('agentScopes').all(),
+    ]) {
+      let room: Room;
+      try {
+        room = this.room(snapshot, id, session);
+      } catch (e) {
+        if (session && e instanceof ForbiddenError) continue;
+        throw e;
+      }
+      if (isLiveRoom(room, now)) rooms.push(this.listed(snapshot, actor, session, room));
+    }
+    rooms.sort((a, b) => b.last_activity_at!.localeCompare(a.last_activity_at!) || b.id.localeCompare(a.id));
+    const more = rooms.length > offset + 50;
+    return { enabled: true, rooms: rooms.slice(offset, offset + 50), has_more: more, next_offset: more ? offset + 50 : null };
+  }
   list(actor: RoomActor, offset = 0, view: RoomListView = 'active') {
     const snapshot = this.snapshot();
     if (snapshot.setting('agent_messaging_enabled') !== '1')
       return { enabled: false, rooms: [], has_more: false, next_offset: null };
-    const session = this.authorize(snapshot, actor),
-      ended = new Set(
+    const session = this.authorize(snapshot, actor);
+    if (view === 'live') return this.live(snapshot, actor, session, offset);
+    const ended = new Set(
         snapshot
           .table('agentBusConferences')
           .all()
@@ -302,16 +342,7 @@ export class OwnedRoomChat {
         if (session && e instanceof ForbiddenError) continue;
         throw e;
       }
-      const head = roomHead(snapshot, id),
-        read = actor.adminId ? snapshot.table('agentRoomReads').get([id, actor.adminId]) : undefined;
-      rooms.push({
-        ...room,
-        unread:
-          read?.unreadCount ??
-          Math.max(0, (head?.eventCount ?? 0) - (head?.actorCounts[authorKey(actor, session)] ?? 0)),
-        read_at: read?.readAt ?? null,
-        last_activity_at: head?.lastAt ?? room.created_at,
-      });
+      rooms.push(this.listed(snapshot, actor, session, room));
     }
     return {
       enabled: true,

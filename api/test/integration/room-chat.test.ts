@@ -182,6 +182,47 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       }),
     ).rejects.toThrow('Reply target');
   });
+  it('adds raw receipts to operator reads and the newest event and counts to the companion directory', async () => {
+    const id = await create();
+    const ask = await service.send(admin, {
+      room_id: id,
+      client_request_id: randomUUID(),
+      content: 'Status   please\nnow',
+      recipients: [members[0]!.addressId],
+    });
+    const [delivery] = await db.select().from(agentRoomDeliveries).where(eq(agentRoomDeliveries.eventId, ask.id));
+    const acceptedAt = '2026-11-29T12:00:00.000Z',
+      updatedAt = '2026-11-29T12:00:01.000Z';
+    await db
+      .update(agentBusMessages)
+      .set({ status: 'accepted', acceptedAt, updatedAt })
+      .where(eq(agentBusMessages.id, delivery!.messageId!));
+    const operator = (await service.read(admin, { room_id: id })).events.find((e) => e.id === ask.id)!;
+    expect(operator.deliveries).toEqual([
+      { address_id: members[0]!.addressId, status: 'accepted', raw_status: 'accepted', accepted_at: acceptedAt, updated_at: updatedAt },
+    ]);
+    const agent = (await service.read(actor(0), { room_id: id })).events.find((e) => e.id === ask.id)!;
+    expect(agent.deliveries).toEqual([{ address_id: members[0]!.addressId, status: 'accepted' }]);
+    const empty = await service.create(admin, { client_request_id: randomUUID(), kind: 'group', title: 'Nobody here' });
+    rooms.push(String(empty.room_id));
+    const details = { working: new Set([members[0]!.sessionId]), reveal: true };
+    const listed = await service.list(admin, 0, 'all', details);
+    const room = listed.rooms.find((r) => r.id === id)!;
+    expect(room).toMatchObject({ member_count: 2, online_count: 2, working_count: 1 });
+    expect(room.last_event).toEqual({
+      id: ask.id,
+      at: ask.created_at,
+      author_name: admin.name,
+      kind: 'chat',
+      snippet: 'Status please now',
+    });
+    expect(listed.rooms.find((r) => r.id === empty.room_id)).toMatchObject({ member_count: 0, last_event: null });
+    expect((await service.list(admin, 0, 'all', { ...details, reveal: false })).rooms.find((r) => r.id === id)!.last_event).not.toHaveProperty('snippet');
+    const live = (await service.list(admin, 0, 'live')).rooms.map((r) => r.id);
+    expect(live).toContain(id);
+    expect(live).not.toContain(empty.room_id);
+    expect((await service.list(admin, 0, 'active')).rooms.map((r) => r.id)).toContain(empty.room_id);
+  });
   it('records each agent read position, only forward, and shows it per member', async () => {
     const id = await create();
     // Event times have one-second resolution and same-second events order by random id;

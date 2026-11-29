@@ -1,7 +1,8 @@
 import { z } from 'zod';
 export const roomListSchema = z.object({
   offset: z.coerce.number().int().nonnegative().default(0),
-  view: z.enum(['active', 'history', 'all']).default('active'),
+  /** `live` (companion API 2): open rooms with an online non-operator member, filtered before paging. */
+  view: z.enum(['active', 'history', 'all', 'live']).default('active'),
 });
 export type RoomListView = z.infer<typeof roomListSchema>['view'];
 export const roomSendSchema = z
@@ -78,6 +79,22 @@ export interface Room {
   /** The operator's own read position (agent_room_reads.read_at); null if never read. */
   read_at?: string | null;
   last_activity_at?: string;
+  /** Companion room directory only (all views): non-operator members and how many are online. */
+  member_count?: number;
+  online_count?: number;
+  /** Members whose session is `working`, from the same source as the `room_activity` frame. */
+  working_count?: number;
+  /** Newest canonical room event; `snippet` only with `agent_messaging.reveal_content`. */
+  last_event?: RoomLastEvent | null;
+  /** This device's room push mode. */
+  my_mode?: string;
+}
+export interface RoomLastEvent {
+  id: string;
+  at: string;
+  author_name: string;
+  kind: string;
+  snippet?: string;
 }
 export interface RoomEvent {
   id: string;
@@ -88,7 +105,14 @@ export interface RoomEvent {
   attachments: string[];
   reply_to?: string;
   kind: string;
-  deliveries?: { address_id: string; status: string }[];
+  deliveries?: {
+    address_id: string;
+    status: string;
+    /** Operator reads only: the bus message status unchanged (null without a message) and its times. */
+    raw_status?: string | null;
+    accepted_at?: string | null;
+    updated_at?: string | null;
+  }[];
   /** Operator reads only (0119): emoji in order of first use, `mine` for the reading operator. */
   reactions?: { emoji: string; count: number; mine: boolean }[];
 }

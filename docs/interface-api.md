@@ -4416,6 +4416,18 @@ fields. Clients treat an absent field as "not supported".
 
 #### Rooms live view
 
+- **`GET /companion/v1/rooms?view=live`** (`agent_messaging.read`) lists the rooms an operator can talk to now. The schema shared with the admin and agent-bridge lists accepts the value too, so those lists can be filtered the same way. A group, conference or scope room is included when both hold:
+  - its `status` is `open` or `adjourning` and its `deadline_at`, if set, has not passed. `closed` (a finished workflow group), `adjourned` and `disabled` (scope rooms while coordination is off) are never live.
+  - at least one non-operator member (an `engine` other than `server`) has `reachable: true`, the same live-connection predicate the `members[]` rows carry.
+- **Filtering and paging.** The server builds every candidate room, filters it, sorts by `last_activity_at` descending (room id descending on ties) and then pages. Paging keeps the existing directory scheme: `offset` in, `has_more` and `next_offset` out, 50 rooms per page. A page is never short because of filtering. `active` (the default, used by the plasmoid), `history` and `all` keep their selection, order and paging.
+- **Per-room fields**, added to every companion directory request that names a `view` (`active`, `history`, `all` or `live`). A request without `view` (the plasmoid, apps up to 0.10.2) keeps its exact previous output, and so do `/admin/agent-messaging/chats` and the agent bridge `chats/list`. All existing fields stay as they are:
+  - `member_count`, `online_count`: non-operator members, and how many of them are `reachable`.
+  - `working_count`: members whose session's agent activity is `working`. This is the source of the live `room_activity` frame, so the count is 0 for a room that is not `open` or `adjourning`. The field is absent when that source fails; the directory itself does not fail.
+  - `last_event`: `{id, at, author_name, kind, snippet?}` for the newest canonical room event, or `null` when there is none. `snippet` is the flattened body, at most 120 characters with a trailing `…`. It is sent only to a role with `agent_messaging.reveal_content`, the grant that also guards `rooms/read`, and is omitted for an empty body. Legacy scope and conference history is not considered; `last_activity_at` follows the same rule.
+  - `my_mode`: this device's room push mode (`follow`, `default` or `mute`), as returned by `GET /companion/v1/rooms/:roomId/notifications`.
+- **Room message delivery.** On operator reads (`POST /companion/v1/rooms/read`, full and delta, and `/admin/agent-messaging/chats/read`), every `events[].deliveries[]` row gains `raw_status` (the bus message status unchanged, `null` when no message was queued), `accepted_at` and `updated_at`. The aggregated `status` (the undelivered reason, else the bus status) is unchanged. Agent-bridge reads keep the old rows. A delivery status change wakes the `rooms` live scope through the `agentBusMessages` watch (SV1), so the client refreshes the open room. The room push cursor (`agent_room_changes`) is not extended.
+- `/me.rooms_live_protocol` stays `0` until the consolidation step sets it to `1`. Clients on a `0` server filter by `members[].reachable` themselves.
+
 #### Hosts fleet view, approvals, starts
 
 #### Accounts

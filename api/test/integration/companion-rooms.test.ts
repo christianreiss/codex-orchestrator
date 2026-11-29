@@ -55,7 +55,13 @@ describe('Companion shared rooms', () => {
         })
       ).statusCode,
     ).toBe(200);
-    expect(list).toHaveBeenCalledWith({ adminId: 7, name: 'Operator', deviceId: ID }, 50, 'history');
+    expect(list).toHaveBeenCalledWith(
+      { adminId: 7, name: 'Operator', deviceId: ID },
+      50,
+      'history',
+      // Companion directory extras (SV4); this paired user carries no role, so no snippets.
+      expect.objectContaining({ reveal: false }),
+    );
   });
   it('does not accept admin cookies in place of a device credential', async () => {
     const app = await fixture('owner');
