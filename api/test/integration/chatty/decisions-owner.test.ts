@@ -116,6 +116,21 @@ describe.skipIf(!config)('Chatty decisions on the owner runtime (real MySQL)', (
       expect(ordinaryCard.preview).toMatchObject({ risk: 'confirm', confirm_text: null });
       await co.decide(actor, ordinary.id, true, conversation.generation);
       expect(status(second.id)).toBe('queued');
+      await until(second.id, 'succeeded');
+      expect(ran).toEqual(['host_test_update']);
+
+      // The exact typed name approves a danger change, which then runs once.
+      responses.push({ kind: 'tool_call', name: 'host_test_delete', arguments: { id: 0 } });
+      const third = await submit('Lösche ihn doch');
+      await until(third.id, 'waiting_confirmation');
+      await co.decide(actor, actionOf(third.id).id, true, conversation.generation, { confirm_text: ' 0 ' });
+      await until(third.id, 'succeeded');
+      expect(ran).toEqual(['host_test_update', 'host_test_delete']);
+      const receipts = (await store.events(userId, conversation.generation)).filter((e) => e.kind === 'result' && e.runId === third.id).map((e) => e.body);
+      expect(receipts).toEqual([
+        expect.objectContaining({ status: 'approved', outcome: 'approved' }),
+        expect.objectContaining({ status: 'succeeded', outcome: 'applied' }),
+      ]);
     } finally {
       co?.stop();
       const epoch = owner?.runtime.state.revision().epoch;

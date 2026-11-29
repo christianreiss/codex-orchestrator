@@ -147,6 +147,33 @@ describe.skipIf(!handle)('Chatty action proposals (isolated MySQL)', () => {
     expect(await verify(0, element.proposal)).toMatchObject({ available: false, reason: 'expired' });
   });
 
+  it('takes a strict decision body and passes confirm_text and a trimmed note through', async () => {
+    const decide = vi.spyOn(ChattyCoordinator.prototype, 'decide').mockResolvedValue(undefined as never);
+    try {
+      const post = (payload: Record<string, unknown>) =>
+        app.inject({
+          method: 'POST',
+          url: `/admin/chatty/actions/${randomUUID()}/decision`,
+          headers: { cookie: sessions[0]!.cookie, 'content-type': 'application/json' },
+          payload,
+        });
+      for (const bad of [
+        { generation: 1, approve: true, extra: 1 },
+        { generation: 1, approve: false, note: 'x'.repeat(501) },
+        { generation: 1, approve: true, confirm_text: 'x'.repeat(501) },
+      ])
+        expect((await post(bad)).statusCode).toBe(422);
+      expect(decide).not.toHaveBeenCalled();
+      const accepted = await post({ generation: 1, approve: false, confirm_text: 'web01', note: '  Nicht heute  ' });
+      expect(accepted.statusCode, accepted.body).toBe(200);
+      expect(decide).toHaveBeenCalledWith(expect.anything(), expect.any(String), false, 1, { confirm_text: 'web01', note: 'Nicht heute' });
+      await post({ generation: 1, approve: true, note: '   ' });
+      expect(decide.mock.calls.at(-1)![4]).toEqual({ confirm_text: undefined, note: undefined });
+    } finally {
+      decide.mockRestore();
+    }
+  });
+
   it('refuses an unauthenticated verification', async () => {
     const response = await app.inject({
       method: 'POST',
