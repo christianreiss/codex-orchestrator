@@ -1144,6 +1144,15 @@ func WriteAssignedAccountIfCurrent(payload json.RawMessage, digest string, expec
 	return wrote, err
 }
 
+// HoldsUnconfirmedLoginOtherThan reports a usable native login that no server
+// canonical is bound to (a native rotation or login since the last write or
+// acknowledged upload) and that is not the credential pair in assigned.
+// Writing assigned over it destroys the only local copy of that login. Only a
+// caller whose own exchange shows the server holds or refused it may do so.
+func (s AuthSnapshot) HoldsUnconfirmedLoginOtherThan(assigned json.RawMessage) bool {
+	return s.Generation.Exists && s.Usable && !validDigest(s.ServerDigest) && !SameCredentialPair(s.Raw, assigned)
+}
+
 // WriteSwitchedAccountIfCurrent applies the credentials of a committed live
 // account switch while native sessions keep running. Unlike the launch-time
 // assignment it takes no idle-child lease: the caller has already waited for

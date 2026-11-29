@@ -39,9 +39,14 @@ func replaceByRename(t *testing.T, path string) {
 
 func stubAgentsQuiet(t *testing.T, quiet bool) {
 	t.Helper()
-	previous := nativeAgentsQuiet
-	nativeAgentsQuiet = func() bool { return quiet }
-	t.Cleanup(func() { nativeAgentsQuiet = previous })
+	previous := nativeAgentsBusy
+	nativeAgentsBusy = func() []string {
+		if quiet {
+			return nil
+		}
+		return []string{"codex", "claude"}
+	}
+	t.Cleanup(func() { nativeAgentsBusy = previous })
 }
 
 func TestExecutableImageDetectsAtomicReplacement(t *testing.T) {

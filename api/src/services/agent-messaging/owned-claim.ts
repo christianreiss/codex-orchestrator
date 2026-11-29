@@ -4,6 +4,7 @@ import { isEngine } from '../../util/engine.js';
 import { ownedClaudeTurnBusy } from '../../control-plane/state/receiver-turn-proof.js';
 import { stageStopWatchdog } from '../../control-plane/state/session-lifecycle.js';
 import { quotaContinueFence, quotaSwitchWatchdog } from '../watchdog-lifecycle.js';
+import { quotaContinueSince } from '../quota-stops.js';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { agentBusMessages } from '../../db/schema.js';
@@ -400,7 +401,7 @@ export async function claimOwnedDelivery(
             if (watchdog && quotaSwitchWatchdog(watchdog) && !options.skipReceiveCapable) {
               // The continuation was queued while the failed turn was the
               // newest activity. A turn that began since ends it unsent.
-              const fence = quotaContinueFence(snapshot.sessions.get(options.leaseOwner.slice(8)), watchdog.createdAt);
+              const fence = quotaContinueFence(snapshot.sessions.get(options.leaseOwner.slice(8)), quotaContinueSince(snapshot, watchdog));
               if (fence === 'superseded') {
                 stageStopWatchdog(ctx, watchdog, 'disabled', 'quota_continue_superseded', now);
                 continue;

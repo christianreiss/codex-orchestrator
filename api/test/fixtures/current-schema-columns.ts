@@ -165,17 +165,6 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (pauseColumns.join() !== 'pause_capable,pause_round,pause_deadline,pause_state,pause_reported_at,pause_ready_at')
     throw new Error('Migration 0152 scope pause inventory changed; cannot project the bootstrap schema');
   for (const column of pauseColumns) tables.get('provider_account_sessions')!.add(column);
-  // Migration 0155 adds the per-lease switch capability.
-  const scopeModes = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0155_provider_session_switch_modes.sql'), 'utf8');
-  const modeColumns = [...scopeModes.matchAll(/ALTER TABLE provider_account_sessions ADD COLUMN ([a-z_]+)/g)].map((m) => m[1]!);
-  if (modeColumns.join() !== 'switch_modes')
-    throw new Error('Migration 0155 switch mode inventory changed; cannot project the bootstrap schema');
-  for (const column of modeColumns) tables.get('provider_account_sessions')!.add(column);
-  // Migration 0161 records the provider lease an agent session was bound with.
-  const sessionLease = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0161_agent_session_provider_lease.sql'), 'utf8');
-  if (!/ALTER TABLE agent_sessions ADD COLUMN provider_session_id VARCHAR\(64\) NULL/.test(sessionLease))
-    throw new Error('Migration 0161 agent session lease inventory changed; cannot project the bootstrap schema');
-  tables.get('agent_sessions')!.add('provider_session_id');
   // Migration 0151 adds the server-side provider API keys and the per-key gateway source.
   const providerKeys = splitSqlStatements(
     readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0151_provider_api_keys.sql'), 'utf8'),
@@ -196,5 +185,36 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/ALTER TABLE openai_api_keys ADD COLUMN fallback VARCHAR\(16\) NULL/.test(keyFallback))
     throw new Error('Migration 0153 gateway key fallback inventory changed; cannot project the bootstrap schema');
   tables.get('openai_api_keys')!.add('fallback');
+  // Migration 0154 adds why a scope was last bound (account drain).
+  const boundReason = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0154_provider_scope_bound_reason.sql'), 'utf8');
+  if (!/ALTER TABLE provider_account_sessions ADD COLUMN bound_reason VARCHAR\(16\) NULL/.test(boundReason))
+    throw new Error('Migration 0154 scope bound reason inventory changed; cannot project the bootstrap schema');
+  tables.get('provider_account_sessions')!.add('bound_reason');
+  // Migration 0155 adds the per-lease switch capability.
+  const scopeModes = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0155_provider_session_switch_modes.sql'), 'utf8');
+  const modeColumns = [...scopeModes.matchAll(/ALTER TABLE provider_account_sessions ADD COLUMN ([a-z_]+)/g)].map((m) => m[1]!);
+  if (modeColumns.join() !== 'switch_modes')
+    throw new Error('Migration 0155 switch mode inventory changed; cannot project the bootstrap schema');
+  for (const column of modeColumns) tables.get('provider_account_sessions')!.add(column);
+  // Migration 0158 adds the quota-stop record and the watchdog's link to it.
+  const quotaStops = splitSqlStatements(
+    readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0158_agent_quota_stops.sql'), 'utf8'),
+  );
+  const stopCreate = quotaStops.find((s) => /^CREATE TABLE IF NOT EXISTS agent_quota_stops/i.test(s.trim()));
+  if (!stopCreate) throw new Error('Migration 0158 must create agent_quota_stops');
+  const stopColumns = [...stopCreate.matchAll(/^\s+([a-z_]+)\s+(?:bigint|varchar|char|int)\b/gm)].map((m) => m[1]!);
+  if (
+    stopColumns.join() !==
+      'id,open_key,state,version,address_id,session_id,native_session_id,host_id,engine,username,cwd,account_id,quota_window,reset_at,proof,stopped_at,watchdog_id,schedule_id,resume_mode,resume_request_id,resolved_at,resolved_by,last_error,created_at,updated_at' ||
+    !quotaStops.some((s) => /ALTER TABLE agent_watchdogs ADD COLUMN quota_stop_id CHAR\(36\) NULL/.test(s))
+  )
+    throw new Error('Migration 0158 quota stop inventory changed; cannot project the bootstrap schema');
+  tables.set('agent_quota_stops', new Set(stopColumns));
+  tables.get('agent_watchdogs')!.add('quota_stop_id');
+  // Migration 0161 records the provider lease an agent session was bound with.
+  const sessionLease = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0161_agent_session_provider_lease.sql'), 'utf8');
+  if (!/ALTER TABLE agent_sessions ADD COLUMN provider_session_id VARCHAR\(64\) NULL/.test(sessionLease))
+    throw new Error('Migration 0161 agent session lease inventory changed; cannot project the bootstrap schema');
+  tables.get('agent_sessions')!.add('provider_session_id');
   return tables;
 }

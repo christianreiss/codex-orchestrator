@@ -1,0 +1,95 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Account drains and sessions stopped at a usage limit on Accounts, against mocked admin routes.
+const reset = "2026-12-01T12:00:00Z";
+function account(id: number, label: string, weekly: number, drain: Record<string, unknown> | null = null) {
+  return {
+    id, engine: "claude", label, state: "enabled", verification_state: "verified", verification_reason: null, verification_checked_at: reset, generation: 1, refresh_state: "idle",
+    usage: { supported: true, fetched_at: reset, checked_at: reset, stale: false, current_window: null, short_used_percent: 20, short_resets_at: reset, weekly_used_percent: weekly, weekly_resets_at: reset },
+    sessions: [], drain, drain_max_percent: 95,
+  };
+}
+const activeDrain = {
+  account_id: 1, target_percent: 95, pull: false, started_at: "2026-11-28T08:00:00Z", started_by: "operator", long_resets_at: reset, until: reset,
+  state: "active", ended_at: null, ended_reason: null, phase: "open", weekly_percent: 88, waiting_until: null,
+};
+function stop(id: string, name: string, mode: "continue" | "manual", reason: string | null) {
+  return {
+    id, state: "open", version: 3, engine: "claude", host: { id: 7, fqdn: "build01.example" }, agent: { address: `agent:${id}`, launch_name: name },
+    session_id: `sess-${id}`, native_session_id: `native-${id}`, username: "chris", cwd: "/srv/app", account: { id: 1, label: "Claude Alpha" }, window: "long",
+    reset_at: reset, proof: "quota_limit", stopped_at: "2026-11-28T09:00:00Z", watchdog_id: null, schedule_id: null, resume_mode: null, resolved_at: null,
+    resolved_by: null, last_error: null, resume: { mode, reason, command: `clx resume native-${id}` },
+  };
+}
+
+async function fixtures(page: Page) {
+  const accounts = [account(1, "Claude Alpha", 88, activeDrain), account(2, "Claude Beta", 30)];
+  const stops = [stop("s1", "Manual agent", "manual", "host_not_persistent"), stop("s2", "Live agent", "continue", null)];
+  const writes: Array<{ method: string; path: string; body: unknown }> = [];
+  await page.route("**/admin/**", async (route) => {
+    const request = route.request();
+    if (!["fetch", "xhr"].includes(request.resourceType())) { await route.continue(); return; }
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+    let body: unknown = {};
+    if (path === "/admin/auth/status") body = { authenticated: true, enforced: true, user: { id: 1, name: "Operator", username: "operator", access_level: "owner" }, roles: ["owner"], capabilities: ["auth.manage", "auth.metadata.read", "agent_messaging.read", "agent_messaging.manage"] };
+    else if (path === "/admin/setup/status") body = { setup_complete: true, next_actions: [], checks: [], critical_complete: true, wizard: { completed_at: reset } };
+    else if (path === "/admin/ws/info") body = { enabled: false };
+    else if (path === "/admin/accounts" && method === "GET") body = { accounts };
+    else if (path === "/admin/quota-stops" && method === "GET") body = { stops, open_count: stops.filter((s) => s.state === "open").length, recovering_count: 0, server_time: "2026-11-28T10:00:00Z" };
+    else if (method !== "GET") {
+      const payload = request.postData() ? request.postDataJSON() : {};
+      writes.push({ method, path, body: payload });
+      if (path === "/admin/accounts/2/drain") body = { drain: { ...activeDrain, account_id: 2, target_percent: payload.target_percent, pull: payload.pull } };
+      else if (path === "/admin/quota-stops/s2/resume") { stops[1]!.state = "recovering"; stops[1]!.resume_mode = "continue"; body = { stop: stops[1], switch_requested: false }; }
+    }
+    await route.fulfill({ json: { status: "ok", data: body } });
+  });
+  return writes;
+}
+
+const rowOf = (page: Page, name: string | RegExp) => page.getByRole("row", { name }).and(page.locator(":not([data-testid=account-group])"));
+
+test("a draining account reads as draining, not near quota, and another can be drained", async ({ page }) => {
+  const writes = await fixtures(page);
+  await page.goto("/admin/accounts?open=claude");
+  const group = page.getByTestId("account-group");
+  await expect(group).toContainText("Draining: Claude Alpha");
+  await expect(group).not.toContainText("Near quota");
+  const alpha = rowOf(page, /^Claude Alpha/);
+  await expect(alpha).toContainText("Draining");
+  await expect(alpha).toContainText("to 95% weekly · now 88%");
+  await rowOf(page, /^Claude Beta/).getByRole("button", { name: "Actions for Claude Beta" }).click();
+  await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" })).toHaveValue("95");
+  await dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" }).fill("40");
+  await expect(dialog.getByRole("button", { name: "Start drain" })).toBeDisabled();
+  await dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" }).fill("90");
+  await dialog.getByRole("switch", { name: "Move running sessions onto this account now" }).click();
+  await dialog.getByRole("button", { name: "Start drain" }).click();
+  await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 90, pull: true } });
+});
+
+test("stopped sessions offer a remote resume or the command to run by hand", async ({ page }) => {
+  const writes = await fixtures(page);
+  await page.goto("/admin/accounts");
+  const section = page.locator("#quota-stops");
+  await expect(section.getByRole("heading", { name: "Sessions stopped at a usage limit" })).toBeVisible();
+  await expect(section).toContainText("Weekly limit, refused by the provider");
+
+  await section.getByRole("button", { name: "Actions for Manual agent" }).click();
+  await page.getByRole("menuitem", { name: "Show resume command…", exact: true }).click();
+  let dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("no resident daemon");
+  await expect(dialog).toContainText("clx resume native-s1");
+  await expect(dialog.getByRole("button", { name: "Resume session" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  await section.getByRole("button", { name: "Actions for Live agent" }).click();
+  await page.getByRole("menuitem", { name: "Resume…", exact: true }).click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Resume session" }).click();
+  await expect.poll(() => writes.find((w) => w.path === "/admin/quota-stops/s2/resume")?.body).toMatchObject({ expected_version: 3, client_request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+  await expect(section).toContainText("Continuing after the switch or reset");
+});

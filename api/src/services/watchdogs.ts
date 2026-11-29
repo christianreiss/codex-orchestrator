@@ -52,6 +52,7 @@ import { poolContinuePossible, poolRecoveryApplies } from './quota-pool.js';
 import { AccountSwitchService } from './account-switch.js';
 import { receiverState } from './agent-receiver-state.js';
 import { daemonResidentFor } from './host-daemon/policy.js';
+import { recordQuotaStop } from './quota-stops.js';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 type Watchdog = typeof agentWatchdogs.$inferSelect;
@@ -396,7 +397,7 @@ export class WatchdogsService {
       const message = context.draft.table('agentBusMessages').by('targetAddressId', target.id).filter(row => row.deliverySessionId === session.id && row.status === 'accepted').sort((a,b) => (b.acceptedAt ?? '').localeCompare(a.acceptedAt ?? ''))[0];
       id = randomUUID(); const scheduleId = randomUUID();
       const schedule = { id: scheduleId, name: `Watchdog ${v.task_key}`.slice(0,120), targetAddressId: target.id, promptEnc: encrypt(this.continuation(id, v.task_key, v.continuation), this.keyring), kind: 'once', timezone: 'Europe/Berlin', persistent: 1, enabled: 1, progressTimeoutSeconds: v.progress_timeout_seconds, maxRecoveryAttempts: null, nextDueAt: null, atTime: null, cronExpression: null, intervalMinutes: null, pauseReason: null, deletedAt: null, version: 1, createdBy: actor, updatedBy: actor, createdAt: now, updatedAt: now };
-      const watchdog = { id, targetAddressId: target.id, nativeSessionId: target.lastUpstreamSessionId, sessionId: session.id, taskKey: v.task_key, messageId: message?.id ?? null, scheduleId, continuationSha: digest, deadlineAt: new Date(Date.now() + v.duration_seconds * 1000).toISOString(), progressTimeoutSeconds: v.progress_timeout_seconds, lastProgressAt: now, createdBy: actor, createdAt: now, updatedAt: now, status: 'watching', version: 1, lastError: null, quotaAccountId: null, quotaWindow: null, quotaResetAt: null, quotaAttempts: 0, quotaAttemptAt: null };
+      const watchdog = { id, targetAddressId: target.id, nativeSessionId: target.lastUpstreamSessionId, sessionId: session.id, taskKey: v.task_key, messageId: message?.id ?? null, scheduleId, continuationSha: digest, deadlineAt: new Date(Date.now() + v.duration_seconds * 1000).toISOString(), progressTimeoutSeconds: v.progress_timeout_seconds, lastProgressAt: now, createdBy: actor, createdAt: now, updatedAt: now, status: 'watching', version: 1, lastError: null, quotaAccountId: null, quotaWindow: null, quotaResetAt: null, quotaAttempts: 0, quotaAttemptAt: null, quotaStopId: null };
       context.draft.upsert('agentSchedules', schedule); context.draft.upsert('agentWatchdogs', watchdog);
       context.write(async tx => { await tx.insert(agentSchedules).values(schedule); await tx.insert(agentWatchdogs).values(watchdog); }); adminAudit(context, 'watchdog.enabled', { watchdog_id: id, actor }, now); return null;
     } });
@@ -489,7 +490,7 @@ export class WatchdogsService {
       .where(and(eq(agentPrompts.sessionId, sessionId), eq(agentPrompts.status, 'open')))
       .limit(1);
     const watchdog = row ? await this.get(row.id) : null;
-    const quotaAllowed = !row?.quotaAccountId || await quotaRecoveryAllowed(this.db, session.engine as Engine, row.quotaAccountId, row.quotaWindow);
+    const quotaAllowed = !row?.quotaAccountId || await quotaRecoveryAllowed(this.db, session.engine as Engine, row.quotaAccountId, row.quotaWindow, !!row.quotaStopId);
     return {
       server_time: new Date().toISOString(),
       watchdog,
@@ -676,7 +677,10 @@ export class WatchdogsService {
       const current = await this.forSession(sessionId);
       const message = !current ? state.table('agentBusMessages').by('deliverySessionId', sessionId).filter(row => row.targetAddressId === session.agentBusAddressId).sort((a,b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined;
       const scheduled = message ? state.table('agentScheduleRuns').by('messageId', message.id).find(row => row.persistent && ['queued','leased','accepted','recovering','capacity_wait'].includes(row.status)) : undefined;
-      if (!current && !scheduled && quota.enabled && session.invocationKind !== 'peer_delivery') await this.enable({ target: `agent:${session.agentBusAddressId}`, task_key: `quota:${session.upstreamSessionId}`, continuation: 'The previous turn was interrupted by a provider quota limit. Continue only its unfinished authorized task, preserving the existing native subagents. Check quota_get before heavy work. If the task is finished or canceled, report that and call watchdog_finish; do not invent new work.', duration_seconds: 604800, progress_timeout_seconds: 600 }, `quota:${sessionId}`, sessionId);
+      // The reset recovery requests termination and only a resident daemon
+      // starts the session again; elsewhere arming it would end the session
+      // for good, whichever proof (refusal or fresh full reading) came in.
+      if (!current && !scheduled && quota.enabled && resident && session.invocationKind !== 'peer_delivery') await this.enable({ target: `agent:${session.agentBusAddressId}`, task_key: `quota:${session.upstreamSessionId}`, continuation: 'The previous turn was interrupted by a provider quota limit. Continue only its unfinished authorized task, preserving the existing native subagents. Check quota_get before heavy work. If the task is finished or canceled, report that and call watchdog_finish; do not invent new work.', duration_seconds: 604800, progress_timeout_seconds: 600 }, `quota:${sessionId}`, sessionId);
     }
     const now = new Date().toISOString(), progress = new Date(Math.min(Date.parse(v.last_progress_at), Date.parse(now))).toISOString();
     const current = owner.state.snapshot().table('agentWatchdogs').by('targetAddressId', session.agentBusAddressId!).find(row => row.nativeSessionId === session.upstreamSessionId && WATCHDOG_LIVE.includes(row.status));
@@ -699,7 +703,7 @@ export class WatchdogsService {
       if (quota && live.providerAccountId && live.upstreamSessionId) {
         const message = !row ? context.draft.table('agentBusMessages').by('deliverySessionId', sessionId).filter(item => item.targetAddressId === live.agentBusAddressId).sort((a,b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined;
         const run = message ? context.draft.table('agentScheduleRuns').by('messageId', message.id).find(item => item.persistent && ['queued','leased','accepted','recovering','capacity_wait'].includes(item.status)) : undefined;
-        if (run) stageUpdate(context, 'agentScheduleRuns', run.id, { quotaRecovery: { account_id: live.providerAccountId, native_session_id: live.upstreamSessionId, window: quota.kind, reset_at: quota.reset_at, attempts: run.quotaRecovery?.attempts ?? 0, attempt_at: run.quotaRecovery?.attempt_at ?? null } });
+        if (run) stageUpdate(context, 'agentScheduleRuns', run.id, { quotaRecovery: { account_id: live.providerAccountId, native_session_id: live.upstreamSessionId, window: quota.kind, reset_at: quota.reset_at, attempts: run.quotaRecovery?.attempts ?? 0, attempt_at: run.quotaRecovery?.attempt_at ?? null, stop_id: run.quotaRecovery?.stop_id ?? null } });
         if (row) stageUpdate(context, 'agentWatchdogs', row.id, { quotaAccountId: live.providerAccountId, quotaWindow: quota.kind, quotaResetAt: quota.reset_at, ...(row.createdBy.startsWith('quota:') && quota.reset_at ? { deadlineAt: new Date(Math.max(Date.now() + 604800000, Date.parse(quota.reset_at) + 86400000)).toISOString() } : {}) });
       }
       if (!row) return null;
@@ -721,6 +725,16 @@ export class WatchdogsService {
       }
       return null;
     } });
+    // The stop is on record whatever recovery followed: the operator sees what
+    // the policies left to them, and a recovery already running is linked.
+    if (v.failure === 'capacity' && (exhausted || quota) && session.invocationKind !== 'peer_delivery') {
+      try {
+        await recordQuotaStop(this.db, { sessionId, proof: exhausted ? 'quota_limit' : 'reading', accountId: session.providerAccountId ?? null,
+          window: exhausted?.window ?? quota?.kind ?? null, resetAt: exhausted?.until ?? quota?.reset_at ?? null });
+      } catch {
+        // The failure report itself has been handled; a lost record only hides the stop from the list.
+      }
+    }
     return this.snapshot(sessionId, token);
   }
   async tick(now = new Date()) {
@@ -747,7 +761,7 @@ export class WatchdogsService {
           await this.stop(tx, row, 'blocked', 'target_unavailable', timestamp);
           return;
         }
-        if (row.quotaAccountId && !(await quotaRecoveryAllowed(tx, target.engine as Engine, row.quotaAccountId, row.quotaWindow))) {
+        if (row.quotaAccountId && !(await quotaRecoveryAllowed(tx, target.engine as Engine, row.quotaAccountId, row.quotaWindow, !!row.quotaStopId))) {
           await this.stop(tx, row, 'blocked', 'quota_policy_disabled', timestamp);
           return;
         }

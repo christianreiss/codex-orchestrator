@@ -54,10 +54,11 @@ func (i *executableImage) replaced() bool {
 	return !os.SameFile(i.running, info)
 }
 
-// nativeAgentsQuiet is the updater's quiet gate. Its probe briefly takes each
-// engine's exclusive housekeeping lock, so it runs only once a replacement is
-// seen and at most every replacedQuietProbe.
-var nativeAgentsQuiet = func() bool { return len(agentquiet.Busy()) == 0 }
+// nativeAgentsBusy is the updater's quiet gate: the engines with a running
+// native session (or an unprovable quiet state) for this OS user. Its probe
+// briefly takes each engine's exclusive housekeeping lock, so it runs only
+// once a replacement is seen and at most every replacedQuietProbe.
+var nativeAgentsBusy = func() []string { return agentquiet.Busy() }
 
 const replacedQuietProbe = 30 * time.Second
 
@@ -68,6 +69,14 @@ const replacedQuietProbe = 30 * time.Second
 // refused while draining is a definitive "not sent" that callers retry.
 // Residents are replaced by the root handoff instead. It returns true when
 // the owner was told to stop.
+//
+// The native-agent gate is load-bearing and stays: retiring under a live
+// session would drop every state stream, lease and receiver attachment of
+// sessions started by an older cxx and hand them to a newer owner
+// mid-session, a recovery that is not proven for real sessions (feedback
+// 86c4ccc0). An owner that waits says so instead: status carries when the
+// replacement was seen and which engines keep it from retiring (feedback
+// a9762f0e).
 func (s *server) retireIfReplaced(cancel func()) bool {
 	if s.image == nil || s.resident.Load() || s.draining.Load() || s.terminating.Load() {
 		return false
@@ -76,6 +85,9 @@ func (s *server) retireIfReplaced(cancel func()) bool {
 		if !s.image.replaced() {
 			return false
 		}
+		s.mu.Lock()
+		s.replacedAt = time.Now()
+		s.mu.Unlock()
 		s.exeReplaced.Store(true)
 	}
 	busy := func() bool {
@@ -94,7 +106,14 @@ func (s *server) retireIfReplaced(cancel func()) bool {
 		s.replacedProbedAt = now
 	}
 	s.mu.Unlock()
-	if !due || !nativeAgentsQuiet() {
+	if !due {
+		return false
+	}
+	engines := nativeAgentsBusy()
+	s.mu.Lock()
+	s.retireBlockedBy = engines
+	s.mu.Unlock()
+	if len(engines) > 0 {
 		return false
 	}
 	// Single-shot with a remote terminate. Admission closes first; work that
@@ -109,4 +128,19 @@ func (s *server) retireIfReplaced(cancel func()) bool {
 	fmt.Fprintf(os.Stderr, "communicator: executable %s was replaced; retiring so the installed binary takes over\n", s.image.path)
 	cancel()
 	return true
+}
+
+// replacedStatusLocked adds what a replaced owner knows about its own
+// staleness to status. s.mu must be held.
+func (s *server) replacedStatusLocked(status map[string]any) {
+	if !s.exeReplaced.Load() {
+		return
+	}
+	status["executable_replaced"] = true
+	if !s.replacedAt.IsZero() {
+		status["executable_replaced_at"] = s.replacedAt.UTC().Format(time.RFC3339)
+	}
+	if len(s.retireBlockedBy) > 0 {
+		status["retire_blocked_by"] = map[string]any{"native_sessions": s.retireBlockedBy, "checked_at": s.replacedProbedAt.UTC().Format(time.RFC3339)}
+	}
 }

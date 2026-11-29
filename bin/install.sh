@@ -671,6 +671,13 @@ step_secrets() {
   env_set AUTH_RUNNER_SHARED_SECRET "$shared"
   env_set RUNNER_SHARED_SECRET "$shared"
 
+  # The API and the auth-login sidecar (console sign-in) authenticate with this.
+  # One key, mapped into both containers by docker-compose.yml, so there is no
+  # second copy to keep identical. `scripts/deploy.sh` backfills it the same way
+  # for installs that predate the sidecar.
+  [[ -z "$(env_get AUTH_LOGIN_SHARED_SECRET || true)" ]] &&
+    env_set AUTH_LOGIN_SHARED_SECRET "$(random_secret 48)"
+
   lock_env_perms
   step_done "secrets present, $ENV_PATH mode 0600"
 }
@@ -1333,7 +1340,7 @@ cmd_print_env() {
              TRUSTED_PROXY_CIDRS DB_DATABASE DB_USERNAME INSTALLATION_ID; do
     printf '%-24s %s\n' "$key" "$(env_get "$key" || printf '(unset)')"
   done
-  for key in DB_PASSWORD DB_ROOT_PASSWORD AUTH_ENCRYPTION_KEY AUTH_RUNNER_SHARED_SECRET; do
+  for key in DB_PASSWORD DB_ROOT_PASSWORD AUTH_ENCRYPTION_KEY AUTH_RUNNER_SHARED_SECRET AUTH_LOGIN_SHARED_SECRET; do
     printf '%-24s %s\n' "$key" "$(mask "$(env_get "$key" || true)")"
   done
 }

@@ -7,6 +7,8 @@ import { AccountSwitchService } from '../services/account-switch.js';
 import { liveSwitchEnginesFrom } from '../services/account-policy.js';
 import { requireOwnerRuntime } from '../control-plane/state/runtime.js';
 import { reapAbandonedProviders } from '../control-plane/streams/provider-leases.js';
+import { anyOwnedDrain } from '../services/account-drain/store.js';
+import { ENGINES } from '../util/engine.js';
 
 const EVALUATE_EVERY_MS = 60_000;
 /** Never sooner than this, however close a pause deadline is. */
@@ -17,12 +19,12 @@ const PAUSE_LOOK_AGAIN_MIN_MS = 1_000;
  * reports trigger an immediate pass; this worker covers dwell expiry, policy
  * changes and accounts that stop being usable. Every pass first removes the
  * leases of wrappers that are gone, so the policy only moves scopes that live.
+ * An account drain (any engine) keeps it running too: its end is latched from
+ * the readings even when no session runs.
  */
 export function startAccountPolicyWorker(app: FastifyInstance, db: Database, keyring: Keyring): void {
   const switches = new AccountSwitchService(db, keyring);
-  const tables = ['versions', 'providerAccounts', 'providerAccountSessions', 'claudeUsageSnapshots',
-    // A Kimi usage refresh (server-side fetch) is the reading the Kimi pool scores.
-    'kimiUsageSnapshots'] as const;
+  const tables = ['versions', 'providerAccounts', 'providerAccountSessions', 'claudeUsageSnapshots', 'chatgptUsageSnapshots', 'kimiUsageSnapshots'] as const;
   startOwnerWorker(app, db, {
     name: 'account-policy',
     tables,
@@ -33,7 +35,7 @@ export function startAccountPolicyWorker(app: FastifyInstance, db: Database, key
         .table('providerAccountSessions')
         .all()
         .some((r) => engines.has(r.engine as never) && r.hostId > 0 && (r.ownershipMode === 'connection' || Date.parse(r.expiresAt) > now));
-      return live ? [{ key: 'account-policy', revision: dependencyRevision(snapshot, tables), dueAt: 0 }] : [];
+      return live || anyOwnedDrain(snapshot.settings) ? [{ key: 'account-policy', revision: dependencyRevision(snapshot, tables), dueAt: 0 }] : [];
     },
     async run() {
       const owner = requireOwnerRuntime(db);
@@ -46,7 +48,8 @@ export function startAccountPolicyWorker(app: FastifyInstance, db: Database, key
       } catch (err) {
         app.log.warn({ err }, 'abandoned provider leases not removed');
       }
-      for (const engine of engines) await switches.evaluate(engine);
+      // Engines without live switching return after latching their drains.
+      for (const engine of ENGINES) await switches.evaluate(engine);
       // A pause round ends at its deadline and a waiting switch becomes due
       // for one at a known time: look again then, not a minute later.
       let retryAt = Date.now() + EVALUATE_EVERY_MS;

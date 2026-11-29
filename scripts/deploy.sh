@@ -162,6 +162,34 @@ else
   log "skipping git checks"
 fi
 
+# The auth-login sidecar (console sign-in) and the API authenticate with this.
+# Installs older than the sidecar have no value, so generate one into the env
+# file, exactly as bin/install.sh does on a fresh install. It must happen before
+# instance_compose_init, which snapshots the env file into the compose
+# environment, and after the pull/re-exec above. The value is never printed.
+ensure_login_secret() {
+  local key=AUTH_LOGIN_SHARED_SECRET value tmp
+  [[ -f "$ENV_PATH" ]] || return 0
+  [[ -z "$(instance_env_get "$key" || true)" ]] || return 0
+  require_cmd openssl
+  value="$(openssl rand -hex 32)"
+  [[ "${#value}" -eq 64 ]] || fail "could not generate ${key}"
+  tmp="$(mktemp "${ENV_PATH}.XXXXXX")" || fail "cannot write next to ${ENV_PATH}"
+  # The rewrite keeps the file's mode and owner; .env stays readable exactly
+  # as before (0600 only if the original cannot be read back).
+  chmod --reference="$ENV_PATH" "$tmp" 2>/dev/null || chmod 600 "$tmp"
+  chown --reference="$ENV_PATH" "$tmp" 2>/dev/null || true
+  awk -v k="$key" -v v="$value" '
+    BEGIN { done=0; re="^[ \t]*#?[ \t]*" k "=" }
+    $0 ~ re { if (!done) { print k "=" v; done=1; next } }
+    { print }
+    END { if (!done) print k "=" v }
+  ' "$ENV_PATH" > "$tmp" || { rm -f -- "$tmp"; fail "could not add ${key} to ${ENV_PATH}"; }
+  mv -- "$tmp" "$ENV_PATH"
+  log "generated ${key} in ${ENV_PATH}"
+}
+ensure_login_secret
+
 # Capture build provenance from the sources we actually build, after the pull.
 INSTANCE_PROFILES=("${profiles[@]}")
 instance_adopt_caddy || fail "could not discover existing Caddy containers"

@@ -24,6 +24,10 @@ import type { AgentMessagingService } from '../src/services/agent-messaging.js';
 import { sha256 } from '../src/security/hash.js';
 import { decrypt } from '../src/security/secret-box.js';
 import { createDbFake } from './helpers/db-fake.js';
+import Fastify from 'fastify';
+import { envelopePlugin } from '../src/http/plugins/envelope.js';
+import { registerAgentMessagingRoutes } from '../src/routes/agent-messaging/index.js';
+import type { RouteContext } from '../src/routes/index.js';
 import { loadTestEnv, testKeyring } from './helpers/test-keyring.js';
 
 const closers: Array<() => void> = [];
@@ -287,6 +291,73 @@ describe('connection-owned coordination claims', () => {
     const context = await h.service.context(h.sessionId, h.token);
     const host = context.rooms.find((room) => room.kind === 'host')!;
     expect(host.members).toEqual(expect.arrayContaining([expect.objectContaining({ agent_id: peer.addressId, workspace: null })]));
+  });
+
+  it('filters discovery by host fqdn, normalized, before paging and coverage', async () => {
+    const h = setup(undefined, 2), [local, remote] = h.peers as [typeof h.peers[0], typeof h.peers[0]];
+    // Move the second peer to another host whose stored fqdn keeps its case and root dot.
+    const draft = h.state.begin(), revision = h.state.revision();
+    draft.upsert('hosts', { ...draft.table('hosts').get(1)!, id: 2, fqdn: 'Web01.Example.ORG.', apiKey: 'second-host' });
+    // The shared fixture omits lastSeenAt; ranking two peers compares it.
+    draft.upsert('agentBusAddresses', { ...draft.table('agentBusAddresses').get(local.addressId)!, lastSeenAt: '2026-01-02T00:00:00.000Z' });
+    draft.upsert('agentBusAddresses', { ...draft.table('agentBusAddresses').get(remote.addressId)!, hostId: 2, lastSeenAt: '2026-01-01T00:00:00.000Z' });
+    draft.upsert('agentSessions', { ...draft.table('agentSessions').get(remote.id)!, hostId: 2 });
+    h.state.publish(draft.seal({ ...revision, sequence: revision.sequence + 1n }));
+    const list = (filters: Parameters<typeof discoverOwnedAddresses>[4]) =>
+      discoverOwnedAddresses(h.db, h.owner, h.sessionId, h.token, filters) as Promise<{
+        total: number; addresses: Array<{ address: string; match_reason: string }>; coverage: { limited: boolean; peers_without_workspace: number };
+      }>;
+    expect((await list({})).total).toBe(2);
+    const remoteOnly = await list({ fqdns: ['web01.example.org'] });
+    expect(remoteOnly).toMatchObject({ total: 1, addresses: [{ address: `agent:${remote.addressId}` }] });
+    expect(remoteOnly).not.toHaveProperty('next_offset');
+    expect((await list({ fqdns: ['  WEB01.example.org..  '] })).addresses.map((a) => a.address)).toEqual([`agent:${remote.addressId}`]);
+    expect((await list({ fqdns: ['owner.test.', 'web01.example.org', 'OWNER.TEST'] })).total).toBe(2);
+    expect((await list({ fqdns: ['owner.test'], limit: 1 })).addresses.map((a) => a.address)).toEqual([`agent:${local.addressId}`]);
+    // Unknown hosts are an empty page with exact totals, never an error.
+    expect(await list({ fqdns: ['missing.example.org'] })).toMatchObject({ total: 0, addresses: [], coverage: { peers_without_workspace: 0 } });
+    // Combined with online and scope: the filter narrows the eligible population first.
+    expect((await list({ fqdns: ['web01.example.org'], includeOffline: false })).total).toBe(1);
+    remote.live.detach();
+    expect((await list({ fqdns: ['web01.example.org'], includeOffline: false })).total).toBe(0);
+    expect((await list({ fqdns: ['web01.example.org'], includeOffline: true })).total).toBe(1);
+    await h.service.update(h.sessionId, h.token, {
+      workspace: { cwd: '/repo', git_status: 'repository', git_root: '/repo', git_common_dir: '/repo/.git' },
+    });
+    // Checkout scope is same-host only: a foreign fqdn leaves nothing and
+    // describes only the named hosts' coverage, so it never proves a checkout free.
+    expect(await list({ scope: 'checkout', fqdns: ['web01.example.org'] })).toMatchObject({
+      total: 0, effective_scope: 'checkout', coverage: { limited: false, peers_without_workspace: 0 },
+    });
+    // The local legacy peer still matches by cwd, with limited coverage.
+    expect(await list({ scope: 'checkout', fqdns: ['owner.test'] })).toMatchObject({
+      total: 1, addresses: [{ address: `agent:${local.addressId}`, match_reason: 'same_directory' }],
+      coverage: { limited: true, peers_without_workspace: 1 },
+    });
+    for (const fqdns of [[], ['.'], ['  '], Array.from({ length: 51 }, (_, i) => `h${i}.example`)])
+      await expect(list({ fqdns })).rejects.toMatchObject({ name: 'ValidationError' });
+  });
+
+  it('accepts fqdn as one name or a list on the bridge list route', async () => {
+    const h = setup(undefined, 1);
+    const app = Fastify({ logger: false });
+    await app.register(envelopePlugin);
+    app.decorate('requireAdmin', async () => {});
+    app.decorate('resolveAdmin', async () => null);
+    await registerAgentMessagingRoutes(app, { db: h.db, env: loadTestEnv(), keyring: testKeyring() } as RouteContext);
+    const url = `/host/agent-sessions/${h.sessionId}/agent-messaging/list`, headers = { 'x-agent-bridge-token': h.token };
+    try {
+      for (const fqdn of ['OWNER.test.', ['missing.example', 'owner.test']]) {
+        const listed = await app.inject({ method: 'POST', url, headers, payload: { fqdn, include_offline: false } });
+        expect(listed.statusCode).toBe(200);
+        expect(listed.json()).toMatchObject({ total: 1, addresses: [{ address: `agent:${h.peers[0]!.addressId}` }] });
+      }
+      expect((await app.inject({ method: 'POST', url, headers, payload: { fqdn: 'missing.example' } })).json()).toMatchObject({ total: 0, addresses: [] });
+      for (const fqdn of [[], '', '.', 7, Array.from({ length: 51 }, (_, i) => `h${i}.example`)])
+        expect((await app.inject({ method: 'POST', url, headers, payload: { fqdn } })).statusCode).toBe(422);
+    } finally {
+      await app.close();
+    }
   });
 
   it('finishes claims while persisting an event backlog for hydration and later worker dispatch', async () => {

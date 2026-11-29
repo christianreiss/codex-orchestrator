@@ -138,6 +138,10 @@ export const ALWAYS_ENFORCED: readonly Capability[] = [
   'security.manage_authorization',
   'agent_portal.reveal_transcript',
   'agent_portal.manage',
+  // Console provider sign-in is a new surface with no legacy caller; under
+  // `compatible` every role would otherwise be handed a live sign-in link
+  // for a fleet account.
+  'auth.login',
 ];
 
 export function isAlwaysEnforced(capability: Capability): boolean {

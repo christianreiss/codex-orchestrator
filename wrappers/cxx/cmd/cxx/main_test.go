@@ -298,6 +298,40 @@ func TestSecretStoreHelpAllPersonas(t *testing.T) {
 	}
 }
 
+func TestSecretExecHelpAllPersonas(t *testing.T) {
+	for _, name := range []string{"cxx", "cdx", "clx", "cgx", "ckx"} {
+		for _, args := range [][]string{{"secret", "--help"}, {"secret", "exec", "--help"}} {
+			var stdout, stderr bytes.Buffer
+			if code := run(name, args, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "secret exec --env NAME=SLUG") {
+				t.Fatalf("%s %v: code=%d stdout=%s stderr=%s", name, args, code, &stdout, &stderr)
+			}
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run("cxx", []string{"--help"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "cxx secret exec --env NAME=SLUG") {
+		t.Fatalf("selector help omits secret exec: code=%d stdout=%s", code, &stdout)
+	}
+}
+
+// What follows `secret exec ... --` is another program's command line. No
+// persona may consume it: 127 names the command as given, where a filtered
+// --no-rtk would leave no command (125) and a consumed --help would print help (0).
+func TestSecretExecCommandLineIsNotWrapperGrammar(t *testing.T) {
+	t.Setenv("RTK_DISABLED", "")
+	for _, name := range []string{"cxx", "cdx", "clx", "cgx", "ckx"} {
+		for _, command := range [][]string{{"--no-rtk"}, {"cxx-no-such-command-anywhere", "--help"}, {"cxx-no-such-command-anywhere", "--debug", "-4", "--no-rtk"}} {
+			var stdout, stderr bytes.Buffer
+			args := append([]string{"secret", "exec", "--env", "CXX_TEST_UNSET_SECRET=demo", "--"}, command...)
+			if code := run(name, args, &stdout, &stderr); code != 127 || stdout.Len() != 0 || !strings.Contains(stderr.String(), command[0]) {
+				t.Fatalf("%s %v: code=%d stdout=%s stderr=%s", name, command, code, &stdout, &stderr)
+			}
+		}
+	}
+	if os.Getenv("RTK_DISABLED") != "" {
+		t.Fatal("--no-rtk after -- changed the wrapper's environment")
+	}
+}
+
 func TestProjectFileHelpAllPersonas(t *testing.T) {
 	for _, name := range []string{"cxx", "cdx", "clx", "cgx", "ckx"} {
 		var stdout, stderr bytes.Buffer

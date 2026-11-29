@@ -14,6 +14,10 @@
    * one implementation — this is the only canonical-auth UI in the product, and
    * two copies would drift immediately.
    *
+   * Three methods: **Sign in here** (`ProviderLoginFlow`, a server-run provider login, mounted
+   * only here), **Upload** and **One-time command**. `hasPendingInput()` and `submit()` concern
+   * Upload alone; a sign-in has its own explicit start and its own completion (`onStored` on Done).
+   *
    * Two things it gets right that the original did not:
    *
    *  - **HTTP 200 is not success.** `storeCandidate` answers 200 with
@@ -35,7 +39,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import { Textarea } from "$lib/components/ui/textarea";
-  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
   import {
     createSeedCommandMutation,
@@ -45,6 +49,11 @@
   import { invalidateSetup } from "$lib/api/setup";
   import { autoCopyText } from "$lib/utils/clipboard";
   import { useFleetEngines, fleetDisabledTitle } from "$lib/engines/fleet-engines";
+  import { toStore } from "svelte/store";
+  import { authStore } from "$lib/stores/auth";
+  import { loginKeys, loginsApi, type LoginAttempt, type LoginOverview } from "$lib/api/logins";
+  import { loginCapability, signInSupported } from "$lib/components/accounts/login-flow";
+  import ProviderLoginFlow from "./ProviderLoginFlow.svelte";
 
   type Props = {
     accountId?: number;
@@ -63,6 +72,11 @@
      */
     hideActions?: boolean;
     onStored?: (outcome: "verified" | "pending" | "failed") => void;
+    /** Select "Sign in here" first (renewing a login). */
+    preferSignIn?: boolean;
+    /** Renew: the account's display name and known address, for the sign-in tab. */
+    accountName?: string;
+    accountEmail?: string | null;
   };
 
   let {
@@ -73,6 +87,9 @@
     footer,
     hideActions = false,
     onStored,
+    preferSignIn = false,
+    accountName,
+    accountEmail,
   }: Props = $props();
 
   const idPrefix = $props.id();
@@ -81,8 +98,19 @@
   const uploadAuth = createUploadAuthMutation(qc);
 
   type UploadMode = "apikey" | "chatgpt";
+  type Method = "signin" | "upload" | "command";
 
-  let activeTab = $state<"upload" | "command">("upload");
+  // Console sign-in (ProviderLoginFlow). Its tab leads and is selected when the engine has a
+  // console sign-in, judged from the overview the container already holds when the panel mounts:
+  // an overview that lands later never reorders or reselects the tabs under the operator.
+  const canReadLogins = $derived($authStore.can("auth.read_metadata"));
+  const canLogin = $derived($authStore.can("auth.login"));
+  const loginOverview = createQuery(toStore(() => ({ queryKey: loginKeys.overview(), queryFn: loginsApi.overview, enabled: canReadLogins, retry: false })));
+  const overviewAtMount = untrack(() => qc.getQueryData<LoginOverview>(loginKeys.overview()));
+  const defaultMethod = (option: AuthEngine): Method =>
+    preferSignIn || (canLogin && loginCapability(overviewAtMount, option)?.available === true) ? "signin" : "upload";
+  let methodChosen = false;
+  let activeTab = $state<Method>(untrack(() => defaultMethod(allowedEngines.includes(defaultEngine) ? defaultEngine : allowedEngines[0]!)));
   // Seed once and let the operator drive it from there; `reset()` re-applies
   // the prop when the container wants a fresh panel. `untrack` says that is
   // deliberate rather than a missed reactive read.
@@ -98,10 +126,16 @@
   let fileBusy = $state(false);
   let command = $state<string | null>(null);
   let commandExpiresAt = $state<string | null>(null);
-  let result = $state<{ engine: AuthEngine; state: string } | null>(null);
+  let result = $state<{ engine: AuthEngine; state: string; signIn?: { mode: "renew" | "add"; label: string | null; created: boolean } } | null>(null);
   let taskError = $state<string | null>(null);
   // A generated command belongs to its selected engine, not the next selection.
   $effect(() => { engine; command = null; commandExpiresAt = null; taskError = null; });
+  // Until the operator picks a method, it follows the selected engine.
+  $effect(() => {
+    const option = engine;
+    untrack(() => { if (!methodChosen) activeTab = defaultMethod(option); });
+  });
+  const signInFirst = $derived(preferSignIn || signInSupported(overviewAtMount, engine));
 
   const isApiKeyMode = $derived(engine === "codex" && uploadMode === "apikey");
   const busy = $derived($uploadAuth.isPending);
@@ -210,6 +244,15 @@
     await submit();
   }
 
+  /** A console sign-in ended in a verified store: the same result alert as an upload. */
+  function signedIn(attempt: LoginAttempt): void {
+    const stored = attempt.result;
+    result = { engine, state: "verified", signIn: { mode: attempt.mode, label: stored?.account_label ?? attempt.account_label ?? accountName ?? null, created: stored?.account_created === true } };
+    invalidateSetup(qc);
+    void qc.invalidateQueries({ queryKey: ["accounts"] });
+    toast.success(`${engineLabel(engine)} credentials verified`);
+  }
+
   async function generateCommand(): Promise<void> {
     taskError = null;
     if (engineOff) {
@@ -307,6 +350,12 @@
     </AlertTitle>
     <AlertDescription>
       {#if result.state === "verified"}
+        {#if result.signIn}
+          {#if result.signIn.mode === "renew"}Signed in again{result.signIn.label ? ` as ${result.signIn.label}` : ""}.
+          {:else if result.signIn.created}Signed in and added{result.signIn.label ? ` ${result.signIn.label}` : " the account"}.
+          {:else}This login belongs to {result.signIn.label ?? "an account"} already in the pool, so that existing account was refreshed instead of adding a new one.
+          {/if}
+        {/if}
         Stored and confirmed against the live provider. This engine is ready.
         Managed sessions running cxx 0.8.1 or newer check for updated credentials
         during the session; the native client can reload them on token refresh or auth recovery.
@@ -332,11 +381,30 @@
   <Alert variant="destructive"><AlertTitle>Could not complete this step</AlertTitle><AlertDescription>{taskError}</AlertDescription></Alert>
 {/if}
 
-<Tabs.Root value={activeTab} onValueChange={(v) => (activeTab = v as "upload" | "command")}>
-  <Tabs.List class="grid w-full grid-cols-2">
+<Tabs.Root value={activeTab} onValueChange={(v) => { methodChosen = true; activeTab = v as Method; }}>
+  <Tabs.List class="grid w-full grid-cols-3">
+    {#if signInFirst}<Tabs.Trigger value="signin" class="h-auto min-h-9 whitespace-normal text-center">Sign in here</Tabs.Trigger>{/if}
     <Tabs.Trigger value="upload" class="h-auto min-h-9 whitespace-normal text-center">Upload</Tabs.Trigger>
     <Tabs.Trigger value="command" class="h-auto min-h-9 whitespace-normal text-center">One-time command</Tabs.Trigger>
+    {#if !signInFirst}<Tabs.Trigger value="signin" class="h-auto min-h-9 whitespace-normal text-center">Sign in here</Tabs.Trigger>{/if}
   </Tabs.List>
+
+  <Tabs.Content value="signin" class="space-y-4 pt-3">
+    {#key engine}
+      <ProviderLoginFlow
+        {engine}
+        {accountId}
+        {accountName}
+        {accountEmail}
+        label={accountId === undefined ? accountLabel : undefined}
+        overview={$loginOverview.data}
+        overviewPending={canReadLogins && $loginOverview.isPending}
+        overviewFailed={!canReadLogins || $loginOverview.isError}
+        onSignedIn={signedIn}
+        onDone={onStored ? () => onStored?.("verified") : undefined}
+      />
+    {/key}
+  </Tabs.Content>
 
   <Tabs.Content value="upload" class="space-y-4 pt-3">
     {#if engine === "codex"}

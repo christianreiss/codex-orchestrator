@@ -396,7 +396,7 @@ func workHeldResult(held []heldDelivery, receiver map[string]any) map[string]any
 	out := map[string]any{
 		"status":    "work_held",
 		"held_work": ids,
-		"message":   "You still hold accepted work (" + strings.Join(ids, ", ") + "). agent_listen does not finish work: report its outcome with agent_task_result (or agent_reply with task_result) when it is actually done. Until then no other message, wake or call can be delivered to this session. If the work is still running, for example in subagents, carry on and report when it finishes; never report success early.",
+		"message":   "You still hold accepted work (" + strings.Join(ids, ", ") + "). agent_listen does not finish work: report its outcome with agent_task_result (or agent_reply with task_result) when it is actually done. Until then no other message, wake or call can be delivered to this session, and no call keeps the work held and reopens reception: a progress reply (agent_reply without task_result) keeps it held. To hear from a peer meanwhile, read without acknowledging: agent_message_get with a message_id a ring lists, or agent_wait with the conversation_id of a conversation you already know (a peer's new message can open another one). A message read that way is still delivered later. If the work is still running, for example in subagents, carry on and report when it finishes; never report success early.",
 	}
 	if receiver != nil {
 		out["receiver"] = receiver
@@ -571,6 +571,7 @@ func taskResultProperties() map[string]any {
 }
 
 func toolCatalogJSON() []byte {
+	fqdnProperty := map[string]any{"type": "string", "minLength": 1, "maxLength": 254}
 	tools := []map[string]any{
 		tool("quota_get", "Read short and long quota for this session’s bound provider account before heavy workloads or large delegations. Includes observation age, reset times, effective policy and PayG/unlimited; unavailable is not zero. With several Claude accounts, pool and recommendation (continue, switch, pause) apply: keep working unless the recommendation is pause.", map[string]any{}, nil),
 		tool("account_status", "Read this session's provider account pool: bound account, each account's short and weekly usage, the distribution policy, a pending switch, whether this session can switch live (live_switch), the account recorded for the next launch, and the pool recommendation (continue, switch or pause).", map[string]any{}, nil),
@@ -593,11 +594,12 @@ func toolCatalogJSON() []byte {
 		tool("agent_translate", "Translate a German launch name to its canonical agent UUID, or a UUID to its current/latest name. Names are reused after launch end plus 24 hours; preserve UUIDs for durable references.", map[string]any{"value": map[string]any{"type": "string", "minLength": 1, "maxLength": 96}}, []string{"value"}),
 		tool("agent_session_name", "Give your current session a concise, descriptive name for the Android dashboard. Call once on your first turn before your first response, even when that turn is only a question; naming is setup, not the task. By default existing native or assigned task titles are preserved. For a new task after /clear or a continuation, pass replace=true to explicitly update the fleet task title; this never changes your agent identity or native personal name.", map[string]any{"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "replace": map[string]any{"type": "boolean", "default": false, "description": "Explicitly replace the fleet task title for a new task. Default preserves an existing title."}}, []string{"name"}),
 		tool("agent_task_result", "Finish an accepted work delivery with an explicit domain outcome. Wake jobs need this result and no peer reply. Succeeded is an agent report, not independent verification. If the lease was lost and the work is now ambiguous (accepted_lease_lost), this is refused for good: never rerun the work; send the measured outcome to the requester with agent_send in the same conversation, naming the message id.", map[string]any{"message_id": map[string]any{"type": "string"}, "claim_id": deliveryClaimProperty(), "task_result": taskResultProperties()}, []string{"message_id", "task_result"}),
-		tool("agent_list", "Discover peers, excluding yourself. scope=directory matches your canonical directory on this host; scope=checkout matches the same Git root on this host including subdirectories, excluding other worktrees; scope=project includes subdirectories, linked worktrees and clones sharing origin across hosts. Default scope=fleet. online=true returns present sessions, not proof of editing. Returns task titles and match reasons; coverage reports missing workspace metadata. Use name to filter and next_offset as offset to page. No messages are returned.", map[string]any{
+		tool("agent_list", "Discover peers, excluding yourself. scope=directory matches your canonical directory on this host; scope=checkout matches the same Git root on this host including subdirectories, excluding other worktrees; scope=project includes subdirectories, linked worktrees and clones sharing origin across hosts. Default scope=fleet. online=true returns present sessions, not proof of editing. Returns task titles and match reasons; coverage reports missing workspace metadata. Use name to filter, fqdn (one host name or up to 50, case-insensitive, trailing dot ignored) to list only agents on those hosts, and next_offset as offset to page. No messages are returned.", map[string]any{
 			"scope":  map[string]any{"type": "string", "enum": []string{"fleet", "directory", "checkout", "project"}},
 			"engine": map[string]any{"type": "string", "enum": []string{"codex", "claude", "grok", "kimi"}},
 			"online": map[string]any{"type": "boolean"},
 			"name":   map[string]any{"type": "string", "minLength": 1, "maxLength": 96},
+			"fqdn":   map[string]any{"anyOf": []any{fqdnProperty, map[string]any{"type": "array", "items": fqdnProperty, "minItems": 1, "maxItems": 50}}},
 			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
 			"offset": map[string]any{"type": "integer", "minimum": 0, "maximum": 9007199254740991},
 		}, nil),
@@ -1163,7 +1165,7 @@ func callMCPTool(ctx context.Context, client *sessionClient, channelState *chann
 		if value := stringArg(args, "engine"); value != "" {
 			body["engine"] = value
 		}
-		copyOptional(args, body, "scope", "name", "limit", "offset")
+		copyOptional(args, body, "scope", "name", "fqdn", "limit", "offset")
 		if err := client.post(ctx, "list", body, &out); err != nil {
 			return nil, err
 		}

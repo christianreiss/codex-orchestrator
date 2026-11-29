@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { installOwnerUpdates } from "./owner-stream";
+import { paceExample } from "./admin-fixtures";
 
 const reset = "2026-10-01T12:00:00Z";
 function account(id: number, engine: "claude" | "codex" | "grok" | "kimi", label: string, percent: number | null) {
@@ -151,7 +152,7 @@ test("Grok subscription accounts show unavailable quota and upload full OIDC cre
   await page.goto("/admin/accounts");
   const row = rowOf(page, /Grok Primary/);
   await expect(row).toContainText("Usage unavailable");
-  await expect(row).toContainText("cgx login");
+  await expect(row).toContainText("Sign in again to renew it.");
   await expect(row.getByRole("meter")).toHaveCount(0);
   await choose(page, row, "Grok Primary", "Replace credentials");
   const dialog = page.getByRole("dialog");
@@ -384,3 +385,157 @@ for (const mobile of [false, true]) {
     await page.screenshot({ path: testInfo.outputPath(`accounts-pause-scopes-${mobile ? "mobile" : "desktop"}.png`), fullPage: true });
   });
 }
+
+// Quota pace payloads from the server's worked examples, relabelled to this spec's Claude accounts.
+const PACE_LABELS = { Private: "Claude Alpha", ICS: "Claude Beta", DLS: "Claude Gamma", Spare: "Claude Spare" };
+const pace = (kind: Parameters<typeof paceExample>[0], patch: (p: ReturnType<typeof paceExample>) => void = () => {}) => {
+  const value = paceExample(kind, { labels: PACE_LABELS });
+  patch(value);
+  return value;
+};
+async function servePace(page: Page, answer: () => { status?: number; engines?: Record<string, unknown> }) {
+  await page.route("**/admin/accounts/pace", (route) => {
+    const { status = 200, engines = {} } = answer();
+    return status === 200
+      ? route.fulfill({ json: { status: "ok", data: { computed_at: "2026-11-28T12:00:00.000Z", engines } } })
+      : route.fulfill({ status, json: { status: "error", message: "Pace cache unavailable" } });
+  });
+}
+const spare = account(4, "claude", "Claude Spare", null);
+
+test("quota pace: Room to spare names what expires, what is not counted and how it is calculated", async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
+  await fixtures(page, true, [spare]);
+  await servePace(page, () => ({ engines: { claude: pace("room") } }));
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"], [320, "light"]] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/admin/accounts?open=claude");
+    const panel = page.locator("#pace-claude");
+    await expect(panel.getByRole("heading", { name: "Claude quota pace", level: 2 })).toBeVisible();
+    await expect(panel.getByText("Room to spare", { exact: true })).toBeVisible();
+    await expect(panel.getByTestId("pace-sentence")).toHaveText(/^Room to spare: at 0\.67 points\/h \(last 24 h\) 52 points expire unused, 4 on Claude Beta in 3 d and 48 on Claude Gamma in 5 d\./);
+    await expect(panel.locator("dt")).toHaveText(["Current pace", "To use what expires", "Before the pool runs dry", "Expires unused", "Right now (5 h)", "Not counted"]);
+    await expect(panel.locator("dd").nth(0)).toContainText("0.67 points/h, measured over the last 24 h");
+    await expect(panel.locator("dd").nth(0)).toContainText("Last 60 min: 1.2 points/h with 2 running sessions, about 0.60 per agent");
+    await expect(panel.locator("dd").nth(1)).toHaveText("At least 1.1 points/h (+0.43, about 1 more agent running continuously)");
+    await expect(panel.locator("dd").nth(2)).toHaveText("Up to 2.7 points/h (+2.0)");
+    await expect(panel.getByTestId("pace-waste").getByRole("listitem")).toHaveText([/^4 points on Claude Beta at its reset/, /^48 points on Claude Gamma at its reset/]);
+    await expect(panel.getByTestId("pace-waste").locator("time").first()).toHaveAttribute("datetime", "2026-12-01T12:00:00.000Z");
+    await expect(panel.locator("dd").nth(4)).toHaveText("5 h: Claude Beta 16 % has room; Claude Alpha and Claude Gamma have no 5-hour reading (not counted for right now).");
+    await expect(panel.getByTestId("pace-excluded")).toHaveText("Claude Spare: no reading");
+    // Low confidence is explained, the routing assumption holds (Expiring first), so no strategy note.
+    await expect(panel.getByTestId("pace-confidence")).toContainText("judged on the counted accounts only");
+    await expect(panel.getByTestId("pace-strategy-note")).toHaveCount(0);
+    // Each counted account row carries the server's mark as one caption.
+    await expect(rowOf(page, /Claude Gamma/).getByTestId("pace-mark")).toHaveText("Behind linear pace by 12 points · 48 points expire at reset");
+    await expect(rowOf(page, /Claude Alpha/).getByTestId("pace-mark")).toHaveText("On linear pace");
+    await expect(rowOf(page, /Claude Spare/).getByTestId("pace-mark")).toHaveCount(0);
+    // The assumptions are disclosed on demand.
+    const how = panel.getByRole("button", { name: "How this is calculated" });
+    await expect(how).toHaveAttribute("aria-expanded", "false");
+    await how.click();
+    await expect(panel.getByText(/target of 95 %, the routing ceiling/)).toBeVisible();
+    await expect(panel.getByText(/whose quota expires first/).first()).toBeVisible();
+    // The dl stacks below 640 px, and nothing scrolls the page sideways.
+    const columns = await panel.locator("dl").evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+    expect(columns).toBe(width < 640 ? 1 : 2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const { default: AxeBuilder } = await import("@axe-core/playwright");
+    expect((await new AxeBuilder({ page }).include("#pace-claude").analyze()).violations).toEqual([]);
+    await panel.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`accounts-pace-room-${width}-${scheme}.png`), fullPage: true });
+  }
+  expect(errors).toEqual([]);
+});
+
+test("quota pace: Too hot names the dry spans, and a non-expiring-first policy says losses will be higher", async ({ page }) => {
+  await fixtures(page);
+  await servePace(page, () => ({ engines: { claude: pace("hot", (p) => { p.strategy = "balanced"; p.assumes_expiring_first = true; }) } }));
+  await page.goto("/admin/accounts");
+  const panel = page.locator("#pace-claude");
+  await expect(panel.getByText("Too hot", { exact: true })).toBeVisible();
+  await expect(panel.getByTestId("pace-sentence")).toHaveText("Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h, until Claude Beta resets 7 h later. Stay below 2.7 points/h (-0.82, about 1-2 fewer agents).");
+  await expect(panel.locator("dd").nth(1)).toHaveText("1.1 points/h, already reached at the current pace");
+  await expect(panel.locator("dd").nth(2)).toContainText("Stay below 2.7 points/h (−0.82)");
+  // The agents range is the server sentence's alone; the ceiling row adds no second figure.
+  await expect(panel.locator("dd").nth(2)).not.toContainText("agent");
+  await expect(panel.getByTestId("pace-dry").getByRole("listitem")).toHaveCount(2);
+  await expect(panel.getByTestId("pace-dry").locator("time").first()).toHaveAttribute("datetime", "2026-12-01T04:51:25.714Z");
+  await expect(panel.getByTestId("pace-waste")).toHaveText("Nothing at the current pace");
+  await expect(panel.getByTestId("pace-confidence")).toHaveCount(0);
+  const note = panel.getByTestId("pace-strategy-note");
+  await expect(note).toContainText("the Claude distribution policy is Balanced. Real losses will be higher than shown.");
+  await note.getByRole("link", { name: "Change the distribution policy" }).click();
+  await expect(page).toHaveURL(/#account-policy$/);
+  await expect(page.locator("#account-policy").getByRole("heading", { name: "Claude distribution policy" })).toBeInViewport();
+});
+
+test("quota pace: Unknown names what is missing and shows nothing as zero", async ({ page }) => {
+  await fixtures(page, true, [spare]);
+  await servePace(page, () => ({ engines: { claude: pace("unknown") } }));
+  await page.goto("/admin/accounts");
+  const panel = page.locator("#pace-claude");
+  await expect(panel.getByText("Usage unavailable", { exact: true })).toBeVisible();
+  await expect(panel.getByTestId("pace-sentence")).toHaveText("Usage unavailable: no account is counted (Claude Spare: no reading).");
+  await expect(panel.locator("dd").nth(0)).toHaveText("Unavailable");
+  await expect(panel.locator("dd").nth(1)).toHaveText("Unavailable");
+  await expect(panel.locator("dd").nth(2)).toHaveText("Unavailable");
+  await expect(panel.getByTestId("pace-waste")).toHaveText("Unavailable");
+  await expect(panel.getByTestId("pace-excluded")).toHaveText("Claude Spare: no reading");
+  await expect(page.getByTestId("pace-mark")).toHaveCount(0);
+});
+
+test("quota pace: an aged reading is a lower bound with its report time", async ({ page }) => {
+  // Hand-derived from the room example: Claude Alpha last reported two hours before the computation.
+  await fixtures(page);
+  await servePace(page, () => ({ engines: { claude: pace("room", (p) => {
+    p.excluded = [];
+    p.accounts[0].long.freshness = "aged";
+    p.accounts[0].long.observed_at = "2026-11-28T10:00:00.000Z";
+    p.accounts[0].mark_text = "On linear pace · reported 2 h ago";
+  }) } }));
+  await page.goto("/admin/accounts?open=claude");
+  const aged = page.getByTestId("pace-aged");
+  await expect(aged.getByRole("listitem")).toHaveText(/^Claude Alpha ≥86 %, reported /);
+  await expect(aged.locator("time")).toHaveAttribute("datetime", "2026-11-28T10:00:00.000Z");
+  await expect(aged).toContainText("Counted as a lower bound");
+  await expect(rowOf(page, /Claude Alpha/).getByTestId("pace-mark")).toHaveText("On linear pace · reported 2 h ago");
+  await expect(page.getByTestId("pace-excluded")).toHaveCount(0);
+});
+
+test("quota pace: a failed load offers Retry, keeps the last result as stale and announces only verdict changes", async ({ page }) => {
+  await fixtures(page);
+  let answer: { status?: number; engines?: Record<string, unknown> } = { status: 503 };
+  await servePace(page, () => answer);
+  const emit = await installOwnerUpdates(page);
+  await page.goto("/admin/accounts");
+  // Nothing loaded yet: the region says what failed and offers Retry (the client retries once first).
+  const failed = page.getByRole("alert").filter({ hasText: "Could not load quota pace" });
+  await expect(failed).toBeVisible({ timeout: 10_000 });
+  answer = { engines: { claude: pace("room") } };
+  await failed.getByRole("button", { name: "Retry" }).click();
+  const panel = page.locator("#pace-claude");
+  await expect(panel.getByText("Room to spare", { exact: true })).toBeVisible();
+  const live = page.locator("[aria-live=polite]").filter({ hasText: /quota pace/ });
+  await expect(live).toHaveCount(0);
+  // A refresh with the same verdict says nothing; a changed verdict is announced once.
+  await emit("quota.pace.updated", { engine: "claude", verdict: "room" });
+  answer = { engines: { claude: pace("hot") } };
+  await emit("quota.pace.updated", { engine: "claude", verdict: "hot" });
+  await expect(panel.getByText("Too hot", { exact: true })).toBeVisible();
+  await expect(page.getByText("Claude quota pace is now Too hot.")).toHaveCount(1);
+  // The next refresh fails: the last result stays, labelled stale, with its own Retry.
+  answer = { status: 503 };
+  await emit("quota.pace.updated", { engine: "claude", verdict: "hot" });
+  const stale = page.getByTestId("pace-stale");
+  await expect(stale).toContainText("Could not load quota pace, showing the last result; it may be stale.", { timeout: 10_000 });
+  await expect(panel.getByText("Stale", { exact: true })).toBeVisible();
+  await expect(panel.getByTestId("pace-sentence")).toContainText("Too hot: at 3.5 points/h");
+  answer = { engines: { claude: pace("hot") } };
+  await stale.getByRole("button", { name: "Retry quota pace" }).click();
+  await expect(page.getByTestId("pace-stale")).toHaveCount(0);
+  await expect(panel.getByText("Stale", { exact: true })).toHaveCount(0);
+});

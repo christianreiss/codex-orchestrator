@@ -58,6 +58,21 @@ const minReportInterval = 5 * time.Minute
 // nobody here has measured.
 const networkTimeout = 800 * time.Millisecond
 
+// paceMaxAge bounds how old the cached pool pace token may be (by the
+// server's computed_at) and still be shown.
+const paceMaxAge = 30 * time.Minute
+
+// reportResponse is the part of POST /claude/usage/report this command reads:
+// the pool pace token of quota pace v1 (absent on older servers and on
+// ignored reports).
+type reportResponse struct {
+	Status string `json:"status"`
+	Pace   *struct {
+		Statusline string `json:"statusline"`
+		ComputedAt string `json:"computed_at"`
+	} `json:"pace,omitempty"`
+}
+
 // reportWindow is one resolved rate-limit window ready to render or report.
 type reportWindow struct {
 	UsedPercent float64
@@ -173,6 +188,12 @@ func accountSegment(binding *accountpool.Context) string {
 // whatever this prints verbatim, and a blank status bar reads as broken.
 // account is the optional bound-account segment (see accountSegment).
 func renderStatusLine(p statusPayload, fiveHour, sevenDay *reportWindow, account ...string) string {
+	return renderStatusLineAt(p, fiveHour, sevenDay, "", account...)
+}
+
+// renderStatusLineAt is renderStatusLine plus the cached pool pace token,
+// already checked for freshness by the caller (see freshPace).
+func renderStatusLineAt(p statusPayload, fiveHour, sevenDay *reportWindow, pace string, account ...string) string {
 	var segments []string
 
 	model := strings.TrimSpace(p.Model.DisplayName)
@@ -198,6 +219,9 @@ func renderStatusLine(p statusPayload, fiveHour, sevenDay *reportWindow, account
 		if a != "" {
 			segments = append(segments, a)
 		}
+	}
+	if pace != "" {
+		segments = append(segments, pace)
 	}
 
 	if len(segments) == 0 {
@@ -227,6 +251,28 @@ type reportState struct {
 	ReportedAt      string `json:"reported_at"`
 	FiveHourPercent *int   `json:"five_hour_percent,omitempty"`
 	SevenDayPercent *int   `json:"seven_day_percent,omitempty"`
+	// Pace is the server's pool pace token ("pool room +0.4/h") and PaceAt
+	// its server computed_at; both come from the last report's answer.
+	Pace   string `json:"pace,omitempty"`
+	PaceAt string `json:"pace_at,omitempty"`
+}
+
+// freshPace returns the cached pace token while it is at most paceMaxAge old
+// (by PaceAt); empty when missing, unparsable or older. A future PaceAt
+// (clock skew) counts as fresh.
+func freshPace(st *reportState, now time.Time) string {
+	if st == nil {
+		return ""
+	}
+	token := strings.Join(strings.Fields(st.Pace), " ")
+	if token == "" {
+		return ""
+	}
+	at, err := time.Parse(time.RFC3339Nano, st.PaceAt)
+	if err != nil || now.Sub(at) > paceMaxAge {
+		return ""
+	}
+	return token
 }
 
 // shouldReport fires on a changed rounded percentage (immediately) or once
@@ -251,8 +297,16 @@ func percentChanged(prev *int, w *reportWindow) bool {
 	return prev == nil || *prev != rounded
 }
 
-func newState(fiveHour, sevenDay *reportWindow, now time.Time) reportState {
+// newState records a successful report. The pace token comes from the answer;
+// without one (older server, ignored report) the previous token is kept and
+// ages out on its own server timestamp.
+func newState(fiveHour, sevenDay *reportWindow, now time.Time, pace *reportResponse, prev *reportState) reportState {
 	st := reportState{ReportedAt: now.UTC().Format(time.RFC3339)}
+	if pace != nil && pace.Pace != nil && strings.TrimSpace(pace.Pace.Statusline) != "" {
+		st.Pace, st.PaceAt = strings.TrimSpace(pace.Pace.Statusline), pace.Pace.ComputedAt
+	} else if prev != nil {
+		st.Pace, st.PaceAt = prev.Pace, prev.PaceAt
+	}
 	if fiveHour != nil {
 		v := roundPercent(fiveHour.UsedPercent)
 		st.FiveHourPercent = &v
@@ -349,9 +403,9 @@ func reportBody(fiveHour, sevenDay *reportWindow) map[string]any {
 // Any failure (no config yet, unreachable orchestrator, ...) is swallowed:
 // the next statusline render tries again, and the statusline itself must
 // never fail or print an error on account of the network.
-func attemptReport(cfg *config.Config, account int64, fiveHour, sevenDay *reportWindow) bool {
+func attemptReport(cfg *config.Config, account int64, fiveHour, sevenDay *reportWindow) (*reportResponse, bool) {
 	if cfg == nil {
-		return false
+		return nil, false
 	}
 	client, err := orchestrator.New(orchestrator.Options{
 		BaseURL:       cfg.Orchestrator.BaseURL,
@@ -360,7 +414,7 @@ func attemptReport(cfg *config.Config, account int64, fiveHour, sevenDay *report
 		Timeout:       networkTimeout,
 	})
 	if err != nil {
-		return false
+		return nil, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), networkTimeout)
 	defer cancel()
@@ -368,8 +422,11 @@ func attemptReport(cfg *config.Config, account int64, fiveHour, sevenDay *report
 	if account > 0 {
 		body["account_id"] = account
 	}
-	err = client.JSON(ctx, http.MethodPost, "/claude/usage/report", body, nil, 0)
-	return err == nil
+	var out reportResponse
+	if err = client.JSON(ctx, http.MethodPost, "/claude/usage/report", body, &out, 0); err != nil {
+		return nil, false
+	}
+	return &out, true
 }
 
 // RunCommand implements `cxx claude-quota-statusline`. Always exits 0 and
@@ -382,23 +439,25 @@ func RunCommand(stdin io.Reader, stdout, _ io.Writer) int {
 
 	cfg := loadReportConfig()
 	binding := loadBinding(cfg)
-	fmt.Fprintln(stdout, renderStatusLine(payload, fiveHour, sevenDay, accountSegment(binding)))
-
-	if fiveHour == nil && sevenDay == nil {
-		return 0
-	}
-
 	account := boundAccount(binding)
-	statePath, err := stateFilePath(account)
-	if err != nil {
-		return 0
+	statePath, pathErr := stateFilePath(account)
+	var prev *reportState
+	if pathErr == nil {
+		prev = readState(statePath)
 	}
 	now := time.Now().UTC()
-	if !shouldReport(readState(statePath), fiveHour, sevenDay, now) {
+	// The pace token is the one cached by the previous report: no extra
+	// network call, so it lags by at most one report.
+	fmt.Fprintln(stdout, renderStatusLineAt(payload, fiveHour, sevenDay, freshPace(prev, now), accountSegment(binding)))
+
+	if fiveHour == nil && sevenDay == nil || pathErr != nil {
 		return 0
 	}
-	if attemptReport(cfg, account, fiveHour, sevenDay) {
-		writeState(statePath, newState(fiveHour, sevenDay, now))
+	if !shouldReport(prev, fiveHour, sevenDay, now) {
+		return 0
+	}
+	if resp, ok := attemptReport(cfg, account, fiveHour, sevenDay); ok {
+		writeState(statePath, newState(fiveHour, sevenDay, now, resp, prev))
 	}
 	return 0
 }

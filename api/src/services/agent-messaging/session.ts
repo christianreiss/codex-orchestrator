@@ -11,7 +11,7 @@ import { visibleHost } from '../internal-hosts.js';
 import { beginRebootBinding, completeRebootBinding, plannedRebootForSession } from '../reboot-handoffs.js';
 import { assertHousekeepingAvailable } from '../session-housekeeping.js';
 import { markWaitingForPresence, discardPresenceNotices } from './presence-feedback.js';
-import { pageAgentAddresses, type AgentDiscoveryFilters } from './discovery.js';
+import { normalizeFqdnFilter, pageAgentAddresses, type AgentDiscoveryFilters } from './discovery.js';
 import { normalizeWorkspace, readWorkspace, workspaceCoverage, workspaceMatch } from './workspace.js';
 import { sessionTaskTitles } from './task-titles.js';
 import { activeRolesForAddresses, addressesHoldingRole, endAssignmentOnContinuityReset } from '../roles/assignments.js';
@@ -544,6 +544,9 @@ export class SessionRegistry {
     ];
     if (filters.engine) predicates.push(eq(agentBusAddresses.engine, filters.engine));
     if (filters.hostId) predicates.push(eq(agentBusAddresses.hostId, filters.hostId));
+    const fqdns = normalizeFqdnFilter(filters.fqdns);
+    // Stored fqdns are only trimmed at registration, so normalize the column too.
+    if (fqdns) predicates.push(inArray(sql`lower(trim(trailing '.' from ${hosts.fqdn}))`, [...fqdns]));
     if (filters.role) {
       const holders = await addressesHoldingRole(this.core.db, filters.role);
       predicates.push(holders.length ? inArray(agentBusAddresses.id, holders) : sql`false`);

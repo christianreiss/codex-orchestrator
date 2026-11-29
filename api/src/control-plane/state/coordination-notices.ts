@@ -17,6 +17,10 @@ export interface CoordinationNoticeOptions {
   deliveryClass?: 'notice' | 'coordination';
   deliveryTiming?: 'immediate' | 'after_turn';
   ttlSeconds?: number;
+  /** Lets the staging service find its own notices again; inert for coordination mail. */
+  coalesceKey?: string;
+  /** The caller's clock, when its own bookkeeping must compare against the notice. */
+  at?: string;
 }
 
 /** Stage the exact notice and its delivery binding with the caller's mutation. */
@@ -42,7 +46,7 @@ export function stageCoordinationNotice(
     if (error instanceof ApiError && [403, 404, 423].includes(error.status)) return;
     throw error;
   }
-  const now = new Date().toISOString(),
+  const now = options.at ?? new Date().toISOString(),
     sender = stageServerAddress(ctx, now),
     conversationId = randomUUID(),
     messageId = randomUUID();
@@ -76,9 +80,11 @@ export function stageCoordinationNotice(
       content,
       contentEnc: encrypt(content, keyring),
       clientMessageId: options.clientMessageId ?? randomUUID(),
-      expiresAt: options.expiresAt ?? new Date(Date.now() + (options.ttlSeconds ?? 86400) * 1000).toISOString(),
+      expiresAt:
+        options.expiresAt ?? new Date(Date.parse(now) + (options.ttlSeconds ?? 86400) * 1000).toISOString(),
       now,
     }),
+    coalesceKey: options.coalesceKey ?? null,
     targetSessionId: session.id,
     targetBindingGeneration: target.bindingGeneration,
   });
