@@ -1255,6 +1255,20 @@ verifying that the credential kept is the intended one for the account, without 
 credentials. There is no force-clear command. A stale marker with a differing server head still
 needs that operator decision; the clearer message is not automatic recovery.
 
+From cxx 0.9.221 the marker means only what it says: an upload that may have been
+offered. The worker still writes it before every auth-capable pass, but removes it after
+a pass whose result carries `no_auth_candidate` (the persona proved that nothing was
+offered for that generation), whatever the outcome; until then an error without an HTTP
+status counted as an unknown upload even on a retrieve-only exchange, and the marker
+outlived every later pass. Claude sets the flag for a session sync that stayed a
+retrieve, and for every pass over Claude Code's dead-token clear, which is never a
+candidate: a marker naming that clear skips the read-back and runs the heal, and the
+in-process gates ignore it (see `docs/interface-clx.md`). Codex sets no flag yet and keeps
+the previous rule. A worker result may also carry `retry_at_ms` (Unix ms): after a failed
+auth pass the scheduler runs the next one at the earlier of that deadline (never closer
+than one second) and its backoff step. Claude uses it to send a rejected-canonical report
+as soon as it falls due.
+
 For an unresolved conflict, `cdx auth-reconcile` and `clx auth-reconcile` perform
 an explicit direct account-scoped readback (using the signed config's existing
 API key and TLS/CA policy) and print metadata only: server, engine, local and

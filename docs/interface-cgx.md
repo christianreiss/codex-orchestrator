@@ -825,9 +825,19 @@ Live switching stays off until the operator turns on
 - **Target proof (server, 2026-11-29).** The server renews the target's
   login before it moves the binding and refuses a target whose login is not
   proven; either answers 409 `account_switch_target_unavailable` with the
-  request withdrawn, which the supervisor already drops. Nothing moved, so
+  request withdrawn (`withdrawn: target_unproven` or `target_unavailable`),
+  which the supervisor drops (*Refused commits* below). Nothing moved, so
   the launch stays on its account and the credentials on disk stay as they
   are (interface-api.md → *Account switch safety*).
+- **Refused commits (cxx 0.9.221).** A commit refused with 409
+  `account_switch_target_unproven` (the target's login is not proven right
+  now; the server withdraws the request), `account_switch_target_unavailable`,
+  `account_switch_stale`, `account_switch_unsupported_engine`, or with 401,
+  drops the directive: the launch keeps its account and does not retry; an
+  unchanged repeat of the same request (same `requested_at`) is not armed
+  again for five minutes; a request issued again arms at once.
+  Before, the Codex client's error carried no machine code, so no refusal was
+  recognised and every one was retried every 15 s.
 - **Repair.** A committed switch whose write did not land is retried at every
   gate and, after about five minutes, reported as `credential_write:
   unfinished`. Repair state is per launch; the shared repair flag of the home

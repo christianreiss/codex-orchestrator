@@ -87,6 +87,33 @@ func PendingRejectedCanonical(ctx context.Context, now time.Time) (*RejectedCano
 	}, nil
 }
 
+// RejectedCanonicalDueAt returns when the pending report for the current
+// dead-token clear falls due (first clear + RejectedCanonicalReportDelay),
+// while it is still too young to send and unanswered. The communicator
+// schedules the next pass for that moment instead of waiting for a backoff
+// step. ok is false when there is nothing to wait for: no clear this wrapper
+// can report, a report already answered, or one that is due now.
+func RejectedCanonicalDueAt(ctx context.Context, now time.Time) (time.Time, bool, error) {
+	paths, unlock, err := lockAuthFilesContext(ctx)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	defer unlock()
+	state, ok, err := captureRejectedCanonicalLocked(paths, now)
+	if err != nil || !ok || state.ReportedAt != "" {
+		return time.Time{}, false, err
+	}
+	first, err := time.Parse(time.RFC3339Nano, state.FirstClearedAt)
+	if err != nil {
+		return time.Time{}, false, nil
+	}
+	due := first.Add(RejectedCanonicalReportDelay)
+	if !now.Before(due) {
+		return time.Time{}, false, nil
+	}
+	return due, true, nil
+}
+
 // MarkRejectedCanonicalReported records that the server answered the report
 // for this exact canonical digest, so it is sent once per generation. A
 // record for another canonical is left alone.

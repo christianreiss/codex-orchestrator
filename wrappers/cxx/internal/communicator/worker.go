@@ -99,11 +99,24 @@ func WorkerCommand(ctx context.Context, in io.Reader, out io.Writer, dispatch fu
 		}
 	}
 	result := dispatch(ctx, cfg, req)
-	if authWork && generation != "" && pendingGeneration(req.Job) == generation && !ambiguous(result) && (!req.ReconcileOnly || !result.Deferred && result.Error == nil) {
+	if authWork && generation != "" && pendingGeneration(req.Job) == generation && pendingSettled(result, req.ReconcileOnly) {
 		_ = os.Remove(pendingPath(req.Job))
 	}
 	if json.NewEncoder(out).Encode(result) != nil {
 		return 1
 	}
 	return 0
+}
+
+// pendingSettled reports whether a finished pass leaves nothing to reconcile
+// for the generation it fenced. A pass that offered no candidate never does:
+// an error without an HTTP status there (a dead-token heal still waiting, an
+// unverified head on a retrieve-only exchange) is not an upload of unknown
+// outcome, and keeping the marker for it turned every later pass into a
+// read-back that could never settle (2026-11-29).
+func pendingSettled(result SyncResult, reconcileOnly bool) bool {
+	if result.NoAuthCandidate {
+		return true
+	}
+	return !ambiguous(result) && (!reconcileOnly || !result.Deferred && result.Error == nil)
 }

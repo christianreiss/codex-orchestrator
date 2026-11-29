@@ -270,6 +270,8 @@ var confirmedAuthGeneration = func(ctx context.Context) (claude.AuthGeneration, 
 // account's head. An upload is filed by the login's own identity and its
 // answer cannot tell, so one more exchange follows it.
 //
+// A dead-token clear is always flushed: there is nothing in it to upload.
+//
 // relaxed (the account being left is paused, being removed or unverified)
 // also accepts a file the server knows, accepted or refused for good although
 // it confirms no head for that account. An account being removed takes no
@@ -288,6 +290,14 @@ func flushAccountAuth(ctx context.Context, client *orchestrator.Client, logger *
 			AccountID: mismatch.BoundAccountID, Auth: mismatch.Auth,
 			CanonicalDigest: mismatch.CanonicalDigest, VerificationState: mismatch.VerificationState,
 		}}, nil
+	}
+	// Claude Code's dead-token clear holds nothing to upload, whatever the
+	// heal answered: the account it names is dead, and waiting for a flush
+	// would keep the scope on it for good (2026-11-29). The switched write
+	// is fenced on the clear's own generation, so a native login that lands
+	// meanwhile still wins.
+	if err != nil && result.DeadClear && !result.Deferred && result.Generation.Exists {
+		return flushResult{Generation: result.Generation}, nil
 	}
 	if err != nil {
 		var refused *orchestrator.HTTPError

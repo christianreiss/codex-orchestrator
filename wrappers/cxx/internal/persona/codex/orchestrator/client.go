@@ -211,6 +211,11 @@ func (e *HTTPError) Error() string {
 // HTTPStatus lets packages that cannot import this one branch on the status.
 func (e *HTTPError) HTTPStatus() int { return e.StatusCode }
 
+// ErrorCode is the machine code for packages that cannot import this one
+// (accountpool.SwitchErrorCode). Grok and Kimi commit switches through this
+// client; without it no switch refusal of theirs was ever recognised.
+func (e *HTTPError) ErrorCode() string { return e.Code }
+
 func (e *HTTPError) OperatorHTTPResponse() operatorerror.HTTPResponse {
 	return operatorerror.HTTPResponse{Status: e.StatusCode, Code: e.Code, Scope: e.Scope, Body: e.Body}
 }

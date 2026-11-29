@@ -53,6 +53,21 @@ export interface AccountPolicy extends StoredAccountPolicy {
    * on the policy GET; see `drainOf` and services/account-drain.ts.
    */
   drains?: PolicyDrain[];
+  /**
+   * Stopped drains still handing their account's scopes back (`hand_back_until`
+   * on the stored drain), read with the drains and never stored. See `handBackOf`.
+   */
+  hand_backs?: PolicyHandBack[];
+}
+
+/** A stopped drain that hands its scopes back (services/account-drain.ts `stopDrain`). */
+export interface PolicyHandBack {
+  account_id: number;
+  pull: boolean;
+  /** Scopes bound to the account before this move to the policy's pick, without the dwell. */
+  ended_at: string;
+  /** Until then no move goes onto the account (one dwell period, at least HAND_BACK_MIN_MS). */
+  until: string;
 }
 
 /** What the rules need of an account drain (services/account-drain/store.ts). */
@@ -62,6 +77,8 @@ export interface PolicyDrain {
   pull: boolean;
   state: 'active' | 'returning';
   started_at: string;
+  /** The operator's last start or change: scopes bound before it are pulled without the dwell. */
+  changed_at?: string;
   /**
    * The drain's target replaces the pool ceiling for its account
    * (`drainCeiling`): set where a drain may go to 100 % (`fullDrainAllowed`),
@@ -94,14 +111,25 @@ export function policyDrains(stored: StoredDrain[], policy?: Pick<AccountPolicy,
       pull: d.pull,
       state: d.state as 'active' | 'returning',
       started_at: d.started_at,
+      changed_at: d.changed_at,
       ...(policy && fullDrainAllowed(d.engine, policy) ? { past_ceiling: true } : {}),
     }));
+}
+
+/** Stopped drains whose hand-back still applies: on record (24 h) with `hand_back_until`. */
+export function policyHandBacks(stored: StoredDrain[]): PolicyHandBack[] {
+  return stored
+    .filter((d) => d.state === 'ended' && d.ended_reason === 'stopped' && d.hand_back_until && d.ended_at)
+    .map((d) => ({ account_id: d.account_id, pull: d.pull, ended_at: d.ended_at!, until: d.hand_back_until! }));
 }
 
 /** The policy with the engine's drains attached (owner snapshot readers parse the policy themselves). */
 export function withDrains(policy: AccountPolicy, stored: StoredDrain[]): AccountPolicy {
   const drains = policyDrains(stored, policy);
-  return drains.length ? { ...policy, drains } : policy;
+  const handBacks = policyHandBacks(stored);
+  return drains.length || handBacks.length
+    ? { ...policy, ...(drains.length ? { drains } : {}), ...(handBacks.length ? { hand_backs: handBacks } : {}) }
+    : policy;
 }
 
 export const DEFAULT_ACCOUNT_POLICY: StoredAccountPolicy = {
@@ -252,7 +280,12 @@ export function switchUrgent(
  * return off it). Only steering drains (active, returning) are on the policy.
  */
 export function drainPulls(policy: AccountPolicy, boundId: number, targetId: number | null | undefined): boolean {
-  return [boundId, targetId].some((id) => typeof id === 'number' && policy.drains?.some((d) => d.account_id === id && d.pull) === true);
+  return [boundId, targetId].some(
+    (id) =>
+      typeof id === 'number' &&
+      (policy.drains?.some((d) => d.account_id === id && d.pull) === true ||
+        (id === boundId && policy.hand_backs?.some((h) => h.account_id === id && h.pull) === true)),
+  );
 }
 
 /**
@@ -340,9 +373,9 @@ export async function writeAccountPolicy(
     throw new ValidationError('policy must be an object');
   // `drains` is read-only (account drains have their own routes): a console
   // that sends back what it read must not fail the strict schema.
-  const { drains: _readOnly, ...input } = patch as Record<string, unknown>;
+  const { drains: _readOnly, hand_backs: _readOnlyHandBacks, ...input } = patch as Record<string, unknown>;
   const current = await readAccountPolicy(db, engine);
-  const { spread_points: _ignored, drains: _drains, ...stored } = current;
+  const { spread_points: _ignored, drains: _drains, hand_backs: _handBacks, ...stored } = current;
   const parsed = policySchema.safeParse({ ...stored, ...input });
   if (!parsed.success) throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid account policy');
   await new SettingsService(db).set(accountPolicyKey(engine), JSON.stringify(parsed.data));
@@ -355,7 +388,11 @@ export async function writeAccountPolicy(
       createdAt: nowIso(),
     });
   const written = withPoints(parsed.data);
-  return current.drains ? { ...written, drains: current.drains } : written;
+  return {
+    ...written,
+    ...(current.drains ? { drains: current.drains } : {}),
+    ...(current.hand_backs ? { hand_backs: current.hand_backs } : {}),
+  };
 }
 
 export interface PolicyCandidate extends AccountChoice {
@@ -399,13 +436,38 @@ interface Ranked {
  *    the dwell; with no headroom elsewhere they stay.
  * 4. Pull (`pull`): a scope elsewhere moves onto the open drained account when
  *    it has DRAIN_PULL_ROOM_POINTS of room below its target and the ceiling,
- *    the scope's dwell has passed, and nobody (admin, host, agent) moved that
- *    scope since the drain began.
+ *    the scope's dwell has passed or the scope was bound before the operator
+ *    last started or changed the drain (`changed_at`: an operator action is not
+ *    held by the dwell), and nobody (admin, host, agent) moved that scope since
+ *    the drain began.
+ * 5. Hand-back: a drain stopped with `pull` (or while returning) moves the
+ *    scopes bound to its account before the stop to the policy's pick, without
+ *    the dwell, and no move goes onto that account for one dwell period
+ *    (`hand_backs`, at least HAND_BACK_MIN_MS).
  * A reached drain is no target of launches or moves while any other account
  * remains, so a target below the strategy's own thresholds cannot bounce a
- * scope back and forth. Several drains: earliest weekly reset first, then ID.
+ * scope back and forth. At most one drain per engine is active
+ * (services/account-drain.ts); legacy duplicates: earliest weekly reset first, then ID.
  */
 export const DRAIN_PULL_ROOM_POINTS = 5;
+/** The shortest hand-back exclusion, also under a dwell of 0, so a stopped drain does not attract its scopes back at once. */
+export const HAND_BACK_MIN_MS = 15 * 60_000;
+
+/** The hand-back of a stopped drain on the account, while it is on record. */
+export function handBackOf(policy: AccountPolicy, accountId: number): PolicyHandBack | undefined {
+  return policy.hand_backs?.find((h) => h.account_id === accountId);
+}
+
+/**
+ * The accounts without a hand-back exclusion now. A move has its own account
+ * to stay on, so it never falls back; a launch takes an excluded account when
+ * nothing else remains (`fallback`).
+ */
+function notHandedBack<T extends Ranked>(policy: AccountPolicy, accounts: T[], now: number, fallback = false): T[] {
+  if (!policy.hand_backs?.length) return accounts;
+  const rest = accounts.filter((a) => !policy.hand_backs!.some((h) => h.account_id === a.id && now < Date.parse(h.until)));
+  return rest.length || !fallback ? rest : accounts;
+}
 
 export function drainOf(policy: AccountPolicy, accountId: number): PolicyDrain | undefined {
   return policy.drains?.find((d) => d.account_id === accountId);
@@ -469,10 +531,12 @@ function drainPull(
   now: number,
 ): PolicyCandidate | null {
   const bound = boundAt ? Date.parse(boundAt) : NaN;
-  if (Number.isFinite(bound) && now - bound < policy.min_dwell_minutes * 60_000) return null;
+  const dwelling = Number.isFinite(bound) && now - bound < policy.min_dwell_minutes * 60_000;
   const targets = others.filter((a) => {
     const drain = drainOf(policy, a.id);
     if (!drain?.pull || !drainOpen(drain, a, ceiling)) return false;
+    // The dwell protects the strategy's own moves; the operator's start or change of the drain is not held by it.
+    if (dwelling && bound > Date.parse(drain.changed_at ?? drain.started_at)) return false;
     if ((a.weekly as number) > drain.target_percent - DRAIN_PULL_ROOM_POINTS || effective(a.score) > drainCeiling(drain, ceiling) - DRAIN_PULL_ROOM_POINTS) return false;
     // An explicit move away since the drain began is never undone.
     return !(explicitBinding(boundReason) && Number.isFinite(bound) && bound >= Date.parse(drain.started_at));
@@ -539,6 +603,7 @@ export function selectForLaunch(
   now: number,
 ): PolicyCandidate | null {
   if (!candidates.length) return null;
+  candidates = notHandedBack(policy, candidates, now, true);
   if (policy.drains?.length) {
     const open = openDrains(policy, candidates, policyCeiling(policy, threshold), now);
     if (open.length) return open[0]!;
@@ -647,9 +712,18 @@ export function rebalanceMove(
   boundReason: string | null = null,
 ): RebalanceMove | null {
   const current = candidates.find((a) => a.id === currentId);
+  const ceiling = policyCeiling(policy, limitPercent);
+  // A stopped drain hands back the scopes bound to it before the stop: the operator's action, so no dwell.
+  const back = handBackOf(policy, currentId);
+  if (back && !policy.drains?.some((d) => d.account_id === currentId) && !(boundAt && Date.parse(boundAt) > Date.parse(back.ended_at))) {
+    const others = candidates.filter((a) => a.id !== currentId && !spent(policy, a));
+    const target = preferredTarget(policy, others, ceiling, now);
+    return target ? { target, reason: 'drain' } : null;
+  }
+  // No move goes onto an account handing back its scopes.
+  const movable = notHandedBack(policy, candidates.filter((a) => a.id !== currentId), now);
   if (policy.drains?.length && current) {
-    const others = candidates.filter((a) => a.id !== currentId);
-    const ceiling = policyCeiling(policy, limitPercent);
+    const others = movable;
     const own = drainOf(policy, currentId);
     if (drainReached(own, current)) {
       // Back to the pool at once; never onto another drain that is done.
@@ -660,8 +734,10 @@ export function rebalanceMove(
     const pulled = drainPull(policy, others, boundAt, boundReason, ceiling, now);
     if (pulled) return { target: pulled, reason: 'drain' };
   }
-  const target = strategyTarget(policy, currentId, unspent(policy, candidates.filter((a) => a.id !== currentId)), current, boundAt, now, limitPercent);
-  return target ? { target, reason: 'policy' } : null;
+  const target = strategyTarget(policy, currentId, unspent(policy, movable), current, boundAt, now, limitPercent);
+  if (!target) return null;
+  // The strategy chose an open drain (the bound account left the pool, or is at the ceiling): the drain asks for it.
+  return { target, reason: drainOpen(drainOf(policy, target.id), target, ceiling) ? 'drain' : 'policy' };
 }
 
 function strategyTarget(

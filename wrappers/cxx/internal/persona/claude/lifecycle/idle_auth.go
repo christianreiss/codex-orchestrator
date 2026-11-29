@@ -30,7 +30,7 @@ func UploadIdleAuth(ctx context.Context, client *orchestrator.Client) (IdleAuthU
 		return result, err
 	}
 	defer fenceRelease()
-	if communicator.PendingAuth(client.BaseURL, "claude", path) {
+	if pendingAuthBlocks(client.BaseURL, path) {
 		return result, errors.New("previous auth upload outcome unresolved; refusing automatic replay; inspect with clx auth-reconcile")
 	}
 	snap, _, release, err := claude.BeginIdleAuthUploadStateContext(ctx)

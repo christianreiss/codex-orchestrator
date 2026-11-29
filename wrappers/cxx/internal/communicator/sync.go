@@ -780,7 +780,7 @@ func (s *server) syncLoop(ctx context.Context) {
 						}
 						// Preserve an invalidation received during this attempt.
 						if !state.nextAuth.IsZero() {
-							state.nextAuth = time.Now().Add(state.retryDelay)
+							state.nextAuth = authRetryAt(time.Now(), state.retryDelay, result.RetryAtMs)
 						}
 					} else {
 						state.retryDelay = 0
@@ -800,6 +800,25 @@ func (s *server) syncLoop(ctx context.Context) {
 			}(job, state, authDue, contentDue)
 		}
 	}
+}
+
+// authRetryAt is the next auth pass after a failed one: the backoff, or the
+// worker's own deadline when that comes first (a rejected-canonical report
+// falls due a fixed time after the clear, not at a backoff step). A deadline
+// is never closer than a second, so a stale one cannot spin the scheduler.
+func authRetryAt(now time.Time, backoff time.Duration, retryAtMs int64) time.Time {
+	next := now.Add(backoff)
+	if retryAtMs <= 0 {
+		return next
+	}
+	at := time.UnixMilli(retryAtMs)
+	if floor := now.Add(time.Second); at.Before(floor) {
+		at = floor
+	}
+	if at.Before(next) {
+		return at
+	}
+	return next
 }
 
 func (s *server) scopeViewsLocked() []map[string]any {
