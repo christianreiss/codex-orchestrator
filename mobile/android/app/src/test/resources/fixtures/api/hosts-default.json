@@ -1,0 +1,2 @@
+{"status":"ok","data":{"hosts":[{"host_id":3,"fqdn":"build-02.example.org","engines":["claude"],"default_cwd":"/srv","health":{"state":"yellow","reasons":["busy"],"used_slots":4},
+ "free_slots":0,"startable":false,"permission_modes":{"claude":["default","plan"],"codex":["default"]},"access":{"open":false,"until":null}}]}}

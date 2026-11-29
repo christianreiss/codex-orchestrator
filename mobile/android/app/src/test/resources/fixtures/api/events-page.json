@@ -1,0 +1,7 @@
+{"status":"ok","data":{"next_cursor":42,"events":[
+ {"cursor":40,"type":"user_message","created_at":"2026-11-29T09:57:59.000Z","payload":{"text":"Ship it","message_id":"m-5","client_message_id":"c-5",
+  "delivery":{"state":"delivered","accepted_at":"2026-11-29T09:58:00.000Z","updated_at":"2026-11-29T09:58:00.000Z"}}},
+ {"cursor":41,"type":"message_read","created_at":"2026-11-29T09:58:01.000Z","payload":{"message_id":"m-5"}},
+ {"cursor":42,"type":"assistant_message","created_at":"2026-11-29T09:59:00.000Z","payload":{"text":"Done","message_id":"m-5"}}],
+ "deliveries":[{"message_id":"m-5","client_message_id":"c-5","delivery":{"state":"replied","replied_at":"2026-11-29T09:59:00.000Z","updated_at":"2026-11-29T09:59:00.000Z"}},
+  {"message_id":"m-1","client_message_id":"c-1","delivery":{"state":"failed","reason":"attempts_exhausted","attempts":12,"updated_at":"2026-11-29T09:00:00.000Z"}}]}}

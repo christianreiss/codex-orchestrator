@@ -1,0 +1,15 @@
+{"status":"ok","data":{"generated_at":"2026-11-29T10:00:00.000Z","attention":{"level":"warning","count":1},"engines":[
+ {"engine":"claude","ceiling_percent":85,"pool":{"code":"logins_attention","tone":"warning","count":1,"accounts":2,"usable":1,"with_headroom":1,
+   "avg_short_percent":null,"avg_weekly_percent":40.5,"short_reporting":0,"weekly_reporting":2,"least_used":{"account_id":5,"percent":15},
+   "usage_line":{"window":"weekly","percent":40.5,"reporting":2,"of":2,"least_used":{"account_id":5,"percent":15},"unread":[]},"draining_account_ids":[]},
+  "pace":{"verdict":"too_hot","confidence":"normal","since":"2026-11-29T08:00:00.000Z","with_room":1,"counted":2,"computed_at":"2026-11-29T09:59:00.000Z"},
+  "stops_open":0,
+  "accounts":[{"id":4,"name":"alpha","email":"alpha@example.org","label":"Alpha","state":"enabled","unlimited":false,"rank":0,
+    "login":{"code":"rejected","tone":"danger","proof_gap":false,"proof_gap_code":null,"checked_at":"2026-11-29T09:00:00.000Z","rejected_host":"build-02","access_expires_at":null,"sign_in":true},
+    "usage":{"code":"cooldown_refused","until":"2026-11-29T11:00:00.000Z"},"sessions":{"count":0,"hosts":[],"runner":false},"in_use":false,"near_quota":false,
+    "pool_covered":true,"usable":false,"score":null,
+    "windows":[{"slot":"short","kind":"five_hour","label_hours":5,"emulated":false,"used_percent":null,"level":"none","resets_at":null,"reset_passed":false,"observed_at":null,"stale":false,"reading_age":null},
+      {"slot":"long","kind":"weekly","label_hours":168,"emulated":false,"used_percent":66,"level":"ok","resets_at":"2026-12-04T11:00:00.000Z","reset_passed":false,"observed_at":"2026-11-27T10:00:00.000Z","stale":true,"reading_age":{"value":48,"unit":"h"}}],
+    "note":"waiting","server_read":"2026-11-29T09:59:00.000Z","pace_mark":0.8,"pace_mark_kind":"weekly"},
+   {"id":5,"name":"beta","login":{"code":"brand_new_code","sign_in":false},"usage":{"code":"active"},"windows":[]}],
+  "scopes":[{"id":"sc1","host_id":3,"host_short_name":"build-02","account_id":5,"bound_reason":"lease","pending_switch_account_id":null}]}]}}
