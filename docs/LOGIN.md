@@ -57,7 +57,7 @@ Setup bootstrap uses `GET /admin/setup/status` (public only while there are no u
 
 ## Sessions
 - Cookie name: `ADMIN_SESSION_COOKIE` (default `codex_admin_session`).
-- Cookie flags: `HttpOnly`, `SameSite=Strict`, `Secure` when the request is HTTPS, path `/`.
+- Cookie flags: `HttpOnly`, `SameSite=Lax`, `Secure` when the request is HTTPS, path `/` (`applySessionCookie` / `clearSessionCookie` in `api/src/services/admin-auth.ts`).
 - Session TTL minutes (`ADMIN_SESSION_TTL_MINUTES`):
   - Default: `43200` (30 days).
   - `adminSessionTtlSeconds()` in `api/src/services/admin-auth.ts` clamps the configured value to 300 seconds minimum and 604800 seconds (7 days) maximum, so the 30-day default issues 7-day sessions.

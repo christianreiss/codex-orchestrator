@@ -16,7 +16,7 @@ Code-truth operator map for `/admin/*`. Source of truth is runtime code (`api/sr
 - Session cookie:
   - Name: `ADMIN_SESSION_COOKIE` (default `codex_admin_session`).
   - TTL: `ADMIN_SESSION_TTL_MINUTES` (default `43200`), converted to seconds and clamped to `300..604800`, so the default lands on the seven-day cap.
-  - Cookie flags: `HttpOnly`, `SameSite=Strict`, `Secure` when request is HTTPS.
+  - Cookie flags: `HttpOnly`, `SameSite=Lax`, `Secure` when request is HTTPS.
 - Password recovery is available from `/admin/login`: the request endpoint accepts a username or email without disclosing whether it matched, sends a one-hour single-use link to `/admin/password/reset`, and the reset endpoint rotates the password while expiring existing sessions and outstanding reset tokens.
 - WebAuthn settings:
   - `ADMIN_WEBAUTHN_RP_ID` overrides the relying-party ID; otherwise the app prefers the `PUBLIC_BASE_URL` host before falling back to the trusted request host. Setting it also requires `ADMIN_WEBAUTHN_ORIGIN`: the env schema rejects the RP ID on its own, so the API fails to start.
