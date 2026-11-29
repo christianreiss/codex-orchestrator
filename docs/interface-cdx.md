@@ -1893,6 +1893,14 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
   window), start the app-server on the same socket with the same arguments (three attempts; a failed
   start is retried at every heartbeat), resume the auth watch. A generation change after the flush (a
   native rotation, a sibling's write) is a CAS miss: no restart, the supervisor flushes again.
+- **Refused commits (cxx 0.9.221).** A commit refused with 409
+  `account_switch_target_unproven` (the target's login is not proven right
+  now; the server withdraws the request), `account_switch_target_unavailable`,
+  `account_switch_stale`, `account_switch_unsupported_engine`, or with 401,
+  drops the directive: the launch keeps its account and does not retry; an
+  unchanged repeat of the directive is not armed again for five minutes.
+  Before, the Codex client's error carried no machine code, so no refusal was
+  recognised and every one was retried every 15 s.
 - **Siblings.** A sibling launch whose scope was moved by another session's commit sees the new binding
   at its heartbeat and restarts its own app-server at its next idle point without writing; one that
   presents the old account until then is served the new binding (`/auth` and `/sync/bootstrap` take

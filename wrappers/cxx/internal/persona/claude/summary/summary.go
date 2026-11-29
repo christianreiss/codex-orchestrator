@@ -19,6 +19,7 @@ import (
 
 type Inputs struct {
 	SkipLoginExpiry bool   // content-only sync must not inspect credentials
+	LoginAccount    string // sign-in hint naming the bound account, appended to a login warning
 	AuthPath        string // selected native credential file after synchronization
 	Config          *config.Config
 	WrapperVersion  string
@@ -280,7 +281,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 	}
 	loginWarning := ""
 	if !in.SkipLoginExpiry {
-		loginWarning = claude.LoginExpiryWarning(authPath, time.Now())
+		loginWarning = claude.LoginExpiryWarning(authPath, time.Now(), in.LoginAccount)
 	}
 	return ui.ScreenInput{
 		LoginWarning:      loginWarning,

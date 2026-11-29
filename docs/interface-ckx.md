@@ -380,6 +380,14 @@ Turn it on only after the two-account live check below passed.
   restart is visible, so the wrapper acts on urgent directives only (quota
   exhausted, account paused or unverified, operator or agent request); the
   server does not send balancing moves to a restart-only scope either.
+- **Refused commits (cxx 0.9.221).** A commit refused with 409
+  `account_switch_target_unproven` (the target's login is not proven right
+  now; the server withdraws the request), `account_switch_target_unavailable`,
+  `account_switch_stale`, `account_switch_unsupported_engine`, or with 401,
+  drops the directive: the launch keeps its account and does not retry; an
+  unchanged repeat of the directive is not armed again for five minutes.
+  Before, the Codex client's error carried no machine code, so no refusal was
+  recognised and every one was retried every 15 s.
 - **Why restart.** kimi-code re-reads `credentials/kimi-code.json` on every
   request, but `X-Msh-Device-Id`, the region (`oauth_host`) and `base_url` are
   fixed at process start, and every Kimi login has its own device id (minted

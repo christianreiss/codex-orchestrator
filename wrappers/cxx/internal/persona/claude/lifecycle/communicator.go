@@ -105,6 +105,15 @@ func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.
 	}
 	client.Pool.SessionID = req.Job.SessionID
 	out := communicator.SyncResult{Resources: map[string]communicator.ResourceResult{}, AccountID: req.Job.AccountID}
+	// Claude Code's dead-token clear is never offered as a candidate, so the
+	// worker's marker for it records no upload. A marker left by an earlier
+	// pass must not turn the heal, and the rejected-canonical report it
+	// carries, into a read-back that can never settle (2026-11-29).
+	deadClear := (req.Operation == "auth" || req.IncludeAuth) && localDeadTokenClear(path)
+	if deadClear {
+		req.ReconcileOnly = false
+		out.NoAuthCandidate = true
+	}
 	var reconciled *communicator.SyncResult
 	if req.ReconcileOnly {
 		result := reconcileUnknownAuth(ctx, client, path, req.Operation == "bootstrap")
@@ -123,6 +132,10 @@ func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.
 		out.Deferred = result.Deferred
 		out.Error = syncError(err)
 		out.HostSecure = result.HostSecure
+		out.NoAuthCandidate = deadClear || !result.Offered
+		if err != nil && result.DeadClear {
+			out.RetryAtMs = rejectedCanonicalRetryAt(ctx)
+		}
 	case "skills":
 		before := contentSnapshot()
 		result := syncSkills(ctx, client, logger)
@@ -135,6 +148,9 @@ func CommunicatorWork(ctx context.Context, cfg *config.Config, req communicator.
 		out.AuthSynced = synced
 		out.Sessions, _ = json.Marshal(sessions)
 		out.Error = syncError(err)
+		if err != nil && deadClear {
+			out.RetryAtMs = rejectedCanonicalRetryAt(ctx)
+		}
 		if claude.HasUsableAuth() {
 			ensureOnboardingState(logger)
 		}

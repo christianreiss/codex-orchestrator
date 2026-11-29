@@ -940,6 +940,35 @@ after the Claude child exits a standalone retrieve; the post-run status then
 reads `login rejected` instead of a missing login. The wrapper never spends or
 sends a token.
 
+From cxx 0.9.221 (incident 2026-11-29: a report never left the host) the report
+goes out about a minute after the clear without relying on luck or backoff:
+
+- The communicator worker writes its pending-auth marker
+  (`~/.claude/.cxx-communicator-pending-auth.json`) before every auth pass, but
+  drops it after any pass that provably offered no candidate for that
+  generation (worker result `no_auth_candidate`): a retrieve-only exchange, or a
+  local file that is the dead-token clear. Before, a failed retrieve-only heal
+  (an error without an HTTP status) kept the marker, and every later pass became
+  a read-back (`reconcile_only`) that sent no report and never settled; the
+  same marker also turned the post-run report and the launch into "upload
+  outcome unknown".
+- A marker that names the dead-token clear records no upload: the worker skips
+  the read-back and runs the heal (with its report), and the in-process gates
+  (session sync, idle upload, launch bootstrap, post-run) ignore it.
+- A pass that meets a clear younger than the report delay asks the scheduler for
+  the next auth pass at `first_cleared_at` + 60 s + 1 s (worker result
+  `retry_at_ms`; the earlier of that and the regular backoff wins).
+- Once the clear is past the delay, or the server answers the bound head as
+  `failed`, running sessions get one auth notice per clear (prompt hook or agent
+  MCP, like the switch notice) naming the account to sign in with: "Claude Code
+  could not refresh the login of Private (#1) and cleared it ... sign in again as
+  Private (#1)". A younger clear says nothing: it may be a lost refresh race that
+  the winner's upload heals within seconds.
+- A clear of another Claude account (`accountUuid`) than the bound account's
+  verified head, with the binding unchanged, is a committed switch whose write
+  never reached the file: the sync sets the repair flag and the turn gate writes
+  the bound head, as for `presented_account_id` below.
+
 From cxx 0.9.82 the worker exists only on a persistent host
 ([host runtime policy](host-runtime-policy.md)); there the installer keeps it
 present even when agent messaging is disabled, and every Codex/Claude-capable
@@ -1025,6 +1054,18 @@ Engine-specific details:
   auth check. Headless runs (no TTY, e.g. the installer's `clx sync </dev/null`) do
   not open a browser flow; they fail with the actionable instruction to run
   `clx auth login` interactively.
+  From cxx 0.9.221 the prompt names the account to use: `Sign in as Private (#1,
+  alice@example.com).` The id and label are the scope's binding (else the account
+  the last answer was for); the email comes from `quota_pool.accounts[].email` and is
+  shown only when the answer has one (pools of two or more accounts; today the server
+  derives it from a label containing `@`) and it differs from the label. Leases and
+  bindings carry no email field. The bound account is captured before the upload, and
+  the store answer's `account_id` (or `presented_account_id`) is compared with it: a
+  login of another account is said plainly ("You signed in as Work (#2), this host is
+  bound to Private (#1).") and `Sign in again as Private (#1)?` is offered; declining
+  fails the recovery instead of continuing on the dead account. The server has then
+  filed that login as the other account's credentials. The login-expiry advisory
+  appends the same `Sign in as …` sentence.
 - Settings file mirrored to `~/.clx/config/settings.json` after the canonical
   `~/.claude/settings.json` is written.
 - `CLAUDE_MD` env exported to the synced AGENTS path so the upstream CLI
@@ -2193,6 +2234,18 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   conflict, 503 (including `account_identity_unavailable`) or a network error still fails and is retried:
   the upload may yet succeed.
   Against a server that does not send the field the flush stays strict.
+- **Leaving a dead account (cxx 0.9.221).** A dead-token clear holds nothing to upload, so it always counts
+  as flushed, strict or relaxed, whatever the heal answered (a head that is expired, unverified or
+  unreachable). Before, a scope whose account's login Claude Code had cleared could never switch away: the
+  flush failed and the supervisor retried for ever, even after the server had failed the account. The
+  switched write is fenced on the clear's own generation, so a native login that lands meanwhile still wins.
+- **Refused commits (cxx 0.9.221, all engines).** A commit refused with 409 `account_switch_stale`,
+  `account_switch_target_unavailable`, `account_switch_target_unproven` (the target's login is not proven
+  right now; the server withdraws the request) or `account_switch_unsupported_engine`, or with 401, drops the
+  directive: the session stays on its current account and the supervisor does not retry. A heartbeat that
+  repeats the same directive (same account and binding generation) does not arm it again for five minutes; a
+  new binding generation does. Codex, Grok and Kimi commit through the Codex client, whose error now carries
+  the machine code too: before, none of their refusals was recognised and every one was retried every 15 s.
 - `clx accounts use <id|auto>`, the agent tools `account_status` / `account_switch` (fleet Skill
   `#account-switch`) and the Accounts page request switches. Codex, Grok and Kimi report
   `account_switch_unsupported_engine` while their live-switch setting is off or their scope advertises no

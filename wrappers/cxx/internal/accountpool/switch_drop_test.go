@@ -1,0 +1,81 @@
+package accountpool
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"testing"
+)
+
+type refusal struct {
+	status int
+	code   string
+}
+
+func (r *refusal) Error() string     { return fmt.Sprintf("switch -> %d: %s", r.status, r.code) }
+func (r *refusal) HTTPStatus() int   { return r.status }
+func (r *refusal) ErrorCode() string { return r.code }
+
+// refusingAdapter commits nothing: the server refuses with err.
+type refusingAdapter struct {
+	stepAdapter
+	err error
+}
+
+func (a *refusingAdapter) Commit(context.Context, SwitchDirective) (*LeaseResponse, error) {
+	a.add("commit")
+	return nil, a.err
+}
+
+// Grok/Kimi (2026-11-29): the server refuses a commit to a target whose login
+// is not proven right now (409 account_switch_target_unproven, the request is
+// withdrawn) or unavailable, and a 401 used to count as retryable. None of
+// them may loop: the directive is dropped and the session keeps its account.
+func TestPerformDropsASwitchTheServerRefusedForGood(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want SwitchOutcome
+	}{
+		{&refusal{http.StatusConflict, "account_switch_target_unproven"}, SwitchDropped},
+		{&refusal{http.StatusConflict, "account_switch_target_unavailable"}, SwitchDropped},
+		{&refusal{http.StatusConflict, "account_switch_stale"}, SwitchDropped},
+		{&refusal{http.StatusUnauthorized, ""}, SwitchDropped},
+		{&refusal{http.StatusServiceUnavailable, "runner_unreachable"}, SwitchRetry},
+		{errors.New("connection reset"), SwitchRetry},
+	} {
+		pool := &fakeSupervisorPool{pending: &SwitchDirective{AccountID: 7, BindingGeneration: 3}, wake: make(chan struct{}, 1)}
+		adapter := &refusingAdapter{stepAdapter: stepAdapter{pool: pool, done: make(chan struct{})}, err: tc.err}
+		s := &Supervisor[int]{Pool: pool, Adapter: adapter}
+		outcome, committed, err := s.Perform(context.Background(), *pool.Pending())
+		if outcome != tc.want || committed != nil || err == nil {
+			t.Errorf("%v: outcome=%v committed=%v err=%v, want %v", tc.err, outcome, committed, err, tc.want)
+		}
+		if dropped := pool.Pending() == nil; dropped != (tc.want == SwitchDropped) {
+			t.Errorf("%v: directive dropped=%v", tc.err, dropped)
+		}
+	}
+}
+
+// A heartbeat that repeats a refused directive unchanged does not arm it
+// again for SwitchDropHold; a new binding generation does.
+func TestDroppedDirectiveIsNotReArmedByTheNextHeartbeat(t *testing.T) {
+	c := boundContext(t)
+	directive := `{"account_id":3,"binding_generation":2,"account_switch":{"account_id":7,"binding_generation":2,"reason":"policy"}}`
+	client := &beatClient{responses: []string{directive, directive,
+		`{"account_id":3,"binding_generation":3,"account_switch":{"account_id":7,"binding_generation":3,"reason":"policy"}}`}}
+	_ = c.Heartbeat(context.Background(), client)
+	d := c.Pending()
+	if d == nil {
+		t.Fatal("directive not armed")
+	}
+	c.DropPending(*d)
+	_ = c.Heartbeat(context.Background(), client)
+	if c.Pending() != nil {
+		t.Fatalf("refused directive re-armed: %+v", c.Pending())
+	}
+	_ = c.Heartbeat(context.Background(), client)
+	if d := c.Pending(); d == nil || d.BindingGeneration != 3 {
+		t.Fatalf("new directive not armed: %+v", d)
+	}
+}

@@ -102,7 +102,7 @@ func (c *Context) observeBindingLocked(f bindingFields, allowAdopt bool) *Adopti
 		var directive *SwitchDirective
 		if string(f.AccountSwitch) != "null" {
 			var d SwitchDirective
-			if json.Unmarshal(f.AccountSwitch, &d) == nil && d.AccountID > 0 && d.AccountID != c.AccountID {
+			if json.Unmarshal(f.AccountSwitch, &d) == nil && d.AccountID > 0 && d.AccountID != c.AccountID && !c.heldLocked(&d) {
 				directive = &d
 			}
 		}
@@ -192,13 +192,33 @@ func (c *Context) Label() string {
 	return c.AccountLabel
 }
 
-// DropPending forgets d when it is still the pending directive (stale commit).
+// SwitchDropHold is how long a dropped directive stays dropped when a
+// heartbeat repeats it unchanged (same account and binding generation). A
+// server that still offers it after that gets one more commit attempt.
+const SwitchDropHold = 5 * time.Minute
+
+// DropPending forgets d when it is still the pending directive (a commit the
+// server refused for good). The same directive repeated by a heartbeat is not
+// armed again for SwitchDropHold, so a refusal cannot turn into a commit loop.
 func (c *Context) DropPending(d SwitchDirective) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.PendingSwitch != nil && c.PendingSwitch.AccountID == d.AccountID && c.PendingSwitch.BindingGeneration == d.BindingGeneration {
 		c.PendingSwitch = nil
 	}
+	c.dropped = &droppedSwitch{AccountID: d.AccountID, BindingGeneration: d.BindingGeneration, At: time.Now()}
+}
+
+type droppedSwitch struct {
+	AccountID         int64
+	BindingGeneration int64
+	At                time.Time
+}
+
+// heldLocked reports a directive dropped within SwitchDropHold.
+func (c *Context) heldLocked(d *SwitchDirective) bool {
+	return d != nil && c.dropped != nil && c.dropped.AccountID == d.AccountID &&
+		c.dropped.BindingGeneration == d.BindingGeneration && time.Since(c.dropped.At) < SwitchDropHold
 }
 
 // Heartbeat renews the lease and refreshes generation and directive. It is
@@ -276,6 +296,21 @@ func SwitchErrorCode(err error) string {
 		return coded.ErrorCode()
 	}
 	return ""
+}
+
+// SwitchCommitFinal reports a commit refusal that retrying the same directive
+// cannot change: the directive is stale, the engine cannot switch, the target
+// is unavailable or its login is not proven right now
+// (`account_switch_target_unproven`; the server withdraws such a request), or
+// the commit was refused as unauthorized (401). Retrying those looped every
+// RetryEvery for as long as the directive stayed pending.
+func SwitchCommitFinal(err error) bool {
+	switch SwitchErrorCode(err) {
+	case "account_switch_stale", "account_switch_target_unavailable", "account_switch_target_unproven", "account_switch_unsupported_engine":
+		return true
+	}
+	var status interface{ HTTPStatus() int }
+	return errors.As(err, &status) && status.HTTPStatus() == http.StatusUnauthorized
 }
 
 // CommitSwitch performs the server half of a pending directive. Callers flush
