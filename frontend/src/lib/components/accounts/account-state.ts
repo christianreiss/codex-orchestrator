@@ -39,8 +39,30 @@ const DRAIN_ENDED: Record<NonNullable<NonNullable<ProviderAccount["drain"]>["end
   window_reset: "weekly reset",
   account_unusable: "account no longer usable",
   stopped: "stopped",
+  superseded: "replaced by a drain of another account",
 };
 export const drainEndText = (reason: NonNullable<ProviderAccount["drain"]>["ended_reason"]): string => (reason ? DRAIN_ENDED[reason] : "ended");
+
+type Drain = NonNullable<ProviderAccount["drain"]>;
+
+/** Why a waiting drain takes no work, in words (older servers send no reason: the 5-hour window). */
+export function drainWaitingText(drain: Pick<Drain, "waiting_reason" | "waiting_until">): string {
+  switch (drain.waiting_reason) {
+    case "no_reading": return "waiting for a current weekly reading";
+    case "provider_limit": return "waiting: the provider refused a turn";
+    case "ceiling": return "waiting: at the pool's hand-over ceiling";
+    default: return "waiting for the 5-hour window";
+  }
+}
+
+/** The other account of the same engine whose drain is running: starting a drain here ends it. */
+export function runningDrainElsewhere(account: Pick<ProviderAccount, "id" | "engine">, accounts: readonly ProviderAccount[]): ProviderAccount | null {
+  return accounts.find((other) => other.id !== account.id && other.engine === account.engine && other.drain?.state === "active") ?? null;
+}
+
+/** Whether stopping this drain sends the account's sessions back to the other accounts (pull on, or handing back already). */
+export const drainStopHandsBack = (account: Pick<ProviderAccount, "drain">): boolean =>
+  !!account.drain && (account.drain.state === "returning" || (account.drain.state === "active" && account.drain.pull));
 
 /** The ended drain's one line for a day after it ("Drain ended: target reached"), or null. */
 export function drainEndedNote(account: Pick<ProviderAccount, "drain">): { text: string; at: string | null } | null {
@@ -309,12 +331,15 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, login
     return { tone: "ok", label: "Drain done", detail: `${drainEndText(drain.ended_reason)}; sessions go back to the pool`, at: drain.ended_at ?? undefined, atPrefix: "" };
   if (drain?.phase === "waiting")
     return drain.waiting_until
-      ? { tone: "ok", label: "Draining", detail: `to ${drain.target_percent}% weekly · waiting for the 5-hour window`, at: drain.waiting_until, atPrefix: "back" }
-      : { tone: "ok", label: "Draining", detail: `to ${drain.target_percent}% weekly · waiting for the 5-hour window` };
+      ? { tone: "ok", label: "Draining", detail: `to ${drain.target_percent}% weekly · ${drainWaitingText(drain)}`, at: drain.waiting_until, atPrefix: "back" }
+      : { tone: "ok", label: "Draining", detail: `to ${drain.target_percent}% weekly · ${drainWaitingText(drain)}` };
+  if (drain?.phase === "queued")
+    return { tone: "ok", label: "Drain queued", detail: `to ${drain.target_percent}% weekly · another drain of this engine goes first` };
   if (drain)
     return {
       tone: "ok", label: "Draining",
-      detail: `to ${drain.target_percent}% weekly · now ${drain.weekly_percent === null ? "no reading" : `${Math.round(drain.weekly_percent)}%`}`,
+      detail: `to ${drain.target_percent}% weekly · now ${drain.weekly_percent === null ? "no reading" : `${Math.round(drain.weekly_percent)}%`}${
+        drain.pull_room === false ? " · no room left to move running sessions here" : ""}`,
       at: drain.until, atPrefix: "ends",
     };
   if (isNearQuota(account)) return { tone: "warning", label: "Near quota", detail: poolCovered ? "Other accounts have headroom" : account.verification_reason ?? undefined };

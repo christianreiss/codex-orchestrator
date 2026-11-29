@@ -3457,39 +3457,64 @@ An operator can load one account up to a weekly target and then hand its session
 drain. It is an override on top of the distribution policy, not a strategy, and needs no wrapper change.
 
 - `POST /admin/accounts/:id/drain` `{target_percent?, pull?}` starts a drain, or changes target and pull of
-  the running one (audit `provider_account.drain_started` / `provider_account.drain_updated`). Answer
-  `{account_id, drain}`. `target_percent` is the weekly used percent at which the account stops being
+  the running one (audit `provider_account.drain_started` / `provider_account.drain_updated`). At most one
+  drain per engine is active: starting one ends the engine's other active drain in the same step (`ended`,
+  reason `superseded`, audit `provider_account.drain_ended` with `superseded_by`; `drain_started` lists
+  `superseded`). The decision runs inside one owner command over all the engine's drain keys (without the
+  owner runtime: one transaction holding the engine's `provider_accounts` rows `FOR UPDATE`), so two
+  concurrent starts leave one active drain. A `returning` drain of another account keeps handing back. Answer
+  `{account_id, drain}`, plus `superseded: [{account_id, account_label}]` when a drain ended so.
+  `target_percent` is the weekly used percent at which the account stops being
   preferred, a whole number from 50 to the engine's maximum: 100 for Claude under the `auto` policy
   (`fullDrainAllowed`, see *Past the ceiling* below), otherwise the hand-over ceiling (`policyCeiling`), for
   Codex also at most `quota_limit_percent` (Codex refuses launches there). Default `min(95, handover)`, where
   `handover` is that ceiling-bound maximum (`drainHandover`), so only an explicit target passes the ceiling; outside
-  the bounds 422 `validation_failed` with `min` and `max`. `pull: true` (Claude, or an engine whose `account_live_switch_<engine>` is on; 422 elsewhere) also
+  the bounds 422 `validation_failed` with `min` and `max`. A change of a running drain that names no target keeps
+  its target, clamped to the current maximum (a drain to 100 started under `auto` stays editable under
+  `manual`), and may set a target at or below the current reading (latched `target_reached` on the next
+  pass). A restart of a drain on record in the same weekly window keeps its `started_at`; every start, restart
+  and change sets `changed_at`. `pull: true` (Claude, or an engine whose `account_live_switch_<engine>` is on; 422 elsewhere) also
   moves running scopes of other accounts onto it and makes its drain moves urgent for scopes that can only
   restart (rule 4 and the paragraph after the rules). 409 `account_drain_unsupported_engine` (Grok: unscored
   in selection), `account_drain_unavailable` (paused, unverified, unlimited or removed),
   `account_drain_no_reading` (no current weekly reading with a proven reset), `account_drain_at_target`.
 - `DELETE /admin/accounts/:id/drain` stops it (`ended`, reason `stopped`; idempotent, `drain: null`
-  without one). Its scopes stay until the policy moves them.
+  without one). A drain with `pull`, or one that was `returning`, hands its scopes back: the stored drain gets
+  `hand_back_until` (the stop plus the policy's `min_dwell_minutes`, at least 15 minutes) and rule 5 applies.
+  A drain without either leaves its scopes where they are.
 - Both use `auth.manage`; both re-evaluate the pool at once and publish `accounts.updated`.
 - Stored in `versions` as `account_drain_<account id>` (JSON `{account_id, engine, target_percent, pull,
-  started_at, started_by, long_resets_at, until, state, ended_at, ended_reason}`); no table, the audit log is
-  the history. `until` is the weekly reset at the start. At most one per account; several per engine.
+  started_at, started_by, changed_at, long_resets_at, until, state, ended_at, ended_reason, hand_back_until?}`);
+  no table, the audit log is the history. `until` is the weekly reset at the start. `changed_at` is absent on
+  older records and reads as `started_at`. At most one per account and one active per engine; a policy pass
+  that finds several active (records from before 2026-11-29) keeps the newest by `changed_at` and supersedes
+  the others.
 
 **Rules** (services/account-policy.ts), applied before the mode check, so they hold under `manual`:
 an account is *open* while its drain is `active`, its weekly reading is below the target and its score is
 below its ceiling: the hand-over ceiling, or the target for a drain past the ceiling (`accountCeiling`).
-1. Launch: an open drained account takes every new launch (several: earliest weekly reset, then ID).
+1. Launch: an open drained account takes every new launch (legacy duplicates: earliest weekly reset, then ID).
 2. Hold: a scope on an open drained account stays; strategy moves do not take it away.
 3. Return: once the weekly reading reaches the target (or the drain is `returning`), the scope gets a
    pending switch with reason `drain` to the policy's pick among the other accounts, at once and without
    the dwell, in every strategy and in `manual`. With no headroom elsewhere it stays.
 4. Pull (`pull: true`): a scope on another account moves onto the open drained account when that has
-   5 points of room below target and ceiling, the scope's dwell has passed, and the scope was not moved by
-   an admin, host or agent since the drain began (`provider_account_sessions.bound_reason`).
+   5 points of room below target and ceiling, the scope's dwell has passed or the scope was bound before the
+   drain's `changed_at` (the operator's start or change is not held by the dwell), and the scope was not moved
+   by an admin, host or agent since the drain began (`started_at`, `provider_account_sessions.bound_reason`).
+5. Hand-back (a stopped drain with `hand_back_until`, while on record): a scope bound to the account before
+   the stop gets a pending switch with reason `drain` to the policy's pick among the other accounts, at once
+   and without the dwell, in every strategy and in `manual`; with no headroom elsewhere it stays. Until
+   `hand_back_until` no strategy move, drain return or pull goes onto the account, and a launch takes it only
+   when no other account remains, so the reset-aware strategy does not move the scope straight back.
    A reached drain is no target of launches or moves while another account remains.
 
-`drain` requests are re-derived on every pass like `policy` ones and are never withdrawn for age. With
-`pause: on` the return of a reached drain is urgent (a pause round at once, as at the ceiling); with
+`drain` requests are re-derived on every pass like `policy` ones and are never withdrawn for age. A strategy
+move whose target is an open drain (the bound account left the pool, or reached the ceiling) has reason `drain`,
+and a pending derived request to the same target takes the new reason in place (`desired_at` kept; audit
+`provider_account.switch_requested` with `previous_reason`). Under `manual` the strategy asks for nothing, so a
+pending `policy` request is withdrawn (`provider_account.switch_withdrawn`, `withdrawn: "manual"`). With
+`pause: on` the return of a reached drain, and a hand-back, is urgent (a pause round at once, as at the ceiling); with
 `pause: off` it waits for a natural gap between turns, so the account can pass the target until then,
 bounded by the ceiling and the provider. Without live switching, Codex and Kimi drains steer launches
 only: running sessions keep their account until they exit. With it on, a scope that can only restart its
@@ -3515,18 +3540,23 @@ and a refused running session there is not yet shown to continue on another acco
 is bounded by the ceiling again.
 
 **Ends**, latched by every policy pass (also for Codex and Kimi): `target_reached` (weekly reading at the
-target) and `provider_limit` (a refusal marker whose window is not `short`) set `returning`;
-`window_reset` (a weekly reset later than at the start, or `until` passed), `account_unusable` and
-`stopped` set `ended` with no forced move. Audit `provider_account.drain_ended` (`reason`, `state`). An
-ended drain is removed after 24 h.
+target, or at the engine's current maximum when the policy lowered it below the target) and `provider_limit`
+(a refusal marker whose window is `long`; a refusal of the 5-hour window or of an unknown window passes, as in
+`quota_pool`) set `returning`; `window_reset` (a weekly reset later than at the start, or `until` passed) and
+`account_unusable` set `ended` with no forced move; `stopped` sets `ended` with the hand-back above;
+`superseded` (another drain of the engine started) sets `ended` with no forced move. Audit
+`provider_account.drain_ended` (`reason`, `state`, `hand_back` for a stop). An ended drain is removed after 24 h.
 
 **Payloads.** `GET /admin/accounts` rows carry `drain` (`null` or the stored fields without `engine`, plus
-`phase` `open|waiting|returning|ended`, `weekly_percent` and `waiting_until`, when a waiting drain opens
-again), `drain_max_percent` and `drain_ceiling_percent` (the highest target within the hand-over ceiling;
+`phase` `open|queued|waiting|returning|ended`, `weekly_percent`, `waiting_until` (when a waiting drain opens
+again, when known), `waiting_reason` (`no_reading` | `provider_limit` | `short_window` | `ceiling`, null unless
+waiting), `queued_behind` (the account whose open drain goes first; only legacy duplicates are queued) and
+`pull_room` (with `pull`, while open: whether there are 5 points of room to pull scopes; null otherwise)), `drain_max_percent` and `drain_ceiling_percent` (the highest target within the hand-over ceiling;
 above it, up to `drain_max_percent`, the drain runs past the ceiling; both `null` for Grok). Pool accounts in `quota_pool` and `GET /auth/accounts`
 carry the same `drain`. The policy (`GET /admin/accounts/policy/:engine`, `GET /auth/accounts`) carries a
-read-only `drains` list (`{account_id, target_percent, pull, state, started_at, past_ceiling?}` of active and
-returning drains); `POST /admin/accounts/policy/:engine` ignores it. `recommendation` for a session on an open
+read-only `drains` list (`{account_id, target_percent, pull, state, started_at, changed_at, past_ceiling?}` of active and
+returning drains) and a read-only `hand_backs` list (`{account_id, pull, ended_at, until}` of stopped drains
+handing back); `POST /admin/accounts/policy/:engine` ignores both. `recommendation` for a session on an open
 drained account is `continue` with "being drained to N % weekly usage on purpose; keep working".
 
 ### Quota stops
