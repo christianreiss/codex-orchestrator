@@ -13,6 +13,8 @@ import io.uggs.orchestrator.core.store.SessionFiles
 import io.uggs.orchestrator.core.store.StoredConnection
 import io.uggs.orchestrator.core.time.Clock
 import io.uggs.orchestrator.data.PairingRepository
+import io.uggs.orchestrator.data.ReadCursorSync
+import io.uggs.orchestrator.data.UnreadLedger
 import io.uggs.orchestrator.data.outbox.OutboxScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +46,8 @@ class AppGraph(
     val connectionStore by lazy { ConnectionStore(PrefsStore(app, ConnectionStore.PREFERENCES), cipher) }
     val flags by lazy { PrefsStore(app, FLAGS) }
     val pairing by lazy { PairingRepository(http, connectionStore) }
+    /** The process-wide unread ledger (pushes and the agents read share it), in the 0.10.2 `unread-replies` file. */
+    val unread by lazy { UnreadLedger(PrefsStore(app, UnreadLedger.PREFERENCES)) { sessionState.value?.connection?.unreadScope } }
 
     private val sessionState = MutableStateFlow<SessionGraph?>(null)
     /** The current pairing's graph; null while unpaired. */
@@ -63,6 +67,7 @@ class AppGraph(
     /** A new pairing (after [PairingRepository.pair]) or a restored one. */
     @Synchronized fun open(connection: Connection): SessionGraph {
         sessionState.value?.close()
+        unread.activate(connection)
         val graph = SessionGraph(connection, SessionDeps(
             http = http,
             dir = app.noBackupFilesDir,
@@ -73,6 +78,7 @@ class AppGraph(
             legacyStart = { connectionStore.loadLegacyPendingStart(connection.deviceId) },
             clearLegacyStart = connectionStore::clearLegacyPendingStart,
             onFirebaseChanged = { firebase -> runCatching { connectionStore.save(connection.copy(firebase = firebase)) } },
+            reads = unread.asReadCursorSync(),
             outboxScheduler = outboxScheduler,
         ))
         sessionState.value = graph
@@ -103,6 +109,7 @@ class AppGraph(
     /** Removes every per-pairing file: the outbox and pending starts through their owners, then the caches. */
     private suspend fun wipe(graph: SessionGraph) {
         graph.background()
+        unread.clear()
         graph.outbox.clear(); graph.outbox.flush()
         graph.starts.clear()
         (SESSION_FILES + SessionFiles.OUTBOX).forEach { File(app.noBackupFilesDir, it).delete() }
@@ -123,4 +130,13 @@ class AppGraph(
         /** The per-pairing caches besides the outbox (owned by the transcript and room repositories). */
         val SESSION_FILES = listOf(SessionFiles.TRANSCRIPTS, SessionFiles.ROOMS, io.uggs.orchestrator.data.StartRepository.FILE)
     }
+}
+
+/** The ledger as the agents read sees it ([io.uggs.orchestrator.data.AgentsRepository]). */
+fun UnreadLedger.asReadCursorSync(): ReadCursorSync = object : ReadCursorSync {
+    override fun revision() = this@asReadCursorSync.revision()
+    override fun readCursors(pendingOnly: Boolean) = this@asReadCursorSync.readCursors(pendingOnly)
+    override fun observe(agents: List<io.uggs.orchestrator.core.model.AgentSession>, expectedRevision: Long, processed: Map<String, Long>?) =
+        observeReplies(agents, expectedRevision, processed)
+    override fun hasPendingReads() = this@asReadCursorSync.hasPendingReads()
 }
