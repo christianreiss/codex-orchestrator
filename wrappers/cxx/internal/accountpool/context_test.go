@@ -401,3 +401,22 @@ func TestLeaseRetryDoesNotRetryPermanentFailureAndHonorsCancellation(t *testing.
 		})
 	}
 }
+
+func TestHeartbeatReacquireRestatesSwitchModes(t *testing.T) {
+	c := Load("codex", filepath.Join(t.TempDir(), "auth.json"), "https://fleet")
+	f := &heartbeatClient{heartbeat: statusError(404), account: 3}
+	c.AccountID, c.SessionID, c.SwitchModes = 3, "session-0123456789", []string{SwitchModeRestart}
+	_ = c.Heartbeat(context.Background(), f)
+	if len(f.bodies) != 2 {
+		t.Fatalf("requests: %v", f.requests)
+	}
+	modes, _ := f.bodies[1]["switch_modes"].([]string)
+	if len(modes) != 1 || modes[0] != SwitchModeRestart {
+		t.Fatalf("re-acquire body: %v", f.bodies[1])
+	}
+	c.SwitchModes, f.bodies, f.requests = nil, nil, nil
+	_ = c.Heartbeat(context.Background(), f)
+	if _, ok := f.bodies[1]["switch_modes"]; ok {
+		t.Fatalf("a launch without modes sent some: %v", f.bodies[1])
+	}
+}

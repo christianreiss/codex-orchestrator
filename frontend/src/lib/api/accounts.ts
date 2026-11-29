@@ -97,6 +97,8 @@ export interface AccountSwitchDirective {
   binding_generation: number;
   reason: "policy" | "admin" | "host" | "agent" | "drain";
   requested_at: string;
+  /** The move cannot wait for the next launch (explicit request, or the account being left cannot carry on). */
+  urgent?: boolean;
 }
 
 /** How the last pause round of a scope ended. */
@@ -154,6 +156,15 @@ export interface AccountScope {
   account_switch: AccountSwitchDirective | null;
   /** Null when the server cannot pause at all (no owner runtime) or predates pause rounds. */
   pause?: AccountScopePause | null;
+  /** What every launch of the scope can do on a switch; empty: the account changes at the next launch only. */
+  switch_modes?: Array<"live" | "restart">;
+}
+
+/** Live switching of running scopes (`GET/POST /admin/accounts/live-switch/:engine`). Claude is always on. */
+export interface AccountLiveSwitch {
+  engine: AuthEngine;
+  live_switch: boolean;
+  always: boolean;
 }
 
 export type { EnginePace, PaceWindow, PaceVerdict, QuotaPaceResponse } from "./accounts-pace";
@@ -163,6 +174,7 @@ export const accountsKeys = {
   all: () => ["accounts"] as const,
   pace: () => ["accounts", "pace"] as const,
   policy: (engine: AuthEngine) => ["accounts", "policy", engine] as const,
+  liveSwitch: (engine: AuthEngine) => ["accounts", "live-switch", engine] as const,
   scopes: (engine: AuthEngine) => ["accounts", "scopes", engine] as const,
 };
 export const accountsApi = {
@@ -171,6 +183,8 @@ export const accountsApi = {
   remove: (id: number) => api.delete(`/admin/accounts/${id}`),
   policy: (engine: AuthEngine) => api.get<AccountPolicy>(`/admin/accounts/policy/${engine}`),
   setPolicy: (engine: AuthEngine, changes: AccountPolicyChanges) => api.post<AccountPolicy>(`/admin/accounts/policy/${engine}`, changes),
+  liveSwitch: (engine: AuthEngine) => api.get<AccountLiveSwitch>(`/admin/accounts/live-switch/${engine}`),
+  setLiveSwitch: (engine: AuthEngine, on: boolean) => api.post<AccountLiveSwitch>(`/admin/accounts/live-switch/${engine}`, { live_switch: on }),
   scopes: (engine: AuthEngine) => api.get<AccountScope[]>(`/admin/accounts/scopes?engine=${encodeURIComponent(engine)}`),
   switchScope: (input: { engine: AuthEngine; host_id: number; scope_id: string; account_id: number }) =>
     api.post<{ binding_generation: number; account_switch: AccountSwitchDirective | null }>("/admin/accounts/scopes/switch", input),

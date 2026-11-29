@@ -2194,8 +2194,10 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   the upload may yet succeed.
   Against a server that does not send the field the flush stays strict.
 - `clx accounts use <id|auto>`, the agent tools `account_status` / `account_switch` (fleet Skill
-  `#account-switch`) and the Accounts page request switches; Codex, Grok and Kimi report
-  `account_switch_unsupported_engine` and keep the launch-time selection.
+  `#account-switch`) and the Accounts page request switches. Codex, Grok and Kimi report
+  `account_switch_unsupported_engine` while their live-switch setting is off or their scope advertises no
+  `switch_modes` (every launch until phase 2), and keep the launch-time selection; `cdx|cgx|ckx accounts
+  use` then records the next-launch account ([Account pool commands](interface-cdx.md#account-pool-commands-cdx-cgx-ckx-2026-11-28)).
 - The statusline reads the account from the binding file, so usage after a switch is reported for the new
   account; reports for an account the session no longer holds are ignored by the server. The payload
   after a switch can still be the previous account's last response until the session's next request; the
@@ -2231,9 +2233,9 @@ On hosts whose requests go through the communicator, the live switch and `accoun
   `clx auth login` replaces the login. This holds whether the lease names another account or the bound
   one: an older head must not replace a newer rotation.
   A missing, cleared or logged-out file, a file the wrapper materialized or whose upload was
-  acknowledged, and a file holding the assigned pair are written as before. Codex has the same
-  launch-time write without this check; Grok and Kimi refresh centrally and hold no refreshable login to
-  lose.
+  acknowledged, and a file holding the assigned pair are written as before. `cdx` applies the same
+  guard to `auth.json` (see `interface-cdx.md` → *Multiple provider accounts*); Grok and Kimi refresh
+  centrally and hold no refreshable login to lose.
 
 ### Continuing a quota-failed turn on another account (cxx 0.9.213)
 

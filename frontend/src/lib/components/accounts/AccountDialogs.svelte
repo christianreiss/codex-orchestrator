@@ -19,7 +19,10 @@
   import { FormField } from "$lib/components/ui/form-field";
   import { Switch } from "$lib/components/ui/switch";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { displayName, isDraining } from "./account-state";
+  import { derived, toStore } from "svelte/store";
+  import { createQuery } from "@tanstack/svelte-query";
+  import { accountsApi, accountsKeys } from "$lib/api/accounts";
+  import { displayName, drainPullOffered, isDraining } from "./account-state";
 
   type Props = {
     dialog: AccountDialog | null;
@@ -37,13 +40,22 @@
   };
   let { dialog, scope, busy, onClose, onRename, onRemove, onStored, onDrain, onStopDrain, drainError = null }: Props = $props();
 
-  // Only Claude moves running sessions between accounts (live switching).
+  // Running sessions move onto a drained account where the engine switches live:
+  // Claude always, another engine once its live switching is on.
   const DRAIN_MIN = 50;
   let drainTarget = $state(95);
   let drainPull = $state(false);
   const drainAccount = $derived(dialog?.kind === "drain" ? dialog.account : null);
   const drainMax = $derived(drainAccount?.drain_max_percent ?? 100);
-  const drainLive = $derived(drainAccount?.engine === "claude");
+  const drainEngine = $derived(drainAccount?.engine ?? null);
+  const drainLiveQuery = createQuery(
+    derived(toStore(() => drainEngine), (engine) => ({
+      queryKey: accountsKeys.liveSwitch(engine ?? "claude"),
+      queryFn: () => accountsApi.liveSwitch(engine ?? "claude"),
+      enabled: !!engine && engine !== "claude",
+    })),
+  );
+  const drainLive = $derived(!!drainAccount && drainPullOffered(drainAccount.engine, $drainLiveQuery.data?.live_switch));
   const drainIssue = $derived(
     !Number.isInteger(drainTarget) || drainTarget < DRAIN_MIN || drainTarget > drainMax ? `A whole number from ${DRAIN_MIN} to ${drainMax}.` : "",
   );
@@ -164,7 +176,7 @@
             <div class="flex items-start justify-between gap-4">
               <div class="grid gap-1">
                 <span id="drain-pull-label" class="text-body-sm font-medium">Move running sessions onto this account now</span>
-                <p id="drain-pull-hint" class="text-body-sm text-muted-foreground">Running scopes of other accounts switch here at their next gap between turns (or when paused for it). Each switch rebuilds the prompt cache. Scopes an operator, host or agent moved since the drain began stay where they are. Off: only new sessions come here.</p>
+                <p id="drain-pull-hint" class="text-body-sm text-muted-foreground">Running scopes of other accounts switch here at their next gap between turns (or when paused for it). Each switch rebuilds the prompt cache. Scopes an operator, host or agent moved since the drain began stay where they are.{#if drainAccount.engine !== "claude"} Only scopes whose sessions switch in place move; a scope whose sessions can only restart (Codex) keeps its account until its next launch.{/if} Off: only new sessions come here.</p>
               </div>
               <Switch checked={drainPull} onCheckedChange={(on) => (drainPull = on)} disabled={busy} aria-labelledby="drain-pull-label" aria-describedby="drain-pull-hint" />
             </div>

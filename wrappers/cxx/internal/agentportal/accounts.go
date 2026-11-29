@@ -4,15 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/poolview"
 )
 
 // AccountHandler serves the cxx-agent account tools (`account_status`,
 // `account_switch`) inside the launching wrapper, which owns the provider
 // lease, the API client and the live-switch supervisor. op is "status" or
-// "switch". Only a Claude launch registers one.
+// "switch". Every engine's launch registers one (NewAccountHandler).
 type AccountHandler func(ctx context.Context, op string, args json.RawMessage) (any, error)
 
 // AccountError carries a structured refusal back to the MCP tool.
@@ -49,8 +55,8 @@ func (b *Broker) accountRequest(w http.ResponseWriter, r *http.Request, op strin
 	b.accountMu.Lock()
 	handler := b.accountHandler
 	b.accountMu.Unlock()
-	if b.session.Engine != "claude" || handler == nil {
-		writeBrokerError(w, http.StatusConflict, "account_switch_unsupported_engine", "Live account switching is available for Claude sessions only")
+	if handler == nil {
+		writeBrokerError(w, http.StatusConflict, "account_switch_unsupported_engine", "This launch serves no account tools: it holds no provider account lease")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -71,6 +77,216 @@ func (b *Broker) accountRequest(w http.ResponseWriter, r *http.Request, op strin
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(encoded)
+}
+
+// AccountTools is what NewAccountHandler needs from a launch.
+type AccountTools struct {
+	// Engine is the launch's engine (codex, claude, grok, kimi).
+	Engine string
+	Client accountpool.Client
+	Pool   *accountpool.Context
+}
+
+// NewAccountHandler serves account_status and account_switch for an agent.
+//
+// Claude switches its running scope at the next turn boundary. Every other
+// engine switches live only when the server says this scope can
+// (`live_switch` on GET /auth/accounts: the operator turned the engine's live
+// switching on and the launch advertises a switch mode). Otherwise the target
+// is recorded for the engine's next launch (accountpool.Context.SaveDesired)
+// and this session keeps its account.
+func NewAccountHandler(t AccountTools) AccountHandler {
+	return func(ctx context.Context, op string, args json.RawMessage) (any, error) {
+		_, session := t.Pool.Binding()
+		if session == "" {
+			return nil, &AccountError{Status: http.StatusConflict, Code: "account_session_missing", Message: "This launch holds no provider account lease"}
+		}
+		switch op {
+		case "status":
+			raw, err := accountpool.ListAccounts(ctx, t.Client, t.Engine, session)
+			if err != nil {
+				return nil, AccountToolError(err)
+			}
+			if t.Engine == "claude" {
+				return raw, nil
+			}
+			return withNextLaunch(raw, t.Pool.Desired()), nil
+		case "switch":
+			target, err := ParseAccountSwitchTarget(args)
+			if err != nil {
+				return nil, &AccountError{Status: http.StatusBadRequest, Code: "account_switch_target_invalid", Message: err.Error()}
+			}
+			if t.Engine == "claude" {
+				return requestLiveSwitch(ctx, t, session, target)
+			}
+			raw, err := accountpool.ListAccounts(ctx, t.Client, t.Engine, session)
+			if err != nil {
+				return nil, AccountToolError(err)
+			}
+			var view poolview.View
+			if err := json.Unmarshal(raw, &view); err != nil {
+				return nil, fmt.Errorf("unexpected account pool answer: %w", err)
+			}
+			if view.LiveSwitch {
+				out, err := requestLiveSwitch(ctx, t, session, target)
+				var refusal *AccountError
+				if err == nil || !errors.As(err, &refusal) || refusal.Code != "account_switch_unsupported_engine" {
+					return out, err
+				}
+			}
+			return recordNextLaunch(t, &view, target)
+		}
+		return nil, &AccountError{Status: http.StatusNotFound, Code: "account_operation_unknown", Message: "Unknown account operation"}
+	}
+}
+
+func requestLiveSwitch(ctx context.Context, t AccountTools, session string, target any) (any, error) {
+	res, err := accountpool.RequestSwitch(ctx, t.Client, t.Engine, session, target, "agent")
+	if err != nil {
+		return nil, AccountToolError(err)
+	}
+	t.Pool.Poke()
+	out := map[string]any{"bound_account_id": res.BoundAccountID, "binding_generation": res.BindingGeneration, "account_switch": res.AccountSwitch}
+	if res.AccountSwitch == nil {
+		out["note"] = "No switch pending: the policy keeps the currently bound account."
+	} else {
+		out["note"] = "Switch requested. It takes effect at the next turn boundary, after this turn ends; keep working."
+	}
+	return out, nil
+}
+
+// NextLaunchNote is the tool and CLI text for a recorded next-launch choice.
+func NextLaunchNote(engine string, target any) string {
+	if target == "auto" {
+		return fmt.Sprintf("Recorded; the next launch of %s uses the pool policy; this session keeps its account.", engine)
+	}
+	return fmt.Sprintf("Recorded; applies at the next launch of %s; this session keeps its account.", engine)
+}
+
+func recordNextLaunch(t AccountTools, view *poolview.View, target any) (any, error) {
+	bound, _ := t.Pool.Binding()
+	if view.BoundAccountID != nil {
+		bound = *view.BoundAccountID
+	}
+	out := map[string]any{"bound_account_id": bound, "account_switch": nil, "live_switch": false}
+	if target == "auto" {
+		if _, err := t.Pool.ClearDesired(); err != nil {
+			return nil, fmt.Errorf("clear next-launch account: %w", err)
+		}
+		out["next_launch_account_id"] = nil
+		out["note"] = NextLaunchNote(t.Engine, target)
+		return out, nil
+	}
+	id, _ := target.(int64)
+	account, err := ChooseNextLaunchAccount(view, t.Engine, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.Pool.SaveDesired(account.ID, account.Label, "agent"); err != nil {
+		return nil, fmt.Errorf("record next-launch account: %w", err)
+	}
+	out["next_launch_account_id"] = account.ID
+	out["next_launch_account_label"] = account.Label
+	out["note"] = NextLaunchNote(t.Engine, target)
+	return out, nil
+}
+
+// ChooseNextLaunchAccount checks a next-launch target against the pool the
+// server listed: it must exist and take work (enabled and verified).
+func ChooseNextLaunchAccount(view *poolview.View, engine string, id int64) (*poolview.Account, error) {
+	for i := range view.Accounts {
+		account := &view.Accounts[i]
+		if account.ID != id {
+			continue
+		}
+		if !account.Usable() {
+			return nil, &AccountError{Status: http.StatusConflict, Code: "account_switch_target_unavailable", Message: "The target account is not enabled and verified"}
+		}
+		return account, nil
+	}
+	return nil, &AccountError{Status: http.StatusNotFound, Code: "account_not_found", Message: fmt.Sprintf("Account #%d is not in the %s pool", id, engine)}
+}
+
+// withNextLaunch adds the stored next-launch choice to an account_status answer.
+func withNextLaunch(raw json.RawMessage, desired *accountpool.DesiredAccount) any {
+	var doc map[string]any
+	if json.Unmarshal(raw, &doc) != nil || doc == nil {
+		return raw
+	}
+	if desired == nil {
+		doc["next_launch_account"] = nil
+	} else {
+		doc["next_launch_account"] = map[string]any{"account_id": desired.AccountID, "account_label": desired.AccountLabel, "set_at": desired.SetAt}
+	}
+	return doc
+}
+
+// ParseAccountSwitchTarget reads the tool's `target`: an account id or "auto".
+func ParseAccountSwitchTarget(raw json.RawMessage) (any, error) {
+	var args struct {
+		Target json.RawMessage `json:"target"`
+	}
+	if json.Unmarshal(raw, &args) != nil || len(args.Target) == 0 {
+		return nil, errors.New(`target is required: an account id or "auto"`)
+	}
+	var name string
+	if json.Unmarshal(args.Target, &name) == nil {
+		name = strings.TrimSpace(name)
+		if name == "auto" {
+			return "auto", nil
+		}
+		return nil, errors.New(`target must be an account id or "auto"`)
+	}
+	var number float64
+	if json.Unmarshal(args.Target, &number) != nil || number < 1 || number != math.Trunc(number) || number > math.MaxInt32 {
+		return nil, errors.New(`target must be an account id or "auto"`)
+	}
+	return int64(number), nil
+}
+
+// AccountToolError maps an orchestrator HTTP error of any persona client to a
+// structured tool refusal; other errors stay as they are.
+func AccountToolError(err error) error {
+	var httpErr interface {
+		OperatorHTTPResponse() operatorerror.HTTPResponse
+	}
+	if !errors.As(err, &httpErr) {
+		return err
+	}
+	response := httpErr.OperatorHTTPResponse()
+	return &AccountError{Status: response.Status, Code: response.Code, Message: ServerMessage(err)}
+}
+
+// ServerMessage is the human sentence of an orchestrator error body, for
+// either persona client; without one, the error text.
+func ServerMessage(err error) string {
+	var described interface{ ServerMessage() string }
+	if errors.As(err, &described) {
+		return described.ServerMessage()
+	}
+	var httpErr interface {
+		OperatorHTTPResponse() operatorerror.HTTPResponse
+	}
+	if errors.As(err, &httpErr) {
+		var env struct {
+			Message string `json:"message"`
+			Error   any    `json:"error"`
+		}
+		if json.Unmarshal([]byte(httpErr.OperatorHTTPResponse().Body), &env) == nil {
+			if env.Message != "" {
+				return env.Message
+			}
+			if nested, ok := env.Error.(map[string]any); ok {
+				if m, _ := nested["message"].(string); m != "" {
+					return m
+				}
+			}
+			if m, ok := env.Error.(string); ok && m != "" {
+				return m
+			}
+		}
+	}
+	return err.Error()
 }
 
 // claudeRootTurnIdle maps one root hook event to "no turn running". Stop and

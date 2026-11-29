@@ -260,6 +260,9 @@ export const providerAccountSessions = mysqlTable(
     pauseState: varchar('pause_state', { length: 16 }).$type<'requested' | 'paused' | 'running'>(),
     pauseReportedAt: varchar('pause_reported_at', { length: 100 }),
     pauseReadyAt: varchar('pause_ready_at', { length: 100 }),
+    // What this lease's launch can do on a switch (migration 0155): a
+    // comma-separated subset of `live`, `restart`; NULL: it cannot switch.
+    switchModes: varchar('switch_modes', { length: 32 }),
   },
   (t) => ({
     accountIdx: index('idx_account_session_active').on(t.accountId, t.expiresAt),

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { ManagedSkillManifest } from './managed-skills.js';
 
 const description =
-  'Inspect the Claude account pool and switch this session to another account at the next turn boundary instead of stopping at one account\'s quota.';
+  'Inspect the engine\'s account pool and switch this session (Claude) or the next launch (Codex, Grok, Kimi) to another account instead of stopping at one account\'s quota.';
 const manifest = `---
 name: account-switch
 description: "${description}"
@@ -10,8 +10,9 @@ description: "${description}"
 
 # Account switch
 
-A fleet can hold several Claude subscriptions. One account near its quota is not
-the agent's limit while another account in the pool has headroom.
+A fleet can hold several subscriptions per engine (Claude, Codex, Grok, Kimi).
+One account near its quota is not the agent's limit while another account in
+the pool has headroom.
 
 ## Read the pool
 
@@ -45,15 +46,18 @@ Call account_switch with target set to an account id from account_status, or
 after the current turn ends, flushes the old account's token rotation and writes
 the new credentials; the next prompt runs on the new account without a restart.
 
-- Every session sharing this host user's Claude credentials moves together.
+- Every session sharing this host user's credentials of that engine moves together.
 - The first request on the new account rebuilds the prompt cache once; avoid
   switching back and forth. In auto mode the policy waits its minimum dwell.
 - A target that is paused, unverified or removed is refused.
 - Switch only when the recommendation says so or the operator asks.
-- clx accounts list and clx accounts use <id|auto> are the CLI equivalents.
+- clx|cdx|cgx|ckx accounts list and ... accounts use <id|auto> are the CLI
+  equivalents.
 
-Codex, Grok and Kimi have no live switch: the tools report that, and the pool
-policy applies from their next launch.
+Codex, Grok and Kimi switch a running session only when the operator turned on
+live switching for that engine and the launch can do it (account_status says
+live_switch). Otherwise account_switch records the account for the next launch
+of that engine and says so; this session keeps its account.
 `;
 
 export const isManagedAccountSwitchSlug = (slug: string) => slug.trim().toLowerCase() === 'account-switch';

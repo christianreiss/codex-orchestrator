@@ -29,14 +29,21 @@
 
   const qc = useQueryClient();
   const query = createQuery(derived(toStore(() => engine), (e) => ({ queryKey: accountsKeys.policy(e), queryFn: () => accountsApi.policy(e) })));
-  const live = $derived(engine === "claude");
+  // Claude always switches running sessions; Codex, Grok and Kimi only once the operator turns
+  // live switching on (default off until verified with two real accounts).
+  const always = $derived(engine === "claude");
+  const liveQuery = createQuery(derived(toStore(() => engine), (e) => ({ queryKey: accountsKeys.liveSwitch(e), queryFn: () => accountsApi.liveSwitch(e), enabled: e !== "claude" })));
+  let liveDraft = $state<boolean | null>(null);
+  let liveBaseline = $state<boolean | null>(null);
+  const live = $derived(always || liveBaseline === true);
 
   let draft = $state<AccountPolicy | null>(null);
   let baseline = $state("");
   let saved = $state(false);
-  const dirty = $derived(draft !== null && JSON.stringify(draft) !== baseline);
-  // Shown for engines that switch live, once the server knows pause rounds.
-  const pausable = $derived(live && draft?.pause !== undefined);
+  const liveDirty = $derived(!always && liveDraft !== null && liveDraft !== liveBaseline);
+  const dirty = $derived((draft !== null && JSON.stringify(draft) !== baseline) || liveDirty);
+  // Pause rounds hold sessions at their hooks: only Claude's wrapper has them, once the server knows them.
+  const pausable = $derived(always && draft?.pause !== undefined);
 
   // Adopt the server value, but never over unsaved edits. Never read `draft` here: the effect
   // would depend on the object it just wrote and rerun forever (effect_update_depth_exceeded),
@@ -49,11 +56,24 @@
     baseline = JSON.stringify(next);
   });
 
+  $effect(() => {
+    const server = $liveQuery.data;
+    if (!server || untrack(() => liveDirty)) return;
+    liveDraft = server.live_switch;
+    liveBaseline = server.live_switch;
+  });
+
   const issues = $derived(draft ? policyIssues(draft) : {});
   const hasIssues = $derived(Object.keys(issues).length > 0);
 
   const save = createMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
+      if (liveDirty && liveDraft !== null) {
+        const stored = await accountsApi.setLiveSwitch(engine, liveDraft);
+        liveBaseline = stored.live_switch;
+        liveDraft = stored.live_switch;
+        qc.setQueryData(accountsKeys.liveSwitch(engine), stored);
+      }
       const d = draft!;
       // Only what the chosen mode shows: a hidden, half-edited field must not fail the save.
       // Pausing is its own choice and applies in both modes; its durations are sent only while it is on.
@@ -199,11 +219,33 @@
         {/if}
       </fieldset>
 
+      {#if !always && liveDraft !== null}
+        <div class="grid gap-1 border-t pt-4">
+          <div class="flex items-start justify-between gap-4">
+            <div class="grid gap-1">
+              <span id={`${prefix}-live-label`} class="text-body-sm font-medium">Live switching</span>
+              <p id={`${prefix}-live-hint`} class="text-body-sm text-muted-foreground">
+                Not yet verified with two real accounts. When on, running {label} sessions whose wrapper can switch are moved to another account by the policy; a move that needs a backend restart happens only when the account cannot carry on or somebody asks for it. Off: the account changes at the next launch only. Today no {label} wrapper can switch yet, so this has no effect until one can.
+              </p>
+            </div>
+            <Switch
+              checked={liveDraft === true}
+              onCheckedChange={(on) => { liveDraft = on; saved = false; $save.reset(); }}
+              disabled={!canManage || $save.isPending}
+              aria-labelledby={`${prefix}-live-label`}
+              aria-describedby={`${prefix}-live-hint`}
+            />
+          </div>
+        </div>
+      {/if}
+
       <p class="text-body-sm text-muted-foreground">
-        {#if live}
+        {#if always}
           Running {label} sessions switch live, without a restart: at the next gap between turns{draft.pause === "on" ? ", or while the sessions are paused for it" : ""}.
+        {:else if live}
+          Running {label} sessions whose wrapper can switch move to another account while they run; all others change account at their next launch.
         {:else}
-          Live switching in running sessions currently works only for Claude. For {label} the policy decides which account a new launch picks.
+          Live switching of running {label} sessions is off. The policy decides which account a new launch picks.
         {/if}
       </p>
 

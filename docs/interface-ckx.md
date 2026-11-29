@@ -417,6 +417,7 @@ and reject controls requiring exact telemetry instead of inventing values.
 | `uninstall` | Remove managed Kimi content and installation with session fencing. A missing private installation counts as removed. An active private executable, held installer lock, redirected store path or filesystem error is reported. |
 | `login` | Dedicated throwaway device login and canonical server seed. |
 | `logout` | End the managed auth binding. |
+| `accounts [list\|add\|use]` | Kimi account pool (2026-11-28): `list [--json]`, `add` (isolated device login with a fresh device id, enrolled with `enroll: true`), `use <id\|auto>` (next launch). See [Account pool commands](interface-cdx.md#account-pool-commands-cdx-cgx-ckx-2026-11-28). |
 | `auth-upload-auto` | Accepted no-op; hosts own no canonical refresh token. |
 | `auth-reconcile` | Explicitly refused: the server owns canonical refresh. |
 | `secret store SLUG --file PATH` / `--stdin` | Shared cxx 0.9.210 command: save a fleet credential through MCP `secret_store` without the value entering model context ([contract](interface-cdx.md#local-secret-store-from-a-file-or-stdin-cxx-09210)). |

@@ -27,7 +27,7 @@ import { selectGrokCredential } from './grok-auth.js';
 import { credentialMetadata, inspectCredential } from './auth-generation.js';
 import { HOST_LOGIN_REJECTION_REASON, isHostLoginRejection } from './host-login-rejection.js';
 import { quotaWindowScore } from './account-selection.js';
-import { readAccountPolicy, selectForLaunch } from './account-policy.js';
+import { encodeSwitchModes, readAccountPolicy, selectForLaunch, type AcquireOptions } from './account-policy.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { decrypt } from '../security/secret-box.js';
 import { createRunnerValidationService } from './runner-validation.js';
@@ -37,7 +37,9 @@ import { withKimiAccountLock } from './kimi-auth-lock.js';
 import { readGrokUsage } from './grok-usage.js';
 import { readKimiUsage } from './kimi-usage.js';
 import { chatGptPlanName, claudePlanName, providerPlan } from './provider-plan.js';
-import { claudeAccessToken, claudeIdentityValue, lookupClaudeIdentity, type ClaudeIdentity, type ClaudeIdentityLookup } from './claude-identity.js';
+import { claudeAccessToken, claudeIdentityValue, lookupClaudeIdentity, type ClaudeIdentityLookup } from './claude-identity.js';
+import { kimiIdentityValue, lookupKimiIdentity, type KimiIdentityLookup } from './kimi-identity.js';
+import { codexIdentityParts, codexIdentityValue, codexWorkspaceKey } from './codex-identity.js';
 import { ApiError } from '../http/errors.js';
 import { appendAuditLog } from './audit-log.js';
 
@@ -48,12 +50,36 @@ const unresolvedAudits = new Map<string, number>();
 const isDefaultLabel = (label: string) => /^(Claude|ChatGPT|Grok|Kimi Code)( account| \d+)?$/.test(label.trim());
 const PROVIDER_LABELS: Record<Engine, string> = { codex: 'ChatGPT', claude: 'Claude', grok: 'Grok', kimi: 'Kimi Code' };
 export function providerIdentity(auth: Record<string, unknown>, engine: Engine, resolved?: string | null): string | null {
-  const tokens = auth.tokens as Record<string, unknown> | undefined;
-  // Claude credentials carry no identity; callers pass the profile-derived value.
-  const value = resolved ?? (engine === 'codex' ? tokens?.account_id : engine === 'grok' ? selectGrokCredential(auth, true)?.native.user_id : auth.account_identity);
+  // Claude and Kimi credentials carry no identity; callers pass the value
+  // their provider's profile lookup returned. Codex names workspace and seat.
+  const value = resolved ?? (engine === 'codex' ? codexIdentityValue(auth) : engine === 'grok' ? selectGrokCredential(auth, true)?.native.user_id : auth.account_identity);
   return typeof value === 'string' && value.trim()
     ? createHash('sha256').update(`${engine}:${value.trim()}`).digest('hex')
     : null;
+}
+
+/** Engines whose credentials name no owner: the server asks the provider's profile endpoint. */
+const LOOKUP_ENGINES: ReadonlySet<Engine> = new Set<Engine>(['claude', 'kimi']);
+type IdentityLookup = ClaudeIdentityLookup | KimiIdentityLookup;
+
+/** The provider's answer for a credential of a lookup engine (`value` feeds `providerIdentity`). */
+async function lookupProviderIdentity(
+  auth: Record<string, unknown>,
+  engine: Engine,
+): Promise<{ lookup: IdentityLookup; value: string | null; email: string | null }> {
+  if (engine === 'claude') {
+    const lookup = await lookupClaudeIdentity(claudeAccessToken(auth));
+    return lookup.status === 'resolved'
+      ? { lookup, value: claudeIdentityValue(lookup.identity), email: lookup.identity.email }
+      : { lookup, value: null, email: null };
+  }
+  if (engine === 'kimi') {
+    const lookup = await lookupKimiIdentity(auth);
+    return lookup.status === 'resolved'
+      ? { lookup, value: kimiIdentityValue(lookup.identity), email: lookup.identity.email }
+      : { lookup, value: null, email: null };
+  }
+  return { lookup: { status: 'skipped' }, value: null, email: null };
 }
 
 export class ProviderAccountsService {
@@ -133,11 +159,14 @@ export class ProviderAccountsService {
     const owner=ownerRuntimeFor(this.db);owner?.assertOwner();
     const identity = inspectCredential(auth, engine);
     if (!identity) throw new ValidationError('payload contains no usable auth tokens');
-    const lookup: ClaudeIdentityLookup = engine === 'claude' ? await lookupClaudeIdentity(claudeAccessToken(auth)) : { status: 'skipped' };
-    const claude: ClaudeIdentity | null = lookup.status === 'resolved' ? lookup.identity : null;
-    const identityKey = providerIdentity(auth, engine, claude ? claudeIdentityValue(claude) : null);
-    // A Claude OAuth login whose owner Anthropic did not name (refused or unreachable).
+    const { lookup, value: lookedUp, email } = await lookupProviderIdentity(auth, engine);
+    const profile = email ? { email } : null;
+    const identityKey = providerIdentity(auth, engine, lookedUp);
+    // A Claude or Kimi OAuth login whose owner the provider did not name (refused or unreachable).
     const unresolved = !identityKey && (lookup.status === 'unidentifiable' || lookup.status === 'unavailable');
+    // Codex: the workspace-only key every account had before seats were told apart.
+    const codexSeat = engine === 'codex' ? codexIdentityParts(auth) : null;
+    const legacyCodexKey = engine === 'codex' && codexSeat?.user ? codexWorkspaceKey(auth) : null;
     let accounts = (
       owner ? owner.state.snapshot().accounts.by('engine',engine) : await this.db.select().from(providerAccounts).where(eq(providerAccounts.engine, engine))
     ).filter((a) => !a.mergedIntoAccountId);
@@ -183,9 +212,7 @@ export class ProviderAccountsService {
     const bodies=owner ? await this.db.select({id:authPayloads.id,body:authPayloads.body}).from(authPayloads).where(eq(authPayloads.engine,engine)) : null;
     const history=metadataRows ? metadataRows.map(row=>({...row,body:bodies?.find(b=>b.id===row.id)?.body??null})) : await this.db.select().from(authPayloads).where(eq(authPayloads.engine,engine));
     const resolvedHeads = new Map<number, string | null>();
-    const accountIdentity = (a: Account): string | null => {
-      if (a.identityKey && !a.identityKey.startsWith('credential:')) return a.identityKey;
-      if (resolvedHeads.has(a.id)) return resolvedHeads.get(a.id)!;
+    const headIdentity = (a: Account): string | null => {
       const head = history.find((r) => r.id === a.payloadId);
       try {
         return head?.body ? providerIdentity(JSON.parse(decrypt(head.body, this.keyring)), engine) : null;
@@ -193,26 +220,61 @@ export class ProviderAccountsService {
         return null;
       }
     };
+    const accountIdentity = (a: Account): string | null => {
+      if (resolvedHeads.has(a.id)) return resolvedHeads.get(a.id)!;
+      if (a.identityKey && !a.identityKey.startsWith('credential:')) return a.identityKey;
+      return headIdentity(a);
+    };
     // Accounts enrolled before identity detection: ask who their head belongs to.
-    // Only Anthropic's refusal proves a head has no identity to compare; a
+    // Only the provider's refusal proves a head has no identity to compare; a
     // lookup that failed leaves the account unproven, and nothing is filed
     // under an unproven account on the strength of a binding.
     const unprovenHeads = new Set<number>();
-    if (engine === 'claude' && identityKey) {
+    if (LOOKUP_ENGINES.has(engine) && identityKey) {
       for (const a of accounts) {
         if (a.state === 'removed' || (a.identityKey && !a.identityKey.startsWith('credential:'))) continue;
         const head = history.find((r) => r.id === a.payloadId);
         let resolved: string | null = null;
         try {
           const headAuth = head?.body ? (JSON.parse(decrypt(head.body, this.keyring)) as Record<string, unknown>) : null;
-          const headLookup: ClaudeIdentityLookup = headAuth ? await lookupClaudeIdentity(claudeAccessToken(headAuth)) : { status: 'skipped' };
-          if (headLookup.status === 'resolved') resolved = providerIdentity({}, engine, claudeIdentityValue(headLookup.identity));
-          else if (headLookup.status === 'unavailable') unprovenHeads.add(a.id);
+          const headLookup = headAuth ? await lookupProviderIdentity(headAuth, engine) : null;
+          if (headLookup?.value) resolved = providerIdentity({}, engine, headLookup.value);
+          else if (headLookup?.lookup.status === 'unavailable') unprovenHeads.add(a.id);
         } catch {
           resolved = null;
         }
         resolvedHeads.set(a.id, resolved);
       }
+    }
+    // Codex accounts were keyed by their workspace alone before seats were
+    // told apart. Such an account is this seat's unless its own head names
+    // another seat; the first upload records the seat key on it.
+    const codexUpgrade = new Set<number>();
+    if (legacyCodexKey && identityKey && !accounts.some((a) => a.identityKey === identityKey)) {
+      for (const a of accounts) {
+        const stored = a.identityKey && !a.identityKey.startsWith('credential:') ? a.identityKey : null;
+        const own = headIdentity(a);
+        if ((stored ?? own) !== legacyCodexKey) continue;
+        if (own && own !== legacyCodexKey && own !== identityKey) {
+          resolvedHeads.set(a.id, own);
+          continue;
+        }
+        resolvedHeads.set(a.id, identityKey);
+        if (stored === legacyCodexKey) codexUpgrade.add(a.id);
+      }
+    } else if (engine === 'codex' && identityKey && codexSeat?.workspace && !codexSeat.user) {
+      // A login that names only its workspace belongs to the one seat account
+      // of that workspace, if there is exactly one.
+      const workspace = codexWorkspaceKey(auth);
+      const seats = accounts.filter((a) => {
+        const head = history.find((r) => r.id === a.payloadId);
+        try {
+          return !!head?.body && accountIdentity(a) !== identityKey && codexWorkspaceKey(JSON.parse(decrypt(head.body, this.keyring))) === workspace;
+        } catch {
+          return false;
+        }
+      });
+      if (seats.length === 1 && !accounts.some((a) => accountIdentity(a) === identityKey)) resolvedHeads.set(seats[0]!.id, identityKey);
     }
     const metadata = this.keyring.all().map((k) => credentialMetadata(identity, k));
     const matches = history.filter((r) => {
@@ -255,17 +317,21 @@ export class ProviderAccountsService {
         return { account: await this.claimIdentity(lineage, null, null, sourceHostId), created: false };
       if (!lineage) {
         const requested = target !== undefined && !targetIsHint && sourceHostId == null ? await this.get(target, engine) : undefined;
-        if (enrollAccount || refusal.pool > 1 || (requested && accountIdentity(requested)))
+        // Kimi hosts never upload rotations (the server is the single
+        // refresher), only new logins: one Kimi cannot name may belong to
+        // another person, so it is never filed under the sole account either
+        // (operator decision 2026-11-28); the host retries later.
+        if (enrollAccount || refusal.pool > 1 || (engine === 'kimi' && refusal.pool > 0) || (requested && accountIdentity(requested)))
           throw await this.identityUnavailable(identity, lookup, refusal);
         // A sole account keeps taking its rotations while Anthropic is unreachable.
         await this.auditUnresolved(identity, lookup, refusal, 'legacy_rules');
       }
     }
-    if (engine === 'claude' && identityKey) {
+    if (identityKey) {
       // A removed account stays removed until somebody enrolls it again on
       // purpose (`enroll: true`, the admin console or a seed command). A host
       // that still holds its login must not bring it back by syncing.
-      const retired = !account && accounts.some((a) => a.state === 'removed' && a.identityKey === identityKey);
+      const retired = !account && accounts.some((a) => a.state === 'removed' && accountIdentity(a) === identityKey);
       if (retired && !enrollAccount && sourceHostId != null) throw new ConflictError('Account is retired', 'account_removed');
       // An operator replacing one account's credentials gets a refusal, not a
       // silent move to another account, when the login belongs elsewhere.
@@ -291,13 +357,23 @@ export class ProviderAccountsService {
         // Without a provable identity for the target, keep the previous behaviour.
         if (!accountIdentity(requested)) account = requested;
       }
-      if (!account && !enrollAccount && !autoEnroll) {
+      // Claude enrolls an unknown identity implicitly on a secure host. Every
+      // other engine enrolls one only on purpose (`enroll: true`, the admin
+      // console, a seed command); a plain host sync never adds an account.
+      const implicit = engine === 'claude' ? autoEnroll : autoEnroll && sourceHostId == null;
+      if (!account && !enrollAccount && !implicit) {
         const existing = accounts.filter((a) => a.state !== 'removed' && a.state !== 'removing');
-        if (existing.length && existing.every((a) => accountIdentity(a)))
+        if (existing.length && existing.every((a) => accountIdentity(a))) {
+          if (engine !== 'claude' && autoEnroll)
+            throw new ConflictError(
+              `This login belongs to a ${PROVIDER_LABELS[engine]} account that is not in the pool; enroll it explicitly (accounts add, or Add account in the admin console)`,
+              'account_enroll_required',
+            );
           throw new ForbiddenError(
             'This host may not enroll another provider account; use a secure host or the admin console',
             'account_enroll_insecure_host',
           );
+        }
         if (existing.length === 1) account = existing[0];
         else if (existing.length > 1)
           throw new ConflictError(
@@ -305,10 +381,16 @@ export class ProviderAccountsService {
             'account_assignment_required',
           );
       }
-      if (account) return { account: await this.claimIdentity(account, identityKey, claude, sourceHostId), created: false };
+      if (account)
+        return {
+          account: await this.claimIdentity(account, identityKey, profile, sourceHostId, codexUpgrade.has(account.id) ? legacyCodexKey : null),
+          created: false,
+        };
+      if (engine !== 'claude' && matched?.supersededAt)
+        throw new ConflictError('Historical credentials cannot enroll a new account', 'account_history_unassigned');
       await this.releaseRetiredIdentity(engine, identityKey, accounts);
-      if (owner) return { account: await this.createOwnedAccount(engine, identityKey, null, null, claude?.email ?? `${PROVIDER_LABELS[engine]} account`), created: true };
-      return { account: await this.insertAccount(engine, identityKey, claude?.email ?? `${PROVIDER_LABELS[engine]} account`), created: true };
+      if (owner) return { account: await this.createOwnedAccount(engine, identityKey, null, null, profile?.email ?? `${PROVIDER_LABELS[engine]} account`), created: true };
+      return { account: await this.insertAccount(engine, identityKey, profile?.email ?? `${PROVIDER_LABELS[engine]} account`), created: true };
     }
     account ??= accounts.find((a) => a.id === matched?.accountId || a.payloadId === matched?.id);
     account ??= accounts.find((a) => a.identityKey === key);
@@ -354,7 +436,7 @@ export class ProviderAccountsService {
    */
   private async auditUnresolved(
     credential: NonNullable<ReturnType<typeof inspectCredential>>,
-    lookup: ClaudeIdentityLookup,
+    lookup: IdentityLookup,
     context: { engine: Engine; sourceHostId: number | null; target: number | null; strict: boolean; enroll: boolean; pool: number },
     outcome: 'refused' | 'legacy_rules',
   ): Promise<void> {
@@ -388,7 +470,7 @@ export class ProviderAccountsService {
   /** The fail-closed answer for a login nobody could attribute. Retryable: local credentials stay as they are. */
   private async identityUnavailable(
     credential: NonNullable<ReturnType<typeof inspectCredential>>,
-    lookup: ClaudeIdentityLookup,
+    lookup: IdentityLookup,
     context: { engine: Engine; sourceHostId: number | null; target: number | null; strict: boolean; enroll: boolean; pool: number },
   ): Promise<ApiError> {
     await this.auditUnresolved(credential, lookup, context, 'refused');
@@ -399,7 +481,14 @@ export class ProviderAccountsService {
   }
 
   /** Retirement checks plus first recording of a provider identity on an account. */
-  private async claimIdentity(account: Account, identityKey: string | null, claude: ClaudeIdentity | null, sourceHostId?: number | null): Promise<Account> {
+  private async claimIdentity(
+    account: Account,
+    identityKey: string | null,
+    profile: { email: string | null } | null,
+    sourceHostId?: number | null,
+    /** A stored key this identity supersedes (a Codex workspace key that now names its seat). */
+    replaces: string | null = null,
+  ): Promise<Account> {
     const owner=ownerRuntimeFor(this.db);
     if (account.state === 'removed') throw new ConflictError('Account is retired', 'account_removed');
     if (account.state === 'removing') {
@@ -418,12 +507,13 @@ export class ProviderAccountsService {
               );
       if (!live.length) throw new ConflictError('Account is retired', 'account_removed');
     }
-    if (identityKey && (!account.identityKey || account.identityKey.startsWith('credential:'))) {
+    const replaceable = (key: string | null | undefined) => !key || key.startsWith('credential:') || (!!replaces && key === replaces);
+    if (identityKey && account.identityKey !== identityKey && replaceable(account.identityKey)) {
       // Default labels become the account's e-mail once the identity is known.
-      const label = claude?.email && isDefaultLabel(account.label) ? claude.email : account.label;
+      const label = profile?.email && isDefaultLabel(account.label) ? profile.email : account.label;
       if(owner){const id=account.id;await mutateOwnerState(owner,{kind:'provider.account.identify',payload:{id,identityKey,label},prepare({snapshot,draft,write}){
         const current=snapshot.accounts.get(id);if(!current||current.state==='removed')throw new ConflictError('Account is retired','account_removed');
-        if(current.identityKey&&!current.identityKey.startsWith('credential:')&&current.identityKey!==identityKey)throw new ConflictError('Account identity changed','account_identity_mismatch');
+        if(current.identityKey!==identityKey&&!replaceable(current.identityKey))throw new ConflictError('Account identity changed','account_identity_mismatch');
         const updatedAt=nowIso();draft.upsert('providerAccounts',{...current,identityKey,label,updatedAt});write(tx=>tx.update(providerAccounts).set({identityKey,label,updatedAt}).where(eq(providerAccounts.id,id)));return null;
       }});}else await this.db.update(providerAccounts).set({identityKey,label,updatedAt:nowIso()}).where(eq(providerAccounts.id,account.id));
       return { ...account, identityKey, label };
@@ -651,10 +741,13 @@ export class ProviderAccountsService {
     threshold: number,
     preferred?: number,
     ownershipMode: 'timed' | 'connection' = 'connection',
+    options: AcquireOptions = {},
   ) {
     const owner = ownerRuntimeFor(this.db);
-    if (owner) { await drainOwnedProviders(owner); return acquireOwnedProvider(owner,hostId,engine,scopeId,sessionId,threshold,preferred,ownershipMode); }
+    if (owner) { await drainOwnedProviders(owner); return acquireOwnedProvider(owner,hostId,engine,scopeId,sessionId,threshold,preferred,ownershipMode,options); }
     if (preferred !== undefined) preferred = await this.canonicalId(preferred, engine);
+    const soft = options.prefer === undefined ? undefined : await this.canonicalId(options.prefer, engine);
+    const switchModes = encodeSwitchModes(options.switchModes);
     await this.drainRemoved();
     const policy = await readAccountPolicy(this.db, engine);
     return this.db.transaction(async (tx) => {
@@ -710,10 +803,14 @@ export class ProviderAccountsService {
           const snapshot = await quotaSnapshot(tx, candidate.id, engine);
           if (snapshot?.unlimited || !emulationBlocks(snapshot?.short)) admitted.push(candidate);
         }
+        // A soft preference (`prefer_account_id`, an account chosen for the
+        // next launch) wins when that account can take the launch at all;
+        // otherwise the policy chooses as if nothing had been asked.
+        const pool = admitted.length ? admitted : candidates;
         const chosen =
           preferred !== undefined
             ? candidates.find((a) => a.id === preferred)
-            : selectForLaunch(policy, admitted.length ? admitted : candidates, threshold, Date.now());
+            : (soft !== undefined ? pool.find((a) => a.id === soft) : undefined) ?? selectForLaunch(policy, pool, threshold, Date.now());
         account = accounts.find((a) => a.id === chosen?.id);
       }
       if (!account)
@@ -740,8 +837,9 @@ export class ProviderAccountsService {
           desiredAt: pinned?.desiredAt ?? null,
           boundAt: pinned?.boundAt ?? now,
           boundReason: pinned?.boundReason ?? null,
+          switchModes,
         })
-        .onDuplicateKeyUpdate({ set: { expiresAt } });
+        .onDuplicateKeyUpdate({ set: { expiresAt, switchModes } });
       await tx
         .update(providerAccounts)
         .set({ lastSelectedAt: now })

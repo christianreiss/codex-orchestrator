@@ -3,7 +3,7 @@ import { ConflictError, ValidationError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { quotaWindowScore, weeklyDeadline } from './account-selection.js';
-import { LIVE_SWITCH_ENGINES, policyCeiling, type AccountPolicy } from './account-policy.js';
+import { policyCeiling, readLiveSwitch, type AccountPolicy } from './account-policy.js';
 import { readQuotaExhaustion } from './quota-exhaustion.js';
 import {
   DRAIN_ENDED_KEEP_MS,
@@ -165,7 +165,7 @@ export async function startDrain(
   const { engine, account } = input;
   const now = input.now ?? Date.now();
   // Grok usage is display-only in owner selection: there is no score to steer by.
-  // Codex and Kimi drains steer launches; only live-switch engines take `pull`.
+  // Codex and Kimi drains steer launches; `pull` needs the engine's live switching.
   if (engine === 'grok') throw new ConflictError('Account drains are not available for Grok', 'account_drain_unsupported_engine');
   if (!account || account.state !== 'enabled' || !account.verified || account.unlimited)
     throw new ConflictError('Only an enabled, verified account with a usage limit can be drained', 'account_drain_unavailable');
@@ -174,7 +174,7 @@ export async function startDrain(
   if (!Number.isInteger(target) || target < DRAIN_MIN_TARGET || target > max)
     throw new ValidationError(`target_percent must be a whole number from ${DRAIN_MIN_TARGET} to ${max}`, { param: 'target_percent', extra: { min: DRAIN_MIN_TARGET, max } });
   const pull = input.pull === true;
-  if (pull && !LIVE_SWITCH_ENGINES.has(engine))
+  if (pull && !(await readLiveSwitch(db, engine)))
     throw new ValidationError('Running sessions can only be moved onto an account of an engine with live switching', { param: 'pull' });
   const weekly = weeklyScore(account, now);
   if (weekly === null || weeklyDeadline(account.weekly_resets_at, now) === null)

@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountscli"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentbus"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
@@ -125,7 +126,7 @@ func parse(args []string) (options, error) {
 		case "resume":
 			o.args = append([]string{"--resume"}, args...)
 			return o, nil
-		case "sync", "status", "doctor", "update", "uninstall", "cron", "login", "logout", "auth-sync", "auth-upload-auto", "auth-reconcile", "help":
+		case "sync", "status", "doctor", "update", "uninstall", "cron", "login", "logout", "auth-sync", "auth-upload-auto", "auth-reconcile", "help", "accounts":
 			o.command = arg
 			if arg == "sync" || arg == "update" || arg == "cron" || arg == "status" || arg == "doctor" {
 				for _, value := range args {
@@ -277,6 +278,10 @@ func runOptions(o options, stdout, stderr io.Writer) int {
 			}
 		}
 	}
+	if !o.nativeInvocation && o.command == "accounts" && clihelp.Requested(o.args) {
+		fmt.Fprint(stdout, accountscli.Usage("cgx", "Grok"))
+		return 0
+	}
 	if o.command == "auth-reconcile" {
 		fmt.Fprintln(stderr, "cgx auth-reconcile: unsupported; Grok credentials are server-owned")
 		return 2
@@ -344,7 +349,7 @@ func runOptions(o options, stdout, stderr io.Writer) int {
 	}
 	client.Logger = logger
 	switch o.command {
-	case "run", "execute", "sync", "auth-sync", "login":
+	case "run", "execute", "sync", "auth-sync", "login", "accounts":
 		// A cloned or mis-deployed host refuses before it syncs or leases.
 		if err := native.GuardFQDN(cfg); err != nil {
 			terminalui.Failure(stderr, "cgx", o.command, err)
@@ -353,6 +358,8 @@ func runOptions(o options, stdout, stderr io.Writer) int {
 	}
 	queueHostMaintenance(o.command, cfg, logger)
 	switch o.command {
+	case "accounts":
+		return accountscli.Run(ctx, accountsSpec(cfg, client), o.args, stdout, stderr)
 	case "auth-upload-auto":
 		return 0 // Managed runtimes intentionally have no canonical refresh token.
 	case "login":
@@ -400,6 +407,7 @@ func PrintWrapperHelp(w io.Writer, caps terminalui.Caps) {
 		{Usage: "sync", Description: "Merge fleet settings, instructions, skills access, and MCP into the native home."},
 		{Usage: "status | doctor", Description: "Show native installation and subscription authentication health."},
 		{Usage: "login", Description: "Log in through native subscription OAuth, upload to the central owner, and erase temporary credentials."},
+		{Usage: "accounts [list|add|use <id|auto>]", Description: "Show the account pool, enroll another Grok subscription, or choose the account for the next launch."},
 		{Usage: "login retry | logout", Description: "Retry an unaccepted protected login within 24 hours, or erase pending login material."},
 		{Usage: "update | cron run", Description: "Verify and install the selected native package and shared wrapper."},
 		{Usage: "uninstall", Description: "Remove cgx and its managed state while preserving native history and unwrapped credentials."},
@@ -835,6 +843,8 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 		fmt.Fprintln(stderr, "cgx: agent portal temporarily unavailable")
 	}
 	ctx = connection.Context()
+	// account_status / account_switch for the agent (next launch until grok switches live).
+	connection.SetAccountHandler(agentportal.NewAccountHandler(agentportal.AccountTools{Engine: config.EngineGrok, Client: client, Pool: pool}))
 	defer func() {
 		state, summary := "completed", "Grok session ended"
 		if runErr != nil || exitCode != 0 {

@@ -17,7 +17,7 @@ import { wsPublisher } from '../ws/publisher.js';
 import { isEngine, type Engine } from '../util/engine.js';
 import { receiverState } from './agent-receiver-state.js';
 import { daemonResidentFor } from './host-daemon/policy.js';
-import { LIVE_SWITCH_ENGINES, readAccountPolicy } from './account-policy.js';
+import { readAccountPolicy, readLiveSwitch } from './account-policy.js';
 import { quotaContinueFence, QUOTA_SWITCH_CONTINUATION, QUOTA_SWITCH_FIRST_CHECK_MS, QUOTA_SWITCH_TASK } from './watchdog-lifecycle.js';
 import type { QuotaRecovery } from './quota-observation.js';
 
@@ -26,7 +26,7 @@ import type { QuotaRecovery } from './quota-observation.js';
  * recorded when a turn fails with capacity and the limit is proven; it shows
  * the operator what the automatic recovery (account policy `auto`, quota
  * policy auto-resume) leaves to them, and lets them resume it once:
- * - `continue`: a live Claude session with its receiver gets one continuation
+ * - `continue`: a live Claude or Codex session with its receiver gets one continuation
  *   through the non-terminating quota-switch watchdog, after the switch or the
  *   reset (`quotaRecoveryGate`).
  * - `resume`: an ended session on a resident-daemon host is resumed from its
@@ -297,7 +297,9 @@ export function quotaStopResume(
   const session = address.currentSessionId ? state.table('agentSessions').get(address.currentSessionId) : undefined;
   const live = !!session && !session.endedAt && session.upstreamSessionId === stop.nativeSessionId;
   if (live) {
-    if (address.engine !== 'claude') return { mode: 'manual', reason: 'live_session_engine' };
+    // Claude and Codex report the refusal from a live receiver (cdx: the
+    // structured usageLimitExceeded), so their continuation can follow it.
+    if (address.engine !== 'claude' && address.engine !== 'codex') return { mode: 'manual', reason: 'live_session_engine' };
     const receiver = receiverState(session!.receiver);
     if (!receiver || receiver.failure || !receiver.probes.peer || !attached(session!, receiver.generation))
       return { mode: 'manual', reason: 'receiver_unavailable' };
@@ -451,7 +453,7 @@ export async function resumeQuotaStop(db: Database, keyring: Keyring, deps: Quot
   let watchdogId: string | null = null;
   if (how.mode === 'continue') {
     // Under the manual policy nothing moves the scope by itself: the resume asks for it.
-    if (stop.accountId && isEngine(stop.engine) && LIVE_SWITCH_ENGINES.has(stop.engine) && (await readAccountPolicy(db, stop.engine)).mode === 'manual') {
+    if (stop.accountId && isEngine(stop.engine) && (await readLiveSwitch(db, stop.engine)) && (await readAccountPolicy(db, stop.engine)).mode === 'manual') {
       const scope = soleScope(owner.state.snapshot(), stop, now);
       if (scope)
         try {

@@ -826,6 +826,7 @@ server bakes effective `CODEX_HOME/config.toml`.
 | `login status` | Read-only upstream login probe. It never uploads credentials or acknowledges logout intent. |
 | `logout` | Wrapper-owned, pre-journaled logout. With no peer session it holds exclusive session + active-child writer leases across native logout; with any peer it records intent and defers native removal until the final session exits. |
 | `lane [normal\|clear] [--persist]` | Inspect the effective quota lane, set a persistent host preference, or clear it back to the inherited default (`/host/lane`). `--persist` is retained as a compatibility no-op; explicit selections always persist. A stored `normal` selects `gpt-6-astra`. The `spark` lane is retired (2026-09-29): `cdx lane spark` and `cdx ls` print a notice and exit 2 without a request, and a stored `spark` preference is cleared server-side (migration 0034) and launches no lane model. Clearing the preference preserves the signed fleet/per-host launch model while quota policy falls back to `normal`. An explicit per-run model/profile flag wins. |
+| `accounts [list\|add\|use]` | ChatGPT account pool (2026-11-28): `list [--json]` shows pool, quota, policy and this scope's binding; `add` signs another ChatGPT account in through native `codex login` in an isolated `CODEX_HOME` and enrolls it; `use <id\|auto>` chooses the account for the next launch. See [Account pool commands](#account-pool-commands-cdx-cgx-ckx-2026-11-28). |
 | `ls` | Retired shorthand for the retired `spark` lane: prints a notice, exits 2 |
 | `profile <name>` | Forward `--profile <name>` to the upstream `codex` CLI |
 | `<profile-name>` | Shorthand for `cdx profile <name>` when the profile exists — as `$CODEX_HOME/<name>.config.toml` (codex-cli >= 0.156.1) or, for an older Codex, as a `[profiles.<name>]` section of `config.toml` — and the token is not a wrapper-owned or reserved-Codex subcommand |
@@ -1813,32 +1814,137 @@ never starts a turn itself. The signed file is re-read on every use.
 
 A launch reserves one verified account from this engine's pool before starting the native child. The wrapper persists identifiers only in `.cxx-account-<server-hash>.json` beside the native credential file (0600), and scopes subsequent auth/bootstrap requests to that account. Credentials stay in the normal native file and retain its CAS/logout/security protections. Account switching uses strict generation CAS and requires an idle native child lease; overlapping invocations with the same host/engine/auth-directory scope share their live account. Timed leases heartbeat every 90 seconds and expire after five minutes if a wrapper disappears; normal exit releases the reservation. Content-only sync and maintenance never rebalance accounts. Older servers omit `account_pool` and retain the existing single-account path. Existing secure-host offline fallback and insecure purge/logout behavior remain in force.
 
-Quota gating reads the selected account; with more than one account, advice and the quota warnings also weigh the rest of the pool (see *Pools on the card, `status` and `doctor`* below). The startup account label identifies the selection. A missing compatible account fails with an engine-specific error; Claude accounts do not supply Codex and ChatGPT accounts do not supply Claude. Manage pools through **Fleet → Accounts**; assignments are automatic. Client uploads with a distinct provider identity can enroll another verified account; a new login for the same identity retains its existing account, including after migration. Opaque tokens reuse the sole or assigned account. Additional opaque accounts require explicit Add account or an untargeted seed command; unassigned opaque uploads into a multiple-account pool require an account assignment.
+Quota gating reads the selected account; with more than one account, advice and the quota warnings also weigh the rest of the pool (see *Pools on the card, `status` and `doctor`* below). The startup account label identifies the selection. A missing compatible account fails with an engine-specific error; Claude accounts do not supply Codex and ChatGPT accounts do not supply Claude. Manage pools through **Fleet → Accounts**; assignments are automatic. Since 2026-11-28 a host upload never enrolls a new identity (operator decision, Claude-style rule): a secure host gets 409 `account_enroll_required` and an insecure one 403 `account_enroll_insecure_host`, and `/sync/bootstrap` serves the launch its assigned account instead; another ChatGPT account is added with `cdx accounts add` (explicit `enroll: true`), the admin console or a seed command. The identity is the ChatGPT workspace seat, `account_id` plus `chatgpt_user_id` (accounts keyed by `account_id` alone are upgraded once, never split); a removed seat stays removed (409 `account_removed`) until enrolled again on purpose. A new login for the same identity retains its existing account, including after migration. Opaque tokens reuse the sole or assigned account. Additional opaque accounts require explicit Add account or an untargeted seed command; unassigned opaque uploads into a multiple-account pool require an account assignment.
 
+
+A launch-time account assignment never replaces a local ChatGPT login the server has not stored (2026-11-28, the
+cdx mirror of the clx guard in `interface-clx.md`). The leased head is written over `auth.json` only when
+the file is missing, logged out or not a usable login, is a generation the wrapper materialized from or
+acknowledged as verified canonical auth, holds the assigned head's own token pair, or this launch's
+exchange settled it: the server accepted it (`valid`/`updated` with `verification_state: verified`), named
+it as another account's login (`presented_account_id`), or refused it for good
+(`candidate_rejected_definitive`, `candidate_credential_rejected`, `candidate_matches_failed_canonical:
+true`, a store answering 422, 400 `validation_failed` or 409 `account_removed`, or
+`runner_updated_auth_invalid`, which already refuses that local pair as possibly spent). Otherwise
+(`upload_required` or `missing` whose upload failed, an unverified head answered `outdated`, any other 503
+or conflict, a network error) the launch releases the lease and fails with `assign provider account:
+upload pending: …`; `auth.json` is left untouched and Codex is not started. The next launch or `cdx sync`
+retries the upload, and `cdx login` replaces the login. This holds whether the lease names another
+account or the bound one: an older head must not replace a newer native rotation.
+
+### Account pool commands (cdx, cgx, ckx; 2026-11-28)
+
+`cdx`, `cgx` and `ckx` share the `clx accounts` grammar and table (`internal/accountscli`):
+
+- `accounts [list] [--json]` prints the pool (ID, label, state, verified, 5h/7d use, plan, sessions),
+  the policy, this scope's binding, a pending switch and the recorded next-launch account.
+- `accounts add [args...]` signs another subscription in through an isolated private home under
+  `~/.cxx/<engine>-enroll/` and uploads it with `enroll: true`; the normal native home and running
+  sessions stay untouched and the directory is removed afterwards. Codex runs native `codex login`
+  with `CODEX_HOME` set to that directory and `cli_auth_credentials_store = "file"` (an API-key login,
+  `--with-api-key`, is refused); Grok and Kimi run the dedicated device login (Kimi with a fresh device
+  id, never one copied from another account). Insecure hosts cannot enroll (403
+  `account_enroll_insecure_host`). The result says whether a new account was created or an existing one
+  refreshed.
+- `accounts use <id|auto>` requests a live switch when the server reports `live_switch` for one of this
+  scope's sessions (see *Live switching gate* in `interface-api.md`); otherwise it records the choice
+  for the next launch in `~/.cxx/accounts/<engine>.desired` (0600 in a 0700 directory, written
+  atomically; account id, label, a hash of the server base URL, time and origin). The next launch sends
+  it once as the soft `prefer_account_id` on acquire and clears it; a choice older than seven days or
+  recorded for another server is ignored and removed. `auto` clears it.
+
+The managed MCP tools `account_status` and `account_switch` are served for every engine. Where the
+scope cannot switch live, `account_status` adds `next_launch_account` and `account_switch` answers
+`{bound_account_id, account_switch: null, live_switch: false, next_launch_account_id,
+next_launch_account_label, note}` after recording the choice. An interactive `cdx` launch advertises
+`switch_modes: ["restart"]` (see *Live switching by restart* below); no `cgx`/`ckx` launch advertises
+`switch_modes` yet, so those engines switch at the next launch until their phase-2 adapters land
+(`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
+
+### Live switching by restart (cdx, 2026-11-28)
+
+A running Codex caches `auth.json` in memory and refuses to reload another ChatGPT `account_id`, so
+`cdx` moves a scope to another account by restarting its app-server, never in place. Nothing of this
+runs unless the fleet setting `account_live_switch_codex` is on (default off; see *Live switching gate*
+in `interface-api.md`) and every lease of the scope advertises a mode.
+
+- **Who advertises.** Only an attended, interactive TUI launch whose wrapper owns the app-server
+  (`agent_messaging.receiver_enabled`, stdin and stdout on a terminal, no `--remote`, and no Codex
+  subcommand other than `resume`/`fork`) acquires with `switch_modes: ["restart"]` and starts the
+  supervisor. `exec`, `review`, `login`, `mcp`, headless and `--remote` launches advertise nothing, so
+  a scope with one of them running keeps its account until the next launch, as before. Such a launch
+  starts its app-server with `-c features.cli_resume_account_check=false`, so a thread started on
+  another account may be resumed after the restart. The TUI (attached with `--remote`) is expected to
+  reconnect to the restarted app-server on the same socket and resume its thread (codex 0.172 ships a
+  reconnect path); that has not been observed with a live TUI yet and is the first check before the
+  setting is turned on. Checked against native codex 0.172: the app-server accepts the pin, is gone
+  from the socket inside the down window and answers again after the restart.
+- **Urgent only.** Restart-only scopes get only urgent directives from the server (account used up,
+  paused, removed or needing a login, or an explicit `cdx accounts use`, `account_switch` or admin
+  request). The wrapper also drops every non-urgent directive itself, including every directive of a
+  server that does not send `urgent`; balancing moves wait for the next launch.
+- **Idle point.** A switch waits until the launch's own app-server runs no turn (`thread/loaded/list`
+  plus `thread/read` on the app-server socket: every loaded thread `idle`, `notLoaded` or
+  `systemError`) and every sibling launch of the scope publishes an idle turn. A sibling that publishes
+  nothing (a raw `codex`, an `exec` run, an older wrapper) is never idle, so it blocks the switch.
+- **Order.** Flush the local login (strict; relaxed when the account being left cannot confirm
+  anything), pause the auth watch, commit (`POST /auth/sessions/switch` with `switch_mode: "restart"`),
+  stop the app-server, CAS-write the committed head into `auth.json` (no network inside the down
+  window), start the app-server on the same socket with the same arguments (three attempts; a failed
+  start is retried at every heartbeat), resume the auth watch. A generation change after the flush (a
+  native rotation, a sibling's write) is a CAS miss: no restart, the supervisor flushes again.
+- **Siblings.** A sibling launch whose scope was moved by another session's commit sees the new binding
+  at its heartbeat and restarts its own app-server at its next idle point without writing; one that
+  presents the old account until then is served the new binding (`/auth` and `/sync/bootstrap` take
+  the lease's account for a lease with `switch_modes`).
+- **presented_account_id.** When a session sync is answered `outdated` with another account's head and
+  `presented_account_id` (the local file is the account the scope left), the wrapper writes that head
+  only while no Codex child of the scope runs; otherwise it marks a repair and the supervisor writes it
+  at the next idle point, with a restart.
+- **Cost.** The model sees an ACCOUNT/1 notice that the backend was restarted and the thread resumed.
+  Background terminals and MCP server state of the old app-server are gone; prompt caches are
+  organization-scoped and start cold on the new account.
+- **Quota producer.** A receiver whose turn failed with the structured `codexErrorInfo:
+  "usageLimitExceeded"` (string or object form) reports `watchdog/activity` with `failure: "capacity"`
+  and `quota_limit: true`. That marks the account exhausted on the server and makes the policy move
+  the scope (gate permitting). Only a turn completed after this receiver opened counts, so a receiver
+  started again after a restart does not report the old limit. `rateLimitExceeded`,
+  `serverOverloaded`, spend limits and the message text alone are not a quota signal. Codex's reset time
+  is not parsed; the server uses its default window.
 
 ### Account drains and quota stops (server only)
 
 Wire contract: `docs/interface-api.md` → *Account drain* and *Quota stops*.
 
 - **Drain.** A Codex account can be drained to a weekly target, at most `quota_limit_percent`
-  (Codex refuses launches above it). Drains steer new launches only, since Codex has no live
-  switch and `pull` is refused. While the drain runs, `/auth` reports
+  (Codex refuses launches above it). Drains steer new launches. `pull` is refused while
+  `account_live_switch_codex` is off; with it on, the drain dialog offers it, but a drain move is not
+  urgent, so a restart-only `cdx` scope still keeps its account until its next launch. While the drain runs, `/auth` reports
   `quota_week_partition: 0` for that account, so the daily allowance does not stop the drain.
   `quota_pool.accounts[].drain` carries the drain.
-- **Quota stop, engine delta.** `cdx` reports a usage-limit failure as `failure: "capacity"`
-  without `quota_limit`. The Codex 0.172.0 error shape has no captured fixture yet, so the
-  wrapper does not claim one. A Codex quota stop is therefore recorded only when the server
-  holds a fresh 100 % ChatGPT reading for the account (`proof: "reading"`). Without one, the
-  stop is not listed. A live Codex session cannot be continued from the console. An ended one
-  is resumed by a resident daemon, otherwise by hand with `cdx resume <native session id>`.
-  Grok and Kimi Code report no usage limit at all yet, so they get no quota stops.
+- **Quota stop.** A receiver whose turn failed with the structured `usageLimitExceeded` reports
+  `quota_limit: true` (see *Live switching by restart*), so the stop is recorded with
+  `proof: "quota_limit"`, also while `account_live_switch_codex` is off; a fresh 100 % ChatGPT
+  reading still records one with `proof: "reading"`. A live Codex session with its receiver is
+  continued from the console like Claude's (`continue`); an ended one is resumed by a resident
+  daemon, otherwise by hand with `cdx resume <native session id>`. Grok and Kimi Code report no
+  usage limit at all yet, so they get no quota stops.
+- **Failure classes (codex 0.172).** The receiver classifies a failed turn by its structured
+  `codexErrorInfo` first: `usageLimitExceeded` and `rateLimitExceeded` are capacity (not retried
+  at once), `serverOverloaded`, `flexUnavailable` and `policyCapacityUnavailable` transient
+  capacity, and `apiKeySpendLimitExceeded`, `projectSpendLimitExceeded`,
+  `organizationSpendLimitExceeded`, `sessionBudgetExceeded` and `unauthorized` blocked (a spend cap
+  or credit balance waits for a person, not a reset). Only an error without one of these variants
+  falls back to text: "spend cap", "spend limit" and "out of credits" (the 0.172 texts) are
+  blocked; "at capacity", "overloaded", "rate_limit", "usage limit" and "quota limit" are capacity.
 
 ### Pools on the card, `status` and `doctor` (cxx 0.9.209)
 
 With more than one Codex account, `quota_pool` drives these surfaces the same
 way as for clx (see `docs/interface-clx.md` → *Pools on the card, `status`,
-`doctor` and the statusline*). Codex has no live switch, so the differences
-are:
+`doctor` and the statusline*). Codex switches a running scope only by restart,
+only when urgent and only behind the live-switching gate (see *Live switching
+by restart*), so the differences are:
 
 - A pending switch, and the policy's move away from a high account, apply at
   the next launch.

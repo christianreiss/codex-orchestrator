@@ -18,6 +18,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/updateprogress"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -322,6 +323,8 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 		skillEntries  summary.ResourceSync
 		fleetSessions *orchestrator.FleetSessions
 		dec           orchestrator.AuthDecision
+		// accountLeased: this launch holds a provider account lease.
+		accountLeased bool
 	)
 	authSessionLease, err := codex.StartAuthSession(cfg != nil && !cfg.Host.Secure)
 	if err != nil {
@@ -438,7 +441,23 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 			if err != nil {
 				return 1, err
 			}
+			// A receiver launch can move to another account by restarting its
+			// wrapper-owned app-server; it says so with its lease. Whether the
+			// server ever asks is the fleet's live-switch setting.
+			if !opts.Headless && attendedTerminal() && codex.ReceiverSwitchCapable(cfg, opts.ExtraArgs, true, true) {
+				client.Pool.SwitchModes = []string{accountpool.SwitchModeRestart}
+			}
+			settled := serverSettledLocalLogin(authResp, authCandidateErr)
 			stopAccount, lease, poolErr := client.Pool.Start(ctx, client, active, func(raw json.RawMessage, _ string, switching bool) (bool, error) {
+				// The leased head replaces the native file. A login the server
+				// neither holds nor refused exists only here: keep it and fail.
+				if !settled {
+					if unconfirmed, err := codex.HoldsUnconfirmedLoginOtherThan(expected, raw); err != nil {
+						return false, err
+					} else if unconfirmed {
+						return false, uploadPendingError(authCandidateErr)
+					}
+				}
 				result, err := codex.WriteAssignedAccountIfCurrent(raw, expected, switching)
 				return result.Written, err
 			})
@@ -447,6 +466,7 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 			}
 			defer stopAccount()
 			if lease != nil {
+				accountLeased = true
 				authCandidateErr = nil
 				restoreAccountEnv := client.Pool.ActivateEnvironment()
 				defer restoreAccountEnv()
@@ -720,6 +740,9 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 	if connectionErr != nil {
 		logger.Warn("agent connection unavailable; continuing local session", "err", connectionErr)
 	}
+	// account_status / account_switch for the agent (live when the server
+	// says this scope can switch, otherwise at the next launch).
+	connection.SetAccountHandler(agentportal.NewAccountHandler(agentportal.AccountTools{Engine: config.EngineCodex, Client: client, Pool: client.Pool}))
 	portalClosed := false
 	closePortal := func(status, summaryText string) {
 		if portalClosed {
@@ -754,12 +777,26 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 	}
 	// Upload mid-session native token rotations as they happen instead of
 	// only at exit; see auth_watch.go for why the gap is dangerous.
-	stopAuthWatch := func() {}
+	watchCtx := ctx
+	watch := &restartableAuthWatch{}
 	if !opts.SkipAuthSync && dec.Allowed {
-		stopAuthWatch = startMidSessionAuthUpload(ctx, client, logger, authPath, beforeHash, beforeRefresh)
+		watch.start = func() func() {
+			return startMidSessionAuthUpload(watchCtx, client, logger, authPath, beforeHash, beforeRefresh)
+		}
+	}
+	watch.Start()
+	stopAuthWatch := watch.Stop
+	// Live account switching (restart mode): the receiver server attaches to
+	// this handle, and the supervisor restarts it at an idle point.
+	stopSwitcher := func() {}
+	if accountLeased && len(client.Pool.SwitchModes) > 0 {
+		backend := &codex.ReceiverBackend{}
+		ctx = codex.WithReceiverBackend(ctx, backend)
+		stopSwitcher = startAccountSwitcher(ctx, client, backend, watch, logger)
 	}
 	quotaadvice.ArmLaunch(ctx)
 	exitCode, _, runErr = codex.RunCapturePrepared(ctx, cfg, launchArgs)
+	stopSwitcher()
 	stopAuthWatch()
 	duration := time.Since(started)
 	portalStatus, portalSummary := portalExit(exitCode, runErr)
@@ -1693,6 +1730,42 @@ func extractLastRefresh(raw []byte) string {
 		return ""
 	}
 	return tail[:end]
+}
+
+// serverSettledLocalLogin reports whether this launch's exchange proves that
+// nothing of the local login is left to upload: the server accepted it, holds
+// it under an account, or refused it for good. An unverified head, a pending
+// upload, an unavailable runner or a network error prove nothing; the upload
+// may yet succeed. This follows the relaxed flush of a live switch, and adds
+// runner_updated_auth_invalid: the launch already refuses that local pair as
+// possibly spent.
+func serverSettledLocalLogin(resp *orchestrator.AuthRetrieveResponse, uploadErr error) bool {
+	if resp.AuthCandidateAccepted() || resp.PresentedOtherAccount() {
+		return true
+	}
+	if resp != nil && (resp.CandidateRejectedDefinitive || resp.CandidateCredentialRejected ||
+		(resp.CandidateMatchesFailedHead != nil && *resp.CandidateMatchesFailedHead)) {
+		return true
+	}
+	if orchestrator.IsDefinitiveAuthCandidateRejection(uploadErr) || orchestrator.IsUnsafeRunnerUpdatedAuthError(uploadErr) {
+		return true
+	}
+	var refused *orchestrator.HTTPError
+	return errors.As(uploadErr, &refused) && refused.StatusCode == http.StatusConflict && refused.Code == "account_removed"
+}
+
+// uploadPendingError refuses an account assignment over a local login that
+// exists nowhere else. The failed upload is named by status and code only and
+// is not wrapped: the refusal is this launch's own, not that HTTP answer.
+func uploadPendingError(uploadErr error) error {
+	detail := ""
+	var refused *orchestrator.HTTPError
+	if errors.As(uploadErr, &refused) {
+		detail = " (the last upload attempt was answered " + strings.TrimSpace(fmt.Sprintf("%d %s", refused.StatusCode, refused.Code)) + ")"
+	} else if uploadErr != nil {
+		detail = " (the last upload attempt failed)"
+	}
+	return errors.New("upload pending: the local Codex login has not reached the orchestrator" + detail + ", and the assigned account's credentials would replace it; retry when the orchestrator accepts the upload (`cdx sync`), or sign in again with `cdx login`")
 }
 
 // maybePostRunAuthUpload pushes the local file back when either the SHA or

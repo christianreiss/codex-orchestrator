@@ -573,6 +573,8 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `DELETE /admin/accounts/{id}` — admin session, `auth.manage`: stops new assignments immediately (`removing`) ([spec](interface-api.md#provider-accounts-and-launch-reservations))
 - `GET /admin/accounts/policy/{engine}` — admin session, `auth.read_metadata`: read the account distribution policy ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `POST /admin/accounts/policy/{engine}` — admin session, `auth.manage`: change mode, strategy, band and ceilings ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
+- `GET /admin/accounts/live-switch/{engine}` — admin session, `auth.read_metadata`: whether running scopes of the engine may be switched live ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
+- `POST /admin/accounts/live-switch/{engine}` — admin session, `auth.manage`: turn live switching of Codex, Grok or Kimi on or off (`{"live_switch": bool}`; Claude is always on) ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `POST /admin/accounts/{id}/drain` — admin session, `auth.manage`: start or change an account drain ([spec](interface-api.md#account-drain))
 - `DELETE /admin/accounts/{id}/drain` — admin session, `auth.manage`: stop an account drain ([spec](interface-api.md#account-drain))
 - `GET /admin/accounts/scopes` — admin session, `auth.read_metadata`: running scopes with bound account, generation and pending switch ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))

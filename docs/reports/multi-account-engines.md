@@ -1,7 +1,7 @@
 # Multiple accounts with live switching for Codex, Grok and Kimi — consolidated plan
 
-Status: research and design only, recorded 2026-11-26 at `main` 742d209ba (cxx 0.9.211). Nothing here
-is implemented. Per-engine evidence (source references, upstream citations, lab checks) lives in
+Status: recorded 2026-11-26 at `main` 742d209ba (cxx 0.9.211) as research and design; phase 1 (the
+shared foundation, order-of-work steps 1–4) implemented 2026-11-28, see *Implementation state* at the end. Per-engine evidence (source references, upstream citations, lab checks) lives in
 [multi-account-codex.md](multi-account-codex.md), [multi-account-grok.md](multi-account-grok.md) and
 [multi-account-kimi.md](multi-account-kimi.md). Items marked † or [LAB] there are not verified facts.
 
@@ -60,7 +60,7 @@ apply policy moves at the next launch and have no `accounts list|add|use`, no `a
 3. Supervisor extraction into `accountpool`; Claude stays byte-for-byte equivalent (its tests guard it).
 4. `cdx|cgx|ckx accounts list|add|use` and the MCP account tools for every engine (`add` logs in
    through an isolated temporary home and uploads with `enroll: true`).
-5. Per engine, after its live test passes: adapter, add the engine to `LIVE_SWITCH_ENGINES`, quota
+5. Per engine, after its live test passes: adapter, turn on `account_live_switch_<engine>` (phase 1 replaced `LIVE_SWITCH_ENGINES`), quota
    producer, docs (`interface-cdx|cgx|ckx|api|db`), CHANGELOG, VERSION.
 
 ## Decisions for the operator
@@ -84,8 +84,114 @@ apply policy moves at the next launch and have no `accounts list|add|use`, no `a
 
 | Defect | State |
 |---|---|
-| `ckx login` refuses a dashed-UUID device id (`app/kimi/login.go` `validDeviceID`), while the server (`kimi-auth.ts`), the runtime (`kimi/runtime.go`) and the runner accept it. kimi-code mints a dashed UUID when no `device_id` file exists. | Verified in code; fix scheduled with the next wrapper release. |
-| A second Kimi subscription logged in with `ckx login` replaces the only Kimi account's credentials: Kimi logins carry no identity, so the sole account takes the upload (`provider-accounts.ts`), and the login retries its generation conflict against it. | Verified in code; needs the `/me` identity lookup (shared design point 5). Filed as orchestrator feedback. |
-| The switch-commit route returns the full canonical credential. | Latent: gated to Claude. Covered by shared design point 3. |
+| `ckx login` refuses a dashed-UUID device id (`app/kimi/login.go` `validDeviceID`), while the server (`kimi-auth.ts`), the runtime (`kimi/runtime.go`) and the runner accept it. kimi-code mints a dashed UUID when no `device_id` file exists. | Fixed: `validDeviceID` delegates to `native.ValidDeviceID` (checked 2026-11-28). |
+| A second Kimi subscription logged in with `ckx login` replaces the only Kimi account's credentials: Kimi logins carry no identity, so the sole account takes the upload (`provider-accounts.ts`), and the login retries its generation conflict against it. | Fixed in phase 1: `/me` identity, another user gets 409 `account_enroll_required`, a `/me` outage gets a retryable 503. |
+| The switch-commit route returns the full canonical credential. | Fixed in phase 1: Grok/Kimi get the access-only projection (`switchCommitShape`). |
 | The Kimi poll hook reports `Stop` activity before deciding to block (`agentbus/kimi.go`). | Minor; filed as orchestrator feedback. |
 | `docs/interface-cdx.md` said leases heartbeat every 30 s; the code uses 90 s (`accountpool/context.go`). | Corrected with this report. |
+
+## Implementation state (2026-11-28)
+
+Phase 1 (order-of-work steps 1–4 plus notification parity, docs and dashboard) is on branch
+`task/multiacct-ec72d2c8-…`, not merged. Operator decisions 2–7 are applied as recorded below;
+decision 1 (live tests with two real accounts) is still open, which is why every non-Claude switch
+path ships switched off. Claude's behaviour is unchanged.
+
+### What landed
+
+- **Gate.** `LIVE_SWITCH_ENGINES` is gone. A running scope switches only when (a) the engine's fleet
+  setting `account_live_switch_<engine>` (`versions` row, `'1'` on, default off; Claude always on,
+  `ALWAYS_LIVE_SWITCH_ENGINES`) is on and (b) every live lease of the scope advertised `switch_modes`
+  (`live`, `restart`) on acquire; the scope's modes are the intersection (`scopeSwitchModes`). Admin:
+  `GET|POST /admin/accounts/live-switch/:engine`, toggle on the Accounts policy form ("Not yet verified
+  with two real accounts"). Migration **0155** adds `provider_account_sessions.switch_modes`.
+- **Directive.** `account_switch` carries `urgent` (every reason except a policy move of a usable,
+  below-ceiling account; `switchUrgent`) and, for non-Claude engines, `mode` (`live` when the scope
+  can, else `restart`). A restart-only scope is moved only by urgent directives and explicit requests;
+  balancing waits for the next launch (decision 2). A commit may report `switch_mode: "restart"`, which
+  selects the restart wording of the session notice.
+- **Drains** (merged from `main` 2026-11-29): drain moves (`reason: "drain"`) are re-derived like policy
+  moves and count as not urgent, so a restart-only scope is never moved by a drain; drain `pull` needs the
+  engine's live switching (`readLiveSwitch`), and drains latch for every engine before the gate.
+- **Commit answers.** `POST /auth/sessions/switch` answers Claude/Codex with the full head and
+  Grok/Kimi with the access-only projection from the central owner (`switchCommitShape`); an unknown
+  engine is refused before the commit. Proven over MySQL for Grok (`live-switch-gate.test.ts`).
+- **Target rules.** `SWITCH_TARGET_RULES` in `account-policy.ts` (empty) can refuse a target per
+  engine; both `requestSwitch` and the rebalancer consult it.
+- **Soft preference.** Acquire takes `prefer_account_id` (honoured inside the admitted pool, never an
+  override); `accounts use` without a live scope records it in `~/.cxx/accounts/<engine>.desired`.
+- **Identity** (decisions 3, 4): Codex `codex:<account_id>[:<chatgpt_user_id>]`, Grok `grok:<user_id>`,
+  Kimi `kimi:<oauth_host>:<user_id>` via `/me`. Codex, Grok and Kimi never enroll from a host sync
+  (409 `account_enroll_required`); Claude keeps auto-enrolling on a secure host (deliberate delta).
+  A Kimi login during a `/me` outage gets 503 `account_identity_unavailable` (retryable), also for a
+  sole account.
+- **Wrapper.** `accountpool.Supervisor[G]` drives every engine through `SwitchAdapter[G]`; Claude's
+  lifecycle is the first adapter (its tests unchanged). Codex, Grok and Kimi carry stub adapters on
+  `accountpool.NoSwitchAdapter[G]` and are not started. `cdx|cgx|ckx accounts list|add|use` and the
+  MCP tools `account_status` / `account_switch` exist for every engine.
+
+### Extension points for phase 2
+
+Go (`wrappers/cxx/internal/accountpool/supervisor.go`):
+
+```go
+type SwitchAdapter[G any] interface {
+	SwitchModes() []string                  // what this launch advertises: "live", "restart"
+	Heartbeat(ctx context.Context) error
+	Idle() bool                             // a turn boundary: safe to move now
+	Flush(ctx context.Context, relaxed bool) (FlushResult[G], error)
+	Commit(ctx context.Context, d SwitchDirective) (*LeaseResponse, error)
+	Report(ctx context.Context, d SwitchDirective) error
+	MarkRepair(); ClearRepair(); RepairPending() bool
+	Apply(res *LeaseResponse) (int64, string, error)
+	Write(ctx context.Context, res *LeaseResponse, expected G) (G, bool, error)
+	Matches(ctx context.Context, res *LeaseResponse) (G, bool)
+	PauseSync(); ResumeSync()
+	Done(previousID int64, previousLabel string, res *LeaseResponse, generation G, reason string)
+	PauseRound() (string, bool)
+	ReportPause(ctx context.Context, round, state, reason string)
+	ReportRepair(ctx context.Context) error
+	RepairSince() time.Time
+}
+```
+
+Wiring per launch: embed `accountpool.NoSwitchAdapter[G]`, override what the engine can do, set
+`pool.SwitchModes = adapter.SwitchModes()` before `pool.Start…`, then
+`stop := accountpool.StartSupervisor(ctx, pool, adapter, logger)`. A restart-only adapter drops a
+non-urgent directive (`d.Urgent == false`) and reports the commit with `switch_mode: "restart"`.
+Notices: `accountpool.SwitchNotice`, `accountpool.RepairNotice`.
+
+Server: add the engine's rule to `SWITCH_TARGET_RULES`; feed quota exhaustion through the existing
+`quota-exhaustion.ts` path (it already reads `readLiveSwitch`); scoring lives in `quota-pool.ts`.
+Turning an engine on is the setting, not code: `POST /admin/accounts/live-switch/<engine>`.
+
+### Per-engine phase-2 brief
+
+- **Codex** — restart adapter: at an idle point stop the app-server, write the new head into
+  `CODEX_HOME/auth.json` under the generation CAS, restart and resume the thread; advertise `restart`
+  (urgent only). Quota producer: `usageLimitExceeded` from the app-server stream. Handle
+  `presented_account_id` on the commit. Done 2026-11-28 (branch `task/ma-codex-…`): restart adapter
+  (`persona/codex/lifecycle/account_switch_adapter.go`, backend handle `codex.ReceiverBackend`),
+  idle read over `thread/loaded/list`, `usageLimitExceeded` producer (`quota_limit: true`),
+  `presented_account_id` repair, server accepts a switching lease's moved binding. No target rule
+  (none decided). Still lacks: the two-account live test (TUI reconnect after the restart, cross-account
+  thread resume), upstream `auth.lock` cooperation.
+- **Grok** — live adapter in the leader (projection swap, no restart); target rule: equal-or-higher
+  plan (decision 5). Producer: credit exhaustion. Scoring: billing window as the long window
+  (decision 6). Still lacks: adapter, rule, producer, scoring, live test.
+- **Kimi** — restart via `-S <session>` resume; `live` only between accounts sharing a device id
+  (decision 7; target rule), never a pre-seeded fleet device id. Producer: 429
+  `exceeded_current_quota_error`. Scoring: weekly window long, 5h short, monthly observation only.
+  Still lacks: adapter, rule, producer, scoring, `/me` response shape verified live, live test.
+- **All three** — refresh usage after a switch; `VERSION` bump at merge; flip the setting only after
+  the engine's two-account live test passes.
+
+### Known gaps and risks
+
+- No non-Claude launch sets `Context.SwitchModes` yet, so turning a setting on changes nothing until
+  the adapter lands (by design).
+- Kimi `/me`: shape assumed (`user_id` at the top level, `data`/`user` wrappers tolerated); unverified
+  against the live API.
+- A Grok login without `user_id` in a pool of one is still filed under the sole account.
+- A Codex host whose native login is another identity now gets its assigned account served on
+  bootstrap instead of enrolling it.

@@ -8,7 +8,7 @@ import { stageUpdate } from '../../control-plane/state/rows.js';
 import { persistAuditLog } from '../audit-log.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import type { Engine } from '../../util/engine.js';
-import { LIVE_SWITCH_ENGINES, type AccountPolicy } from '../account-policy.js';
+import { readLiveSwitch, type AccountPolicy } from '../account-policy.js';
 
 /**
  * Pause, switch, resume.
@@ -284,8 +284,8 @@ export class AccountPauseRounds {
   }): Promise<{ pause_capable?: boolean }> {
     const { hostId, engine, sessionId, state } = input;
     const now = input.now ?? Date.now();
-    if (!LIVE_SWITCH_ENGINES.has(engine))
-      throw new ConflictError('Live account switching is not supported for this engine yet', 'account_switch_unsupported_engine');
+    if (!(await readLiveSwitch(this.db, engine)))
+      throw new ConflictError('Live account switching is not available for this engine or this launch; the next launch uses the pool policy', 'account_switch_unsupported_engine');
     const owner = this.owner();
     if (!owner) return {};
     const session = owner.state.snapshot().table('providerAccountSessions').get(sessionId);
@@ -418,7 +418,7 @@ export class AccountPauseRounds {
    */
   async tick(engine: Engine, input: PauseTickInput, now = Date.now()): Promise<{ started: number; aborted: number }> {
     const owner = this.owner();
-    if (!owner || !LIVE_SWITCH_ENGINES.has(engine)) return { started: 0, aborted: 0 };
+    if (!owner || !(await readLiveSwitch(this.db, engine))) return { started: 0, aborted: 0 };
     const memory = memoryOf(owner);
     const iso = new Date(now).toISOString();
     const groups = new Map<string, Lease[]>();

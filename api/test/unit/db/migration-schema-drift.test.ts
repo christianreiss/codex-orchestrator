@@ -460,6 +460,7 @@ describe('migrations against the test baseline', () => {
       'provider_account_sessions.pause_ready_at',
       'openai_api_keys.fallback',
       'provider_account_sessions.bound_reason',
+      'provider_account_sessions.switch_modes',
       'agent_watchdogs.quota_stop_id',
     ]);
   });

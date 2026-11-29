@@ -1,6 +1,8 @@
 # Multi-account live switching for Grok Build (`cgx`): design
 
-Status: research and design only. The repo was read, not changed. Repo `main` @ 742d209ba (cxx 0.9.211), date 2026-11-26.
+Status: research and design only. The repo was read, not changed. **Update 2026-11-28:** phase 1 (shared foundation) is implemented; see
+[multi-account-engines.md → Implementation state](multi-account-engines.md#implementation-state-2026-11-28) for what
+landed and the phase-2 brief for this engine. Line references below are to 742d209ba. Repo `main` @ 742d209ba (cxx 0.9.211), date 2026-11-26.
 Companion reports: [Codex](multi-account-codex.md) and [Kimi](multi-account-kimi.md); the shared design
 across engines is in [multi-account-engines.md](multi-account-engines.md).
 

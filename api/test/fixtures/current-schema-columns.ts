@@ -190,6 +190,12 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/ALTER TABLE provider_account_sessions ADD COLUMN bound_reason VARCHAR\(16\) NULL/.test(boundReason))
     throw new Error('Migration 0154 scope bound reason inventory changed; cannot project the bootstrap schema');
   tables.get('provider_account_sessions')!.add('bound_reason');
+  // Migration 0155 adds the per-lease switch capability.
+  const scopeModes = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0155_provider_session_switch_modes.sql'), 'utf8');
+  const modeColumns = [...scopeModes.matchAll(/ALTER TABLE provider_account_sessions ADD COLUMN ([a-z_]+)/g)].map((m) => m[1]!);
+  if (modeColumns.join() !== 'switch_modes')
+    throw new Error('Migration 0155 switch mode inventory changed; cannot project the bootstrap schema');
+  for (const column of modeColumns) tables.get('provider_account_sessions')!.add(column);
   // Migration 0158 adds the quota-stop record and the watchdog's link to it.
   const quotaStops = splitSqlStatements(
     readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0158_agent_quota_stops.sql'), 'utf8'),

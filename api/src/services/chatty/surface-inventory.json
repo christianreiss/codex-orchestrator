@@ -368,6 +368,8 @@
       "POST /admin/wrapper/rollout/enabled",
       "GET /admin/accounts/policy/:engine",
       "POST /admin/accounts/policy/:engine",
+      "GET /admin/accounts/live-switch/:engine",
+      "POST /admin/accounts/live-switch/:engine",
       "GET /admin/accounts/scopes",
       "GET /admin/accounts/pace",
       "POST /admin/accounts/scopes/switch",

@@ -16,18 +16,23 @@ import { ProviderAccountsService } from './provider-accounts.js';
 import { SettingsService } from './settings.js';
 import { AccountPauseRounds, type PauseReportState, type PauseScopeView } from './account-switch/pause.js';
 import {
-  LIVE_SWITCH_ENGINES,
+  SWITCH_TARGET_RULES,
+  liveSwitchEngines,
   policyCeiling,
   poolHeadroomTarget,
   poolRecommendation,
   readAccountPolicy,
+  readLiveSwitch,
   rebalanceMove,
   rebalanceTarget,
+  scopeSwitchModes,
   drainOf,
   drainReached,
   selectForLaunch,
+  switchUrgent,
   type AccountPolicy,
   type PoolRecommendation,
+  type SwitchMode,
 } from './account-policy.js';
 import { drainView, readStoredDrains, settleDrains, weeklyScore, type DrainView } from './account-drain.js';
 
@@ -36,7 +41,14 @@ type Lease = typeof providerAccountSessions.$inferSelect;
 export type SwitchReason = 'policy' | 'drain' | 'admin' | 'host' | 'agent';
 const derived = (reason: string | null | undefined) => reason === 'policy' || reason === 'drain';
 
-export { LIVE_SWITCH_ENGINES };
+export { liveSwitchEngines, readLiveSwitch };
+
+const UNSUPPORTED = 'account_switch_unsupported_engine';
+const unsupported = () =>
+  new ConflictError(
+    'Live account switching is not available for this engine or this launch; the next launch uses the pool policy',
+    UNSUPPORTED,
+  );
 
 export interface SwitchDirective {
   account_id: number;
@@ -50,6 +62,17 @@ export interface SwitchDirective {
    * so the wrapper must not wait for that confirmation before it switches.
    */
   bound_account_usable: boolean;
+  /**
+   * The move cannot wait for the next launch: an explicit request, or the
+   * account being left is unusable or at the policy ceiling. A scope that can
+   * only restart its backend acts on urgent directives only.
+   */
+  urgent: boolean;
+  /**
+   * How the scope switches (Codex, Grok, Kimi only): `live` when every launch
+   * of the scope can adopt credentials in place, otherwise `restart`.
+   */
+  mode?: SwitchMode;
 }
 
 export interface PoolAccount {
@@ -79,7 +102,13 @@ export interface PoolAccount {
  * the previous account with their usage so the agent keeps working instead of
  * reacting to a quota figure that suddenly dropped.
  */
-export function accountSwitchNoticeContent(engine: Engine, from: PoolAccount | undefined, to: PoolAccount | undefined, reason: string | null): string {
+export function accountSwitchNoticeContent(
+  engine: Engine,
+  from: PoolAccount | undefined,
+  to: PoolAccount | undefined,
+  reason: string | null,
+  mode: SwitchMode = 'live',
+): string {
   const usage = (a: PoolAccount | undefined) => {
     if (!a) return 'usage unknown';
     const parts = [
@@ -89,7 +118,7 @@ export function accountSwitchNoticeContent(engine: Engine, from: PoolAccount | u
     return parts.length ? parts.join(', ') : 'no usage reading yet';
   };
   const name = (a: PoolAccount | undefined, id: string) => (a ? `${a.label} (#${a.id})` : id);
-  return `ACCOUNT/1 switched: this ${engine} session now runs on ${name(to, 'the new account')}, ${usage(to)}; previously ${name(from, 'the old account')}, ${usage(from)}. Reason: ${reason ?? 'unspecified'}. The switch happened at a turn boundary; keep working. Quota figures now refer to the new account, and the first request rebuilds the prompt cache. Use account_status for the pool.`;
+  return `ACCOUNT/1 switched: this ${engine} session now runs on ${name(to, 'the new account')}, ${usage(to)}; previously ${name(from, 'the old account')}, ${usage(from)}. Reason: ${reason ?? 'unspecified'}. ${mode === 'restart' ? 'The wrapper restarted the session backend at an idle point and resumed the conversation' : 'The switch happened at a turn boundary'}; keep working. Quota figures now refer to the new account, and the first request rebuilds the prompt cache. Use account_status for the pool.`;
 }
 
 /** Where one listed account stands in its engine's pool (`/admin/accounts` `pool`). */
@@ -319,29 +348,60 @@ export class AccountSwitchService {
     }
   }
 
-  async directiveFor(row: Lease | undefined, pool?: PoolAccount[]): Promise<SwitchDirective | null> {
+  async directiveFor(row: Lease | undefined, pool?: PoolAccount[], modes?: readonly SwitchMode[]): Promise<SwitchDirective | null> {
     if (!row?.desiredAccountId || row.desiredAccountId === row.accountId) return null;
+    const mode = row.engine === 'claude' || !modes?.length ? undefined : modes.includes('live') ? 'live' : 'restart';
+    const accounts = pool ?? (await this.pool(row.engine as Engine));
+    const usable = this.usable(accounts, row.accountId);
+    const reason = (row.desiredReason as SwitchReason | null) ?? 'admin';
     return {
       account_id: row.desiredAccountId,
       account_label: await this.label(row.engine as Engine, row.desiredAccountId),
       binding_generation: generationOf(row),
-      reason: (row.desiredReason as SwitchReason | null) ?? 'admin',
+      reason,
       requested_at: row.desiredAt ?? null,
-      bound_account_usable: this.usable(pool ?? (await this.pool(row.engine as Engine)), row.accountId),
+      bound_account_usable: usable,
+      urgent: await this.urgent(row.engine as Engine, reason, usable, accounts.find((a) => a.id === row.accountId)?.score ?? null),
+      ...(mode ? { mode } : {}),
     };
+  }
+
+  private async urgent(engine: Engine, reason: string, usable: boolean, score: number | null): Promise<boolean> {
+    return switchUrgent(reason, usable, score, policyCeiling(await readAccountPolicy(this.db, engine), await this.limitPercent()));
+  }
+
+  /**
+   * The scope-level half of the gate: the modes the live leases of a scope
+   * all advertise, or none when the engine's live switching is off. Claude
+   * scopes always switch live.
+   */
+  async scopeModes(engine: Engine, rows: readonly Lease[]): Promise<SwitchMode[]> {
+    if (!(await readLiveSwitch(this.db, engine))) return [];
+    return scopeSwitchModes(engine, rows);
+  }
+
+  /** Whether the scope of a session can be moved while it runs (false: unknown session). */
+  async liveForSession(hostId: number, engine: Engine, sessionId: string): Promise<boolean> {
+    if (!(await readLiveSwitch(this.db, engine))) return false;
+    const rows = await this.leases({ hostId, engine });
+    const row = rows.find((r) => r.id === sessionId);
+    if (!row) return false;
+    return scopeSwitchModes(engine, rows.filter((r) => r.scopeId === row.scopeId)).length > 0;
   }
 
   /** binding_generation + pending directive for a session (merged into responses). */
   async sessionBinding(hostId: number, engine: Engine, sessionId: string) {
-    const row = (await this.leases({ hostId, engine })).find((r) => r.id === sessionId);
+    const rows = await this.leases({ hostId, engine });
+    const row = rows.find((r) => r.id === sessionId);
     if (!row) return { binding_generation: null, account_switch: null };
+    const modes = engine === 'claude' ? undefined : await this.scopeModes(engine, rows.filter((r) => r.scopeId === row.scopeId));
     // Whether the server counts this lease as able to pause; absent for a
     // lease that never can. A wrapper that can announces itself again when
     // it reads false (a lease the server re-reserved has lost the flag).
     const capable = this.pauses.capable(hostId, engine, sessionId);
     return {
       binding_generation: generationOf(row),
-      account_switch: await this.directiveFor(row),
+      account_switch: await this.directiveFor(row, undefined, modes),
       ...(capable === null ? {} : { pause_capable: capable }),
     };
   }
@@ -499,11 +559,15 @@ export class AccountSwitchService {
     withdrawn?: 'requested' | 'readings' | 'expired' | 'target_unavailable';
   }): Promise<{ bound_account_id: number; binding_generation: number; account_switch: SwitchDirective | null }> {
     const { hostId, engine, scopeId, reason } = input;
-    if (!LIVE_SWITCH_ENGINES.has(engine))
-      throw new ConflictError('Live account switching is not supported for this engine yet', 'account_switch_unsupported_engine');
+    if (!(await readLiveSwitch(this.db, engine))) throw unsupported();
     const rows = await this.leases({ hostId, engine, scopeId });
     const first = rows[0];
     if (!first) throw new NotFoundError('Account session not found');
+    // A scope with a launch that cannot switch is not asked to; a pending
+    // request it already has can still be withdrawn.
+    const modes = await this.scopeModes(engine, rows);
+    const withdrawing = input.target !== 'auto' && input.target === first.accountId;
+    if (!modes.length && !withdrawing) throw unsupported();
     const pool = await this.pool(engine);
     let target: number | null;
     if (input.target === 'auto') {
@@ -523,6 +587,8 @@ export class AccountSwitchService {
     }
     if (target !== first.accountId && !this.usable(pool, target))
       throw new ConflictError('The target account is not enabled and verified', 'account_switch_target_unavailable');
+    if (target !== first.accountId && !this.targetAllowed(engine, first.accountId, target, modes))
+      throw new ConflictError('The target account cannot take over this running session', 'account_switch_target_unavailable');
     const generation = generationOf(first);
     if (target === first.accountId) {
       if (first.desiredAccountId)
@@ -558,6 +624,8 @@ export class AccountSwitchService {
         reason,
         requested_at: requestedAt,
         bound_account_usable: this.usable(pool, first.accountId),
+        urgent: await this.urgent(engine, reason, this.usable(pool, first.accountId), pool.find((a) => a.id === first.accountId)?.score ?? null),
+        ...(engine === 'claude' || !modes.length ? {} : { mode: modes.includes('live') ? ('live' as const) : ('restart' as const) }),
       },
     };
   }
@@ -601,11 +669,11 @@ export class AccountSwitchService {
     pauseRound?: string;
   }): Promise<{ previous_account_id: number | null; account_id: number; binding_generation: number; reason: string | null; moved_addresses: string[]; replayed: boolean }> {
     const { hostId, engine, sessionId, scopeId, generation } = input;
-    if (!LIVE_SWITCH_ENGINES.has(engine))
-      throw new ConflictError('Live account switching is not supported for this engine yet', 'account_switch_unsupported_engine');
+    if (!(await readLiveSwitch(this.db, engine))) throw unsupported();
     const rows = await this.leases({ hostId, engine, scopeId });
     const session = rows.find((r) => r.id === sessionId);
     if (!session) throw new NotFoundError('Account session not found');
+    if (!(await this.scopeModes(engine, rows)).length) throw unsupported();
     const target = (await this.accounts.canonicalId(input.accountId, engine)) ?? input.accountId;
     if (session.accountId === target && generationOf(session) === generation + 1)
       return { previous_account_id: null, account_id: target, binding_generation: generation + 1, reason: null, moved_addresses: [], replayed: true };
@@ -739,6 +807,12 @@ export class AccountSwitchService {
     return moved;
   }
 
+  /** The engine's own rule whether a running scope may move between two accounts (`SWITCH_TARGET_RULES`). */
+  private targetAllowed(engine: Engine, from: number, to: number, modes: readonly SwitchMode[]): boolean {
+    const rule = SWITCH_TARGET_RULES[engine];
+    return !rule || rule({ engine, from, to, modes });
+  }
+
   private candidates(pool: PoolAccount[]) {
     const now = Date.now();
     return pool
@@ -770,6 +844,7 @@ export class AccountSwitchService {
     return Promise.all(
       [...groups.values()].map(async (group) => {
         const first = group[0]!;
+        const modes = await this.scopeModes(engine, group);
         return {
           host_id: first.hostId,
           host_fqdn: fqdns.get(first.hostId) ?? `#${first.hostId}`,
@@ -780,8 +855,10 @@ export class AccountSwitchService {
           sessions: group.length,
           bound_at: first.boundAt ?? first.createdAt,
           bound_reason: first.boundReason ?? null,
-          account_switch: await this.directiveFor(first, pool),
+          account_switch: await this.directiveFor(first, pool, modes),
           pause: this.pauses.view(group) as PauseScopeView | null,
+          /** What every launch of the scope can do on a switch (empty: launch-time selection only). */
+          switch_modes: modes,
         };
       }),
     );
@@ -794,7 +871,7 @@ export class AccountSwitchService {
    * verdict for "the whole pool is high". `launch_account_id` is the account a
    * new launch would be assigned now (same selection as `POST /auth/sessions`).
    */
-  async poolView(engine: Engine, boundAccountId: number | null, warnPercent?: number, boundAt: string | null = null) {
+  async poolView(engine: Engine, boundAccountId: number | null, warnPercent?: number, boundAt: string | null = null, live?: boolean) {
     const [policy, pool, limitPercent] = await Promise.all([
       readAccountPolicy(this.db, engine),
       this.pool(engine),
@@ -822,7 +899,7 @@ export class AccountSwitchService {
       pool.map(view),
       warnPercent ?? limitPercent,
       limitPercent,
-      LIVE_SWITCH_ENGINES.has(engine),
+      live ?? (await readLiveSwitch(this.db, engine)),
       planned,
     );
     const blocked = new Set(pool.filter((a) => a.emulation_blocked).map((a) => a.id));
@@ -889,7 +966,8 @@ export class AccountSwitchService {
       pool = await this.pool(engine);
       await settleDrains(this.db, engine, pool);
     }
-    if (!LIVE_SWITCH_ENGINES.has(engine)) return 0;
+    // Claude always; another engine only once its live switching is on.
+    if (!(await readLiveSwitch(this.db, engine))) return 0;
     const policy: AccountPolicy = await readAccountPolicy(this.db, engine);
     pool ??= await this.pool(engine);
     // Also under the manual policy: a request nobody can carry out must not
@@ -932,8 +1010,17 @@ export class AccountSwitchService {
       // Admin and agent requests stand; a policy or drain request follows the
       // readings (a policy one only while the policy is automatic).
       if (pending && !(pending.reason === 'drain' || (pending.reason === 'policy' && policy.mode === 'auto'))) continue;
+      // A scope whose launches cannot switch keeps its account until the next launch.
+      if (!scope.switch_modes.length) continue;
       const move = rebalanceMove(policy, scope.account_id, candidates, scope.bound_at, Date.now(), limitPercent, scope.bound_reason);
-      const target = move?.target ?? null;
+      let target = move?.target ?? null;
+      if (target && !this.targetAllowed(engine, scope.account_id, target.id, scope.switch_modes)) target = null;
+      // A scope that can only restart its backend is moved only when it
+      // cannot carry on; a balancing or drain move waits for the next launch.
+      if (target && !scope.switch_modes.includes('live')) {
+        const bound = pool.find((a) => a.id === scope.account_id);
+        if (!switchUrgent(move!.reason, this.usable(pool, scope.account_id), bound?.score ?? null, policyCeiling(policy, limitPercent))) target = null;
+      }
       if (pending && target?.id === pending.account_id) continue;
       if (!target) {
         if (!pending) continue;

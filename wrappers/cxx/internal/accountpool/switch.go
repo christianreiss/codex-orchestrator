@@ -26,6 +26,17 @@ type SwitchDirective struct {
 	// being removed or no longer verified, so its head cannot confirm a flush. Nil
 	// (a server that does not say) means usable: the flush stays strict.
 	BoundAccountUsable *bool `json:"bound_account_usable,omitempty"`
+	// Urgent: the move cannot wait for the next launch (an explicit
+	// operator/host/agent request, or the bound account is exhausted,
+	// paused, removed or no longer verified). A restart adapter acts on
+	// urgent directives only; balancing moves wait for the next launch.
+	// Absent on older servers (false). omitempty keeps Claude's tool output
+	// unchanged.
+	Urgent bool `json:"urgent,omitempty"`
+	// Mode is the switch mode the server chose for this scope
+	// (SwitchModeLive or SwitchModeRestart); empty on older servers and for
+	// Claude, which always switches live.
+	Mode string `json:"mode,omitempty"`
 }
 
 // LeavesUnusableAccount reports that the server declared the bound account
@@ -226,6 +237,8 @@ func (c *Context) Heartbeat(ctx context.Context, client Client) error {
 	defer stop()
 	var lease LeaseResponse
 	body := map[string]any{"engine": c.Engine, "scope_id": c.ScopeID, "session_id": id, "account_id": account}
+	// The re-reserved lease states again what this launch can do on a switch.
+	c.addSwitchModes(body)
 	if communicator.StateRequired(c.baseURL) {
 		// The lease was connection-owned; a timed one could not carry the
 		// provider attachment this launch keeps redialing.
@@ -284,6 +297,11 @@ func (c *Context) commitSwitch(ctx context.Context, client Client, d SwitchDirec
 	id := c.SessionID
 	c.mu.Unlock()
 	body := map[string]any{"engine": c.Engine, "session_id": id, "scope_id": c.ScopeID, "account_id": d.AccountID, "binding_generation": d.BindingGeneration}
+	if c.restartOnly() {
+		// The launch moves by restarting its backend; the server words the
+		// session notice for that.
+		body["switch_mode"] = SwitchModeRestart
+	}
 	if unfinished {
 		body["credential_write"] = "unfinished"
 	} else if pause, _, ok := c.Pause(time.Now()); ok && pause.Ready {
@@ -299,6 +317,23 @@ func (c *Context) commitSwitch(ctx context.Context, client Client, d SwitchDirec
 		return nil, errors.New("account switch did not return verified credentials for the requested account")
 	}
 	return &out, nil
+}
+
+// restartOnly reports a launch that can switch only by restarting its
+// native backend (it advertises "restart" and not "live").
+func (c *Context) restartOnly() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	restart := false
+	for _, mode := range c.SwitchModes {
+		switch mode {
+		case SwitchModeLive:
+			return false
+		case SwitchModeRestart:
+			restart = true
+		}
+	}
+	return restart
 }
 
 // ApplySwitch records a committed switch locally and returns the previous

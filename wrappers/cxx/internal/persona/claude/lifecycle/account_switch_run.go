@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"math"
 	"net/http"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
@@ -308,68 +306,12 @@ func flushAccountAuth(ctx context.Context, client *orchestrator.Client, logger *
 	return flushResult{Generation: generation}, err
 }
 
-// accountToolHandler serves account_status and account_switch for the agent.
+// accountToolHandler serves account_status and account_switch for the agent
+// (the shared handler; Claude always switches live).
 func accountToolHandler(client *orchestrator.Client, pool *accountpool.Context) agentportal.AccountHandler {
-	return func(ctx context.Context, op string, args json.RawMessage) (any, error) {
-		_, session := pool.Binding()
-		if session == "" {
-			return nil, &agentportal.AccountError{Status: http.StatusConflict, Code: "account_session_missing", Message: "This launch holds no provider account lease"}
-		}
-		switch op {
-		case "status":
-			raw, err := accountpool.ListAccounts(ctx, client, "claude", session)
-			if err != nil {
-				return nil, accountToolError(err)
-			}
-			return raw, nil
-		case "switch":
-			target, err := parseSwitchTarget(args)
-			if err != nil {
-				return nil, &agentportal.AccountError{Status: http.StatusBadRequest, Code: "account_switch_target_invalid", Message: err.Error()}
-			}
-			res, err := accountpool.RequestSwitch(ctx, client, "claude", session, target, "agent")
-			if err != nil {
-				return nil, accountToolError(err)
-			}
-			pool.Poke()
-			out := map[string]any{"bound_account_id": res.BoundAccountID, "binding_generation": res.BindingGeneration, "account_switch": res.AccountSwitch}
-			if res.AccountSwitch == nil {
-				out["note"] = "No switch pending: the policy keeps the currently bound account."
-			} else {
-				out["note"] = "Switch requested. It takes effect at the next turn boundary, after this turn ends; keep working."
-			}
-			return out, nil
-		}
-		return nil, &agentportal.AccountError{Status: http.StatusNotFound, Code: "account_operation_unknown", Message: "Unknown account operation"}
-	}
+	return agentportal.NewAccountHandler(agentportal.AccountTools{Engine: "claude", Client: client, Pool: pool})
 }
 
 func parseSwitchTarget(raw json.RawMessage) (any, error) {
-	var args struct {
-		Target json.RawMessage `json:"target"`
-	}
-	if json.Unmarshal(raw, &args) != nil || len(args.Target) == 0 {
-		return nil, errors.New(`target is required: an account id or "auto"`)
-	}
-	var name string
-	if json.Unmarshal(args.Target, &name) == nil {
-		name = strings.TrimSpace(name)
-		if name == "auto" {
-			return "auto", nil
-		}
-		return nil, errors.New(`target must be an account id or "auto"`)
-	}
-	var number float64
-	if json.Unmarshal(args.Target, &number) != nil || number < 1 || number != math.Trunc(number) || number > math.MaxInt32 {
-		return nil, errors.New(`target must be an account id or "auto"`)
-	}
-	return int64(number), nil
-}
-
-func accountToolError(err error) error {
-	var httpErr *orchestrator.HTTPError
-	if !errors.As(err, &httpErr) {
-		return err
-	}
-	return &agentportal.AccountError{Status: httpErr.StatusCode, Code: httpErr.Code, Message: httpErr.ServerMessage()}
+	return agentportal.ParseAccountSwitchTarget(raw)
 }

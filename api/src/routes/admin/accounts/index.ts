@@ -8,7 +8,7 @@ import { createRunnerValidationService } from '../../../services/runner-validati
 import { createRunnerClient } from '../../../services/runner-client.js';
 import { wsPublisher } from '../../../ws/publisher.js';
 import { AccountSwitchService, poolPosition } from '../../../services/account-switch.js';
-import { readAccountPolicy, writeAccountPolicy } from '../../../services/account-policy.js';
+import { readAccountPolicy, readLiveSwitch, writeAccountPolicy, writeLiveSwitch } from '../../../services/account-policy.js';
 import { registerAdminAccountDrainRoutes, withAccountDrains } from './drain.js';
 import { isEngine } from '../../../util/engine.js';
 import { createLoginRunnerClient } from '../../../services/login-runner-client.js';
@@ -126,6 +126,22 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
     // A stricter band or ceiling may move running scopes right away.
     void switches.evaluate(engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
     return policy;
+  });
+  // Live switching of running scopes, per engine. Claude always; Codex, Grok
+  // and Kimi only once the operator turns it on (default off: not yet
+  // verified with two real accounts). Off keeps launch-time selection.
+  app.get('/admin/accounts/live-switch/:engine', { preHandler: app.requireAdmin }, async (req) => {
+    const engine = engineOf((req.params as { engine: string }).engine);
+    return { engine, live_switch: await readLiveSwitch(ctx.db, engine), always: engine === 'claude' };
+  });
+  app.post('/admin/accounts/live-switch/:engine', { preHandler: app.requireAdmin }, async (req) => {
+    const engine = engineOf((req.params as { engine: string }).engine);
+    const body = (req.body ?? {}) as { live_switch?: unknown };
+    const on = await writeLiveSwitch(ctx.db, engine, body.live_switch, req.admin?.user.email ?? null);
+    wsPublisher.publish('accounts.updated', { engine, policy: true });
+    // Turning it on may move running scopes that can switch right away.
+    if (on) void switches.evaluate(engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
+    return { engine, live_switch: on, always: engine === 'claude' };
   });
   registerAdminAccountDrainRoutes(app, ctx, switches);
   app.get('/admin/accounts/scopes', { preHandler: app.requireAdmin }, async (req) =>

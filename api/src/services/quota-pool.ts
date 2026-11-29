@@ -3,7 +3,7 @@ import type { Database } from '../db/client.js';
 import { authPayloads, providerAccounts } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Engine } from '../util/engine.js';
-import { LIVE_SWITCH_ENGINES, policyCeiling, readAccountPolicy, type AccountPolicy } from './account-policy.js';
+import { policyCeiling, readAccountPolicy, readLiveSwitch, type AccountPolicy } from './account-policy.js';
 import { quotaWindowScore } from './account-selection.js';
 import { poolPosition } from './account-switch.js';
 import { quotaAttemptGate, quotaResumeGate, quotaSnapshot, type QuotaRecovery } from './quota-observation.js';
@@ -126,7 +126,7 @@ export function poolHeadroom(state: PoolQuotaState): PoolQuotaAccount[] {
  * `short_auto_resume` / `long_auto_resume`.
  */
 export async function poolContinuePossible(db: Database, engine: Engine, accountId: number, now = Date.now()): Promise<boolean> {
-  if (!LIVE_SWITCH_ENGINES.has(engine)) return false;
+  if (!(await readLiveSwitch(db, engine))) return false;
   const state = await poolQuotaState(db, engine, now);
   return state.policy.mode === 'auto' && poolHeadroom(state).some((a) => a.id !== accountId);
 }
@@ -143,7 +143,7 @@ function pooled(state: PoolQuotaState, accountId: number): boolean {
  * `quotaRecoveryGate` produces the wait.
  */
 export async function poolRecoveryApplies(db: Database, engine: Engine, accountId: number, now = Date.now()): Promise<boolean> {
-  return LIVE_SWITCH_ENGINES.has(engine) && pooled(await poolQuotaState(db, engine, now), accountId);
+  return (await readLiveSwitch(db, engine)) && pooled(await poolQuotaState(db, engine, now), accountId);
 }
 
 export type QuotaGate =
@@ -193,7 +193,7 @@ export async function quotaRecoveryGate(
     if ('wait_until' in gate) return { wait_until: gate.wait_until!, reason: 'quota_wait' };
     return { ready: true, account_id: q.account_id, account_label: null };
   };
-  if (!LIVE_SWITCH_ENGINES.has(engine)) return single();
+  if (!(await readLiveSwitch(db, engine))) return single();
   const state = await poolQuotaState(db, engine, now);
   const usable = state.accounts.filter((a) => a.usable);
   if (!pooled(state, q.account_id)) {

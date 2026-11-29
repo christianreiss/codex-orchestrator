@@ -21,7 +21,9 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountscli"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/authreconcile"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/clihelp"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
@@ -232,6 +234,7 @@ var wrapperOwnedSubcommands = map[string]bool{
 	"auth-sync":        true, // internal active-session convergence, not CLI launch
 	"auth-upload-auto": true, // internal upload, never an explicit login
 	"lane":             true,
+	"accounts":         true,
 	"profile":          true,
 	"update":           true,
 	"uninstall":        true,
@@ -365,6 +368,10 @@ func run(args []string, stdout, stderr io.Writer, choices ...*quotaadvice.Sessio
 func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*quotaadvice.Session) (exitCode int) {
 	if !native && authreconcile.HelpRequested(args) {
 		authreconcile.PrintHelp(stdout)
+		return 0
+	}
+	if !native && len(args) > 0 && args[0] == "accounts" && clihelp.Requested(args[1:]) {
+		fmt.Fprint(stdout, accountscli.Usage("cdx", "Codex"))
 		return 0
 	}
 	// A self-update exec hands its durable purge IDs and one inherited shared
@@ -712,6 +719,8 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 		return cmdAuthUpload(ctx, cfg, stdout, stderr)
 	case "lane":
 		return cmdLane(ctx, cfg, subArgs, stdout, stderr)
+	case "accounts":
+		return cmdAccounts(ctx, cfg, append(subArgs, passthrough...), stdout, stderr)
 	case "profile":
 		return cmdProfile(ctx, cfg, append(subArgs, passthrough...), stderr)
 	case "update":
@@ -872,7 +881,7 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 			return finishAuthMutation(exit)
 		}
 		ui.Say(stderr, "cdx", ui.ToneFail, "usage", "unknown subcommand: "+fmt.Sprint(sub))
-		fmt.Fprintln(stderr, "subcommands: run | resume [<session>] | emergency | sync | status | doctor | auth-upload | lane <normal|clear> | profile <name> | exec -- <cmd...>")
+		fmt.Fprintln(stderr, "subcommands: run | resume [<session>] | emergency | sync | status | doctor | auth-upload | accounts [list|add|use] | lane <normal|clear> | profile <name> | exec -- <cmd...>")
 		fmt.Fprintln(stderr, "flags: --wrapper-help | --version | --status | --doctor | --update | --uninstall | --resume[=<session>] | --execute <prompt> | --cron [install|remove|run] | --silent | --debug | --minimal | --skip-boot | -4 | --allow-concurrent-sync")
 		return 2
 	}

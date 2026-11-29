@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountscli"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	native "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grok"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
@@ -89,6 +90,17 @@ func uploadLogin(ctx context.Context, client *orchestrator.Client, candidate jso
 	}
 	return nil
 }
+
+// enrollUpload is uploadLogin with `enroll: true`: the login becomes a new
+// pool account, or refreshes the account of the same subscription. Unlike a
+// plain login it never retries a generation conflict against the locked head:
+// the server refuses `enroll` with an account id, so the conflict is reported
+// (sanitized, as HTTP 409 grok_generation_conflict) and the operator runs the
+// enrollment again.
+func enrollUpload(ctx context.Context, client *orchestrator.Client, candidate json.RawMessage) (*accountscli.EnrollResult, error) {
+	return accountscli.Enroll(ctx, client, "grok", candidate)
+}
+
 func validateLogin(candidate json.RawMessage) error {
 	var envelope struct {
 		GrokAuth map[string]struct {
@@ -110,7 +122,28 @@ func validateLogin(candidate json.RawMessage) error {
 	return nil
 }
 func login(ctx context.Context, cfg *config.Config, client *orchestrator.Client, args []string, stdout, stderr io.Writer) error {
-	retry := len(args) == 1 && (args[0] == "retry" || args[0] == "--retry")
+	return runLogin(ctx, cfg, client, args, stdout, stderr, nil)
+}
+
+// enrollLogin is `cgx accounts add`: the same isolated device login, with
+// the private home under ~/.cxx/grok-enroll, uploaded with `enroll: true` so
+// a second subscription becomes its own pool account. Nothing is kept for a
+// retry: a failed enrollment is simply run again.
+func enrollLogin(ctx context.Context, cfg *config.Config, client *orchestrator.Client, args []string, stdout, stderr io.Writer) (*accountscli.EnrollResult, int, error) {
+	for _, arg := range args {
+		if arg == "retry" || arg == "--retry" {
+			return nil, 2, errors.New("cgx accounts add takes no retry; run it again")
+		}
+	}
+	result := &accountscli.EnrollResult{}
+	if err := runLogin(ctx, cfg, client, args, stdout, stderr, result); err != nil {
+		return nil, 1, err
+	}
+	return result, 0, nil
+}
+
+func runLogin(ctx context.Context, cfg *config.Config, client *orchestrator.Client, args []string, stdout, stderr io.Writer, enroll *accountscli.EnrollResult) error {
+	retry := enroll == nil && len(args) == 1 && (args[0] == "retry" || args[0] == "--retry")
 	if nativeAnyFlag(args, "--api-key", "--devbox") {
 		return errors.New("cgx login accepts subscription OAuth only")
 	}
@@ -130,7 +163,16 @@ func login(ctx context.Context, cfg *config.Config, client *orchestrator.Client,
 	if err := native.SweepPrivateDirectories(); err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp("", "cgx-login-")
+	parent := ""
+	if enroll != nil {
+		// Leftovers of a killed enrollment are removed only once their
+		// private-home fence is idle, never by age.
+		parent, err = accountscli.EnrollRoot("grok", func(path string, _ os.FileInfo) { _, _ = native.RemoveIdlePrivateDirectory(path) })
+		if err != nil {
+			return err
+		}
+	}
+	dir, err := os.MkdirTemp(parent, "cgx-login-")
 	if err != nil {
 		return err
 	}
@@ -181,6 +223,14 @@ func login(ctx context.Context, cfg *config.Config, client *orchestrator.Client,
 	if err := validateLogin(pending.Auth); err != nil {
 		_ = clearPendingLogin()
 		return err
+	}
+	if enroll != nil {
+		res, err := enrollUpload(ctx, client, pending.Auth)
+		if err != nil {
+			return fmt.Errorf("%s; run cgx accounts add again", safeAuthError(err))
+		}
+		*enroll = *res
+		return nil
 	}
 	if err := uploadLogin(ctx, client, pending.Auth); err != nil {
 		if cfg.Host.Secure {

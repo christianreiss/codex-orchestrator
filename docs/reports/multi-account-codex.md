@@ -1,6 +1,8 @@
 # Multi-account live switching for Codex (`cdx`) — design
 
-Status: research/design only (read-only). Repo `main` @ 742d209ba (cxx 0.9.211). Upstream Codex pinned
+Status: research/design only (read-only). **Update 2026-11-28:** phase 1 (shared foundation) is implemented; see
+[multi-account-engines.md → Implementation state](multi-account-engines.md#implementation-state-2026-11-28) for what
+landed and the phase-2 brief for this engine. Line references below are to 742d209ba. Repo `main` @ 742d209ba (cxx 0.9.211). Upstream Codex pinned
 to the fleet's installed **0.172.0** (`rust-v0.172.0`, tag sha fc3036db), cross-checked against
 `rust-v0.174.0-alpha.7` (no differences in the auth/app-server files that matter here). Date: 2026-11-26.
 

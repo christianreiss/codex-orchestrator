@@ -218,6 +218,8 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/accounts/:id/verify': cap('auth.manage'),
   'GET /admin/accounts/policy/:engine': cap('auth.read_metadata'),
   'POST /admin/accounts/policy/:engine': cap('auth.manage'),
+  'GET /admin/accounts/live-switch/:engine': cap('auth.read_metadata'),
+  'POST /admin/accounts/live-switch/:engine': cap('auth.manage'),
   'POST /admin/accounts/:id/drain': cap('auth.manage'),
   'DELETE /admin/accounts/:id/drain': cap('auth.manage'),
   'GET /admin/accounts/scopes': cap('auth.read_metadata'),

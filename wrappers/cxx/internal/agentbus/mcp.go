@@ -574,8 +574,8 @@ func toolCatalogJSON() []byte {
 	fqdnProperty := map[string]any{"type": "string", "minLength": 1, "maxLength": 254}
 	tools := []map[string]any{
 		tool("quota_get", "Read short and long quota for this session’s bound provider account before heavy workloads or large delegations. Includes observation age, reset times, effective policy and PayG/unlimited; unavailable is not zero. With several Claude accounts, pool and recommendation (continue, switch, pause) apply: keep working unless the recommendation is pause.", map[string]any{}, nil),
-		tool("account_status", "Read this Claude session's account pool: bound account, each account's short and weekly usage, the distribution policy, a pending switch and the pool recommendation (continue, switch or pause). Claude sessions only.", map[string]any{}, nil),
-		tool("account_switch", "Request a live switch of this Claude session's account: target is an account id from account_status or \"auto\" for the policy's best account. The switch takes effect at the next turn boundary, after the current turn ends, for every session sharing these credentials; the first request on the new account rebuilds the prompt cache. Claude sessions only.", map[string]any{"target": map[string]any{"anyOf": []any{map[string]any{"type": "integer", "minimum": 1}, map[string]any{"type": "string", "enum": []string{"auto"}}}, "description": "Account id or \"auto\""}}, []string{"target"}),
+		tool("account_status", "Read this session's provider account pool: bound account, each account's short and weekly usage, the distribution policy, a pending switch, whether this session can switch live (live_switch), the account recorded for the next launch, and the pool recommendation (continue, switch or pause).", map[string]any{}, nil),
+		tool("account_switch", "Move this session to another provider account: target is an account id from account_status or \"auto\" for the policy's best account. Where the session can switch live (always Claude; other engines once their live switching is on) the switch takes effect at the next turn boundary, after the current turn ends, for every session sharing these credentials, and the first request on the new account rebuilds the prompt cache. Otherwise the account is recorded for the engine's next launch and this session keeps its account (\"auto\" clears the choice).", map[string]any{"target": map[string]any{"anyOf": []any{map[string]any{"type": "integer", "minimum": 1}, map[string]any{"type": "string", "enum": []string{"auto"}}}, "description": "Account id or \"auto\""}}, []string{"target"}),
 		tool("host_insecure_enable", "Open an insecure host access window from an authenticated agent on an active secure host. Defaults to the target host window duration; this is audited and does not start work.", map[string]any{"host_id": map[string]any{"type": "integer", "minimum": 1}, "duration_minutes": map[string]any{"type": "integer", "minimum": 0, "maximum": 480}}, []string{"host_id"}),
 		tool("agent_spawn", "Start a helper on an enabled remote host. Keep client_message_id for retries. Returns operation_id and session_id; use agent_spawn_status, then existing messaging with its address.", map[string]any{"host_id": map[string]any{"type": "integer"}, "engine": map[string]any{"type": "string", "enum": []string{"codex", "claude", "grok", "kimi"}}, "cwd": map[string]any{"type": "string"}, "title": map[string]any{"type": "string"}, "prompt": map[string]any{"type": "string"}, "client_message_id": map[string]any{"type": "string", "description": "Stable UUID for idempotent retries"}}, []string{"host_id", "engine", "title", "prompt", "client_message_id"}),
 		tool("agent_spawn_status", "Read the state and result of your remote helper; omit session_id to discover enabled remote hosts.", map[string]any{"session_id": map[string]any{"type": "string"}}, nil),
@@ -959,11 +959,16 @@ func messageKindFor(tool string) string {
 	return "message"
 }
 
-// accountToolsSupported limits the live account tools to Claude. An unset
-// engine (direct invocation, tests) defers the decision to the broker.
+// accountToolsSupported lists the account tools for every managed engine:
+// Claude switches live; the others switch live once their switching is turned
+// on and otherwise record the account for their next launch. An unset engine
+// (direct invocation, tests) defers the decision to the broker.
 func accountToolsSupported() bool {
-	engine := strings.TrimSpace(os.Getenv("CXX_AGENT_PORTAL_ENGINE"))
-	return engine == "" || engine == config.EngineClaude
+	switch strings.TrimSpace(os.Getenv("CXX_AGENT_PORTAL_ENGINE")) {
+	case "", config.EngineClaude, config.EngineCodex, config.EngineGrok, config.EngineKimi:
+		return true
+	}
+	return false
 }
 
 func requireChannelPreview() error {
@@ -1098,7 +1103,7 @@ func callMCPTool(ctx context.Context, client *sessionClient, channelState *chann
 		return out, err
 	case "account_status", "account_switch":
 		if !accountToolsSupported() {
-			return nil, errors.New(name + " supports Claude sessions only; other engines use another account from their next launch")
+			return nil, errors.New(name + " is not available for this engine")
 		}
 		err := client.post(ctx, "provider-account/"+strings.TrimPrefix(name, "account_"), args, &out)
 		return out, err
