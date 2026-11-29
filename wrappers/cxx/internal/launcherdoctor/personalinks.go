@@ -1,6 +1,7 @@
 package launcherdoctor
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"os"
@@ -35,7 +36,7 @@ func PersonaLinksRow(executable string, assigned []string) (row terminalui.Docto
 	}
 	sort.Strings(dirs)
 	var parts, commands []string
-	unwritable := false
+	unwritable, stale := false, false
 	for _, dir := range dirs {
 		var items []string
 		for _, issue := range byDir[dir] {
@@ -43,6 +44,7 @@ func PersonaLinksRow(executable string, assigned []string) (row terminalui.Docto
 			case "missing":
 				items = append(items, fmt.Sprintf("%s missing (%s is assigned)", issue.Name, issue.Engine))
 			case "stale":
+				stale = true
 				items = append(items, fmt.Sprintf("%s stale (%s is no longer assigned)", issue.Name, issue.Engine))
 			}
 			commands = append(commands, issue.FixCommand())
@@ -55,8 +57,11 @@ func PersonaLinksRow(executable string, assigned []string) (row terminalui.Docto
 		parts = append(parts, part)
 	}
 	hint := "Fix persona links: " + strings.Join(commands, " && ")
-	if !unwritable {
-		hint += " (the next maintenance run or `cxx update` also does this)"
+	// Maintenance creates every assigned link it can write, but removes one
+	// only after the server confirms that engine left the host, so promise
+	// the automatic repair for missing links alone.
+	if !unwritable && !stale {
+		hint += " (the next maintenance run or `cxx update` also creates them)"
 	}
 	return terminalui.DoctorRow{Label: "Persona links", Tone: terminalui.ToneWarn, Value: strings.Join(parts, "; ")}, []string{hint}, true
 }
@@ -86,6 +91,10 @@ func LocalAssignedEngines() []string {
 	if err != nil {
 		return nil
 	}
+	return localAssignedEnginesWithKey(pubkey)
+}
+
+func localAssignedEnginesWithKey(pubkey ed25519.PublicKey) []string {
 	var best *config.Config
 	var bestIssued time.Time
 	for _, engine := range []string{config.EngineCodex, config.EngineClaude, config.EngineGrok, config.EngineKimi} {
