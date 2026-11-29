@@ -37,6 +37,12 @@ async function fixtures(page: Page, canManage = true, extra: ReturnType<typeof a
 
 // Account rows only: an engine group's header names its least-used account too.
 const rowOf = (page: Page, name: string | RegExp) => page.getByRole("row", { name }).and(page.locator(":not([data-testid=account-group])"));
+/** Opens an account's detail row (once) and returns it. */
+async function details(page: Page, label: string) {
+  const toggle = page.getByRole("button", { name: `Details for ${label}`, exact: true });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  return page.locator(`#${await toggle.getAttribute("aria-controls")}`);
+}
 async function choose(page: Page, row: ReturnType<typeof rowOf>, label: string, item: string) {
   await row.getByRole("button", { name: `Actions for ${label}` }).click();
   await page.getByRole("menuitem", { name: item, exact: true }).click();
@@ -49,7 +55,7 @@ test("manages a Claude-only pool and shows each quota separately", async ({ page
   const group = page.getByTestId("account-group");
   await expect(group).toContainText("Claude 3 accounts");
   await expect(group).toContainText("OK");
-  await expect(group).toContainText("Least used: Claude Alpha (20%) · average short 40%, weekly 40% (3 of 3 reporting)");
+  await expect(group).toContainText("Weekly 40% avg · Least used Claude Alpha 20%");
   await expect(rowOf(page, /Claude Alpha/)).toHaveCount(0);
   await group.getByRole("button", { name: /^Claude 3 accounts/ }).click();
   await expect(group.getByRole("button", { name: /^Claude 3 accounts/ })).toHaveAttribute("aria-expanded", "true");
@@ -132,7 +138,7 @@ test("a login enrolled after load appears without a reload and joins its engine 
   const group = page.getByTestId("account-group");
   await expect(group).toContainText("Claude 2 accounts");
   await expect(group).toContainText("OK");
-  await expect(group).toContainText("Least used: ops@example.test (5%)");
+  await expect(group).toContainText("Least used ops@example.test 5%");
   await expect(page.locator("main dl dd").first()).toHaveText("2");
   expect(errors).toEqual([]);
 });
@@ -142,7 +148,8 @@ test("accounts that need attention are listed first and counted", async ({ page 
   await fixtures(page, true, [broken]);
   await page.goto("/admin/accounts");
   await expect(page.getByRole("row").nth(1)).toContainText("ChatGPT Team");
-  await expect(page.getByRole("row").nth(1)).toContainText("Login needs renewal");
+  await expect(page.getByRole("row").nth(1)).toContainText("Sign-in needed");
+  await expect(page.getByRole("row").nth(1).getByRole("button", { name: "Sign in for ChatGPT Team" })).toBeVisible();
   await expect(page.getByText("need attention")).toBeVisible();
 });
 
@@ -152,7 +159,10 @@ test("Grok subscription accounts show unavailable quota and upload full OIDC cre
   await page.goto("/admin/accounts");
   const row = rowOf(page, /Grok Primary/);
   await expect(row).toContainText("Usage unavailable");
-  await expect(row).toContainText("Sign in again to renew it.");
+  await expect(row).toContainText("Sign-in needed");
+  // The explanation opens on focus as well as on hover.
+  await row.getByRole("button", { name: "Sign-in needed: Grok Primary" }).focus();
+  await expect(page.getByRole("tooltip")).toContainText("Sign in again as Grok Primary");
   await expect(row.getByRole("meter")).toHaveCount(0);
   await choose(page, row, "Grok Primary", "Replace credentials");
   const dialog = page.getByRole("dialog");
@@ -430,9 +440,12 @@ test("quota pace: Room to spare names what expires, what is not counted and how 
     await expect(panel.getByTestId("pace-confidence")).toContainText("judged on the counted accounts only");
     await expect(panel.getByTestId("pace-strategy-note")).toHaveCount(0);
     // Each counted account row carries the server's mark as one caption.
-    await expect(rowOf(page, /Claude Gamma/).getByTestId("pace-mark")).toHaveText("Behind linear pace by 12 points · 48 points expire at reset");
-    await expect(rowOf(page, /Claude Alpha/).getByTestId("pace-mark")).toHaveText("On linear pace");
-    await expect(rowOf(page, /Claude Spare/).getByTestId("pace-mark")).toHaveCount(0);
+    // The server's mark per counted account: in the row's weekly tooltip and its detail row.
+    await rowOf(page, /Claude Gamma/).getByRole("button", { name: /^Weekly usage of Claude Gamma/ }).focus();
+    await expect(page.getByRole("tooltip")).toContainText("Behind linear pace by 12 points · 48 points expire at reset");
+    await expect(await details(page, "Claude Gamma")).toContainText("Behind linear pace by 12 points · 48 points expire at reset");
+    await expect((await details(page, "Claude Alpha")).getByTestId("pace-mark")).toHaveText("On linear pace");
+    await expect((await details(page, "Claude Spare")).getByTestId("pace-mark")).toHaveCount(0);
     // The assumptions are disclosed on demand.
     const how = panel.getByRole("button", { name: "How this is calculated" });
     await expect(how).toHaveAttribute("aria-expanded", "false");
@@ -476,7 +489,7 @@ test("quota pace: Too hot names the dry spans, and a non-expiring-first policy s
 test("quota pace: Unknown names what is missing and shows nothing as zero", async ({ page }) => {
   await fixtures(page, true, [spare]);
   await servePace(page, () => ({ engines: { claude: pace("unknown") } }));
-  await page.goto("/admin/accounts");
+  await page.goto("/admin/accounts?open=claude");
   const panel = page.locator("#pace-claude");
   await expect(panel.getByText("Usage unavailable", { exact: true })).toBeVisible();
   await expect(panel.getByTestId("pace-sentence")).toHaveText("Usage unavailable: no account is counted (Claude Spare: no reading).");
@@ -485,7 +498,7 @@ test("quota pace: Unknown names what is missing and shows nothing as zero", asyn
   await expect(panel.locator("dd").nth(2)).toHaveText("Unavailable");
   await expect(panel.getByTestId("pace-waste")).toHaveText("Unavailable");
   await expect(panel.getByTestId("pace-excluded")).toHaveText("Claude Spare: no reading");
-  await expect(page.getByTestId("pace-mark")).toHaveCount(0);
+  await expect((await details(page, "Claude Spare")).getByTestId("pace-mark")).toHaveCount(0);
 });
 
 test("quota pace: an aged reading is a lower bound with its report time", async ({ page }) => {
@@ -502,7 +515,7 @@ test("quota pace: an aged reading is a lower bound with its report time", async 
   await expect(aged.getByRole("listitem")).toHaveText(/^Claude Alpha ≥86 %, reported /);
   await expect(aged.locator("time")).toHaveAttribute("datetime", "2026-11-28T10:00:00.000Z");
   await expect(aged).toContainText("Counted as a lower bound");
-  await expect(rowOf(page, /Claude Alpha/).getByTestId("pace-mark")).toHaveText("On linear pace · reported 2 h ago");
+  await expect((await details(page, "Claude Alpha")).getByTestId("pace-mark")).toHaveText("On linear pace · reported 2 h ago");
   await expect(page.getByTestId("pace-excluded")).toHaveCount(0);
 });
 

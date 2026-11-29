@@ -6,6 +6,7 @@ const mod: string = "./account-state.ts";
 const {
   accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText,
   poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName, poolDrainText, drainUnavailable, drainEndedNote, entryRank, drainPullOffered,
+  loginHealthOf, drainBadge, usageCells, sessionSummary, signInName, poolDetailText,
 } = (await import(mod)) as typeof import("./account-state");
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
@@ -18,44 +19,82 @@ function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAcco
 }
 
 describe("account status", () => {
+  const now = Date.parse("2026-11-29T08:00:00Z");
   it("states problems in plain words, login first", () => {
     const login = account({ id: 1, refresh_state: "login_required", state: "paused" });
-    assert.equal(accountStatus(login, true, "clx").label, "Login needs renewal");
-    assert.equal(accountStatus(login, true, "clx").detail, "Sign in again to renew it.");
-    assert.equal(accountStatus(account({ id: 2, verification_state: "failed", verification_reason: "bad token" }), true, "clx").detail, "bad token");
-    assert.equal(accountStatus(account({ id: 3, state: "paused" }), true, "clx").label, "Paused");
-    assert.equal(accountStatus(account({ id: 4 }), false, "clx").label, "Engine off");
-    assert.equal(accountStatus(account({ id: 5, state: "removing" }), true, "clx").label, "Removing");
-    assert.equal(accountStatus(account({ id: 6 }), true, "clx").label, "Active");
+    assert.equal(accountStatus(login, true).label, "Sign-in needed");
+    assert.equal(accountStatus(login, true).signIn, true);
+    assert.match(accountStatus(login, true).detail, /Sign in again as Account 1/);
+    const failed = accountStatus(account({ id: 2, verification_state: "failed", verification_reason: "bad token" }), true);
+    assert.deepEqual([failed.label, failed.tone, failed.signIn], ["Login failed", "danger", true]);
+    assert.match(failed.detail, /^bad token\. Sign in again as Account 2/);
+    assert.equal(accountStatus(account({ id: 3, state: "paused" }), true).label, "Paused");
+    assert.equal(accountStatus(account({ id: 3, state: "paused" }), true).tone, "neutral");
+    assert.equal(accountStatus(account({ id: 4 }), false).label, "Engine off");
+    assert.equal(accountStatus(account({ id: 5, state: "removing" }), true).label, "Removing");
+    assert.deepEqual([accountStatus(account({ id: 6 }), true).label, accountStatus(account({ id: 6 }), true).tone], ["Login OK", "success"]);
+    assert.equal(accountStatus(account({ id: 7, verification_state: "pending" }), true).label, "Not verified yet");
   });
-  it("reads a host-reported login rejection as a login to renew, with the host's reason", () => {
-    const reason = "Claude Code on mail.example could not refresh this login (rejected by the provider) at 2026-11-28T16:17:05Z";
-    const rejected = account({ id: 1, verification_state: "failed", verification_reason: reason, refresh_state: "login_required", refresh_error: "refresh_rejected" });
-    const status = accountStatus(rejected, true, "clx");
-    assert.equal(status.tone, "danger");
-    assert.equal(status.label, "Login needs renewal");
-    assert.ok(status.detail?.startsWith(reason));
-    assert.equal(status.detail, `${reason}. Sign in again to renew it.`);
+  it("reads a host-reported login rejection as Sign-in needed, naming the host and the account to use", () => {
+    const rejected = account({
+      id: 1, label: "Private", provider_email: "chris@example.test", verification_state: "failed", refresh_state: "login_required", refresh_error: "refresh_rejected",
+      login_health: "rejected", login_rejected_host: "mail.example", login_rejected_at: "2026-11-29T07:55:00Z", access_expires_at: "2026-11-26T09:00:00Z",
+    });
+    const status = accountStatus(rejected, true, false, now);
+    assert.deepEqual([status.tone, status.label, status.signIn], ["danger", "Sign-in needed", true]);
+    assert.equal(status.detail, "Claude Code on mail.example could not refresh this login: the provider rejected it. Sign in again as chris@example.test; nothing is moved onto it until then.");
+    assert.deepEqual(status.times, [{ label: "Rejected", at: "2026-11-29T07:55:00Z" }, { label: "Access token expired", at: "2026-11-26T09:00:00Z" }]);
     assert.equal(needsAttention(rejected), true);
-    // Any other failed Claude head keeps the runner's verdict.
-    assert.equal(accountStatus(account({ id: 2, verification_state: "failed", verification_reason: "bad token" }), true, "clx").label, "Verification failed");
+    assert.equal(signInName(rejected), "chris@example.test");
+    assert.equal(signInName(account({ id: 2, label: "DLS" })), "DLS");
   });
-  it("marks an idle verified login neutrally, never as a problem", () => {
-    const now = Date.parse("2026-11-28T18:00:00Z");
-    const idle = account({ id: 1, access_expires_at: "2026-11-26T17:25:00Z", verification_checked_at: "2026-11-26T13:28:00Z" });
-    assert.deepEqual(accountStatus(idle, true, "clx", false, now), { tone: "ok", label: "Active", detail: "Not re-checked while idle" });
+  it("incident 2026-11-29: a verified login whose access token expired days ago is never OK", () => {
+    const idle = account({ id: 1, label: "Private", access_expires_at: "2026-11-26T09:00:00Z", verification_checked_at: "2026-11-26T05:00:00Z", login_health: "unchecked" });
+    const status = accountStatus(idle, true, false, now);
+    assert.deepEqual([status.tone, status.label, status.signIn], ["warning", "Login not checked", false]);
+    assert.match(status.detail, /not used as a switch target/);
+    assert.deepEqual(status.times.map((t) => t.label), ["Last checked", "Access token expired"]);
     assert.equal(needsAttention(idle), false);
-    assert.deepEqual(accountStatus(account({ id: 2, access_expires_at: "2026-11-28T20:00:00Z" }), true, "clx", false, now), { tone: "ok", label: "Active" });
-    assert.deepEqual(accountStatus(account({ id: 3, access_expires_at: null }), true, "clx", false, now), { tone: "ok", label: "Active" });
+    // An older server without login_health: the console derives the same verdict.
+    const legacy = { ...idle, login_health: undefined };
+    assert.equal(loginHealthOf(legacy, now), "unchecked");
+    assert.equal(accountStatus(legacy, true, false, now).label, "Login not checked");
+    assert.equal(loginHealthOf(account({ id: 2, access_expires_at: "2026-11-29T20:00:00Z" }), now), "ok");
+    assert.equal(loginHealthOf(account({ id: 3, access_expires_at: null }), now), "ok");
+    // The server's verdict wins over the derivation.
+    assert.equal(accountStatus(account({ id: 4, login_health: "unchecked", access_expires_at: "2026-11-29T20:00:00Z" }), true, false, now).label, "Login not checked");
   });
-  it("flags near quota at 80% on either window", () => {
+  it("puts near quota and refresh state into the explanation, not into a second badge", () => {
+    const high = account({ id: 3, usage: { ...account({ id: 3 }).usage, short_used_percent: 95 } });
+    assert.equal(isNearQuota(high), true);
+    assert.equal(accountStatus(high, true).label, "Login OK");
+    assert.match(accountStatus(high, true).detail, /Near quota\.$/);
+    assert.match(accountStatus(high, true, true).detail, /other accounts of this engine have headroom/);
+    assert.match(accountStatus(account({ id: 4, engine: "grok", refresh_state: "refreshing" }), true).detail, /Credential refresh: refreshing/);
     assert.equal(isNearQuota(account({ id: 1 })), false);
-    assert.equal(isNearQuota(account({ id: 2, usage: { ...account({ id: 2 }).usage, weekly_used_percent: 80 } })), true);
-    assert.equal(accountStatus(account({ id: 3, usage: { ...account({ id: 3 }).usage, short_used_percent: 95 } }), true, "clx").label, "Near quota");
   });
   it("needs attention only for broken logins or verification", () => {
     assert.equal(needsAttention(account({ id: 1, verification_state: "failed" })), true);
     assert.equal(needsAttention(account({ id: 2, state: "paused" })), false);
+    assert.equal(needsAttention(account({ id: 3, login_health: "rejected" })), true);
+  });
+});
+
+describe("account row cells", () => {
+  it("maps windows to the two fixed columns and never shows a missing reading as zero", () => {
+    const claude = usageCells(account({ id: 1, usage: { fetched_at: null, stale: true, short_used_percent: null, short_resets_at: null, weekly_used_percent: 86, weekly_resets_at: "2026-11-29T15:00:00Z" } }));
+    assert.deepEqual(claude.short, { label: null, used: null, reset: null });
+    assert.deepEqual(claude.long, { label: null, used: 86, reset: "2026-11-29T15:00:00Z" });
+    const grok = usageCells(account({ id: 2, engine: "grok", usage: { fetched_at: null, stale: false, short_used_percent: null, short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null, checked_at: "x", current_window: { used_percent: 40, period: "monthly", starts_at: null, resets_at: null, shared: null } } }));
+    assert.deepEqual([grok.short, grok.long?.label, grok.long?.used], [null, "Monthly", 40]);
+    assert.equal(usageCells(account({ id: 3, engine: "grok", usage: { fetched_at: null, stale: false, short_used_percent: null, short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null, checked_at: "x", current_window: null } })).note, "Usage unavailable");
+    assert.equal(usageCells(account({ id: 4, engine: "codex", usage: { ...account({ id: 4 }).usage, supported: false } })).note, "Quota not reported by this provider");
+  });
+  it("names up to two hosts, else counts them", () => {
+    const names = new Map([[1, "a.test"], [2, "b.test"], [3, "c.test"]]);
+    const s = (ids: number[]) => ids.map((host_id, i) => ({ id: `s${i}`, host_id, expires_at: "" }));
+    assert.deepEqual(sessionSummary(account({ id: 1, sessions: s([1, 1, 1, 1]) }), names), { count: 4, runner: false, hosts: [{ id: 1, name: "a.test" }], more: 0 });
+    assert.deepEqual(sessionSummary(account({ id: 1, sessions: s([1, 2, 3, 0]) }), names), { count: 4, runner: true, hosts: [], more: 3 });
   });
 });
 
@@ -76,7 +115,7 @@ describe("account pools", () => {
     assert.deepEqual(nearQuotaCounted(accounts), []);
     assert.deepEqual([...poolCoveredIds(accounts)], [1]);
     assert.equal(scoreText(pool.best!), "no reading yet");
-    assert.equal(accountStatus(high(1), true, "clx", true).detail, "Other accounts have headroom");
+    assert.match(accountStatus(high(1), true, true).detail, /other accounts of this engine have headroom/);
   });
 
   it("is near quota when every usable account is high", () => {
@@ -118,15 +157,16 @@ describe("account groups", () => {
     return account({ id, usage: usage(id, short, weekly), pool: { score, short, weekly, usable: true, emulation_blocked: false }, ...patch });
   };
 
-  it("leads the header with the pool state and states the averages with their coverage", () => {
+  it("leads the header with the pool state, the weekly average and the least-used account", () => {
     // Production shape: one busy account, one without a reading. One busy account is not the pool.
     const [pool] = enginePools([row(1, 10, 87), row(8, null, null)]);
     assert.deepEqual(poolState(pool), { tone: "success", label: "OK" });
     assert.equal(pool.avgShort, 10);
     assert.equal(pool.avgWeekly, 87);
-    assert.equal(poolUsageText(pool), "Least used: Account 8 (no reading yet) · average short 10%, weekly 87% (1 of 2 reporting)");
+    assert.equal(poolUsageText(pool), "Weekly 87% avg (1 of 2) · Least used Account 8 (no reading yet)");
     const [both] = enginePools([row(1, 10, 87), row(2, 30, 20)]);
-    assert.equal(poolUsageText(both), "Least used: Account 2 (30%) · average short 20%, weekly 54% (2 of 2 reporting)");
+    assert.equal(poolUsageText(both), "Weekly 54% avg · Least used Account 2 30%");
+    assert.equal(poolDetailText(both), "5-hour average 20% over 2 of 2 usable accounts. Weekly average 54% over 2 of 2 usable accounts.");
   });
 
   it("averages the windows as the server scores them, never a passed window", () => {
@@ -134,13 +174,31 @@ describe("account groups", () => {
     const [pool] = enginePools([row(1, 40, 60), passed]);
     assert.equal(pool.avgWeekly, 60);
     assert.equal(pool.avgShort, 30);
-    // Each average names its own coverage when they differ: weekly rests on one account.
-    assert.equal(poolUsageText(pool), "Least used: Account 2 (20%) · average short 30% (2 of 2), weekly 60% (1 of 2)");
+    assert.equal(poolUsageText(pool), "Weekly 60% avg (1 of 2) · Least used Account 2 20%");
+  });
+
+  it("incident 2026-11-29: an unchecked login turns the header from OK to a warning and is never least used", () => {
+    const now = Date.now();
+    const expired = new Date(now - 3 * 86_400_000).toISOString();
+    const accounts = [
+      row(1, null, 86, { label: "Private", access_expires_at: expired, login_health: "unchecked" }),
+      row(2, null, 15, { label: "DLS", login_health: "ok" }),
+      row(3, 3, 79, { label: "ICS", login_health: "ok" }),
+    ];
+    const [pool] = enginePools(accounts);
+    assert.deepEqual(poolState(pool), { tone: "warning", label: "1 login not checked" });
+    assert.equal(pool.best?.label, "DLS");
+    assert.equal(poolUsageText(pool), "Weekly 60% avg · Least used DLS 15%");
+    assert.match(poolDetailText(pool), /Least used leaves out Private: login not OK\./);
+    // Ranked with the problems, below a login that needs attention.
+    assert.equal(entryRank({ kind: "group", pool, rows: accounts }), 1);
+    const [broken] = enginePools([...accounts, row(4, 10, 10, { label: "Old", login_health: "rejected" })]);
+    assert.deepEqual(poolState(broken), { tone: "danger", label: "1 login needs attention" });
   });
 
   it("states problems before quota and near quota only for a whole pool", () => {
     assert.deepEqual(poolState(enginePools([row(1, 90, 90), row(2, 85, 10)])[0]), { tone: "warning", label: "Pool near quota" });
-    assert.deepEqual(poolState(enginePools([row(1, 90, 90), row(2, 10, 10, { verification_state: "failed" })])[0]), { tone: "danger", label: "1 needs attention" });
+    assert.deepEqual(poolState(enginePools([row(1, 90, 90), row(2, 10, 10, { verification_state: "failed" })])[0]), { tone: "danger", label: "1 login needs attention" });
     const paused = { state: "paused" as const, pool: { score: 10, usable: false, emulation_blocked: false } };
     const [none] = enginePools([row(1, 10, 10, paused), row(2, 10, 10, paused)]);
     assert.deepEqual(poolState(none), { tone: "warning", label: "No usable account" });
@@ -205,11 +263,8 @@ describe("account drains and usage-limit refusals", () => {
     const draining = account({ id: 1, usage: high, drain: drain(), drain_max_percent: 95 });
     assert.equal(isNearQuota(draining), false);
     assert.equal(entryRank({ kind: "account", account: draining }), 2);
-    const status = accountStatus(draining, true, "clx");
-    assert.equal(status.label, "Draining");
-    assert.equal(status.detail, "to 95% weekly · now 71%");
-    assert.equal(status.at, "2026-11-30T00:00:00Z");
-    assert.equal(status.atPrefix, "ends");
+    assert.equal(accountStatus(draining, true).label, "Login OK");
+    assert.deepEqual(drainBadge(draining), { label: "Draining", detail: "Draining to 95% weekly · now 71%.", times: [{ label: "Ends", at: "2026-11-30T00:00:00Z" }] });
     const pool = enginePools([draining, account({ id: 2, usage: high })])[0]!;
     assert.deepEqual(pool.high.map((a) => a.id), [2]);
     assert.deepEqual(nearQuotaCounted([draining]).map((a) => a.id), []);
@@ -218,15 +273,16 @@ describe("account drains and usage-limit refusals", () => {
   });
 
   it("says when a drain waits, hands back and ended", () => {
-    const waiting = accountStatus(account({ id: 1, drain: drain({ phase: "waiting", waiting_until: "2026-11-28T15:00:00Z" }) }), true, "clx");
-    assert.match(waiting.detail ?? "", /waiting for the 5-hour window/);
-    assert.equal(waiting.atPrefix, "back");
-    const done = accountStatus(account({ id: 1, drain: drain({ state: "returning", phase: "returning", ended_reason: "target_reached", ended_at: "2026-11-28T12:00:00Z" }) }), true, "clx");
+    const waiting = drainBadge(account({ id: 1, drain: drain({ phase: "waiting", waiting_until: "2026-11-28T15:00:00Z" }) }))!;
+    assert.match(waiting.detail, /waiting for the 5-hour window/);
+    assert.deepEqual(waiting.times, [{ label: "Back", at: "2026-11-28T15:00:00Z" }]);
+    const done = drainBadge(account({ id: 1, drain: drain({ state: "returning", phase: "returning", ended_reason: "target_reached", ended_at: "2026-11-28T12:00:00Z" }) }))!;
     assert.equal(done.label, "Drain done");
-    assert.match(done.detail ?? "", /target reached/);
+    assert.match(done.detail, /target reached/);
     const ended = account({ id: 1, drain: drain({ state: "ended", phase: "ended", ended_reason: "stopped", ended_at: "2026-11-28T12:00:00Z" }) });
     assert.deepEqual(drainEndedNote(ended), { text: "Drain ended: stopped", at: "2026-11-28T12:00:00Z" });
-    assert.equal(accountStatus(ended, true, "clx").label, "Active");
+    assert.equal(drainBadge(ended), null);
+    assert.equal(accountStatus(ended, true).label, "Login OK");
   });
 
   it("names why an account cannot be drained", () => {
@@ -239,9 +295,9 @@ describe("account drains and usage-limit refusals", () => {
   it("shows a provider refusal with the time the account is back", () => {
     const now = Date.parse("2026-11-28T10:00:00Z");
     const refused = account({ id: 1, quota_exhausted: { at: "2026-11-28T09:00:00Z", until: "2026-11-28T14:00:00Z", window: "short", source: "provider_reset" } });
-    const status = accountStatus(refused, true, "clx", false, now);
-    assert.deepEqual([status.label, status.at, status.atPrefix, status.tone], ["Usage limit reached", "2026-11-28T14:00:00Z", "back", "warning"]);
-    assert.equal(accountStatus(refused, true, "clx", false, Date.parse("2026-11-28T15:00:00Z")).label, "Active");
+    const status = accountStatus(refused, true, false, now);
+    assert.deepEqual([status.label, status.times, status.tone], ["Usage limit reached", [{ label: "Back", at: "2026-11-28T14:00:00Z" }], "warning"]);
+    assert.equal(accountStatus(refused, true, false, Date.parse("2026-11-28T15:00:00Z")).label, "Login OK");
   });
 });
 

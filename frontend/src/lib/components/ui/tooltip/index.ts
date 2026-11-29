@@ -1,5 +1,6 @@
 import { Tooltip as TooltipPrimitive } from "bits-ui";
 import Content from "./tooltip-content.svelte";
+import InfoTip from "./info-tip.svelte";
 
 const Root = TooltipPrimitive.Root;
 const Trigger = TooltipPrimitive.Trigger;
@@ -17,4 +18,5 @@ export {
   Provider as TooltipProvider,
   Portal as TooltipPortal,
   Content as TooltipContent,
+  InfoTip,
 };

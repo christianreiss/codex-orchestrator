@@ -1,16 +1,28 @@
 <script lang="ts">
+  /**
+   * One glanceable account row: Account | Status | 5-hour | Weekly | Sessions | Actions, plus an
+   * optional detail row (plan, login times, hosts, drain, pace). The status is one badge whose
+   * explanation sits in its tooltip and, in full, in the detail row. Below 640 px the row is a block:
+   * name, badge and actions on one line, the two windows side by side, then the sessions.
+   */
   import { base } from "$app/paths";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import * as Table from "$lib/components/ui/table";
   import RowActions, { type RowAction } from "$lib/components/data-table/RowActions.svelte";
   import { Button } from "$lib/components/ui/button";
+  import { Badge } from "$lib/components/ui/badge";
+  import { InfoTip } from "$lib/components/ui/tooltip";
   import { ENGINE_META } from "$lib/constants/engines";
   import { fleetDisabledTitle } from "$lib/engines/fleet-engines";
   import type { ProviderAccount } from "$lib/api/accounts";
+  import { paceQuery } from "$lib/api/accounts";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   import { cn } from "$lib/utils/cn";
-  import AccountUsage from "./AccountUsage.svelte";
-  import { Badge } from "$lib/components/ui/badge";
-  import { accountStatus, displayName, drainEndedNote, drainUnavailable, isDraining, liveDrain, loginNeedsRenewal, sessionHosts } from "./account-state";
+  import UsageCell from "./UsageCell.svelte";
+  import {
+    accountStatus, displayName, drainBadge, drainEndedNote, drainUnavailable, isDraining, liveDrain, sessionSummary, signInName, usageCells, type StatusTime,
+  } from "./account-state";
+  import { accountMark } from "./pace";
   import type { LoginAttemptSummary } from "$lib/api/logins";
 
   type Props = {
@@ -22,7 +34,7 @@
     busy: boolean;
     /** High, but another usable account of the same engine has headroom. */
     poolCovered?: boolean;
-    /** Listed under its engine's group header: indented, so the grouping reads without lines. */
+    /** Listed under its engine's group header: indented, and the engine is not repeated. */
     nested?: boolean;
     onQuota: () => void;
     onRename: () => void;
@@ -33,9 +45,9 @@
     /** Start or change a drain; absent on a server without drains. */
     onDrain?: () => void;
     onStopDrain?: () => void;
-    /** Opens the renew dialog, which resumes this operator's running sign-in. */
+    /** Opens the sign-in dialog, which resumes this operator's running sign-in. */
     onRenew?: () => void;
-    /** A running console sign-in for this account (Accounts → Renew login). */
+    /** A running console sign-in for this account. */
     login?: LoginAttemptSummary | null;
     /** May sign in from the console (`auth.login`): cancel another admin's sign-in. */
     canLogin?: boolean;
@@ -46,18 +58,33 @@
     onDrain, onStopDrain, onRenew, login = null, canLogin = false, onCancelLogin,
   }: Props = $props();
 
+  const pace = paceQuery();
+  let expanded = $state(false);
+
   const meta = $derived(ENGINE_META[account.engine]);
   const name = $derived(displayName(account));
-  const status = $derived(accountStatus(account, engineOn, meta.command, poolCovered));
-  const hosts = $derived(sessionHosts(account));
-  const runnerTask = $derived(account.sessions.some((session) => session.host_id === 0));
-  const dot = { ok: "bg-success", warning: "bg-warning", danger: "bg-destructive", muted: "bg-muted-foreground/40" } as const;
-  const textTone = { ok: "text-muted-foreground", warning: "text-warning-muted-foreground", danger: "text-destructive", muted: "text-muted-foreground" } as const;
+  const email = $derived(account.provider_email ?? account.email ?? null);
+  const status = $derived(accountStatus(account, engineOn, poolCovered));
+  const drain = $derived(drainBadge(account));
+  const ended = $derived(drainEndedNote(account));
+  const cells = $derived(usageCells(account));
+  const sessions = $derived(sessionSummary(account, hostNames));
+  const mark = $derived(accountMark($pace.data, account.engine, account.id));
+  const stale = $derived(account.usage.stale && account.engine !== "grok");
+  const emulatedNote = $derived(
+    account.quota_snapshot?.emulation.enabled && !account.quota_policy?.unlimited && account.quota_snapshot.short?.source !== "emulated" && typeof account.usage.short_used_percent !== "number"
+      ? "Emulated quota unavailable: waiting for reliable weekly observations."
+      : account.quota_snapshot?.short?.source === "emulated" && account.quota_snapshot.short.status === "stale" ? "Emulated quota stale: work allowed." : null,
+  );
+  const otherWindows = $derived(
+    account.engine === "kimi" ? (account.usage.windows ?? []).filter((window) => window.kind === "month_total" || window.kind === "month_code") : [],
+  );
+  const badgeVariant = { success: "success", warning: "warning", danger: "danger", neutral: "secondary" } as const;
   const offReason = $derived(engineOn ? undefined : fleetDisabledTitle(meta.label));
   const draining = $derived(isDraining(account));
   const drainLive = $derived(liveDrain(account) !== null);
   const drainBlocked = $derived(offReason ?? drainUnavailable(account) ?? undefined);
-  const ended = $derived(drainEndedNote(account));
+  const showSignIn = $derived(status.signIn && canManage && engineOn && !!onRenew && !login && account.state !== "removing");
   const actions = $derived<RowAction[]>([
     { label: "Quota policy", onClick: onQuota },
     ...(onDrain && account.drain_max_percent !== undefined
@@ -71,26 +98,30 @@
     { label: account.state === "enabled" ? "Pause" : "Resume", onClick: onToggle, disabled: busy },
     { label: "Remove account", onClick: onRemove, destructive: true, disabled: busy },
   ]);
+  const detailId = $derived(`account-detail-${account.id}`);
+  // Live sessions (a runner task counts as one) hold this account right now.
+  const inUse = $derived(sessions.count > 0);
 </script>
 
-<Table.Row>
-  <Table.Cell class="min-w-56 max-sm:pr-12">
-    <div class={cn("flex items-start gap-2", nested && "pl-6")}>
-      <span class={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", dot[status.tone])} aria-hidden="true"></span>
+{#snippet times(list: StatusTime[])}
+  {#each list as time (time.label)}<p class="text-muted-foreground">{time.label} <Timestamp value={time.at} /></p>{/each}
+{/snippet}
+
+<!-- In use: a faint primary tint plus the words "In use" in the Sessions cell (VIS-4: never colour alone). -->
+<Table.Row
+  class={cn("max-sm:relative max-sm:!flex max-sm:flex-wrap max-sm:items-start max-sm:gap-x-3", inUse && "bg-primary/[0.05] hover:bg-primary/[0.09] dark:bg-primary/[0.09] dark:hover:bg-primary/[0.13]")}
+  data-testid="account-row"
+  data-in-use={inUse ? "true" : undefined}
+>
+  <Table.Cell class={cn("min-w-40 max-sm:order-1 max-sm:min-w-0 max-sm:basis-full", showSignIn ? "max-sm:pr-36" : "max-sm:pr-12")}>
+    <div class={cn("flex items-start gap-1", nested && "sm:pl-5")}>
       <div class="min-w-0">
-        <div class="flex min-w-0 items-center gap-2">
-          <span class="truncate font-medium" title={name === account.label ? account.label : `Stored name: ${account.label}`}>{name}</span>
-          {#if draining}<Badge variant="info">Draining</Badge>{/if}
-        </div>
-        {#if account.email && account.email !== name}<div class="truncate text-caption text-muted-foreground" title={account.email}>{account.email}</div>{/if}
-        <div class={cn("text-caption", textTone[status.tone])}>
-          <span class={status.tone === "danger" ? "font-medium" : ""}>{status.label}</span>{#if status.detail}<span class="text-muted-foreground">{" · "}{status.detail}</span>{/if}{#if status.at}<span class="text-muted-foreground">{" · "}{status.atPrefix ? `${status.atPrefix} ` : ""}<Timestamp value={status.at} /></span>{/if}
-          {#if canManage && engineOn && onRenew && !login && loginNeedsRenewal(account) && account.state !== "removing"}
-            {" "}<Button variant="link" size="sm" class="h-auto min-h-6 p-0 text-caption" aria-label={`Renew login for ${name}`} onclick={onRenew}>Renew login</Button>
-          {/if}
-        </div>
-        {#if ended}
-          <div class="text-caption text-muted-foreground">{ended.text}{#if ended.at}{" "}<Timestamp value={ended.at} />{/if}</div>
+        <div class="truncate font-medium" title={name === account.label ? account.label : `Stored name: ${account.label}`}>{name}</div>
+        {#if email && email !== name}<div class="truncate text-caption text-muted-foreground" title={email}>{email}</div>{/if}
+        {#if !nested}
+          <div class="text-caption text-muted-foreground">
+            <span class="inline-flex items-center gap-1.5"><span class={cn("h-2 w-2 rounded-full", meta.color)} aria-hidden="true"></span>{meta.label}</span>
+          </div>
         {/if}
         {#if login}
           <div class="text-caption text-muted-foreground" data-testid="account-login">
@@ -101,27 +132,126 @@
             {/if}
           </div>
         {/if}
-        <div class="text-caption text-muted-foreground">
-          <span class="inline-flex items-center gap-1.5"><span class={cn("h-2 w-2 rounded-full", meta.color)} aria-hidden="true"></span>{meta.label}</span>{#if account.plan?.name}{" · "}{account.plan.name}{/if}{#if account.quota_policy?.unlimited}{" · "}PayG / unlimited{/if}
-        </div>
-        {#if account.identity_known === false}
-          <div class="text-caption text-muted-foreground" title="No provider identity is recorded for this account, so a later login cannot be matched to it automatically. Use Replace credentials to refresh it.">Identity unknown</div>
-        {/if}
       </div>
+      <!-- After the name in the DOM, so the row's accessible name starts with the account; shown first. -->
+      <button
+        type="button"
+        class="order-first -ml-1 mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-expanded={expanded}
+        aria-controls={expanded ? detailId : undefined}
+        aria-label={`Details for ${name}`}
+        onclick={() => (expanded = !expanded)}
+      >
+        <ChevronRight class={cn("h-4 w-4 transition-transform", expanded && "rotate-90")} aria-hidden="true" />
+      </button>
     </div>
   </Table.Cell>
-  <Table.Cell><AccountUsage {account} /></Table.Cell>
-  <Table.Cell class="whitespace-nowrap text-body-sm">
-    <span class="text-muted-foreground sm:hidden">Sessions:&nbsp;</span>{account.sessions.length}
-    {#if hosts.length || runnerTask}
-      <div class="flex flex-wrap gap-x-2 text-caption">
-        {#if runnerTask}<span class="text-muted-foreground">Runner task</span>{/if}
-        {#each hosts as hostId (hostId)}<a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${hostId}`}>{hostNames.get(hostId) ?? "Unknown host"}</a>{/each}
-      </div>
+  <Table.Cell class="whitespace-nowrap max-sm:order-2 max-sm:basis-full max-sm:!pt-0 max-sm:pl-9">
+    <div class="flex flex-wrap items-center gap-1.5" data-testid="account-status">
+      <InfoTip label={`${status.label}: ${name}`}>
+        <Badge variant={badgeVariant[status.tone]}>{status.label}</Badge>
+        {#snippet content()}
+          <div class="grid gap-1 whitespace-normal"><p>{status.detail}</p>{@render times(status.times)}</div>
+        {/snippet}
+      </InfoTip>
+      {#if drain}
+        <InfoTip label={`${drain.label}: ${name}`}>
+          <Badge variant="info">{drain.label}</Badge>
+          {#snippet content()}
+            <div class="grid gap-1 whitespace-normal"><p>{drain.detail}</p>{@render times(drain.times)}</div>
+          {/snippet}
+        </InfoTip>
+      {/if}
+    </div>
+  </Table.Cell>
+  <Table.Cell class="max-sm:order-4 max-sm:basis-[calc(50%-0.375rem)]">
+    {#if cells.short || !cells.note}
+      <UsageCell cell={cells.short} column="5-hour" short="5h" accountName={name} {stale} staleSince={account.usage.fetched_at} notes={emulatedNote ? [emulatedNote] : []} />
+    {:else}
+      <span class="text-caption text-muted-foreground">{cells.note}</span>
     {/if}
   </Table.Cell>
-  <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground"><span class="sm:hidden">Verified:&nbsp;</span><Timestamp value={account.verification_checked_at} fallback="Never" /></Table.Cell>
-  <Table.Cell class="w-10 text-right max-sm:absolute max-sm:right-1 max-sm:top-1 max-sm:w-auto">
-    {#if canManage && account.state !== "removing"}<RowActions {actions} label={`Actions for ${name}`} />{/if}
+  <Table.Cell class="max-sm:order-5 max-sm:basis-[calc(50%-0.375rem)]">
+    {#if cells.long || !cells.note}
+      <UsageCell cell={cells.long} column="Weekly" short="Wk" accountName={name} {stale} staleSince={account.usage.fetched_at} notes={mark ? [mark] : []} />
+    {:else if cells.short}
+      <span class="text-caption text-muted-foreground">{cells.note}</span>
+    {/if}
+  </Table.Cell>
+  <Table.Cell class="whitespace-nowrap text-body-sm max-sm:order-6 max-sm:basis-full">
+    {#if inUse}
+      <span class="font-medium text-foreground">In use</span><span class="text-muted-foreground">{" · "}<span class="tabular-nums">{sessions.count}</span>{sessions.count === 1 ? " session" : " sessions"}</span>
+    {:else}
+      <span class="text-muted-foreground"><span class="sm:hidden">Sessions:{" "}</span><span class="tabular-nums">0</span></span>
+    {/if}
+    {#if sessions.runner || sessions.hosts.length || sessions.more}
+      <span class="flex flex-wrap gap-x-2 text-caption max-sm:inline-flex max-sm:pl-2">
+        {#if sessions.runner}<span class="text-muted-foreground">Runner task</span>{/if}
+        {#each sessions.hosts as host (host.id)}<a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${host.id}`}>{host.name}</a>{/each}
+        {#if sessions.more}<span class="text-muted-foreground">{sessions.more} hosts</span>{/if}
+      </span>
+    {/if}
+  </Table.Cell>
+  <Table.Cell class="w-px whitespace-nowrap text-right max-sm:absolute max-sm:right-1 max-sm:top-1 max-sm:w-auto">
+    <div class="flex items-center justify-end gap-1">
+      {#if showSignIn}
+        <Button size="sm" class="h-8 whitespace-nowrap" aria-label={`Sign in for ${name}`} onclick={onRenew}>Sign in…</Button>
+      {/if}
+      {#if canManage && account.state !== "removing"}<RowActions {actions} label={`Actions for ${name}`} />{/if}
+    </div>
   </Table.Cell>
 </Table.Row>
+{#if expanded}
+  <Table.Row id={detailId} class="bg-muted/20 hover:bg-muted/20" data-testid="account-detail">
+    <Table.Cell colspan={6} class="py-3">
+      <dl class={cn("grid gap-x-6 gap-y-2 text-body-sm sm:grid-cols-[auto_1fr] lg:grid-cols-[auto_1fr_auto_1fr]", nested && "sm:pl-11")}>
+        <dt class="text-muted-foreground">Status</dt>
+        <dd class="lg:col-span-3">{status.label}. {status.detail}{#if drain}{" "}{drain.detail}{/if}</dd>
+        <dt class="text-muted-foreground">Login checked</dt>
+        <dd><Timestamp value={account.login_checked_at ?? account.verification_checked_at} fallback="Never" /></dd>
+        <dt class="text-muted-foreground">Access token</dt>
+        <dd>
+          {#if account.access_expires_at}{Date.parse(account.access_expires_at) <= Date.now() ? "Expired" : "Expires"} <Timestamp value={account.access_expires_at} />{:else}No expiry reported{/if}
+        </dd>
+        {#if account.refresh_expires_at}
+          <dt class="text-muted-foreground">Refresh token</dt>
+          <dd>{Date.parse(account.refresh_expires_at) <= Date.now() ? "Expired" : "Expires"} <Timestamp value={account.refresh_expires_at} /></dd>
+        {/if}
+        <dt class="text-muted-foreground">Last refresh</dt>
+        <dd><Timestamp value={account.last_refresh} fallback="Unknown" /></dd>
+        <dt class="text-muted-foreground">Provider e-mail</dt>
+        <dd>{email ?? "Not known yet; recorded at the next login upload"}</dd>
+        <dt class="text-muted-foreground">Plan</dt>
+        <dd>{meta.label}{#if account.plan?.name}{" · "}{account.plan.name}{/if}{#if account.quota_policy?.unlimited}{" · "}PayG / unlimited{/if}</dd>
+        {#if account.identity_known === false}
+          <dt class="text-muted-foreground">Identity</dt>
+          <dd>Unknown: a later login cannot be matched to this account automatically. Use Replace credentials to record it.</dd>
+        {/if}
+        {#if sessions.more}
+          <dt class="text-muted-foreground">Hosts</dt>
+          <dd class="lg:col-span-3"><span class="flex flex-wrap gap-x-2">{#each account.sessions.map((s) => s.host_id).filter((id, i, all) => id !== 0 && all.indexOf(id) === i) as id (id)}<a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${id}`}>{hostNames.get(id) ?? "Unknown host"}</a>{/each}</span></dd>
+        {/if}
+        {#if ended}
+          <dt class="text-muted-foreground">Drain</dt>
+          <dd>{ended.text}{#if ended.at}{" "}<Timestamp value={ended.at} />{/if}</dd>
+        {/if}
+        {#if mark}
+          <dt class="text-muted-foreground">Pace</dt>
+          <dd data-testid="pace-mark">{mark}</dd>
+        {/if}
+        {#if stale}
+          <dt class="text-muted-foreground">Usage reading</dt>
+          <dd>Last known, taken <Timestamp value={account.usage.fetched_at} fallback="at an unknown time" /></dd>
+        {/if}
+        {#each otherWindows as window (window.kind)}
+          <dt class="text-muted-foreground">{window.kind === "month_total" ? "Monthly total" : "Monthly code"}</dt>
+          <dd>{window.used_percent}%</dd>
+        {/each}
+        {#if emulatedNote}
+          <dt class="text-muted-foreground">Emulated quota</dt>
+          <dd>{emulatedNote}</dd>
+        {/if}
+      </dl>
+    </Table.Cell>
+  </Table.Row>
+{/if}

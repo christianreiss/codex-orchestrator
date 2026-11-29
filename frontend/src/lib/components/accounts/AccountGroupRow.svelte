@@ -1,9 +1,10 @@
 <script lang="ts">
   /**
    * Header row of one engine's account group, shared by Accounts and the Overview usage table:
-   * provider, account count, pool state (problems first; near quota only when no usable account
-   * has headroom), least-used account and window averages with their coverage, and for Claude
-   * (the engine that switches live) the distribution policy. The toggle is a labelled button
+   * provider, account count, one pool badge (logins first: OK only when every login is OK; near
+   * quota only when no usable account has headroom), the weekly average and the least-used account
+   * with a working login, and a tooltip with both averages, their coverage and, for Claude (the
+   * engine that switches live), the distribution policy. The toggle is a labelled button
    * with `aria-expanded`; the account rows follow as sibling rows.
    *
    * With `trailing`, the header is laid out like an account row instead of one spanning cell
@@ -20,7 +21,9 @@
   import { accountsApi, accountsKeys } from "$lib/api/accounts";
   import { ENGINE_META } from "$lib/constants/engines";
   import { cn } from "$lib/utils/cn";
-  import { poolDrainText, poolState, poolUsageText, type EnginePool } from "./account-state";
+  import Info from "@lucide/svelte/icons/info";
+  import { InfoTip } from "$lib/components/ui/tooltip";
+  import { poolDetailText, poolDrainText, poolState, poolUsageText, type EnginePool } from "./account-state";
   import { policySummary } from "./account-policy";
 
   type Props = {
@@ -39,8 +42,10 @@
   const meta = $derived(ENGINE_META[pool.engine]);
   const state = $derived(poolState(pool));
   const usage = $derived(poolUsageText(pool));
+  const detail = $derived(poolDetailText(pool));
   const drain = $derived(poolDrainText(pool));
-  const counts = $derived(`${pool.accounts.length} accounts${pool.usable.length < pool.accounts.length ? `, ${pool.usable.length} usable` : ""}`);
+  // The Accounts header's badge already says what is not usable; the Overview row keeps the count.
+  const counts = $derived(`${pool.accounts.length} accounts${trailing && pool.usable.length < pool.accounts.length ? `, ${pool.usable.length} usable` : ""}`);
   const sessions = $derived(pool.accounts.reduce((sum, account) => sum + account.sessions.length, 0));
   // Same key as the policy section, so accounts.updated keeps it current.
   // Only the spanning header shows it; the row layout leaves the policy to Accounts.
@@ -91,7 +96,17 @@
       <Badge variant={state.tone}>{state.label}</Badge>
       {#if usage}<span class="text-body-sm text-muted-foreground">{usage}</span>{/if}
       {#if drain}<span class="text-body-sm text-muted-foreground">{drain}</span>{/if}
-      {#if policyText}<span class="text-body-sm text-muted-foreground">Policy: {policyText}</span>{/if}
+      {#if detail || policyText}
+        <InfoTip label={`${meta.label} pool details`} class="min-w-6 justify-center text-muted-foreground hover:text-foreground">
+          <Info class="h-4 w-4" aria-hidden="true" />
+          {#snippet content()}
+            <div class="grid gap-1">
+              {#if detail}<p>{detail}</p>{/if}
+              {#if policyText}<p>Policy: {policyText}</p>{/if}
+            </div>
+          {/snippet}
+        </InfoTip>
+      {/if}
     </div>
   </Table.Cell>
 </Table.Row>

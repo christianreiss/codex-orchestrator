@@ -60,7 +60,8 @@ test("a draining account reads as draining, not near quota, and another can be d
   await expect(group).not.toContainText("Near quota");
   const alpha = rowOf(page, /^Claude Alpha/);
   await expect(alpha).toContainText("Draining");
-  await expect(alpha).toContainText("to 95% weekly · now 88%");
+  await alpha.getByRole("button", { name: "Draining: Claude Alpha" }).focus();
+  await expect(page.getByRole("tooltip")).toContainText("Draining to 95% weekly · now 88%");
   await rowOf(page, /^Claude Beta/).getByRole("button", { name: "Actions for Claude Beta" }).click();
   await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
   const dialog = page.getByRole("dialog");

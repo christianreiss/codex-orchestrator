@@ -13,17 +13,33 @@ import type { Engine } from "../../constants/engines";
 
 export const NEAR_QUOTA_PERCENT = 80;
 
-export type AccountTone = "ok" | "warning" | "danger" | "muted";
+export type LoginHealth = NonNullable<ProviderAccount["login_health"]>;
+
+/** Badge tone of the one status a row shows: the words carry the meaning, the tone only supports it (VIS-4). */
+export type AccountTone = "success" | "warning" | "danger" | "neutral";
+
+/** A time that belongs to a status explanation ("Checked 3 days ago"), shown through `Timestamp`. */
+export interface StatusTime {
+  label: string;
+  at: string;
+}
 
 export interface AccountStatus {
   tone: AccountTone;
-  /** The problem (or "Active") in plain words, shown first. */
+  /** The one badge: "Login OK", "Login not checked", "Sign-in needed", … */
   label: string;
-  /** Secondary text: the reason or the next step. */
-  detail?: string;
-  /** A time that belongs to the detail, shown as a `Timestamp` after `atPrefix` ("back", "ends"). */
-  at?: string;
-  atPrefix?: string;
+  /** The explanation for the tooltip and the detail row, in full sentences. */
+  detail: string;
+  times: StatusTime[];
+  /** Only a new sign-in helps: the row offers "Sign in…". */
+  signIn: boolean;
+}
+
+/** The info badge beside the status while a drain steers the account. */
+export interface DrainBadge {
+  label: string;
+  detail: string;
+  times: StatusTime[];
 }
 
 /** A drain that still steers the account (running or handing back); an ended one is only on record. */
@@ -111,12 +127,14 @@ export interface EnginePool {
   headroom: ProviderAccount[];
   /** Accounts at or above the near-quota level (the per-row "Near quota"). */
   high: ProviderAccount[];
-  /** The usable account with the most headroom, or null. */
+  /** The usable account with the most headroom among those whose login is OK, or null. */
   best: ProviderAccount | null;
   /** Near quota as an engine: for a pool only when no usable account has headroom. */
   nearQuota: boolean;
   /** Accounts whose login or verification is broken. */
   attention: ProviderAccount[];
+  /** Enabled accounts in use whose login nothing proves right now (not checked, or never verified). */
+  unchecked: ProviderAccount[];
   /** Accounts with a running drain, for the group header. */
   draining: ProviderAccount[];
   /** Mean short / weekly window over the usable accounts reporting it, rounded; null when none does. */
@@ -149,11 +167,12 @@ export function enginePools(accounts: readonly ProviderAccount[]): EnginePool[] 
     // A draining account is full on purpose: never counted high (`isNearQuota` excludes it too).
     const high = mine.filter((account) => !isDraining(account) && (isNearQuota(account) || (isUsable(account) && !hasHeadroom(account))));
     const pooled = usable.length > 1;
-    const best = [...usable].sort((a, b) => (poolScore(a) ?? 0) - (poolScore(b) ?? 0) || a.id - b.id)[0] ?? null;
+    const best = usable.filter((account) => loginHealthOf(account) === "ok").sort((a, b) => (poolScore(a) ?? 0) - (poolScore(b) ?? 0) || a.id - b.id)[0] ?? null;
     return {
       engine, accounts: mine, usable, pooled, headroom, high, best,
       nearQuota: pooled ? headroom.length === 0 : high.length > 0,
       attention: mine.filter(needsAttention),
+      unchecked: mine.filter(loginUnchecked),
       draining: mine.filter(isDraining),
       avgShort: average(usable.map((account) => windowValue(account, "short"))),
       avgWeekly: average(usable.map((account) => windowValue(account, "weekly"))),
@@ -166,10 +185,16 @@ export function enginePools(accounts: readonly ProviderAccount[]): EnginePool[] 
 
 export type PoolState = { tone: "danger" | "warning" | "success"; label: string };
 
-/** The group header's state: problems first, then the pool rule (never near quota while a usable account has headroom). */
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The group header's one badge: logins first (a login the server cannot vouch for is never OK),
+ * then the pool rule (never near quota while a usable account has headroom).
+ */
 export function poolState(pool: EnginePool): PoolState {
-  if (pool.attention.length) return { tone: "danger", label: `${pool.attention.length} ${pool.attention.length === 1 ? "needs" : "need"} attention` };
+  if (pool.attention.length) return { tone: "danger", label: `${plural(pool.attention.length, "login", "logins")} ${pool.attention.length === 1 ? "needs" : "need"} attention` };
   if (!pool.usable.length) return { tone: "warning", label: "No usable account" };
+  if (pool.unchecked.length) return { tone: "warning", label: `${plural(pool.unchecked.length, "login", "logins")} not checked` };
   if (pool.nearQuota) return { tone: "warning", label: pool.pooled ? "Pool near quota" : "Near quota" };
   return { tone: "success", label: "OK" };
 }
@@ -180,24 +205,31 @@ export function poolDrainText(pool: Pick<EnginePool, "draining">): string {
 }
 
 /**
- * The group header's usage line: the least-used account first, then the window averages with
- * their coverage, because an unmeasured account is not zero and one busy account is not the pool.
+ * The group header's muted summary: "Weekly 60% avg · Least used DLS 15%". The average names its
+ * coverage when an account does not report (an unmeasured account is not zero); the least-used
+ * account is chosen only among accounts whose login is OK.
  */
 export function poolUsageText(pool: EnginePool): string {
   if (!pool.usable.length) return "";
   // Grok and Kimi Code report other windows (period, monthly); their rows show them, the pool score does not.
   if (!pool.reporting && pool.usable.some((account) => peakUsage(account) !== null)) return "";
-  const parts = [pool.best ? `Least used: ${displayName(pool.best)} (${scoreText(pool.best)})` : "Least used: no reading yet"];
-  const of = pool.usable.length;
-  const windows = [
-    pool.avgShort !== null ? { text: `short ${pool.avgShort}%`, count: pool.shortReporting } : null,
-    pool.avgWeekly !== null ? { text: `weekly ${pool.avgWeekly}%`, count: pool.weeklyReporting } : null,
-  ].filter((window) => window !== null);
-  if (!windows.length) parts.push("no usage reported yet");
-  // One coverage note when both averages rest on the same accounts, else one per window.
-  else if (windows.every((window) => window.count === windows[0].count)) parts.push(`average ${windows.map((window) => window.text).join(", ")} (${windows[0].count} of ${of} reporting)`);
-  else parts.push(`average ${windows.map((window) => `${window.text} (${window.count} of ${of})`).join(", ")}`);
+  const parts: string[] = [];
+  if (pool.avgWeekly !== null) parts.push(`Weekly ${pool.avgWeekly}% avg${pool.weeklyReporting < pool.usable.length ? ` (${pool.weeklyReporting} of ${pool.usable.length})` : ""}`);
+  else if (pool.avgShort !== null) parts.push(`5-hour ${pool.avgShort}% avg${pool.shortReporting < pool.usable.length ? ` (${pool.shortReporting} of ${pool.usable.length})` : ""}`);
+  else parts.push("No usage reported yet");
+  if (pool.best) parts.push(`Least used ${displayName(pool.best)} ${poolScore(pool.best) === null ? "(no reading yet)" : scoreText(pool.best)}`);
   return parts.join(" · ");
+}
+
+/** The header tooltip: both averages with their coverage, and which accounts least-used leaves out. */
+export function poolDetailText(pool: EnginePool): string {
+  const of = pool.usable.length;
+  const lines: string[] = [];
+  if (pool.avgShort !== null) lines.push(`5-hour average ${pool.avgShort}% over ${pool.shortReporting} of ${of} usable accounts.`);
+  if (pool.avgWeekly !== null) lines.push(`Weekly average ${pool.avgWeekly}% over ${pool.weeklyReporting} of ${of} usable accounts.`);
+  const left = pool.usable.filter((account) => loginHealthOf(account) !== "ok");
+  if (left.length) lines.push(`Least used leaves out ${left.map(displayName).join(", ")}: login not OK.`);
+  return lines.join(" ");
 }
 
 /** A table entry: a single-account engine stays one row; an engine with several accounts becomes a group. */
@@ -222,10 +254,10 @@ export function accountEntries(accounts: readonly ProviderAccount[], order: "pro
 
 export const entryEngine = (entry: AccountEntry): ProviderAccount["engine"] => (entry.kind === "group" ? entry.pool.engine : entry.account.engine);
 
-/** Problems first, as in `sortAccounts`: attention 0, near quota or paused 1, the rest 2. */
+/** Problems first, as in `sortAccounts`: attention 0, login not checked, near quota or paused 1, the rest 2. */
 export function entryRank(entry: AccountEntry): number {
-  if (entry.kind === "account") return needsAttention(entry.account) ? 0 : entry.account.state === "paused" || isNearQuota(entry.account) ? 1 : 2;
-  return entry.pool.attention.length ? 0 : entry.pool.nearQuota || !entry.pool.usable.length ? 1 : 2;
+  if (entry.kind === "account") return accountRank(entry.account);
+  return entry.pool.attention.length ? 0 : entry.pool.nearQuota || !entry.pool.usable.length || entry.pool.unchecked.length ? 1 : 2;
 }
 
 export const entryKey = (entry: AccountEntry): string => (entry.kind === "group" ? `engine:${entry.pool.engine}` : `account:${entry.account.id}`);
@@ -268,74 +300,185 @@ export function poolCoveredIds(accounts: readonly ProviderAccount[]): Set<number
   return new Set(enginePools(accounts).flatMap((pool) => (pool.pooled && !pool.nearQuota ? pool.high.map((account) => account.id) : [])));
 }
 
-export const loginNeedsRenewal = (account: ProviderAccount): boolean => account.refresh_state === "login_required";
+/**
+ * The server's verdict on the login (`login_health`). An older server sends none: then the same
+ * order without the proof, so a verified login whose access token expired is still not OK.
+ */
+export function loginHealthOf(account: ProviderAccount, now = Date.now()): LoginHealth {
+  if (account.login_health) return account.login_health;
+  if (account.refresh_state === "login_required") return "rejected";
+  if (account.verification_state === "failed") return "failed";
+  if (account.verification_state !== "verified") return "pending";
+  const expires = account.access_expires_at ? Date.parse(account.access_expires_at) : NaN;
+  return Number.isFinite(expires) && expires <= now ? "unchecked" : "ok";
+}
+
+/** Only a new sign-in repairs this login (the provider refused it, or its refresh token expired). */
+export const loginNeedsRenewal = (account: ProviderAccount): boolean => loginHealthOf(account) === "rejected";
 
 /** A host reported that the provider refused this login's refresh (Claude, cxx 0.9.218+). */
-export const loginRejectedOnHost = (account: ProviderAccount): boolean => loginNeedsRenewal(account) && account.refresh_error === "refresh_rejected";
+export const loginRejectedOnHost = (account: ProviderAccount): boolean =>
+  account.refresh_state === "login_required" && account.refresh_error === "refresh_rejected";
 
-/**
- * Verified, but its access token has expired: the server cannot re-check it without spending the
- * shared refresh token, so the verdict is the last check's. Neutral: hosts refresh it when they use it.
- */
-export function idleSinceLastCheck(account: ProviderAccount, now = Date.now()): boolean {
-  if (account.verification_state !== "verified" || !account.access_expires_at) return false;
-  const expires = Date.parse(account.access_expires_at);
-  return Number.isFinite(expires) && expires <= now;
-}
+/** The account to sign in with: the provider's e-mail when known, else the name shown. */
+export const signInName = (account: ProviderAccount): string => account.provider_email || account.email || displayName(account);
 
 export function needsAttention(account: ProviderAccount): boolean {
-  return account.verification_state === "failed" || loginNeedsRenewal(account);
+  const health = loginHealthOf(account);
+  return health === "rejected" || health === "failed";
 }
 
-/** `poolCovered`: the account is high, but another usable account of its engine has headroom. */
-export function accountStatus(account: ProviderAccount, engineOn: boolean, loginCommand: string, poolCovered = false, now = Date.now()): AccountStatus {
-  if (account.state === "removing") return { tone: "muted", label: "Removing", detail: "Waiting for active sessions to finish." };
-  if (loginRejectedOnHost(account)) {
-    const reason = account.verification_reason ?? "The provider rejected the refresh of this login";
-    return { tone: "danger", label: "Login needs renewal", detail: `${reason}. Sign in again to renew it.` };
+/** In use, but nothing proves its login works right now: never shown as OK. */
+export function loginUnchecked(account: ProviderAccount): boolean {
+  if (account.state !== "enabled") return false;
+  const health = loginHealthOf(account);
+  return health === "unchecked" || health === "pending";
+}
+
+const isPast = (iso: string | null | undefined, now: number) => {
+  const at = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(at) && at <= now;
+};
+
+/** "Access token expired" / "Access token expires" with its time, or nothing. */
+function accessTime(account: ProviderAccount, now: number): StatusTime[] {
+  const at = account.access_expires_at;
+  return at ? [{ label: isPast(at, now) ? "Access token expired" : "Access token expires", at }] : [];
+}
+
+function checkedTime(account: ProviderAccount, label = "Last checked"): StatusTime[] {
+  const at = account.login_checked_at ?? account.verification_checked_at;
+  return at ? [{ label, at }] : [];
+}
+
+/**
+ * The one status a row shows. Login first: a login the server cannot vouch for is never OK.
+ * `poolCovered`: the account is high, but another usable account of its engine has headroom.
+ */
+export function accountStatus(account: ProviderAccount, engineOn: boolean, poolCovered = false, now = Date.now()): AccountStatus {
+  const health = loginHealthOf(account, now);
+  const who = signInName(account);
+  if (account.state === "removing")
+    return { tone: "neutral", label: "Removing", detail: "Waiting for active sessions to finish; then the stored credentials are retired.", times: [], signIn: false };
+  if (health === "rejected") {
+    const refreshExpired = isPast(account.refresh_expires_at, now);
+    const why = account.login_rejected_host
+      ? `Claude Code on ${account.login_rejected_host} could not refresh this login: the provider rejected it.`
+      : loginRejectedOnHost(account) && account.verification_reason
+        ? `${account.verification_reason.replace(/\.$/, "")}.`
+        : refreshExpired
+          ? "Its refresh token has expired."
+          : "The provider no longer accepts this login.";
+    const times: StatusTime[] = [
+      ...(account.login_rejected_at ? [{ label: "Rejected", at: account.login_rejected_at }] : []),
+      ...(refreshExpired && account.refresh_expires_at ? [{ label: "Refresh token expired", at: account.refresh_expires_at }] : []),
+      ...accessTime(account, now),
+    ];
+    return { tone: "danger", label: "Sign-in needed", detail: `${why} Sign in again as ${who}; nothing is moved onto it until then.`, times, signIn: true };
   }
-  if (loginNeedsRenewal(account)) {
-    return { tone: "danger", label: "Login needs renewal", detail: "Sign in again to renew it." };
+  if (health === "failed") {
+    const reason = account.verification_reason ? `${account.verification_reason.replace(/\.$/, "")}.` : "The last check of this login failed.";
+    return { tone: "danger", label: "Login failed", detail: `${reason} Sign in again as ${who}, or replace the credentials.`, times: checkedTime(account, "Checked"), signIn: true };
   }
-  if (account.verification_state === "failed") {
-    return { tone: "danger", label: "Verification failed", detail: account.verification_reason ?? undefined };
-  }
-  if (account.state === "paused") return { tone: "warning", label: "Paused", detail: "Not used for new sessions." };
-  if (!engineOn) return { tone: "warning", label: "Engine off", detail: "Disabled fleet-wide; the account is kept but not used." };
+  if (account.state === "paused")
+    return { tone: "neutral", label: "Paused", detail: `Not used for new sessions.${health === "ok" ? "" : " Its login has not been checked recently."}`, times: checkedTime(account), signIn: false };
+  if (!engineOn) return { tone: "neutral", label: "Engine off", detail: "Disabled fleet-wide; the account is kept but not used.", times: [], signIn: false };
+  if (health === "pending")
+    return { tone: "warning", label: "Not verified yet", detail: account.verification_reason ?? "Waiting for the first check of this login.", times: [], signIn: false };
+  const notes: string[] = [];
+  if (isNearQuota(account)) notes.push(poolCovered ? "Near quota; other accounts of this engine have headroom." : "Near quota.");
+  if (account.refresh_state && !["idle", "login_required"].includes(account.refresh_state)) notes.push(`Credential refresh: ${account.refresh_state.replaceAll("_", " ")}.`);
+  const tail = notes.length ? ` ${notes.join(" ")}` : "";
   const exhausted = quotaExhausted(account, now);
-  if (exhausted) return { tone: "warning", label: "Usage limit reached", detail: "The provider refused a turn", at: exhausted.until, atPrefix: "back" };
-  const drain = liveDrain(account);
-  if (drain?.state === "returning")
-    return { tone: "ok", label: "Drain done", detail: `${drainEndText(drain.ended_reason)}; sessions go back to the pool`, at: drain.ended_at ?? undefined, atPrefix: "" };
-  if (drain?.phase === "waiting")
-    return drain.waiting_until
-      ? { tone: "ok", label: "Draining", detail: `to ${drain.target_percent}% weekly · waiting for the 5-hour window`, at: drain.waiting_until, atPrefix: "back" }
-      : { tone: "ok", label: "Draining", detail: `to ${drain.target_percent}% weekly · waiting for the 5-hour window` };
-  if (drain)
+  if (exhausted)
     return {
-      tone: "ok", label: "Draining",
-      detail: `to ${drain.target_percent}% weekly · now ${drain.weekly_percent === null ? "no reading" : `${Math.round(drain.weekly_percent)}%`}`,
-      at: drain.until, atPrefix: "ends",
+      tone: "warning", label: "Usage limit reached",
+      detail: "The provider refused a turn at its usage limit; new sessions use other accounts until then.",
+      times: [{ label: "Back", at: exhausted.until }], signIn: false,
     };
-  if (isNearQuota(account)) return { tone: "warning", label: "Near quota", detail: poolCovered ? "Other accounts have headroom" : account.verification_reason ?? undefined };
-  if (account.refresh_state && account.refresh_state !== "idle") {
-    return { tone: "ok", label: "Active", detail: `Credential refresh: ${account.refresh_state.replaceAll("_", " ")}` };
+  if (health === "unchecked") {
+    const expired = isPast(account.access_expires_at, now);
+    const detail = expired
+      ? "Its access token has expired and nothing has checked the login since, so it is not used as a switch target. A host that uses it refreshes it; if the provider refuses, it shows Sign-in needed."
+      : "Nothing has checked this login for a while, so it is not used as a switch target until it is checked again.";
+    return { tone: "warning", label: "Login not checked", detail: detail + tail, times: [...checkedTime(account), ...accessTime(account, now)], signIn: false };
   }
-  if (account.verification_state !== "verified") {
-    return { tone: "warning", label: "Not verified yet", detail: account.verification_reason ?? undefined };
+  return {
+    tone: "success", label: "Login OK",
+    detail: (account.proven ? "Checked recently and working." : "Verified, and its access token is still valid.") + tail,
+    times: [...checkedTime(account), ...accessTime(account, now)], signIn: false,
+  };
+}
+
+/** The "Draining" / "Drain done" badge beside the status, or null. An ended drain is only a detail-row line. */
+export function drainBadge(account: ProviderAccount): DrainBadge | null {
+  const drain = liveDrain(account);
+  if (!drain) return null;
+  if (drain.state === "returning")
+    return { label: "Drain done", detail: `Drain done: ${drainEndText(drain.ended_reason)}; sessions go back to the pool.`, times: drain.ended_at ? [{ label: "Done", at: drain.ended_at }] : [] };
+  if (drain.phase === "waiting")
+    return { label: "Draining", detail: `Draining to ${drain.target_percent}% weekly · waiting for the 5-hour window.`, times: drain.waiting_until ? [{ label: "Back", at: drain.waiting_until }] : [] };
+  const now = drain.weekly_percent === null ? "no reading" : `${Math.round(drain.weekly_percent)}%`;
+  return { label: "Draining", detail: `Draining to ${drain.target_percent}% weekly · now ${now}.`, times: [{ label: "Ends", at: drain.until }] };
+}
+
+/** One usage cell: a window's reading, or why there is none. */
+export interface UsageCell {
+  /** Shown inside the cell when it differs from the column header ("Monthly", "Emulated 8h"). */
+  label: string | null;
+  used: number | null;
+  reset: string | null;
+}
+
+/**
+ * The two fixed usage columns (5-hour, Weekly) of a row. Grok's one reported period lands in the
+ * long column with its own name; Kimi's monthly totals are not shown here (the detail row has them).
+ */
+export function usageCells(account: ProviderAccount): { short: UsageCell | null; long: UsageCell | null; note: string | null } {
+  const usage = account.usage;
+  const emulated = account.quota_snapshot?.short?.source === "emulated" ? account.quota_snapshot.short : null;
+  const emulatedLabel = emulated ? `Emulated ${Math.round((emulated.limit_seconds ?? 18000) / 3600)}h` : null;
+  const short: UsageCell | null = emulated ? { label: emulatedLabel, used: Math.round(emulated.used_percent), reset: emulated.resets_at } : null;
+  if (account.engine === "grok") {
+    const window = usage.current_window;
+    const long = window ? { label: window.period === "weekly" ? null : window.period === "monthly" ? "Monthly" : "Period", used: window.used_percent, reset: window.resets_at } : null;
+    return { short, long, note: long || short ? null : usage.checked_at ? "Usage unavailable" : "Waiting for usage data" };
   }
-  if (idleSinceLastCheck(account, now)) return { tone: "ok", label: "Active", detail: "Not re-checked while idle" };
-  return { tone: "ok", label: "Active" };
+  if (account.engine === "kimi") {
+    const windows = usage.windows ?? [];
+    const five = windows.find((window) => window.kind === "five_hour");
+    const week = windows.find((window) => window.kind === "weekly");
+    return {
+      short: short ?? (five ? { label: null, used: five.used_percent, reset: five.resets_at } : null),
+      long: week ? { label: null, used: week.used_percent, reset: week.resets_at } : null,
+      note: windows.length || short ? null : usage.checked_at ? "Usage unavailable" : "Waiting for usage data",
+    };
+  }
+  if (usage.supported === false) return { short: null, long: null, note: "Quota not reported by this provider" };
+  return {
+    short: short ?? { label: null, used: usage.short_used_percent, reset: usage.short_resets_at },
+    long: { label: null, used: usage.weekly_used_percent, reset: usage.weekly_resets_at },
+    note: null,
+  };
+}
+
+/** The Sessions cell: up to two host names, else "N hosts". */
+export function sessionSummary(account: ProviderAccount, hostNames: ReadonlyMap<number, string>): { count: number; runner: boolean; hosts: Array<{ id: number; name: string }>; more: number } {
+  const ids = sessionHosts(account);
+  const hosts = ids.map((id) => ({ id, name: hostNames.get(id) ?? "Unknown host" }));
+  return { count: account.sessions.length, runner: account.sessions.some((session) => session.host_id === 0), hosts: hosts.length <= 2 ? hosts : [], more: hosts.length > 2 ? hosts.length : 0 };
 }
 
 const ENGINE_ORDER = ["codex", "claude", "grok", "kimi"];
 
+const accountRank = (account: ProviderAccount): number =>
+  needsAttention(account) ? 0 : account.state === "paused" || loginUnchecked(account) || isNearQuota(account) ? 1 : 2;
+
 /** Problems first, then by engine, then by name: the list leads with what needs attention. */
 export function sortAccounts(accounts: ProviderAccount[]): ProviderAccount[] {
-  const rank = (account: ProviderAccount) => (needsAttention(account) ? 0 : account.state === "paused" || isNearQuota(account) ? 1 : 2);
   return [...accounts].sort(
     (a, b) =>
-      rank(a) - rank(b) ||
+      accountRank(a) - accountRank(b) ||
       ENGINE_ORDER.indexOf(a.engine) - ENGINE_ORDER.indexOf(b.engine) ||
       a.label.localeCompare(b.label) ||
       a.id - b.id,

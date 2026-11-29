@@ -73,7 +73,7 @@
   const covered = $derived(poolCoveredIds(accounts));
   const stats = $derived([
     { label: accounts.length === 1 ? "account" : "accounts", value: accounts.length },
-    { label: "need attention", value: attention, tone: attention ? ("danger" as const) : ("default" as const), hint: "Login needs renewal or verification failed" },
+    { label: "need attention", value: attention, tone: attention ? ("danger" as const) : ("default" as const), hint: "Sign-in needed or the login failed" },
     { label: "near quota", value: nearQuota, tone: nearQuota ? ("warning" as const) : ("default" as const), hint: `Either usage window at ${NEAR_QUOTA_PERCENT}% or more. With several usable accounts of an engine, counted only when none has headroom.` },
   ]);
 
@@ -192,15 +192,16 @@
     {/snippet}
     {#snippet head()}
       <Table.Head>Account</Table.Head>
-      <Table.Head>Usage</Table.Head>
+      <Table.Head>Status</Table.Head>
+      <Table.Head>5-hour</Table.Head>
+      <Table.Head>Weekly</Table.Head>
       <Table.Head>Sessions</Table.Head>
-      <Table.Head>Verified</Table.Head>
-      <Table.Head class="w-10"><span class="sr-only">Actions</span></Table.Head>
+      <Table.Head class="w-px"><span class="sr-only">Actions</span></Table.Head>
     {/snippet}
     {#snippet row(entry)}
       {#if entry.kind === "group"}
         {@const open = filtersOn || openGroups.has(entry.pool.engine)}
-        <AccountGroupRow pool={entry.pool} columns={5} {open} forced={filtersOn} onToggle={() => toggle(entry.pool.engine)} />
+        <AccountGroupRow pool={entry.pool} columns={6} {open} forced={filtersOn} onToggle={() => toggle(entry.pool.engine)} />
         {#if open}
           {#each entry.rows as account (account.id)}{@render accountRow(account, true)}{/each}
         {/if}

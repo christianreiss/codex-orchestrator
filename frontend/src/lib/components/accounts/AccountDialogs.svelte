@@ -22,7 +22,7 @@
   import { derived, toStore } from "svelte/store";
   import { createQuery } from "@tanstack/svelte-query";
   import { accountsApi, accountsKeys } from "$lib/api/accounts";
-  import { displayName, drainPullOffered, isDraining } from "./account-state";
+  import { displayName, drainPullOffered, isDraining, signInName } from "./account-state";
 
   type Props = {
     dialog: AccountDialog | null;
@@ -88,7 +88,7 @@
   const addEngine = $derived<Engine | null>(dialog?.kind === "add" && dialog.engine ? dialog.engine : scope !== "all" ? scope : null);
   const title = $derived(
     target && dialog?.kind === "replace" ? `Replace ${target.label} credentials`
-      : target && dialog?.kind === "renew" ? `Renew ${displayName(target)} login`
+      : target && dialog?.kind === "renew" ? `Sign in as ${signInName(target)}`
       : addEngine ? `Add ${ENGINE_META[addEngine].label} account` : "Add account",
   );
   const removeOpen = $derived(dialog?.kind === "remove");
@@ -99,7 +99,7 @@
     <Dialog.Header>
       <Dialog.Title>{title}</Dialog.Title>
       <Dialog.Description>
-        {dialog?.kind === "renew" ? "Sign in again, or upload a new login. " : ""}Credentials are verified before they can be assigned to clients.
+        {#if dialog?.kind === "renew" && target}Use the provider login of {signInName(target)}{target.provider_email && displayName(target) !== target.provider_email ? ` (account “${displayName(target)}”)` : ""}. Sign in here, or upload a new login. {/if}Credentials are verified before they can be assigned to clients.
       </Dialog.Description>
     </Dialog.Header>
     {#if credentials && credentials.kind === "add"}
@@ -115,7 +115,7 @@
           accountManagement
           preferSignIn={credentials.kind === "renew" || (credentials.kind === "add" && credentials.signIn === true)}
           accountName={target ? displayName(target) : undefined}
-          accountEmail={target?.email ?? null}
+          accountEmail={target?.provider_email ?? target?.email ?? null}
           {onStored}
         />
       {/if}

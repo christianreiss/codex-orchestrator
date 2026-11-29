@@ -1560,14 +1560,15 @@ test("Grok usage on Accounts retains unknown state and supports dark mode", asyn
       current_window: observed ? { used_percent: 75, period: null, starts_at: null, resets_at: null, shared: null } : null },
   }] } : undefined);
   await page.goto("/admin/accounts");
-  const group = page.getByRole("group", { name: "Personal Grok usage" });
-  await expect(group).toContainText("Waiting for usage data");
-  await expect(group.getByRole("meter")).toHaveCount(0);
+  const row = page.getByRole("row", { name: /^Personal/ });
+  await expect(row).toContainText("Waiting for usage data");
+  await expect(row.getByRole("meter")).toHaveCount(0);
   observed = true;
   await page.reload();
-  await expect(group.getByRole("meter", { name: "Current period" })).toHaveAttribute("aria-valuenow", "75");
-  await expect(group).toContainText("Reset time unavailable");
-  await expect(group).not.toContainText("Weekly");
+  // Grok reports one period of unknown length: named "Period" in the long column, never "Weekly".
+  await expect(row.getByRole("meter", { name: "Period usage" })).toHaveAttribute("aria-valuenow", "75");
+  await expect(row).toContainText("reset time unavailable");
+  await expect(row).not.toContainText("Weekly");
   await expectNoSeriousAxeFindings(page);
 });
 
@@ -1589,8 +1590,8 @@ test("accounts lists every provider with an always-visible engine filter", async
     await page.goto("/admin/accounts?open=codex,claude,grok");
     await expect(rows).toHaveCount(6);
     await expect(page.getByRole("button", { name: "Codex", exact: true })).toBeVisible();
-    await expect(rows.filter({ hasText: "Subscription 2" })).toContainText("Claude");
-    await expect(rows.filter({ hasText: "Subscription 3" })).toContainText("Grok");
+    // Nested rows leave the engine to their group header.
+    for (const engine of ["Codex", "Claude", "Grok"]) await expect(page.getByTestId("account-group").filter({ hasText: engine })).toHaveCount(1);
     await expect(rows.filter({ hasText: "Subscription 6" })).toContainText("Paused");
     await expectNoSeriousAxeFindings(page);
   }

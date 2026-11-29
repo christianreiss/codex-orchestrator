@@ -116,10 +116,10 @@ for (const view of [{ theme: "light", width: 1440 }, { theme: "dark", width: 320
     const emit = await installOwnerUpdates(page);
     await page.goto("/admin/accounts");
     const row = rowOf(page, /ops@example\.test/);
-    await expect(row).toContainText("Login needs renewal · Sign in again to renew it.");
-    await row.getByRole("button", { name: "Renew login for ops@example.test" }).click();
+    await expect(row).toContainText("Sign-in needed");
+    await row.getByRole("button", { name: "Sign in for ops@example.test" }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { name: "Renew ops@example.test login" })).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "Sign in as ops@example.test" })).toBeVisible();
     await expect(dialog.getByRole("tab", { name: "Sign in here" })).toHaveAttribute("aria-selected", "true");
     await expect(dialog.getByRole("tab").first()).toHaveText("Sign in here");
     // Nothing starts on its own.
@@ -208,7 +208,7 @@ test("Grok reads not available yet and keeps Upload", async ({ page }) => {
   await fixtures(page, mock);
   await page.goto("/admin/accounts");
   const row = rowOf(page, /Grok Primary/);
-  await row.getByRole("button", { name: "Renew login for Grok Primary" }).click();
+  await row.getByRole("button", { name: "Sign in for Grok Primary" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("alert").filter({ hasText: "Grok sign-in is not available yet" })).toContainText("Use Upload or the one-time command.");
   await expect(dialog.getByRole("tab", { name: "Upload" })).toBeVisible();
@@ -227,7 +227,7 @@ test("a login of another account is refused as the wrong account", async ({ page
   await fixtures(page, mock);
   await page.goto("/admin/accounts?login=1");
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: "Renew ops@example.test login" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Sign in as ops@example.test" })).toBeVisible();
   await expect(page).not.toHaveURL(/login=/);
   await dialog.getByRole("button", { name: "Sign in to Claude" }).click();
   await dialog.getByRole("textbox", { name: "Sign-in code" }).fill("code#state");
@@ -313,5 +313,5 @@ test("the command palette offers the renewal of a login that needs it, and a new
   await expect(page.getByRole("option", { name: /Sign in to a provider account/ })).toBeVisible();
   await page.getByRole("option", { name: /Renew login: ops@example\.test/ }).click();
   await expect(page).toHaveURL(/\/admin\/accounts$/);
-  await expect(page.getByRole("dialog").getByRole("heading", { name: "Renew ops@example.test login" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "Sign in as ops@example.test" })).toBeVisible();
 });

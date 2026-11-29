@@ -2,6 +2,8 @@ import { createQuery } from "@tanstack/svelte-query";
 import { api } from "./client";
 import type { AuthEngine } from "./auth";
 
+export type LoginHealth = "ok" | "unchecked" | "rejected" | "failed" | "pending";
+
 export interface ProviderAccount {
   quota_snapshot?: {
     emulation: { enabled: boolean; window_hours: 5 | 8; action: string; auto_resume: boolean };
@@ -23,8 +25,29 @@ export interface ProviderAccount {
   refresh_state?: "idle" | "refreshing" | "pending_verification" | "uncertain" | "login_required";
   /** Why a refresh stopped; "refresh_rejected": a host reported the provider refused this Claude login's refresh. */
   refresh_error?: string | null;
-  /** Claude, while verified: when the stored access token expires. Past it the account is idle and not re-checkable. */
+  /** When the head's access token expires (every engine and state; null when unknown or an API key). */
   access_expires_at?: string | null;
+  /** When the head's refresh token expires (Claude reports one), or null. */
+  refresh_expires_at?: string | null;
+  /** The head's `last_refresh`. */
+  last_refresh?: string | null;
+  /**
+   * Server verdict on the login (docs/interface-api.md "Login health"): `ok` proven or recently checked
+   * with a valid access token, `unchecked` verified but not checked since its access token expired,
+   * `rejected` only a new sign-in helps, `failed` the last verification failed, `pending` never verified.
+   * Absent on an older server; the console then derives it (`loginHealthOf`).
+   */
+  login_health?: LoginHealth;
+  /** The last runner probe or provider-accepted traffic (same as `verification_checked_at`). */
+  login_checked_at?: string | null;
+  /** A host-reported Claude refresh rejection: when, and the reporting host's FQDN. */
+  login_rejected_at?: string | null;
+  login_rejected_host?: string | null;
+  /** Proven to work right now (the switch-target rule), and why not. */
+  proven?: boolean;
+  proof_gap?: "account_unusable" | "not_verified" | "login_required" | "access_expired" | "check_stale" | "never_checked" | null;
+  /** The provider's e-mail for this login, even when the label is custom ("Private"). */
+  provider_email?: string | null;
   plan?: {
     name: string | null;
     source: "chatgpt_usage" | "claude_login" | "grok_settings" | "kimi_userinfo";
