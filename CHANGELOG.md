@@ -1,5 +1,6 @@
 # 2026-11-29
 
+- Agent messaging (cxx 0.9.220): the wrapper's `agent_list` MCP tool now accepts and forwards `role`, so `agent_list {role:"<slug>"}` lists only the agents holding that role, as the roles Skill describes. Before, the wrapper dropped the filter and returned every agent.
 - Account drains with **Move running sessions onto this account now** (`pull`) now also move Codex sessions, and Kimi sessions between devices, that can only switch by restarting: such a drain's moves onto the drained account and back off it at the target are urgent, so `cdx`/`ckx` restart their backend at an idle point instead of keeping the account until the next launch. A drain without `pull` keeps today's behaviour, and nothing moves while the engine's **Live switching** is off. The drain dialog's hint says so.
 
 # 2026-11-28
