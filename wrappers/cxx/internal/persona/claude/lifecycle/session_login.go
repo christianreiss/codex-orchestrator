@@ -75,7 +75,11 @@ func noticeLoginOfOtherAccount(ctx context.Context, client *orchestrator.Client,
 		}
 		return
 	}
-	if otherAccountLogin(client, seen, previous, generation) {
+	left := int64(0)
+	if id, at, err := claude.LeftAccount(ctx); err == nil && id > 0 && time.Since(at) < leftAccountGrace {
+		left = id
+	}
+	if otherAccountLogin(client, seen, previous, left, generation) {
 		signedIn := namedFromPool(loginAccount{ID: seen.account, Label: seen.resp.AccountLabel, Bound: true}, seen.resp)
 		bound := namedFromPool(loginAccount{ID: seen.bound, Label: client.Pool.Label(), Bound: true}, seen.resp)
 		if err := authnotice.PublishDetail("claude", generation.Digest, otherAccountLoginNotice(signedIn, bound, seen.resp.AccountCreated)); err != nil {
@@ -94,11 +98,18 @@ func noticeLoginOfOtherAccount(ctx context.Context, client *orchestrator.Client,
 	}
 }
 
+// leftAccountGrace is how long after a live switch a login of the account
+// it left counts as that account's late rotation (a refresh in flight when
+// the switch was written mid-turn), not as a sign-in. The repair writes the
+// bound account back either way.
+const leftAccountGrace = 15 * time.Minute
+
 // otherAccountLogin decides whether seen is a sign-in with another account
 // than the scope is bound to that has not been told yet (previous: the
-// account on record before this pass, 0 for none).
-func otherAccountLogin(client *orchestrator.Client, seen filedLogin, previous int64, generation claude.AuthGeneration) bool {
-	if !seen.uploaded || seen.bound <= 0 || seen.account == seen.bound || previous == seen.account {
+// account on record before this pass, 0 for none; left: the account a live
+// switch moved the scope off within leftAccountGrace, 0 for none).
+func otherAccountLogin(client *orchestrator.Client, seen filedLogin, previous, left int64, generation claude.AuthGeneration) bool {
+	if !seen.uploaded || seen.bound <= 0 || seen.account == seen.bound || previous == seen.account || left == seen.account {
 		return false
 	}
 	if previous == 0 && client.Pool.RepairPending() {
@@ -119,7 +130,7 @@ func otherAccountLoginNotice(signedIn, bound loginAccount, created bool) string 
 		stored = "The orchestrator did not know this Claude account yet and enrolled it as " + signedIn.String() + " with this login"
 	}
 	return fmt.Sprintf("Claude was signed in as %s on this host (/login), but this host's Claude sessions are bound to %s. %s; the sessions were not moved. "+
-		"If the orchestrator holds a verified login for %s, clx writes it back over this login after the next sync, at a pause between turns, and the sessions continue as %s. "+
+		"If the orchestrator holds a verified login for %s, clx writes it back over this login within seconds of the next sync, and the sessions continue as %s. "+
 		"Otherwise they keep running on this login while the host stays bound to %s. "+
 		"Tell the user: to work as %s, switch to it (account_switch tool, or `clx accounts use %d`); to stay on %s, run /login again and sign in as %s.",
 		signedIn.String(), bound.String(), stored,

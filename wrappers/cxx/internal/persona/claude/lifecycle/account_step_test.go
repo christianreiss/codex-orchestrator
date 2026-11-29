@@ -160,6 +160,13 @@ func TestMidTurnPathFallsBackAfterRepeatedMissesAndComesBack(t *testing.T) {
 	force := newForcedBoundary(gates, nil)
 	boundary := switchBoundary(step, noServerRound, force, func() bool { return false })
 
+	inPlace := func() bool { return true }
+	for i := 0; i < 2*stepFallbackAfter; i++ {
+		step.RecordWrite(false, inPlace) // a sibling wrote the same head first
+	}
+	if !step.Enabled() {
+		t.Fatal("writes another writer had already done counted as misses")
+	}
 	step.Record(false)
 	step.Record(false)
 	step.Record(true)

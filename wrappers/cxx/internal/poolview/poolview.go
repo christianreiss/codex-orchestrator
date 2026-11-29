@@ -101,12 +101,15 @@ type View struct {
 
 // State is the presentation model shared by card, status and doctor.
 type State struct {
-	Policy         *Policy
-	BoundID        int64
-	Generation     *int64
-	Pending        *accountpool.SwitchDirective
-	LaunchID       int64
-	LiveSwitch     bool
+	Policy     *Policy
+	BoundID    int64
+	Generation *int64
+	Pending    *accountpool.SwitchDirective
+	LaunchID   int64
+	LiveSwitch bool
+	// MidTurn: the engine writes a live switch at once, inside a running
+	// turn (Claude from cxx 0.9.222), instead of at a turn boundary.
+	MidTurn        bool
 	Headroom       *bool
 	Accounts       []Account
 	Recommendation *Recommendation
@@ -119,6 +122,7 @@ type State struct {
 // withRepair attaches the scope's repair flag.
 func (s *State) withRepair(pool *accountpool.Context) *State {
 	if s != nil {
+		s.MidTurn = pool != nil && pool.Engine == "claude"
 		if info, ok := pool.Repair(); ok {
 			s.Repair = &info
 		}
@@ -399,6 +403,9 @@ func (s *State) PendingText() string {
 	text := "switch to " + Label(s.Pending.AccountID, s.Pending.AccountLabel) + " pending"
 	if reason := strings.TrimSpace(s.Pending.Reason); reason != "" {
 		text += " (" + reason + ")"
+	}
+	if s.LiveSwitch && s.MidTurn {
+		return text + ", within seconds at the next request"
 	}
 	if s.LiveSwitch {
 		return text + ", at the next turn boundary"

@@ -22,6 +22,51 @@ type filedAccountState struct {
 	AccountID  int64  `json:"account_id"`
 	Digest     string `json:"digest,omitempty"`
 	RecordedAt string `json:"recorded_at"`
+	// LeftAccountID is the account a live switch moved the scope off, at
+	// LeftAt (cxx 0.9.222). A switch is written mid-turn, so a refresh of
+	// that account that was already in flight can still save its login over
+	// the new file; that is a late rotation, not a sign-in.
+	LeftAccountID int64  `json:"left_account_id,omitempty"`
+	LeftAt        string `json:"left_at,omitempty"`
+}
+
+// RecordLeftAccount notes that a live switch moved the scope off accountID.
+func RecordLeftAccount(ctx context.Context, accountID int64, now time.Time) error {
+	if accountID <= 0 {
+		return nil
+	}
+	paths, unlock, err := lockAuthFilesContext(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	path := filedAccountPath(paths)
+	state := readFiledAccountState(path)
+	if state.AccountID <= 0 {
+		// No login on record yet: the account left is the one the file held.
+		state.AccountID, state.RecordedAt = accountID, now.UTC().Format(time.RFC3339Nano)
+	}
+	state.Version, state.LeftAccountID, state.LeftAt = filedAccountVersion, accountID, now.UTC().Format(time.RFC3339Nano)
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return atomicWriteLocked(path, raw, 0o600)
+}
+
+// LeftAccount returns the account RecordLeftAccount noted and when (0: none).
+func LeftAccount(ctx context.Context) (int64, time.Time, error) {
+	paths, unlock, err := lockAuthFilesContext(ctx)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	defer unlock()
+	state := readFiledAccountState(filedAccountPath(paths))
+	at, err := time.Parse(time.RFC3339Nano, state.LeftAt)
+	if state.LeftAccountID <= 0 || err != nil {
+		return 0, time.Time{}, nil
+	}
+	return state.LeftAccountID, at, nil
 }
 
 func filedAccountPath(paths authFileSet) string {
@@ -60,7 +105,8 @@ func RecordFiledAccount(ctx context.Context, accountID int64, digest string, now
 	if previous.AccountID == accountID && previous.Digest == digest {
 		return previous.AccountID, nil
 	}
-	raw, err := json.Marshal(filedAccountState{Version: filedAccountVersion, AccountID: accountID, Digest: digest, RecordedAt: now.UTC().Format(time.RFC3339Nano)})
+	raw, err := json.Marshal(filedAccountState{Version: filedAccountVersion, AccountID: accountID, Digest: digest, RecordedAt: now.UTC().Format(time.RFC3339Nano),
+		LeftAccountID: previous.LeftAccountID, LeftAt: previous.LeftAt})
 	if err != nil {
 		return previous.AccountID, err
 	}

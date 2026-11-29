@@ -32,6 +32,12 @@ type loginServer struct {
 	retrieve func() map[string]any
 }
 
+func (s *loginServer) fileUnder(filed func() map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.filed = filed
+}
+
 func (s *loginServer) answerRetrieves(answer func() map[string]any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -49,7 +55,10 @@ func (s *loginServer) handler(t *testing.T) http.HandlerFunc {
 			s.stores++
 			s.mu.Unlock()
 			answer["status"] = "updated"
-			for k, v := range s.filed() {
+			s.mu.Lock()
+			filed := s.filed
+			s.mu.Unlock()
+			for k, v := range filed() {
 				answer[k] = v
 			}
 		} else {
@@ -236,6 +245,48 @@ func TestLeftAccountRotationIsNoLoginNotice(t *testing.T) {
 		syncOnce(t, client)
 		if n := pendingNotice(t); n.Detail != "" {
 			t.Fatalf("left account's rotation noticed: %q", n.Detail)
+		}
+	})
+	// A switch written mid-turn: the file was confirmed as the new
+	// account's (a sync ran after the write), then a refresh of the account
+	// left, already in flight, saved its login over it.
+	t.Run("late rotation after a mid-turn switch", func(t *testing.T) {
+		sessionFixture(t)
+		server := &loginServer{filed: work}
+		client := boundLoginClient(t, server)
+		client.Pool.AccountID = 2
+		nativeLogin(t, "work-login")
+		syncOnce(t, client)
+		// Switched to account 1 and written; a sync confirms it.
+		client.Pool.AccountID = 1
+		if err := claude.RecordLeftAccount(context.Background(), 2, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		nativeLogin(t, "private-written")
+		server.fileUnder(func() map[string]any { return map[string]any{"account_id": 1, "account_label": "Private"} })
+		syncOnce(t, client)
+		if got, _ := claude.FiledAccount(context.Background()); got != 1 {
+			t.Fatalf("fixture: filed account %d, want 1", got)
+		}
+		replaceNotice(t)
+		server.fileUnder(work)
+		nativeLogin(t, "work-late-refresh")
+		syncOnce(t, client)
+		if n := pendingNotice(t); strings.Contains(n.Detail, "signed in as") {
+			t.Fatalf("late rotation of the account left noticed as a sign-in: %q", n.Detail)
+		}
+		// Past the grace period the same login is a sign-in again.
+		if err := claude.RecordLeftAccount(context.Background(), 2, time.Now().Add(-2*leftAccountGrace)); err != nil {
+			t.Fatal(err)
+		}
+		nativeLogin(t, "private-again")
+		server.fileUnder(func() map[string]any { return map[string]any{"account_id": 1, "account_label": "Private"} })
+		syncOnce(t, client)
+		server.fileUnder(work)
+		nativeLogin(t, "work-signed-in")
+		syncOnce(t, client)
+		if n := pendingNotice(t); !strings.Contains(n.Detail, "signed in as Work (#2)") {
+			t.Fatalf("a real sign-in after the grace period was not noticed: %q", n.Detail)
 		}
 	})
 	t.Run("repair pending", func(t *testing.T) {

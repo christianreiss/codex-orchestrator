@@ -81,6 +81,13 @@ func (s *stepSwitch) Enabled() bool {
 	return s.until.IsZero()
 }
 
+// RecordWrite counts a mid-turn write. A write that did not apply but whose
+// target is already in the file (a sibling's supervisor or a sync wrote the
+// committed head first) is no miss.
+func (s *stepSwitch) RecordWrite(written bool, inPlace func() bool) {
+	s.Record(written || (inPlace != nil && inPlace()))
+}
+
 // Record counts the outcome of a mid-turn write.
 func (s *stepSwitch) Record(written bool) {
 	if s == nil {

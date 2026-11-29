@@ -71,6 +71,8 @@ type Context struct {
 	// pendingAtLaunch: it came with the lease, before the native child ran.
 	pendingSince    time.Time
 	pendingAtLaunch bool
+	// adoptedUnsupported: the server has no /auth/sessions/adopted route.
+	adoptedUnsupported bool
 	// SwitchModes is what this launch can do when the server moves its scope
 	// to another account ("live", "restart"); empty: switch at the next launch
 	// only, which is every engine without a switch adapter. Set before Start
@@ -366,10 +368,11 @@ func (c *Context) Start(ctx context.Context, client Client, localActive bool, ap
 // another account than the local binding while native sessions run (cxx
 // 0.9.222). The server's binding is authoritative: the launch records it,
 // leaves the credentials file to the running sessions and sets an urgent
-// repair, which the switch supervisor completes at the next safe point of the
-// scope (a forced boundary holds every gated session for it, this launch's
-// first prompt included). Writing the file here instead would replace it under
-// sessions that may be mid-request, and refusing locked the operator out
+// repair, which the switch supervisor writes within seconds, mid-turn: every
+// session takes the file at its next request, a request in flight finishes on
+// its token (docs/interface-clx.md, "Mid-turn switch"). Writing here, outside
+// the supervisor's flush and generation fence, could replace a rotation that
+// was never uploaded, and refusing locked the operator out
 // (2026-11-29: "account assignment would switch active local sessions").
 func (c *Context) StartWithCredentialCheck(ctx context.Context, client Client, localActive bool, apply func(json.RawMessage, string, bool) (bool, error), confirm func(json.RawMessage, string) (bool, error)) (func(), *LeaseResponse, error) {
 	if c == nil {

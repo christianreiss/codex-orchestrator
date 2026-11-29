@@ -89,7 +89,8 @@ type AccountTools struct {
 
 // NewAccountHandler serves account_status and account_switch for an agent.
 //
-// Claude switches its running scope at the next turn boundary. Every other
+// Claude switches its running scope within seconds, at the next request of
+// every session (also inside a running turn; cxx 0.9.222). Every other
 // engine switches live only when the server says this scope can
 // (`live_switch` on GET /auth/accounts: the operator turned the engine's live
 // switching on and the launch advertises a switch mode). Otherwise the target
@@ -186,6 +187,9 @@ func requestLiveSwitch(ctx context.Context, t AccountTools, session string, targ
 		out["note"] = "No switch pending: the policy keeps the currently bound account."
 	} else {
 		out["note"] = "Switch requested. It takes effect at the next turn boundary, after this turn ends; keep working."
+		if t.Engine == "claude" {
+			out["note"] = "Switch requested. It takes effect within seconds, at the next request of every session of this host user, also inside this turn; keep working."
+		}
 	}
 	return out, nil
 }

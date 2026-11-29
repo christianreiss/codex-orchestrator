@@ -25,7 +25,7 @@ import (
 const accountsUsage = `Usage:
   clx accounts [list] [--json]   Show the account pool, policy and this scope's binding
   clx accounts add [args...]     Sign in another Claude account through an isolated login
-  clx accounts use <id|auto>     Switch running sessions of this scope at the next turn boundary, else choose the next launch's account
+  clx accounts use <id|auto>     Switch running sessions of this scope within seconds (at their next request), else choose the next launch's account
 `
 
 // enrollStaleAfter bounds how long an abandoned enrollment directory (a
@@ -179,7 +179,7 @@ func accountsUse(ctx context.Context, cfg *config.Config, args []string, stdout,
 	if name == "" {
 		name = "Account"
 	}
-	ui.Say(stdout, "clx", ui.ToneOK, "accounts", fmt.Sprintf("switch to #%d %s requested; running sessions switch at the next turn boundary", res.AccountSwitch.AccountID, name))
+	ui.Say(stdout, "clx", ui.ToneOK, "accounts", fmt.Sprintf("switch to #%d %s requested; running sessions switch within seconds, at their next request", res.AccountSwitch.AccountID, name))
 	return 0
 }
 

@@ -132,7 +132,10 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 				defer cancel()
 				generation, applied, err = claude.WriteSwitchedAccountIfCurrent(wctx, res.Auth, res.CanonicalDigest, res.VerificationState, expected)
 				if midTurn {
-					step.Record(err == nil && applied)
+					step.RecordWrite(err == nil && applied, func() bool {
+						snap, serr := claude.ReadAuthSnapshotContext(c, false)
+						return serr == nil && snap.Usable && claude.SameCredentialPair(snap.Raw, res.Auth)
+					})
 				}
 				return generation, applied, err
 			}
@@ -176,6 +179,12 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 				// (session_login.go) ends here too.
 				if filed, err := claude.FiledAccount(ctx); err == nil && filed > 0 && filed != res.AccountID {
 					detail += fmt.Sprintf(" The replaced file held a login of account #%d (a sign-in with another account, or an earlier switch that had not been written); use `clx accounts use %d` to move this host to that account instead.", filed, filed)
+				}
+			}
+			if previousID > 0 && previousID != res.AccountID {
+				// A late rotation of the account left is no sign-in (session_login.go).
+				if err := claude.RecordLeftAccount(ctx, previousID, time.Now()); err != nil {
+					logger.Debug("Claude account left not recorded", "err", err)
 				}
 			}
 			if err := authnotice.PublishDetail("claude", generation.Digest, detail); err != nil {
@@ -243,7 +252,8 @@ func startAccountSwitcher(ctx context.Context, client *orchestrator.Client, conn
 		runAccountSwitcher(sctx, deps)
 	}()
 	// A switch or repair this launch found waiting starts at once, not at
-	// the first poll: the native child's first prompt may still be held for it.
+	// the first poll: the native child's first request should already run on
+	// the account the server chose.
 	if pool.Pending() != nil || pool.RepairPending() {
 		pool.Poke()
 	}
