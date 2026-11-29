@@ -64,37 +64,51 @@ func noticeLoginOfOtherAccount(ctx context.Context, client *orchestrator.Client,
 	if seen.account <= 0 || client == nil {
 		return
 	}
-	previous, err := claude.RecordFiledAccount(ctx, seen.account, generation.Digest, time.Now())
+	// The record is read before and written after the notice, so a notice
+	// that could not be published is tried again. A concurrent pass over the
+	// same login at worst publishes the same generation, which the mailbox
+	// drops.
+	previous, err := claude.FiledAccount(ctx)
 	if err != nil {
 		if logger != nil {
 			logger.Debug("Claude login account record unavailable", "err", err)
 		}
 		return
 	}
+	if otherAccountLogin(client, seen, previous, generation) {
+		signedIn := namedFromPool(loginAccount{ID: seen.account, Label: seen.resp.AccountLabel, Bound: true}, seen.resp)
+		bound := namedFromPool(loginAccount{ID: seen.bound, Label: client.Pool.Label(), Bound: true}, seen.resp)
+		if err := authnotice.PublishDetail("claude", generation.Digest, otherAccountLoginNotice(signedIn, bound, seen.resp.AccountCreated)); err != nil {
+			// The record stays behind, so the next pass tries again.
+			if logger != nil {
+				logger.Warn("Claude login notice unavailable", "err", err)
+			}
+			return
+		}
+		if logger != nil {
+			logger.Warn("Claude login belongs to another account than this scope is bound to", "signed_in", seen.account, "bound", seen.bound)
+		}
+	}
+	if _, err := claude.RecordFiledAccount(ctx, seen.account, generation.Digest, time.Now()); err != nil && logger != nil {
+		logger.Debug("Claude login account not recorded", "err", err)
+	}
+}
+
+// otherAccountLogin decides whether seen is a sign-in with another account
+// than the scope is bound to that has not been told yet (previous: the
+// account on record before this pass, 0 for none).
+func otherAccountLogin(client *orchestrator.Client, seen filedLogin, previous int64, generation claude.AuthGeneration) bool {
 	if !seen.uploaded || seen.bound <= 0 || seen.account == seen.bound || previous == seen.account {
-		return
+		return false
 	}
 	if previous == 0 && client.Pool.RepairPending() {
-		return
+		return false
 	}
 	// A switch committed meanwhile is the turn gate's business.
 	if current, _ := client.Pool.Binding(); current != seen.bound {
-		return
+		return false
 	}
-	if !generation.Exists || generation.Digest == "" {
-		return
-	}
-	signedIn := namedFromPool(loginAccount{ID: seen.account, Label: seen.resp.AccountLabel, Bound: true}, seen.resp)
-	bound := namedFromPool(loginAccount{ID: seen.bound, Label: client.Pool.Label(), Bound: true}, seen.resp)
-	if err := authnotice.PublishDetail("claude", generation.Digest, otherAccountLoginNotice(signedIn, bound, seen.resp.AccountCreated)); err != nil {
-		if logger != nil {
-			logger.Warn("Claude login notice unavailable", "err", err)
-		}
-		return
-	}
-	if logger != nil {
-		logger.Warn("Claude login belongs to another account than this scope is bound to", "signed_in", seen.account, "bound", seen.bound)
-	}
+	return generation.Exists && generation.Digest != ""
 }
 
 // otherAccountLoginNotice is the model-facing text after an in-session sign-in

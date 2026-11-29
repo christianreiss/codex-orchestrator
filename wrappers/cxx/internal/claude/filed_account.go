@@ -28,6 +28,17 @@ func filedAccountPath(paths authFileSet) string {
 	return filepath.Join(filepath.Dir(paths.generation), filedAccountFile)
 }
 
+// FiledAccount returns the account recorded by RecordFiledAccount (0: none,
+// or an unreadable record).
+func FiledAccount(ctx context.Context) (int64, error) {
+	paths, unlock, err := lockAuthFilesContext(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	return readFiledAccountState(filedAccountPath(paths)).AccountID, nil
+}
+
 // RecordFiledAccount stores accountID as the account the server holds the
 // local login (native generation digest) under, and returns the account
 // recorded before (0: none, or an unreadable record). A non-positive

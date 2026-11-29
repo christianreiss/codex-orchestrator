@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,6 +28,14 @@ type loginServer struct {
 	mu     sync.Mutex
 	stores int
 	filed  func() map[string]any
+	// retrieve, when set, answers retrieves instead (the whole answer).
+	retrieve func() map[string]any
+}
+
+func (s *loginServer) answerRetrieves(answer func() map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.retrieve = answer
 }
 
 func (s *loginServer) handler(t *testing.T) http.HandlerFunc {
@@ -44,8 +53,15 @@ func (s *loginServer) handler(t *testing.T) http.HandlerFunc {
 				answer[k] = v
 			}
 		} else {
-			answer["status"] = "valid"
-			answer["account_id"] = 1
+			s.mu.Lock()
+			retrieve := s.retrieve
+			s.mu.Unlock()
+			if retrieve != nil {
+				answer = retrieve()
+			} else {
+				answer["status"] = "valid"
+				answer["account_id"] = 1
+			}
 		}
 		_ = json.NewEncoder(w).Encode(answer)
 	}
@@ -262,5 +278,76 @@ func TestCommunicatorWorkerNoticesInSessionLoginOfAnotherAccount(t *testing.T) {
 	}
 	if n := pendingNotice(t); n.Detail != "" {
 		t.Fatalf("second worker pass noticed again: %q", n.Detail)
+	}
+}
+
+// The real next pull after the login: the server answers for the bound
+// account, names the login as account 2's (presented_account_id) and sends
+// the bound head. With a session running the sync keeps its mismatch error
+// and repair flag (what flushAccountAuth and the turn gate rely on), the
+// login notice is neither replaced nor repeated, and the login's own
+// rotation afterwards stays silent.
+func TestPresentedMismatchAfterTheLoginKeepsTheRepairPathAndOneNotice(t *testing.T) {
+	sessionFixture(t)
+	previous := scopeInUse
+	scopeInUse = func(*orchestrator.Client) bool { return true }
+	t.Cleanup(func() { scopeInUse = previous })
+	server := &loginServer{filed: work}
+	client := boundLoginClient(t, server)
+	syncOnce(t, client)
+	nativeLogin(t, "work-login")
+	syncOnce(t, client)
+	first := pendingNotice(t)
+	if !strings.Contains(first.Detail, "Work (#2)") {
+		t.Fatalf("login not noticed: %q", first.Detail)
+	}
+	bound := sessionPayload("private-head", time.Now().Add(-time.Hour))
+	server.answerRetrieves(func() map[string]any {
+		return map[string]any{"status": "outdated", "auth": bound, "account_id": 1, "presented_account_id": 2,
+			"canonical_digest": strings.Repeat("b", 64), "verification_state": "verified"}
+	})
+	_, err := SyncSessionAuth(context.Background(), client, nil)
+	var mismatch *BoundAccountMismatch
+	if !errors.As(err, &mismatch) || mismatch.BoundAccountID != 1 || mismatch.PresentedAccountID != 2 {
+		t.Fatalf("err = %v, want the bound-account mismatch", err)
+	}
+	if !client.Pool.RepairPending() {
+		t.Fatal("repair not flagged for the turn gate")
+	}
+	if n := pendingNotice(t); n != first {
+		t.Fatalf("notice changed by the mismatch pass: %+v, want %+v", n, first)
+	}
+	replaceNotice(t)
+	nativeLogin(t, "work-rotated")
+	syncOnce(t, client)
+	if n := pendingNotice(t); n.Detail != "" {
+		t.Fatalf("rotation of the other login under repair noticed: %q", n.Detail)
+	}
+}
+
+// The bound account's head is failed (the case a dead-clear notice sends
+// users to /login for): the pull answers unverified, nothing is written back,
+// and the other login's rotation stays silent.
+func TestUnverifiedBoundHeadAfterTheLoginStaysSilentOnRotation(t *testing.T) {
+	sessionFixture(t)
+	server := &loginServer{filed: work}
+	client := boundLoginClient(t, server)
+	syncOnce(t, client)
+	nativeLogin(t, "work-login")
+	syncOnce(t, client)
+	if n := pendingNotice(t); !strings.Contains(n.Detail, "Work (#2)") {
+		t.Fatalf("login not noticed: %q", n.Detail)
+	}
+	server.answerRetrieves(func() map[string]any {
+		return map[string]any{"status": "outdated", "account_id": 1, "verification_state": "failed"}
+	})
+	if _, err := SyncSessionAuth(context.Background(), client, nil); !errors.Is(err, ErrSessionAuthUnverified) {
+		t.Fatalf("err = %v, want unverified", err)
+	}
+	replaceNotice(t)
+	nativeLogin(t, "work-rotated")
+	syncOnce(t, client)
+	if n := pendingNotice(t); n.Detail != "" {
+		t.Fatalf("rotation of the other login noticed: %q", n.Detail)
 	}
 }
