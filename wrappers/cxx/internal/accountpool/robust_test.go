@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountgate"
 )
 
 // Regression (2026-11-29, biest): a live switch moved the scope to #9, and a
@@ -245,5 +247,23 @@ func TestLeaselessLaunchJoinsWithItsOwnID(t *testing.T) {
 	}
 	if !strings.HasSuffix(f.requests[len(f.requests)-1], "/auth/sessions/release") {
 		t.Fatalf("joined lease not released: %v", f.requests)
+	}
+}
+
+// Hooks of older lease-less launches use the scope's shared gate; a forced
+// boundary holds it once a hook has run there.
+func TestScopeGateIsHeldOnceUsed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".credentials.json")
+	c := Load("claude", path, "https://fleet")
+	shared := ScopeGateDir(path, "https://fleet")
+	if len(c.ScopeGates()) != 0 {
+		t.Fatal("unused shared gate listed")
+	}
+	if err := os.MkdirAll(shared, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	accountgate.Hook(shared, accountgate.HookInput{Event: "PreToolUse", SessionID: "old-session"})
+	if gates := c.ScopeGates(); len(gates) != 1 || gates[0] != shared {
+		t.Fatalf("scope gates = %v", gates)
 	}
 }

@@ -137,6 +137,10 @@ func (c *Context) ScopeGates() []string {
 	for _, m := range c.liveMarkers() {
 		dirs = append(dirs, accountgate.Dir(c.markerDir(), m.SessionID))
 	}
+	// Older lease-less launches hook into the shared scope gate.
+	if shared := accountgate.Dir(c.markerDir(), scopeGateName); accountgate.Ready(shared) {
+		dirs = append(dirs, shared)
+	}
 	return dirs
 }
 
@@ -259,4 +263,19 @@ func (c *Context) ForceLockPath() string {
 		return ""
 	}
 	return filepath.Join(c.markerDir(), "force.lock")
+}
+
+// scopeGateName is the shared gate of launches that hold no gate of their
+// own (see ScopeGateDir).
+const scopeGateName = "scope"
+
+// ScopeGateDir is the hook gate shared by the scope's managed Claude
+// launches that have none of their own: lease-less launches of cxx
+// 0.9.216-0.9.221 run the installed binary's gate hook with an empty
+// CXX_ACCOUNT_GATE_DIR. Their hooks use this directory instead, so a forced
+// boundary holds them too (cxx 0.9.222). ScopeGates includes it once a hook
+// has run there.
+func ScopeGateDir(authPath, baseURL string) string {
+	c := Load("claude", authPath, baseURL)
+	return accountgate.Dir(c.markerDir(), scopeGateName)
 }

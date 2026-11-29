@@ -2481,7 +2481,9 @@ to 10 minutes. Subagent transcripts and the transcript heuristic play no part on
 **Who is not waited for once a switch is forced.**
 
 - A session without a gate (started by a wrapper before 0.9.216 or without the plugin). It cannot be
-  held. An in-flight request finishes on the token it started with (measured for the unheld side
+  held. (A lease-less launch of 0.9.216–0.9.221 does have the gate hook, which runs the installed
+  binary: with an empty `CXX_ACCOUNT_GATE_DIR` and no session it now uses the scope's shared gate
+  `.cxx-account-<server-hash>.sessions/scope.gate/`, which forced boundaries hold once a hook ran there.) An in-flight request finishes on the token it started with (measured for the unheld side
   requests above), Claude Code reloads the credentials file when its mtime changes before its next
   request, the write is a strict generation CAS so a native rotation that landed first wins and is
   flushed, and the repair flag brings back a file that a later rotation of the old account overwrote.
