@@ -428,7 +428,7 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 			if opts.Headless {
 				dec.Allowed = false
 				dec.Reason = authLoginRequiredReason
-			} else if err := recoverClaudeAuth(ctx, cfg, client, logger, reason, authSession); err != nil {
+			} else if err := recoverClaudeAuth(ctx, cfg, client, logger, reason, authSession, expectedLoginAccount(client, authResp)); err != nil {
 				logger.Warn("interactive Claude auth recovery failed", "err", err)
 				dec.Allowed = false
 				dec.Reason = err.Error()
@@ -488,6 +488,7 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 	// callers (cron, --execute) see the warning on stderr.
 	state := summary.Build(ctx, summary.Inputs{
 		SkipLoginExpiry:   opts.SkipCredentialExchange,
+		LoginAccount:      expectedLoginAccount(client, authResp).SignInHint(),
 		AuthPath:          authPath,
 		Config:            cfg,
 		WrapperVersion:    currentWrapperVersion(opts, cfg),
@@ -976,7 +977,7 @@ func bootstrapWithProgress(
 		return nil, err, false, summary.ResourceSync{}, summary.ResourceSync{}, summary.ResourceSync{}, nil
 	}
 	defer release()
-	if includeAuth && communicator.PendingAuth(client.BaseURL, "claude", authPath) {
+	if includeAuth && pendingAuthBlocks(client.BaseURL, authPath) {
 		unresolved := errors.New(orchestrator.UnresolvedUploadMessage)
 		return &orchestrator.AuthRetrieveResponse{Status: "offline", Message: unresolved.Error()}, unresolved, false, summary.ResourceSync{}, summary.ResourceSync{}, summary.ResourceSync{}, nil
 	}
@@ -1586,7 +1587,11 @@ func recoveryReason(dec orchestrator.AuthDecision, uploadErr error) string {
 	return "Claude credentials are missing from the orchestrator."
 }
 
-func recoverClaudeAuth(ctx context.Context, cfg *config.Config, client *orchestrator.Client, logger *slog.Logger, reason string, session *claude.AuthSession) error {
+// recoverClaudeAuth asks for a native login and uploads it. expect is the
+// account this host is bound to, captured before anything is uploaded (a
+// store answer can rebind the pool): the prompt names it, and a login of
+// another account is reported as such instead of being taken for a repair.
+func recoverClaudeAuth(ctx context.Context, cfg *config.Config, client *orchestrator.Client, logger *slog.Logger, reason string, session *claude.AuthSession, expect loginAccount) error {
 	if !lifecycleIsTerminal(int(os.Stdin.Fd())) || !lifecycleIsTerminal(int(os.Stdout.Fd())) || !lifecycleIsTerminal(int(os.Stderr.Fd())) {
 		return errAuthRecoveryNonInteractive
 	}
@@ -1594,6 +1599,9 @@ func recoverClaudeAuth(ctx context.Context, cfg *config.Config, client *orchestr
 	var details []string
 	if strings.TrimSpace(reason) != "" {
 		details = append(details, reason)
+	}
+	if hint := expect.SignInHint(); hint != "" {
+		details = append(details, hint)
 	}
 	ok, err := ui.Confirm(ctx, ui.DetectCapsFor(updateprogress.Output(ctx, os.Stderr), ""), promptIn, updateprogress.Output(ctx, os.Stderr), ui.Question{
 		Prefix: "clx", Topic: ui.TopicAuth, Tone: ui.ToneWarn,
@@ -1610,7 +1618,32 @@ func recoverClaudeAuth(ctx context.Context, cfg *config.Config, client *orchestr
 	if !ok {
 		return errAuthRecoveryDeclined
 	}
+	for {
+		err := loginAndUploadClaude(ctx, cfg, client, logger, session, expect)
+		var mismatch *loginAccountMismatch
+		if !errors.As(err, &mismatch) {
+			return err
+		}
+		// The other account's login is now that account's credentials on the
+		// server; this host stays bound to the expected one. Never continue
+		// on it silently: say so and offer the right sign-in.
+		again, askErr := ui.Confirm(ctx, ui.DetectCapsFor(updateprogress.Output(ctx, os.Stderr), ""), promptIn, updateprogress.Output(ctx, os.Stderr), ui.Question{
+			Prefix: "clx", Topic: ui.TopicAuth, Tone: ui.ToneWarn,
+			Title: "Sign in again as " + mismatch.Expected.String() + "?",
+			Details: []string{
+				"You signed in as " + mismatch.SignedIn.String() + ", this host is bound to " + mismatch.Expected.String() + ".",
+				"Choose " + mismatch.Expected.String() + " on the sign-in page.",
+			},
+			DefaultYes: true,
+		})
+		if askErr != nil || !again {
+			return mismatch
+		}
+	}
+}
 
+// loginAndUploadClaude runs `claude auth login` once and uploads the result.
+func loginAndUploadClaude(ctx context.Context, cfg *config.Config, client *orchestrator.Client, logger *slog.Logger, session *claude.AuthSession, expect loginAccount) error {
 	beforeLogin, beforeLoginErr := claude.ReadAuthSnapshot(false)
 	if beforeLoginErr != nil && !errors.Is(beforeLoginErr, os.ErrNotExist) {
 		return fmt.Errorf("snapshot Claude credentials before login: %w", beforeLoginErr)
@@ -1660,6 +1693,10 @@ func recoverClaudeAuth(ctx context.Context, cfg *config.Config, client *orchestr
 	}
 	if err := updateAuthSessionSecurity(session, resp); err != nil {
 		return fmt.Errorf("persist API host security state: %w", err)
+	}
+	if mismatch := signedInOtherAccount(expect, resp); mismatch != nil {
+		logger.Warn("Claude login belongs to another account than this host is bound to", "signed_in", mismatch.SignedIn.ID, "bound", mismatch.Expected.ID)
+		return mismatch
 	}
 	if resp != nil && strings.EqualFold(strings.TrimSpace(resp.VerificationState), "failed") {
 		return errors.New("uploaded Claude credentials failed live verification")
@@ -1802,7 +1839,7 @@ func maybePostRunAuthUpload(client *orchestrator.Client, logger *slog.Logger, be
 		return "final sync unavailable", ui.ToneFail
 	}
 	defer release()
-	if communicator.PendingAuth(client.BaseURL, "claude", path) {
+	if pendingAuthBlocks(client.BaseURL, path) {
 		return "upload outcome unknown", ui.ToneFail
 	}
 

@@ -73,6 +73,16 @@ type SyncResult struct {
 	// job registered before a live switch still names the previous account;
 	// the worker resolves the current binding, and this reports it back.
 	AccountID int64 `json:"account_id,omitempty"`
+	// NoAuthCandidate: this pass provably offered no credential candidate
+	// for the generation the worker fenced (a retrieve-only exchange, or a
+	// local file that can never be offered, such as Claude Code's
+	// dead-token clear). There is no upload whose outcome could be lost, so
+	// the worker drops its pending-auth marker whatever the outcome.
+	NoAuthCandidate bool `json:"no_auth_candidate,omitempty"`
+	// RetryAtMs (Unix milliseconds) asks the scheduler to run the next auth
+	// pass no later than this after a failure, e.g. when a rejected-canonical
+	// report falls due. Zero leaves the regular backoff alone.
+	RetryAtMs int64 `json:"retry_at_ms,omitempty"`
 }
 
 func (r SyncResult) Err() error {

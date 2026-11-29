@@ -1563,6 +1563,7 @@ func cmdStatus(ctx context.Context, cfg *config.Config, wrapperVersion string, s
 		AuthSynced:     authSynced,
 		StatusOnly:     true,
 		Pool:           statusPool(ctx, client, resp),
+		LoginAccount:   lifecycle.SignInHint(client, resp),
 	})
 	if logoutHold {
 		state.ResultLabel = "Explicitly logged out locally; run `clx auth login` to authenticate again."

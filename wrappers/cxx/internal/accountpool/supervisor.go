@@ -228,8 +228,9 @@ func (s *Supervisor[G]) Perform(ctx context.Context, directive SwitchDirective) 
 	res, err := a.Commit(ctx, directive)
 	if err != nil {
 		a.ResumeSync()
-		switch SwitchErrorCode(err) {
-		case "account_switch_stale", "account_switch_target_unavailable", "account_switch_unsupported_engine":
+		if SwitchCommitFinal(err) {
+			// The session stays on its current account. The server issues a
+			// new directive when the move becomes possible.
 			s.Pool.DropPending(directive)
 			return SwitchDropped, nil, err
 		}
