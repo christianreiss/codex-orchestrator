@@ -18,6 +18,11 @@ import { WatchdogsService, WATCHDOG_LIVE } from './watchdogs.js';
 import { stageSupervisorDependencies } from './agent-supervisor/dependencies.js';
 import { stageSupervisorAttention } from './agent-supervisor/notices.js';
 import { stageSupervisorArm } from './agent-supervisor/arm.js';
+import {
+  stageWithdrawSupervisorReminders,
+  supervisorReminderOpen,
+  supervisorReminders,
+} from './agent-supervisor/reminders.js';
 import { cleanupAbandonedObservation } from './agent-supervisor/cleanup.js';
 import { isEngine } from '../util/engine.js';
 import { activeHostEngines } from './host-engine-policy.js';
@@ -227,10 +232,12 @@ export class AgentSupervisor {
           waitingForMessageId: input.state === 'waiting_agent' ? (input.message_id ?? null) : null,
           coordinatorAddressId: input.coordinator ?? null,
         };
+        // An unchanged body is a no-op, unless it is the answer to a reminder.
         if (
           sameTask &&
           old.sessionId === sessionId &&
-          Object.entries(patch).every(([k, v]) => old[k as keyof Work] === v)
+          Object.entries(patch).every(([k, v]) => old[k as keyof Work] === v) &&
+          !supervisorReminderOpen(ctx, target.id, old.lastProgressAt)
         )
           return null;
         if (input.version !== undefined && old?.version !== input.version)
@@ -268,6 +275,7 @@ export class AgentSupervisor {
           version: (old?.version ?? 0) + 1,
           updatedAt: now,
         });
+        stageWithdrawSupervisorReminders(ctx, target.id, now);
         if (!WORK_LIVE.includes(input.state) && old?.watchdogId) {
           const dog = ctx.draft.table('agentWatchdogs').get(old.watchdogId);
           if (dog && WATCHDOG_LIVE.includes(dog.status))
@@ -427,7 +435,16 @@ export class AgentSupervisor {
       payload: { at: timestamp },
       prepare: (ctx) => {
         if (!supervisorEnabled(ctx.draft.view())) return null;
-        stageSupervisorDependencies(ctx, this.keyring, now);
+        const reminders = supervisorReminders(ctx, this.keyring, now);
+        stageSupervisorDependencies(ctx, this.keyring, now, reminders.remind);
+        const progressOf = (addressId: string | null) => {
+          const row = addressId ? ctx.draft.table('agentWorkStates').get(addressId) : undefined;
+          const rowDog = row?.watchdogId ? ctx.draft.table('agentWatchdogs').get(row.watchdogId) : undefined;
+          return [row?.lastProgressAt, rowDog?.lastProgressAt]
+            .filter((v): v is string => !!v)
+            .sort()
+            .at(-1);
+        };
         for (const work of ctx.draft.table('agentWorkStates').all()) {
           if (!WORK_LIVE.includes(work.state) || work.paused || work.escalation) continue;
           const target = ctx.draft.table('agentBusAddresses').get(work.addressId),
@@ -550,14 +567,8 @@ export class AgentSupervisor {
               const peer = work.waitingForAddressId
                 ? ctx.draft.table('agentWorkStates').get(work.waitingForAddressId)
                 : undefined;
-              const peerDog = peer?.watchdogId
-                ? ctx.draft.table('agentWatchdogs').get(peer.watchdogId)
-                : undefined;
               if (peer?.state === 'waiting_user') continue;
-              const peerProgress = [peer?.lastProgressAt, peerDog?.lastProgressAt]
-                .filter((v): v is string => !!v)
-                .sort()
-                .at(-1);
+              const peerProgress = progressOf(work.waitingForAddressId);
               if (peerProgress && peerProgress > work.reminderAt)
                 stageUpdate(ctx, 'agentWorkStates', work.addressId, {
                   reminderAt: null,
@@ -580,7 +591,10 @@ export class AgentSupervisor {
               lastProgressAt: progress,
               ...(work.reminderAt && progress > work.reminderAt ? { reminderAt: null } : {}),
             });
-          if (work.reminderAt || now.getTime() - Date.parse(progress) < SUPERVISOR.reminderSeconds * 1000)
+          // A handoff is not chased while the awaited agent itself shows progress.
+          const awaited = work.state === 'waiting_agent' ? progressOf(work.waitingForAddressId) : undefined;
+          const quietSince = awaited && awaited > progress ? awaited : progress;
+          if (work.reminderAt || now.getTime() - Date.parse(quietSince) < SUPERVISOR.reminderSeconds * 1000)
             continue;
           const recipientId = work.state === 'waiting_agent' ? work.waitingForAddressId : work.addressId;
           const recipient = recipientId ? ctx.draft.table('agentBusAddresses').get(recipientId) : undefined;
@@ -602,24 +616,29 @@ export class AgentSupervisor {
               .some((p) => p.status === 'open')
           )
             continue;
-          stageCoordinationNotice(
-            ctx,
-            this.keyring,
+          reminders.remind(
             recipientSession,
-            `SUPERVISOR/1: ${work.state === 'waiting_agent' ? `Agent ${work.addressId} is waiting for your handoff` : 'No task progress has been observed for ten minutes'}. Report current status with agent_work_state; deliver any outstanding result using its original work ID. Continue only existing authorized work.`,
-            { deliveryClass: 'coordination' },
-          );
-          stageUpdate(ctx, 'agentWorkStates', work.addressId, {
-            reminderAt: timestamp,
-            version: work.version + 1,
-          });
-          adminAudit(
-            ctx,
-            'supervisor.reminder',
-            { target: `agent:${recipientId}`, task_key: work.taskKey },
-            timestamp,
+            work.state === 'waiting_agent' ? `${work.addressId}:${work.waitingForMessageId ?? ''}` : 'self',
+            work.state === 'waiting_agent'
+              ? `Agent ${work.addressId} is waiting for your handoff`
+              : 'No task progress has been observed for ten minutes',
+            () => {
+              const current = ctx.draft.table('agentWorkStates').get(work.addressId);
+              if (!current) return;
+              stageUpdate(ctx, 'agentWorkStates', work.addressId, {
+                reminderAt: timestamp,
+                version: current.version + 1,
+              });
+              adminAudit(
+                ctx,
+                'supervisor.reminder',
+                { target: `agent:${recipientId}`, task_key: work.taskKey },
+                timestamp,
+              );
+            },
           );
         }
+        reminders.flush();
         return null;
       },
     });

@@ -4,6 +4,7 @@
   import { resetsIn } from "$lib/utils/format";
   import { accountQuotaRows } from "$lib/components/dashboard/account-usage";
   import { cn } from "$lib/utils/cn";
+  import PaceMark from "./PaceMark.svelte";
 
   let { account }: { account: ProviderAccount } = $props();
 
@@ -64,3 +65,4 @@
 {:else if emulated?.status === 'stale'}
   <p class="text-caption text-muted-foreground">Emulated quota stale — work allowed</p>
 {/if}
+<PaceMark engine={account.engine} accountId={account.id} />

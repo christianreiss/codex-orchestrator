@@ -1760,8 +1760,8 @@ export class AgentMessagingService {
           if (!run || !schedule?.enabled || schedule.deletedAt || (skipReceiveCapable && !run.persistent)) continue;
           const [watchdog] = await tx.select().from(agentWatchdogs).where(eq(agentWatchdogs.scheduleId,run.scheduleId));
           if (watchdog && (!['watching','recovering','capacity_wait'].includes(watchdog.status) || watchdog.deadlineAt <= now || target.lastUpstreamSessionId !== watchdog.nativeSessionId || target.continuity !== 'native')) continue;
-          const quota = watchdog?.quotaAccountId ? { account_id: watchdog.quotaAccountId, window: watchdog.quotaWindow } : run.quotaRecovery;
-          if (quota && isEngine(target.engine) && !(await quotaRecoveryAllowed(tx, target.engine, quota.account_id, quota.window))) continue;
+          const quota = watchdog?.quotaAccountId ? { account_id: watchdog.quotaAccountId, window: watchdog.quotaWindow, stop_id: watchdog.quotaStopId } : run.quotaRecovery;
+          if (quota && isEngine(target.engine) && !(await quotaRecoveryAllowed(tx, target.engine, quota.account_id, quota.window, !!quota.stop_id))) continue;
           if (watchdog) {
             const [relay] = relayGeneration != null ? await tx.select().from(agentBusRelays).where(eq(agentBusRelays.id, relayIdFromLeaseOwner(leaseOwner)!)).limit(1) : [];
             const capabilities = jsonRecord(relayGeneration != null ? relay?.capabilities ?? null : target.adapterCapabilities) ?? {};
@@ -1962,8 +1962,8 @@ export class AgentMessagingService {
         const [watchdog] = run ? await tx.select().from(agentWatchdogs).where(eq(agentWatchdogs.scheduleId, run.scheduleId)) : [];
         if (watchdog && (!['watching','recovering','capacity_wait'].includes(watchdog.status) || watchdog.deadlineAt <= now || currentTarget.lastUpstreamSessionId !== watchdog.nativeSessionId || (upstreamSessionId && upstreamSessionId !== watchdog.nativeSessionId)))
           throw new ConflictError('Watchdog recovery expired or native binding changed', 'watchdog_recovery_unavailable');
-        const quota = watchdog?.quotaAccountId ? { account_id: watchdog.quotaAccountId, window: watchdog.quotaWindow } : run?.quotaRecovery;
-        if (quota && isEngine(currentTarget.engine) && !(await quotaRecoveryAllowed(tx, currentTarget.engine, quota.account_id, quota.window)))
+        const quota = watchdog?.quotaAccountId ? { account_id: watchdog.quotaAccountId, window: watchdog.quotaWindow, stop_id: watchdog.quotaStopId } : run?.quotaRecovery;
+        if (quota && isEngine(currentTarget.engine) && !(await quotaRecoveryAllowed(tx, currentTarget.engine, quota.account_id, quota.window, !!quota.stop_id)))
           throw new ConflictError('Quota recovery policy changed', 'quota_recovery_disabled');
       }
       if (input.outcome === 'accepted' && await freshStartAllowed(tx, message, currentTarget)) {

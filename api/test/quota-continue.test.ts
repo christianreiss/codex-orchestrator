@@ -477,6 +477,22 @@ describe('a recovery that cannot continue at once follows the pool', () => {
     expect(watchdogs(away)).toHaveLength(0);
   });
 
+  it('arms no terminating recovery on a fresh full reading where no resident daemon resumes the session', async () => {
+    // The reset recovery requests termination; only a resident daemon starts
+    // the session again. A fresh 100 % reading is no exception to that.
+    const away = pool({ a: { short: 100, shortReset: at(4 * HOUR), weekly: 40 }, b: full, noDaemon: true }), c = await idleOnA(away);
+    await new WatchdogsService(away.db, away.keyring).activity(c.id, away.token, quotaFailure(away));
+    expect(watchdogs(away).filter((w) => w.taskKey.startsWith('quota:'))).toHaveLength(0);
+    // Without the refusal flag (an older wrapper) the same.
+    const older = pool({ a: { short: 100, shortReset: at(4 * HOUR), weekly: 40 }, b: full, noDaemon: true }), d = await idleOnA(older);
+    await new WatchdogsService(older.db, older.keyring).activity(d.id, older.token, { last_progress_at: older.now, failure: 'capacity' });
+    expect(watchdogs(older)).toHaveLength(0);
+    // With the daemon the recovery is armed, as before.
+    const home = pool({ a: { short: 100, shortReset: at(4 * HOUR), weekly: 40 }, b: full }), e = await idleOnA(home);
+    await new WatchdogsService(home.db, home.keyring).activity(e.id, home.token, quotaFailure(home));
+    expect(watchdogs(home).filter((w) => w.taskKey === `quota:${e.native}`)).toHaveLength(1);
+  });
+
   it("does not park an agent's own watchdog on the reset of the failed account while the pool decides", async () => {
     const reset = new Date(Math.floor(Date.now() / 1000) * 1000 + 3 * HOUR).toISOString();
     const own = { task_key: 'my-task', continuation: 'Continue my task.', duration_seconds: 3600, progress_timeout_seconds: 600 };
@@ -594,5 +610,169 @@ describe('the quota gate follows the pool, not the account the turn failed on', 
     await patch(single, 'providerAccounts', B, { state: 'paused' });
     await same(single, 'claude');
     for (const engine of ['codex', 'grok', 'kimi'] as const) await same(pool({ engine }), engine);
+  });
+});
+
+describe('sessions stopped at a usage limit', () => {
+  const both = { short: 100, shortReset: at(4 * HOUR), weekly: 40 };
+  const stops = (f: Fixture) => f.state.snapshot().table('agentQuotaStops').all();
+  const resumeDeps = (f: Fixture) => {
+    const dogs = new WatchdogsService(f.db, f.keyring), switches = new AccountSwitchService(f.db, f.keyring);
+    return {
+      armContinuation: async ({ actor, ...input }: { target: string; task_key: string; continuation: string; actor: string }) =>
+        (await dogs.enable({ ...input, duration_seconds: 7200, progress_timeout_seconds: 600 }, actor)).id,
+      requestSwitch: async (input: { hostId: number; engine: 'claude'; scopeId: string; actor: string | null }) =>
+        !!(await switches.requestSwitch({ ...input, target: 'auto', reason: 'admin' })).account_switch,
+    };
+  };
+  /** A stop nothing recovers: the whole pool is full and the account policy is manual. */
+  async function stopped(options: PoolOptions = {}) {
+    const f = pool({ mode: 'manual', a: both, b: { short: 100, shortReset: at(5 * HOUR), weekly: 30 }, noDaemon: true, ...options });
+    const a = await idleOnA(f);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    return { f, a, stop: () => stops(f)[0]! };
+  }
+
+  it('records one stop per native session with its proof, refreshed by a repeated report', async () => {
+    const { f, a, stop } = await stopped();
+    expect(stops(f)).toHaveLength(1);
+    expect(stop()).toMatchObject({ state: 'open', proof: 'quota_limit', accountId: A, nativeSessionId: a.native, addressId: a.addressId, watchdogId: null, version: 1 });
+    expect(stop().openKey).toBe(`${a.addressId}:${a.native}`);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    expect(stops(f)).toHaveLength(1);
+    expect(stop().version).toBe(2);
+    // A fresh full reading without the refusal is proof too.
+    const reading = pool({ mode: 'manual', a: both, noDaemon: true }), b = await idleOnA(reading);
+    await new WatchdogsService(reading.db, reading.keyring).activity(b.id, reading.token, { last_progress_at: reading.now, failure: 'capacity' });
+    expect(stops(reading)[0]).toMatchObject({ proof: 'reading', quotaWindow: 'short' });
+    // A capacity failure without proof, and a peer delivery's turn, are no stop.
+    const unproven = pool({ mode: 'manual', noDaemon: true }), c = await idleOnA(unproven);
+    await new WatchdogsService(unproven.db, unproven.keyring).activity(c.id, unproven.token, { last_progress_at: unproven.now, failure: 'capacity' });
+    expect(stops(unproven)).toHaveLength(0);
+    const peer = pool({ mode: 'manual', a: both, noDaemon: true }), d = await idleOnA(peer, { invocationKind: 'peer_delivery' });
+    await new WatchdogsService(peer.db, peer.keyring).activity(d.id, peer.token, quotaFailure(peer));
+    expect(stops(peer)).toHaveLength(0);
+  });
+
+  it('links the recovery that already runs instead of arming a second one', async () => {
+    // Auto policy with room on B: the automatic continuation is armed.
+    const f = pool({ a: both }), a = await idleOnA(f);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
+    const dog = continuation(f)!;
+    expect(stops(f)[0]).toMatchObject({ state: 'recovering', watchdogId: dog.id });
+    expect(watchdogs(f)).toHaveLength(1);
+  });
+
+  it('continues a live Claude session once on the operator resume, past the auto-resume switches', async () => {
+    // B has room, but the manual policy moves nothing by itself.
+    const { f, stop } = await stopped({ b: { short: 20, weekly: 30 }, quotaPolicy: { short_auto_resume: false, long_auto_resume: false } });
+    expect(stop().state).toBe('open');
+    const { resumeQuotaStop, quotaContinueSince } = await import('../src/services/quota-stops.js');
+    const { quotaRecoveryAllowed } = await import('../src/services/quota-observation.js');
+    expect(await quotaRecoveryAllowed(f.db, 'claude', A, 'short')).toBe(false);
+    expect(await quotaRecoveryAllowed(f.db, 'claude', A, 'short', true)).toBe(true);
+    const request = randomUUID();
+    await expect(resumeQuotaStop(f.db, f.keyring, resumeDeps(f), stop().id, { expected_version: 9, client_request_id: request }, 'admin:1'))
+      .rejects.toMatchObject({ code: 'quota_stop_version_conflict' });
+    const result = await resumeQuotaStop(f.db, f.keyring, resumeDeps(f), stop().id, { expected_version: 1, client_request_id: request }, 'admin:1');
+    const dog = continuation(f)!;
+    expect(dog).toMatchObject({ quotaStopId: stop().id, status: 'capacity_wait', quotaAccountId: A });
+    expect(result.stop).toMatchObject({ state: 'recovering', resume_mode: 'continue', watchdog_id: dog.id });
+    // Under the manual policy the click asks for the switch of the session's one scope.
+    expect(result.switch_requested).toBe(true);
+    expect(lease(f)).toMatchObject({ desiredAccountId: B, desiredReason: 'admin' });
+    // The gate waits for the reset although both auto-resume switches are off.
+    const q = { account_id: A, window: 'short', reset_at: stop().resetAt, attempts: 0, attempt_at: null, native_session_id: dog.nativeSessionId };
+    const gate = (override: boolean) => quotaRecoveryGate(f.db, { engine: 'claude', quota: q, override, now: Date.now(),
+      target: f.state.snapshot().addresses.get(dog.targetAddressId), session: f.state.snapshot().sessions.get(dog.sessionId) });
+    expect(await gate(false)).toEqual({ stop: 'quota_auto_resume_disabled' });
+    expect(await gate(true)).toMatchObject({ reason: 'quota_wait' });
+    // Once the requested switch is committed, the session goes on there at once.
+    await patch(f, 'agentSessions', dog.sessionId, { providerAccountId: B });
+    expect(await gate(true)).toMatchObject({ ready: true, account_id: B });
+    expect(await gate(false)).toEqual({ stop: 'quota_auto_resume_disabled' });
+    await patch(f, 'agentSessions', dog.sessionId, { providerAccountId: A });
+    // Its fence counts from the stop, not from the resume.
+    expect(quotaContinueSince(f.state.snapshot(), dog)).toBe(stop().stoppedAt);
+    expect(dog.createdBy).toBe(`quota:stop:${stop().id}`);
+    expect(quotaSwitchWatchdog(dog)).toBe(true);
+    // Replaying the same request changes nothing.
+    const again = await resumeQuotaStop(f.db, f.keyring, resumeDeps(f), stop().id, { expected_version: 1, client_request_id: request }, 'admin:1');
+    expect(again.stop.version).toBe(result.stop.version);
+    expect(watchdogs(f)).toHaveLength(1);
+  });
+
+  it('resumes an ended session through the resident daemon, and shows the command elsewhere', async () => {
+    const { resumeQuotaStop, listQuotaStops, quotaStopRecovery } = await import('../src/services/quota-stops.js');
+    // Auto-resume off: the resident daemon's reset recovery is not armed by itself.
+    const home = await stopped({ noDaemon: false, quotaPolicy: { short_auto_resume: false } });
+    await patch(home.f, 'agentSessions', home.a.id, { endedAt: home.f.now });
+    const listed = await listQuotaStops(home.f.db);
+    expect(listed.open_count).toBe(1);
+    expect(listed.stops[0]!.resume).toMatchObject({ mode: 'resume', command: `clx resume ${home.a.native}` });
+    const result = await resumeQuotaStop(home.f.db, home.f.keyring, resumeDeps(home.f), home.stop().id, { expected_version: 1, client_request_id: randomUUID() }, 'admin:1');
+    const schedule = home.f.state.snapshot().table('agentSchedules').get(result.stop.schedule_id!)!;
+    expect(schedule).toMatchObject({ kind: 'once', persistent: 1, enabled: 1, progressTimeoutSeconds: 600, maxRecoveryAttempts: 3 });
+    expect(quotaStopRecovery(home.f.state.snapshot(), schedule.id)).toMatchObject({ account_id: A, native_session_id: home.a.native, stop_id: home.stop().id });
+    expect(watchdogs(home.f)).toHaveLength(0);
+    // No resident daemon: nothing is started on the host, the command is shown.
+    const away = await stopped();
+    await patch(away.f, 'agentSessions', away.a.id, { endedAt: away.f.now });
+    await expect(resumeQuotaStop(away.f.db, away.f.keyring, resumeDeps(away.f), away.stop().id, { expected_version: 1, client_request_id: randomUUID() }, 'admin:1'))
+      .rejects.toMatchObject({ code: 'quota_stop_manual_resume', extra: expect.objectContaining({ command: `clx resume ${away.a.native}` }) });
+    expect(away.f.state.snapshot().table('agentSchedules').all()).toHaveLength(0);
+  });
+
+  it('dismisses a stop and ends the recovery the operator started for it', async () => {
+    const { resumeQuotaStop, dismissQuotaStop } = await import('../src/services/quota-stops.js');
+    const { f, stop } = await stopped();
+    await resumeQuotaStop(f.db, f.keyring, resumeDeps(f), stop().id, { expected_version: 1, client_request_id: randomUUID() }, 'admin:1');
+    const result = await dismissQuotaStop(f.db, stop().id, {}, 'admin:1');
+    expect(result.stop).toMatchObject({ state: 'dismissed', resolved_by: 'admin:1' });
+    expect(stop().openKey).toBeNull();
+    expect(continuation(f)).toMatchObject({ status: 'disabled', lastError: 'quota_stop_dismissed' });
+    expect((await dismissQuotaStop(f.db, stop().id, {}, 'admin:1')).stop.state).toBe('dismissed');
+  });
+
+  it('follows the recovery and the session it stopped', async () => {
+    const { reconcileQuotaStops } = await import('../src/services/quota-stops.js');
+    // Another native session at the address: superseded.
+    const moved = await stopped();
+    await mutateOwnerState(moved.f.owner, { kind: 'test.patch', payload: {}, prepare: (ctx) => { stageUpdate(ctx, 'agentBusAddresses', moved.a.addressId, { lastUpstreamSessionId: 'other-native' }); return null; } });
+    await reconcileQuotaStops(moved.f.db);
+    expect(moved.stop()).toMatchObject({ state: 'superseded', openKey: null });
+    // A turn after the stop: superseded.
+    const later = await stopped();
+    await patch(later.f, 'agentSessions', later.a.id, { activity: { state: 'working', changed_at: at(60_000) } });
+    await reconcileQuotaStops(later.f.db);
+    expect(later.stop().state).toBe('superseded');
+    // A recovery that ends without delivering puts the stop back to open with its reason.
+    const blocked = pool({ a: both }), b = await idleOnA(blocked);
+    await new WatchdogsService(blocked.db, blocked.keyring).activity(b.id, blocked.token, quotaFailure(blocked));
+    await patch(blocked, 'agentWatchdogs', continuation(blocked)!.id, { status: 'blocked', lastError: 'quota_policy_disabled' });
+    await reconcileQuotaStops(blocked.db);
+    expect(stops(blocked)[0]).toMatchObject({ state: 'open', lastError: 'quota_policy_disabled', watchdogId: null });
+    // A completed one: resumed.
+    const done = pool({ a: both }), c = await idleOnA(done);
+    await new WatchdogsService(done.db, done.keyring).activity(c.id, done.token, quotaFailure(done));
+    await patch(done, 'agentWatchdogs', continuation(done)!.id, { status: 'completed', lastError: 'succeeded' });
+    await reconcileQuotaStops(done.db);
+    expect(stops(done)[0]).toMatchObject({ state: 'resumed', openKey: null });
+  });
+
+  it('deletes closed stops 30 days after they closed and keeps open ones', async () => {
+    const { pruneQuotaStops, reconcileQuotaStops, dismissQuotaStop, QUOTA_STOP_RETENTION_MS } = await import('../src/services/quota-stops.js');
+    const closed = await stopped();
+    await dismissQuotaStop(closed.f.db, closed.stop().id, {}, 'admin:1');
+    const closedAt = Date.parse(closed.stop().resolvedAt!);
+    expect(await pruneQuotaStops(closed.f.db, closedAt + QUOTA_STOP_RETENTION_MS - 60_000)).toBe(0);
+    expect(stops(closed.f)).toHaveLength(1);
+    // The watchdog tick's reconcile pass runs the retention too.
+    await reconcileQuotaStops(closed.f.db, closedAt + QUOTA_STOP_RETENTION_MS + 60_000);
+    expect(stops(closed.f)).toHaveLength(0);
+    // An open stop is never deleted by retention (it expires first, after 7 days, then waits 30 more).
+    const open = await stopped();
+    expect(await pruneQuotaStops(open.f.db, Date.parse(open.stop().stoppedAt) + QUOTA_STOP_RETENTION_MS * 2)).toBe(0);
+    expect(open.stop().state).toBe('open');
   });
 });

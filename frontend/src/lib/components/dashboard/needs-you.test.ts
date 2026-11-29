@@ -35,6 +35,15 @@ describe("needs you", () => {
     assert.deepEqual(state.rows.map((entry) => entry.id), ["approvals"]);
   });
 
+  it("opens the renewal of the one account whose login needs it", () => {
+    const base = { approvals: ok(0), agents: ok(0), access: ok({ windows: 0, fleetUntil: null }), runner: ok(0), feedback: ok(0) };
+    const one = needsYou({ ...base, accounts: ok({ attention: 1, nearQuota: 0, either: 1, renew: 7 }) });
+    assert.equal(one.rows[0]!.href, "/accounts?login=7");
+    // Several accounts, or no renewal id: the list itself.
+    assert.equal(needsYou({ ...base, accounts: ok({ attention: 2, nearQuota: 0, either: 2, renew: 7 }) }).rows[0]!.href, "/accounts");
+    assert.equal(needsYou({ ...base, accounts: ok({ attention: 1, nearQuota: 0, either: 1, renew: null }) }).rows[0]!.href, "/accounts");
+  });
+
   it("lists one row per signal, in order, each with a count and its owning page", () => {
     const state = needsYou({
       approvals: ok(1),
@@ -62,6 +71,19 @@ describe("needs you", () => {
     assert.equal(state.rows[4]!.detail, "1 needs attention · 2 near quota");
     assert.equal(state.rows[4]!.tone, "danger");
     assert.equal(state.rows[5]!.text, "4 unclaimed feedback reports");
+  });
+
+  it("lists open quota stops after accounts, and leaves them out when hidden", () => {
+    const state = needsYou({ ...quiet, accounts: ok({ attention: 0, nearQuota: 1, either: 1 }), stops: ok(2), feedback: ok(1) });
+    assert.deepEqual(state.rows.map(({ id, count, href }) => [id, count, href]), [
+      ["accounts", 1, "/accounts"],
+      ["stops", 2, "/accounts#quota-stops"],
+      ["feedback", 1, "/reports"],
+    ]);
+    assert.equal(state.rows[1]!.text, "2 sessions stopped at a usage limit wait for a resume");
+    assert.equal(needsYou({ ...quiet, stops: ok(1) }).rows[0]!.text, "1 session stopped at a usage limit waits for a resume");
+    assert.equal(needsYou({ ...quiet, stops: { status: "hidden" } }).calm, true);
+    assert.deepEqual(needsYou({ ...quiet, stops: { status: "error" } }).failed, [{ id: "stops", label: "stopped sessions" }]);
   });
 
   it("puts a fleet-wide access window in the temporary access row", () => {

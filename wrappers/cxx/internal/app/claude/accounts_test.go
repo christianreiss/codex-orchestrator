@@ -192,3 +192,34 @@ func TestPrintAccountsMarksBindingAndRecommendation(t *testing.T) {
 		}
 	}
 }
+
+func TestPrintAccountsShowsPaceColumnAndLine(t *testing.T) {
+	var view accountsView
+	raw := `{"engine":"claude","bound_account_id":3,
+	"accounts":[{"id":3,"label":"a@x.de","state":"enabled","verified":true,"short_used_percent":12,"weekly_used_percent":40,"active_sessions":2,"pace":"behind -12"},
+	{"id":7,"label":"b@x.de","state":"paused","verified":false,"active_sessions":0}],
+	"recommendation":{"action":"continue","account_id":null,"message":"Pool has headroom; keep working."},
+	"pace":{"verdict":"on_course","headline":"On course","line":"On course at 1.5/h; up to 2.7/h fits","statusline":"pool on course","computed_at":"2026-11-28T10:00:00Z"}}`
+	if err := json.Unmarshal([]byte(raw), &view); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	printAccounts(&out, view, 0)
+	lines := strings.Split(out.String(), "\n")
+	if got := strings.Join(strings.Fields(lines[0]), " "); got != "ID ACCOUNT STATE VERIFIED 5H 7D PACE PLAN SESSIONS" {
+		t.Fatalf("header = %q", got)
+	}
+	if !strings.Contains(strings.Join(strings.Fields(lines[1]), " "), "40 % behind -12 – 2") || !strings.Contains(strings.Join(strings.Fields(lines[2]), " "), "no – – – – 0") {
+		t.Fatalf("table:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "Pace (on_course): On course at 1.5/h; up to 2.7/h fits\n") {
+		t.Fatalf("missing pace line:\n%s", out.String())
+	}
+	// Older server: no PACE data, no pace line.
+	view.Pace = nil
+	out.Reset()
+	printAccounts(&out, view, 0)
+	if strings.Contains(out.String(), "Pace (") {
+		t.Fatalf("pace line without pace:\n%s", out.String())
+	}
+}

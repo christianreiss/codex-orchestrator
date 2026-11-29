@@ -3254,3 +3254,59 @@ it('publishes canonical generation metadata only after its head is committed', a
     unsubscribe();
   }
 });
+
+describe('web_login lineage (console sign-in)', () => {
+  // The head carries a later stamp than the new login (a just-completed
+  // renewal, or a head stamped ahead of the clock). An explicit console login
+  // is a new lineage, as for Grok/Kimi; an admin upload keeps the old rule.
+  const OLDER_NEW_LOGIN = {
+    last_refresh: '2026-05-19T09:00:00Z',
+    claudeAiOauth: { accessToken: 'sk-ant-oat01-web-login', refreshToken: 'r-web-login' },
+  };
+
+  it('returns the existing head for an older admin upload', async () => {
+    const { svc } = makeStore(runner({ ok: true, status: 'ok', reachable: true }), 'verified');
+    const result = await svc.storeCandidate({
+      auth: OLDER_NEW_LOGIN,
+      engine: 'claude',
+      sourceHostId: null,
+      requireLastRefresh: false,
+      sourceKind: 'admin',
+      logAction: 'account.credentials.replaced',
+    });
+    expect(result.status).toBe('outdated');
+    expect(result.candidate_result).toBeUndefined();
+    expect(result.canonical_digest).toBe(CLAUDE_CANONICAL_DIGEST);
+  });
+
+  it('accepts an older web_login with a new refresh token and restamps it after the head', async () => {
+    const live = countingRunner({ ok: true, status: 'ok', reachable: true });
+    const { db, svc } = makeStore(live.client, 'verified');
+    const result = await svc.storeCandidate({
+      auth: OLDER_NEW_LOGIN,
+      engine: 'claude',
+      sourceHostId: null,
+      requireLastRefresh: false,
+      sourceKind: 'web_login',
+      logAction: 'account.credentials.web_login',
+    });
+    expect(result).toMatchObject({ status: 'updated', candidate_result: 'accepted', verification_state: 'verified' });
+    expect(live.calls()).toBe(1);
+    expect(Date.parse(result.canonical_last_refresh)).toBeGreaterThan(Date.parse(CLAUDE_AUTH.last_refresh));
+    const stored = (db.tables.get(authPayloads) as Array<{ id: number; sourceKind?: string }>).find((row) => row.id === result.pending_payload_id);
+    expect(stored?.sourceKind).toBe('web_login');
+  });
+
+  it('does not let a web_login replaying the head refresh token leapfrog it', async () => {
+    const { svc } = makeStore(runner({ ok: true, status: 'ok', reachable: true }), 'verified');
+    const result = await svc.storeCandidate({
+      auth: { ...OLDER_NEW_LOGIN, claudeAiOauth: { accessToken: 'sk-ant-oat01-other', refreshToken: 'r1' } },
+      engine: 'claude',
+      sourceHostId: null,
+      requireLastRefresh: false,
+      sourceKind: 'web_login',
+      logAction: 'account.credentials.web_login',
+    });
+    expect(result.status).toBe('outdated');
+  });
+});

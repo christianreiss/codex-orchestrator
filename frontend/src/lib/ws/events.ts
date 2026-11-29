@@ -37,6 +37,7 @@ export function ownerStateInvalidations(payload: unknown): QueryKey[] {
     else if (name.startsWith("companion")) events=["companion.devices.changed"];
     else if (name.startsWith("chatty")) events=["chatty.changed"];
     else if (name === "agentWorkStates" || name === "agentWorkDependencies") events=["supervisor.changed"];
+    else if (name === "agentQuotaStops") events=["quota.stops.changed"];
     else if (name.startsWith("agentSchedule") || name.startsWith("agentWatchdog")) events=["schedules.changed","watchdogs.changed"];
     else if (name.startsWith("git")) events=["git_director.changed"];
     else if (name.startsWith("coordProject")) events=["project.changed"];
@@ -225,6 +226,12 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "companion.devices.changed": [["companion-devices"]],
   "quota.policy.updated": [["settings", "quota-policy"], ["accounts"]],
   "accounts.updated": [["accounts"], ["accounts", "policy"], ["accounts", "scopes"], ["overview"], ["hosts"]],
+  // Sessions stopped at a usage limit: the Accounts section and the Needs you row of Overview.
+  "quota.stops.changed": [["quota-stops"]],
+  // Console sign-in progress. The payload never carries the URL or the code;
+  // the dialog re-reads its own attempt and the Accounts rows their state.
+  "accounts.login.updated": [["accounts", "logins"]],
+  "quota.pace.updated": [["accounts", "pace"]],
   "host.spawn.state_changed": [["settings", "host-spawn"], ["hosts"]],
   "settings.changed": [["provider-keys"], ["settings", "speech-input"],["projects", "changelog-state"],["supervisor"], ["settings"], ["runner"], ["claude-settings"], ["hosts"], ["skills", "source"], ["keys", "openai", "state"], ["keys", "claude", "state"], ["keys", "grok", "state"], ["keys", "kimi", "state"]],
   // Fleet engine master switch. Settings covers the switch rows and the
@@ -249,7 +256,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "schedules.recovery.warning": [["schedules"]],
   "schedules.changed": [["schedules"], ["watchdogs"]],
   "supervisor.changed": [["supervisor"]],
-  "watchdogs.changed": [["supervisor"], ["watchdogs"], ["agent-messaging"], ["agent-portal"]],
+  "watchdogs.changed": [["supervisor"], ["watchdogs"], ["agent-messaging"], ["agent-portal"], ["quota-stops"]],
   "agent_room_chat.changed": [["agent-messaging"]],
   "agent_coordination.changed": [["agent-coordination-state"], ["agent-scopes"], ["topology"], ["agent-messaging"]],
   "agent_messaging.state.changed": [["agent-messaging"]],

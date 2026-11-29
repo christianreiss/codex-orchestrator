@@ -116,6 +116,7 @@ export const TABLE_POLICY = {
   agentTaskResults: 'owned',
   agentFreshStartGrants: 'owned',
   agentWatchdogs: 'owned',
+  agentQuotaStops: 'owned',
   agentWorkStates: 'owned',
   agentWorkDependencies: 'owned',
   hostDaemons: 'owned',

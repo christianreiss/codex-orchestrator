@@ -37,7 +37,7 @@
     onError: (error) => toast.error(error.message),
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.scopes(engine) }); void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
   });
-  const reasons = { policy: "policy", admin: "an admin", host: "the host", agent: "an agent" } as const;
+  const reasons = { policy: "policy", admin: "an admin", host: "the host", agent: "an agent", drain: "a drain" } as const;
 </script>
 
 <Section title={`Active ${label} scopes`} description="One row per host and user. All sessions of that user on that host share one credential file, so they always run on the same account.">

@@ -10,6 +10,7 @@ import { activeHostEngines } from '../host-engine-policy.js';
 import { readFleetEngineState } from '../engine-switch.js';
 import { isEngine } from '../../util/engine.js';
 import { wsPublisher } from '../../ws/publisher.js';
+import { reconcileQuotaStops } from '../quota-stops.js';
 
 /** Presence is evidence of an attachment, never evidence that a detached native
  * process exited. Only explicit outcomes or a real business deadline stop here. */
@@ -41,7 +42,7 @@ export async function tickOwnedWatchdogs(db: Database, now = new Date()) {
     if (
       row.quotaAccountId &&
       !quotaSwitchWatchdog(row) &&
-      !(await quotaRecoveryAllowed(db, target.engine, row.quotaAccountId, row.quotaWindow))
+      !(await quotaRecoveryAllowed(db, target.engine, row.quotaAccountId, row.quotaWindow, !!row.quotaStopId))
     )
       return { status: 'blocked', reason: 'quota_policy_disabled' };
     if (target.lastUpstreamSessionId !== row.nativeSessionId || target.continuity !== 'native')
@@ -80,4 +81,6 @@ export async function tickOwnedWatchdogs(db: Database, now = new Date()) {
     });
   }
   if (changed) wsPublisher.publish('watchdogs.changed', {});
+  // A stop follows the recovery that runs for it (and the session it stopped).
+  await reconcileQuotaStops(db, now.getTime());
 }

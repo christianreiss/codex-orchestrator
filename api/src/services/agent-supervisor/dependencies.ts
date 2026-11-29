@@ -4,10 +4,16 @@ import { agentWorkDependencies } from '../../db/schema.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import { stageCoordinationNotice } from '../../control-plane/state/coordination-notices.js';
 import { stageSupervisorAttention } from './notices.js';
+import type { SupervisorRemind } from './reminders.js';
 import { SUPERVISOR } from './policy.js';
 import { isEngine } from '../../util/engine.js';
 
-export function stageSupervisorDependencies(ctx: OwnerMutationContext, keyring: Keyring, now: Date) {
+export function stageSupervisorDependencies(
+  ctx: OwnerMutationContext,
+  keyring: Keyring,
+  now: Date,
+  remind: SupervisorRemind,
+) {
   const timestamp = now.toISOString();
   // Accepted work creates a durable edge even when an agent forgets to register its wait.
   const addEdge = (
@@ -139,19 +145,19 @@ export function stageSupervisorDependencies(ctx: OwnerMutationContext, keyring: 
         .by('sessionId', workerSession.id)
         .some((p) => p.status === 'open')
     ) {
-      if (
-        stageCoordinationNotice(
-          ctx,
-          keyring,
-          workerSession,
-          `SUPERVISOR/1: agent:${edge.waiterAddressId} still needs the result for ${edge.messageId ?? edge.workflowTaskId}. Send the original durable result if ready, otherwise report your current wait with agent_work_state.`,
-          { deliveryClass: 'coordination' },
-        )
-      )
-        stageUpdate(ctx, 'agentWorkDependencies', edge.id, {
-          reminderAt: timestamp,
-          updatedAt: timestamp,
-        });
+      const work = edge.messageId ?? edge.workflowTaskId;
+      remind(
+        workerSession,
+        `${edge.waiterAddressId}:${work}`,
+        `agent:${edge.waiterAddressId} still needs the result for ${work}`,
+        (staged) => {
+          if (staged)
+            stageUpdate(ctx, 'agentWorkDependencies', edge.id, {
+              reminderAt: timestamp,
+              updatedAt: timestamp,
+            });
+        },
+      );
     }
     if (
       edge.reminderAt &&

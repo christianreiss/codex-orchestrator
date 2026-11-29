@@ -9,10 +9,18 @@ import { readQuotaPolicy } from './quota-policy.js';
 export interface QuotaRecovery {
   account_id: number; window: 'short' | 'long'; native_session_id: string;
   reset_at: string | null; attempts: number; attempt_at: string | null;
+  /** An operator resumed this stop (agent_quota_stops): the auto-resume switches do not apply. */
+  stop_id?: string | null;
 }
-export async function quotaRecoveryAllowed(db: Pick<Database, 'select'>, engine: Engine, accountId: number, window: string | null) {
+/**
+ * Whether a quota recovery may wait for and resume after a reset. `override`
+ * is an operator's explicit resume of one stopped session (services/quota-stops.ts):
+ * it passes the auto-resume switches only; an unlimited account still never
+ * gets a quota recovery.
+ */
+export async function quotaRecoveryAllowed(db: Pick<Database, 'select'>, engine: Engine, accountId: number, window: string | null, override = false) {
   const { effective: p } = await readQuotaPolicy(db, engine, accountId);
-  return !p.unlimited && (window === 'short' ? p.short_auto_resume : p.long_auto_resume);
+  return !p.unlimited && (override || (window === 'short' ? p.short_auto_resume : p.long_auto_resume));
 }
 export interface QuotaWindow {
   kind: 'short' | 'long'; used_percent: number; limit_seconds: number | null;
@@ -92,11 +100,11 @@ export function quotaInterruption(snapshot: QuotaSnapshot, explicit: boolean, re
     retry_at: new Date(Math.max(now, reset ?? now) + 60000).toISOString() };
 }
 
-export function quotaResumeGate(snapshot: QuotaSnapshot, kind: string | null, resetAt: string | null, attempts: number, attemptAt: string | null, now: number) {
+export function quotaResumeGate(snapshot: QuotaSnapshot, kind: string | null, resetAt: string | null, attempts: number, attemptAt: string | null, now: number, override = false) {
   if (!snapshot || snapshot.unlimited || snapshot.account_state !== 'enabled') return { stop: 'quota_policy_disabled' };
-  if (!(kind === 'short' ? snapshot.policy.short_auto_resume : snapshot.policy.long_auto_resume)) return { stop: 'quota_auto_resume_disabled' };
+  if (!override && !(kind === 'short' ? snapshot.policy.short_auto_resume : snapshot.policy.long_auto_resume)) return { stop: 'quota_auto_resume_disabled' };
   const blockers = snapshot.windows.filter(w => (w.source !== 'emulated' || w.action === 'hard_stop') && w.used_percent >= 100 && (w.status === 'fresh' || Date.parse(w.resets_at ?? '') > now));
-  if (blockers.some(w => w.kind === 'long' && !snapshot.policy.long_auto_resume)) return { stop: 'long_quota_limit' };
+  if (!override && blockers.some(w => w.kind === 'long' && !snapshot.policy.long_auto_resume)) return { stop: 'long_quota_limit' };
   const resets = [resetAt, ...blockers.map(w => w.resets_at)].map(v => Date.parse(v ?? '')).filter(Number.isFinite);
   const due = resets.length ? Math.max(...resets) + 60000 : 0;
   if (due > now) return { wait_until: new Date(due).toISOString() };

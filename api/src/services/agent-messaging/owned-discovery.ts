@@ -18,7 +18,7 @@ import { activeRolesForAddresses, roleLabelsForAddress, addressesHoldingRole } f
 import { isTruthyFlagValue } from '../settings.js';
 import { nowIso } from '../../util/timestamp.js';
 import type { Engine } from '../../util/engine.js';
-import { pageAgentAddresses, type AgentDiscoveryFilters } from './discovery.js';
+import { normalizeFqdn, normalizeFqdnFilter, pageAgentAddresses, type AgentDiscoveryFilters } from './discovery.js';
 import { workspaceMatch, workspaceCoverage, readWorkspace } from './workspace.js';
 import { publicAddress } from './views.js';
 import { LIVE_MESSAGE_STATUSES } from './constants.js';
@@ -107,11 +107,13 @@ export async function discoverOwnedAddresses(
   if (self.currentSessionId !== id || self.bindingGeneration !== me.bindingGeneration)
     throw new ConflictError('Address binding changed', 'agent_messaging_binding_stale');
   const holders = filters.role ? new Set(await addressesHoldingRole(db, filters.role, snapshot)) : undefined;
+  const fqdns = normalizeFqdnFilter(filters.fqdns);
   const eligible = snapshot.addresses.all().flatMap((address) => {
     if (
       address.id === self.id ||
       (filters.engine && address.engine !== filters.engine) ||
       (filters.hostId && address.hostId !== filters.hostId) ||
+      (fqdns && !fqdns.has(normalizeFqdn(snapshot.hosts.get(address.hostId)?.fqdn ?? ''))) ||
       (holders && !holders.has(address.id)) ||
       // The advisor's host stays invisible; external clients are ordinary peers.
       (snapshot.hosts.get(address.hostId)?.internalRole && snapshot.hosts.get(address.hostId)?.internalRole !== EXTERNAL_ROLE)

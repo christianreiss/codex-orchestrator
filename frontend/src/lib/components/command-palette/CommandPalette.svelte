@@ -5,6 +5,12 @@
   import { chattyKeys, fetchChattyStatus } from "$lib/api/chatty";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import KeyRound from "@lucide/svelte/icons/key-round";
+  import { goto } from "$app/navigation";
+  import { base } from "$app/paths";
+  import { accountsApi, accountsKeys } from "$lib/api/accounts";
+  import { displayName, loginNeedsRenewal } from "$lib/components/accounts/account-state";
+  import { engineLabel } from "$lib/constants/engines";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
   import * as Dialog from "$lib/components/ui/dialog";
@@ -40,6 +46,31 @@
         commandPalette.close();
         window.dispatchEvent(new CustomEvent('codex:open-chatty'));
       } }];
+    });
+    // "Renew login" for each account, opening its renewal on Accounts. With no query only the
+    // accounts whose login needs renewal are offered, so the palette does not list the whole pool.
+    sources.push(async (query) => {
+      const auth = get(authStore);
+      if (!auth.can("auth.login") || !auth.can("auth.manage") || !auth.can("auth.read_metadata")) return [];
+      const q = query.trim().toLowerCase();
+      const generic = ["renew", "login", "log in", "sign in", "account"].some((word) => word.includes(q) || q.includes(word));
+      const data = await qc.fetchQuery({ queryKey: accountsKeys.all(), queryFn: accountsApi.list, staleTime: 30_000 });
+      const fleetState = get(fleet);
+      return (data.accounts ?? [])
+        .filter((account) => account.state !== "removing" && fleetState.isEnabled(account.engine))
+        .filter((account) => (q ? generic || [account.label, account.email ?? "", displayName(account), engineLabel(account.engine)].some((text) => text.toLowerCase().includes(q)) : loginNeedsRenewal(account)))
+        .slice(0, 12)
+        .map((account): PaletteCommand => ({
+          id: `renew-login:${account.id}`,
+          label: `Renew login: ${displayName(account)}`,
+          description: `${engineLabel(account.engine)} account${loginNeedsRenewal(account) ? " · login needs renewal" : ""}`,
+          group: "Actions",
+          icon: KeyRound,
+          run() {
+            void goto(`${base}/accounts?login=${account.id}`);
+            commandPalette.close();
+          },
+        }));
     });
   } catch {
     sources = [];
