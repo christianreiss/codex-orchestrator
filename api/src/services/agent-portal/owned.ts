@@ -107,6 +107,8 @@ const offline = () =>
  */
 const sessionChanged = (sessionId: string) =>
   wsPublisher.publish('agent_portal.sessions.changed', { session_id: sessionId });
+/** Agent events that only add to the transcript; `addEvent` publishes no session change for them. */
+const TRANSCRIPT_ONLY_EVENTS: readonly string[] = ['progress', 'terminal_block'];
 /** Operator messages whose delivery the companion tracks (both write a `user_message`). */
 const TRACKED_KINDS = ['message', 'answer'];
 /** `deliveries` keeps terminal messages this long after their last change. */
@@ -230,7 +232,7 @@ const BLOCKING_SEVERITIES = ['blocker', 'critical'];
  * What the operator is asked for, first match wins: an open question, a blocking
  * notice, another notice, then a plain attention event (severity-only attention is a notice).
  */
-function needsOperator(
+export function needsOperator(
   prompt: { id: string; question: string; options: string[]; answer_mode: string; choices: Array<{ label: string }>; version: number; created_at: string } | null,
   notices: ReadonlyArray<{ severity: string; since: string; summary: unknown }>,
   attention: { since: string; summary: unknown } | null,
@@ -824,7 +826,11 @@ export class OwnedPortal {
           });
       },
     });
-    sessionChanged(id);
+    // Pure transcript events (progress, terminal output) change no delivery, prompt,
+    // notice or session state, and the companion hint comes from the event cursor
+    // (`portalEventsAdvanced`). Publishing them would end this session's idle receiver
+    // hold, schedule a coordination tick and wake the companion `rooms` scope per event.
+    if (options.terminal || !TRANSCRIPT_ONLY_EVENTS.includes(input.type)) sessionChanged(id);
     return result;
   }
   async enqueue(

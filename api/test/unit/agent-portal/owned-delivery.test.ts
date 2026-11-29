@@ -196,6 +196,34 @@ describe('owned portal: per-message delivery state (S6)', () => {
       published.mockRestore();
     }
   });
+
+  it('publishes no session change for progress or terminal output, but for receipts, replies, attention and naming', async () => {
+    const f = fixture({ receiverAttached: true });
+    await f.send();
+    const messageId = await deliver(f);
+    const published = vi.spyOn(wsPublisher, 'publish');
+    const hinted = () => published.mock.calls.filter(([type]) => type === 'agent_portal.sessions.changed').length;
+    try {
+      await event(f, 'progress', { summary: 'step 1' });
+      await event(f, 'terminal_block', { text: 'npm test' });
+      expect(hinted()).toBe(0);
+      // The transcript still advanced, so the companion hint comes from the event cursor.
+      expect(f.events().map((e) => e.type)).toEqual(expect.arrayContaining(['progress', 'terminal_block']));
+      for (const [type, payload] of [
+        ['message_read', { message_id: messageId }],
+        ['message_processing', { message_id: messageId }],
+        ['assistant_message', { text: 'done', message_id: messageId }],
+        ['attention', { summary: 'Look' }],
+        ['session_named', { name: 'Task' }],
+      ] as const) {
+        const before = hinted();
+        await event(f, type, payload);
+        expect(hinted(), type).toBe(before + 1);
+      }
+    } finally {
+      published.mockRestore();
+    }
+  });
 });
 
 describe('owned portal: agent snapshot (S5)', () => {

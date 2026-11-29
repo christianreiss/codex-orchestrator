@@ -27,6 +27,7 @@ import { CompanionDevices } from '../../services/companion/devices.js';
 import { startCompanionPush } from '../../services/companion/push.js';
 import { companionReadCursors } from '../../services/companion/reads.js';
 import { companionPreviews } from '../../services/companion/summary.js';
+import { withoutTranscript } from '../../services/companion/transcript-redaction.js';
 import { CompanionRemote, companionStartSchema, contactPrompt } from '../../services/companion/remote.js';
 import { CompanionLive, ScopeRevisions, ownedScopeChanges, portalEventsAdvanced, presenceScopes } from '../../services/companion/live.js';
 import { buildIdentity } from '../../services/feedback/build-identity.js';
@@ -253,17 +254,17 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
         search_protocol: 1,
         // Messages to a connected-but-busy agent wait (`waiting_for_receiver`) and can be canceled.
         portal_queue_protocol: 1,
-        // Companion API 2 (app 1.0). The client requires companion_api >= 2. Each
-        // *_protocol flag turns 1 once its server package has landed.
+        // Companion API 2 (app 1.0). The client requires companion_api >= 2. accounts_,
+        // delivery_, rooms_live_ and hosts_fleet_protocol advertise the four API 2 views.
         companion_api: 2,
         server_version: buildIdentity().commit,
         device_expires_at: device.expiresAt,
         push_protocol: device.pushProtocol ?? 1,
         resolved_push_protocol: 1,
-        accounts_protocol: 0,
-        delivery_protocol: 0,
-        rooms_live_protocol: 0,
-        hosts_fleet_protocol: 0,
+        accounts_protocol: 1,
+        delivery_protocol: 1,
+        rooms_live_protocol: 1,
+        hosts_fleet_protocol: 1,
         // The operator's room actor key: room events with this `actor` are the operator's own.
         actor: `admin:${user.id}`,
         name: user.name,
@@ -327,20 +328,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
           ? await companionPreviews(ctx, projection.sessions, effectiveReads, projection.aliases)
           : projection.sessions
       ).map((session) =>
-        reveal
-          ? { ...session, read_cursor: sharedReads[String(session.id)] ?? 0 }
-          : {
-              ...session,
-              session_name: null,
-              task_title: null,
-              preview: null,
-              reply_cursor: null,
-              read_cursor: null,
-              unread_reply_count: null,
-              pending_prompt: null,
-              notices: [],
-              attention: session.attention ? { since: (session.attention as { since: string }).since } : null,
-            },
+        reveal ? { ...session, read_cursor: sharedReads[String(session.id)] ?? 0 } : withoutTranscript(session),
       );
       return { agents: sessions, generated_at: snapshot.generated_at, timings: portal.timings(), ...(syncReads && reveal ? { processed_read_cursors: readCursors ?? {} } : {}) };
     };
@@ -526,7 +514,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
           ...(body.permission_mode ? { permission_mode: body.permission_mode } : {}),
         },
         `admin:${user.id}`,
-        { deviceId: device.id, content: body.task || 'Kontakt herstellen', author: user.name },
+        { deviceId: device.id, content: body.task || 'Contact', author: user.name },
       );
       reply.code(202);
       return result;

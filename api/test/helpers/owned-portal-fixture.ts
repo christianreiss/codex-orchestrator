@@ -191,6 +191,7 @@ export function fixture(options: { receiver?: Record<string, unknown> | null; re
   return {
     id,
     generation,
+    runtime,
     state,
     db,
     keyring,

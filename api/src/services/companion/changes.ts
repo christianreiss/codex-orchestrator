@@ -23,6 +23,8 @@ export class CompanionChanges {
           const table = name as 'adminUsers' | 'companionDevices' | 'versions' | 'hosts';
           return next.table(table) !== previous.table(table);
         });
+        // The owned path announces a new transcript event by its event head, not by a publish.
+        if (next.setting('owner_portal_event_id') !== previous.setting('owner_portal_event_id')) this.source++;
         previous = next;
         if (changed) this.wake();
       });

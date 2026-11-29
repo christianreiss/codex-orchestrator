@@ -234,3 +234,77 @@ describe('host access from a device (owner mode)', () => {
     expect(details).not.toHaveProperty('source');
   });
 });
+
+describe('daemon conversations in the agent snapshot (owner mode)', () => {
+  const conversation = (hostId: number, id: string, sessionId: string | null) => ({
+    id, hostId, owner: 'admin:1', engine: 'codex', username: 'user', cwd: '/srv', title: 'Task',
+    addressId: randomUUID(), sessionId, activeMessageId: null, model: null, permissionMode: null,
+    status: 'idle', lastActivityAt: at(), createdAt: at(),
+  });
+  const delivery = { state: 'replied', reason: null };
+  const bound = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, upstream_session_id: 'native', presence: 'offline', relay_ready: false, read_only: false,
+    notices: [], attention: null, pending_prompt: null, liveness: 'live',
+    needs_operator: null, active_turn_started_at: '2026-11-29T10:00:00.000Z',
+    last_operator_message: { message_id: 'm1', client_message_id: 'c1', created_at: '2026-11-29T09:59:00.000Z', delivery },
+    ...extra,
+  });
+
+  it('passes the S5 fields of the bound Portal session through and sets liveness itself', async () => {
+    const h = harness({
+      hosts: [host(1, 'a.example.org')],
+      hostDaemons: [daemon(1)],
+      hostDaemonSessions: [conversation(1, 'logical', 'portal'), conversation(1, 'fresh', null)],
+      hostDaemonPortalBindings: [{ daemonSessionId: 'logical', portalSessionId: 'portal' }],
+    });
+    await connect(h, 1);
+    const { sessions } = await h.remote.project(1, [bound('portal')]);
+    expect(sessions.find((s) => s.id === 'logical')).toMatchObject({
+      liveness: 'sleeping',
+      needs_operator: null,
+      active_turn_started_at: '2026-11-29T10:00:00.000Z',
+      last_operator_message: { message_id: 'm1', client_message_id: 'c1', delivery },
+    });
+    // Not yet bound: the owned path reports the fields as null, never absent.
+    expect(sessions.find((s) => s.id === 'fresh')).toMatchObject({
+      needs_operator: null, active_turn_started_at: null, last_operator_message: null,
+    });
+  });
+
+  it('derives needs_operator from the notices of every binding', async () => {
+    const h = harness({
+      hosts: [host(1, 'a.example.org')],
+      hostDaemons: [daemon(1)],
+      hostDaemonSessions: [conversation(1, 'logical', 'current')],
+      hostDaemonPortalBindings: [
+        { daemonSessionId: 'logical', portalSessionId: 'older' },
+        { daemonSessionId: 'logical', portalSessionId: 'current' },
+      ],
+    });
+    await connect(h, 1);
+    const notice = { id: 'n1', severity: 'blocker', since: '2026-11-29T09:00:00.000Z', summary: 'Needs credentials' };
+    const { sessions } = await h.remote.project(1, [bound('older', { notices: [notice] }), bound('current')]);
+    expect(sessions.find((s) => s.id === 'logical')).toMatchObject({
+      notices: [notice],
+      needs_operator: { kind: 'blocker', since: notice.since, summary: 'Needs credentials', severity: 'blocker' },
+    });
+  });
+
+  it('never offers an expired timed daemon for a start or a resume', async () => {
+    const h = harness({
+      hosts: [host(1, 'expired.example.org')],
+      hostDaemons: [daemon(1, { lifetime_minutes: 60, expires_at: new Date(Date.now() - 1000).toISOString() })],
+      hostDaemonSessions: [conversation(1, 'logical', 'portal')],
+      hostDaemonPortalBindings: [{ daemonSessionId: 'logical', portalSessionId: 'portal' }],
+    });
+    await connect(h, 1);
+    const [card] = await h.remote.hosts();
+    // The card keeps its keys; only `startable` follows the fleet view's rule.
+    expect(card).toMatchObject({ host_id: 1, startable: false });
+    expect(Object.keys(card!).sort()).toEqual(['access', 'default_cwd', 'engines', 'fqdn', 'free_slots', 'health', 'host_id', 'permission_modes', 'startable']);
+    // Its waiting conversation is not offered as resumable (the deadline sweep may already have closed it).
+    const projected = (await h.remote.project(1, [bound('portal')])).sessions.find((s) => s.id === 'logical')!;
+    expect(projected.liveness).not.toBe('sleeping');
+    expect(projected.relay_ready).toBe(false);
+  });
+});

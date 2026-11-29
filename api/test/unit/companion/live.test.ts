@@ -16,6 +16,8 @@ import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { UnauthorizedError } from '../../../src/http/errors.js';
+import { CompanionChanges } from '../../../src/services/companion/changes.js';
+import { cleanupOwnedPortalFixtures, fixture, token } from '../../helpers/owned-portal-fixture.js';
 
 class Socket implements CompanionSocket {
   readyState = 1;
@@ -545,6 +547,30 @@ describe('owner table -> companion scope map (S1.1)', () => {
     })).toEqual([a]);
     // The head moved for a session that is gone: nothing to name.
     expect(step((d) => d.upsert('versions', head('7') as never))).toBe(true);
+  });
+  it('hints a progress event of the owned portal by its cursor alone: agents only, no publish, no rooms', async () => {
+    const f = fixture({ receiverAttached: true });
+    const published = vi.spyOn(wsPublisher, 'publish');
+    const changes = new CompanionChanges(f.runtime);
+    try {
+      let previous = f.state.snapshot();
+      const seen: Array<{ scopes: string[]; sessions: boolean | string[] }> = [];
+      const unsubscribe = f.state.subscribe((next) => {
+        seen.push({ scopes: [...ownedScopeChanges(previous, next)].sort(), sessions: portalEventsAdvanced(previous, next) });
+        previous = next;
+      });
+      const source = changes.source;
+      await f.portal.addEvent(f.id, { clientEventId: randomUUID(), type: 'progress', source: 'engine', payload: { summary: 'step' } }, { bridge: { token, hostId: 1 } });
+      unsubscribe();
+      expect(published.mock.calls.filter(([type]) => type.startsWith('agent_portal.'))).toEqual([]);
+      expect(seen).toEqual([{ scopes: ['agents'], sessions: [f.id] }]);
+      // The legacy SSE stream (`/companion/v1/events`) re-reads on the event head, too.
+      expect(changes.source).toBe(source + 1);
+    } finally {
+      changes.close();
+      published.mockRestore();
+      await cleanupOwnedPortalFixtures();
+    }
   });
   it('wakes me for a new follow, not for re-writing the same follow', () => {
     expect(transition((d) => d.upsert('companionFollows', { deviceId: 'device', sessionId: 's1' } as never))).toEqual([]);

@@ -16,6 +16,7 @@ import {
 import { HostDaemonService } from '../host-daemon/service.js';
 import { activeHostEngines, assertHostEngineEnabled } from '../host-engine-policy.js';
 import { createAgentPortalService } from '../agent-portal.js';
+import { needsOperator } from '../agent-portal/owned.js';
 import { readFleetEngineState } from '../engine-switch.js';
 import { isEngine, type Engine } from '../../util/engine.js';
 import { isInternalHost, visibleHost } from '../internal-hosts.js';
@@ -167,7 +168,8 @@ export class CompanionRemote {
             },
             free_slots: Math.max(0, view.max_parallel - used),
           };
-          return { ...host, startable: hostStartable(host) };
+          // `view` reports a timed daemon past its deadline as not enabled (as in the fleet view).
+          return { ...host, startable: view.enabled && hostStartable(host) };
         }),
     );
   }
@@ -353,6 +355,19 @@ export class CompanionRemote {
         pending_prompt: bound?.pending_prompt ?? null,
         last_event_at: bound?.last_event_at ?? row.createdAt,
         preview: null,
+        // S5 fields (owned path; a legacy bound session has none, so they stay absent).
+        // `needs_operator` is derived again from the notices merged across all bindings.
+        ...(owner || (bound && 'needs_operator' in bound)
+          ? {
+              needs_operator: needsOperator(
+                (bound?.pending_prompt ?? null) as Parameters<typeof needsOperator>[0],
+                notices as unknown as Parameters<typeof needsOperator>[1],
+                (notices.length ? null : (bound?.attention ?? null)) as Parameters<typeof needsOperator>[2],
+              ),
+              active_turn_started_at: bound?.active_turn_started_at ?? null,
+              last_operator_message: bound?.last_operator_message ?? null,
+            }
+          : {}),
       });
     }
     return { sessions: projected, aliases };
