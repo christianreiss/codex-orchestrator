@@ -14,32 +14,50 @@ const scenarios: Record<string, () => ChattyScenario> = {
   empty: () => ({ events: [] }),
   answer: () => ({ events: ANSWER }),
   running: () => ({ events: [...ANSWER, ...SWITCH_REQUEST], active: { id: "run", status: "running", generation: 1, steps: 2, phase: "tool", started_at: at(2), pending_action_id: null } }),
-  confirm: () => ({ events: [...SWITCH_REQUEST, engineChange()], active: { id: "run", status: "waiting_confirmation", generation: 1, steps: 3, phase: "waiting_confirmation", started_at: at(2), pending_action_id: "act-engines" } }),
-  applied: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending"),
+  confirm: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending", at(32))], active: { id: "run", status: "waiting_confirmation", generation: 1, steps: 3, phase: "waiting_confirmation", started_at: at(2), pending_action_id: "act-engines" } }),
+  applied: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending", at(32)),
     { id: 5, kind: "result", runId: "run", createdAt: at(3), body: { id: "act-engines", status: "approved", outcome: "approved", summary: [] } },
     { id: 6, kind: "result", runId: "run", createdAt: at(3), body: { id: "act-engines", status: "succeeded", outcome: "applied", summary: PREVIEWS.host_engines_remove!.done, href: "/admin/hosts/8" } },
     { id: 7, kind: "answer", runId: "run", createdAt: at(3), body: { text: `Done. ${HOST} picks this up at its next sync.`, engine: "claude", model: "claude-test", elements: [{ type: "suggestion", text: `Show ${HOST}'s sessions` }] } }] }),
-  rejected: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending"),
+  rejected: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending", at(32)),
     { id: 5, kind: "result", runId: "run", createdAt: at(3), body: { id: "act-engines", status: "rejected", outcome: "rejected", summary: [`Not carried out: Remove Codex from ${HOST} — you declined it.`], note: "Only after the nightly build" } },
     { id: 7, kind: "answer", runId: "run", createdAt: at(3), body: { text: "Okay, I left it unchanged. Ask me again after the nightly build and I'll prepare it fresh.", engine: "claude", model: "claude-test" } }] }),
-  error: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending"),
+  error: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending", at(32)),
     { id: 5, kind: "result", runId: "run", createdAt: at(3), body: { id: "act-engines", status: "approved", outcome: "approved" } },
     { id: 6, kind: "result", runId: "run", createdAt: at(3), body: { id: "act-engines", status: "failed", outcome: "refused", summary: [`Not carried out: Remove Codex from ${HOST}`, "The host changed since the proposal. Ask again to prepare a fresh change."] } },
     { id: 8, kind: "status", runId: "run", createdAt: at(3), body: { status: "failed", text: "Chatty request failed. Check availability and retry after inspecting completed receipts." } }],
     status: { ...READY_STATUS, ready: false, engines: READY_STATUS.engines.map((e) => ({ ...e, ready: false, reason: "runner_unavailable" })) } }),
+  approved: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending", at(32)),
+    { id: 5, kind: "result", runId: "run", createdAt: at(3), body: { id: "act-engines", status: "approved", outcome: "approved", summary: [] } }],
+    active: { id: "run", status: "running", generation: 1, steps: 4, phase: "tool", started_at: at(2), pending_action_id: null } }),
+  expired: () => ({ events: [...SWITCH_REQUEST, engineChange("act-engines", "pending", at(3))] }),
+  longname: () => ({ events: [{ id: 1, kind: "user", runId: "run", createdAt: at(2), body: { text: "Remove Codex from build-runner-07.eu-central-1.ci.internal.example.org" } },
+    { id: 3, kind: "action", runId: "run", createdAt: at(2), body: { ...engineChange("act-engines", "pending", at(32)).body,
+      preview: { ...PREVIEWS.host_engines_remove!.preview, title: "Remove Codex from build-runner-07.eu-central-1.ci.internal.example.org", confirm_label: "Remove Codex from build-runner-07.eu-central-1.ci.internal.example.org", confirm_text: "build-runner-07.eu-central-1.ci.internal.example.org",
+        target: { kind: "host", id: 8, name: "build-runner-07.eu-central-1.ci.internal.example.org", label: "Host", href: "/hosts/8" } } } }],
+    active: { id: "run", status: "waiting_confirmation", generation: 1, steps: 2, phase: "waiting_confirmation", started_at: at(2), pending_action_id: "act-engines" } }),
 };
 
-async function capture(page: Page, name: string, width: number, height: number, scheme: "light" | "dark", scenario: keyof typeof scenarios, path = "/admin/hosts", wide = false) {
+async function capture(page: Page, name: string, width: number, height: number, scheme: "light" | "dark", scenario: keyof typeof scenarios, path = "/admin/hosts", wide = false,
+  prepare?: (page: Page) => Promise<void>, options: { loading?: boolean } = {}) {
   const current = scenarios[scenario]!;
+  // Each capture starts without a saved draft from the previous one.
+  await page.addInitScript(() => { try { for (const k of Object.keys(localStorage)) if (k.startsWith("chatty:draft:")) localStorage.removeItem(k); } catch { /* capture only */ } });
   await page.addInitScript((on) => { try { localStorage.setItem("chatty:wide", on ? "1" : "0"); } catch { /* capture only */ } }, wide);
   await page.setViewportSize({ width, height });
+  // Pin the clock to just after the fixture conversation, so times and expiries agree.
+  await page.clock.setFixedTime(new Date("2026-11-29T14:04:00Z"));
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
   await chattyFixtures(page, () => current());
+  // A session request that never answers shows the loading state.
+  if (options.loading) await page.route("**/admin/chatty/session", () => new Promise(() => {}));
+  else await page.unroute("**/admin/chatty/session");
   await page.goto(path);
   await page.getByRole("button", { name: "Open Chatty" }).click();
   const panel = page.getByLabel("Chatty", { exact: true });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("log")).toBeVisible();
+  await prepare?.(page);
   await page.waitForTimeout(250);
   await page.screenshot({ path: `${dir}/${name}-${width}-${scheme}.png` });
 }
@@ -58,5 +76,23 @@ for (const scheme of ["light", "dark"] as const) {
     await capture(page, "10-answer-phone", 320, 640, scheme, "answer");
     await capture(page, "11-applied-wide", 1920, 1080, scheme, "applied", "/admin/hosts", true);
     await capture(page, "12-confirm-wide-overlay", 1440, 900, scheme, "confirm", "/admin/hosts", true);
+    await capture(page, "13-slash-menu", 1440, 900, scheme, "answer", "/admin/hosts", false, async (p) => { await p.getByRole("textbox", { name: "Message to Chatty" }).fill("/"); });
+    await capture(page, "14-model-picker", 1440, 900, scheme, "answer", "/admin/hosts", false, async (p) => { await p.getByRole("button", { name: /Who answers/ }).click(); });
+    await capture(page, "15-note-form-overlay", 768, 1024, scheme, "confirm", "/admin/hosts", false, async (p) => {
+      await p.getByRole("button", { name: "Not now" }).click();
+      await p.getByRole("textbox", { name: /Anything Chatty should do instead/ }).fill("Only after the nightly build");
+    });
+    await capture(page, "16-approved-applying", 1440, 900, scheme, "approved");
+    await capture(page, "17-expired", 1440, 900, scheme, "expired");
+    await capture(page, "18-loading", 1440, 900, scheme, "answer", "/admin/hosts", false, undefined, { loading: true });
+    await capture(page, "19-long-name-phone", 320, 640, scheme, "longname");
   });
 }
+
+test.describe("touch", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("Chatty screens on a touch phone (light)", async ({ page }) => {
+    await capture(page, "20-confirm-touch-phone", 390, 844, "light", "confirm");
+    await capture(page, "21-answer-touch-phone", 390, 844, "light", "answer");
+  });
+});

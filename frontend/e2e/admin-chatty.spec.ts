@@ -125,6 +125,8 @@ test('a dangerous change card names the change, needs the typed name and shows a
   const card = panel.getByRole('region', { name: example.preview.title });
   await expect(card).toBeVisible();
   await expect(card.getByText('Dangerous change · needs your OK')).toBeVisible();
+  // Opening the panel on a waiting danger card focuses its safe choice, not the composer.
+  await expect(card.getByRole('button', { name: 'Not now' })).toBeFocused();
   await expect(card.getByText('Engines', { exact: true })).toBeVisible();
   await expect(card.getByText('Codex, Claude', { exact: false })).toBeVisible();
   // The API's target path is relative to /admin.
@@ -144,6 +146,11 @@ test('a dangerous change card names the change, needs the typed name and shows a
   await expect(confirm).toBeDisabled();
   await card.getByRole('textbox', { name: /to confirm/ }).fill('web01');
   await expect(confirm).toBeDisabled();
+  // What was typed survives minimizing the panel.
+  await card.getByRole('textbox', { name: /to confirm/ }).press('Escape');
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open Chatty' }).click();
+  await expect(card.getByRole('textbox', { name: /to confirm/ })).toHaveValue('web01');
   await card.getByRole('textbox', { name: /to confirm/ }).fill(HOST);
   await expect(confirm).toBeEnabled();
   expect((await new AxeBuilder({ page }).include('aside[aria-label="Chatty"]').analyze()).violations).toEqual([]);
@@ -154,6 +161,10 @@ test('a dangerous change card names the change, needs the typed name and shows a
   await confirm.click();
   await expect(card.getByText(example.done[0]!)).toBeVisible();
   await expect(card.getByText('Change · done')).toBeVisible();
+  // A settled card folds to its receipt; the change stays one click away.
+  await expect(card.getByText('Engines', { exact: true })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Show the change' }).click();
+  await expect(card.getByText('Engines', { exact: true })).toBeVisible();
   // On a phone the buttons stack and nothing scrolls sideways.
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -181,6 +192,7 @@ test('Not now sends an optional note, and Stop is the send button while Chatty w
   await page.getByRole('button', { name: 'Open Chatty' }).click();
   const panel = panelOf(page);
   await panel.getByRole('button', { name: 'Not now' }).click();
+  await expect(panel.getByRole('textbox', { name: /Anything Chatty should do instead/ })).toBeFocused();
   await panel.getByRole('textbox', { name: /Anything Chatty should do instead/ }).fill('only web02');
   await panel.getByRole('button', { name: 'Leave it unchanged' }).click();
   await expect.poll(() => decisions).toEqual([{ generation: 1, approve: false, note: 'only web02' }]);
@@ -218,6 +230,10 @@ test('local slash commands stay in the panel; templates send ordinary text; the 
   const field = panel.getByRole('textbox', { name: 'Message to Chatty' });
   await field.fill('/');
   await expect(panel.getByRole('list', { name: 'Chatty commands' }).getByRole('button')).toHaveCount(10);
+  // Escape closes the innermost layer (the command menu) and keeps the panel open.
+  await field.press('Escape');
+  await expect(panel.getByRole('list', { name: 'Chatty commands' })).toHaveCount(0);
+  await expect(panel).toBeVisible();
   await field.fill('/help');
   await field.press('Enter');
   await expect(panel.getByRole('heading', { name: 'Commands' })).toBeVisible();
@@ -243,7 +259,7 @@ test('local slash commands stay in the panel; templates send ordinary text; the 
   // The model chip lists engines with their state and the chosen engine's models.
   await panel.getByRole('button', { name: /Who answers: Claude/ }).click();
   const engines = page.getByRole('group', { name: 'Chatty engine' });
-  await expect(engines.getByRole('button', { name: 'Grok · unavailable: no_verified_account' })).toBeVisible();
+  await expect(engines.getByRole('button', { name: 'Grok · unavailable: no verified account' })).toBeVisible();
   await page.getByRole('group', { name: 'Chatty model' }).getByRole('button', { name: 'Claude Test' }).click();
   await expect.poll(() => selection).toEqual({ engine: 'claude', model: 'claude-test' });
   await panel.getByRole('button', { name: /Who answers/ }).click();

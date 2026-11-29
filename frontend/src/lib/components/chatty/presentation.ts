@@ -54,7 +54,7 @@ export function timeline(events: readonly ChattyEvent[]): TimelineItem[] {
     if (event.kind === "status") {
       const terminal = typeof event.body.status === "string" ? TERMINAL[event.body.status] : undefined;
       if (terminal) {
-        items.push({ type: "notice", key, event, tone: terminal, text: event.body.text || "The request ended." });
+        items.push({ type: "notice", key, event, tone: terminal, text: noticeText(event.body.text || "The request ended.") });
         continue;
       }
       const last = items.at(-1);
@@ -154,4 +154,70 @@ export function retryText(events: readonly ChattyEvent[], answerId: number): str
 export function isLive(runId: string | null, active: ChattyActive | null | undefined): boolean {
   const phase = phaseOf(active);
   return !!runId && active?.id === runId && (phase === "thinking" || phase === "tool" || phase === "queued");
+}
+
+/**
+ * One operator request, or everything Chatty did for one run (steps, change
+ * cards, notices and the answer), so a reply reads as one message under one
+ * name row instead of loose log lines (plan 2.4.2).
+ */
+export type Turn =
+  | { type: "user"; key: string; item: Extract<TimelineItem, { type: "message" }> }
+  | { type: "chatty"; key: string; runId: string | null; items: TimelineItem[] };
+
+function runOf(item: TimelineItem): string | null {
+  return item.type === "activity" ? item.runId : item.event.runId;
+}
+
+export function turns(items: readonly TimelineItem[]): Turn[] {
+  const out: Turn[] = [];
+  for (const item of items) {
+    if (item.type === "message" && item.event.kind === "user") { out.push({ type: "user", key: item.key, item }); continue; }
+    const last = out.at(-1);
+    if (last?.type === "chatty" && last.runId === runOf(item)) last.items.push(item);
+    else out.push({ type: "chatty", key: `t${item.key}`, runId: runOf(item), items: [item] });
+  }
+  return out;
+}
+
+/** When a turn started, and which engine (if any) answered it. */
+export function turnMeta(turn: Extract<Turn, { type: "chatty" }>, events: readonly ChattyEvent[]) {
+  const runEvents = events.filter((e) => turn.runId ? e.runId === turn.runId : false);
+  const first = turn.items[0]!;
+  const createdAt = first.type === "activity" ? (events.find((e) => e.id === first.steps[0]?.id)?.createdAt ?? "") : first.event.createdAt;
+  const answered = [...runEvents].reverse().find((e) => (e.kind === "answer" || e.kind === "question") && typeof e.body.engine === "string")
+    ?? [...runEvents].reverse().find((e) => typeof e.body.engine === "string");
+  return { createdAt, engine: (answered?.body.engine as string | undefined) ?? null, fallback: !!answered?.body.fallback };
+}
+
+const REASONS: Record<string, string> = {
+  chatty_disabled: "Chatty is switched off",
+  engine_disabled: "this engine is switched off",
+  verified_account_required: "no verified account",
+  credential_expired: "its login has expired",
+  canonical_auth_unavailable: "no usable login",
+  quota_exhausted: "out of quota",
+  runner_unavailable: "the AI runner is not reachable",
+  model_unavailable: "no model available",
+  provider_temporarily_unavailable: "the provider is briefly unavailable",
+};
+/** An engine's unavailability reason in words a person would use. */
+export function reasonText(reason: string | null | undefined): string {
+  if (!reason) return "";
+  return REASONS[reason] ?? reason.replaceAll("_", " ");
+}
+
+const NOTICES: Record<string, string> = {
+  "Chatty request failed. Check availability and retry after inspecting completed receipts.":
+    "I couldn't finish this request. Changes I already made are on the cards above; nothing else was changed.",
+  "Execution was interrupted. Completed receipts remain valid; inspect the target before retrying.":
+    "I was interrupted. Changes I already made are on the cards above; check the target before asking again.",
+  "Queue timeout; send again when capacity is available.": "Every AI slot stayed busy, so I never started. Send it again in a moment.",
+  "Request limit reached. Completed receipts remain valid; continue with a new request.":
+    "I hit the step limit for one request. Changes I already made stay; ask me to continue.",
+  "Stopped. Previously completed changes remain in effect.": "Stopped. Changes I already made stay in effect.",
+};
+/** The server's terminal status text in Chatty's voice (unknown texts pass through unchanged). */
+export function noticeText(text: string): string {
+  return NOTICES[text] ?? text;
 }

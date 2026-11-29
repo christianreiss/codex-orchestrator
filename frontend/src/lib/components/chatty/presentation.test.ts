@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 const presentationModule: string = "./presentation.ts";
-const { timeline, phaseOf, stateCaption, outcomeOf, previewOf, runSummary, retryText, isLive, LEGACY_STEP } =
+const { timeline, turns, turnMeta, reasonText, noticeText, phaseOf, stateCaption, outcomeOf, previewOf, runSummary, retryText, isLive, LEGACY_STEP } =
   (await import(presentationModule)) as typeof import("./presentation");
 
 const ev = (id: number, kind: string, body: Record<string, unknown>, runId: string | null = "run") => ({ id, kind, runId, createdAt: "2026-11-29T12:00:00Z", body });
@@ -55,5 +55,31 @@ describe("Chatty timeline", () => {
     const events = [ev(1, "user", { text: "First" }, "r1"), ev(2, "question", { text: "Which?" }, "r1"), ev(3, "user", { text: "web01" }, "r1"), ev(4, "answer", { text: "Ok" }, "r1")];
     assert.equal(retryText(events, 4), "First");
     assert.equal(retryText(events, 99), null);
+  });
+});
+
+describe("Chatty turns", () => {
+  it("puts one run's steps, cards, notices and answer under one Chatty turn", () => {
+    const events = [
+      ev(1, "user", { text: "Switch web01" }, "r1"),
+      ev(2, "status", { activity: { kind: "read", label: "Read host web01" }, engine: "codex" }, "r1"),
+      ev(3, "action", { id: "a1", status: "pending" }, "r1"),
+      ev(4, "answer", { text: "Done.", engine: "claude", fallback: true }, "r1"),
+      ev(5, "user", { text: "Thanks" }, "r2"),
+      ev(6, "status", { status: "failed", text: "Chatty request failed. Check availability and retry after inspecting completed receipts." }, "r2"),
+    ];
+    const result = turns(timeline(events));
+    assert.deepEqual(result.map((t) => t.type), ["user", "chatty", "user", "chatty"]);
+    const first = result[1] as Extract<(typeof result)[number], { type: "chatty" }>;
+    assert.deepEqual(first.items.map((i) => i.type), ["activity", "action", "message"]);
+    assert.deepEqual(turnMeta(first, events), { createdAt: "2026-11-29T12:00:00Z", engine: "claude", fallback: true });
+    const failed = (result[3] as Extract<(typeof result)[number], { type: "chatty" }>).items[0] as { text: string };
+    assert.doesNotMatch(failed.text, /receipts|availability/);
+  });
+  it("words unavailability reasons and terminal notices for people", () => {
+    assert.equal(reasonText("runner_unavailable"), "the AI runner is not reachable");
+    assert.equal(reasonText("something_new"), "something new");
+    assert.equal(reasonText(null), "");
+    assert.equal(noticeText("A server message."), "A server message.");
   });
 });

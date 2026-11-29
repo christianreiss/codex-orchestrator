@@ -341,9 +341,10 @@ export function discoveryActivity(
   const titles = [...new Set((context.sources ?? []).map((s) => s.title).filter(Boolean))].slice(0, 3);
   switch (name) {
     case 'tool_search':
-      return { kind: 'discover', label: 'Looked for the right tool' };
+      return { kind: 'discover', label: 'Worked out how to do it' };
     case 'tool_describe':
-      return { kind: 'discover', label: context.toolTitle ? `Found the right tool: ${context.toolTitle}` : 'Found the right tool' };
+      // Phrased by subject, not as tool selection ("Checked how to set host engines").
+      return { kind: 'discover', label: context.toolTitle ? `Checked how to ${context.toolTitle.charAt(0).toLowerCase()}${context.toolTitle.slice(1)}` : 'Worked out how to do it' };
     case 'knowledge_search':
       return { kind: 'docs', label: titles.length ? `Searched the docs: ${titles.join(' · ')}` : 'Searched the docs' };
     case 'knowledge_read':

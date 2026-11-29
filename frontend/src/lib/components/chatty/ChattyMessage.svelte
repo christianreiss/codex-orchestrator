@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * One message of the Chatty timeline: the operator's request, or Chatty's
-   * answer/question with who answered, its time, verified links, action
+   * One message of the Chatty timeline: the operator's request, or the body of
+   * Chatty's answer/question (its turn frame shows who answered and when): verified links, action
    * buttons (expanding into the inline change card), follow-up suggestions
    * and sources. Model IDs live in Details, not in the header.
    */
@@ -10,13 +10,11 @@
   import { engineLabel, isEngine } from "$lib/constants/engines";
   import MessageFrame from "$lib/components/portal/MessageFrame.svelte";
   import MarkdownBody from "$lib/components/portal/MarkdownBody.svelte";
-  import EngineAvatar from "$lib/components/portal/EngineAvatar.svelte";
   import { Button } from "$lib/components/ui/button";
   import { CopyButton } from "$lib/components/ui/copy-button";
   import { chattyPath } from "./elements";
   import { actionPath, chattyAction, isExpired, type ChattyActionElement } from "./actions";
   import ActionProposal from "./ActionProposal.svelte";
-  import ChattyMascot from "./ChattyMascot.svelte";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import BookOpen from "@lucide/svelte/icons/book-open";
   import FolderKanban from "@lucide/svelte/icons/folder-kanban";
@@ -71,15 +69,8 @@
     <p class="whitespace-pre-wrap break-words text-body">{event.body.text}</p>
   </MessageFrame>
 {:else}
-  <MessageFrame id={`chatty-event-${event.id}`} name="Chatty" createdAt={event.createdAt} class="my-3 max-w-none" actions={event.kind === "answer" ? answerActions : undefined}>
-    {#snippet lead()}<ChattyMascot size={20} />{/snippet}
-    {#snippet meta()}
-      {#if engine}
-        <span class="ml-2 inline-flex items-center gap-1.5 align-middle text-caption font-normal text-muted-foreground">
-          <EngineAvatar {engine} size="xs" /><span>{engineLabel(engine)}{event.body.fallback ? " · fallback" : ""}</span>
-        </span>
-      {/if}
-    {/snippet}
+  <!-- Chatty's side sits inside its turn's MessageFrame (Chatty.svelte), which carries the name row. -->
+  <div id={`chatty-event-${event.id}`} tabindex="-1" class="chatty-reply my-2 min-w-0 text-body-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
     <div class="chatty-prose min-w-0 text-body"><MarkdownBody text={event.body.text ?? ""} /></div>
 
     {#if event.kind === "question" && asking && (event.body.options ?? []).length}
@@ -148,8 +139,8 @@
         {/each}
       </div>
     {/if}
-
-  </MessageFrame>
+    {#if event.kind === "answer"}<footer class="mt-3 flex flex-wrap items-center gap-3 text-caption text-muted-foreground">{@render answerActions()}</footer>{/if}
+  </div>
 {/if}
 
 {#snippet answerActions()}

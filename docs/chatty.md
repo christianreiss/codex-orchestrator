@@ -262,8 +262,8 @@ step answers; it cannot run a tool (a tool call there ends the run with "Okay, I
 left it unchanged."). It counts against the step budget, and Stop still cancels it.
 
 Progress is recorded as human activity lines, never as tool names: each tool has a
-title ("Read host"), and a step reads "Read host web01.example.org", "Looked for the
-right tool", "Searched the docs: Hosts" or, when it failed, "Couldn't read host 8:
+title ("Read host"), and a step reads "Read host web01.example.org", "Checked how to
+set host engines" (discovery is phrased by subject, never as tool selection), "Searched the docs: Hosts" or, when it failed, "Couldn't read host 8:
 Host not found". `active.phase` reports `queued`, `thinking`, `tool`,
 `waiting_input` or `waiting_confirmation`; `tool` is known only to the API process
 running the step. Previews, activity lines and receipt summaries are not replayed

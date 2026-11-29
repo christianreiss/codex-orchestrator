@@ -17,7 +17,7 @@ export const READY_STATUS = {
   engines: [
     { engine: "codex", ready: true, reason: null, default_model: "gpt-test", models: [{ id: "gpt-test", display_name: "GPT Test" }, { id: "gpt-long", display_name: "Ein Modell mit einem langen Anzeigenamen für schmale Bildschirme" }] },
     { engine: "claude", ready: true, reason: null, default_model: "claude-test", models: [{ id: "claude-test", display_name: "Claude Test" }] },
-    { engine: "grok", ready: false, reason: "no_verified_account", default_model: null, models: [] },
+    { engine: "grok", ready: false, reason: "verified_account_required", default_model: null, models: [] },
     { engine: "kimi", ready: true, reason: null, default_model: "kimi-test", models: [{ id: "kimi-test", display_name: "Kimi Test" }] },
   ],
 };
@@ -25,14 +25,14 @@ export const READY_STATUS = {
 const t = (minute: number, second = 0) => `2026-11-29T14:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}Z`;
 export const future = () => new Date(Date.now() + 25 * 60_000).toISOString();
 
-export function engineChange(id = "act-engines", status = "pending") {
+export function engineChange(id = "act-engines", status = "pending", expiresAt = future()) {
   const example = PREVIEWS.host_engines_remove!;
-  return { id: 3, kind: "action", runId: "run", createdAt: t(2, 4), body: { id, tool: "host_engines", description: "Set the engines assigned to an existing host.", arguments: example.arguments, before: example.before, status, expires_at: future(), href: "/admin/hosts/8", preview: example.preview } };
+  return { id: 3, kind: "action", runId: "run", createdAt: t(2, 4), body: { id, tool: "host_engines", description: "Set the engines assigned to an existing host.", arguments: example.arguments, before: example.before, status, expires_at: expiresAt, href: "/admin/hosts/8", preview: example.preview } };
 }
 
 export const SWITCH_REQUEST = [
   { id: 1, kind: "user", runId: "run", createdAt: t(2), body: { text: `Switch ${HOST} to Claude only` } },
-  { id: 2, kind: "status", runId: "run", createdAt: t(2, 2), body: { text: "Found the right tool: Host engines", activity: { kind: "discover", label: "Found the right tool: Host engines" }, engine: "claude", model: "claude-test" } },
+  { id: 2, kind: "status", runId: "run", createdAt: t(2, 2), body: { text: "Checked how to set host engines", activity: { kind: "discover", label: "Checked how to set host engines" }, engine: "claude", model: "claude-test" } },
   { id: 4, kind: "status", runId: "run", createdAt: t(2, 3), body: { text: `Read host ${HOST}`, activity: { kind: "read", label: `Read host ${HOST}`, target: { kind: "host", id: 8, name: HOST } }, engine: "claude", model: "claude-test" } },
 ];
 
@@ -44,7 +44,7 @@ export const ANSWER = [
   {
     id: 14, kind: "answer", runId: "run-a", createdAt: t(0, 9),
     body: {
-      text: `Mostly calm. **${HOST}** has been offline for 2 hours; everything else reports in.\n\n- 11 hosts online\n- Claude pool at 87 %`,
+      text: `Mostly calm. **${HOST}** has been offline for 2 hours; the other host reports in normally.\n\n- Claude pool at 87 %\n- No access requests waiting`,
       engine: "claude", model: "claude-test-20261101", fallback: true,
       sources: [{ id: "hosts", title: "Hosts", heading: "Attention", href: "/admin/manual/hosts", body: "A host needs attention when it is offline, has an open temporary-access window or lacks credentials." }],
       elements: [

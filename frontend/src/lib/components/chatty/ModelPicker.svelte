@@ -5,12 +5,14 @@
    * engine shows whether it can answer now and why not. Locked while a request
    * is active, as the server requires.
    */
+  import { reasonText } from "./presentation";
   import * as Popover from "$lib/components/ui/popover";
-  import { engineLabel } from "$lib/constants/engines";
+  import { engineLabel, isEngine } from "$lib/constants/engines";
+  import EngineAvatar from "$lib/components/portal/EngineAvatar.svelte";
   import type { ChattyStatus, Engine, Selection } from "$lib/api/chatty";
   import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import Sparkles from "@lucide/svelte/icons/sparkles";
+  import Route from "@lucide/svelte/icons/route";
 
   type Props = { engines: ChattyStatus["engines"]; selection: Selection | undefined; locked: boolean; onSelect: (engine: Engine | null, model: string | null) => void };
   let { engines, selection, locked, onSelect }: Props = $props();
@@ -29,7 +31,7 @@
   <Popover.Trigger disabled={locked} aria-label={`Who answers: ${label}${locked ? " (locked while Chatty works)" : ""}`}
     title={locked ? "Locked while Chatty works" : "Choose who answers"}
     class="chatty-element inline-flex min-h-8 min-w-0 max-w-[14rem] items-center gap-1.5 rounded px-2 text-body-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60">
-    <Sparkles size={16} class="shrink-0" aria-hidden="true" />
+    {#if selection?.engine && isEngine(selection.engine)}<EngineAvatar engine={selection.engine} size="xs" />{:else}<Route size={16} class="shrink-0" aria-hidden="true" />{/if}
     <span class="min-w-0 truncate">{label}</span>
     <ChevronDown size={16} class="shrink-0" aria-hidden="true" />
   </Popover.Trigger>
@@ -42,12 +44,12 @@
       </button>
       {#each engines as engine (engine.engine)}
         <button type="button" class="picker-row" aria-pressed={selection?.engine === engine.engine}
-          aria-label={`${engineLabel(engine.engine)}${engine.ready ? "" : ` · unavailable${engine.reason ? `: ${engine.reason}` : ""}`}`}
+          aria-label={`${engineLabel(engine.engine)}${engine.ready ? "" : ` · unavailable${engine.reason ? `: ${reasonText(engine.reason)}` : ""}`}`}
           onclick={() => pick(engine.engine, null, false)}>
           <span class="picker-check">{#if selection?.engine === engine.engine}<Check size={16} aria-hidden="true" />{/if}</span>
           <span class="min-w-0 flex-1">
             <span class="flex items-center gap-2 font-medium">{engineLabel(engine.engine)}{#if !engine.ready}<span class="h-2 w-2 rounded-full bg-warning" aria-hidden="true"></span>{/if}</span>
-            {#if !engine.ready}<span class="block break-words text-caption text-muted-foreground">Unavailable{engine.reason ? `: ${engine.reason.replaceAll("_", " ")}` : ""}</span>{/if}
+            {#if !engine.ready}<span class="block break-words text-caption text-muted-foreground">Unavailable{engine.reason ? `: ${reasonText(engine.reason)}` : ""}</span>{/if}
           </span>
         </button>
       {/each}

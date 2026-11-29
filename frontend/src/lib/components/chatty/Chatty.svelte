@@ -19,7 +19,11 @@
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import { isPlainClick, latestAnswerId } from "./elements";
   import { chattyDock as dock, draftKey, loadDraft, saveDraft } from "./dock.svelte";
-  import { cardStateOf, isLive, phaseOf, previewOf, retryText, stateCaption, timeline } from "./presentation";
+  import { cardStateOf, isLive, phaseOf, previewOf, reasonText, retryText, stateCaption, timeline, turnMeta, turns } from "./presentation";
+  import MessageFrame from "$lib/components/portal/MessageFrame.svelte";
+  import { Button } from "$lib/components/ui/button";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import { engineLabel, isEngine } from "$lib/constants/engines";
   import { parseSlash } from "./slash";
   import ChattyMascot from "./ChattyMascot.svelte";
   import ChattyMessage from "./ChattyMessage.svelte";
@@ -68,6 +72,10 @@
   const selectionLocked = $derived(busy || !!active || !$session.data);
   const events = $derived([...($session.data?.generation === olderGeneration ? older : []), ...($session.data?.events ?? [])].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i));
   const items = $derived(timeline(events));
+  const chatTurns = $derived(turns(items));
+  /** Typed names and notes of open change cards; the panel owns them so a minimize keeps them. */
+  let cardDrafts = $state<Record<string, { typed: string; note: string; declining: boolean }>>({});
+  const unavailableReason = $derived(reasonText($status.data?.engines.find((e) => e.reason)?.reason));
   const latestAnswer = $derived(latestAnswerId(events));
   const canSend = $derived(ready && !busy && (!active || phase === "waiting_input"));
   const stoppable = $derived(!!active && phase !== "waiting_input");
@@ -106,8 +114,20 @@
     if (text) { draft = text; draftChanged(); }
     await tick();
     input?.focus();
+    // A change waiting for the operator takes focus on its safe choice instead, once the conversation is there.
+    focusPendingOnOpen = !text;
   }
+  let focusPendingOnOpen = $state(false);
+  $effect(() => {
+    if (!dock.open || !focusPendingOnOpen || !$session.data) return;
+    focusPendingOnOpen = false;
+    if (phase === "waiting_confirmation" && pendingCardId) void tick().then(() => requestAnimationFrame(() => void jumpToPending(true)));
+  });
+  /** Where the operator was reading when the panel closed; reopening returns there (INT-8). */
+  let savedScroll: number | null = null;
+  function rememberScroll() { savedScroll = timelineEl && !followingLatest ? timelineEl.scrollTop : null; }
   async function closePanel() {
+    rememberScroll();
     dock.open = false;
     await tick();
     launcher?.focus();
@@ -119,7 +139,7 @@
     if (!isPlainClick(event)) return;
     event.preventDefault();
     await goto(`${base}${target}`);
-    if (dock.phone) dock.open = false;
+    if (dock.phone) { rememberScroll(); dock.open = false; }
   }
   async function operation(fn: () => Promise<unknown>) {
     busy = true; error = "";
@@ -210,11 +230,12 @@
   let pendingVisible = $state(false);
   $effect(() => {
     const id = pendingCardId, root = timelineEl;
+    void (id && cardDrafts[id.slice("chatty-action-".length)]?.declining); // the note form replaces the buttons
     if (!id || !root || !dock.open) { pendingVisible = false; return; }
     let observer: IntersectionObserver | undefined;
     const frame = requestAnimationFrame(() => {
       const card = document.getElementById(id);
-      const target = card?.querySelector(".chatty-not-now") ?? card;
+      const target = card?.querySelector(".chatty-card-actions") ?? card;
       if (!target) return;
       observer = new IntersectionObserver(([entry]) => { pendingVisible = !!entry?.isIntersecting; }, { root, threshold: 0.9 });
       observer.observe(target);
@@ -222,13 +243,13 @@
     return () => { cancelAnimationFrame(frame); observer?.disconnect(); };
   });
   /** "Needs your OK": bring the pending card into view and focus its safe choice. */
-  async function jumpToPending() {
+  async function jumpToPending(safe = false) {
     const card = [...items].reverse().find((i) => i.type === "action" && cardStateOf(i.event, i.results, active) === "pending");
     if (!card || card.type !== "action") return;
     const element = document.getElementById(`chatty-action-${card.event.body.id}`);
     element?.scrollIntoView({ block: "center", behavior: "instant" });
     const danger = previewOf(card.event).risk === "danger";
-    (element?.querySelector(danger ? ".chatty-not-now" : ".chatty-confirm") as HTMLElement | null ?? element)?.focus();
+    (element?.querySelector(danger || safe ? ".chatty-not-now" : ".chatty-confirm") as HTMLElement | null ?? element)?.focus();
   }
   function panelKeys(event: KeyboardEvent) {
     if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); void closePanel(); }
@@ -246,12 +267,22 @@
     return ["What needs my attention right now?", "How much quota is left on each engine?"];
   });
 
+  let seenCount = 0;
   $effect(() => {
     const count = $session.data?.events.length;
     if (dock.open && count) {
+      const grew = count > seenCount;
+      seenCount = count;
       if (untrack(() => followingLatest)) void tick().then(followLatest);
-      else unreadOutput = true;
+      else if (grew) unreadOutput = true;
     }
+  });
+  $effect(() => {
+    const el = timelineEl;
+    if (!dock.open || !el || savedScroll === null || !$session.data) return;
+    const top = savedScroll;
+    savedScroll = null;
+    void tick().then(() => { el.scrollTop = top; });
   });
   $effect(() => {
     if (!dock.open) return;
@@ -291,12 +322,12 @@
           <p class="truncate text-caption leading-tight {phase === 'waiting_confirmation' ? 'text-primary' : 'text-muted-foreground'}" aria-live="polite">{caption}</p>
         </div>
         {#if !dock.phone}
-          <button type="button" class="icon-button" aria-label={dock.wide ? "Narrow Chatty" : "Widen Chatty"} title={dock.wide ? "Narrow" : "Widen"} onclick={() => dock.setWide(!dock.wide)}>
+          <button type="button" class="chatty-icon-button" aria-label={dock.wide ? "Narrow Chatty" : "Widen Chatty"} title={dock.wide ? "Narrow" : "Widen"} onclick={() => dock.setWide(!dock.wide)}>
             {#if dock.wide}<Minimize2 size={16} />{:else}<Maximize2 size={16} />{/if}
           </button>
         {/if}
         <DropdownMenu.Root>
-          <DropdownMenu.Trigger class="icon-button" aria-label="More Chatty actions" title="More"><Ellipsis size={16} /></DropdownMenu.Trigger>
+          <DropdownMenu.Trigger class="chatty-icon-button" aria-label="More Chatty actions" title="More"><Ellipsis size={16} /></DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="w-60">
             <DropdownMenu.Item disabled={busy} onSelect={() => void clear()}><Trash2 size={16} aria-hidden="true" />Clear conversation</DropdownMenu.Item>
             <DropdownMenu.Item onSelect={() => { showHelp = true; }}><CircleHelp size={16} aria-hidden="true" />Commands</DropdownMenu.Item>
@@ -306,12 +337,19 @@
             {/if}
           </DropdownMenu.Content>
         </DropdownMenu.Root>
-        <button type="button" class="icon-button" aria-label="Minimize Chatty" title="Minimize (Esc)" onclick={() => void closePanel()}><Minus size={18} /></button>
+        <button type="button" class="chatty-icon-button" aria-label="Minimize Chatty" title="Minimize (Esc)" onclick={() => void closePanel()}><Minus size={18} /></button>
       </header>
 
       <div bind:this={timelineEl} onscroll={trackReading} class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3" role="log" aria-label="Chatty conversation">
         {#if $session.data?.has_older}<button type="button" class="mt-3 text-body-sm text-primary underline-offset-4 hover:underline" onclick={() => void more()} disabled={busy}>Load older messages</button>{/if}
-        {#if !$session.isPending && events.length === 0}
+        {#if $session.isPending}
+          <p class="flex items-center justify-center gap-2 py-12 text-body-sm text-muted-foreground" role="status"><ChattyMascot size={20} thinking />Loading the conversation…</p>
+        {:else if $session.error && !$session.data}
+          <div class="mx-auto flex max-w-sm flex-col items-center gap-3 py-12 text-center text-body-sm" role="alert">
+            <p>I couldn't load our conversation: {$session.error.message}</p>
+            <Button variant="outline" size="sm" onclick={() => void $session.refetch()}><RotateCcw size={14} aria-hidden="true" />Try again</Button>
+          </div>
+        {:else if events.length === 0}
           <div class="chatty-empty mx-auto flex max-w-sm flex-col items-center py-12 text-center">
             <ChattyMascot size={56} />
             <p class="mt-4 text-h2 font-semibold">Hi, I'm Chatty.</p>
@@ -324,36 +362,51 @@
             <p class="mt-5 text-body-sm text-muted-foreground">Try <button type="button" class="chatty-command" onclick={() => { draft = "/status"; draftChanged(); input?.focus(); }}>/status</button> <button type="button" class="chatty-command" onclick={() => { draft = "/quota"; draftChanged(); input?.focus(); }}>/quota</button> or <button type="button" class="chatty-command" onclick={() => { showHelp = true; }}>/help</button></p>
           </div>
         {/if}
-        {#each items as item (item.key)}
-          {#if item.type === "message"}
-            {@const event = item.event}
-            <ChattyMessage {event} latest={event.id === latestAnswer} asking={event.kind === "question" && active?.id === event.runId && phase === "waiting_input"}
-              {canSend} {clock} retryable={!!retryText(events, event.id)} onSend={(text) => void send(text)} onRetry={() => void retry(event.id)}
-              onOther={() => input?.focus()} onNavigate={(e, target) => void navigate(e, target)} />
-          {:else if item.type === "activity"}
-            <ActivityRun steps={item.steps} live={item === items.at(-1) && isLive(item.runId, active)} />
-          {:else if item.type === "action"}
-            {@const body = item.event.body}
-            {@const cardState = cardStateOf(item.event, item.results, active)}
-            {@const receipt = item.results.at(-1)?.body}
-            <ChangeCard domId={`chatty-action-${body.id}`} preview={previewOf(item.event)} {cardState} expiresAt={body.expires_at ?? null} now={clock}
-              busy={!!decisions[body.id ?? ""]?.busy} error={decisions[body.id ?? ""]?.error ?? null}
-              summary={receipt?.summary ?? (receipt?.text ? [receipt.text] : [])} note={receipt?.note ?? null} receiptAt={item.results.at(-1)?.createdAt ?? null}
-              footnote="Runs with your permissions. Chatty records a receipt."
-              technical={{ request: body.arguments ?? null, changed_fields: body.before ?? null }}
-              onConfirm={(text) => void decide(body.id!, true, text)} onReject={(note) => void decide(body.id!, false, "", note)}
-              onNavigate={(e, target) => void navigate(e, target)} />
-          {:else if item.type === "result"}
-            {@const body = item.event.body}
-            <p class="my-2 flex items-start gap-2 text-body-sm {body.status === 'succeeded' ? 'text-success' : body.status === 'rejected' ? 'text-muted-foreground' : 'text-warning'}">
-              {#if body.status === "succeeded"}<Check size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{:else if body.status === "rejected"}<Undo2 size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{:else}<CircleAlert size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{/if}
-              <span class="min-w-0 break-words">{(body.summary ?? []).join(" ") || (body.status === "succeeded" ? "A change was applied." : body.status === "rejected" ? "A change was not carried out." : body.text || "A change did not complete.")}</span>
-            </p>
+        {#each chatTurns as turn (turn.key)}
+          {#if turn.type === "user"}
+            <ChattyMessage event={turn.item.event} latest={false} asking={false} {canSend} {clock} retryable={false}
+              onSend={(text) => void send(text)} onRetry={() => {}} onOther={() => input?.focus()} onNavigate={(e, target) => void navigate(e, target)} />
           {:else}
-            <p class="my-2 flex items-start gap-2 text-body-sm {item.tone === 'destructive' ? 'text-destructive' : item.tone === 'warning' ? 'text-warning' : 'text-muted-foreground'}">
-              {#if item.tone === "muted"}<Square size={14} class="mt-1 shrink-0" aria-hidden="true" />{:else}<CircleAlert size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{/if}
-              <span class="min-w-0 break-words">{item.text}</span>
-            </p>
+            {@const info = turnMeta(turn, events)}
+            <MessageFrame id={`chatty-${turn.key}`} name="Chatty" createdAt={info.createdAt} class="my-3 max-w-none">
+              {#snippet lead()}<ChattyMascot size={20} />{/snippet}
+              {#snippet meta()}{#if info.engine && isEngine(info.engine)}<span class="ml-2 text-caption font-normal text-muted-foreground" title={info.fallback ? "The engine you chose was unavailable, so another one answered." : undefined}>{engineLabel(info.engine)}{info.fallback ? " · fallback" : ""}</span>{/if}{/snippet}
+              {#each turn.items as item (item.key)}
+              {#if item.type === "message"}
+                {@const event = item.event}
+                <ChattyMessage {event} latest={event.id === latestAnswer} asking={event.kind === "question" && active?.id === event.runId && phase === "waiting_input"}
+                  {canSend} {clock} retryable={!!retryText(events, event.id)} onSend={(text) => void send(text)} onRetry={() => void retry(event.id)}
+                  onOther={() => input?.focus()} onNavigate={(e, target) => void navigate(e, target)} />
+              {:else if item.type === "activity"}
+                <ActivityRun steps={item.steps} live={item === items.at(-1) && isLive(item.runId, active)} />
+              {:else if item.type === "action"}
+                {@const body = item.event.body}
+                {@const cardState = cardStateOf(item.event, item.results, active)}
+                {@const receipt = item.results.at(-1)?.body}
+                <ChangeCard domId={`chatty-action-${body.id}`} bind:draftInputs={cardDrafts[body.id ?? ""]} preview={previewOf(item.event)} {cardState} expiresAt={body.expires_at ?? null} now={clock}
+                  busy={!!decisions[body.id ?? ""]?.busy} error={decisions[body.id ?? ""]?.error ?? null}
+                  summary={receipt?.summary ?? (receipt?.text ? [receipt.text] : [])} note={receipt?.note ?? null} receiptAt={item.results.at(-1)?.createdAt ?? null}
+                  footnote="Runs with your permissions. Chatty records a receipt."
+                  technical={{ request: body.arguments ?? null, changed_fields: body.before ?? null }}
+                  onConfirm={(text) => void decide(body.id!, true, text)} onReject={(note) => void decide(body.id!, false, "", note)}
+                  onNavigate={(e, target) => void navigate(e, target)} />
+              {:else if item.type === "result"}
+                {@const body = item.event.body}
+                <p class="my-2 flex items-start gap-2 text-body-sm {body.status === 'succeeded' ? 'text-success' : body.status === 'rejected' ? 'text-muted-foreground' : 'text-warning'}">
+                  {#if body.status === "succeeded"}<Check size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{:else if body.status === "rejected"}<Undo2 size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{:else}<CircleAlert size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{/if}
+                  <span class="min-w-0 break-words">{(body.summary ?? []).join(" ") || (body.status === "succeeded" ? "A change was applied." : body.status === "rejected" ? "A change was not carried out." : body.text || "A change did not complete.")}</span>
+                </p>
+              {:else}
+                <p class="my-2 flex items-start gap-2 text-body-sm {item.tone === 'destructive' ? 'text-destructive' : item.tone === 'warning' ? 'text-warning' : 'text-muted-foreground'}">
+                  {#if item.tone === "muted"}<Square size={14} class="mt-1 shrink-0" aria-hidden="true" />{:else}<CircleAlert size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{/if}
+                  <span class="min-w-0 break-words">{item.text}</span>
+                </p>
+                {#if item.tone !== "muted" && turn === chatTurns.at(-1) && retryText(events, item.event.id)}
+                  <Button variant="outline" size="sm" class="chatty-element mb-2" disabled={!canSend} onclick={() => void retry(item.event.id)}><RotateCcw size={14} aria-hidden="true" />Try again</Button>
+                {/if}
+              {/if}
+              {/each}
+            </MessageFrame>
           {/if}
         {/each}
         {#if working && !liveStep}
@@ -370,11 +423,11 @@
         {#if unreadOutput}<button type="button" class="chatty-strip" onclick={followLatest}><ArrowDown size={16} aria-hidden="true" />Show new messages</button>{/if}
         {#if phase === "waiting_confirmation" && !pendingVisible}<button type="button" class="chatty-strip text-primary" onclick={() => void jumpToPending()}><ArrowUp size={16} aria-hidden="true" />Needs your OK: review the change</button>{/if}
         {#if !ready}
-          <p class="pt-2 text-body-sm text-muted-foreground">Chatty can't reach an AI right now{$status.data?.engines.find((e) => e.reason)?.reason ? ` (${$status.data.engines.find((e) => e.reason)!.reason!.replaceAll("_", " ")})` : ""}.{#if $authStore.can("chatty.manage")}{" "}<a class="text-primary underline-offset-4 hover:underline" href={`${base}/settings#chatty`} onclick={(e) => void navigate(e, "/settings#chatty")}>Chatty settings</a>{/if}</p>
+          <p class="pt-2 text-body-sm text-muted-foreground">Chatty can't reach an AI right now{unavailableReason ? `: ${unavailableReason}` : ""}. Your draft stays here.{#if $authStore.can("chatty.manage")}{" "}<a class="text-primary underline-offset-4 hover:underline" href={`${base}/settings#chatty`} onclick={(e) => void navigate(e, "/settings#chatty")}>Chatty settings</a>{/if}</p>
         {/if}
         {#if error || $session.error}<p class="pt-2 text-body-sm text-destructive" role="alert">{error || $session.error?.message}</p>{/if}
       </div>
-      <ChattyComposer bind:draft bind:input {contextLabel} {canSend} {stoppable} {busy} answering={phase === "waiting_input"}
+      <ChattyComposer bind:draft bind:input {contextLabel} {canSend} {stoppable} {busy} answering={phase === "waiting_input"} offline={!ready} waiting={phase === "waiting_confirmation"}
         engines={$status.data.engines} selection={$session.data?.selection} {selectionLocked} {showHelp}
         onDraft={draftChanged} onSubmit={(text) => void send(text, true)} onStop={() => void stop()}
         onDropContext={() => { contextDroppedFor = page.url.pathname; }} onSelect={(engine, model) => void select(engine, model)} onCloseHelp={() => { showHelp = false; }} />
@@ -389,7 +442,7 @@
   :global(.chatty-suggestion:focus-visible), .chatty-command:focus-visible, .chatty-strip:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   :global(.chatty-action-danger) { border: 1px solid hsl(var(--destructive)); color: hsl(var(--destructive)); }
   :global(.chatty-details summary:focus-visible) { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
-  @media (any-pointer: coarse) { :global(.chatty-element) { min-height: 44px; } }
+  @media (any-pointer: coarse) { :global(.chatty-element) { min-height: 44px; } :global(.chatty-icon-button) { min-width: 44px; min-height: 44px; } }
   .chatty-command { border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: 0 .375rem; font-family: var(--font-mono, ui-monospace, monospace); color: hsl(var(--foreground)); }
   .chatty-command:hover { background: hsl(var(--accent)); }
   .chatty-strip { display: flex; width: 100%; min-height: 2.25rem; align-items: center; justify-content: center; gap: .5rem; margin-top: .5rem; border: 1px solid hsl(var(--border)); border-radius: var(--radius-sm); background: hsl(var(--card)); font-size: .875rem; font-weight: 500; }
@@ -398,9 +451,9 @@
   @keyframes chatty-pulse { 50% { opacity: .3; } }
 
   .chatty-launcher { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 40; display: grid; place-items: center; width: 52px; height: 52px; border-radius: var(--radius); background: hsl(var(--background)); border: 1px solid hsl(var(--border)); box-shadow: var(--shadow-pop); }
-  .chatty-launcher:focus-visible, :global(.icon-button:focus-visible) { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
-  :global(.icon-button) { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; border-radius: var(--radius-sm); color: hsl(var(--muted-foreground)); }
-  :global(.icon-button:hover) { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
+  .chatty-launcher:focus-visible, :global(.chatty-icon-button:focus-visible) { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
+  :global(.chatty-icon-button) { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; border-radius: var(--radius-sm); color: hsl(var(--muted-foreground)); }
+  :global(.chatty-icon-button:hover) { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
   .offline, .needs-you { position: absolute; width: 10px; height: 10px; border-radius: 100%; right: 3px; top: 3px; box-shadow: 0 0 0 2px hsl(var(--background)); }
   .offline { background: hsl(var(--muted-foreground)); }
   .needs-you { background: hsl(var(--primary)); }

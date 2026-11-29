@@ -196,7 +196,7 @@ describe.skipIf(!handle)('Chatty decisions (isolated MySQL)', () => {
     await waitFor(request.id, 'succeeded');
     const statuses = (await events()).filter((e) => e.kind === 'status').map((e) => e.body);
     expect(statuses).toEqual([
-      expect.objectContaining({ text: 'Looked for the right tool', activity: { kind: 'discover', label: 'Looked for the right tool' } }),
+      expect.objectContaining({ text: 'Worked out how to do it', activity: { kind: 'discover', label: 'Worked out how to do it' } }),
       expect.objectContaining({ text: 'Read host web01.example.org', activity: expect.objectContaining({ kind: 'read', target: { kind: 'host', id: 8, name: 'web01.example.org' } }) }),
       expect.objectContaining({ error: true, activity: expect.objectContaining({ kind: 'error', label: "Couldn't run that step: Unknown or unavailable Chatty tool" }) }),
     ]);

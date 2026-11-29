@@ -540,19 +540,35 @@ before → after rows, "What happens"), keeps raw arguments under "Technical det
 asks for the typed name on danger (the server enforces it and answers 409
 `chatty_confirm_text`, shown inline) and offers "Not now" with an optional note
 that Chatty continues from. Its outcome (applied, not carried out, outcome unknown,
-declined) stays on the card (INT-5/6). "Needs your OK" appears only while the card's
-buttons are out of view and focuses the safe choice. This supersedes the stacked
-`ConfirmDialog` of the action-buttons slice.
+declined, refused) stays on the card (INT-5/6); a settled card folds to that receipt
+with "Show the change". A locked danger confirm stays legible (dashed destructive
+outline, "The button unlocks when the name matches."). "Needs your OK" appears only
+while the card's buttons are out of view. Focus follows the decision (INT-4, ACC-1):
+opening the panel on a waiting card focuses "Not now", "Not now" focuses the note
+field, "Back" returns to "Not now", and a settled card takes focus itself. The typed
+name and note belong to the panel, so minimizing keeps them (INT-3). This supersedes
+the stacked `ConfirmDialog` of the action-buttons slice.
 
-Activity lines replace tool names: a live line while Chatty works, collapsed to
-"Looked up N things · M steps failed" afterwards; status events from older APIs
-render as "Working…". Answers use `MessageFrame` with an `EngineAvatar` and engine
-label (", fallback" when the chosen engine was not used); the model ID shows only
-under Details; Copy and Retry sit under the answer. The composer has a removable
+One run is one message: its steps, change cards, notices and answer sit under a
+single `MessageFrame` name row (mascot, "Chatty", the engine that answered and
+", fallback" when the chosen one was not used), so the panel no longer reads as a
+log. Activity lines replace tool names (discovery is phrased by subject, "Checked
+how to set host engines"): finished steps first and the live step last while Chatty
+works, collapsed to "Looked up N things · M steps failed" afterwards; status events
+from older APIs render as "Working…". The model ID shows only under Details; Copy and
+Retry sit under the answer. Terminal notices speak in Chatty's voice and a failed
+request offers "Try again" (INT-7); unavailability reasons are words, not codes.
+Loading shows "Loading the conversation…"; a failed load names the failure with
+Try again instead of the greeting (INT-7). The composer has a removable
 page-context chip, a 16 px autosizing field, a model chip (popover listing engines
 with their state and the chosen engine's models), a `/` command menu (local commands
 never reach the AI; the others send ordinary text) and one Send button that becomes
-a labelled Stop. Enter sends and Shift+Enter adds a line, the assistant convention;
+a labelled Stop (an outline Stop while a change waits, so the card's buttons lead).
+A blocked Enter keeps the draft and says why. Escape closes the innermost layer
+first (command menu, Commands, note form) and only then minimizes. The model chip
+shows the chosen engine's avatar, or a route glyph for Automatic. On coarse pointers
+the header buttons, the chip's remove button and every message control reach 44 px.
+Enter sends and Shift+Enter adds a line, the assistant convention;
 the Ctrl/⌘+Enter rule of the agent conversation slice covers room and direct-chat
 composers only, so no exception is needed.
 
@@ -566,7 +582,10 @@ rules: NAV-1/3, VIS-1/3/4/5, INT-4/5/6/8, ACC-1/2/3/4. No exception. Evidence:
 `frontend/e2e/admin-chatty.spec.ts` (dock, overlay, sheet and 320 px reflow; no
 tool names or JSON outside Technical details; typed name and inline 409; Not now
 with a note; Stop; slash commands without a request; action buttons as inline
-cards; Axe light and dark) and design-review captures from
+cards; Escape layering; focus on the note field; typed name kept across a minimize;
+Axe light and dark) and design-review captures (1440/1920 docked, 1024 and 768
+overlay, 390/320 phone, a touch phone, wide, loading, slash menu, model picker, note
+form, approved, expired, long host name; light and dark) from
 `e2e/admin-chatty-screens.spec.ts` (run only with `CHATTY_SCREENS_DIR`). Manual
 screen-reader and IME checks were not performed.
 

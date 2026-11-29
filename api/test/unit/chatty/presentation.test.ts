@@ -96,9 +96,9 @@ describe('Chatty activity lines', () => {
     expect(readActivity(tool('host_read'), { id: 8 }, null).label).toBe('Read host 8');
   });
   it('uses fixed verbs for discovery', () => {
-    expect(discoveryActivity('tool_search', { query: 'engines' }).label).toBe('Looked for the right tool');
+    expect(discoveryActivity('tool_search', { query: 'engines' }).label).toBe('Worked out how to do it');
     expect(discoveryActivity('tool_describe', { name: 'host_engines' }, { toolTitle: toolTitle(tool('host_engines')) }).label).toBe(
-      'Found the right tool: Set host engines',
+      'Checked how to set host engines',
     );
     expect(
       discoveryActivity('knowledge_search', { query: 'x' }, { sources: [{ title: 'Hosts' }, { title: 'Engine switches' }, { title: 'Hosts' }] }),
