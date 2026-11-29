@@ -100,6 +100,7 @@ func TestAuthPushDoesNotInvalidateContentOrOtherAccounts(t *testing.T) {
 		t.Fatal("push did not wake scheduler")
 	}
 }
+
 // A native home holds one credential file for all of its leases. A lease
 // registered before a live switch keeps the previous account and may be the
 // elected job, so a targeted push for the account every session is bound to
