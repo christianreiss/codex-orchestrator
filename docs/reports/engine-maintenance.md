@@ -195,7 +195,8 @@ Models/effort:
   verified in the 0.172.0 binary). Heals are skipped per host when the
   successor's floor is above the host's observed Codex (unreported counts as
   below), so a 0.162–0.165 host keeps a stored GPT-5.6 Sol and its effort. GPT-6.2
-  Astra has the same bundled floor but no registry floor (not in the decision).
+  Astra got the same 0.166.0 floor in a second decision (`30bfd4eba`); nothing
+  heals onto it today, and the fleet default `gpt-6-astra` has no floor.
 - **Tiering unchanged.** The Astra default tier 5 is the registry default; the
   operator placements of 2026-11-26 (`versions.model_tier_overrides`) were not
   touched. A stored override for a removed id is ignored; a test covers that.
@@ -445,7 +446,7 @@ were fixed: the "device code login is not enabled" match was case-sensitive and
 never matched the real lower-case line, and a device-auth timeout now maps to
 `expired`. A test now fails when a fixture name does not carry the Dockerfile pin.
 
-Checks on the final tree (`18d59a7b4`; the commit after it changes only this report):
+Checks on `18d59a7b4` (superseded by the second follow-up below):
 
 | Check | Result |
 | --- | --- |
@@ -458,6 +459,39 @@ Checks on the final tree (`18d59a7b4`; the commit after it changes only this rep
 | Frontend `npm run check` | 0 errors, 1 pre-existing warning, 1,136 tests passed, slop clean |
 | Frontend `npm run build` | passed; `public/admin` rebuilt |
 | Playwright (`admin-native-settings`, `admin-model-tiers`, `admin-codex-terra`, `admin-console`, `admin-settings-refresh`, `admin-accounts-login`) | 127 passed (the webServer rebuild reproduced the committed `public/admin` byte for byte) |
+| Runner `python3 -m unittest test_login_adapters` | 49 tests OK |
+| Runner `pytest -q` (venv) / `ruff check .` | 334 passed, 2 skipped / clean |
+
+### Second follow-up 2026-11-29: GPT-6.2 Astra floor and main 84cc0d8c6
+
+The coordinating session accepted the removal of 0157 and the generic floor skip
+with both caveats, and decided that GPT-6.2 Astra gets the same 0.166.0 floor
+(`30bfd4eba`: one registry line, two tests, regenerated constants and golden
+fixtures, docs). Main `84cc0d8c6` (multi-account phase 1, Codex phase 2) was
+merged with a normal merge (`c67fddf16`). Only `public/admin` build output
+conflicted; its conflicted chunks were dropped and the SPA rebuilt
+(`0dd042e40`), keeping `error.css`, `error-logo.svg` and `manual/articles`
+(identical to main). Main then moved to `f49dd0560` (Kimi phase 2, migration
+0161), merged on top (`a60f3fc38`); only `CHANGELOG.md` conflicted and both
+sides were kept. The generated model constants, `docs/model-tiers.md` and the
+golden fixtures were regenerated from the merged sources (already current before
+the Astra line). The `provider-login.ts:42` lint error stays for the coordinating
+session's cleanup pass. The full API suite found one task-caused expectation,
+the Luna launch-catalog test pinning `min_cli_versions`, fixed in `734036c7f`.
+
+Checks on the final tree (`a60f3fc38`; the commit after it changes only this report):
+
+| Check | Result |
+| --- | --- |
+| API `npx tsc --noEmit` | passed |
+| API `npm run lint` | 1 error, 232 warnings; the error is the pre-existing `no-control-regex` at `provider-login.ts:42`, left for the cleanup pass |
+| API `env -u TEST_USE_DB npx vitest run` (under the shared lock) | 627 files passed, 1 failed, 161 skipped; 9,694 tests passed, 1 failed, 1,434 skipped. The failure is the known `engine-parity.test.ts` residual-exemption check (2 untriaged files from main) |
+| `scripts/check-engine-parity.py` | 210 residual files, 208 exemptions, 2 untriaged (`gateway-route.test.ts`, `grok/native_winpkg_test.go`, both from main), 0 stale |
+| `make test` in `wrappers/` (`GOTOOLCHAIN=auto`, default `TMPDIR`) | passed: 85 packages ok |
+| Go `go build ./...`, `go vet ./...` | passed |
+| Frontend `npm run check` | 0 errors, 1 pre-existing warning, 1,137 tests passed |
+| Frontend `npm run build` | passed; `public/admin` unchanged after the Playwright build |
+| Playwright (same six specs, `--workers=1 --retries=0`) | 126 passed, 1 failed: `admin-console` "appearance menu … persists across reload" (`toBeFocused` timeout under load). Same frontend passed all 127 one run earlier; rerun alone with `--repeat-each=3` it passed 6/6, so a focus-timing flake |
 | Runner `python3 -m unittest test_login_adapters` | 49 tests OK |
 | Runner `pytest -q` (venv) / `ruff check .` | 334 passed, 2 skipped / clean |
 
@@ -507,7 +541,7 @@ Checks on the final tree (`18d59a7b4`; the commit after it changes only this rep
 ## Delivery and cleanup
 
 - Integration branch `task/engine-maint-ec72d2c8-9ecc-4297-9e1f-4127a6618788`,
-  base `0b40c83af`, with main `8f659871d` merged in (`8f0bc5a38`). Not merged into `main`, not pushed, not deployed; the
+  base `0b40c83af`, with main merged in three times (`8f659871d` in `8f0bc5a38`, `84cc0d8c6` in `c67fddf16`, `f49dd0560` in `a60f3fc38`). Not merged into `main`, not pushed, not deployed; the
   coordinating session does that.
 - **Production Go changed:** yes (`wrappers/cxx/internal/claude/runtime_auth.go`,
   `wrappers/cxx/internal/app/claude/main.go`, CLX-CLOUD-FLAGS). `wrappers/Makefile`
