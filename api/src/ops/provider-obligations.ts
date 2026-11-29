@@ -3,6 +3,7 @@ import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import type { OwnerWorkObligation } from './owner-worker.js';
 import { GROK_USAGE_INTERVAL_MS } from '../services/grok-usage.js';
 import { KIMI_USAGE_INTERVAL_MS } from '../services/kimi-usage.js';
+import { RESET_READ_GRACE_MS } from '../services/account-selection.js';
 import { MATTPOCOCK_STATE_KEY } from '../services/mattpocock-skills.js';
 import { FEEDBACK_CONFIG_KEY, FEEDBACK_MODE_KEY } from '../services/feedback/contract.js';
 import type { BuildIdentity } from '../services/feedback/build-identity.js';
@@ -72,12 +73,20 @@ export function chatGptUsageObligations(
       .sort((a, b) => b.fetchedAt.localeCompare(a.fetchedAt) || b.id - a.id)[0];
     const fetched = stamp(previous?.fetchedAt);
     const eligible = stamp(previous?.nextEligibleAt);
+    // A window that resets before the next interval is read again just after
+    // its reset (`RESET_READ_GRACE_MS`), so a passed reset is not shown as the
+    // old figure for up to one interval. Only resets after the reading count:
+    // an earlier one says nothing about when the reading goes out of date.
+    const resets = [previous?.primaryResetAt, previous?.secondaryResetAt]
+      .map(stamp)
+      .filter((at) => Number.isFinite(at) && at > fetched);
+    const next = Math.min(fetched + intervalMs, ...resets.map((at) => at + RESET_READ_GRACE_MS));
     return {
       key: id === null ? 'canonical' : String(id),
       revision: String(previous?.id ?? 'new'),
       dueAt:
         previous && Number.isFinite(fetched)
-          ? Math.max(fetched + intervalMs, Number.isFinite(eligible) ? eligible : fetched + 300_000)
+          ? Math.max(next, Number.isFinite(eligible) ? eligible : fetched + 300_000)
           : 0,
     };
   });

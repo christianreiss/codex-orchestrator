@@ -2782,9 +2782,17 @@ sizes only lower the confidence (`mixed_plans`).
 
 **Counted accounts.** Enabled, verified, `refresh_state` not `login_required`, not unlimited, and
 with a measured long window. A reading observed within 10 min is `fresh`; an older one whose
-reset still lies ahead is `aged` and used as a lower bound. Every other account is listed under
-`excluded` with a reason (`paused`, `removing`, `unverified`, `login_required`, `unlimited`,
-`no_reading`, `reset_passed`) and never counts as unused or as full. Emulated windows are not
+reset still lies ahead is `aged` and used as a lower bound. A long window whose reset passed with
+no newer reading is counted as reset: 0 % used (full capacity) until the next reset of the same
+length, with freshness `assumed_reset`, no `mark`, `cell` `assumed reset`, the reason
+`assumed_reset` (low confidence) and the sentence naming it ("Private: assumed reset, not yet
+read."). Its history still counts toward demand (the burn before the reset happened). The
+forecast may assume; moving work may not: the switch policy keeps scoring that window as no
+reading (`quotaWindowScore`). Every other account is listed under `excluded` with a reason
+(`paused`, `removing`, `unverified`, `login_required`, `unlimited`, `no_reading`, and
+`reset_passed` only when the window length is unknown so the next reset cannot be placed) and
+never counts as unused or as full (2026-11-29; before, every passed reset was excluded and a pool
+could be forecast to run dry while one account had a fresh week). Emulated windows are not
 provider quota and play no part.
 
 **Burn rate.** Codex and Claude keep change-point history: the rows of the last 24 h plus the
@@ -2815,7 +2823,7 @@ counted capacity), left below max(5, 5 %); `on_course` otherwise; `unknown` with
 account or a rate. A displayed verdict holds 15 min, except a move to `hot` or `unknown` and a
 move away from `unknown`. The previous verdict lives in the owner's RAM (a restart starts from
 the raw verdict). `confidence` is `low` with `reasons` (`partial_coverage`, `window_average`,
-`mixed_plans`, `aged_with_sessions`); it never changes the verdict. The model assumes
+`mixed_plans`, `aged_with_sessions`, `assumed_reset`); it never changes the verdict. The model assumes
 expiring-first routing; unless the policy is automatic reset_aware, `assumes_expiring_first` is
 true and real losses will be higher.
 
@@ -2842,7 +2850,7 @@ account are omitted. A cold cache (right after boot) computes once. `EnginePace`
               expiring_points, required_per_hour}],
   excluded: [{account_id, label, reason}],
   text: {headline, sentence, line, statusline, right_now} }
-long/short (WindowPace): {used_percent, observed_at, freshness: fresh|aged|reset_passed|unavailable,
+long/short (WindowPace): {used_percent, observed_at, freshness: fresh|aged|reset_passed|assumed_reset|unavailable,
   resets_at, starts_at, elapsed, expected, delta, rate_per_hour,
   rate_basis: history|history_partial|window_average|null, required_per_hour, projected_own, reaches_target_at}
 ```

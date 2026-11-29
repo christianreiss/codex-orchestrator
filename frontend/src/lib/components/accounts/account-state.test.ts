@@ -112,11 +112,13 @@ describe("account pools", () => {
     const [pool] = enginePools(accounts);
     assert.equal(pool.pooled, true);
     assert.equal(pool.nearQuota, false);
-    assert.equal(pool.best?.id, 8);
+    // Least used is a measured claim: the unread account is headroom, but not "least used".
+    assert.equal(pool.best?.id, 1);
+    assert.deepEqual(pool.unread.map((a) => a.id), [8]);
     assert.deepEqual(pool.high.map((a) => a.id), [1]);
     assert.deepEqual(nearQuotaCounted(accounts), []);
     assert.deepEqual([...poolCoveredIds(accounts)], [1]);
-    assert.equal(scoreText(pool.best!), "no reading yet");
+    assert.equal(scoreText(pool.unread[0]!), "no reading yet");
     assert.match(accountStatus(high(1), true, true).detail, /other accounts of this engine have headroom/);
   });
 
@@ -165,7 +167,7 @@ describe("account groups", () => {
     assert.deepEqual(poolState(pool), { tone: "success", label: "OK" });
     assert.equal(pool.avgShort, 10);
     assert.equal(pool.avgWeekly, 87);
-    assert.equal(poolUsageText(pool), "Weekly 87% avg (1 of 2) · Least used Account 8 (no reading yet)");
+    assert.equal(poolUsageText(pool), "Weekly 87% avg (1 of 2) · Account 8: no reading yet");
     const [both] = enginePools([row(1, 10, 87), row(2, 30, 20)]);
     assert.equal(poolUsageText(both), "Weekly 54% avg · Least used Account 2 30%");
     assert.equal(poolDetailText(both), "5-hour average 20% over 2 of 2 usable accounts. Weekly average 54% over 2 of 2 usable accounts.");
@@ -177,6 +179,24 @@ describe("account groups", () => {
     assert.equal(pool.avgWeekly, 60);
     assert.equal(pool.avgShort, 30);
     assert.equal(poolUsageText(pool), "Weekly 60% avg (1 of 2) · Least used Account 2 20%");
+  });
+
+  it("incident 2026-11-29: an account whose reset passed is unknown, never the least used", () => {
+    // Console: "Least used Private (no reading yet)" while Private's weekly 99 % had reset and ICS read 58 %.
+    const now = Date.parse("2026-11-29T12:00:00Z");
+    const passed = "2026-11-29T09:00:00Z";
+    const ahead = "2026-12-02T09:00:00Z";
+    const privateAccount = account({ id: 1, label: "Private", login_health: "ok", usage: { ...usage(1, null, 99), weekly_resets_at: passed }, pool: { score: null, short: null, weekly: null, usable: true, emulation_blocked: false } });
+    const ics = account({ id: 2, label: "ICS", login_health: "ok", usage: { ...usage(2, 58, 40), short_resets_at: passed, weekly_resets_at: ahead }, pool: { score: 40, short: null, weekly: 40, usable: true, emulation_blocked: false } });
+    const [pool] = enginePools([privateAccount, ics]);
+    assert.equal(pool.best?.label, "ICS");
+    assert.deepEqual(pool.unread.map((a) => a.label), ["Private"]);
+    assert.equal(poolUsageText(pool, now), "Weekly 40% avg (1 of 2) · Private: not read since its reset");
+    assert.match(poolDetailText(pool), /No current reading for Private: unknown until one arrives/);
+    const dls = account({ id: 3, label: "DLS", login_health: "ok", usage: usage(3, 10, 20), pool: { score: 20, short: 10, weekly: 20, usable: true, emulation_blocked: false } });
+    const fresh = account({ id: 4, label: "New", login_health: "ok", usage: usage(4, null, null), pool: { score: null, usable: true, emulation_blocked: false } });
+    const [three] = enginePools([privateAccount, ics, dls, fresh]);
+    assert.equal(poolUsageText(three, now), "Weekly 30% avg (2 of 4) · Least used DLS 20% · Private: not read since its reset · New: no reading yet");
   });
 
   it("incident 2026-11-29: an unchecked login turns the header from OK to a warning and is never least used", () => {

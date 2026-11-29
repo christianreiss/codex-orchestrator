@@ -38,6 +38,17 @@ export const selectionOrder = (a: AccountChoice, b: AccountChoice) =>
 export const trialDue = (a: AccountChoice, now: number) =>
   a.score === null && a.active === 0 && (!a.lastSelectedAt || now - Date.parse(a.lastSelectedAt) >= TRIAL_INTERVAL_MS);
 
+/**
+ * How long after a window's reset the server waits before it reads an
+ * account's usage itself, when nothing newer has been reported. It covers the
+ * clx statusline throttle (one report per ~5 min) plus the 10 min clock
+ * tolerance the report gate allows (`RESET_SLACK_MS`), so an account whose
+ * session is still working reports the new window first and is never read by
+ * the server. Until then the passed window scores as no reading
+ * (`quotaWindowScore`), never as its old figure.
+ */
+export const RESET_READ_GRACE_MS = 10 * 60_000;
+
 export function quotaWindowScore(used: number | null, resetsAt: string | null, now: number): number | null {
   if (used === null || !Number.isFinite(used)) return null;
   const reset = resetsAt ? Date.parse(resetsAt) : NaN;
