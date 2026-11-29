@@ -306,6 +306,7 @@ The paired user's role gates each route by capability; where a line names capabi
 - `POST /companion/v1/pair` — pairing token: exchange a QR pairing token once for a device token
 - `GET /companion/v1/hosts` — device bearer: hosts visible to the paired device (needs `admin.read`)
 - `GET /companion/v1/quotas` — device bearer: engine quotas (`admin.read` and `auth.read_metadata`) ([spec](interface-api.md#android-engine-quotas-059))
+- `GET /companion/v1/accounts` — device bearer: provider accounts per engine as status codes (`admin.read` and `auth.read_metadata`) ([spec](interface-api.md#companion-api-2-app-10))
 - `POST /companion/v1/daemon-sessions` — device bearer: start a daemon session on a host
 - `POST /companion/v1/daemon-sessions/{id}/stop` — device bearer: stop a daemon session (`agent_messaging.manage`)
 - `POST /companion/v1/daemon-sessions/{id}/permission-mode` — device bearer: change daemon-session permission mode (`agent_messaging.manage`, `agent_portal.manage`)

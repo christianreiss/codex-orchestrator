@@ -1,0 +1,432 @@
+/**
+ * Server port of the console's account derivation,
+ * `frontend/src/lib/components/accounts/account-state.ts` (plus the usage bar
+ * levels of `UsageCell.svelte`). Pure: no I/O and no runtime imports.
+ *
+ * It keeps the console's function names and order of rules, but returns
+ * **codes** where the console returns English words, so the Android companion
+ * (`GET /companion/v1/accounts`) can localise them. A change to either file
+ * must keep `test/unit/companion/accounts-parity.test.ts` green: it runs the
+ * same rows through both and maps every code to the console's label.
+ *
+ * Input is one `GET /admin/accounts` row (the listing plus `pool` from
+ * `poolPosition` and `drain` from `withAccountDrains`). Scores come from
+ * `pool.*`, which the server computes (`quotaWindowScore`); only the helpers
+ * marked "raw readings" below read `usage.*` themselves.
+ */
+
+export const NEAR_QUOTA_PERCENT = 80;
+/** `UsageCell.svelte`: the bar turns warning at 80 % and danger at 95 %. */
+export const USAGE_WARN_PERCENT = 80;
+export const USAGE_CRITICAL_PERCENT = 95;
+
+const ENGINE_ORDER = ['codex', 'claude', 'grok', 'kimi'];
+
+export type LoginHealth = 'ok' | 'unchecked' | 'rejected' | 'failed' | 'pending';
+export type AccountTone = 'success' | 'warning' | 'danger' | 'neutral';
+
+export interface DrainRow {
+  state: 'active' | 'returning' | 'ended';
+  phase: 'open' | 'queued' | 'waiting' | 'returning' | 'ended';
+  target_percent: number;
+  weekly_percent: number | null;
+  until: string;
+  ended_at: string | null;
+  waiting_until: string | null;
+  waiting_reason?: string | null;
+}
+
+export interface UsageWindowRow {
+  kind: string;
+  used_percent: number;
+  resets_at: string | null;
+}
+
+export interface AccountRow {
+  id: number;
+  engine: string;
+  label: string;
+  email?: string | null;
+  provider_email?: string | null;
+  state: string;
+  verification_state: string;
+  verification_reason?: string | null;
+  verification_checked_at?: string | null;
+  refresh_state?: string | null;
+  access_expires_at?: string | null;
+  login_health?: LoginHealth;
+  login_checked_at?: string | null;
+  login_rejected_host?: string | null;
+  proven?: boolean;
+  proof_gap?: string | null;
+  usage: {
+    fetched_at: string | null;
+    stale: boolean;
+    supported?: boolean;
+    checked_at?: string | null;
+    short_used_percent?: number | null;
+    short_resets_at?: string | null;
+    short_limit_seconds?: number | null;
+    weekly_used_percent?: number | null;
+    weekly_resets_at?: string | null;
+    weekly_limit_seconds?: number | null;
+    windows?: UsageWindowRow[];
+    current_window?: { used_percent: number; period: string | null; resets_at: string | null } | null;
+  };
+  quota_snapshot?: { short?: { source: string; used_percent: number; limit_seconds: number | null; resets_at: string | null; observed_at?: string | null } | null } | null;
+  quota_policy?: { unlimited?: boolean } | null;
+  quota_exhausted?: { until: string } | null;
+  sessions: ReadonlyArray<{ host_id: number }>;
+  pool?: { score: number | null; short?: number | null; weekly?: number | null; usable: boolean };
+  drain?: DrainRow | null;
+  drain_ceiling_percent?: number | null;
+}
+
+// ---------------------------------------------------------------------------
+// Drains and refusals
+
+/** A drain that still steers the account (running or handing back). */
+export const liveDrain = (account: Pick<AccountRow, 'drain'>): DrainRow | null =>
+  account.drain && account.drain.state !== 'ended' ? account.drain : null;
+
+export const isDraining = (account: Pick<AccountRow, 'drain'>): boolean => account.drain?.state === 'active';
+
+/** The refusal marker, while it still holds the account back. */
+export function quotaExhausted(account: Pick<AccountRow, 'quota_exhausted'>, now: number): { until: string } | null {
+  const until = account.quota_exhausted?.until;
+  return until && Date.parse(until) > now ? { until } : null;
+}
+
+// ---------------------------------------------------------------------------
+// Scores (re-sync with the console when a window past its reset changes meaning)
+
+/** Raw readings: highest usage percent across the windows an account reports, or null. */
+export function peakUsage(account: AccountRow): number | null {
+  const { usage } = account;
+  const values = [usage.short_used_percent, usage.weekly_used_percent, usage.current_window?.used_percent, ...(usage.windows ?? []).map((w) => w.used_percent)]
+    .filter((value): value is number => typeof value === 'number');
+  return values.length ? Math.max(...values) : null;
+}
+
+export const isNearQuota = (account: AccountRow): boolean =>
+  !account.quota_policy?.unlimited && !isDraining(account) && (peakUsage(account) ?? 0) >= NEAR_QUOTA_PERCENT;
+
+export const isUsable = (account: AccountRow): boolean =>
+  account.pool?.usable ?? (account.state === 'enabled' && account.verification_state === 'verified');
+
+/** The server's pool score, or the highest window when it is absent. */
+export function poolScore(account: AccountRow): number | null {
+  if (account.pool) return account.pool.score;
+  return account.quota_policy?.unlimited ? 0 : peakUsage(account);
+}
+
+export const hasHeadroom = (account: AccountRow): boolean => isUsable(account) && (poolScore(account) ?? 0) < NEAR_QUOTA_PERCENT;
+
+/** One window as the pool scores it: the server's value, else the raw reading. */
+function windowValue(account: AccountRow, window: 'short' | 'weekly'): number | null {
+  const value = account.pool && window in account.pool ? account.pool[window] : window === 'short' ? account.usage.short_used_percent : account.usage.weekly_used_percent;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function average(values: (number | null)[]): number | null {
+  const present = values.filter((value): value is number => value !== null);
+  return present.length ? Math.round(present.reduce((sum, value) => sum + value, 0) / present.length) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Logins
+
+/** The server's verdict on the login; the same derivation as the console for a row without one. */
+export function loginHealthOf(account: AccountRow, now: number): LoginHealth {
+  if (account.login_health) return account.login_health;
+  if (account.refresh_state === 'login_required') return 'rejected';
+  if (account.verification_state === 'failed') return 'failed';
+  if (account.verification_state !== 'verified') return 'pending';
+  const expires = account.access_expires_at ? Date.parse(account.access_expires_at) : NaN;
+  return Number.isFinite(expires) && expires <= now ? 'unchecked' : 'ok';
+}
+
+export function needsAttention(account: AccountRow, now: number): boolean {
+  const health = loginHealthOf(account, now);
+  return health === 'rejected' || health === 'failed';
+}
+
+export const loginOkUnproven = (account: AccountRow, now: number): boolean =>
+  account.state === 'enabled' && account.proven === false && loginHealthOf(account, now) === 'ok';
+
+export function loginUnchecked(account: AccountRow, now: number): boolean {
+  if (account.state !== 'enabled') return false;
+  const health = loginHealthOf(account, now);
+  return health === 'unchecked' || health === 'pending' || loginOkUnproven(account, now);
+}
+
+/** `accountStatus` outcomes, in the console's order of evaluation. */
+export type LoginCode = 'removing' | 'rejected' | 'failed' | 'paused' | 'engine_off' | 'pending' | 'limit' | 'unchecked' | 'unproven' | 'ok';
+
+export interface AccountStatus {
+  code: LoginCode;
+  tone: AccountTone;
+  signIn: boolean;
+}
+
+/**
+ * The account's one status (console `accountStatus`). `withUsage: false`
+ * leaves the provider's usage-limit refusal to the usage half of a row status
+ * (`rowStatus`), so the login part never reads `limit`.
+ */
+export function accountStatus(account: AccountRow, engineOn: boolean, now: number, withUsage = true): AccountStatus {
+  const health = loginHealthOf(account, now);
+  if (account.state === 'removing') return { code: 'removing', tone: 'neutral', signIn: false };
+  if (health === 'rejected') return { code: 'rejected', tone: 'danger', signIn: true };
+  if (health === 'failed') return { code: 'failed', tone: 'danger', signIn: true };
+  if (account.state === 'paused') return { code: 'paused', tone: 'neutral', signIn: false };
+  if (!engineOn) return { code: 'engine_off', tone: 'neutral', signIn: false };
+  if (health === 'pending') return { code: 'pending', tone: 'warning', signIn: false };
+  if (withUsage && quotaExhausted(account, now)) return { code: 'limit', tone: 'warning', signIn: false };
+  if (health === 'unchecked') return { code: 'unchecked', tone: 'warning', signIn: false };
+  if (loginOkUnproven(account, now)) return { code: 'unproven', tone: 'warning', signIn: false };
+  return { code: 'ok', tone: 'success', signIn: false };
+}
+
+// ---------------------------------------------------------------------------
+// Usage half of the row status
+
+export type UsageCode = 'active' | 'cooldown_refused' | 'cooldown_ceiling' | 'draining' | 'drain_waiting' | 'drain_queued' | 'drain_done';
+
+export interface UsageState {
+  code: UsageCode;
+  /** When it changes: back (refusal, waiting drain), resets (ceiling), ends (drain), done (drain done). */
+  until: string | null;
+  target_percent: number | null;
+  weekly_percent: number | null;
+  waiting_reason: string | null;
+}
+
+/** The drain badge beside the status (console `drainBadge`), or null. */
+export function drainBadge(account: AccountRow): UsageState | null {
+  const drain = liveDrain(account);
+  if (!drain) return null;
+  const base = { target_percent: drain.target_percent, weekly_percent: drain.weekly_percent, waiting_reason: null };
+  if (drain.state === 'returning') return { ...base, code: 'drain_done', until: drain.ended_at };
+  if (drain.phase === 'waiting') return { ...base, code: 'drain_waiting', until: drain.waiting_until, waiting_reason: drain.waiting_reason ?? null };
+  if (drain.phase === 'queued') return { ...base, code: 'drain_queued', until: null };
+  return { ...base, code: 'draining', until: drain.until };
+}
+
+/**
+ * What the account is doing (console `usageState`): a provider refusal, then a
+ * drain, then the hand-over ceiling (`drain_ceiling_percent`, 100 where the
+ * server names none) until the windows over it reset, then live sessions.
+ */
+export function usageState(account: AccountRow, now: number): UsageState | null {
+  const exhausted = quotaExhausted(account, now);
+  if (exhausted) return { code: 'cooldown_refused', until: exhausted.until, target_percent: null, weekly_percent: null, waiting_reason: null };
+  const drain = drainBadge(account);
+  if (drain) return drain;
+  const score = poolScore(account);
+  const ceiling = account.drain_ceiling_percent ?? 100;
+  if (!account.quota_policy?.unlimited && score !== null && score >= ceiling) {
+    const cells = usageCells(account);
+    // Raw readings: the resets of the windows over the ceiling.
+    const resets = [cells.short, cells.long]
+      .filter((cell): cell is UsageCell => !!cell && typeof cell.used === 'number' && cell.used >= ceiling && !!cell.reset && Date.parse(cell.reset) > now)
+      .map((cell) => cell.reset as string)
+      .sort();
+    return { code: 'cooldown_ceiling', until: resets[resets.length - 1] ?? null, target_percent: null, weekly_percent: null, waiting_reason: null };
+  }
+  if (account.sessions.length) return { code: 'active', until: null, target_percent: null, weekly_percent: null, waiting_reason: null };
+  return null;
+}
+
+/** The two-part status of an account row (console `rowStatus`): login, and usage unless removing or engine off. */
+export function rowStatus(account: AccountRow, engineOn: boolean, now: number): { login: AccountStatus; usage: UsageState | null; sessions: number } {
+  const login = accountStatus(account, engineOn, now, false);
+  const quiet = account.state === 'removing' || !engineOn;
+  return { login, usage: quiet ? null : usageState(account, now), sessions: account.sessions.length };
+}
+
+// ---------------------------------------------------------------------------
+// Usage cells (raw readings)
+
+export interface UsageCell {
+  /** Which reading: `five_hour`, `weekly`, `monthly`, `period` or `emulated`. */
+  kind: string;
+  /** The window's length in hours when known (emulated: its budget, 5 or 8). */
+  hours: number | null;
+  used: number | null;
+  reset: string | null;
+}
+
+export type UsageNote = 'unsupported' | 'no_reading' | 'waiting';
+
+/** The two fixed usage columns of a row (console `usageCells`); Kimi's month totals are `extraWindows`. */
+export function usageCells(account: AccountRow): { short: UsageCell | null; long: UsageCell | null; note: UsageNote | null } {
+  const usage = account.usage;
+  const emulated = account.quota_snapshot?.short?.source === 'emulated' ? account.quota_snapshot.short : null;
+  const short: UsageCell | null = emulated
+    ? { kind: 'emulated', hours: Math.round((emulated.limit_seconds ?? 18000) / 3600), used: Math.round(emulated.used_percent), reset: emulated.resets_at }
+    : null;
+  if (account.engine === 'grok') {
+    const window = usage.current_window;
+    const long = window
+      ? { kind: window.period === 'weekly' ? 'weekly' : window.period === 'monthly' ? 'monthly' : 'period', hours: window.period === 'weekly' ? 168 : null, used: window.used_percent, reset: window.resets_at }
+      : null;
+    return { short, long, note: long || short ? null : usage.checked_at ? 'no_reading' : 'waiting' };
+  }
+  if (account.engine === 'kimi') {
+    const windows = usage.windows ?? [];
+    const five = windows.find((window) => window.kind === 'five_hour');
+    const week = windows.find((window) => window.kind === 'weekly');
+    return {
+      short: short ?? (five ? { kind: 'five_hour', hours: 5, used: five.used_percent, reset: five.resets_at } : null),
+      long: week ? { kind: 'weekly', hours: 168, used: week.used_percent, reset: week.resets_at } : null,
+      note: windows.length || short ? null : usage.checked_at ? 'no_reading' : 'waiting',
+    };
+  }
+  if (usage.supported === false) return { short: null, long: null, note: 'unsupported' };
+  const hours = (seconds: number | null | undefined) => (typeof seconds === 'number' && seconds > 0 ? Math.round(seconds / 3600) : null);
+  return {
+    short: short ?? { kind: 'five_hour', hours: hours(usage.short_limit_seconds) ?? 5, used: usage.short_used_percent ?? null, reset: usage.short_resets_at ?? null },
+    long: { kind: 'weekly', hours: hours(usage.weekly_limit_seconds) ?? 168, used: usage.weekly_used_percent ?? null, reset: usage.weekly_resets_at ?? null },
+    note: null,
+  };
+}
+
+/** Kimi's month totals, which the console shows in the detail row only. */
+export const extraWindows = (account: AccountRow): UsageWindowRow[] =>
+  account.engine === 'kimi' ? (account.usage.windows ?? []).filter((w) => w.kind === 'month_total' || w.kind === 'month_code') : [];
+
+/** The usage bar level (`UsageCell.svelte`): none without a reading. */
+export function usageLevel(used: number | null | undefined): 'ok' | 'warn' | 'critical' | 'none' {
+  if (typeof used !== 'number' || !Number.isFinite(used)) return 'none';
+  return used >= USAGE_CRITICAL_PERCENT ? 'critical' : used >= USAGE_WARN_PERCENT ? 'warn' : 'ok';
+}
+
+/** A reading's age for the stale caption (console `readingAge`), as numbers: 12 min, 43 h, 4 days. */
+export function readingAge(at: string | null | undefined, now: number): { value: number; unit: 'min' | 'h' | 'days' } | null {
+  const time = at ? Date.parse(at) : NaN;
+  if (!Number.isFinite(time)) return null;
+  const minutes = Math.max(0, Math.floor((now - time) / 60_000));
+  if (minutes < 60) return { value: Math.max(1, minutes), unit: 'min' };
+  const hours = Math.floor(minutes / 60);
+  if (hours < 72) return { value: hours, unit: 'h' };
+  return { value: Math.floor(hours / 24), unit: 'days' };
+}
+
+// ---------------------------------------------------------------------------
+// Pools
+
+export interface EnginePool {
+  engine: string;
+  accounts: AccountRow[];
+  usable: AccountRow[];
+  pooled: boolean;
+  headroom: AccountRow[];
+  high: AccountRow[];
+  best: AccountRow | null;
+  nearQuota: boolean;
+  attention: AccountRow[];
+  unchecked: AccountRow[];
+  draining: AccountRow[];
+  avgShort: number | null;
+  avgWeekly: number | null;
+  reporting: number;
+  shortReporting: number;
+  weeklyReporting: number;
+}
+
+export function enginePools(accounts: readonly AccountRow[], now: number): EnginePool[] {
+  const engines = [...new Set(accounts.map((account) => account.engine))].sort((a, b) => ENGINE_ORDER.indexOf(a) - ENGINE_ORDER.indexOf(b));
+  return engines.map((engine) => {
+    const mine = accounts.filter((account) => account.engine === engine);
+    const usable = mine.filter(isUsable);
+    const headroom = usable.filter(hasHeadroom);
+    const high = mine.filter((account) => !isDraining(account) && (isNearQuota(account) || (isUsable(account) && !hasHeadroom(account))));
+    const pooled = usable.length > 1;
+    const best = usable.filter((account) => loginHealthOf(account, now) === 'ok').sort((a, b) => (poolScore(a) ?? 0) - (poolScore(b) ?? 0) || a.id - b.id)[0] ?? null;
+    return {
+      engine, accounts: mine, usable, pooled, headroom, high, best,
+      nearQuota: pooled ? headroom.length === 0 : high.length > 0,
+      attention: mine.filter((account) => needsAttention(account, now)),
+      unchecked: mine.filter((account) => loginUnchecked(account, now)),
+      draining: mine.filter(isDraining),
+      avgShort: average(usable.map((account) => windowValue(account, 'short'))),
+      avgWeekly: average(usable.map((account) => windowValue(account, 'weekly'))),
+      reporting: usable.filter((account) => poolScore(account) !== null).length,
+      shortReporting: usable.filter((account) => windowValue(account, 'short') !== null).length,
+      weeklyReporting: usable.filter((account) => windowValue(account, 'weekly') !== null).length,
+    };
+  });
+}
+
+export type PoolCode = 'ok' | 'near_quota' | 'pool_near_quota' | 'no_usable' | 'logins_attention' | 'logins_unchecked';
+
+/** The engine header's one badge (console `poolState`): logins first, then the pool rule. */
+export function poolState(pool: EnginePool): { code: PoolCode; tone: 'ok' | 'warning' | 'danger'; count: number } {
+  if (pool.attention.length) return { code: 'logins_attention', tone: 'danger', count: pool.attention.length };
+  if (!pool.usable.length) return { code: 'no_usable', tone: 'warning', count: 0 };
+  if (pool.unchecked.length) return { code: 'logins_unchecked', tone: 'warning', count: pool.unchecked.length };
+  if (pool.nearQuota) return { code: pool.pooled ? 'pool_near_quota' : 'near_quota', tone: 'warning', count: pool.high.length };
+  return { code: 'ok', tone: 'ok', count: 0 };
+}
+
+export interface PoolUsageLine {
+  /** Which average leads: weekly, else 5-hour; null: "No usage reported yet". */
+  window: 'weekly' | 'short' | null;
+  percent: number | null;
+  /** Usable accounts behind the average, of all usable accounts. */
+  reporting: number;
+  of: number;
+  /** The least-used account whose login is OK; `percent` null: no reading yet. */
+  least_used: { account_id: number; percent: number | null } | null;
+}
+
+/** The header's muted summary (console `poolUsageText`) as numbers; null where the console shows nothing. */
+export function poolUsageText(pool: EnginePool): PoolUsageLine | null {
+  if (!pool.usable.length) return null;
+  // Grok and Kimi Code report other windows (period, monthly); their rows show them, the pool score does not.
+  if (!pool.reporting && pool.usable.some((account) => peakUsage(account) !== null)) return null;
+  const of = pool.usable.length;
+  const lead =
+    pool.avgWeekly !== null ? { window: 'weekly' as const, percent: pool.avgWeekly, reporting: pool.weeklyReporting }
+      : pool.avgShort !== null ? { window: 'short' as const, percent: pool.avgShort, reporting: pool.shortReporting }
+        : { window: null, percent: null, reporting: 0 };
+  const score = pool.best ? poolScore(pool.best) : null;
+  return { ...lead, of, least_used: pool.best ? { account_id: pool.best.id, percent: score === null ? null : Math.round(score) } : null };
+}
+
+/** Ids of high accounts whose engine pool has headroom elsewhere (console `poolCoveredIds`). */
+export function poolCoveredIds(accounts: readonly AccountRow[], now: number): Set<number> {
+  return new Set(enginePools(accounts, now).flatMap((pool) => (pool.pooled && !pool.nearQuota ? pool.high.map((account) => account.id) : [])));
+}
+
+// ---------------------------------------------------------------------------
+// Names and order
+
+/** The server's untouched default label ("Claude", "Claude account", "Claude 1"). */
+export const isDefaultLabel = (label: string): boolean => /^(Claude|ChatGPT|Grok|Kimi Code)( account| \d+)?$/.test(label.trim());
+
+export function displayName(account: Pick<AccountRow, 'id' | 'label' | 'email'>): string {
+  if (!isDefaultLabel(account.label)) return account.label;
+  return account.email || `${account.label.trim().replace(/( account| \d+)$/, '')} account #${account.id}`;
+}
+
+/** Problems first: attention 0, paused, login not checked or near quota 1, the rest 2. */
+export const accountRank = (account: AccountRow, now: number): 0 | 1 | 2 =>
+  needsAttention(account, now) ? 0 : account.state === 'paused' || loginUnchecked(account, now) || isNearQuota(account) ? 1 : 2;
+
+/** Problems first, then by engine, then by name. */
+export function sortAccounts<T extends AccountRow>(accounts: readonly T[], now: number): T[] {
+  return [...accounts].sort(
+    (a, b) =>
+      accountRank(a, now) - accountRank(b, now) ||
+      ENGINE_ORDER.indexOf(a.engine) - ENGINE_ORDER.indexOf(b.engine) ||
+      a.label.localeCompare(b.label) ||
+      a.id - b.id,
+  );
+}
+
+/** Distinct real host ids using the account (host 0 is the server-side runner). */
+export function sessionHosts(account: Pick<AccountRow, 'sessions'>): number[] {
+  return [...new Set(account.sessions.map((session) => session.host_id))].filter((id) => id !== 0);
+}

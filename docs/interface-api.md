@@ -4299,6 +4299,35 @@ fields. Clients treat an absent field as "not supported".
 
 #### Accounts
 
+`GET /companion/v1/accounts` (device bearer; `admin.read` + `auth.read_metadata`, checked before and after the read like `/quotas`). `/companion/v1/quotas` is unchanged. Live: the `quotas` scope.
+
+- **Source.** The console's account rows (`GET /admin/accounts`: listing + `pool` + `drain`), built by `ProviderAccountsService.list(engine, { maintenance: false, decryptBodies: false })`: no `drainRemoved()` (no writes; a `removing` account stays listed as `removing`) and no credential body is read or decrypted. Without a body the row loses the Claude plan name, the Codex e-mail when `provider_email` is empty, and the access expiry of a Claude/Codex head whose metadata lacks it; such a head reads `login_health: unchecked` ("Login not checked"), never `ok`. The default `list()` and `GET /admin/accounts` are unchanged.
+- **Derivation.** `api/src/services/account-view.ts` ports `frontend/src/lib/components/accounts/account-state.ts` (same function names) and emits codes; `test/unit/companion/accounts-parity.test.ts` runs the same rows through both. Engines switched off fleet-wide, and engines without an account, are omitted, so `engine_off` is never sent. Pace comes from the owner pace cache only (`null` while it is cold after a boot; the pace worker fills it), so this read never computes pace either.
+- **Response.** `generated_at`; `attention {level: none|warning|critical, count}`: `critical` when an engine's pool is `logins_attention` or `no_usable`, `warning` when any pool is not `ok` or its pace is `too_hot`; `count` = engines needing attention. `engines[]` in fleet order (codex, claude, grok, kimi):
+  - `engine`, `ceiling_percent` (the hand-over ceiling the console's Cooldown uses, `drain_ceiling_percent`; null for Grok), `stops_open` (open quota stops of the engine).
+  - `pool {code, tone: ok|warning|danger, count, accounts, usable, with_headroom, avg_short_percent, avg_weekly_percent, short_reporting, weekly_reporting, least_used {account_id, percent|null}|null, usage_line, draining_account_ids}`. `count` is the N of "N logins …" (or the high accounts for near quota). `usage_line` is the console's muted header line as numbers, null where the console shows none: `{window: weekly|short|null, percent, reporting, of, least_used}` renders "Weekly 60% avg (1 of 2) · Least used DLS 15%"; `window: null` is "No usage reported yet", `least_used.percent: null` is "(no reading yet)".
+  - `pace {verdict: room|on_course|too_hot|no_data, confidence: normal|low, since, with_room, counted, computed_at} | null`.
+  - `accounts[]` in the console's order (`sortAccounts`: problems first): `id`, `name` (`displayName`), `email` (provider e-mail or null), `label` (the stored label, null when it is a default label like "Claude 1"), `state`, `unlimited`, `rank` (0 attention, 1 paused/not checked/near quota, 2 other), `login {code, tone: success|warning|danger|neutral, proof_gap: bool, proof_gap_code, checked_at, rejected_host, access_expires_at, sign_in}`, `usage {code, until, target_percent, weekly_percent, waiting_reason} | null` (null: idle, removing or engine off), `sessions {count, hosts: [short host name], runner}`, `in_use`, `near_quota`, `pool_covered`, `usable`, `score`, `windows[]`, `note: unsupported|no_reading|waiting|null`, `pace_mark` (points ahead (+) or behind (−) linear pace on the long window, null when not counted) and `pace_mark_kind: ahead|behind|on_pace|null`.
+  - `windows[] {slot: short|long|extra, kind: five_hour|weekly|monthly|period|emulated|month_total|month_code, label_hours, emulated, used_percent|null, level: ok|warn|critical|none (≥ 80 warn, ≥ 95 critical, as the console bar), resets_at, reset_passed, observed_at, stale, reading_age {value, unit: min|h|days}|null}`. No reading is `used_percent: null` (show "—", never 0 %); Kimi's month totals are `extra`.
+  - `scopes[] {id, host_id, host_short_name, account_id, bound_reason, pending_switch_account_id}` for live host scopes.
+
+Login codes, evaluated in this order (console `accountStatus`; the row status shows "OK" for `ok`):
+
+| `login.code` | Console label | Condition |
+|---|---|---|
+| `removing` | Removing | `state == removing` |
+| `rejected` | Sign-in needed | `login_health == rejected` |
+| `failed` | Login failed | `login_health == failed` |
+| `paused` | Paused | `state == paused` |
+| `engine_off` | Engine off | engine switched off (never sent here) |
+| `pending` | Not verified yet | `login_health == pending` |
+| `limit` | Usage limit reached | provider refusal holds (one-part status only; never sent here, the row carries it as `usage.code: cooldown_refused`) |
+| `unchecked` | Login not checked | `login_health == unchecked` |
+| `unproven` | Login not recently checked | login OK but `proven: false` |
+| `ok` | Login OK | otherwise |
+
+Usage codes (console `usageState`): `cooldown_refused` (Cooldown, `until` = back), `draining` (Draining, `until` = ends), `drain_waiting` (Draining, `until` = back when known), `drain_queued` (Drain queued), `drain_done` (Drain done, `until` = done), `cooldown_ceiling` (Cooldown at or over `ceiling_percent`, `until` = latest reset over it), `active` (Active). Pool codes (console `poolState`): `logins_attention` ("N logins need attention"), `no_usable`, `logins_unchecked` ("N logins not checked"), `pool_near_quota`, `near_quota`, `ok`.
+
 ## Agent Wake / Cron schedules
 
 - `GET /admin/schedules` — paginated definitions (`limit` 1..200, default 100; `after=next_cursor`), without prompts. Requires `agent_messaging.read`; an HTML request serves the SPA.

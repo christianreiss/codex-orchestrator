@@ -1,5 +1,7 @@
 import { registerCompanionQuotas } from './quotas.js';
 import { companionQuotas } from '../../services/companion/quotas.js';
+import { registerCompanionAccounts } from './accounts.js';
+import { companionAccounts } from '../../services/companion/accounts.js';
 import { CompanionChanges } from '../../services/companion/changes.js';
 import { subscribeActivityObservations } from '../../services/agent-activity.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
@@ -200,6 +202,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
       },
       read: () => companionQuotas(ctx),
     });
+    registerCompanionAccounts(app, { authorize: async req => { await auth(req, 'admin.read'); await auth(req, 'auth.read_metadata'); }, read: () => companionAccounts(ctx) });
     registerCompanionRooms(app, ctx);
     registerCompanionSearch(app, ctx, {
       auth,
