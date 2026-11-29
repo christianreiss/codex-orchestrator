@@ -192,14 +192,19 @@ class OutboxRepository(
         else -> LocalSend.InFlight
     }
 
-    /** Sends refused for good, for the inbox's "Needs you" ("Not sent to X"). */
-    fun failedSends(snapshot: OutboxSnapshot = outbox.snapshot.value): List<FailedSendInfo> = snapshot.entries.filter { it.failed }
+    /**
+     * Conversation writes refused for good, for the inbox's "Needs you" ("Not sent to X"). Feedback and
+     * sign-out ops have no conversation and are shown where they were made.
+     */
+    fun failedSends(snapshot: OutboxSnapshot = outbox.snapshot.value): List<FailedSendInfo> = snapshot.entries
+        .filter { it.failed && it.op in CONVERSATION_OPS }
         .map { FailedSendInfo(it.id, it.conversation, it.error, epochMillis(it.createdAt)) }
 
     private fun describe(error: AppError): String = error.errorCode ?: error::class.simpleName ?: "error"
 
     companion object {
         const val MAX_DRAIN_ROUNDS = 20
+        val CONVERSATION_OPS = setOf(OutboxOps.SEND, OutboxOps.ROOM_SEND, OutboxOps.ANSWER, OutboxOps.WITHDRAW)
 
         /** A new entry with a body built from [body]; [id] is its idempotency id (also inside the body). */
         fun <T> entry(id: String, conversation: String, path: String, body: T, serializer: kotlinx.serialization.SerializationStrategy<T>, type: String?, createdAt: String): OutboxEntry =
