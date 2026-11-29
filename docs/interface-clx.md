@@ -2513,6 +2513,22 @@ documented interface.
 - and while the server has begun a pause round for the scope: the switch waits until the round is ready and
   then runs in it (commit with `pause_round`, then `done`).
 
+**Native adoption report (cxx 0.9.222).** The write completes the switch (notice, repair flag) as above;
+whether Claude Code actually runs on the new file is reported separately with the proposed
+`POST /auth/sessions/adopted {engine: "claude", session_id, account_id, binding_generation, evidence}`, so
+the server can let a continuation wait for it. Claude Code hands nothing account-specific to hooks or to
+the statusline (`rate_limits` are the last response's windows, not an identity), so the strongest signal
+the wrapper observes is a request boundary after the rewrite: a gate hook of this launch recorded a thread
+in the `model` phase (`UserPromptSubmit`, `PostToolBatch`, `PreCompact`, `SubagentStart`, a blocked
+`Stop`) later than the credentials file's mtime. That request's OAuth check rereads the file, so the
+evidence is `reload`. `PreToolUse` and an ending `Stop` can follow a request sent before the write and do
+not count. The file must still be the bound account's: the pair the switch wrote, or a change at least 10 s
+old with the repair flag clear (a late refresh of the account left raises it). A launch without gate hooks
+reports nothing. The report is sent once per binding, only while the scope is still bound to that account
+and generation, and also by a sibling launch that adopted the binding from its heartbeat. A server without
+the route (404 `Route not found`, or 405) is not asked again by the process; a refusal is not retried, other
+failures up to four times.
+
 **When it happens.** The switch runs when the server issues the directive, so the server's policy
 decides how far before the provider's limit that is (`docs/interface-api.md` → *Distribution policy*):
 at the policy ceiling a move is immediate whatever the dwell. Below it a move waits for

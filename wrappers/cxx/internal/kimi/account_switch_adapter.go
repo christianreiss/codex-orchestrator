@@ -70,6 +70,9 @@ type SwitchAdapter struct {
 	Logger       *slog.Logger
 	// Now is the clock (tests).
 	Now func() time.Time
+	// Adoption sends the native adoption report (nil: one is made from Pool
+	// and Client on first use).
+	Adoption *accountpool.AdoptionWatch
 
 	// restarted: the last write needed the restart (for Done's log line).
 	restarted bool
@@ -234,7 +237,36 @@ func (a *SwitchAdapter) Done(previousID int64, previousLabel string, res *accoun
 	if a.stopped() {
 		a.Restarter.Resume()
 	}
+	evidence := accountpool.AdoptedReload
+	if a.restarted {
+		evidence = accountpool.AdoptedResume
+	}
+	a.ReportAdoptedAfter(res, evidence, a.now())
 	a.logger().Info("Kimi account switched", "from", previousID, "to", res.AccountID, "reason", reason, "mode", mode)
+}
+
+// ReportAdoptedAfter arms the native adoption report of res (cxx 0.9.222).
+// Writing the projection, or asking for the restart, is not adoption: the
+// report follows the first root turn the hooks see starting after since.
+// After a restart (accountpool.AdoptedResume) that turn runs in the kimi-code
+// resumed with -S on the new account's projection, device id and endpoint, so
+// a resume that failed never reports. After an in-place write
+// (accountpool.AdoptedReload) it is the same process, which rereads the
+// credentials file for every request. A resume that starts no turn reports
+// nothing until one starts: Kimi's hooks give no ready signal of their own
+// (a resume SessionStart on an idle session changes no turn state).
+func (a *SwitchAdapter) ReportAdoptedAfter(res *accountpool.LeaseResponse, evidence string, since time.Time) {
+	if res == nil || a.TurnIdle == nil {
+		return
+	}
+	if a.Adoption == nil {
+		a.Adoption = &accountpool.AdoptionWatch{Pool: a.Pool, Client: a.Client, Logger: a.Logger}
+	}
+	turnIdle := a.TurnIdle
+	a.Adoption.Arm(context.Background(), res.AccountID, accountpool.CommittedGeneration(res), evidence, func() bool {
+		idle, known, started := turnIdle()
+		return known && !idle && started.After(since)
+	})
 }
 
 // UrgentOnly hides balancing directives from the supervisor: a restart is

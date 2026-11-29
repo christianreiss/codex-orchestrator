@@ -84,6 +84,14 @@ func adoptedRouteMissing(err error) bool {
 	if status.HTTPStatus() == http.StatusMethodNotAllowed {
 		return true
 	}
+	if status.HTTPStatus() != http.StatusNotFound {
+		return false
+	}
 	var message interface{ ServerMessage() string }
-	return status.HTTPStatus() == http.StatusNotFound && errors.As(err, &message) && strings.Contains(message.ServerMessage(), "Route not found")
+	if errors.As(err, &message) {
+		return strings.Contains(message.ServerMessage(), "Route not found")
+	}
+	// The client Grok and Kimi use carries no parsed message; its error
+	// text holds the response body.
+	return strings.Contains(err.Error(), "Route not found")
 }
