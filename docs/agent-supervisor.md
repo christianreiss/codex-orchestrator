@@ -22,13 +22,44 @@ Reporting a live state for the currently completed task key returns
 `409 agent_work_state_task_completed` and leaves the completed state intact.
 
 Native children sharing a fleet binding leave task-state reports to their parent.
-Reporting state is idempotent for an unchanged body. It is not a work-result receipt.
+Reporting state is idempotent for an unchanged body, except as the answer to a
+reminder (below). It is not a work-result receipt.
 Use the existing explicit result tools and original work IDs for completion. Avoid
 secrets in task names and wait reasons. Membership, heartbeats and a shared checkout
 never establish task dependencies or progress.
 
 After ten minutes without observed progress, the supervisor asks once for status
-or a handoff. Durable results notify their dependents without repeating the task.
+or a handoff. Three things can make an agent due: its own `working` task shows no
+progress, another agent reported `waiting_agent` on it, or it holds accepted work
+whose sender still waits. An agent gets at most one such reminder per ten-minute
+interval. Everything that is due in the same scan is named in that one
+`SUPERVISOR/1` notice; a reason that falls due after the agent was already
+reminded in the interval waits for the next interval, and its escalation clock
+starts only when it is actually sent. This matters because a delivered reminder
+starts a native turn, and a running turn is what makes the agent's own task
+observable: without the limit the second reminder followed the first within
+seconds.
+
+A handoff is chased only while neither side shows progress: a waiter's reminder
+is not due while the awaited agent showed progress in the last ten minutes, by
+its own report or by watchdog-observed native activity. This is decided behaviour
+(2026-11-28, feedback 19e9f896): a worker that keeps showing progress is not
+nudged about a pending handoff. The wait stays
+listed in `GET /admin/agent-supervisor`, and the durable result still notifies
+the waiter. Any `agent_work_state` report answers the reminders sent to that agent.
+One the receiver has not claimed yet is withdrawn (`canceled`,
+`supervisor_reminder_answered`) instead of arriving after the answer; an unchanged
+body counts as progress when a reminder is outstanding (sent after the agent's
+last progress, or still queued), so repeating the current state is a valid answer and does not end in `handoff_unanswered`. Reminders carry
+`coalesce_key: "supervisor-reminder"` on the bus.
+
+There is no state for waiting on native subagents. Their work reaches the
+supervisor only as native turn activity or as the parent's own report; a parent
+whose subagents run for hours answers a reminder by reporting `working` again,
+with a `reason` if it helps the operator. `waiting_agent` needs a fleet agent or a
+work message and must not be used for native children.
+
+Durable results notify their dependents without repeating the task.
 A handoff unanswered for another five minutes creates operator attention. Explicit
 wait cycles create attention and notify the named coordinator. User-input waits,
 open questions and observed idle sessions do not authorize process termination.

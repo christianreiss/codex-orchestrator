@@ -110,6 +110,9 @@ path ships switched off. Claude's behaviour is unchanged.
   can, else `restart`). A restart-only scope is moved only by urgent directives and explicit requests;
   balancing waits for the next launch (decision 2). A commit may report `switch_mode: "restart"`, which
   selects the restart wording of the session notice.
+- **Drains** (merged from `main` 2026-11-29): drain moves (`reason: "drain"`) are re-derived like policy
+  moves and count as not urgent, so a restart-only scope is never moved by a drain; drain `pull` needs the
+  engine's live switching (`readLiveSwitch`), and drains latch for every engine before the gate.
 - **Commit answers.** `POST /auth/sessions/switch` answers Claude/Codex with the full head and
   Grok/Kimi with the access-only projection from the central owner (`switchCommitShape`); an unknown
   engine is refused before the commit. Proven over MySQL for Grok (`live-switch-gate.test.ts`).

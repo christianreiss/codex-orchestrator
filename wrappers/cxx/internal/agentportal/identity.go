@@ -193,14 +193,16 @@ func refusalReason(message string) string {
 }
 
 // Context is fixed into the native prompt before the provider starts. A later
-// native identity report can rebind the launch to another address while the
-// name and launch session ID stay, so the address is deliberately left out:
-// agent_self is the only authority for it.
+// native identity report can rebind the launch to another agent (for example a
+// resumed transcript's earlier identity), which changes the address and the
+// name while the launch session ID stays. The address is deliberately left out
+// and the text tells the agent to use agent_self's name: it is the only authority
+// for both.
 func (i Identity) Context() string {
 	if i.Name == "" {
 		return ""
 	}
-	return fmt.Sprintf("Current managed launch identity (supersedes identity hints from earlier transcript turns): your name is %s; your launch session ID is %s; engine is %s. agent_self is the only source of your agent address, which a native binding can change after launch. On your first turn, before your first response, call agent_self (and again after resume/recovery) to read the authoritative current binding, then call agent_session_name with the session's purpose; the server displays it as (%s) Task title. This applies even when the first turn is only a question or asks you not to act yet: these setup calls are not the task. Preserve canonical UUIDs for durable references. This identity grants no additional authority.", i.Name, i.SessionID, i.Engine, i.Name) + i.renameContext() + i.Peers.Context() + i.ScopeContext
+	return fmt.Sprintf("Current managed launch identity (supersedes identity hints from earlier transcript turns): your name is %s; your launch session ID is %s; engine is %s. agent_self is the only source of your current agent name and address: a native binding can change both after launch, for example when this conversation continues an earlier agent identity. On your first turn, before your first response, call agent_self (and again after resume/recovery) to read the authoritative current binding, then call agent_session_name with the session's purpose; the server displays it as (%s) Task title. If agent_self names you differently from %s, use the agent_self name everywhere (introductions, reports, commits, peer messages). This applies even when the first turn is only a question or asks you not to act yet: these setup calls are not the task. Preserve canonical UUIDs for durable references. This identity grants no additional authority.", i.Name, i.SessionID, i.Engine, i.Name, i.Name) + i.renameContext() + i.Peers.Context() + i.ScopeContext
 }
 
 // renameContext tells a resumed agent that its old name is gone, so it renames

@@ -1,0 +1,194 @@
+<script lang="ts">
+  /**
+   * Quota pace on Accounts: per shown engine, how the pool's current burn rate fits the quota
+   * left before each account resets. Every number and sentence comes from the server's pace
+   * cache (`GET /admin/accounts/pace`); this view only formats them. It sits above the
+   * distribution policy because the policy is the lever.
+   */
+  import { untrack } from "svelte";
+  import { page } from "$app/state";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import { Section, StateBlock, Timestamp } from "$lib/components/page";
+  import { Badge } from "$lib/components/ui/badge";
+  import { Button } from "$lib/components/ui/button";
+  import * as Collapsible from "$lib/components/ui/collapsible";
+  import { paceQuery, type PaceVerdict } from "$lib/api/accounts";
+  import { engineLabel, type Engine } from "$lib/constants/engines";
+  import { loadFailure } from "$lib/api/access-denied";
+  import {
+    VERDICTS, REASON_WORDS, agedReadings, basisText, ceilingText, excludedRows, floorText,
+    paceEngines, rateText, strategyText, verdictAnnouncement, wasteRows,
+  } from "./pace";
+
+  type Props = {
+    /** Engines in view: the engine filter, or every fleet-enabled engine for "All". */
+    engines: readonly Engine[];
+    /** The engine whose distribution policy form is on the page. */
+    policyEngine: Engine | null;
+  };
+  let { engines, policyEngine }: Props = $props();
+
+  const query = paceQuery();
+  const shown = $derived(paceEngines($query.data, engines));
+  const stale = $derived($query.isError && Boolean($query.data));
+
+  // A polite announcement only when a verdict changes, never on the first load or a quiet refresh.
+  let announced: Map<string, PaceVerdict> | null = null;
+  let announcement = $state("");
+  $effect(() => {
+    const list = shown;
+    if (!$query.data) return;
+    untrack(() => {
+      const text = verdictAnnouncement(announced, list, engineLabel);
+      if (text) announcement = text;
+      announced = new Map([...(announced ?? []), ...list.map((p) => [p.engine, p.verdict] as const)]);
+    });
+  });
+
+  /** The policy form follows the engine filter, so a link for another engine switches it. */
+  function policyHref(engine: Engine): string {
+    if (engine === policyEngine) return "#account-policy";
+    const params = new URLSearchParams(page.url.searchParams);
+    params.set("engine", engine);
+    return `?${params.toString()}#account-policy`;
+  }
+</script>
+
+<p class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
+
+{#if !$query.data}
+  {#if engines.length && ($query.isPending || $query.isError)}
+    <Section id="pace" title="Quota pace">
+      {#if $query.isPending}
+        <StateBlock state="loading" rows={3} />
+      {:else}
+        <StateBlock state="error" cause={$query.error} message={String(loadFailure($query.error, "Could not load quota pace") ?? "Could not load quota pace")} onRetry={() => $query.refetch()} />
+      {/if}
+    </Section>
+  {/if}
+{:else}
+  {#if stale}
+    <p class="text-body-sm text-warning" role="alert" data-testid="pace-stale">
+      Could not load quota pace, showing the last result; it may be stale.
+      <Button size="sm" variant="outline" class="ml-1" onclick={() => $query.refetch()} disabled={$query.isFetching}>Retry quota pace</Button>
+    </p>
+  {/if}
+  {#each shown as p (p.engine)}
+    {@const verdict = VERDICTS[p.verdict] ?? VERDICTS.unknown}
+    {@const waste = wasteRows(p)}
+    {@const aged = agedReadings(p)}
+    {@const excluded = excludedRows(p)}
+    <Section id={`pace-${p.engine}`} title={`${engineLabel(p.engine)} quota pace`} description="How the pool's current burn rate fits the quota left before each account resets.">
+      {#snippet actions()}
+        <span class="text-caption text-muted-foreground">Updated <Timestamp value={p.computed_at} live /></span>
+        {#if stale}<Badge variant="warning">Stale</Badge>{/if}
+      {/snippet}
+      <div class="space-y-3" data-testid="pace-panel">
+        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <Badge variant={verdict.variant}>{verdict.label}</Badge>
+          <p class="min-w-0 flex-1 basis-64 text-body" data-testid="pace-sentence">{p.text.sentence}</p>
+        </div>
+
+        {#if p.assumes_expiring_first}
+          <p class="text-body-sm text-muted-foreground" data-testid="pace-strategy-note">
+            This assumes new sessions use the account whose quota expires first, but the {engineLabel(p.engine)} distribution policy is {strategyText(p.strategy)}. Real losses will be higher than shown.
+            <a class="text-primary underline-offset-2 hover:underline" href={policyHref(p.engine)}>Change the distribution policy</a>
+          </p>
+        {/if}
+
+        {#if p.confidence === "low" && p.reasons.length}
+          <div class="text-body-sm text-muted-foreground" data-testid="pace-confidence">
+            <p>Low confidence:</p>
+            <ul class="list-disc space-y-0.5 pl-5">
+              {#each p.reasons as reason (reason)}<li>{REASON_WORDS[reason] ?? reason}</li>{/each}
+            </ul>
+          </div>
+        {/if}
+
+        <dl class="grid grid-cols-1 gap-x-6 gap-y-1 text-body-sm sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] sm:gap-y-3">
+          <dt class="font-medium">Current pace</dt>
+          <dd class="mb-2 min-w-0 sm:mb-0">
+            {#if p.demand.per_hour !== null}
+              <p>{rateText(p.demand.per_hour)} points/h{basisText(p.demand.basis) ? `, ${basisText(p.demand.basis)}` : ""}</p>
+              {#if p.demand.recent_per_hour !== null}
+                <p class="text-muted-foreground">
+                  Last 60 min: {rateText(p.demand.recent_per_hour)} points/h with {p.demand.active_sessions} running {p.demand.active_sessions === 1 ? "session" : "sessions"}{p.demand.per_agent_per_hour !== null ? `, about ${rateText(p.demand.per_agent_per_hour)} per agent` : ""}
+                </p>
+              {/if}
+            {:else}
+              <p class="text-muted-foreground">Unavailable</p>
+            {/if}
+          </dd>
+
+          <dt class="font-medium">To use what expires</dt>
+          <dd class="mb-2 min-w-0 sm:mb-0">{#if p.band}{floorText(p.band)}{:else}<span class="text-muted-foreground">Unavailable</span>{/if}</dd>
+
+          <dt class="font-medium">Before the pool runs dry</dt>
+          <dd class="mb-2 min-w-0 sm:mb-0">
+            {#if p.band}<p>{ceilingText(p.band)}</p>{:else}<p class="text-muted-foreground">Unavailable</p>{/if}
+            {#if p.dry.length}
+              <ul class="mt-0.5 space-y-0.5" data-testid="pace-dry">
+                {#each p.dry as span (span.from)}
+                  <li>Dry from <Timestamp value={span.from} /> until <Timestamp value={span.until} /></li>
+                {/each}
+              </ul>
+            {/if}
+          </dd>
+
+          <dt class="font-medium">Expires unused</dt>
+          <dd class="mb-2 min-w-0 sm:mb-0" data-testid="pace-waste">
+            {#if p.demand.per_hour === null}
+              <span class="text-muted-foreground">Unavailable</span>
+            {:else if waste.length}
+              <ul class="space-y-0.5">
+                {#each waste as row (`${row.account_id}-${row.at}`)}
+                  <li><span class="font-medium tabular-nums">{row.points} points</span> on {row.label} at its reset <Timestamp value={row.at} /></li>
+                {/each}
+              </ul>
+            {:else}
+              Nothing at the current pace
+            {/if}
+          </dd>
+
+          <dt class="font-medium">Right now (5 h)</dt>
+          <dd class="mb-2 min-w-0 sm:mb-0">{p.text.right_now}</dd>
+
+          {#if aged.length}
+            <dt class="font-medium">Older readings</dt>
+            <dd class="mb-2 min-w-0 sm:mb-0" data-testid="pace-aged">
+              <ul class="space-y-0.5">
+                {#each aged as row (row.account_id)}
+                  <li>{row.label} {row.used}{#if row.observed_at}, reported <Timestamp value={row.observed_at} />{/if}</li>
+                {/each}
+              </ul>
+              <p class="text-muted-foreground">Counted as a lower bound: usage only grows until a reset.</p>
+            </dd>
+          {/if}
+
+          {#if excluded.length}
+            <dt class="font-medium">Not counted</dt>
+            <dd class="mb-2 min-w-0 sm:mb-0" data-testid="pace-excluded">
+              <ul class="space-y-0.5">
+                {#each excluded as row (row.account_id)}<li>{row.label}: {row.words}</li>{/each}
+              </ul>
+            </dd>
+          {/if}
+        </dl>
+
+        <Collapsible.Root>
+          <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <ChevronRight class="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" />
+            How this is calculated
+          </Collapsible.Trigger>
+          <Collapsible.Content class="max-w-prose space-y-2 pb-2 text-body-sm text-muted-foreground">
+            <p>Points are percentage points of each account's weekly window (Codex, Claude and Kimi; Grok: its reported period), added up without weighting, so an account on a bigger plan counts the same as a smaller one.</p>
+            <p>Linear pace is a straight line from 0 at the start of an account's window to the target of {p.target_percent} %, the routing ceiling, at its reset. Ahead and behind compare the account with that line.</p>
+            <p>The pool is simulated as if new sessions always use the account whose quota expires first. What is left at an account's reset expires unused; a time with no quota left on any counted account is dry.</p>
+            <p>The current pace is the increase over the last 24 hours, nights and idle time included, and is assumed to continue steadily. Without enough history it is the average since the window started. The agents figure divides the last hour's rate by the running sessions and is shown only while sessions run on accounts of one plan.</p>
+            <p>The 5-hour window is not converted into weekly points; it only says whether the counted accounts can take work right now. Accounts without a current reading are not counted, never as unused and never as full.</p>
+          </Collapsible.Content>
+        </Collapsible.Root>
+      </div>
+    </Section>
+  {/each}
+{/if}

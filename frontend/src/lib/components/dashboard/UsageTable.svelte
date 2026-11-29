@@ -20,7 +20,9 @@
   import KimiUsage from "./KimiUsage.svelte";
   import GrokUsage from "./GrokUsage.svelte";
   import UsageMeter from "./UsageMeter.svelte";
-  import { accountQuotaRows, expiringAtNextReset, poolQuotaRows } from "./account-usage";
+  import { accountQuotaRows, poolQuotaRows } from "./account-usage";
+  import PaceWaste from "./PaceWaste.svelte";
+  import PaceMark from "$lib/components/accounts/PaceMark.svelte";
   import AccountGroupRow from "$lib/components/accounts/AccountGroupRow.svelte";
   import { accountEntries, displayName, entryKey, parseOpen, toggleOpen, type EnginePool } from "$lib/components/accounts/account-state";
 
@@ -120,7 +122,6 @@
 {#snippet poolCells(pool: EnginePool)}
     {@const rows = poolQuotaRows(pool.usable, periodElapsedPercent)}
     {@const updated = poolUpdated(pool)}
-    {@const expiring = expiringAtNextReset(pool.usable)}
     <Table.Cell>
       {#if rows.length}
         <div class="space-y-1">
@@ -131,12 +132,7 @@
         {@const coverage = poolCoverage(rows)}
         {#if coverage}<p class="mt-1 text-caption text-muted-foreground" data-testid="pool-coverage">{coverage}</p>{/if}
         <!-- Quota left at a reset is lost: the averages above cannot show which account is about to lose it. -->
-        {#if expiring}
-          <p class="mt-1 text-caption text-muted-foreground" data-testid="pool-expiring">
-            Expires at the next reset:
-            {#each expiring.accounts as entry, index (entry.account.id)}{index ? ", " : ""}<span class="font-medium text-foreground">{Math.round(entry.unused)}%</span> of {displayName(entry.account)}{/each}
-          </p>
-        {/if}
+        <PaceWaste engine={pool.engine} nameOf={(id) => { const match = pool.accounts.find((account) => account.id === id); return match ? displayName(match) : null; }} />
       {:else}
         <span class="text-body-sm text-muted-foreground">{!pool.usable.length ? "No usable account" : pool.usable.every((account) => account.usage.supported === false) ? "Subscription quota unavailable" : "Waiting for usage data"}</span>
       {/if}
@@ -205,6 +201,7 @@
             <p class="text-caption text-muted-foreground">Emulated quota unavailable — work allowed</p>
           {/if}
         {/if}
+        <PaceMark engine={account.engine} accountId={account.id} />
       </Table.Cell>
       <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground" data-testid="reset-in">
         {#if resets.length}

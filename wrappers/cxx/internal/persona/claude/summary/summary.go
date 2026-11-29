@@ -112,6 +112,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 	var quotaRows []ui.QuotaRow
 	var quotaAccounts []terminalui.QuotaAccount
 	var quotaWarning, quotaNote string
+	var quotaPace terminalui.PaceNote
 	result := "Ready — all systems operational."
 	if in.StatusOnly {
 		result = "API and auth checks passed."
@@ -156,6 +157,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		if pool.Multi() {
 			quotaAccounts = pool.Rows(warnAt, limit, now)
 			quotaNote = pool.Note(limit)
+			quotaPace = pool.PaceNote()
 			// A freshly bound account has no report until its first turn; in a
 			// pool with room that is expected, not a telemetry fault. A stale
 			// or partial report keeps its warning.
@@ -299,6 +301,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		QuotaRows:         quotaRows,
 		QuotaAccounts:     quotaAccounts,
 		QuotaNote:         quotaNote,
+		QuotaPace:         quotaPace,
 		QuotaWarn:         quotaWarning,
 		SessionRows:       sessionRows(in.Sessions),
 		ResultLabel:       result,

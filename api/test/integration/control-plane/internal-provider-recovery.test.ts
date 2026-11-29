@@ -86,6 +86,7 @@ describe.skipIf(!config)('internal provider tasks after owner restart', () => {
                       desiredReason: null,
                       desiredAt: null,
                       boundAt: now,
+                      boundReason: null,
                       ...NO_PAUSE,
                     };
                     leases.push(lease);

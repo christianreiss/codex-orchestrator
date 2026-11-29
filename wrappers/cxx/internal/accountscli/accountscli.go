@@ -151,7 +151,7 @@ func PrintAccounts(w io.Writer, view poolview.View, localBinding int64, product,
 		return
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "\tID\tACCOUNT\tSTATE\tVERIFIED\t5H\t7D\tPLAN\tSESSIONS")
+	fmt.Fprintln(tw, "\tID\tACCOUNT\tSTATE\tVERIFIED\t5H\t7D\tPACE\tPLAN\tSESSIONS")
 	for _, a := range view.Accounts {
 		marker := ""
 		if a.ID == bound {
@@ -169,7 +169,11 @@ func PrintAccounts(w io.Writer, view poolview.View, localBinding int64, product,
 		if a.Plan != nil && *a.Plan != "" {
 			plan = *a.Plan
 		}
-		fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", marker, a.ID, label, a.State, verified, percentCell(a.ShortUsedPercent), percentCell(a.WeeklyUsedPercent), plan, a.ActiveSessions)
+		pace := "–"
+		if p := strings.TrimSpace(a.Pace); p != "" {
+			pace = p
+		}
+		fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", marker, a.ID, label, a.State, verified, percentCell(a.ShortUsedPercent), percentCell(a.WeeklyUsedPercent), pace, plan, a.ActiveSessions)
 	}
 	_ = tw.Flush()
 	if bound > 0 {
@@ -184,6 +188,11 @@ func PrintAccounts(w io.Writer, view poolview.View, localBinding int64, product,
 	}
 	if r := view.Recommendation; r != nil && strings.TrimSpace(r.Message) != "" {
 		fmt.Fprintf(w, "Recommendation (%s): %s\n", r.Action, r.Message)
+	}
+	if p := view.Pace; p != nil {
+		if line := strings.TrimSpace(p.Line); line != "" {
+			fmt.Fprintf(w, "Pace (%s): %s\n", p.Verdict, line)
+		}
 	}
 }
 

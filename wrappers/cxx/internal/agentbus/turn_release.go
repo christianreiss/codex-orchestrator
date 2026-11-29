@@ -160,6 +160,10 @@ type turnEnd struct {
 	blocked bool
 	// afterTurn mirrors heldReport.DeliveryAfterTurn.
 	afterTurn bool
+	// coordination mirrors heldReport.CoordinationReception: a ready receiver
+	// keeps claiming coordination and informational mail while work is held, so
+	// held work is rung about only when that receiver is not ready.
+	coordination bool
 }
 
 // pushesPending reports that the receiver will deliver pending mail on its own,
@@ -213,8 +217,7 @@ func releaseAtTurnEnd(transcriptPath string, timeout time.Duration) *turnEnd {
 			release = append(release, h.MessageID)
 		}
 	}
-	end := &turnEnd{receiverReady: held.ReceiverReady, afterTurn: held.DeliveryAfterTurn}
-	coordination := held.CoordinationReception
+	end := &turnEnd{receiverReady: held.ReceiverReady, afterTurn: held.DeliveryAfterTurn, coordination: held.CoordinationReception}
 	remaining := held.Held
 	if len(release) > 0 {
 		var out releaseReport
@@ -223,13 +226,13 @@ func releaseAtTurnEnd(transcriptPath string, timeout time.Duration) *turnEnd {
 			end.receiverReady = out.ReceiverReady
 			end.afterTurn = out.DeliveryAfterTurn
 			remaining = out.Held
-			coordination = out.CoordinationReception
+			end.coordination = out.CoordinationReception
 		}
 	}
 	// Only what the model has read can be rung about; an unread delivery is
 	// still on its way into the conversation.
 	for _, h := range remaining {
-		if h.Kind == "work" && coordination && end.receiverReady {
+		if h.Kind == "work" && end.coordination && end.receiverReady {
 			continue
 		}
 		if h.Kind == "work" || h.Kind == "portal" {
@@ -372,9 +375,17 @@ func readHookInput(stdin io.Reader) string {
 // heldSummary rings once per held item the model has read but not finished.
 // Unlike informational mail, work and Portal instructions cannot be released by
 // a turn boundary, and while one is held nothing else reaches this session.
-func (l *ringLedger) heldSummary(event string, held []heldDelivery) string {
+//
+// The pause behind accepted work is the delivery contract, not a fault: without
+// negotiated coordination reception the receiver holds one delivery at a time,
+// and work is finished only by an explicit result. There is no call that keeps
+// the work and reopens reception, so the ring says so instead of leaving a
+// result as the only visible way out (feedback 19e9f896), and names the
+// read-only tools that still show what a peer sent.
+func (l *ringLedger) heldSummary(event string, end *turnEnd) string {
 	var text strings.Builder
-	for _, h := range held {
+	var work, portal bool
+	for _, h := range end.stillHeld {
 		if h.Kind != "work" && h.Kind != "portal" {
 			continue
 		}
@@ -385,9 +396,11 @@ func (l *ringLedger) heldSummary(event string, held []heldDelivery) string {
 			text.WriteString("Agent-bus reception is paused behind something you have read but not finished:\n")
 		}
 		if h.Kind == "portal" {
+			portal = true
 			fmt.Fprintf(&text, "  - operator Portal message %s: answer with agent_receiver_reply\n", h.MessageID)
 			continue
 		}
+		work = true
 		fmt.Fprintf(&text, "  - accepted work %s", h.MessageID)
 		if h.Sender != "" {
 			fmt.Fprintf(&text, " from %s", h.Sender)
@@ -397,7 +410,17 @@ func (l *ringLedger) heldSummary(event string, held []heldDelivery) string {
 	if text.Len() == 0 {
 		return ""
 	}
-	text.WriteString("\nNo other message, wake or call can be delivered to this session until you do. If the work is genuinely still running, carry on; this will not ring again.\n")
+	const readOnly = " To hear from a peer meanwhile, read without acknowledging: agent_message_get with a message_id a ring lists, or agent_wait with the conversation_id of a conversation you already know (a peer's new message can open another one). A message read that way is still delivered later."
+	switch {
+	case work && !portal && end.coordination && !end.receiverReady:
+		// Held work alone does not pause this receiver; finishing it would not help.
+		text.WriteString("\nThe automatic receiver is not ready right now, so nothing is delivered to this session (`cxx agent doctor` shows why). Once it is ready again, coordination and informational mail arrives while the work stays held, so do not report a result early just to receive." + readOnly)
+	case work:
+		text.WriteString("\nNo other message, wake or call can be delivered to this session until you do. No call keeps accepted work held and reopens reception: agent_listen does not release work, and a progress reply (agent_reply without task_result) keeps it held. Do not report a result early just to receive." + readOnly)
+	default:
+		text.WriteString("\nNo other message, wake or call can be delivered to this session until you do.")
+	}
+	text.WriteString(" If the work is genuinely still running, carry on; this will not ring again.\n")
 	return text.String()
 }
 

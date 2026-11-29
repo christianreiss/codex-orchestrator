@@ -108,7 +108,7 @@
 
 <DraftGuard {dirty} preserveOnSamePath />
 
-<Section title={`${label} distribution policy`} description="Decides which account new sessions use and when running sessions move to another one.">
+<Section id="account-policy" title={`${label} distribution policy`} description="Decides which account new sessions use and when running sessions move to another one.">
   {#if $query.isError && !draft}
     <StateBlock state="error" cause={$query.error} message={`Could not load the ${label} policy: ${$query.error.message}`} onRetry={() => $query.refetch()} />
   {:else if !draft}

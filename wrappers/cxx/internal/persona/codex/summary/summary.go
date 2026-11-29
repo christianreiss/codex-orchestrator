@@ -126,6 +126,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 	var quotaRows []ui.QuotaRow
 	var quotaAccounts []terminalui.QuotaAccount
 	var warnText, blockText, quotaNote string
+	var quotaPace terminalui.PaceNote
 	var forecastTone ui.Tone
 	result := "Ready — all systems operational."
 	if in.StatusOnly {
@@ -179,6 +180,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		if pool.Multi() {
 			quotaAccounts = pool.Rows(warnAt, limit, time.Now())
 			quotaNote = pool.Note(limit)
+			quotaPace = pool.PaceNote()
 		}
 		extraRows, emulationNotice := quotaemulation.Display(auth.QuotaSnapshot, time.Now())
 		quotaRows = append(quotaRows, extraRows...)
@@ -308,6 +310,7 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		QuotaRows:      quotaRows,
 		QuotaAccounts:  quotaAccounts,
 		QuotaNote:      quotaNote,
+		QuotaPace:      quotaPace,
 		QuotaWarn:      warnText,
 		QuotaBlock:     blockText,
 		SessionRows:    sessionRows(in.Sessions),

@@ -28,6 +28,7 @@ import { recoveryBudget } from '../agent-supervisor/policy.js';
 import { recoveryDelaySeconds } from './recovery.js';
 import { quotaRecoveryGate, QUOTA_SWITCH_POLL_MS, type QuotaGate } from '../quota-pool.js';
 import { quotaContinueFence, quotaSwitchContinuation, quotaSwitchWatchdog } from '../watchdog-lifecycle.js';
+import { quotaContinueSince, quotaStopRecovery } from '../quota-stops.js';
 import type { Engine } from '../../util/engine.js';
 import { readFleetEngineState } from '../engine-switch.js';
 import { activeHostEngines } from '../host-engine-policy.js';
@@ -136,6 +137,8 @@ async function advance(
         }
       : run.quotaRecovery;
     if (!q) return true;
+    // An operator's resume of a quota stop passes the auto-resume switches.
+    const override = !!watchdog?.quotaStopId || !!run.quotaRecovery?.stop_id;
     // The account the turn failed on is where the interruption was seen, not
     // where the recovery has to happen: see `quotaRecoveryGate`.
     const gate: QuotaGate =
@@ -147,6 +150,7 @@ async function advance(
             target,
             session: target?.currentSessionId ? draft.table('agentSessions').get(target.currentSessionId) : null,
             switchSince: quotaSwitch ? watchdog!.createdAt : null,
+            override,
             now: now.getTime(),
           });
     if ('stop' in gate) {
@@ -301,7 +305,9 @@ async function advance(
   } else if (!liveReceiver()) return;
   if (quotaSwitch) {
     const session = target.currentSessionId ? draft.table('agentSessions').get(target.currentSessionId) : undefined;
-    const fence = quotaContinueFence(session, watchdog!.createdAt, now.getTime());
+    // An operator resumes a stop long after it happened: the failed turn's own
+    // time is what a later turn has to come after, not the resume.
+    const fence = quotaContinueFence(session, quotaContinueSince(draft, watchdog!), now.getTime());
     if (fence === 'superseded') {
       // Somebody typed, or a message started a turn: the failed turn is no
       // longer what the session is about.
@@ -424,7 +430,8 @@ export async function tickOwnedSchedules(db: Database, keyring: Keyring, now = n
             nextAttemptAt: timestamp,
             createdAt: timestamp,
             updatedAt: timestamp,
-            quotaRecovery: null,
+            // A resume an operator started from a quota stop waits for room or the reset.
+            quotaRecovery: quotaStopRecovery(context.draft, schedule.id),
             warningAt: null,
             status: 'waiting',
             messageId: null,

@@ -68,6 +68,89 @@ func TestMCPDiscoveryPassesPageAndName(t *testing.T) {
 	}
 }
 
+func TestMCPDiscoveryForwardsFqdnFilter(t *testing.T) {
+	for name, fqdn := range map[string]any{"single": "Web01.Example.org.", "list": []any{"web01.example.org", "db01.example.org"}} {
+		t.Run(name, func(t *testing.T) {
+			var body map[string]any
+			client := &sessionClient{id: "fixture", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+					t.Fatal(err)
+				}
+				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"addresses":[],"total":0}`))}, nil
+			})}}
+			if _, err := callMCPTool(context.Background(), client, nil, "agent_list", map[string]any{"scope": "fleet", "online": true, "fqdn": fqdn}); err != nil {
+				t.Fatal(err)
+			}
+			// The wrapper forwards the value untouched; normalization is the server's.
+			got, _ := json.Marshal(body["fqdn"])
+			want, _ := json.Marshal(fqdn)
+			if string(got) != string(want) || body["scope"] != "fleet" || body["include_offline"] != false {
+				t.Fatal(body)
+			}
+		})
+	}
+	var body map[string]any
+	client := &sessionClient{id: "fixture", http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})}}
+	if _, err := callMCPTool(context.Background(), client, nil, "agent_list", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := body["fqdn"]; present {
+		t.Fatal("absent fqdn must not be sent", body)
+	}
+}
+
+func TestAgentListCatalogAdvertisesFqdnStringOrList(t *testing.T) {
+	var catalog []struct {
+		Name   string `json:"name"`
+		Schema struct {
+			Properties map[string]struct {
+				AnyOf []struct {
+					Type     string `json:"type"`
+					MaxItems int    `json:"maxItems"`
+					Items    *struct {
+						Type string `json:"type"`
+					} `json:"items"`
+				} `json:"anyOf"`
+			} `json:"properties"`
+		} `json:"inputSchema"`
+	}
+	if err := json.Unmarshal(toolCatalogJSON(), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range catalog {
+		if tool.Name != "agent_list" {
+			continue
+		}
+		forms := tool.Schema.Properties["fqdn"].AnyOf
+		if len(forms) != 2 || forms[0].Type != "string" || forms[1].Type != "array" || forms[1].Items == nil || forms[1].Items.Type != "string" || forms[1].MaxItems != 50 {
+			t.Fatalf("fqdn must accept one name or a list of up to 50: %+v", forms)
+		}
+		return
+	}
+	t.Fatal("agent_list missing")
+}
+
+func TestCLIAgentListForwardsFqdn(t *testing.T) {
+	var body map[string]any
+	commandBroker(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = io.WriteString(w, `{"addresses":[],"total":0}`)
+	})
+	if err := runList([]string{"--fqdn", "web01.example.org, db01.example.org", "--fqdn", "app01.example.org", "--online"}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(body["fqdn"])
+	if string(got) != `["web01.example.org","db01.example.org","app01.example.org"]` || body["include_offline"] != false {
+		t.Fatal(body)
+	}
+	if err := runList([]string{"--fqdn", " , "}, io.Discard, io.Discard); err == nil {
+		t.Fatal("an empty --fqdn must be refused, not widened to the fleet")
+	}
+}
+
 func TestCheckoutScopeInToolCatalog(t *testing.T) {
 	var catalog []struct {
 		Name   string `json:"name"`

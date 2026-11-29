@@ -148,6 +148,7 @@ export function stageSupervisorArm(
     quotaResetAt: null,
     quotaAttempts: 0,
     quotaAttemptAt: null,
+    quotaStopId: null,
   };
   ctx.draft.upsert('agentSchedules', schedule);
   ctx.draft.upsert('agentWatchdogs', dog);

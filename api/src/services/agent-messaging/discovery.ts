@@ -7,12 +7,36 @@ export interface AgentDiscoveryFilters {
   scope?: DiscoveryScope;
   engine?: Engine;
   hostId?: number;
+  /** Only addresses on these hosts; normalized with {@link normalizeFqdnFilter}. */
+  fqdns?: string[];
   includeOffline?: boolean;
   name?: string;
   /** Only addresses currently holding this role slug. */
   role?: string;
   limit?: number;
   offset?: number;
+}
+
+/** Most host names one discovery call may filter on. */
+export const AGENT_DISCOVERY_FQDN_LIMIT = 50;
+
+/** Case-insensitive host identity: lowercase, trailing dots ignored. */
+export function normalizeFqdn(value: string): string {
+  return value.trim().toLowerCase().replace(/\.+$/, '');
+}
+
+/**
+ * Normalize and dedupe an fqdn filter. Undefined means "no filter"; an empty
+ * list, or one that normalizes to nothing, is refused rather than widened to
+ * the whole fleet.
+ */
+export function normalizeFqdnFilter(values: readonly string[] | undefined): Set<string> | undefined {
+  if (values === undefined) return undefined;
+  const normalized = new Set(values.map(normalizeFqdn));
+  if (!values.length || normalized.has('') || normalized.size > AGENT_DISCOVERY_FQDN_LIMIT) {
+    throw new ValidationError(`fqdn must name 1 to ${AGENT_DISCOVERY_FQDN_LIMIT} non-empty host names`);
+  }
+  return normalized;
 }
 
 /** Page a presence-ranked list; name matching is literal and case insensitive. */
