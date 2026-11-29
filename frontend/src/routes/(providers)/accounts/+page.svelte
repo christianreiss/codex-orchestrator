@@ -105,7 +105,11 @@
     mutationFn: (input: { account: ProviderAccount; stop: boolean; target_percent?: number; pull?: boolean }) =>
       input.stop ? accountsApi.stopDrain(input.account.id) : accountsApi.startDrain(input.account.id, { target_percent: input.target_percent, pull: input.pull }),
     onMutate: () => { drainError = null; },
-    onSuccess: (_result, input) => { dialog = null; toast.success(input.stop ? "Drain stopped" : "Drain saved"); },
+    onSuccess: (result, input) => {
+      dialog = null;
+      const ended = input.stop ? undefined : (result as Awaited<ReturnType<typeof accountsApi.startDrain>>).superseded?.[0];
+      toast.success(input.stop ? "Drain stopped" : ended ? `Drain saved; the drain of ${ended.account_label ?? `#${ended.account_id}`} ended` : "Drain saved");
+    },
     onError: (error) => { drainError = error.message; },
     onSettled: () => { void qc.invalidateQueries({ queryKey: accountsKeys.all() }); },
   });
@@ -253,6 +257,7 @@
   {scope}
   busy={$change.isPending || $drain.isPending}
   {drainError}
+  {accounts}
   onDrain={(account, input) => $drain.mutate({ account, stop: false, ...input })}
   onStopDrain={(account) => $drain.mutate({ account, stop: true })}
   onClose={() => (dialog = null)}

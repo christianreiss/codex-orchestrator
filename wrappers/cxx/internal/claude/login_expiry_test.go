@@ -2,6 +2,8 @@ package claude
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -52,5 +54,23 @@ func TestLoginExpiryLongLivedAccess(t *testing.T) {
 		if (got == "") != (offset > 72*time.Hour) {
 			t.Fatal(got)
 		}
+	}
+}
+
+// The warning names the account the new login must use (2026-11-29).
+func TestLoginExpiryWarningNamesTheBoundAccount(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	now := time.Now()
+	raw, _ := json.Marshal(map[string]any{"claudeAiOauth": map[string]any{"accessToken": "test", "refreshTokenExpiresAt": now.Add(time.Hour).UnixMilli(), "expiresAt": now.Add(time.Minute).UnixMilli()}})
+	path := filepath.Join(t.TempDir(), ".credentials.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := LoginExpiryWarning(path, now, "Sign in as Private (#1).")
+	if !strings.Contains(got, "Run /login") || !strings.HasSuffix(got, " Sign in as Private (#1).") {
+		t.Fatalf("warning = %q", got)
+	}
+	if got := LoginExpiryWarning(path, now, ""); strings.Contains(got, "Sign in as") {
+		t.Fatalf("unknown account named: %q", got)
 	}
 }

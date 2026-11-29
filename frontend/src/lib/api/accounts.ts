@@ -96,8 +96,10 @@ export interface ProviderAccount {
 
 /**
  * An account drain: the pool loads this account up to a weekly target, then hands its sessions back.
- * `phase` is what the readings say now: `open` takes work, `waiting` is held by the 5-hour window or a
- * refusal (`waiting_until`), `returning` is done and moves sessions back, `ended` is on record for a day.
+ * At most one drain per engine is active; starting one ends the other (`superseded`).
+ * `phase` is what the readings say now: `open` takes work, `queued` waits behind another engine drain,
+ * `waiting` is held (`waiting_reason`, until `waiting_until` when known), `returning` is done and moves
+ * sessions back, `ended` is on record for a day.
  */
 export interface AccountDrain {
   account_id: number;
@@ -105,14 +107,24 @@ export interface AccountDrain {
   pull: boolean;
   started_at: string;
   started_by: string | null;
+  /** The operator's last start or change (older servers: absent). */
+  changed_at?: string;
   long_resets_at: string;
   until: string;
   state: "active" | "returning" | "ended";
   ended_at: string | null;
-  ended_reason: "target_reached" | "provider_limit" | "window_reset" | "account_unusable" | "stopped" | null;
-  phase: "open" | "waiting" | "returning" | "ended";
+  ended_reason: "target_reached" | "provider_limit" | "window_reset" | "account_unusable" | "stopped" | "superseded" | null;
+  /** A stop that hands the account's scopes back: no move goes onto the account until then. */
+  hand_back_until?: string | null;
+  phase: "open" | "queued" | "waiting" | "returning" | "ended";
   weekly_percent: number | null;
   waiting_until: string | null;
+  /** Why a `waiting` drain takes no work (older servers: absent). */
+  waiting_reason?: "no_reading" | "provider_limit" | "short_window" | "ceiling" | null;
+  /** `queued`: the account whose drain goes first. */
+  queued_behind?: number | null;
+  /** With `pull`, while open: whether there is room to pull running sessions; null otherwise. */
+  pull_room?: boolean | null;
 }
 
 /** A pending account switch for one scope (host + user + native credential directory). */
@@ -215,7 +227,7 @@ export const accountsApi = {
     api.post<{ binding_generation: number; account_switch: AccountSwitchDirective | null }>("/admin/accounts/scopes/switch", input),
   verify: (id: number) => api.post<{ verification_state: string; reason?: string }>(`/admin/accounts/${id}/verify`, {}),
   startDrain: (id: number, input: { target_percent?: number; pull?: boolean }) =>
-    api.post<{ account_id: number; drain: AccountDrain }>(`/admin/accounts/${id}/drain`, input),
+    api.post<{ account_id: number; drain: AccountDrain; superseded?: { account_id: number; account_label: string | null }[] }>(`/admin/accounts/${id}/drain`, input),
   stopDrain: (id: number) => api.delete<{ account_id: number; drain: AccountDrain | null }>(`/admin/accounts/${id}/drain`),
   pace: () => api.get<import("./accounts-pace").QuotaPaceResponse>("/admin/accounts/pace"),
 };

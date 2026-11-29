@@ -33,11 +33,12 @@ import {
   selectForLaunch,
   switchUrgent,
   drainPulls,
+  handBackOf,
   type AccountPolicy,
   type PoolRecommendation,
   type SwitchMode,
 } from './account-policy.js';
-import { drainView, readStoredDrains, settleDrains, weeklyScore, type DrainView } from './account-drain.js';
+import { drainMaxTarget, drainViews, readStoredDrains, settleDrains, weeklyScore, type DrainView } from './account-drain.js';
 
 type Lease = typeof providerAccountSessions.$inferSelect;
 /** Who asked for a switch. `policy` and `drain` requests are re-derived on every pass; the others stand. */
@@ -390,7 +391,7 @@ export class AccountSwitchService {
 
   private async urgent(engine: Engine, reason: string, usable: boolean, score: number | null, boundId: number, targetId: number): Promise<boolean> {
     const policy = await readAccountPolicy(this.db, engine);
-    return switchUrgent(reason, usable, score, policyCeiling(policy, await this.limitPercent()), drainPulls(policy, boundId, targetId));
+    return switchUrgent(reason, usable, score, accountCeiling(policy, boundId, policyCeiling(policy, await this.limitPercent())), drainPulls(policy, boundId, targetId));
   }
 
   /**
@@ -579,7 +580,7 @@ export class AccountSwitchService {
     reason: SwitchReason;
     actor?: string | null;
     /** Why a pending request is being cleared (audit only). */
-    withdrawn?: 'requested' | 'readings' | 'expired' | 'target_unavailable';
+    withdrawn?: 'requested' | 'readings' | 'expired' | 'target_unavailable' | 'manual';
   }): Promise<{ bound_account_id: number; binding_generation: number; account_switch: SwitchDirective | null }> {
     const { hostId, engine, scopeId, reason } = input;
     if (!(await readLiveSwitch(this.db, engine))) throw unsupported();
@@ -947,11 +948,8 @@ export class AccountSwitchService {
     const admitted = candidates.filter((c) => !blocked.has(c.id));
     const launch = selectForLaunch(policy, admitted.length ? admitted : candidates, limitPercent, Date.now());
     const ceiling = policyCeiling(policy, limitPercent);
-    const drains = await readStoredDrains(this.db, engine);
-    const withDrain = pool.map((a) => {
-      const drain = drains.find((d) => d.account_id === a.id);
-      return { ...a, drain: drain ? (drainView(drain, a, accountCeiling(policy, a.id, ceiling), now) as DrainView) : null };
-    });
+    const views = drainViews(await readStoredDrains(this.db, engine), (id) => pool.find((a) => a.id === id), (id) => accountCeiling(policy, id, ceiling), now);
+    const withDrain = pool.map((a) => ({ ...a, drain: (views.get(a.id) as DrainView | undefined) ?? null }));
     return {
       policy,
       accounts: withDrain,
@@ -972,18 +970,22 @@ export class AccountSwitchService {
    * or lost its verification, or an operator, host or agent request has waited
    * `SWITCH_REQUEST_TTL_MS` for a turn boundary that never came (no wrapper
    * that can switch, a session that never goes idle). Policy requests are
-   * re-derived on every pass and need no age limit.
+   * re-derived on every pass and need no age limit; under the manual policy
+   * the strategy asks for nothing, so its pending requests are withdrawn
+   * (`manual`) instead of being carried out by the wrapper.
    */
-  private async expireRequests(engine: Engine, pool: PoolAccount[], now = Date.now()): Promise<void> {
+  private async expireRequests(engine: Engine, pool: PoolAccount[], policy: AccountPolicy, now = Date.now()): Promise<void> {
     for (const scope of await this.scopes(engine, pool)) {
       const pending = scope.account_switch;
       if (!pending) continue;
       const asked = pending.requested_at ? Date.parse(pending.requested_at) : NaN;
       const withdrawn = !this.usable(pool, pending.account_id)
         ? 'target_unavailable'
-        : !derived(pending.reason) && Number.isFinite(asked) && now - asked > SWITCH_REQUEST_TTL_MS
-          ? 'expired'
-          : null;
+        : pending.reason === 'policy' && policy.mode !== 'auto'
+          ? 'manual'
+          : !derived(pending.reason) && Number.isFinite(asked) && now - asked > SWITCH_REQUEST_TTL_MS
+            ? 'expired'
+            : null;
       if (!withdrawn) continue;
       try {
         await this.requestSwitch({ hostId: scope.host_id, engine, scopeId: scope.scope_id, target: scope.account_id, reason: 'policy', withdrawn });
@@ -1005,7 +1007,7 @@ export class AccountSwitchService {
     let pool: PoolAccount[] | undefined;
     if ((await readStoredDrains(this.db, engine)).length) {
       pool = await this.pool(engine);
-      await settleDrains(this.db, engine, pool);
+      await settleDrains(this.db, engine, pool, Date.now(), drainMaxTarget(engine, await readAccountPolicy(this.db, engine), await this.limitPercent()));
     }
     // Claude always; another engine only once its live switching is on.
     if (!(await readLiveSwitch(this.db, engine))) return 0;
@@ -1013,7 +1015,7 @@ export class AccountSwitchService {
     pool ??= await this.pool(engine);
     // Also under the manual policy: a request nobody can carry out must not
     // wait on its scope for ever.
-    await this.expireRequests(engine, pool);
+    await this.expireRequests(engine, pool, policy);
     const requested = await this.rebalance(engine, policy, pool);
     // After the requests are settled: a scope whose switch has waited long
     // enough, or cannot wait, is paused for it. Operator and agent requests
@@ -1025,20 +1027,40 @@ export class AccountSwitchService {
       usable: (id) => this.usable(pool, id),
       score: (id) => pool.find((a) => a.id === id)?.score ?? null,
       ceiling: policyCeiling(policy, limitPercent),
-      // A drain that is done hands its scopes back at once, like a full account.
+      // A drain past the ceiling raises its account's own (`accountCeiling`).
+      ceilingOf: (id) => accountCeiling(policy, id, policyCeiling(policy, limitPercent)),
+      // A drain that is done, or stopped with a hand-back, hands its scopes back at once, like a full account.
       urgent: (id) => {
         const account = pool.find((a) => a.id === id);
+        const back = handBackOf(policy, id);
+        if (back && now < Date.parse(back.until)) return true;
         return !!account && drainReached(drainOf(policy, id), { id, score: account.score, weekly: weeklyScore(account, now) });
       },
     });
     return requested;
   }
 
+  /** Changes the reason of a pending derived request to the same target, keeping its request time. */
+  private async relabel(engine: Engine, scope: { host_id: number; scope_id: string; account_id: number; binding_generation: number; account_switch: SwitchDirective | null }, reason: SwitchReason): Promise<void> {
+    const pending = scope.account_switch!;
+    await this.updateScope(
+      scope.host_id,
+      engine,
+      scope.scope_id,
+      { accountId: scope.account_id, generation: scope.binding_generation, desired: pending.account_id },
+      { desiredReason: reason },
+      {
+        action: 'provider_account.switch_requested',
+        details: { engine, scope_id: scope.scope_id, from_account_id: scope.account_id, to_account_id: pending.account_id, reason, previous_reason: pending.reason, actor: null },
+      },
+    );
+  }
+
   /** The automatic policy's part of `evaluate`: requests, retargets and withdrawals. */
   private async rebalance(engine: Engine, policy: AccountPolicy, pool: PoolAccount[]): Promise<number> {
     // Under the manual policy only drains move scopes: starting one is the
     // operator's explicit instruction.
-    if (policy.mode !== 'auto' && !policy.drains?.length) return 0;
+    if (policy.mode !== 'auto' && !policy.drains?.length && !policy.hand_backs?.length) return 0;
     // One usable account is enough to move a scope off an account that was
     // paused or lost its verification; `rebalanceTarget` finds no target for a
     // scope that already runs on the only usable one.
@@ -1064,9 +1086,14 @@ export class AccountSwitchService {
       if (target && !scope.switch_modes.includes('live')) {
         const bound = pool.find((a) => a.id === scope.account_id);
         const pulls = drainPulls(policy, scope.account_id, target.id);
-        if (!switchUrgent(move!.reason, this.usable(pool, scope.account_id), bound?.score ?? null, policyCeiling(policy, limitPercent), pulls)) target = null;
+        if (!switchUrgent(move!.reason, this.usable(pool, scope.account_id), bound?.score ?? null, accountCeiling(policy, scope.account_id, policyCeiling(policy, limitPercent)), pulls)) target = null;
       }
-      if (pending && target?.id === pending.account_id) continue;
+      if (pending && target?.id === pending.account_id) {
+        // Same target, another reason (a strategy pick that became a drain's, or back): the label follows,
+        // the request time stays (the pause schedule counts from it).
+        if (pending.reason !== move!.reason) await this.relabel(engine, scope, move!.reason).catch(() => undefined);
+        continue;
+      }
       if (!target) {
         if (!pending) continue;
         // The reading that asked for the move no longer holds (for example a

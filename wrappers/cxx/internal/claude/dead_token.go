@@ -64,3 +64,25 @@ func DeadTokenHealCandidate(local, canonical []byte, now time.Time) bool {
 	}
 	return true
 }
+
+// DeadClearOfOtherAccount reports a runnable canonical login of another
+// Claude account than the one a dead-token clear still names (both sides name
+// one). That is a committed switch whose write never reached this file: the
+// clear holds nothing to upload, and the bound account's head belongs there,
+// written by the turn gate like any switched write.
+func DeadClearOfOtherAccount(local, canonical []byte) bool {
+	native, err := extractClaudeFormat(json.RawMessage(canonical))
+	if err != nil || !isUsableAuth(native) || !IsDeadTokenClear(local) {
+		return false
+	}
+	var incoming, current struct {
+		OAuth struct {
+			AccountUUID string `json:"accountUuid"`
+		} `json:"claudeAiOauth"`
+	}
+	if json.Unmarshal(native, &incoming) != nil || json.Unmarshal(local, &current) != nil {
+		return false
+	}
+	localAccount, canonicalAccount := strings.TrimSpace(current.OAuth.AccountUUID), strings.TrimSpace(incoming.OAuth.AccountUUID)
+	return localAccount != "" && canonicalAccount != "" && localAccount != canonicalAccount
+}

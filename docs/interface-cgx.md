@@ -822,6 +822,15 @@ Live switching stays off until the operator turns on
   on disk, so native never pairs one account's profile with another's
   bearer. The readiness watch is stopped across the commit and restarted on
   the new binding.
+- **Refused commits (cxx 0.9.221).** A commit refused with 409
+  `account_switch_target_unproven` (the target's login is not proven right
+  now; the server withdraws the request), `account_switch_target_unavailable`,
+  `account_switch_stale`, `account_switch_unsupported_engine`, or with 401,
+  drops the directive: the launch keeps its account and does not retry; an
+  unchanged repeat of the same request (same `requested_at`) is not armed
+  again for five minutes; a request issued again arms at once.
+  Before, the Codex client's error carried no machine code, so no refusal was
+  recognised and every one was retried every 15 s.
 - **Repair.** A committed switch whose write did not land is retried at every
   gate and, after about five minutes, reported as `credential_write:
   unfinished`. Repair state is per launch; the shared repair flag of the home

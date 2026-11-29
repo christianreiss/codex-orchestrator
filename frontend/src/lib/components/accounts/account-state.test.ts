@@ -7,6 +7,7 @@ const {
   accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText,
   poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName, poolDrainText, drainUnavailable, drainEndedNote, entryRank, drainPullOffered,
   loginHealthOf, drainBadge, usageCells, sessionSummary, signInName, poolDetailText,
+  runningDrainElsewhere, drainStopHandsBack,
 } = (await import(mod)) as typeof import("./account-state");
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
@@ -283,6 +284,33 @@ describe("account drains and usage-limit refusals", () => {
     assert.deepEqual(drainEndedNote(ended), { text: "Drain ended: stopped", at: "2026-11-28T12:00:00Z" });
     assert.equal(drainBadge(ended), null);
     assert.equal(accountStatus(ended, true).label, "Login OK");
+  });
+
+  it("names why a drain waits, a queued drain, a full pull and a superseded drain", () => {
+    // The drain badge's tooltip carries the reason; the status badge keeps the login state.
+    const detail = (patch: Partial<NonNullable<ProviderAccount["drain"]>>) => drainBadge(account({ id: 1, drain: drain(patch) }))?.detail ?? "";
+    assert.match(detail({ phase: "waiting", waiting_reason: "no_reading" }), /waiting for a current weekly reading/);
+    assert.match(detail({ phase: "waiting", waiting_reason: "provider_limit", waiting_until: "2026-11-28T15:00:00Z" }), /provider refused a turn/);
+    assert.match(detail({ phase: "waiting", waiting_reason: "ceiling" }), /hand-over ceiling/);
+    assert.match(detail({ phase: "waiting", waiting_reason: "short_window", waiting_until: "2026-11-28T15:00:00Z" }), /5-hour window/);
+    assert.doesNotMatch(detail({ phase: "waiting", waiting_reason: "no_reading" }), /5-hour/);
+    const queued = drainBadge(account({ id: 1, drain: drain({ phase: "queued", queued_behind: 2 }) }));
+    assert.equal(queued?.label, "Drain queued");
+    assert.match(queued?.detail ?? "", /another drain of this engine goes first/);
+    assert.match(detail({ pull: true, pull_room: false }), /No room left to move running sessions/);
+    const superseded = account({ id: 1, drain: drain({ state: "ended", phase: "ended", ended_reason: "superseded", ended_at: "2026-11-28T12:00:00Z" }) });
+    assert.equal(drainEndedNote(superseded)?.text, "Drain ended: replaced by a drain of another account");
+  });
+
+  it("finds the running drain a new one ends, and whether a stop hands sessions back", () => {
+    const running = account({ id: 2, drain: drain({ account_id: 2 }) });
+    const otherEngine = account({ id: 3, engine: "codex", drain: drain({ account_id: 3 }) });
+    assert.equal(runningDrainElsewhere(account({ id: 1 }), [running, otherEngine])?.id, 2);
+    assert.equal(runningDrainElsewhere(running, [running, otherEngine]), null);
+    assert.equal(runningDrainElsewhere(account({ id: 1 }), [account({ id: 2, drain: drain({ state: "ended", phase: "ended" }) })]), null);
+    assert.equal(drainStopHandsBack(account({ id: 1, drain: drain({ pull: true }) })), true);
+    assert.equal(drainStopHandsBack(account({ id: 1, drain: drain({ pull: false }) })), false);
+    assert.equal(drainStopHandsBack(account({ id: 1, drain: drain({ state: "returning", phase: "returning" }) })), true);
   });
 
   it("names why an account cannot be drained", () => {

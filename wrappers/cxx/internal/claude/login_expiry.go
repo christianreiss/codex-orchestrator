@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -11,12 +12,18 @@ const loginWarningWindow = 3 * 24 * time.Hour
 
 // LoginExpiryWarning is advisory and reads the selected local credential after
 // sync. It never spends refresh material or changes launch eligibility.
-func LoginExpiryWarning(path string, now time.Time) string {
+// signIn ("Sign in as Private (#1).") names the account a new login must use;
+// empty when the bound account is unknown.
+func LoginExpiryWarning(path string, now time.Time, signIn string) string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
-	return loginExpiryWarning(raw, now)
+	warning := loginExpiryWarning(raw, now)
+	if warning != "" && strings.TrimSpace(signIn) != "" {
+		warning += " " + strings.TrimSpace(signIn)
+	}
+	return warning
 }
 
 func loginExpiryWarning(raw []byte, now time.Time) string {
