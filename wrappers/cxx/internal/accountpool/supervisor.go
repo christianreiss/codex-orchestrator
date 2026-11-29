@@ -331,6 +331,13 @@ func (s *Supervisor[G]) write(ctx context.Context, c *CommittedSwitch[G]) (G, bo
 	logger := s.logger()
 	gate := s.gateEvery()
 	if c.Attempts > 1 {
+		// Already in the file (an earlier attempt or a sibling wrote it, and
+		// only the successor was missing): nothing to write, so no quiet
+		// scope is needed either. A restart engine whose backend is down
+		// never reads idle, and must still reach SuccessorReady.
+		if current, ok := a.Matches(ctx, c.Res); ok {
+			return current, true
+		}
 		// Retrying later: wait for a quiet scope and confirm the current
 		// local generation (it may hold a newer rotation of the old account).
 		if !a.Idle() {

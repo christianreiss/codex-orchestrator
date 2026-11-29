@@ -227,3 +227,54 @@ func TestRepairWaitsForTheSuccessor(t *testing.T) {
 		t.Fatalf("repair asked for account %d, want 0 (the bound one)", adapter.asked[0])
 	}
 }
+
+// downBackendAdapter is a restart engine whose backend stays down after the
+// write: it never reads idle again, but the file holds the committed head.
+type downBackendAdapter struct {
+	successorAdapter
+	written bool
+}
+
+func (a *downBackendAdapter) Idle() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return !a.written
+}
+func (a *downBackendAdapter) Write(_ context.Context, _ *LeaseResponse, expected int) (int, bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.written = true
+	a.steps = append(a.steps, "write")
+	return expected + 1, true, nil
+}
+func (a *downBackendAdapter) Matches(context.Context, *LeaseResponse) (int, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return 2, a.written
+}
+
+// A retry that finds the committed head in the file goes straight to the
+// successor check, also while the backend is down and the scope never reads
+// idle (audit follow-up: the retries stopped at Idle and only a heartbeat
+// could recover the backend).
+func TestRetryOfAWrittenSwitchAsksTheSuccessorWithoutIdle(t *testing.T) {
+	pool := &fakeSupervisorPool{pending: &SwitchDirective{AccountID: 7, BindingGeneration: 2, Reason: "quota", Urgent: true}, wake: make(chan struct{}, 1)}
+	adapter := &downBackendAdapter{successorAdapter: successorAdapter{stepAdapter: stepAdapter{pool: pool, done: make(chan struct{})}, notReady: 2}}
+	pool.wake <- struct{}{}
+	s := &Supervisor[int]{Pool: pool, Adapter: adapter, PollEvery: time.Hour, GateEvery: time.Millisecond, RetryEvery: time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	finished := make(chan struct{})
+	go func() { s.Run(ctx); close(finished) }()
+	select {
+	case <-adapter.done:
+	case <-time.After(5 * time.Second):
+		cancel()
+		<-finished
+		t.Fatalf("written switch never reached the successor check: %s", strings.Join(adapter.steps, ","))
+	}
+	cancel()
+	<-finished
+	if got := strings.Join(adapter.steps, ","); strings.Count(got, "write") != 1 || !strings.HasSuffix(got, "successor:ready,done") {
+		t.Fatalf("steps = %s", got)
+	}
+}

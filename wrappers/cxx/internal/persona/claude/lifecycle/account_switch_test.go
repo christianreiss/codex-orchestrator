@@ -231,7 +231,8 @@ func TestCommittedSwitchKeepsSyncPausedUntilWritten(t *testing.T) {
 	if outcome != switchDone || committed != nil || err != nil {
 		t.Fatalf("retry: %v %v %v", outcome, committed, err)
 	}
-	if got := filterSteps(r.steps); got != "flush,write:ok,resume,done" {
+	// A retry first looks whether the head is already in the file.
+	if got := filterSteps(r.steps); got != "matches,flush,write:ok,resume,done" {
 		t.Fatalf("retry order (apply must not repeat): %s", got)
 	}
 	// Retries are bounded; giving up resumes sync without a notice.
