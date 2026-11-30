@@ -27,7 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -79,7 +79,7 @@ fun HostsEntry(session: SessionGraph, route: HostsRoute, nav: AppNavigator, modi
     val state by vm.ui.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
+    val resources = LocalResources.current
     var pulling by remember { mutableStateOf(false) }
 
     LaunchedEffect(route.host) { route.host?.toLongOrNull()?.let(vm::select) }
@@ -87,9 +87,9 @@ fun HostsEntry(session: SessionGraph, route: HostsRoute, nav: AppNavigator, modi
     LaunchedEffect(vm) {
         vm.effect.collect { effect ->
             val text = when (effect) {
-                is HostsEffect.Extended -> context.getString(R.string.hosts_window_extended, effect.shortName, effect.until?.let(::clockTime) ?: "—")
-                is HostsEffect.Stopped -> context.getString(R.string.hosts_stopped)
-                is HostsEffect.StopFailed -> context.getString(R.string.hosts_stop_failed, hostsErrorText(context, effect.error))
+                is HostsEffect.Extended -> resources.getString(R.string.hosts_window_extended, effect.shortName, effect.until?.let(::clockTime) ?: "—")
+                is HostsEffect.Stopped -> resources.getString(R.string.hosts_stopped)
+                is HostsEffect.StopFailed -> resources.getString(R.string.hosts_stop_failed, hostsErrorText(resources, effect.error))
             }
             snackbar.showSnackbar(text)
         }
@@ -98,10 +98,11 @@ fun HostsEntry(session: SessionGraph, route: HostsRoute, nav: AppNavigator, modi
     val twoPane = Layout.windowClass.twoPane
     val detailActions = { id: Long, shortName: String ->
         HostDetailActions(
-            onStart = { nav.startAgent(id.toString()) },
+            // On phones the detail is a sheet: it closes before another sheet or screen opens over it.
+            onStart = { if (!twoPane) vm.select(null); nav.startAgent(id.toString()) },
             onConsole = { nav.openConsole("/admin/hosts/$id") },
-            onReview = nav::openApproval,
-            onOpenAgent = nav::openConversation,
+            onReview = { request -> if (!twoPane) vm.select(null); nav.openApproval(request) },
+            onOpenAgent = { session -> if (!twoPane) vm.select(null); nav.openConversation(session) },
             onStop = vm::stop,
             stoppable = vm::stoppable,
             onEnd = { vm.endWindow(id) },

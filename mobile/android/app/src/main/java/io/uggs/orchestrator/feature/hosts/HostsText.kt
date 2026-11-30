@@ -1,6 +1,6 @@
 package io.uggs.orchestrator.feature.hosts
 
-import android.content.Context
+import android.content.res.Resources
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -139,9 +139,9 @@ fun hostsErrorText(error: AppError): String {
 }
 
 /** [hostsErrorText] outside composition (snackbars). */
-fun hostsErrorText(context: Context, error: AppError): String {
+fun hostsErrorText(resources: Resources, error: AppError): String {
     val (res, status) = hostsErrorRes(error)
-    return if (status != null) context.getString(res, status) else context.getString(res)
+    return if (status != null) resources.getString(res, status) else resources.getString(res)
 }
 
 private fun hostsErrorRes(error: AppError): Pair<Int, Int?> = when {

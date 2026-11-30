@@ -1,0 +1,19 @@
+{"generated_at":"__NOW__","fleet_window":__FLEET__,"hosts":[
+ {"id":7,"fqdn":"web01.uggs.io","short_name":"web01","status":"ready","reasons":[],"secure":false,"engines":["claude","codex"],
+  "daemon":{"state":"ready","slots_total":4,"slots_free":2,"sessions_running":2,"startable":true,"default_cwd":"/srv/www"},
+  "access":__ACCESS_7__,"pending_requests":0,"last_seen_at":"__NOW__"},
+ {"id":12,"fqdn":"build02.uggs.io","short_name":"build02","status":"ready","reasons":[],"secure":true,"engines":["claude","codex","kimi"],
+  "daemon":{"state":"ready","slots_total":2,"slots_free":1,"sessions_running":1,"startable":true,"default_cwd":"/home/ci"},
+  "access":null,"pending_requests":0,"last_seen_at":"__NOW__"},
+ {"id":8,"fqdn":"render.uggs.io","short_name":"render","status":"busy","reasons":["busy"],"secure":true,"engines":["claude"],
+  "daemon":{"state":"ready","slots_total":2,"slots_free":0,"sessions_running":2,"startable":false,"default_cwd":"/srv/render"},
+  "access":null,"pending_requests":0,"last_seen_at":"__NOW__"},
+ {"id":9,"fqdn":"db01.uggs.io","short_name":"db01","status":"offline","reasons":["heartbeat_expired"],"secure":true,"engines":["claude"],
+  "daemon":{"state":"offline","slots_total":2,"slots_free":0,"sessions_running":0,"startable":false,"default_cwd":null},
+  "access":null,"pending_requests":0,"last_seen_at":"__3H_AGO__"},
+ {"id":10,"fqdn":"legacy.uggs.io","short_name":"legacy","status":"no_remote_start","reasons":[],"secure":true,"engines":["codex"],
+  "daemon":null,"access":null,"pending_requests":0,"last_seen_at":"__NOW__"},
+ {"id":11,"fqdn":"edge.uggs.io","short_name":"edge","status":"no_remote_start","reasons":["insecure_window_closed"],"secure":false,"engines":["claude"],
+  "daemon":{"state":"ready","slots_total":1,"slots_free":1,"sessions_running":0,"startable":false,"default_cwd":"/srv/edge"},
+  "access":{"open":false,"until":null,"fleet":false},"pending_requests":__PENDING_11__,"last_seen_at":"__NOW__"}
+]}

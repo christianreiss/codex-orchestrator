@@ -108,7 +108,6 @@
     <string name="hosts_detail_no_agents">None of your agents run here.</string>
     <string name="hosts_detail_start">Start agent here</string>
     <string name="hosts_detail_console">Open in console</string>
-    <string name="hosts_detail_close">Close host details</string>
     <string name="hosts_detail_gone">This host is no longer listed.</string>
     <string name="hosts_select_title">Select a host</string>
     <string name="hosts_select_body">Its status, agents and access show here.</string>

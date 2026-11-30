@@ -101,7 +101,6 @@
     <string name="hosts_detail_no_agents">Hier läuft keiner deiner Agenten.</string>
     <string name="hosts_detail_start">Agent hier starten</string>
     <string name="hosts_detail_console">In der Konsole öffnen</string>
-    <string name="hosts_detail_close">Host-Details schließen</string>
     <string name="hosts_detail_gone">Dieser Host ist nicht mehr gelistet.</string>
     <string name="hosts_select_title">Host auswählen</string>
     <string name="hosts_select_body">Hier erscheinen Zustand, Agenten und Zugang.</string>
