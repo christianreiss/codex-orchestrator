@@ -500,14 +500,17 @@ the owning user.
 Root in another user's home (cxx 0.9.224): when the effective user is root and
 `HOME` belongs to another uid, the persona runs (`cdx`/`clx`/`cgx`/`ckx`,
 `cxx <engine>`, `cxx native <engine>`, including the cron engine ticks),
-`cxx sync` and `cxx update` stop with "HOME (…) belongs to uid N; run as that
+`cxx sync`, `cxx update` and the mutating `cxx agent service` actions
+(`install|start|restart|stop|remove`, which write the user unit and
+`~/.cxx/agent/service-deployment`) stop with "HOME (…) belongs to uid N; run as that
 user or use sudo -H" before writing anything; only help and version output
 remain. `cxx cron run` in that situation writes no maintenance state, configs or
 engine content into the home and only reconciles the schedule, which rewrites a
 legacy line to run as the home's owner (on FreeBSD, whose schedule lives in the
 caller's crontab, it only refuses). Root paths that handle other accounts on
-purpose are unchanged: `daemon`, `agent service`, `communicator`, `reboot`,
-`native-entry`, `cron install|remove` and the legacy-worker sweep. Older
+purpose are unchanged: `daemon` (including `sudo env HOME=… cxx daemon
+install`), `agent service status`, `communicator`, `reboot`, `native-entry`,
+`cron install|remove` and the legacy-worker sweep from root's own home. Older
 releases (0.9.79–0.9.82) could leave root-owned 0600 files in a user's home
 this way. When the signed config or its signature is unreadable because it is
 owned by root inside the user's own config directory, the wrapper repairs it
