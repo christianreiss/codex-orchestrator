@@ -1,0 +1,1 @@
+function e(e,t=Date.now()){if(e.secure)return!1;let n=e.insecure_enabled_until;if(!n)return!1;let r=Date.parse(n);return Number.isNaN(r)?!1:r>t}export{e as t};
