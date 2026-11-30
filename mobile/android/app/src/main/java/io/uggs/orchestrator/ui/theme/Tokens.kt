@@ -12,6 +12,8 @@ object Space {
     val s6 = 24.dp
     val s7 = 32.dp
     val s8 = 40.dp
+    /** Half a step, off the grid on purpose: the optical gap between list rows and between a row's text lines. */
+    val half = 2.dp
 }
 
 /** Sizes that are tokens, never literals in screens. */
@@ -27,6 +29,8 @@ object Size {
     val InUseRail = 4.dp
     val IconSmall = 18.dp
     val Icon = 24.dp
+    /** Space under a list's last row so an extended FAB (56 dp + 16 dp margin + 16 dp air) never covers it. */
+    val FabClearance = 88.dp
 }
 
 /** Horizontal page gutters: 16 dp on phones, 24 dp from 600 dp. */

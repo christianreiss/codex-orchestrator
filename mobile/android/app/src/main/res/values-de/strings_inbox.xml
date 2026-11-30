@@ -1,0 +1,124 @@
+<resources>
+    <string name="inbox_section_needs_you">Braucht dich</string>
+    <string name="inbox_section_working">Arbeitet</string>
+    <string name="inbox_section_ready">Bereit</string>
+    <string name="inbox_nothing_needs_you">Nichts braucht dich gerade</string>
+    <string name="inbox_no_agents_title">Kein Agent ist online</string>
+    <string name="inbox_no_agents_body">Agenten und Räume erscheinen hier, solange sie verbunden sind. Beendete und offline Chats findest du unter Suche › Zuletzt.</string>
+    <string name="inbox_no_agents_inline">Gerade ist kein Agent online.</string>
+    <string name="inbox_open_hosts">Hosts prüfen</string>
+    <string name="inbox_open_recent">Letzte Chats</string>
+    <string name="inbox_start_agent">Agent starten</string>
+    <string name="inbox_start_pending">Offenen Start anzeigen</string>
+    <string name="inbox_portal_disabled">Agent-Chats sind auf dem Server abgeschaltet.</string>
+
+    <string name="inbox_error_agents">Agenten konnten nicht geladen werden</string>
+    <string name="inbox_error_rooms">Räume konnten nicht geladen werden</string>
+    <string name="inbox_error_approvals">Zugriffsanfragen konnten nicht geladen werden</string>
+    <string name="inbox_as_of">Stand %1$s</string>
+
+    <string name="inbox_approval_title">%1$s bittet um Zugriff</string>
+    <string name="inbox_approval_from">Von %1$s</string>
+    <string name="inbox_approval_expires">Läuft in %1$s ab</string>
+    <string name="inbox_approval_unknown_host">Ein Host</string>
+    <string name="inbox_review">Prüfen</string>
+    <string name="inbox_kind_question">Frage</string>
+    <string name="inbox_kind_plan">Plan wartet auf Freigabe</string>
+    <string name="inbox_kind_blocker">Blockiert</string>
+    <string name="inbox_kind_notice">Hinweis</string>
+    <string name="inbox_kind_attention">Braucht Aufmerksamkeit</string>
+    <string name="inbox_answer_sending">Antwort wird gesendet…</string>
+    <string name="inbox_failed_title">Nicht gesendet an %1$s</string>
+    <string name="inbox_failed_room">einen Raum</string>
+    <string name="inbox_failed_chat">einen Chat</string>
+    <string name="inbox_failed_offline">Der Agent war offline. Bearbeiten öffnet den Chat, um es erneut zu senden.</string>
+    <string name="inbox_failed_generic">Der Server hat es abgelehnt. Bearbeiten öffnet den Chat, um es zu ändern oder erneut zu senden.</string>
+    <string name="inbox_open">Öffnen</string>
+    <string name="inbox_edit">Bearbeiten</string>
+    <string name="inbox_failed_text">„%1$s“</string>
+    <string name="inbox_more_actions">Weitere Aktionen</string>
+    <string name="inbox_start_still_unknown">Noch immer nicht bestätigt. Prüfe später erneut oder verwirf ihn.</string>
+    <string name="inbox_discard">Verwerfen</string>
+    <string name="inbox_discarded">Nachricht verworfen</string>
+    <string name="inbox_undo">Rückgängig</string>
+    <string name="inbox_start_unknown">Ein Start auf %1$s ist vielleicht nicht angekommen</string>
+    <string name="inbox_start_unknown_body">Der Server hat ihn nicht bestätigt. „Erneut prüfen“ sendet dieselbe Anfrage, es startet also nichts doppelt.</string>
+    <string name="inbox_starting">Startet auf %1$s…</string>
+    <string name="inbox_check_again">Erneut prüfen</string>
+    <string name="inbox_checking">Wird geprüft…</string>
+    <string name="inbox_a_host">einem Host</string>
+    <string name="inbox_sign_in">%1$s-Konto %2$s braucht eine Anmeldung</string>
+    <string name="inbox_sign_in_unnamed">%1$s-Konto braucht eine Anmeldung</string>
+    <string name="inbox_sign_in_body">Agenten können dieses Konto erst nach einer neuen Anmeldung nutzen.</string>
+
+    <string name="inbox_state_working">Arbeitet</string>
+    <string name="inbox_state_working_for">Arbeitet %1$s</string>
+    <string name="inbox_state_ready">Bereit</string>
+    <string name="inbox_state_busy">Beschäftigt · Nachrichten warten</string>
+    <string name="inbox_state_sleeping">Schläft · wacht bei Nachricht auf</string>
+    <string name="inbox_state_offline">Offline</string>
+    <string name="inbox_state_ended">Beendet</string>
+    <string name="inbox_you">Du: %1$s</string>
+    <string name="inbox_you_status">Du · %1$s</string>
+    <plurals name="inbox_room_online">
+        <item quantity="one">%1$d von %2$d online</item>
+        <item quantity="other">%1$d von %2$d online</item>
+    </plurals>
+    <plurals name="inbox_room_working">
+        <item quantity="one">%d arbeitet</item>
+        <item quantity="other">%d arbeiten</item>
+    </plurals>
+    <string name="inbox_room_author">%1$s: %2$s</string>
+    <plurals name="inbox_unread_replies">
+        <item quantity="one">%d ungelesene Antwort</item>
+        <item quantity="other">%d ungelesene Antworten</item>
+    </plurals>
+    <plurals name="inbox_unread_messages">
+        <item quantity="one">%d ungelesene Nachricht</item>
+        <item quantity="other">%d ungelesene Nachrichten</item>
+    </plurals>
+    <string name="inbox_room">Raum</string>
+    <string name="inbox_unnamed_session">Unbenannte Sitzung</string>
+    <string name="inbox_session">Sitzung %1$s</string>
+    <string name="inbox_unnamed_room">Unbenannter Raum</string>
+
+    <string name="inbox_duration_s">%1$d s</string>
+    <string name="inbox_duration_ms">%1$d Min. %2$d s</string>
+    <string name="inbox_duration_hm">%1$d Std. %2$d Min.</string>
+    <string name="inbox_duration_min">%1$d Min.</string>
+
+    <string name="inbox_delivery_sending">Wird gesendet…</string>
+    <string name="inbox_delivery_offline">Wird gesendet, sobald online</string>
+    <string name="inbox_delivery_retrying_local">Nicht gesendet · neuer Versuch</string>
+    <string name="inbox_delivery_not_sent">Nicht gesendet</string>
+    <string name="inbox_delivery_queued">In Warteschlange</string>
+    <string name="inbox_delivery_waiting">Wartet · Agent beschäftigt</string>
+    <string name="inbox_delivery_delivering">Wird zugestellt…</string>
+    <string name="inbox_delivery_retrying">Neuer Zustellversuch</string>
+    <string name="inbox_delivery_delivered">Zugestellt</string>
+    <string name="inbox_delivery_read">Gelesen</string>
+    <string name="inbox_delivery_working">Arbeitet</string>
+    <string name="inbox_delivery_replied">Beantwortet</string>
+    <string name="inbox_delivery_withdrawn">Zurückgezogen</string>
+    <string name="inbox_delivery_expired">Abgelaufen, nicht zugestellt</string>
+    <string name="inbox_delivery_failed">Nicht zugestellt</string>
+
+    <string name="inbox_quick_mark_read">Als gelesen markieren</string>
+    <string name="inbox_quick_notifications">Benachrichtigungen</string>
+    <string name="inbox_quick_follow">Bei jeder Antwort benachrichtigen</string>
+    <string name="inbox_quick_follow_body">Aus: Nur Fragen und dringende Hinweise benachrichtigen.</string>
+    <string name="inbox_mode_follow">Alle Nachrichten</string>
+    <string name="inbox_mode_default">Wenn ich gefragt oder erwähnt werde</string>
+    <string name="inbox_mode_mute">Aus</string>
+    <string name="inbox_quick_open_host">Host öffnen</string>
+    <string name="inbox_quick_stop">Agent stoppen</string>
+    <string name="inbox_stop_title">Diesen Agenten stoppen?</string>
+    <string name="inbox_stop_body">%1$s auf %2$s endet sofort. Der Verlauf bleibt unter Suche › Zuletzt lesbar.</string>
+    <string name="inbox_stop_confirm">Stoppen</string>
+
+    <string name="inbox_problem_offline">Noch nicht gesendet · die Antwort geht raus, sobald der Server erreichbar ist.</string>
+    <string name="inbox_problem_stop">Der Agent konnte nicht gestoppt werden. Versuch es noch einmal.</string>
+    <string name="inbox_problem_follow">Benachrichtigungen konnten nicht geändert werden. Versuch es noch einmal.</string>
+    <string name="inbox_problem_mark_read">Konnte nicht als gelesen markiert werden. Versuch es noch einmal.</string>
+    <string name="inbox_problem_start">Der Server hat diesen Start abgelehnt.</string>
+</resources>
