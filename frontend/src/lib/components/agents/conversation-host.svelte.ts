@@ -74,9 +74,8 @@ export class ConversationHost {
     });
     // The live feed follows the open conversation. A stand-in row has no Portal session to watch.
     $effect(() => {
-      const row = this.selected;
+      const id = this.#feedId;
       void this.#feedRetry;
-      const id = row && !this.link(row)?.standIn ? row.id : null;
       if (!this.canReadTranscript || !id || !this.enabled) { this.feedState = "idle"; return; }
       try {
         return watchClientEvents({
@@ -121,6 +120,15 @@ export class ConversationHost {
     const run = (this.sessions.current.data?.sessions ?? []).find((row) => row.id === id);
     const remote = remoteForAgent(run, (this.daemonHosts.current.data?.hosts ?? []).flatMap((host) => host.sessions));
     return remote ? (rowForRemote(this.join, remote.id) ?? null) : null;
+  });
+  /**
+   * The Portal session the live feed watches: a string, so a refreshed row
+   * (a new object for the same session) does not restart the feed, whose
+   * open would refresh the row again.
+   */
+  #feedId = $derived.by(() => {
+    const row = this.selected;
+    return row && !this.link(row)?.standIn ? row.id : null;
   });
   #lastShown: AgentSessionRow | null = null;
   /**

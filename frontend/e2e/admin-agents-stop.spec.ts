@@ -4,12 +4,11 @@ import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import type { DaemonHost, RemoteSession } from "../src/lib/api/hostDaemons";
 
-// The shared stop dialog, mounted through the remote sessions page (its only
-// wired caller in this package). The daemon mechanism runs end to end here; the
-// native and ask-to-close mechanisms, and their success/failure/uncertain
-// outcomes, are covered against the same module in src/lib/api/agent-stop.test.ts
-// because no page mounts the dialog with those targets until the chat rebuild
-// wires it.
+// The shared stop dialog, opened from the conversation menu of a daemon
+// session that has no Portal session yet (a stand-in row of the Agents list).
+// The daemon mechanism runs end to end here; the native and ask-to-close
+// mechanisms, and their success/failure/uncertain outcomes, are covered against
+// the same module in src/lib/api/agent-stop.test.ts.
 const REMOTE = "22222222-2222-4222-8222-222222222222";
 const stamp = () => new Date().toISOString();
 
@@ -48,10 +47,10 @@ async function fixture(page: Page) {
 }
 
 async function openDialog(page: Page) {
-  await page.goto("/admin/agents?view=remote");
-  await page.locator(`#remote-${REMOTE}`).click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
-  await page.getByRole("button", { name: "End session…", exact: true }).click();
+  await page.goto("/admin/agents");
+  await page.locator(`#client-${REMOTE}`).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Stop agent…" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   return dialog;

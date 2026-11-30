@@ -130,18 +130,20 @@ test('closed-window daemon remains online and can be opened from host details', 
   await page.goto('/admin/hosts/1');
   await page.getByTestId('host-advanced').locator(':scope > summary').click();
   await expect(page.getByText('Daemon · Online · access blocked')).toBeVisible();
-  await expect(page.getByRole('link', {name:'Open remote sessions'})).toHaveAttribute('href', '/admin/clients?view=remote&host=1');
+  await expect(page.getByRole('link', {name:'Start agent on this host'})).toHaveAttribute('href', '/admin/agents?host=1');
   await page.getByRole('button',{name:'Open access window',exact:true}).click();
   await expect(page.getByText(/^Access until /)).toBeVisible();
   expect(grants).toBe(1);
   await expect(page.getByText('Daemon · Ready')).toBeVisible();
-  await page.getByRole('link', {name:'Open remote sessions'}).click();
-  await page.getByRole('button', {name:'Start remote session',exact:true}).click();
+  // The link opens the Start agent sheet for this host on the Agents page.
+  await page.getByRole('link', {name:'Start agent on this host'}).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page).not.toHaveURL(/host=/);
   await expect(page.getByLabel('Host',{exact:true})).toHaveValue('1');
   await page.locator('summary').filter({hasText: /^Working directory$/}).click();
   await expect(page.getByLabel('Working directory',{exact:true})).toHaveAttribute('placeholder','Service account home directory');
   await page.getByLabel('Title',{exact:true}).fill('Home default');
   await page.getByLabel('Instruction',{exact:true}).fill('Use the service home');
-  await page.getByRole('button',{name:'Start session',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Start agent',exact:true}).click();
   await expect.poll(()=>cwdSeen).toBe('');
 });

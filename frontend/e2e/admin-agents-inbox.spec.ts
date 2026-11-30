@@ -166,6 +166,8 @@ test("inline choices answer the current prompt with its id and version; busy age
   state.holdAnswer = false;
   await expect.poll(() => state.answers.at(-1)).toMatchObject({ path: `/admin/agent-sessions/${ID.question}/prompts/prompt-1/answer`, body: { answer: "approve", version: 4, metadata: { choice_value: "approve" } } });
   await expect(needs.getByRole("status")).toHaveCount(0);
+  // The send state settles with the request: the choices are usable again (WA2's stuck `sending`).
+  await expect(needs.getByRole("group", { name: "Answer Quinn" }).getByRole("button", { name: "Reject", exact: true })).toBeEnabled();
   // An unconfirmed answer stays visible beside its row and keeps "Nothing needs you" away.
   state.failAnswer = true;
   await needs.getByRole("group", { name: "Answer Quinn" }).getByRole("button", { name: "Reject", exact: true }).click();
@@ -220,7 +222,8 @@ test("empty and error states: no agent online, rooms that fail to load", async (
   await expect(alert).toContainText("Rooms could not be loaded");
   await expect(alert.getByRole("button", { name: "Retry rooms" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No agent is online" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start agent" })).toBeVisible();
+  // The empty list offers Start agent beside the toolbar's.
+  await expect(page.getByLabel("Client directory").getByRole("button", { name: "Start agent" })).toBeVisible();
   await page.getByRole("button", { name: "Show recent", exact: true }).click();
   await expect(row(page, ID.ended)).toBeVisible();
   await expect(page.getByText("Nothing needs you")).toHaveCount(0);

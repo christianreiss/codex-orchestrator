@@ -5,6 +5,7 @@
   import { Skeleton } from "$lib/components/ui/skeleton";
   import { StateBlock } from "$lib/components/page";
   import DirectConversation from "$lib/components/agents/DirectConversation.svelte";
+  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
   import type { ConversationHost } from "$lib/components/agents/conversation-host.svelte";
   import { base } from '$app/paths';
   import { coordinationQuery, coordinationStateQuery } from '$lib/api/coordination';
@@ -32,6 +33,9 @@
   const stale = $derived(topology.isError && Boolean(topology.data));
   const updated = $derived(topology.data ? formatTime(topology.data.generated_at, { seconds: true }) || "—" : "—");
 </script>
+
+<!-- The drawer's drafts live in the page's conversation host, shared with Chats. -->
+<DraftGuard preserveOnSamePath dirty={host.conversation.dirty} />
 
 {#if topology.isError && !topology.data}
   <StateBlock state="error" cause={topology.error} message={`The topology could not be loaded. ${topology.error.message}`} onRetry={() => topology.refetch()} />
