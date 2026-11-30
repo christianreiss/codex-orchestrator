@@ -29,6 +29,15 @@ class ContrastTest {
         assertEquals(48, pairs.keys.count { it.contains("/surface") })
     }
 
+    @Test fun statusWordsStayReadableOnTheSelectedRowTint() {
+        // AN6: the selected two-pane row is secondaryContainer; idle was 4.49:1 (light) and 3.58:1 (dark) there.
+        listOf(Palette.Light, Palette.Dark).forEach { scheme ->
+            val pairs = Palette.textPairs(scheme).filterKeys { it.endsWith("/secondaryContainer") && it != "onSecondaryContainer/secondaryContainer" }
+            assertEquals(7, pairs.size)
+            pairs.forEach { (name, pair) -> assertTrue("$name ${Contrast.ratio(pair.first, pair.second)}", Contrast.ratio(pair.first, pair.second) >= Contrast.TEXT_MIN) }
+        }
+    }
+
     @Test fun contrastMatchesTheWcagReferenceValues() {
         assertEquals(21.0, Contrast.ratio(0xFF000000, 0xFFFFFFFF), 0.01)
         assertEquals(1.0, Contrast.ratio(0xFF777777, 0xFF777777), 0.001)

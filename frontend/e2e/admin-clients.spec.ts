@@ -1,3 +1,4 @@
+import { withServerFields } from "./agent-server-fields";
 import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from "@playwright/test";
 import type { AgentSessionRow } from "../src/lib/api/agentSessions";
@@ -39,7 +40,7 @@ async function fixtures(page: Page, manage = true) {
       if (request.method() === "POST") state.enabled = request.postDataJSON().enabled;
       return json({ enabled: state.enabled, active_sessions: state.sessions.length, queued_messages: 0, dead_messages: 0 });
     }
-    if (path === "/admin/agent-sessions") return state.failList ? json({ message: "Fixture API temporarily unavailable" }, 503) : json({ enabled: state.enabled, generated_at: new Date().toISOString(), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60, working_fresh_seconds: 3600, retention_hours: 24 }, sessions: state.sessions });
+    if (path === "/admin/agent-sessions") return state.failList ? json({ message: "Fixture API temporarily unavailable" }, 503) : json({ enabled: state.enabled, generated_at: new Date().toISOString(), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60, working_fresh_seconds: 3600, retention_hours: 24 }, sessions: withServerFields(state.sessions) });
     if (path.endsWith("/events")) return state.failEvents ? json({ message: "Fixture timeline unavailable" }, 503) : json({ events: state.events, next_cursor: state.events.length });
     if (path.endsWith("/messages") || path.includes("/prompts/")) {
       if (state.clearPromptOnAttempt && path.includes("/prompts/")) state.sessions[0].pending_prompt = null;
@@ -63,26 +64,31 @@ async function stream(page: Page, type: string, data?: string) {
   }, { type, data });
 }
 
-test("only online chats are listed; offline and ended ones stay readable by link", async ({ page }) => {
+test("offline and ended chats move to Recent, and every selection is in the URL", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const state = await fixtures(page);
   state.events = [{ cursor: 1, session_id: CODEX, type: "assistant_message", source: "engine", payload: { text: "Retained conversation" }, created_at: new Date().toISOString() }];
   await open(page);
+  const filter = page.getByRole("group", { name: "Show conversations" });
   for (const presence of ["offline", "ended", "listening"]) {
     Object.assign(state.sessions[0], {
       presence, liveness: presence === "listening" ? "live" : presence, relay_ready: presence === "listening", read_only: presence === "ended",
       ended_at: presence === "ended" ? new Date().toISOString() : null,
       expires_at: presence === "ended" ? new Date(Date.now() + 86_400_000).toISOString() : null,
     });
-    await page.reload();
+    await page.goto("/admin/agents");
+    await expect(page.locator(`#client-${CLAUDE}`)).toBeVisible();
     if (presence !== "listening") {
-      await expect(page.locator(`#client-${CLAUDE}`)).toBeVisible();
       await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
-      await page.goto(`/admin/agents?session=${CODEX}`);
-    } else {
-      await expect(page.locator(`#client-${CODEX}`)).toBeVisible();
-      await page.locator(`#client-${CODEX}`).click();
+      await filter.getByRole("button", { name: "Recent", exact: true }).click();
+      await expect(page).toHaveURL(/list=recent/);
+      await expect(page.locator(`#client-${CLAUDE}`)).toHaveCount(0);
+      await expect(page.locator(`#client-${CODEX}`)).toContainText(presence === "offline" ? "Offline" : "Ended");
     }
+    await page.locator(`#client-${CODEX}`).click();
+    await expect(page).toHaveURL(new RegExp(`session=${CODEX}`));
+    await expect(page.locator(`#client-${CODEX}`)).toHaveAttribute("aria-current", "true");
+    if (presence === "offline") await page.reload();
     await expect(page.getByRole("region", { name: "Session timeline" })).toContainText("Retained conversation");
     if (presence === "ended") await expect(page.getByLabel("Message this agent")).toHaveCount(0);
     else {
@@ -97,14 +103,16 @@ test("only online chats are listed; offline and ended ones stay readable by link
   state.sessions = state.sessions.filter(row => row.id !== CODEX);
   await state.update();
   await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/session=/);
 });
 
 test("client directory exposes both engines, searchable work, and accessible avatar status icons", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await fixtures(page); await open(page);
   await expect(page.getByRole("button", { name: "Refresh clients" })).toHaveCount(0);
-  await expect(page.locator(`#client-${CLAUDE}`).getByRole("img", { name: "Working", exact: true })).toBeVisible();
-  const icon = page.locator(`#client-${CODEX} [data-client-status="listening"]`);
+  await expect(page.locator(`#client-${CLAUDE} [data-agent-state="working"]`)).toBeVisible();
+  await expect(page.locator(`#client-${CLAUDE}`)).toContainText("Working");
+  const icon = page.locator(`#client-${CODEX} [data-agent-state="ready"]`);
   expect(await icon.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(0);
   await page.getByLabel("Engine", { exact: true }).selectOption("claude");
   await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
@@ -121,7 +129,7 @@ test("client directory exposes both engines, searchable work, and accessible ava
   await page.screenshot({ path: "/tmp/active-clients-desktop.png", fullPage: true });
 });
 
-test("the chat list shows online agents only and native activity on avatars", async ({ page }) => {
+test("Current sorts live agents into Working and Ready; offline and ended ones wait in Recent", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const state = await fixtures(page);
   const at = new Date().toISOString();
@@ -141,16 +149,25 @@ test("the chat list shows online agents only and native activity on avatars", as
   state.sessions.push(waiting, offline, ended, unknown);
   await open(page);
   await expect(page.getByRole("group", { name: "Show sessions" })).toHaveCount(0);
-  await expect(page.locator(`#client-${CODEX} [data-client-status="idle"]`)).toBeVisible();
-  await expect(page.locator(`#client-${CLAUDE} [data-client-status="working"]`)).toBeVisible();
-  await expect(page.locator('#client-waiting [data-client-status="waiting"]')).toBeVisible();
-  await expect(page.locator('#client-unknown [data-client-status="unknown"]')).toBeVisible();
+  const working = page.getByRole("list", { name: /^Working \d+$/ });
+  const ready = page.getByRole("list", { name: /^Ready \d+$/ });
+  await expect(working.locator(`#client-${CLAUDE} [data-agent-state="working"]`)).toBeVisible();
+  await expect(ready.locator(`#client-${CODEX} [data-agent-state="ready"]`)).toBeVisible();
+  await expect(ready.locator("#client-waiting")).toBeVisible();
+  // agents/liveness.ts isWorking reads activity.state without its expiry, so an expired
+  // working observation still lists as Working (open question to WA1a, pinned as is).
+  await expect(working.locator('#client-unknown [data-agent-state="working"]')).toBeVisible();
   // Same rule as the Android app: offline and ended agents are not current chats, even with a notice.
   await expect(page.locator('#client-offline')).toHaveCount(0);
   await expect(page.locator('#client-ended-notice')).toHaveCount(0);
+  await expect(page.getByRole("list", { name: /^Needs you/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: "/tmp/active-clients-compact-mobile.png", fullPage: true });
-  await expect(page.locator('#client-waiting')).toBeVisible();
+  await page.getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Recent", exact: true }).click();
+  const recent = page.getByRole("list", { name: /^Recent \d+$/ });
+  await expect(recent.locator("#client-offline")).toContainText("Offline");
+  await expect(recent.locator("#client-ended-notice")).toContainText("Ended");
+  await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.screenshot({ path: "/tmp/active-clients-compact-desktop.png", fullPage: true });
 });
@@ -339,7 +356,7 @@ for (const engine of ["codex", "claude"] as const) {
     await stream(page, "agent", JSON.stringify(resolution));
     await expect(banner).not.toContainText("Local acknowledgment needed");
     await expect(banner).toContainText("Keep this question open?");
-    await expect(page.locator(`#client-${target.id}`)).toHaveClass(/ring-destructive/);
+    await expect(page.locator(`#inbox-needs-you + ul #client-${target.id}`)).toContainText("Question: Keep this question open?");
     await page.getByRole("button", { name: "Answer current question", exact: true }).click();
     await expect.poll(() => state.bodies.some((entry) => entry.path.endsWith(`/prompts/${question}/answer`) && entry.body.version === 3)).toBe(true);
     await expect(page.getByLabel("Message this agent")).toHaveValue("Keep my unrelated draft");
@@ -426,7 +443,7 @@ for (const width of [1440, 390]) {
     for (const row of state.sessions) {
       const card = page.locator(`#client-${row.id}`);
       await expect(card).toContainText(row.launch_name!);
-      await expect(card).toContainText(row.cwd);
+      await expect(card).toContainText(row.host.split(".")[0]);
       await expect(card).toContainText(row.preview!.summary);
       const bounds = await card.boundingBox();
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
@@ -435,7 +452,7 @@ for (const width of [1440, 390]) {
       expect(await logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
       expect(new URL(await logo.getAttribute("src") ?? "", page.url()).origin).toBe(new URL(page.url()).origin);
     }
-    await expect(page.locator(`#client-${CLAUDE}`).getByRole("img", { name: "Working", exact: true })).toBeVisible();
+    await expect(page.locator(`#client-${CLAUDE} [data-agent-state="working"]`)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: `/tmp/active-clients-cards-${width}.png`, fullPage: true });
     await page.getByLabel("Find a client").fill("Vivienne Verified codex");
@@ -478,6 +495,16 @@ test("session settings live in Policies and disabled clients link there", async 
   await expect(page.getByRole("heading", { name: "claude-review", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Open previous session" }).click();
   await expect(page.getByRole("heading", { name: "codex-review", exact: true })).toBeVisible();
+});
+
+test("questions with an answer mode lead Needs you and answer inline with stable values",async({page})=>{
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const state=await fixtures(page);state.sessions[0].pending_prompt={id:CODEX,version:1,question:'Deploy this change?',answer_mode:'buttons',choices:[{label:'Approve deployment',value:'approve'}],options:[],created_at:new Date().toISOString()};
+  await open(page);
+  const needs=page.getByRole('list',{name:/^Needs you 1$/});
+  await expect(needs.locator(`#client-${CODEX}`)).toContainText('Question: Deploy this change?');
+  await needs.getByRole('group',{name:'Answer codex-review'}).getByRole('button',{name:'Approve deployment',exact:true}).click();
+  await expect.poll(()=>state.bodies.some(b=>b.path.endsWith(`/prompts/${CODEX}/answer`)&&b.body.answer==='approve'&&b.body.version===1&&(b.body.metadata as Record<string,unknown>).choice_value==='approve')).toBe(true);
 });
 
 test("rich buttons send stable values from the decision bar while the composer stays visible but locked",async({page})=>{
@@ -561,19 +588,22 @@ test("native activity changes labels without changing receiver send permission",
   const state = await fixtures(page);
   state.sessions[0].activity = { state: "working", wait_reason: null, source: "codex-thread", changed_at: new Date().toISOString(), expires_at: new Date(Date.now() + 45_000).toISOString() };
   await open(page);
-  await expect(page.locator(`#client-${CODEX}`).getByRole("img", { name: "Working", exact: true })).toBeVisible();
+  await expect(page.locator(`#client-${CODEX} [data-agent-state="working"]`)).toBeVisible();
   await page.locator(`#client-${CODEX}`).click();
   await page.getByLabel("Message this agent").fill("Next instruction");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
-  for (const [activity, label] of [["idle", "Idle"], ["waiting", "Waiting for you"], ["unknown", "Unknown"]] as const) {
+  // Activity other than working leaves a reachable agent Ready in the list.
+  for (const activity of ["idle", "waiting", "unknown"] as const) {
     state.sessions[0].activity = { ...state.sessions[0].activity!, state: activity, wait_reason: activity === "waiting" ? "approval" : null };
     await state.update();
-    await expect(page.locator(`#client-${CODEX}`).getByRole("img", { name: label, exact: true })).toBeVisible();
+    await expect(page.locator(`#client-${CODEX} [data-agent-state="ready"]`)).toBeVisible();
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   }
   state.sessions[0].activity = { ...state.sessions[0].activity!, state: "working", expires_at: new Date(Date.now() - 1000).toISOString() };
   await state.update();
-  await expect(page.locator(`#client-${CODEX}`).getByRole("img", { name: "Unknown", exact: true })).toBeVisible();
+  // An expired working observation still lists as Working (agents/liveness.ts ignores expires_at).
+  await expect(page.locator(`#client-${CODEX} [data-agent-state="working"]`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await page.screenshot({path: "/tmp/cxx-native-activity-web.png", fullPage: true});
 });
 

@@ -86,7 +86,13 @@ export interface RoomPage {
   has_more: boolean;
   next_offset: number | null;
 }
-export const roomOptions = (enabled = true, view: 'active' | 'history' | 'all' = 'active') => ({
+/**
+ * Room list views. The Agents list reads `live` (Current: rooms with an online
+ * member, decided by the server) and `history` (Recent); both carry the room
+ * counters. `active` is the default other surfaces and agent bridges use.
+ */
+export type RoomListView = 'live' | 'history' | 'active' | 'all';
+export const roomOptions = (enabled = true, view: RoomListView = 'active') => ({
   queryKey: [...roomKeys, view],
   initialPageParam: 0,
   queryFn: ({

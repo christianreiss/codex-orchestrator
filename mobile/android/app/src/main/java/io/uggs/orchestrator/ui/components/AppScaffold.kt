@@ -1,6 +1,8 @@
 package io.uggs.orchestrator.ui.components
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,6 +42,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.ui.theme.Size
 
@@ -100,13 +104,20 @@ fun AppScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
+    /**
+     * The max width of the screen's centred content column ([MaxWidth.Form], [MaxWidth.List]): on a wide window the
+     * back arrow and title move in by the same margin, so they line up with the column instead of the window edge.
+     */
+    contentMaxWidth: Dp? = null,
     content: @Composable ColumnScope.(PaddingValues) -> Unit,
 ) {
     val chrome = LocalShellChrome.current
     Scaffold(
         modifier = if (scrollBehavior != null) modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else modifier,
         topBar = {
-            Column {
+            BoxWithConstraints {
+              val inset = contentMaxWidth?.let { ((maxWidth - it) / 2).coerceAtLeast(0.dp) } ?: 0.dp
+              Column {
                 TopAppBar(
                     title = {
                         if (titleContent != null) titleContent() else Column {
@@ -127,8 +138,11 @@ fun AppScaffold(
                         scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                     ),
                     scrollBehavior = scrollBehavior,
+                    // The container keeps the full width (its scrolled colour too); only its content moves in.
+                    windowInsets = TopAppBarDefaults.windowInsets.add(WindowInsets(left = inset, right = inset)),
                 )
                 if (showBanner) LinkBanner(chrome.banner, chrome.onRetry)
+              }
             }
         },
         floatingActionButton = floatingActionButton,

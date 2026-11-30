@@ -290,9 +290,12 @@ python3 scripts/check-engine-parity.py
 | `frontend/src/lib/components/settings/engine-switch-consequences.ts` | Import-free engine-neutral copy builder; Grok is only an example in its field comments. |
 | `frontend/src/lib/legacy-admin-routes.test.ts` | Retains the arbitrary engine=grok query while redirecting historical URLs; no engine parsing occurs. |
 | `frontend/src/lib/topology/model.test.ts` | Grok is a negative search term against a Claude node; search is engine-neutral. |
+| `mobile/android/app/src/androidTest/assets/fixtures/conversation/room.json` | Room fixture with one offline Grok member; room delivery and presence are engine-neutral, the engine only picks the avatar logo. |
+| `mobile/android/app/src/androidTest/java/io/uggs/orchestrator/ConversationUiTest.kt` | "Grok pin" is free message text in an expired-delivery case; no engine is parsed or listed. |
 | `mobile/android/app/src/main/assets/third-party/lobe-icons-LICENSE.txt` | Unmodified upstream license attribution; never rewrite third-party legal text to insert an engine. |
 | `mobile/android/app/src/main/res/drawable/ic_engine_grok.xml` | Grok vector artwork only; Kimi has a separate engine icon. |
 | `mobile/android/app/src/test/java/io/uggs/orchestrator/domain/LivenessTest.kt` | Liveness derivation ignores source; grok-session is one chosen fixture, not a source allow-list. |
+| `mobile/android/app/src/test/java/io/uggs/orchestrator/feature/inbox/InboxPresentationTest.kt` | The offline agent is one chosen Grok fixture for the live-only rule; inbox listing ignores the engine. |
 | `mobile/android/app/src/test/resources/fixtures/api/agents-owned.json` | Recorded /agents fixture with three sample engines; parsing is engine-neutral and Kimi needs no separate fixture row. |
 | `wrappers/cxx/internal/agentbus/activity_test.go` | Grok ACP state mapping and unavailable leader observation are Grok-only. |
 | `wrappers/cxx/internal/agentbus/discovery_errors_test.go` | Grok discovery filter and legacy ACP automatic-receiver tests; Kimi hook receiver has separate coverage. |

@@ -1,3 +1,4 @@
+import { withServerFields } from "./agent-server-fields";
 import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -111,7 +112,7 @@ async function fixture(page: Page) {
         url: new URL("/room-ws", req.url()).href.replace(/^http/, "ws"),
       });
     if (path === "/admin/agent-sessions")
-      return json({ enabled: true, generated_at: now, sessions: agents });
+      return json({ enabled: true, generated_at: now, sessions: withServerFields(agents) });
     if (path === "/admin/agent-messaging/chats") {
       const closed = rooms.filter(
         (r) =>
@@ -200,7 +201,7 @@ async function fixture(page: Page) {
     },
   };
 }
-test("History keeps closed conferences readable independently of the session toolbar", async ({
+test("Recent keeps closed conferences readable independently of the session toolbar", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -211,33 +212,54 @@ test("History keeps closed conferences readable independently of the session too
   await page.goto("/admin/agents");
   await expect(page.locator(`#room-${GROUP}`)).toBeVisible();
   await expect(page.locator(`#room-${CONF}`)).toHaveCount(0);
-  const history = page.getByRole("region", { name: "Client directory" }).getByRole("button", { name: "History", exact: true });
-  await history.click();
-  await expect(history).toHaveAttribute("aria-pressed", "true");
-  await expect(
-    page.getByRole("heading", { name: "History", exact: true }),
-  ).toBeVisible();
-  await expect(page.locator(`#room-${CONF}`)).toBeVisible();
+  const recent = page.getByRole("region", { name: "Client directory" }).getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Recent", exact: true });
+  await recent.click();
+  await expect(recent).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/list=recent/);
+  await expect(page.getByRole("list", { name: /^Recent \d+$/ }).locator(`#room-${CONF}`)).toContainText("Ended");
   await expect(page.locator(`#room-${GROUP}`)).toHaveCount(0);
-  // History lists retained conferences only, never direct chats.
-  await expect(page.getByRole("heading", { name: "Direct messages" })).toHaveCount(0);
+  // Recent lists what is not current: the live agent stays in Current.
+  await expect(page.locator(`#client-${AGENT}`)).toHaveCount(0);
   await page.locator(`#room-${CONF}`).click();
   await expect(page.getByText("This conference has ended.")).toBeVisible();
-  // History is a filter chip: pressing it again returns to current conversations.
-  await history.click();
-  await expect(history).toHaveAttribute("aria-pressed", "false");
+  // Recent is a filter: Current returns to the live conversations, and Back restores Recent.
+  await page.getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Current", exact: true }).click();
+  await expect(page).not.toHaveURL(/list=recent/);
   await expect(page.locator(`#room-${GROUP}`)).toBeVisible();
   await expect(page.locator(`#room-${CONF}`)).toHaveCount(0);
+  await page.goBack();
+  await expect(page.locator(`#room-${CONF}`)).toBeVisible();
 });
-test("current rooms need a reachable member that is also an online agent", async ({ page }) => {
+test("current rooms come from the server's live view with its counters", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await fixture(page);
+  const views: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/admin/agent-messaging/chats") views.push(url.searchParams.get("view") ?? "");
+  });
+  Object.assign(state.rooms[0], { online_count: 1, member_count: 2, working_count: 0, last_event: { id: "e1", at: new Date().toISOString(), author_name: "Liliana", kind: "chat", snippet: "Ready for review" } });
+  // The server's live view decides; a room it lists without an online member is hidden.
+  Object.assign(state.rooms[1], { online_count: 0, member_count: 1 });
   state.agents[0].presence = "offline";
   await page.goto("/admin/agents");
-  await expect(page.getByText("No agents online.")).toBeVisible();
-  // The roster still says reachable, but the agent behind it is not online.
-  await expect(page.locator(`#room-${GROUP}`)).toHaveCount(0);
+  await expect(page.locator(`#room-${GROUP}`)).toContainText("1 of 2 online · Liliana: Ready for review");
   await expect(page.locator(`#room-${CONF}`)).toHaveCount(0);
+  await expect(page.locator(`#client-${AGENT}`)).toHaveCount(0);
+  expect(views).toContain("live");
+  expect(views).not.toContain("history");
+  expect(views).not.toContain("active");
+  // Working members of the agent snapshot count first.
+  state.agents[0].presence = "working";
+  state.agents[0].activity = { state: "working", wait_reason: null, source: "engine", changed_at: new Date().toISOString(), expires_at: new Date(Date.now() + 60_000).toISOString() };
+  await page.reload();
+  await expect(page.getByRole("list", { name: /^Working \d+$/ }).locator(`#room-${GROUP}`)).toContainText("1 of 2 online · 1 working");
+  // No agent online: a full state with the next actions.
+  state.agents[0].presence = "offline";
+  state.rooms[0].online_count = 0;
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "No agent is online" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start agent" })).toBeVisible();
 });
 test("shared rooms sit beside direct chats; switching preserves drafts and targeted retry IDs", async ({
   page,
@@ -381,7 +403,7 @@ test("managed run groups link to their report, fence generic membership and reta
   await expect(page.getByText("This run is complete. Its group is closed; history remains readable.")).toBeVisible();
   await expect(page.getByLabel("Message this conversation")).toHaveCount(0);
   await expect(page.getByText("The release candidate is ready for review.",{exact:false})).toBeVisible();
-  await page.getByRole("button",{name:"History",exact:true}).click();await expect(page.locator(`#room-${GROUP}`)).toBeVisible();
+  await page.getByRole("group",{name:"Show conversations"}).getByRole("button",{name:"Recent",exact:true}).click();await expect(page.locator(`#room-${GROUP}`)).toBeVisible();
 });
 
 test("one Send defaults to everyone, notes are explicit, and replies select the author", async ({ page }) => {

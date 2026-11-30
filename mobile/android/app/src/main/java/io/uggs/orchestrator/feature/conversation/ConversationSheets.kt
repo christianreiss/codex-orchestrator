@@ -215,7 +215,7 @@ private fun AttachmentTile(conversation: String, id: String) {
             shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             Row(Modifier.padding(Space.s3).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-                Icon(ChatIcons.File, null)
+                Icon(AppIcons.File, null)
                 Column {
                     Text(s.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
                     if (s.size > 0) Text(android.text.format.Formatter.formatShortFileSize(context, s.size), style = MaterialTheme.typography.labelMedium,

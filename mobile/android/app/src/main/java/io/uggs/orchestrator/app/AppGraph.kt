@@ -16,10 +16,12 @@ import io.uggs.orchestrator.data.DeviceRevoker
 import io.uggs.orchestrator.data.PairingRepository
 import io.uggs.orchestrator.data.ReadCursorSync
 import io.uggs.orchestrator.data.UnreadLedger
+import io.uggs.orchestrator.data.dictation.AudioRecorder
 import io.uggs.orchestrator.data.dictation.DictationClient
 import io.uggs.orchestrator.data.dictation.DictationClips
 import io.uggs.orchestrator.data.dictation.DictationProbe
 import io.uggs.orchestrator.data.dictation.DictationRepository
+import io.uggs.orchestrator.data.dictation.MediaAudioRecorder
 import io.uggs.orchestrator.data.outbox.OutboxScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +39,8 @@ import java.io.File
  * The process graph (manual DI, PLAN §2.2), built once in `OrchestratorApp.onCreate`. It owns process
  * singletons and the current [SessionGraph].
  *
- * Tests swap the HTTP stack through [networkFactory] before the graph is first used.
+ * Tests swap the HTTP stack through [networkFactory], and dictation through [dictationFactory] and
+ * [recorderFactory], before the graph is first used.
  */
 class AppGraph(
     context: Context,
@@ -48,7 +51,8 @@ class AppGraph(
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val http by lazy { networkFactory.create() }
-    val network: NetworkMonitor by lazy { ConnectivityNetworkMonitor(app) }
+    private val networkMonitor = lazy { ConnectivityNetworkMonitor(app) }
+    val network: NetworkMonitor by networkMonitor
     val cipher: SecretCipher by lazy { KeystoreCipher() }
     val connectionStore by lazy { ConnectionStore(PrefsStore(app, ConnectionStore.PREFERENCES), cipher) }
     val flags by lazy { PrefsStore(app, FLAGS) }
@@ -60,11 +64,13 @@ class AppGraph(
      * `cacheDir/dictation` for Retry. Not per pairing: the service does not know the orchestrator.
      */
     val dictation by lazy {
-        DictationRepository(DictationClient(), DictationProbe(), DictationClips(File(app.cacheDir, DICTATION_CLIPS), clock), clock).also { repo ->
+        (dictationFactory?.invoke(app) ?: DictationRepository(DictationClient(), DictationProbe(), DictationClips(File(app.cacheDir, DICTATION_CLIPS), clock), clock)).also { repo ->
             // A network change invalidates the cached availability (the next mic tap probes again).
             scope.launch { network.available.drop(1).collect { repo.invalidate() } }
         }
     }
+    /** A new microphone recorder for one dictation clip. */
+    fun recorder(): AudioRecorder = recorderFactory?.invoke(app) ?: MediaAudioRecorder(app)
     /** The process-wide unread ledger (pushes and the agents read share it), in the 0.10.2 `unread-replies` file. */
     val unread by lazy { UnreadLedger(PrefsStore(app, UnreadLedger.PREFERENCES)) { sessionState.value?.connection?.unreadScope } }
 
@@ -140,6 +146,7 @@ class AppGraph(
     fun close() {
         synchronized(this) { sessionState.value.also { sessionState.value = null } }?.close()
         scope.cancel()
+        if (networkMonitor.isInitialized()) networkMonitor.value.close()
     }
 
     /**
@@ -156,6 +163,10 @@ class AppGraph(
     companion object {
         /** Swapped by instrumentation tests (MockWebServer + okhttp-tls) before the graph is created. */
         @Volatile var networkFactory: HttpClientFactory = HttpClientFactory.Default
+        /** Swapped by instrumentation tests before the graph's [dictation] is first used (a local voice service). */
+        @Volatile var dictationFactory: ((Context) -> DictationRepository)? = null
+        /** Swapped by instrumentation tests: record without a microphone. */
+        @Volatile var recorderFactory: ((Context) -> AudioRecorder)? = null
         const val FLAGS = "app-flags"
         const val DOWNLOADS = "chat-downloads"
         const val REVOKE_TIMEOUT_MS = 10_000L

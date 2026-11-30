@@ -174,9 +174,9 @@ internal fun AttachSheet(onDismiss: () -> Unit, media: ComposerMedia) {
     AppSheet(onDismiss, Modifier.testTag("attach-sheet")) {
         Text(stringResource(R.string.chat_attach_title), Modifier.padding(horizontal = Space.s6, vertical = Space.s2).semantics { heading() },
             style = MaterialTheme.typography.titleMedium)
-        SheetRow(ChatIcons.Photos, stringResource(R.string.chat_attach_photos)) { onDismiss(); media.pickPhotos() }
-        SheetRow(ChatIcons.Camera, stringResource(R.string.chat_attach_camera)) { onDismiss(); media.takePhoto() }
-        SheetRow(ChatIcons.File, stringResource(R.string.chat_attach_file)) { onDismiss(); media.pickFiles() }
+        SheetRow(AppIcons.Photos, stringResource(R.string.chat_attach_photos)) { onDismiss(); media.pickPhotos() }
+        SheetRow(AppIcons.Camera, stringResource(R.string.chat_attach_camera)) { onDismiss(); media.takePhoto() }
+        SheetRow(AppIcons.File, stringResource(R.string.chat_attach_file)) { onDismiss(); media.pickFiles() }
         Spacer(Modifier.heightIn(min = Space.s2))
     }
 }
@@ -272,7 +272,7 @@ internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: Comp
             if (room && large && composer.block == null) composer.recipients?.let { RecipientsChip(it, ui, vm) }
             if (room && composer.recipientsWarning) Row(Modifier.testTag("recipients-warning"), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                Icon(ChatIcons.Warning, null, Modifier.size(Size.IconSmall), tint = AppTheme.status.warning)
+                Icon(AppIcons.WarningFilled, null, Modifier.size(Size.IconSmall), tint = AppTheme.status.warning)
                 Text(stringResource(R.string.chat_recipients_nobody_online), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (composer.dictation.phase == DictationPhase.Recording) RecordingBar(composer.dictation, vm)
@@ -476,9 +476,9 @@ private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: C
             contentColor = colors?.onContainer ?: MaterialTheme.colorScheme.onSurface,
         ) {
             Row(Modifier.padding(horizontal = Space.s3, vertical = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-                if (warn) Icon(ChatIcons.Warning, null, Modifier.size(Size.IconSmall))
+                if (warn) Icon(AppIcons.WarningFilled, null, Modifier.size(Size.IconSmall))
                 Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Icon(ChatIcons.ExpandMore, null, Modifier.size(Size.IconSmall))
+                Icon(AppIcons.ArrowDown, null, Modifier.size(Size.IconSmall))
             }
         }
         DropdownMenu(open, { open = false }) {

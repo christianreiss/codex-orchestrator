@@ -51,7 +51,8 @@ private fun DeliveryGlyph.icon(): ImageVector? = when (this) {
 
 /**
  * A delivery state under an own message: glyph + [word] (12 sp) when [showWord], glyph only otherwise. The
- * word is always the node's state description, so TalkBack says it on glyph-only messages too. The glyph
+ * word is the node's description when shown and its state description when only the glyph is, so TalkBack
+ * says it once, also on glyph-only messages. The glyph
  * crossfades when the state changes; Working shows a small spinning ring (static when animations are off).
  * [style] sets the word in another text style (the Inbox row's body size); the glyph then grows with that
  * style's font size, so it keeps pace with the system font scale.
@@ -66,7 +67,8 @@ fun DeliveryLabel(glyph: DeliveryGlyph, word: String, modifier: Modifier = Modif
     // 14 dp beside the 12 sp label; beside a larger style, the font size scaled by the same ratio (sp, so it follows the font scale).
     val glyphSize = style?.let { with(LocalDensity.current) { (it.fontSize * GLYPH_TO_FONT).toDp() } } ?: 14.dp
     Row(
-        modifier.clearAndSetSemantics { contentDescription = word; stateDescription = word },
+        // One word per node (TalkBack said it twice): a visible word is the description, a glyph alone carries it as state.
+        modifier.clearAndSetSemantics { if (showWord) contentDescription = word else stateDescription = word },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s1),
     ) {

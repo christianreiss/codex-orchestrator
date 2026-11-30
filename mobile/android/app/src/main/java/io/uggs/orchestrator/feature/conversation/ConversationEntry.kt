@@ -87,7 +87,7 @@ fun ConversationEntry(session: SessionGraph, key: String, nav: AppNavigator, inP
     val graph = OrchestratorApp.from(context).graph
     val target = remember(key) { ConversationTarget.of(key) }
     val vm: ConversationViewModel = viewModel(key = "conversation:" + session.connection.owner + ":" + key) {
-        ConversationViewModel(session, target, context.applicationContext, graph.unread, ConversationServices.dictation(context), graph.clock)
+        ConversationViewModel(session, target, context.applicationContext, graph.unread, graph.dictation, graph.clock, graph::recorder)
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(vm, lifecycle) {
@@ -342,7 +342,7 @@ private fun OverflowMenu(ui: ConversationUi, expanded: Boolean, onDismiss: () ->
                     onClick = { onDismiss(); openInfo() }, modifier = Modifier.testTag("menu-info"))
                 if (header.canStop) DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_stop), color = MaterialTheme.colorScheme.error) },
-                    leadingIcon = { Icon(ChatIcons.Stop, null, tint = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Icon(AppIcons.Stop, null, tint = MaterialTheme.colorScheme.error) },
                     onClick = { onDismiss(); vm.askStop() }, modifier = Modifier.testTag("menu-stop"),
                 )
             }
@@ -366,7 +366,7 @@ private fun OverflowMenu(ui: ConversationUi, expanded: Boolean, onDismiss: () ->
                     onClick = { onDismiss(); openInfo() }, modifier = Modifier.testTag("menu-members"))
                 if (header.canEndConference) DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_end_conference), color = MaterialTheme.colorScheme.error) },
-                    leadingIcon = { Icon(ChatIcons.Stop, null, tint = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Icon(AppIcons.Stop, null, tint = MaterialTheme.colorScheme.error) },
                     onClick = { onDismiss(); vm.askEndConference() }, modifier = Modifier.testTag("menu-end-conference"),
                 )
             }

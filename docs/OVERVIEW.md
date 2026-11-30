@@ -1314,7 +1314,9 @@ Fleet → Accounts manages any number of ChatGPT and Claude subscriptions indepe
 
 ## Android companion
 
-Android 0.5.9 adds an Engine quotas tab with per-account usage, reset times and freshness for Codex, Claude and Grok. Requires the Companion quota endpoint and `admin.read` + `auth.read_metadata`; see [the contract](android-companion.md#android-engine-quotas-059).
+Android 1.0.0 is a rebuild on Companion API 2 (`/me.companion_api >= 2`; older servers get "Server update needed"). Three tabs: **Inbox** (what needs you, then working and ready agents and live rooms; only agents that can take a message now), **Quotas** (every Codex, Claude, Grok and Kimi account from `/companion/v1/accounts`, with the console's codes) and **Hosts** (health, access windows, starting agents). Every own message shows the server-derived delivery state. The Tools pages, reactions and pins were removed; notifications use four new channels. The paragraphs below describe earlier versions. Current contract: [Android companion](android-companion.md); design: [android-design.md](android-design.md).
+
+Android 0.5.9 adds an Engine quotas tab with per-account usage, reset times and freshness for Codex, Claude and Grok. Requires the Companion quota endpoint and `admin.read` + `auth.read_metadata`; see [the contract](android-companion.md#quotas).
 
 Android 0.5.8 displays server connection status in every paired screen header and the Connection sheet. Connected requires the existing live-socket and 30-second data-freshness gate; connection loss shows Disconnected / Reconnecting until synchronization succeeds.
 
@@ -1324,7 +1326,7 @@ another device. A disconnected review stays open with disabled actions.
 
 Android 0.5.0 extends Chats to shared groups, conferences and scope rooms, with
 participant management, attachments, explicit answer requests and a unified native
-light/dark design. See [the Companion contract](android-companion.md#shared-conversations-and-mobile-design-050).
+light/dark design. See [the Companion contract](android-companion.md#conversation).
 
 Android 0.4.18 places important, critical and blocker notices in the regular chat
 timeline with a red highlight, severity label and inline Resolve action. The separate

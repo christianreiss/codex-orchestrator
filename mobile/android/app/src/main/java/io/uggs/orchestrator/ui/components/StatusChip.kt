@@ -42,7 +42,9 @@ fun StatusTone.colors(): ToneColors {
         StatusTone.Warning -> ToneColors(s.warning, s.warningContainer, s.onWarningContainer)
         StatusTone.Error -> ToneColors(s.error, s.errorContainer, s.onErrorContainer)
         StatusTone.Idle -> ToneColors(s.idle, c.surfaceContainerHighest, c.onSurfaceVariant)
-        StatusTone.Working, StatusTone.Info -> ToneColors(c.primary, c.primaryContainer, c.onPrimaryContainer)
+        StatusTone.Working -> ToneColors(c.primary, c.primaryContainer, c.onPrimaryContainer)
+        // Info is the quiet tone: in dark the primary container reads as loud as an error chip.
+        StatusTone.Info -> ToneColors(c.primary, c.secondaryContainer, c.onSecondaryContainer)
         StatusTone.Neutral -> ToneColors(c.onSurfaceVariant, c.surfaceContainerHigh, c.onSurfaceVariant)
     }
 }

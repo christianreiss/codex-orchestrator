@@ -96,6 +96,8 @@ class SettingsUiTest {
 
     @Test fun theNotificationSwitchPatchesTheDeviceAndHealthIsShown() {
         openSettings()
+        // At font scale 2.0 the health row is below the fold of the lazy list.
+        scrollTo("settings-notification-health")
         compose.onNodeWithTag("settings-notification-health").assertExists()
         compose.onNode(androidx.compose.ui.test.hasContentDescription(context.getString(R.string.settings_notifications_healthy))).assertExists()
         scrollTo("settings-notifications")

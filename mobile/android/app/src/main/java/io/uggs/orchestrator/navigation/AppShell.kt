@@ -44,6 +44,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -80,6 +82,7 @@ import io.uggs.orchestrator.ui.components.LocalShellChrome
 import io.uggs.orchestrator.ui.components.ShellChrome
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.colors
+import io.uggs.orchestrator.ui.components.cappedSp
 import io.uggs.orchestrator.ui.theme.Motion
 import io.uggs.orchestrator.ui.theme.rememberAnimationsEnabled
 import kotlinx.serialization.json.Json
@@ -174,7 +177,8 @@ private fun ShellContent(
                         selected = current == target,
                         onClick = { navigator.openTopLevel(target) },
                         icon = { NavIcon(target, badge) },
-                        label = { Text(stringResource(target.label)) },
+                        // One line at every font scale: "Kontingente" broke mid-word at 2.0x. The label grows up to 1.3x.
+                        label = { Text(stringResource(target.label), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontSize = cappedSp(NAV_LABEL_SP)) },
                         modifier = Modifier.testTag("nav-${target.name.lowercase()}"),
                     )
                 }
@@ -274,17 +278,31 @@ private fun NavIcon(target: Destination, badge: NavBadge) {
             val colors = badge.tone.colors()
             val text = if (badge.count > 99) "99+" else badge.count.toString()
             BadgedBox(badge = {
-                Badge(Modifier.semantics { contentDescription = badge.count.toString() }, containerColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.error else colors.foreground,
-                    contentColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.surface) { Text(text) }
+                // The count grows with the font only up to 1.3x so it never covers the icon; TalkBack reads the number.
+                Badge(Modifier.testTag("nav-badge-count").semantics { contentDescription = badge.count.toString() }, containerColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.error else colors.foreground,
+                    contentColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.surface) { Text(text, fontSize = cappedSp(NAV_BADGE_SP), lineHeight = cappedSp(NAV_BADGE_LINE_SP), maxLines = 1, softWrap = false) }
             }) { Icon(icon, null) }
         }
         is NavBadge.Dot -> {
             val colors = badge.tone.colors()
-            val attention = stringResource(R.string.nav_badge_attention)
-            BadgedBox(badge = { Badge(Modifier.testTag("nav-badge-dot:${badge.tone.name.lowercase()}").semantics { contentDescription = attention }, containerColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.error else colors.foreground) }) { Icon(icon, null) }
+            // Hue is not the only cue: a problem (Error) is a larger badge with "!", a warning a small dot.
+            val error = badge.tone == StatusTone.Error
+            val description = stringResource(if (error) R.string.nav_badge_attention else R.string.nav_badge_warning)
+            BadgedBox(badge = {
+                Badge(
+                    Modifier.testTag("nav-badge-dot:${badge.tone.name.lowercase()}").semantics { contentDescription = description },
+                    containerColor = if (error) MaterialTheme.colorScheme.error else colors.foreground,
+                    contentColor = if (error) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.surface,
+                ) { if (error) Text("!", fontSize = cappedSp(NAV_BADGE_SP), lineHeight = cappedSp(NAV_BADGE_LINE_SP), fontWeight = FontWeight.Bold, maxLines = 1) }
+            }) { Icon(icon, null) }
         }
     }
 }
+
+private const val NAV_LABEL_SP = 12f
+private const val NAV_BADGE_SP = 12f
+/** The line height grows with the cap too; uncapped it made the badge taller than the icon at 2.0x. */
+private const val NAV_BADGE_LINE_SP = 14f
 
 private val Destination.label: Int get() = when (this) {
     Destination.Inbox -> R.string.nav_inbox

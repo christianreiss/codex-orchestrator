@@ -46,6 +46,14 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.StopCircle
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /** Every icon of the app (Material Symbols Rounded, PLAN §1.7). Screens never import `Icons.*` directly. */
@@ -103,4 +111,16 @@ object AppIcons {
     val Scan: ImageVector = Icons.Rounded.QrCodeScanner
     val Keyboard: ImageVector = Icons.Rounded.Keyboard
     val Terminal: ImageVector = Icons.Rounded.Terminal
+
+    // Conversation: attachments, stop, inline warnings and disclosure arrows (were the AN2 stopgap `ChatIcons`).
+    val Attach: ImageVector = Icons.Rounded.AttachFile
+    val Photos: ImageVector = Icons.Rounded.PhotoLibrary
+    val Camera: ImageVector = Icons.Rounded.PhotoCamera
+    val File: ImageVector = Icons.AutoMirrored.Rounded.InsertDriveFile
+    val Stop: ImageVector = Icons.Rounded.StopCircle
+    /** The filled triangle for an inline warning beside text (the outlined [Warning] is the status glyph). */
+    val WarningFilled: ImageVector = Icons.Rounded.Warning
+    /** A small disclosure arrow inside a line of text ([Expand] is the chevron of a section or sheet). */
+    val ArrowDown: ImageVector = Icons.Rounded.KeyboardArrowDown
+    val ArrowUp: ImageVector = Icons.Rounded.KeyboardArrowUp
 }
