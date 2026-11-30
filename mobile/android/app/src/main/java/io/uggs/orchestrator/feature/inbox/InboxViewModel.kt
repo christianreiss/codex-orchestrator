@@ -84,6 +84,15 @@ fun inboxSources(session: SessionGraph, unread: Flow<UnreadSnapshot>, clock: Clo
 }
 
 /** The Inbox tab badge: the "Needs you" count, from the same derivation as the screen (PLAN §1.2). */
+/**
+ * Sends hidden behind the "Undo" snackbar, per pairing. The navigation badge reads them too, so it drops a
+ * discarded send at once instead of when the undo window ends (it lagged up to [DISCARD_UNDO_MS]).
+ */
+internal object InboxDiscards {
+    private val sets = java.util.WeakHashMap<SessionGraph, MutableStateFlow<Set<String>>>()
+    fun of(session: SessionGraph): MutableStateFlow<Set<String>> = synchronized(sets) { sets.getOrPut(session) { MutableStateFlow(emptySet()) } }
+}
+
 fun inboxBadgeOf(state: InboxUiState): NavBadge =
     if (state.needsYouCount > 0) NavBadge.Count(state.needsYouCount, StatusTone.Attention) else NavBadge.None
 
@@ -95,8 +104,11 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
     /** Failed sends hidden behind an "Undo" snackbar, with the job that drops them for good. */
     private val discardState = MutableStateFlow<Map<String, Job>>(emptyMap())
 
-    val state: StateFlow<InboxUiState> = combine(inboxSources(session, ledger?.snapshot ?: flowOf(UnreadSnapshot())), discardState) { sources, discarding ->
-        sources.copy(discarding = discarding.keys)
+    /** The same set, shared per pairing with the navigation badge ([inboxBadge]). */
+    private val sharedDiscards = InboxDiscards.of(session)
+
+    val state: StateFlow<InboxUiState> = combine(inboxSources(session, ledger?.snapshot ?: flowOf(UnreadSnapshot())), sharedDiscards) { sources, discarding ->
+        sources.copy(discarding = discarding)
     }
         .map(::buildInboxUi)
         .distinctUntilChanged()
@@ -278,6 +290,7 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
         if (sendId in discardState.value) return
         val job = viewModelScope.launch { delay(DISCARD_UNDO_MS); commitDiscard(sendId) }
         discardState.update { it + (sendId to job) }
+        sharedDiscards.update { it + sendId }
         effectChannel.trySend(InboxEffect.Discarded(sendId))
     }
 
@@ -285,6 +298,7 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
     fun undoDiscard(sendId: String) {
         val job = discardState.value[sendId] ?: return
         discardState.update { it - sendId }
+        sharedDiscards.update { it - sendId }
         job.cancel()
     }
 
@@ -294,6 +308,7 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
         viewModelScope.launch {
             session.outbox.discard(sendId)
             discardState.update { it - sendId }
+            sharedDiscards.update { it - sendId }
             job.cancel()
         }
     }

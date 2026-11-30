@@ -73,6 +73,7 @@ import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 import io.uggs.orchestrator.ui.theme.rememberHaptics
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -411,4 +412,5 @@ private fun problemTexts(): Map<InboxProblem, String> = mapOf(
 
 /** The Inbox badge: the number of "Needs you" items (PLAN §1.2), from the same derivation as the list. */
 fun inboxBadge(session: SessionGraph): Flow<NavBadge> =
-    inboxSources(session, flowOf(UnreadSnapshot())).map { inboxBadgeOf(buildInboxUi(it)) }.distinctUntilChanged()
+    combine(inboxSources(session, flowOf(UnreadSnapshot())), InboxDiscards.of(session)) { sources, discarding -> inboxBadgeOf(buildInboxUi(sources.copy(discarding = discarding))) }
+        .distinctUntilChanged()

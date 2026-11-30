@@ -112,7 +112,7 @@ fun SearchEntry(session: SessionGraph, query: String, nav: AppNavigator, modifie
     // A fresh, empty search opens with the keyboard; a restored one (back from a chat) does not.
     LaunchedEffect(Unit) { if (text.isEmpty()) runCatching { focus.requestFocus() } }
 
-    AppScaffold(stringResource(R.string.nav_search), modifier.testTag("screen-search"), onBack = nav::back) { padding ->
+    AppScaffold(stringResource(R.string.nav_search), modifier.testTag("screen-search"), onBack = nav::back, contentMaxWidth = MaxWidth.List) { padding ->
         Column(Modifier.fillMaxSize()) {
             // DESIGN.md: search and composer fields are filled pills without outline; focus shows as a deeper container and the cursor.
             val fieldColors = MaterialTheme.colorScheme

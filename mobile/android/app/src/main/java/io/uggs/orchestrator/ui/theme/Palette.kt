@@ -7,6 +7,8 @@ package io.uggs.orchestrator.ui.theme
  * Deviation from the plan table (reported in AN0b): the light `ok`, `attention`, `warning` and `idle`
  * foregrounds are darkened by a few lightness points (same hue), because the plan values reach only
  * 4.0–4.3:1 on their containers and on `surfaceContainerHigh`; the plan also requires ≥ 4.5:1.
+ * AN6: `idle` is a little darker (light) and lighter (dark) than AN0b's value so it also reaches 4.5:1 on
+ * `secondaryContainer`, the tint of the selected Inbox row in a two-pane window.
  */
 data class PaletteScheme(
     val primary: Long, val onPrimary: Long,
@@ -50,7 +52,7 @@ object Palette {
         ok = 0xFF1B7347, okContainer = 0xFFCDEFD9, onOkContainer = 0xFF0A3820,
         attention = 0xFF945500, attentionContainer = 0xFFFFDDB5, onAttentionContainer = 0xFF4A2800,
         warning = 0xFF855D00, warningContainer = 0xFFFFE08A, onWarningContainer = 0xFF3D2B00,
-        idle = 0xFF636570,
+        idle = 0xFF5F616C,
     )
 
     val Dark = PaletteScheme(
@@ -70,7 +72,7 @@ object Palette {
         ok = 0xFF7FD8A1, okContainer = 0xFF0F5132, onOkContainer = 0xFFCDEFD9,
         attention = 0xFFFFB868, attentionContainer = 0xFF5C3A00, onAttentionContainer = 0xFFFFDDB5,
         warning = 0xFFF2C14E, warningContainer = 0xFF4D3800, onWarningContainer = 0xFFFFE08A,
-        idle = 0xFF9A9CA8,
+        idle = 0xFFB4B6C2,
     )
 
     /** Engine identity (avatar tint at [ENGINE_TINT_ALPHA] plus the logo; quota header accent). Never colour alone. */
@@ -113,5 +115,8 @@ object Palette {
             put("warning/surface$i", s.warning to bg)
             put("idle/surface$i", s.idle to bg)
         }
+        // The selected row of a two-pane list is tinted secondaryContainer; its status words keep their tone.
+        listOf("primary" to s.primary, "error" to s.error, "ok" to s.ok, "attention" to s.attention, "warning" to s.warning, "idle" to s.idle, "onSurfaceVariant" to s.onSurfaceVariant)
+            .forEach { (name, fg) -> put("$name/secondaryContainer", fg to s.secondaryContainer) }
     }
 }
