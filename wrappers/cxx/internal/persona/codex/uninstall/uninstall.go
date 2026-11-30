@@ -176,6 +176,7 @@ func Run(ctx context.Context, cfg *config.Config, stdout, stderr io.Writer) (run
 		targets = append(targets, filepath.Join(codexHome, name+".config.toml"))
 	}
 	targets = append(targets, filepath.Join(codexHome, codex.ProfileManifestFile))
+	targets = append(targets, filepath.Join(codexHome, codex.MCPManifestFile))
 	for _, p := range targets {
 		_ = removeReport(stdout, stderr, p)
 	}

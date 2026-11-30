@@ -1020,7 +1020,7 @@ func bootstrapWithProgress(
 	}
 
 	agentsDigest := fileDigest(agentsFile)
-	configDigest := fileDigest(configFile)
+	configDigest := bundleConfigDigest(configFile)
 
 	username := ""
 	home := ""
@@ -1178,7 +1178,7 @@ func bootstrapWithProgress(
 		configSync.Checked = true
 		configSync.Err = configPathErr
 		if configSync.Err == nil && len(resp.Config) > 0 {
-			if err := atomicWrite(configFile, resp.Config, configTomlMode); err != nil {
+			if err := writeMergedConfig(configFile, resp.Config, logger); err != nil {
 				logger.Debug("bundle config write failed", "err", err)
 				configSync.Err = err
 			} else {
