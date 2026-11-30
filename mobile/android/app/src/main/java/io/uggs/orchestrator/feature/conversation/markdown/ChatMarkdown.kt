@@ -260,7 +260,7 @@ internal fun annotate(inlines: List<MdInline>, colors: MarkdownColors): Annotate
     Surface(shape = RoundedCornerShape(8.dp), color = colors.codeBackground, contentColor = LocalContentColor.current, modifier = Modifier.fillMaxWidth()) {
         Column {
             Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(block.language.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = LocalContentColor.current.copy(alpha = .7f))
+                Text(block.language.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = LocalContentColor.current.copy(alpha = .7f))
                 TextButton(onClick = {
                     scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(copyLabel, block.code))); copied = true }
                 }, modifier = Modifier.heightIn(min = 48.dp)) {
