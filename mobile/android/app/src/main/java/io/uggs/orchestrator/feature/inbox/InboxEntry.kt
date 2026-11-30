@@ -18,8 +18,10 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -100,20 +102,28 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
     val scope = rememberCoroutineScope()
     val currentNav by rememberUpdatedState(nav)
     val problems = problemTexts()
+    val discarded = stringResource(R.string.inbox_discarded)
+    val undo = stringResource(R.string.inbox_undo)
+
+    // The long-press sheet and the stop confirmation name a conversation; what they show is read from the
+    // current state on every composition (never a value captured earlier).
+    var quickKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var stopKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(vm) {
         vm.effects.collect { effect ->
             when (effect) {
                 is InboxEffect.Open -> currentNav.openConversation(effect.key)
                 is InboxEffect.Problem -> snackbar.showSnackbar(problems.getValue(effect.problem))
+                is InboxEffect.Stopped -> if (stopKey == effect.agentId) stopKey = null
+                // Not awaited here: the undo offer must not hold back the next effect.
+                is InboxEffect.Discarded -> scope.launch {
+                    val result = snackbar.showSnackbar(discarded, actionLabel = undo, duration = SnackbarDuration.Short)
+                    if (result == SnackbarResult.ActionPerformed) vm.undoDiscard(effect.sendId) else vm.commitDiscard(effect.sendId)
+                }
             }
         }
     }
-
-    // The long-press sheet and the stop confirmation name a conversation; what they show is read from the
-    // current state on every composition (never a value captured earlier).
-    var quickKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var stopKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     AppScaffold(
         stringResource(R.string.nav_inbox), modifier.testTag("screen-inbox"),
@@ -179,9 +189,12 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
             // The agent by the title its row shows: several agents can share one host.
             body = stringResource(R.string.inbox_stop_body, agentTitleText(agent), host),
             confirmLabel = stringResource(R.string.inbox_stop_confirm),
-            onConfirm = { stopKey = null; haptics.reject(); vm.stop(agent) },
-            onDismiss = { stopKey = null },
+            // The dialog stays open until the stop answers: busy while it runs, the reason when it failed.
+            onConfirm = { haptics.reject(); vm.stop(agent) },
+            onDismiss = { stopKey = null; vm.clearStop(agent.id) },
             destructive = true,
+            busy = actions["stop:${agent.id}"] == ActionState.Running,
+            error = (actions["stop:${agent.id}"] as? ActionState.Failed)?.let { problems.getValue(it.problem) },
         )
     } ?: run { if (stopKey != null) LaunchedEffect(stopKey) { stopKey = null } }
 }
@@ -286,7 +299,7 @@ private fun InboxContent(
         Modifier.contentWidth(MaxWidth.List).fillMaxSize().testTag("inbox-list"),
         state = listState,
         // Room for the FAB under the last row.
-        contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + 88.dp),
+        contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + Size.FabClearance),
     ) {
         list.forEach { item ->
             when (item) {
@@ -299,7 +312,7 @@ private fun InboxContent(
                 else -> item(item.key) {
                     // Rows carry their own inner padding; filled cards (error, all-clear) sit on the page gutter.
                     val card = item is Item.Error || item is Item.PortalOff || item is Item.NothingNeedsYou || item is Item.NoAgents
-                    Box(Modifier.padding(horizontal = if (card) Layout.gutter else inset, vertical = 2.dp).animateItem()) {
+                    Box(Modifier.padding(horizontal = if (card) Layout.gutter else inset, vertical = Space.half).animateItem()) {
                         ItemContent(item, state, actions, selectedKey, nav, vm, onLongPress, onAnswer)
                     }
                 }

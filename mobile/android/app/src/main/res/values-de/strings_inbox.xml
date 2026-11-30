@@ -39,6 +39,8 @@
     <string name="inbox_more_actions">Weitere Aktionen</string>
     <string name="inbox_start_still_unknown">Noch immer nicht bestätigt. Prüfe später erneut oder verwirf ihn.</string>
     <string name="inbox_discard">Verwerfen</string>
+    <string name="inbox_discarded">Nachricht verworfen</string>
+    <string name="inbox_undo">Rückgängig</string>
     <string name="inbox_start_unknown">Ein Start auf %1$s ist vielleicht nicht angekommen</string>
     <string name="inbox_start_unknown_body">Der Server hat ihn nicht bestätigt. „Erneut prüfen“ sendet dieselbe Anfrage, es startet also nichts doppelt.</string>
     <string name="inbox_starting">Startet auf %1$s…</string>

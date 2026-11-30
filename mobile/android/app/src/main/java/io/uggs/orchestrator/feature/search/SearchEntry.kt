@@ -1,6 +1,7 @@
 package io.uggs.orchestrator.feature.search
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -170,7 +171,7 @@ private fun RecentList(state: SearchUiState, bottom: PaddingValues, onOpen: (Str
         Modifier.fillMaxSize().testTag("search-recent"), listState,
         contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + Space.s4),
     ) {
-        stickyHeader(key = "h:recent") { Centered(Modifier.padding(horizontal = headerInset)) { SectionHeader(stringResource(R.string.search_recent), count = state.recent.size.takeIf { it > 0 }) } }
+        stickyHeader(key = "h:recent") { PinnedHeader { SectionHeader(stringResource(R.string.search_recent), count = state.recent.size.takeIf { it > 0 }) } }
         state.recentError?.let { error ->
             item(key = "recent-error") {
                 Centered(Modifier.padding(horizontal = Layout.gutter, vertical = Space.s1)) {
@@ -217,15 +218,23 @@ private fun ResultsList(state: SearchUiState, bottom: PaddingValues, onOpen: (St
         contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + Space.s4),
     ) {
         stickyHeader(key = "h:conversations") {
-            Centered(Modifier.padding(horizontal = headerInset)) { SectionHeader(stringResource(R.string.search_conversations), count = state.matches.size.takeIf { it > 0 }) }
+            PinnedHeader { SectionHeader(stringResource(R.string.search_conversations), count = state.matches.size.takeIf { it > 0 }) }
         }
         if (state.matches.isEmpty()) {
             item(key = "no-conversations") { Centered(Modifier.padding(horizontal = Layout.gutter)) { Note(stringResource(R.string.search_no_conversations), Modifier.testTag("search-no-conversations")) } }
         } else items(state.matches, state.now, onOpen)
 
         stickyHeader(key = "h:messages") {
-            val count = (messages as? MessagesState.Hits)?.state?.hits?.size?.takeIf { it > 0 }
-            Centered(Modifier.padding(horizontal = headerInset)) { SectionHeader(stringResource(R.string.search_messages), count = count) }
+            val result = (messages as? MessagesState.Hits)?.state
+            val count = result?.hits?.size?.takeIf { it > 0 }
+            // The server reports no total: while another page exists (or the result was cut) the count is a floor, "2+".
+            val more = result != null && (result.nextCursor != null || result.truncated)
+            PinnedHeader {
+                SectionHeader(
+                    stringResource(R.string.search_messages), Modifier.testTag("search-messages-header"), count = count,
+                    countLabel = count?.takeIf { more }?.let { stringResource(R.string.search_count_at_least, it) },
+                )
+            }
         }
         when (messages) {
             is MessagesState.Hits -> {
@@ -302,10 +311,21 @@ private fun errorText(error: AppError, fallback: Int): String =
 @Composable
 private fun Note(text: String, modifier: Modifier = Modifier, tone: StatusTone = StatusTone.Neutral) {
     val color = if (tone == StatusTone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else tone.colors().foreground
-    Text(
-        text, modifier.fillMaxWidth().padding(vertical = Space.s2).semantics { liveRegion = LiveRegionMode.Polite },
-        style = MaterialTheme.typography.bodyMedium, color = color,
-    )
+    if (tone == StatusTone.Neutral) {
+        Text(
+            text, modifier.fillMaxWidth().padding(vertical = Space.s2).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium, color = color,
+        )
+        return
+    }
+    // A status note is glyph + word + colour (PLAN §1.7), not tinted text alone.
+    Row(
+        modifier.fillMaxWidth().padding(vertical = Space.s2).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(Space.s2),
+    ) {
+        Icon(if (tone == StatusTone.Error) AppIcons.Error else AppIcons.Warning, null, Modifier.size(Size.IconSmall), tint = color)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
+    }
 }
 
 @Composable
@@ -314,7 +334,7 @@ private fun Progress(text: String, modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().heightIn(min = Size.TouchMin).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2),
     ) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -323,6 +343,12 @@ private fun Progress(text: String, modifier: Modifier = Modifier) {
 private fun Centered(modifier: Modifier = Modifier, root: Modifier = Modifier, content: @Composable () -> Unit) {
     // Width limit first, then the caller's padding: every inset is measured from the same column edge as the field.
     Box(root.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { Box(Modifier.contentWidth(MaxWidth.List).then(modifier)) { content() } }
+}
+
+/** A pinned section header on an opaque backing with air below it, as in the Inbox: rows never show through or touch it. */
+@Composable
+private fun PinnedHeader(content: @Composable () -> Unit) {
+    Centered(Modifier.padding(horizontal = headerInset), root = Modifier.background(MaterialTheme.colorScheme.surface).padding(bottom = Space.s1)) { content() }
 }
 
 /** The Inbox's inset rule: row content (avatar) and header text start on the gutter, like the field and the notes. */
@@ -357,9 +383,10 @@ private fun ConversationRow(item: ConversationItem, now: Long, onClick: () -> Un
                 stateDescription = item.unread.takeIf { it > 0 }?.let { unreadReplies(it) },
                 onClick = onClick,
                 supporting = {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.half)) {
                         val tone = stateTone(item.state)
-                        val stateColor = if (tone == StatusTone.Idle) MaterialTheme.colorScheme.onSurfaceVariant else tone.colors().foreground
+                        // The Inbox rule: Ready and idle states are neutral, only Working, Busy and problems take their tone.
+                        val stateColor = if (tone == StatusTone.Ok || tone == StatusTone.Idle) MaterialTheme.colorScheme.onSurfaceVariant else tone.colors().foreground
                         // State and location on separate lines: the state phrase has its own middle dot, and host and
                         // folder (what the row is found by) must not be pushed out by it.
                         Text(
@@ -367,7 +394,8 @@ private fun ConversationRow(item: ConversationItem, now: Long, onClick: () -> Un
                             style = MaterialTheme.typography.bodyMedium, color = stateColor, maxLines = if (Layout.largeText) 2 else 1, overflow = TextOverflow.Ellipsis,
                         )
                         if (where.isNotBlank()) {
-                            Text(where, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (Layout.largeText) 3 else 1, overflow = TextOverflow.Ellipsis)
+                            // Metadata, one step down from the preview (as HitRow's "in <room>").
+                            Text(where, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (Layout.largeText) 3 else 1, overflow = TextOverflow.Ellipsis)
                         }
                         agent.preview?.summary?.takeIf { it.isNotBlank() }?.let { RowSupportingText(it, maxLines = if (Layout.largeText) 3 else 1) }
                     }
@@ -396,7 +424,7 @@ private fun ConversationRow(item: ConversationItem, now: Long, onClick: () -> Un
                 stateDescription = unread.takeIf { it > 0 }?.let { unreadMessages(it) },
                 onClick = onClick,
                 supporting = {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.half)) {
                         Text(counts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (last != null) RowSupportingText(last, maxLines = if (Layout.largeText) 3 else 1)
                     }
@@ -444,7 +472,7 @@ private fun HitRow(hit: SearchHit, target: ConversationItem?, now: Long, modifie
         time = rowTime(epochMillis(hit.createdAt), now),
         onClick = onClick,
         supporting = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.half)) {
                 // A direct chat's own reply is titled with the agent already; "with <agent>" would repeat it.
                 if (author != null && author != title) Text(where, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(highlighted(hit), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (Layout.largeText) 5 else 3, overflow = TextOverflow.Ellipsis)

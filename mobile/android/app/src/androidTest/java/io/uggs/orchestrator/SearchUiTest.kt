@@ -225,6 +225,8 @@ class SearchUiTest {
         start("deploy")
         waitFor("search-hit:0", 15_000)
         hideKeyboard()
+        // The server has another page: the Messages count is a floor ("2+"), not an exact number.
+        Assert.assertTrue(headerCount(context.getString(R.string.search_count_at_least, 2)))
         compose.screenshot("search-results")
         // At large text the list is longer than the screen: scroll to each part before asserting it.
         results().performScrollToNode(hasText("The deploy checklist is complete and signed off."))
@@ -244,6 +246,7 @@ class SearchUiTest {
         compose.waitUntil(15_000) { runCatching { results().performScrollToNode(hasTestTag("search-hit:2")) }.isSuccess }
         results().performScrollToNode(hasTestTag("search-truncated"))
         Assert.assertFalse(compose.exists("search-more"))
+        Assert.assertTrue("a cut result keeps the floor", headerCount(context.getString(R.string.search_count_at_least, 3)))
         compose.screenshot("search-truncated")
         results().performScrollToNode(hasTestTag("search-hit:2"))
         compose.onNode(hasText(context.getString(R.string.search_hit_you)) and hasAnyAncestor(hasTestTag("search-hit:2")), useUnmergedTree = true).assertExists()
@@ -253,6 +256,9 @@ class SearchUiTest {
         waitFor("screen-conversation")
         Assert.assertEquals("the hit does not acknowledge", 1, unread()[session])
     }
+
+    private fun headerCount(text: String) =
+        compose.onAllNodes(hasText(text) and hasAnyAncestor(hasTestTag("search-messages-header")), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     @Test fun typingIsDebouncedAndShortQueriesStayLocal() {
         start()

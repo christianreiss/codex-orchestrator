@@ -80,8 +80,15 @@ private fun workingTimer(since: Long?): String {
 fun AgentInboxRow(row: InboxEntry.AgentRow, own: OwnLine?, selected: Boolean, now: Long, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     val agent = row.agent
     val engine = Engine.of(agent.engine)
-    val state = stateWord(row.state)
-    val description = joinLine(state, row.unread.takeIf { it > 0 }?.let { unreadReplies(it) })
+    val line = agentLine(row, own)
+    // The state word goes into the state description only when the visible line does not already say it
+    // (Ready with a preview, or the own-message line); otherwise TalkBack would hear it twice.
+    val stateVisible = when (line) {
+        is RowLine.Working -> true
+        is RowLine.Own -> false
+        is RowLine.Status -> !(line.state == AgentState.Ready && line.preview != null)
+    }
+    val description = joinLine(stateWord(row.state).takeUnless { stateVisible }, row.unread.takeIf { it > 0 }?.let { unreadReplies(it) })
     val host = hostShortName(agentHost(agent))
     InboxRow(
         title = agentTitleText(agent),
@@ -96,7 +103,7 @@ fun AgentInboxRow(row: InboxEntry.AgentRow, own: OwnLine?, selected: Boolean, no
         onClick = onClick,
         onLongClick = onLongClick,
         onLongClickLabel = stringResource(R.string.inbox_more_actions),
-        supporting = { AgentLine(agentLine(row, own), Modifier.testTag("agent-line:${agent.id}")) },
+        supporting = { AgentLine(line, Modifier.testTag("agent-line:${agent.id}")) },
     )
 }
 
@@ -145,16 +152,17 @@ private fun OwnMessageLine(own: OwnLine, modifier: Modifier = Modifier) {
     val glyph = deliveryGlyph(own.delivery.kind)
     val tone = deliveryTone(own.delivery.kind)
     if (own.text != null) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            // Always the latest unconfirmed message: glyph and word (PLAN §1.6), never the glyph alone.
-            DeliveryLabel(glyph, word, showWord = true, tone = tone)
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.half)) {
+            // Always the latest unconfirmed message: glyph and word (PLAN §1.6), never the glyph alone; as large as
+            // the text it qualifies, its glyph growing with the font.
+            DeliveryLabel(glyph, word, showWord = true, tone = tone, style = MaterialTheme.typography.bodyMedium)
             RowSupportingText(stringResource(R.string.inbox_you, own.text), maxLines = if (Layout.largeText) 3 else 1)
         }
         return
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
         Text(stringResource(R.string.inbox_you_status, ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        DeliveryLabel(glyph, word, showWord = true, tone = tone)
+        DeliveryLabel(glyph, word, showWord = true, tone = tone, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -181,7 +189,7 @@ fun RoomInboxRow(row: InboxEntry.RoomRow, own: OwnLine?, selected: Boolean, now:
         onLongClick = onLongClick,
         onLongClickLabel = stringResource(R.string.inbox_more_actions),
         supporting = {
-            Column(Modifier.testTag("room-line:${row.room.id}"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.testTag("room-line:${row.room.id}"), verticalArrangement = Arrangement.spacedBy(Space.half)) {
                 val color = if (line.working > 0) StatusTone.Working.colors().foreground else MaterialTheme.colorScheme.onSurfaceVariant
                 Text(counts, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (own != null && (own.at ?: 0) >= (row.lastActivity ?: 0)) OwnMessageLine(own)
@@ -338,7 +346,8 @@ fun FailedSendRow(item: NeedsYouItem.FailedSend, target: String, text: String?, 
                 }
                 RowSupportingText(stringResource(if (item.errorCode == "agent_offline") R.string.inbox_failed_offline else R.string.inbox_failed_generic))
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                    TextButton(onOpen, Modifier.heightIn(min = Size.TouchMin).testTag("edit-send:${item.sendId}")) { Text(stringResource(R.string.inbox_edit)) }
+                    // Edit is the recovery and the primary action, tonal like Review and Check again; Discard stays quiet.
+                    FilledTonalButton(onOpen, Modifier.heightIn(min = Size.TouchMin).testTag("edit-send:${item.sendId}")) { Text(stringResource(R.string.inbox_edit)) }
                     TextButton(onDiscard, Modifier.heightIn(min = Size.TouchMin).testTag("discard-send:${item.sendId}")) { Text(stringResource(R.string.inbox_discard)) }
                 }
             }
@@ -361,11 +370,14 @@ fun UnknownStartRow(item: NeedsYouItem.UnknownStart, checking: Boolean, stillUnk
                 RowSupportingText(stringResource(R.string.inbox_start_unknown_body), maxLines = 4)
                 // "Check again" came back without an answer again: say so (and announce it) instead of silently re-arming.
                 if (stillUnknown && !checking) {
-                    Text(
-                        stringResource(R.string.inbox_start_still_unknown),
-                        Modifier.testTag("start-still-unknown:${item.start.clientMessageId}").semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodyMedium, color = StatusTone.Warning.colors().foreground,
-                    )
+                    // A status is glyph + word + colour (PLAN §1.7), never tinted text alone.
+                    Row(
+                        Modifier.testTag("start-still-unknown:${item.start.clientMessageId}").semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        horizontalArrangement = Arrangement.spacedBy(Space.s2),
+                    ) {
+                        Icon(AppIcons.Warning, null, Modifier.size(Size.IconSmall), tint = StatusTone.Warning.colors().foreground)
+                        Text(stringResource(R.string.inbox_start_still_unknown), style = MaterialTheme.typography.bodyMedium, color = StatusTone.Warning.colors().foreground)
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalAlignment = Alignment.CenterVertically) {
                     FilledTonalButton(onCheck, Modifier.heightIn(min = Size.TouchMin).testTag("check-start:${item.start.clientMessageId}"), enabled = !checking) {

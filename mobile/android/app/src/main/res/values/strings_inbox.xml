@@ -41,6 +41,8 @@
     <string name="inbox_more_actions">More actions</string>
     <string name="inbox_start_still_unknown">Still not confirmed. Check again later or discard it.</string>
     <string name="inbox_discard">Discard</string>
+    <string name="inbox_discarded">Message discarded</string>
+    <string name="inbox_undo">Undo</string>
     <string name="inbox_start_unknown">A start on %1$s may not have gone through</string>
     <string name="inbox_start_unknown_body">The server did not confirm it. Check again sends the same request, so nothing starts twice.</string>
     <string name="inbox_starting">Starting on %1$s…</string>

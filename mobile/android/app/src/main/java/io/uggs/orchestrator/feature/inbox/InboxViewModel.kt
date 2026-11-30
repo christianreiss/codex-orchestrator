@@ -20,8 +20,10 @@ import io.uggs.orchestrator.data.outbox.OutboxResult
 import io.uggs.orchestrator.domain.InlineChoice
 import io.uggs.orchestrator.navigation.NavBadge
 import io.uggs.orchestrator.ui.components.StatusTone
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -49,7 +51,14 @@ enum class InboxProblem { Offline, Stop, Follow, RoomMode, MarkRead, Start }
 sealed interface InboxEffect {
     data class Problem(val problem: InboxProblem) : InboxEffect
     data class Open(val key: String) : InboxEffect
+    /** A stop was accepted: the confirmation for [agentId] closes. */
+    data class Stopped(val agentId: String) : InboxEffect
+    /** A failed send was discarded: the screen offers "Undo" until it calls [InboxViewModel.commitDiscard]. */
+    data class Discarded(val sendId: String) : InboxEffect
 }
+
+/** How long a discarded send stays recoverable when the screen never answers (it left before the snackbar ended). */
+private const val DISCARD_UNDO_MS = 10_000L
 
 /** How often the model is re-derived without a data change (approval expiry, room activity TTL). */
 private const val MODEL_TICK_MS = 15_000L
@@ -83,7 +92,12 @@ fun inboxBadgeOf(state: InboxUiState): NavBadge =
  * Inbox is composed both as the phone route and as the list pane of a two-pane window (see `InboxScope`).
  */
 class InboxViewModel(private val session: SessionGraph, private val ledger: UnreadLedger?) : ViewModel() {
-    val state: StateFlow<InboxUiState> = inboxSources(session, ledger?.snapshot ?: flowOf(UnreadSnapshot()))
+    /** Failed sends hidden behind an "Undo" snackbar, with the job that drops them for good. */
+    private val discardState = MutableStateFlow<Map<String, Job>>(emptyMap())
+
+    val state: StateFlow<InboxUiState> = combine(inboxSources(session, ledger?.snapshot ?: flowOf(UnreadSnapshot())), discardState) { sources, discarding ->
+        sources.copy(discarding = discarding.keys)
+    }
         .map(::buildInboxUi)
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), buildInboxUi(InboxSources(me = session.me.current, now = Clock.System.now())))
@@ -212,11 +226,15 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
         val idempotency = stopKeys.getOrPut(agent.id) { Idempotency.newKey() }
         viewModelScope.launch {
             when (val answer = session.starts.stop(agent.id, idempotency)) {
-                is ApiResult.Ok -> { stopKeys.remove(agent.id); setAction(key, null); session.agents.refresh(RefreshReason.Action) }
+                is ApiResult.Ok -> {
+                    stopKeys.remove(agent.id); setAction(key, null)
+                    effectChannel.trySend(InboxEffect.Stopped(agent.id))
+                    session.agents.refresh(RefreshReason.Action)
+                }
                 is ApiResult.Err -> {
                     if ((answer.error.httpStatus ?: 500) in 400..499) stopKeys.remove(agent.id)
+                    // The confirmation stays open and shows the reason (no snackbar): Stop can be tried again there.
                     setAction(key, ActionState.Failed(InboxProblem.Stop))
-                    effectChannel.trySend(InboxEffect.Problem(InboxProblem.Stop))
                 }
             }
         }
@@ -246,9 +264,38 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
         viewModelScope.launch { session.starts.discard(clientMessageId) }
     }
 
-    /** Drops a send the server refused for good ("Not sent to X · Discard"). */
+    /** Forgets a failed stop when its confirmation is cancelled, so the next one starts clean. */
+    fun clearStop(agentId: String) {
+        val key = "stop:$agentId"
+        if (actionState.value[key] is ActionState.Failed) setAction(key, null)
+    }
+
+    /**
+     * "Discard" on a send the server refused for good: the row hides at once and the screen offers "Undo"
+     * ([undoDiscard]); the entry is dropped from the outbox only by [commitDiscard] or after [DISCARD_UNDO_MS].
+     */
     fun discardSend(sendId: String) {
-        viewModelScope.launch { session.outbox.discard(sendId) }
+        if (sendId in discardState.value) return
+        val job = viewModelScope.launch { delay(DISCARD_UNDO_MS); commitDiscard(sendId) }
+        discardState.update { it + (sendId to job) }
+        effectChannel.trySend(InboxEffect.Discarded(sendId))
+    }
+
+    /** "Undo": the failed send is back in Needs you, unchanged. */
+    fun undoDiscard(sendId: String) {
+        val job = discardState.value[sendId] ?: return
+        discardState.update { it - sendId }
+        job.cancel()
+    }
+
+    /** The undo offer ended: the send is dropped from the outbox. */
+    fun commitDiscard(sendId: String) {
+        val job = discardState.value[sendId] ?: return
+        viewModelScope.launch {
+            session.outbox.discard(sendId)
+            discardState.update { it - sendId }
+            job.cancel()
+        }
     }
 
     override fun onCleared() { effectChannel.close() }

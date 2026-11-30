@@ -19,6 +19,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
@@ -224,10 +227,15 @@ class InboxUiTest {
         changed()
         compose.waitUntil(10_000) { lineHas(session, context.getString(R.string.inbox_state_working)) }
         waitFor("section-working")
+        // The timer line already says "Working": the state description does not repeat it.
+        Assert.assertFalse("Working is said once", stateStarts(session, context.getString(R.string.inbox_state_working)))
+        compose.onNodeWithTag("agent:$session").printToLog("CompanionSemantics")
         compose.screenshot("inbox-working")
         fleet.agents[0] = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.uggs.io", "/srv/companion", "Tests are green.", state = "busy")
         changed()
         compose.waitUntil(10_000) { lineHas(session, context.getString(R.string.inbox_state_busy)) }
+        Assert.assertFalse("Busy is said once", stateStarts(session, context.getString(R.string.inbox_state_busy)))
+        compose.onNodeWithTag("agent:$session").printToLog("CompanionSemantics")
     }
 
     @Test fun allShowsOnlyOnlineActiveAgentsAndDirectQuestionChoices() {
@@ -533,6 +541,18 @@ class InboxUiTest {
         compose.onNodeWithTag("inbox-list").performScrollToNode(tagPrefix("discard-send:"))
         compose.onNode(tagPrefix("discard-send:")).performClick()
         compose.waitUntil(10_000) { !tagged("failed-send:") }
+        // Discard can be undone while the snackbar is up: the row comes back unchanged.
+        val undo = context.getString(R.string.inbox_undo)
+        compose.waitUntil(5_000) { compose.textExists(undo) }
+        compose.screenshot("inbox-discarded-undo")
+        compose.onNodeWithText(undo).performClick()
+        compose.waitUntil(10_000) { tagged("failed-send:") }
+        Assert.assertTrue("the text is still there", compose.onAllNodes(tagPrefix("failed-text:") and hasText("Staging", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        // Without Undo the send leaves the outbox once the snackbar ends.
+        compose.onNodeWithTag("inbox-list").performScrollToNode(tagPrefix("discard-send:"))
+        compose.onNode(tagPrefix("discard-send:")).performClick()
+        compose.waitUntil(20_000) { server.graph.session.value!!.outbox.snapshot.value.entries.none { it.failed } }
+        Assert.assertFalse(tagged("failed-send:"))
     }
 
     @Test fun aSendThatKeepsFailingShowsItsDeliveryOnTheRow() {
@@ -572,11 +592,42 @@ class InboxUiTest {
         waitFor("agent:sleeper")
         compose.onNodeWithTag("agent:sleeper").performTouchInput { longClick() }
         waitFor("quick-stop")
+        compose.screenshot("inbox-quick-sheet-stop")
         compose.onNodeWithTag("quick-stop").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.textExists(context.getString(R.string.inbox_stop_confirm)) }
         Assert.assertTrue("the dialog names the agent, not only its host", compose.textExists(context.getString(R.string.inbox_stop_body, "(Selma) Say hello", "worker")))
         compose.screenshot("inbox-stop-dialog")
         Assert.assertTrue("nothing stops before the confirmation", server.requests.none { it.method == "POST" && it.path.contains("stop") })
+    }
+
+    @Test fun stopKeepsItsDialogWhileRunningAndSaysWhyItFailed() {
+        fleet.agents += InboxFleet.agentJson("sleeper", "Selma", "Say hello", state = "sleeping", engine = "kimi")
+        server.respond("POST", "/daemon-sessions/sleeper/stop") { CompanionTestServer.error(503, "unavailable").setHeadersDelay(3, TimeUnit.SECONDS) }
+        start()
+        waitFor("agent:sleeper")
+        compose.onNodeWithTag("agent:sleeper").performTouchInput { longClick() }
+        waitFor("quick-stop")
+        compose.onNodeWithTag("quick-stop").performScrollTo().performClick()
+        val confirm = hasText(context.getString(R.string.inbox_stop_confirm)) and hasClickAction()
+        val cancel = hasText(context.getString(R.string.action_cancel)) and hasClickAction()
+        compose.waitUntil(10_000) { compose.onAllNodes(confirm).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(confirm).performClick()
+        // While the stop runs the dialog stays and neither button reacts.
+        compose.waitUntil(5_000) { server.requests.any { it.method == "POST" && it.path.endsWith("/sleeper/stop") } }
+        compose.onNode(confirm).assertIsNotEnabled()
+        compose.onNode(cancel).assertIsNotEnabled()
+        compose.screenshot("inbox-stop-running")
+        // Refused: the reason is in the dialog and Stop can be tried again.
+        val problem = context.getString(R.string.inbox_problem_stop)
+        compose.waitUntil(15_000) { compose.textExists(problem) }
+        compose.onNode(confirm).assertIsEnabled()
+        compose.onNode(cancel).assertIsEnabled()
+        Assert.assertTrue(compose.textExists(context.getString(R.string.inbox_stop_body, "(Selma) Say hello", "worker")))
+        compose.screenshot("inbox-stop-failed")
+        // Accepted: the dialog closes.
+        server.on("POST", "/daemon-sessions/sleeper/stop") { """{"session_id":"sleeper","status":"stopping"}""" }
+        compose.onNode(confirm).performClick()
+        compose.waitUntil(15_000) { !compose.textExists(problem) && compose.onAllNodes(confirm).fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun longPressOnARoomOpensItsSheet() {

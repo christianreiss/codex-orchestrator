@@ -64,6 +64,8 @@ data class InboxSources(
     val unread: UnreadSnapshot = UnreadSnapshot(),
     val linkLive: Boolean = true,
     val now: Long = 0,
+    /** Failed sends the operator discarded while their "Undo" is still offered: hidden, not yet dropped. */
+    val discarding: Set<String> = emptySet(),
 )
 
 /** A scope whose last read failed; older data may still be on screen ([asOf]). */
@@ -151,7 +153,7 @@ fun buildInboxUi(sources: InboxSources): InboxUiState {
         rooms = rooms,
         roomsAreLive = directory?.serverFiltered == true,
         approvals = sources.approvals.data?.requests.orEmpty(),
-        failedSends = sources.outbox.entries.filter { it.failed && it.op in OutboxRepository.CONVERSATION_OPS }
+        failedSends = sources.outbox.entries.filter { it.failed && it.op in OutboxRepository.CONVERSATION_OPS && it.id !in sources.discarding }
             .map { FailedSendInfo(it.id, it.conversation, it.error, epochMillis(it.createdAt)) },
         unknownStarts = starts.filterNot { it.sending }.map { it.info() },
         signIns = sources.accounts.data?.takeIf { it.supported }?.let { AccountsRepository.signIns(it.snapshot) }.orEmpty(),

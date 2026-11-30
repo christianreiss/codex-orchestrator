@@ -21,6 +21,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.ui.theme.AppTheme
 import io.uggs.orchestrator.ui.theme.Motion
@@ -50,32 +53,38 @@ private fun DeliveryGlyph.icon(): ImageVector? = when (this) {
  * A delivery state under an own message: glyph + [word] (12 sp) when [showWord], glyph only otherwise. The
  * word is always the node's state description, so TalkBack says it on glyph-only messages too. The glyph
  * crossfades when the state changes; Working shows a small spinning ring (static when animations are off).
+ * [style] sets the word in another text style (the Inbox row's body size); the glyph then grows with that
+ * style's font size, so it keeps pace with the system font scale.
  */
 @Composable
-fun DeliveryLabel(glyph: DeliveryGlyph, word: String, modifier: Modifier = Modifier, showWord: Boolean = true, tone: DeliveryTone = DeliveryTone.Muted) {
+fun DeliveryLabel(glyph: DeliveryGlyph, word: String, modifier: Modifier = Modifier, showWord: Boolean = true, tone: DeliveryTone = DeliveryTone.Muted, style: TextStyle? = null) {
     val color = when (tone) {
         DeliveryTone.Muted -> MaterialTheme.colorScheme.onSurfaceVariant
         DeliveryTone.Read -> MaterialTheme.colorScheme.primary
         DeliveryTone.Error -> AppTheme.status.error
     }
+    // 14 dp beside the 12 sp label; beside a larger style, the font size scaled by the same ratio (sp, so it follows the font scale).
+    val glyphSize = style?.let { with(LocalDensity.current) { (it.fontSize * GLYPH_TO_FONT).toDp() } } ?: 14.dp
     Row(
         modifier.clearAndSetSemantics { contentDescription = word; stateDescription = word },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s1),
     ) {
         AnimatedContent(glyph, transitionSpec = { fadeIn(tween(Motion.CROSSFADE_MS)) togetherWith fadeOut(tween(Motion.CROSSFADE_MS)) }, label = "delivery") { shown ->
-            DeliveryIcon(shown, color)
+            DeliveryIcon(shown, color, glyphSize)
         }
-        if (showWord) Text(word, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 2)
+        if (showWord) Text(word, style = style ?: MaterialTheme.typography.labelMedium, color = color, maxLines = 2)
     }
 }
 
+private const val GLYPH_TO_FONT = 14f / 12f
+
 @Composable
-private fun DeliveryIcon(glyph: DeliveryGlyph, color: Color) {
+private fun DeliveryIcon(glyph: DeliveryGlyph, color: Color, size: Dp = 14.dp) {
     val icon = glyph.icon()
-    if (icon != null) Icon(icon, null, Modifier.size(14.dp), tint = color)
-    else Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
-        if (rememberAnimationsEnabled()) CircularProgressIndicator(Modifier.size(11.dp), color = color, strokeWidth = 1.5.dp)
-        else CircularProgressIndicator(progress = { 0.75f }, modifier = Modifier.size(11.dp), color = color, strokeWidth = 1.5.dp)
+    if (icon != null) Icon(icon, null, Modifier.size(size), tint = color)
+    else Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        if (rememberAnimationsEnabled()) CircularProgressIndicator(Modifier.size(size * 11f / 14f), color = color, strokeWidth = 1.5.dp)
+        else CircularProgressIndicator(progress = { 0.75f }, modifier = Modifier.size(size * 11f / 14f), color = color, strokeWidth = 1.5.dp)
     }
 }
