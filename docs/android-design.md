@@ -111,3 +111,9 @@ every text size.
 UI changes are checked against this file with before/after emulator screenshots
 from `CompanionUiTest` (`screenshot(...)`, pulled from `/data/local/tmp`) in light
 and dark mode, and run through the fleet slop review before release.
+
+## Exceptions
+
+| Rule | Exact surface | User need / alternative | Verification | Decision | Review or removal condition |
+| --- | --- | --- | --- | --- | --- |
+| Principle 3 (no raw IDs) | Inbox, Search and conversation titles of an agent with neither launch name, task nor session name: "Session 3f1c2d4e" (first eight characters of the session id) | Several unnamed sessions on one host and folder must stay distinguishable in the list; a neutral word ("Unnamed session") would show identical rows. Alternative: the neutral word, which remains the fallback when no id is known. | `InboxUiTest.unnamedSessionsAreToldApartByTheirShortId`, screenshot `inbox-unnamed-sessions` | Android 1.0 AN1, 2026-11-30 (coordinator decision on the AN1 design review) | Remove when every agent carries a launch name or task title |
