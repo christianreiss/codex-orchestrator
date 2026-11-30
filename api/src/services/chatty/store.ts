@@ -1,12 +1,13 @@
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { OwnedChattyStore } from './owner-store.js';
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, gt, inArray, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, notInArray } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import {
   adminSessions,
   adminUsers,
   chattyActions,
+  chattyConversations,
   chattyEvents,
   chattyRuns,
   chattySessions,
@@ -19,6 +20,9 @@ import { AdminEventsService } from '../admin-events.js';
 import { roleHasCapability } from '../../security/capabilities.js';
 import {
   ACTIVE_STATUSES,
+  CHATTY_HISTORY_LIMIT,
+  CHATTY_HISTORY_MS,
+  conversationTitle,
   DEFAULT_SETTINGS,
   settingsSchema,
   signature,
@@ -87,6 +91,11 @@ export function activeView(
     started_at: r.createdAt,
     pending_action_id: r.status === 'waiting_confirmation' ? pendingActionId : null,
   };
+}
+export interface ConversationOutline {
+  title: string;
+  createdAt: string;
+  updatedAt: string;
 }
 export const now = () => new Date().toISOString();
 export const later = (ms: number) => new Date(Date.now() + ms).toISOString();
@@ -466,7 +475,165 @@ export class ChattyStore {
       // Match the scheduler's run -> event lock order during expiry sweeps.
       await db.delete(chattyEvents).where(eq(chattyEvents.userId, userId));
       await db.delete(chattyActions).where(eq(chattyActions.userId, userId));
+      await db.delete(chattyConversations).where(eq(chattyConversations.userId, userId));
       return { generation: session.generation + 1 };
+    });
+  }
+  /** First question and activity bounds of one generation; null when it has no events. */
+  async outline(userId: number, generation: number, db = this.db): Promise<ConversationOutline | null> {
+    const where = and(eq(chattyEvents.userId, userId), eq(chattyEvents.generation, generation));
+    const [last] = await db.select({ createdAt: chattyEvents.createdAt }).from(chattyEvents).where(where).orderBy(desc(chattyEvents.id)).limit(1);
+    if (!last) return null;
+    const [first] = await db
+      .select({ bodyEnc: chattyEvents.bodyEnc, createdAt: chattyEvents.createdAt })
+      .from(chattyEvents)
+      .where(and(where, eq(chattyEvents.kind, 'user')))
+      .orderBy(asc(chattyEvents.id))
+      .limit(1);
+    const [start] = first ? [first] : await db.select({ createdAt: chattyEvents.createdAt }).from(chattyEvents).where(where).orderBy(asc(chattyEvents.id)).limit(1);
+    return {
+      title: conversationTitle(first ? this.open<{ text?: unknown }>(first.bodyEnc)?.text : ''),
+      createdAt: start!.createdAt,
+      updatedAt: last.createdAt,
+    };
+  }
+  /**
+   * "New chat": the current generation becomes a read-only archived conversation. Its
+   * events stay; the active request is cancelled (its status lands in the old
+   * conversation), run content becomes a retry tombstone and undecided actions go.
+   * An empty conversation is not archived and burns no generation.
+   */
+  async archive(userId: number) {
+    if (this.owned) return this.owned.archive(userId);
+    return this.db.transaction(async (tx) => {
+      const db = tx as unknown as Database;
+      const session = await this.lockSession(userId, db);
+      const outline = await this.outline(userId, session.generation, db);
+      if (!outline) return { generation: session.generation, archived: false, cancelled: null as string | null };
+      const cancelled = await this.retire(db, session, 'Stopped by New chat. Previously completed changes remain in effect.');
+      await db
+        .insert(chattyConversations)
+        .values({ userId, generation: session.generation, titleEnc: this.seal(outline.title), createdAt: outline.createdAt, updatedAt: outline.updatedAt })
+        .onDuplicateKeyUpdate({ set: { updatedAt: outline.updatedAt } });
+      await db
+        .update(chattySessions)
+        .set({ generation: session.generation + 1, summaryEnc: null, updatedAt: now() })
+        .where(eq(chattySessions.userId, userId));
+      const overflow = await db
+        .select({ generation: chattyConversations.generation })
+        .from(chattyConversations)
+        .where(eq(chattyConversations.userId, userId))
+        .orderBy(desc(chattyConversations.generation))
+        .offset(CHATTY_HISTORY_LIMIT)
+        .limit(1000);
+      for (const row of overflow) await this.dropGeneration(db, userId, row.generation);
+      return { generation: session.generation + 1, archived: true, cancelled };
+    });
+  }
+  /** Cancels the generation's active run and turns every run of it into a content-free tombstone. */
+  private async retire(db: Database, session: Session, text: string) {
+    const [active] = await db
+      .select({ id: chattyRuns.id })
+      .from(chattyRuns)
+      .where(and(eq(chattyRuns.userId, session.userId), inArray(chattyRuns.status, ACTIVE_STATUSES)))
+      .for('update');
+    if (active) {
+      await db.update(chattyRuns).set({ status: 'cancelled', claimId: null, leaseUntil: null, updatedAt: now() }).where(eq(chattyRuns.id, active.id));
+      await this.event(db, session, active.id, 'status', { status: 'cancelled', text });
+    }
+    await db
+      .update(chattyRuns)
+      .set({ inputEnc: this.seal(null), stateEnc: this.seal(null), updatedAt: now() })
+      .where(and(eq(chattyRuns.userId, session.userId), eq(chattyRuns.generation, session.generation)));
+    await db
+      .delete(chattyActions)
+      .where(and(eq(chattyActions.userId, session.userId), eq(chattyActions.generation, session.generation), notInArray(chattyActions.status, ['executing', 'unknown'])));
+    return active?.id ?? null;
+  }
+  /** Removes one archived generation's content. Actions with an open outcome keep their receipt. */
+  private async dropGeneration(db: Database, userId: number, generation: number) {
+    await db.delete(chattyEvents).where(and(eq(chattyEvents.userId, userId), eq(chattyEvents.generation, generation)));
+    await db
+      .delete(chattyActions)
+      .where(and(eq(chattyActions.userId, userId), eq(chattyActions.generation, generation), notInArray(chattyActions.status, ['executing', 'unknown'])));
+    await db.delete(chattyConversations).where(and(eq(chattyConversations.userId, userId), eq(chattyConversations.generation, generation)));
+  }
+  /** The history list: the current conversation (when it has messages) and the newest archived ones. */
+  async conversations(userId: number) {
+    const session = await this.session(userId);
+    const rows = await this.db
+      .select()
+      .from(chattyConversations)
+      .where(and(eq(chattyConversations.userId, userId), lt(chattyConversations.generation, session.generation)))
+      .orderBy(desc(chattyConversations.generation))
+      .limit(CHATTY_HISTORY_LIMIT);
+    return this.listView(session.generation, await this.outline(userId, session.generation), rows);
+  }
+  listView(current: number, outline: ConversationOutline | null, rows: Array<typeof chattyConversations.$inferSelect>) {
+    const cutoff = new Date(Date.now() - CHATTY_HISTORY_MS).toISOString();
+    return {
+      generation: current,
+      limit: CHATTY_HISTORY_LIMIT,
+      conversations: [
+        ...(outline ? [{ generation: current, title: outline.title, created_at: outline.createdAt, updated_at: outline.updatedAt, current: true }] : []),
+        ...rows
+          .filter((row) => row.updatedAt > cutoff)
+          .map((row) => ({ generation: row.generation, title: this.open<string>(row.titleEnc), created_at: row.createdAt, updated_at: row.updatedAt, current: false })),
+      ],
+    };
+  }
+  /** One conversation's events. Archived ones are read-only; the current one is the live session. */
+  async conversation(userId: number, generation: number, before?: number) {
+    const session = await this.session(userId);
+    const outline = generation === session.generation ? await this.outline(userId, generation) : null;
+    const row =
+      generation === session.generation
+        ? null
+        : (
+            await this.db
+              .select()
+              .from(chattyConversations)
+              .where(and(eq(chattyConversations.userId, userId), eq(chattyConversations.generation, generation), gt(chattyConversations.updatedAt, new Date(Date.now() - CHATTY_HISTORY_MS).toISOString())))
+          )[0];
+    if (generation !== session.generation && !row) throw new NotFoundError('Conversation not found');
+    const events = await this.events(userId, generation, 0, before);
+    return {
+      generation,
+      current: generation === session.generation,
+      read_only: generation !== session.generation,
+      title: row ? this.open<string>(row.titleEnc) : (outline?.title ?? 'New conversation'),
+      created_at: row?.createdAt ?? outline?.createdAt ?? null,
+      updated_at: row?.updatedAt ?? outline?.updatedAt ?? null,
+      events,
+      has_older: events.length === 100,
+    };
+  }
+  /**
+   * Deletes one conversation. Deleting the current one also starts a new
+   * conversation (its run is cancelled and the generation advances).
+   */
+  async deleteConversation(userId: number, generation: number) {
+    if (this.owned) return this.owned.deleteConversation(userId, generation);
+    return this.db.transaction(async (tx) => {
+      const db = tx as unknown as Database;
+      const session = await this.lockSession(userId, db);
+      if (generation === session.generation) {
+        const cancelled = await this.retire(db, session, 'Stopped. Previously completed changes remain in effect.');
+        await this.dropGeneration(db, userId, generation);
+        await db
+          .update(chattySessions)
+          .set({ generation: session.generation + 1, summaryEnc: null, updatedAt: now() })
+          .where(eq(chattySessions.userId, userId));
+        return { generation: session.generation + 1, deleted: true, cancelled };
+      }
+      const [row] = await db
+        .select({ generation: chattyConversations.generation })
+        .from(chattyConversations)
+        .where(and(eq(chattyConversations.userId, userId), eq(chattyConversations.generation, generation)))
+        .for('update');
+      if (!row) throw new NotFoundError('Conversation not found');
+      await this.dropGeneration(db, userId, generation);
+      return { generation: session.generation, deleted: true, cancelled: null as string | null };
     });
   }
   async answer(actor: ChattyActor, id: string, text: string, generation: number) {

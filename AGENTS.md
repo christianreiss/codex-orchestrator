@@ -59,7 +59,7 @@ Before landing an engine-agnostic feature, add Codex (`cdx`), Claude (`clx`), Gr
 
 Conversely, some features are **Claude-only** (`clx`) because Codex has no on-disk analogue — do not force a cdx path for these:
 - Claude-native collections — subagents (`~/.claude/agents/*.md`), slash-commands (`~/.claude/commands/*.md`), output-styles (`~/.claude/output-styles/*.md`). Stored in the `claude_artifacts` table (one row per item, discriminated by `kind`), bundled to claude hosts only via `/sync/bootstrap`, written + manifest-pruned by the wrapper. See `docs/interface-clx.md`.
-- `settings.json` sub-blocks (`model` / `modelSettings` / hooks / statusLine / permissions / env) baked into the rendered Claude settings **partial** and **deep-merged** into the user's `~/.claude/settings.json` (never wholesale-overwritten). The fleet owns only `owned_paths`; user-authored keys are preserved. Codex `config.toml` keeps its wholesale write.
+- `settings.json` sub-blocks (`model` / `modelSettings` / hooks / statusLine / permissions / env) baked into the rendered Claude settings **partial** and **deep-merged** into the user's `~/.claude/settings.json` (never wholesale-overwritten). The fleet owns only `owned_paths`; user-authored keys are preserved. Codex `config.toml` is the server text followed by the user's own `[mcp_servers.*]` tables (cxx 0.9.224); every other key follows the fleet, and `$CODEX_HOME/.cxx-managed-mcp.json` records which MCP names the fleet owns.
 
 ## Voice & Contact Rules
 

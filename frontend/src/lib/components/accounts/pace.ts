@@ -77,7 +77,7 @@ export function floorText(band: NonNullable<EnginePace["band"]>): string {
 }
 
 /**
- * "Before the pool runs dry": the highest pool rate that never runs dry. No agents figure:
+ * "Before the pool is empty": the highest pool rate that never leaves the pool empty. No agents figure:
  * `agents_to_ceiling` is a single bound, while the server sentence beside it names the range.
  */
 export function ceilingText(band: NonNullable<EnginePace["band"]>): string {
@@ -148,18 +148,6 @@ export function verdictAnnouncement(
 }
 
 /**
- * The server headline without its leading verdict word, for the line beside the verdict badge:
- * "Room to spare: 52 points expire unused" gives "52 points expire unused". Empty when the
- * headline is only the word ("On course"), so the word is never shown twice.
- */
-export function headlineDetail(pace: Pick<EnginePace, "verdict" | "text">): string {
-  const word = (VERDICTS[pace.verdict] ?? VERDICTS.unknown).label;
-  const headline = (pace.text.headline ?? "").trim();
-  if (headline === word) return "";
-  return headline.startsWith(`${word}:`) ? headline.slice(word.length + 1).trim() : headline;
-}
-
-/**
  * Where the current pace sits against the band that uses everything without running dry, as
  * percentages of one 0..max scale (max: 1.2 × the largest of the three rates). Null without a
  * band or without any rate above zero: nothing to draw, never a zero.
@@ -182,7 +170,7 @@ export const bandRangeText = (band: NonNullable<EnginePace["band"]>): string =>
 export function bandLabel(pace: Pick<EnginePace, "band" | "demand">): string {
   if (!pace.band) return "";
   const now = pace.demand.per_hour === null ? "Current pace unavailable" : `Current pace ${rateText(pace.demand.per_hour)} points/h`;
-  return `${now}. ${bandRangeText(pace.band)} uses what expires without running dry.`;
+  return `${now}. ${bandRangeText(pace.band)} uses what expires without emptying the pool.`;
 }
 
 /** "52 points", "Nothing", or "—" while the pace is unknown (unavailable is never zero). */
@@ -192,6 +180,12 @@ export function wasteTotalText(pace: Pick<EnginePace, "demand" | "waste">): stri
   return total >= 1 ? `${total} points` : "Nothing";
 }
 
-/** "3 of 3", or "—" when no account is counted. */
-export const roomNowText = (pace: Pick<EnginePace, "now">): string =>
-  pace.now.counted > 0 ? `${pace.now.with_room} of ${pace.now.counted}` : "—";
+/**
+ * "3 of 3 accounts", or "—" when no account is counted or none has a 5-hour reading
+ * (the server then counts every account below its weekly target as having room, while
+ * its own sentence says the 5-hour window is unread).
+ */
+export const roomNowText = (pace: Pick<EnginePace, "now" | "accounts">): string =>
+  pace.now.counted > 0 && pace.accounts.some((a) => a.short !== null)
+    ? `${pace.now.with_room} of ${pace.now.counted} ${pace.now.counted === 1 ? "account" : "accounts"}`
+    : "—";

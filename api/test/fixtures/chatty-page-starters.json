@@ -1,0 +1,18 @@
+{
+  "_comment": "Page questions Chatty offers in an empty conversation. The API (pageStarters in api/src/services/chatty/needs-you.ts) and the console (pageQuestions in frontend/src/lib/components/chatty/starters.ts) both assert this list, so the panel's own list and the server's never drift.",
+  "cases": [
+    { "page": "hosts", "kind": "host", "questions": ["Explain this host's current state", "Which engines can this host use?"] },
+    { "page": "projects", "kind": "project", "questions": ["Summarize this project's board", "What changed in this project recently?"] },
+    { "page": "library/skills", "kind": "skill", "questions": ["Explain what this skill does"] },
+    { "page": "workflows", "kind": "workflow", "questions": ["Explain what this workflow does", "How did its recent runs go?"] },
+    { "page": "workflows", "kind": "workflow_run", "questions": ["Where does this run stand?", "Is anything blocking this run?"] },
+    { "page": "accounts", "kind": "account", "questions": ["How much quota is left on this account?"] },
+    { "page": "hosts", "questions": ["Which hosts need attention?", "Which hosts have not checked in lately?"] },
+    { "page": "accounts", "questions": ["How much quota is left on each engine?", "Which accounts need a new login?"] },
+    { "page": "workflows", "questions": ["Which workflow runs need attention?"] },
+    { "page": "settings", "questions": ["What do Chatty's settings control?"] },
+    { "page": "agents", "questions": ["Which agents are waiting on me?"] },
+    { "page": "dashboard", "questions": ["How much quota is left on each engine?", "What changed in the fleet today?"] },
+    { "page": "assistant", "questions": ["How much quota is left on each engine?", "What changed in the fleet today?"] }
+  ]
+}

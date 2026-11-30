@@ -88,6 +88,12 @@ func validProfileName(name string) bool {
 // one: anything not named here belongs to the user.
 const ProfileManifestFile = ".cxx-managed-profiles.json"
 
+// MCPManifestFile records, inside the Codex home, the [mcp_servers.*] names the
+// fleet wrote into config.toml at the last sync, plus the digests that let an
+// untouched merged file still report the server text's digest. Every other
+// [mcp_servers.*] table in config.toml belongs to the user and survives a sync.
+const MCPManifestFile = ".cxx-managed-mcp.json"
+
 // ManagedProfileNames returns the fleet-written profile names recorded in home.
 func ManagedProfileNames(home string) map[string]bool {
 	owned := map[string]bool{}

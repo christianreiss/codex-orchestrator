@@ -311,7 +311,10 @@ describe('the exceptions are exceptions, not holes', () => {
       'GET /admin/agent-sessions/:id/attachments/:attachmentId/content',
       'DELETE /admin/agent-sessions/:id/attachments/:attachmentId',
 
+      'DELETE /admin/chatty/conversations/:generation',
       'DELETE /admin/chatty/session',
+      'GET /admin/chatty/conversations',
+      'GET /admin/chatty/conversations/:generation',
       'GET /admin/chatty/events',
       'GET /admin/chatty/session',
       'GET /admin/chatty/settings',
@@ -319,6 +322,7 @@ describe('the exceptions are exceptions, not holes', () => {
       'GET /admin/chatty/starters',
       'GET /admin/chatty/status',
       'POST /admin/chatty/actions/:id/decision',
+      'POST /admin/chatty/conversations',
       'POST /admin/chatty/messages',
       'POST /admin/chatty/proposals/verify',
       'POST /admin/chatty/runs/:id/answer',

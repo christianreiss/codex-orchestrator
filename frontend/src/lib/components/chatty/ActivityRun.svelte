@@ -12,7 +12,8 @@
   import { runSummary } from "./presentation";
   import Check from "@lucide/svelte/icons/check";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import { TONE_ICON } from "./tones";
+  const WarningIcon = TONE_ICON.warning;
 
   let { steps, live = false, phase = null }: { steps: ActivityStep[]; live?: boolean; phase?: ChattyPhase | null } = $props();
   let open = $state(false);
@@ -46,7 +47,7 @@
       aria-expanded={open} onclick={() => (open = !open)}>
       <ChevronRight size={16} class="shrink-0 transition-transform {open ? 'rotate-90' : ''}" aria-hidden="true" />
       <span class="min-w-0 break-words">{runSummary(steps)}</span>
-      {#if problems}<TriangleAlert size={16} class="shrink-0 text-warning" aria-hidden="true" />{:else}<Check size={16} class="shrink-0 text-success" aria-hidden="true" />{/if}
+      {#if problems}<WarningIcon size={16} class="shrink-0 text-warning" aria-hidden="true" />{:else}<Check size={16} class="shrink-0 text-success" aria-hidden="true" />{/if}
     </button>
     {#if open}
       <ul class="mt-1 space-y-1 border-l pl-3" aria-label="Steps Chatty took">
@@ -58,7 +59,7 @@
 
 {#snippet row(step: ActivityStep)}
   <li class="flex min-w-0 items-start gap-2 {step.tone === 'error' ? 'text-warning' : 'text-muted-foreground'}">
-    {#if step.tone === "error"}<TriangleAlert size={14} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="sr-only">Problem: </span>{:else}<Check size={14} class="mt-0.5 shrink-0 text-success" aria-hidden="true" />{/if}
+    {#if step.tone === "error"}<WarningIcon size={14} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="sr-only">Problem: </span>{:else}<Check size={14} class="mt-0.5 shrink-0 text-success" aria-hidden="true" />{/if}
     <span class="min-w-0 break-words">{step.label}</span>
   </li>
 {/snippet}

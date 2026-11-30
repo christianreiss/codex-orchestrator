@@ -12,6 +12,7 @@
   import { Badge, type BadgeVariant } from "$lib/components/ui/badge";
   import { formatDateTime, formatTime, toDate } from "$lib/utils/format";
   import UsageMeter from "$lib/components/dashboard/UsageMeter.svelte";
+  import { NEAR_QUOTA_PERCENT } from "$lib/components/accounts/account-state";
   import type { CardTone, EntityCardData } from "./elements";
   import Server from "@lucide/svelte/icons/server";
   import UserRoundCog from "@lucide/svelte/icons/user-round-cog";
@@ -42,7 +43,7 @@
     <dl class="entity-fields mt-2 grid min-w-0 gap-x-3 gap-y-1 text-body-sm">
       {#each card.fields as field (field.label)}
         <dt class="text-muted-foreground">{field.label}</dt>
-        <dd class="min-w-0 break-words {field.tone ? toneText[field.tone] : ''}">{field.value}</dd>
+        <dd class="min-w-0 break-words {field.tone ? toneText[field.tone] : ''}">{#if field.at}{@render when(field.at)}{:else}{field.value}{/if}</dd>
       {/each}
     </dl>
   {/if}
@@ -50,11 +51,12 @@
   {#if card.meters.length}
     <div class="mt-3 space-y-2">
       {#each card.meters as meter (meter.label)}
+        {@const near = meter.percent >= NEAR_QUOTA_PERCENT}
         <div class="min-w-0">
           <UsageMeter usedPercent={meter.percent} label={meter.label} valueLabel={`${meter.percent}%`} inline class="entity-meter" />
-          {#if meter.percent >= 90 || meter.resets_at}
-            <!-- The bar's colour is not the only cue (VIS-4): a high meter says so in words. -->
-            <p class="mt-0.5 text-caption text-muted-foreground">{#if meter.percent >= 90}<span class="font-medium text-destructive">Near its limit</span>{meter.resets_at ? " · " : ""}{/if}{#if meter.resets_at}{meter.percent >= 90 ? "resets" : "Resets"} {@render when(meter.resets_at)}{/if}</p>
+          {#if near || meter.resets_at}
+            <!-- The bar's colour is not the only cue (VIS-4): from the console's one "near quota" line (80 %) the meter says so in words. -->
+            <p class="mt-0.5 text-caption text-muted-foreground">{#if near}<span class="font-medium {meter.percent >= 90 ? 'text-destructive' : 'text-warning'}">Near quota</span>{meter.resets_at ? " · " : ""}{/if}{#if meter.resets_at}{near ? "resets" : "Resets"} {@render when(meter.resets_at)}{/if}</p>
           {/if}
         </div>
       {/each}
@@ -62,15 +64,16 @@
   {/if}
 
   <footer class="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-    <p class="min-w-0 text-caption text-muted-foreground">
-      {#if card.updated}<span class="whitespace-nowrap">{card.updated.label} {@render when(card.updated.at)}</span>{" · "}{/if}<span class="whitespace-nowrap">as of {@render when(asOf)}</span>
+    <!-- Two facts with a gap, no separator glyph: a "·" would hang at the line end when they wrap (320 px). -->
+    <p class="flex min-w-0 flex-wrap gap-x-3 text-caption text-muted-foreground">
+      {#if card.updated}<span class="whitespace-nowrap">{card.updated.label} {@render when(card.updated.at)}</span>{/if}<span class="whitespace-nowrap">As of {@render when(asOf)}</span>
     </p>
     <a class="chatty-element ml-auto inline-flex items-center rounded text-body-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       href={`${base}${card.path}`} onclick={(e) => onNavigate(e, card.path)}>{card.link_label}</a>
   </footer>
 </article>
 
-{#snippet when(at: string)}<time datetime={at} title={formatDateTime(at)} aria-label={formatDateTime(at)}>{short(at)}</time>{/snippet}
+{#snippet when(at: string)}<time class="whitespace-nowrap" datetime={at} title={formatDateTime(at)} aria-label={formatDateTime(at)}>{short(at)}</time>{/snippet}
 
 <style>
   .entity-fields { grid-template-columns: minmax(5.5rem, auto) 1fr; }

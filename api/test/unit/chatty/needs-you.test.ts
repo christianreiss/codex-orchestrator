@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../fixtures/needs-you-parity.json' with { type: 'json' };
+import pageFixture from '../../fixtures/chatty-page-starters.json' with { type: 'json' };
 import {
   accessSignal,
   accountsSignal,
@@ -77,6 +78,11 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     expect(pageStarters('hosts', 'host').map((s) => s.label)).toContain("Explain this host's current state");
     expect(pageStarters('workflows', 'workflow_run').length).toBeGreaterThan(0);
     expect(pageStarters('accounts', undefined)[0]!.prompt).toBe('How much quota is left on each engine?');
+  });
+
+  it('offers the page questions the console falls back to (shared fixture)', () => {
+    for (const { page, kind, questions } of pageFixture.cases as Array<{ page: string; kind?: string; questions: string[] }>)
+      expect({ page, kind, questions: pageStarters(page, kind).map((s) => s.prompt) }).toEqual({ page, kind, questions });
   });
 });
 

@@ -9,6 +9,7 @@ import type { Database } from '../../db/client.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import { protectedAddress, RETENTION_BATCH_SIZE } from './guards.js';
 import { retentionFacts, scopeHistoryCandidates, ownerHistoryCandidates } from './ram.js';
+import { CHATTY_HISTORY_MS } from '../chatty/contracts.js';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 type Row = { id: string };
@@ -76,7 +77,7 @@ export class ServerRetentionService {
       case 'daemons':
         return this.daemons(cutoff);
       case 'chatty':
-        return this.chatty(cutoff);
+        return this.chatty(cutoff, now);
       case 'rooms':
         return this.rooms(cutoff);
       case 'addresses':
@@ -95,7 +96,7 @@ export class ServerRetentionService {
     changed.relays = await this.relays(cutoff, timestamp);
     Object.assign(changed, await this.bus(cutoff));
     changed.daemon_sessions = await this.daemons(cutoff);
-    changed.chatty = await this.chatty(cutoff);
+    changed.chatty = await this.chatty(cutoff, now);
     changed.rooms = await this.rooms(cutoff);
     changed.addresses = await this.addresses(cutoff);
     if (Object.values(changed).some(Boolean)) {
@@ -376,7 +377,9 @@ export class ServerRetentionService {
     });
   }
 
-  private async chatty(cutoff: string) {
+  private async chatty(cutoff: string, at = new Date()) {
+    // Content follows Chatty's own 90-day history window; `cutoff` (history_hours) only reconciles stale runs.
+    const history = new Date(at.getTime() - CHATTY_HISTORY_MS).toISOString();
     return this.transaction(async (tx) => {
       if (!this.projection)
         await tx.execute(sql`SELECT name FROM versions WHERE name = 'chatty_scheduler' FOR UPDATE`);
@@ -411,17 +414,39 @@ export class ServerRetentionService {
         });
         changed += candidates.length;
       }
+      // Archived conversations past the window go one by one; an action with an open outcome keeps its receipt.
+      const expired = state
+        ? ownerHistoryCandidates(state, cutoff, at.toISOString(), this.presence)
+            .chattyHistory()
+            .map((c) => ({ id: String(c.userId), generation: String(c.generation) }))
+        : await rows<{ id: string; generation: string }>(
+            tx,
+            sql`SELECT user_id AS id, generation FROM chatty_conversations WHERE updated_at <= ${history}
+        LIMIT ${RETENTION_BATCH_SIZE} FOR UPDATE`,
+          );
+      for (const { id, generation } of expired) {
+        await tx.execute(sql`DELETE FROM chatty_events WHERE user_id = ${id} AND generation = ${generation}`);
+        await tx.execute(
+          sql`DELETE FROM chatty_actions WHERE user_id = ${id} AND generation = ${generation} AND status NOT IN ('executing','unknown')`,
+        );
+        await tx.execute(sql`DELETE FROM chatty_conversations WHERE user_id = ${id} AND generation = ${generation}`);
+        const same = (row: { userId: number; generation: number }) =>
+          String(row.userId) === id && String(row.generation) === generation;
+        this.projection?.removeWhere('chattyActions', (row) => same(row) && !['executing', 'unknown'].includes(row.status));
+        this.projection?.removeWhere('chattyConversations', same);
+      }
+      changed += expired.length;
       const sessions = state
-        ? ownerHistoryCandidates(state, cutoff, new Date().toISOString(), this.presence)
+        ? ownerHistoryCandidates(state, cutoff, at.toISOString(), this.presence)
             .chatty()
             .map((s) => ({ id: String(s.userId) }))
         : await rows(
             tx,
-            sql`SELECT user_id AS id FROM chatty_sessions s WHERE s.updated_at <= ${cutoff}
+            sql`SELECT user_id AS id FROM chatty_sessions s WHERE s.updated_at <= ${history}
         AND (s.summary_enc IS NOT NULL OR EXISTS (SELECT 1 FROM chatty_runs x WHERE x.user_id = s.user_id) OR EXISTS (SELECT 1 FROM chatty_events x WHERE x.user_id = s.user_id))
-        AND NOT EXISTS (SELECT 1 FROM chatty_runs r WHERE r.user_id = s.user_id AND (r.updated_at > ${cutoff} OR r.status IN ('queued','running','unknown')))
+        AND NOT EXISTS (SELECT 1 FROM chatty_runs r WHERE r.user_id = s.user_id AND (r.updated_at > ${history} OR r.status IN ('queued','running','unknown')))
         AND NOT EXISTS (SELECT 1 FROM chatty_actions a WHERE a.user_id = s.user_id AND a.status IN ('executing','unknown'))
-        AND NOT EXISTS (SELECT 1 FROM chatty_events e WHERE e.user_id = s.user_id AND e.created_at > ${cutoff})
+        AND NOT EXISTS (SELECT 1 FROM chatty_events e WHERE e.user_id = s.user_id AND e.created_at > ${history})
         LIMIT ${RETENTION_BATCH_SIZE} FOR UPDATE`,
           );
       for (const { id } of sessions) {
@@ -429,11 +454,13 @@ export class ServerRetentionService {
         await tx.execute(sql`DELETE FROM chatty_actions WHERE user_id = ${id}`);
         await tx.execute(sql`DELETE FROM chatty_events WHERE user_id = ${id}`);
         await tx.execute(sql`DELETE FROM chatty_runs WHERE user_id = ${id}`);
+        await tx.execute(sql`DELETE FROM chatty_conversations WHERE user_id = ${id}`);
         await tx.execute(
           sql`UPDATE chatty_sessions SET generation = generation + 1, summary_enc = NULL WHERE user_id = ${id}`,
         );
         this.projection?.removeWhere('chattyActions', (row) => String(row.userId) === String(id));
         this.projection?.removeWhere('chattyRuns', (row) => String(row.userId) === String(id));
+        this.projection?.removeWhere('chattyConversations', (row) => String(row.userId) === String(id));
         this.projection?.patchWhere(
           'chattySessions',
           (row) => String(row.userId) === String(id),

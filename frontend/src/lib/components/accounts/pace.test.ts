@@ -102,13 +102,6 @@ it("announces only verdict changes, never the first load", () => {
 });
 
 it("glanceable pace summary", async (t) => {
-  const base = { verdict: "room" as const, text: { headline: "Room to spare: 52 points expire unused", sentence: "", line: "", statusline: "", right_now: "" } };
-  await t.test("strips the verdict word from the headline and never repeats it", () => {
-    assert.equal(pace.headlineDetail(base), "52 points expire unused");
-    assert.equal(pace.headlineDetail({ verdict: "on_course", text: { ...base.text, headline: "On course" } }), "");
-    assert.equal(pace.headlineDetail({ verdict: "hot", text: { ...base.text, headline: "Too hot: dry in 2 d 17 h" } }), "dry in 2 d 17 h");
-    assert.equal(pace.headlineDetail({ verdict: "hot", text: { ...base.text, headline: "Something else" } }), "Something else");
-  });
   await t.test("places floor, ceiling and the current pace on one scale", () => {
     const band = { floor_per_hour: 1, ceiling_per_hour: 2.5, add_to_floor: null, add_to_ceiling: null, agents_to_floor: null, agents_to_ceiling: null };
     const g = pace.paceBandGeometry({ band, demand: { per_hour: 0.5, basis: null, recent_per_hour: null, active_sessions: 0, per_agent_per_hour: null } });
@@ -128,7 +121,12 @@ it("glanceable pace summary", async (t) => {
     assert.equal(pace.wasteTotalText({ demand, waste: { total: 0, by_account: [] } }), "—");
     assert.equal(pace.wasteTotalText({ demand: { ...demand, per_hour: 1 }, waste: { total: 0.4, by_account: [] } }), "Nothing");
     assert.equal(pace.wasteTotalText({ demand: { ...demand, per_hour: 1 }, waste: { total: 51.9, by_account: [] } }), "52 points");
-    assert.equal(pace.roomNowText({ now: { with_room: 0, counted: 0, next_short_reset_at: null } }), "—");
-    assert.equal(pace.roomNowText({ now: { with_room: 2, counted: 3, next_short_reset_at: null } }), "2 of 3");
+    const read = [{ short: {} }] as unknown as EnginePace["accounts"];
+    const unread = [{ short: null }, { short: null }] as unknown as EnginePace["accounts"];
+    assert.equal(pace.roomNowText({ now: { with_room: 0, counted: 0, next_short_reset_at: null }, accounts: [] }), "—");
+    assert.equal(pace.roomNowText({ now: { with_room: 2, counted: 3, next_short_reset_at: null }, accounts: read }), "2 of 3 accounts");
+    assert.equal(pace.roomNowText({ now: { with_room: 1, counted: 1, next_short_reset_at: null }, accounts: read }), "1 of 1 account");
+    // No 5-hour reading anywhere: the server's count is not a reading.
+    assert.equal(pace.roomNowText({ now: { with_room: 2, counted: 2, next_short_reset_at: null }, accounts: unread }), "—");
   });
 });

@@ -5,6 +5,7 @@ import { ChatAttachments } from '../../src/services/agent-chat/attachments.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CHATTY_HISTORY_MS } from '../../src/services/chatty/contracts.js';
 import { adminSessions, adminUsers, chattySessions, chattyRuns, chattyEvents, agentBusGroups, agentBusConferences, agentBusSubscriptions, agentRoomEvents, hostDaemonSessions, hostDaemonOperations, advisorSessions, agentChatAttachments, agentBusAddresses, agentBusRelays, agentBusConversations, agentBusMessages, agentSchedules, agentSessions, hosts, mcpSessionTokens } from '../../src/db/schema.js';
 import { AgentMessagingService } from '../../src/services/agent-messaging.js';
 import { AgentPortalService } from '../../src/services/agent-portal.js';
@@ -256,6 +257,13 @@ describe.skipIf(!handle)('24h server history retention', { timeout: 120_000 }, (
     // An elapsed lease does not prove the external operation stopped. Only a
     // recorded terminal result makes this history eligible for deletion.
     await db!.update(chattyRuns).set({ status: 'completed', updatedAt: old }).where(eq(chattyRuns.id, run));
+    await retention.purge(instant);
+    // Chatty history keeps its own 90-day window: history_hours alone no longer empties it.
+    expect(await exists('chatty_runs', run)).toBe(true);
+    const aged = new Date(instant.getTime() - CHATTY_HISTORY_MS - 1000).toISOString();
+    await db!.update(chattyRuns).set({ updatedAt: aged }).where(eq(chattyRuns.id, run));
+    await db!.update(chattySessions).set({ updatedAt: aged }).where(eq(chattySessions.userId, user.id));
+    await db!.update(chattyEvents).set({ createdAt: aged }).where(eq(chattyEvents.userId, user.id));
     await retention.purge(instant);
     expect(await exists('chatty_runs', run)).toBe(false);
     expect((await db!.select().from(chattySessions).where(eq(chattySessions.userId, user.id)))[0]?.generation).toBe(6);

@@ -1016,7 +1016,9 @@ status stays available. See [installation](INSTALL.md#instance-management).
   `config.toml` template for managed automation. Its output is baked per host
   and synced by `cdx` to `${CODEX_HOME:-~/.codex}/config.toml` (managed HTTP
   MCP entry; secure hosts use the host API key, insecure hosts get a
-  short-lived bearer). The task-oriented console deliberately exposes the
+  short-lived bearer). Since cxx 0.9.224 `cdx` keeps MCP servers the user
+  added there (`codex mcp add` or by hand) after the server text; see
+  "Locally added MCP servers" in `docs/interface-cdx.md`. The task-oriented console deliberately exposes the
   supported model controls only in `/admin/engines`, so it never creates a
   second generic config/settings owner. New advanced payloads default to
   `model = "gpt-6-astra"` with `model_reasoning_effort = "low"`,

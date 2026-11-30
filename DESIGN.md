@@ -66,7 +66,7 @@ Sources were opened and reviewed on **2026-10-18**. “2026” describes the res
 
 | Pattern | Composition and acceptance rule | Existing building blocks | Verification |
 | --- | --- | --- | --- |
-| Overview | “Needs you” first: at most six exceptions needing action, each counted by the owning page's rule and linking there, one calm line when nothing is pending, and a named signal (never a calm line) when one could not be read. Then concise health/usage context and links to owners. Each metric must answer an operator question and disclose its time/scope. | `PageShell`, `NeedsYou`, `Section`, `StatStrip`, attention/usage components | A/V/M |
+| Overview | “Needs you” first: at most seven exceptions needing action (one per signal, `NEEDS_YOU_LIMIT`), each counted by the owning page's rule and linking there, one calm line when nothing is pending, and a named signal (never a calm line) when one could not be read. Then concise health/usage context and links to owners. Each metric must answer an operator question and disclose its time/scope. | `PageShell`, `NeedsYou`, `Section`, `StatStrip`, attention/usage components | A/V/M |
 | List | Title/action, search and filters, result count, comparable rows, scoped actions and pagination when needed. | `Toolbar`, `DataTable`, `SortableHead`, `RowActions` | A/V/M |
 | Detail | Identity and problems, task sections, infrequent options, destructive section last. | `PageShell`, `Section`, domain sections | V/M |
 | Settings | Named groups (one tab per group when there are more than a handful of rows), persistent labels, effective scope (fleet value plus how many hosts override it) and save status at the control; one vertical task sequence per group. Related fields stay together; the destructive action comes last. | `Section`, `FormField`, `Tabs`, `HostOverrideBadge`, domain settings | A/M |
@@ -162,6 +162,8 @@ Optional right column: aside "Chatty", open only on request.
               wide 560 px docks only from 1680 px, overlays below that
   768-1439    the same aside floats over main, non-modal
   < 768 px    the same aside is a full-screen modal sheet; the shell is inert
+  /admin/assistant  the same aside moves into the page's conversation column
+              (never minimized, never modal, no second conversation)
 ```
 
 **Shell controls.** Every top-bar control is 36 px high (the shared `Button` icon size) with a 16 px glyph and 4 px corners; status chips differ only by tone, and the search trigger stays rightmost so a chip appearing never moves it. A connected live transport takes no space; a polite status region announces its changes, and a connecting or disconnected chip waits 1.5 s so a load or a quick reconnect does not flash one. The brand row is 48 px like the top bar, so both rules form one line. Rail rows, hubs and pages alike, are at least 32 px with a 16 px glyph and 8 px gaps. The current page is the one filled row; a hub that lists its pages is marked in signal blue without fill, and its pages align with the hub label beside a guide line through the hub icon (in the 56 px rail they sit in a muted well). The account row is a single menu trigger (initials and name). Its menu holds Account, Password & passkeys and Companion devices, the Light/Dark/System appearance switch, Manual and Keyboard shortcuts (`?`), and Sign out. Below 768 px the Menu sheet lists Manual, Account, Keyboard shortcuts, the account sections and Sign out; Appearance there links to the account page instead of switching in place.
@@ -313,7 +315,7 @@ This is a source audit, not a live visual acceptance report. All 45 `+page.svelt
 | `/admin/external-clients` (Access & Settings) | Manage bots outside the fleet; list | `PageShell`, `DataTable`, `Toolbar`, create/edit dialog, one-time key dialog, `ConfirmDialog` | Key shown once, trust meaning, disabled versus not listening, denied manage, rotation and deletion |
 | `/admin/activity` | Inspect configuration/system changes; history | `PageShell`, filters, change events | Empty/error, details and legacy deep links; generic MCP call history removed 2026-10-24 |
 | `/admin/reports` (Feedback) | Triage feedback reports about the orchestrator; list/detail | `PageShell`, `Toolbar`, `ReportInbox`, `ListDetail` | Create/detail, long evidence, status transitions; feedback destination/configuration, opt-in, old-version/retest and uncertain publication evidence |
-| `/admin/accounts` | Manage provider accounts, quota overrides (PayG, warnings, reset recovery) and the per-engine distribution policy; list, stopped sessions, quota pace, active scopes with account switch, account drains, policy | `PageShell`, `StatStrip`, `Toolbar`, `DataTable` (Account / Status / 5-hour / Weekly / Actions; a two-part status: the login `Badge` ("OK" or the problem) and the usage word Active / Cooldown / Draining (none when idle), each behind an `InfoTip`, sessions and hosts in the usage tooltip and the detail row; `UsageCell` bars in their level colour also when stale, with a muted "last known · 43 h ago" caption; optional detail row per account; faint `primary` tint plus "Active" for an account with live sessions), `AccountGroupRow` (one-line collapsible engine groups, pool details in an `InfoTip`), `QuotaStops` (stopped sessions, `#quota-stops`, one line when there are none), `PacePanel` (one quota pace `Section` per shown engine: verdict `Badge`, server headline, a rate band with the current pace and three facts; sentence, `<dl>` and "How this is calculated" behind the "Pace details" `Collapsible`), `AccountScopes`, `AccountPolicy` (saved policy as one line, form behind "Change policy"), `ConfirmDialog` (resume, mark handled, stop drain), `CopyButton` (resume command), `ChoiceCard` (policy mode and strategy), `RangeSlider` (soft and hard limit), `SegmentedControl` (band), `FormField`, `SaveState`, `DraftGuard`, account dialogs (add, replace, renew login titled "Sign in as …": the shared `SeedAuthPanel` with its "Sign in here" tab, `ProviderLoginFlow`), a row line for a running sign-in (Continue, Cancel) | Codex/Claude/Grok/Kimi, OK / Login not checked / Sign-in needed / Login failed / Not verified yet / Paused, each with Active / Cooldown (provider refusal or at the hand-over ceiling, reset in the tooltip) / Draining, inline "Sign in…" on a dead login, missing quota as "—", stale reading in its level colour with a "last known" age caption, a Claude reading the server read after a reset (or why it could not) in the usage tooltip and the detail row, "Least used" only among accounts with a current reading and the others named with their reason ("not read since its reset", "no reading yet"), expired auth, unknown identity, default account names, switched-off engines hidden with a muted count, policy load/save failure, policy form held open while dirty or linked by `#account-policy`, no active scopes; groups collapsed by default, held open by search or engine filter, `?open=` in the URL; quota pace Room to spare/On course/Too hot/Usage unavailable (no band, facts "—"), low confidence badge, aged readings as a lower bound, an account whose reset passed counted as assumed reset ("0 % (assumed)") and named, not-counted accounts named, non-expiring-first policy note linking to `#account-policy`, load failure and stale result, `<dl>` stacked below 640 px; rows stacked below 640 px; `?login=new` and `?login=<id>` open sign-in once and leave the URL; every named sign-in state (service unavailable, not available yet, expired, wrong account, existing account refreshed, another admin's sign-in, interrupted); draining account (never near quota), drain waiting with its reason (no reading, provider refusal, 5-hour window, ceiling) in the Draining badge's tooltip, queued drain ("Drain queued"), drain with no room to pull, a new drain naming the running one it ends, stop drain saying whether sessions go back, drain ended (also replaced) within a day, Grok without drains, provider refusal with its back time; no stopped sessions, a stop resumable from here versus by command, a stop without `agent_messaging.read` hidden |
+| `/admin/accounts` | Manage provider accounts, quota overrides (PayG, warnings, reset recovery) and the per-engine distribution policy; list, stopped sessions, quota pace, active scopes with account switch, account drains, policy | `PageShell`, `StatStrip`, `Toolbar`, `DataTable` (Account / Status / 5-hour / Weekly / Actions; a two-part status: the login `Badge` ("OK" or the problem) and the usage word Active / Cooldown / Draining (none when idle), each behind an `InfoTip`, sessions and hosts in the usage tooltip and the detail row; `UsageCell` bars in their level colour also when stale, with a muted "last known · 43 h ago" caption; optional detail row per account; faint `primary` tint plus "Active" for an account with live sessions), `AccountGroupRow` (one-line collapsible engine groups, pool details in an `InfoTip`), `QuotaStops` (stopped sessions, `#quota-stops`, one line when there are none), `PacePanel` (one quota pace `Section` per shown engine: the verdict `Badge` with the chart's server summary (no headline fragment while the chart is missing) and three facts, then `PaceChart` (−7 d … +7 d SVG, one line per account in `ACCOUNT_SERIES_COLORS`, ink average line, reset marks, shaded empty spans, legend with the value now, key, a time slider for keyboard and screen readers, hover tooltip, "Resets as a table" `Collapsible`); the rate band, the pace sentence, `<dl>` and "How this is calculated" behind the "Pace details" `Collapsible`), `AccountScopes`, `AccountPolicy` (saved policy as one line, form behind "Change policy"), `ConfirmDialog` (resume, mark handled, stop drain), `CopyButton` (resume command), `ChoiceCard` (policy mode and strategy), `RangeSlider` (soft and hard limit), `SegmentedControl` (band), `FormField`, `SaveState`, `DraftGuard`, account dialogs (add, replace, renew login titled "Sign in as …": the shared `SeedAuthPanel` with its "Sign in here" tab, `ProviderLoginFlow`), a row line for a running sign-in (Continue, Cancel) | Codex/Claude/Grok/Kimi, OK / Login not checked / Sign-in needed / Login failed / Not verified yet / Paused, each with Active / Cooldown (provider refusal or at the hand-over ceiling, reset in the tooltip) / Draining, inline "Sign in…" on a dead login, missing quota as "—", stale reading in its level colour with a "last known" age caption, a Claude reading the server read after a reset (or why it could not) in the usage tooltip and the detail row, "Least used" only among accounts with a current reading and the others named with their reason ("not read since its reset", "no reading yet"), expired auth, unknown identity, default account names, switched-off engines hidden with a muted count, policy load/save failure, policy form held open while dirty or linked by `#account-policy`, no active scopes; groups collapsed by default, held open by search or engine filter, `?open=` in the URL; quota pace Room to spare/On course/Too hot/Usage unavailable (no band, facts "—"), chart loading/load failure with "Retry chart" (verdict and headline kept), no lines to draw, account without a reading (in the legend, not drawn), dotted stretch without readings, aged reading held dotted to now, assumed reset, Grok/Kimi without history (newest reading held, said in the key), empty pool shaded, compact chart below 640 px (fewer reset labels, no end labels), low confidence badge, aged readings as a lower bound, an account whose reset passed counted as assumed reset ("0 % (assumed)") and named, not-counted accounts named, non-expiring-first policy note linking to `#account-policy`, load failure and stale result, `<dl>` stacked below 640 px; rows stacked below 640 px; `?login=new` and `?login=<id>` open sign-in once and leave the URL; every named sign-in state (service unavailable, not available yet, expired, wrong account, existing account refreshed, another admin's sign-in, interrupted); draining account (never near quota), drain waiting with its reason (no reading, provider refusal, 5-hour window, ceiling) in the Draining badge's tooltip, queued drain ("Drain queued"), drain with no room to pull, a new drain naming the running one it ends, stop drain saying whether sessions go back, drain ended (also replaced) within a day, Grok without drains, provider refusal with its back time; no stopped sessions, a stop resumable from here versus by command, a stop without `agent_messaging.read` hidden |
 | `/admin/engines` | Configure providers; settings, one engine per tab (`?engine=`) | `PageShell`, `Tabs`, `Section`, engine master switches, `EngineSection`, `EngineDangerZone` | Per-engine deltas, tab and hash deep links, save failure, invalid saved native settings with an outside-disclosure correction action and retained editor draft, suspended/destroy states |
 | `/admin/limits` | Configure usage limits; settings | `PageShell`, `Section`, per-engine quota policy tabs | Hard/soft enforcement, per-engine warning policy, save failure |
 | `/admin/library` | Find shared knowledge; list | `PageShell`, type switch, `LibraryList`, `MemoriesPanel`, `RolesPanel` (roles module switch in the `PageShell` toggle) | All types, memory alternate views, search and permissions; roles off versus empty |
@@ -324,6 +326,7 @@ This is a source audit, not a live visual acceptance report. All 45 `+page.svelt
 | `/admin/secrets` | Manage agent-readable credentials; list | `PageShell`, secrets section, secret dialog | Reveal/copy, store switch off/empty, permission denial |
 | `/admin/settings` | Set fleet behavior, server retention and local housekeeping; settings in four tabs (`?group=hosts|agents|rollout|retention`) | Standard `PageShell`, one `Tabs` row (NAV-4), `Section`, policy/session/retention controls, `ConfirmedSwitchSetting` (coordination, supervisor), rollout switch with confirm dialogs, `HostOverrideBadge`, `ModelTierBoard` (Agents) | Immediate-save truth, read-only/stale states with the missing capability named, fleet-vs-host scope badges, deep links to rows, lazy tab content; reconcile switch state before retrying an ambiguous save; model tiers: drag plus non-drag move, explicit Save/Discard, hidden-engine placements kept |
 | `/admin/account` | Manage own identity/security; tabbed settings | `PageShell`, one `Tabs` row (Profile/Security/Appearance/Devices), `Section`, existing account components; hash-selected, draft-preserving panels | Direct links/history, hidden panels inert, password disclosure, active-only device list/revoke confirmation, receipt-correlated pairing timeline/completion/expiry, inline failures, all theme modes |
+| `/admin/assistant` (Chatty) | Read and continue Chatty conversations; list/detail (history) | `PageShell` (default 72rem width, `chat-workspace`), 16rem directory (Today/Earlier, Current badge, archived glyph) beside the conversation; the current conversation is the mounted Chatty panel moved into the column (`dock.slot`), an archived one is `ChattyTimeline` read-only; `ConfirmDialog` for delete one / delete all; `StateBlock` | Directory or conversation below `lg`, "All conversations" back link, read-only note, deleted/expired conversation (404 as error whose action is "Open the current conversation"; other errors keep Retry), archived title wraps above "Delete conversation…" on phones and breaks hostnames at dots, a failed list keeps the current conversation reachable (beside the error from `lg`, a link below it) and a failed refresh keeps the loaded rows, "Load older messages" is one control in panel and page (aria-disabled while loading with a readable label, polite error line, focus moves to the first loaded message), the Current row says what its request is doing with the panel header's words and tone (`requestState`, wrapping under the time instead of widening the row), a failed refresh keeps the rows with one quiet "Chatty couldn't refresh this list." line and Retry, "Delete all conversations…" shows only when there is something to delete, the locked model chip is a glyph only, "All conversations" returns focus to the directory heading, Chatty off or not permitted, no conversations yet, 320 px; owns no settings (they stay on `/admin/settings#chatty`) |
 | `/admin/manual` | Find help; help index | `PageShell`, `Section`, `StateBlock`, `ManualSidebar` | Findability and missing content |
 | `/admin/manual/[slug]` | Read help; article | `PageShell`, `ManualSidebar`, `ArticleView` | Heading structure, code, long links, unknown slug |
 | `/admin/login` | Sign in; authentication | `AuthShell`, `FormField`, passkey/password steps | Keyboard, password manager, failure/recovery |
@@ -339,7 +342,7 @@ This is a source audit, not a live visual acceptance report. All 45 `+page.svelt
 | Unknown route / unexpected page error | Catch-all throws 404; current `+error.svelte` uses `PageShell` and `StateBlock` with retry and Overview recovery | Check title, recovery and keyboard path in the surrounding frame |
 | Sidebar (brand row, hubs and pages, account menu with appearance, manual, shortcuts and sign-out), top bar (breadcrumb, degraded live-updates, temporary-access and unhandled-reports chips, search), mobile menu, hub/project navigation | App shell, registry (hub pages as `Sidebar` and `MobileNav` children, utility pages in the account menu), `ProjectTabsNav`, page-label store for detail breadcrumbs, `appearance.svelte.ts` shared by the account menu and the top-bar failure alert | All destinations reachable at touch widths; no contradictory active locations; indicators hidden at zero and without the read capability, a connected live transport shows no chip, and the temporary-access count read from the fleet-wide summary on every page; a failed appearance save stays in the header after the menu closes |
 | Cmd/Ctrl-K, global search, shortcuts help | Command palette, search modal, shortcuts components | Focus entry/exit, no results, accessible selection; shortcuts do not intercept typing; "Sign in to a provider account" and per-account "Renew login" (needs `auth.login`) open Accounts with `?login=`; a switched-off engine's views are not offered, Recent included; old page names and Settings row aliases still find their page |
-| Chatty assistant | Shared shell assistant and chatty components (English panel; Chatty answers in the language it is asked in) | Docked non-modal assistant (≥1440 px pushes main, 768–1439 px overlay, phone sheet); availability/role gates, per-user drafts, activity runs instead of tool names, an inline change card for every mutation (server-executed tools and console action buttons) with before → after rows and a typed name for danger (server-enforced), "Not now" with a note, Needs-you starters, slash commands and `@` mentions in one suggestion list, entity cards, mascot poses, model chip, Stop; server-verified answer links (navigate in place, phone panel minimizes), latest-answer suggestion chips |
+| Chatty assistant | Shared shell assistant and chatty components (English panel; Chatty answers in the language it is asked in) | Docked non-modal assistant (≥1440 px pushes main, 768–1439 px overlay, phone sheet) and full page `/admin/assistant` with history (New chat archives, Delete conversation deletes); availability/role gates, per-user drafts, activity runs instead of tool names, an inline change card for every mutation (server-executed tools and console action buttons) with before → after rows and a typed name for danger (server-enforced), "Not now" with a note, Needs-you starters, slash commands and `@` mentions in one suggestion list, entity cards, mascot poses, model chip, Stop; server-verified answer links (navigate in place, phone panel minimizes), latest-answer suggestion chips |
 | Client/session detail and attachments | Portal components inside Agents | Directory, retained chats, attention, timeline, composer, uploads, remote sessions, close/reconnect states |
 | Host creation, quick VM, seed auth and insecure approval popup | Host sheets/dialogs and shared `SeedAuthPanel` (Sign in here, Upload, One-time command) | One upload UI for subscription/host auth, including the console sign-in tab (provider API keys are entered on the API keys page's Provider keys tab); focus return, pending/error, safety consequences |
 | Project About/settings, card editor, report creation/detail | Project and report sheets/dialogs | Preserve originating selection and draft; destructive scope clear |
@@ -624,8 +627,8 @@ once, in the lead, with the settings link. A `/status` or `@` pill adds to the
 draft at the caret; it never replaces what was typed.
 
 **Voice.** A warm, dry colleague: short sentences, first person, no exclamation
-marks, no sparkles, no gradients ("3 things need you.", "I couldn't check this
-one, so nothing changed. The server didn't answer."). "Needs you" is the one verb
+marks, no sparkles, no gradients ("3 things need you.", "I couldn't read feedback,
+so this may not be everything."). Phase C fixes the perspective (below). "Needs you" is the one verb
 for operator attention.
 
 **Mascot (VIS-5).** One pose source, the panel's, used by the header, the empty
@@ -652,8 +655,9 @@ says when more matches exist (the keyboard hint is hidden on coarse pointers). H
 to use the list is the field's description, read on focus; the composer's one
 polite live line announces only counts and blocked sends, and the sr-only step
 region beside `role="log"` is gone. Mentions become removable chips with a kind
-icon and a "Kind: name" title (24 px remove button, 44 px hit area on coarse
-pointers through a pseudo-element, ACC-3).
+icon and a "Kind: name" title (24 px remove button; on coarse pointers the button
+itself is 44 px and the chip grows with it, ACC-3; no pseudo-element, so the hit area
+never reaches over the neighbouring chip or the field, decided in phase C).
 
 **Entity cards (INT-6 freshness rule).** Host, account and workflow-run cards are
 a snapshot taken when the answer was written and are never refreshed in place. They
@@ -662,8 +666,8 @@ was reported ("Last contact 12:01 PM GMT+1") and "As of <answer time>"; the link
 opens the live page. They reuse the dashboard `UsageMeter` and the `formatTime` /
 `formatDateTime` helpers (time alone on the answer's day, the full zoned time as
 title and accessible label): kicker,
-title, a status badge, at most six fields and up to three meters ("Near its limit"
-in words from 90 %, VIS-4). Labels stack under values below 18 rem of card width (the 320 px floor).
+title, a status badge, at most six fields (a time field renders through the same
+helpers) and up to three meters ("Near quota" in words from 80 %, VIS-4; see phase C). Labels stack under values below 18 rem of card width (the 320 px floor).
 
 **Action-button cards (INT-3, INT-5).** The panel keeps each card's state by its
 proposal, so a minimize keeps the open card, its check, the receipt and a half-typed
@@ -684,6 +688,79 @@ in `e2e/admin-chatty-screens.spec.ts` (b01–b35, all with reduced motion). Gaps
 manual screen-reader and IME checks were not performed; the starters do not cover
 offline hosts because the Overview's Needs-you list does not (parity by design);
 motion was reviewed in code, not in captures.
+
+### Chatty phase C: history, the Chatty page, agent sessions (2026-11-30)
+
+**One panel, two places (NAV-1, INT-3).** The Chatty page is `/admin/assistant`
+(not `/admin/chatty`, the API). Its current conversation is the shell's one mounted
+panel, moved into the page's conversation column; the page never mounts a second
+conversation or event stream. There the panel is neither minimized nor modal
+(also on phones), its header names it "Current conversation", and Widen, Minimize,
+`C` and Escape-to-minimize do not apply; leaving the page returns it to its dock
+in the state it had before. While the page shows an archived conversation the
+panel stays closed and the launcher is not shown (it would open the current
+conversation a second time; the directory's "Current" row leads there, and `C`
+goes to it). The conversation keeps a left-aligned 75ch measure inside the
+column; the 16rem directory scrolls on its own (the conversation slice), and below
+`lg` the page shows the directory or one conversation with an "All conversations"
+link back, which takes focus when a conversation opens. Below `lg` no row is
+marked open until one is chosen.
+
+**History (INT-4, INT-5, INT-8).** New chat archives; it never deletes. Delete is
+named for what it does ("Delete conversation…", "Delete all conversations…") and
+always confirms once: inline in the panel (the conversation's own confirmation
+grammar), a named `ConfirmDialog` on the page. Each says that it cannot be undone
+and what stays, in the same words (`DELETE_KEPT`: changes Chatty made, audit
+records; and the unsent draft). The inline confirmation takes focus on "Keep it";
+Escape or "Keep it" returns focus to the composer. After a delete on the page focus
+moves to the directory heading and a status line announces it. Delete is the last
+item of the More menu, alone after a separator. New chat asks only while a request
+or change is running, because it stops that request, and names which (a change
+waiting for the OK is not made). Days group by the last message ("Today",
+"Earlier"); the current conversation carries its badge, not a group of its own.
+Directory times never wrap. A failed list states the failure once, in the
+directory; a missing archived conversation offers the current one. An archived conversation says
+"Read-only." in a note above it and renders through the same timeline: links still
+navigate, while suggestions, Retry, question options and confirm/danger buttons are
+absent, not disabled, and a card that was waiting shows as closed.
+
+**Perspective (voice rule).** Chatty speaks in the first person only where Chatty
+itself talks: its messages and notices in the conversation, and the empty-state
+greeting and starters ("I couldn't read feedback…"). Console chrome around it
+(header caption, composer hints, change-card copy, footnotes, buttons, launcher
+labels, the Chatty page) names Chatty in the third person ("Chatty couldn't check
+this one, so nothing changed."). A sentence never mixes the two.
+
+**One icon per tone (VIS-4).** Across the panel and the page: success `Check`,
+warning `CircleAlert`, danger `TriangleAlert`, info `Info`; a declined change
+`Undo2`, a stopped request `Square` (`chatty/tones.ts`). An "outcome unknown"
+receipt is a warning, a refused one a danger.
+
+**Thresholds.** "Near quota" is 80 % everywhere words are used (the Overview's
+Needs-you count, the accounts' state and Chatty's card meters); the meter's colour
+bands stay `UsageMeter`'s (70 % warning, 90 % danger), so an 85 % meter says "Near
+quota" in warning text. The Needs-you list shows at most seven rows, one per
+signal.
+
+**Smaller rules.** A receipt's time sits apart from its sentence and never wraps.
+Two facts in a card footer are separated by a gap, not a "·" that could hang at the
+line end at 320 px. With no Needs-you rows, a signal that could not be read is its
+own sentence under the greeting (above the fold at 320 px). The `/` list says how
+many commands are below the list's fold while it scrolls. While a change waits for
+the OK, the composer's Stop reads "Stop Chatty's request", so it is not mistaken for the
+card's own confirm ("Stop Carolina"). A suggestion that would change something is worded as a request to Chatty ("Prepare a stop for Carolina"), never with a confirm button's label. A `/status` pill runs when a draft exists
+and fills an empty draft otherwise. After a starter, focus returns to the composer
+(on the phone sheet, its heading).
+
+Applicable rules: NAV-1/3/4, VIS-1/3/4/5, INT-3/4/5/6/8, ACC-1/2/3/4. No exception.
+Evidence: `frontend/e2e/admin-chatty.spec.ts` (New chat archives and keeps the draft,
+Open full page moves the panel without a second stream, read-only archive, delete
+one and all, directory-or-conversation at 390 and 320 px, the stop-session danger
+card with the typed name, the agent-session answer without plumbing, Axe on the page
+and the panel) and the phase C captures (`c01`–) in
+`e2e/admin-chatty-screens.spec.ts`, stored under
+`design-rounds/phase-c-round-N/`. Manual screen-reader and IME checks were not
+performed.
 
 ### Room reactions, pins and search slice (2026-10-29)
 
@@ -1173,6 +1250,23 @@ Checked:
 - `api` vitest: `frontend-path-coverage`, `event-invalidation-coverage` and `ws-invalidation-key-liveness`, 19 of 19.
 
 Not run: the full Playwright suite, other browsers, contrast tooling, a screen reader and 400 % zoom.
+
+### Quota pace chart (2026-11-30)
+
+Operator request: the "Too hot · dry in 6 d" verdict and the rate band did not answer "how long does my quota last". He reads quota like a fuel gauge: time and usage, one line per account. Each engine's pace `Section` on Accounts now opens with the answer and then draws the picture behind it (`PaceChart`, pure helpers in `accounts/pace-chart.ts`, data from `GET /admin/accounts/pace/chart` in its own `["accounts","pace","chart"]` query, so `quota.pace.updated` and `accounts.updated` refresh it with the pace).
+
+- **Order.** In every state (loading, chart failure, loaded) the verdict row leads: verdict `Badge` (kept as the colour-plus-word cue, VIS-4), the server's summary sentence once the chart is there ("Lasts until 6 Dec, 06:48, 9 h before Private resets. At up to 2.3 points/h it lasts through; the pool now uses 2.5 points/h.") with its instants as `Timestamp`s, the three facts, then the chart, its legend and key. The rate band, the pace sentence, the details `<dl>` and "How this is calculated" moved behind "Pace details". The 2026-11-28 slice above stays in force otherwise.
+- **Plot.** Hand-written SVG, one y axis (used % of the long window, captioned "Used (100 % = used up)", shortened to "Used %" or left out where it would meet the "Now" caption), x from 7 days back to 7 days ahead with a "Now" line; an engine without stored history (Grok, Kimi) starts a day before now and says so in the key. Measured lines solid, a stretch without readings dotted, the forecast dashed and thinner on a muted tint (no tint and no "Forecast" caption without a usage rate); the pool average in foreground ink, 3.5 px, on a surface halo. Account hues come from `ACCOUNT_SERIES_COLORS` in `graph-palette.ts`, fixed by account slot (never by rank); the first three pass the all-pairs CVD check and all five the adjacent check, light and dark (dataviz validator). Reset marks in the account hue with labels in text ink on a background halo, placed in up to three rows (two compact) by importance ("Empty", the reset that ends the first empty span and that the summary names, a coming reset where points expire, other coming resets, past resets last; within a rank the larger loss first, so the reset that wastes most keeps its level and points); all stems are drawn before all labels and no label is placed across another mark's stem; each row is tried right of the stem, then left of it, then with the account name only, so the named reset and every coming reset where points expire keep a label at 1024 px and up. Empty spans are amber, hatched and edged, at least 8 px wide, labelled "Empty" in the label rows like a reset. One word for the state everywhere the console words it: "Empty" in the chart, "Pool empty" in the facts and tooltip, "Before the pool is empty" and "Empty from … until …" with both ends as dates in the details (the server's pace sentence keeps its own wording). Day labels step by the pixels per day, so they never touch.
+- **Reading values.** Legend with every line's value now (identity is never colour alone, ACC-2); end labels at the right edge on desktop; a hover crosshair and tooltip (touch keeps the readout until the next tap; compact docks it under the plot instead of over the lines); the plot is `aria-hidden` and its wrapper is one `role="slider"` over time (arrow keys ±3 h, Home/End, Escape back to now, with a visible hint under the plot while it has keyboard focus) whose `aria-valuetext` reads every line, with an sr-only description; "Resets as a table" lists every reset with the level and the points expiring, unknown as "—".
+- **States (INT-6/7).** Chart loading skeleton under the verdict row in the chart's place; chart load failure keeps the verdict and the facts, names the reason as the pace error does (`loadFailure`) and offers "Retry chart"; a failed refresh of either query marks the section "Stale"; the page-level "Could not load quota pace" alert belongs to the pace query only, and a failed chart refresh says in the panel that the chart shows the last result and offers "Retry chart" (aria-disabled, not disabled, while it runs; after a successful retry focus moves onto the chart); no account with a reading says so instead of drawing; an account without a reading stays in the legend with its reason, without a line sample, and is not drawn; an aged reading is held dotted to now; an assumed reset is named in the legend; without a usage rate the server sends no forecast, so the plot has no forecast tint or caption and the key says "No forecast without a usage rate."
+- **Narrow.** Below 640 px the chart is compact: shorter axis labels, reset labels with the name only (the key points to the table for levels and expiries), no end labels. The reset table keeps headers, names, dates and values on one line (a value is never split from its unit), gives the basis column a minimum width, and is a tab stop only while it overflows. The three facts align their values on one baseline when a label wraps ("Room now (5 h)" at 320 px), and room now reads "3 of 3 accounts", or "—" when no account has a 5-hour reading (the server's count would otherwise contradict its own "no 5-hour reading" sentence). No page scroll at 320 px.
+- **No history.** The key reads "Dot: the newest reading." instead of "Solid: measured.", and the screen-reader description states the drawn range.
+
+**Amendment to the 2026-11-28 slice (Fleet Advisor decision, 2026-11-30):** the server headline fragment beside the verdict ("dry in 5 d 21 h", "52 points expire unused") is no longer shown. With the chart the summary sentence replaces it; while the chart loads or fails, the verdict and the three facts stand alone ("Pool empty" carries when). The details' band legend says "faster empties the pool".
+
+Rules checked: VIS-1/4/5, INT-5/6/7, ACC-1/2/4. No new exception. Recorded trade-off: the key stays as visible prose because the operator could not read the previous panel; it names only strokes that are drawn.
+
+Checked: `npm run check` (svelte-check 0 errors, node tests incl. `accounts/pace-chart.test.ts`), `e2e/admin-accounts-pace-chart.spec.ts` (normal pool at 1440/1024/768/390/320 px light and dark with hover, pointer position at Now and at the right edge, keyboard with its hint, table, Pace details opened, the compact docked readout, a browser-measured check that no stem crosses a label, and Axe; no reading, empty, room, Grok and Kimi without history; chart loading, chart load failure, and a failed chart refresh as stale with "Retry chart"), the existing Accounts specs, the no-rate state, "Room now" as a dash without 5-hour readings and the axis caption clear of "Now" in every state, and five review rounds (a fresh reviewer against this document and four full slop runs with the Fleet Advisor; the P1 findings of the last were fixed without a further run). Open P2 from the last run: the Now caption sits apart from its line, the loading skeleton is shorter than the loaded chart, a retry shows no busy label, the hint hides once the readout moves, long account names are not truncated at the right edge, and at 390 px the levels and points columns of the reset table need sideways scrolling. Not run: other browsers, a real screen reader, 400 % zoom.
 
 ### Account drains and sessions stopped at a usage limit (2026-11-28)
 

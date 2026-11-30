@@ -1,1 +1,0 @@
-import{on as e}from"../chunks/D6Zcd1Pp.js";import{u as t}from"../chunks/D2rvlZKk.js";import"../chunks/xihTtKlq.js";import"../chunks/BK0RGzZ8.js";import{n}from"../chunks/DQ7_LwbZ.js";var r=e({load:()=>i}),i=({params:e})=>{n(307,`${t}/projects/${encodeURIComponent(e.slug)}/board`)};function a(e){}export{a as component,r as universal};

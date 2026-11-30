@@ -8,6 +8,8 @@
  *   >= 1680 px   wide (560 px) also pushes; below that wide overlays
  *   768-1439 px  non-modal overlay, page stays operable
  *   < 768 px     modal full-screen sheet (the rest of the shell is inert)
+ *   /assistant   the Chatty page lends the panel a slot in its layout: the same
+ *                mounted panel moves there (no second conversation or stream)
  *
  * The wide preference is a per-viewer convenience in localStorage; every read
  * and write tolerates a blocked or empty storage.
@@ -25,8 +27,10 @@ class ChattyDock {
   open = $state(false);
   wide = $state(readWide());
   phone = $state(browser ? window.matchMedia(PHONE_QUERY).matches : false);
-  /** The shell is inert only behind the full-screen phone sheet. */
-  get modal() { return this.open && this.phone; }
+  /** The Chatty page's conversation column while it shows the current conversation; the panel renders inside it. */
+  slot = $state<HTMLElement | null>(null);
+  /** The shell is inert only behind the full-screen phone sheet, never on the Chatty page. */
+  get modal() { return this.open && this.phone && !this.slot; }
 
   constructor() {
     if (!browser) return;

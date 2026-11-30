@@ -9,6 +9,7 @@ import { ENGINE_DISABLED_FLAGS } from '../../../src/services/engine-switch.js';
 import * as inputs from '../../../src/services/quota-pace/inputs.js';
 import { readEnginePace, resetPaceCache, writeEnginePace } from '../../../src/services/quota-pace/cache.js';
 import { buildEnginePace, type EnginePace } from '../../../src/services/quota-pace.js';
+import { buildPaceChart, type PaceChart } from '../../../src/services/quota-pace/chart.js';
 import type { Engine } from '../../../src/util/engine.js';
 import { ROUTE_CAPABILITIES } from '../../../src/security/route-capabilities.js';
 
@@ -70,5 +71,30 @@ describe('GET /admin/accounts/pace', () => {
     expect(readEnginePace('claude')).not.toBeNull();
     await server.inject({ method: 'GET', url: '/admin/accounts/pace' });
     expect(compute).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('GET /admin/accounts/pace/chart', () => {
+  const withChart = (engine: Engine): EnginePace => {
+    const input = { engine, now: NOW, target_percent: 95, mode: 'auto', strategy: 'balanced', accounts: [] };
+    const p = buildEnginePace(input, null);
+    return { ...p, chart: buildPaceChart(input, p) };
+  };
+
+  it('is gated like the pace itself', () => {
+    expect(ROUTE_CAPABILITIES['GET /admin/accounts/pace/chart']).toEqual(ROUTE_CAPABILITIES['GET /admin/accounts/pace']);
+  });
+
+  it('serves the cached charts, while the pace itself leaves them out', async () => {
+    const compute = vi.spyOn(inputs, 'computeEnginePace');
+    writeEnginePace('claude', withChart('claude'));
+    writeEnginePace('codex', withChart('codex'));
+    const server = await build();
+    const chart = (await server.inject({ method: 'GET', url: '/admin/accounts/pace/chart' })).json() as { engines: Record<string, PaceChart> };
+    expect(Object.keys(chart.engines).sort()).toEqual(['claude', 'codex']);
+    expect(chart.engines.claude).toMatchObject({ engine: 'claude', history: true, accounts: [], summary: [{ text: 'Usage unavailable: no account is counted.' }] });
+    const paced = (await server.inject({ method: 'GET', url: '/admin/accounts/pace' })).json() as { engines: Record<string, EnginePace> };
+    expect(paced.engines.claude).not.toHaveProperty('chart');
+    expect(compute).not.toHaveBeenCalled();
   });
 });

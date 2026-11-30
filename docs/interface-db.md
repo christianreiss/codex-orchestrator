@@ -359,6 +359,8 @@ or logical session. A transport acknowledgement is not proof of task success.
 
 - **chatty_actions** — Chatty private durable state (`id` CHAR(36) NOT NULL, `run_id` CHAR(36) NOT NULL, `user_id` BIGINT UNSIGNED NOT NULL, `generation` INT NOT NULL, `tool` VARCHAR(100) NOT NULL, `status` VARCHAR(24) NOT NULL, `payload_enc` LONGTEXT NOT NULL, `result_enc` LONGTEXT, `expires_at` VARCHAR(100) NOT NULL, `created_at` VARCHAR(100) NOT NULL, `updated_at` VARCHAR(100) NOT NULL). Migration `0050_chatty.sql`; user ownership cascades on admin deletion. Content fields ending in enc use secretbox.
 
+- **chatty_conversations** — Archived Chatty conversations (history): one row per earlier generation of an admin's conversation (`user_id` BIGINT UNSIGNED NOT NULL, `generation` INT NOT NULL, `title_enc` LONGTEXT NOT NULL, `created_at` VARCHAR(100) NOT NULL, `updated_at` VARCHAR(100) NOT NULL; primary key `(user_id, generation)`, index on `updated_at`). Migration `0167_chatty_conversations.sql`; user ownership cascades on admin deletion. `title_enc` is the secretbox-sealed first question (at most 80 characters); the conversation's events stay in `chatty_events` under that generation. Owner-runtime owned table (the title stays cold). Retention keeps the newest 50 per admin and removes one 90 days after its `updated_at` (last activity), independent of the server history-retention hours.
+
 
 ## Fleet Advisor (migration 0076)
 
