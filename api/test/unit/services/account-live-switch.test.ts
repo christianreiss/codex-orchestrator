@@ -19,6 +19,7 @@ import {
   encodeSwitchModes,
   SWITCH_MODES_ARMING_MS,
   liveSwitchEnginesFrom,
+  liveSwitchOn,
   liveSwitchKey,
   readLiveSwitch,
   scopeSwitchModes,
@@ -162,9 +163,14 @@ describe('switch modes and the live-switching gate', () => {
     expect(scopeSwitchModes('grok', [{ switchModes: 'live' }])).toEqual(['live']);
   });
 
-  it('keeps live switching off for every engine but Claude until the operator turns it on', () => {
-    expect([...liveSwitchEnginesFrom(() => null)]).toEqual(['claude']);
+  it('reads an unset setting as on; only a stored 0 turns an engine off, and Claude is always on', () => {
+    expect([...liveSwitchEnginesFrom(() => null)].sort()).toEqual(['claude', 'codex', 'grok', 'kimi']);
+    expect([...liveSwitchEnginesFrom(() => undefined)].sort()).toEqual(['claude', 'codex', 'grok', 'kimi']);
     expect([...liveSwitchEnginesFrom((key) => (key === liveSwitchKey('grok') ? '1' : '0'))].sort()).toEqual(['claude', 'grok']);
+    expect([...liveSwitchEnginesFrom(() => '0')]).toEqual(['claude']);
+    expect(liveSwitchOn('codex', null)).toBe(true);
+    expect(liveSwitchOn('codex', '0')).toBe(false);
+    expect(liveSwitchOn('claude', '0')).toBe(true);
   });
 
   it('calls a move urgent for explicit requests and for an account that cannot carry on', () => {
@@ -211,17 +217,19 @@ describe('leases with switch modes under the owner runtime', () => {
 
   it('reads and audits the per-engine live-switching setting; Claude cannot be turned off', async () => {
     const h = harness('codex');
-    expect(await readLiveSwitch(h.handle, 'codex')).toBe(false);
+    expect(await readLiveSwitch(h.handle, 'codex')).toBe(true);
     expect(await readLiveSwitch(h.handle, 'claude')).toBe(true);
     await expect(writeLiveSwitch(h.handle, 'claude', false)).rejects.toThrow(/Claude/);
     await expect(writeLiveSwitch(h.handle, 'codex', 'yes')).rejects.toThrow(/live_switch/);
+    expect(await writeLiveSwitch(h.handle, 'codex', false, 'op@example.test')).toBe(false);
+    expect(await readLiveSwitch(h.handle, 'codex')).toBe(false);
     expect(await writeLiveSwitch(h.handle, 'codex', true, 'op@example.test')).toBe(true);
     expect(await readLiveSwitch(h.handle, 'codex')).toBe(true);
     expect(h.audits().map((a) => a.action)).toContain('account.live_switch.updated');
   });
 
   it('refuses a switch request with the setting off, and for a scope with a launch that cannot switch', async () => {
-    const off = harness('codex');
+    const off = harness('codex', { [liveSwitchKey('codex')]: '0' });
     await off.session(A, ['restart']);
     const service = new AccountSwitchService(off.handle, testKeyring());
     await expect(service.requestSwitch({ hostId: 1, engine: 'codex', scopeId: SCOPE, target: 2, reason: 'host' })).rejects.toMatchObject({ code: 'account_switch_unsupported_engine' });
@@ -502,7 +510,7 @@ describe('switch safety: atomic commit, in-step revalidation, adoption, rollback
         : engine === 'kimi'
           ? { kimiUsageSnapshots: [1, 2].map((id) => ({ accountId: id, fiveHourUsedPercent: id === 1 ? 2 : 30, fiveHourResetsAt: later, weeklyUsedPercent: id === 1 ? 2 : 30, weeklyResetsAt: resets, errorCode: null, fetchedAt: fetched, checkedAt: fetched })) }
           : { chatgptUsageSnapshots: [1, 2].map((id) => ({ id, accountId: id, status: 'ok', primaryUsedPercent: id === 1 ? 2 : 30, primaryResetAt: later, primaryLimitSeconds: 18000, secondaryUsedPercent: id === 1 ? 2 : 30, secondaryResetAt: resets, secondaryLimitSeconds: 604800, fetchedAt: fetched, createdAt: at })) };
-    const h = harness(engine, {}, { seed: usage as unknown as Record<string, unknown[]> });
+    const h = harness(engine, { [liveSwitchKey(engine)]: '0' }, { seed: usage as unknown as Record<string, unknown[]> });
     // A launch on A whose turn the provider refused with its usage limit.
     const held = (await acquireOwnedProvider(h.owner, 1, engine, SCOPE, A, 90, undefined, 'connection', {})) as { account: { id: number } };
     expect(held.account.id).toBe(1);

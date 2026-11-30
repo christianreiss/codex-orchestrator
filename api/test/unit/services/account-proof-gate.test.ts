@@ -55,7 +55,7 @@ function gate(options: { engine?: Engine; accounts: AccountSeed[]; scopes?: Scop
   const versions = [
     { name: 'agent_messaging_enabled', version: '1', updatedAt: now },
     ...(options.policy ? [{ name: `account_policy_${engine}`, version: JSON.stringify({ ...DEFAULT_ACCOUNT_POLICY, ...options.policy }), updatedAt: now }] : []),
-    ...(options.liveSwitch ? [{ name: `account_live_switch_${engine}`, version: '1', updatedAt: now }] : []),
+    { name: `account_live_switch_${engine}`, version: options.liveSwitch ? '1' : '0', updatedAt: now },
   ];
   const f = supervisorFixture(engine, {
     versions,

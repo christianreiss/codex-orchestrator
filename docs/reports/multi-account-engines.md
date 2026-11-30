@@ -101,7 +101,7 @@ path ships switched off. Claude's behaviour is unchanged.
 ### What landed
 
 - **Gate.** `LIVE_SWITCH_ENGINES` is gone. A running scope switches only when (a) the engine's fleet
-  setting `account_live_switch_<engine>` (`versions` row, `'1'` on, default off; Claude always on,
+  setting `account_live_switch_<engine>` (`versions` row, `'1'` on, `'0'` off; default off at phase 1, **since 2026-11-30 default on**: unset reads as on, see the addendum below; Claude always on,
   `ALWAYS_LIVE_SWITCH_ENGINES`) is on and (b) every live lease of the scope advertised `switch_modes`
   (`live`, `restart`) on acquire; the scope's modes are the intersection (`scopeSwitchModes`). Admin:
   `GET|POST /admin/accounts/live-switch/:engine`, toggle on the Accounts policy form ("Not yet verified
@@ -221,3 +221,14 @@ Turning an engine on is the setting, not code: `POST /admin/accounts/live-switch
   directive at the next 60 s poll (or an `/auth` answer).
 - A Codex host whose native login is another identity now gets its assigned account served on
   bootstrap instead of enrolling it.
+
+## Addendum 2026-11-30: live switching is on by default
+
+Operator decision: `account_live_switch_codex|grok|kimi` now reads as on when the `versions` row is
+unset (`liveSwitchOn`: on unless the stored value is `'0'`; Claude stays always on). Reason: the fleet
+owner gets no second Codex, Grok or Kimi accounts to run the two-account live test; the other
+installations and users exercise it. A stored `'0'` (`POST /admin/accounts/live-switch/<engine>` with
+`{live_switch: false}`) still switches an engine off. Unchanged: a scope moves only when every lease
+advertises `switch_modes`, and `fullDrainAllowed` (drain past the hand-over ceiling) stays Claude-only
+because a refused running session on the other engines is still not shown to continue elsewhere.
+Without a second account nothing moves. The "default off" wording above describes phase 1.

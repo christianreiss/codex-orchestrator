@@ -149,11 +149,12 @@ export const accountPolicyKey = (engine: Engine) => `account_policy_${engine}`;
 /**
  * Live switching: whether a running scope of an engine may be moved to another
  * account. Claude always may (its wrapper adopts new credentials at a turn
- * boundary). Codex, Grok and Kimi may only once the operator turned the
- * engine's setting on (`account_live_switch_<engine>`, default off: "not yet
- * verified with two real accounts") AND every lease of the scope advertises a
- * switch mode (`switch_modes`, migration 0155). With the setting off every
- * engine but Claude keeps launch-time selection exactly as before.
+ * boundary). Codex, Grok and Kimi may unless the operator stored `'0'` for the
+ * engine (`account_live_switch_<engine>`; unset reads as on since 2026-11-30:
+ * no second test accounts exist for these engines, so the other installations
+ * verify it) AND every lease of the scope advertises a switch mode
+ * (`switch_modes`, migration 0155). With the setting off every engine but
+ * Claude keeps launch-time selection exactly as before.
  */
 export const ALWAYS_LIVE_SWITCH_ENGINES: ReadonlySet<Engine> = new Set<Engine>(['claude']);
 export const SWITCHABLE_ENGINES: readonly Engine[] = ['claude', 'codex', 'grok', 'kimi'];
@@ -161,7 +162,7 @@ export const liveSwitchKey = (engine: Engine) => `account_live_switch_${engine}`
 
 /** The engine-level half of the gate, from a stored setting value. */
 export function liveSwitchOn(engine: Engine, stored: string | null | undefined): boolean {
-  return ALWAYS_LIVE_SWITCH_ENGINES.has(engine) || stored === '1';
+  return ALWAYS_LIVE_SWITCH_ENGINES.has(engine) || stored !== '0';
 }
 
 /** Engines whose running scopes may be moved, read through a synchronous setting lookup (owner snapshot). */

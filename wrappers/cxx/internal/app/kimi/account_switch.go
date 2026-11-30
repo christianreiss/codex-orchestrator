@@ -22,7 +22,7 @@ import (
 // turn evidence and the native session id); its lease states that mode once
 // the switch supervisor runs. Headless and utility launches, and launches
 // without the portal, state nothing and keep the launch-time choice. The server's fleet setting
-// account_live_switch_kimi (default off) gates everything else.
+// account_live_switch_kimi (default on; an explicit '0' turns it off) gates everything else.
 
 // errKimiSwitchRestart is the cancel cause of a kimi-code process stopped for
 // an account switch; execute prints it as the reason.

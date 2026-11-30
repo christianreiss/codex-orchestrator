@@ -3429,8 +3429,9 @@ score is `max(short, weekly)` used percent.
 
 **Live switching gate** (multi-account parity, phase 1). Claude scopes always switch live. A Codex,
 Grok or Kimi scope switches only when both hold:
-- the engine's fleet setting is on: `versions` key `account_live_switch_<engine>` (`1`/`0`, default off,
-  "not yet verified with two real accounts"), read by `GET /admin/accounts/live-switch/:engine` and written by `POST /admin/accounts/live-switch/:engine`
+- the engine's fleet setting is on: `versions` key `account_live_switch_<engine>` (`1`/`0`; unset reads as on
+  since 2026-11-30, only a stored `0` is off; operator decision: no second Codex/Grok/Kimi accounts to test
+  with, the other installations verify it), read by `GET /admin/accounts/live-switch/:engine` and written by `POST /admin/accounts/live-switch/:engine`
   (`{live_switch: bool}`; `auth.read_metadata` / `auth.manage`; audit `account.live_switch.updated`;
   Claude answers `always: true` and refuses `false`), shown as a toggle on the Accounts policy form;
 - every live lease of the scope advertises a switch mode. `POST /auth/sessions` accepts
@@ -4037,7 +4038,7 @@ the pull room, strategy moves onto it, the drain `phase` and the quota recovery'
 window the account is full: a 5-hour refusal sends its scopes elsewhere until that window resets, a weekly
 one ends the drain (`provider_limit`). Peer deliveries and sessions without an agent-bus address get no
 continuation: they stop with the provider's message and use another account at their next launch. Codex,
-Grok and Kimi keep their maximum: their live switching is off by default and at most restarts the backend,
+Grok and Kimi keep their maximum: their live switching is on by default (since 2026-11-30, `fullDrainAllowed` is independent of it) and at most restarts the backend,
 and a refused running session there is not yet shown to continue on another account; so does Claude under
 `manual`. A running drain keeps `past_ceiling` from the current policy: after a switch to `manual` it
 is bounded by the ceiling again.
