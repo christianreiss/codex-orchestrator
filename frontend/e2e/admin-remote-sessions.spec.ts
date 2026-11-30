@@ -44,7 +44,7 @@ async function fixture(page: Page, read = true, manage = true) {
         return json({ session_id: REMOTE });
       }
       if (path === `/admin/daemon-sessions/${REMOTE}/messages` && state.failTurn-- > 0) return route.abort("failed");
-      if (path.endsWith("/stop")) remote.status = "closed";
+      if (path.endsWith("/stop")) { remote.status = "closed"; return json({ id: REMOTE, status: "stopping" }); }
       return json({ session_id: REMOTE, message_id: "accepted", status: "queued" });
     }
     if (path.startsWith("/admin/daemon-sessions/")) return json(host.sessions.find(row => path.endsWith(row.id)) ?? remote);
@@ -149,8 +149,14 @@ test("continue retries are stable; busy and missing transcripts cannot resume; s
   await expect(page.getByText(/No native transcript is available/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Details", exact: true }).click();
-  await page.getByRole("button", { name: "End session", exact: true }).click();
-  await expect(page.getByRole("button", { name: "End session", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "End session…", exact: true }).click();
+  // Ending a remote session always asks first: nothing was sent yet.
+  await expect(page.getByRole("dialog")).toContainText("worker.test");
+  expect(state.posts.some(post => post.path.endsWith("/stop"))).toBe(false);
+  await page.getByRole("dialog").getByRole("button", { name: "Stop session", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Stop requested");
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).first().click();
+  await expect(page.getByRole("button", { name: "End session…", exact: true })).toHaveCount(0);
   expect(state.posts.at(-1)?.path).toBe(`/admin/daemon-sessions/${REMOTE}/stop`);
 });
 

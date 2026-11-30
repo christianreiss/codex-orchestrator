@@ -12,6 +12,7 @@ import { AdminEventsService } from '../../../services/admin-events.js';
 import { createAgentPortalService, type PortalActor } from '../../../services/agent-portal.js';
 import { emptyWork, loadSessionWork, type SessionWorkInput } from '../../../services/agent-session-work.js';
 import { companionPreviews } from '../../../services/companion/summary.js';
+import { withoutTranscript } from '../../../services/companion/transcript-redaction.js';
 import { roleHasCapability } from '../../../security/capabilities.js';
 
 /**
@@ -111,7 +112,19 @@ export async function registerAdminAgentSessionsRoutes(
     const [enabled, snapshot] = await Promise.all([portal.isEnabled(), portal.listAgentsSnapshot()]);
     const sessions = roleHasCapability(req.admin!.user.accessLevel, 'agent_portal.reveal_transcript')
       ? await companionPreviews(ctx, snapshot.sessions)
-      : snapshot.sessions;
+      // Without the transcript grant the question text and the attention/notice
+      // summaries are withheld, as on the companion route. Names stay: the list
+      // needs them and they were always part of this snapshot.
+      : snapshot.sessions.map((session): Record<string, unknown> => {
+          const redacted = withoutTranscript(session);
+          return {
+            ...session,
+            pending_prompt: redacted.pending_prompt,
+            notices: redacted.notices,
+            attention: redacted.attention,
+            ...('needs_operator' in redacted ? { needs_operator: redacted.needs_operator } : {}),
+          };
+        });
     const inputs = sessions.map((session) => ({
       id: String(session.id),
       host_id: Number(session.host_id),
@@ -252,6 +265,22 @@ export async function registerAdminAgentSessionsRoutes(
       });
     },
   );
+
+  // Withdraw a queued message. A thin shell over the portal: only a `queued`
+  // message is withdrawable, anything leased or finished answers 409
+  // `agent_message_not_cancelable`; a repeat answers 200 with `already_canceled`.
+  app.post('/admin/agent-sessions/:id/messages/:messageId/cancel', { preHandler: app.requireAdmin }, async (req) => {
+    z.object({}).passthrough().parse(req.body ?? {});
+    const params = z.object({ id: z.guid(), messageId: z.guid() }).parse(req.params);
+    const result = await portal.cancelMessage(adminActor(req), { sessionId: params.id, messageId: params.messageId });
+    if (result.already_canceled !== true) {
+      await events.record({
+        type: 'agent_portal.message.withdrawn',
+        payload: { session_id: params.id, message_id: params.messageId, admin_user_id: req.admin?.user?.id ?? null },
+      }, { broadcast: false });
+    }
+    return result;
+  });
 
   // Cooperative close: queued for the agent to pick up and honour. Distinct
   // from force below, which is what an operator reaches for once the agent can
