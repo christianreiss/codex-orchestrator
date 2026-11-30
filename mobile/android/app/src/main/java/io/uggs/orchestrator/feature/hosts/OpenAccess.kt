@@ -33,6 +33,7 @@ import io.uggs.orchestrator.R
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.colors
+import io.uggs.orchestrator.ui.components.outlinedButtonBorder
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
@@ -78,7 +79,7 @@ fun WindowRow(
                 TextButton(onExtend, Modifier.heightIn(min = Size.TouchMin).testTag("extend-window:${window.hostId}"), enabled = online && !busy) {
                     if (extending == HostAction.Running) Progress() else Text(stringResource(R.string.hosts_window_extend))
                 }
-                OutlinedButton(onEnd, Modifier.heightIn(min = Size.TouchMin).testTag("end-window:${window.hostId}"), enabled = online && !busy && !window.fleetCovered) {
+                OutlinedButton(onEnd, Modifier.heightIn(min = Size.TouchMin).testTag("end-window:${window.hostId}"), enabled = online && !busy && !window.fleetCovered, border = outlinedButtonBorder(online && !busy && !window.fleetCovered)) {
                     if (ending == HostAction.Running) Progress() else Text(stringResource(R.string.hosts_window_end))
                 }
             }
@@ -103,7 +104,7 @@ fun FleetWindowRow(until: Long, now: Long, online: Boolean, canManage: Boolean, 
             if (!online) AccessOfflineNote(Modifier.align(Alignment.End))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 OutlinedButton(
-                    onEnd, Modifier.heightIn(min = Size.TouchMin).testTag("end-fleet-window"), enabled = online && !busy,
+                    onEnd, Modifier.heightIn(min = Size.TouchMin).testTag("end-fleet-window"), enabled = online && !busy, border = outlinedButtonBorder(online && !busy),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) { Text(stringResource(R.string.hosts_fleet_end)) }
             }

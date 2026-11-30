@@ -1,7 +1,9 @@
 package io.uggs.orchestrator.harness
 
 import android.os.SystemClock
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.platform.app.InstrumentationRegistry
@@ -14,8 +16,24 @@ fun ComposeTestRule.screenshot(name: String) {
     val args = InstrumentationRegistry.getArguments()
     if (args.getString("screenshots") == "false") return
     waitForIdle()
-    SystemClock.sleep(450) // Window and banner animations settle first.
+    // The keyboard slides in frame by frame while Compose counts as idle and the root insets already report
+    // its final height, so a shot could catch the composer still under it (AN7 R1-24): wait until no node moves.
+    waitForStillLayout()
+    SystemClock.sleep(300) // Window and banner fades settle too.
     DisplayRule.shell("screencap -p /data/local/tmp/companion-$name${args.getString("screenshotSuffix", "")}.png")
+}
+
+/** Polls every node's bounds until two consecutive readings 150 ms apart match the one before (at most [timeoutMs]). */
+fun ComposeTestRule.waitForStillLayout(timeoutMs: Long = 4_000) {
+    val end = SystemClock.uptimeMillis() + timeoutMs
+    var last: List<Rect>? = null
+    var stable = 0
+    while (SystemClock.uptimeMillis() < end) {
+        val now = runCatching { onAllNodes(SemanticsMatcher("any node") { true }).fetchSemanticsNodes(atLeastOneRootRequired = false).map { it.boundsInWindow } }.getOrNull()
+        if (now != null && now == last) { if (++stable >= 2) return } else stable = 0
+        last = now
+        SystemClock.sleep(150)
+    }
 }
 
 /**

@@ -34,7 +34,7 @@ fun hostStatusTone(status: HostStatusCode): StatusTone = when (status) {
     HostStatusCode.Ready -> StatusTone.Ok
     HostStatusCode.Busy -> StatusTone.Warning
     HostStatusCode.SettingUp -> StatusTone.Info
-    HostStatusCode.Offline -> StatusTone.Idle
+    HostStatusCode.Offline -> StatusTone.Error // android-design.md › Status tones: an offline host is Error (AN7 R1-21).
     HostStatusCode.Problem -> StatusTone.Error
     HostStatusCode.NoRemoteStart, HostStatusCode.Unknown -> StatusTone.Neutral
 }

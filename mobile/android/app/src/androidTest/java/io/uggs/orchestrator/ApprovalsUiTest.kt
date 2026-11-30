@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -156,7 +157,11 @@ class ApprovalsUiTest {
         compose.waitUntil(10_000) { decisions("approve").isNotEmpty() }
         compose.waitForTag("approval-error", 5_000)
         compose.onNode(hasTestTag("approval-error") and hasText(context.getString(R.string.approval_error_forbidden)), useUnmergedTree = true).assertExists()
+        // Allow and Deny cannot succeed any more: the console action and Close replace them.
+        Assert.assertFalse("no Allow after a definitive refusal", compose.has("approval-allow"))
+        Assert.assertFalse("no Deny after a definitive refusal", compose.has("approval-deny"))
+        compose.onNodeWithTag("approval-console").performScrollTo().assertIsDisplayed()
         compose.screenshot("approval-forbidden")
-        Assert.assertTrue("the sheet stays open for another choice", compose.has("sheet-approval"))
+        Assert.assertTrue("the sheet stays open to read why", compose.has("sheet-approval"))
     }
 }

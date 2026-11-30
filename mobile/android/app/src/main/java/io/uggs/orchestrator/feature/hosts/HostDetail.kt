@@ -43,6 +43,7 @@ import io.uggs.orchestrator.ui.components.EngineLogo
 import io.uggs.orchestrator.ui.components.StatusChip
 import io.uggs.orchestrator.ui.components.StatusWord
 import io.uggs.orchestrator.ui.components.colors
+import io.uggs.orchestrator.ui.components.outlinedButtonBorder
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
@@ -154,7 +155,7 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
                         TextButton(actions.onExtend, Modifier.heightIn(min = Size.TouchMin).testTag("detail-extend-window"), enabled = state.online && !busy) {
                             Text(stringResource(R.string.hosts_window_extend))
                         }
-                        OutlinedButton(actions.onEnd, Modifier.heightIn(min = Size.TouchMin).testTag("detail-end-window"), enabled = state.online && !busy && !window.fleetCovered) {
+                        OutlinedButton(actions.onEnd, Modifier.heightIn(min = Size.TouchMin).testTag("detail-end-window"), enabled = state.online && !busy && !window.fleetCovered, border = outlinedButtonBorder(state.online && !busy && !window.fleetCovered)) {
                             Text(stringResource(R.string.hosts_window_end))
                         }
                     }

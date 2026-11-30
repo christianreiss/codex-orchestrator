@@ -119,4 +119,10 @@ object Palette {
         listOf("primary" to s.primary, "error" to s.error, "ok" to s.ok, "attention" to s.attention, "warning" to s.warning, "idle" to s.idle, "onSurfaceVariant" to s.onSurfaceVariant)
             .forEach { (name, fg) -> put("$name/secondaryContainer", fg to s.secondaryContainer) }
     }
+
+    /** Non-text edges (WCAG 1.4.11, 3:1): the OutlinedButton border on every surface step and on the selected-row tint (AN7 R1-11). */
+    fun boundaryPairs(s: PaletteScheme): Map<String, Pair<Long, Long>> = buildMap {
+        s.surfaces.forEachIndexed { i, bg -> put("outline/surface$i", s.outline to bg) }
+        put("outline/secondaryContainer", s.outline to s.secondaryContainer)
+    }
 }

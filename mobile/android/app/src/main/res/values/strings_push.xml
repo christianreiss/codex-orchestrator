@@ -4,7 +4,7 @@
     <string name="push_channel_needs_you">Needs you</string>
     <string name="push_channel_needs_you_desc">Questions, blockers and host access requests</string>
     <string name="push_channel_messages">Messages</string>
-    <string name="push_channel_messages_desc">Agent replies and group messages</string>
+    <string name="push_channel_messages_desc">Agent replies and room messages</string>
     <string name="push_channel_quota">Quota</string>
     <string name="push_channel_quota_desc">Accounts near their usage limit</string>
     <string name="push_channel_background">Unread summary</string>
@@ -19,7 +19,7 @@
     <string name="push_room_reply">Replied to you</string>
     <string name="push_room_request">Asked you</string>
     <string name="push_room_public">New message in %1$s</string>
-    <string name="push_group_chat">Group chat</string>
+    <string name="push_group_chat">Room</string>
 
     <string name="push_question_title">%1$s asks you</string>
     <string name="push_question_public">%1$s needs an answer</string>
@@ -68,8 +68,8 @@
         <item quantity="other">%d alerts</item>
     </plurals>
     <plurals name="push_group_messages">
-        <item quantity="one">%d conversation with new messages</item>
-        <item quantity="other">%d conversations with new messages</item>
+        <item quantity="one">%d chat with new messages</item>
+        <item quantity="other">%d chats with new messages</item>
     </plurals>
 
     <string name="push_quota_title">%1$s quota</string>

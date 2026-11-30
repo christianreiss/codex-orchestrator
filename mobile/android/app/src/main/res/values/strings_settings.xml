@@ -1,5 +1,6 @@
 <resources>
     <string name="settings_title">Settings</string>
+    <string name="settings_title_attention">Settings · notifications are blocked</string>
 
     <string name="settings_section_server">Server &amp; device</string>
     <string name="settings_signed_in_as">Signed in as %1$s</string>
@@ -8,7 +9,7 @@
     <string name="settings_server_version">Server version</string>
     <string name="settings_permissions">This device may</string>
     <string name="permission_see_agents">See agents</string>
-    <string name="permission_read_conversations">Read conversations</string>
+    <string name="permission_read_conversations">Read chats</string>
     <string name="permission_manage_agents">Start and answer agents</string>
     <string name="permission_see_rooms">See rooms</string>
     <string name="permission_read_rooms">Read rooms</string>
@@ -21,9 +22,9 @@
     <string name="settings_section_notifications">Notifications</string>
     <string name="settings_notifications_master">Notifications from this server</string>
     <string name="settings_notifications_on">On: questions, replies and approvals</string>
-    <string name="settings_notifications_off">Off: nothing is sent to this phone</string>
+    <string name="settings_notifications_off">Off: nothing is sent to this device</string>
     <string name="settings_notifications_failed">Could not change notifications. Try again.</string>
-    <string name="settings_notifications_phone">On this phone</string>
+    <string name="settings_notifications_phone">On this device</string>
     <string name="settings_notifications_healthy">Notifications are allowed</string>
     <string name="settings_notifications_blocked">Notifications are blocked</string>
     <string name="settings_notifications_some_off">Some notification types are turned off</string>
@@ -50,7 +51,7 @@
 
     <string name="settings_section_feedback">Help</string>
     <string name="settings_feedback">Report a problem</string>
-    <string name="settings_feedback_body">Send a bug, an idea or other feedback to the operator</string>
+    <string name="settings_feedback_body">Report a bug, send an idea or other feedback</string>
     <string name="settings_feedback_no_permission">This device may not send reports</string>
     <string name="settings_feedback_server_old">This server does not accept reports from the app yet</string>
     <string name="settings_feedback_sent">Report sent. Thank you.</string>
@@ -61,7 +62,7 @@
     <string name="feedback_type_other">Other</string>
     <string name="feedback_title">Title</string>
     <string name="feedback_body">What happened?</string>
-    <string name="feedback_privacy">The report goes to your Orchestrator server only, under your name.</string>
+    <string name="feedback_privacy">The report goes to your Orchestrator only, under your name.</string>
     <string name="feedback_send">Send</string>
 
     <string name="settings_section_about">About</string>
@@ -70,7 +71,7 @@
     <string name="settings_licences_body">Inter typeface, Lobe Icons</string>
 
     <string name="settings_sign_out">Sign out</string>
-    <string name="settings_sign_out_hint">Removes the pairing and everything cached on this phone</string>
+    <string name="settings_sign_out_hint">Removes the pairing and everything stored on this device</string>
     <string name="settings_sign_out_title">Sign out of this server?</string>
-    <string name="settings_sign_out_body">The pairing with %1$s and all cached messages are removed from this phone now. Unsent messages are lost. To use the app again, pair it with a new code.</string>
+    <string name="settings_sign_out_body">The pairing with %1$s and everything stored on this device are removed now. Unsent messages are lost. To use the app again, pair it with a new code.</string>
 </resources>

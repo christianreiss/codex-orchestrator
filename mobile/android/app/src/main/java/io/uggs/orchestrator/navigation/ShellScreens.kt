@@ -30,6 +30,7 @@ import io.uggs.orchestrator.R
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.AppScaffold
 import io.uggs.orchestrator.ui.components.EmptyState
+import io.uggs.orchestrator.ui.components.ErrorState
 import io.uggs.orchestrator.ui.components.LinkBanner
 import io.uggs.orchestrator.ui.components.LinkBannerState
 import io.uggs.orchestrator.ui.components.StateAction
@@ -43,6 +44,21 @@ import io.uggs.orchestrator.ui.theme.Space
  */
 @Composable
 fun StartupScreen(server: String, banner: LinkBannerState?, onRetry: () -> Unit, onSignOut: () -> Unit, modifier: Modifier = Modifier) {
+    // A definitive failure is one failure state, not an error strip over a connecting spinner (nothing is in flight).
+    val failed = when (banner) {
+        LinkBannerState.Unverified -> R.string.startup_unverified_title to R.string.startup_unverified_body
+        LinkBannerState.ServiceDisabled -> R.string.link_service_disabled to R.string.startup_disabled_body
+        else -> null
+    }
+    if (failed != null) {
+        Surface(modifier.fillMaxSize().testTag("screen-startup"), color = MaterialTheme.colorScheme.surface) {
+            ErrorState(
+                stringResource(failed.first), Modifier.safeDrawingPadding().testTag("startup-failed"), body = stringResource(failed.second),
+                onRetry = onRetry, secondary = StateAction(stringResource(R.string.startup_sign_out), onSignOut),
+            )
+        }
+        return
+    }
     Surface(modifier.fillMaxSize().testTag("screen-startup"), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             LinkBanner(banner?.takeIf { it != LinkBannerState.Connecting }, onRetry)

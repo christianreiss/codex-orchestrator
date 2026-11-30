@@ -59,6 +59,7 @@ import io.uggs.orchestrator.ui.components.AppSheet
 import io.uggs.orchestrator.ui.components.Engine
 import io.uggs.orchestrator.ui.components.PresenceAvatar
 import io.uggs.orchestrator.ui.components.Presence
+import io.uggs.orchestrator.ui.components.outlinedButtonBorder
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
@@ -91,6 +92,7 @@ internal fun AgentInfoSheet(header: ConversationHeader, nav: AppNavigator, onDis
                         copied = true; onCopied()
                     },
                     modifier = Modifier.heightIn(min = Size.TouchMin).testTag("copy-session"),
+                    border = outlinedButtonBorder(),
                 ) {
                     Icon(AppIcons.Copy, null, Modifier.padding(end = Space.s1).size(Size.IconSmall))
                     Text(stringResource(if (copied) R.string.chat_copied else R.string.chat_copy_session))

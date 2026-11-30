@@ -54,7 +54,7 @@ sealed interface LinkBannerState {
     data object Revoked : LinkBannerState
 }
 
-private data class BannerLook(val icon: ImageVector?, val tone: StatusTone, val text: String, val action: Boolean, val progress: Boolean = false)
+private data class BannerLook(val icon: ImageVector?, val tone: StatusTone, val text: String, val action: Boolean, val progress: Boolean = false, val actionLabel: Int = R.string.action_retry)
 
 @Composable
 private fun LinkBannerState.look(): BannerLook = when (this) {
@@ -64,7 +64,8 @@ private fun LinkBannerState.look(): BannerLook = when (this) {
     LinkBannerState.Offline -> BannerLook(AppIcons.CloudOff, StatusTone.Neutral, stringResource(R.string.link_offline), action = false)
     LinkBannerState.Unverified -> BannerLook(AppIcons.Lock, StatusTone.Error, stringResource(R.string.link_unverified), action = true)
     LinkBannerState.ServiceDisabled -> BannerLook(AppIcons.Warning, StatusTone.Warning, stringResource(R.string.link_service_disabled), action = true)
-    LinkBannerState.ServerUpdateNeeded -> BannerLook(AppIcons.ServerUpdate, StatusTone.Attention, stringResource(R.string.server_update_title), action = true)
+    // The same verb as the server-update screen: nothing is retried, the server's version is checked again.
+    LinkBannerState.ServerUpdateNeeded -> BannerLook(AppIcons.ServerUpdate, StatusTone.Attention, stringResource(R.string.server_update_title), action = true, actionLabel = R.string.server_update_retry)
     LinkBannerState.Revoked -> BannerLook(AppIcons.Lock, StatusTone.Error, stringResource(R.string.link_revoked), action = false)
 }
 
@@ -94,15 +95,15 @@ fun LinkBanner(state: LinkBannerState?, onRetry: () -> Unit, modifier: Modifier 
                     if (look.progress) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else if (look.icon != null) Icon(look.icon, null, Modifier.size(Size.IconSmall))
                     Text(look.text, Modifier.weight(1f).padding(vertical = Space.s2), style = MaterialTheme.typography.bodySmall)
-                    if (look.action && !stacked) RetryButton(onRetry)
+                    if (look.action && !stacked) RetryButton(onRetry, label = look.actionLabel)
                 }
-                if (look.action && stacked) RetryButton(onRetry, Modifier.align(Alignment.End))
+                if (look.action && stacked) RetryButton(onRetry, Modifier.align(Alignment.End), look.actionLabel)
             }
         }
     }
 }
 
 @Composable
-private fun RetryButton(onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(onRetry, modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.action_retry)) }
+private fun RetryButton(onRetry: () -> Unit, modifier: Modifier = Modifier, label: Int = R.string.action_retry) {
+    TextButton(onRetry, modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(label), maxLines = 1, softWrap = false) }
 }

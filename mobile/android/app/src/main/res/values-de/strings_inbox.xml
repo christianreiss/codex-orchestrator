@@ -114,7 +114,7 @@
     <string name="inbox_quick_stop">Agent stoppen</string>
     <string name="inbox_stop_title">Diesen Agenten stoppen?</string>
     <string name="inbox_stop_body">%1$s auf %2$s endet sofort. Der Verlauf bleibt unter Suche › Zuletzt lesbar.</string>
-    <string name="inbox_stop_confirm">Stoppen</string>
+    <string name="inbox_stop_confirm">Agent stoppen</string>
 
     <string name="inbox_problem_offline">Noch nicht gesendet · die Antwort geht raus, sobald der Server erreichbar ist.</string>
     <string name="inbox_problem_stop">Der Agent konnte nicht gestoppt werden. Versuch es noch einmal.</string>

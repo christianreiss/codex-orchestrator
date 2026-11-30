@@ -163,6 +163,7 @@ fun HostsEntry(session: SessionGraph, route: HostsRoute, nav: AppNavigator, modi
             destructive = true,
             busy = dialog.busy,
             error = dialog.error?.let { stringResource(R.string.hosts_fleet_failed, hostsErrorText(it)) },
+            busyLabel = stringResource(R.string.action_ending),
         )
     }
 }

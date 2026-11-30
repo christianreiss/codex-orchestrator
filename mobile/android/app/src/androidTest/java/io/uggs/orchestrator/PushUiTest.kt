@@ -466,6 +466,7 @@ class PushUiTest {
         val locales = context.getSystemService(android.app.LocaleManager::class.java)
         val before = locales.applicationLocales
         val density = 420
+        val window = DisplayRule.currentWindow()
         try {
             DisplayRule.shell("wm size ${411 * density / 160}x${891 * density / 160}")
             DisplayRule.shell("wm density $density")
@@ -485,8 +486,7 @@ class PushUiTest {
             }
         } finally {
             locales.applicationLocales = before
-            DisplayRule.shell("wm size reset")
-            DisplayRule.shell("wm density reset")
+            DisplayRule.restoreWindow(window)
         }
     }
 

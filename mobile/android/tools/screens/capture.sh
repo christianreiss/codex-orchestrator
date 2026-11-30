@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Captures the connected UI tests' screenshots in one display configuration (PLAN §6 design runs).
+# capture-all.sh runs this for named configurations and test groups; sheets.py turns frames into contact sheets.
 #
 #   tools/screens/capture.sh <out-dir> <name> [size|-] [density|-] [font-scale] [night yes|no] [test classes]
 #

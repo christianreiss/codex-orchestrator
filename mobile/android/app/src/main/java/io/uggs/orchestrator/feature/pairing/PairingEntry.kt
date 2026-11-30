@@ -83,6 +83,7 @@ import io.uggs.orchestrator.app.SessionEnd
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.colors
+import io.uggs.orchestrator.ui.components.outlinedButtonBorder
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.Motion
 import io.uggs.orchestrator.ui.theme.Size
@@ -206,7 +207,7 @@ private fun WelcomeStep(notice: SessionEnd?, codeError: PairingCodeError?, onSca
         Button(onScan, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-scan")) {
             Icon(AppIcons.Scan, null, Modifier.size(Size.IconSmall)); Spacer(Modifier.width(Space.s2)); Text(stringResource(R.string.pair_scan))
         }
-        OutlinedButton(onEnterCode, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-enter-code")) {
+        OutlinedButton(onEnterCode, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair-enter-code"), border = outlinedButtonBorder()) {
             Icon(AppIcons.Keyboard, null, Modifier.size(Size.IconSmall)); Spacer(Modifier.width(Space.s2)); Text(stringResource(R.string.pair_enter_code))
         }
         TextButton({ helpOpen = !helpOpen }, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.pair_where)) }
@@ -260,7 +261,7 @@ private fun EnterCodeStep(state: PairingUiState, onText: (String) -> Unit, onSub
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s2, Alignment.End), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             OutlinedButton({
                 scope.launch { clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.let(onText) }
-            }, Modifier.heightIn(min = Size.TouchMin).testTag("pair-paste")) {
+            }, Modifier.heightIn(min = Size.TouchMin).testTag("pair-paste"), border = outlinedButtonBorder()) {
                 Icon(AppIcons.Copy, null, Modifier.size(Size.IconSmall)); Spacer(Modifier.width(Space.s2)); Text(stringResource(R.string.pair_paste))
             }
             Spacer(Modifier.weight(1f))

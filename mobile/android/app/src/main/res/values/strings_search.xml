@@ -7,11 +7,11 @@
     <string name="search_recent_empty_title">No recent chats</string>
     <string name="search_recent_empty_body">Offline, ended and sleeping chats and rooms without anyone online show up here.</string>
     <string name="search_recent_error">Couldn\'t load Recent</string>
-    <string name="search_conversations">Conversations</string>
+    <string name="search_conversations">Chats</string>
     <string name="search_messages">Messages</string>
     <!-- A count that is a floor: more results exist on the server. -->
     <string name="search_count_at_least">%1$d+</string>
-    <string name="search_no_conversations">No conversation name, host or folder matches.</string>
+    <string name="search_no_conversations">No chat name, host or folder matches.</string>
     <string name="search_no_messages">No message matches.</string>
     <string name="search_nothing_title">Nothing found</string>
     <string name="search_nothing_body">Nothing matches “%1$s”. Try fewer or other words.</string>

@@ -29,6 +29,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.R
@@ -39,7 +41,6 @@ import io.uggs.orchestrator.ui.components.EngineLogo
 import io.uggs.orchestrator.ui.components.InboxRow
 import io.uggs.orchestrator.ui.components.Layout
 import io.uggs.orchestrator.ui.components.StatusTone
-import io.uggs.orchestrator.ui.components.StatusWord
 import io.uggs.orchestrator.ui.components.colors
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.Size
@@ -82,22 +83,28 @@ fun HostRow(
             Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
                 if (row.domain != null) Text(row.domain, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = if (large) 3 else 1, overflow = TextOverflow.Ellipsis)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
-                    RowStatus(status, hostStatusTone(row.status), hostStatusIcon(row.status), selected)
-                    if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (large) 3 else 1, overflow = TextOverflow.Ellipsis)
-                }
                 val engines = row.engines.map(Engine::of)
                 val access = row.access?.takeIf { it.open && it.until != null }
+                val running = row.running?.takeIf { it > 0 }
+                val review = row.requestId != null && onReview != null
                 val otherEngine = stringResource(R.string.hosts_engine_other)
-                if (engines.isNotEmpty() || row.running != null || access != null || row.requestId != null) {
+                val logos: @Composable () -> Unit = {
+                    Row(Modifier.clearAndSetSemantics { contentDescription = engines.joinToString { it.label.ifEmpty { otherEngine } } },
+                        horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+                        engines.forEach { EngineLogo(it, size = Size.EngineLogoSmall) }
+                    }
+                }
+                // Logos alone never take a line of their own: they close the status line (AN7 R1-22).
+                val logosOnStatusLine = engines.isNotEmpty() && running == null && access == null && !review
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
+                    RowStatus(status, detail, hostStatusTone(row.status), hostStatusIcon(row.status), selected)
+                    if (logosOnStatusLine) logos()
+                }
+                if (!logosOnStatusLine && (engines.isNotEmpty() || running != null || access != null || review)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
-                        if (engines.isNotEmpty()) Row(Modifier.clearAndSetSemantics { contentDescription = engines.joinToString { it.label.ifEmpty { otherEngine } } },
-                            horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-                            engines.forEach { EngineLogo(it, size = Size.EngineLogoSmall) }
-                        }
-                        row.running?.takeIf { it > 0 }?.let { Text(runningText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        if (row.requestId != null && onReview != null) RequestChip(row.id) { onReview(row.requestId) }
+                        if (engines.isNotEmpty()) logos()
+                        running?.let { Text(runningText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        if (review) RequestChip(row.id) { onReview!!(row.requestId!!) }
                         else if (access != null) AccessChip(stringResource(R.string.hosts_access_until, clockTime(access.until!!)))
                     }
                 }
@@ -119,15 +126,24 @@ private fun rowDetail(row: HostRowModel, now: Long): String? = when {
 }
 
 /**
- * The row's status word. A selected row is tinted secondaryContainer, where the tone colours drop under 4.5:1:
- * there the word takes the row's on-colour and only the glyph keeps the tone (still glyph + word).
+ * The row's status: glyph, then "Word · detail" as one sentence, the separator the Inbox uses (AN7 R1-22). A selected
+ * row is tinted secondaryContainer, where the tone colours drop under 4.5:1: there the word takes the row's on-colour
+ * and only the glyph keeps the tone (still glyph + word).
  */
 @Composable
-private fun RowStatus(label: String, tone: StatusTone, icon: ImageVector, selected: Boolean) {
-    if (!selected) { StatusWord(label, tone, icon = icon); return }
-    Row(Modifier.clearAndSetSemantics { contentDescription = label }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+private fun RowStatus(label: String, detail: String?, tone: StatusTone, icon: ImageVector, selected: Boolean) {
+    val large = Layout.largeText
+    val word = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else tone.colors().foreground
+    Row(verticalAlignment = if (large) Alignment.Top else Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
         Icon(icon, null, Modifier.size(Size.IconInline), tint = tone.colors().foreground)
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            buildAnnotatedString {
+                withStyle(MaterialTheme.typography.labelLarge.toSpanStyle().copy(color = word)) { append(label) }
+                if (detail != null) append(" · $detail")
+            },
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (large) 4 else 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
