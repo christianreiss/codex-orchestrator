@@ -1,1 +1,0 @@
-import{F as e,Gt as t,K as n,Kt as r,o as i,q as a,rn as o,wt as s}from"./D6Zcd1Pp.js";import"./xihTtKlq.js";import{Ln as c}from"./BVUvwp3X.js";import{i as l}from"./DSo_ErmE.js";function u(u,d){r(d,!0);let f=i(d,`tooltip`,3,!1);l.create({id:c(()=>d.id),virtualEl:c(()=>d.virtualEl),ref:d.ref},f());var p=a();e(s(p),()=>d.children??o),n(u,p),t()}export{u as t};
