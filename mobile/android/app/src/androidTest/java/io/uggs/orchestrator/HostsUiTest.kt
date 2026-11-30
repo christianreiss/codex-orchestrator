@@ -197,7 +197,8 @@ class HostsUiTest {
         compose.onNodeWithTag("host:7").performClick()
         compose.waitForTag("stop-agent:host-agent")
         compose.onNodeWithTag("stop-agent:host-agent").performScrollTo().performClick()
-        compose.onNode(hasText(context.getString(R.string.hosts_stop)) and hasAnyAncestor(isDialog())).performClick()
+        // Phones show the detail in a sheet, itself a dialog: the confirm button is the one without the row tag.
+        compose.onNode(hasText(context.getString(R.string.hosts_stop)) and hasAnyAncestor(isDialog()) and !hasTestTag("stop-agent:host-agent")).performClick()
         compose.waitForTag("stop-error:host-agent")
         compose.onNode(hasText(context.getString(R.string.hosts_stop_failed, context.getString(R.string.hosts_error_server))), useUnmergedTree = true).assertExists()
         Assert.assertEquals(1, server.requests("POST", "/daemon-sessions/host-agent/stop").size)

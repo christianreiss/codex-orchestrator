@@ -1,7 +1,6 @@
 package io.uggs.orchestrator
 
 import android.Manifest
-import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasTestTag
@@ -64,12 +63,6 @@ class StartUiTest {
         compose.waitForTag("start-task")
     }
 
-    /** Phones resize the sheet around the soft keyboard; a tap during that animation can miss the button. */
-    private fun hideKeyboard() {
-        scenario!!.onActivity { a -> a.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(a.window.decorView.windowToken, 0) }
-        compose.waitForIdle()
-    }
-
     /** Waits for the first start request; on timeout the screen is saved as `companion-failure-start-request.png`. */
     private fun waitForStart() {
         try {
@@ -80,11 +73,20 @@ class StartUiTest {
         }
     }
 
+    /**
+     * Taps Start. The soft keyboard may still be opening and shrink the sheet between scroll and tap; a tap that
+     * landed on the keyboard sent nothing and left the button enabled, so it is repeated (a sent start disables it).
+     */
     private fun confirm() {
-        hideKeyboard()
-        compose.onNodeWithTag("start-confirm").performScrollTo()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("start-confirm") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("start-confirm").performClick()
+        val before = starts().size
+        repeat(3) {
+            compose.onNodeWithTag("start-confirm").performScrollTo()
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("start-confirm") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("start-confirm").performScrollTo().performClick()
+            val sent = runCatching { compose.waitUntil(3_000) { starts().size > before || !compose.has("start-confirm") ||
+                compose.onAllNodes(hasTestTag("start-confirm") and isEnabled()).fetchSemanticsNodes().isEmpty() } }.isSuccess
+            if (sent) return
+        }
     }
 
     // ---- Carried from 0.x CompanionUiTest ----

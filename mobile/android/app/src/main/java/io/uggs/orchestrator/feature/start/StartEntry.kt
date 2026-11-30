@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -200,7 +201,8 @@ fun StartSheetEntry(session: SessionGraph, host: String?, nav: AppNavigator, onD
     val onStarted: (String?) -> Unit = { id -> onDismiss(); id?.let(nav::openConversation) }
 
     AppSheet(onDismiss, Modifier.testTag("sheet-start")) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Layout.gutter), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        // The sheet scrolls above the soft keyboard: Start stays reachable while the task is being typed.
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Layout.gutter), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(stringResource(R.string.start_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
 
             open.forEach { start -> PendingCard(start, online, onCheck = { form.checkAgain(start.clientMessageId, onStarted) }, onDiscard = { form.discard(start.clientMessageId) }) }
