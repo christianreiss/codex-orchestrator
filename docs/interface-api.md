@@ -5208,7 +5208,11 @@ Chat content is encrypted and never broadcast on global admin WS.
 | `POST /admin/chatty/runs/:id/cancel` | Stops the user's request; completed changes remain. |
 | `POST /admin/chatty/actions/:id/decision` | `{generation, approve, confirm_text?, note?}` (strict; both strings ≤500). Applies only to the user's current unexpired action. Approving a `danger` preview requires `confirm_text` equal to its `preview.confirm_text`, otherwise 409 `chatty_confirm_text` and nothing runs. `approve:false` with an optional `note` re-queues the run for one closing answer. |
 | `POST /admin/chatty/proposals/verify` | proposal (opaque action-button token). Read-only re-check for the current admin session and conversation generation; returns `{available:false, reason, detail}` or `{available:true, action, risk, label, title, summary, confirm_label, confirm_text, target, plan, params, expires_at}`. Executes nothing. |
-| `DELETE /admin/chatty/session` | Deletes content, cancels work and advances the generation across devices; content-free retry tombstones remain. |
+| `DELETE /admin/chatty/session` | Deletes all content (the current conversation and every archived one), cancels work and advances the generation across devices; content-free retry tombstones remain. |
+| `POST /admin/chatty/conversations` | New chat: archives the current conversation (read-only from then on), cancels its active request into it and advances the generation. `{generation, archived}`; an empty conversation is not archived and keeps its generation. |
+| `GET /admin/chatty/conversations` | `{generation, limit, conversations: [{generation, title, current, created_at, updated_at}]}`: the current conversation (when it has events), then archived ones newest first; at most 50, none older than 90 days. |
+| `GET /admin/chatty/conversations/:generation` | Optional `before` cursor. `{generation, current, read_only, title, created_at, updated_at, events, has_older}`; 404 for a deleted, foreign or expired conversation. |
+| `DELETE /admin/chatty/conversations/:generation` | Deletes one conversation. Deleting the current one cancels its request and starts a new conversation. `{generation, deleted}` (`generation` is the current one afterwards); 404 when it does not exist. |
 | `GET /admin/chatty/events` | Cookie-authenticated personal SSE change notifications; reconnect fetches the canonical snapshot. |
 | `GET /admin/chatty/sources/:id` | Authorized read of a source in the build's private knowledge corpus. |
 | `GET /admin/chatty/settings` | Installation settings and limits. |
@@ -5219,6 +5223,13 @@ request or (`chatty_confirm_text`) a danger approval without the exact typed nam
 503 means no usable AI access. Queue admission has no success semantics:
 only a committed action receipt proves a mutation. Detailed lifecycle, supported
 tools, exclusions and rollout requirements: [Chatty](chatty.md).
+
+Chatty history is kept per conversation: the newest 50 archived conversations,
+each for 90 days after its last activity, independent of the server history
+retention (`history_hours`), which only drives the reconciliation of stale Chatty
+runs. Server retention and the owner-runtime retention remove expired
+conversations by generation (events, tombstoned runs and the
+`chatty_conversations` row).
 
 An `answer` event body may carry `elements` (and `elements_omitted`, a count of
 references the server refused). Each element is server-built:
