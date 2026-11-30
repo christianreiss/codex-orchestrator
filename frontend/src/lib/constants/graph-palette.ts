@@ -1,6 +1,7 @@
 /**
- * Categorical / qualitative color palette for the Memory Atlas graph
- * (edge types, memory scopes, and non-memory node kinds).
+ * Categorical / qualitative color palettes: the Memory Atlas graph
+ * (edge types, memory scopes, and non-memory node kinds) and the quota pace
+ * chart (one hue per provider account, at the end of this file).
  *
  * This is intentionally separate from the semantic success/warning/info/
  * destructive design tokens in tailwind.config.ts — those carry meaning
@@ -71,3 +72,18 @@ export function withAlpha(hex: string, alpha: number): string {
     .padStart(2, "0");
   return `${hex}${channel}`;
 }
+
+// Quota pace chart: one line per provider account. Ordered so every adjacent
+// pair stays apart under colour-vision deficiency and the first three apart in
+// every pair (checked with the dataviz palette validator, light and dark).
+// Identity never rests on the hue alone: each line is named in the legend and
+// beside its reset marks. A sixth account and beyond takes the neutral grey.
+const ACCOUNT_BLUE = "#2f74d0";
+const ACCOUNT_ORANGE = "#c8611a";
+const ACCOUNT_TEAL = "#13917a";
+const ACCOUNT_VIOLET = "#a352c9";
+const ACCOUNT_OLIVE = "#8a8a12";
+
+/** Account colour by the chart's stable `slot` (the account's place by id within its engine). */
+export const ACCOUNT_SERIES_COLORS = [ACCOUNT_BLUE, ACCOUNT_ORANGE, ACCOUNT_TEAL, ACCOUNT_VIOLET, ACCOUNT_OLIVE] as const;
+export const accountSeriesColor = (slot: number): string => ACCOUNT_SERIES_COLORS[slot] ?? DEFAULT_NODE_COLOR;

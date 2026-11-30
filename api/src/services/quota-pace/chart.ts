@@ -35,8 +35,15 @@ import {
 
 /** The chart spans this far back and ahead of now. */
 export const CHART_SPAN_MS = 7 * 24 * HOUR_MS;
-/** Two readings further apart than this with a change between them: the stretch was not observed. */
-export const CHART_GAP_MS = 3 * HOUR_MS;
+/**
+ * Storage keeps change points only, so a long stretch between two readings is
+ * normal for an account that was read but did not move. A rise of at least
+ * `CHART_JUMP_POINTS` over more than `CHART_GAP_MS`, though, had readings
+ * missing (a read account steps one point at a time): that stretch is an
+ * estimate.
+ */
+export const CHART_GAP_MS = 30 * 60_000;
+export const CHART_JUMP_POINTS = 5;
 /** At most this many measured points per account; more are thinned to the last point of each hour. */
 export const CHART_MAX_POINTS = 400;
 
@@ -118,7 +125,7 @@ interface Measured {
 
 /**
  * The measured line of one long window from its change points. Rows inside a
- * window are joined linearly; a gap of more than `CHART_GAP_MS` with a change
+ * window are joined linearly; a rise with readings missing (`CHART_JUMP_POINTS`)
  * is marked unobserved. At a reset the last reading is held up to it, then the
  * line drops to 0 and grows to the first reading of the new window. A reading
  * of an older window arriving later (filed under the wrong account right after
@@ -155,7 +162,7 @@ export function measuredSeries(
       assumed: false,
     });
     if (at > from) {
-      points.push(point(at, value, at - lastRead > CHART_GAP_MS));
+      points.push(point(at, value));
       points.push(point(at, 0));
     }
     value = 0;
@@ -192,7 +199,8 @@ export function measuredSeries(
     if (row.resetsAt !== null) reset = row.resetsAt;
     const last = points[points.length - 1];
     if (!last) points.push(point(row.at, row.used));
-    else if (Math.abs(row.used - value) > EPS) points.push(point(row.at, row.used, row.at - lastRead > CHART_GAP_MS));
+    else if (Math.abs(row.used - value) > EPS)
+      points.push(point(row.at, row.used, row.used - value >= CHART_JUMP_POINTS && row.at - lastRead > CHART_GAP_MS));
     value = row.used;
     lastRead = row.at;
     read = true;

@@ -1,0 +1,149 @@
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+
+// Chart and pace payloads computed by the server's builder (`quota-pace-chart-fixtures.test.ts`):
+// the operator's Claude pool of 2026-11-30 09:00 UTC and variations of it.
+type Example = { pace: Record<string, unknown> & { engine: string }; chart: Record<string, unknown> };
+const examples = JSON.parse(readFileSync("e2e/quota-pace-chart-examples.json", "utf8")) as Record<"normal" | "no_reading" | "empty" | "room" | "no_history", Example>;
+
+test.use({ timezoneId: "Europe/Berlin", locale: "en-GB" });
+
+const at = "2026-11-30T09:00:00Z";
+function account(id: number, engine: string, label: string, percent: number | null) {
+  return { id, engine, label, state: "enabled", verification_state: "verified", verification_reason: null, verification_checked_at: at, generation: 1, refresh_state: "idle",
+    usage: { supported: true, fetched_at: at, checked_at: at, stale: false, current_window: null, short_used_percent: percent, short_resets_at: at, weekly_used_percent: percent, weekly_resets_at: at }, sessions: [] };
+}
+
+async function serve(page: Page, kind: keyof typeof examples, options: { chartStatus?: number } = {}) {
+  const example = examples[kind];
+  const engine = example.pace.engine;
+  const accounts = [account(1, engine, "Private", 0), account(2, engine, "ICS", 95), account(3, engine, "DLS", 53)];
+  if (kind === "no_reading") accounts.push(account(4, engine, "Spare", null));
+  await page.route("**/admin/**", async (route) => {
+    const request = route.request();
+    if (!["fetch", "xhr"].includes(request.resourceType())) return route.continue();
+    const path = new URL(request.url()).pathname;
+    let body: unknown = {};
+    if (path === "/admin/auth/status") body = { authenticated: true, enforced: true, user: { id: 1, name: "Operator", username: "operator", access_level: "owner" }, roles: ["owner"], capabilities: ["auth.manage", "auth.metadata.read"] };
+    else if (path === "/admin/setup/status") body = { setup_complete: true, next_actions: [], checks: [], critical_complete: true, wizard: { completed_at: at } };
+    else if (path === "/admin/ws/info") body = { enabled: false };
+    else if (path === "/admin/accounts") body = { accounts };
+    else if (path === "/admin/accounts/pace") body = { computed_at: at, engines: { [engine]: example.pace } };
+    else if (path === "/admin/accounts/pace/chart") {
+      if (options.chartStatus) return route.fulfill({ status: options.chartStatus, json: { status: "error", message: "Chart unavailable" } });
+      body = { computed_at: at, engines: { [engine]: example.chart } };
+    }
+    return route.fulfill({ json: { status: "ok", data: body } });
+  });
+  return engine;
+}
+
+/** Screenshots for the design rounds go to PACE_CHART_SHOTS when set, else the test output. */
+function shot(testInfo: import("@playwright/test").TestInfo, name: string): string {
+  const dir = process.env.PACE_CHART_SHOTS;
+  if (!dir) return testInfo.outputPath(name);
+  mkdirSync(dir, { recursive: true });
+  return join(dir, name);
+}
+
+const label = (engine: string) => engine.charAt(0).toUpperCase() + engine.slice(1);
+
+test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and table", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const engine = await serve(page, "normal");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [1024, "light"], [1024, "dark"], [390, "light"], [390, "dark"], [320, "light"]] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(`/admin/accounts?engine=${engine}`);
+    const panel = page.locator(`#pace-${engine}`);
+    const chart = panel.getByTestId("pace-chart");
+    await expect(chart.getByTestId("pace-chart-plot")).toBeVisible();
+    // One sentence instead of "Too hot · dry in 6 d": until when, how close to the next reset, which rate lasts.
+    await expect(panel.getByTestId("pace-summary")).toHaveText("Lasts until 6 Dec 2026, 06:48 CET, 9 h before Private resets. At up to 2.3 points/h it lasts through; the pool now uses 2.5 points/h.");
+    await expect(panel.getByTestId("pace-summary").locator("time")).toHaveAttribute("datetime", "2026-12-06T05:48:00.000Z");
+    // Every line is named with its value now; the average leads.
+    await expect(chart.getByTestId("pace-chart-legend").getByRole("listitem")).toHaveText([/^\s*Average\s*49 %$/, /^\s*Private\s*0 %$/, /^\s*ICS\s*95 %$/, /^\s*DLS\s*53 %$/]);
+    // Reset marks name the account and the level reached (desktop: with what expires).
+    if (width >= 640) {
+      await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "ICS ≥70 % · 30 expired" })).toHaveCount(1);
+      await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "ICS 100 %" })).toHaveCount(1);
+      await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "Empty" })).toHaveCount(1);
+    }
+    await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: /^Now$/ })).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await panel.scrollIntoViewIfNeeded();
+    if (width !== 320) await panel.screenshot({ path: shot(testInfo, `normal-${width}-${scheme}.png`) });
+  }
+  // Hover: one readout with every line; ahead of now it is the forecast.
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`/admin/accounts?engine=${engine}`);
+  const chart = page.locator(`#pace-${engine}`).getByTestId("pace-chart");
+  const box = (await chart.getByTestId("pace-chart-plot").locator("rect[role=presentation]").boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
+  const tip = chart.getByTestId("pace-chart-tip");
+  await expect(tip).toContainText("forecast");
+  await expect(tip.getByRole("listitem")).toHaveCount(4);
+  await page.locator(`#pace-${engine}`).screenshot({ path: shot(testInfo, "normal-1440-light-hover.png") });
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+  // Keyboard: the chart is one time slider; arrows read the values out.
+  const slider = chart.getByRole("slider", { name: `${label(engine)} quota chart: time` });
+  await slider.focus();
+  await expect(slider).toHaveAttribute("aria-valuetext", /^Now, /);
+  await page.keyboard.press("ArrowLeft");
+  await expect(slider).toHaveAttribute("aria-valuetext", /^30 Nov 2026, 07:00 CET: Average \d+ %, Private 0 %, ICS \d+ %, DLS \d+ %$/);
+  await page.keyboard.press("End");
+  await expect(slider).toHaveAttribute("aria-valuetext", /forecast/);
+  await page.keyboard.press("Escape");
+  await expect(slider).toHaveAttribute("aria-valuetext", /^Now, /);
+  // The table carries every reset without hovering.
+  await chart.getByRole("button", { name: "Resets as a table" }).click();
+  const table = chart.getByTestId("pace-chart-table");
+  await expect(table.getByRole("row").filter({ hasText: "ICS" }).first()).toContainText("≥70 %");
+  await expect(table.getByRole("row").filter({ hasText: "Private" }).first()).toContainText("≥40 %");
+  const { default: AxeBuilder } = await import("@axe-core/playwright");
+  expect((await new AxeBuilder({ page }).include(`#pace-${engine}`).analyze()).violations).toEqual([]);
+  // The band moved into "Pace details".
+  await expect(page.locator(`#pace-${engine}`).getByTestId("pace-band")).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+for (const [kind, expectation] of [
+  ["no_reading", { legend: /Spare\s*— · not counted: no reading/, summary: /Not counted: Spare \(no reading\)\.$/ }],
+  ["empty", { legend: /ICS\s*95 %/, summary: /^Lasts until .+, 36 h before DLS resets\./ }],
+  ["room", { legend: /DLS\s*53 %/, summary: /^Lasts through\. At 0\.29 points\/h 108 points expire unused, the first 23 on DLS at its reset .+\. At least 1\.0 points\/h would use them\.$/ }],
+  ["no_history", { legend: /ICS\s*95 %/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
+] as const) {
+  test(`pace chart: ${kind.replace("_", " ")} state`, async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
+    const engine = await serve(page, kind);
+    for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [1024, "light"], [390, "light"], [390, "dark"]] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width, height: 1000 });
+      await page.goto(`/admin/accounts?engine=${engine}`);
+      const panel = page.locator(`#pace-${engine}`);
+      await expect(panel.getByTestId("pace-chart-plot")).toBeVisible();
+      await expect(panel.getByTestId("pace-chart-legend")).toContainText(expectation.legend);
+      await expect(panel.getByTestId("pace-summary")).toHaveText(expectation.summary);
+      if (kind === "no_history") await expect(panel.getByTestId("pace-chart-key")).toContainText("Grok keeps only the newest reading");
+      if (kind === "empty") await expect(panel.getByTestId("pace-chart-plot").locator("text", { hasText: "Empty" }).first()).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await panel.scrollIntoViewIfNeeded();
+      await panel.screenshot({ path: shot(testInfo, `${kind}-${width}-${scheme}.png`) });
+    }
+  });
+}
+
+test("pace chart: a failed chart load keeps the pace and offers Retry", async ({ page }) => {
+  const engine = await serve(page, "normal", { chartStatus: 503 });
+  await page.goto(`/admin/accounts?engine=${engine}`);
+  const panel = page.locator(`#pace-${engine}`);
+  await expect(panel.getByTestId("pace-chart-error")).toContainText("Could not load the quota chart.", { timeout: 15_000 });
+  await expect(panel.getByRole("button", { name: "Retry chart" })).toBeVisible();
+  // Without the chart, the verdict keeps the server headline.
+  await expect(panel.getByTestId("pace-headline")).toHaveText("dry in 5 d 21 h");
+});

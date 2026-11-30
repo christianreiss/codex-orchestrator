@@ -9,6 +9,7 @@ import {
   type ChartPoint,
   type PaceChart,
 } from '../../../src/services/quota-pace/chart.js';
+import { productionPool } from '../../helpers/quota-pace-scenarios.js';
 
 // Monday 2026-11-30 09:00 UTC, the operator's production pool of that morning.
 const NOW = Date.parse('2026-11-30T09:00:00Z');
@@ -36,38 +37,7 @@ function account(id: number, label: string, usedPercent: number, reset: string, 
   };
 }
 
-/**
- * ICS 95 % (reset 01.12. 03:00), DLS 53 % (reset 04.12. 11:00, 18 % the day
- * before at 12:00), Private 0 % (reset 06.12. 15:00), routing target 100.
- */
-function production(): PaceInput {
-  // ICS gained 25 and DLS 35 points over the last 24 h: 2.5 points/h, as measured that morning.
-  return {
-    engine: 'claude',
-    now: NOW,
-    target_percent: 100,
-    mode: 'auto',
-    strategy: 'reset_aware',
-    accounts: [
-      account(1, 'Private', 0, '2026-12-06T15:00:00Z', [
-        row('2026-11-28T10:00:00Z', 40, '2026-11-29T15:00:00Z'),
-        row('2026-11-29T16:00:00Z', 0, '2026-12-06T15:00:00Z'),
-      ]),
-      account(2, 'ICS', 95, '2026-12-01T03:00:00Z', [
-        row('2026-11-23T00:00:00Z', 70, '2026-11-24T03:00:00Z'),
-        row('2026-11-24T10:00:00Z', 5, '2026-12-01T03:00:00Z'),
-        row('2026-11-29T09:00:00Z', 70, '2026-12-01T03:00:00Z'),
-        row('2026-11-30T08:58:00Z', 95, '2026-12-01T03:00:00Z'),
-      ]),
-      account(3, 'DLS', 53, '2026-12-04T11:00:00Z', [
-        row('2026-11-27T11:00:00Z', 0, '2026-12-04T11:00:00Z'),
-        row('2026-11-29T08:00:00Z', 18, '2026-12-04T11:00:00Z'),
-        row('2026-11-29T12:00:00Z', 19, '2026-12-04T11:00:00Z'),
-        row('2026-11-30T08:00:00Z', 53, '2026-12-04T11:00:00Z'),
-      ]),
-    ],
-  };
-}
+const production = () => productionPool();
 
 const chartOf = (input: PaceInput): { chart: PaceChart; pace: ReturnType<typeof buildEnginePace> } => {
   const pace = buildEnginePace(input, null);
@@ -77,7 +47,7 @@ const accountOf = (chart: PaceChart, label: string) => chart.accounts.find((a) =
 const text = (chart: PaceChart) => chart.summary.map((p) => ('text' in p ? p.text : `{${p.at}}`)).join('');
 
 describe('quota pace chart: measured lines', () => {
-  it('holds the last reading up to a reset, drops to 0 and marks unread stretches', () => {
+  it('holds the last reading up to a reset, drops to 0 and marks a rise with readings missing', () => {
     const m = measuredSeries(
       [
         row('2026-11-23T00:00:00Z', 70, '2026-11-24T03:00:00Z'),
@@ -86,9 +56,10 @@ describe('quota pace chart: measured lines', () => {
       ],
       { from: FROM, now: NOW, lengthMs: WEEK, target: 100 },
     );
+    // 0 to 5 % with no reading in between was not observed; 5 to 6 % one point at a time was.
     expect(used(m.points)).toEqual([
       [iso(FROM), 70, false],
-      ['2026-11-24T03:00:00.000Z', 70, true],
+      ['2026-11-24T03:00:00.000Z', 70, false],
       ['2026-11-24T03:00:00.000Z', 0, false],
       ['2026-11-24T10:00:00.000Z', 5, true],
       ['2026-11-24T11:00:00.000Z', 6, false],
@@ -247,8 +218,8 @@ describe('quota pace chart: the operator pool of 30.11.', () => {
     // At now the forecast average is the mean of the three readings.
     expect(chart.average.forecast[0]).toEqual({ at: iso(NOW), used: Math.round(((0 + 95 + 53) / 3) * 100) / 100 });
     expect(chart.average.measured.at(-1)!.used).toBeCloseTo((0 + 95 + 53) / 3, 2);
-    // The measured average starts where every account has a reading: Private's first on 28.11.
-    expect(chart.average.measured[0]!.at).toBe('2026-11-28T10:00:00.000Z');
+    // Every account has a reading in force at the chart start, so the measured average starts there.
+    expect(chart.average.measured[0]!.at).toBe(iso(FROM));
   });
 
   it('says how long the pool lasts instead of the verdict word', () => {
@@ -363,5 +334,15 @@ describe('quota pace chart: honest states', () => {
     expect(pace.dry).toEqual([]);
     expect(chart.dry[0]).toMatchObject({ beyond_horizon: true });
     expect(text(chart)).toContain('Kept up past the next resets, the pool would run empty {');
+  });
+});
+
+describe('quota pace chart: an average needs every counted account', () => {
+  it('starts the measured average at the latest first reading among them', () => {
+    const input = productionPool();
+    // Private read for the first time on 28.11.
+    input.accounts[0]!.long!.history = input.accounts[0]!.long!.history!.filter((r) => r.at >= Date.parse('2026-11-28T10:00:00Z'));
+    const chart = buildPaceChart(input, buildEnginePace(input, null));
+    expect(chart.average.measured[0]!.at).toBe('2026-11-28T10:00:00.000Z');
   });
 });

@@ -2,11 +2,12 @@
   /**
    * Quota pace on Accounts: per shown engine, how the pool's current burn rate fits the quota
    * left before each account resets. Every number and sentence comes from the server's pace
-   * cache (`GET /admin/accounts/pace`); this view only formats them. At a glance: the verdict,
-   * the server headline, one band showing where the current pace sits against the rates that use
-   * everything without running dry, and three facts. The server sentence, the per-account lists
-   * and the method sit behind "Details". Caveats (low confidence, a policy that is not
-   * expiring-first) stay visible beside the headline.
+   * cache (`GET /admin/accounts/pace` and its chart, `GET /admin/accounts/pace/chart`); this view
+   * only formats them. At a glance: the chart (each account and the pool average from 7 days back
+   * to 7 days ahead, with every reset), under it the verdict and one server sentence saying how
+   * long the pool lasts, and three facts. The rate band, the full server sentence, the
+   * per-account lists and the method sit behind "Pace details". Caveats (low confidence, a policy
+   * that is not expiring-first) stay visible beside the sentence.
    */
   import { untrack } from "svelte";
   import { page } from "$app/state";
@@ -17,7 +18,8 @@
   import { InfoTip } from "$lib/components/ui/tooltip";
   import { Button } from "$lib/components/ui/button";
   import * as Collapsible from "$lib/components/ui/collapsible";
-  import { paceQuery, type PaceVerdict } from "$lib/api/accounts";
+  import { paceChartQuery, paceQuery, type PaceVerdict } from "$lib/api/accounts";
+  import PaceChart from "./PaceChart.svelte";
   import { engineLabel, type Engine } from "$lib/constants/engines";
   import { loadFailure } from "$lib/api/access-denied";
   import {
@@ -34,6 +36,7 @@
   let { engines, policyEngine }: Props = $props();
 
   const query = paceQuery();
+  const charts = paceChartQuery();
   const shown = $derived(paceEngines($query.data, engines));
   const stale = $derived($query.isError && Boolean($query.data));
 
@@ -90,49 +93,28 @@
         <span class="text-caption text-muted-foreground">Updated <Timestamp value={p.computed_at} live /></span>
         {#if stale}<Badge variant="warning">Stale</Badge>{/if}
       {/snippet}
+      {@const chart = $charts.data?.engines?.[p.engine] ?? null}
       <div class="space-y-3" data-testid="pace-panel">
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Badge variant={verdict.variant}>{verdict.label}</Badge>
-          {#if detail}<p class="text-body font-medium" data-testid="pace-headline">{detail}</p>{/if}
-          {#if p.confidence === "low" && p.reasons.length}
-            <InfoTip label={`Low confidence: ${engineLabel(p.engine)} quota pace`}>
-              <Badge variant="outline">Low confidence</Badge>
-              {#snippet content()}
-                <ul class="grid gap-1">{#each p.reasons as reason (reason)}<li>{REASON_WORDS[reason] ?? reason}</li>{/each}</ul>
-              {/snippet}
-            </InfoTip>
-          {/if}
-        </div>
-
-        <div class="grid gap-x-8 gap-y-3 md:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] md:items-end">
-          {#if p.band && geometry}
-            <!-- One scale in points per hour: the band uses everything without running dry; the tick is now. -->
-            <div class="grid gap-1" data-testid="pace-band">
-              <div class="relative h-5 text-caption" aria-hidden="true">
-                {#if geometry.now !== null && p.demand.per_hour !== null}
-                  <span
-                    class={cn("absolute bottom-0 whitespace-nowrap font-medium text-foreground", geometry.now < 15 ? "" : geometry.now > 85 ? "-translate-x-full" : "-translate-x-1/2")}
-                    style="left: {geometry.now}%"
-                  >Now {rateText(p.demand.per_hour)}/h</span>
-                {/if}
-              </div>
-              <div class="relative h-3" role="img" aria-label={bandLabel(p)}>
-                <span class="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-muted"></span>
-                <span class="absolute top-0 h-3 rounded-sm bg-primary/25 ring-1 ring-inset ring-primary/45" style="left: {geometry.floor}%; width: {Math.max(geometry.ceiling - geometry.floor, 0.75)}%"></span>
-                {#if geometry.now !== null}
-                  <span class="absolute -top-0.5 h-4 w-0.5 -translate-x-1/2 rounded-full bg-foreground" style="left: {geometry.now}%"></span>
-                {/if}
-              </div>
-              <p class="flex items-center gap-1.5 text-caption text-muted-foreground" aria-hidden="true">
-                <span class="inline-block h-2.5 w-4 rounded-sm bg-primary/25 ring-1 ring-inset ring-primary/45"></span>
-                Target pace {bandRangeText(p.band)}: slower leaves quota unused at its reset, faster runs the pool dry before the next reset
+        {#snippet verdictRow()}
+          <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <Badge variant={verdict.variant}>{verdict.label}</Badge>
+            {#if chart}
+              <p class="max-w-prose text-body font-medium" data-testid="pace-summary">
+                {#each chart.summary as part, i (i)}{#if "at" in part}<Timestamp value={part.at} absolute />{:else}{part.text}{/if}{/each}
               </p>
-            </div>
-          {:else}
-            <p class="text-body-sm text-muted-foreground">Current pace {p.demand.per_hour === null ? "unavailable" : `${rateText(p.demand.per_hour)} points/h`}</p>
-          {/if}
-
-          <dl class="grid grid-cols-3 gap-x-4 gap-y-1 text-body-sm" data-testid="pace-facts">
+            {:else if detail}
+              <p class="text-body font-medium" data-testid="pace-headline">{detail}</p>
+            {/if}
+            {#if p.confidence === "low" && p.reasons.length}
+              <InfoTip label={`Low confidence: ${engineLabel(p.engine)} quota pace`}>
+                <Badge variant="outline">Low confidence</Badge>
+                {#snippet content()}
+                  <ul class="grid gap-1">{#each p.reasons as reason (reason)}<li>{REASON_WORDS[reason] ?? reason}</li>{/each}</ul>
+                {/snippet}
+              </InfoTip>
+            {/if}
+          </div>
+          <dl class="grid max-w-xl grid-cols-3 gap-x-4 gap-y-1 text-body-sm" data-testid="pace-facts">
             <div class="min-w-0">
               <dt class="text-caption text-muted-foreground">Expires unused</dt>
               <dd class="font-medium tabular-nums">{wasteTotalText(p)}</dd>
@@ -148,7 +130,20 @@
               <dd class="font-medium tabular-nums">{roomNowText(p)}</dd>
             </div>
           </dl>
-        </div>
+        {/snippet}
+        {#if chart}
+          <PaceChart {chart} engineName={engineLabel(p.engine)} below={verdictRow} />
+        {:else}
+          {#if $charts.isPending}
+            <div class="h-64 animate-pulse rounded-md bg-muted" aria-hidden="true"></div>
+          {:else if $charts.isError}
+            <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-error">
+              Could not load the quota chart.
+              <Button size="sm" variant="outline" class="ml-1" onclick={() => $charts.refetch()} disabled={$charts.isFetching}>Retry chart</Button>
+            </p>
+          {/if}
+          {@render verdictRow()}
+        {/if}
 
         {#if p.assumes_expiring_first}
           <p class="text-body-sm text-muted-foreground" data-testid="pace-strategy-note">
@@ -163,6 +158,30 @@
             Pace details
           </Collapsible.Trigger>
           <Collapsible.Content class="space-y-3 pb-2 pt-1">
+            {#if p.band && geometry}
+              <!-- One scale in points per hour: the band uses everything without running dry; the tick is now. -->
+              <div class="grid max-w-md gap-1" data-testid="pace-band">
+                <div class="relative h-5 text-caption" aria-hidden="true">
+                  {#if geometry.now !== null && p.demand.per_hour !== null}
+                    <span
+                      class={cn("absolute bottom-0 whitespace-nowrap font-medium text-foreground", geometry.now < 15 ? "" : geometry.now > 85 ? "-translate-x-full" : "-translate-x-1/2")}
+                      style="left: {geometry.now}%"
+                    >Now {rateText(p.demand.per_hour)}/h</span>
+                  {/if}
+                </div>
+                <div class="relative h-3" role="img" aria-label={bandLabel(p)}>
+                  <span class="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-muted"></span>
+                  <span class="absolute top-0 h-3 rounded-sm bg-primary/25 ring-1 ring-inset ring-primary/45" style="left: {geometry.floor}%; width: {Math.max(geometry.ceiling - geometry.floor, 0.75)}%"></span>
+                  {#if geometry.now !== null}
+                    <span class="absolute -top-0.5 h-4 w-0.5 -translate-x-1/2 rounded-full bg-foreground" style="left: {geometry.now}%"></span>
+                  {/if}
+                </div>
+                <p class="flex items-center gap-1.5 text-caption text-muted-foreground" aria-hidden="true">
+                  <span class="inline-block h-2.5 w-4 shrink-0 rounded-sm bg-primary/25 ring-1 ring-inset ring-primary/45"></span>
+                  Target pace {bandRangeText(p.band)}: slower leaves quota unused at its reset, faster runs the pool dry before the next reset
+                </p>
+              </div>
+            {/if}
             <p class="max-w-prose text-body-sm" data-testid="pace-sentence">{p.text.sentence}</p>
 
             {#if p.confidence === "low" && p.reasons.length}
@@ -250,6 +269,7 @@
                 How this is calculated
               </Collapsible.Trigger>
               <Collapsible.Content class="max-w-prose space-y-2 pb-2 text-body-sm text-muted-foreground">
+                <p>The chart shows each account's weekly usage (Grok: its reported period) from 7 days back to 7 days ahead. Left of now it is measured from the stored readings; right of now it is the forecast below, at the current pace. The thick line is the average of the counted accounts. At a reset an account's line drops to 0; its mark names the level reached and the points below the target that expire there.</p>
                 <p>The band runs from the lowest pool rate that lets nothing expire to the highest that never runs dry; the tick is the current pace on the same scale.</p>
                 <p>Points are percentage points of each account's weekly window (Codex, Claude and Kimi; Grok: its reported period), added up without weighting, so an account on a bigger plan counts the same as a smaller one.</p>
                 <p>Linear pace is a straight line from 0 at the start of an account's window to the target of {p.target_percent} %, the routing ceiling, at its reset. Ahead and behind compare the account with that line.</p>
