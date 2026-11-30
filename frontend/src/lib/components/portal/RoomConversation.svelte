@@ -1,12 +1,9 @@
 <script lang="ts">
-  import { formatDateTime, formatTime } from "$lib/utils/format";
+  import { formatDateTime } from "$lib/utils/format";
   import { base } from "$app/paths";
   import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { tick, onDestroy, untrack } from "svelte";
-  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
-  import Users from "@lucide/svelte/icons/users";
-  import Info from "@lucide/svelte/icons/info";
   import PinIcon from "@lucide/svelte/icons/pin";
   import SmilePlus from "@lucide/svelte/icons/smile-plus";
   import * as Popover from "$lib/components/ui/popover";
@@ -18,7 +15,6 @@
     type ReactionSummary,
   } from "$lib/portal/room-annotations";
   import { Button } from "$lib/components/ui/button";
-  import * as Dialog from "$lib/components/ui/dialog";
   import * as Sheet from "$lib/components/ui/sheet";
   import { authStore } from "$lib/stores/auth";
   import { api } from "$lib/api/client";
@@ -32,6 +28,20 @@
     type RoomHistory,
   } from "$lib/api/roomChats";
   import type { AgentAddress } from "$lib/api/agentMessaging";
+  import { agentSessionsQueryOptions } from "$lib/api/agentSessions";
+  import {
+    isOwnRoomActor,
+    listedRoomRow,
+    roomAsk,
+    roomCounts,
+    roomMemberState,
+    roomWorkingMembers,
+    type RoomCountFields,
+  } from "$lib/agents/room-delivery";
+  import RoomHeader from "$lib/components/agents/rooms/RoomHeader.svelte";
+  import RoomMembersSheet from "$lib/components/agents/rooms/RoomMembersSheet.svelte";
+  import RoomDeliverySummary from "$lib/components/agents/rooms/RoomDeliverySummary.svelte";
+  import RoomComposer from "$lib/components/agents/rooms/RoomComposer.svelte";
   import MessageFrame from "./MessageFrame.svelte";
   import MessageContent from "./MessageContent.svelte";
   import MessageActions from "./MessageActions.svelte";
@@ -60,6 +70,48 @@
     })),
   );
   const room = $derived($history.data?.room);
+  // Who is working: the agent snapshot the workspace already holds (same query key, no
+  // extra fetch), by the server's rule. Unknown without it, never zero.
+  const agents = createQuery(
+    reactiveOptions(() => ({
+      ...agentSessionsQueryOptions(),
+      enabled: $authStore.can("agent_portal.read"),
+    })),
+  );
+  const agentRows = $derived($agents.isError ? null : ($agents.data?.sessions ?? null));
+  const working = $derived(room ? roomWorkingMembers(room.members, agentRows) : null);
+  const memberStates = $derived(
+    new Map((room?.members ?? []).map((m) => [m.id, roomMemberState(m, agentRows, working)])),
+  );
+  // Server counters (`view=live|history` directory rows, WA0) where the list carries them.
+  let listed = $state<Partial<RoomCountFields> | null>(null);
+  $effect(() => {
+    const roomId = id;
+    const read = () => {
+      listed = listedRoomRow(
+        client.getQueriesData({ queryKey: roomKeys }).map(([, data]) => data),
+        roomId,
+      );
+    };
+    read();
+    return client.getQueryCache().subscribe((event) => {
+      if (event.query.queryKey[0] === roomKeys[0]) read();
+    });
+  });
+  const counts = $derived(
+    room
+      ? roomCounts(
+          {
+            members: room.members,
+            member_count: listed?.member_count,
+            online_count: listed?.online_count,
+            working_count: listed?.working_count,
+          },
+          working,
+        )
+      : null,
+  );
+  const selfActor = $derived($authStore.user?.id != null ? `admin:${$authStore.user.id}` : null);
   // Reactions and pins (servers with migration 0119). A confirmed toggle result overrides
   // the last read until the history refreshes; events on older pages keep their copy.
   let confirmedReactions = $state<Record<string, ReactionSummary[]>>({}),
@@ -93,13 +145,10 @@
     busy = $state(false),
     loadingOlder = $state(false),
     error = $state(""),
-    details = $state(false),
-    closeOpen = $state(false),
-    invite = $state("");
+    details = $state(false);
 
   let scroller = $state<HTMLDivElement>(),
-    input = $state<HTMLTextAreaElement>(),
-    heading = $state<HTMLHeadingElement>();
+    composer = $state<{ focus: () => void }>();
   let following = $state(true),
     missed = $state(0),
     lastId = "",
@@ -117,11 +166,6 @@
   const writable = $derived(
     canWrite && canRead && room?.status === "open" && !$history.isError,
   );
-  const selectedNames = $derived(
-    draft.recipients.map(
-      (id) => room?.members.find((m) => m.id === id)?.name ?? "Former member",
-    ),
-  );
   $effect(() => {
     const newest = events.at(-1)?.id;
     if (!newest || newest === lastId) return;
@@ -138,9 +182,6 @@
       else missed++;
       if (following) markRead();
     });
-  });
-  $effect(() => {
-    if (heading) heading.focus({ preventScroll: true });
   });
   function markRead() {
     const newest = events.at(-1);
@@ -227,20 +268,14 @@
     const member = room?.members.find(m => event.actor === `agent:${m.id}`);
     draft.audience = member ? "selected" : "everyone";
     draft.recipients = member ? [member.id] : [];
-    input?.focus();
+    composer?.focus();
   }
-  function mention(memberId: string) {
-    if (!memberId || draft.pending) return;
-    const member = room?.members.find((m) => m.id === memberId);
-    if (!member) return;
-    draft.audience = "selected";
-    draft.recipients = [...new Set([...draft.recipients, memberId])];
-  }
+  /** Resolves true once the server confirmed the action. */
   async function manage(
     action: "invite" | "remove" | "close",
     addressId?: string,
-  ) {
-    if (busy || room?.workflow_managed || room?.workflow_run_id) return;
+  ): Promise<boolean> {
+    if (busy || room?.workflow_managed || room?.workflow_run_id) return false;
     draft.manageRequest ??= {
       room_id: id,
       client_request_id: crypto.randomUUID(),
@@ -252,12 +287,12 @@
     try {
       await api.post(`${roomRoot}/manage`, draft.manageRequest);
       draft.manageRequest = null;
-      invite = "";
-      closeOpen = false;
       await client.invalidateQueries({ queryKey: roomKeys });
+      return true;
     } catch (e) {
       error =
         e instanceof Error ? e.message : "Operation could not be confirmed";
+      return false;
     } finally {
       busy = false;
     }
@@ -317,50 +352,7 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col" aria-label="Shared conversation">
-  <header class="flex shrink-0 items-center gap-2 border-b px-2 py-1.5 sm:px-4">
-    <Button
-      variant="ghost"
-      size="icon"
-      class="lg:hidden"
-      aria-label="Back to conversations"
-      onclick={onclose}><ArrowLeft class="h-4 w-4" /></Button
-    >
-    <span class="grid h-9 w-9 shrink-0 place-content-center rounded-md bg-muted"
-      ><Users class="h-5 w-5" /></span
-    >
-    <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-      <h2
-        bind:this={heading}
-        tabindex="-1"
-        class="min-w-0 [overflow-wrap:anywhere] text-body font-semibold focus-visible:ring-2 focus-visible:ring-ring"><!-- slop-ok: programmatic focus target (tabindex=-1) -->
-        {room?.title ?? "Conversation"}
-      </h2>
-      <p class="text-caption text-muted-foreground">
-        {room?.kind === "conference"
-          ? "Conference"
-          : room?.kind === "group"
-            ? "Group"
-            : room?.kind === "host"
-              ? "Host room"
-              : room?.kind === "project"
-                ? "Project room"
-                : "Room"}{#if room}
-          · {room.members.length}
-          {room.members.length === 1
-            ? "participant"
-            : "participants"}{#if room.status !== "open"}
-            · {room.status}{/if}{/if}{#if room?.owner_admin_id}
-          · Operator chaired{/if}
-      </p>
-    </div>
-    <Button
-      variant="ghost"
-      size="icon"
-      aria-label="Conversation details"
-      aria-expanded={details}
-      onclick={() => (details = !details)}><Info class="h-4 w-4" /></Button
-    >
-  </header>
+  <RoomHeader {room} {counts} membersOpen={details} onback={onclose} onmembers={() => (details = true)} />
   {#if room?.workflow_run_id}<div class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted px-4 py-2 text-body-sm"><p>{room.status === "closed" ? "Completed run group · retained history" : "Workflow run group · membership follows the run"}</p><a class="underline" href={`${base}/workflows/runs/${encodeURIComponent(room.workflow_run_id)}`}>Run report and controls</a></div>{/if}
   {#if canRead && pinned.length}<div
       class="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 text-body-sm"
@@ -524,12 +516,9 @@
                       >{pinned.includes(event.id) ? "Unpin" : "Pin"}</button
                     >{/if}
                   </MessageActions>
-                  {#if event.deliveries?.length}
-                    {#if event.deliveries.some(d => ["unreachable", "undeliverable", "failed", "dead", "expired", "canceled", "wrapper_update_required"].includes(d.status))}<span class="text-destructive">Some agents could not be reached</span>{/if}
-                    <details>
-                      <summary class="min-h-8 cursor-pointer py-1 pointer-coarse:min-h-11">Delivery details · {event.deliveries.length} {event.deliveries.length === 1 ? "recipient" : "recipients"}</summary>
-                      <ul>{#each event.deliveries as d}<li>{room?.members.find(m => m.id === d.address_id)?.name ?? "Former member"} · {d.status}</li>{/each}</ul>
-                    </details>
+                  {#if isOwnRoomActor(event.actor, selfActor)}
+                    {@const ask = roomAsk(event, events, room?.members ?? [], working)}
+                    {#if ask}<RoomDeliverySummary {ask} />{/if}
                   {/if}
                 {/snippet}
               </MessageFrame>
@@ -555,189 +544,30 @@
             {error}
           </p>{/if}
         {#if canWrite && room}
-          {#if !writable}<p
-              class="border-t p-4 text-body-sm text-muted-foreground"
-            >
-              {room.workflow_run_id && room.status === "closed"
-                ? "This run is complete. Its group is closed; history remains readable."
-                : room.status === "adjourning"
-                ? "This conference is closing. Outstanding answers can still arrive."
-                : room.status === "adjourned"
-                  ? "This conference has ended. Its retained history remains readable."
-                  : room.status === "disabled"
-                    ? "Scope coordination is disabled."
-                    : "Sending is unavailable until the conversation refreshes."}
-            </p>
-          {:else}
-            {#if draft.replyTo}<div
-                class="flex items-center justify-between border-t px-4 py-2 text-caption"
-              >
-                <span class="min-w-0 flex-1"><strong>Replying to {events.find(e => e.id === draft.replyTo)?.name ?? "an earlier message"}</strong><span class="block line-clamp-2 break-words">{events.find(e => e.id === draft.replyTo)?.content}</span></span
-                ><button
-                  type="button"
-                  disabled={!!draft.pending}
-                  onclick={() => (draft.replyTo = undefined)}
-                  >Cancel reply</button
-                >
-              </div>{/if}
-            <form
-              class="shrink-0 border-t px-3 py-2 sm:px-4"
-              onsubmit={(e) => {
-                e.preventDefault();
-                void send();
-              }}
-            >
-              <div class="mx-auto grid max-w-[75ch] grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2">
-                <ChatUploads
-                  session={`room:${id}`}
-                  items={draft.uploads}
-                  onitems={(_, items) => (draft.uploads = items)}
-                  disabled={busy || !!draft.pending}
-                />
-                <label for="room-message" class="sr-only"
-                  >Message this conversation</label
-                ><textarea
-                  id="room-message"
-                  bind:this={input}
-                  bind:value={draft.text}
-                  readonly={!!draft.pending}
-                  disabled={busy}
-                  rows="1"
-                  maxlength="30000"
-                  placeholder="Write to the room…"
-                  aria-keyshortcuts="Control+Enter Meta+Enter"
-                  class="block max-h-40 min-h-9 w-full resize-none [field-sizing:content] rounded border border-input bg-background px-3 py-2 text-body-sm"
-                  onkeydown={(e) => {
-                    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) {
-                      e.preventDefault();
-                      void send();
-                    }
-                  }}></textarea>
-                <Button
-                  type="submit" size="sm"
-                  disabled={busy ||
-                    (!draft.pending && draft.audience === "selected" && !draft.recipients.length) ||
-                    (!draft.text.trim() && !draft.uploads.length) ||
-                    draft.uploads.some((u) => u.state !== "ready")}
-                  >{busy
-                    ? "Sending…"
-                    : draft.pending
-                      ? "Retry send"
-                      : "Send"}</Button
-                >
-                <div class="col-span-full flex flex-wrap items-center gap-2">
-                  <Popover.Root>
-                    <Popover.Trigger>
-                      {#snippet child({ props })}<button {...props} type="button" disabled={busy || !!draft.pending} aria-label="Choose recipients" class="min-h-9 max-w-full rounded border border-input px-3 text-left text-body-sm pointer-coarse:min-h-11">
-                        To: {draft.audience === "note" ? "No reply requested" : draft.audience === "selected" ? selectedNames.join(", ") || "Choose agents" : "Everyone"}
-                      </button>{/snippet}
-                    </Popover.Trigger>
-                    <Popover.Content align="start" class="max-h-80 w-72 overflow-y-auto">
-                      <fieldset disabled={busy || !!draft.pending} class="space-y-2 text-body-sm">
-                        <legend class="mb-2 font-medium">Who should answer?</legend>
-                        <label class="flex min-h-9 items-center gap-2 pointer-coarse:min-h-11"><input type="radio" name="room-audience" checked={(draft.audience ?? "everyone") === "everyone"} onchange={() => { draft.audience = "everyone"; draft.recipients = []; }} />Everyone</label>
-                        <label class="flex min-h-9 items-center gap-2 pointer-coarse:min-h-11"><input type="radio" name="room-audience" checked={draft.audience === "selected"} onchange={() => draft.audience = "selected"} />Choose agents</label>
-                        {#if draft.audience === "selected"}<div class="space-y-1 pl-4">{#each room.members as member}<label class="flex min-h-9 items-center gap-2 pointer-coarse:min-h-11"><input type="checkbox" checked={draft.recipients.includes(member.id)} onchange={e => { if (e.currentTarget.checked) mention(member.id); else draft.recipients = draft.recipients.filter(r => r !== member.id); }} /><span>{member.name}{!member.reachable ? " · unavailable" : ""}</span></label>{/each}</div>{/if}
-                        <label class="flex min-h-9 items-center gap-2 pointer-coarse:min-h-11 border-t pt-2"><input type="radio" name="room-audience" checked={draft.audience === "note"} onchange={() => { draft.audience = "note"; draft.recipients = []; }} />Post without requesting replies</label>
-                      </fieldset>
-                    </Popover.Content>
-                  </Popover.Root>
-                </div>
-                {#if draft.pending || (draft.audience === "selected" && !draft.recipients.length)}
-                <p class="col-span-full text-caption text-muted-foreground">
-                  {draft.pending
-                    ? "Send was not confirmed. Retry keeps the same request."
-                    : "Choose at least one agent."}
-                </p>
-                {/if}
-              </div>
-            </form>
-          {/if}
+          <RoomComposer
+            bind:this={composer}
+            bind:draft
+            {id}
+            {room}
+            {events}
+            states={memberStates}
+            {writable}
+            {busy}
+            onsend={() => void send()}
+          />
         {/if}
       {/if}
     </div>
-    <Sheet.Root bind:open={details}
-      ><Sheet.Content class="w-full overflow-y-auto sm:max-w-sm"
-        >{#if room}<Sheet.Header
-            ><Sheet.Title>Participants</Sheet.Title><Sheet.Description
-              >{room.title}</Sheet.Description
-            ></Sheet.Header
-          >
-          {#if room.description}<p
-              class="mb-4 break-words text-body-sm text-muted-foreground"
-            >
-              {room.description}
-            </p>{/if}
-          <ul class="divide-y">
-            {#each room.members as member}<li class="py-3">
-                <p class="break-words text-body-sm font-medium">
-                  {member.name}
-                </p>
-                <p class="text-caption text-muted-foreground">
-                  {member.engine} · {member.chat_capable === false ? "Update cxx to answer" : member.reachable
-                    ? "Available"
-                    : "Unavailable"}{member.role === "owner" ? " · Chair" : ""}
-                </p>
-                {#if canWrite && !room.workflow_managed && !room.workflow_run_id && room.status === "open" && ["group", "conference"].includes(room.kind) && member.role !== "owner"}<button
-                    type="button"
-                    class="mt-1 min-h-8 text-caption underline"
-                    disabled={busy || !!draft.manageRequest}
-                    onclick={() => manage("remove", member.id)}
-                    >Remove from room</button
-                  >{/if}
-              </li>{/each}
-          </ul>
-          {#if canWrite && !room.workflow_managed && !room.workflow_run_id && room.status === "open" && ["group", "conference"].includes(room.kind)}<label
-              class="mt-4 block text-body-sm"
-              >Invite an agent<select
-                bind:value={invite}
-                disabled={busy || !!draft.manageRequest}
-                class="mt-1 h-9 w-full rounded border border-input bg-background px-2"
-                ><option value="">Choose agent…</option
-                >{#each ($candidates.data?.addresses ?? []).filter((a) => a.engine !== "server" && !room.members.some((m) => m.id === a.id)) as agent}<option
-                    value={agent.id}
-                    >{agent.name ?? agent.alias ?? agent.address}</option
-                  >{/each}</select
-              ></label
-            ><Button
-              class="mt-2"
-              size="sm"
-              variant="outline"
-              disabled={!invite || busy || !!draft.manageRequest}
-              onclick={() => manage("invite", invite)}>Invite</Button
-            >{/if}
-          <p class="mt-5 text-caption text-muted-foreground">
-            {room.workflow_run_id ? "Run group history is retained with its report. Leaving this view does not delete it." : "History follows the room’s existing server retention rules. Leaving this view does not delete it."}
-          </p>
-          {#if room.deadline_at}<p
-              class="mt-2 text-caption text-muted-foreground"
-            >
-              Deadline: {formatDateTime(room.deadline_at)}
-            </p>{/if}
-          {#if canWrite && !room.workflow_managed && !room.workflow_run_id && room.kind === "conference" && room.status === "open"}<div
-              class="mt-6 border-t pt-4"
-            >
-              <Button
-                variant="outline"
-                class="text-destructive"
-                disabled={busy || !!draft.manageRequest}
-                onclick={() => { details = false; void tick().then(() => closeOpen = true); }}>End conference</Button
-              >
-            </div>{/if}
-          {#if room.workflow_run_id}<p class="mt-3 text-body-sm">Invitations, membership and closure are managed by the run. <a class="underline" href={`${base}/workflows/runs/${encodeURIComponent(room.workflow_run_id)}`}>Open run controls</a></p>{/if}
-          {#if draft.manageRequest && !busy && !room.workflow_managed && !room.workflow_run_id}<p class="mt-3 text-caption">
-              Operation not confirmed.
-            </p>
-            <Button
-              variant="outline"
-              onclick={() =>
-                manage(
-                  draft.manageRequest!.action as "invite" | "remove" | "close",
-                )}>Retry operation</Button
-            >{/if}
-        {/if}</Sheet.Content
-      ></Sheet.Root
-    >
+    <RoomMembersSheet
+      bind:open={details}
+      {room}
+      states={memberStates}
+      {canWrite}
+      {busy}
+      retryAction={(draft.manageRequest?.action as "invite" | "remove" | "close" | undefined) ?? null}
+      candidates={$candidates.data?.addresses ?? []}
+      onmanage={manage}
+    />
   </div>
 </div>
 <Sheet.Root bind:open={pinsOpen}
@@ -801,22 +631,4 @@
         {error}
       </p>{/if}
   </Sheet.Content></Sheet.Root
->
-<Dialog.Root bind:open={closeOpen}
-  ><Dialog.Content
-    ><Dialog.Header
-      ><Dialog.Title>End {room?.title}?</Dialog.Title><Dialog.Description
-        >New rounds stop. Outstanding answers may finish before the conference
-        closes. Its history remains subject to server retention.</Dialog.Description
-      ></Dialog.Header
-    ><Dialog.Footer
-      ><Button variant="ghost" onclick={() => (closeOpen = false)}
-        >Keep open</Button
-      ><Button
-        variant="destructive"
-        disabled={busy}
-        onclick={() => manage("close")}>End conference</Button
-      ></Dialog.Footer
-    ></Dialog.Content
-  ></Dialog.Root
 >
