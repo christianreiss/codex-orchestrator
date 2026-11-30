@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -74,7 +75,7 @@ fun HostRow(
         emphasized = false,
         stateDescription = listOfNotNull(status, detail).joinToString(", "),
         onClick = onOpen,
-        trailing = if (startable && !large) { { StartButton(row, online, onStart) } } else null,
+        trailing = if (startable && !large) { { StartButton(row, online, selected, onStart) } } else null,
         supporting = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
                 if (row.domain != null) Text(row.domain, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -97,7 +98,7 @@ fun HostRow(
                         else if (access != null) AccessChip(stringResource(R.string.hosts_access_until, clockTime(access.until!!)))
                     }
                 }
-                if (large && startable) StartButton(row, online, onStart)
+                if (large && startable) StartButton(row, online, selected, onStart)
             }
         },
     )
@@ -114,9 +115,12 @@ private fun rowDetail(row: HostRowModel, now: Long): String? = when {
 }
 
 @Composable
-private fun StartButton(row: HostRowModel, online: Boolean, onStart: () -> Unit) {
+private fun StartButton(row: HostRowModel, online: Boolean, selected: Boolean, onStart: () -> Unit) {
     if (online) {
-        FilledTonalButton(onStart, Modifier.heightIn(min = Size.TouchMin).testTag("start-host:${row.id}")) { Text(stringResource(R.string.hosts_start)) }
+        // A selected row is tinted secondaryContainer, the tonal button's own colour: it switches to a surface tone there.
+        val colors = if (selected) ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.primary)
+            else ButtonDefaults.filledTonalButtonColors()
+        FilledTonalButton(onStart, Modifier.heightIn(min = Size.TouchMin).testTag("start-host:${row.id}"), colors = colors) { Text(stringResource(R.string.hosts_start)) }
     } else {
         Text(stringResource(R.string.hosts_start_reconnect), Modifier.padding(horizontal = Space.s2).testTag("start-host-offline:${row.id}"),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
