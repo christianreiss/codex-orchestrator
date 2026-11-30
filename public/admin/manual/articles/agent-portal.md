@@ -4,21 +4,23 @@ section: Admin workspace
 summary: Session settings, remote work, presence, Needs you, and instructing or closing an agent through the Agents page and Android.
 tags: [clients, sessions, android, afk]
 verified: 2026-10-19
-sources: api/src/routes/agent-portal/admin-host.ts, api/src/routes/admin/agent-sessions/index.ts, api/src/services/agent-portal.ts, frontend/src/routes/(agents)/agents/+page.svelte, frontend/src/lib/components/portal/ClientsWorkspace.svelte, frontend/src/lib/components/portal/SessionControls.svelte, frontend/src/lib/components/portal/RemoteSessions.svelte, wrappers/cxx/internal/agentportal/command.go
+sources: api/src/routes/agent-portal/admin-host.ts, api/src/routes/admin/agent-sessions/index.ts, api/src/services/agent-portal.ts, api/src/services/companion/remote.ts, frontend/src/routes/(agents)/agents/+page.svelte, frontend/src/lib/components/agents/AgentsWorkspace.svelte, frontend/src/lib/components/agents/AgentDirectory.svelte, frontend/src/lib/components/agents/DirectConversation.svelte, frontend/src/lib/components/agents/StartAgentSheet.svelte, wrappers/cxx/internal/agentportal/command.go
 ---
 
-The **Agents** page (`/agents`, in the Operate group; previously Active Clients) is the desktop directory and operator chat. Its **Live** view is described here; its **Graph** view (`/agents?view=graph`, previously Topology) is covered at the end.
+The **Agents** page (`/agents`, in the Operate group; previously Active Clients) is the desktop directory and operator chat. Its **Chats** view is described here; its **Graph** view (`/agents?view=graph`, previously Topology) is covered at the end.
 The paired Android companion provides mobile chat, decisions and notifications.
 The old `/go` webchat, magic links and portal-user management have been removed.
 
-The directory applies the same display rules as the Android app, with search and
-engine selection. **Direct messages** lists only online agents (listening, working
-or idle, not read-only); offline and ended agents are not listed, even with an
-unresolved notice, but their chats stay readable through session links. Shared rooms
-(groups, conferences, project and host rooms) are listed only while a reachable
-member is also an online agent; without the agent overview the roster's `reachable`
-flag is used. **History** shows retained closed conferences and no direct chats.
-Avatar icons show working, idle, waiting and connection states, with labels on hover.
+The list applies the same rules as the Android app, with search and engine
+selection. **Current** shows **Needs you** (questions, blockers and notices the
+server says need you, in warning tone), **Working** and **Ready**: live agents,
+sleeping remote sessions (they wake on your message) and shared rooms with an online
+member. **Recent** ("Show conversations: Current · Recent") holds offline and ended
+agents, an offline agent's open question (marked "Open question") and closed rooms;
+their chats stay readable. A question with up to three choices can be answered right
+in its row. Every row says one state word (Working, Ready, Busy · messages wait,
+Sleeping · wakes on message, Offline, Ended). The same Needs you count appears on the
+Overview, on the Agents entry in the sidebar and phone tab bar, and in Chatty.
 
 ## Agent session settings
 
@@ -29,11 +31,14 @@ It does not stop the native local CLI. Setup calls this module **Agent sessions*
 
 ## Remote sessions
 
-Pick **Remote sessions** in the page's view switch (shown only with `agent_messaging.manage`; the engine filter beside it applies here too) and use **Start remote session**: choose a configured host and engine, supply a title,
-working directory and task, and start. The selected remote session supports
-**Senden / Fortsetzen** and **Beenden**. Its history link opens the native session
-in the Agents page. These controls require `agent_messaging.manage`; reading the
-remote session output requires transcript access.
+Remote (host-daemon) sessions are ordinary rows of the list; there is no separate
+view. **Start agent** (shown with `agent_messaging.manage`) opens one sheet: choose a
+host and engine, supply a title and instruction, optionally a working directory and
+"Plan first". A sleeping session wakes on your next message ("Waking agent…"); an
+ended one with a native transcript offers **Continue** ("Starts the session again on
+<host>"). **Stop agent…** in the conversation's More menu asks for confirmation in a
+dialog naming the session and host. `/agents?remote=<id>` opens a remote session
+directly. Reading its output requires transcript access.
 
 ## What the wrappers report
 
