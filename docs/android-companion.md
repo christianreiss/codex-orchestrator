@@ -114,7 +114,7 @@ One screen for direct chats and rooms.
   "Sleeping · wakes on message", "Offline · last seen 14:02", "Ended") and the host chip. Overflow:
   Notifications (direct: follow on/off; room: the three push modes), Agent info, Stop (daemon sessions,
   with confirmation). In rooms the subtitle reads "3 of 4 online · 1 working" and opens the members sheet
-  (presence per member, Open chat, End conference when permitted).
+  (presence per member, Open chat, Close room when permitted).
 - **Timeline:** assistant replies are full-width markdown (code blocks scroll and copy; replies over 24
   lines collapse), own messages are bubbles, with day separators, a first-unread divider and a "New
   messages" pill. Status runs collapse into one line ("Worked 3m · 12 steps"). While the agent works, the

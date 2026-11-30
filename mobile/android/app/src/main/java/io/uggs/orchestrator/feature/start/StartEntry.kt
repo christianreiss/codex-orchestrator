@@ -87,6 +87,7 @@ import io.uggs.orchestrator.ui.components.InlineError
 import io.uggs.orchestrator.ui.components.Layout
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.colors
+import io.uggs.orchestrator.ui.components.outlinedButtonBorder
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
@@ -207,7 +208,7 @@ fun StartSheetEntry(session: SessionGraph, host: String?, nav: AppNavigator, onD
 
             open.forEach { start -> PendingCard(start, online, onCheck = { form.checkAgain(start.clientMessageId, onStarted) }, onDiscard = { form.discard(start.clientMessageId) }) }
             if (!showForm) {
-                OutlinedButton({ another = true }, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("start-another")) { Text(stringResource(R.string.start_another)) }
+                OutlinedButton({ another = true }, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("start-another"), border = outlinedButtonBorder()) { Text(stringResource(R.string.start_another)) }
                 return@Column
             }
 

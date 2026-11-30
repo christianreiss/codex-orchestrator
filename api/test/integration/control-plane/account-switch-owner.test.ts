@@ -235,4 +235,81 @@ describe.skipIf(!handle)('live Claude account switching under the owner runtime'
       if (hostId) await seedDb.delete(schema.hosts).where(eq(schema.hosts.id, hostId));
     }
   });
+
+  it('backfills the provider e-mail of an account enrolled before e-mails were kept, through owner state and SQL', { timeout: 90_000 }, async () => {
+    const seedDb = handle!.db;
+    const keyring = testKeyring();
+    const suffix = randomUUID().slice(0, 8);
+    const now = new Date().toISOString();
+    const accountIds: number[] = [];
+    let hostId = 0;
+    let owner: Awaited<ReturnType<typeof createOwnedControlPlane>> | undefined;
+    const ownerDb = drizzle(handle!.pool, { schema, mode: 'default' });
+    setClaudeIdentityFetch((async (_url: unknown, init?: { headers?: Record<string, string> }) => {
+      const who = String(init?.headers?.Authorization ?? '').split('-').at(-1);
+      return new Response(
+        JSON.stringify({ account: { uuid: `acc-${who}-${suffix}`, email: `${who}-${suffix}@example.com` }, organization: { uuid: `org-${who}-${suffix}` } }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as typeof fetch);
+    const runner: RunnerClient = {
+      isConfigured: () => true,
+      verify: async () => ({ ok: true, status: 'ok', reachable: true }),
+      verifyClaude: async () => ({ ok: true, status: 'ok', reachable: true }),
+    };
+    const auth = (round: string, who: string) => ({
+      last_refresh: `2026-11-25T09:0${round}:00Z`,
+      claudeAiOauth: { accessToken: `sk-ant-oat01-${suffix}-${round}-${who}`, refreshToken: `sk-ant-ort01-${suffix}-${round}-${who}`, expiresAt: TOKEN_EXPIRES_AT },
+    });
+    try {
+      const [host] = await seedDb.insert(schema.hosts).values({
+        fqdn: `email-${suffix}.test`, apiKey: `key-${suffix}`, apiKeyHash: `hash-${suffix}`, secure: 1, status: 'active', engines: 'claude', createdAt: now, updatedAt: now,
+      });
+      hostId = Number(host.insertId);
+      const sqlStore = createPooledAuthStoreService({ db: seedDb, keyring, runnerValidation: createRunnerValidationService({ db: seedDb, keyring }), runner });
+      for (const who of ['alpha', 'beta']) {
+        const result = await sqlStore.storeCandidate({ engine: 'claude', auth: auth('1', who), sourceHostId: hostId, requireLastRefresh: false, logAction: 'test.store' });
+        accountIds.push(result.account_id!);
+      }
+      const [a] = accountIds as [number, number];
+      // Enrolled before the e-mail was kept: identity known, e-mail empty, a custom label.
+      await seedDb.update(schema.providerAccounts).set({ label: 'Private', providerEmail: null }).where(eq(schema.providerAccounts.id, a));
+
+      owner = await createOwnedControlPlane({
+        pool: handle!.pool,
+        handle: ownerDb,
+        env: { ...loadTestEnv(), DB_DATABASE: String(readDbConfig()!.database) },
+        keyring,
+        error: (error) => {
+          throw error;
+        },
+      });
+      const accounts = new ProviderAccountsService(ownerDb, keyring);
+      const email = async () => (await accounts.list('claude', { maintenance: false })).find((row) => row.id === a)?.provider_email ?? null;
+      expect(await email()).toBeNull();
+      const ownerStore = createPooledAuthStoreService({ db: ownerDb, keyring, runnerValidation: createRunnerValidationService({ db: ownerDb, keyring }), runner });
+      const rotated = await ownerStore.storeCandidate({ engine: 'claude', auth: auth('2', 'alpha'), accountId: a, sourceHostId: hostId, requireLastRefresh: false, logAction: 'test.store' });
+      expect(rotated.account_id).toBe(a);
+      expect(await email()).toBe(`alpha-${suffix}@example.com`);
+      expect(owner.runtime.state.snapshot().accounts.get(a)?.providerEmail).toBe(`alpha-${suffix}@example.com`);
+      const [durable] = await seedDb.select({ providerEmail: schema.providerAccounts.providerEmail, label: schema.providerAccounts.label }).from(schema.providerAccounts).where(eq(schema.providerAccounts.id, a));
+      expect(durable).toEqual({ providerEmail: `alpha-${suffix}@example.com`, label: 'Private' });
+    } finally {
+      await owner?.close();
+      if (hostId) await seedDb.delete(schema.logs).where(eq(schema.logs.hostId, hostId));
+      if (accountIds.length) {
+        await seedDb.delete(schema.providerAccountSessions).where(inArray(schema.providerAccountSessions.accountId, accountIds));
+        const payloads = (
+          await seedDb.select({ id: schema.authPayloads.id }).from(schema.authPayloads).where(inArray(schema.authPayloads.accountId, accountIds))
+        ).map((p) => p.id);
+        if (payloads.length) {
+          await seedDb.delete(schema.authCanonicalHeads).where(inArray(schema.authCanonicalHeads.payloadId, payloads));
+          await seedDb.delete(schema.authEntries).where(inArray(schema.authEntries.payloadId, payloads));
+          await seedDb.delete(schema.authPayloads).where(inArray(schema.authPayloads.id, payloads));
+        }
+        await seedDb.delete(schema.providerAccounts).where(inArray(schema.providerAccounts.id, accountIds));
+      }
+      if (hostId) await seedDb.delete(schema.hosts).where(eq(schema.hosts.id, hostId));
+    }
+  });
 });

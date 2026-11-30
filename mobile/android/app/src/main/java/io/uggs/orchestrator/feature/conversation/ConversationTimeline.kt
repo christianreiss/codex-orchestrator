@@ -92,6 +92,7 @@ import io.uggs.orchestrator.ui.theme.sectionHeader
 import io.uggs.orchestrator.ui.theme.tabular
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -117,7 +118,12 @@ internal fun Timeline(ui: ConversationUi, vm: ConversationViewModel, onReply: (i
     LaunchedEffect(ui.firstUnreadKey, reversed.size) {
         if (dividerScrolled || ui.firstUnreadKey == null || reversed.isEmpty()) return@LaunchedEffect
         val index = reversed.indexOfFirst { it is ConversationRow.UnreadDivider }
-        if (index > 0) list.scrollToItem(index, -200)
+        if (index > 0) {
+            // The divider goes to the upper third, so the unread messages below it are in view; when they are short,
+            // the list stops at its end on its own. (A fixed 200 px left the newest message cut off by the composer.)
+            val viewport = snapshotFlow { list.layoutInfo.viewportSize.height }.first { it > 0 }
+            list.scrollToItem(index, -(viewport * 2 / 3))
+        }
         dividerScrolled = true
     }
     // While the end is in view, a new row (reply, working line, delivery change) keeps it in view; a kept
@@ -329,7 +335,6 @@ private fun DirectDelivery(delivery: DeliveryUi.Direct, time: String, vm: Conver
     val word = deliveryWord(shown, delivery.agentName, now)
     val stable = deliveryStateWord(shown, delivery.agentName)
     val haptics = rememberHaptics()
-    val large = Layout.largeText
     Column(Modifier.padding(top = Space.s1).testTag("delivery-$key"), horizontalAlignment = Alignment.End) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
             if (time.isNotEmpty()) Text(time, style = MaterialTheme.typography.labelMedium.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -352,11 +357,10 @@ private fun DirectDelivery(delivery: DeliveryUi.Direct, time: String, vm: Conver
                         },
                         enabled = !delivery.busy,
                         modifier = Modifier.heightIn(min = Size.TouchMin).testTag("delivery-action-${action.name.lowercase()}"),
-                    ) { Text(actionLabel(action)) }
+                    ) { Text(actionLabel(action), maxLines = 1, softWrap = false) }
                 }
             }
-            if (large) Column(horizontalAlignment = Alignment.End) { content() }
-            else FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s1, Alignment.End)) { content() }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s1, Alignment.End)) { content() }
         }
     }
 }
@@ -533,14 +537,19 @@ internal fun StaleStrip(ui: ConversationUi, onRetry: () -> Unit) {
     // A failed refresh wins over the saved copy: the cloud-off wording only stands while a refresh may still succeed.
     val failed = ui.refreshError != null
     val tone = if (failed) StatusTone.Warning.colors() else null
-    Row(
-        Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter).heightIn(min = Size.TouchMin).testTag("conversation-cached"),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2),
-    ) {
-        Icon(if (failed) AppIcons.Warning else AppIcons.CloudOff, null, Modifier.size(Size.IconSmall),
-            tint = tone?.foreground ?: MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(stringResource(if (failed) R.string.chat_refresh_failed else R.string.chat_cached), Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (failed) TextButton(onRetry, Modifier.heightIn(min = Size.TouchMin).testTag("conversation-cached-retry")) { Text(stringResource(R.string.action_retry)) }
+    // At large text Retry goes under the sentence (as in LinkBanner): beside it, the words broke letter by letter.
+    val stacked = Layout.largeText
+    val retry: @Composable (Modifier) -> Unit = { m ->
+        TextButton(onRetry, m.heightIn(min = Size.TouchMin).testTag("conversation-cached-retry")) { Text(stringResource(R.string.action_retry), maxLines = 1, softWrap = false) }
+    }
+    Column(Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter).testTag("conversation-cached")) {
+        Row(Modifier.heightIn(min = Size.TouchMin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Icon(if (failed) AppIcons.Warning else AppIcons.CloudOff, null, Modifier.size(Size.IconSmall),
+                tint = tone?.foreground ?: MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(if (failed) R.string.chat_refresh_failed else R.string.chat_cached), Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (failed && !stacked) retry(Modifier)
+        }
+        if (failed && stacked) retry(Modifier.align(Alignment.End))
     }
 }

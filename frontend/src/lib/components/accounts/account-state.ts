@@ -230,7 +230,7 @@ export function enginePools(accounts: readonly ProviderAccount[]): EnginePool[] 
       engine, accounts: mine, usable, pooled, headroom, high, best, unread,
       nearQuota: pooled ? headroom.length === 0 : high.length > 0,
       attention: mine.filter(needsAttention),
-      unchecked: mine.filter(loginUnchecked),
+      unchecked: mine.filter((account) => loginUnchecked(account)),
       draining: mine.filter(isDraining),
       avgShort: average(usable.map((account) => windowValue(account, "short"))),
       avgWeekly: average(usable.map((account) => windowValue(account, "weekly"))),
@@ -293,7 +293,10 @@ export function poolDetailText(pool: EnginePool): string {
   if (pool.avgShort !== null) lines.push(`5-hour average ${pool.avgShort}% over ${pool.shortReporting} of ${of} usable accounts.`);
   if (pool.avgWeekly !== null) lines.push(`Weekly average ${pool.avgWeekly}% over ${pool.weeklyReporting} of ${of} usable accounts.`);
   const left = pool.usable.filter((account) => loginHealthOf(account) !== "ok");
-  if (left.length) lines.push(`Least used leaves out ${left.map(displayName).join(", ")}: login not OK.`);
+  const inUse = left.filter((account) => loginInUse(account));
+  const notOk = left.filter((account) => !loginInUse(account));
+  if (notOk.length) lines.push(`Least used leaves out ${notOk.map(displayName).join(", ")}: login not OK.`);
+  if (inUse.length) lines.push(`Least used leaves out ${inUse.map(displayName).join(", ")}: login in use, not proven right now.`);
   if (pool.unread.length) lines.push(`No current reading for ${pool.unread.map(displayName).join(", ")}: unknown until one arrives, never counted as its old figure or as 0%.`);
   return lines.join(" ");
 }
@@ -394,11 +397,42 @@ export function needsAttention(account: ProviderAccount): boolean {
   return health === "rejected" || health === "failed";
 }
 
-/** In use, but nothing proves its login works right now: never shown as OK. */
-export function loginUnchecked(account: ProviderAccount): boolean {
+/** In use, but nothing proves its login works right now: never shown as OK. A "Login in use" account is not counted. */
+export function loginUnchecked(account: ProviderAccount, now = Date.now()): boolean {
   if (account.state !== "enabled") return false;
-  const health = loginHealthOf(account);
+  const health = loginHealthOf(account, now);
+  if (health === "unchecked" && loginInUse(account, now)) return false;
   return health === "unchecked" || health === "pending" || loginOkUnproven(account);
+}
+
+/**
+ * How old the last check of a "Login in use" may be: the verification worker's longest re-check
+ * interval plus grace (`DEFAULT_LOGIN_CHECK_MAX_AGE_MS` in api/src/services/account-login-health.ts).
+ */
+export const IN_USE_CHECK_MAX_AGE_MS = 6 * 3_600_000 + 15 * 60_000;
+/** How long past its access expiry a login in use stays "Login in use": a host uploads the renewed login 12–17 min after expiry. */
+export const IN_USE_EXPIRED_GRACE_MS = 20 * 60_000;
+
+const timeOf = (iso: string | null | undefined): number => (iso ? Date.parse(iso) : NaN);
+
+/**
+ * A login the server cannot count as proven (`login_health: unchecked`), but with positive evidence
+ * that it works: sessions on a real host run on it right now, it was verified and checked within
+ * the verification worker's interval, nothing says it needs a new sign-in, and its access token is
+ * at most 20 minutes past expiry (the host using it renews it). It is still no switch target; the
+ * console shows it neutral ("Login in use") and does not count it as not checked. `proof_gap` must
+ * be `access_expired` with a known expiry or `check_stale`; anything else stays "Login not checked".
+ */
+export function loginInUse(account: ProviderAccount, now = Date.now()): boolean {
+  if (account.state !== "enabled" || loginHealthOf(account, now) !== "unchecked") return false;
+  if (account.verification_state !== "verified" || account.refresh_state === "login_required" || isPast(account.refresh_expires_at, now)) return false;
+  if (!sessionHosts(account).length) return false;
+  const checked = timeOf(account.login_checked_at ?? account.verification_checked_at);
+  if (!Number.isFinite(checked) || now - checked > IN_USE_CHECK_MAX_AGE_MS) return false;
+  const expires = timeOf(account.access_expires_at);
+  if (account.proof_gap === "access_expired") return Number.isFinite(expires) && expires > now - IN_USE_EXPIRED_GRACE_MS;
+  if (account.proof_gap === "check_stale") return !Number.isFinite(expires) || expires > now - IN_USE_EXPIRED_GRACE_MS;
+  return false;
 }
 
 /**
@@ -511,6 +545,47 @@ function checkedTime(account: ProviderAccount, label = "Last checked"): StatusTi
   return at ? [{ label, at }] : [];
 }
 
+const NOT_A_TARGET = "so it is not used as a switch target until a check proves it";
+const HOST_RENEWS = "A host that uses it renews it; if the provider refuses, it shows Sign-in needed.";
+
+/** "Login in use" in words, by why the login is not proven (`proof_gap`); absolute times go in `times`. */
+function inUseDetail(account: ProviderAccount, now: number): string {
+  const checkedAt = account.login_checked_at ?? account.verification_checked_at;
+  if (account.proof_gap === "check_stale") return `Checked ${readingAge(checkedAt, now)} and in use. It is re-checked before anything is moved onto it.`;
+  const expires = timeOf(account.access_expires_at);
+  const when = expires > now ? `expires in ${untilShort(expires, now)}` : `expired ${readingAge(account.access_expires_at, now)}`;
+  const renewer = sessionHosts(account).length === 1 ? "the host using it" : "a host using it";
+  return `Its access token ${when}; ${renewer} renews it and uploads the new one. Until then it is not used as a switch target; sessions on it carry on.`;
+}
+
+/** "Login not checked" in words, by `proof_gap`; it never claims a check is old when it is not. */
+function uncheckedDetail(account: ProviderAccount, now: number): string {
+  const checkedAt = account.login_checked_at ?? account.verification_checked_at;
+  const checked = timeOf(checkedAt);
+  const expires = timeOf(account.access_expires_at);
+  const expiredText = () => `Its access token expired ${readingAge(account.access_expires_at, now)}, ${NOT_A_TARGET}. ${HOST_RENEWS}`;
+  switch (account.proof_gap) {
+    case "access_expired":
+      if (!Number.isFinite(expires)) return `The expiry of its access token is unknown, ${NOT_A_TARGET}.`;
+      if (expires > now) return `Its access token expires in ${untilShort(expires, now)}, too soon to count as proven, ${NOT_A_TARGET}. ${HOST_RENEWS}`;
+      return expiredText();
+    case "check_stale":
+      if (Number.isFinite(checked)) return `Last checked ${readingAge(checkedAt, now)}; a check proves a login for 30 minutes, ${NOT_A_TARGET}.`;
+      return `Nothing has checked this login yet, ${NOT_A_TARGET}.`;
+    case "never_checked":
+      return `Nothing has checked this login yet, ${NOT_A_TARGET}.`;
+    default:
+      // The proof counts the login as proven (Grok/Kimi: the server renews their short tokens itself),
+      // although `login_health` reads unchecked: say only that, never "not proven".
+      if (account.proven === true)
+        return `The server counts this login as proven, but its access token ${Number.isFinite(expires) && expires <= now ? `expired ${readingAge(account.access_expires_at, now)}` : "expires within 15 minutes"}, so it is not shown as OK until a renewed token is stored.`;
+      // An older server (no `proof_gap`): only what the timestamps show.
+      if (Number.isFinite(expires) && expires <= now) return expiredText();
+      if (Number.isFinite(checked)) return `Not proven right now (last checked ${readingAge(checkedAt, now)}), ${NOT_A_TARGET}.`;
+      return `Not proven right now, ${NOT_A_TARGET}.`;
+  }
+}
+
 /**
  * The one status a row shows. Login first: a login the server cannot vouch for is never OK.
  * `poolCovered`: the account is high, but another usable account of its engine has headroom.
@@ -545,7 +620,7 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
     return { tone: "danger", label: "Login failed", detail: `${reason} Sign in again as ${who}, or replace the credentials.`, times: checkedTime(account, "Checked"), signIn: true };
   }
   if (account.state === "paused")
-    return { tone: "neutral", label: "Paused", detail: `Not used for new sessions; running sessions move to another account whose login is proven.${health === "ok" ? "" : " Its login has not been checked recently."}`, times: checkedTime(account), signIn: false };
+    return { tone: "neutral", label: "Paused", detail: `Not used for new sessions; running sessions move to another account whose login is proven.${health === "ok" ? "" : " Its login is not proven right now."}`, times: checkedTime(account), signIn: false };
   if (!engineOn) return { tone: "neutral", label: "Engine off", detail: "Disabled fleet-wide; the account is kept but not used.", times: [], signIn: false };
   if (health === "pending")
     return { tone: "warning", label: "Not verified yet", detail: account.verification_reason ?? "Waiting for the first check of this login.", times: [], signIn: false };
@@ -561,11 +636,10 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
       times: [{ label: "Back", at: exhausted.until }], signIn: false,
     };
   if (health === "unchecked") {
-    const expired = isPast(account.access_expires_at, now);
-    const detail = expired
-      ? "Its access token has expired and nothing has checked the login since, so it is not used as a switch target. A host that uses it refreshes it; if the provider refuses, it shows Sign-in needed."
-      : "Nothing has checked this login for a while, so it is not used as a switch target until it is checked again.";
-    return { tone: "warning", label: "Login not checked", detail: detail + tail, times: [...checkedTime(account), ...accessTime(account, now)], signIn: false };
+    const times = [...checkedTime(account), ...accessTime(account, now)];
+    if (loginInUse(account, now))
+      return { tone: "neutral", label: "Login in use", detail: inUseDetail(account, now) + tail, times, signIn: false };
+    return { tone: "warning", label: "Login not checked", detail: uncheckedDetail(account, now) + tail, times, signIn: false };
   }
   if (loginOkUnproven(account))
     return {

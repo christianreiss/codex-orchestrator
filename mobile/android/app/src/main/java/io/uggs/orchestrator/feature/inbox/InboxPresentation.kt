@@ -119,6 +119,8 @@ data class InboxUiState(
 ) {
     val needsYouCount: Int get() = model.needsYouCount
     val hasRows: Boolean get() = model.working.isNotEmpty() || model.ready.isNotEmpty()
+    /** Any listed agent, including one that is asking in Needs you: "no agent is online" is said only without one. */
+    val hasListedAgents: Boolean get() = hasRows || model.needsYou.any { it is NeedsYouItem.Agent }
     /** Any pending start (in flight or with an unknown outcome): the FAB opens its card instead. */
     val startPending: Boolean get() = starting.isNotEmpty() || model.needsYou.any { it is NeedsYouItem.UnknownStart }
 

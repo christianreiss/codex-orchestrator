@@ -167,6 +167,27 @@ describe.skipIf(!handle)('Claude logins nobody could attribute', () => {
     expect(await headToken(a)).toBe(`sk-ant-oat01-alice-1-r${run}`);
   });
 
+  it('backfills the provider e-mail of an account enrolled before e-mails were kept, from a resolved rotation only', async () => {
+    const a = (await put('alice-1')).account_id!;
+    await put('bob-1');
+    // Enrolled 2026-09-30, before the e-mail was stored: identity known, e-mail empty.
+    await db.update(providerAccounts).set({ label: 'Private', providerEmail: null }).where(eq(providerAccounts.id, a));
+    const email = async () => (await accounts.list('claude')).find((row) => row.id === a)?.provider_email ?? null;
+    expect(await email()).toBeNull();
+    // A cold cache during an outage: the known token lands by lineage, with no profile and so no e-mail.
+    setClaudeIdentityFetch((async () => new Response('upstream', { status: 503 })) as typeof fetch);
+    expect((await put('alice-1', { accountId: a })).account_id).toBe(a);
+    expect(await email()).toBeNull();
+    // The next rotation Anthropic names carries the e-mail onto the account.
+    setClaudeIdentityFetch((async () =>
+      new Response(JSON.stringify({ account: { uuid: 'acc-alice', email: 'alice@example.com' }, organization: { uuid: 'org-acc-alice' } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch);
+    expect((await put('alice-3', { accountId: a }, 8)).account_id).toBe(a);
+    expect(await email()).toBe('alice@example.com');
+  });
+
   it('does not file a known login under an account whose own identity lookup failed', async () => {
     // Enrolled before identity detection: Anthropic refused the head at the time.
     const legacy = (await put('anon-1')).account_id!;

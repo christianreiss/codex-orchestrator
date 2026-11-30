@@ -120,7 +120,7 @@
     <string name="inbox_quick_stop">Stop agent</string>
     <string name="inbox_stop_title">Stop this agent?</string>
     <string name="inbox_stop_body">%1$s on %2$s ends now. Its history stays readable in Search › Recent.</string>
-    <string name="inbox_stop_confirm">Stop</string>
+    <string name="inbox_stop_confirm">Stop agent</string>
 
     <!-- Problems (snackbar) -->
     <string name="inbox_problem_offline">Not sent yet · the answer goes out when the server is reachable.</string>

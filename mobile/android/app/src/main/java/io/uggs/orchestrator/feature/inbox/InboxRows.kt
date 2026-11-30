@@ -56,6 +56,7 @@ import io.uggs.orchestrator.ui.components.RowSupportingText
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.StatusWord
 import io.uggs.orchestrator.ui.components.colors
+import io.uggs.orchestrator.ui.components.outlinedButtonBorder
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
 import kotlinx.coroutines.delay
@@ -277,10 +278,11 @@ fun NeedsAgentRow(
             Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
                 StatusWord(kind, tone, icon = if (item.kind == NeedsYouKind.Question) AppIcons.Attention else tone.defaultIconOrNull())
                 item.needs.summary?.let { Text(it, Modifier.testTag("needs-text:${agent.id}"), style = MaterialTheme.typography.bodyMedium, maxLines = if (Layout.largeText) 6 else 3, overflow = TextOverflow.Ellipsis) }
-                if (item.choices.isNotEmpty() && canAnswer) {
+                // The selected row's chat is open beside it with the same answers in its decision bar: no second set (AN7 R1-44).
+                if (item.choices.isNotEmpty() && canAnswer && !selected) {
                     FlowRow(Modifier.padding(top = Space.s1), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                         item.choices.forEach { choice ->
-                            OutlinedButton({ onChoice(choice) }, Modifier.heightIn(min = Size.TouchMin).testTag("choice:${agent.id}:${choice.value}"), enabled = !answering) {
+                            OutlinedButton({ onChoice(choice) }, Modifier.heightIn(min = Size.TouchMin).testTag("choice:${agent.id}:${choice.value}"), enabled = !answering, border = outlinedButtonBorder(!answering)) {
                                 Text(choice.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -345,10 +347,10 @@ fun FailedSendRow(item: NeedsYouItem.FailedSend, target: String, text: String?, 
                     )
                 }
                 RowSupportingText(stringResource(if (item.errorCode == "agent_offline") R.string.inbox_failed_offline else R.string.inbox_failed_generic))
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                RowActions {
                     // Edit is the recovery and the primary action, tonal like Review and Check again; Discard stays quiet.
-                    FilledTonalButton(onOpen, Modifier.heightIn(min = Size.TouchMin).testTag("edit-send:${item.sendId}")) { Text(stringResource(R.string.inbox_edit)) }
-                    TextButton(onDiscard, Modifier.heightIn(min = Size.TouchMin).testTag("discard-send:${item.sendId}")) { Text(stringResource(R.string.inbox_discard)) }
+                    FilledTonalButton(onOpen, Modifier.heightIn(min = Size.TouchMin).testTag("edit-send:${item.sendId}")) { ActionText(stringResource(R.string.inbox_edit)) }
+                    TextButton(onDiscard, Modifier.heightIn(min = Size.TouchMin).testTag("discard-send:${item.sendId}")) { ActionText(stringResource(R.string.inbox_discard)) }
                 }
             }
         },
@@ -379,11 +381,11 @@ fun UnknownStartRow(item: NeedsYouItem.UnknownStart, checking: Boolean, stillUnk
                         Text(stringResource(R.string.inbox_start_still_unknown), style = MaterialTheme.typography.bodyMedium, color = StatusTone.Warning.colors().foreground)
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalAlignment = Alignment.CenterVertically) {
+                RowActions {
                     FilledTonalButton(onCheck, Modifier.heightIn(min = Size.TouchMin).testTag("check-start:${item.start.clientMessageId}"), enabled = !checking) {
-                        Text(stringResource(if (checking) R.string.inbox_checking else R.string.inbox_check_again))
+                        ActionText(stringResource(if (checking) R.string.inbox_checking else R.string.inbox_check_again))
                     }
-                    TextButton(onDiscard, Modifier.heightIn(min = Size.TouchMin).testTag("discard-start:${item.start.clientMessageId}"), enabled = !checking) { Text(stringResource(R.string.inbox_discard)) }
+                    TextButton(onDiscard, Modifier.heightIn(min = Size.TouchMin).testTag("discard-start:${item.start.clientMessageId}"), enabled = !checking) { ActionText(stringResource(R.string.inbox_discard)) }
                 }
             }
         },
@@ -410,4 +412,17 @@ fun SignInRow(item: NeedsYouItem.SignIn, onOpen: () -> Unit, modifier: Modifier 
             }
         },
     )
+}
+
+/** A row's buttons: they wrap as whole buttons onto the next line when the text is large, never mid-word. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RowActions(content: @Composable () -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1)) { content() }
+}
+
+/** A button label on one line: a word is never split across lines. */
+@Composable
+private fun ActionText(text: String) {
+    Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
 }

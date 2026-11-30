@@ -139,8 +139,10 @@ class QuotasUiTest {
 
     @Test fun drainAndCooldownShowUntil() {
         openQuotas("quotas/accounts-drain.json")
-        scrollTo("account:32")
         val back = QuotaTimes.whenText(answeredAt + 70 * 60_000L, answeredAt, locale)
+        // The pools are fine, but the summary names the account in cooldown beside the verdict (AN7 R1-18).
+        compose.onNodeWithTag("quotas-summary").assert(hasText(context.resources.getQuantityString(R.plurals.quotas_summary_cooldown_until, 1, 1, back), substring = true))
+        scrollTo("account:32")
         compose.onNodeWithTag("account:32").assert(hasText(context.getString(R.string.quotas_usage_cooldown_back, back), substring = true).or(hasDescription(context.getString(R.string.quotas_usage_cooldown_back, back))))
         scrollTo("account:31")
         compose.onNodeWithTag("account:31").assert(hasDescription(str(R.string.quotas_usage_draining_to, pct(80))))

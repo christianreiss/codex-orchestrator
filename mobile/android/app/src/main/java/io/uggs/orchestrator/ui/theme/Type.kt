@@ -7,6 +7,8 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.uggs.orchestrator.R
@@ -33,6 +35,9 @@ private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0
     fontSize = size.sp,
     lineHeight = line.sp,
     letterSpacing = if (tracking == 0.0) 0.sp else tracking.sp,
+    // Long German words break with a hyphen at large text instead of mid-word without one (button labels never wrap).
+    hyphens = Hyphens.Auto,
+    lineBreak = LineBreak.Paragraph,
 )
 
 /**

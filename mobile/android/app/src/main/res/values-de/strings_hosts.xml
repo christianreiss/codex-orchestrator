@@ -72,7 +72,7 @@
     <string name="hosts_left_soon">noch weniger als eine Minute</string>
 
     <string name="hosts_window_until">bis %1$s · %2$s</string>
-    <string name="hosts_window_domain">Der erlaubte Zugriff für %s kann diesen Host bei seiner nächsten Anfrage wieder öffnen.</string>
+    <string name="hosts_window_domain">Für %s ist Zugriff erlaubt: Fragt dieser Host erneut an, bekommt er ohne Rückfrage wieder Zugriff.</string>
     <string name="hosts_window_end">Beenden</string>
     <string name="hosts_window_extend">Verlängern +1 Std.</string>
     <string name="hosts_window_fleet_covered">Über „Alle Hosts“ offen – zuerst dort beenden</string>
@@ -93,7 +93,7 @@
     <string name="hosts_detail_engines">Engines</string>
     <string name="hosts_detail_folder">Standardordner</string>
     <string name="hosts_detail_access">Zugriff</string>
-    <string name="hosts_detail_access_secure">Hält eigene Zugangsdaten: braucht keinen offenen Zugriff.</string>
+    <string name="hosts_detail_access_secure">Hat eigene Zugangsdaten und braucht keinen offenen Zugriff.</string>
     <string name="hosts_detail_access_closed">Kein offener Zugriff.</string>
     <string name="hosts_detail_access_fleet">Offen über den Zugriff für alle Hosts bis %s.</string>
     <string name="hosts_detail_review_request">Zugriffsanfrage prüfen</string>
@@ -115,7 +115,7 @@
     <string name="hosts_agent_session">Sitzung %s</string>
     <string name="hosts_stop">Stoppen</string>
     <string name="hosts_stop_title">Diesen Agenten stoppen?</string>
-    <string name="hosts_stop_body">Der Agent auf dem Host wird gestoppt. Die Unterhaltung bleibt lesbar.</string>
+    <string name="hosts_stop_body">Der Agent stoppt sofort. Der Chat bleibt lesbar.</string>
     <string name="hosts_stopped">Agent wird gestoppt</string>
     <string name="hosts_stop_failed">Agent nicht gestoppt: %s</string>
 

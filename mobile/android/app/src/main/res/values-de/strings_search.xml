@@ -7,7 +7,7 @@
     <string name="search_recent_empty_title">Keine letzten Chats</string>
     <string name="search_recent_empty_body">Offline, beendete und schlafende Chats sowie Räume ohne Online-Mitglied erscheinen hier.</string>
     <string name="search_recent_error">„Zuletzt“ konnte nicht geladen werden</string>
-    <string name="search_conversations">Unterhaltungen</string>
+    <string name="search_conversations">Chats</string>
     <string name="search_messages">Nachrichten</string>
     <string name="search_count_at_least">%1$d+</string>
     <string name="search_no_conversations">Kein Name, Host oder Ordner passt.</string>

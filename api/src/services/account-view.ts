@@ -54,6 +54,7 @@ export interface AccountRow {
   verification_checked_at?: string | null;
   refresh_state?: string | null;
   access_expires_at?: string | null;
+  refresh_expires_at?: string | null;
   login_health?: LoginHealth;
   login_checked_at?: string | null;
   login_rejected_host?: string | null;
@@ -183,14 +184,42 @@ export function needsAttention(account: AccountRow, now: number): boolean {
 export const loginOkUnproven = (account: AccountRow, now: number): boolean =>
   account.state === 'enabled' && account.proven === false && loginHealthOf(account, now) === 'ok';
 
+/** A "Login in use" account is not counted as not checked (console `loginUnchecked`). */
 export function loginUnchecked(account: AccountRow, now: number): boolean {
   if (account.state !== 'enabled') return false;
   const health = loginHealthOf(account, now);
+  if (health === 'unchecked' && loginInUse(account, now)) return false;
   return health === 'unchecked' || health === 'pending' || loginOkUnproven(account, now);
 }
 
+/** Console `IN_USE_CHECK_MAX_AGE_MS`; equals `DEFAULT_LOGIN_CHECK_MAX_AGE_MS` (account-login-health.ts), restated: no runtime imports here. */
+export const IN_USE_CHECK_MAX_AGE_MS = 6 * 3_600_000 + 15 * 60_000;
+/** Console `IN_USE_EXPIRED_GRACE_MS`: how long past its access expiry a login in use stays `in_use`. */
+export const IN_USE_EXPIRED_GRACE_MS = 20 * 60_000;
+
+const timeOf = (iso: string | null | undefined): number => (iso ? Date.parse(iso) : NaN);
+
+/**
+ * Console `loginInUse`: `login_health: unchecked`, but sessions on a real host
+ * run on it now, it is verified and was checked within the worker's interval,
+ * nothing says it needs a new sign-in, and its access token is at most 20 min
+ * past expiry. Still no switch target; only the status reads neutral.
+ */
+export function loginInUse(account: AccountRow, now: number): boolean {
+  if (account.state !== 'enabled' || loginHealthOf(account, now) !== 'unchecked') return false;
+  const refreshEnds = timeOf(account.refresh_expires_at);
+  if (account.verification_state !== 'verified' || account.refresh_state === 'login_required' || (Number.isFinite(refreshEnds) && refreshEnds <= now)) return false;
+  if (!sessionHosts(account).length) return false;
+  const checked = timeOf(account.login_checked_at ?? account.verification_checked_at);
+  if (!Number.isFinite(checked) || now - checked > IN_USE_CHECK_MAX_AGE_MS) return false;
+  const expires = timeOf(account.access_expires_at);
+  if (account.proof_gap === 'access_expired') return Number.isFinite(expires) && expires > now - IN_USE_EXPIRED_GRACE_MS;
+  if (account.proof_gap === 'check_stale') return !Number.isFinite(expires) || expires > now - IN_USE_EXPIRED_GRACE_MS;
+  return false;
+}
+
 /** `accountStatus` outcomes, in the console's order of evaluation. */
-export type LoginCode = 'removing' | 'rejected' | 'failed' | 'paused' | 'engine_off' | 'pending' | 'limit' | 'unchecked' | 'unproven' | 'ok';
+export type LoginCode = 'removing' | 'rejected' | 'failed' | 'paused' | 'engine_off' | 'pending' | 'limit' | 'in_use' | 'unchecked' | 'unproven' | 'ok';
 
 export interface AccountStatus {
   code: LoginCode;
@@ -212,7 +241,7 @@ export function accountStatus(account: AccountRow, engineOn: boolean, now: numbe
   if (!engineOn) return { code: 'engine_off', tone: 'neutral', signIn: false };
   if (health === 'pending') return { code: 'pending', tone: 'warning', signIn: false };
   if (withUsage && quotaExhausted(account, now)) return { code: 'limit', tone: 'warning', signIn: false };
-  if (health === 'unchecked') return { code: 'unchecked', tone: 'warning', signIn: false };
+  if (health === 'unchecked') return loginInUse(account, now) ? { code: 'in_use', tone: 'neutral', signIn: false } : { code: 'unchecked', tone: 'warning', signIn: false };
   if (loginOkUnproven(account, now)) return { code: 'unproven', tone: 'warning', signIn: false };
   return { code: 'ok', tone: 'success', signIn: false };
 }

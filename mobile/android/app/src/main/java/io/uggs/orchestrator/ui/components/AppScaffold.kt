@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -71,9 +72,15 @@ val LocalShellChrome = compositionLocalOf { ShellChrome() }
  */
 @Composable
 fun SettingsAvatarButton(onClick: () -> Unit, initial: String?, modifier: Modifier = Modifier, attention: Boolean = false) {
-    val description = stringResource(R.string.settings_title)
+    // The badge is never colour alone: it carries "!" and the button says why ("Settings · notifications are
+    // blocked"), the only reason it is shown today (AN7 R1-19).
+    val description = if (attention) stringResource(R.string.settings_title_attention) else stringResource(R.string.settings_title)
     IconButton(onClick, modifier.testTag("settings-avatar").size(Size.TouchMin).semantics { contentDescription = description }) {
-        BadgedBox(badge = { if (attention) Badge(containerColor = MaterialTheme.colorScheme.error) }) {
+        BadgedBox(badge = {
+            if (attention) Badge(Modifier.testTag("settings-avatar-badge"), containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError) {
+                Text("!", fontSize = cappedSp(12f), lineHeight = cappedSp(14f), fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }) {
             Surface(Modifier.size(Size.AvatarBar), shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
                 Box(contentAlignment = Alignment.Center) {
                     if (initial.isNullOrBlank()) Icon(AppIcons.Settings, null, Modifier.size(Size.IconSmall))

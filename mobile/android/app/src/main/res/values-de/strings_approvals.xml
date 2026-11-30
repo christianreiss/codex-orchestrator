@@ -23,6 +23,7 @@
     <string name="approval_handled_body">Jemand hat die Anfrage beantwortet, oder der Host wartet nicht mehr. Hier ist nichts zu tun.</string>
     <string name="approval_forbidden">Dieses Gerät darf keinen Hostzugriff erlauben</string>
     <string name="approval_forbidden_body">Dafür braucht es die Berechtigung für Hostzugriff. Koppel neu mit einem Token, das sie hat, oder antworte in der Konsole.</string>
+    <string name="approval_open_console">In der Konsole öffnen</string>
     <string name="approval_close">Schließen</string>
     <string name="approval_open_host">Hostdetails</string>
     <string name="approval_allowed">Zugriff für %1$s bis %2$s erlaubt</string>

@@ -1,0 +1,55 @@
+package io.uggs.orchestrator
+
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.io.File
+
+/**
+ * The glossary in docs/android-design.md ("Terms") holds for every user-visible string: one word per thing, and no
+ * infrastructure words. Key names and XML comments are not checked, only the text of `<string>` and `<item>`.
+ */
+class GlossaryTest {
+    private fun resDir(): File = listOf(File("src/main/res"), File("app/src/main/res")).first { it.isDirectory }
+
+    private val german = listOf(
+        "\\bAgents\\b", "Posteingang", "Unterhaltung", "Konferenz", "Login", "Operator", "Betreiber", "Flotte",
+        "Cache", "Companion-Dienst", "entfernte Sitzung", "Telefon",
+    ).map { Regex(it) }
+
+    private val english = listOf(
+        "fleet", "caches?", "cached", "companion service", "conferences?", "logins?", "operators?", "conversations?",
+        "remote sessions?", "phones?",
+    ).map { Regex("\\b$it\\b", RegexOption.IGNORE_CASE) }
+
+    /** Console menu labels the pairing help quotes verbatim; they are the console's words, not the app's. */
+    private val quotedConsoleLabels = mapOf("pair_where_body" to listOf("Companion devices", "Pair companion device"))
+
+    private val comment = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
+    private val string = Regex("<string\\s+name=\"([^\"]+)\"[^>]*>(.*?)</string>", RegexOption.DOT_MATCHES_ALL)
+    private val group = Regex("<(plurals|string-array)\\s+name=\"([^\"]+)\"[^>]*>(.*?)</\\1>", RegexOption.DOT_MATCHES_ALL)
+    private val item = Regex("<item[^>]*>(.*?)</item>", RegexOption.DOT_MATCHES_ALL)
+
+    /** (key, text) for every string and plural/array item of one file. */
+    private fun texts(file: File): List<Pair<String, String>> {
+        val xml = comment.replace(file.readText(), "")
+        val singles = string.findAll(xml).map { it.groupValues[1] to it.groupValues[2] }
+        val items = group.findAll(xml).flatMap { g -> item.findAll(g.groupValues[3]).map { g.groupValues[2] to it.groupValues[1] } }
+        return (singles + items).toList()
+    }
+
+    @Test fun noBannedTermInAnyUserVisibleString() {
+        val files = resDir().listFiles { f -> f.isDirectory && f.name.startsWith("values") }.orEmpty()
+            .flatMap { dir -> dir.listFiles { f -> f.name.startsWith("strings_") && f.name.endsWith(".xml") }.orEmpty().toList() }
+        assertTrue("no strings_*.xml found under ${resDir()}", files.isNotEmpty())
+        val problems = files.sortedBy { it.path }.flatMap { file ->
+            val folder = file.parentFile.name
+            val banned = if (folder == "values-de" || folder.startsWith("values-de-")) german else english
+            texts(file).flatMap { (key, raw) ->
+                val text = quotedConsoleLabels[key].orEmpty().fold(raw) { acc, label -> acc.replace(label, "") }
+                banned.filter { it.containsMatchIn(text) }.map { "$folder/${file.name}: $key uses \"${it.find(text)!!.value}\": $raw" }
+            }
+        }
+        if (problems.isNotEmpty()) fail("Banned terms (see docs/android-design.md › Terms):\n" + problems.joinToString("\n"))
+    }
+}

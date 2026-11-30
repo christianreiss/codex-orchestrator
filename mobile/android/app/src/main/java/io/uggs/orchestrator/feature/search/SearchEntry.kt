@@ -90,6 +90,7 @@ import io.uggs.orchestrator.ui.components.SkeletonList
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.colors
 import io.uggs.orchestrator.ui.components.contentWidth
+import io.uggs.orchestrator.ui.components.outlinedButtonBorder
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.MaxWidth
 import io.uggs.orchestrator.ui.theme.Size
@@ -263,7 +264,7 @@ private fun ResultsList(state: SearchUiState, bottom: PaddingValues, onOpen: (St
                     item(key = "more") {
                         Centered(Modifier.padding(horizontal = Layout.gutter, vertical = Space.s2)) {
                             if (result.loading) Progress(stringResource(R.string.search_loading_more), Modifier.testTag("search-loading-more"))
-                            else OutlinedButton(onLoadMore, Modifier.heightIn(min = Size.TouchMin).testTag("search-more")) { Text(stringResource(R.string.search_load_more)) }
+                            else OutlinedButton(onLoadMore, Modifier.heightIn(min = Size.TouchMin).testTag("search-more"), border = outlinedButtonBorder()) { Text(stringResource(R.string.search_load_more)) }
                         }
                     }
                 }

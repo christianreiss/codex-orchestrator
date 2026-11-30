@@ -9,6 +9,7 @@ import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ActivityScenario
@@ -270,9 +272,12 @@ class InboxUiTest {
     }
 
     @Test fun denseChatHomeKeepsFiveCompleteIdentitiesVisibleAndScrollsAtLargeFont() {
-        val projects = listOf("customer-portal", "billing-service", "inventory-api", "release-tools", "network-policy", "mobile-companion")
+        // More rows than fit, so "dense-scrolled" really scrolls to the end.
+        val projects = listOf("customer-portal", "billing-service", "inventory-api", "release-tools", "network-policy", "mobile-companion",
+            "search-index", "payments", "docs-site", "edge-proxy")
+        val names = listOf("Ada", "Bea", "Cleo", "Dora", "Eve", "Fay", "Gus", "Hana", "Ivo", "Jill")
         projects.forEachIndexed { i, project ->
-            fleet.agents += InboxFleet.agentJson("dense-$i", listOf("Ada", "Bea", "Cleo", "Dora", "Eve", "Fay")[i], project, "worker-${i + 1}.production.uggs.io",
+            fleet.agents += InboxFleet.agentJson("dense-$i", names[i], project, "worker-${i + 1}.production.uggs.io",
                 "/srv/$project", "Latest result for $project.", listOf("codex", "claude", "grok", "kimi")[i % 4], agoMs = 120_000L + i * 60_000)
         }
         start()
@@ -288,9 +293,15 @@ class InboxUiTest {
             Assert.assertTrue("the fifth row (with the session) fits fully", fifth.boundsInRoot.bottom <= bottom + 1f)
         }
         compose.screenshot("inbox-dense")
-        compose.onNodeWithTag("inbox-list").performScrollToKey("agent:dense-5")
-        compose.onNodeWithTag("agent:dense-5").assertIsDisplayed()
-        compose.onNodeWithText("(Fay) mobile-companion").assertIsDisplayed()
+        compose.onNodeWithTag("inbox-list").performScrollToKey("agent:dense-9")
+        compose.onNodeWithTag("inbox-list").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("agent:dense-9").assertIsDisplayed()
+        compose.onNodeWithText("(Jill) edge-proxy").assertIsDisplayed()
+        // The last row scrolls clear of Start: above the FAB, or (at large text) Start is in the app bar.
+        val last = compose.onNodeWithTag("agent:dense-9").fetchSemanticsNode().boundsInRoot
+        val start = compose.onNodeWithTag("start-agent").fetchSemanticsNode().boundsInRoot
+        Assert.assertTrue("the last row is not under Start", last.bottom <= start.top + 1f || start.bottom <= last.top)
         compose.screenshot("inbox-dense-scrolled")
     }
 
@@ -427,6 +438,22 @@ class InboxUiTest {
         waitFor("sheet-approval")
     }
 
+    @Test fun anAskingAgentCountsAsOnlineButARequestAloneDoesNot() {
+        fleet.agents.clear()
+        fleet.agents += InboxFleet.question(InboxFleet.agentJson("idle", "Ida", "Idle helper"), "Choose a target.", "Staging", "Production")
+        server.seedPairing(); launch()
+        waitFor("choice:idle:staging", 20_000)
+        Assert.assertFalse("an agent that asks is an online agent", compose.exists("inbox-no-agents"))
+        compose.screenshot("inbox-question-alone")
+        // Only a request is left: no agent is online, and the Inbox says so under it.
+        compose.waitUntil(10_000) { server.liveOpen() }
+        fleet.agents.clear(); fleet.approvals = true
+        changed(); changed("approvals")
+        waitFor("approval:42", 15_000)
+        waitFor("inbox-no-agents", 15_000)
+        compose.screenshot("inbox-request-alone")
+    }
+
     // ---- New in 1.0 ----
 
     @Test fun questionWithAnswerModeAppearsInNeedsYou() {
@@ -538,6 +565,12 @@ class InboxUiTest {
         Assert.assertTrue(tagged("edit-send:"))
         Assert.assertFalse("the row is the feedback; no snackbar covers its buttons", compose.textExists("not accepted"))
         compose.screenshot("inbox-failed-send")
+        // Start never sits on a row's buttons: at large text it is an app bar action above the list, not a FAB.
+        if (context.resources.configuration.fontScale >= 1.3f) {
+            val start = compose.onNodeWithTag("start-agent").fetchSemanticsNode().boundsInRoot
+            val list = compose.onNodeWithTag("inbox-list").fetchSemanticsNode().boundsInRoot
+            Assert.assertTrue("Start is in the app bar at large text", start.bottom <= list.top + 1f)
+        }
         val before = inboxBadgeCount()
         compose.onNodeWithTag("inbox-list").performScrollToNode(tagPrefix("discard-send:"))
         compose.onNode(tagPrefix("discard-send:")).performClick()
@@ -601,7 +634,7 @@ class InboxUiTest {
         waitFor("quick-stop")
         compose.screenshot("inbox-quick-sheet-stop")
         compose.onNodeWithTag("quick-stop").performScrollTo().performClick()
-        compose.waitUntil(10_000) { compose.textExists(context.getString(R.string.inbox_stop_confirm)) }
+        compose.waitUntil(10_000) { compose.textExists(context.getString(R.string.inbox_stop_title)) }
         Assert.assertTrue("the dialog names the agent, not only its host", compose.textExists(context.getString(R.string.inbox_stop_body, "(Selma) Say hello", "worker")))
         compose.screenshot("inbox-stop-dialog")
         Assert.assertTrue("nothing stops before the confirmation", server.requests.none { it.method == "POST" && it.path.contains("stop") })
@@ -615,13 +648,16 @@ class InboxUiTest {
         compose.onNodeWithTag("agent:sleeper").performTouchInput { longClick() }
         waitFor("quick-stop")
         compose.onNodeWithTag("quick-stop").performScrollTo().performClick()
-        val confirm = hasText(context.getString(R.string.inbox_stop_confirm)) and hasClickAction()
+        // The quick sheet's "Stop agent" row has the same words; the confirm is the one in the dialog.
+        val confirm = hasText(context.getString(R.string.inbox_stop_confirm)) and hasClickAction() and hasAnyAncestor(isDialog())
         val cancel = hasText(context.getString(R.string.action_cancel)) and hasClickAction()
         compose.waitUntil(10_000) { compose.onAllNodes(confirm).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(confirm).performClick()
         // While the stop runs the dialog stays and neither button reacts.
         compose.waitUntil(5_000) { server.requests.any { it.method == "POST" && it.path.endsWith("/sleeper/stop") } }
-        compose.onNode(confirm).assertIsNotEnabled()
+        // While it runs the confirm button says so (spinner + "Stopping…"), it never just greys out (AN7 R1-20).
+        compose.onNodeWithTag("confirm-dialog-confirm").assertIsNotEnabled()
+        Assert.assertTrue(compose.textExists(context.getString(R.string.action_stopping)))
         compose.onNode(cancel).assertIsNotEnabled()
         compose.screenshot("inbox-stop-running")
         // Refused: the reason is in the dialog and Stop can be tried again.
@@ -634,7 +670,7 @@ class InboxUiTest {
         // Accepted: the dialog closes.
         server.on("POST", "/daemon-sessions/sleeper/stop") { """{"session_id":"sleeper","status":"stopping"}""" }
         compose.onNode(confirm).performClick()
-        compose.waitUntil(15_000) { !compose.textExists(problem) && compose.onAllNodes(confirm).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(15_000) { !compose.textExists(problem) && !compose.textExists(context.getString(R.string.inbox_stop_title)) }
     }
 
     @Test fun longPressOnARoomOpensItsSheet() {

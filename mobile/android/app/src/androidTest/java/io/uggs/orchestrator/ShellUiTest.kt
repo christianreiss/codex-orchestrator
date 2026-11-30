@@ -161,7 +161,10 @@ class ShellUiTest {
         server.seedPairing()
         launch()
         waitFor("screen-startup")
-        compose.waitUntil(15_000) { compose.onAllNodes(hasText(context.getString(R.string.link_unverified))).fetchSemanticsNodes().isNotEmpty() }
+        waitFor("startup-failed", 15_000)
+        compose.onNodeWithText(context.getString(R.string.startup_unverified_title)).assertExists()
+        // One failure state: no connecting spinner and no second error strip above it.
+        Assert.assertFalse("no banner over the failure state", exists("link-banner"))
         Assert.assertFalse(exists("pairing-welcome"))
         compose.screenshot("startup-unverified")
     }

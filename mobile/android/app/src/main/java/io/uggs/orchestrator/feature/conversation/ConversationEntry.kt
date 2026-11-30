@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.MaxWidth
 import io.uggs.orchestrator.ui.components.contentWidth
@@ -206,6 +208,7 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
             confirmLabel = stringResource(R.string.chat_stop_confirm),
             onConfirm = { haptics.reject(); vm.confirmStop() }, onDismiss = vm::dismissStop,
             destructive = true, busy = state.busy, error = if (state.failed) stringResource(R.string.chat_stop_failed) else null,
+            busyLabel = stringResource(R.string.action_stopping),
         )
     }
     (endConference as? ConfirmState.Open)?.let { state ->
@@ -214,6 +217,7 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
             confirmLabel = stringResource(R.string.chat_end_conference),
             onConfirm = { haptics.reject(); vm.confirmEndConference() }, onDismiss = vm::dismissEndConference,
             destructive = true, busy = state.busy, error = if (state.failed) stringResource(R.string.chat_end_failed) else null,
+            busyLabel = stringResource(R.string.action_ending),
         )
     }
 }
@@ -257,8 +261,8 @@ private fun headerTitle(ui: ConversationUi): String {
 @Composable
 private fun statusLine(ui: ConversationUi, now: Long): String? {
     val header = ui.header
-    // An ended conference says so; live presence above "This conference has ended" would contradict it.
-    if (header.room != null && header.room.status != "open") return stringResource(R.string.chat_status_ended)
+    // A closed room says so; live presence above "This room is closed" would contradict it.
+    if (header.room != null && header.room.status != "open") return stringResource(R.string.chat_status_room_closed)
     header.roomCounts?.let { counts ->
         return if (counts.working > 0) stringResource(R.string.chat_room_counts_working, counts.online, counts.total,
             androidx.compose.ui.res.pluralStringResource(R.plurals.chat_room_working, counts.working, counts.working))
@@ -333,10 +337,12 @@ private fun OverflowMenu(ui: ConversationUi, expanded: Boolean, onDismiss: () ->
             is ConversationTarget.Direct -> {
                 val followed = header.followed
                 if (header.canFollow && followed != null) DropdownMenuItem(
-                    text = { Text(stringResource(if (followed) R.string.chat_follow_turn_off else R.string.chat_follow_turn_on)) },
-                    leadingIcon = { Icon(if (followed) AppIcons.NotificationsOff else AppIcons.Notifications, null) },
+                    // The quick sheet's toggle, as a menu item: the same words, the bell showing the state, a check when on (AN7 R1-39).
+                    text = { Text(stringResource(R.string.inbox_quick_follow)) },
+                    leadingIcon = { Icon(if (followed) AppIcons.Notifications else AppIcons.NotificationsOff, null) },
+                    trailingIcon = { if (followed) Icon(AppIcons.Check, null) },
                     onClick = { onDismiss(); vm.setFollow(!followed) },
-                    modifier = Modifier.testTag("menu-follow"),
+                    modifier = Modifier.testTag("menu-follow").semantics { toggleableState = ToggleableState(followed); role = Role.Switch },
                 )
                 DropdownMenuItem(text = { Text(stringResource(R.string.chat_agent_info)) }, leadingIcon = { Icon(AppIcons.About, null) },
                     onClick = { onDismiss(); openInfo() }, modifier = Modifier.testTag("menu-info"))
@@ -350,7 +356,7 @@ private fun OverflowMenu(ui: ConversationUi, expanded: Boolean, onDismiss: () ->
                 if (header.pushModes) {
                     Text(stringResource(R.string.chat_push_title), Modifier.padding(horizontal = Space.s4, vertical = Space.s2).semantics { heading() },
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    listOf(RoomPushMode.Follow to R.string.chat_push_follow, RoomPushMode.Default to R.string.chat_push_default, RoomPushMode.Mute to R.string.chat_push_mute)
+                    listOf(RoomPushMode.Follow to R.string.inbox_mode_follow, RoomPushMode.Default to R.string.inbox_mode_default, RoomPushMode.Mute to R.string.inbox_mode_mute)
                         .forEach { (mode, label) ->
                             DropdownMenuItem(
                                 text = { Text(stringResource(label)) },

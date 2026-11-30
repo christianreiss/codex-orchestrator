@@ -38,6 +38,15 @@ class ContrastTest {
         }
     }
 
+    @Test fun outlinedButtonEdgesStayVisibleOnEverySurfaceAndTheRowTint() {
+        // AN7 R1-11: outlineVariant was 1.2:1 on the dark selected row; the border now uses outline.
+        listOf(Palette.Light, Palette.Dark).forEach { scheme ->
+            val pairs = Palette.boundaryPairs(scheme)
+            assertTrue("outline/secondaryContainer" in pairs)
+            pairs.forEach { (name, pair) -> assertTrue("$name ${Contrast.ratio(pair.first, pair.second)}", Contrast.ratio(pair.first, pair.second) >= Contrast.BOUNDARY_MIN) }
+        }
+    }
+
     @Test fun contrastMatchesTheWcagReferenceValues() {
         assertEquals(21.0, Contrast.ratio(0xFF000000, 0xFFFFFFFF), 0.01)
         assertEquals(1.0, Contrast.ratio(0xFF777777, 0xFF777777), 0.001)

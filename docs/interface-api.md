@@ -922,8 +922,9 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
   live-verifiable upload) becomes the verified head again. Account rows carry
   `access_expires_at` for every engine and state and `login_health`
   (`GET /admin/accounts`), so the console shows a verified login whose access
-  token expired as "Login not checked", and a rejected one as "Sign-in needed"
-  with `login_rejected_host` / `login_rejected_at`. Codex has no such report:
+  token expired as "Login not checked" (or "Login in use" while sessions on a
+  host run on it, see Companion API 2 › Accounts › `in_use`), and a rejected
+  one as "Sign-in needed" with `login_rejected_host` / `login_rejected_at`. Codex has no such report:
   see `docs/interface-cdx.md`.
 - `upload_required` is deliberately not a successful sync acknowledgement. The
   server records the presented digest/timestamp in the host's engine-specific
@@ -4628,11 +4629,12 @@ Login codes, evaluated in this order (console `accountStatus`; the row status sh
 | `engine_off` | Engine off | engine switched off (never sent here) |
 | `pending` | Not verified yet | `login_health == pending` |
 | `limit` | Usage limit reached | provider refusal holds (one-part status only; never sent here, the row carries it as `usage.code: cooldown_refused`) |
-| `unchecked` | Login not checked | `login_health == unchecked` |
+| `in_use` | Login in use (tone `neutral`) | `login_health == unchecked`, and evidence the login works (console `loginInUse`, server `account-view.ts`): enabled, `verification_state == verified`, no `refresh_state: login_required`, `refresh_expires_at` not passed, at least one session on a real host (the runner, host 0, does not count), `login_checked_at` within 6 h 15 min (`DEFAULT_LOGIN_CHECK_MAX_AGE_MS`), and `proof_gap` either `access_expired` with a known `access_expires_at` no more than 20 min in the past, or `check_stale`. It is still not proven and never a switch target; it is not counted in `logins_unchecked` and ranks 2 (added 2026-11-30; an older app shows an unknown code) |
+| `unchecked` | Login not checked | `login_health == unchecked` (and not `in_use`) |
 | `unproven` | Login not recently checked | login OK but `proven: false` |
 | `ok` | Login OK | otherwise |
 
-Usage codes (console `usageState`): `cooldown_refused` (Cooldown, `until` = back), `draining` (Draining, `until` = ends), `drain_waiting` (Draining, `until` = back when known), `drain_queued` (Drain queued), `drain_done` (Drain done, `until` = done), `cooldown_ceiling` (Cooldown at or over `ceiling_percent`, `until` = latest reset over it), `active` (Active). Pool codes (console `poolState`): `logins_attention` ("N logins need attention"), `no_usable`, `logins_unchecked` ("N logins not checked"), `pool_near_quota`, `near_quota`, `ok`.
+Usage codes (console `usageState`): `cooldown_refused` (Cooldown, `until` = back), `draining` (Draining, `until` = ends), `drain_waiting` (Draining, `until` = back when known), `drain_queued` (Drain queued), `drain_done` (Drain done, `until` = done), `cooldown_ceiling` (Cooldown at or over `ceiling_percent`, `until` = latest reset over it), `active` (Active). Pool codes (console `poolState`): `logins_attention` ("N logins need attention"), `no_usable`, `logins_unchecked` ("N logins not checked"; an `in_use` login is not counted), `pool_near_quota`, `near_quota`, `ok`.
 
 ## Agent Wake / Cron schedules
 

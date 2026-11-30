@@ -66,7 +66,7 @@ class ConversationRulesTest {
         assertEquals(emptyList<DeliveryAction>(), deliveryActions(shown(DeliveryKind.Queued), null, null, true))
         assertEquals(emptyList<DeliveryAction>(), deliveryActions(shown(DeliveryKind.Queued), null, "m1", canWrite = false))
         assertEquals(listOf(DeliveryAction.RetryNow), deliveryActions(shown(DeliveryKind.NotSentRetrying), "local", null, true))
-        assertEquals(listOf(DeliveryAction.RetryNow, DeliveryAction.Edit, DeliveryAction.Discard), deliveryActions(shown(DeliveryKind.NotSent), "local", null, true))
+        assertEquals(listOf(DeliveryAction.Edit, DeliveryAction.Discard), deliveryActions(shown(DeliveryKind.NotSent), "local", null, true))
         assertEquals(emptyList<DeliveryAction>(), deliveryActions(ShownDelivery(DeliveryStatus(DeliveryKind.Queued), waking = true), null, "m1", true))
     }
 

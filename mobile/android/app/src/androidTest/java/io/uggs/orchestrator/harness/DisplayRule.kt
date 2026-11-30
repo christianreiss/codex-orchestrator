@@ -22,6 +22,7 @@ class DisplayRule(
         override fun evaluate() {
             val oldScale = shell("settings get system font_scale").trim().takeIf { it.isNotEmpty() && it != "null" } ?: "1.0"
             val oldNight = shell("cmd uimode night").substringAfter(':', "").trim()
+            val oldWindow = currentWindow()
             try {
                 if (widthDp != null && heightDp != null) {
                     shell("wm size ${widthDp * densityDpi / 160}x${heightDp * densityDpi / 160}")
@@ -32,14 +33,31 @@ class DisplayRule(
                 if (widthDp != null || fontScale != null || dark != null) Thread.sleep(800)
                 base.evaluate()
             } finally {
-                if (widthDp != null && heightDp != null) { shell("wm size reset"); shell("wm density reset") }
+                if (widthDp != null && heightDp != null) restoreWindow(oldWindow)
                 if (fontScale != null) shell("settings put system font_scale $oldScale")
                 if (dark != null) shell("cmd uimode night ${if (oldNight == "yes") "yes" else "no"}")
             }
         }
     }
 
+    /** The `wm size` / `wm density` overrides in force (null: none), so a test can put back the capture's window. */
+    data class Window(val size: String?, val density: String?)
+
     companion object {
+        fun currentWindow(): Window = Window(
+            shell("wm size").lineSequence().firstOrNull { it.startsWith("Override size:") }?.substringAfter(':')?.trim(),
+            shell("wm density").lineSequence().firstOrNull { it.startsWith("Override density:") }?.substringAfter(':')?.trim(),
+        )
+
+        /**
+         * Puts [window] back instead of resetting to the panel: a capture run sets a phone window around the
+         * whole suite, and a reset here left every later test in that run at tablet size (AN7 R1-25).
+         */
+        fun restoreWindow(window: Window) {
+            shell(window.size?.let { "wm size $it" } ?: "wm size reset")
+            shell(window.density?.let { "wm density $it" } ?: "wm density reset")
+        }
+
         fun shell(command: String): String =
             ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
     }

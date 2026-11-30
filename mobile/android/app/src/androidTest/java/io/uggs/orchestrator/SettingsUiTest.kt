@@ -72,7 +72,7 @@ class SettingsUiTest {
     @Test fun serverAndDeviceFactsAreShownInPlainWords() {
         openSettings()
         compose.onNode(hasText("localhost") and hasAnyAncestor(hasTestTag("settings-server"))).assertExists()
-        compose.onNodeWithText(context.getString(R.string.permission_approve_access)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.permission_approve_access), substring = true).assertExists()
         compose.screenshot("settings-top")
         scrollTo("settings-sign-out")
         compose.screenshot("settings-bottom")

@@ -51,7 +51,7 @@ afterAll(() => vi.useRealTimers());
 
 const LOGIN_LABEL: Record<LoginCode, string> = {
   removing: 'Removing', rejected: 'Sign-in needed', failed: 'Login failed', paused: 'Paused', engine_off: 'Engine off',
-  pending: 'Not verified yet', limit: 'Usage limit reached', unchecked: 'Login not checked', unproven: 'Login not recently checked', ok: 'Login OK',
+  pending: 'Not verified yet', limit: 'Usage limit reached', in_use: 'Login in use', unchecked: 'Login not checked', unproven: 'Login not recently checked', ok: 'Login OK',
 };
 /** The row status says "OK" for a proven login (`rowStatus`). */
 const ROW_LOGIN_LABEL: Record<LoginCode, string> = { ...LOGIN_LABEL, ok: 'OK' };
@@ -130,6 +130,37 @@ const drain = (patch: Partial<view.DrainRow>): view.DrainRow => ({
 });
 const session = (host_id: number) => ({ id: `s${host_id}-${nextId++}`, host_id, expires_at: at(5) });
 
+/** Unchecked logins with and without evidence that they work (operator report 2026-11-30). */
+function inUseRows(): Row[] {
+  const unchecked = (patch: Partial<Row>) => row({ login_health: 'unchecked', proven: false, ...patch });
+  const used = [session(3), session(3), session(4), session(4), session(5)];
+  return [
+    // (a) Private: access token expires in 8 min (inside the proof margin), checked a minute ago, 5 sessions
+    unchecked({ label: 'Private', proof_gap: 'access_expired', access_expires_at: at(8), login_checked_at: at(-1), verification_checked_at: at(-1), sessions: used }),
+    // (b) expired 10 min ago, the host has not uploaded the renewed login yet
+    unchecked({ proof_gap: 'access_expired', access_expires_at: at(-10), login_checked_at: at(-25), verification_checked_at: at(-25), sessions: [session(3)] }),
+    // (c) incident 2026-11-29: expired three days ago, nobody on it
+    unchecked({ proof_gap: 'access_expired', access_expires_at: at(-3 * 1440), login_checked_at: at(-3 * 1440 - 60), verification_checked_at: at(-3 * 1440 - 60) }),
+    // (d) expired 30 min ago, with sessions: past the 20-minute grace
+    unchecked({ proof_gap: 'access_expired', access_expires_at: at(-30), login_checked_at: at(-60), verification_checked_at: at(-60), sessions: [session(3)] }),
+    // (e) a single Codex account nobody re-proves: check 40 min ago, token valid for days, in use
+    unchecked({ engine: 'codex', label: 'ChatGPT', proof_gap: 'check_stale', access_expires_at: at(4 * 1440), login_checked_at: at(-40), verification_checked_at: at(-40), sessions: [session(6)] }),
+    // (f) check_stale without sessions
+    unchecked({ proof_gap: 'check_stale', access_expires_at: at(4 * 1440), login_checked_at: at(-40), verification_checked_at: at(-40) }),
+    // in use, but the check is older than the worker's interval (6 h 15 min)
+    unchecked({ proof_gap: 'check_stale', access_expires_at: at(4 * 1440), login_checked_at: at(-7 * 60), verification_checked_at: at(-7 * 60), sessions: [session(3)] }),
+    // only the server's runner task on it: no host renews it
+    unchecked({ proof_gap: 'access_expired', access_expires_at: at(8), login_checked_at: at(-1), verification_checked_at: at(-1), sessions: [session(0)] }),
+    // an OAuth head of unknown expiry (companion rows read no body)
+    unchecked({ proof_gap: 'access_expired', access_expires_at: null, login_checked_at: at(-1), verification_checked_at: at(-1), sessions: [session(3)] }),
+    // never checked, and an older server without proof_gap
+    unchecked({ proof_gap: 'never_checked', login_checked_at: null, verification_checked_at: null, sessions: [session(3)] }),
+    unchecked({ proven: undefined, proof_gap: undefined, access_expires_at: at(8), login_checked_at: at(-1), sessions: [session(3)] }),
+    // the refresh token itself expired: in use is no evidence then
+    row({ login_health: 'rejected', proven: false, proof_gap: 'login_required', refresh_expires_at: at(-5), access_expires_at: at(8), sessions: [session(3)] }),
+  ];
+}
+
 const fixtures: Row[] = [
   // Logins
   row({ state: 'removing', sessions: [session(3)] }),
@@ -140,6 +171,8 @@ const fixtures: Row[] = [
   row({ login_health: 'unchecked', proven: false, proof_gap: 'access_expired', access_expires_at: at(-3 * 1440) }),
   row({ login_health: 'ok', proven: false, proof_gap: 'check_stale' }),
   row({ login_health: undefined, proven: undefined, access_expires_at: at(-60) }),
+  // Login in use (2026-11-30): unchecked, but sessions on a host and a recent check
+  ...inUseRows(),
   // Usage
   row({ sessions: [session(3), session(4), session(0)] }),
   row({ quota_exhausted: { until: at(240) }, sessions: [session(3)] }),
@@ -199,12 +232,37 @@ const poolSets: Row[][] = [
   [row({ id: 922, ...scored(null, null) }), row({ id: 923, ...scored(10, 15) }), row({ id: 924, ...scored(20, 30) }), row({ id: 925, usage: { ...usage(55, 86), weekly_resets_at: at(-1) }, pool: { score: 55, short: 55, weekly: null, usable: true } })],
   [row({ id: 926, label: 'Fresh', ...scored(null, null) }), row({ id: 927, label: 'Private', usage: { ...usage(55, 86), weekly_resets_at: at(-1), short_resets_at: at(-1) }, pool: { score: null, short: null, weekly: null, usable: true } }), row({ id: 928, label: 'DLS', ...scored(10, 15) })],
   [row({ id: 913, engine: 'codex', ...scored(91, 96) })],
+  // A login in use is not counted in the header; an unchecked one beside it still is.
+  [inUseRows()[0]!, row({ id: 929, label: 'DLS', ...scored(10, 15) })],
+  [inUseRows()[0]!, inUseRows()[3]!, row({ id: 930, label: 'ICS', ...scored(10, 15) })],
+  [inUseRows()[4]!],
   [row({ id: 914, ...scored(80, 10) }), row({ id: 915, ...scored(10, 80) })],
   [row({ id: 916, ...scored(79, 10) }), row({ id: 917, ...scored(10, 80) })],
   // Grok as the server scores it: the billing window is the score, a monthly one no weekly value.
   [row({ id: 918, engine: 'grok', usage: fixtures.find((r) => r.engine === 'grok')!.usage, pool: { score: 40, short: null, weekly: null, usable: true } }), row({ id: 919, engine: 'grok', usage: fixtures.find((r) => r.engine === 'grok')!.usage, pool: { score: 82, short: null, weekly: 82, usable: true } })],
   [row({ id: 912, engine: 'grok', usage: fixtures.find((r) => r.engine === 'grok')!.usage, pool: { score: null, usable: true } })],
 ];
+
+describe('Login in use (operator report 2026-11-30)', () => {
+  const rows = inUseRows();
+  const codes = rows.map((r) => view.accountStatus(r, true, NOW, false).code);
+  it('reads an unchecked login with sessions and a recent check as in use, never as a warning', () => {
+    expect(codes).toEqual(['in_use', 'in_use', 'unchecked', 'unchecked', 'in_use', 'unchecked', 'unchecked', 'unchecked', 'unchecked', 'unchecked', 'unchecked', 'rejected']);
+    expect(view.accountStatus(rows[0]!, true, NOW).tone).toBe('neutral');
+    expect(rows.map((r) => view.loginUnchecked(r, NOW))).toEqual(codes.map((code) => code === 'unchecked'));
+  });
+  it('keeps the header OK for a pool whose only unproven login is in use', () => {
+    const [pool] = view.enginePools([rows[0]!, row({ label: 'DLS', ...scored(10, 15) })], NOW);
+    expect(view.poolState(pool!)).toEqual({ code: 'ok', tone: 'ok', count: 0 });
+    // Still never the least-used pick: it is not proven.
+    expect(pool!.best?.label).toBe('DLS');
+  });
+  it('bounds the check age by the verification worker interval', async () => {
+    const { DEFAULT_LOGIN_CHECK_MAX_AGE_MS } = await import('../../../src/services/account-login-health.js');
+    expect(view.IN_USE_CHECK_MAX_AGE_MS).toBe(DEFAULT_LOGIN_CHECK_MAX_AGE_MS);
+    expect((await import(join(REPO, 'frontend/src/lib/components/accounts/account-state.ts'))).IN_USE_CHECK_MAX_AGE_MS).toBe(DEFAULT_LOGIN_CHECK_MAX_AGE_MS);
+  });
+});
 
 describe('account view parity with the console', () => {
   it('reads every login state as the console does, in both status forms', () => {

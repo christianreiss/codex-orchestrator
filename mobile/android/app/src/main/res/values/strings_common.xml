@@ -18,7 +18,7 @@
 
     <string name="coming_in_this_build">Coming in this build</string>
     <string name="coming_in_this_build_body">This part of the app is being rebuilt and arrives with a later update.</string>
-    <string name="select_conversation">Select a conversation</string>
+    <string name="select_conversation">Select a chat</string>
     <string name="select_conversation_body">Pick a chat from the list to read and reply.</string>
 
     <string name="link_connecting">Connecting…</string>
@@ -26,19 +26,25 @@
     <string name="link_reconnecting_as_of">Reconnecting · showing data from %1$s</string>
     <string name="link_offline">Offline · messages send when online</string>
     <string name="link_unverified">Can\'t verify this device</string>
-    <string name="link_service_disabled">The companion service is turned off on the server</string>
+    <string name="link_service_disabled">The app is turned off on the server</string>
     <string name="link_revoked">Device access revoked</string>
 
     <string name="startup_connecting">Connecting to %1$s</string>
-    <string name="startup_body">Loading what this device may see. Your messages and caches stay on the phone.</string>
+    <string name="startup_body">Loading what this device may see.</string>
     <string name="startup_sign_out">Sign out of this server</string>
+    <string name="startup_unverified_title">Couldn\'t verify this device</string>
+    <string name="startup_unverified_body">The server did not confirm this device just now. The pairing is kept, so try again.</string>
+    <string name="startup_disabled_body">The app connects again once it is turned on on the server. The pairing is kept.</string>
 
     <string name="server_update_title">Server update needed</string>
-    <string name="server_update_body">%1$s runs an older Orchestrator. This version of the app needs a newer server. Ask the operator to update it, then try again.</string>
+    <string name="server_update_body">%1$s runs an older Orchestrator. This version of the app needs a newer server. Update the Orchestrator, then check again.</string>
     <string name="server_update_retry">Check again</string>
 
     <string name="not_available_title">Not available for this device</string>
-    <string name="not_available_body">This device has no permission for this part of the app, or the link is not one the app knows. An operator can change the device\'s permissions in the console.</string>
+    <string name="not_available_body">This device has no permission for this part of the app, or the link is not one the app knows. You can change the device\'s permissions in the console.</string>
     <string name="not_available_home">Go to the start screen</string>
-    <string name="no_destinations_body">This device may not see agents, quotas or hosts. An operator can grant permissions in the console.</string>
+    <string name="no_destinations_body">This device may not see agents, quotas or hosts. You can grant permissions in the console.</string>
+    <string name="action_working">Working…</string>
+    <string name="action_stopping">Stopping…</string>
+    <string name="action_ending">Ending…</string>
 </resources>
