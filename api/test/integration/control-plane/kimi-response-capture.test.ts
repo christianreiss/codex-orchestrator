@@ -21,7 +21,7 @@ import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
 import { persistAuditLog } from '../../../src/services/audit-log.js';
 import { setOwnedKimiState } from '../../../src/control-plane/streams/canonical-state.js';
 import { decrypt, encrypt } from '../../../src/security/secret-box.js';
-import { readDbConfig } from '../../helpers/test-db.js';
+import { isolatedDbSetupTimeoutMs, isolatedDbTeardownTimeoutMs, readDbConfig } from '../../helpers/test-db.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 
 const config = readDbConfig();
@@ -231,5 +231,5 @@ describe.skipIf(!config)('Kimi owned response capture on real MySQL', () => {
       await admin.query(`DROP DATABASE IF EXISTS \`${database}\``);
       await admin.end();
     }
-  }, 90_000);
+  }, isolatedDbSetupTimeoutMs + isolatedDbTeardownTimeoutMs);
 });
