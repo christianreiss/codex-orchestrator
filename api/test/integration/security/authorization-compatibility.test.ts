@@ -316,6 +316,7 @@ describe('the exceptions are exceptions, not holes', () => {
       'GET /admin/chatty/session',
       'GET /admin/chatty/settings',
       'GET /admin/chatty/sources/:id',
+      'GET /admin/chatty/starters',
       'GET /admin/chatty/status',
       'POST /admin/chatty/actions/:id/decision',
       'POST /admin/chatty/messages',

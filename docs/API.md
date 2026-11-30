@@ -763,6 +763,7 @@ Default spec section: [Agent Messaging](interface-api.md#agent-messaging); lines
 - `POST /admin/chatty/actions/{id}/decision` — admin session, `chatty.use`: approve (danger needs the typed `confirm_text`) or decline (optional `note`, answered in one closing step) the current proposed action ([spec](interface-api.md#chatty-personal-product-assistant))
 - `POST /admin/chatty/proposals/verify` — admin session, `chatty.use`: verify an action-button proposal token ([spec](interface-api.md#chatty-personal-product-assistant))
 - `DELETE /admin/chatty/session` — admin session, `chatty.use`: delete the conversation and advance the generation ([spec](interface-api.md#chatty-personal-product-assistant))
+- `GET /admin/chatty/starters` — admin session, `chatty.use`: the caller's Needs-you rows, failed sources, calm flag and page questions for the empty panel ([spec](interface-api.md#chatty-personal-product-assistant))
 - `GET /admin/chatty/events` — admin session, `chatty.use`: personal SSE change notifications ([spec](interface-api.md#chatty-personal-product-assistant))
 - `GET /admin/chatty/sources/{id}` — admin session, `chatty.use`: read a source from the private knowledge corpus ([spec](interface-api.md#chatty-personal-product-assistant))
 - `GET /admin/chatty/settings` — admin session, `chatty.manage`: installation settings and limits ([spec](interface-api.md#chatty-personal-product-assistant))
