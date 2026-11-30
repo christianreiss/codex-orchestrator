@@ -13,6 +13,7 @@
     <string name="nav_quotas">Quotas</string>
     <string name="nav_hosts">Hosts</string>
     <string name="nav_search">Search</string>
+    <string name="nav_badge_attention">Needs attention</string>
 
     <string name="coming_in_this_build">Coming in this build</string>
     <string name="coming_in_this_build_body">This part of the app is being rebuilt and arrives with a later update.</string>

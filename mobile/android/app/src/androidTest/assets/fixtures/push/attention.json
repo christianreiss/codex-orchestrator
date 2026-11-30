@@ -1,0 +1,1 @@
+{"kind":"attention","target_id":"__SESSION__","conversation_key":"agent:__SESSION__","agent_name":"Carolina","engine":"codex","notice_id":"notice-3","severity":"blocker","summary":"Tests fail on main: the database is unreachable."}

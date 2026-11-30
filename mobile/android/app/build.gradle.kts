@@ -69,6 +69,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.okhttp.tls)
+    androidTestImplementation(libs.androidx.work.testing)
     testImplementation(libs.junit)
     testImplementation(libs.json)
     testImplementation(libs.okhttp.mockwebserver)

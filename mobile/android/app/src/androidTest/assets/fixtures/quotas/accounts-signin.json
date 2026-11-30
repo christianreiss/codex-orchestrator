@@ -1,0 +1,375 @@
+{
+ "generated_at": "{{now}}",
+ "attention": {
+  "level": "critical",
+  "count": 1
+ },
+ "engines": [
+  {
+   "engine": "codex",
+   "ceiling_percent": 90,
+   "pool": {
+    "code": "ok",
+    "tone": "ok",
+    "count": 0,
+    "accounts": 1,
+    "usable": 1,
+    "with_headroom": 1,
+    "avg_short_percent": null,
+    "avg_weekly_percent": 33,
+    "short_reporting": 0,
+    "weekly_reporting": 1,
+    "least_used": null,
+    "usage_line": {
+     "window": "weekly",
+     "percent": 33,
+     "reporting": 1,
+     "of": 1,
+     "least_used": null,
+     "unread": []
+    },
+    "draining_account_ids": []
+   },
+   "pace": {
+    "verdict": "on_course",
+    "confidence": "normal",
+    "since": "{{-2h}}",
+    "with_room": 1,
+    "counted": 1,
+    "computed_at": "{{-1m}}"
+   },
+   "stops_open": 0,
+   "accounts": [
+    {
+     "id": 11,
+     "name": "main@example.org",
+     "email": "main@example.org",
+     "label": null,
+     "state": "enabled",
+     "unlimited": false,
+     "rank": 2,
+     "login": {
+      "code": "ok",
+      "tone": "success",
+      "proof_gap": false,
+      "proof_gap_code": null,
+      "checked_at": "{{-5m}}",
+      "rejected_host": null,
+      "access_expires_at": "{{+6h}}",
+      "sign_in": false
+     },
+     "usage": {
+      "code": "active",
+      "until": null,
+      "target_percent": null,
+      "weekly_percent": 33,
+      "waiting_reason": null
+     },
+     "sessions": {
+      "count": 1,
+      "hosts": [
+       "build-02"
+      ],
+      "runner": false
+     },
+     "in_use": true,
+     "near_quota": false,
+     "pool_covered": false,
+     "usable": true,
+     "score": 33,
+     "windows": [
+      {
+       "slot": "short",
+       "kind": "emulated",
+       "label_hours": 8,
+       "emulated": true,
+       "used_percent": 20,
+       "level": "ok",
+       "resets_at": "{{+3h5m}}",
+       "reset_passed": false,
+       "observed_at": "{{-2m}}",
+       "stale": false,
+       "reading_age": null
+      },
+      {
+       "slot": "long",
+       "kind": "weekly",
+       "label_hours": 168,
+       "emulated": false,
+       "used_percent": 33,
+       "level": "ok",
+       "resets_at": "{{+4d}}",
+       "reset_passed": false,
+       "observed_at": "{{-2m}}",
+       "stale": false,
+       "reading_age": null
+      }
+     ],
+     "note": null,
+     "server_read": null,
+     "pace_mark": -4,
+     "pace_mark_kind": "behind"
+    }
+   ],
+   "scopes": [
+    {
+     "id": "sc-11",
+     "host_id": 3,
+     "host_short_name": "build-02",
+     "account_id": 11,
+     "bound_reason": null,
+     "pending_switch_account_id": null
+    }
+   ]
+  },
+  {
+   "engine": "claude",
+   "ceiling_percent": 90,
+   "pool": {
+    "code": "logins_attention",
+    "tone": "danger",
+    "count": 1,
+    "accounts": 3,
+    "usable": 2,
+    "with_headroom": 2,
+    "avg_short_percent": null,
+    "avg_weekly_percent": 51,
+    "short_reporting": 0,
+    "weekly_reporting": 1,
+    "least_used": null,
+    "usage_line": {
+     "window": "weekly",
+     "percent": 51,
+     "reporting": 1,
+     "of": 2,
+     "least_used": null,
+     "unread": [
+      {
+       "account_id": 24,
+       "reason": "reset_passed"
+      }
+     ]
+    },
+    "draining_account_ids": []
+   },
+   "pace": {
+    "verdict": "room",
+    "confidence": "normal",
+    "since": "{{-2h}}",
+    "with_room": 2,
+    "counted": 2,
+    "computed_at": "{{-1m}}"
+   },
+   "stops_open": 0,
+   "accounts": [
+    {
+     "id": 21,
+     "name": "spare",
+     "email": "spare@acme.example",
+     "label": null,
+     "state": "enabled",
+     "unlimited": false,
+     "rank": 0,
+     "login": {
+      "code": "rejected",
+      "tone": "danger",
+      "proof_gap": false,
+      "proof_gap_code": null,
+      "checked_at": "{{-3h}}",
+      "rejected_host": "build-02",
+      "access_expires_at": "{{-1h}}",
+      "sign_in": true
+     },
+     "usage": null,
+     "sessions": {
+      "count": 0,
+      "hosts": [],
+      "runner": false
+     },
+     "in_use": false,
+     "near_quota": false,
+     "pool_covered": false,
+     "usable": false,
+     "score": null,
+     "windows": [
+      {
+       "slot": "short",
+       "kind": "five_hour",
+       "label_hours": 5,
+       "emulated": false,
+       "used_percent": null,
+       "level": "none",
+       "resets_at": null,
+       "reset_passed": false,
+       "observed_at": null,
+       "stale": false,
+       "reading_age": null
+      },
+      {
+       "slot": "long",
+       "kind": "weekly",
+       "label_hours": 168,
+       "emulated": false,
+       "used_percent": 18,
+       "level": "ok",
+       "resets_at": "{{+2d}}",
+       "reset_passed": false,
+       "observed_at": "{{-43h}}",
+       "stale": true,
+       "reading_age": {
+        "value": 43,
+        "unit": "h"
+       }
+      }
+     ],
+     "note": null,
+     "server_read": null,
+     "pace_mark": null,
+     "pace_mark_kind": null
+    },
+    {
+     "id": 24,
+     "name": "backup",
+     "email": null,
+     "label": null,
+     "state": "enabled",
+     "unlimited": false,
+     "rank": 1,
+     "login": {
+      "code": "unproven",
+      "tone": "warning",
+      "proof_gap": true,
+      "proof_gap_code": "access_expired",
+      "checked_at": "{{-5m}}",
+      "rejected_host": null,
+      "access_expires_at": "{{-10m}}",
+      "sign_in": false
+     },
+     "usage": null,
+     "sessions": {
+      "count": 0,
+      "hosts": [],
+      "runner": false
+     },
+     "in_use": false,
+     "near_quota": false,
+     "pool_covered": false,
+     "usable": true,
+     "score": 40,
+     "windows": [
+      {
+       "slot": "short",
+       "kind": "five_hour",
+       "label_hours": 5,
+       "emulated": false,
+       "used_percent": 64,
+       "level": "ok",
+       "resets_at": "{{-1h}}",
+       "reset_passed": true,
+       "observed_at": "{{-6h}}",
+       "stale": false,
+       "reading_age": null
+      },
+      {
+       "slot": "long",
+       "kind": "weekly",
+       "label_hours": 168,
+       "emulated": false,
+       "used_percent": 40,
+       "level": "ok",
+       "resets_at": "{{+5d}}",
+       "reset_passed": false,
+       "observed_at": "{{-2m}}",
+       "stale": false,
+       "reading_age": null
+      }
+     ],
+     "note": null,
+     "server_read": null,
+     "pace_mark": null,
+     "pace_mark_kind": null
+    },
+    {
+     "id": 22,
+     "name": "work@acme.example",
+     "email": "work@acme.example",
+     "label": null,
+     "state": "enabled",
+     "unlimited": false,
+     "rank": 2,
+     "login": {
+      "code": "ok",
+      "tone": "success",
+      "proof_gap": false,
+      "proof_gap_code": null,
+      "checked_at": "{{-5m}}",
+      "rejected_host": null,
+      "access_expires_at": "{{+6h}}",
+      "sign_in": false
+     },
+     "usage": {
+      "code": "active",
+      "until": null,
+      "target_percent": null,
+      "weekly_percent": 51,
+      "waiting_reason": null
+     },
+     "sessions": {
+      "count": 1,
+      "hosts": [
+       "build-02"
+      ],
+      "runner": false
+     },
+     "in_use": true,
+     "near_quota": false,
+     "pool_covered": false,
+     "usable": true,
+     "score": 51,
+     "windows": [
+      {
+       "slot": "short",
+       "kind": "five_hour",
+       "label_hours": 5,
+       "emulated": false,
+       "used_percent": 42,
+       "level": "ok",
+       "resets_at": "{{+80m30s}}",
+       "reset_passed": false,
+       "observed_at": "{{-2m}}",
+       "stale": false,
+       "reading_age": null
+      },
+      {
+       "slot": "long",
+       "kind": "weekly",
+       "label_hours": 168,
+       "emulated": false,
+       "used_percent": 51,
+       "level": "ok",
+       "resets_at": "{{+3d}}",
+       "reset_passed": false,
+       "observed_at": "{{-2m}}",
+       "stale": false,
+       "reading_age": null
+      }
+     ],
+     "note": null,
+     "server_read": null,
+     "pace_mark": null,
+     "pace_mark_kind": null
+    }
+   ],
+   "scopes": [
+    {
+     "id": "sc-22",
+     "host_id": 3,
+     "host_short_name": "build-02",
+     "account_id": 22,
+     "bound_reason": null,
+     "pending_switch_account_id": null
+    }
+   ]
+  }
+ ]
+}

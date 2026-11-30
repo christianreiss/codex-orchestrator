@@ -40,6 +40,29 @@ export function roomCounts(room: Room, working: ReadonlySet<string> | null) {
   };
 }
 
+/** The slice of the agent portal the activity source needs. */
+interface WorkingSource {
+  isEnabled(): Promise<boolean>;
+  listAgentsSnapshot(): Promise<{ sessions: Array<{ id?: unknown; activity?: unknown }> }>;
+}
+
+/**
+ * Session ids whose activity is `working`: the same source as the live `room_activity` frame.
+ * `null` when the source fails, so the directory never fails on it and `working_count` is absent.
+ */
+export async function workingSessionIds(portal: WorkingSource): Promise<ReadonlySet<string> | null> {
+  try {
+    if (!(await portal.isEnabled())) return new Set();
+    return new Set(
+      (await portal.listAgentsSnapshot()).sessions
+        .filter((s) => (s.activity as { state?: string } | null)?.state === 'working')
+        .map((s) => String(s.id)),
+    );
+  } catch {
+    return null;
+  }
+}
+
 export function lastEventView(event: RoomEvent | undefined, reveal: boolean): RoomLastEvent | null {
   if (!event) return null;
   const snippet = reveal ? plainSnippet(event.content ?? '', ROOM_SNIPPET_MAX) : '';
