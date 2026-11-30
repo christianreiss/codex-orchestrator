@@ -9,7 +9,7 @@
     <string name="inbox_open_hosts">Hosts prüfen</string>
     <string name="inbox_open_recent">Letzte Chats</string>
     <string name="inbox_start_agent">Agent starten</string>
-    <string name="inbox_start_pending">Start läuft</string>
+    <string name="inbox_start_pending">Offenen Start anzeigen</string>
     <string name="inbox_portal_disabled">Agent-Chats sind auf dem Server abgeschaltet.</string>
 
     <string name="inbox_error_agents">Agenten konnten nicht geladen werden</string>
@@ -31,8 +31,8 @@
     <string name="inbox_failed_title">Nicht gesendet an %1$s</string>
     <string name="inbox_failed_room">einen Raum</string>
     <string name="inbox_failed_chat">einen Chat</string>
-    <string name="inbox_failed_offline">Der Agent war offline. Öffne den Chat, um es erneut zu senden.</string>
-    <string name="inbox_failed_generic">Der Server hat es abgelehnt. Öffne den Chat, um es zu bearbeiten oder erneut zu senden.</string>
+    <string name="inbox_failed_offline">Der Agent war offline. Bearbeiten öffnet den Chat, um es erneut zu senden.</string>
+    <string name="inbox_failed_generic">Der Server hat es abgelehnt. Bearbeiten öffnet den Chat, um es zu ändern oder erneut zu senden.</string>
     <string name="inbox_open">Öffnen</string>
     <string name="inbox_edit">Bearbeiten</string>
     <string name="inbox_failed_text">„%1$s“</string>
@@ -111,7 +111,7 @@
     <string name="inbox_quick_open_host">Host öffnen</string>
     <string name="inbox_quick_stop">Agent stoppen</string>
     <string name="inbox_stop_title">Diesen Agenten stoppen?</string>
-    <string name="inbox_stop_body">Die Sitzung auf %1$s endet sofort. Ihr Verlauf bleibt unter Suche › Zuletzt lesbar.</string>
+    <string name="inbox_stop_body">%1$s auf %2$s endet sofort. Der Verlauf bleibt unter Suche › Zuletzt lesbar.</string>
     <string name="inbox_stop_confirm">Stoppen</string>
 
     <string name="inbox_problem_offline">Noch nicht gesendet · die Antwort geht raus, sobald der Server erreichbar ist.</string>

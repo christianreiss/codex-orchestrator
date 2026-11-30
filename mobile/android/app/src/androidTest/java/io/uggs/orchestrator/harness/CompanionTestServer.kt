@@ -127,6 +127,9 @@ class CompanionTestServer(
 
     fun liveOpen(): Boolean = live.get() != null
 
+    /** Closes the live socket from the server side (with [available] false, the app cannot reconnect). */
+    fun dropLive() { live.getAndSet(null)?.close(1001, "Test offline") }
+
     /** Delivers an FCM data payload the way FirebaseService does. */
     fun push(data: Map<String, String>) = PushHandler.handle(InstrumentationRegistry.getInstrumentation().targetContext, data)
 

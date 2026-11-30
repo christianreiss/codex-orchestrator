@@ -10,7 +10,7 @@
     <string name="inbox_open_hosts">Check hosts</string>
     <string name="inbox_open_recent">Recent chats</string>
     <string name="inbox_start_agent">Start agent</string>
-    <string name="inbox_start_pending">Start pending</string>
+    <string name="inbox_start_pending">Show pending start</string>
     <string name="inbox_portal_disabled">Agent chats are turned off on the server.</string>
 
     <string name="inbox_error_agents">Couldn\'t load agents</string>
@@ -33,8 +33,8 @@
     <string name="inbox_failed_title">Not sent to %1$s</string>
     <string name="inbox_failed_room">a room</string>
     <string name="inbox_failed_chat">a chat</string>
-    <string name="inbox_failed_offline">The agent was offline. Open the chat to send it again.</string>
-    <string name="inbox_failed_generic">The server refused it. Open the chat to edit or send it again.</string>
+    <string name="inbox_failed_offline">The agent was offline. Edit opens the chat to send it again.</string>
+    <string name="inbox_failed_generic">The server refused it. Edit opens the chat to change or send it again.</string>
     <string name="inbox_open">Open</string>
     <string name="inbox_edit">Edit</string>
     <string name="inbox_failed_text">“%1$s”</string>
@@ -117,7 +117,7 @@
     <string name="inbox_quick_open_host">Open host</string>
     <string name="inbox_quick_stop">Stop agent</string>
     <string name="inbox_stop_title">Stop this agent?</string>
-    <string name="inbox_stop_body">The session on %1$s ends now. Its history stays readable in Search › Recent.</string>
+    <string name="inbox_stop_body">%1$s on %2$s ends now. Its history stays readable in Search › Recent.</string>
     <string name="inbox_stop_confirm">Stop</string>
 
     <!-- Problems (snackbar) -->

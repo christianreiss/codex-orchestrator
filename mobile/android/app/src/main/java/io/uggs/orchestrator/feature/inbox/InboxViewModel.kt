@@ -95,6 +95,10 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
     private val modeState = MutableStateFlow<Map<String, RoomPushMode>>(emptyMap())
     val roomModes: StateFlow<Map<String, RoomPushMode>> = modeState.asStateFlow()
 
+    /** Follow choices made here, shown at once until `/me.follows` reports them (or rolled back on failure). */
+    private val followState = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val followOverrides: StateFlow<Map<String, Boolean>> = followState.asStateFlow()
+
     private val refreshingState = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = refreshingState.asStateFlow()
 
@@ -162,15 +166,21 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
         }
     }
 
-    /** Push for every reply of a direct chat (`follow`); `/me.follows` carries the result. */
+    /**
+     * Push for every reply of a direct chat (`follow`). Optimistic like the room mode: the switch moves at once,
+     * `/me.follows` confirms it, and a refusal rolls it back with a snackbar.
+     */
     fun setFollow(agentId: String, followed: Boolean) {
         val key = "follow:$agentId"
         if (running(key)) return
         setAction(key, ActionState.Running)
+        followState.update { it + (agentId to followed) }
         viewModelScope.launch {
             val answer = session.agents.follow(agentId, followed)
-            if (answer is ApiResult.Ok) { setAction(key, null); session.me.refresh(RefreshReason.Action) }
-            else { setAction(key, null); effectChannel.trySend(InboxEffect.Problem(InboxProblem.Follow)) }
+            if (answer is ApiResult.Ok) session.me.refresh(RefreshReason.Action)
+            else effectChannel.trySend(InboxEffect.Problem(InboxProblem.Follow))
+            followState.update { it - agentId }
+            setAction(key, null)
         }
     }
 

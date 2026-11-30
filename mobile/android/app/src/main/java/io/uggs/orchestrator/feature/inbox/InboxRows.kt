@@ -85,7 +85,8 @@ fun AgentInboxRow(row: InboxEntry.AgentRow, own: OwnLine?, selected: Boolean, no
     val host = hostShortName(agentHost(agent))
     InboxRow(
         title = agentTitleText(agent),
-        avatar = { PresenceAvatar(engine, presenceOf(row.state), contentDescription = joinLine(engine.label.ifBlank { null }, state)) },
+        // The avatar names the engine only: the state is said once, in the state description.
+        avatar = { PresenceAvatar(engine, presenceOf(row.state), contentDescription = engine.label.ifBlank { null }) },
         modifier = modifier.testTag("agent:${agent.id}"),
         host = host,
         time = rowTime(row.lastActivity, now),
@@ -134,21 +135,26 @@ private fun AgentLine(line: RowLine, modifier: Modifier = Modifier) {
     }
 }
 
-/** "You: <text>" with the delivery glyph, or "You · ✓✓ Read" when only the state is known. */
+/**
+ * The latest own message: its delivery (glyph + word) on one line and "You: <text>" on the next, so neither
+ * squeezes the other; "You · ✓✓ Read" when only the state is known.
+ */
 @Composable
 private fun OwnMessageLine(own: OwnLine, modifier: Modifier = Modifier) {
     val word = deliveryWord(own.delivery)
     val glyph = deliveryGlyph(own.delivery.kind)
     val tone = deliveryTone(own.delivery.kind)
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-        if (own.text != null) {
-            // The row's own line is always the latest unconfirmed message: glyph and word (PLAN §1.6), never the glyph alone.
+    if (own.text != null) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // Always the latest unconfirmed message: glyph and word (PLAN §1.6), never the glyph alone.
             DeliveryLabel(glyph, word, showWord = true, tone = tone)
-            RowSupportingText(stringResource(R.string.inbox_you, own.text), Modifier.weight(1f, fill = false), maxLines = 1)
-        } else {
-            Text(stringResource(R.string.inbox_you_status, ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            DeliveryLabel(glyph, word, showWord = true, tone = tone)
+            RowSupportingText(stringResource(R.string.inbox_you, own.text), maxLines = if (Layout.largeText) 3 else 1)
         }
+        return
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+        Text(stringResource(R.string.inbox_you_status, ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        DeliveryLabel(glyph, word, showWord = true, tone = tone)
     }
 }
 
@@ -164,12 +170,13 @@ fun RoomInboxRow(row: InboxEntry.RoomRow, own: OwnLine?, selected: Boolean, now:
     val title = row.room.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.inbox_unnamed_room)
     InboxRow(
         title = title,
-        avatar = { RoomAvatar(line.online, line.members, line.working > 0, contentDescription = joinLine(stringResource(R.string.inbox_room), counts)) },
+        // The member counts are the row's visible second line; the avatar and state description do not repeat them.
+        avatar = { RoomAvatar(line.online, line.members, line.working > 0, contentDescription = stringResource(R.string.inbox_room)) },
         modifier = modifier.testTag("room:${row.room.id}"),
         time = rowTime(row.lastActivity, now),
         unread = row.unread,
         selected = selected,
-        stateDescription = joinLine(counts, row.unread.takeIf { it > 0 }?.let { unreadMessages(it) }),
+        stateDescription = row.unread.takeIf { it > 0 }?.let { unreadMessages(it) },
         onClick = onClick,
         onLongClick = onLongClick,
         onLongClickLabel = stringResource(R.string.inbox_more_actions),
@@ -246,14 +253,15 @@ fun NeedsAgentRow(
     val state = agentState(agent, now)
     InboxRow(
         title = agentTitleText(agent),
-        avatar = { PresenceAvatar(engine, presenceOf(state), contentDescription = joinLine(engine.label.ifBlank { null }, stateWord(state))) },
+        avatar = { PresenceAvatar(engine, presenceOf(state), contentDescription = engine.label.ifBlank { null }) },
         modifier = modifier.testTag("agent:${agent.id}"),
         host = hostShortName(agentHost(agent)),
         time = rowTime(item.since, now),
         unread = unread,
         selected = selected,
         emphasized = true,
-        stateDescription = joinLine(kind, unread.takeIf { it > 0 }?.let { unreadReplies(it) }),
+        // The kind ("Question") is visible text; the state description adds what only the ring shows, and the unread count.
+        stateDescription = joinLine(stateWord(state), unread.takeIf { it > 0 }?.let { unreadReplies(it) }),
         onClick = onClick,
         onLongClick = onLongClick,
         onLongClickLabel = stringResource(R.string.inbox_more_actions),
@@ -298,12 +306,13 @@ fun ApprovalRow(item: NeedsYouItem.Approval, now: Long, onReview: () -> Unit, mo
         time = rowTime(item.since, now),
         emphasized = true,
         onClick = onReview,
-        trailing = { FilledTonalButton(onReview, Modifier.heightIn(min = Size.TouchMin).testTag("review:${request.id}")) { Text(stringResource(R.string.inbox_review)) } },
         supporting = {
-            // The expiry is the urgency: its own line first, so the address takes any truncation, never the time.
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // The expiry is the urgency: its own line first. Review sits under the text like the other Needs-you
+            // actions, so title, expiry and the requesting address get the full width at every text size.
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
                 expires?.let { Text(it, Modifier.testTag("approval-expires:${request.id}"), style = MaterialTheme.typography.bodyMedium, color = StatusTone.Attention.colors().foreground) }
                 RowSupportingText(joinLine(request.requestIp?.let { stringResource(R.string.inbox_approval_from, it) }, request.fqdn?.takeIf { it != host }))
+                FilledTonalButton(onReview, Modifier.heightIn(min = Size.TouchMin).testTag("review:${request.id}")) { Text(stringResource(R.string.inbox_review)) }
             }
         },
     )

@@ -1,6 +1,9 @@
 package io.uggs.orchestrator
 
 import android.Manifest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -12,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.printToLog
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,6 +31,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.TimeUnit
 
 /**
  * Search (PLAN decision #7): the empty query is Recent (offline, ended and sleeping chats, rooms without an
@@ -52,12 +57,19 @@ class SearchUiTest {
         fleet.rooms += InboxFleet.roomJson("room-live", "Release crew", members = listOf(Triple("Claudia", "claude", true)), snippet = "On it.", author = "Claudia", agoMs = 30_000)
         fleet.rooms += InboxFleet.roomJson("room-recent", "Finished review", kind = "conference", status = "closed",
             members = listOf(Triple("Claudia", "claude", false)), snippet = "The deploy checklist is complete.", author = "Claudia", agoMs = 7_200_000)
-        server.on("GET", "/search") { request ->
-            if (request.requestUrl?.queryParameter("cursor") == "c2") Fixtures.read("search/results-page2.json") else Fixtures.read("search/results.json")
-        }
+        server.on("GET", "/search") { request -> answer(request.requestUrl?.queryParameter("q"), request.requestUrl?.queryParameter("cursor")) }
+    }
+
+    /** The fake server answers per query: the fixture hits contain "deploy" (and match "build-02" by chat), nothing else does. */
+    private fun answer(q: String?, cursor: String?): String = when {
+        cursor == "c2" -> Fixtures.read("search/results-page2.json")
+        q != null && (q.contains("deploy", ignoreCase = true) || q.contains("build-02", ignoreCase = true)) -> Fixtures.read("search/results.json")
+        else -> NO_HITS
     }
 
     @After fun close() { scenario?.close() }
+
+    private companion object { const val NO_HITS = """{"results":[],"next_cursor":null,"truncated":false}""" }
 
     private fun start(query: String? = null) {
         server.seedPairing()
@@ -100,6 +112,9 @@ class SearchUiTest {
         waitFor("search-agent:search-payment")
         compose.onNode(hasText("Payment release reconciled.") and hasAnyAncestor(hasTestTag("search-agent:search-payment")), useUnmergedTree = true).assertExists()
         Assert.assertFalse(compose.exists("search-agent:search-policy"))
+        // The server has no message for this query: the old "deploy" hits must not stay on screen.
+        compose.waitUntil(15_000) { runCatching { results().performScrollToNode(hasTestTag("search-no-messages")) }.isSuccess }
+        results().performScrollToNode(hasTestTag("search-agent:search-payment"))
         hideKeyboard()
         compose.screenshot("search-local")
 
@@ -173,6 +188,37 @@ class SearchUiTest {
         Assert.assertTrue("newest first", top("search-agent:sleeper") < top("search-agent:history-agent"))
         Assert.assertTrue(top("search-agent:history-agent") < top("search-room:room-recent"))
         compose.onNode(hasText(context.getString(R.string.search_read_only), substring = true) and hasAnyAncestor(hasTestTag("search-agent:history-agent")), useUnmergedTree = true).assertExists()
+        // Semantics export for the design review (adb logcat -s CompanionSemantics).
+        compose.onNodeWithTag("search-agent:history-agent").printToLog("CompanionSemantics")
+        compose.onNodeWithTag("search-room:room-recent").printToLog("CompanionSemantics")
+    }
+
+    @Test fun recentWithoutHistorySaysSo() {
+        fleet.agents.removeAll { it.getString("id") != session }
+        fleet.rooms.removeAll { it.getString("id") != "room-live" }
+        start()
+        waitFor("search-recent-empty", 15_000)
+        hideKeyboard()
+        compose.screenshot("search-recent-empty")
+    }
+
+    @Test fun recentThatCannotBeReadOffersRetry() {
+        server.seedPairing()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitForTag("agent:$session", 20_000)
+        server.respond("GET", "/rooms") { CompanionTestServer.error(500, "internal") }
+        compose.onNodeWithTag("inbox-search").performClick()
+        waitFor("search-recent-error", 20_000)
+        hideKeyboard()
+        compose.screenshot("search-recent-error")
+    }
+
+    @Test fun aSlowSearchSaysItIsSearching() {
+        server.respond("GET", "/search") { CompanionTestServer.ok(Fixtures.read("search/results.json")).setHeadersDelay(5, TimeUnit.SECONDS) }
+        start("deploy")
+        waitFor("search-searching", 15_000)
+        compose.screenshot("search-searching")
+        waitFor("search-hit:0", 20_000)
     }
 
     @Test fun messageHitsShowSnippetsLoadMoreAndOpenTheirConversation() {
@@ -185,11 +231,19 @@ class SearchUiTest {
         // One next step at a time: "Load more" while there is another page, the narrow-down note only after the last one.
         results().performScrollToNode(hasTestTag("search-more"))
         Assert.assertFalse(compose.exists("search-truncated"))
+        // The next page answers slowly, so its loading state is visible.
+        server.respond("GET", "/search") { request ->
+            val body = CompanionTestServer.ok(answer(request.requestUrl?.queryParameter("q"), request.requestUrl?.queryParameter("cursor")))
+            if (request.requestUrl?.queryParameter("cursor") == "c2") body.setHeadersDelay(3, TimeUnit.SECONDS) else body
+        }
         compose.onNodeWithTag("search-more").performClick()
+        waitFor("search-loading-more")
+        compose.screenshot("search-loading-more")
         compose.waitUntil(15_000) { server.requests("GET", "/search").any { it.query?.contains("cursor=c2") == true } }
         results().performScrollToNode(hasTestTag("search-hit:2"))
         results().performScrollToNode(hasTestTag("search-truncated"))
         Assert.assertFalse(compose.exists("search-more"))
+        compose.screenshot("search-truncated")
         results().performScrollToNode(hasTestTag("search-hit:2"))
         compose.onNode(hasText(context.getString(R.string.search_hit_you)) and hasAnyAncestor(hasTestTag("search-hit:2")), useUnmergedTree = true).assertExists()
         Assert.assertEquals(listOf("deploy"), server.requests("GET", "/search").map { Regex("q=([^&]*)").find(it.query.orEmpty())?.groupValues?.get(1) }.distinct())
@@ -204,6 +258,7 @@ class SearchUiTest {
         compose.onNodeWithTag("search-field").performTextReplacement("d")
         waitFor("search-results")
         results().performScrollToNode(hasTestTag("search-too-short"))
+        compose.screenshot("search-too-short")
         compose.onNodeWithTag("search-field").performTextReplacement("de")
         compose.onNodeWithTag("search-field").performTextReplacement("dep")
         compose.onNodeWithTag("search-field").performTextReplacement("deploy")
@@ -221,6 +276,9 @@ class SearchUiTest {
             .setBody("""{"status":"error","code":"rate_limited","message":"slow down"}""") }
         start("deploy")
         waitFor("search-rate-limited", 15_000)
+        // The sentence is announced once; the ticking countdown is outside the live region.
+        compose.onNodeWithTag("search-rate-limited-wait", useUnmergedTree = true).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+        compose.onNodeWithTag("search-rate-limited", useUnmergedTree = true).printToLog("CompanionSemantics")
         hideKeyboard()
         compose.screenshot("search-rate-limited")
         server.on("GET", "/search") { Fixtures.read("search/results.json") }

@@ -93,6 +93,7 @@ import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.MaxWidth
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
+import io.uggs.orchestrator.ui.theme.tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 
@@ -277,11 +278,21 @@ private fun messageNote(messages: MessagesState): (@Composable () -> Unit)? = wh
     else -> null
 }
 
+/**
+ * The rate-limit note: the sentence is a live region announced once; the ticking countdown beside it is not,
+ * so a screen reader is not asked to repeat the note every second.
+ */
 @Composable
 private fun RateLimitedNote(retryAt: Long) {
     val now by produceState(Clock.System.now(), retryAt) { while (value < retryAt) { delay(1_000); value = Clock.System.now() } }
     val wait = durationText((retryAt - now).coerceAtLeast(1_000))
-    Note(stringResource(R.string.search_rate_limited, wait), Modifier.testTag("search-rate-limited"), tone = StatusTone.Warning)
+    Column(Modifier.fillMaxWidth().testTag("search-rate-limited")) {
+        Note(stringResource(R.string.search_rate_limited), tone = StatusTone.Warning)
+        Text(
+            stringResource(R.string.search_rate_limited_wait, wait), Modifier.padding(bottom = Space.s2).testTag("search-rate-limited-wait"),
+            style = MaterialTheme.typography.bodySmall.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable
@@ -335,7 +346,8 @@ private fun ConversationRow(item: ConversationItem, now: Long, onClick: () -> Un
             val where = joinLine(agent.fqdn?.takeIf { it.isNotBlank() } ?: agentHost(agent), folderName(agent.cwd))
             InboxRow(
                 title = agentTitleText(agent),
-                avatar = { PresenceAvatar(engine, presenceOf(item.state), contentDescription = joinLine(engine.label.ifBlank { null }, state)) },
+                // The state is visible text and in the state description; the avatar names the engine only.
+                avatar = { PresenceAvatar(engine, presenceOf(item.state), contentDescription = engine.label.ifBlank { null }) },
                 modifier = Modifier.testTag("search-agent:${agent.id}"),
                 host = hostShortName(agentHost(agent)).takeIf { where.isBlank() },
                 time = rowTime(item.lastActivity, now),
@@ -347,15 +359,15 @@ private fun ConversationRow(item: ConversationItem, now: Long, onClick: () -> Un
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         val tone = stateTone(item.state)
                         val stateColor = if (tone == StatusTone.Idle) MaterialTheme.colorScheme.onSurfaceVariant else tone.colors().foreground
+                        // State and location on separate lines: the state phrase has its own middle dot, and host and
+                        // folder (what the row is found by) must not be pushed out by it.
                         Text(
-                            buildAnnotatedString {
-                                withStyleSpan(SpanStyle(color = stateColor)) { append(joinLine(state, stringResource(R.string.search_read_only).takeIf { readOnly })) }
-                                if (where.isNotBlank()) append(" · $where")
-                            },
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            // Two lines at normal text: host and folder are what the row is found by, the state word must not push them out.
-                            maxLines = if (Layout.largeText) 3 else 2, overflow = TextOverflow.Ellipsis,
+                            joinLine(state, stringResource(R.string.search_read_only).takeIf { readOnly }),
+                            style = MaterialTheme.typography.bodyMedium, color = stateColor, maxLines = if (Layout.largeText) 2 else 1, overflow = TextOverflow.Ellipsis,
                         )
+                        if (where.isNotBlank()) {
+                            Text(where, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (Layout.largeText) 3 else 1, overflow = TextOverflow.Ellipsis)
+                        }
                         agent.preview?.summary?.takeIf { it.isNotBlank() }?.let { RowSupportingText(it, maxLines = if (Layout.largeText) 3 else 1) }
                     }
                 },
@@ -376,11 +388,11 @@ private fun ConversationRow(item: ConversationItem, now: Long, onClick: () -> Un
             }
             InboxRow(
                 title = title,
-                avatar = { RoomAvatar(item.online, item.members, false, contentDescription = joinLine(stringResource(R.string.inbox_room), counts)) },
+                avatar = { RoomAvatar(item.online, item.members, false, contentDescription = stringResource(R.string.inbox_room)) },
                 modifier = Modifier.testTag("search-room:${room.id}"),
                 time = rowTime(item.lastActivity, now),
                 unread = unread,
-                stateDescription = joinLine(counts, unread.takeIf { it > 0 }?.let { unreadMessages(it) }),
+                stateDescription = unread.takeIf { it > 0 }?.let { unreadMessages(it) },
                 onClick = onClick,
                 supporting = {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -391,11 +403,6 @@ private fun ConversationRow(item: ConversationItem, now: Long, onClick: () -> Un
             )
         }
     }
-}
-
-private inline fun AnnotatedString.Builder.withStyleSpan(style: SpanStyle, block: AnnotatedString.Builder.() -> Unit) {
-    val index = pushStyle(style)
-    try { block() } finally { pop(index) }
 }
 
 /** The server's snippet with its highlight ranges in bold on a tinted background. */

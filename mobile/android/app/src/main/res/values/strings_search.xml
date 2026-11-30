@@ -19,7 +19,8 @@
     </plurals>
     <string name="search_unavailable">Message search isn\'t available here. Names, hosts and folders are still searched.</string>
     <string name="search_searching">Searching messages…</string>
-    <string name="search_rate_limited">Too many searches in a row. Searching again in %1$s.</string>
+    <string name="search_rate_limited">Too many searches in a row. Searching again shortly.</string>
+    <string name="search_rate_limited_wait">Next search in %1$s</string>
     <string name="search_failed">Message search failed.</string>
     <string name="search_offline">You\'re offline. Message search needs the server.</string>
     <string name="search_load_more">Load more</string>

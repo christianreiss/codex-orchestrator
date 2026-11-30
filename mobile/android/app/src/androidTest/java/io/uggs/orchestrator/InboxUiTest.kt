@@ -3,6 +3,7 @@ package io.uggs.orchestrator
 import android.Manifest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.assert
@@ -37,6 +38,7 @@ import io.uggs.orchestrator.harness.CompanionTestServer
 import io.uggs.orchestrator.harness.Fixtures
 import io.uggs.orchestrator.harness.screenshot
 import io.uggs.orchestrator.harness.waitForTag
+import okhttp3.mockwebserver.MockResponse
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -48,6 +50,7 @@ import org.junit.runner.RunWith
 import kotlinx.coroutines.runBlocking
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 
 /**
  * A scripted fleet on the [CompanionTestServer]: agents, rooms (filtered per `view` like the server) and
@@ -482,6 +485,7 @@ class InboxUiTest {
         compose.onNodeWithTag("quick-follow").assertExists()
         compose.onNodeWithTag("quick-open-host").assertExists()
         compose.screenshot("inbox-quick-sheet")
+        compose.onNodeWithTag("sheet-inbox-quick").printToLog("CompanionSemantics")
         compose.onNodeWithTag("quick-mark-read").performScrollTo().performClick()
         compose.gone("sheet-inbox-quick")
         compose.waitUntil(10_000) { unread()[session] == null }
@@ -542,6 +546,7 @@ class InboxUiTest {
         // After the first failed attempt the word says it is retrying.
         val retrying = context.getString(R.string.inbox_delivery_retrying_local)
         compose.waitUntil(15_000) { compose.onAllNodes(hasText(retrying, substring = true) and hasAnyAncestor(line(session)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        Assert.assertFalse("no all-clear above a message that has not gone out", compose.exists("inbox-nothing-needs-you"))
         compose.screenshot("inbox-delivery-retrying")
     }
 
@@ -569,6 +574,7 @@ class InboxUiTest {
         waitFor("quick-stop")
         compose.onNodeWithTag("quick-stop").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.textExists(context.getString(R.string.inbox_stop_confirm)) }
+        Assert.assertTrue("the dialog names the agent, not only its host", compose.textExists(context.getString(R.string.inbox_stop_body, "(Selma) Say hello", "worker")))
         compose.screenshot("inbox-stop-dialog")
         Assert.assertTrue("nothing stops before the confirmation", server.requests.none { it.method == "POST" && it.path.contains("stop") })
     }
@@ -581,6 +587,66 @@ class InboxUiTest {
         compose.onNodeWithTag("room:busy").performTouchInput { longClick() }
         waitFor("sheet-inbox-quick")
         compose.screenshot("inbox-room-sheet")
+    }
+
+    @Test fun unnamedSessionsAreToldApartByTheirShortId() {
+        fleet.agents += InboxFleet.agentJson("aaaa1111-0000-4000-8000-000000000001", summary = "Waiting for input.", cwd = "/srv/shared")
+        fleet.agents += InboxFleet.agentJson("bbbb2222-0000-4000-8000-000000000002", summary = "Waiting for input.", cwd = "/srv/shared", engine = "codex")
+        start()
+        waitFor("agent:bbbb2222-0000-4000-8000-000000000002")
+        // Same host, folder and preview: the short session id is the only difference (docs/android-design.md, Exceptions).
+        compose.onNodeWithText(context.getString(R.string.inbox_session, "aaaa1111")).assertExists()
+        compose.onNodeWithText(context.getString(R.string.inbox_session, "bbbb2222")).assertExists()
+        compose.screenshot("inbox-unnamed-sessions")
+    }
+
+    @Test fun theFirstReadShowsTheSkeleton() {
+        val body = JSONObject().put("agents", JSONArray(fleet.agents.toList())).put("generated_at", InboxFleet.iso(0)).toString()
+        for (method in listOf("GET", "POST")) server.respond(method, "/agents") { CompanionTestServer.ok(body).setHeadersDelay(4, TimeUnit.SECONDS) }
+        server.seedPairing(); launch()
+        waitFor("inbox-loading", 20_000)
+        compose.screenshot("inbox-loading")
+        waitFor("agent:$session", 20_000)
+    }
+
+    @Test fun offlineInboxSaysMessagesSendWhenOnline() {
+        start()
+        server.available.set(false)
+        try {
+            server.dropLive()
+            runBlocking { server.graph.session.value!!.transcripts.send(session, "Ship it when you are back.") }
+            val offline = context.getString(R.string.inbox_delivery_offline)
+            compose.waitUntil(20_000) { compose.onAllNodes(hasText(offline, substring = true) and hasAnyAncestor(line(session)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            Assert.assertFalse("no all-clear while a message waits", compose.exists("inbox-nothing-needs-you"))
+            compose.screenshot("inbox-offline")
+        } finally { server.available.set(true) }
+    }
+
+    @Test fun followSwitchMovesAtOnceAndRollsBackWhenRefused() {
+        server.respond("PUT", "/agents/$session/follow") { CompanionTestServer.error(503, "unavailable").setHeadersDelay(3, TimeUnit.SECONDS) }
+        start()
+        compose.onNodeWithTag("agent:$session").performTouchInput { longClick() }
+        waitFor("quick-follow")
+        compose.onNodeWithTag("quick-follow").assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+        compose.onNodeWithTag("quick-follow").performClick()
+        // Optimistic: the switch is on before the server answers ...
+        compose.onNodeWithTag("quick-follow").assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+        // ... and back off once it refuses (the snackbar says why).
+        compose.waitUntil(15_000) {
+            compose.onNodeWithTag("quick-follow").fetchSemanticsNode().config.getOrElseNullable(SemanticsProperties.ToggleableState) { null } == ToggleableState.Off
+        }
+    }
+
+    @Test fun theOpenConversationIsSelectedInTheTwoPaneList() {
+        start()
+        compose.onNodeWithTag("agent:$session").performClick()
+        waitFor("screen-conversation")
+        // Two panes (tablet): the list stays and announces the open row as selected. A phone shows the conversation alone.
+        if (compose.exists("inbox-list")) {
+            compose.onNodeWithTag("agent:$session").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+            compose.onNodeWithTag("agent:$session").printToLog("CompanionSemantics")
+            compose.screenshot("inbox-selected")
+        }
     }
 
     @Test fun emptyInboxOffersStartAndRecent() {

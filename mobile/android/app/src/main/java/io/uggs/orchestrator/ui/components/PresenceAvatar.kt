@@ -123,7 +123,8 @@ private fun PresenceRing(presence: Presence?, size: Dp) {
     }
     val pulse = if (presence == Presence.Working && rememberAnimationsEnabled()) {
         val transition = rememberInfiniteTransition(label = "working-ring")
-        transition.animateFloat(0.35f, 1f, infiniteRepeatable(tween(Motion.PULSE_MS / 2, easing = LinearEasing), RepeatMode.Reverse), label = "alpha").value
+        // The floor stays at 0.6 so every frame shows a clear ring; the pulse adds emphasis, it never hides the shape.
+        transition.animateFloat(0.6f, 1f, infiniteRepeatable(tween(Motion.PULSE_MS / 2, easing = LinearEasing), RepeatMode.Reverse), label = "alpha").value
     } else 1f
     Box(Modifier.fillMaxSize().drawBehind {
         val stroke = RING_WIDTH_DP.dp.toPx()

@@ -1,6 +1,7 @@
 package io.uggs.orchestrator.feature.inbox
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,6 +47,7 @@ import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.core.model.Capability
 import io.uggs.orchestrator.data.UnreadSnapshot
 import io.uggs.orchestrator.data.outbox.ConversationKeys
+import io.uggs.orchestrator.domain.DeliveryKind
 import io.uggs.orchestrator.domain.InboxEntry as InboxRowEntry
 import io.uggs.orchestrator.domain.NeedsYouItem
 import io.uggs.orchestrator.domain.PendingStartInfo
@@ -67,6 +69,7 @@ import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.MaxWidth
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
+import io.uggs.orchestrator.ui.theme.rememberHaptics
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
@@ -89,6 +92,8 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
     val state by vm.state.collectAsStateWithLifecycle()
     val actions by vm.actions.collectAsStateWithLifecycle()
     val modes by vm.roomModes.collectAsStateWithLifecycle()
+    val followOverrides by vm.followOverrides.collectAsStateWithLifecycle()
+    val haptics = rememberHaptics()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
@@ -139,11 +144,12 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
                 state = state, actions = actions, modes = modes, selectedKey = selectedKey, listState = listState,
                 bottom = padding, canStart = canStart, nav = nav, vm = vm,
                 onLongPress = { quickKey = it },
+                onAnswer = { agent, choice -> haptics.confirm(); vm.answer(agent, choice) },
             )
         }
     }
 
-    quickKey?.let { key -> quickTarget(state, modes, key) }?.let { target ->
+    quickKey?.let { key -> quickTarget(state, modes, followOverrides, key) }?.let { target ->
         val title = when (target) {
             is QuickTarget.Agent -> agentTitleText(target.agent)
             is QuickTarget.RoomTarget -> target.room.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.inbox_unnamed_room)
@@ -170,9 +176,10 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
         val host = io.uggs.orchestrator.domain.hostShortName(io.uggs.orchestrator.domain.agentHost(agent)) ?: stringResource(R.string.inbox_a_host)
         ConfirmDialog(
             title = stringResource(R.string.inbox_stop_title),
-            body = stringResource(R.string.inbox_stop_body, host),
+            // The agent by the title its row shows: several agents can share one host.
+            body = stringResource(R.string.inbox_stop_body, agentTitleText(agent), host),
             confirmLabel = stringResource(R.string.inbox_stop_confirm),
-            onConfirm = { stopKey = null; vm.stop(agent) },
+            onConfirm = { stopKey = null; haptics.reject(); vm.stop(agent) },
             onDismiss = { stopKey = null },
             destructive = true,
         )
@@ -189,14 +196,14 @@ private fun allAgents(state: InboxUiState) =
         (state.model.working + state.model.ready).filterIsInstance<InboxRowEntry.AgentRow>().map { it.agent }
 
 /** The long-press target for [key] in the current state; null when the conversation is no longer listed. */
-private fun quickTarget(state: InboxUiState, modes: Map<String, io.uggs.orchestrator.core.model.RoomPushMode>, key: String): QuickTarget? {
+private fun quickTarget(state: InboxUiState, modes: Map<String, io.uggs.orchestrator.core.model.RoomPushMode>, follows: Map<String, Boolean>, key: String): QuickTarget? {
     if (ConversationKeys.isRoom(key)) {
         val row = (state.model.working + state.model.ready).filterIsInstance<InboxRowEntry.RoomRow>().firstOrNull { ConversationKeys.room(it.room.id) == key } ?: return null
         return QuickTarget.RoomTarget(row.room, row.unread, modes[row.room.id] ?: roomMode(row.room), state.roomModes)
     }
     val agent = allAgents(state).firstOrNull { it.id == key } ?: return null
     val unread = state.unreadAgents[key] ?: 0
-    return QuickTarget.Agent(agent, unread, key in state.follows, state.canStop(agent))
+    return QuickTarget.Agent(agent, unread, follows[key] ?: (key in state.follows), state.canStop(agent))
 }
 
 /** The flat list the LazyColumn shows (headers are sticky). */
@@ -219,8 +226,9 @@ private fun items(state: InboxUiState): List<Item> = buildList {
     if (model.needsYou.isNotEmpty()) {
         add(Item.Header("needs-you", R.string.inbox_section_needs_you, model.needsYou.size, StatusTone.Attention))
         model.needsYou.forEach { add(Item.Needs(it)) }
-    } else if (state.hasRows && state.errors.isEmpty() && state.linkLive) {
-        // An all-clear only from a current read: after a failed read or without the live link it would vouch for stale data.
+    } else if (state.hasRows && state.errors.isEmpty() && state.linkLive && state.ownLines.values.none { it.delivery.kind in UNSENT }) {
+        // An all-clear only from a current read: after a failed read or without the live link it would vouch for stale
+        // data, and while an own message has not gone out it would contradict that row.
         add(Item.NothingNeedsYou)
     }
     if (model.working.isNotEmpty() || state.starting.isNotEmpty()) {
@@ -234,6 +242,8 @@ private fun items(state: InboxUiState): List<Item> = buildList {
     }
     if (!state.hasRows && state.starting.isEmpty() && model.needsYou.isNotEmpty()) add(Item.NoAgents)
 }
+
+private val UNSENT = setOf(DeliveryKind.NotSentRetrying, DeliveryKind.NotSent, DeliveryKind.Offline)
 
 /** Where the FAB scrolls while a start is pending: its card in Needs you, or the "Starting…" row. */
 private fun startCardIndex(state: InboxUiState): Int =
@@ -252,6 +262,7 @@ private fun InboxContent(
     nav: AppNavigator,
     vm: InboxViewModel,
     onLongPress: (String) -> Unit,
+    onAnswer: (io.uggs.orchestrator.core.model.AgentSession, io.uggs.orchestrator.domain.InlineChoice) -> Unit,
 ) {
     if (state.loading) {
         SkeletonList(Modifier.contentWidth(MaxWidth.List).padding(top = Space.s2).testTag("inbox-loading"))
@@ -280,11 +291,16 @@ private fun InboxContent(
         list.forEach { item ->
             when (item) {
                 is Item.Header -> stickyHeader(item.key) {
-                    SectionHeader(stringResource(item.title), Modifier.padding(horizontal = headerInset).testTag(item.key), count = item.count, tone = item.tone)
+                    // Opaque space under the pinned header, so rows scrolling beneath it never touch its text.
+                    Box(Modifier.background(MaterialTheme.colorScheme.surface).padding(bottom = Space.s1)) {
+                        SectionHeader(stringResource(item.title), Modifier.padding(horizontal = headerInset).testTag(item.key), count = item.count, tone = item.tone)
+                    }
                 }
                 else -> item(item.key) {
-                    Box(Modifier.padding(horizontal = inset, vertical = 2.dp).animateItem()) {
-                        ItemContent(item, state, actions, selectedKey, nav, vm, onLongPress)
+                    // Rows carry their own inner padding; filled cards (error, all-clear) sit on the page gutter.
+                    val card = item is Item.Error || item is Item.PortalOff || item is Item.NothingNeedsYou || item is Item.NoAgents
+                    Box(Modifier.padding(horizontal = if (card) Layout.gutter else inset, vertical = 2.dp).animateItem()) {
+                        ItemContent(item, state, actions, selectedKey, nav, vm, onLongPress, onAnswer)
                     }
                 }
             }
@@ -301,6 +317,7 @@ private fun ItemContent(
     nav: AppNavigator,
     vm: InboxViewModel,
     onLongPress: (String) -> Unit,
+    onAnswer: (io.uggs.orchestrator.core.model.AgentSession, io.uggs.orchestrator.domain.InlineChoice) -> Unit,
 ) {
     val now = state.now
     when (item) {
@@ -336,7 +353,7 @@ private fun ItemContent(
                 selected = selectedKey == needs.agent.id, now = now, canAnswer = state.canAnswer,
                 answering = needs.agent.id in state.answering || actions[needs.key] == ActionState.Running,
                 onClick = { nav.openConversation(needs.agent.id) }, onLongClick = { onLongPress(needs.agent.id) },
-                onChoice = { vm.answer(needs.agent, it) },
+                onChoice = { onAnswer(needs.agent, it) },
             )
             is NeedsYouItem.FailedSend -> {
                 val target = state.sendTargets[needs.conversation]

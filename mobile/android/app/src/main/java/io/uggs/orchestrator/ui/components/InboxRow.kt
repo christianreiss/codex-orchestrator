@@ -19,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +69,11 @@ fun InboxRow(
         Modifier.clip(AppShape.Card).combinedClickable(onClick = { onClick?.invoke() }, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel)
     } else Modifier
     Surface(
-        modifier.fillMaxWidth().then(clickable).semantics(mergeDescendants = true) { if (stateDescription != null) this.stateDescription = stateDescription },
+        modifier.fillMaxWidth().then(clickable).semantics(mergeDescendants = true) {
+            if (stateDescription != null) this.stateDescription = stateDescription
+            // The conversation open in the detail pane is announced as selected, not only tinted.
+            if (selected) this.selected = true
+        },
         shape = AppShape.Card,
         color = if (selected) colors.secondaryContainer else colors.surface,
         contentColor = if (selected) colors.onSecondaryContainer else colors.onSurface,
@@ -80,10 +86,12 @@ fun InboxRow(
             // Top-aligned: in tall rows (question, buttons) the avatar stays beside the name it identifies.
             Box(Modifier.align(Alignment.Top)) { avatar() }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                // Chip, time and badge sit on the title's first baseline, so the right-hand column keeps one scan line
+                // whether the title wraps or not.
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(
                         title,
-                        Modifier.weight(1f, fill = !large || time == null),
+                        Modifier.weight(1f, fill = !large || time == null).alignByBaseline(),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (emphasized) FontWeight.Bold else FontWeight.SemiBold,
                         // Two lines at normal text: launch name and task are the identity and must not be cut short.
@@ -91,15 +99,15 @@ fun InboxRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (!large) {
-                        if (host != null) HostChip(host)
-                        if (time != null) RowTime(time, emphasized)
+                        if (host != null) HostChip(host, Modifier.alignByBaseline())
+                        if (time != null) RowTime(time, unread > 0, Modifier.alignByBaseline())
                     }
-                    if (unread > 0) UnreadBadge(unread)
+                    if (unread > 0) UnreadBadge(unread, Modifier.alignByBaseline())
                 }
                 if (large && (host != null || time != null)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                         if (host != null) HostChip(host)
-                        if (time != null) RowTime(time, emphasized)
+                        if (time != null) RowTime(time, unread > 0)
                     }
                 }
                 supporting?.invoke()
@@ -110,20 +118,21 @@ fun InboxRow(
 }
 
 @Composable
-private fun RowTime(time: String, emphasized: Boolean) {
+private fun RowTime(time: String, unread: Boolean, modifier: Modifier = Modifier) {
+    // Primary only next to unread replies: on a Needs-you row the signal is amber, and a working row already has ring and timer.
     Text(
-        time,
+        time, modifier,
         style = MaterialTheme.typography.labelMedium.tabular,
-        color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
     )
 }
 
-/** The unread count badge (primary). Its meaning is also in the row's state description. */
+/** The unread count badge (primary). Its meaning is in the row's state description, so TalkBack does not read the bare number too. */
 @Composable
 fun UnreadBadge(count: Int, modifier: Modifier = Modifier) {
-    Badge(modifier, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-        Text(if (count > 99) "99+" else count.toString(), style = MaterialTheme.typography.labelSmall.tabular)
+    Badge(modifier.clearAndSetSemantics {}, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+        Text(if (count > 99) "99+" else count.toString(), style = MaterialTheme.typography.labelMedium.tabular)
     }
 }
 
