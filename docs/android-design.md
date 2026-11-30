@@ -144,8 +144,9 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
   is left. Each pane has its own top bar.
 - **Badges:** Inbox = count of "Needs you" items (attention tone). Quotas = a dot: a larger error badge
   with "!" for a sign-in, a failed login or an engine without a usable account; a small amber dot for
-  near quota or a hot pace. Hosts = count of hosts with a problem (offline, error, blocked), as PLAN
-  §1.2 decides. Waiting approvals are counted in the Inbox, not on Hosts.
+  near quota or a hot pace. Hosts = count of hosts in Needs attention (Offline, or Problem: blocked,
+  messaging off, wrong user, host service error, no engine ready; `hostsWithProblems`), as PLAN §1.2
+  decides. Waiting approvals are counted in the Inbox, not on Hosts.
 - The Settings avatar ends every top-level app bar; Search sits in the Inbox app bar; "Start agent" is the
   extended FAB on the Inbox.
 

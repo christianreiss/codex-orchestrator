@@ -197,7 +197,7 @@ private fun SettingRow(
     trailing: (@Composable () -> Unit)? = null,
     below: (@Composable () -> Unit)? = null,
 ) {
-    Column((if (onClick != null) modifier.clickable(onClick = onClick) else modifier).fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = Space.s4, vertical = Space.s3)) {
+    Column((if (onClick != null) modifier.clickable(role = Role.Button, onClick = onClick) else modifier).fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = Space.s4, vertical = Space.s3)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             if (icon != null) Icon(icon, null, Modifier.size(Size.Icon), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

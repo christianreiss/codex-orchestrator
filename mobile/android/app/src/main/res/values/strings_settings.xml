@@ -13,7 +13,7 @@
     <string name="permission_see_rooms">See rooms</string>
     <string name="permission_read_rooms">Read rooms</string>
     <string name="permission_write_rooms">Write in rooms</string>
-    <string name="permission_approve_access">Approve access</string>
+    <string name="permission_approve_access">Allow open access</string>
     <string name="permission_see_hosts">See hosts</string>
     <string name="permission_see_quotas">See quotas</string>
     <string name="permission_report_problems">Report problems</string>

@@ -63,7 +63,7 @@ fun WindowRow(
     AccessCard(modifier.testTag("window:${window.hostId}"), onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
             AccessGlyph()
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.half)) {
                 Text(window.shortName.ifEmpty { stringResource(R.string.hosts_host_unknown) }, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(R.string.hosts_window_until, clockTime(window.until), leftText(now, window.until)),
                     style = MaterialTheme.typography.bodyMedium.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -92,7 +92,7 @@ fun FleetWindowRow(until: Long, now: Long, online: Boolean, canManage: Boolean, 
     AccessCard(modifier.testTag("fleet-window")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
             AccessGlyph()
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.half)) {
                 Text(stringResource(R.string.hosts_fleet_title), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.hosts_window_until, clockTime(until), leftText(now, until)), style = MaterialTheme.typography.bodyMedium.tabular,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -115,7 +115,7 @@ fun FleetWindowRow(until: Long, now: Long, online: Boolean, canManage: Boolean, 
 @Composable
 fun AccessOfflineNote(modifier: Modifier = Modifier) {
     Row(modifier.testTag("access-offline"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-        Icon(AppIcons.CloudOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(AppIcons.CloudOff, null, Modifier.size(Size.IconInline), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(stringResource(R.string.hosts_window_offline), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -146,10 +146,10 @@ private fun Note(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun ErrorLine(text: String, modifier: Modifier = Modifier) {
     Row(modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-        Icon(AppIcons.Error, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+        Icon(AppIcons.Error, null, Modifier.size(Size.IconInline), tint = MaterialTheme.colorScheme.error)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     }
 }
 
 @Composable
-private fun Progress() = CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+private fun Progress() = CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp)
