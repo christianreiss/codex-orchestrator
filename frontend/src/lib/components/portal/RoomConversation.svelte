@@ -83,7 +83,9 @@
   const memberStates = $derived(
     new Map((room?.members ?? []).map((m) => [m.id, roomMemberState(m, agentRows, working)])),
   );
-  // Server counters (`view=live|history` directory rows, WA0) where the list carries them.
+  // The server's working count (`view=live|history` directory rows, WA0) for when the
+  // snapshot is unknown. Online and total come from the roster this view renders, by the
+  // server's rule, so the header never disagrees with the members sheet.
   let listed = $state<Partial<RoomCountFields> | null>(null);
   $effect(() => {
     const roomId = id;
@@ -101,12 +103,7 @@
   const counts = $derived(
     room
       ? roomCounts(
-          {
-            members: room.members,
-            member_count: listed?.member_count,
-            online_count: listed?.online_count,
-            working_count: listed?.working_count,
-          },
+          { members: room.members, working_count: listed?.working_count },
           working,
         )
       : null,

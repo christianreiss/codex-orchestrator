@@ -578,6 +578,10 @@ test("the header leaves working out when it is unknown, and an ended room shows 
   await expect(page.getByRole("button", { name: "1 of 1 online", exact: true })).toBeVisible();
   await expect(page.getByText(/· \d+ working/)).toHaveCount(0);
   await expect(page.getByText("Group · 1 of 1 online", { exact: true })).toBeVisible();
+  // Without the snapshot the directory row's server count stands in.
+  state.rooms[0].working_count = 1;
+  await state.update();
+  await expect(page.getByRole("button", { name: "1 of 1 online · 1 working", exact: true })).toBeVisible();
   state.rooms[0].status = "closed";
   state.rooms[0].workflow_run_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   await state.update();
