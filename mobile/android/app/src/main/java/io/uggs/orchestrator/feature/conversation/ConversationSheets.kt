@@ -206,12 +206,12 @@ private fun AttachmentTile(conversation: String, id: String) {
         is TileState.Image -> Image(
             s.bitmap, s.name,
             Modifier.widthIn(max = 320.dp).heightIn(max = 320.dp).clip(AppShape.Card)
-                .clickable(onClickLabel = stringResource(R.string.chat_attachment_open, s.name)) { open(s.name, "image/*") },
+                .clickable(onClickLabel = stringResource(R.string.chat_attachment_open, s.name), role = Role.Image) { open(s.name, "image/*") },
             contentScale = ContentScale.Fit,
         )
         is TileState.File -> Surface(
             Modifier.widthIn(max = 320.dp).heightIn(min = Size.TouchMin)
-                .clickable(onClickLabel = stringResource(R.string.chat_attachment_open, s.name)) { open(s.name, s.mime) },
+                .clickable(onClickLabel = stringResource(R.string.chat_attachment_open, s.name), role = Role.Button) { open(s.name, s.mime) },
             shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             Row(Modifier.padding(Space.s3).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
