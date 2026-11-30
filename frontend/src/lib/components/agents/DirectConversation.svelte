@@ -125,7 +125,8 @@
         : prompt ? gate.answerReason
           : gate.composerReason,
   );
-  const placeholder = $derived(prompt ? "Your answer" : agent.close?.state === "pending" ? "Closing — say something if you need to stop it" : `Message ${name}…`);
+  const buttonsOnly = $derived(prompt?.answer_mode === "buttons");
+  const placeholder = $derived(buttonsOnly ? "Choose an answer above" : prompt ? "Your answer" : agent.close?.state === "pending" ? "Closing — say something if you need to stop it" : `Message ${name}…`);
 
   /**
    * The daemon resume ladder (Android §1.6) for the newest own message the
@@ -177,11 +178,11 @@
     onstop={canStop ? () => (stopOpen = true) : undefined} />
   {#if agent.reboot}
     <div class="border-b bg-muted/20 px-4 py-2 text-caption">
-      Planned reboot · {agent.reboot.state}
+      Planned reboot · {agent.reboot.state.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())}
       {#if agent.reboot.new_session_id && agent.reboot.new_session_id !== agent.id}
-        <button class="ml-2 underline" onclick={() => onselect(agent.reboot!.new_session_id!)}>Open resumed session</button>
+        <button type="button" class="ml-2 min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" onclick={() => onselect(agent.reboot!.new_session_id!)}>Open resumed session</button>
       {:else if agent.reboot.old_session_id !== agent.id}
-        <button class="ml-2 underline" onclick={() => onselect(agent.reboot!.old_session_id)}>Open previous session</button>
+        <button type="button" class="ml-2 min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" onclick={() => onselect(agent.reboot!.old_session_id)}>Open previous session</button>
       {/if}
     </div>
   {/if}
@@ -189,7 +190,7 @@
     {@const status = remoteState(daemon.remote.status)}
     <div class="grid flex-1 place-content-center px-6 text-center" data-daemon-status={daemon.remote.status}><h3 class="text-body-sm font-medium">{status.label}</h3><p class="mx-auto mt-1 max-w-prose text-caption text-muted-foreground">{daemon.continuable ? "Its conversation is no longer listed. Continue to start it again from its native transcript." : status.detail}</p></div>
   {:else if !canReadTranscript}
-    <div class="grid flex-1 place-content-center px-6 text-center"><h3 class="text-body-sm font-medium">Timeline hidden</h3><p class="mt-1 max-w-prose text-caption text-muted-foreground">Your account can view client status. Reading messages requires transcript access.</p></div>
+    <div class="grid flex-1 place-content-center px-6 text-center"><h3 class="text-body-sm font-medium">Timeline hidden</h3><p class="mt-1 max-w-prose text-caption text-muted-foreground">Your account can view agent status. Reading messages requires transcript access.</p></div>
   {:else}
     {#if $events.isError}<div class="flex items-center justify-between gap-2 border-b border-warning/20 bg-warning-muted px-4 py-1.5 text-caption"><span>{$events.data ? "Timeline refresh failed. Showing saved messages." : "Timeline could not be loaded."}</span><Button variant="ghost" size="sm" onclick={() => $events.refetch()} disabled={$events.isFetching}>Retry timeline</Button></div>{/if}
     {#if $events.isPending && !$events.data}<div class="flex-1 space-y-2 p-4" aria-busy="true" aria-label="Loading timeline">{#each Array(4) as _, i (i)}<Skeleton class="h-9 w-2/3 rounded-md {i % 2 ? 'ml-auto' : ''}" />{/each}</div>
@@ -199,7 +200,7 @@
     {:else}<div class="flex-1"></div>{/if}
   {/if}
   <DecisionBar {agent} canAnswer={gate.canAnswer} answerReason={gate.answerReason} canAct={canManage && canReadTranscript && enabled} busy={conversation.sending}
-    onchoice={(value) => void submit(value, true)} ontype={focusComposer} plan={daemon?.plan && canRemoteManage && canReadTranscript ? approvePlan : undefined} />
+    onchoice={(value) => { heading?.focus({ preventScroll: true }); void submit(value, true); }} ontype={focusComposer} plan={daemon?.plan && canRemoteManage && canReadTranscript ? approvePlan : undefined} />
   {#if canReadTranscript && canManage}
     {#if local && local.kind !== "sending"}
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-4 py-1.5 text-caption {local.kind === 'not_sent' ? 'bg-destructive-muted text-destructive-muted-foreground' : local.kind === 'unconfirmed' ? 'bg-warning-muted text-warning-muted-foreground' : 'text-muted-foreground'}" data-local-send={local.kind}>
@@ -218,7 +219,7 @@
         {/if}
       </div>
     {/if}
-    {#if conversation.replyTargets[agent.id]}{@const original = timelineSource.timeline.find(e => e.cursor === conversation.replyTargets[agent.id])}<p class="border-t px-4 py-1 text-caption">Replying to {original?.type === "user_message" ? "You" : agent.launch_name || "Agent"}<span class="block line-clamp-2 break-words">{original ? eventText(original) : "Earlier message"}</span> <button type="button" onclick={() => conversation.setReplyTarget(agent.id, undefined)}>Cancel</button></p>{/if}
+    {#if conversation.replyTargets[agent.id]}{@const original = timelineSource.timeline.find(e => e.cursor === conversation.replyTargets[agent.id])}<p class="border-t px-4 py-1 text-caption">Replying to {original?.type === "user_message" ? "You" : agent.launch_name || "Agent"}<span class="block line-clamp-2 break-words">{original ? eventText(original) : "Earlier message"}</span> <button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" onclick={() => conversation.setReplyTarget(agent.id, undefined)}>Cancel reply</button></p>{/if}
     {#snippet attachmentPicker()}
       {#key agent.id}
         <ChatUploads session={agent.id} items={conversation.uploads[agent.id] ?? []}

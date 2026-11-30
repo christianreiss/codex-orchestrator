@@ -54,7 +54,7 @@
 <PageShell
   title="Agents"
   description={chats ? undefined : "Who is running, what they are working on, and how each one connects to the server."}
-  class={cn(chats && "chat-workspace h-full gap-2", conversationOpen && "max-lg:[&>header]:sr-only")}
+  class={cn(chats && "chat-workspace agents-chat h-full gap-2", conversationOpen && "max-lg:[&>header]:sr-only")}
   width="wide"
 >
   <div class={conversationOpen ? "max-lg:hidden" : ""}>

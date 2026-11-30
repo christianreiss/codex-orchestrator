@@ -48,11 +48,16 @@
   const stateWord = $derived(state ? term("agent_state", state) ?? "" : "");
   const working = $derived(entry.type === "agent" && state === "working" && entry.workingSince !== null ? `${stateWord} ${elapsed(now - entry.workingSince)}` : stateWord);
   const dim = $derived(state === "offline" || state === "ended");
+  const LONG_QUESTION = 280;
   /** Needs-you text: the kind word, then the server summary when the viewer may read it. */
   const needWord = $derived(need ? term("needs_kind", need.plan ? "plan" : need.kind) ?? "Needs attention" : "");
-  const needText = $derived(need && reveal && need.summary ? need.summary : "");
   // The open conversation answers in its own decision bar; its row does not repeat the choices.
-  const choices = $derived(need && reveal && canReply && !selected && need.canAnswer && agent?.pending_prompt?.id === need.needs.prompt_id ? need.choices : []);
+  const answerable = $derived(Boolean(need && reveal && canReply && !selected && need.canAnswer && need.choices.length && agent?.pending_prompt?.id === need.needs.prompt_id));
+  /** Inline choices sit under the whole question, never under a cut one; a long question is answered in the conversation. */
+  const question = $derived(answerable ? (agent?.pending_prompt?.question ?? "").replace(/\s+/gu, " ").trim() : "");
+  const longQuestion = $derived(question.length > LONG_QUESTION);
+  const choices = $derived(answerable && question && !longQuestion ? need!.choices : []);
+  const needText = $derived(choices.length ? question : need && reveal && need.summary ? need.summary : "");
   const blockedAnswer = $derived(need?.kind === "question" && reveal && !selected && need.choices.length > 0 && !need.canAnswer);
   const preview = $derived(agent && reveal ? lastMessage(agent) : "");
   const lastYou = $derived.by(() => {
@@ -91,17 +96,19 @@
         <span class="mt-0.5 grid h-9 w-9 shrink-0 place-content-center rounded-md border bg-background" aria-hidden="true">{#if room.kind === "conference"}<MessagesSquareIcon class="h-4 w-4" />{:else if room.kind === "group"}<UsersIcon class="h-4 w-4" />{:else}<HashIcon class="h-4 w-4" />{/if}</span>
       {/if}
       <span class="min-w-0 flex-1">
-        <span class="flex items-baseline gap-2">
-          <span class="min-w-0 truncate text-body-sm font-semibold {dim ? 'text-muted-foreground' : ''}" title={name}>{name}{#if agent?.host}<span class="font-normal text-muted-foreground">{" · "}{hostShort(agent.host)}</span>{/if}</span>
+        <!-- With large text the time moves under the name before the name is cut to a letter. -->
+        <span class="flex flex-wrap items-baseline gap-x-2">
+          <span class="min-w-[min(6rem,100%)] flex-1 truncate text-body-sm font-semibold {dim ? 'text-muted-foreground' : ''}" title={name}>{name}{#if agent?.host}<span class="font-normal text-muted-foreground">{" · "}{hostShort(agent.host)}</span>{/if}</span>
           <span class="ml-auto shrink-0 text-caption text-muted-foreground">{time}</span>
           {#if unread > 0 && agent}<span class="h-2.5 w-2.5 shrink-0 self-center rounded-full bg-primary" data-unread><span class="sr-only">{" · new reply"}</span></span>
           {:else if unread > 0}<span class="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-caption font-semibold text-primary-foreground">{unread > 99 ? "99+" : unread}<span class="sr-only">{" unread"}</span></span>{/if}
         </span>
-        <span class="mt-0.5 block truncate text-caption {need ? 'text-warning-muted-foreground' : notSent ? 'text-destructive' : 'text-muted-foreground'}">
+        <span class="mt-0.5 block text-caption {choices.length ? 'whitespace-normal break-words' : 'truncate'} {need ? 'text-warning-muted-foreground' : notSent ? 'text-destructive' : 'text-muted-foreground'}">
+          <!-- Needs-you and not-sent rows say the state word too: visibly unless it is Ready, always for assistive tech. -->
           {#if notSent}
-            <span class="font-medium">{term("needs_kind", "not_sent", { values: { agent: name } })}</span>{" · open the conversation to retry"}
+            {#if stateWord}<span class={state === "ready" ? "sr-only" : ""}>{`${working} · `}</span>{/if}<span class="font-medium">{term("needs_kind", "not_sent", { values: { agent: name } })}</span>{" · open the conversation to retry"}
           {:else if need}
-            <span class="font-medium">{needWord}</span>{#if needText}{": "}{needText}{/if}
+            {#if stateWord}<span class={state === "ready" ? "sr-only" : ""}>{`${working} · `}</span>{/if}<span class="font-medium">{needWord}</span>{#if needText}{": "}{needText}{/if}
           {:else if room && entry.type === "room"}
             {roomSummary(room, entry.online, entry.members, entry.working)}{#if roomLastEvent(room)}{" · "}{roomLastEvent(room)}{/if}
           {:else if entry.type === "agent" && state === "ended" && entry.daemon?.continuable}
@@ -116,7 +123,7 @@
         </span>
       </span>
     </button>
-    {#if need && (choices.length || blockedAnswer || answer)}
+    {#if need && (choices.length || blockedAnswer || answer || longQuestion)}
       <div class="flex flex-wrap items-center gap-2 px-3 pb-2">
         {#if answer?.state === "sending"}
           <p role="status" class="text-caption text-muted-foreground">Sending answer…</p>
@@ -129,6 +136,8 @@
             </div>
           {:else if blockedAnswer}
             <p class="text-caption text-muted-foreground">Answer when {name} is ready</p>
+          {:else if longQuestion}
+            <p class="text-caption text-muted-foreground">Open the conversation to read the whole question and answer</p>
           {/if}
           {#if answer?.state === "failed"}<p role="alert" class="w-full text-caption text-destructive">{answer.message}</p>{/if}
         {/if}

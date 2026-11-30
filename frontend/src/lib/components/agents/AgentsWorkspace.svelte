@@ -109,18 +109,19 @@
     await tick();
     if (id) document.getElementById(`client-${id}`)?.focus();
   }
+  const needCount = $derived(countNeedsOperator(sessions.data?.sessions ?? []));
 </script>
 <DraftGuard preserveOnSamePath dirty={conversationState.dirty || Object.values(roomDrafts).some((draft) => draft.text.trim().length > 0 || draft.uploads.length > 0)} />
 
 {#if sessions.isPending && !sessions.data && !roomData?.enabled}
-  <div role="status" aria-label="Loading clients" class="space-y-2 lg:w-80">
+  <div role="status" aria-label="Loading conversations" class="space-y-2 lg:w-80">
     {#each Array(5) as _, i (i)}<div class="flex items-center gap-3"><Skeleton class="h-9 w-9 rounded-full" /><Skeleton class="h-9 flex-1 rounded-md" /></div>{/each}
   </div>
 {:else if sessions.isError && !sessions.data && !roomData?.enabled}
   <div role="alert" class="rounded-md border border-destructive/30 bg-destructive/5 p-6">
-    <h2 class="font-semibold">Clients could not be loaded</h2>
+    <h2 class="font-semibold">Conversations could not be loaded</h2>
     <p class="mt-1 text-body-sm text-muted-foreground">{sessions.error?.message ?? "The server is unreachable."}</p>
-    <Button class="mt-4" variant="outline" onclick={() => host.refresh()} disabled={sessions.isFetching}>Retry clients</Button>
+    <Button class="mt-4" variant="outline" onclick={() => host.refresh()} disabled={sessions.isFetching}>Retry</Button>
   </div>
 {:else}
   {#if sessions.isError || stale || (selected && host.feedState === "reconnecting")}
@@ -131,10 +132,10 @@
     </div>
   {/if}
   {#if !enabled && !roomData?.enabled}
-    <EmptyState icon={PowerOffIcon} title="Agent sessions are off" description="Client registration is paused. Enable agent sessions in Fleet → Policies to record new sessions." />
+    <EmptyState icon={PowerOffIcon} title="Agent sessions are off" description="Session registration is paused. Enable agent sessions in Fleet → Policies to record new sessions." />
     {#if canManage}<a class="text-body-sm text-primary underline" href={`${base}/settings#agents`}>Agent session settings</a>{/if}
   {:else if rows.length === 0 && !$authStore.can("agent_messaging.read")}
-    <EmptyState icon={BotIcon} title="No recorded clients" description="A session appears when an agent registers its session. Clients that cannot reach the server may appear after reconnecting." />
+    <EmptyState icon={BotIcon} title="No conversations yet" description="A conversation appears when an agent registers its session. Agents that cannot reach the server appear after reconnecting." />
   {:else}
     <div class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] bg-card lg:grid-cols-[clamp(min(20rem,45%),26vw,26rem)_minmax(0,1fr)]">
       <AgentDirectory
@@ -154,7 +155,7 @@
         selectedId={selected?.id ?? null}
         {selectedRoom}
         agentOpen={Boolean(host.selectedId)}
-        anyNeeds={countNeedsOperator(sessions.data?.sessions ?? []) > 0}
+        anyNeeds={needCount > 0}
         sending={conversationState.sending}
         canReply={(row) => host.canSend(row)}
         onanswer={(row, value) => conversationState.submit(row, value, true)}
@@ -167,7 +168,7 @@
         {onstart}
       />
 
-      <section class="min-h-0 min-w-0 flex-col {host.selectedId || selectedRoom ? 'flex' : 'hidden lg:flex'}" aria-label="Client details">
+      <section class="min-h-0 min-w-0 flex-col {host.selectedId || selectedRoom ? 'flex' : 'hidden lg:flex'}" aria-label="Conversation view">
         {#if selectedRoom && roomDrafts[selectedRoom]}
           {#key selectedRoom}<RoomConversation id={selectedRoom} bind:draft={roomDrafts[selectedRoom]} onclose={()=>selectRoom(null)}/>{/key}
         {:else if selected && host.shown}
@@ -190,7 +191,7 @@
         {:else if host.selectedId}
           <div class="grid flex-1 place-content-center p-8 text-center" role="status" aria-busy="true"><p class="text-caption text-muted-foreground">Loading conversation…</p></div>
         {:else}
-          <div class="grid flex-1 place-content-center p-8 text-center"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h2 class="mt-3 text-body-sm font-medium">Choose a conversation</h2><p class="mx-auto mt-1 max-w-xs text-caption leading-relaxed text-muted-foreground">Direct messages, shared rooms and conferences, together in one place.</p></div>
+          <div class="grid flex-1 place-content-center p-8 text-center"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h2 class="mt-3 text-body-sm font-medium">Choose a conversation</h2><p class="mx-auto mt-1 max-w-xs text-caption leading-relaxed text-muted-foreground">{needCount > 0 ? `${needCount} ${needCount === 1 ? "agent needs" : "agents need"} you. They lead the list.` : "Pick one from the list to read or write."}</p></div>
         {/if}
       </section>
     </div>

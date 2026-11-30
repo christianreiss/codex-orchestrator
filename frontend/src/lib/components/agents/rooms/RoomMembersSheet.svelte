@@ -6,6 +6,7 @@
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Sheet from "$lib/components/ui/sheet";
   import type { ChatRoom } from "$lib/api/roomChats";
+  import { engineLabel } from "$lib/constants/engines";
   import type { AgentAddress } from "$lib/api/agentMessaging";
   import { ROOM_MEMBER_LABELS, isRoomParticipant, roomPersonName, type RoomMemberState } from "$lib/agents/room-delivery";
 
@@ -60,7 +61,7 @@
               {roomPersonName(member) ?? "Unnamed agent"}
             </p>
             <p class="text-caption text-muted-foreground">
-              {member.engine} · {ROOM_MEMBER_LABELS[states.get(member.id) ?? "online"]}{member.role === "owner"
+              {engineLabel(member.engine)} · {ROOM_MEMBER_LABELS[states.get(member.id) ?? "online"]}{member.role === "owner"
                 ? " · Chair"
                 : ""}
             </p>

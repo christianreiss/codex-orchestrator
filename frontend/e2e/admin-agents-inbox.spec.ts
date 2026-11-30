@@ -1,7 +1,7 @@
 import { ownerStream } from "./owner-stream";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentSessionRow } from "../src/lib/api/agentSessions";
 import { withServerFields } from "./agent-server-fields";
@@ -220,12 +220,12 @@ test("empty and error states: no agent online, rooms that fail to load", async (
   await page.setViewportSize({ width: 1440, height: 1000 });
   await fixture(page, { agents: agents().filter((a) => a.id === ID.ended), failRooms: true });
   await openAgents(page);
-  const alert = page.getByRole("region", { name: "Client directory" }).getByRole("alert");
+  const alert = page.getByRole("region", { name: "Conversation list" }).getByRole("alert");
   await expect(alert).toContainText("Rooms could not be loaded");
   await expect(alert.getByRole("button", { name: "Retry rooms" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No agent is online" })).toBeVisible();
   // The empty list offers Start agent beside the toolbar's.
-  await expect(page.getByLabel("Client directory").getByRole("button", { name: "Start agent" })).toBeVisible();
+  await expect(page.getByLabel("Conversation list").getByRole("button", { name: "Start agent" })).toBeVisible();
   await page.getByRole("button", { name: "Show recent", exact: true }).click();
   await expect(row(page, ID.ended)).toBeVisible();
   await expect(page.getByText("Nothing needs you")).toHaveCount(0);
@@ -243,7 +243,7 @@ for (const width of [1440, 1024, 390, 320]) {
     const box = await choice.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(width < 1024 ? 44 : 36);
     if (width >= 1024) {
-      const directory = await page.getByRole("region", { name: "Client directory" }).boundingBox();
+      const directory = await page.getByRole("region", { name: "Conversation list" }).boundingBox();
       expect(directory!.width).toBeGreaterThanOrEqual(319);
       expect(directory!.width).toBeLessThanOrEqual(417);
     }
@@ -267,8 +267,22 @@ const overflowing = (page: Page) => page.evaluate(() => {
   }
   return out.slice(0, 12);
 });
-const serious = async (page: Page) =>
-  (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ["serious", "critical"].includes(v.impact ?? "")).map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+/** Axe on the page: serious and critical findings for the assertion; every finding goes to `<capture>.axe.json`. */
+const serious = async (page: Page, capture?: string) => {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  if (capture) writeFileSync(capture.replace(/\.png$/, ".axe.json"), JSON.stringify(violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.map((n) => n.target.join(" ")) })), null, 2));
+  return violations.filter((v) => ["serious", "critical"].includes(v.impact ?? "")).map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+};
+/** Scrolled into view, inside the viewport and not covered by fixed chrome (the tab bar): the operator can reach it. */
+const reachable = async (locator: Locator) => {
+  await locator.scrollIntoViewIfNeeded();
+  await expect(locator).toBeInViewport();
+  return locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 8), r.top + Math.min(r.height / 2, 8));
+    return hit !== null && (el === hit || el.contains(hit) || hit.contains(el));
+  });
+};
 for (const width of [1440, 1024, 390, 320]) {
   for (const scheme of ["light", "dark"] as const) {
     for (const text of [100, 200]) {
@@ -286,14 +300,28 @@ for (const width of [1440, 1024, 390, 320]) {
         const reflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         const listCulprits = reflow > 0 ? await overflowing(page) : [];
         await page.screenshot({ path: name("list"), fullPage: true });
-        const listFindings = await serious(page);
+        const listFindings = await serious(page, name("list"));
+        // The first Needs you row and its answer are reachable, also with 200 % text on a phone (AGT-10).
+        expect.soft(await reachable(list(page, "Needs you").locator("li").first()), "first Needs you row reachable").toBe(true);
+        if (text === 200 && width < 1024) await page.screenshot({ path: name("list-rows") });
         await openAgents(page, `?session=${ID.question}`);
         await grow();
         await expect(page.getByRole("region", { name: "Question", exact: true })).toBeVisible();
         const reflowConversation = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         const conversationCulprits = reflowConversation > 0 ? await overflowing(page) : [];
         await page.screenshot({ path: name("conversation"), fullPage: true });
-        const conversationFindings = await serious(page);
+        const conversationFindings = await serious(page, name("conversation"));
+        // The name wraps between words, never per letter; every choice and the composer are reachable.
+        const title = page.locator("#client-detail h2").first();
+        // "Quinn" is one word: one line, not a column of letters. Known gap: at 1024 px with 200 % text the shell's
+        // px breakpoints keep the full rail and the two-column grid, leaving the conversation about 140 px (recorded, not asserted).
+        const oneLine = await title.evaluate((h) => { const style = getComputedStyle(h); const line = parseFloat(style.lineHeight) || 1.5 * parseFloat(style.fontSize); return h.getBoundingClientRect().height < 1.8 * line; });
+        if (width === 1024 && text === 200) test.info().annotations.push({ type: "known gap", description: `conversation name on one line: ${oneLine}` });
+        else expect.soft(oneLine, "conversation name stays on one line").toBe(true);
+        const bar = page.getByRole("region", { name: "Question", exact: true });
+        for (const choice of ["Approve", "Reject"]) expect.soft(await reachable(bar.getByRole("button", { name: choice, exact: true })), `${choice} reachable`).toBe(true);
+        expect.soft(await reachable(page.locator("#portal-composer")), "composer reachable").toBe(true);
+        if (text === 200 && width < 1024) await page.screenshot({ path: name("conversation-composer") });
         await context.close();
         // 320 px at 200 % text is a 160 px layout, below the 320 CSS px reflow bar (WCAG 1.4.10): recorded, not asserted.
         if (width * 100 / text >= 320 || width >= 390) {
@@ -307,6 +335,76 @@ for (const width of [1440, 1024, 390, 320]) {
       });
     }
   }
+}
+
+// Design round, more states: More menu, Stop dialog, Recent, empty, error and long questions.
+for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [390, "light"]] as const) {
+  test(`design round ${width}px ${scheme}: menu, dialog, Recent, empty, error, long question`, async ({ browser, baseURL }) => {
+    test.skip(!SHOTS, "design-round captures run with AGENTS_DESIGN_SHOTS=<dir>");
+    mkdirSync(SHOTS, { recursive: true });
+    const shot = (surface: string) => join(SHOTS, `agents-state-${surface}-${width}-${scheme}.png`);
+    const findings: string[] = [];
+    const capture = async (page: Page, surface: string) => {
+      // Menus and dialogs animate in: capture the settled frame.
+      await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity));
+      await page.screenshot({ path: shot(surface) });
+      findings.push(...(await serious(page, shot(surface))).map((finding) => `${surface}: ${finding}`));
+    };
+    const context = await browser.newContext({ baseURL, viewport: { width, height: 900 }, hasTouch: width < 1024, colorScheme: scheme });
+    // More menu and Stop dialog.
+    let page = await context.newPage();
+    await fixture(page);
+    await openAgents(page, `?session=${ID.question}`);
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "Stop agent…" })).toBeVisible();
+    await capture(page, "more-menu");
+    await page.getByRole("menuitem", { name: "Stop agent…" }).click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    await capture(page, "stop-dialog");
+    await page.close();
+    // Recent.
+    page = await context.newPage();
+    await fixture(page);
+    await openAgents(page, "?list=recent");
+    await expect(list(page, "Recent")).toBeVisible();
+    await capture(page, "recent");
+    await page.close();
+    // Empty and error.
+    page = await context.newPage();
+    await fixture(page, { agents: [], failRooms: false });
+    await openAgents(page);
+    await expect(page.getByRole("region", { name: "Conversation list" })).toBeVisible();
+    await capture(page, "empty");
+    await page.close();
+    page = await context.newPage();
+    await fixture(page, { failAgents: true, failRooms: true });
+    await openAgents(page);
+    await expect(page.getByRole("alert").first()).toBeVisible();
+    await capture(page, "error");
+    await page.close();
+    // Long questions: up to 280 characters the row shows the whole question above its choices; longer ones open the conversation.
+    const medium = "Deploy release 2026.11.30 to every production host now? The canary on build-02 has been green for an hour, the rollback image is the previous commit, and the database migration 0412 is additive only.";
+    const long = `${medium} ${"The release notes list forty changes across the API, the wrappers and the console, including the new Agents inbox. ".repeat(2)}`.trim();
+    const fixtures = agents();
+    fixtures[0] = agent(ID.question, "Quinn", { pending_prompt: { id: "prompt-1", version: 4, question: medium, answer_mode: "buttons", options: [], choices: [{ label: "Approve", value: "approve" }, { label: "Reject", value: "reject" }], created_at: ago(120_000) } });
+    fixtures.splice(1, 0, agent("10000000-0000-4000-8000-000000000009", "Lena", { pending_prompt: { id: "prompt-9", version: 1, question: long, answer_mode: "buttons", options: [], choices: [{ label: "Approve", value: "approve" }, { label: "Reject", value: "reject" }], created_at: ago(60_000) } }));
+    page = await context.newPage();
+    await fixture(page, { agents: fixtures });
+    await openAgents(page);
+    const needs = list(page, "Needs you");
+    const quinn = needs.locator("li").filter({ has: row(page, ID.question) });
+    await expect(quinn).toContainText(medium);
+    await expect(quinn.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
+    const lena = needs.locator("li").filter({ has: row(page, "10000000-0000-4000-8000-000000000009") });
+    await expect(lena.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+    await expect(lena).toContainText("Open the conversation to read the whole question and answer");
+    await capture(page, "long-question");
+    await page.close();
+    await context.close();
+    expect(findings).toEqual([]);
+  });
 }
 
 test("keyboard walk: list, inline answer, conversation, decision bar, Stop dialog", async ({ page }) => {
@@ -331,9 +429,9 @@ test("keyboard walk: list, inline answer, conversation, decision bar, Stop dialo
   await tabTo(/^button:Approve$/);
   await page.keyboard.press("Enter");
   await expect.poll(() => state.answers.length).toBe(1);
-  // 2. The conversation opens from its row by keyboard.
-  // Shift+Tab from the inline answer reaches its row.
-  await tabTo(/Quinn/, 10, "Shift+Tab");
+  // 2. The pressed choice leaves the DOM; focus stays on its row, which opens the conversation on Enter.
+  await expect(row(page, ID.question)).toBeFocused();
+  walk.push(`after answer:${await focused()}`);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`session=${ID.question}`));
   walk.push(`after open:${await focused()}`);
@@ -354,6 +452,11 @@ test("keyboard walk: list, inline answer, conversation, decision bar, Stop dialo
   expect(await dialog.evaluate((d) => d.contains(document.activeElement))).toBe(true);
   // Focus starts on Cancel, not on Force end or Stop.
   await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  // Tab order inside the dialog: Cancel, Stop, then Force end (record only), never Force end first.
+  const order: string[] = [];
+  for (let i = 0; i < 3; i++) { await page.keyboard.press("Tab"); order.push(await focused()); }
+  walk.push(...order.map((step) => `dialog tab:${step}`));
+  expect(order.slice(0, 2).join(" | ")).toMatch(/^button:(Stop agent|Stop session|Ask to close) \| button:Force end/);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   walk.push(`after escape:${await focused()}`);

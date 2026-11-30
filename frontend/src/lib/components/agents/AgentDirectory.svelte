@@ -1,10 +1,12 @@
 <script lang="ts">
   /**
    * The Agents list (PLAN §1.1): Current shows Needs you, Working and Ready;
-   * Recent shows offline, ended and sleeping conversations and inactive rooms.
+   * Recent shows offline and ended conversations and inactive rooms. Sleeping
+   * conversations stay in Current (Ready): a message wakes them.
    * Sections, order and the listing rule come from the inbox model; this
    * component lays them out and handles inline answers.
    */
+  import { tick } from "svelte";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import SearchIcon from "@lucide/svelte/icons/search";
   import BotIcon from "@lucide/svelte/icons/bot";
@@ -104,7 +106,10 @@
   async function answer(need: AgentNeed, choice: InlineChoice) {
     const id = need.agent.id;
     const prompt = need.needs.prompt_id;
+    // The pressed choice leaves the DOM: focus stays on the row's open button, also after the row moves section.
+    const keepFocus = async () => { await tick(); document.getElementById(`client-${id}`)?.focus(); };
     answers = { ...answers, [id]: { prompt, state: "sending" } };
+    void keepFocus();
     const ok = await onanswer(need.agent, choice.value);
     const next = { ...answers };
     // No failed send on record means the server answered and did not deliver it.
@@ -113,6 +118,7 @@
       ? "Your answer was not confirmed. Open the conversation to check and retry."
       : "Your answer was not delivered. Open the conversation to retry." };
     answers = next;
+    await keepFocus();
   }
   function resetFilters() { search = ""; engine = "all"; }
   /** A Needs-you or not-sent row reads its state word like every other agent row. */
@@ -121,18 +127,18 @@
   }
 </script>
 
-<section class="min-h-0 min-w-0 flex-col lg:border-r {agentOpen || selectedRoom ? 'hidden lg:flex' : 'flex'}" aria-label="Client directory">
+<section class="min-h-0 min-w-0 flex-col lg:border-r {agentOpen || selectedRoom ? 'hidden lg:flex' : 'flex'}" aria-label="Conversation list">
   <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2">
     <h2 id="shared-room-heading" tabindex="-1" class="mr-auto text-body-sm font-semibold">Conversations</h2><!-- slop-ok: programmatic focus target (tabindex=-1) -->
     <!-- A filter on this list (URL `list=recent`), not a second view switch. -->
     <SegmentedControl label="Show conversations" value={list} onChange={onlist} options={[
       { value: "current", label: "Current", hint: "Agents and rooms online now" },
-      { value: "recent", label: "Recent", hint: "Offline, ended and sleeping conversations and closed rooms" },
+      { value: "recent", label: "Recent", hint: "Offline and ended conversations and closed rooms" },
     ]} />
     <!-- Search and New stay together at the row's end when a narrow directory wraps the header. -->
     <div class="ml-auto flex items-center">
-      {#if $authStore.can("agent_messaging.reveal_content")}<Button variant="ghost" size="icon" aria-label="Search messages" aria-haspopup="dialog" onclick={onsearchmessages}><SearchIcon class="h-4 w-4" /></Button>{/if}
-      {#if $authStore.can("agent_messaging.manage")}<Button variant="ghost" size="icon" aria-label="New conversation" onclick={onnewroom}><PlusIcon class="h-4 w-4" /></Button>{/if}
+      {#if $authStore.can("agent_messaging.reveal_content")}<Button variant="ghost" size="icon" aria-label="Search messages" title="Search messages" aria-haspopup="dialog" onclick={onsearchmessages}><SearchIcon class="h-4 w-4" /></Button>{/if}
+      {#if $authStore.can("agent_messaging.manage")}<Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation: a room or conference" onclick={onnewroom}><PlusIcon class="h-4 w-4" /></Button>{/if}
     </div>
   </div>
   <div class="px-2 pt-2"><Input bind:value={search} aria-label="Find a conversation" placeholder="Find a conversation" /></div>
@@ -217,5 +223,5 @@
 {/snippet}
 
 {#snippet noMatch()}
-  <div class="px-3 py-3 text-caption text-muted-foreground"><h3 class="font-medium">No clients match</h3><button type="button" class="mt-1 min-h-8 text-primary underline pointer-coarse:min-h-11" onclick={resetFilters}>Clear filters</button></div>
+  <div class="px-3 py-3 text-caption text-muted-foreground"><h3 class="font-medium">No conversations match</h3><button type="button" class="mt-1 min-h-8 text-primary underline pointer-coarse:min-h-11" onclick={resetFilters}>Clear filters</button></div>
 {/snippet}

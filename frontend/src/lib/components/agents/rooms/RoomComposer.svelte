@@ -73,7 +73,7 @@
         ><strong>Replying to {replyTarget?.name ?? "an earlier message"}</strong><span
           class="block line-clamp-2 break-words">{replyTarget?.content}</span
         ></span
-      ><button type="button" disabled={!!draft.pending} onclick={() => (draft.replyTo = undefined)}>Cancel reply</button>
+      ><button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" disabled={!!draft.pending} onclick={() => (draft.replyTo = undefined)}>Cancel reply</button>
     </div>{/if}
   <form
     class="shrink-0 border-t px-3 py-2 sm:px-4"

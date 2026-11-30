@@ -66,7 +66,7 @@
   <Button
     variant="ghost"
     size="icon"
-    aria-label="Conversation details"
+    aria-label="Participants"
     aria-haspopup="dialog"
     aria-expanded={membersOpen}
     onclick={onmembers}><Info class="h-4 w-4" /></Button

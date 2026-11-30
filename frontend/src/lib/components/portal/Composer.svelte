@@ -58,7 +58,7 @@
   }
 </script>
 
-<footer class="border-t border-border bg-card px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-4">
+<footer class="portal-composer border-t border-border bg-card px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-4">
   {#if readOnly}
     <p class="py-1.5 text-center text-caption text-muted-foreground">{blockedReason}</p>
   {:else}
@@ -71,7 +71,7 @@
       <p id="portal-composer-reason" class="pb-1.5 text-center text-caption text-muted-foreground">{blockedReason}</p>
     {/if}
     <form
-      class="mx-auto grid max-w-[75ch] grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2"
+      class="portal-composer-form mx-auto grid max-w-[75ch] grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2"
       onsubmit={(event) => { event.preventDefault(); submit(); }}
     >
       {@render attachments()}
@@ -95,7 +95,17 @@
       <Button type="submit" size="sm" disabled={sending || (!draft.trim() && !hasAttachments) || Boolean(blockedReason)}>{sending ? "Sending…" : sendLabel}</Button>
     </form>
     <p id="portal-composer-hint" class="mx-auto mt-1 max-w-[75ch] text-caption text-muted-foreground">
-      {#if hint}{hint} · {/if}Ctrl/⌘+Enter sends · Enter adds a line
+      <!-- No send shortcut while a reason blocks sending. -->
+      {#if blockedReason}{hint}{:else}{#if hint}{hint} · {/if}Ctrl/⌘+Enter sends · Enter adds a line{/if}
     </p>
   {/if}
 </footer>
+
+<style>
+  /* With large text on a phone the field gets its own row above the buttons instead of a sliver between them. */
+  .portal-composer { container-type: inline-size; }
+  @container (max-width: 16rem) {
+    .portal-composer-form #portal-composer { order: -1; grid-column: 1 / -1; }
+    .portal-composer-form > :global(button[type="submit"]) { grid-column: 3; }
+  }
+</style>

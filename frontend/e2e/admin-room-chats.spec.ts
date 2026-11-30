@@ -212,7 +212,7 @@ test("Recent keeps closed conferences readable independently of the session tool
   await page.goto("/admin/agents");
   await expect(page.locator(`#room-${GROUP}`)).toBeVisible();
   await expect(page.locator(`#room-${CONF}`)).toHaveCount(0);
-  const recent = page.getByRole("region", { name: "Client directory" }).getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Recent", exact: true });
+  const recent = page.getByRole("region", { name: "Conversation list" }).getByRole("group", { name: "Show conversations" }).getByRole("button", { name: "Recent", exact: true });
   await recent.click();
   await expect(recent).toHaveAttribute("aria-pressed", "true");
   await expect(page).toHaveURL(/list=recent/);
@@ -260,7 +260,7 @@ test("current rooms come from the server's live view with its counters", async (
   await page.reload();
   await expect(page.getByRole("heading", { name: "No agent is online" })).toBeVisible();
   // The empty list offers Start agent beside the toolbar's.
-  await expect(page.getByLabel("Client directory").getByRole("button", { name: "Start agent" })).toBeVisible();
+  await expect(page.getByLabel("Conversation list").getByRole("button", { name: "Start agent" })).toBeVisible();
 });
 test("shared rooms sit beside direct chats; switching preserves drafts and targeted retry IDs", async ({
   page,
@@ -397,7 +397,7 @@ test("managed run groups link to their report, fence generic membership and reta
   state.rooms[0].workflow_managed=true;state.rooms[0].workflow_run_id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   await page.goto(`/admin/agents?view=live&room=${GROUP}`);
   await expect(page.getByRole("link",{name:"Run report and controls"})).toHaveAttribute("href","/admin/workflows/runs/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
-  await page.getByRole("button",{name:"Conversation details"}).click();
+  await page.getByRole("button",{name:"Participants",exact:true}).click();
   await expect(page.getByText("Invitations, membership and closure are managed by the run.",{exact:false})).toBeVisible();
   await expect(page.getByText("Invite an agent",{exact:true})).toHaveCount(0);await expect(page.getByRole("button",{name:"Remove from room"})).toHaveCount(0);
   await page.keyboard.press("Escape");state.rooms[0].status="closed";await page.reload();
@@ -497,6 +497,16 @@ for (const width of [320, 390, 1440]) for (const theme of ["light", "dark"]) {
     await history.press("Home");
     await expect(lastLink).not.toBeInViewport();
     await page.screenshot({ path: info.outputPath(`long-chat-${width}-${theme}.png`), fullPage: true });
+    // Design round (AGENTS_DESIGN_SHOTS=<dir>): the room conversation and its participants sheet.
+    const shots = process.env.AGENTS_DESIGN_SHOTS;
+    if (shots) {
+      await page.screenshot({ path: `${shots}/agents-room-${width}-${theme}.png` });
+      await page.getByRole("button", { name: "Participants", exact: true }).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.screenshot({ path: `${shots}/agents-room-participants-${width}-${theme}.png` });
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
     if (width < 1024) await page.getByRole("button", { name: "Back to conversations" }).click();
     await page.locator(`#room-${CONF}`).click();
     if (width < 1024) await page.getByRole("button", { name: "Back to conversations" }).click();
@@ -589,7 +599,7 @@ test("own room messages summarise who answered in room words, and the header cou
   // Header: online by the roster, working by the agent snapshot; a click opens the members.
   await page.getByRole("button", { name: "2 of 3 online · 1 working", exact: true }).click();
   const sheet = page.getByRole("dialog");
-  await expect(sheet.getByRole("listitem")).toHaveText([/Liliana\s*codex · Working/, /Morgan\s*codex · Online/, /Ada\s*codex · Offline/]);
+  await expect(sheet.getByRole("listitem")).toHaveText([/Liliana\s*Codex · Working/, /Morgan\s*Codex · Online/, /Ada\s*Codex · Offline/]);
   const axe = await new AxeBuilder({ page }).include('[aria-label="Shared conversation"]').analyze();
   expect(axe.violations).toEqual([]);
 });

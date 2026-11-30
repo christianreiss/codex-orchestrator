@@ -122,7 +122,7 @@ test("client directory exposes both engines, searchable work, and accessible ava
   await page.getByLabel("Find a conversation").fill("release fix/claude");
   await expect(page.locator(`#client-${CLAUDE}`)).toBeVisible();
   await page.getByLabel("Find a conversation").fill("no match");
-  await expect(page.getByRole("heading", { name: "No clients match" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No conversations match" })).toBeVisible();
   await page.getByRole("button", { name: "Clear filters", exact: true }).last().click();
   await page.locator(`#client-${CODEX}`).click();
   await expect(page.getByRole("heading", { name: "codex-review" })).toBeFocused();
@@ -230,14 +230,14 @@ test("mobile client details and return navigation remain reachable without overf
   await page.setViewportSize({ width: 390, height: 844 });
   await fixtures(page); await open(page); await page.locator(`#client-${CLAUDE}`).click();
   await expect(page.getByRole("heading", { name: "claude-review" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Client directory" })).toBeHidden();
+  await expect(page.getByRole("region", { name: "Conversation list" })).toBeHidden();
   await expect(page.getByRole("region", { name: "Session timeline" })).toBeVisible();
   await expect(page.getByLabel("Message this agent")).toBeInViewport();
   const composerBox = await page.getByLabel("Message this agent").boundingBox();
   expect(composerBox!.y + composerBox!.height).toBeLessThan(780);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: "/tmp/active-clients-mobile.png", fullPage: true });
-  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page.getByRole("button", { name: "Back to conversations", exact: true }).click();
   await expect(page.locator(`#client-${CLAUDE}`)).toBeFocused();
 });
 

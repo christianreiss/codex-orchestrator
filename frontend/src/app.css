@@ -84,6 +84,10 @@
     padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
   }
   .app-main > div:has(.chat-workspace) { height: 100%; }
+  /* With large text the pinned Agents workspace would leave the list and the
+     composer no height: below 36rem (rem, so it grows with the text) the page
+     scrolls as a document instead. */
+  .app-main > div:has(.agents-chat) { min-height: 36rem; }
   /* Below md the Chatty launcher (52px, right .5rem) docks into the tab bar's
      band, which leaves room for it instead of stacking it above the bar. */
   body:has(.chatty-launcher) .mobile-tabbar > ul { padding-right: 4rem; }

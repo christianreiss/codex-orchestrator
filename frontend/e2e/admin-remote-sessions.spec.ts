@@ -254,9 +254,9 @@ test("mobile keeps a single pane, fits long titles and returns focus to the row"
   await page.goto("/admin/agents");
   await page.locator(`#client-${NATIVE}`).click();
   await expect(page.getByRole("region", { name: "Session timeline" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Client directory" })).not.toBeVisible();
+  await expect(page.getByRole("region", { name: "Conversation list" })).not.toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page.getByRole("button", { name: "Back to conversations", exact: true }).click();
   await expect(page.locator(`#client-${NATIVE}`)).toBeFocused();
   await expect(page.getByRole("region", { name: "Session timeline" })).toHaveCount(0);
 });

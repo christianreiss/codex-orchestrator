@@ -107,13 +107,8 @@
   <Dialog.Content size="sm" aria-busy={phase === "pending"} onOpenAutoFocus={(event: Event) => { event.preventDefault(); focusById("stop-agent-cancel"); }}>
     <Dialog.Header>
       <Dialog.Title>{copy.title}</Dialog.Title>
-      <Dialog.Description>{name} on {host}</Dialog.Description>
+      <Dialog.Description class="break-words"><span class="font-medium text-foreground">{name}</span> on <span class="font-medium text-foreground">{host}</span></Dialog.Description>
     </Dialog.Header>
-
-    <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-md border bg-muted/40 p-3 text-body-sm">
-      <dt class="text-muted-foreground">Agent</dt><dd class="min-w-0 break-words font-medium">{name}</dd>
-      <dt class="text-muted-foreground">Host</dt><dd class="min-w-0 break-words font-medium">{host}</dd>
-    </dl>
 
     {#if phase === "confirm" || phase === "pending" || phase === "error"}
       <ul class="space-y-1 text-body-sm text-muted-foreground">
@@ -141,13 +136,6 @@
       </div>
     {/if}
 
-    {#if canForce && phase !== "result"}
-      <div class="border-t pt-3">
-        <Button variant="ghost" size="sm" disabled={phase === "pending"} onclick={() => void run("force")}>Force end (record only)</Button>
-        <p class="mt-1 text-caption text-muted-foreground">Marks the session as ended on the server without contacting the agent or stopping its process. Use it for a session that is gone but still listed.</p>
-      </div>
-    {/if}
-
     <Dialog.Footer>
       {#if phase === "result"}
         <Button id="stop-agent-close" onclick={dismiss}>Close</Button>
@@ -156,5 +144,13 @@
         <Button variant="destructive" onclick={() => void run("stop")} disabled={phase === "pending"}>{phase === "pending" ? copy.pending : phase === "error" ? "Try again" : copy.confirm}</Button>
       {/if}
     </Dialog.Footer>
+
+    <!-- After the footer: the record-only action is never the first control after Cancel and Stop. -->
+    {#if canForce && phase !== "result"}
+      <div class="border-t pt-3">
+        <Button variant="ghost" size="sm" disabled={phase === "pending"} onclick={() => void run("force")}>Force end (record only)</Button>
+        <p class="mt-1 text-caption text-muted-foreground">Marks the session as ended on the server without contacting the agent or stopping its process. Use it for a session that is gone but still listed.</p>
+      </div>
+    {/if}
   </Dialog.Content>
 </Dialog.Root>
