@@ -134,8 +134,11 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   await expect(slider).toHaveAttribute("aria-valuetext", /forecast/);
   await page.keyboard.press("Escape");
   await expect(slider).toHaveAttribute("aria-valuetext", /^Now, /);
-  // The table carries every reset without hovering.
+  // The table carries every reset without hovering. Leaving the focused chart with a click
+  // hides the hint without moving the button under the pointer.
   await chart.getByRole("button", { name: "Resets as a table" }).click();
+  await expect(chart.getByRole("button", { name: "Resets as a table" })).toHaveAttribute("aria-expanded", "true");
+  await expect(chart.getByTestId("pace-chart-keyhint")).toBeHidden();
   const table = chart.getByTestId("pace-chart-table");
   await expect(table.getByRole("row").filter({ hasText: "ICS" }).first()).toContainText("≥70 %");
   await expect(table.getByRole("row").filter({ hasText: "Private" }).first()).toContainText("≥40 %");

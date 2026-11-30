@@ -239,8 +239,9 @@
             role="presentation"
           />
         </svg>
-        {#if keyboardHint && !shown}
-          <p class="pointer-events-none mt-1 text-caption text-muted-foreground" aria-hidden="true" data-testid="pace-chart-keyhint">← → move through time · Esc back to now</p>
+        {#if !(shown && frame.compact)}
+          <!-- The line keeps its space while hidden: leaving the chart with a click must not move what is clicked. -->
+          <p class={["pointer-events-none mt-1 text-caption text-muted-foreground", !(keyboardHint && !shown) && "invisible"]} aria-hidden="true" data-testid="pace-chart-keyhint">← → move through time · Esc back to now</p>
         {/if}
         {#if shown}
           <!-- Compact: the readout docks under the plot instead of covering the lines it reports. -->
