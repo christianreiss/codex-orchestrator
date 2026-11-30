@@ -6,7 +6,9 @@ import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
 import { DEFAULT_ACCOUNT_POLICY, drainPulls, liveSwitchKey, readAccountPolicy, switchUrgent, writeAccountPolicy, writeLiveSwitch } from '../../../src/services/account-policy.js';
 import { accountDrainKey, parseDrain } from '../../../src/services/account-drain/store.js';
-import { drainView, drainViews, settleDrains, startAccountDrain, startDrain, stopDrain, type DrainAccount } from '../../../src/services/account-drain.js';
+import { autoDrainCandidate, drainView, drainViews, settleDrains, startAccountDrain, startAutoDrain, startDrain, stopDrain, type DrainAccount } from '../../../src/services/account-drain.js';
+import { autoDrainKey } from '../../../src/services/account-policy.js';
+import type { StoredDrain } from '../../../src/services/account-drain/store.js';
 import { recordQuotaExhaustion } from '../../../src/services/quota-exhaustion.js';
 import { poolContinuePossible, poolHeadroom, poolQuotaState } from '../../../src/services/quota-pool.js';
 import { readQuotaControls } from '../../../src/routes/auth/index.js';
@@ -620,5 +622,119 @@ describe('the operator timeline of 2026-11-29', () => {
     await switches.evaluate('claude');
     expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: null });
     expect(activeDrains(f)).toHaveLength(1);
+  });
+});
+
+describe('auto-drain before the weekly reset', () => {
+  const MIN = 60_000;
+  const t0 = Date.parse('2026-11-30T12:00:00Z');
+  const iso = (ms: number) => new Date(t0 + ms).toISOString();
+  const acct = (id: number, resetIn: number, weekly = 40, patch: Partial<DrainAccount> = {}): DrainAccount => ({
+    id, state: 'enabled', verified: true, proven: true, unlimited: false, score: weekly, short_used_percent: 10, short_resets_at: iso(2 * HOUR),
+    weekly_used_percent: weekly, weekly_resets_at: iso(resetIn), exhausted_until: null, ...patch,
+  });
+  const record = (account_id: number, patch: Partial<StoredDrain> = {}): StoredDrain => ({
+    account_id, engine: 'claude', target_percent: 100, pull: true, started_at: iso(-HOUR), started_by: 'auto', changed_at: iso(-HOUR),
+    long_resets_at: iso(11 * HOUR), until: iso(11 * HOUR), state: 'active', ended_at: null, ended_reason: null, ...patch,
+  });
+
+  it('picks an account whose weekly reset is under 24 h and over 30 min away, with 5 points of room', () => {
+    expect(autoDrainCandidate([acct(1, 24 * HOUR)], [], t0)).toBeNull();
+    expect(autoDrainCandidate([acct(1, 24 * HOUR - MIN)], [], t0)?.id).toBe(1);
+    expect(autoDrainCandidate([acct(1, 30 * MIN)], [], t0)).toBeNull();
+    expect(autoDrainCandidate([acct(1, 31 * MIN)], [], t0)?.id).toBe(1);
+    expect(autoDrainCandidate([acct(1, 11 * HOUR, 95)], [], t0)?.id).toBe(1);
+    expect(autoDrainCandidate([acct(1, 11 * HOUR, 96)], [], t0)).toBeNull();
+    // A passed or unknown reset, an unusable, unproven, unlimited or refused account never.
+    expect(autoDrainCandidate([acct(1, -MIN)], [], t0)).toBeNull();
+    for (const patch of [{ state: 'paused' }, { verified: false }, { proven: false }, { unlimited: true }, { exhausted_until: iso(HOUR) }, { weekly_used_percent: null }])
+      expect(autoDrainCandidate([acct(1, 11 * HOUR, 40, patch)], [], t0), JSON.stringify(patch)).toBeNull();
+    // Several: earliest weekly reset first, then ID.
+    expect(autoDrainCandidate([acct(1, 20 * HOUR), acct(2, 11 * HOUR), acct(3, 72 * HOUR)], [], t0)?.id).toBe(2);
+    expect(autoDrainCandidate([acct(3, 11 * HOUR), acct(2, 11 * HOUR)], [], t0)?.id).toBe(2);
+  });
+
+  it('never starts beside another drain of the engine, nor after an operator stop in the same window', () => {
+    const due = [acct(1, 11 * HOUR), acct(2, 20 * HOUR)];
+    expect(autoDrainCandidate(due, [record(2, { started_by: 'operator@example.test', long_resets_at: iso(20 * HOUR) })], t0)).toBeNull();
+    expect(autoDrainCandidate(due, [record(2, { state: 'returning', ended_reason: 'target_reached' })], t0)).toBeNull();
+    // Stopped by the operator in this window: an auto-drain or the operator's own one.
+    const stopped = (by: string) => record(1, { state: 'ended', ended_reason: 'stopped', ended_at: iso(-MIN), started_by: by });
+    expect(autoDrainCandidate(due, [stopped('auto')], t0)?.id).toBe(2);
+    expect(autoDrainCandidate([acct(1, 11 * HOUR)], [stopped('auto')], t0)).toBeNull();
+    expect(autoDrainCandidate([acct(1, 11 * HOUR)], [stopped('operator@example.test')], t0)).toBeNull();
+    // In the next weekly window the account is due again; an auto-drain that ended otherwise is no stop.
+    expect(autoDrainCandidate([acct(1, 11 * HOUR)], [{ ...stopped('auto'), long_resets_at: iso(11 * HOUR - 7 * 24 * HOUR) }], t0)?.id).toBe(1);
+    expect(autoDrainCandidate([acct(1, 11 * HOUR)], [record(1, { state: 'ended', ended_reason: 'superseded', ended_at: iso(-MIN) })], t0)?.id).toBe(1);
+  });
+
+  it('drains the account to 100 % until its reset in the policy pass, records it and pulls running scopes', async () => {
+    const f = pool({ b: { short: 10, weekly: 50, weeklyReset: at(11 * HOUR) } });
+    await new AccountSwitchService(f.db, f.keyring).evaluate('claude');
+    const drain = stored(f, B)!;
+    expect(drain).toMatchObject({ state: 'active', started_by: 'auto', target_percent: 100, pull: true });
+    expect(drain.until).toBe(drain.long_resets_at);
+    expect(Math.abs(Date.parse(drain.until) - (Date.now() + 11 * HOUR))).toBeLessThan(5 * 60_000);
+    const started = audits(f, 'account.drain.auto_started').map((x) => JSON.parse((x.values as { details: string }).details));
+    expect(started).toEqual([expect.objectContaining({ engine: 'claude', account_id: B, weekly_resets_at: drain.until })]);
+    expect(audits(f, 'provider_account.drain_started')).toHaveLength(1);
+    // Every drain pulls: the scope on A moves onto B.
+    expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: B, desiredReason: 'drain' });
+    // The next pass starts nothing new.
+    await new AccountSwitchService(f.db, f.keyring).evaluate('claude');
+    expect(audits(f, 'account.drain.auto_started')).toHaveLength(1);
+  });
+
+  it('stays off with the setting off, under manual, for other engines and while the engine is suspended', async () => {
+    const near = { short: 10, weekly: 50, weeklyReset: at(11 * HOUR) };
+    const cases = [
+      pool({ b: near, extraVersions: [{ name: autoDrainKey('claude'), version: '0' }] }),
+      pool({ b: near, mode: 'manual' }),
+      pool({ b: near, extraVersions: [{ name: 'claude_engine_disabled', version: '1' }] }),
+    ];
+    for (const f of cases) {
+      await new AccountSwitchService(f.db, f.keyring).evaluate('claude');
+      expect(stored(f, B)).toBeNull();
+    }
+    const codex = pool({ engine: 'codex', b: near });
+    await new AccountSwitchService(codex.db, codex.keyring).evaluate('codex');
+    expect(stored(codex, B)).toBeNull();
+    const switches = new AccountSwitchService(codex.db, codex.keyring);
+    expect(await startAutoDrain(codex.db, { engine: 'codex', pool: await switches.pool('codex'), policy: await readAccountPolicy(codex.db, 'codex'), limitPercent: 95 })).toBeNull();
+  });
+
+  it('gives way to the operator: a start supersedes it, a stop keeps it off until the reset, a running drain blocks it', async () => {
+    const f = pool({ b: { short: 10, weekly: 50, weeklyReset: at(11 * HOUR) } });
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    await switches.evaluate('claude');
+    expect(stored(f, B)).toMatchObject({ state: 'active', started_by: 'auto' });
+    // The operator stops it: handed back, and not started again in this window.
+    expect(await stopDrain(f.db, B, 'operator@example.test')).toMatchObject({ ended_reason: 'stopped', hand_back_until: expect.any(String) });
+    await switches.evaluate('claude');
+    expect(stored(f, B)).toMatchObject({ state: 'ended', ended_reason: 'stopped' });
+    expect(audits(f, 'account.drain.auto_started')).toHaveLength(1);
+
+    const g = pool({ b: { short: 10, weekly: 50, weeklyReset: at(11 * HOUR) } });
+    await new AccountSwitchService(g.db, g.keyring).evaluate('claude');
+    // An operator's start elsewhere supersedes the auto-drain as any start does.
+    await start(g, { id: A });
+    expect(stored(g, B)).toMatchObject({ state: 'ended', ended_reason: 'superseded' });
+    await new AccountSwitchService(g.db, g.keyring).evaluate('claude');
+    expect(activeDrains(g).map((d) => d!.account_id)).toEqual([A]);
+    expect(stored(g, A)).toMatchObject({ started_by: 'operator@example.test' });
+  });
+
+  it('is part of the Claude policy: on by default, written with the policy, refused elsewhere', async () => {
+    const f = pool();
+    expect((await readAccountPolicy(f.db, 'claude')).auto_drain).toBe(true);
+    const written = await writeAccountPolicy(f.db, 'claude', { auto_drain: false }, 'operator@example.test');
+    expect(written.auto_drain).toBe(false);
+    expect(f.state.snapshot().setting(autoDrainKey('claude'))).toBe('0');
+    expect(JSON.parse(f.state.snapshot().setting('account_policy_claude')!)).not.toHaveProperty('auto_drain');
+    expect(audits(f, 'account.auto_drain.updated')).toHaveLength(1);
+    await expect(writeAccountPolicy(f.db, 'claude', { auto_drain: 'yes' })).rejects.toMatchObject({ status: 422, param: 'auto_drain' });
+    const codex = pool({ engine: 'codex' });
+    expect((await readAccountPolicy(codex.db, 'codex')).auto_drain).toBe(false);
+    await expect(writeAccountPolicy(codex.db, 'codex', { auto_drain: true })).rejects.toMatchObject({ status: 422, param: 'auto_drain' });
   });
 });

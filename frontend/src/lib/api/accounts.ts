@@ -113,6 +113,7 @@ export interface AccountDrain {
   /** Every drain pulls running sessions since 2026-11-30: `true` (older records may still say `false`). */
   pull: boolean;
   started_at: string;
+  /** Who started it: an operator's address, or `"auto"` for an auto-drain before the weekly reset. */
   started_by: string | null;
   /** The operator's last start or change (older servers: absent). */
   changed_at?: string;
@@ -191,9 +192,14 @@ export interface AccountPolicy {
   pause: "off" | "on";
   pause_after_seconds: number;
   pause_hold_seconds: number;
+  /**
+   * Auto-drain: the server drains an account to 100 % in the 24 h before its weekly reset (Claude only,
+   * under the automatic policy; always false elsewhere). Absent on an older server.
+   */
+  auto_drain?: boolean;
 }
 export type AccountPolicyChanges = Partial<
-  Pick<AccountPolicy, "mode" | "strategy" | "spread" | "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause" | "pause_after_seconds" | "pause_hold_seconds">
+  Pick<AccountPolicy, "mode" | "strategy" | "spread" | "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause" | "pause_after_seconds" | "pause_hold_seconds" | "auto_drain">
 >;
 
 /** One live scope: every session of one user on one host shares this binding. */

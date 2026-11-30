@@ -3643,7 +3643,10 @@ usable account is at its limit, so one account near its quota no longer tells ag
 notices in a pool name the other accounts and carry the same recommendation.
 
 Admin: `GET /admin/accounts/policy/:engine` and `POST /admin/accounts/policy/:engine` read/patch the policy (POST
-re-evaluates immediately); `GET /admin/accounts/scopes` (`?engine=claude`) lists running scopes with host, bound account, generation,
+re-evaluates immediately). Both carry `auto_drain` (boolean; *Auto-drain* under *Account drain*): stored as the
+`versions` key `account_auto_drain_<engine>` (`1`/`0`, unset reads as on), not in the policy JSON, audited as
+`account.auto_drain.updated`; `false` for every engine but Claude, where POST refuses `true` with 422 (`param:
+auto_drain`); `GET /admin/accounts/scopes` (`?engine=claude`) lists running scopes with host, bound account, generation,
 pending switch and `pause` (`{pausable, blocked_by: [{session_id, reason: timed_lease|no_hooks|detached}], round: {id, deadline, ready_at, sessions: [{session_id, state, reported_at}]}|null, last: {round, outcome, at, asked, paused, blocker, detail}|null, retry_at}`; `null` without the owner runtime); `POST /admin/accounts/scopes/switch` `{engine, host_id, scope_id, account_id|"auto"}`
 requests a switch with reason `admin`.
 
@@ -4030,6 +4033,26 @@ below its ceiling: the hand-over ceiling, or the target for a drain past the cei
    A reached drain is no target of launches or moves while another account remains.
 Pull targets and the account a returning or stopped (hand-back) drain hands its scopes to must be proven
 (*Account switch safety*).
+
+**Auto-drain** (operator decision 2026-11-30, `startAutoDrain` / `autoDrainCandidate` in
+services/account-drain.ts). Each policy pass (`AccountSwitchService.evaluate`: on usage reports and in the account-policy
+worker, every minute while it runs for live sessions, a drain or a pool of two usable accounts) starts a drain on its own where a drain may run past the ceiling:
+Claude under the `auto` policy (`fullDrainAllowed`), with `account_auto_drain_claude` on (default) and the
+engine not suspended (master switch). Due is an enabled, verified, proven, limited account not refused by the
+provider now, whose weekly reset (newest reading, `weeklyDeadline`) is less than 24 h and more than 30 min
+(the reset-aware horizon) away, at most 95 % weekly; several: earliest weekly reset, then ID. Nothing starts while
+any drain of the engine is `active` or `returning` (decided again inside the start's owner command, so an
+operator's drain is never superseded by it), nor on an account with a drain stopped by the operator
+(`ended_reason: stopped`, an auto-drain or the operator's own) in the same weekly window (`long_resets_at`
+within a minute of the current reset; the record stays 24 h, past the reset). The drain goes through the
+ordinary start: target 100 (the engine's maximum), `until` the weekly reset, `started_by: "auto"`, pulling
+like every drain, audited `provider_account.drain_started` and `account.drain.auto_started` (`{engine,
+account_id, target_percent, weekly_resets_at, weekly_percent}`), published as `accounts.updated`. It ends by
+the ordinary rules (`target_reached`, `provider_limit`, `window_reset`, `account_unusable`); an operator's start
+supersedes it like any drain, and an operator's stop hands back and keeps it off that account until its weekly
+window resets. Intentional engine delta: Codex, Grok and Kimi have no auto-drain, because their drains keep
+the hand-over ceiling (see *Past the ceiling*). The console marks it "Draining (auto)" with
+"Auto-drain: resets in …".
 
 `drain` requests are re-derived on every pass like `policy` ones and are never withdrawn for age. A strategy
 move whose target is an open drain (the bound account left the pool, reached the ceiling, or a soft-ceiling move by rule 2b) has reason `drain`,

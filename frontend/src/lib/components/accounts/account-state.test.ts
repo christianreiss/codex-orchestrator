@@ -307,6 +307,17 @@ describe("account drains and usage-limit refusals", () => {
     assert.equal(accountStatus(ended, true).label, "Login OK");
   });
 
+  it("reads an auto-drain as Draining (auto) with the time to the weekly reset", () => {
+    const now = Date.parse("2026-11-29T13:00:00Z");
+    const auto = drainBadge(account({ id: 1, drain: drain({ started_by: "auto", target_percent: 100 }) }), now)!;
+    assert.deepEqual(auto, { label: "Draining (auto)", detail: "Auto-drain: resets in 11 h · to 100% weekly · now 71%.", times: [{ label: "Resets", at: "2026-11-30T00:00:00Z" }] });
+    const waiting = drainBadge(account({ id: 1, drain: drain({ started_by: "auto", phase: "waiting", waiting_until: "2026-11-29T15:00:00Z" }) }), now)!;
+    assert.match(waiting.detail, /^Auto-drain: resets in 11 h · to 95% weekly · waiting for the 5-hour window/);
+    // An operator's drain keeps its own wording; a finished auto-drain reads as done.
+    assert.equal(drainBadge(account({ id: 1, drain: drain({ started_by: "operator" }) }), now)!.label, "Draining");
+    assert.equal(drainBadge(account({ id: 1, drain: drain({ started_by: "auto", state: "returning", phase: "returning", ended_reason: "target_reached" }) }), now)!.label, "Drain done");
+  });
+
   it("names why a drain waits, a queued drain, a full pull and a superseded drain", () => {
     // The drain badge's tooltip carries the reason; the status badge keeps the login state.
     const detail = (patch: Partial<NonNullable<ProviderAccount["drain"]>>) => drainBadge(account({ id: 1, drain: drain(patch) }))?.detail ?? "";

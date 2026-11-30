@@ -58,6 +58,12 @@ export interface AccountPolicy extends StoredAccountPolicy {
    * on the stored drain), read with the drains and never stored. See `handBackOf`.
    */
   hand_backs?: PolicyHandBack[];
+  /**
+   * Auto-drain (`account_auto_drain_<engine>`, read and written with the policy,
+   * never inside the stored policy JSON): only where `autoDrainEngine` holds;
+   * false elsewhere. See services/account-drain.ts `startAutoDrain`.
+   */
+  auto_drain?: boolean;
 }
 
 /** A stopped drain that hands its scopes back (services/account-drain.ts `stopDrain`). */
@@ -412,7 +418,35 @@ export function parseStoredPolicy(raw: string | null | undefined): AccountPolicy
 }
 
 export async function readAccountPolicy(db: Database, engine: Engine): Promise<AccountPolicy> {
-  return withDrains(parseStoredPolicy(await new SettingsService(db).getString(accountPolicyKey(engine))), await readStoredDrains(db, engine));
+  const policy = withDrains(parseStoredPolicy(await new SettingsService(db).getString(accountPolicyKey(engine))), await readStoredDrains(db, engine));
+  return { ...policy, auto_drain: await readAutoDrain(db, engine) };
+}
+
+/**
+ * Auto-drain (operator decision 2026-11-30): an account whose weekly reset is
+ * near is drained to 100 % on its own (services/account-drain.ts
+ * `startAutoDrain`). Only where a drain may run past the ceiling: Claude
+ * (under the `auto` policy, checked when it starts). On unless the operator
+ * stored `'0'`.
+ */
+export const autoDrainKey = (engine: Engine) => `account_auto_drain_${engine}`;
+export const autoDrainEngine = (engine: Engine) => ALWAYS_LIVE_SWITCH_ENGINES.has(engine);
+export const autoDrainOn = (engine: Engine, stored: string | null | undefined) => autoDrainEngine(engine) && stored !== '0';
+
+export async function readAutoDrain(db: Database, engine: Engine): Promise<boolean> {
+  return autoDrainEngine(engine) && autoDrainOn(engine, await new SettingsService(db).getString(autoDrainKey(engine)));
+}
+
+async function writeAutoDrain(db: Database, engine: Engine, on: unknown, actor: string | null): Promise<void> {
+  if (typeof on !== 'boolean') throw new ValidationError('auto_drain must be true or false', { param: 'auto_drain' });
+  if (!autoDrainEngine(engine)) {
+    if (on) throw new ValidationError('Auto-drain is available for Claude only', { param: 'auto_drain' });
+    return;
+  }
+  const before = await readAutoDrain(db, engine);
+  await new SettingsService(db).set(autoDrainKey(engine), on ? '1' : '0');
+  if (before !== on)
+    await appendAuditLog(db, { action: 'account.auto_drain.updated', details: JSON.stringify({ engine, actor, before, after: on }), createdAt: nowIso() });
 }
 
 export async function writeAccountPolicy(
@@ -425,11 +459,12 @@ export async function writeAccountPolicy(
     throw new ValidationError('policy must be an object');
   // `drains` is read-only (account drains have their own routes): a console
   // that sends back what it read must not fail the strict schema.
-  const { drains: _readOnly, hand_backs: _readOnlyHandBacks, ...input } = patch as Record<string, unknown>;
+  const { drains: _readOnly, hand_backs: _readOnlyHandBacks, auto_drain: autoDrain, ...input } = patch as Record<string, unknown>;
   const current = await readAccountPolicy(db, engine);
-  const { spread_points: _ignored, drains: _drains, hand_backs: _handBacks, ...stored } = current;
+  const { spread_points: _ignored, drains: _drains, hand_backs: _handBacks, auto_drain: _autoDrain, ...stored } = current;
   const parsed = policySchema.safeParse({ ...stored, ...input });
   if (!parsed.success) throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid account policy');
+  if (autoDrain !== undefined) await writeAutoDrain(db, engine, autoDrain, actor);
   await new SettingsService(db).set(accountPolicyKey(engine), JSON.stringify(parsed.data));
   // The policy moves running sessions between subscriptions: who changed it,
   // and from what, belongs in the audit log like a quota policy change.
@@ -444,6 +479,7 @@ export async function writeAccountPolicy(
     ...written,
     ...(current.drains ? { drains: current.drains } : {}),
     ...(current.hand_backs ? { hand_backs: current.hand_backs } : {}),
+    auto_drain: await readAutoDrain(db, engine),
   };
 }
 

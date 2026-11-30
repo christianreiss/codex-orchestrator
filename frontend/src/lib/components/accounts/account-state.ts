@@ -640,7 +640,7 @@ export function usageState(account: ProviderAccount, hostNames: ReadonlyMap<numb
       detail: `The provider refused a turn at its usage limit; new sessions use other accounts until it is back.${tail}`,
       times: [{ label: "Back", at: exhausted.until }],
     };
-  const drain = drainBadge(account);
+  const drain = drainBadge(account, now);
   if (drain) return { kind: "draining", label: drain.label, detail: `${drain.detail}${tail}`, times: drain.times };
   const score = poolScore(account);
   const ceiling = account.drain_ceiling_percent ?? 100;
@@ -669,18 +669,36 @@ export function rowStatus(account: ProviderAccount, engineOn: boolean, hostNames
   return { login: ok ? { ...login, label: "OK" } : login, usage: quiet ? null : usageState(account, hostNames, now), sessions: account.sessions.length };
 }
 
-export function drainBadge(account: ProviderAccount): DrainBadge | null {
+/** "40 min", "11 h" or "2 d" until `at`. */
+function untilShort(at: number, now: number): string {
+  const minutes = Math.max(1, Math.round((at - now) / 60_000));
+  if (minutes < 90) return `${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} h` : `${Math.round(hours / 24)} d`;
+}
+
+/** A drain the server started on its own in the 24 h before the weekly reset (`started_by: "auto"`). */
+export const isAutoDrain = (drain: Pick<Drain, "started_by">): boolean => drain.started_by === "auto";
+
+export function drainBadge(account: ProviderAccount, now = Date.now()): DrainBadge | null {
   const drain = liveDrain(account);
   if (!drain) return null;
+  if (isAutoDrain(drain) && drain.state === "active" && drain.phase !== "queued") {
+    const reset = Date.parse(drain.until);
+    const resets = Number.isFinite(reset) && reset > now ? `resets in ${untilShort(reset, now)}` : "resets now";
+    const state = drain.phase === "waiting" ? drainWaitingText(drain) : `now ${drain.weekly_percent === null ? "no reading" : `${Math.round(drain.weekly_percent)}%`}`;
+    const room = drain.phase === "open" && drain.pull_room === false ? " No room left to move running sessions here." : "";
+    return { label: "Draining (auto)", detail: `Auto-drain: ${resets} · to ${drain.target_percent}% weekly · ${state}.${room}`, times: [{ label: "Resets", at: drain.until }] };
+  }
   if (drain.state === "returning")
     return { label: "Drain done", detail: `Drain done: ${drainEndText(drain.ended_reason)}; sessions go back to the pool.`, times: drain.ended_at ? [{ label: "Done", at: drain.ended_at }] : [] };
   if (drain.phase === "waiting")
     return { label: "Draining", detail: `Draining to ${drain.target_percent}% weekly · ${drainWaitingText(drain)}.`, times: drain.waiting_until ? [{ label: "Back", at: drain.waiting_until }] : [] };
   if (drain.phase === "queued")
     return { label: "Drain queued", detail: `Drain to ${drain.target_percent}% weekly queued: another drain of this engine goes first.`, times: [] };
-  const now = drain.weekly_percent === null ? "no reading" : `${Math.round(drain.weekly_percent)}%`;
+  const reading = drain.weekly_percent === null ? "no reading" : `${Math.round(drain.weekly_percent)}%`;
   const room = drain.pull_room === false ? " No room left to move running sessions here." : "";
-  return { label: "Draining", detail: `Draining to ${drain.target_percent}% weekly · now ${now}.${room}`, times: [{ label: "Ends", at: drain.until }] };
+  return { label: "Draining", detail: `Draining to ${drain.target_percent}% weekly · now ${reading}.${room}`, times: [{ label: "Ends", at: drain.until }] };
 }
 
 /** One usage cell: a window's reading, or why there is none. */

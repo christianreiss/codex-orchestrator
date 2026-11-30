@@ -2454,7 +2454,9 @@ No wrapper change; wire contract in `docs/interface-api.md` → *Account drain* 
   goes to it first, and scopes of other accounts move onto it while it has room (every drain since
   2026-11-30)
   (switch reason `drain`, shown as a plain string by the wrapper). At the target its scopes go
-  back through the normal live switch. `quota_pool.accounts[].drain` carries the drain, and the
+  back through the normal live switch. Under the `auto` policy the server also starts a drain to
+  100 % by itself in the 24 h before an account's weekly reset (`started_by: "auto"`, *Auto-drain* in
+  `docs/interface-api.md`). `quota_pool.accounts[].drain` carries the drain, and the
   recommendation tells an agent on it to keep working.
 - **Quota stop.** A turn that fails with `quota_limit: true` (or a fresh 100 % reading) is
   recorded as a quota stop. The operator can resume it once: a live session with its channel

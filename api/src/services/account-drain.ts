@@ -3,7 +3,18 @@ import { ConflictError, ValidationError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { quotaWindowScore, weeklyDeadline } from './account-selection.js';
-import { DRAIN_PULL_ROOM_POINTS, HAND_BACK_MIN_MS, fullDrainAllowed, policyCeiling, readAccountPolicy, type AccountPolicy } from './account-policy.js';
+import { appendAuditLog } from './audit-log.js';
+import { nowIso } from '../util/timestamp.js';
+import {
+  DRAIN_PULL_ROOM_POINTS,
+  HAND_BACK_MIN_MS,
+  RESET_HORIZON_MS,
+  fullDrainAllowed,
+  policyCeiling,
+  readAccountPolicy,
+  readAutoDrain,
+  type AccountPolicy,
+} from './account-policy.js';
 import { readQuotaExhaustion } from './quota-exhaustion.js';
 import {
   DRAIN_ENDED_KEEP_MS,
@@ -265,6 +276,11 @@ export async function startAccountDrain(
     actor: string | null;
     now?: number;
     /**
+     * Start only while the engine has no active or returning drain (the
+     * auto-drain): never supersede, decided inside the same owner command.
+     */
+    onlyIfNone?: boolean;
+    /**
      * A live proof of the account when its stored proof is stale (≤ ~8 s):
      * a drain steers launches and running sessions onto it.
      */
@@ -311,6 +327,8 @@ export async function startAccountDrain(
     // A change of a running drain skipped the start checks (proof, target):
     // when that drain ended meanwhile, this would start a new one unchecked.
     if (editing && own?.state !== 'active') throw new ConflictError('The drain changed; retry', 'account_drain_changed');
+    if (input.onlyIfNone && drains.some((d) => d.state === 'active' || d.state === 'returning'))
+      throw new ConflictError('Another drain of the engine is running', 'account_drain_exists');
     const others = drains.filter((d) => d.account_id !== input.accountId && d.state === 'active');
     const writes: DrainWrite[] = others.map((d) => supersede(d, input.accountId, input.actor, now));
     let next: StoredDrain;
@@ -362,6 +380,81 @@ export async function startAccountDrain(
 /** `startAccountDrain` answering only the account's drain. */
 export async function startDrain(db: Database, input: Parameters<typeof startAccountDrain>[1]): Promise<StoredDrain> {
   return (await startAccountDrain(db, input)).drain;
+}
+
+/** `started_by` of a drain the server started on its own (`startAutoDrain`). */
+export const AUTO_DRAIN_ACTOR = 'auto';
+/** An auto-drain starts in the last 24 hours before an account's weekly reset. */
+export const AUTO_DRAIN_WINDOW_MS = 24 * 3_600_000;
+/** An auto-drain needs this much room below 100 % in the weekly window. */
+export const AUTO_DRAIN_ROOM_POINTS = 5;
+
+export const isAutoDrain = (drain: Pick<StoredDrain, 'started_by'>) => drain.started_by === AUTO_DRAIN_ACTOR;
+
+/**
+ * The account an auto-drain starts on now, or null: enabled, verified, proven
+ * and limited, its weekly reset (of the newest reading, `weeklyDeadline`) less
+ * than AUTO_DRAIN_WINDOW_MS and more than RESET_HORIZON_MS away, at most
+ * 100 - AUTO_DRAIN_ROOM_POINTS weekly, not refused by the provider now, and no
+ * operator stop of a drain on it in this weekly window, an auto-drain or the
+ * operator's own (the stopped record stays on record for DRAIN_ENDED_KEEP_MS,
+ * longer than the window lasts; a stop must not be undone by the next pass). Nothing while any drain of the engine is active or returning: an
+ * operator's drain always wins. Several: earliest weekly reset, then ID.
+ */
+export function autoDrainCandidate<T extends DrainAccount>(accounts: T[], drains: StoredDrain[], now: number): T | null {
+  if (drains.some((d) => d.state === 'active' || d.state === 'returning')) return null;
+  const due: { account: T; reset: number }[] = [];
+  for (const account of accounts) {
+    if (account.state !== 'enabled' || !account.verified || account.proven !== true || account.unlimited) continue;
+    if (account.exhausted_until && Date.parse(account.exhausted_until) > now) continue;
+    const reset = weeklyDeadline(account.weekly_resets_at, now);
+    if (reset === null || reset - now <= RESET_HORIZON_MS || reset - now >= AUTO_DRAIN_WINDOW_MS) continue;
+    const weekly = weeklyScore(account, now);
+    if (weekly === null || weekly > 100 - AUTO_DRAIN_ROOM_POINTS) continue;
+    const stopped = drains.some(
+      (d) => d.account_id === account.id && d.ended_reason === 'stopped' && Math.abs(Date.parse(d.long_resets_at) - reset) <= SAME_RESET_MS,
+    );
+    if (!stopped) due.push({ account, reset });
+  }
+  return due.sort((a, b) => a.reset - b.reset || a.account.id - b.account.id)[0]?.account ?? null;
+}
+
+/**
+ * Starts the auto-drain of an engine when one is due (`autoDrainCandidate`),
+ * through the ordinary start: target 100 (the engine's maximum), until the
+ * weekly reset, `started_by: "auto"`, pulling like every drain. Only where a
+ * drain may run past the ceiling (`fullDrainAllowed`: Claude under `auto`),
+ * with `account_auto_drain_<engine>` on and the engine not suspended (the
+ * caller checks the master switch). It ends by the ordinary rules; an
+ * operator's start supersedes it, and an operator's stop keeps it off the
+ * account until its weekly window resets. Returns the drain started, or null.
+ */
+export async function startAutoDrain(
+  db: Database,
+  input: { engine: Engine; pool: DrainAccount[]; policy: AccountPolicy; limitPercent: number; now?: number },
+): Promise<StoredDrain | null> {
+  const { engine, policy } = input;
+  const now = input.now ?? Date.now();
+  if (!fullDrainAllowed(engine, policy) || !(await readAutoDrain(db, engine))) return null;
+  const account = autoDrainCandidate(input.pool, await readStoredDrains(db, engine), now);
+  if (!account) return null;
+  const target = Math.min(100, drainMaxTarget(engine, policy, input.limitPercent));
+  let drain: StoredDrain;
+  try {
+    ({ drain } = await startAccountDrain(db, {
+      engine, accountId: account.id, account, policy, limitPercent: input.limitPercent, target_percent: target, actor: AUTO_DRAIN_ACTOR, now, onlyIfNone: true,
+    }));
+  } catch (err) {
+    // An operator's drain started meanwhile, or the account changed: the next pass looks again.
+    if (err instanceof ConflictError || err instanceof ValidationError) return null;
+    throw err;
+  }
+  await appendAuditLog(db, {
+    action: 'account.drain.auto_started',
+    details: JSON.stringify({ engine, account_id: account.id, target_percent: drain.target_percent, weekly_resets_at: account.weekly_resets_at, weekly_percent: weeklyScore(account, now) }),
+    createdAt: nowIso(),
+  }).catch(() => undefined);
+  return drain;
 }
 
 /**

@@ -42,7 +42,8 @@ import {
   type PoolRecommendation,
   type SwitchMode,
 } from './account-policy.js';
-import { drainMaxTarget, drainViews, readStoredDrains, settleDrains, weeklyScore, type DrainView } from './account-drain.js';
+import { drainMaxTarget, drainViews, readStoredDrains, settleDrains, startAutoDrain, weeklyScore, type DrainView } from './account-drain.js';
+import { isFleetEngineEnabled } from './engine-switch.js';
 import { accountUsable, type ProofGap } from './account-proof.js';
 import type { AccountProver, LiveProofResult } from './account-live-proof.js';
 
@@ -1496,6 +1497,12 @@ export class AccountSwitchService {
     if ((await readStoredDrains(this.db, engine)).length) {
       pool = await this.pool(engine);
       await settleDrains(this.db, engine, pool, Date.now(), drainMaxTarget(engine, await readAccountPolicy(this.db, engine), await this.limitPercent()));
+    }
+    // Auto-drain (Claude under auto): an account whose weekly reset is under 24 h away is drained to 100 %.
+    const before = await readAccountPolicy(this.db, engine);
+    if (before.auto_drain && before.mode === 'auto' && (await isFleetEngineEnabled(this.db, engine))) {
+      pool ??= await this.pool(engine);
+      await startAutoDrain(this.db, { engine, pool, policy: before, limitPercent: await this.limitPercent() });
     }
     // Claude always; another engine only once its live switching is on.
     if (!(await readLiveSwitch(this.db, engine))) return 0;

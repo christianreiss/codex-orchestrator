@@ -96,6 +96,20 @@ for (const pull of [true, false]) {
   });
 }
 
+test("an auto-drain reads as Draining (auto) with the time to its reset, and stops as usual", async ({ page }) => {
+  const until = new Date(Date.now() + 11 * 3_600_000 + 60_000).toISOString();
+  const writes = await fixtures(page, "claude", null, 100, 95, { ...activeDrain, started_by: "auto", target_percent: 100, until });
+  await page.goto("/admin/accounts?open=claude");
+  const alpha = rowOf(page, /^Claude Alpha/);
+  await expect(alpha).toContainText("Draining (auto)");
+  await alpha.getByRole("button", { name: "Draining (auto): Claude Alpha" }).focus();
+  await expect(page.getByRole("tooltip")).toContainText("Auto-drain: resets in 11 h");
+  await alpha.getByRole("button", { name: "Actions for Claude Alpha" }).click();
+  await page.getByRole("menuitem", { name: "Stop drain", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Stop drain" }).click();
+  await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/1/drain")?.method).toBe("DELETE");
+});
+
 test("a waiting drain says why it waits", async ({ page }) => {
   await fixtures(page, "claude", null, 95, 95, { ...activeDrain, phase: "waiting", waiting_reason: "no_reading", weekly_percent: null });
   await page.goto("/admin/accounts?open=claude");
