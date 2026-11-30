@@ -2657,6 +2657,14 @@ export const chattyActions = mysqlTable('chatty_actions', {
   createdAt: varchar('created_at', { length: 100 }).notNull(),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
 }, t => [index('idx_chatty_actions').on(t.runId,t.status)]);
+// Archived Chatty conversations (history): one row per earlier generation, sealed title.
+export const chattyConversations = mysqlTable('chatty_conversations', {
+  userId: bigint('user_id', { mode: 'number', unsigned: true }).notNull().references(() => adminUsers.id, { onDelete: 'cascade' }),
+  generation: int('generation').notNull(),
+  titleEnc: longtext('title_enc').notNull(),
+  createdAt: varchar('created_at', { length: 100 }).notNull(),
+  updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+}, t => [primaryKey({ columns: [t.userId, t.generation] }), index('idx_chatty_conversations_retention').on(t.updatedAt)]);
 
 // Durable home/engine fence; retained until the owning local journal finishes.
 export const sessionHousekeepingReservations = mysqlTable('session_housekeeping_reservations', {

@@ -32,8 +32,9 @@
     title={locked ? "Locked while Chatty works" : "Choose who answers"}
     class="chatty-element inline-flex min-h-8 min-w-0 max-w-[14rem] items-center gap-1.5 rounded px-2 text-body-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60">
     {#if selection?.engine && isEngine(selection.engine)}<EngineAvatar engine={selection.engine} size="xs" />{:else}<Route size={16} class="shrink-0" aria-hidden="true" />{/if}
-    <span class="min-w-0 truncate">{label}</span>
-    <ChevronDown size={16} class="shrink-0" aria-hidden="true" />
+    <!-- Locked while Chatty works: only the glyph, never a clipped stub of the label (the name stays in aria-label). -->
+    {#if !locked}<span class="min-w-0 truncate">{label}</span>
+    <ChevronDown size={16} class="shrink-0" aria-hidden="true" />{/if}
   </Popover.Trigger>
   <Popover.Content side="top" align="start" class="w-80 max-w-[calc(100vw-2rem)] p-2">
     <div role="group" aria-label="Chatty engine">

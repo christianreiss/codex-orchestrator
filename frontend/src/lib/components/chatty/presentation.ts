@@ -35,6 +35,10 @@ export type TimelineItem =
 
 /** Progress text for an event without a server label; never the raw `text`, which older APIs filled with a tool name. */
 export const LEGACY_STEP = "Working…";
+/** What a deleted conversation leaves behind; the panel and the Chatty page say the same. */
+export const DELETE_KEPT = "Changes Chatty made stay made, and their audit records remain.";
+/** The draft sentence of every New chat / Delete confirmation, inline and in dialogs. */
+export const DRAFT_STAYS = "Your unsent draft stays.";
 
 const TERMINAL: Record<string, NoticeTone> = { cancelled: "muted", failed: "destructive", unknown: "warning" };
 
@@ -54,8 +58,9 @@ export function timeline(events: readonly ChattyEvent[]): TimelineItem[] {
     if (event.kind === "status") {
       const terminal = typeof event.body.status === "string" ? TERMINAL[event.body.status] : undefined;
       if (terminal) {
-        // "Changes I already made" only when this run has a change that applied (or may have).
-        const changed = [...cards.values()].some((c) => c.event.runId === event.runId && c.results.some((r) => r.body.status === "succeeded" || r.body.status === "unknown"));
+        // "Changes I already made" only when this run has a change that applied; an unknown outcome is named as such.
+        const mine = [...cards.values()].filter((c) => c.event.runId === event.runId).flatMap((c) => c.results.map((r) => r.body.status));
+        const changed: NoticeChange = mine.includes("succeeded") ? "applied" : mine.includes("unknown") ? "unknown" : "none";
         items.push({ type: "notice", key, event, tone: terminal, text: noticeText(event.body.text || "The request ended.", changed) });
         continue;
       }
@@ -100,6 +105,17 @@ export function stateCaption(phase: ChattyPhase | null, ready: boolean): string 
     case "waiting_input": return "Waiting for your answer";
     default: return ready ? "Ready" : "Can't reach an AI";
   }
+}
+
+/**
+ * The current request's state for the panel header and the page's Current row: one label and one tone.
+ * `attention` (primary) when it waits for the operator, `working` otherwise; null when nothing runs.
+ */
+export function requestState(active: ChattyActive | null | undefined, pendingExpired = false): { label: string; tone: "attention" | "working" } | null {
+  const phase = phaseOf(active);
+  if (!phase) return null;
+  if (phase === "waiting_confirmation" && pendingExpired) return { label: "The proposal expired", tone: "working" };
+  return { label: stateCaption(phase, true), tone: phase === "waiting_confirmation" || phase === "waiting_input" ? "attention" : "working" };
 }
 
 const OUTCOME_OF_STATUS: Record<string, ChattyOutcome> = {
@@ -209,6 +225,8 @@ export function reasonText(reason: string | null | undefined): string {
   return REASONS[reason] ?? reason.replaceAll("_", " ");
 }
 
+/** What the run changed before it ended: a change applied, one with an unknown outcome, or none. */
+export type NoticeChange = "applied" | "unknown" | "none";
 /** [with a change this run applied, without one] */
 const NOTICES: Record<string, [string, string]> = {
   "Chatty request failed. Check availability and retry after inspecting completed receipts.": [
@@ -225,10 +243,19 @@ const NOTICES: Record<string, [string, string]> = {
     "I hit the step limit for one request. Nothing was changed; ask me to continue."],
   "Stopped. Previously completed changes remain in effect.": ["Stopped. Changes I already made stay in effect.", "Stopped. Nothing was changed."],
 };
+/** A change whose outcome is unknown: neither "made" nor "nothing changed" is true. */
+const UNKNOWN_LEAD: Record<string, string> = {
+  "Chatty request failed. Check availability and retry after inspecting completed receipts.": "I couldn't finish this request.",
+  "Execution was interrupted. Completed receipts remain valid; inspect the target before retrying.": "I was interrupted.",
+  "Request limit reached. Completed receipts remain valid; continue with a new request.": "I hit the step limit for one request.",
+  "Stopped. Previously completed changes remain in effect.": "Stopped.",
+};
 /**
  * The server's terminal status text in Chatty's voice (unknown texts pass through unchanged).
- * `changed`: the run has an applied or outcome-unknown change, so the text may point at its cards.
+ * `changed`: whether the run applied a change, has one with an unknown outcome, or changed nothing.
  */
-export function noticeText(text: string, changed = true): string {
-  return NOTICES[text]?.[changed ? 0 : 1] ?? text;
+export function noticeText(text: string, changed: NoticeChange | boolean = "applied"): string {
+  const state = changed === true ? "applied" : changed === false ? "none" : changed;
+  if (state === "unknown" && UNKNOWN_LEAD[text]) return `${UNKNOWN_LEAD[text]} I can't tell whether the change on the card above went through; check the target before asking again.`;
+  return NOTICES[text]?.[state === "applied" ? 0 : 1] ?? text;
 }

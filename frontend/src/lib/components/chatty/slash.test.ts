@@ -29,5 +29,9 @@ describe("Chatty slash commands", () => {
     assert.deepEqual(slashMatches("/st").map((c) => c.name), ["status"]);
     assert.deepEqual(slashMatches("/status now"), []);
     assert.deepEqual(slashMatches("hello"), []);
+    // The nearest command first: the shortest completion of the typed prefix.
+    assert.deepEqual(slashMatches("/c").map((c) => c.name), ["clear"]);
+    assert.deepEqual(slashMatches("/new").map((c) => c.name), ["new"]);
+    assert.deepEqual(slashMatches("/w").map((c) => c.name), ["why", "wide"]);
   });
 });

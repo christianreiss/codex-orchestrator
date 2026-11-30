@@ -263,6 +263,7 @@ const KIND_BY_PREFIX: Array<[RegExp, string, string]> = [
   [/^gateway_keys?_/, 'gateway_key', 'Gateway key'],
   [/^watchdogs?_/, 'watchdog', 'Watchdog'],
   [/^engines?_/, 'engine', 'Engine'],
+  [/^agent_sessions?_/, 'agent_session', 'Agent session'],
 ];
 function kindOf(name: string): { kind: string; label: string } | undefined {
   const match = KIND_BY_PREFIX.find(([pattern]) => pattern.test(name));
@@ -306,7 +307,9 @@ function targetOf(
                   ? '/workflows'
                   : kind.kind === 'engine'
                     ? '/engines'
-                    : undefined;
+                    : kind.kind === 'agent_session'
+                      ? '/agents'
+                      : undefined;
   return { kind: kind.kind, id, name, label: kind.label, ...(href ? { href } : {}) };
 }
 
@@ -353,6 +356,13 @@ export function discoveryActivity(
       void args;
       return { kind: 'discover', label: 'Searched this conversation' };
   }
+}
+
+/** Mentions that could not be read (no read permission, or nothing by that name) are left out and said so. */
+export function mentionActivity(read: number, dropped: number): ChattyActivity {
+  const left = dropped === 1 ? '1 mention' : `${dropped} mentions`;
+  const kept = read ? ` Read ${read === 1 ? 'the other one' : `the other ${read}`}.` : '';
+  return { kind: 'check', label: `Left out ${left}: not found, or not readable with your permissions.${kept}` };
 }
 
 /** Label for a step that failed. `subject` is the tool when it resolved. */
@@ -491,6 +501,23 @@ const HOST_TOGGLES: Record<string, { column: string; label: string; on: string; 
 const SYNC = 'Hosts pick this up at their next synchronization; Chatty does not push it.';
 
 const PRESENTERS: Record<string, Presenter> = {
+  agent_session_stop(args, before, target) {
+    const name = target?.name ?? `session ${String(args.id).slice(0, 8)}`;
+    const host = isRecord(before) && typeof before.host === 'string' ? before.host : null;
+    const where = host ? `${name} on ${host}` : name;
+    return {
+      title: `Stop agent session ${where}`,
+      confirm_label: `Stop ${name}`,
+      changes: [{ field: 'session', label: 'Session', before: 'Running', after: 'Stop requested' }],
+      consequences: [
+        `${where} is asked to stop; the session closes once it confirms.`,
+        'Work in the current turn can be lost. Live watchdogs and the scheduled recovery of this run are cancelled.',
+      ],
+      risk: 'danger',
+      done: [`Stop requested for ${where}; it closes once it confirms`],
+      before: { session: name },
+    };
+  },
   host_engines(args, before, target) {
     const name = target?.name ?? `host ${String(args.id)}`;
     const prior = engineList(lookup(before, 'engines').value ?? 'codex');

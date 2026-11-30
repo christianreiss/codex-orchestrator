@@ -91,5 +91,8 @@ describe("Chatty turns", () => {
     ] as never).at(-1) as { text: string };
     assert.match(run("succeeded").text, /Changes I already made/);
     assert.equal(run("failed").text, "I couldn't finish this request. Nothing was changed.");
+    // Only an unknown outcome: never "Changes I already made", never "Nothing was changed".
+    assert.doesNotMatch(run("unknown").text, /already made|Nothing was changed/);
+    assert.match(run("unknown").text, /can't tell whether the change/);
   });
 });

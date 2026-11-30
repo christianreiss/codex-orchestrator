@@ -125,7 +125,8 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     await cleanup();
     await handle!.pool.end();
   });
-  const liveSwitchOn = () => db.insert(versions).values({ name: liveSwitchKey('kimi'), version: '1', updatedAt: new Date().toISOString() });
+  const liveSwitchOn = () => db.insert(versions).values({ name: liveSwitchKey('kimi'), version: '1', updatedAt: new Date().toISOString() })
+    .onDuplicateKeyUpdate({ set: { version: '1' } });
 
   it('answers a heartbeat whose account was removed meanwhile instead of failing it', async () => {
     const a = await enroll('one');
@@ -168,10 +169,11 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     expect(await beat()).toMatchObject({ status: 401, body: { code: 'kimi_login_required' } });
   });
 
-  it('keeps a Kimi launch exactly as before while the setting is off', async () => {
+  it('keeps a Kimi launch exactly as before while the setting is stored as 0', async () => {
     const a = await enroll('one');
     await enroll('two');
     const runs = await host();
+    await db.insert(versions).values({ name: liveSwitchKey('kimi'), version: '0', updatedAt: new Date().toISOString() });
     const acquired = await post(runs.key, '/auth/sessions', { engine: 'kimi', scope_id: 'kimi-scope-aaaaaaaaaaaa', session_id: 'kimi-lease-aaaaaaaaaaaa', account_id: a, switch_modes: ['restart'] });
     expect(acquired.status).toBe(200);
     expect(acquired.body).not.toHaveProperty('account_switch');
@@ -288,7 +290,8 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     for (const id of [a, b])
       await db.insert(kimiUsageSnapshots).values({ accountId: id, fiveHourUsedPercent: 40, fiveHourResetsAt: later, weeklyUsedPercent: 30, weeklyResetsAt: later, fetchedAt: now, checkedAt: now });
     const input = { engine: 'kimi' as const, accountId: a, hostId: runs.id, sessionId: randomUUID() };
-    // Off: the refusal is recorded (it steers new launches) but nothing running moves.
+    // Off (stored '0'; unset reads as on): the refusal is recorded (it steers new launches) but nothing running moves.
+    await db.insert(versions).values({ name: liveSwitchKey('kimi'), version: '0', updatedAt: new Date().toISOString() });
     expect(await recordQuotaExhaustion(db, input)).toMatchObject({ host_id: runs.id });
     await switches.evaluate('kimi');
     expect((await switches.sessionBinding(runs.id, 'kimi', 'kimi-lease-444444444444')).account_switch).toBeNull();

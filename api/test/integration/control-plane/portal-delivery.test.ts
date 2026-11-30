@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import mysql from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { eq } from 'drizzle-orm';
-import { getTestDb, readDbConfig } from '../../helpers/test-db.js';
+import { getTestDb, isolatedDbSetupTimeoutMs, isolatedDbTeardownTimeoutMs, readDbConfig } from '../../helpers/test-db.js';
 import { runMigrations } from '../../../src/db/migrator.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import * as schema from '../../../src/db/schema.js';
@@ -33,14 +33,14 @@ describe.skipIf(!handle)('owned portal delivery receipts with MySQL', () => {
     const pool = mysql.createPool({ ...readDbConfig()!, database });
     scoped = { pool, db: drizzle(pool, { schema, mode: 'default' }) as NonNullable<typeof base>['db'] };
     await runMigrations(pool, { initSchema: true, appliedBy: 'portal-delivery-test' });
-  }, 120_000);
+  }, isolatedDbSetupTimeoutMs);
   afterAll(async () => {
     await scoped?.pool.end();
     if (base) {
       await base.pool.query(`DROP DATABASE IF EXISTS \`${database}\``);
       await base.pool.end();
     }
-  }, 120_000);
+  }, isolatedDbTeardownTimeoutMs);
 
   it('stamps enqueue → ack → read → processing → reply, lists deliveries and records cancel reasons', async () => {
     const keyring = testKeyring(),

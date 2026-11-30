@@ -7,6 +7,7 @@
    * client mutation) the ordinary page uses. Chatty's server never executes
    * these operations.
    */
+  import { untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { ApiError } from "$lib/api/client";
   import { verifyChattyProposal, type ChattyPreview, type ChattyProposalCheck } from "$lib/api/chatty";
@@ -17,31 +18,25 @@
   import { engineLabel } from "$lib/constants/engines";
   import { ACTION_RISK, actionRequest, samePlan, type ActionRequest, type ChattyActionElement } from "./actions";
   import ChangeCard from "./ChangeCard.svelte";
-  import type { CardState } from "./presentation";
+  import type { ProposalCard, Verified } from "./proposals.svelte";
 
   type Props = {
     element: ChattyActionElement;
+    /** Kept by the panel per proposal, so a minimize keeps the check, the receipt and the typed name. */
+    card: ProposalCard;
     now: number;
     onClose: () => void;
     onNavigate: (event: MouseEvent, path: string) => void;
   };
-  let { element, now, onClose, onNavigate }: Props = $props();
+  let { element, card, now, onClose, onNavigate }: Props = $props();
   // Unique per mounted card: two proposals may share a token suffix.
   const uid = $props.id();
 
-  type Verified = Extract<ChattyProposalCheck, { available: true }>;
   const qc = useQueryClient();
   const hostEngines = createHostEnginesMutation(qc);
   const autoUpdate = createAutoUpdateToggleMutation(qc);
   const disableInsecure = createDisableInsecureMutation(qc);
   const versionsCheck = versionsCheckMutation();
-
-  let checked = $state<Verified | null>(null);
-  let cardState = $state<CardState>("checking");
-  let busy = $state(false);
-  let error = $state<string | null>(null);
-  let summary = $state<string[]>([]);
-  let receiptAt = $state<string | null>(null);
 
   const engines = (value: unknown) => Array.isArray(value) ? value.map((e) => engineLabel(String(e))).join(", ") : "";
   /** The verified plan in the card's before → after grammar. */
@@ -62,7 +57,7 @@
     };
   }
   const fallback: ChattyPreview = $derived({ title: element.label, target: null, changes: [], consequences: [], risk: element.risk === "danger" ? "danger" : "confirm", confirm_label: "Confirm", confirm_text: null });
-  const preview = $derived(checked ? previewOf(checked) : fallback);
+  const preview = $derived(card.checked ? previewOf(card.checked) : fallback);
 
   /** The server check must describe the clicked action and a request the console allows. */
   function accept(result: ChattyProposalCheck): { verified: Verified; request: ActionRequest } | string {
@@ -72,17 +67,20 @@
   }
 
   async function check() {
-    cardState = "checking"; error = null;
+    card.cardState = "checking"; card.error = null;
     try {
       const outcome = accept(await verifyChattyProposal(element.proposal));
-      if (typeof outcome === "string") { error = outcome; cardState = "closed"; }
-      else { checked = outcome.verified; cardState = "pending"; }
+      if (typeof outcome === "string") { card.error = outcome; card.cardState = "closed"; }
+      else { card.checked = outcome.verified; card.cardState = "pending"; }
     } catch (e) {
-      error = e instanceof Error ? e.message : "The suggestion could not be checked.";
-      cardState = "closed";
+      // The check itself failed (network, server error): the suggestion may still be valid, so offer to check again.
+      const refused = e instanceof ApiError && e.status >= 400 && e.status < 500;
+      card.error = e instanceof Error && refused ? e.message : null;
+      card.cardState = refused ? "closed" : "check_failed";
     }
   }
-  $effect(() => { void element.proposal; void check(); });
+  // A card checks once when it first opens; reopening the panel shows the kept state (confirm re-checks anyway).
+  $effect(() => { if (untrack(() => card.cardState === "checking" && !card.busy)) void check(); });
 
   async function execute(request: ActionRequest): Promise<string> {
     switch (request.kind) {
@@ -107,33 +105,34 @@
   }
 
   async function confirm() {
-    const shown = checked;
-    if (!shown || busy) return;
-    busy = true; error = null;
+    const shown = card.checked;
+    if (!shown || card.busy) return;
+    card.busy = true; card.error = null;
     try {
       // Re-check right before the call: a target that changed since the card opened needs a new confirmation.
       const outcome = accept(await verifyChattyProposal(element.proposal));
-      if (typeof outcome === "string") { error = outcome; cardState = "closed"; return; }
+      if (typeof outcome === "string") { card.error = outcome; card.cardState = "closed"; return; }
       if (!samePlan(outcome.verified.plan, shown.plan) || outcome.verified.title !== shown.title) {
-        checked = outcome.verified;
-        error = "The state has changed. Review the updated change and confirm again.";
+        card.checked = outcome.verified;
+        card.error = "The state has changed. Review the updated change and confirm again.";
         return;
       }
       try {
         const detail = await execute(outcome.request);
-        summary = [`${shown.label}: done.`, ...(detail ? [detail] : [])];
-        receiptAt = new Date().toISOString();
-        cardState = "applied";
+        // The card's title already names the change; the receipt says only that it happened.
+        card.summary = ["Done.", ...(detail ? [detail] : [])];
+        card.receiptAt = new Date().toISOString();
+        card.cardState = "applied";
       } catch (e) {
         // A refused request did not run; a transport failure or server error has an unknown outcome.
         const refused = e instanceof ApiError && e.status >= 400 && e.status < 500;
-        summary = [refused ? (e as Error).message : "Check the current state before you try again."];
-        cardState = refused ? "refused" : "unknown";
+        card.summary = [refused ? (e as Error).message : "Check the current state before you try again."];
+        card.cardState = refused ? "refused" : "unknown";
       }
     } catch (e) {
-      error = e instanceof Error ? e.message : "The suggestion could not be checked.";
+      card.error = e instanceof Error ? e.message : "The suggestion could not be checked.";
     } finally {
-      busy = false;
+      card.busy = false;
     }
   }
 </script>
@@ -141,16 +140,18 @@
 <ChangeCard
   domId={`chatty-proposal-${uid}`}
   {preview}
-  {cardState}
-  expiresAt={checked?.expires_at ?? element.expires_at}
+  cardState={card.cardState}
+  expiresAt={card.checked?.expires_at ?? element.expires_at}
   {now}
-  {busy}
-  {error}
-  {summary}
-  {receiptAt}
-  footnote="Runs through the page's own action, with your permissions; Chatty does not run it."
+  busy={card.busy}
+  error={card.error}
+  summary={card.summary}
+  receiptAt={card.receiptAt}
+  footnote="Runs through the page's own action, with your permissions."
   withNote={false}
+  bind:draftInputs={card.drafts}
   onConfirm={() => void confirm()}
   onReject={onClose}
+  onRecheck={() => void check()}
   {onNavigate}
 />

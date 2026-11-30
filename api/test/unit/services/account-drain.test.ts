@@ -123,9 +123,9 @@ describe('starting and stopping an account drain', () => {
     const stale = pool({ b: { short: 10, weekly: 50, weeklyReset: at(-HOUR) } });
     await expect(start(stale)).rejects.toMatchObject({ status: 409, code: 'account_drain_no_reading' });
     // Running sessions of an engine without live switching cannot be pulled.
-    await expect(start(pool({ engine: 'codex' }), { engine: 'codex', pull: true })).rejects.toMatchObject({ status: 422, param: 'pull' });
+    await expect(start(pool({ engine: 'codex', extraVersions: [{ name: liveSwitchKey('codex'), version: '0' }] }), { engine: 'codex', pull: true })).rejects.toMatchObject({ status: 422, param: 'pull' });
     // Kimi likewise: its drains steer launches only.
-    await expect(start(pool({ engine: 'kimi' }), { engine: 'kimi', pull: true })).rejects.toMatchObject({ status: 422, param: 'pull' });
+    await expect(start(pool({ engine: 'kimi', extraVersions: [{ name: liveSwitchKey('kimi'), version: '0' }] }), { engine: 'kimi', pull: true })).rejects.toMatchObject({ status: 422, param: 'pull' });
   });
 
   it('lets a Claude drain under the auto policy go to 100, and keeps the ceiling for manual, Codex and Kimi', async () => {

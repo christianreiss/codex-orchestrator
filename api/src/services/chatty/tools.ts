@@ -8,6 +8,7 @@ import { workflowTools } from './workflow-tools.js';
 import { roleRetentionTools } from './role-retention-tools.js';
 import { quotaTools } from './quota-tools.js';
 import { supervisorTools } from './supervisor-tools.js';
+import { agentSessionTools } from './agent-session-tools.js';
 import { eq, like, desc, and } from 'drizzle-orm';
 import type { RouteContext } from '../../routes/index.js';
 import type { Capability } from '../../security/capabilities.js';
@@ -205,6 +206,19 @@ export function administrationTools(): ChattyTool[] {
       'auth.read_metadata',
       {},
       async (c) => modelSafe(await account(c).list()),
+    ),
+    define(
+      'account_read',
+      'Read one provider account: verification, login health and quota windows. No credentials.',
+      'auth.read_metadata',
+      { id },
+      async (c, a) => {
+        // The list view carries login health and quota windows; the bare row does not.
+        const row = (await account(c).list(undefined, { maintenance: false })).find((entry) => entry.id === a.id);
+        if (!row || row.state === 'removing') throw new NotFoundError('Provider account not found');
+        return modelSafe(row);
+      },
+      { title: 'Read account' },
     ),
     define(
       'account_update',
@@ -880,7 +894,7 @@ export function administrationTools(): ChattyTool[] {
     linksCheckTool(),
     actionsCheckTool(actorAccess),
   );
-  tools.push(...workflowTools(), ...roleRetentionTools(), ...quotaTools(), ...supervisorTools());
+  tools.push(...workflowTools(), ...roleRetentionTools(), ...quotaTools(), ...supervisorTools(), ...agentSessionTools());
   return tools;
 }
 

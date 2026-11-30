@@ -496,6 +496,37 @@ directory owned by another user (for example `sudo env HOME=/home/user cxx
 daemon install`), so privileged maintenance never leaves root-owned entries or
 shell files there. Uninstall run that way stops with the same error; run it as
 the owning user.
+
+Root in another user's home (cxx 0.9.224): when the effective user is root and
+`HOME` belongs to another uid, the persona runs (`cdx`/`clx`/`cgx`/`ckx`,
+`cxx <engine>`, `cxx native <engine>`, including the cron engine ticks),
+`cxx sync`, `cxx update` and the mutating `cxx agent service` actions
+(`install|start|restart|stop|remove`, which write the user unit and
+`~/.cxx/agent/service-deployment`) stop with "HOME (…) belongs to uid N; run as that
+user or use sudo -H" before writing anything; only help and version output
+remain. `cxx cron run` in that situation writes no maintenance state, configs or
+engine content into the home and only reconciles the schedule, which rewrites a
+legacy line to run as the home's owner (on FreeBSD, whose schedule lives in the
+caller's crontab, it only refuses). Root paths that handle other accounts on
+purpose are unchanged: `daemon` (including `sudo env HOME=… cxx daemon
+install`), `agent service status`, `communicator`, `reboot`, `native-entry`,
+`cron install|remove` and the legacy-worker sweep from root's own home. Older
+releases (0.9.79–0.9.82) could leave root-owned 0600 files in a user's home
+this way. When the signed config or its signature is unreadable because it is
+owned by root inside the user's own config directory, the wrapper repairs it
+itself: through non-interactive `sudo -n` it runs one `find … -xdev -user 0
+-exec chown -h <uid>:<gid> {} +` over the wrapper-owned paths under `HOME` only
+(the config directory, `~/.cxx`, `~/.clx`, `~/.ckx`, `~/.claude`,
+`~/.claude.json`, `~/.codex`, `~/.grok`, `~/.kimi-code`,
+`~/.cache/codex-orchestrator`, and `CODEX_HOME`/`CLAUDE_CONFIG_DIR`/`GROK_HOME`/
+`KIMI_CODE_HOME` when they lie inside `HOME`), never following symlinks,
+skipping symlinked or out-of-home roots and changing only entries owned by
+uid 0, then loads the config exactly once more. This runs for the managed
+commands that load through the persona path (launches, sync, housekeeping,
+project, secret and transfer commands); background readers such as the status
+line never call sudo. Without sudo, or when sudo refuses, the error names the
+copy-paste repair, `sudo chown -hR "$USER:" <paths>`, instead of "check the
+permissions". Shell startup files and `~/.npm` are not repaired automatically.
 Normal later sync/update prepares them again. Uninstall removes only the selected
 engine's entry after confirmed server removal, preserving other engines. No new
 server endpoint or database migration is required.
@@ -985,7 +1016,9 @@ status stays available. See [installation](INSTALL.md#instance-management).
   `config.toml` template for managed automation. Its output is baked per host
   and synced by `cdx` to `${CODEX_HOME:-~/.codex}/config.toml` (managed HTTP
   MCP entry; secure hosts use the host API key, insecure hosts get a
-  short-lived bearer). The task-oriented console deliberately exposes the
+  short-lived bearer). Since cxx 0.9.224 `cdx` keeps MCP servers the user
+  added there (`codex mcp add` or by hand) after the server text; see
+  "Locally added MCP servers" in `docs/interface-cdx.md`. The task-oriented console deliberately exposes the
   supported model controls only in `/admin/engines`, so it never creates a
   second generic config/settings owner. New advanced payloads default to
   `model = "gpt-6-astra"` with `model_reasoning_effort = "low"`,

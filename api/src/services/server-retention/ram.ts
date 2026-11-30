@@ -2,6 +2,7 @@ import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import type { ConnectionPresence } from '../../control-plane/presence.js';
 import type { RetentionFamily, RetentionClockSnapshot } from './deadlines.js';
 import { RETENTION_CLOCKS } from './deadlines.js';
+import { CHATTY_HISTORY_MS } from '../chatty/contracts.js';
 import { OWNED_TABLE_NAMES, stateTableName, type OwnedTableName } from '../../control-plane/state/catalog.js';
 
 const busPending = new Set(['queued', 'leased', 'accepted', 'reboot_hold', 'batched', 'ambiguous']);
@@ -197,18 +198,20 @@ export function ownerHistoryCandidates(
             .some((o) => ['queued', 'offered', 'accepted', 'running', 'unknown'].includes(o.status)),
       )
       .slice(0, limit);
+  // Chatty content follows its own history window, not history_hours.
+  const chattyCutoff = new Date(Date.parse(now) - CHATTY_HISTORY_MS).toISOString();
   const chatty = () =>
     state
       .table('chattySessions')
       .all()
       .filter(
         (s) =>
-          s.updatedAt <= cutoff &&
+          s.updatedAt <= chattyCutoff &&
           (s.eventCursor > 0 || state.table('chattyRuns').by('userId', s.userId).length > 0) &&
           !state
             .table('chattyRuns')
             .by('userId', s.userId)
-            .some((r) => r.updatedAt > cutoff || ['queued', 'running', 'unknown'].includes(r.status)) &&
+            .some((r) => r.updatedAt > chattyCutoff || ['queued', 'running', 'unknown'].includes(r.status)) &&
           !state
             .table('chattyActions')
             .by('userId', s.userId)
@@ -236,7 +239,14 @@ export function ownerHistoryCandidates(
           !state.table('hostDaemonSessions').by('addressId', a.id).length,
       )
       .slice(0, limit);
-  return { facts, portal, relays, conversations, daemons, chatty, addresses };
+  /** Archived conversations past the history window. */
+  const chattyHistory = () =>
+    state
+      .table('chattyConversations')
+      .all()
+      .filter((c) => c.updatedAt <= chattyCutoff)
+      .slice(0, limit);
+  return { facts, portal, relays, conversations, daemons, chatty, chattyHistory, addresses };
 }
 export function hasOwnerHistoryWork(
   state: OwnerStateSnapshot,
@@ -268,6 +278,7 @@ export function hasOwnerHistoryWork(
   )
     return (
       candidates[family]().length > 0 ||
+      (family === 'chatty' && candidates.chattyHistory().length > 0) ||
       (family === 'addresses' &&
         state
           .table('agentBusPublications')
@@ -327,7 +338,8 @@ export function readOwnerRetentionClock(
     const name = tablesBySqlName.get(clock.table) as OwnedTableName;
     if (!name) continue; // Cold bodies/events are represented by their owner heads.
     const field = clock.column.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
-    const delay = clock.delay >= 86400000 ? hours * 3600000 + (clock.delay - 86400000) : clock.delay;
+    // Only the DAY / DAY+1 sentinels mean history_hours; longer delays are literal (Chatty's 90 days).
+    const delay = clock.delay === 86400000 || clock.delay === 86400001 ? hours * 3600000 + (clock.delay - 86400000) : clock.delay;
     for (const raw of state.table(name).all()) {
       const row = raw as unknown as Record<string, unknown>;
       if (name === 'providerAccountSessions' && row.ownershipMode !== 'timed') continue;

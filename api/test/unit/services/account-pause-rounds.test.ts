@@ -47,6 +47,8 @@ function harness() {
   });
   const seed = {
     hosts: [{ id: 1, fqdn: 'one.test' }],
+    // Codex live switching stored off, so the unsupported-engine refusal stays covered.
+    versions: [{ name: 'account_live_switch_codex', version: '0', updatedAt: now }],
     providerAccounts: [account(1), account(2)],
     authPayloads: [
       { id: 1, engine: 'claude', accountId: 1, verificationState: 'verified' },

@@ -227,12 +227,13 @@ export interface AccountLiveSwitch {
   always: boolean;
 }
 
-export type { EnginePace, PaceWindow, PaceVerdict, QuotaPaceResponse } from "./accounts-pace";
+export type { EnginePace, PaceChart, PaceWindow, PaceVerdict, QuotaPaceChartResponse, QuotaPaceResponse } from "./accounts-pace";
 
 // policy/scopes sit under the "accounts" root, so every accounts.updated invalidation reaches them too.
 export const accountsKeys = {
   all: () => ["accounts"] as const,
   pace: () => ["accounts", "pace"] as const,
+  paceChart: () => ["accounts", "pace", "chart"] as const,
   policy: (engine: AuthEngine) => ["accounts", "policy", engine] as const,
   liveSwitch: (engine: AuthEngine) => ["accounts", "live-switch", engine] as const,
   scopes: (engine: AuthEngine) => ["accounts", "scopes", engine] as const,
@@ -255,6 +256,7 @@ export const accountsApi = {
     api.post<{ account_id: number; drain: AccountDrain; superseded?: { account_id: number; account_label: string | null }[] }>(`/admin/accounts/${id}/drain`, input),
   stopDrain: (id: number) => api.delete<{ account_id: number; drain: AccountDrain | null }>(`/admin/accounts/${id}/drain`),
   pace: () => api.get<import("./accounts-pace").QuotaPaceResponse>("/admin/accounts/pace"),
+  paceChart: () => api.get<import("./accounts-pace").QuotaPaceChartResponse>("/admin/accounts/pace/chart"),
 };
 export function accountsQuery() {
   return createQuery({ queryKey: accountsKeys.all(), queryFn: accountsApi.list });
@@ -262,4 +264,8 @@ export function accountsQuery() {
 /** Quota pace of every engine, from the server's cache (`quota.pace.updated` and `accounts.updated` refresh it). */
 export function paceQuery() {
   return createQuery({ queryKey: accountsKeys.pace(), queryFn: accountsApi.pace });
+}
+/** The 14-day pace charts (Accounts only); under the pace key, so the same events refresh them. */
+export function paceChartQuery() {
+  return createQuery({ queryKey: accountsKeys.paceChart(), queryFn: accountsApi.paceChart });
 }

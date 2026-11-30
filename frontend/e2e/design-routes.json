@@ -166,5 +166,9 @@
   {
     "source": "src/routes/projects/[slug]/slop/+page.svelte",
     "path": "/admin/projects/fleet-console/slop"
+  },
+  {
+    "source": "src/routes/assistant/+page.svelte",
+    "path": "/admin/assistant"
   }
 ]

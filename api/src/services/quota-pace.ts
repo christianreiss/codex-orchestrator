@@ -12,6 +12,7 @@
  * the confidence (`mixed_plans`), the plan name is never used to infer a size.
  */
 import type { Engine } from '../util/engine.js';
+import type { PaceChart } from './quota-pace/chart.js';
 
 export type PaceVerdict = 'room' | 'on_course' | 'hot' | 'unknown';
 export type PaceFreshness = 'fresh' | 'aged' | 'reset_passed' | 'assumed_reset' | 'unavailable';
@@ -225,6 +226,11 @@ export interface EnginePace {
   accounts: PaceAccount[];
   excluded: Array<{ account_id: number; label: string; reason: PaceExclusion }>;
   text: PaceText;
+  /**
+   * The 14-day chart (`quota-pace/chart.ts`), attached by the worker. Cached
+   * with the pace but served only by `GET /admin/accounts/pace/chart`.
+   */
+  chart?: PaceChart;
 }
 
 // ---------------------------------------------------------------------------
@@ -358,7 +364,11 @@ export interface SimResult {
   totalWaste: number;
   dry: Array<{ from: number; until: number }>;
   dryHours: number;
-  /** Simulated used share per account, as change points (the v2 chart). */
+  /**
+   * Capacity per account as a polyline: linear between consecutive points, a
+   * reset as two points at the same instant (level held, then the refill).
+   * `quota-pace/chart.ts` draws it.
+   */
   trajectories: Map<number, Array<{ t: number; capacity: number }>>;
 }
 
@@ -396,6 +406,10 @@ export function simulatePool(accounts: readonly SimAccount[], demand: number, no
       .sort((a, b) => a.deadline - b.deadline || a.id - b.id);
     const current = open[0];
     if (perMs > 0 && current) {
+      // An account that idled since its last point starts spending now: mark
+      // the start, so the change points read as a polyline (the chart).
+      const path = trajectories.get(current.id)!;
+      if (path[path.length - 1]!.t < t - EPS) path.push({ t, capacity: current.capacity });
       const empty = t + current.capacity / perMs;
       const until = Math.min(next, empty);
       current.capacity = until === empty ? 0 : Math.max(0, current.capacity - perMs * (until - t));
@@ -412,9 +426,12 @@ export function simulatePool(accounts: readonly SimAccount[], demand: number, no
     for (const a of state) {
       if (a.deadline <= t + EPS && a.deadline <= horizon + EPS) {
         if (a.capacity > EPS) waste.push({ id: a.id, points: a.capacity, at: a.deadline });
+        const path = trajectories.get(a.id)!;
+        // The level held up to the reset, then the refill at the same instant.
+        if (path[path.length - 1]!.t < t - EPS) path.push({ t, capacity: a.capacity });
         a.capacity = a.refill;
         a.deadline += a.lengthMs;
-        trajectories.get(a.id)!.push({ t, capacity: a.capacity });
+        path.push({ t, capacity: a.capacity });
       }
     }
   }
@@ -610,6 +627,34 @@ function exclusion(a: PaceAccountInput, now: number): PaceExclusion | null {
   return null;
 }
 
+/**
+ * The simulation's accounts: capacity below the target, current reset, window
+ * length and exhaustion markers. Shared by the pace and its chart
+ * (`quota-pace/chart.ts`), which runs the same pool further.
+ */
+export function paceSimAccounts(
+  counted: ReadonlyArray<{ input: PaceAccountInput; long: Pick<WindowPace, 'used_percent' | 'resets_at'> }>,
+  T: number,
+  now: number,
+): SimAccount[] {
+  return counted.map((c) => {
+    const reset = parse(c.long.resets_at)!;
+    const length = windowLengthMs(c.input.long!)!;
+    const until = parse(c.input.exhausted_until);
+    // A refusal that holds to the reset says the window is spent, whatever the
+    // last reading showed; a shorter one only blocks until it ends.
+    const spent = until !== null && until >= reset - PACE_RESET_SLACK_MS;
+    return {
+      id: c.input.id,
+      capacity: spent ? 0 : Math.max(0, T - c.long.used_percent),
+      resetAt: reset,
+      lengthMs: length,
+      refill: T,
+      blockedUntil: !spent && until !== null && until > now ? until : null,
+    };
+  });
+}
+
 /** Strategy flag: the model assumes expiring-first routing. */
 export const assumesExpiringFirst = (mode: string, strategy: string) => !(mode === 'auto' && strategy === 'reset_aware');
 
@@ -672,22 +717,7 @@ export function buildEnginePace(input: PaceInput, previous: PreviousVerdict | nu
   const agentsShown = perAgent !== null && !reasons.has('mixed_plans');
 
   // Simulation inputs.
-  const sim: SimAccount[] = counted.map((c) => {
-    const reset = parse(c.long.resets_at)!;
-    const length = windowLengthMs(c.input.long!)!;
-    const until = parse(c.input.exhausted_until);
-    // A refusal that holds to the reset says the window is spent, whatever the
-    // last reading showed; a shorter one only blocks until it ends.
-    const spent = until !== null && until >= reset - PACE_RESET_SLACK_MS;
-    return {
-      id: c.input.id,
-      capacity: spent ? 0 : Math.max(0, T - c.long.used_percent),
-      resetAt: reset,
-      lengthMs: length,
-      refill: T,
-      blockedUntil: !spent && until !== null && until > now ? until : null,
-    };
-  });
+  const sim = paceSimAccounts(counted, T, now);
   const horizon = sim.length ? Math.min(now + MAX_HORIZON_MS, Math.max(...sim.map((s) => s.resetAt))) : null;
   const capacity = sim.reduce((s, a) => s + a.capacity, 0);
   const result = horizon !== null && demand !== null ? simulatePool(sim, demand, now, horizon) : null;

@@ -89,6 +89,8 @@ export const elementRequestSchema = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('suggestion'), text: z.string().trim().min(1).max(160) }).strict(),
+  // A live entity card; every field is read and built on the server (resolveCard).
+  z.object({ type: z.literal('card'), kind: z.enum(['host', 'account', 'workflow_run']), ref }).strict(),
   // Only the shape is checked here; actions.ts validates the ID and parameters against its registry.
   z
     .object({ type: z.literal('action'), action: z.string().min(1).max(64), params: z.record(z.string(), z.unknown()).optional() })
@@ -99,10 +101,34 @@ export const MAX_ELEMENTS = 8;
 const MAX_LINKS = 6;
 const MAX_SUGGESTIONS = 4;
 const MAX_ACTION_ELEMENTS = 3;
+const MAX_CARDS = 3;
+
+export const CARD_KINDS = ['host', 'account', 'workflow_run'] as const;
+export type CardKind = (typeof CARD_KINDS)[number];
+export type CardTone = 'success' | 'warning' | 'danger' | 'neutral';
+/** A rendered entity card: a closed set of labelled values, never a raw row. */
+export interface EntityCard {
+  type: 'card';
+  kind: CardKind;
+  /** "Host", "Account · Claude", "Workflow run". */
+  kicker: string;
+  title: string;
+  status: { label: string; tone: CardTone } | null;
+  /** When the shown state was last reported, with what that time means ("Last contact"). */
+  updated: { label: string; at: string } | null;
+  /** `at`: the value is a point in time; the console shows it in the viewer's zone (value stays the ISO text). */
+  fields: Array<{ label: string; value: string; tone?: CardTone; at?: string }>;
+  meters: Array<{ label: string; percent: number; resets_at: string | null }>;
+  path: string;
+  link_label: string;
+}
+/** What a card lookup reads; resolveCard cleans and bounds every value before it leaves the server. */
+export type CardData = Omit<EntityCard, 'type' | 'kind'>;
 
 export type ChattyElement =
   | { type: 'link'; kind: LinkKind; label: string; path: string }
   | { type: 'suggestion'; text: string }
+  | EntityCard
   | ActionElement;
 export interface RejectedElement {
   index: number;
@@ -132,6 +158,62 @@ export interface ElementLookups {
   workflowRun(id: string): Promise<{ id: string } | null>;
   account(id: number): Promise<{ id: number; label: string } | null>;
   manual(slug: string): Promise<{ slug: string; title: string } | null>;
+  /** Live card data; without it every card request is refused. */
+  card?(kind: CardKind, ref: string): Promise<CardData | null>;
+}
+
+const CARD_CAPABILITY: Record<CardKind, Capability> = {
+  host: 'hosts.read',
+  account: 'auth.read_metadata',
+  workflow_run: 'workflows.read',
+};
+const TONES: readonly CardTone[] = ['success', 'warning', 'danger', 'neutral'];
+const tone = (value: unknown): CardTone => (TONES.includes(value as CardTone) ? (value as CardTone) : 'neutral');
+const isoTime = (value: unknown): string | null => {
+  if (typeof value !== 'string' || !value) return null;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? new Date(at).toISOString() : null;
+};
+const CARD_REF: Record<CardKind, RegExp> = {
+  host: /^(?:\d{1,15}|[A-Za-z0-9][A-Za-z0-9.-]{0,252})$/,
+  account: /^\d{1,15}$/,
+  workflow_run: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+};
+
+/** Checks the capability, reads live data and bounds every value: labels are plain one-line text, percents 0-100. */
+async function resolveCard(
+  item: { kind: CardKind; ref: string },
+  lookups: ElementLookups,
+  can: (capability: Capability) => boolean,
+): Promise<EntityCard | null> {
+  if (!can(CARD_CAPABILITY[item.kind]) || !lookups.card || !CARD_REF[item.kind].test(item.ref)) return null;
+  const data = await lookups.card(item.kind, item.ref);
+  if (!data || !safePath(data.path)) return null;
+  const title = cleanLabel(String(data.title ?? ''), 80);
+  if (!title) return null;
+  const updatedAt = data.updated ? isoTime(data.updated.at) : null;
+  return {
+    type: 'card',
+    kind: item.kind,
+    kicker: cleanLabel(String(data.kicker ?? ''), 40),
+    title,
+    status: data.status && cleanLabel(String(data.status.label ?? ''), 40) ? { label: cleanLabel(String(data.status.label), 40), tone: tone(data.status.tone) } : null,
+    updated: data.updated && updatedAt ? { label: cleanLabel(String(data.updated.label ?? ''), 30) || 'Updated', at: updatedAt } : null,
+    fields: (Array.isArray(data.fields) ? data.fields : [])
+      .map((f) => {
+        const at = f?.at ? isoTime(f.at) : null;
+        return { label: cleanLabel(String(f?.label ?? ''), 30), value: at ?? cleanLabel(String(f?.value ?? ''), 80), ...(f?.tone ? { tone: tone(f.tone) } : {}), ...(at ? { at } : {}) };
+      })
+      .filter((f) => f.label && f.value)
+      .slice(0, 6),
+    meters: (Array.isArray(data.meters) ? data.meters : [])
+      .filter((m) => typeof m?.percent === 'number' && Number.isFinite(m.percent))
+      .map((m) => ({ label: cleanLabel(String(m.label ?? ''), 20), percent: Math.min(100, Math.max(0, Math.round(m.percent))), resets_at: isoTime(m.resets_at) }))
+      .filter((m) => m.label)
+      .slice(0, 3),
+    path: data.path,
+    link_label: cleanLabel(String(data.link_label ?? ''), 48) || 'Open',
+  };
 }
 
 const CAPABILITY: Record<Exclude<LinkKind, 'page'>, Capability> = {
@@ -149,9 +231,10 @@ const CAPABILITY: Record<Exclude<LinkKind, 'page'>, Capability> = {
 const ARTIFACT_LABEL = { subagent: 'subagent', command: 'command', 'output-style': 'reply style' } as const;
 const ARTIFACT_PATH = { subagent: 'subagents', command: 'commands', 'output-style': 'output-styles' } as const;
 const VIEW_LABEL = { board: 'board', documents: 'documents', reports: 'reports', activity: 'activity' } as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/;
 const MANUAL_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 
 /** Control, zero-width and bidirectional formatting characters that could disguise a label. */
 const hidden = (code: number) =>
@@ -265,6 +348,7 @@ export async function resolveElements(
   let links = 0;
   let suggestions = 0;
   let actions = 0;
+  let cards = 0;
   for (const [index, value] of raw.slice(0, MAX_ELEMENTS).entries()) {
     const parsed = elementRequestSchema.safeParse(value);
     if (!parsed.success) {
@@ -305,6 +389,27 @@ export async function resolveElements(
       seen.add(key);
       actions++;
       elements.push(outcome.element);
+      continue;
+    }
+    if (item.type === 'card') {
+      let card: EntityCard | null = null;
+      try {
+        card = await resolveCard(item, lookups, can);
+      } catch {
+        card = null;
+      }
+      if (!card) {
+        rejected.push({ index, kind: item.kind, ref: cleanLabel(item.ref, 80), reason: 'unavailable' });
+        continue;
+      }
+      if (seen.has(`c:${card.path}`)) continue;
+      if (cards >= MAX_CARDS) {
+        rejected.push({ index, kind: item.kind, ref: cleanLabel(item.ref, 80), reason: 'limit' });
+        continue;
+      }
+      seen.add(`c:${card.path}`);
+      cards++;
+      elements.push(card);
       continue;
     }
     let link: { label: string; path: string } | null = null;
@@ -386,6 +491,103 @@ export function databaseLookups(c: ToolContext, manual = new ManualStore(c.env.S
       const article = manual.article(slug);
       return article ? { slug: article.slug, title: article.meta.title || article.slug } : null;
     },
+    async card(kind, value) {
+      return nullOnMissing(() => (kind === 'host' ? hostCard(c, value) : kind === 'account' ? accountCard(c, Number(value)) : workflowRunCard(c, value)));
+    },
+  };
+}
+
+const ENGINE_NAMES: Record<string, string> = { codex: 'Codex', claude: 'Claude', grok: 'Grok', kimi: 'Kimi Code' };
+const engineNames = (raw: string | null | undefined) =>
+  (raw ?? '').split(',').map((e) => e.trim()).filter(Boolean).map((e) => ENGINE_NAMES[e] ?? e).join(' · ');
+
+async function hostCard(c: ToolContext, value: string): Promise<CardData | null> {
+  const where = /^\d{1,15}$/.test(value) ? eq(hosts.id, Number(value)) : eq(hosts.fqdn, value);
+  const row = (await c.db.select().from(hosts).where(and(where, visibleHost)).limit(1))[0];
+  if (!row) return null;
+  const fields: CardData['fields'] = [{ label: 'Engines', value: engineNames(row.engines) || 'None' }];
+  if (row.wrapperVersion) fields.push({ label: 'Version', value: `cxx ${row.wrapperVersion}` });
+  fields.push({ label: 'Access', value: row.secure ? 'Secure host' : 'Needs temporary access', ...(row.secure ? {} : { tone: 'warning' as const }) });
+  if (row.vip) fields.push({ label: 'VIP', value: 'Yes' });
+  return {
+    kicker: 'Host',
+    title: row.fqdn,
+    status: row.status === 'active' ? null : { label: row.status, tone: 'warning' },
+    updated: row.lastContactAt ? { label: 'Last contact', at: row.lastContactAt } : null,
+    fields,
+    meters: [],
+    path: `/hosts/${row.id}`,
+    link_label: 'Open host',
+  };
+}
+
+const LOGIN_STATUS: Record<string, { label: string; tone: CardTone }> = {
+  ok: { label: 'Login OK', tone: 'success' },
+  unchecked: { label: 'Login not checked', tone: 'warning' },
+  pending: { label: 'Login not checked', tone: 'warning' },
+  failed: { label: 'Login failed', tone: 'danger' },
+  rejected: { label: 'Sign-in needed', tone: 'danger' },
+};
+async function accountCard(c: ToolContext, id: number): Promise<CardData | null> {
+  const row = (await new ProviderAccountsService(c.db, c.keyring).list(undefined, { maintenance: false })).find((a) => a.id === id);
+  if (!row || row.state === 'removing') return null;
+  const usage = (row.usage ?? {}) as Record<string, unknown>;
+  const meter = (label: string, percent: unknown, resets: unknown) =>
+    typeof percent === 'number' ? [{ label, percent, resets_at: typeof resets === 'string' ? resets : null }] : [];
+  const status = row.state !== 'enabled' ? { label: row.state === 'paused' ? 'Paused' : String(row.state), tone: 'neutral' as const } : LOGIN_STATUS[String(row.login_health)] ?? null;
+  return {
+    kicker: `Account · ${ENGINE_NAMES[row.engine] ?? row.engine}`,
+    title: row.label,
+    status,
+    updated: typeof usage.fetched_at === 'string' ? { label: 'Usage read', at: usage.fetched_at } : null,
+    fields: [],
+    meters: [
+      ...meter('5-hour', usage.short_used_percent, usage.short_resets_at),
+      ...meter('Weekly', usage.weekly_used_percent, usage.weekly_resets_at),
+    ],
+    path: '/accounts',
+    link_label: 'Open Accounts',
+  };
+}
+
+const RUN_STATUS: Record<string, { label: string; tone: CardTone }> = {
+  pending: { label: 'Pending', tone: 'neutral' },
+  running: { label: 'Running', tone: 'neutral' },
+  paused: { label: 'Paused', tone: 'warning' },
+  blocked: { label: 'Blocked', tone: 'warning' },
+  evaluating: { label: 'Evaluating', tone: 'neutral' },
+  completed: { label: 'Completed', tone: 'success' },
+};
+const RUN_OUTCOME: Record<string, { label: string; tone: CardTone }> = {
+  succeeded: { label: 'Succeeded', tone: 'success' },
+  partial: { label: 'Partly succeeded', tone: 'warning' },
+  failed: { label: 'Failed', tone: 'danger' },
+  canceled: { label: 'Canceled', tone: 'neutral' },
+  unknown: { label: 'Outcome unknown', tone: 'warning' },
+};
+async function workflowRunCard(c: ToolContext, id: string): Promise<CardData | null> {
+  const run = (await workflowService(c).runGet(id, { limit: 1 })) as Record<string, unknown>;
+  const status = RUN_STATUS[String(run.status)] ?? null;
+  const outcome = run.outcome ? RUN_OUTCOME[String(run.outcome)] : undefined;
+  // The definition's title, not its internal ID.
+  const workflow = await nullOnMissing(async () => {
+    const definition = await workflowService(c).get(String(run.workflow_id));
+    return String(definition.title || definition.slug || '');
+  });
+  return {
+    kicker: 'Workflow run',
+    title: String(run.title || 'Workflow run'),
+    status: outcome ?? status,
+    updated: typeof run.updated_at === 'string' ? { label: 'Updated', at: run.updated_at } : null,
+    fields: [
+      // A run usually carries its workflow's title; the field only adds something when they differ.
+      ...(workflow && workflow !== String(run.title || '') ? [{ label: 'Workflow', value: workflow }] : []),
+      ...(outcome && status ? [{ label: 'Status', value: status.label }] : []),
+      typeof run.started_at === 'string' ? { label: 'Started', value: run.started_at, at: run.started_at } : { label: 'Started', value: 'Not yet' },
+    ],
+    meters: [],
+    path: `/workflows/runs/${id.toLowerCase()}`,
+    link_label: 'Open run',
   };
 }
 const workflowService = (c: ToolContext) =>
@@ -411,6 +613,7 @@ export async function actorAccess(c: ToolContext) {
 const linkRequest = z
   .object({ kind: z.enum(LINK_KINDS), ref, view: z.enum(PROJECT_VIEWS).optional() })
   .strict();
+const cardRequest = z.object({ kind: z.enum(CARD_KINDS), ref }).strict();
 
 /**
  * Read-only check the model uses before promising a button: the same resolver the
@@ -422,9 +625,12 @@ export function linksCheckTool(
 ): ChattyTool {
   return define(
     'ui_links_check',
-    `Check console links for an answer: host (FQDN or ID), project (slug, optional view), skill, subagent, command, output-style, workflow (slug), workflow_run (UUID), account (ID), manual (help article slug) or page (named console page). Returns which references can become buttons. Attach them as answer elements; never write URLs. Page names: ${Object.keys(PAGE_TARGETS).join(', ')}.`,
+    `Check console links and entity cards for an answer. Links: host (FQDN or ID), project (slug, optional view), skill, subagent, command, output-style, workflow (slug), workflow_run (UUID), account (ID), manual (help article slug) or page (named console page). Cards: host (FQDN or ID), account (ID) or workflow_run (UUID). Returns which references can be attached. Attach them as answer elements; never write URLs. Page names: ${Object.keys(PAGE_TARGETS).join(', ')}.`,
     'chatty.use',
-    { links: z.array(linkRequest).min(1).max(MAX_ELEMENTS) },
+    {
+      links: z.array(linkRequest).max(MAX_ELEMENTS).default([]),
+      cards: z.array(cardRequest).max(MAX_CARDS).default([]),
+    },
     async (c, a) => {
       const can = await access(c);
       const source = lookups(c);
@@ -438,11 +644,18 @@ export function linksCheckTool(
             : { ...link, available: false },
         );
       }
+      const cards = [];
+      for (const card of a.cards) {
+        const { elements } = await resolveElements([{ type: 'card', ...card }], can, source);
+        cards.push({ ...card, available: elements[0]?.type === 'card' });
+      }
       return {
         links: results,
+        ...(a.cards.length ? { cards } : {}),
         instruction:
-          'Only available links can become buttons. Do not mention a button for an unavailable reference.',
+          'Only available links and cards can be attached. Do not mention a button or card for an unavailable reference.',
       };
     },
+    { title: 'Check console links' },
   );
 }

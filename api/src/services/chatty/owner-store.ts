@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, notInArray } from 'drizzle-orm';
-import { chattySessions, chattyRuns, chattyEvents, chattyActions } from '../../db/schema.js';
+import { chattySessions, chattyRuns, chattyEvents, chattyActions, chattyConversations } from '../../db/schema.js';
 import {
   mutateOwnerState,
   requireOwnerRuntime,
@@ -12,6 +12,7 @@ import { ConflictError, ForbiddenError, NotFoundError } from '../../http/errors.
 import { roleHasCapability } from '../../security/capabilities.js';
 import {
   ACTIVE_STATUSES,
+  CHATTY_HISTORY_LIMIT,
   DEFAULT_SETTINGS,
   settingsSchema,
   signature,
@@ -140,7 +141,7 @@ export class OwnedChattyStore {
   }
   async submit(
     actor: ChattyActor,
-    input: { client_message_id: string; generation: number; text: string; context?: unknown },
+    input: { client_message_id: string; generation: number; text: string; context?: unknown; mentions?: unknown[] },
   ) {
     await this.session(actor.userId);
     let result: { id: string; status: string } | undefined;
@@ -202,7 +203,7 @@ export class OwnedChattyStore {
         };
         c.draft.upsert('chattyRuns', row);
         c.write((tx) => tx.insert(chattyRuns).values(row));
-        this.event(c, session, id, 'user', { text: input.text, context: input.context ?? null });
+        this.event(c, session, id, 'user', { text: input.text, context: input.context ?? null, ...(input.mentions?.length ? { mentions: input.mentions } : {}) });
         result = { id, status: 'queued' };
         return null;
       },
@@ -387,10 +388,110 @@ export class OwnedChattyStore {
               ),
             ),
         );
+        for (const row of c.snapshot.table('chattyConversations').by('userId', userId))
+          stageDelete(c, 'chattyConversations', [userId, row.generation]);
         return null;
       },
     });
     return { generation };
+  }
+  /** Same contract as ChattyStore.archive: the owned rows move in the draft, events and titles are cold writes. */
+  async archive(userId: number) {
+    let result = { generation: 0, archived: false, cancelled: null as string | null };
+    await this.session(userId);
+    await mutateOwnerState(this.owner, {
+      kind: 'chatty.archive',
+      payload: { userId },
+      prepare: async (c) => {
+        const session = this.sessionRow(userId, c.snapshot);
+        const outline = await this.core.outline(userId, session.generation);
+        if (!outline) {
+          result = { generation: session.generation, archived: false, cancelled: null };
+          return null;
+        }
+        const cancelled = this.retire(c, session, 'Stopped by New chat. Previously completed changes remain in effect.');
+        const row = { userId, generation: session.generation, titleEnc: this.core.seal(outline.title), createdAt: outline.createdAt, updatedAt: outline.updatedAt };
+        if (c.draft.table('chattyConversations').get([userId, session.generation]))
+          stageUpdate(c, 'chattyConversations', [userId, session.generation], { updatedAt: row.updatedAt });
+        else {
+          c.draft.upsert('chattyConversations', row);
+          c.write((tx) => tx.insert(chattyConversations).values(row));
+        }
+        this.advance(c, userId, session.generation + 1);
+        const archived = c.draft
+          .table('chattyConversations')
+          .by('userId', userId)
+          .map((r) => r.generation)
+          .sort((a, b) => b - a);
+        for (const old of archived.slice(CHATTY_HISTORY_LIMIT)) this.dropGeneration(c, userId, old);
+        result = { generation: session.generation + 1, archived: true, cancelled };
+        return null;
+      },
+    });
+    return result;
+  }
+  async deleteConversation(userId: number, generation: number) {
+    let result = { generation: 0, deleted: false, cancelled: null as string | null };
+    await this.session(userId);
+    await mutateOwnerState(this.owner, {
+      kind: 'chatty.conversation.delete',
+      payload: { userId, generation },
+      prepare: (c) => {
+        const session = this.sessionRow(userId, c.snapshot);
+        if (generation === session.generation) {
+          const cancelled = this.retire(c, session, 'Stopped. Previously completed changes remain in effect.');
+          this.dropGeneration(c, userId, generation);
+          this.advance(c, userId, session.generation + 1);
+          result = { generation: session.generation + 1, deleted: true, cancelled };
+          return null;
+        }
+        const row = c.draft.table('chattyConversations').get([userId, generation]);
+        if (!row) throw new NotFoundError('Conversation not found');
+        this.dropGeneration(c, userId, generation);
+        result = { generation: session.generation, deleted: true, cancelled: null };
+        return null;
+      },
+    });
+    return result;
+  }
+  private advance(c: OwnerMutationContext, userId: number, generation: number) {
+    stageUpdate(c, 'chattySessions', userId, { generation, summaryEnc: null, updatedAt: new Date().toISOString() });
+    c.draft.upsert('chattySessions', { ...c.draft.table('chattySessions').get(userId)!, eventCursor: 0 });
+  }
+  private retire(c: OwnerMutationContext, session: Session, text: string) {
+    const stamp = new Date().toISOString();
+    const active = c.snapshot
+      .table('chattyRuns')
+      .all()
+      .find((r) => r.userId === session.userId && ACTIVE_STATUSES.includes(r.status));
+    if (active) {
+      stageUpdate(c, 'chattyRuns', active.id, { status: 'cancelled', claimId: null, leaseUntil: null, updatedAt: stamp });
+      this.event(c, session, active.id, 'status', { status: 'cancelled', text });
+    }
+    for (const r of c.snapshot.table('chattyRuns').all())
+      if (r.userId === session.userId && r.generation === session.generation)
+        stageUpdate(c, 'chattyRuns', r.id, { inputEnc: this.core.seal(null), stateEnc: this.core.seal(null), updatedAt: stamp });
+    for (const a of c.snapshot.table('chattyActions').all())
+      if (a.userId === session.userId && a.generation === session.generation && !['executing', 'unknown'].includes(a.status))
+        stageDelete(c, 'chattyActions', a.id);
+    c.write((tx) =>
+      tx
+        .delete(chattyActions)
+        .where(and(eq(chattyActions.userId, session.userId), eq(chattyActions.generation, session.generation), notInArray(chattyActions.status, ['executing', 'unknown']))),
+    );
+    return active?.id ?? null;
+  }
+  private dropGeneration(c: OwnerMutationContext, userId: number, generation: number) {
+    for (const a of c.draft.table('chattyActions').all())
+      if (a.userId === userId && a.generation === generation && !['executing', 'unknown'].includes(a.status))
+        stageDelete(c, 'chattyActions', a.id);
+    c.write((tx) => tx.delete(chattyEvents).where(and(eq(chattyEvents.userId, userId), eq(chattyEvents.generation, generation))));
+    c.write((tx) =>
+      tx
+        .delete(chattyActions)
+        .where(and(eq(chattyActions.userId, userId), eq(chattyActions.generation, generation), notInArray(chattyActions.status, ['executing', 'unknown']))),
+    );
+    stageDelete(c, 'chattyConversations', [userId, generation]);
   }
   async answer(actor: ChattyActor, id: string, text: string, generation: number) {
     await mutateOwnerState(this.owner, {

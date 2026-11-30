@@ -2,8 +2,8 @@
   /**
    * One message of the Chatty timeline: the operator's request, or the body of
    * Chatty's answer/question (its turn frame shows who answered and when): verified links, action
-   * buttons (expanding into the inline change card), follow-up suggestions
-   * and sources. Model IDs live in Details, not in the header.
+   * buttons (expanding into the inline change card), live entity cards,
+   * follow-up suggestions and sources. Model IDs live in Details, not in the header.
    */
   import { base } from "$app/paths";
   import type { ChattyElement, ChattyEvent } from "$lib/api/chatty";
@@ -12,11 +12,15 @@
   import MarkdownBody from "$lib/components/portal/MarkdownBody.svelte";
   import { Button } from "$lib/components/ui/button";
   import { CopyButton } from "$lib/components/ui/copy-button";
-  import { chattyPath } from "./elements";
+  import { tick } from "svelte";
+  import { chattyPath, entityCard, type EntityCardData } from "./elements";
+  import type { ProposalCards } from "./proposals.svelte";
+  import EntityCard from "./EntityCard.svelte";
   import { actionPath, chattyAction, isExpired, type ChattyActionElement } from "./actions";
   import ActionProposal from "./ActionProposal.svelte";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import BookOpen from "@lucide/svelte/icons/book-open";
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import FolderKanban from "@lucide/svelte/icons/folder-kanban";
   import Library from "@lucide/svelte/icons/library";
@@ -39,29 +43,41 @@
     canSend: boolean;
     clock: number;
     retryable: boolean;
+    /** Open action-button cards and their state, owned by the panel so a minimize keeps them. */
+    proposals: ProposalCards;
     onSend: (text: string) => void;
     onRetry: () => void;
     onOther: () => void;
     onNavigate: (event: MouseEvent, path: string) => void;
+    /** An archived conversation: links stay, nothing in it can be sent, retried or confirmed. */
+    readOnly?: boolean;
   };
-  let { event, latest, asking, canSend, clock, retryable, onSend, onRetry, onOther, onNavigate }: Props = $props();
+  let { event, latest, asking, canSend, clock, retryable, proposals, onSend, onRetry, onOther, onNavigate, readOnly = false }: Props = $props();
 
   type LinkElement = Extract<ChattyElement, { type: "link" }>;
   const elements = $derived(event.body.elements ?? []);
   const links = $derived(elements.filter((e): e is LinkElement => e?.type === "link" && typeof e.label === "string" && !!chattyPath(e.path)));
   const suggestions = $derived(latest ? elements.flatMap((e) => (e?.type === "suggestion" && typeof e.text === "string" && e.text.trim() ? [e.text] : [])) : []);
-  const buttons = $derived(elements.flatMap((e) => { const action = chattyAction(e); return action && (action.risk !== "safe" || actionPath(action)) ? [action] : []; }));
+  const buttons = $derived(elements.flatMap((e) => { const action = chattyAction(e); return action && (readOnly ? action.risk === "safe" && actionPath(action) : action.risk !== "safe" || actionPath(action)) ? [action] : []; }));
+  const cards = $derived(elements.flatMap((e) => { const card = entityCard(e); return card ? [card] : []; }) as EntityCardData[]);
   const riskIcons = { safe: ListFilter, confirm: Play, danger: TriangleAlert } as const;
   const riskHint = { safe: "", confirm: " (asks for confirmation)", danger: " (dangerous: type the name to confirm)" } as const;
   const linkIcons: Record<string, typeof ArrowRight> = { host: Server, project: FolderKanban, skill: Library, subagent: Library, command: Library, "output-style": Library, workflow: Waypoints, workflow_run: Waypoints, account: UserRoundCog, manual: BookOpen };
-  let opened = $state<string[]>([]);
+  let actionGroup = $state<HTMLElement>();
   const engine = $derived(typeof event.body.engine === "string" && isEngine(event.body.engine) ? event.body.engine : null);
 
   function runAction(e: MouseEvent, action: ChattyActionElement) {
     const path = action.risk === "safe" ? actionPath(action) : null;
     if (path) return void onNavigate(e, path);
     if (action.risk === "safe" || isExpired(action, clock)) return;
-    if (!opened.includes(action.proposal)) opened = [...opened, action.proposal];
+    proposals.open(action.proposal);
+  }
+  /** "Not now" / "Close" folds the card and returns focus to the button that opened it. */
+  async function closeProposal(action: ChattyActionElement) {
+    const index = buttons.indexOf(action);
+    proposals.close(action.proposal);
+    await tick();
+    (actionGroup?.querySelectorAll<HTMLElement>("[data-chatty-action]")[index])?.focus();
   }
 </script>
 
@@ -83,6 +99,8 @@
       </div>
     {/if}
 
+    {#each cards as card (`${card.kind}:${card.path}`)}<EntityCard {card} asOf={event.createdAt} {onNavigate} />{/each}
+
     {#if links.length}
       <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Links from Chatty's answer">
         {#each links as link (link.path)}
@@ -95,25 +113,26 @@
     {/if}
 
     {#if buttons.length}
-      <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Actions from Chatty's answer">
+      <div bind:this={actionGroup} class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Actions from Chatty's answer">
         {#each buttons as action (action.proposal)}
           {@const Icon = riskIcons[action.risk]}
           {@const path = action.risk === "safe" ? actionPath(action) : null}
           {#if path}
-            <Button href={`${base}${path}`} variant="outline" size="sm" class="chatty-element max-w-full justify-start text-left" onclick={(e: MouseEvent) => runAction(e, action)}>
+            <Button href={`${base}${path}`} variant="outline" size="sm" data-chatty-action class="chatty-element max-w-full justify-start text-left" onclick={(e: MouseEvent) => runAction(e, action)}>
               <Icon size={16} aria-hidden="true" class="shrink-0" /><span class="min-w-0 break-words">{action.label}</span>
             </Button>
           {:else}
             {@const expired = isExpired(action, clock)}
-            <Button variant="secondary" size="sm" class="chatty-element max-w-full justify-start text-left {action.risk === 'danger' ? 'chatty-action-danger' : ''}" disabled={expired} aria-expanded={opened.includes(action.proposal)} onclick={(e: MouseEvent) => runAction(e, action)}>
+            <Button variant="secondary" size="sm" class="chatty-element max-w-full justify-start text-left {action.risk === 'danger' ? 'chatty-action-danger' : ''}" disabled={expired} data-chatty-action aria-expanded={proposals.isOpen(action.proposal)} onclick={(e: MouseEvent) => runAction(e, action)}>
               <Icon size={16} aria-hidden="true" class="shrink-0" /><span class="min-w-0 break-words">{action.label}<span class="sr-only">{riskHint[action.risk]}{expired ? ", expired" : ""}</span></span>
+              {#if !expired}<ChevronDown size={16} aria-hidden="true" class="shrink-0 transition-transform {proposals.isOpen(action.proposal) ? 'rotate-180' : ''}" />{/if}
             </Button>
           {/if}
         {/each}
       </div>
       {#if buttons.some((a) => a.risk !== "safe" && isExpired(a, clock))}<p class="mt-2 text-body-sm text-muted-foreground">Suggested actions stay valid for 15 minutes in this sign-in. Ask Chatty again to have them checked anew.</p>{/if}
-      {#each buttons.filter((a) => opened.includes(a.proposal)) as action (action.proposal)}
-        <ActionProposal element={action} now={clock} {onNavigate} onClose={() => { opened = opened.filter((p) => p !== action.proposal); }} />
+      {#each buttons.filter((a) => proposals.isOpen(a.proposal)) as action (action.proposal)}
+        <ActionProposal element={action} card={proposals.get(action.proposal)} now={clock} {onNavigate} onClose={() => void closeProposal(action)} />
       {/each}
     {/if}
 

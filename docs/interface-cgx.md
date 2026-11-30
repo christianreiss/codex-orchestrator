@@ -219,6 +219,37 @@ directory owned by another user (for example `sudo env HOME=/home/user cxx
 daemon install`), so privileged maintenance never leaves root-owned entries or
 shell files there. Uninstall run that way stops with the same error; run it as
 the owning user.
+
+Root in another user's home (cxx 0.9.224): when the effective user is root and
+`HOME` belongs to another uid, the persona runs (`cdx`/`clx`/`cgx`/`ckx`,
+`cxx <engine>`, `cxx native <engine>`, including the cron engine ticks),
+`cxx sync`, `cxx update` and the mutating `cxx agent service` actions
+(`install|start|restart|stop|remove`, which write the user unit and
+`~/.cxx/agent/service-deployment`) stop with "HOME (…) belongs to uid N; run as that
+user or use sudo -H" before writing anything; only help and version output
+remain. `cxx cron run` in that situation writes no maintenance state, configs or
+engine content into the home and only reconciles the schedule, which rewrites a
+legacy line to run as the home's owner (on FreeBSD, whose schedule lives in the
+caller's crontab, it only refuses). Root paths that handle other accounts on
+purpose are unchanged: `daemon` (including `sudo env HOME=… cxx daemon
+install`), `agent service status`, `communicator`, `reboot`, `native-entry`,
+`cron install|remove` and the legacy-worker sweep from root's own home. Older
+releases (0.9.79–0.9.82) could leave root-owned 0600 files in a user's home
+this way. When the signed config or its signature is unreadable because it is
+owned by root inside the user's own config directory, the wrapper repairs it
+itself: through non-interactive `sudo -n` it runs one `find … -xdev -user 0
+-exec chown -h <uid>:<gid> {} +` over the wrapper-owned paths under `HOME` only
+(the config directory, `~/.cxx`, `~/.clx`, `~/.ckx`, `~/.claude`,
+`~/.claude.json`, `~/.codex`, `~/.grok`, `~/.kimi-code`,
+`~/.cache/codex-orchestrator`, and `CODEX_HOME`/`CLAUDE_CONFIG_DIR`/`GROK_HOME`/
+`KIMI_CODE_HOME` when they lie inside `HOME`), never following symlinks,
+skipping symlinked or out-of-home roots and changing only entries owned by
+uid 0, then loads the config exactly once more. This runs for the managed
+commands that load through the persona path (launches, sync, housekeeping,
+project, secret and transfer commands); background readers such as the status
+line never call sudo. Without sudo, or when sudo refuses, the error names the
+copy-paste repair, `sudo chown -hR "$USER:" <paths>`, instead of "check the
+permissions". Shell startup files and `~/.npm` are not repaired automatically.
 Normal later sync/update prepares them again. Uninstall removes only the selected
 engine's entry after confirmed server removal, preserving other engines. No new
 server endpoint or database migration is required.
@@ -791,8 +822,10 @@ contract: [official CLI billing handler](https://github.com/xai-org/grok-build/b
 
 Multi-account phase 2. The server balances Grok accounts by their billing
 reading and can move a running interactive launch to another subscription.
-Live switching stays off until the operator turns on
-`account_live_switch_grok` (`POST /admin/accounts/live-switch/grok`).
+Live switching is on by default (operator decision 2026-11-30: no second Grok
+account exists to test with; other installations verify it). An operator turns it off with
+`account_live_switch_grok` = `0` (`POST /admin/accounts/live-switch/grok`, `{live_switch: false}`);
+an unset key reads as on, and a session still moves only when every lease of its scope states `switch_modes`.
 
 - **Scope per launch.** An interactive launch under the wrapper's private
   leader leases with its own scope (`sha256("grok-rt:" + runtime dir)`),

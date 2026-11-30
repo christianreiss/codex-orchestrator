@@ -10,25 +10,23 @@
   import { base } from "$app/paths";
   import { formatDateTime, formatTime } from "$lib/utils/format";
   import type { ChattyPreview } from "$lib/api/chatty";
-  import type { CardState } from "./presentation";
+  import type { ProposalCardState } from "./proposals.svelte";
   import { Button } from "$lib/components/ui/button";
   import { ReadonlyCodeBlock } from "$lib/components/ui/code-block";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import Check from "@lucide/svelte/icons/check";
-  import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import CircleHelp from "@lucide/svelte/icons/circle-help";
-  import ExternalLink from "@lucide/svelte/icons/external-link";
   import FilePen from "@lucide/svelte/icons/file-pen";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Lock from "@lucide/svelte/icons/lock";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Undo2 from "@lucide/svelte/icons/undo-2";
+  import { TONE_ICON } from "./tones";
+  const WarningIcon = TONE_ICON.warning, DangerIcon = TONE_ICON.danger;
 
   type Props = {
     domId: string;
     preview: ChattyPreview;
-    cardState: CardState;
+    cardState: ProposalCardState;
     expiresAt?: string | null;
     now?: number;
     busy?: boolean;
@@ -45,12 +43,14 @@
     onConfirm?: (confirmText: string) => void;
     onReject?: (note: string) => void;
     onNavigate?: (event: MouseEvent, path: string) => void;
+    /** The server check did not answer (`check_failed`): check again. */
+    onRecheck?: () => void;
     /** What the operator typed (name, note), kept by the panel so minimizing does not lose it (INT-3). */
     draftInputs?: { typed: string; note: string; declining: boolean };
   };
   let {
     domId, preview, cardState, expiresAt = null, now = Date.now(), busy = false, error = null, summary = [], note = null, receiptAt = null,
-    footnote, withNote = true, technical = null, onConfirm, onReject, onNavigate, draftInputs = $bindable(),
+    footnote, withNote = true, technical = null, onConfirm, onReject, onNavigate, onRecheck, draftInputs = $bindable(),
   }: Props = $props();
 
   const danger = $derived(preview.risk === "danger");
@@ -83,8 +83,11 @@
   async function back() { declining = false; await tick(); (section?.querySelector(".chatty-not-now") as HTMLElement | null)?.focus(); }
   const typedOk = $derived(!danger || !preview.confirm_text || typed.trim() === preview.confirm_text);
   const technicalText = $derived(technical ? JSON.stringify(technical, null, 2) : "");
+  /** "Show the change" only offers something when there is something to show. */
+  const hasDetail = $derived(preview.changes.length > 0 || preview.consequences.length > 0 || !!technicalText);
   const caption = $derived(
-    cardState === "checking" ? "Checking the current state…"
+    cardState === "checking" ? "Change · checking"
+    : cardState === "check_failed" ? "Change · not checked"
     : live ? (danger ? "Dangerous change · needs your OK" : "Change · needs your OK")
     : cardState === "applied" ? "Change · done"
     : cardState === "approved" ? "Change · approved"
@@ -109,11 +112,10 @@
   }
 </script>
 
-<!-- slop-ok: focus-visible:ring-2 replaces the outline on the card section -->
 <section bind:this={section} id={domId} tabindex="-1" aria-labelledby={`${domId}-title`} onfocusin={() => (focusInside = true)} onfocusout={(e) => { if (!section?.contains(e.relatedTarget as Node | null)) focusInside = false; }}
-  class="chatty-card my-3 min-w-0 rounded-lg border bg-card p-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring {live && danger ? 'border-destructive' : live ? 'border-primary/50' : ''}">
+  class="chatty-card my-3 min-w-0 rounded-lg border bg-card p-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring {live && danger ? 'border-destructive' : live ? 'border-primary/50' : ''}"><!-- slop-ok: focus-visible:ring-2 replaces the outline on the card section -->
   <header class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption">
-    {#if live && danger}<TriangleAlert size={16} class="shrink-0 text-destructive" aria-hidden="true" />{:else}<FilePen size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />{/if}
+    {#if live && danger}<DangerIcon size={16} class="shrink-0 text-destructive" aria-hidden="true" />{:else}<FilePen size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />{/if}
     <span class="min-w-0 flex-1 font-medium {live && danger ? 'text-destructive' : live ? 'text-primary' : 'text-muted-foreground'}">{caption}</span>
   </header>
 
@@ -121,7 +123,7 @@
   {#if preview.target}
     <p class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-body-sm text-muted-foreground">
       <span class="min-w-0 break-all">{preview.target.label} · <span class="text-foreground">{preview.target.name}</span></span>
-      {#if href}<a class="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={href} onclick={open}>Open<ExternalLink size={14} aria-hidden="true" /></a>{/if}
+      {#if href}<a class="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={href} onclick={open} aria-label={`Open ${preview.target.label.toLowerCase()} ${preview.target.name}`}>Open</a>{/if}
     </p>
   {/if}
 
@@ -129,13 +131,24 @@
 
   {#if cardState === "checking"}
     <p class="mt-3 flex items-center gap-2 text-body-sm text-muted-foreground"><LoaderCircle size={16} class="chatty-spin shrink-0" aria-hidden="true" />Checking the suggestion against the current state…</p>
+  {:else if cardState === "check_failed"}
+    <div class="mt-3 flex items-start gap-2 rounded bg-warning-muted px-3 py-2 text-body-sm text-warning-muted-foreground">
+      <WarningIcon size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
+      <p class="min-w-0 break-words">Chatty couldn't check this one, so nothing changed. The server didn't answer.</p>
+    </div>
+    <!-- A retry is not the loudest thing in the panel: quiet buttons, side by side. -->
+    <div class="mt-3 flex flex-wrap gap-2">
+      <Button variant="outline" size="sm" class="chatty-element chatty-recheck" onclick={() => onRecheck?.()}>Check again</Button>
+      <Button variant="ghost" size="sm" class="chatty-element chatty-not-now" onclick={() => onReject?.("")}>Close</Button>
+    </div>
   {:else if cardState === "pending" && expired}
     <p class="mt-3 text-body-sm text-muted-foreground">This proposal expired. Ask Chatty again to have it prepared anew.</p>
   {:else if live}
     {#if danger && preview.confirm_text && !declining}
       <div class="mt-3 space-y-1.5">
         <label for={`${domId}-confirm`} class="block text-body-sm">Type <span class="break-all font-mono font-medium">{preview.confirm_text}</span> to confirm</label>
-        <input id={`${domId}-confirm`} bind:value={typed} autocomplete="off" spellcheck="false" disabled={busy}
+        <input id={`${domId}-confirm`} bind:value={typed} autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" disabled={busy}
+          aria-describedby={typedOk ? undefined : `${domId}-lock`}
           class="chatty-input w-full min-w-0 rounded border border-input bg-background px-3 py-1.5 font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         {#if !typedOk}<p id={`${domId}-lock`} class="text-caption text-muted-foreground">The button unlocks when the name matches.</p>{/if}
       </div>
@@ -144,7 +157,7 @@
       <form class="mt-3 space-y-2" onsubmit={(e) => { e.preventDefault(); onReject?.(reason.trim()); }}>
         <label for={`${domId}-note`} class="block text-body-sm">Anything Chatty should do instead? <span class="text-muted-foreground">(optional)</span></label>
         <input id={`${domId}-note`} bind:this={noteInput} bind:value={reason} onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); void back(); } }} maxlength="500" disabled={busy} placeholder="For example: only on web02"
-          class="chatty-input w-full min-w-0 rounded border border-input bg-background px-3 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+          class="chatty-input w-full min-w-0 rounded border border-input bg-background px-3 py-1.5 placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         <div class="chatty-card-actions flex flex-wrap gap-2">
           <Button type="submit" variant="outline" disabled={busy} class="chatty-element">Leave it unchanged</Button>
           <Button type="button" variant="ghost" disabled={busy} class="chatty-element" onclick={() => void back()}>Back</Button>
@@ -159,21 +172,21 @@
         <Button variant="outline" class="chatty-element chatty-not-now" disabled={busy} onclick={() => { if (withNote) void decline(); else onReject?.(""); }}>Not now</Button>
       </div>
     {/if}
-    <p class="mt-2 text-caption text-muted-foreground">{#if expiresAt}Valid until <time datetime={expiresAt} title={formatDateTime(expiresAt)} aria-label={formatDateTime(expiresAt)}>{formatTime(expiresAt)}</time>.{" "}{/if}{footnote}</p>
+    <div class="mt-2 text-caption text-muted-foreground">{#if expiresAt}<p>Valid until <time datetime={expiresAt} title={formatDateTime(expiresAt)} aria-label={formatDateTime(expiresAt)}>{formatTime(expiresAt)}</time>.</p>{/if}<p>{footnote}</p></div>
   {:else if cardState === "approved"}
     <p class="mt-3 flex items-center gap-2 text-body-sm text-muted-foreground"><LoaderCircle size={16} class="chatty-spin shrink-0" aria-hidden="true" />Approved. Chatty is applying it…</p>
   {:else if cardState === "applied"}
     <div class="mt-3 flex items-start gap-2 rounded bg-success-muted px-3 py-2 text-body-sm text-success-muted-foreground">
       <Check size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
       <div class="min-w-0 flex-1">
-        {#each summary.length ? summary : ["Done."] as line (line)}<p class="break-words">{line}</p>{/each}
-        {#if receiptAt}<p class="text-caption">Done at <time datetime={receiptAt} title={formatDateTime(receiptAt)}>{formatTime(receiptAt)}</time></p>{/if}
+        <!-- The time sits on the first receipt line, so "Done." is said once (INT-5). -->
+        {#each summary.length ? summary : ["Done."] as line, i (line)}<p class="flex flex-wrap items-baseline justify-between gap-x-3"><span class="min-w-0 break-words">{line}</span>{#if i === 0 && receiptAt}<time class="shrink-0 whitespace-nowrap text-caption" datetime={receiptAt} title={formatDateTime(receiptAt)} aria-label={`at ${formatDateTime(receiptAt)}`}>{formatTime(receiptAt)}</time>{/if}</p>{/each}
       </div>
     </div>
   {:else if cardState === "refused"}
-    <p class="mt-3 flex items-start gap-2 rounded bg-destructive-muted px-3 py-2 text-body-sm text-destructive-muted-foreground"><CircleAlert size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{outcomeText("Not carried out", "Nothing was changed; ask again to prepare a fresh change.")}</span></p>
+    <p class="mt-3 flex items-start gap-2 rounded bg-destructive-muted px-3 py-2 text-body-sm text-destructive-muted-foreground"><DangerIcon size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{outcomeText("Not carried out", "Nothing was changed; ask again to prepare a fresh change.")}</span></p>
   {:else if cardState === "unknown"}
-    <p class="mt-3 flex items-start gap-2 rounded bg-warning-muted px-3 py-2 text-body-sm text-warning-muted-foreground"><CircleHelp size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{outcomeText("Outcome unknown", "Check the target before you try again.")}</span></p>
+    <p class="mt-3 flex items-start gap-2 rounded bg-warning-muted px-3 py-2 text-body-sm text-warning-muted-foreground"><WarningIcon size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{outcomeText("Outcome unknown", "Check the target before you try again.")}</span></p>
   {:else if cardState === "rejected"}
     <div class="mt-3 flex items-start gap-2 text-body-sm text-muted-foreground">
       <Undo2 size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
@@ -183,7 +196,7 @@
     <p class="mt-3 text-body-sm text-muted-foreground">The request ended or the proposal expired; nothing was changed by it.</p>
   {/if}
 
-  {#if finished}
+  {#if finished && hasDetail}
     <button type="button" class="chatty-element mt-2 inline-flex items-center gap-1 rounded px-1 py-0.5 text-body-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       aria-expanded={showChange} onclick={() => (showChange = !showChange)}>
       <ChevronRight size={16} class="shrink-0 transition-transform {showChange ? 'rotate-90' : ''}" aria-hidden="true" />{showChange ? "Hide the change" : "Show the change"}
@@ -191,7 +204,7 @@
     {#if showChange}{@render changeDetail()}{/if}
   {/if}
 
-  {#if error}<p class="mt-2 flex items-start gap-1.5 text-body-sm text-destructive" role="alert"><CircleAlert size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{error}</span></p>{/if}
+  {#if error}<p class="mt-2 flex items-start gap-1.5 text-body-sm text-destructive" role="alert"><DangerIcon size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{error}</span></p>{/if}
 </section>
 
 {#snippet changeDetail()}

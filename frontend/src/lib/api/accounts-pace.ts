@@ -81,3 +81,59 @@ export interface QuotaPaceResponse {
   computed_at: string;
   engines: Partial<Record<AuthEngine, EnginePace>>;
 }
+
+/**
+ * `GET /admin/accounts/pace/chart`, mirrored from `api/src/services/quota-pace/chart.ts`.
+ * Every series is a polyline in used percent of the long window: linear between points,
+ * a reset as two points at the same instant. The console scales it; it never paces.
+ */
+export interface PaceChartPoint {
+  at: string;
+  used: number;
+  /** The stretch from the previous point had no reading. */
+  unobserved?: true;
+}
+
+export interface PaceChartReset {
+  at: string;
+  when: "past" | "future";
+  used_percent: number | null;
+  lower_bound: boolean;
+  expiring_points: number | null;
+  assumed: boolean;
+}
+
+export interface PaceChartAccount {
+  account_id: number;
+  label: string;
+  slot: number;
+  counted: boolean;
+  excluded_reason: PaceExclusion | null;
+  freshness: PaceFreshness | null;
+  observed_at: string | null;
+  measured: PaceChartPoint[];
+  forecast: PaceChartPoint[];
+  resets: PaceChartReset[];
+}
+
+export type PaceChartSummaryPart = { text: string } | { at: string };
+
+export interface PaceChart {
+  engine: AuthEngine;
+  computed_at: string;
+  from: string;
+  until: string;
+  target_percent: number;
+  horizon_until: string | null;
+  history: boolean;
+  demand_per_hour: number | null;
+  accounts: PaceChartAccount[];
+  average: { measured: PaceChartPoint[]; forecast: PaceChartPoint[]; measured_accounts: number; counted: number };
+  dry: Array<{ from: string; until: string; beyond_horizon: boolean }>;
+  summary: PaceChartSummaryPart[];
+}
+
+export interface QuotaPaceChartResponse {
+  computed_at: string;
+  engines: Partial<Record<AuthEngine, PaceChart>>;
+}

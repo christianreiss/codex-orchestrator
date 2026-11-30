@@ -64,6 +64,11 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/chatty/proposals/verify': cap('chatty.use'),
   'DELETE /admin/chatty/session': cap('chatty.use'),
   'GET /admin/chatty/sources/:id': cap('chatty.use'),
+  'GET /admin/chatty/starters': cap('chatty.use'),
+  'POST /admin/chatty/conversations': cap('chatty.use'),
+  'GET /admin/chatty/conversations': cap('chatty.use'),
+  'GET /admin/chatty/conversations/:generation': cap('chatty.use'),
+  'DELETE /admin/chatty/conversations/:generation': cap('chatty.use'),
   'GET /admin/chatty/events': cap('chatty.use'),
   'GET /admin/chatty/settings': cap('chatty.manage'),
   'PUT /admin/chatty/settings': cap('chatty.manage'),
@@ -224,6 +229,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'DELETE /admin/accounts/:id/drain': cap('auth.manage'),
   'GET /admin/accounts/scopes': cap('auth.read_metadata'),
   'GET /admin/accounts/pace': cap('auth.read_metadata'),
+  'GET /admin/accounts/pace/chart': cap('auth.read_metadata'),
   'POST /admin/accounts/scopes/switch': cap('auth.manage'),
   // Console provider sign-in. Listing shows availability and attempt states
   // only; everything that starts, drives or reads one attempt (its sign-in URL

@@ -14,6 +14,7 @@ import {
   type QueryKey,
 } from "@tanstack/svelte-query";
 import { api, ApiError } from "./client";
+import { isInsecureWindowActive } from "./insecure-window";
 import { engineLabel } from "../constants/engines";
 import type {
   HostsListResponse,
@@ -482,18 +483,8 @@ export function createHostAgentsExtraMutation(qc: QueryClient) {
 
 // --- helpers --------------------------------------------------------------
 
-/** Returns true if the host's insecure window is currently open. */
-export function isInsecureWindowActive(host: {
-  secure?: boolean;
-  insecure_enabled_until?: string | null;
-}): boolean {
-  if (host.secure) return false;
-  const until = host.insecure_enabled_until;
-  if (!until) return false;
-  const ts = Date.parse(until);
-  if (Number.isNaN(ts)) return false;
-  return ts > Date.now();
-}
+// Pure, so the Overview's "Needs you" signals can share it (dashboard/needs-you-signals.ts).
+export { isInsecureWindowActive };
 
 /** Engine list as canonical lowercase strings. */
 export function hostEngines(

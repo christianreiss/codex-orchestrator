@@ -24,6 +24,9 @@ func runNative(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: cxx native codex|claude|grok|kimi -- [native arguments]")
 		return 2
 	}
+	if refuseForeignHome(personaPrefix(args[0]), args, stderr) {
+		return 1
+	}
 	switch args[0] {
 	case "codex":
 		return codexapp.RunNative(args[2:], stdout, stderr)

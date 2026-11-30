@@ -20,14 +20,25 @@ failures may fall back to the next usable engine; manual selection never silentl
 changes engine. Replies identify the engine and model. Grok refresh uses the
 existing centralized owner; all runner homes contain access-only projections.
 
-The panel is one mounted `<aside aria-label="Chatty">` (`frontend/src/lib/components/chatty/`):
-docked beside main from 1440 px (400 px; the 560 px wide mode docks from 1680 px),
-a non-modal overlay from 768 px, a full-screen modal sheet below (the shell is
-`inert`). `C` toggles it outside text fields; Escape minimizes and returns focus
-to the launcher. While a run is active the session query and `/admin/chatty/events`
-stay open after a minimize, so the launcher's thinking pose and "needs you" badge
-follow the run; with no active run a closed panel makes no Chatty requests besides
-status. Status events render as activity lines (live while running, then
+The panel is one mounted element labelled "Chatty" (`frontend/src/lib/components/chatty/`):
+an `<aside>` docked beside main from 1440 px (400 px; the 560 px wide mode docks
+from 1680 px) or as a non-modal overlay from 768 px, and below 768 px a
+full-screen `<div role="dialog" aria-modal="true">` sheet (the shell is `inert`;
+an `aside` may not take the dialog role). `C` toggles it outside text fields;
+Escape closes the innermost layer first (suggestion list, Commands, a pending
+Clear question), then minimizes and returns focus to the launcher. The 1024 px
+overlay is non-modal, so Escape from the page does not minimize it (DESIGN.md
+exception register). On the Chatty page (`/admin/assistant`) the same mounted
+panel moves into the page's conversation column (it is never mounted twice, so
+there is no second conversation or event stream); there it is not minimized and
+not modal, also on phones. While a run is active the session query and
+`/admin/chatty/events` stay open after a minimize, so the launcher follows the
+run. `GET /admin/chatty/status` carries `active: {id, phase} | null`: a closed
+panel shows a run started in another tab from it (working dot, "!" when it needs
+the operator). The console does not poll (idle-network guard): tabs of the same
+browser tell each other over a `BroadcastChannel` (status re-read, no content),
+and the status query re-reads on window focus. With no active run a closed panel
+makes no Chatty requests besides status. Status events render as activity lines (live while running, then
 collapsed to "Looked up N things"); an event with only `text` and no `activity`,
 as older APIs stored them, renders as "Working…", never as a tool name. Answers
 show the mascot and the engine label (", fallback" when the chosen engine was not
@@ -38,21 +49,70 @@ Engine and model selection is one chip under the field: Automatic follows the
 configured engine order, or a popover lists engines with their state and reason
 and the chosen engine's models. Selection is locked during active work. The send
 button turns into a labelled Stop while a request is active. A `/` menu offers
-local commands (`/model`, `/wide`, `/new` = `/clear`, `/help`), which never call
+local commands (`/model`, `/wide`, `/new`, `/clear`, `/help`), which never call
 `/admin/chatty/messages`, and prompt templates (`/status`, `/quota`, `/host`,
 `/explain`, `/why`), which send ordinary text. A removable "On: <page>" chip sends
-the page as `context`; removed, the message carries `context: null`. Clear
-(header menu, or `/new`) starts a new conversation without confirmation. The
-unsent draft is kept per user and generation in `localStorage`. Enter sends;
+the page as `context`; removed, the message carries `context: null`. Page
+context kinds are `host`, `project`, `skill` (`/library/skills/<slug>`),
+`workflow` (`/workflows/definitions/<slug>`) and `workflow_run`
+(`/workflows/runs/<id>`); the server reads each with the matching read tool.
+New chat (header menu, the page's directory, or `/new`) archives the conversation
+into the history and starts the next one; while a request or change is still
+running it asks once, and the request stops. "Delete conversation…" (header menu, or
+`/clear`) deletes the current conversation instead of keeping it and always asks
+once. Both keep the unsent draft and move it to the new conversation; on an empty
+conversation both do nothing.
+Send is blocked with a stated reason (not loaded yet, no AI access, a change
+waits for a decision, still working, proposal expired); only panel commands and
+command typos act then. The unsent draft is kept per user and generation in
+`localStorage`. Enter sends;
 Shift+Enter inserts a newline. The settings card on `/admin/settings#chatty`
 controls availability, engine priority and concurrency. Deactivation stops active
 model calls. The API kill switch also suspends the worker.
 
-One conversation belongs to each admin account across tabs, browsers, devices
-and logins. Closing the panel does not stop work. Clear deletes the conversation
-and pending actions everywhere, advances a generation fence and cancels work.
-It does not undo completed administrative changes. Content-free request ID/hash
-tombstones and ordinary domain audit records remain.
+One current conversation belongs to each admin account across tabs, browsers,
+devices and logins. Closing the panel does not stop work.
+
+**History (phase C).** A new conversation advances the generation fence, as Clear
+always did, but the old generation's events are kept and become read-only
+(`chatty_conversations` holds its sealed title, the first message cut to 80
+characters, and its first and last activity; migration 0167). Archiving cancels an
+active request into the old generation, tombstones that generation's runs (input
+and state dropped) and removes its open actions, so nothing in an archived
+conversation can be answered, retried or approved: its proposals and decision
+tokens were bound to the old generation anyway. The newest 50 archived
+conversations are kept, each for 90 days after its last activity; retention
+removes older ones (events, tombstoned runs and the conversation row) by
+generation, in both the Drizzle and the owner-runtime retention paths. Chatty
+content uses this 90-day window instead of the server's `history_hours`, which
+would otherwise have emptied the history daily; stale-run reconciliation still
+runs on the daily clock. Routes: `POST /admin/chatty/conversations` (New chat:
+`{generation, archived}`; an empty conversation is not archived),
+`GET /admin/chatty/conversations` (the current conversation, when it has events,
+then archived ones newest first), `GET /admin/chatty/conversations/:generation`
+(`?before=` pages older events; 404 for a deleted or expired one) and
+`DELETE /admin/chatty/conversations/:generation` (deleting the current one cancels
+its request and starts a new conversation). `DELETE /admin/chatty/session` still
+deletes everything: the current conversation, every archived one and pending
+actions, everywhere, and cancels work. None of these undo completed
+administrative changes. Content-free request ID/hash tombstones and ordinary
+domain audit records remain.
+
+The Chatty page lists the conversations (Today, Earlier) in a 16rem directory
+beside the conversation; narrow screens show the directory or one conversation.
+An archived conversation says it is read-only; its links still open the console
+pages, its suggestions, Retry, question options and confirm/danger buttons are
+gone, and a card that was still waiting shows as closed. It can be deleted on its
+own (named confirmation), and "Delete all conversations…" deletes the history.
+Both confirmations, and the panel's inline one, say that deleting cannot be undone,
+that changes Chatty made and their audit records remain, and that the unsent draft
+stays. While the page shows an archived conversation the panel stays closed and the
+floating launcher is hidden (the directory's "Current" row and `C` lead to the
+current conversation); leaving the page restores the panel's earlier state. A
+conversation that no longer exists (404) offers "Open the current conversation" as
+its action instead of Retry; other load errors keep Retry. Older
+messages of an archived conversation load page by page ("Load older messages",
+with an error line when a page does not load).
 
 ## Knowledge and tools
 
@@ -90,6 +150,15 @@ memory, users, gateway-key state, metadata, schedules and watchdog suspension.
 It also reads workflow runs and manages workflow definitions, agent roles and
 proposals, fleet/account quota policies, quota advice, server retention,
 and fleet supervisor configuration, and lists external clients (read-only).
+Phase C adds read tools for the questions operators ask most: `overview_read`
+(the Overview's Needs-you rows, `admin.read`), `agent_sessions_list` and
+`agent_session_read` (`agent_portal.read`: name, host, engine, presence, whether
+it waits for an answer and since when, attention severity and since, the open
+notice count, quota stops and whether a remote stop is available, with hints
+such as "It is waiting for an answer to its question") and `quota_stops_list`
+(`agent_messaging.read`). They return session metadata only, never a question,
+prompt, notice or message body, quota proof, resume command or error text; a
+unit test with a sentinel string guards this.
 Supervisor diagnostics and pause controls are available; no tool launches an
 agent or enables individual task recovery.
 These administrative mutations require a prepared target snapshot and explicit
@@ -152,6 +221,71 @@ conversation. Only the latest answer offers its suggestions; a suggestion is sen
 as an ordinary user message and cannot approve an action. Mutations Chatty itself
 performs still go through the confirmation card below; action buttons (next
 section) are executed by the console through the ordinary admin endpoints.
+
+## Starters, mentions and entity cards
+
+**Starters.** An empty conversation reads `GET /admin/chatty/starters?page=&kind=`.
+The server evaluates the Overview's "Needs you" signals (access approvals, agents
+waiting, open temporary access, runner login failures, accounts needing attention
+or near quota, quota stops, unclaimed feedback) with the operator's own read
+capabilities and returns each non-zero row with the Overview's sentence, count and
+tone plus a question to send (`needs_you`); a signal the role cannot read is
+omitted, one that failed is named in `failed`, and `calm` is true only when every
+readable signal answered with zero and at least one was read (the panel then says "Your Needs-you list is clear", naming
+that scope; it never claims a page is fine). `page` lists questions for the current
+page or entity; the console renders its own copy of that list
+(`frontend/src/lib/components/chatty/starters.ts`), which the shared fixture
+`api/test/fixtures/chatty-page-starters.json` holds equal to the server's, so page
+questions need no request and never disappear while the rows are re-read. The panel
+reads the Needs-you rows once for every page (30 s fresh) instead of per page.
+The Overview computed these rules in the console only, so phase B ported them to
+`api/src/services/chatty/needs-you.ts` instead of reusing a server helper; the
+shared fixture `api/test/fixtures/needs-you-parity.json` is asserted by both
+`api/test/unit/chatty/needs-you.test.ts` and
+`frontend/src/lib/components/dashboard/needs-you-parity.test.ts`, so a rule change
+on one side fails until the other follows. A starter sends an ordinary question
+with the page context. Without an answer from the endpoint the panel falls back to
+its own page questions.
+
+**Mentions.** Typing `@` in the composer offers hosts, accounts, projects, workflows
+and skills from the console's own list endpoints, each list only with its read
+capability and loaded the first time `@` is typed. The field keeps the textbox
+role with `aria-autocomplete="list"`, `aria-controls` and `aria-activedescendant`
+(a textarea may not take `role="combobox"`); focus stays in the field, arrows move,
+Enter or Tab choose, Escape dismisses, and a footer says when more matches exist.
+Chosen mentions show as removable chips. `POST /admin/chatty/messages` takes
+`mentions: [{kind, id}]` (at most five; `host` and `account` by numeric ID,
+`project` and `skill` by slug, `workflow` by slug or ID). Before the first model
+turn the coordinator reads each mention through the same read tool as page context
+(`host_read`, `account_read`, `project_read`, `workflow_read`, `skill_read`) after
+checking the caller's capability; a mention the role cannot read, or that does not
+exist, is dropped and counted, and a status step says how many were left out. The
+read snapshots are bounded and given to the model as data. The user event stores
+the mentions with the message.
+
+**Entity cards.** An answer may carry up to three cards. The model writes
+`{"type":"card","kind":"host|account|workflow_run","ref":"…"}`; the server resolves
+the reference with the operator's read capability (`hosts.read`,
+`auth.read_metadata`, `workflows.read`) and stores
+`{type:"card", kind, kicker, title, status, updated, fields, meters, path,
+link_label}`: at most six bounded label/value fields with a tone from a fixed set
+(a field with `at` is a point in time; the console shows it in the viewer's zone and
+`value` carries the same ISO text),
+at most three meters (percent 0–100) and the time the shown state was reported
+("Last contact", "Usage read"). `ui_links_check` also checks `cards`. The console
+checks the shape again (closed kinds, console path, bounds) and renders nothing
+for a tampered or stale card; cards reuse the dashboard `UsageMeter` and the
+console's time formatting and link through the SvelteKit router. A card is a snapshot
+from when the answer was written: it shows absolute times and "As of <answer
+time>", never a ticking relative time. A meter from 80 % says "Near quota" in words,
+the same line as the Overview's near-quota count.
+
+**Mascot.** One pose for the whole panel (header, empty state, launcher): `idle`,
+`thinking` (with the 1.8 s ponder), `needs-you` (a change or question waits in a
+request), `done` (a few seconds after a request ended with an answer) or `trouble`
+(no AI access, or the last request failed or ended unknown). Poses swap static
+shapes with a cross-fade of at most 120 ms; reduced motion removes the fade and the
+ponder.
 
 ## Action buttons
 
@@ -219,8 +353,22 @@ accounts, projects, schedules, content), clearing host auth, minting installers
 (the install command embeds the host credential) and host API key rotation, gateway
 or provider key management, secrets, users and admin roles, the API kill switch and
 engine master switches, opening insecure access (host or fleet window), marking
-hosts secure/insecure, releasing IP bindings, workflow runs, schedules, agent
-sessions and messaging. A host "sync now" action does not exist because hosts pull
+hosts secure/insecure, releasing IP bindings, workflow runs, schedules, starting
+or resuming agent sessions and messaging.
+
+**Stopping an agent session** is the one agent-session write (operator decision
+2026-11-29). `agent_session_stop` (`agent_portal.manage`) is a danger change: the
+card names the session and host, says the current turn's work can be lost, and
+approval needs the session's name typed exactly (the server checks it, 409
+`chatty_confirm_text`). Its target snapshot is the native process binding (session,
+instance, binding generation); a session that ended, is daemon-managed, has no
+connected wrapper or already has a stop in progress is refused before the card
+appears. Execution calls the existing native-stop service with a request ID derived
+from the operator and that binding, so a repeated approval cannot request twice.
+The receipt says the stop was requested; the session ends when its wrapper
+confirms. In the owner runtime a Chatty action may run exactly one domain command,
+so the stop is recorded by the `chatty.action` audit receipt rather than a separate
+`agent_session.native_stop` admin event. A host "sync now" action does not exist because hosts pull
 their configuration and there is no admin endpoint that pushes a sync; enabling or
 disabling an engine is picked up at the host's next synchronization.
 `account.verify` covers all four engines.
@@ -302,7 +450,8 @@ deterministic excerpts of older messages; history paging remains available.
 
 ## Delivery and verification
 
-Migration 0050 creates the four Chatty tables and is idempotent. API schema and
+Migration 0050 creates the four Chatty tables and migration 0167 adds
+`chatty_conversations` (history); both are idempotent. API schema and
 fresh-install baseline are updated together. API and runner must be rolled out
 together to enable inference. An older runner leaves Chatty unavailable.
 

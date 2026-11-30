@@ -40,7 +40,7 @@
     sources.push(async (query) => {
       const auth = get(authStore);
       if (!auth.can('chatty.use')) return [];
-      const named = !query || ['chatty', 'assistant', 'help'].some(word => word.includes(query.toLowerCase()));
+      const named = !query || ['chatty', 'assistant', 'help', 'history', 'conversations'].some(word => word.includes(query.toLowerCase()));
       // Any other query of a few characters can become a question: it opens Chatty with the text in the composer, unsent.
       const question = query.trim();
       if (!named && question.length < 3) return [];
@@ -53,6 +53,9 @@
       return [{ id: 'action:chatty', label: 'Open Chatty', description: 'Ask product questions or get help with administration (C)', group: 'Actions', run() {
         commandPalette.close();
         window.dispatchEvent(new CustomEvent('codex:open-chatty'));
+      } }, { id: 'nav:chatty-conversations', label: 'Chatty conversations', description: 'The full Chatty page with your past conversations', group: 'Actions', run() {
+        commandPalette.close();
+        void goto(`${base}/assistant`);
       } }];
     });
     // "Renew login" for each account, opening its renewal on Accounts. With no query only the

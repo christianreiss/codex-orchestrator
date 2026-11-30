@@ -147,6 +147,25 @@ describe.skipIf(!handle)('Chatty action proposals (isolated MySQL)', () => {
     expect(await verify(0, element.proposal)).toMatchObject({ available: false, reason: 'expired' });
   });
 
+  it('serves starters with page questions and the launcher phase through status, and refuses free-form query fields', async () => {
+    const cookie = sessions[0]!.cookie;
+    const res = await app.inject({ method: 'GET', url: '/admin/chatty/starters?page=hosts&kind=host', headers: { cookie } });
+    expect(res.statusCode, res.body).toBe(200);
+    const data = res.json().data;
+    expect(Array.isArray(data.needs_you)).toBe(true);
+    expect(Array.isArray(data.failed)).toBe(true);
+    expect(typeof data.calm).toBe('boolean');
+    expect(data.page.map((p: { label: string }) => p.label)).toContain("Explain this host's current state");
+    for (const starter of data.needs_you) {
+      expect(starter.count).toBeGreaterThan(0); // zero items are hidden
+      expect(starter.label).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
+    }
+    expect((await app.inject({ method: 'GET', url: '/admin/chatty/starters?html=%3Cb%3E', headers: { cookie } })).statusCode).toBe(422);
+    expect((await app.inject({ method: 'GET', url: '/admin/chatty/starters' })).statusCode).toBe(401);
+    const status = await app.inject({ method: 'GET', url: '/admin/chatty/status', headers: { cookie } });
+    expect(status.json().data).toHaveProperty('active', null);
+  });
+
   it('takes a strict decision body and passes confirm_text and a trimmed note through', async () => {
     const decide = vi.spyOn(ChattyCoordinator.prototype, 'decide').mockResolvedValue(undefined as never);
     try {

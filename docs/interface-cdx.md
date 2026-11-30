@@ -249,6 +249,37 @@ directory owned by another user (for example `sudo env HOME=/home/user cxx
 daemon install`), so privileged maintenance never leaves root-owned entries or
 shell files there. Uninstall run that way stops with the same error; run it as
 the owning user.
+
+Root in another user's home (cxx 0.9.224): when the effective user is root and
+`HOME` belongs to another uid, the persona runs (`cdx`/`clx`/`cgx`/`ckx`,
+`cxx <engine>`, `cxx native <engine>`, including the cron engine ticks),
+`cxx sync`, `cxx update` and the mutating `cxx agent service` actions
+(`install|start|restart|stop|remove`, which write the user unit and
+`~/.cxx/agent/service-deployment`) stop with "HOME (…) belongs to uid N; run as that
+user or use sudo -H" before writing anything; only help and version output
+remain. `cxx cron run` in that situation writes no maintenance state, configs or
+engine content into the home and only reconciles the schedule, which rewrites a
+legacy line to run as the home's owner (on FreeBSD, whose schedule lives in the
+caller's crontab, it only refuses). Root paths that handle other accounts on
+purpose are unchanged: `daemon` (including `sudo env HOME=… cxx daemon
+install`), `agent service status`, `communicator`, `reboot`, `native-entry`,
+`cron install|remove` and the legacy-worker sweep from root's own home. Older
+releases (0.9.79–0.9.82) could leave root-owned 0600 files in a user's home
+this way. When the signed config or its signature is unreadable because it is
+owned by root inside the user's own config directory, the wrapper repairs it
+itself: through non-interactive `sudo -n` it runs one `find … -xdev -user 0
+-exec chown -h <uid>:<gid> {} +` over the wrapper-owned paths under `HOME` only
+(the config directory, `~/.cxx`, `~/.clx`, `~/.ckx`, `~/.claude`,
+`~/.claude.json`, `~/.codex`, `~/.grok`, `~/.kimi-code`,
+`~/.cache/codex-orchestrator`, and `CODEX_HOME`/`CLAUDE_CONFIG_DIR`/`GROK_HOME`/
+`KIMI_CODE_HOME` when they lie inside `HOME`), never following symlinks,
+skipping symlinked or out-of-home roots and changing only entries owned by
+uid 0, then loads the config exactly once more. This runs for the managed
+commands that load through the persona path (launches, sync, housekeeping,
+project, secret and transfer commands); background readers such as the status
+line never call sudo. Without sudo, or when sudo refuses, the error names the
+copy-paste repair, `sudo chown -hR "$USER:" <paths>`, instead of "check the
+permissions". Shell startup files and `~/.npm` are not repaired automatically.
 Normal later sync/update prepares them again. Uninstall removes only the selected
 engine's entry after confirmed server removal, preserving other engines. No new
 server endpoint or database migration is required.
@@ -626,6 +657,43 @@ Codex) changes nothing. A file the fleet did not write is never removed, and one
 already sitting under a fleet profile's name is left alone rather than
 overwritten. Names outside `[A-Za-z0-9_-]{1,64}` are skipped on both sides.
 `cdx <profile>` and `cdx profile <name>` resolve through the same files.
+
+## Locally added MCP servers (cxx 0.9.224)
+
+`cdx` used to replace `config.toml` wholesale, so a server added with
+`codex mcp add` or written by hand vanished on the next sync. It now writes the
+server text byte for byte and appends the user's own `[mcp_servers.<name>]`
+tables, re-encoded from the previous file under a comment that says so. The
+same applies to every write of the served config: launch, `cdx sync` and the
+cron content tick. This is the Codex counterpart of clx's
+`~/.clx/state/managed-mcp.json`; Grok and Kimi already merge owned paths.
+
+- **Ownership:** `$CODEX_HOME/.cxx-managed-mcp.json` lists the `mcp_servers`
+  names in the server text of the last sync (fleet list, native settings, the
+  managed `cdx` entry, BrowserOS). A name in that list or in the new server text
+  is fleet-owned and is never copied from the old file, so a rotated or
+  withdrawn credential cannot survive the merge, and a server the fleet stopped
+  shipping (for example BrowserOS switched off for the host) disappears. On a
+  name collision the fleet wins.
+- **First sync after the upgrade** has no manifest and adopts nothing: it
+  writes the server text alone exactly as before and records ownership. Servers
+  added from then on are kept.
+- **Only MCP servers** are carried over. Other keys Codex writes itself (for
+  example `[projects."<path>"] trust_level`) still follow the server text;
+  `cdx` re-adds the trust entry for the current directory at launch as before.
+  Profiles stay in their `<name>.config.toml` sidecars.
+- **Fail safe:** when the server text or the local file does not parse, or the
+  merged file does not re-parse to exactly the server's managed entries and the
+  user's entries, `cdx` writes the server text alone (the old behaviour) and
+  logs a warning naming the reason. No backup file is written.
+- **Concurrent writes:** the local file is re-read right before the rename; if
+  Codex changed it meanwhile, the merge is redone from the new contents (up to
+  three times).
+- **Digest:** the manifest also stores the digest of the server text and of the
+  merged file. While `config.toml` is exactly what the last merge wrote, the
+  bundle request reports the server digest, so the reply stays `unchanged`.
+  A local edit reports the file's own digest and the next sync merges again.
+- `cdx uninstall` removes the manifest together with `config.toml`.
 
 ## Skill delivery
 
@@ -1277,7 +1345,7 @@ participate in these leases and is the explicit coordination boundary.
 
 1. Load the signed config; refuse to proceed if the Ed25519 signature is invalid. `status`/`doctor` use the structured blocked report described above; other commands exit 2 with a concise sanitized error. A config past its `expires_at` (30 days after it was baked) is instead recovered in place: its signature is still valid, so the wrapper refetches with its own `orchestrator.base_url`/`api_key`, persists the replacement, reloads, and reports `signed config had expired; refreshed it from the orchestrator`. Expiry is checked only for the on-disk config, never for freshly fetched bytes, so a skewed host clock cannot refuse its own replacement. Immediately after the config loads (bounded to 150 ms), the wrapper reconciles its own `cdx -> cxx` alias and publishes `cxx` under its bare name into the PATH directory that holds the alias when `cxx` does not already resolve — a legacy transition install keeps the artifact off `PATH`, where the managed `cxx-agent` MCP command could not find it; an existing regular file of that name is never replaced. When `host.browseros_mcp_enabled=true`, the startup context shows a BrowserOS chip and synced `config.toml` contains the local BrowserOS HTTP MCP server entry.
 2. `flock` on `$XDG_RUNTIME_DIR/cdx.lock` (or `/tmp/cdx-<uid>.lock`) to enforce single-instance per host, then run the FQDN guard before any sync (`CODEX_ALLOW_FQDN_MISMATCH=1` is the explicit override). If the lock is held, the wrapper enters sync-paused mode for managed AGENTS/config/skills writes and wrapper/engine updates, and surfaces neutral `SYNC PAUSED` on the boot screen without hiding API/auth/runner health. It is normal contention that needs no operator action; warning colour is reserved for actionable conditions. The pause explanation appears once in SYSTEM; a distinct result/error still receives the normal footer. Auth remains active but follows the full replacement gate: materialize only verified canonical auth, preserve a newer usable local generation, require definitive-rejection authority for an older verified repair, and compare-and-swap against the request generation plus active-child lease. An absent or structurally unusable native auth file suppresses its cached digest and candidate, forcing canonical repair even during a sync-paused run; only the server's insecure-host window policy may block that repair. The explicit `--allow-concurrent-sync` escape hatch allows normal managed writes without the run lock and is visibly announced. The `cdx` lock is independent from `clx.lock`; Codex and Claude sessions must not pause each other's managed sync.
-3. Bundle sync (`POST /sync/bootstrap` with `include_auth=true`, `home`, `username`, AGENTS+config digests, and an optional `auth_candidate`) — auth + AGENTS + config in one round-trip. When a candidate is present, its auth/intent transaction remains locked across the bounded bundle request; an already committed same-generation logout omits it, while a distinct login clears old intent only after `auth_stored`/equivalent acceptance. Resource envelopes are unwrapped before local writes, so effective `CODEX_HOME/AGENTS.md` and `CODEX_HOME/config.toml` contain only the served `content` bodies. There is no per-resource fallback: a 404/405/501 from the bundle endpoint is a visible, retryable sync failure like any other bundle error.
+3. Bundle sync (`POST /sync/bootstrap` with `include_auth=true`, `home`, `username`, AGENTS+config digests, and an optional `auth_candidate`) — auth + AGENTS + config in one round-trip. When a candidate is present, its auth/intent transaction remains locked across the bounded bundle request; an already committed same-generation logout omits it, while a distinct login clears old intent only after `auth_stored`/equivalent acceptance. Resource envelopes are unwrapped before local writes, so effective `CODEX_HOME/AGENTS.md` contains only the served `content` body and `CODEX_HOME/config.toml` the served body followed by the user's own MCP servers (see "Locally added MCP servers"). The `config` digest sent is the server text's digest while the file is unchanged since the last merge. There is no per-resource fallback: a 404/405/501 from the bundle endpoint is a visible, retryable sync failure like any other bundle error.
 4. Pass the bundle response through the typed decision matrix (`internal/orchestrator/auth_decide.go`). Handles `valid`, `outdated`, `updated`, `unchanged`, `missing`, `upload_required`, `disabled`, `invalid`, `insecure` (opens the in-place approval-pending box, 5 s refresh), `insecure-denied`, `concurrent`, and `offline` (uses cached `auth.json` within 24 h, or 7 d on secure hosts). Approval polling only repaints an interactive, non-dumb stderr with a measured width of at least 40 columns; other contexts fail immediately with Admin → Host Detail guidance instead of hanging or emitting cursor controls. Honours `versions.api_disabled` and `installation_id` mismatch as hard stops. A server `verification_state=failed` (the background runner worker reached ChatGPT and the canonical token did not authenticate) overrides any green digest status: the launch is refused with a re-login message and the boot-screen auth marker turns red. Startup does not wait on live runner verification; `/auth` and `/sync/bootstrap` expose the stored verdict but include canonical credential bytes only when it is `verified`. Pending/failed runner readbacks remain server-side quarantine and cannot be materialized. When ChatGPT quota metadata is available, the boot screen uses provider-duration labels, explicit unknown resets, the host-effective active lane, provider allow/limit flags, snapshot freshness, and a wrapped burn-rate projection. Current quota state can warn/block only for the active lane; projections remain advisory.
 4a. Interactive recovery: when credentials failed live verification, or are missing/upload-required with no usable recovery (including a definitively rejected candidate, and — from cxx 0.9.3 — no local `auth.json` at all), interactive `cdx run` prompts before launch, runs `codex login` on acceptance, uploads the resulting effective `CODEX_HOME/auth.json` through `/auth command=store`, and re-runs the startup auth check. Launch proceeds only after the server accepts and verifies the new credentials. Non-interactive runs (cron, `--execute`) fail closed instead of opening a login flow. An unsafe runner rotation (`runner_updated_auth_invalid`) is also a hard stop even when the old local bytes still look usable.
    Bootstrap `candidate_credential_rejected:true` marks the exact submitted
@@ -1873,9 +1941,9 @@ next_launch_account_label, note}` after recording the choice. An interactive `cd
 `switch_modes: ["restart"]` once its switch supervisor and app-server run (see *Live switching by
 restart* below); `cgx` and `ckx` launches state theirs the same way, only once their supervisor runs
 (`interface-cgx.md`, `interface-ckx.md`). The server still moves a running scope only while
-`account_live_switch_<engine>` is on (default off) and every live lease of the scope shares a mode
-(`interface-api.md` → *Live switching gate*). Turning the setting on is not proof the provider accepts the
-move: each engine needs its two-account live test first
+`account_live_switch_<engine>` is on (default on since 2026-11-30; only a stored `0` turns it off) and every live lease of the scope shares a mode
+(`interface-api.md` → *Live switching gate*). Being on is not proof the provider accepts the
+move: it was not tested with two real accounts by the operator, the other installations verify it
 (`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
 
 Restating modes (server 2026-11-29, sent from cxx 0.9.223): when a lease, heartbeat or commit answer carries
@@ -1896,7 +1964,7 @@ Codex app-server did not attach within 2 minutes) clears its pending lease at on
 
 A running Codex caches `auth.json` in memory and refuses to reload another ChatGPT `account_id`, so
 `cdx` moves a scope to another account by restarting its app-server, never in place. Nothing of this
-runs unless the fleet setting `account_live_switch_codex` is on (default off; see *Live switching gate*
+runs unless the fleet setting `account_live_switch_codex` is on (default on since 2026-11-30; a stored `0` turns it off; see *Live switching gate*
 in `interface-api.md`) and every lease of the scope advertises a mode.
 
 - **Who advertises.** Only an attended, interactive TUI launch whose wrapper owns the app-server
@@ -2012,7 +2080,7 @@ Wire contract: `docs/interface-api.md` → *Account drain* and *Quota stops*.
 
 - **Drain.** A Codex account can be drained to a weekly target, at most `quota_limit_percent`
   (Codex refuses launches above it). Drains steer new launches. `pull` is refused while
-  `account_live_switch_codex` is off; with it on, the drain dialog offers it, and a drain with `pull`
+  `account_live_switch_codex` is off (stored `0`); with it on (the default), the drain dialog offers it, and a drain with `pull`
   sends its moves (onto the drained account, and back off it at the target) as urgent, so a restart-only
   `cdx` scope restarts its app-server at an idle point to follow them. A drain without `pull` is not
   urgent: such a scope keeps its account until its next launch. While the drain runs, `/auth` reports

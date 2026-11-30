@@ -1814,6 +1814,15 @@ CREATE TABLE `chatty_actions` (
 	CONSTRAINT `chatty_actions_id` PRIMARY KEY(`id`)
 );
 
+CREATE TABLE `chatty_conversations` (
+	`user_id` bigint unsigned NOT NULL,
+	`generation` int NOT NULL,
+	`title_enc` longtext NOT NULL,
+	`created_at` varchar(100) NOT NULL,
+	`updated_at` varchar(100) NOT NULL,
+	CONSTRAINT `chatty_conversations_user_id_generation_pk` PRIMARY KEY(`user_id`,`generation`)
+);
+
 CREATE TABLE `chatty_events` (
 	`id` bigint unsigned AUTO_INCREMENT NOT NULL,
 	`user_id` bigint unsigned NOT NULL,
@@ -1857,6 +1866,7 @@ CREATE TABLE `chatty_sessions` (
 
 ALTER TABLE `chatty_actions` ADD CONSTRAINT `chatty_actions_user_id_admin_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `admin_users`(`id`) ON DELETE cascade ON UPDATE no action;
 
+ALTER TABLE `chatty_conversations` ADD CONSTRAINT `chatty_conversations_user_id_admin_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `admin_users`(`id`) ON DELETE cascade ON UPDATE no action;
 ALTER TABLE `chatty_events` ADD CONSTRAINT `chatty_events_user_id_admin_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `admin_users`(`id`) ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE `chatty_runs` ADD CONSTRAINT `chatty_runs_user_id_admin_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `admin_users`(`id`) ON DELETE cascade ON UPDATE no action;
@@ -1865,6 +1875,7 @@ ALTER TABLE `chatty_sessions` ADD CONSTRAINT `chatty_sessions_user_id_admin_user
 
 CREATE INDEX `idx_chatty_actions` ON `chatty_actions` (`run_id`,`status`);
 
+CREATE INDEX `idx_chatty_conversations_retention` ON `chatty_conversations` (`updated_at`);
 CREATE INDEX `idx_chatty_events` ON `chatty_events` (`user_id`,`generation`,`id`);
 
 CREATE INDEX `idx_chatty_queue` ON `chatty_runs` (`status`,`created_at`);
