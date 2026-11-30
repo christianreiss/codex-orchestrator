@@ -310,7 +310,8 @@ class ConversationUiTest {
         }
         open()
         compose.waitForTag("decision-bar")
-        compose.onNodeWithText("Which channel gets the release note?", substring = true).assertExists()
+        // In a two-pane window the inbox row beside the conversation shows the same question.
+        compose.onNode(hasText("Which channel gets the release note?", substring = true) and hasAnyAncestor(hasTestTag("decision-bar"))).assertExists()
         Assert.assertFalse("a buttons-only question offers no typed answer", compose.hasTag("type-answer"))
         compose.screenshot("decision-bar")
         compose.onNodeWithTag("choice-both").performClick()
