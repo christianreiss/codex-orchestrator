@@ -298,7 +298,11 @@ for (const scheme of ["light", "dark"] as const) {
     await page.unroute("**/admin/chatty/conversations");
     await capturePage(page, "c40-page-list-error-phone", 390, 844, scheme, "/admin/assistant", async (p) => { await expect(p.getByRole("link", { name: "Open the current conversation" })).toBeVisible(); }, scenarios.history!, failing("**/admin/chatty/conversations", 503, "The database is not reachable"));
     await page.unroute("**/admin/chatty/conversations");
-    await capturePage(page, "c31-page-archived-missing", 1440, 900, scheme, "/admin/assistant?c=6", undefined, scenarios.history!, failing("**/admin/chatty/conversations/6*", 404, "Conversation not found"));
+    let gone = false;
+    const withoutSix = () => ({ ...scenarios.history!(), handle: (path: string) => path === "/admin/chatty/conversations"
+      ? (gone ? { ...historyList(true), conversations: historyList(true).conversations.filter((c) => c.generation !== 6) } : historyList(true)) : history(path) });
+    await capturePage(page, "c31-page-archived-missing", 1440, 900, scheme, "/admin/assistant?c=6", async (p) => { await expect(p.getByRole("link", { name: /Switch .* to Claude only/ })).toHaveCount(0); }, withoutSix,
+      (p) => p.route("**/admin/chatty/conversations/6*", (route) => { gone = true; return route.fulfill({ status: 404, json: { status: "error", error: { message: "Conversation not found", code: "not_found" } } }); }));
     await page.unroute("**/admin/chatty/conversations/6*");
     await capturePage(page, "c32-page-1024", 1024, 768, scheme, "/admin/assistant");
     // After the delete the next list response no longer has the conversation.
@@ -313,6 +317,29 @@ for (const scheme of ["light", "dark"] as const) {
     }, afterDelete, (p) => p.route((url) => url.pathname === "/admin/chatty/conversations/6", (route) => { if (route.request().method() === "DELETE") removed = true; return route.fallback(); }));
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await captureC(page, "c22-slash-more-below", 1440, 640, scheme, "quiet", "/admin/hosts", false, async (p) => { await p.getByRole("textbox", { name: "Message to Chatty" }).fill("/"); });
+    // A change waiting for the OK: the Current row says so, at every width.
+    await capturePage(page, "c42-page-current-waiting", 1440, 900, scheme, "/admin/assistant", async (p) => { await expect(p.getByText("Needs your OK").first()).toBeVisible(); }, scenarios.stop!);
+    await capturePage(page, "c43-page-current-waiting-1024", 1024, 768, scheme, "/admin/assistant", async (p) => { await expect(p.getByText("Needs your OK").first()).toBeVisible(); }, scenarios.stop!);
+    const noSideScroll = async (p: Page) => {
+      const fits = await p.getByRole("region", { name: "Conversations" }).locator(".overflow-y-auto").first().evaluate((el) => el.scrollWidth <= el.clientWidth);
+      expect(fits, "directory has no horizontal scroll").toBe(true);
+    };
+    await capturePage(page, "c44-page-directory-waiting-320", 320, 640, scheme, "/admin/assistant", async (p) => { await expect(p.getByRole("region", { name: "Conversations" }).getByText("Needs your OK")).toBeVisible(); await noSideScroll(p); }, scenarios.stop!);
+    const earlierDay = (path: string) => path === "/admin/chatty/conversations"
+      ? { ...historyList(true), conversations: historyList(true).conversations.map((c) => c.current ? { ...c, created_at: "2026-11-27T09:00:00Z", updated_at: "2026-11-27T09:05:00Z" } : c) } : history(path);
+    for (const [w, h] of [[1440, 900], [1024, 768], [320, 640]] as const) {
+      await capturePage(page, `c45-page-current-answer-earlier-${w}`, w, h, scheme, "/admin/assistant", async (p) => { await expect(p.getByRole("region", { name: "Conversations" }).getByText("Waiting for your answer")).toBeVisible(); await noSideScroll(p); },
+        () => ({ ...scenarios.question!(), handle: earlierDay }));
+    }
+    // A failed refresh keeps the rows and says so quietly, with Retry.
+    let listFails = false;
+    await capturePage(page, "c46-page-refresh-failed", 1440, 900, scheme, "/admin/assistant", async (p) => {
+      listFails = true; await changed(p);
+      await expect(p.getByText("Chatty couldn't refresh this list.")).toBeVisible();
+      await expect(p.getByRole("region", { name: "Conversations" }).getByRole("link", { name: /Switch .* to Claude only/ })).toBeVisible();
+    }, scenarios.history!, (p) => p.route("**/admin/chatty/conversations", (route) => listFails
+      ? route.fulfill({ status: 503, json: { status: "error", error: { message: "The database is not reachable", code: "db_unavailable" } } }) : route.fallback()));
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     // "Load older messages" in the archive: idle, loading (the page never answers) and failed.
     const withOlder = () => ({ ...scenarios.history!(), handle: (path: string) => path === "/admin/chatty/conversations/6" ? { ...archivedConversation(true), has_older: true } : history(path) });
     const olderPage = (p: Page, reply: "hang" | "fail") => p.route((url) => url.pathname === "/admin/chatty/conversations/6" && url.searchParams.has("before"),
@@ -412,11 +439,15 @@ test("Chatty phase C accessibility trace", async ({ page }) => {
   await page.goto("/admin/assistant?c=6");
   await expect(page.getByRole("note")).toBeVisible();
   await page.getByRole("button", { name: /^Delete conversation: / }).first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Cancel" })).toBeFocused();
   report["row-dialog-focus-on-open"] = await describeFocus();
   await page.keyboard.press("Escape");
   report["row-dialog-escape-returns-to"] = await describeFocus();
   // Delete all: where focus starts and where Escape returns it.
   await page.getByRole("button", { name: "Delete all conversations…" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Cancel" })).toBeFocused();
   report["delete-all-focus-on-open"] = await describeFocus();
   await tabs("delete-all-tab", 3);
   await page.keyboard.press("Escape");
@@ -460,6 +491,32 @@ test("Chatty phase C accessibility trace", async ({ page }) => {
   await page.goto("/admin/assistant");
   await expect(page.locator("main").getByRole("complementary", { name: "Chatty" })).toBeVisible();
   report["axe-page-current-dark"] = (await new AxeBuilder({ page }).include("main").analyze()).violations;
+  // Load older, on the page and in the panel: a failure keeps focus on the button and says so; success moves focus to the first loaded message.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  const olderEvent = { id: 0, kind: "user", runId: "old", createdAt: "2026-11-29T12:00:00Z", body: { text: "An older question" } };
+  const session = (events: unknown[], hasOlder: boolean) => ({ generation: 7, selection: { engine: null, model: null }, events, active: null, has_older: hasOlder });
+  let olderFails = false;
+  await chattyFixtures(page, () => ({ events: AGENT_ANSWER, generation: 7, handle: (path) => path === "/admin/chatty/conversations" ? historyList(true)
+    : path === "/admin/chatty/conversations/6" ? { ...archivedConversation(true), has_older: true } : path === "/admin/chatty/session" ? session(AGENT_ANSWER, true) : undefined }));
+  await page.route((url) => url.searchParams.has("before"), (route) => olderFails
+    ? route.fulfill({ status: 503, json: { status: "error", error: { message: "The database is not reachable", code: "db_unavailable" } } })
+    : route.fulfill({ json: route.request().url().includes("/conversations/") ? { ...archivedConversation(true), has_older: false, events: [olderEvent] } : session([olderEvent], false) }));
+  for (const [where, path] of [["page", "/admin/assistant?c=6"], ["panel", "/admin/agents"]] as const) {
+    olderFails = true;
+    await page.goto(path);
+    const opener = page.getByRole("button", { name: /Open Chatty/ });
+    if (where === "panel" && await opener.count()) await opener.click();
+    const button = page.getByRole("button", { name: "Load older messages" }).first();
+    await button.click();
+    await expect(page.getByText("Older messages did not load. Try again.").first()).toBeVisible();
+    report[`load-older-${where}-failure-focus`] = await describeFocus();
+    olderFails = false;
+    await button.click();
+    await expect(page.getByText("An older question").first()).toBeVisible();
+    report[`load-older-${where}-success-focus`] = await describeFocus();
+  }
   writeFileSync(`${dir}/a11y-trace.json`, JSON.stringify(report, null, 2));
   for (const key of Object.keys(report).filter((k) => k.startsWith("axe-"))) expect(report[key], key).toEqual([]);
 });

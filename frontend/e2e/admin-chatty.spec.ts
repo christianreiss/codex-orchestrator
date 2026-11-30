@@ -921,7 +921,7 @@ for (const width of [390, 320]) {
     expect(await page.evaluate(() => !!document.querySelector('main')?.closest('[inert]'))).toBe(false);
     await directory.getByRole('link', { name: /Switch/ }).click();
     await expect(directory).toBeHidden();
-    await expect(page.getByRole('note')).toContainText('Read-only.');
+    await expect(page.getByRole('note')).toContainText('Read-only archive');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([]);
     await page.getByRole('link', { name: 'All conversations' }).click();
@@ -932,3 +932,32 @@ for (const width of [390, 320]) {
     expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([]);
   });
 }
+
+test('older messages still loading for one conversation never land in another', async ({ page }) => {
+  const three = { ...archivedConversation(), generation: 3, title: 'How much quota is left?', has_older: false,
+    events: [{ id: 50, kind: 'user', runId: 'q', createdAt: '2026-11-02T10:00:00Z', body: { text: 'Quota question in three' } }] };
+  await chattyFixtures(page, () => ({
+    events: AGENT_ANSWER, generation: 7,
+    handle: (path) => path === '/admin/chatty/conversations' ? historyList()
+      : path === '/admin/chatty/conversations/6' ? { ...archivedConversation(), has_older: true }
+      : path === '/admin/chatty/conversations/3' ? three : undefined,
+  }));
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route((url) => url.pathname === '/admin/chatty/conversations/6' && url.searchParams.has('before'), async (route) => {
+    await gate;
+    await route.fulfill({ json: { ...archivedConversation(), has_older: false, events: [{ id: 0, kind: 'user', runId: 'old', createdAt: '2026-11-01T10:00:00Z', body: { text: 'An older question in six' } }] } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/assistant?c=6');
+  await page.getByRole('button', { name: 'Load older messages' }).click();
+  await expect(page.getByRole('button', { name: 'Loading older messages…' })).toBeVisible();
+  await page.getByRole('region', { name: 'Conversations' }).getByRole('link', { name: /How much quota/ }).click();
+  await expect(page).toHaveURL(/\?c=3$/);
+  await expect(page.getByText('Quota question in three')).toBeVisible();
+  release();
+  await page.waitForTimeout(500);
+  await expect(page.getByText('An older question in six')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Load older messages|Loading older messages…/ })).toHaveCount(0);
+  await expect(page.getByText('Older messages did not load', { exact: false })).toHaveCount(0);
+});

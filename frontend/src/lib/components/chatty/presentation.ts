@@ -107,6 +107,17 @@ export function stateCaption(phase: ChattyPhase | null, ready: boolean): string 
   }
 }
 
+/**
+ * The current request's state for the panel header and the page's Current row: one label and one tone.
+ * `attention` (primary) when it waits for the operator, `working` otherwise; null when nothing runs.
+ */
+export function requestState(active: ChattyActive | null | undefined, pendingExpired = false): { label: string; tone: "attention" | "working" } | null {
+  const phase = phaseOf(active);
+  if (!phase) return null;
+  if (phase === "waiting_confirmation" && pendingExpired) return { label: "The proposal expired", tone: "working" };
+  return { label: stateCaption(phase, true), tone: phase === "waiting_confirmation" || phase === "waiting_input" ? "attention" : "working" };
+}
+
 const OUTCOME_OF_STATUS: Record<string, ChattyOutcome> = {
   succeeded: "applied", failed: "refused", unknown: "unknown", rejected: "rejected", approved: "approved",
 };

@@ -22,7 +22,7 @@
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import { conversationFrames, focusFirstNew, isPlainClick } from "./elements";
   import { chattyDock as dock, draftKey, loadDraft, saveDraft } from "./dock.svelte";
-  import { cardStateOf, isLive, phaseOf, previewOf, reasonText, retryText, stateCaption, timeline, DELETE_KEPT, DRAFT_STAYS } from "./presentation";
+  import { cardStateOf, isLive, phaseOf, previewOf, reasonText, retryText, stateCaption, requestState, timeline, DELETE_KEPT, DRAFT_STAYS } from "./presentation";
   import { Button } from "$lib/components/ui/button";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import { engineLabel } from "$lib/constants/engines";
@@ -474,7 +474,7 @@
         <ChattyMascot size={28} {pose} />
         <div class="min-w-0 flex-1">
           <h2 bind:this={heading} tabindex="-1" class="rounded-sm text-body font-semibold leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{dock.slot ? "Current conversation" : "Chatty"}</h2>
-          <p class="truncate text-caption leading-tight {phase === 'waiting_confirmation' && !pendingExpired ? 'text-primary' : 'text-muted-foreground'}" aria-live="polite">{caption}</p>
+          <p class="truncate text-caption leading-tight {requestState(active, pendingExpired)?.tone === 'attention' ? 'text-primary' : 'text-muted-foreground'}" aria-live="polite">{caption}</p>
         </div>
         {#if !dock.phone && !dock.slot}
           <button type="button" class="chatty-icon-button" aria-label={dock.wide ? "Narrow Chatty" : "Widen Chatty"} title={dock.wide ? "Narrow" : "Widen"} onclick={() => dock.setWide(!dock.wide)}>
@@ -504,7 +504,7 @@
       <div bind:this={timelineEl} onscroll={trackReading} class="chatty-log min-h-0 flex-1 overflow-y-auto overscroll-contain px-3" role="log" aria-label="Chatty conversation">
         {#if $session.data && ($session.data.generation === olderGeneration ? olderHasMore : $session.data.has_older)}
           <Button variant="outline" class="chatty-element chatty-older mt-3" aria-disabled={busy || loadingOlder} aria-busy={loadingOlder} onclick={() => { if (!(busy || loadingOlder)) void more(); }}>{loadingOlder ? "Loading older messages…" : "Load older messages"}</Button>
-          {#if olderError}<p class="mt-1 text-body-sm text-destructive" role="status" title={olderError}>Older messages did not load. Try again.</p>{/if}
+          <p class="mt-1 text-body-sm text-destructive empty:hidden" role="status">{olderError ? "Older messages did not load. Try again." : ""}</p>
         {/if}
         {#if $session.isPending}
           <p class="flex items-center justify-center gap-2 py-12 text-body-sm text-muted-foreground" role="status"><ChattyMascot size={20} thinking />Loading the conversation…</p>
