@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
@@ -16,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.MainActivity
 import io.uggs.orchestrator.app.OrchestratorApp
@@ -244,20 +244,27 @@ object NotificationPresenter {
         post(env, Tags.UNREAD, NotificationIds.UNREAD, notification, Shown(Tags.UNREAD, NotificationIds.UNREAD, ShownKind.UNREAD, scope, number = badge.count, openTarget = badge.openTarget))
     }
 
-    /** A bundle summary for a channel with at least two notifications (Android groups them under it). */
+    /**
+     * A bundle summary for a channel once it has two notifications (Android groups them under it). It stays
+     * while any child is left and goes with the last one: cancelling a summary also cancels its children.
+     */
     private fun groupSummary(env: Env, scope: String, group: String, children: List<Shown>, active: List<StatusBarNotification>) {
         val tag = Tags.group(group)
         val existing = active.firstOrNull { it.tag == tag && it.id == NotificationIds.GROUP }
-        if (children.size < 2) {
-            if (existing != null || posted.containsKey(key(tag, NotificationIds.GROUP))) cancel(env, tag, NotificationIds.GROUP)
+        val shown = existing != null || posted.containsKey(key(tag, NotificationIds.GROUP))
+        if (children.isEmpty()) {
+            if (shown) cancel(env, tag, NotificationIds.GROUP)
             return
         }
+        if (children.size < 2 && !shown) return
         if (existing?.notification?.extras?.getInt(EXTRA_COUNT) == children.size && existing.notification.extras.getString(EXTRA_SCOPE) == scope) return
         val c = env.context
         val text = c.resources.getQuantityString(if (group == GROUP_NEEDS_YOU) R.plurals.push_group_needs_you else R.plurals.push_group_messages, children.size, children.size)
+        // The count alone is not sensitive: the lock screen shows it instead of a blank "Orchestrator".
+        val public = NotificationCompat.Builder(c, group).setSmallIcon(NotificationChannels.icon(group)).setContentTitle(text).build()
         val notification = NotificationCompat.Builder(c, group)
             .setSmallIcon(NotificationChannels.icon(group))
-            .setContentTitle(text).setContentText(text)
+            .setContentTitle(text).setContentText(text).setPublicVersion(public)
             .setStyle(NotificationCompat.InboxStyle().setSummaryText(text))
             .setContentIntent(openIntent(c, INBOX_LINK))
             .setGroup(group).setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
@@ -517,7 +524,7 @@ object NotificationPresenter {
 
     /** Opens [link] in the app (`orchestrator://…`, PLAN §2.1 navigation); distinct per link. */
     fun openIntent(context: Context, link: String): PendingIntent {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link), context, MainActivity::class.java)
+        val intent = Intent(Intent.ACTION_VIEW, link.toUri(), context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return PendingIntent.getActivity(context, link.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
