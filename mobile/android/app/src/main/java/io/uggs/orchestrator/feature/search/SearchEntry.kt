@@ -140,6 +140,16 @@ fun SearchEntry(session: SessionGraph, query: String, nav: AppNavigator, modifie
 @Composable
 private fun RecentList(state: SearchUiState, bottom: PaddingValues, onOpen: (String) -> Unit, onRetry: () -> Unit) {
     val listState = rememberLazyListState()
+    if (state.recent.isEmpty() && !state.recentLoading && state.recentError == null) {
+        // Outside the list: the empty state scrolls by itself at large text.
+        Box(Modifier.fillMaxSize().testTag("search-recent")) {
+            EmptyState(
+                stringResource(R.string.search_recent_empty_title), Modifier.testTag("search-recent-empty").padding(bottom = bottom.calculateBottomPadding()),
+                icon = AppIcons.Clock, body = stringResource(R.string.search_recent_empty_body), tone = StatusTone.Neutral,
+            )
+        }
+        return
+    }
     LazyColumn(
         Modifier.fillMaxSize().testTag("search-recent"), listState,
         contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + Space.s4),
@@ -154,12 +164,6 @@ private fun RecentList(state: SearchUiState, bottom: PaddingValues, onOpen: (Str
         }
         when {
             state.recent.isEmpty() && state.recentLoading -> item(key = "recent-loading") { Centered { SkeletonList(Modifier.testTag("search-loading"), count = 5) } }
-            state.recent.isEmpty() && state.recentError == null -> item(key = "recent-empty") {
-                EmptyState(
-                    stringResource(R.string.search_recent_empty_title), Modifier.testTag("search-recent-empty").padding(top = Space.s6),
-                    icon = AppIcons.Clock, body = stringResource(R.string.search_recent_empty_body), tone = StatusTone.Neutral,
-                )
-            }
             else -> items(state.recent, state.now, onOpen)
         }
     }
@@ -182,20 +186,20 @@ private fun ResultsList(state: SearchUiState, bottom: PaddingValues, onOpen: (St
     val messages = state.messages
     val messagesDone = messages is MessagesState.Hits && messages.state.hits.isEmpty() && !messages.state.loading
     val nothing = state.matches.isEmpty() && (messagesDone || messages is MessagesState.Unavailable || messages is MessagesState.TooShort)
+    if (nothing) {
+        Column(Modifier.fillMaxSize().testTag("search-results")) {
+            EmptyState(
+                stringResource(R.string.search_nothing_title), Modifier.weight(1f).testTag("search-nothing"),
+                icon = AppIcons.Search, body = stringResource(R.string.search_nothing_body, state.query), tone = StatusTone.Neutral,
+            )
+            messageNote(messages)?.let { note -> Centered(Modifier.padding(horizontal = Layout.gutter).padding(bottom = bottom.calculateBottomPadding() + Space.s4)) { note() } }
+        }
+        return
+    }
     LazyColumn(
         Modifier.fillMaxSize().testTag("search-results"), listState,
         contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + Space.s4),
     ) {
-        if (nothing) {
-            item(key = "nothing") {
-                EmptyState(
-                    stringResource(R.string.search_nothing_title), Modifier.testTag("search-nothing").padding(top = Space.s6),
-                    icon = AppIcons.Search, body = stringResource(R.string.search_nothing_body, state.query), tone = StatusTone.Neutral,
-                )
-            }
-            messageNote(messages)?.let { note -> item(key = "nothing-note") { Centered(Modifier.padding(horizontal = Layout.gutter)) { note() } } }
-            return@LazyColumn
-        }
         stickyHeader(key = "h:conversations") {
             Centered { SectionHeader(stringResource(R.string.search_conversations), count = state.matches.size.takeIf { it > 0 }) }
         }
@@ -307,7 +311,7 @@ private fun ConversationRow(item: ConversationItem, now: Long, onClick: () -> Un
             val engine = Engine.of(agent.engine)
             val state = stateWord(item.state)
             val readOnly = item.state == AgentState.Offline || item.state == AgentState.Ended
-            val where = joinLine(agentHost(agent), folderName(agent.cwd))
+            val where = joinLine(agent.fqdn?.takeIf { it.isNotBlank() } ?: agentHost(agent), folderName(agent.cwd))
             InboxRow(
                 title = agentTitleText(agent),
                 avatar = { PresenceAvatar(engine, presenceOf(item.state), contentDescription = joinLine(engine.label.ifBlank { null }, state)) },

@@ -114,7 +114,8 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
         stringResource(R.string.nav_inbox), modifier.testTag("screen-inbox"),
         actions = { IconButton({ nav.openSearch() }, Modifier.testTag("inbox-search")) { Icon(AppIcons.Search, stringResource(R.string.nav_search)) } },
         floatingActionButton = {
-            if (canStart) {
+            // The empty state carries its own "Start agent" button; a second one in the FAB would repeat it.
+            if (canStart && (state.loading || items(state).isNotEmpty())) {
                 val pending = state.startPending
                 ExtendedFloatingActionButton(
                     text = { Text(stringResource(if (pending) R.string.inbox_start_pending else R.string.inbox_start_agent)) },

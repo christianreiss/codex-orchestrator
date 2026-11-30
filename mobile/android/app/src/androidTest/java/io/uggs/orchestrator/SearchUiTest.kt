@@ -80,7 +80,7 @@ class SearchUiTest {
         fleet.agents += InboxFleet.agentJson("search-policy", "Pola", "Firewall", "api-other.uggs.io", "/srv/firewall-policy", "Certificate chain verified.", engine = "grok")
         start()
         val ledger = unread()
-        val reads = server.requests("GET", "/agents").size
+        val reads = server.requests.count { it.path == "/agents" }
 
         compose.onNodeWithTag("search-field").performTextReplacement("  PAYMENT-MOBILE  ")
         waitFor("search-agent:search-payment")
@@ -104,7 +104,7 @@ class SearchUiTest {
 
         compose.onNodeWithTag("search-field").performTextReplacement("")
         waitFor("search-recent")
-        Assert.assertEquals("local matching does not re-read agents", reads, server.requests("GET", "/agents").size)
+        Assert.assertEquals("local matching does not re-read agents", reads, server.requests.count { it.path == "/agents" })
         Assert.assertEquals("searching does not load a transcript", 0, transcriptReads())
         Assert.assertEquals("searching does not acknowledge a reply", ledger, unread())
         Assert.assertTrue("the request stays undecided", server.requests("POST", "/approvals/42/approve").isEmpty() && server.requests("POST", "/approvals/42/deny").isEmpty())

@@ -83,6 +83,7 @@ class SearchPresentationTest {
         val limited = SearchState("release", error = AppError.RateLimited(30), retryAt = now + 30_000)
         assertEquals(MessagesState.RateLimited(now + 30_000), messagesState("release", limited, true, now))
         assertEquals("a newer query waits out the limit", MessagesState.RateLimited(now + 30_000), messagesState("release x", limited, true, now))
+        assertTrue("a limit that has passed without a new answer offers a retry", messagesState("release", limited, true, now + 31_000) is MessagesState.Failed)
         assertEquals(MessagesState.Failed(AppError.Offline), messagesState("release", SearchState("release", error = AppError.Offline), true, now))
         val hits = SearchState("release", listOf(SearchHit(eventId = "1")))
         assertEquals(MessagesState.Hits(hits), messagesState("release", hits, true, now))

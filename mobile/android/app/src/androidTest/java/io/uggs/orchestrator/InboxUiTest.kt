@@ -56,7 +56,7 @@ internal class InboxFleet(private val server: CompanionTestServer) {
 
     fun install(me: String = "inbox/me.json") {
         server.me = Fixtures.read(me)
-        server.on("GET", "/agents") { JSONObject().put("agents", JSONArray(agents.toList())).put("generated_at", iso(0)).toString() }
+        serveAgents()
         server.on("GET", "/rooms") { request ->
             val list = when (request.requestUrl?.queryParameter("view")) {
                 "live" -> rooms.filter(::liveRoom)
@@ -72,10 +72,16 @@ internal class InboxFleet(private val server: CompanionTestServer) {
         }
     }
 
-    /** Accepts answers to [prompt] of [agent] and records them. */
+    /** The agent snapshot: a POST when the device sends its read cursors, a GET otherwise. */
+    fun serveAgents() {
+        for (method in listOf("GET", "POST")) server.on(method, "/agents") { JSONObject().put("agents", JSONArray(agents.toList())).put("generated_at", iso(0)).toString() }
+    }
+
+    /** Accepts answers to [prompt] of [agent] and records them (the harness has read the body already). */
     fun acceptAnswers(agent: String, prompt: String) {
-        server.on("POST", "/agents/$agent/prompts/$prompt/answer") { request ->
-            answers += JSONObject(request.body.readUtf8()).optString("answer")
+        val path = "/agents/$agent/prompts/$prompt/answer"
+        server.on("POST", path) {
+            server.requests("POST", path).lastOrNull()?.body?.let { answers += JSONObject(it).optString("answer") }
             """{"accepted":true}"""
         }
     }
@@ -173,6 +179,10 @@ class InboxUiTest {
     private fun waitFor(tag: String, timeout: Long = 10_000) = compose.waitForTag(tag, timeout)
     private fun changed(scope: String = "agents") = server.changed(scope)
     private fun unread(): Map<String, Int> = server.graph.unread.snapshot.value.counts
+    private fun stateStarts(id: String, word: String) = compose.onAllNodes(hasTestTag("agent:$id") and SemanticsMatcher("state $word") {
+        it.config.getOrElseNullable(SemanticsProperties.StateDescription) { null }?.startsWith(word) == true
+    }).fetchSemanticsNodes().isNotEmpty()
+    private fun agentReads() = server.requests.filter { it.path == "/agents" }
     private fun line(id: String) = hasTestTag("agent-line:$id")
     private fun lineHas(id: String, text: String) = compose.onAllNodes(line(id) and hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
@@ -180,7 +190,7 @@ class InboxUiTest {
 
     @Test fun websocketAddsAndRemovesAgentsWithoutManualRefresh() {
         start()
-        val reads = server.requests("GET", "/agents").size
+        val reads = agentReads().size
         fleet.agents += InboxFleet.agentJson("live-new-agent", "Lena", "Live new agent", "live.uggs.io", summary = "Just connected")
         changed()
         waitFor("agent:live-new-agent")
@@ -189,13 +199,14 @@ class InboxUiTest {
         changed()
         compose.gone("agent:live-new-agent")
         compose.onNodeWithTag("agent:$session").assertExists()
-        Assert.assertTrue("live frames re-read the snapshot", server.requests("GET", "/agents").size > reads)
+        Assert.assertTrue("live frames re-read the snapshot", agentReads().size > reads)
         Assert.assertFalse("a healthy link shows no banner", compose.exists("link-banner"))
     }
 
     @Test fun chatStatusTracksOnlineAndWorkingWithoutRequiringAReceiver() {
         start()
-        compose.waitUntil(5_000) { lineHas(session, context.getString(R.string.inbox_state_ready)) }
+        // A ready row with a preview shows the preview; "Ready" is in its state description.
+        compose.waitUntil(5_000) { stateStarts(session, context.getString(R.string.inbox_state_ready)) }
         val working = InboxFleet.agentJson(session, "Carolina", "Inbox polish", "build-02.uggs.io", "/srv/companion", "Tests are green.", state = "working")
             .put("relay_ready", false).put("receiver", JSONObject.NULL)
         fleet.agents[0] = working
@@ -345,15 +356,15 @@ class InboxUiTest {
         compose.waitUntil(10_000) { unread()[session] == 1 }
         compose.onNodeWithTag("agent:$session").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
             context.getString(R.string.inbox_state_ready) + " · " + context.resources.getQuantityString(R.plurals.inbox_unread_replies, 1, 1)))
-        server.available.set(false)
-        try {
-            // The next read fails: the rows and the unread reply stay, with the error above them.
-            changed()
-            waitFor("inbox-error:agents", 20_000)
-            compose.onNodeWithTag("agent:$session").assertExists()
-            Assert.assertEquals(1, unread()[session])
-            compose.screenshot("inbox-read-failed")
-        } finally { server.available.set(true) }
+        // The next snapshot read fails (a gateway error; `available=false` on a reused connection read as an empty
+        // snapshot in this harness): the rows and the unread reply stay, with the error above them.
+        for (method in listOf("GET", "POST")) server.respond(method, "/agents") { CompanionTestServer.error(502, "bad_gateway") }
+        changed()
+        waitFor("inbox-error:agents", 20_000)
+        compose.onNodeWithTag("agent:$session").assertExists()
+        Assert.assertEquals(1, unread()[session])
+        compose.screenshot("inbox-read-failed")
+        fleet.serveAgents()
         compose.onNodeWithTag("inbox-list").performTouchInput { swipeDown() }
         compose.gone("inbox-error:agents", 20_000)
         compose.onNodeWithTag("agent:$session").assertExists()
@@ -395,7 +406,7 @@ class InboxUiTest {
     @Test fun questionWithAnswerModeAppearsInNeedsYou() {
         fleet.agents += InboxFleet.question(InboxFleet.agentJson("ask", "Asta", "Deploy plan", engine = "codex"), "Where should it go?", "Staging", "Production", "Both", mode = "multi")
         start()
-        waitFor("needs-text:ask")
+        waitFor("choice:ask:staging")
         listOf("staging", "production", "both").forEach { compose.onNodeWithTag("choice:ask:$it").assertExists() }
         Assert.assertEquals("the agent is not also listed below", 1, compose.onAllNodesWithTag("agent:ask").fetchSemanticsNodes().size)
         compose.onNode(hasTestTag("section-needs-you")).assertExists()
@@ -438,12 +449,12 @@ class InboxUiTest {
         fleet.approvals = true
         start()
         waitFor("approval:42")
-        val agents = server.requests("GET", "/agents").size
+        val agents = agentReads().size
         val rooms = server.requests("GET", "/rooms").size
         val approvals = server.requests("GET", "/approvals").size
         compose.onNodeWithTag("inbox-list").performTouchInput { swipeDown() }
         compose.waitUntil(10_000) {
-            server.requests("GET", "/agents").size > agents && server.requests("GET", "/rooms").size > rooms && server.requests("GET", "/approvals").size > approvals
+            agentReads().size > agents && server.requests("GET", "/rooms").size > rooms && server.requests("GET", "/approvals").size > approvals
         }
     }
 

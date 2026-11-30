@@ -168,7 +168,7 @@ fun messagesState(query: String, results: SearchState, available: Boolean, now: 
     !available -> MessagesState.Unavailable
     query.length < SearchRepository.MIN_QUERY -> MessagesState.TooShort
     results.query != query -> results.retryAt?.takeIf { it > now }?.let { MessagesState.RateLimited(it) } ?: MessagesState.Searching
-    results.error is AppError.RateLimited && results.hits.isEmpty() -> MessagesState.RateLimited(results.retryAt ?: now)
+    results.error is AppError.RateLimited && results.hits.isEmpty() && (results.retryAt ?: 0) > now -> MessagesState.RateLimited(results.retryAt ?: now)
     results.error != null && results.hits.isEmpty() -> MessagesState.Failed(results.error)
     results.loading && results.hits.isEmpty() -> MessagesState.Searching
     else -> MessagesState.Hits(results)
