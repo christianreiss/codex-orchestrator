@@ -1,6 +1,8 @@
 package io.uggs.orchestrator
 
 import android.Manifest
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -16,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.uggs.orchestrator.app.MainActivity
 import io.uggs.orchestrator.harness.CompanionTestServer
+import io.uggs.orchestrator.harness.DisplayRule
 import io.uggs.orchestrator.harness.screenshot
 import io.uggs.orchestrator.harness.waitForTag
 import org.json.JSONObject
@@ -61,7 +64,24 @@ class StartUiTest {
         compose.waitForTag("start-task")
     }
 
+    /** Phones resize the sheet around the soft keyboard; a tap during that animation can miss the button. */
+    private fun hideKeyboard() {
+        scenario!!.onActivity { a -> a.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(a.window.decorView.windowToken, 0) }
+        compose.waitForIdle()
+    }
+
+    /** Waits for the first start request; on timeout the screen is saved as `companion-failure-start-request.png`. */
+    private fun waitForStart() {
+        try {
+            compose.waitUntil(10_000) { starts().isNotEmpty() }
+        } catch (e: ComposeTimeoutException) {
+            DisplayRule.shell("screencap -p /data/local/tmp/companion-failure-start-request.png")
+            throw AssertionError("No start request after 10 s; screen saved as companion-failure-start-request.png", e)
+        }
+    }
+
     private fun confirm() {
+        hideKeyboard()
         compose.onNodeWithTag("start-confirm").performScrollTo()
         compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("start-confirm") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("start-confirm").performClick()
@@ -77,7 +97,7 @@ class StartUiTest {
         compose.screenshot("start-sheet")
         compose.onNodeWithText(context.getString(R.string.start_confirm_contact)).assertExists()
         confirm()
-        compose.waitUntil(10_000) { starts().isNotEmpty() }
+        waitForStart()
         val body = starts().single()
         Assert.assertEquals(7, body.getInt("host_id"))
         Assert.assertEquals("claude", body.getString("engine"))
@@ -99,7 +119,7 @@ class StartUiTest {
         Assert.assertFalse("codex has no plan mode", compose.has("start-plan"))
         compose.screenshot("start-sheet-filled")
         confirm()
-        compose.waitUntil(10_000) { starts().isNotEmpty() }
+        waitForStart()
         val body = starts().single()
         Assert.assertEquals("Inspect the daemon logs", body.getString("task"))
         Assert.assertEquals("Inspect the daemon logs", body.getString("title"))
@@ -107,6 +127,9 @@ class StartUiTest {
         Assert.assertEquals("/srv/app/", body.getString("cwd"))
         compose.waitForTag("screen-conversation")
         // A start without a host (the inbox) preselects the last used host, its engine and its folder.
+        // Phones show the conversation full screen without the bottom bar; back returns to Hosts first.
+        if (!compose.has("nav-inbox")) scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForTag("nav-inbox")
         compose.onNodeWithTag("nav-inbox").performClick()
         compose.waitForTag("start-agent")
         compose.onNodeWithTag("start-agent").performClick()
@@ -145,7 +168,7 @@ class StartUiTest {
         startFrom(7)
         compose.onNodeWithTag("start-task").performTextInput("Rotate the logs")
         confirm()
-        compose.waitUntil(10_000) { starts().isNotEmpty() }
+        waitForStart()
         val id = starts().single().getString("client_message_id")
         compose.waitForTag("check-again:$id")
         compose.onNodeWithTag("discard-start:$id").assertExists()
