@@ -1232,10 +1232,10 @@ working, idle, waiting and connection states. Search and engine selection remain
 the compact toolbar. Retained history is kept independently (session lifetime plus
 24 hours by default).
 History remains readable; fresh receiver readiness still gates sending.
-**Agents** and **Remote sessions** are separate lists sharing the native conversation view.
-Remote sessions use a searchable directory and a start side panel; the host page opens
-the same workspace with its host selected. Bound remote agents are not duplicated in Agents.
-Existing native-session links select the corresponding workspace.
+Daemon (remote) sessions are ordinary rows of the one Agents list (Working, Ready, or
+Ended in Recent with **Continue**); **Start agent** opens one sheet for host, engine and
+instruction, and the host page's link opens it with that host selected. Existing
+native-session and `?remote=<id>` links select the conversation.
 
 **Settings → Agents → Agent sessions** holds the shared master switch and queue health (`/admin/settings#agents`).
 The setup wizard calls this feature **Agent sessions**. The Android companion
