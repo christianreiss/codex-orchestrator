@@ -2,8 +2,9 @@
   import ArrowDownIcon from "@lucide/svelte/icons/arrow-down";
   import MessageSquareDashedIcon from "@lucide/svelte/icons/message-square-dashed";
   import { buildTimeline, visibleTimeline, eventText } from "$lib/portal/grouping";
-  import { deliveryIndex } from "$lib/portal/delivery";
-  import type { Agent, TimelineSource } from "$lib/portal/types";
+  import type { TimelineSource } from "$lib/portal/types";
+  import type { AgentSessionRow } from "$lib/api/agentSessions";
+  import { deliveryIndex, latestOwn, ownDelivery } from "$lib/components/agents/conversation-view";
   import { prefersReducedMotion } from "$lib/portal/browser";
   import DaySeparator from "./DaySeparator.svelte";
   import TimeSeparator from "./TimeSeparator.svelte";
@@ -14,15 +15,20 @@
   import StatusRun from "./StatusRun.svelte";
   import CloseNotice from "./CloseNotice.svelte";
 
-  let { portal, agent, onreply }: {
+  let { portal, agent, deliveries, onreply, onwithdraw }: {
     portal: TimelineSource;
-    agent: Agent;
+    agent: AgentSessionRow;
+    /** The page's `deliveries[]` (receipts outside the event tail). */
+    deliveries?: unknown;
     onreply?: (cursor:number)=>void;
+    /** Withdraw an own message by its server id. */
+    onwithdraw?: (messageId: string) => Promise<void>;
   } = $props();
 
   let scroller = $state<HTMLElement | null>(null);
   const items = $derived(buildTimeline(visibleTimeline(portal.timeline, agent.pending_prompt)));
-  const delivery = $derived(deliveryIndex(portal.timeline));
+  const delivery = $derived(deliveryIndex(portal.timeline, deliveries));
+  const newest = $derived(latestOwn(portal.timeline, delivery, agent, portal.now)?.cursor ?? null);
 
   const ATTENTION_BOTTOM_GAP = 80;
 
@@ -73,13 +79,13 @@
         <LifecycleRule event={item.event} />
       {:else if item.role === "you" || item.role === "agent"}
         {@const original = portal.timeline.find(e => e.cursor === item.event.payload.reply_to)}
+        {@const messageId = typeof item.event.payload.message_id === "string" ? item.event.payload.message_id : null}
         <MessageBubble
           event={item.event}
           role={item.role}
-          deliveryIndex={delivery}
-          showDelivery={true}
-          activity={agent}
-          now={portal.now}
+          delivery={item.role === "you" ? ownDelivery(item.event, delivery, agent, portal.now) : null}
+          latest={item.event.cursor === newest}
+          onwithdraw={onwithdraw && messageId ? () => onwithdraw(messageId) : undefined}
           session={agent.id}
           {onreply}
           agentName={agent.launch_name || "Agent"}
@@ -97,7 +103,6 @@
     {/each}
   </div>
 
-  <p role="status" class="sr-only">{portal.missed ? `${portal.missed} new messages` : ""}</p>
   {#if !portal.atBottom}
     <button
       type="button"

@@ -1,0 +1,92 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import AttachmentList from "$lib/components/portal/AttachmentList.svelte";
+  import { Button } from "$lib/components/ui/button";
+  import type { AgentSessionRow } from "$lib/api/agentSessions";
+
+  /**
+   * The decision bar over the composer while the agent waits on the operator
+   * (PLAN §1.1). It replaces AttentionCard. Attention tone, never the
+   * operator's own muted background, and never called "Your answer".
+   *
+   * A viewer without transcript access gets `pending_prompt: null` and a
+   * reduced `needs_operator`; the bar then states that a question is open
+   * without its text.
+   */
+  type Props = {
+    agent: AgentSessionRow;
+    /** Answers go through now (sendability Now, or Wakes for a daemon). */
+    canAnswer: boolean;
+    /** Why an answer cannot be sent now; shown when `canAnswer` is false. */
+    answerReason: string;
+    /** The account may answer at all (agent_portal.manage and transcript access). */
+    canAct: boolean;
+    busy?: boolean;
+    onchoice: (value: string) => void;
+    /** Focus the composer for a typed answer (or a reply to an attention notice). */
+    ontype: () => void;
+    /** Slot for "Approve plan" (WA6). */
+    plan?: Snippet;
+  };
+  let { agent, canAnswer, answerReason, canAct, busy = false, onchoice, ontype, plan }: Props = $props();
+
+  const prompt = $derived(agent.pending_prompt);
+  const needs = $derived((agent as { needs_operator?: { kind?: string } | null }).needs_operator ?? null);
+  const attention = $derived(agent.attention?.severity ? null : agent.attention);
+  const attentionText = $derived(attention?.summary ?? null);
+  /** A question the server reports but whose text this account may not read. */
+  const hiddenQuestion = $derived(!prompt && needs?.kind === "question");
+  const choices = $derived(prompt?.choices?.length ? prompt.choices : (prompt?.options ?? []).map((value) => ({ label: value, value })));
+  const enabled = $derived(canAct && canAnswer && !busy);
+  const heading = $derived(prompt || hiddenQuestion ? "Question" : "Needs attention");
+
+  let expanded = $state(false);
+  let clamped = $state(false);
+  let questionEl = $state<HTMLParagraphElement | null>(null);
+  $effect(() => {
+    prompt?.question;
+    expanded = false;
+  });
+  $effect(() => {
+    if (!questionEl || expanded) return;
+    prompt?.question;
+    clamped = questionEl.scrollHeight > questionEl.clientHeight + 1;
+  });
+</script>
+
+{#if prompt || hiddenQuestion || attentionText}
+  <section aria-label={heading} class="max-h-[50%] shrink-0 overflow-y-auto border-t border-warning/30 bg-warning-muted px-4 py-3 text-warning-muted-foreground">
+    <div class="mx-auto max-w-[75ch]">
+      {#if attentionText}
+        <p class="text-caption font-semibold">Needs attention</p>
+        <p class="mt-1 whitespace-pre-wrap break-words text-body-sm text-foreground">{attentionText}</p>
+        {#if canAct && !prompt}<Button variant="outline" size="sm" class="mt-2 pointer-coarse:min-h-11" onclick={ontype}>Reply</Button>{/if}
+      {/if}
+      {#if prompt}
+        <p class="text-caption font-semibold {attentionText ? 'mt-3' : ''}">Question</p>
+        <p bind:this={questionEl} class="mt-1 whitespace-pre-wrap break-words text-body-sm text-foreground {expanded ? '' : 'line-clamp-2'}">{prompt.question}</p>
+        {#if clamped || expanded}
+          <button type="button" class="mt-1 min-h-8 text-caption underline underline-offset-4 pointer-coarse:min-h-11" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>{expanded ? "Show less" : "Show the whole question"}</button>
+        {/if}
+        {#if prompt.attachments?.length}<AttachmentList session={agent.id} ids={prompt.attachments} />{/if}
+        {#if canAct}
+          <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            {#if prompt.answer_mode !== "text"}
+              {#each choices as choice (choice.value)}
+                <Button variant="outline" class="h-auto min-h-9 justify-start whitespace-normal bg-background text-left pointer-coarse:min-h-11" disabled={!enabled} onclick={() => onchoice(choice.value)}>{choice.label}</Button>
+              {/each}
+            {/if}
+            {#if prompt.answer_mode !== "buttons"}
+              <Button variant="ghost" class="min-h-9 justify-start pointer-coarse:min-h-11" disabled={!enabled} onclick={ontype}>Type answer</Button>
+            {/if}
+            {#if plan}{@render plan()}{/if}
+          </div>
+          {#if !canAnswer && answerReason}<p class="mt-2 text-caption">{answerReason}</p>{/if}
+        {/if}
+      {:else if hiddenQuestion}
+        <p class="text-caption font-semibold">Question</p>
+        <p class="mt-1 text-body-sm text-foreground">The agent is waiting for an answer. Reading the question needs transcript access.</p>
+      {/if}
+    </div>
+  </section>
+{/if}

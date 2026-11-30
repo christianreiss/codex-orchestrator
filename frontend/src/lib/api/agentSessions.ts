@@ -202,3 +202,22 @@ export function reconnectReceiverMutation() {
     onSuccess: () => client.invalidateQueries({ queryKey: agentSessionKeys.all }),
   });
 }
+
+/**
+ * Withdraw an operator message the server still holds (`queued` only; WA0).
+ * Idempotent server-side: a repeat answers `already_canceled: true`. A leased
+ * or delivered message is 409 `agent_message_not_cancelable`, which the caller
+ * shows beside the message.
+ */
+export function withdrawMessageMutation(opts: MutationOpts<unknown, { id: string; messageId: string }> = {}) {
+  const client = useQueryClient();
+  return createMutation<unknown, Error, { id: string; messageId: string }>({
+    mutationFn: ({ id, messageId }) =>
+      api.post(`/admin/agent-sessions/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/cancel`, {}),
+    ...opts,
+    onSettled: (...args) => {
+      void client.invalidateQueries({ queryKey: agentSessionKeys.all });
+      opts.onSettled?.(...args);
+    },
+  });
+}

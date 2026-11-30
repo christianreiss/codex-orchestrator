@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { EventRow } from "$lib/portal/types";
   import { eventText } from "$lib/portal/grouping";
-  import { deliveryFor, DELIVERY_LABEL, type Delivery, type DeliveryActivity } from "$lib/portal/delivery";
+  import DeliveryLine from "$lib/components/agents/DeliveryLine.svelte";
+  import type { OwnDelivery } from "$lib/components/agents/conversation-view";
   import AttachmentList from "./AttachmentList.svelte";
   import MessageFrame from "./MessageFrame.svelte";
   import MessageContent from "./MessageContent.svelte";
@@ -11,26 +12,24 @@
   let {
     event,
     role,
-    deliveryIndex,
-    showDelivery,
-    activity,
-    now,
+    delivery = null,
+    latest = false,
+    onwithdraw,
     session,
     onreply,
     agentName, replyName, replyText, onjump,
   }: {
     event: EventRow;
     role: "you" | "agent";
-    deliveryIndex: Map<string, Delivery>;
-    showDelivery: boolean;
-    activity?: DeliveryActivity;
-    now?: number;
+    /** The delivery of an own message; null for agent messages or when unknown. */
+    delivery?: OwnDelivery | null;
+    /** The newest own message shows its delivery word. */
+    latest?: boolean;
+    onwithdraw?: () => Promise<void>;
     session?: string;
     onreply?: (cursor:number)=>void;
     agentName: string; replyName?: string; replyText?: string; onjump?: () => void;
   } = $props();
-
-  const delivery = $derived(showDelivery ? deliveryFor(event, deliveryIndex, activity, now) : null);
 </script>
 
 <MessageFrame important={event.payload.important === true || !!event.payload.severity} id={`session-event-${event.cursor}`} name={role === "you" ? "You" : agentName} createdAt={event.created_at} operator={role === "you"}>
@@ -40,6 +39,6 @@
   {#snippet actions()}
     {#if onreply}<button type="button" class="min-h-8 underline-offset-4 hover:underline pointer-coarse:min-h-11" onclick={() => onreply?.(event.cursor)}>Reply</button>{/if}
     <MessageActions text={eventText(event)} />
-    {#if delivery}<p role="status" class="font-medium {delivery === 'failed' ? 'text-destructive' : 'text-muted-foreground'}">{DELIVERY_LABEL[delivery]}</p>{/if}
+    {#if delivery}<DeliveryLine {delivery} {latest} {onwithdraw} />{/if}
   {/snippet}
 </MessageFrame>
