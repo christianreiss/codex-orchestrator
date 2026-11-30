@@ -83,6 +83,16 @@
   /** The list shows while there is something to say: options, loading, nothing found, or the mention limit. */
   const listOpen = $derived(options.length > 0 || !!token);
   let active = $state(0);
+  /** The list's own height decides whether all commands show; when it scrolls, the footer says how many are below. */
+  let listEl = $state<HTMLUListElement>();
+  let hiddenBelow = $state(0);
+  function measureList() {
+    const el = listEl;
+    if (!el) { hiddenBelow = 0; return; }
+    const bottom = el.scrollTop + el.clientHeight;
+    hiddenBelow = [...el.querySelectorAll<HTMLElement>("[role=option]")].filter((row) => row.offsetTop + row.offsetHeight / 2 > bottom).length;
+  }
+  $effect(() => { void options.length; void listEl; void tick().then(measureList); });
   $effect(() => { void options.length; void token?.query; active = 0; });
   const activeId = $derived(options.length ? `${uid}-option-${Math.min(active, options.length - 1)}` : undefined);
   $effect(() => { if (token) onMentionsWanted(); });
@@ -185,7 +195,7 @@
       </div>
       <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         {#each SLASH_COMMANDS as command (command.name)}<dt class="font-mono">/{command.name}{command.args ? ` ${command.args}` : ""}</dt><dd class="text-muted-foreground">{command.description}</dd>{/each}
-        <dt class="font-mono">@name</dt><dd class="text-muted-foreground">Point me at a host, account, project, workflow or skill</dd>
+        <dt class="font-mono">@name</dt><dd class="text-muted-foreground">Point Chatty at a host, account, project, workflow or skill</dd>
       </dl>
       <p class="mt-2 text-caption text-muted-foreground">Commands that only change the panel never reach the AI. The others send an ordinary question.</p>
     </section>
@@ -193,7 +203,7 @@
   {#if listOpen}
     <div class="chatty-suggestions mb-2 rounded-lg border bg-popover shadow-pop">
       {#if options.length}
-        <ul id={listId} role="listbox" class="max-h-56 overflow-y-auto p-1" aria-label={slashList.length ? "Chatty commands" : "Things to mention"}>
+        <ul bind:this={listEl} onscroll={measureList} id={listId} role="listbox" class="relative max-h-56 overflow-y-auto p-1" aria-label={slashList.length ? "Chatty commands" : "Things to mention"}>
           {#each options as option, i (option.key)}
             <!-- svelte-ignore a11y_click_events_have_key_events -- the field owns the keyboard (aria-activedescendant) -->
             <li id={`${uid}-option-${i}`} role="option" aria-selected={i === active} class="suggestion-row" class:active={i === active}
@@ -204,8 +214,8 @@
           {/each}
         </ul>
       {/if}
-      <p class="border-t px-3 py-1.5 text-caption text-muted-foreground {options.length ? '' : 'border-t-0'}" class:keys-hint={slashList.length > 0 || (options.length > 0 && !found.more)} aria-hidden="true">
-        {#if slashList.length}↑↓ to move · Enter to choose · Esc to close
+      <p class="border-t px-3 py-1.5 text-caption text-muted-foreground {options.length ? '' : 'border-t-0'}" class:keys-hint={(slashList.length > 0 && !hiddenBelow) || (options.length > 0 && !slashList.length && !found.more)} aria-hidden="true">
+        {#if slashList.length}{#if hiddenBelow}<span>{hiddenBelow} more below</span>{/if}<span class="keys-only">{hiddenBelow ? " · " : ""}↑↓ to move · Enter to choose · Esc to close</span>
         {:else if full}You can mention up to {MAX_MENTIONS} things in one message.
         {:else if options.length}{#if found.more}{found.more} more · keep typing to narrow it down{:else}↑↓ to move · Enter to choose · Esc to close{/if}
         {:else if mentionsLoading}Loading what you can mention…
@@ -243,13 +253,14 @@
       <ModelPicker {engines} {selection} locked={selectionLocked} {onSelect} />
       <div class="flex items-center gap-1.5">
         {#if stoppable}
-          <button type="button" class="send-button stop" class:quiet={waiting || applying} disabled={busy} onclick={onStop} aria-label="Stop request">
-            <Square size={14} fill="currentColor" aria-hidden="true" /><span>Stop</span>
+          <button type="button" class="send-button stop" class:quiet={waiting || applying} disabled={busy} onclick={onStop} aria-label="Stop Chatty's request">
+            <!-- While a change waits, "Stop" alone sits too close to the card's own confirm ("Stop Carolina"). -->
+            <Square size={14} fill="currentColor" aria-hidden="true" /><span>{waiting ? "Stop Chatty's request" : "Stop"}</span>
           </button>
         {:else}
           {#if answering}
             <!-- Chatty asked something: answering continues the request, Stop ends it. -->
-            <button type="button" class="send-button stop quiet" disabled={busy} onclick={onStop} aria-label="Stop request"><Square size={14} fill="currentColor" aria-hidden="true" /><span>Stop</span></button>
+            <button type="button" class="send-button stop quiet" disabled={busy} onclick={onStop} aria-label="Stop Chatty's request"><Square size={14} fill="currentColor" aria-hidden="true" /><span>Stop</span></button>
           {/if}
           <button type="submit" class="send-button" aria-label={answering ? "Send answer" : "Send message"} disabled={!canSend || !draft.trim()}><ArrowUp size={16} aria-hidden="true" /></button>
         {/if}
@@ -264,7 +275,7 @@
 <style>
   .chatty-field { font-size: 1rem; line-height: 1.6; max-height: 205px; }
   .composer-box:focus-within { box-shadow: 0 0 0 1px hsl(var(--ring)); }
-  .send-button { display: inline-flex; min-width: 36px; min-height: 36px; align-items: center; justify-content: center; gap: .375rem; border-radius: var(--radius-sm); background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: .875rem; font-weight: 500; transition: background-color var(--dur, .12s), opacity var(--dur, .12s); }
+  .send-button { display: inline-flex; white-space: nowrap; flex-shrink: 0; min-width: 36px; min-height: 36px; align-items: center; justify-content: center; gap: .375rem; border-radius: var(--radius-sm); background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: .875rem; font-weight: 500; transition: background-color var(--dur, .12s), opacity var(--dur, .12s); }
   .send-button:hover:not(:disabled) { background: hsl(var(--primary) / .9); }
   /* Disabled without opacity (ACC-2): a muted button with a legible glyph and a visible edge. */
   .send-button:disabled { cursor: not-allowed; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); box-shadow: inset 0 0 0 1px hsl(var(--input)); }
@@ -274,9 +285,10 @@
   .send-button.stop.quiet:hover:not(:disabled) { background: hsl(var(--accent)); }
   .send-button:focus-visible, .chip-close:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   .chip { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: .25rem; border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: .125rem .125rem .125rem .5rem; font-size: .75rem; line-height: 1rem; color: hsl(var(--muted-foreground)); }
-  /* 24 px visually, 44 px to a finger: on coarse pointers a pseudo-element widens the hit area without growing the chip (ACC-3). */
-  .chip-close { position: relative; display: inline-flex; flex-shrink: 0; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: var(--radius-sm); }
-  @media (any-pointer: coarse) { .chip-close::after { content: ""; position: absolute; inset: -10px; } }
+  /* 24 px for a mouse. On coarse pointers the button itself is 44 px and the chip grows with it, so the
+     hit area never reaches over the neighbouring chip or the field (ACC-3; no pseudo-element). */
+  .chip-close { display: inline-flex; flex-shrink: 0; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: var(--radius-sm); }
+  @media (any-pointer: coarse) { .chip-close { width: 44px; height: 44px; } .chip { padding-block: 0; } }
   .chip-close:hover { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
   .suggestion-row { display: flex; width: 100%; min-height: 2.25rem; cursor: pointer; align-items: center; gap: .75rem; border-radius: var(--radius-sm); padding: .375rem .5rem; font-size: .875rem; }
   .suggestion-row:hover, .suggestion-row.active { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
@@ -286,5 +298,5 @@
   @media (max-height: 560px) { .chatty-suggestions ul { max-height: 9rem; } }
   @media (any-pointer: coarse) { .send-button, .suggestion-row { min-height: 44px; } .send-button { min-width: 44px; } }
   /* Keyboard hints mean nothing to a finger. */
-  @media (pointer: coarse) { .keys-hint { display: none; } }
+  @media (pointer: coarse) { .keys-hint, .keys-only { display: none; } }
 </style>

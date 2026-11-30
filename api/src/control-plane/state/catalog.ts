@@ -129,6 +129,7 @@ export const TABLE_POLICY = {
   chattyRuns: 'owned',
   chattyEvents: 'cold',
   chattyActions: 'owned',
+  chattyConversations: 'owned',
   sessionHousekeepingReservations: 'owned',
   agentRebootHandoffs: 'owned',
   agentChatAttachments: 'owned',

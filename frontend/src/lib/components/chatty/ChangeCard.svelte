@@ -15,14 +15,13 @@
   import { ReadonlyCodeBlock } from "$lib/components/ui/code-block";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import Check from "@lucide/svelte/icons/check";
-  import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import CircleHelp from "@lucide/svelte/icons/circle-help";
   import FilePen from "@lucide/svelte/icons/file-pen";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Lock from "@lucide/svelte/icons/lock";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Undo2 from "@lucide/svelte/icons/undo-2";
+  import { TONE_ICON } from "./tones";
+  const WarningIcon = TONE_ICON.warning, DangerIcon = TONE_ICON.danger;
 
   type Props = {
     domId: string;
@@ -116,7 +115,7 @@
 <section bind:this={section} id={domId} tabindex="-1" aria-labelledby={`${domId}-title`} onfocusin={() => (focusInside = true)} onfocusout={(e) => { if (!section?.contains(e.relatedTarget as Node | null)) focusInside = false; }}
   class="chatty-card my-3 min-w-0 rounded-lg border bg-card p-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring {live && danger ? 'border-destructive' : live ? 'border-primary/50' : ''}"><!-- slop-ok: focus-visible:ring-2 replaces the outline on the card section -->
   <header class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption">
-    {#if live && danger}<TriangleAlert size={16} class="shrink-0 text-destructive" aria-hidden="true" />{:else}<FilePen size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />{/if}
+    {#if live && danger}<DangerIcon size={16} class="shrink-0 text-destructive" aria-hidden="true" />{:else}<FilePen size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />{/if}
     <span class="min-w-0 flex-1 font-medium {live && danger ? 'text-destructive' : live ? 'text-primary' : 'text-muted-foreground'}">{caption}</span>
   </header>
 
@@ -124,7 +123,7 @@
   {#if preview.target}
     <p class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-body-sm text-muted-foreground">
       <span class="min-w-0 break-all">{preview.target.label} · <span class="text-foreground">{preview.target.name}</span></span>
-      {#if href}<a class="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={href} onclick={open}>Open</a>{/if}
+      {#if href}<a class="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={href} onclick={open} aria-label={`Open ${preview.target.label.toLowerCase()} ${preview.target.name}`}>Open</a>{/if}
     </p>
   {/if}
 
@@ -134,8 +133,8 @@
     <p class="mt-3 flex items-center gap-2 text-body-sm text-muted-foreground"><LoaderCircle size={16} class="chatty-spin shrink-0" aria-hidden="true" />Checking the suggestion against the current state…</p>
   {:else if cardState === "check_failed"}
     <div class="mt-3 flex items-start gap-2 rounded bg-warning-muted px-3 py-2 text-body-sm text-warning-muted-foreground">
-      <CircleHelp size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
-      <p class="min-w-0 break-words">I couldn't check this one, so nothing changed. The server didn't answer.</p>
+      <WarningIcon size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
+      <p class="min-w-0 break-words">Chatty couldn't check this one, so nothing changed. The server didn't answer.</p>
     </div>
     <!-- A retry is not the loudest thing in the panel: quiet buttons, side by side. -->
     <div class="mt-3 flex flex-wrap gap-2">
@@ -181,13 +180,13 @@
       <Check size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
       <div class="min-w-0 flex-1">
         <!-- The time sits on the first receipt line, so "Done." is said once (INT-5). -->
-        {#each summary.length ? summary : ["Done."] as line, i (line)}<p class="break-words"><span>{line}</span>{#if i === 0 && receiptAt}{" "}<time class="text-caption" datetime={receiptAt} title={formatDateTime(receiptAt)} aria-label={`at ${formatDateTime(receiptAt)}`}>{formatTime(receiptAt)}</time>{/if}</p>{/each}
+        {#each summary.length ? summary : ["Done."] as line, i (line)}<p class="flex flex-wrap items-baseline justify-between gap-x-3"><span class="min-w-0 break-words">{line}</span>{#if i === 0 && receiptAt}<time class="shrink-0 whitespace-nowrap text-caption" datetime={receiptAt} title={formatDateTime(receiptAt)} aria-label={`at ${formatDateTime(receiptAt)}`}>{formatTime(receiptAt)}</time>{/if}</p>{/each}
       </div>
     </div>
   {:else if cardState === "refused"}
-    <p class="mt-3 flex items-start gap-2 rounded bg-destructive-muted px-3 py-2 text-body-sm text-destructive-muted-foreground"><CircleAlert size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{outcomeText("Not carried out", "Nothing was changed; ask again to prepare a fresh change.")}</span></p>
+    <p class="mt-3 flex items-start gap-2 rounded bg-destructive-muted px-3 py-2 text-body-sm text-destructive-muted-foreground"><DangerIcon size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{outcomeText("Not carried out", "Nothing was changed; ask again to prepare a fresh change.")}</span></p>
   {:else if cardState === "unknown"}
-    <p class="mt-3 flex items-start gap-2 rounded bg-warning-muted px-3 py-2 text-body-sm text-warning-muted-foreground"><CircleHelp size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{outcomeText("Outcome unknown", "Check the target before you try again.")}</span></p>
+    <p class="mt-3 flex items-start gap-2 rounded bg-warning-muted px-3 py-2 text-body-sm text-warning-muted-foreground"><WarningIcon size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{outcomeText("Outcome unknown", "Check the target before you try again.")}</span></p>
   {:else if cardState === "rejected"}
     <div class="mt-3 flex items-start gap-2 text-body-sm text-muted-foreground">
       <Undo2 size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
@@ -205,7 +204,7 @@
     {#if showChange}{@render changeDetail()}{/if}
   {/if}
 
-  {#if error}<p class="mt-2 flex items-start gap-1.5 text-body-sm text-destructive" role="alert"><CircleAlert size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{error}</span></p>{/if}
+  {#if error}<p class="mt-2 flex items-start gap-1.5 text-body-sm text-destructive" role="alert"><DangerIcon size={16} class="mt-0.5 shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{error}</span></p>{/if}
 </section>
 
 {#snippet changeDetail()}

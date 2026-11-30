@@ -35,6 +35,10 @@ export type TimelineItem =
 
 /** Progress text for an event without a server label; never the raw `text`, which older APIs filled with a tool name. */
 export const LEGACY_STEP = "Working…";
+/** What a deleted conversation leaves behind; the panel and the Chatty page say the same. */
+export const DELETE_KEPT = "Changes Chatty made stay made, and their audit records remain.";
+/** The draft sentence of every New chat / Delete confirmation, inline and in dialogs. */
+export const DRAFT_STAYS = "Your unsent draft stays.";
 
 const TERMINAL: Record<string, NoticeTone> = { cancelled: "muted", failed: "destructive", unknown: "warning" };
 
@@ -101,6 +105,17 @@ export function stateCaption(phase: ChattyPhase | null, ready: boolean): string 
     case "waiting_input": return "Waiting for your answer";
     default: return ready ? "Ready" : "Can't reach an AI";
   }
+}
+
+/**
+ * The current request's state for the panel header and the page's Current row: one label and one tone.
+ * `attention` (primary) when it waits for the operator, `working` otherwise; null when nothing runs.
+ */
+export function requestState(active: ChattyActive | null | undefined, pendingExpired = false): { label: string; tone: "attention" | "working" } | null {
+  const phase = phaseOf(active);
+  if (!phase) return null;
+  if (phase === "waiting_confirmation" && pendingExpired) return { label: "The proposal expired", tone: "working" };
+  return { label: stateCaption(phase, true), tone: phase === "waiting_confirmation" || phase === "waiting_input" ? "attention" : "working" };
 }
 
 const OUTCOME_OF_STATUS: Record<string, ChattyOutcome> = {

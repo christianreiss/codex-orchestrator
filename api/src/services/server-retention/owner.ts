@@ -27,6 +27,7 @@ import { wsPublisher } from '../../ws/publisher.js';
 import { SERVER_RETENTION_SECONDS } from './guards.js';
 import type { EntityView } from '../../control-plane/state/store.js';
 import { hasOwnerHistoryWork, readOwnerRetentionClock } from './ram.js';
+import { CHATTY_HISTORY_MS } from '../chatty/contracts.js';
 
 const bindings = new WeakMap<OwnerRuntime, RetentionDeadlineIndex>();
 export async function hydrateRetentionIndex(
@@ -96,6 +97,7 @@ export function bindOwnerRetention(
     'agentChatAttachments',
     'chattyRuns',
     'chattyActions',
+    'chattyConversations',
   ] as const satisfies readonly OwnedTableName[];
   // Only fields used by retention eligibility can unpark protected history.
   // Receiver/heartbeat/activity updates do not release durable protection.
@@ -139,6 +141,7 @@ export function bindOwnerRetention(
     agentChatAttachments: ['sessionId', 'status'],
     chattyRuns: ['userId', 'status'],
     chattyActions: ['userId', 'status'],
+    chattyConversations: ['userId', 'generation'],
   };
   const day = SERVER_RETENTION_SECONDS * 1000;
   type Clock<K extends OwnedTableName> = {
@@ -162,11 +165,13 @@ export function bindOwnerRetention(
       { field: 'adjournedAt', family: 'rooms', delay: day },
     ],
     agentChatNotices: [{ field: 'createdAt', family: 'portal', delay: day }],
-    chattySessions: [{ field: 'updatedAt', family: 'chatty', delay: day }],
+    // Chatty history: a literal 90-day window, not the history_hours sentinel.
+    chattySessions: [{ field: 'updatedAt', family: 'chatty', delay: CHATTY_HISTORY_MS }],
     chattyRuns: [
-      { field: 'updatedAt', family: 'chatty', delay: day },
-      { field: 'leaseUntil', family: 'chatty', delay: day },
+      { field: 'updatedAt', family: 'chatty', delay: CHATTY_HISTORY_MS },
+      { field: 'leaseUntil', family: 'chatty', delay: CHATTY_HISTORY_MS },
     ],
+    chattyConversations: [{ field: 'updatedAt', family: 'chatty', delay: CHATTY_HISTORY_MS }],
     agentBusConversations: [{ field: 'lastActivityAt', family: 'conversations', delay: day }],
     agentRoomEvents: [{ field: 'createdAt', family: 'rooms', delay: day }],
     agentScopeEvents: [{ field: 'createdAt', family: 'rooms', delay: day }],
@@ -243,7 +248,7 @@ export function bindOwnerRetention(
         })
       )
         index.force(['turns']);
-      const families = ['chattySessions', 'chattyRuns', 'chattyActions'].includes(table)
+      const families = ['chattySessions', 'chattyRuns', 'chattyActions', 'chattyConversations'].includes(table)
         ? (['chatty'] as const)
         : RETENTION_FAMILIES.filter((family) => !isColdFamily(family));
       if (

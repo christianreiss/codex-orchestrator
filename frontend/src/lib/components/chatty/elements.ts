@@ -34,6 +34,16 @@ export function latestAnswerId(events: readonly EventLike[]): number | null {
 }
 
 /** Ordinary clicks navigate in place; modified clicks keep the browser's own behavior (new tab, window). */
+/** Conversation frames under `root` (each message frame has a `chatty-…` id). */
+export const conversationFrames = (root: HTMLElement | null | undefined) => new Set<Element>(root?.querySelectorAll('[id^="chatty-"]') ?? []);
+/** After older messages load, focus moves to the first frame that was not there before. */
+export function focusFirstNew(root: HTMLElement | null | undefined, before: Set<Element>) {
+  const first = [...(root?.querySelectorAll<HTMLElement>('[id^="chatty-"]') ?? [])].find((el) => !before.has(el));
+  if (!first) return;
+  if (!first.hasAttribute("tabindex")) first.setAttribute("tabindex", "-1");
+  first.focus();
+}
+
 export function isPlainClick(event: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">) {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
@@ -45,7 +55,8 @@ export interface EntityCardData {
   title: string;
   status: { label: string; tone: CardTone } | null;
   updated: { label: string; at: string } | null;
-  fields: Array<{ label: string; value: string; tone?: CardTone }>;
+  /** `at`: a point in time, shown in the viewer's zone through formatTime (the value is its ISO fallback). */
+  fields: Array<{ label: string; value: string; tone?: CardTone; at?: string }>;
   meters: Array<{ label: string; percent: number; resets_at: string | null }>;
   path: string;
   link_label: string;
@@ -74,7 +85,8 @@ export function entityCard(element: unknown): EntityCardData | null {
     const f = (raw ?? {}) as Record<string, unknown>;
     const label = text(f.label, 30), value = text(f.value, 80);
     if (!label || !value) return null;
-    fields.push({ label, value, ...(f.tone ? { tone: toneOf(f.tone) } : {}) });
+    const at = instant(f.at);
+    fields.push({ label, value, ...(f.tone ? { tone: toneOf(f.tone) } : {}), ...(at ? { at } : {}) });
   }
   const meters: EntityCardData["meters"] = [];
   for (const raw of e.meters as unknown[]) {

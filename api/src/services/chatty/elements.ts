@@ -116,7 +116,8 @@ export interface EntityCard {
   status: { label: string; tone: CardTone } | null;
   /** When the shown state was last reported, with what that time means ("Last contact"). */
   updated: { label: string; at: string } | null;
-  fields: Array<{ label: string; value: string; tone?: CardTone }>;
+  /** `at`: the value is a point in time; the console shows it in the viewer's zone (value stays the ISO text). */
+  fields: Array<{ label: string; value: string; tone?: CardTone; at?: string }>;
   meters: Array<{ label: string; percent: number; resets_at: string | null }>;
   path: string;
   link_label: string;
@@ -199,7 +200,10 @@ async function resolveCard(
     status: data.status && cleanLabel(String(data.status.label ?? ''), 40) ? { label: cleanLabel(String(data.status.label), 40), tone: tone(data.status.tone) } : null,
     updated: data.updated && updatedAt ? { label: cleanLabel(String(data.updated.label ?? ''), 30) || 'Updated', at: updatedAt } : null,
     fields: (Array.isArray(data.fields) ? data.fields : [])
-      .map((f) => ({ label: cleanLabel(String(f?.label ?? ''), 30), value: cleanLabel(String(f?.value ?? ''), 80), ...(f?.tone ? { tone: tone(f.tone) } : {}) }))
+      .map((f) => {
+        const at = f?.at ? isoTime(f.at) : null;
+        return { label: cleanLabel(String(f?.label ?? ''), 30), value: at ?? cleanLabel(String(f?.value ?? ''), 80), ...(f?.tone ? { tone: tone(f.tone) } : {}), ...(at ? { at } : {}) };
+      })
       .filter((f) => f.label && f.value)
       .slice(0, 6),
     meters: (Array.isArray(data.meters) ? data.meters : [])
@@ -579,7 +583,7 @@ async function workflowRunCard(c: ToolContext, id: string): Promise<CardData | n
       // A run usually carries its workflow's title; the field only adds something when they differ.
       ...(workflow && workflow !== String(run.title || '') ? [{ label: 'Workflow', value: workflow }] : []),
       ...(outcome && status ? [{ label: 'Status', value: status.label }] : []),
-      ...(typeof run.started_at === 'string' ? [] : [{ label: 'Started', value: 'Not yet' }]),
+      typeof run.started_at === 'string' ? { label: 'Started', value: run.started_at, at: run.started_at } : { label: 'Started', value: 'Not yet' },
     ],
     meters: [],
     path: `/workflows/runs/${id.toLowerCase()}`,

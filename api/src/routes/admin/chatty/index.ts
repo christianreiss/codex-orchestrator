@@ -130,6 +130,26 @@ export async function registerAdminChattyRoutes(app: FastifyInstance, ctx: Route
     if (active) chatty.stop(active.id);
     return ok(result);
   });
+  // History (phase C). "New chat" archives the current conversation; archived ones are read-only.
+  const generationParam = (req: FastifyRequest) =>
+    parse(z.object({ generation: z.coerce.number().int().positive() }), req.params).generation;
+  app.post('/admin/chatty/conversations', { preHandler: app.requireAdmin }, async (req) => {
+    const result = await chatty.store.archive(actor(req).userId);
+    if (result.cancelled) chatty.stop(result.cancelled);
+    return ok({ generation: result.generation, archived: result.archived });
+  });
+  app.get('/admin/chatty/conversations', { preHandler: app.requireAdmin }, async (req) =>
+    ok(await chatty.store.conversations(actor(req).userId)),
+  );
+  app.get('/admin/chatty/conversations/:generation', { preHandler: app.requireAdmin }, async (req) => {
+    const { before } = parse(z.object({ before: z.coerce.number().int().positive().optional() }).strict(), req.query);
+    return ok(await chatty.store.conversation(actor(req).userId, generationParam(req), before));
+  });
+  app.delete('/admin/chatty/conversations/:generation', { preHandler: app.requireAdmin }, async (req) => {
+    const result = await chatty.store.deleteConversation(actor(req).userId, generationParam(req));
+    if (result.cancelled) chatty.stop(result.cancelled);
+    return ok({ generation: result.generation, deleted: result.deleted });
+  });
   app.get('/admin/chatty/sources/:id', { preHandler: app.requireAdmin }, async (req) => {
     const { id } = parse(z.object({ id: z.string().max(100) }), req.params);
     const source = chatty.knowledge.sources.find((s) => s.id === id);

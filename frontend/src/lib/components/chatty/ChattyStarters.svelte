@@ -5,25 +5,25 @@
    * and returns each non-zero row with the Overview's sentence and count, so
    * the two never disagree; a zero or unreadable signal is not offered. Below
    * them sit questions for the current page. Every starter sends an ordinary
-   * question with the page context. Without an answer from the server, the
-   * page questions come from the console's own list.
+   * question with the page context. The page questions are the console's own
+   * list (the server's is the same, shared fixture), so they need no request,
+   * show while the rows load or fail, and a navigation does not re-read the
+   * Needs-you rows: those are one query for every page.
    */
   import { toStore } from "svelte/store";
   import { createQuery } from "@tanstack/svelte-query";
   import { chattyKeys, fetchChattyStarters, type ChattyStarters } from "$lib/api/chatty";
   import ChattyMascot, { type MascotPose } from "./ChattyMascot.svelte";
-  import CircleAlert from "@lucide/svelte/icons/circle-alert";
-  import Info from "@lucide/svelte/icons/info";
   import MessageSquarePlus from "@lucide/svelte/icons/message-square-plus";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
+  import { TONE_ICON } from "./tones";
+  import { pageQuestions } from "./starters";
 
   type Props = {
     context: { page: string; kind?: string };
     canSend: boolean;
     /** Chatty can't reach an AI: the starters stay visible but say why they wait. */
     offline: boolean;
-    fallback: string[];
     /** Why no AI answers (server reason text), shown in the offline lead instead of a second notice. */
     offlineReason?: string | null;
     /** Chatty settings, for an operator who may change them. */
@@ -35,19 +35,22 @@
     /** The panel's one pose, so the empty state and the header never disagree. */
     pose: MascotPose;
   };
-  let { context, canSend, offline, fallback, offlineReason = null, settingsHref = null, onSettings, onSend, onCommand, onHelp, pose }: Props = $props();
+  let { context, canSend, offline, offlineReason = null, settingsHref = null, onSettings, onSend, onCommand, onHelp, pose }: Props = $props();
 
   const starters = createQuery(toStore(() => ({
-    queryKey: [...chattyKeys.starters, context.page, context.kind ?? null],
-    queryFn: () => fetchChattyStarters(context),
+    queryKey: chattyKeys.starters,
+    queryFn: () => fetchChattyStarters({ page: "dashboard" }),
     staleTime: 30_000,
     retry: false,
   })));
   const data = $derived<ChattyStarters | undefined>($starters.data);
   const rows = $derived(Array.isArray(data?.needs_you) ? data.needs_you : []);
-  const pageQuestions = $derived(Array.isArray(data?.page) ? data.page.map((p) => p.prompt) : $starters.isError || data ? fallback : []);
+  const questions = $derived(pageQuestions(context.page, context.kind));
+  const failed = $derived(Array.isArray(data?.failed) ? data.failed : []);
+  /** "feedback and access requests", as the Overview's own note says it. */
+  const failedText = $derived(new Intl.ListFormat("en", { type: "conjunction" }).format(failed));
   /** Calm only when every Overview signal answered with zero; a failed source is never "all quiet". */
-  const calm = $derived(!!data?.calm && !(Array.isArray(data?.failed) && data.failed.length));
+  const calm = $derived(!!data?.calm && !failed.length);
   const headline = $derived(
     offline ? "I can't reach an AI right now."
     : rows.length ? (rows.length === 1 ? "One thing needs you." : `${rows.length} things need you.`)
@@ -62,7 +65,7 @@
   );
   const uid = $props.id();
   const leadId = `${uid}-lead`;
-  const toneIcon = { danger: TriangleAlert, warning: CircleAlert, info: Info } as const;
+  const toneIcon = { danger: TONE_ICON.danger, warning: TONE_ICON.warning, info: TONE_ICON.info } as const;
 </script>
 
 <div class="chatty-empty mx-auto flex max-w-md flex-col py-6">
@@ -70,6 +73,10 @@
     <ChattyMascot size={56} {pose} />
     <p class="mt-4 text-h2 font-semibold">{headline}</p>
     <p id={leadId} class="mt-1 text-body text-muted-foreground">{lead}{#if offline && settingsHref}{" "}<a class="text-primary underline-offset-4 hover:underline" href={settingsHref} onclick={(e) => onSettings?.(e)}>Chatty settings</a>{/if}</p>
+    {#if failed.length && !rows.length && !offline}
+      <!-- With no rows, what could not be read is the whole answer: its own sentence, above the fold at 320 px. -->
+      <p class="mt-2 text-body-sm text-muted-foreground">I couldn't read {failedText}, so I can't say whether anything there needs you.</p>
+    {/if}
   </div>
 
   {#if $starters.isPending}
@@ -96,13 +103,13 @@
       {/each}
     </ul>
   {/if}
-  {#if Array.isArray(data?.failed) && data.failed.length}
-    <p class="mt-3 text-center text-caption text-muted-foreground">I couldn't read {data.failed.join(", ")}, so this may not be everything.</p>
+  {#if failed.length && rows.length}
+    <p class="mt-3 text-center text-caption text-muted-foreground">I couldn't read {failedText}, so this may not be everything.</p>
   {/if}
 
-  {#if pageQuestions.length}
-    <div class="mt-6 flex flex-wrap justify-center gap-2" role="group" aria-label="Questions to start with">
-      {#each pageQuestions as question (question)}
+  {#if questions.length}
+    <div class="starter-questions mt-6 flex flex-wrap justify-center gap-2" role="group" aria-label="Questions to start with">
+      {#each questions as question (question)}
         <button type="button" class="chatty-element chatty-suggestion" disabled={!canSend} aria-describedby={canSend ? undefined : leadId} onclick={() => onSend(question)}>
           <MessageSquarePlus size={16} class="shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{question}</span>
         </button>
@@ -131,4 +138,7 @@
   .chatty-command { border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: 0 .375rem; font-family: var(--font-mono, ui-monospace, monospace); color: hsl(var(--foreground)); }
   .chatty-command:hover { background: hsl(var(--accent)); }
   @media (any-pointer: coarse) { .chatty-command, .starter-retry { min-height: 44px; min-width: 44px; } .starter-retry { display: inline-flex; align-items: center; } }
+  /* In a narrow column the chips would mix natural-width and wrapped full-width ones; make them one even stack. */
+  .starter-questions { container-type: inline-size; }
+  @container (max-width: 22rem) { .starter-questions :global(.chatty-suggestion) { width: 100%; } }
 </style>

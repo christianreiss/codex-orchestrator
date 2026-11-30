@@ -74,6 +74,7 @@ export interface ChattyScenario {
   status?: Record<string, unknown>;
   starters?: Record<string, unknown>;
   selection?: { engine: string | null; model: string | null };
+  generation?: number;
   /** Called for every request the panel makes; return undefined for the default. */
   handle?: (path: string, body: unknown) => unknown;
 }
@@ -86,8 +87,63 @@ export async function chattyFixtures(page: Page, scenario: () => ChattyScenario)
     if (handled !== undefined) return handled;
     if (path === "/admin/chatty/status") return s.status ?? READY_STATUS;
     if (path === "/admin/chatty/starters") return s.starters ?? CALM_STARTERS;
-    if (path === "/admin/chatty/session") return { generation: 1, selection: s.selection ?? { engine: null, model: null }, events: s.events, active: s.active ?? null, has_older: false };
+    if (path === "/admin/chatty/session") return { generation: s.generation ?? 1, selection: s.selection ?? { engine: null, model: null }, events: s.events, active: s.active ?? null, has_older: false };
     return undefined;
   });
   await page.route("**/admin/chatty/events", (route) => route.fulfill({ contentType: "text/event-stream", body: "retry: 60000\n\n" }));
+}
+
+/** Phase C: an agent-session answer and the stop-session danger change (preview from the server's present()). */
+export const AGENT = "Carolina";
+export function stopChange(id = "act-stop", status = "pending", expiresAt = future()) {
+  const example = PREVIEWS.agent_session_stop!;
+  return { id: 24, kind: "action", runId: "run-stop", createdAt: t(6, 4), body: { id, tool: example.tool, description: "Stop an agent session.", arguments: example.arguments, before: example.before, status, expires_at: expiresAt, href: "/admin/agents", preview: example.preview } };
+}
+export const AGENT_ANSWER = [
+  { id: 20, kind: "user", runId: "run-why", createdAt: t(5), body: { text: `Why is ${AGENT} stuck?` } },
+  { id: 21, kind: "status", runId: "run-why", createdAt: t(5, 2), body: { text: `Read agent session ${AGENT}`, activity: { kind: "read", label: `Read agent session ${AGENT}`, target: { kind: "agent_session", id: "6f1c2a51-8d3e-4b7a-9c20-5e4f3a2b1c0d", name: AGENT } }, engine: "claude", model: "claude-test" } },
+  {
+    id: 22, kind: "answer", runId: "run-why", createdAt: t(5, 6),
+    body: {
+      text: `${AGENT} on ${HOST} isn't stuck on its own: it asked you a question at 08:40 and has been **waiting for your answer** since. It also has one open notice (blocker).\n\nAnswer it on Agents, or I can stop the session if it should not continue.`,
+      engine: "claude", model: "claude-test",
+      elements: [{ type: "link", kind: "page", label: "Open Agents", path: "/agents" }, { type: "suggestion", text: `Prepare a stop for ${AGENT}` }],
+    },
+  },
+];
+export const STOP_REQUEST = [
+  ...AGENT_ANSWER,
+  { id: 23, kind: "user", runId: "run-stop", createdAt: t(6), body: { text: `Stop ${AGENT}` } },
+  { id: 25, kind: "status", runId: "run-stop", createdAt: t(6, 2), body: { text: `Read agent session ${AGENT}`, activity: { kind: "read", label: `Read agent session ${AGENT}` }, engine: "claude", model: "claude-test" } },
+];
+export const STOP_ACTIVE = { id: "run-stop", status: "waiting_confirmation", generation: 7, steps: 2, phase: "waiting_confirmation", started_at: t(6), pending_action_id: "act-stop" };
+
+/** History: the current conversation, one archived today and one from earlier. */
+const today = (h: number, m: number) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString(); };
+/** Pinned: the stamps of the conversations' own events, for captures whose clock is pinned to that day. */
+const stamps = (pinned: boolean) => pinned
+  ? { current: [t(5), t(5, 6)], archived: [t(2), t(3, 5)] }
+  : { current: [today(9, 5), today(9, 6)], archived: [today(8, 2), today(8, 3)] };
+export function historyList(pinned = false) {
+  const at = stamps(pinned);
+  return {
+    generation: 7, limit: 50,
+    conversations: [
+      { generation: 7, title: `Why is ${AGENT} stuck?`, current: true, created_at: at.current[0], updated_at: at.current[1] },
+      { generation: 6, title: `Switch ${HOST} to Claude only`, current: false, created_at: at.archived[0], updated_at: at.archived[1] },
+      { generation: 3, title: "How much quota is left on each engine, and when does the weekly window reset for the Claude pool?", current: false, created_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:04:00Z" },
+    ],
+  };
+}
+export function archivedConversation(pinned = false) {
+  const at = stamps(pinned);
+  return {
+    generation: 6, current: false, read_only: true, title: `Switch ${HOST} to Claude only`, created_at: at.archived[0], updated_at: at.archived[1], has_older: false,
+    events: [
+      ...SWITCH_REQUEST,
+      { ...engineChange("act-old", "approved"), id: 3 },
+      { id: 5, kind: "result", runId: "run", createdAt: t(3), body: { id: "act-old", status: "succeeded", outcome: "applied", summary: PREVIEWS.host_engines_remove!.done, href: "/admin/hosts/8" } },
+      { id: 6, kind: "answer", runId: "run", createdAt: t(3, 5), body: { text: `Done: ${HOST} now runs Claude only.`, engine: "claude", model: "claude-test", elements: [{ type: "link", kind: "host", label: `Open host ${HOST}`, path: "/hosts/8" }, { type: "suggestion", text: "Also pause Codex fleet-wide?" }] } },
+    ],
+  };
 }

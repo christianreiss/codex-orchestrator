@@ -66,7 +66,7 @@ Sources were opened and reviewed on **2026-10-18**. “2026” describes the res
 
 | Pattern | Composition and acceptance rule | Existing building blocks | Verification |
 | --- | --- | --- | --- |
-| Overview | “Needs you” first: at most six exceptions needing action, each counted by the owning page's rule and linking there, one calm line when nothing is pending, and a named signal (never a calm line) when one could not be read. Then concise health/usage context and links to owners. Each metric must answer an operator question and disclose its time/scope. | `PageShell`, `NeedsYou`, `Section`, `StatStrip`, attention/usage components | A/V/M |
+| Overview | “Needs you” first: at most seven exceptions needing action (one per signal, `NEEDS_YOU_LIMIT`), each counted by the owning page's rule and linking there, one calm line when nothing is pending, and a named signal (never a calm line) when one could not be read. Then concise health/usage context and links to owners. Each metric must answer an operator question and disclose its time/scope. | `PageShell`, `NeedsYou`, `Section`, `StatStrip`, attention/usage components | A/V/M |
 | List | Title/action, search and filters, result count, comparable rows, scoped actions and pagination when needed. | `Toolbar`, `DataTable`, `SortableHead`, `RowActions` | A/V/M |
 | Detail | Identity and problems, task sections, infrequent options, destructive section last. | `PageShell`, `Section`, domain sections | V/M |
 | Settings | Named groups (one tab per group when there are more than a handful of rows), persistent labels, effective scope (fleet value plus how many hosts override it) and save status at the control; one vertical task sequence per group. Related fields stay together; the destructive action comes last. | `Section`, `FormField`, `Tabs`, `HostOverrideBadge`, domain settings | A/M |
@@ -162,6 +162,8 @@ Optional right column: aside "Chatty", open only on request.
               wide 560 px docks only from 1680 px, overlays below that
   768-1439    the same aside floats over main, non-modal
   < 768 px    the same aside is a full-screen modal sheet; the shell is inert
+  /admin/assistant  the same aside moves into the page's conversation column
+              (never minimized, never modal, no second conversation)
 ```
 
 **Shell controls.** Every top-bar control is 36 px high (the shared `Button` icon size) with a 16 px glyph and 4 px corners; status chips differ only by tone, and the search trigger stays rightmost so a chip appearing never moves it. A connected live transport takes no space; a polite status region announces its changes, and a connecting or disconnected chip waits 1.5 s so a load or a quick reconnect does not flash one. The brand row is 48 px like the top bar, so both rules form one line. Rail rows, hubs and pages alike, are at least 32 px with a 16 px glyph and 8 px gaps. The current page is the one filled row; a hub that lists its pages is marked in signal blue without fill, and its pages align with the hub label beside a guide line through the hub icon (in the 56 px rail they sit in a muted well). The account row is a single menu trigger (initials and name). Its menu holds Account, Password & passkeys and Companion devices, the Light/Dark/System appearance switch, Manual and Keyboard shortcuts (`?`), and Sign out. Below 768 px the Menu sheet lists Manual, Account, Keyboard shortcuts, the account sections and Sign out; Appearance there links to the account page instead of switching in place.
@@ -324,6 +326,7 @@ This is a source audit, not a live visual acceptance report. All 45 `+page.svelt
 | `/admin/secrets` | Manage agent-readable credentials; list | `PageShell`, secrets section, secret dialog | Reveal/copy, store switch off/empty, permission denial |
 | `/admin/settings` | Set fleet behavior, server retention and local housekeeping; settings in four tabs (`?group=hosts|agents|rollout|retention`) | Standard `PageShell`, one `Tabs` row (NAV-4), `Section`, policy/session/retention controls, `ConfirmedSwitchSetting` (coordination, supervisor), rollout switch with confirm dialogs, `HostOverrideBadge`, `ModelTierBoard` (Agents) | Immediate-save truth, read-only/stale states with the missing capability named, fleet-vs-host scope badges, deep links to rows, lazy tab content; reconcile switch state before retrying an ambiguous save; model tiers: drag plus non-drag move, explicit Save/Discard, hidden-engine placements kept |
 | `/admin/account` | Manage own identity/security; tabbed settings | `PageShell`, one `Tabs` row (Profile/Security/Appearance/Devices), `Section`, existing account components; hash-selected, draft-preserving panels | Direct links/history, hidden panels inert, password disclosure, active-only device list/revoke confirmation, receipt-correlated pairing timeline/completion/expiry, inline failures, all theme modes |
+| `/admin/assistant` (Chatty) | Read and continue Chatty conversations; list/detail (history) | `PageShell` (default 72rem width, `chat-workspace`), 16rem directory (Today/Earlier, Current badge, archived glyph) beside the conversation; the current conversation is the mounted Chatty panel moved into the column (`dock.slot`), an archived one is `ChattyTimeline` read-only; `ConfirmDialog` for delete one / delete all; `StateBlock` | Directory or conversation below `lg`, "All conversations" back link, read-only note, deleted/expired conversation (404 as error whose action is "Open the current conversation"; other errors keep Retry), archived title wraps above "Delete conversation…" on phones and breaks hostnames at dots, a failed list keeps the current conversation reachable (beside the error from `lg`, a link below it) and a failed refresh keeps the loaded rows, "Load older messages" is one control in panel and page (aria-disabled while loading with a readable label, polite error line, focus moves to the first loaded message), the Current row says what its request is doing with the panel header's words and tone (`requestState`, wrapping under the time instead of widening the row), a failed refresh keeps the rows with one quiet "Chatty couldn't refresh this list." line and Retry, "Delete all conversations…" shows only when there is something to delete, the locked model chip is a glyph only, "All conversations" returns focus to the directory heading, Chatty off or not permitted, no conversations yet, 320 px; owns no settings (they stay on `/admin/settings#chatty`) |
 | `/admin/manual` | Find help; help index | `PageShell`, `Section`, `StateBlock`, `ManualSidebar` | Findability and missing content |
 | `/admin/manual/[slug]` | Read help; article | `PageShell`, `ManualSidebar`, `ArticleView` | Heading structure, code, long links, unknown slug |
 | `/admin/login` | Sign in; authentication | `AuthShell`, `FormField`, passkey/password steps | Keyboard, password manager, failure/recovery |
@@ -339,7 +342,7 @@ This is a source audit, not a live visual acceptance report. All 45 `+page.svelt
 | Unknown route / unexpected page error | Catch-all throws 404; current `+error.svelte` uses `PageShell` and `StateBlock` with retry and Overview recovery | Check title, recovery and keyboard path in the surrounding frame |
 | Sidebar (brand row, hubs and pages, account menu with appearance, manual, shortcuts and sign-out), top bar (breadcrumb, degraded live-updates, temporary-access and unhandled-reports chips, search), mobile menu, hub/project navigation | App shell, registry (hub pages as `Sidebar` and `MobileNav` children, utility pages in the account menu), `ProjectTabsNav`, page-label store for detail breadcrumbs, `appearance.svelte.ts` shared by the account menu and the top-bar failure alert | All destinations reachable at touch widths; no contradictory active locations; indicators hidden at zero and without the read capability, a connected live transport shows no chip, and the temporary-access count read from the fleet-wide summary on every page; a failed appearance save stays in the header after the menu closes |
 | Cmd/Ctrl-K, global search, shortcuts help | Command palette, search modal, shortcuts components | Focus entry/exit, no results, accessible selection; shortcuts do not intercept typing; "Sign in to a provider account" and per-account "Renew login" (needs `auth.login`) open Accounts with `?login=`; a switched-off engine's views are not offered, Recent included; old page names and Settings row aliases still find their page |
-| Chatty assistant | Shared shell assistant and chatty components (English panel; Chatty answers in the language it is asked in) | Docked non-modal assistant (≥1440 px pushes main, 768–1439 px overlay, phone sheet); availability/role gates, per-user drafts, activity runs instead of tool names, an inline change card for every mutation (server-executed tools and console action buttons) with before → after rows and a typed name for danger (server-enforced), "Not now" with a note, Needs-you starters, slash commands and `@` mentions in one suggestion list, entity cards, mascot poses, model chip, Stop; server-verified answer links (navigate in place, phone panel minimizes), latest-answer suggestion chips |
+| Chatty assistant | Shared shell assistant and chatty components (English panel; Chatty answers in the language it is asked in) | Docked non-modal assistant (≥1440 px pushes main, 768–1439 px overlay, phone sheet) and full page `/admin/assistant` with history (New chat archives, Delete conversation deletes); availability/role gates, per-user drafts, activity runs instead of tool names, an inline change card for every mutation (server-executed tools and console action buttons) with before → after rows and a typed name for danger (server-enforced), "Not now" with a note, Needs-you starters, slash commands and `@` mentions in one suggestion list, entity cards, mascot poses, model chip, Stop; server-verified answer links (navigate in place, phone panel minimizes), latest-answer suggestion chips |
 | Client/session detail and attachments | Portal components inside Agents | Directory, retained chats, attention, timeline, composer, uploads, remote sessions, close/reconnect states |
 | Host creation, quick VM, seed auth and insecure approval popup | Host sheets/dialogs and shared `SeedAuthPanel` (Sign in here, Upload, One-time command) | One upload UI for subscription/host auth, including the console sign-in tab (provider API keys are entered on the API keys page's Provider keys tab); focus return, pending/error, safety consequences |
 | Project About/settings, card editor, report creation/detail | Project and report sheets/dialogs | Preserve originating selection and draft; destructive scope clear |
@@ -624,8 +627,8 @@ once, in the lead, with the settings link. A `/status` or `@` pill adds to the
 draft at the caret; it never replaces what was typed.
 
 **Voice.** A warm, dry colleague: short sentences, first person, no exclamation
-marks, no sparkles, no gradients ("3 things need you.", "I couldn't check this
-one, so nothing changed. The server didn't answer."). "Needs you" is the one verb
+marks, no sparkles, no gradients ("3 things need you.", "I couldn't read feedback,
+so this may not be everything."). Phase C fixes the perspective (below). "Needs you" is the one verb
 for operator attention.
 
 **Mascot (VIS-5).** One pose source, the panel's, used by the header, the empty
@@ -652,8 +655,9 @@ says when more matches exist (the keyboard hint is hidden on coarse pointers). H
 to use the list is the field's description, read on focus; the composer's one
 polite live line announces only counts and blocked sends, and the sr-only step
 region beside `role="log"` is gone. Mentions become removable chips with a kind
-icon and a "Kind: name" title (24 px remove button, 44 px hit area on coarse
-pointers through a pseudo-element, ACC-3).
+icon and a "Kind: name" title (24 px remove button; on coarse pointers the button
+itself is 44 px and the chip grows with it, ACC-3; no pseudo-element, so the hit area
+never reaches over the neighbouring chip or the field, decided in phase C).
 
 **Entity cards (INT-6 freshness rule).** Host, account and workflow-run cards are
 a snapshot taken when the answer was written and are never refreshed in place. They
@@ -662,8 +666,8 @@ was reported ("Last contact 12:01 PM GMT+1") and "As of <answer time>"; the link
 opens the live page. They reuse the dashboard `UsageMeter` and the `formatTime` /
 `formatDateTime` helpers (time alone on the answer's day, the full zoned time as
 title and accessible label): kicker,
-title, a status badge, at most six fields and up to three meters ("Near its limit"
-in words from 90 %, VIS-4). Labels stack under values below 18 rem of card width (the 320 px floor).
+title, a status badge, at most six fields (a time field renders through the same
+helpers) and up to three meters ("Near quota" in words from 80 %, VIS-4; see phase C). Labels stack under values below 18 rem of card width (the 320 px floor).
 
 **Action-button cards (INT-3, INT-5).** The panel keeps each card's state by its
 proposal, so a minimize keeps the open card, its check, the receipt and a half-typed
@@ -684,6 +688,79 @@ in `e2e/admin-chatty-screens.spec.ts` (b01–b35, all with reduced motion). Gaps
 manual screen-reader and IME checks were not performed; the starters do not cover
 offline hosts because the Overview's Needs-you list does not (parity by design);
 motion was reviewed in code, not in captures.
+
+### Chatty phase C: history, the Chatty page, agent sessions (2026-11-30)
+
+**One panel, two places (NAV-1, INT-3).** The Chatty page is `/admin/assistant`
+(not `/admin/chatty`, the API). Its current conversation is the shell's one mounted
+panel, moved into the page's conversation column; the page never mounts a second
+conversation or event stream. There the panel is neither minimized nor modal
+(also on phones), its header names it "Current conversation", and Widen, Minimize,
+`C` and Escape-to-minimize do not apply; leaving the page returns it to its dock
+in the state it had before. While the page shows an archived conversation the
+panel stays closed and the launcher is not shown (it would open the current
+conversation a second time; the directory's "Current" row leads there, and `C`
+goes to it). The conversation keeps a left-aligned 75ch measure inside the
+column; the 16rem directory scrolls on its own (the conversation slice), and below
+`lg` the page shows the directory or one conversation with an "All conversations"
+link back, which takes focus when a conversation opens. Below `lg` no row is
+marked open until one is chosen.
+
+**History (INT-4, INT-5, INT-8).** New chat archives; it never deletes. Delete is
+named for what it does ("Delete conversation…", "Delete all conversations…") and
+always confirms once: inline in the panel (the conversation's own confirmation
+grammar), a named `ConfirmDialog` on the page. Each says that it cannot be undone
+and what stays, in the same words (`DELETE_KEPT`: changes Chatty made, audit
+records; and the unsent draft). The inline confirmation takes focus on "Keep it";
+Escape or "Keep it" returns focus to the composer. After a delete on the page focus
+moves to the directory heading and a status line announces it. Delete is the last
+item of the More menu, alone after a separator. New chat asks only while a request
+or change is running, because it stops that request, and names which (a change
+waiting for the OK is not made). Days group by the last message ("Today",
+"Earlier"); the current conversation carries its badge, not a group of its own.
+Directory times never wrap. A failed list states the failure once, in the
+directory; a missing archived conversation offers the current one. An archived conversation says
+"Read-only." in a note above it and renders through the same timeline: links still
+navigate, while suggestions, Retry, question options and confirm/danger buttons are
+absent, not disabled, and a card that was waiting shows as closed.
+
+**Perspective (voice rule).** Chatty speaks in the first person only where Chatty
+itself talks: its messages and notices in the conversation, and the empty-state
+greeting and starters ("I couldn't read feedback…"). Console chrome around it
+(header caption, composer hints, change-card copy, footnotes, buttons, launcher
+labels, the Chatty page) names Chatty in the third person ("Chatty couldn't check
+this one, so nothing changed."). A sentence never mixes the two.
+
+**One icon per tone (VIS-4).** Across the panel and the page: success `Check`,
+warning `CircleAlert`, danger `TriangleAlert`, info `Info`; a declined change
+`Undo2`, a stopped request `Square` (`chatty/tones.ts`). An "outcome unknown"
+receipt is a warning, a refused one a danger.
+
+**Thresholds.** "Near quota" is 80 % everywhere words are used (the Overview's
+Needs-you count, the accounts' state and Chatty's card meters); the meter's colour
+bands stay `UsageMeter`'s (70 % warning, 90 % danger), so an 85 % meter says "Near
+quota" in warning text. The Needs-you list shows at most seven rows, one per
+signal.
+
+**Smaller rules.** A receipt's time sits apart from its sentence and never wraps.
+Two facts in a card footer are separated by a gap, not a "·" that could hang at the
+line end at 320 px. With no Needs-you rows, a signal that could not be read is its
+own sentence under the greeting (above the fold at 320 px). The `/` list says how
+many commands are below the list's fold while it scrolls. While a change waits for
+the OK, the composer's Stop reads "Stop Chatty's request", so it is not mistaken for the
+card's own confirm ("Stop Carolina"). A suggestion that would change something is worded as a request to Chatty ("Prepare a stop for Carolina"), never with a confirm button's label. A `/status` pill runs when a draft exists
+and fills an empty draft otherwise. After a starter, focus returns to the composer
+(on the phone sheet, its heading).
+
+Applicable rules: NAV-1/3/4, VIS-1/3/4/5, INT-3/4/5/6/8, ACC-1/2/3/4. No exception.
+Evidence: `frontend/e2e/admin-chatty.spec.ts` (New chat archives and keeps the draft,
+Open full page moves the panel without a second stream, read-only archive, delete
+one and all, directory-or-conversation at 390 and 320 px, the stop-session danger
+card with the typed name, the agent-session answer without plumbing, Axe on the page
+and the panel) and the phase C captures (`c01`–) in
+`e2e/admin-chatty-screens.spec.ts`, stored under
+`design-rounds/phase-c-round-N/`. Manual screen-reader and IME checks were not
+performed.
 
 ### Room reactions, pins and search slice (2026-10-29)
 
