@@ -1603,8 +1603,8 @@ export class AccountSwitchService {
       }
       let target = move?.target ?? null;
       // A scope that can only restart its backend is moved only when it
-      // cannot carry on or a drain with `pull` moves it; a balancing move, or
-      // a drain move without `pull`, waits for the next launch.
+      // cannot carry on or a drain moves it (every drain pulls); a balancing
+      // move waits for the next launch.
       if (target && !scope.switch_modes.includes('live')) {
         const bound = pool.find((a) => a.id === scope.account_id);
         const pulls = drainPulls(policy, scope.account_id, target.id);

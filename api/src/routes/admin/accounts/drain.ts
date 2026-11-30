@@ -13,6 +13,7 @@ import { ENGINES, isEngine, type Engine } from '../../../util/engine.js';
 const startInput = z
   .object({
     target_percent: z.number().int().optional(),
+    // Accepted from older consoles and ignored: every drain pulls (2026-11-30).
     pull: z.boolean().optional(),
   })
   .strict();
@@ -81,7 +82,7 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
     return {
       ...row,
       drain: views.get(row.engine)?.get(row.id) ?? null,
-      // Grok is unscored in selection; Codex and Kimi drains steer launches only (no pull).
+      // Grok is unscored in selection; Codex and Kimi drains move running sessions only with live switching on.
       drain_max_percent: engine && row.engine !== 'grok' ? engine.max : null,
       // A target above this runs the account past the hand-over ceiling (a drain to 100, Claude under auto).
       drain_ceiling_percent: engine && row.engine !== 'grok' ? engine.handover : null,
@@ -121,7 +122,6 @@ export function registerAdminAccountDrainRoutes(app: FastifyInstance, ctx: Route
       policy: await readAccountPolicy(ctx.db, engine),
       limitPercent: await limitPercent(ctx.db),
       target_percent: parsed.data.target_percent,
-      pull: parsed.data.pull,
       actor: req.admin?.user.email ?? null,
       prove: () => switches.proveTarget(engine, id, 'admin', req.admin?.user.email ?? null, 'drain_target'),
     });

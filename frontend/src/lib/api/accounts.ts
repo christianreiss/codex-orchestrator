@@ -110,6 +110,7 @@ export interface ProviderAccount {
 export interface AccountDrain {
   account_id: number;
   target_percent: number;
+  /** Every drain pulls running sessions since 2026-11-30: `true` (older records may still say `false`). */
   pull: boolean;
   started_at: string;
   started_by: string | null;
@@ -129,7 +130,7 @@ export interface AccountDrain {
   waiting_reason?: "no_reading" | "provider_limit" | "short_window" | "ceiling" | null;
   /** `queued`: the account whose drain goes first. */
   queued_behind?: number | null;
-  /** With `pull`, while open: whether there is room to pull running sessions; null otherwise. */
+  /** While open: whether there is room to pull running sessions; null otherwise. */
   pull_room?: boolean | null;
 }
 
@@ -252,7 +253,7 @@ export const accountsApi = {
   /** A live check of the login (spends the refresh token only when no host can be using it); `live_check` is absent on an older server. */
   verify: (id: number) =>
     api.post<{ account_id?: number; verification_state: string; reason?: string | null; probe?: boolean; live_check?: { ok: boolean; code: LiveCheckCode; reason: string | null } | null }>(`/admin/accounts/${id}/verify`, {}),
-  startDrain: (id: number, input: { target_percent?: number; pull?: boolean }) =>
+  startDrain: (id: number, input: { target_percent?: number }) =>
     api.post<{ account_id: number; drain: AccountDrain; superseded?: { account_id: number; account_label: string | null }[] }>(`/admin/accounts/${id}/drain`, input),
   stopDrain: (id: number) => api.delete<{ account_id: number; drain: AccountDrain | null }>(`/admin/accounts/${id}/drain`),
   pace: () => api.get<import("./accounts-pace").QuotaPaceResponse>("/admin/accounts/pace"),

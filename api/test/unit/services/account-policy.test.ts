@@ -469,8 +469,8 @@ describe('account drains in the distribution policy', () => {
     // A policy move, or an explicit one before the drain, does not count.
     expect(rebalanceTarget(p, 1, pool, after, now, 95, 'policy')?.id).toBe(2);
     expect(rebalanceTarget(p, 1, pool, '2026-11-26T08:30:00Z', now, 95, 'admin')?.id).toBe(2);
-    // Without pull nothing running moves; under manual the pull still happens.
-    expect(rebalanceTarget(drained({}, [drain(2)]), 1, pool, longAgo, now, 95)).toBeNull();
+    // Every drain pulls (2026-11-30): a stored `pull: false` is not read. Under manual the pull still happens.
+    expect(rebalanceMove(drained({}, [drain(2)]), 1, pool, longAgo, now, 95)).toMatchObject({ reason: 'drain', target: { id: 2 } });
     expect(rebalanceTarget(drained({ mode: 'manual' }, [drain(2, { pull: true })]), 1, pool, longAgo, now, 95)?.id).toBe(2);
   });
 
@@ -531,14 +531,14 @@ describe('account drains in the distribution policy', () => {
       expect(rebalanceMove(prod([drain(9, { target_percent: 95 })]), 8, pool, longAgo, now, 100)).toMatchObject({ reason: 'policy', target: { id: 1 } });
     });
 
-    it('does not pull a scope below the soft ceiling onto a drain without pull', () => {
-      // Reset-aware would move the scope on 8 at 60 % to Private only for an earlier reset; here Private resets later.
-      const p = prod([ics]);
-      expect(rebalanceMove(p, 8, [at(8, 60, 30), at(9, 95, 11), at(1, 1, 6 * 24)], longAgo, now, 100)).toBeNull();
-      // A balanced spread move below the soft ceiling keeps going to the least used account.
-      const b = drained({}, [drain(3, { target_percent: 95 })]);
-      expect(rebalanceMove(b, 1, [c(1, 61, 61), c(2, 40, 40), c(3, 50, 50)], longAgo, now, 95)).toMatchObject({ reason: 'policy', target: { id: 2 } });
-      // Where the strategy keeps the scope at the soft ceiling, the drain does not take it either.
+    it('pulls a scope below the soft ceiling onto every drain once its dwell allows, stored pull or not', () => {
+      // The live ICS drain was stored with `pull: false`; every drain pulls since 2026-11-30.
+      const p = prod([{ ...ics, pull: false }]);
+      const fromPrivate = [at(1, 1, 6 * 24), at(9, 95, 11), at(8, 95, 30, 4)];
+      expect(rebalanceMove(p, 1, fromPrivate, longAgo, now, 100)).toMatchObject({ reason: 'drain', target: { id: 9 } });
+      // Inside the dwell (bound after the drain's last change) it waits.
+      expect(rebalanceMove(p, 1, fromPrivate, justBound, now, 100)).toBeNull();
+      // Without 5 points of room below the drain's ceiling nothing is pulled: the strategy decides.
       const e = drained({ strategy: 'exhaust' }, [drain(3, { target_percent: 95 })]);
       expect(rebalanceMove(e, 1, [c(1, 92, 92), c(2, 91, 91), c(3, 93, 93)], longAgo, now, 95)).toBeNull();
     });

@@ -28,8 +28,10 @@ export interface StoredDrain {
   /** Stop preferring the account once its weekly window reaches this used percent. */
   target_percent: number;
   /**
-   * Move running scopes of other accounts onto this one and back off it at the
-   * target, restart-only scopes included (live-switch engines only).
+   * Always true: every drain moves running scopes of other accounts onto its
+   * account and back off it at the target, restart-only scopes included
+   * (operator decision 2026-11-30). Drains stored before then may say false;
+   * `parseDrain` reads every one as true, and the field stays for older readers.
    */
   pull: boolean;
   /**
@@ -53,8 +55,8 @@ export interface StoredDrain {
   ended_at: string | null;
   ended_reason: DrainEndReason | null;
   /**
-   * A stop that hands the account's scopes back (`stopDrain` of a drain with
-   * `pull`, or of one that was returning): scopes bound before `ended_at` move
+   * A stop that hands the account's scopes back (`stopDrain`; before
+   * 2026-11-30 only of a drain with `pull` or one that was returning): scopes bound before `ended_at` move
    * to the policy's pick, and moves onto the account wait until this time.
    */
   hand_back_until?: string | null;
@@ -83,7 +85,8 @@ export function parseDrain(raw: string | null | undefined, accountId: number): S
     account_id: accountId,
     engine,
     target_percent: target,
-    pull: value.pull === true,
+    // The stored choice is no longer read: every drain pulls (2026-11-30).
+    pull: true,
     started_at: started,
     started_by: typeof value.started_by === 'string' ? value.started_by : null,
     changed_at: iso(value.changed_at) ?? started,

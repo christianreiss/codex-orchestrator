@@ -63,6 +63,7 @@ export interface AccountPolicy extends StoredAccountPolicy {
 /** A stopped drain that hands its scopes back (services/account-drain.ts `stopDrain`). */
 export interface PolicyHandBack {
   account_id: number;
+  /** Always true since every drain pulls (2026-11-30); kept on the wire, the rules do not read it. */
   pull: boolean;
   /** Scopes bound to the account before this move to the policy's pick, without the dwell. */
   ended_at: string;
@@ -74,6 +75,7 @@ export interface PolicyHandBack {
 export interface PolicyDrain {
   account_id: number;
   target_percent: number;
+  /** Always true since every drain pulls (2026-11-30); kept on the wire, the rules do not read it. */
   pull: boolean;
   state: 'active' | 'returning';
   started_at: string;
@@ -108,7 +110,7 @@ export function policyDrains(stored: StoredDrain[], policy?: Pick<AccountPolicy,
     .map((d) => ({
       account_id: d.account_id,
       target_percent: d.target_percent,
-      pull: d.pull,
+      pull: true,
       state: d.state as 'active' | 'returning',
       started_at: d.started_at,
       changed_at: d.changed_at,
@@ -120,7 +122,7 @@ export function policyDrains(stored: StoredDrain[], policy?: Pick<AccountPolicy,
 export function policyHandBacks(stored: StoredDrain[]): PolicyHandBack[] {
   return stored
     .filter((d) => d.state === 'ended' && d.ended_reason === 'stopped' && d.hand_back_until && d.ended_at)
-    .map((d) => ({ account_id: d.account_id, pull: d.pull, ended_at: d.ended_at!, until: d.hand_back_until! }));
+    .map((d) => ({ account_id: d.account_id, pull: true, ended_at: d.ended_at!, until: d.hand_back_until! }));
 }
 
 /** The policy with the engine's drains attached (owner snapshot readers parse the policy themselves). */
@@ -295,11 +297,10 @@ export function scopeSwitchModes(
  * Whether a move must happen in the running session rather than at the next
  * launch: an explicit request (operator, host, agent), the account the scope
  * runs on cannot carry on (paused, removed, unverified, exhausted or at the
- * policy ceiling), or a drain move of a drain started with `pull` (`drainPulls`):
- * pulling is the operator's instruction to move running sessions, onto the
- * drained account and back off it, also where that means a restart. Balancing
- * moves and drain moves without `pull` (both re-derived from the readings) are
- * not urgent. Live switching still gates every move: an engine with it off has
+ * policy ceiling), or a drain move (`drainPulls`): every drain pulls (operator
+ * decision 2026-11-30), the operator's instruction to move running sessions
+ * onto the drained account and back off it, also where that means a restart.
+ * Balancing moves (re-derived from the readings) are not urgent. Live switching still gates every move: an engine with it off has
  * no switchable scopes.
  */
 export function switchUrgent(
@@ -317,16 +318,17 @@ export function switchUrgent(
 }
 
 /**
- * Whether a drain move between these accounts belongs to a drain started with
- * `pull`: the drain of the target (a pull onto it) or of the bound account (a
- * return off it). Only steering drains (active, returning) are on the policy.
+ * Whether a move between these accounts belongs to a drain: the drain of the
+ * target (a pull onto it), or the drain or hand-back of the bound account (a
+ * return off it). Every drain pulls since 2026-11-30, so the stored `pull` is
+ * not read. Only steering drains (active, returning) are on the policy.
  */
 export function drainPulls(policy: AccountPolicy, boundId: number, targetId: number | null | undefined): boolean {
   return [boundId, targetId].some(
     (id) =>
       typeof id === 'number' &&
-      (policy.drains?.some((d) => d.account_id === id && d.pull) === true ||
-        (id === boundId && policy.hand_backs?.some((h) => h.account_id === id && h.pull) === true)),
+      (policy.drains?.some((d) => d.account_id === id) === true ||
+        (id === boundId && policy.hand_backs?.some((h) => h.account_id === id) === true)),
   );
 }
 
@@ -484,19 +486,22 @@ interface Ranked {
  * 2b. Leave: a scope whose account is at or above the soft ceiling, and which
  *    the strategy moves anyway, goes to the open drained account first (the
  *    one with the earliest weekly reset), in every strategy; the dwell rules
- *    of that move are the strategy's. Where the strategy keeps the scope, so
- *    does the drain, and under the manual policy the strategy moves nothing.
+ *    of that move are the strategy's. Where the strategy keeps the scope only
+ *    the pull (rule 4, with its room and dwell guards) moves it, and under the
+ *    manual policy the strategy moves nothing.
  *    The hard-ceiling move already prefers the open drain (`preferredTarget`).
  * 3. Return: once the account reached its target (or was latched returning) its
  *    scopes move to the policy's pick among the other accounts at once, without
  *    the dwell; with no headroom elsewhere they stay.
- * 4. Pull (`pull`): a scope elsewhere moves onto the open drained account when
+ * 4. Pull (every drain since 2026-11-30; the stored `pull` is no longer a
+ *    choice): a scope elsewhere moves onto the open drained account when
  *    it has DRAIN_PULL_ROOM_POINTS of room below its target and the ceiling,
  *    the scope's dwell has passed or the scope was bound before the operator
  *    last started or changed the drain (`changed_at`: an operator action is not
  *    held by the dwell), and nobody (admin, host, agent) moved that scope since
  *    the drain began.
- * 5. Hand-back: a drain stopped with `pull` (or while returning) moves the
+ * 5. Hand-back: every stopped drain (before 2026-11-30: one with `pull`, or
+ *    one returning; older stops keep what they recorded) moves the
  *    scopes bound to its account before the stop to the policy's pick, without
  *    the dwell, and no move goes onto that account for one dwell period
  *    (`hand_backs`, at least HAND_BACK_MIN_MS).
@@ -590,7 +595,7 @@ function drainPull(
   const dwelling = Number.isFinite(bound) && now - bound < policy.min_dwell_minutes * 60_000;
   const targets = others.filter((a) => {
     const drain = drainOf(policy, a.id);
-    if (!drain?.pull || !drainOpen(drain, a, ceiling)) return false;
+    if (!drain || !drainOpen(drain, a, ceiling)) return false;
     // The dwell protects the strategy's own moves; the operator's start or change of the drain is not held by it.
     if (dwelling && bound > Date.parse(drain.changed_at ?? drain.started_at)) return false;
     if ((a.weekly as number) > drain.target_percent - DRAIN_PULL_ROOM_POINTS || effective(a.score) > drainCeiling(drain, ceiling) - DRAIN_PULL_ROOM_POINTS) return false;

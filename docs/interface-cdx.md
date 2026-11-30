@@ -2079,11 +2079,11 @@ in `interface-api.md`) and every lease of the scope advertises a mode.
 Wire contract: `docs/interface-api.md` → *Account drain* and *Quota stops*.
 
 - **Drain.** A Codex account can be drained to a weekly target, at most `quota_limit_percent`
-  (Codex refuses launches above it). Drains steer new launches. `pull` is refused while
-  `account_live_switch_codex` is off (stored `0`); with it on (the default), the drain dialog offers it, and a drain with `pull`
-  sends its moves (onto the drained account, and back off it at the target) as urgent, so a restart-only
-  `cdx` scope restarts its app-server at an idle point to follow them. A drain without `pull` is not
-  urgent: such a scope keeps its account until its next launch. While the drain runs, `/auth` reports
+  (Codex refuses launches above it). Drains steer new launches. Every drain pulls (2026-11-30; `pull`
+  is no longer a choice): with `account_live_switch_codex` on (the default) a drain sends its moves (onto
+  the drained account, and back off it at the target or after a stop) as urgent, so a restart-only `cdx`
+  scope restarts its app-server at an idle point to follow them; with it off (stored `0`) nothing running
+  switches and the drain steers launches only. While the drain runs, `/auth` reports
   `quota_week_partition: 0` for that account, so the daily allowance does not stop the drain.
   `quota_pool.accounts[].drain` carries the drain.
 - **Quota stop.** A receiver whose turn failed with the structured `usageLimitExceeded` reports

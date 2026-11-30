@@ -2451,7 +2451,8 @@ No wrapper change; wire contract in `docs/interface-api.md` → *Account drain* 
 
 - **Drain.** An operator drains a Claude account to a weekly target (Accounts → "Drain…"). New
   launches prefer it, scopes on it stay, a scope that has to leave a full account (soft ceiling)
-  goes to it first, and with `pull` scopes of other accounts move onto it
+  goes to it first, and scopes of other accounts move onto it while it has room (every drain since
+  2026-11-30)
   (switch reason `drain`, shown as a plain string by the wrapper). At the target its scopes go
   back through the normal live switch. `quota_pool.accounts[].drain` carries the drain, and the
   recommendation tells an agent on it to keep working.

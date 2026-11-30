@@ -72,14 +72,14 @@ const lease = (f: Fixture) => f.state.snapshot().table('providerAccountSessions'
 const stored = (f: Fixture, id = B) => parseDrain(f.state.snapshot().setting(accountDrainKey(id)), id);
 const audits = (f: Fixture, action: string) => f.fake.inserts.filter((x) => (x.values as Record<string, unknown>).action === action);
 
-async function start(f: Fixture, input: { target_percent?: number; pull?: boolean; id?: number; engine?: 'claude' | 'codex' | 'grok' | 'kimi' } = {}) {
+async function start(f: Fixture, input: { target_percent?: number; id?: number; engine?: 'claude' | 'codex' | 'grok' | 'kimi' } = {}) {
   const engine = input.engine ?? 'claude';
   const switches = new AccountSwitchService(f.db, f.keyring);
   const id = input.id ?? B;
   return startDrain(f.db, {
     engine, accountId: id, account: (await switches.pool(engine)).find((a) => a.id === id),
     policy: await readAccountPolicy(f.db, engine), limitPercent: 95,
-    target_percent: input.target_percent, pull: input.pull, actor: 'operator@example.test',
+    target_percent: input.target_percent, actor: 'operator@example.test',
   });
 }
 
@@ -94,21 +94,21 @@ describe('starting and stopping an account drain', () => {
   it('stores a drain with the default target, audits it and attaches it to the policy', async () => {
     const f = pool();
     const drain = await start(f);
-    expect(drain).toMatchObject({ account_id: B, engine: 'claude', target_percent: 95, pull: false, state: 'active', started_by: 'operator@example.test' });
+    expect(drain).toMatchObject({ account_id: B, engine: 'claude', target_percent: 95, pull: true, state: 'active', started_by: 'operator@example.test' });
     expect(stored(f)).toEqual(drain);
     expect(audits(f, 'provider_account.drain_started')).toHaveLength(1);
     // Claude under the auto policy: the drain may run past the ceiling (`past_ceiling`).
-    expect((await readAccountPolicy(f.db, 'claude')).drains).toEqual([{ account_id: B, target_percent: 95, pull: false, state: 'active', started_at: drain.started_at, changed_at: drain.changed_at, past_ceiling: true }]);
+    expect((await readAccountPolicy(f.db, 'claude')).drains).toEqual([{ account_id: B, target_percent: 95, pull: true, state: 'active', started_at: drain.started_at, changed_at: drain.changed_at, past_ceiling: true }]);
     // The read-only list never reaches the stored policy, even when a console sends it back.
     const written = await writeAccountPolicy(f.db, 'claude', { drains: (await readAccountPolicy(f.db, 'claude')).drains, spread: 'eng' });
     expect(written.drains).toHaveLength(1);
     expect(JSON.parse(f.state.snapshot().setting('account_policy_claude')!)).not.toHaveProperty('drains');
   });
 
-  it('changes target and pull of a running drain in place', async () => {
+  it('changes the target of a running drain in place', async () => {
     const f = pool();
     const first = await start(f);
-    const changed = await start(f, { target_percent: 80, pull: true });
+    const changed = await start(f, { target_percent: 80 });
     expect(changed).toMatchObject({ started_at: first.started_at, target_percent: 80, pull: true });
     expect(audits(f, 'provider_account.drain_updated')).toHaveLength(1);
   });
@@ -122,10 +122,8 @@ describe('starting and stopping an account drain', () => {
     await expect(start(f, { target_percent: 85 })).rejects.toMatchObject({ status: 409, code: 'account_drain_at_target' });
     const stale = pool({ b: { short: 10, weekly: 50, weeklyReset: at(-HOUR) } });
     await expect(start(stale)).rejects.toMatchObject({ status: 409, code: 'account_drain_no_reading' });
-    // Running sessions of an engine without live switching cannot be pulled.
-    await expect(start(pool({ engine: 'codex', extraVersions: [{ name: liveSwitchKey('codex'), version: '0' }] }), { engine: 'codex', pull: true })).rejects.toMatchObject({ status: 422, param: 'pull' });
-    // Kimi likewise: its drains steer launches only.
-    await expect(start(pool({ engine: 'kimi', extraVersions: [{ name: liveSwitchKey('kimi'), version: '0' }] }), { engine: 'kimi', pull: true })).rejects.toMatchObject({ status: 422, param: 'pull' });
+    // Every drain pulls (2026-11-30): with live switching off a Codex drain still starts; it steers launches only.
+    expect(await start(pool({ engine: 'codex', extraVersions: [{ name: liveSwitchKey('codex'), version: '0' }] }), { engine: 'codex' })).toMatchObject({ pull: true, state: 'active' });
   });
 
   it('lets a Claude drain under the auto policy go to 100, and keeps the ceiling for manual, Codex and Kimi', async () => {
@@ -142,15 +140,15 @@ describe('starting and stopping an account drain', () => {
     expect(await start(pool({ extraVersions: [lowCeiling] }), { target_percent: 100 })).toMatchObject({ target_percent: 100 });
   });
 
-  it('stops a drain without moving its scopes, idempotently', async () => {
+  it('stops a drain and hands its scopes back, idempotently', async () => {
     const f = pool();
     await start(f, { id: A });
     const stopped = await stopDrain(f.db, A, 'operator@example.test');
-    expect(stopped).toMatchObject({ state: 'ended', ended_reason: 'stopped' });
+    expect(stopped).toMatchObject({ state: 'ended', ended_reason: 'stopped', hand_back_until: expect.any(String) });
     expect(await stopDrain(f.db, A, 'operator@example.test')).toEqual(stopped);
     expect(audits(f, 'provider_account.drain_ended')).toHaveLength(1);
     await new AccountSwitchService(f.db, f.keyring).evaluate('claude');
-    expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: null });
+    expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: B, desiredReason: 'drain' });
     expect(await stopDrain(f.db, B, null)).toBeNull();
   });
 });
@@ -159,7 +157,7 @@ describe('a drain in the policy passes', () => {
   it('pulls a running scope onto the drained account with reason drain, also under the manual policy', async () => {
     for (const mode of ['auto', 'manual'] as const) {
       const f = pool({ mode });
-      await start(f, { pull: true });
+      await start(f);
       await new AccountSwitchService(f.db, f.keyring).evaluate('claude');
       expect(lease(f), mode).toMatchObject({ accountId: A, desiredAccountId: B, desiredReason: 'drain' });
     }
@@ -167,7 +165,7 @@ describe('a drain in the policy passes', () => {
 
   it('does not pull a scope an operator moved after the drain began', async () => {
     const f = pool();
-    const drain = await start(f, { pull: true });
+    const drain = await start(f);
     // The drain began two hours ago, the operator moved the scope an hour ago.
     const earlier = { ...drain, started_at: at(-2 * HOUR) };
     await mutateOwnerState(f.owner, { kind: 'test.patch', payload: {}, prepare: (ctx) => {
@@ -304,56 +302,56 @@ describe('a drain in the policy passes', () => {
       mutateOwnerState(f.owner, { kind: 'test.patch', payload: {}, prepare: (ctx) => { stageUpdate(ctx, 'chatgptUsageSnapshots', snapshotId as never, { secondaryUsedPercent: weekly }); return null; } });
     const directive = async (f: Fixture) => (await new AccountSwitchService(f.db, f.keyring).sessionBinding(HOST, 'codex', 'lease-a')).account_switch;
 
-    it('is pulled onto a drain with pull, as an urgent restart', async () => {
+    it('is pulled onto every drain, as an urgent restart', async () => {
       const f = await restartOnly();
-      await start(f, { engine: 'codex', pull: true });
+      await start(f, { engine: 'codex' });
       await new AccountSwitchService(f.db, f.keyring).evaluate('codex');
       expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: B, desiredReason: 'drain' });
       expect(await directive(f)).toMatchObject({ account_id: B, reason: 'drain', urgent: true, mode: 'restart' });
     });
 
-    it('stays on its account for a drain without pull until its next launch', async () => {
+    it('is pulled onto a drain stored before 2026-11-30 without pull as well', async () => {
+      const f = await restartOnly();
+      const drain = await start(f, { engine: 'codex' });
+      await mutateOwnerState(f.owner, { kind: 'test.patch', payload: {}, prepare: (ctx) => {
+        ctx.draft.upsert('versions', { name: accountDrainKey(B), version: JSON.stringify({ ...drain, pull: false }), updatedAt: drain.started_at });
+        return null;
+      } });
+      expect(stored(f)).toMatchObject({ pull: true });
+      await new AccountSwitchService(f.db, f.keyring).evaluate('codex');
+      expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: B, desiredReason: 'drain' });
+      expect(await directive(f)).toMatchObject({ account_id: B, urgent: true, mode: 'restart' });
+    });
+
+    it('is handed back off a reached drain at once', async () => {
+      const f = await restartOnly({ b: { short: 10, weekly: 10 } });
+      await start(f, { engine: 'codex', id: A, target_percent: 60 });
+      await setCodexWeekly(f, 1, 61);
+      await new AccountSwitchService(f.db, f.keyring).evaluate('codex');
+      expect(stored(f, A)).toMatchObject({ state: 'returning', ended_reason: 'target_reached' });
+      expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: B, desiredReason: 'drain' });
+      expect(await directive(f)).toMatchObject({ account_id: B, urgent: true, mode: 'restart' });
+    });
+
+    it('is not moved by a drain once live switching is off again', async () => {
       const f = await restartOnly();
       await start(f, { engine: 'codex' });
-      await new AccountSwitchService(f.db, f.keyring).evaluate('codex');
-      expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: null });
-    });
-
-    it('is handed back off a reached drain with pull at once, and kept there without pull', async () => {
-      for (const pull of [true, false]) {
-        const f = await restartOnly({ b: { short: 10, weekly: 10 } });
-        await start(f, { engine: 'codex', id: A, target_percent: 60, pull });
-        await setCodexWeekly(f, 1, 61);
-        await new AccountSwitchService(f.db, f.keyring).evaluate('codex');
-        expect(stored(f, A), `pull ${pull}`).toMatchObject({ state: 'returning', ended_reason: 'target_reached' });
-        if (pull) {
-          expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: B, desiredReason: 'drain' });
-          expect(await directive(f)).toMatchObject({ account_id: B, urgent: true, mode: 'restart' });
-        } else {
-          expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: null });
-        }
-      }
-    });
-
-    it('is not moved by a drain with pull once live switching is off again', async () => {
-      const f = await restartOnly();
-      await start(f, { engine: 'codex', pull: true });
       await writeLiveSwitch(f.db, 'codex', false, 'operator@example.test');
       expect(await new AccountSwitchService(f.db, f.keyring).evaluate('codex')).toBe(0);
       expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: null });
     });
 
-    it('calls only drain moves of a drain with pull urgent', async () => {
+    it('calls drain moves urgent, and only those', async () => {
       const f = await restartOnly();
-      await start(f, { engine: 'codex', pull: true });
+      await start(f, { engine: 'codex' });
       const policy = await readAccountPolicy(f.db, 'codex');
-      // B is drained with pull: a pull onto it and a return off it both count.
+      // B is drained: a pull onto it and a return off it both count.
       expect(drainPulls(policy, A, B)).toBe(true);
       expect(drainPulls(policy, B, A)).toBe(true);
       expect(drainPulls(policy, A, 99)).toBe(false);
       expect(switchUrgent('drain', true, 40, 96, true)).toBe(true);
       expect(switchUrgent('drain', true, 40, 96, false)).toBe(false);
-      // `pull` never turns a balancing move urgent.
+      // A drain never turns a balancing move urgent.
       expect(switchUrgent('policy', true, 40, 96, true)).toBe(false);
     });
   });
@@ -396,7 +394,7 @@ const commit = async (f: Fixture, to: number) => {
 describe('one active drain per engine', () => {
   it('ends the running drain of another account when a drain starts (superseded, audited)', async () => {
     const f = pool();
-    await start(f, { id: B, pull: true });
+    await start(f, { id: B });
     const switches = new AccountSwitchService(f.db, f.keyring);
     const result = await startAccountDrain(f.db, {
       engine: 'claude', accountId: A, account: (await switches.pool('claude')).find((a) => a.id === A),
@@ -446,7 +444,7 @@ describe('one active drain per engine', () => {
       return null;
     } });
     await stopDrain(f.db, B, null);
-    const again = await start(f, { id: B, pull: true });
+    const again = await start(f, { id: B });
     expect(again.started_at).toBe(earlier.started_at);
     expect(Date.parse(again.changed_at)).toBeGreaterThan(Date.parse(earlier.changed_at));
     expect(stored(f, B)).not.toHaveProperty('hand_back_until');
@@ -457,9 +455,9 @@ describe('stopping a drain hands its scopes back', () => {
   /** Reset-aware, A's weekly reset first: the strategy itself would put the scope on A. */
   const resetAware = () => pool({ strategy: 'reset_aware', a: { short: 20, weekly: 40, weeklyReset: at(24 * HOUR) }, b: { short: 10, weekly: 50, weeklyReset: at(72 * HOUR) } });
 
-  it('moves the scopes of a drain with pull off it at once, without the dwell, and does not bounce them back', async () => {
+  it('moves the scopes of a stopped drain off it at once, without the dwell, and does not bounce them back', async () => {
     const f = resetAware();
-    await start(f, { id: A, pull: true });
+    await start(f, { id: A });
     // The scope came to A a minute ago: well inside the 15-minute dwell.
     await patchLease(f, { boundAt: at(-60_000), boundReason: 'drain' });
     const stopped = await stopDrain(f.db, A, 'operator@example.test');
@@ -475,13 +473,17 @@ describe('stopping a drain hands its scopes back', () => {
     expect(lease(f)).toMatchObject({ accountId: B, desiredAccountId: null });
   });
 
-  it('keeps the scopes of a drain without pull where they are', async () => {
+  it('hands back a drain stored before 2026-11-30 without pull as well', async () => {
     const f = resetAware();
-    await start(f, { id: A });
+    const drain = await start(f, { id: A });
+    await mutateOwnerState(f.owner, { kind: 'test.patch', payload: {}, prepare: (ctx) => {
+      ctx.draft.upsert('versions', { name: accountDrainKey(A), version: JSON.stringify({ ...drain, pull: false }), updatedAt: drain.started_at });
+      return null;
+    } });
     const stopped = await stopDrain(f.db, A, null);
-    expect(stopped).not.toHaveProperty('hand_back_until');
+    expect(stopped).toMatchObject({ ended_reason: 'stopped', hand_back_until: expect.any(String) });
     await new AccountSwitchService(f.db, f.keyring).evaluate('claude');
-    expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: null });
+    expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: B, desiredReason: 'drain' });
   });
 
   it('keeps a returning drain handing back when it is stopped', async () => {
@@ -541,7 +543,7 @@ describe('a drain past the engine\'s current maximum', () => {
     await start(f, { id: A, target_percent: 100 });
     await writeAccountPolicy(f.db, 'claude', { mode: 'manual' });
     // A change that names no target keeps it within what manual allows (95).
-    expect(await start(f, { id: A, pull: true })).toMatchObject({ target_percent: 95, pull: true });
+    expect(await start(f, { id: A })).toMatchObject({ target_percent: 95, pull: true });
     await expect(start(f, { id: A, target_percent: 100 })).rejects.toMatchObject({ status: 422, extra: { max: 95 } });
     // Lowered to or below the reading: allowed, and latched on the next pass.
     expect(await start(f, { id: A, target_percent: 85 })).toMatchObject({ target_percent: 85 });
@@ -594,8 +596,8 @@ describe('the operator timeline of 2026-11-29', () => {
   it('leaves exactly one active drain, and the scope follows the newest drain', async () => {
     const f = pool({ a: { short: 20, weekly: 40 }, b: { short: 10, weekly: 50 } });
     const switches = new AccountSwitchService(f.db, f.keyring);
-    // 1. Drain Private with pull: the scope is on Private already and stays.
-    await start(f, { id: A, pull: true });
+    // 1. Drain Private: the scope is on Private already and stays.
+    await start(f, { id: A });
     await switches.evaluate('claude');
     expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: null });
     // 2. Stop: the scope goes back to the pool (DLS) at once.
@@ -603,13 +605,13 @@ describe('the operator timeline of 2026-11-29', () => {
     await switches.evaluate('claude');
     expect(lease(f)).toMatchObject({ desiredAccountId: B, desiredReason: 'drain' });
     await commit(f, B);
-    // 3. Drain DLS with pull: the scope is there already.
-    await start(f, { id: B, pull: true });
+    // 3. Drain DLS: the scope is there already.
+    await start(f, { id: B });
     await switches.evaluate('claude');
     expect(lease(f)).toMatchObject({ accountId: B, desiredAccountId: null });
     // 4. Drain Private again, a minute after the scope moved: DLS's drain ends, and the scope
     //    follows the newest drain at once (the operator's start is not held by the dwell).
-    await start(f, { id: A, pull: true });
+    await start(f, { id: A });
     expect(activeDrains(f).map((d) => d!.account_id)).toEqual([A]);
     expect(stored(f, B)).toMatchObject({ state: 'ended', ended_reason: 'superseded' });
     await switches.evaluate('claude');

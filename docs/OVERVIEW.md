@@ -341,12 +341,12 @@ pool only when every account is full. See `docs/interface-api.md` → *Provider 
 refusals and continuing on another account*.
 An operator can drain one account to a weekly target: the pool prefers it until the target and
 then hands its sessions back. A running session that has to leave a full account (soft ceiling) goes
-to the drained account first. With `pull`, running sessions are moved onto it and back off it at
-the target: Claude always, Codex and Kimi once their live switching is on (a restart-only scope
-restarts at an idle point for it). A Claude drain under the `auto` policy may target 100 %: its
+to the drained account first. Every drain (since 2026-11-30; `pull` is no longer a choice) moves running
+sessions onto it while it has room and back off it at the target or when it is stopped: Claude always,
+Codex and Kimi once their live switching is on (a restart-only scope restarts at an idle point for it). A Claude drain under the `auto` policy may target 100 %: its
 account then runs past the hand-over ceiling until the provider refuses a turn, and the refused
 session continues on another account by itself; other engines keep the ceiling. One drain per engine
-runs at a time (starting one ends the other, `superseded`); stopping a drain with `pull` hands its
+runs at a time (starting one ends the other, `superseded`); stopping a drain hands its
 sessions back without waiting for the dwell. A turn stopped at a
 usage limit is recorded as a quota stop on Accounts. The operator resumes it once there, or gets
 the command to run on its host. See `docs/interface-api.md` → *Account drain* and *Quota stops*.

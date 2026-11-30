@@ -5,9 +5,9 @@ import type { ProviderAccount } from "../../api/accounts";
 const mod: string = "./account-state.ts";
 const {
   accountStatus, isNearQuota, needsAttention, sortAccounts, matchesSearch, sessionHosts, enginePools, nearQuotaCounted, poolCoveredIds, scoreText,
-  poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName, poolDrainText, drainUnavailable, drainEndedNote, entryRank, drainPullOffered,
+  poolState, poolUsageText, accountEntries, entryKey, parseOpen, toggleOpen, displayName, poolDrainText, drainUnavailable, drainEndedNote, entryRank, drainMovesRunning,
   loginHealthOf, drainBadge, usageCells, sessionSummary, signInName, poolDetailText,
-  runningDrainElsewhere, drainStopHandsBack, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
+  runningDrainElsewhere, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
   rowStatus, usageState, sessionsText, readingAge, serverReadNote,
 } = (await import(mod)) as typeof import("./account-state");
 
@@ -323,15 +323,12 @@ describe("account drains and usage-limit refusals", () => {
     assert.equal(drainEndedNote(superseded)?.text, "Drain ended: replaced by a drain of another account");
   });
 
-  it("finds the running drain a new one ends, and whether a stop hands sessions back", () => {
+  it("finds the running drain a new one ends", () => {
     const running = account({ id: 2, drain: drain({ account_id: 2 }) });
     const otherEngine = account({ id: 3, engine: "codex", drain: drain({ account_id: 3 }) });
     assert.equal(runningDrainElsewhere(account({ id: 1 }), [running, otherEngine])?.id, 2);
     assert.equal(runningDrainElsewhere(running, [running, otherEngine]), null);
     assert.equal(runningDrainElsewhere(account({ id: 1 }), [account({ id: 2, drain: drain({ state: "ended", phase: "ended" }) })]), null);
-    assert.equal(drainStopHandsBack(account({ id: 1, drain: drain({ pull: true }) })), true);
-    assert.equal(drainStopHandsBack(account({ id: 1, drain: drain({ pull: false }) })), false);
-    assert.equal(drainStopHandsBack(account({ id: 1, drain: drain({ state: "returning", phase: "returning" }) })), true);
   });
 
   it("names why an account cannot be drained", () => {
@@ -350,15 +347,15 @@ describe("account drains and usage-limit refusals", () => {
   });
 });
 
-describe("drain pull offer", () => {
-  it("offers moving running sessions where the engine switches live", () => {
-    assert.equal(drainPullOffered("claude", undefined), true);
+describe("drain moving running sessions", () => {
+  it("moves running sessions where the engine switches live", () => {
+    assert.equal(drainMovesRunning("claude", undefined), true);
     for (const engine of ["codex", "grok", "kimi"] as const) {
-      assert.equal(drainPullOffered(engine, true), true);
-      assert.equal(drainPullOffered(engine, false), false);
-      // Not loaded yet, or an older server: not offered.
-      assert.equal(drainPullOffered(engine, undefined), false);
-      assert.equal(drainPullOffered(engine, null), false);
+      assert.equal(drainMovesRunning(engine, true), true);
+      assert.equal(drainMovesRunning(engine, false), false);
+      // Not loaded yet, or an older server: not claimed.
+      assert.equal(drainMovesRunning(engine, undefined), false);
+      assert.equal(drainMovesRunning(engine, null), false);
     }
   });
 });

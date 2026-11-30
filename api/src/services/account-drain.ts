@@ -3,7 +3,7 @@ import { ConflictError, ValidationError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { quotaWindowScore, weeklyDeadline } from './account-selection.js';
-import { DRAIN_PULL_ROOM_POINTS, HAND_BACK_MIN_MS, fullDrainAllowed, policyCeiling, readAccountPolicy, readLiveSwitch, type AccountPolicy } from './account-policy.js';
+import { DRAIN_PULL_ROOM_POINTS, HAND_BACK_MIN_MS, fullDrainAllowed, policyCeiling, readAccountPolicy, type AccountPolicy } from './account-policy.js';
 import { readQuotaExhaustion } from './quota-exhaustion.js';
 import {
   DRAIN_ENDED_KEEP_MS,
@@ -30,8 +30,11 @@ export { accountDrainKey, readStoredDrain, readStoredDrains, type StoredDrain } 
  * - active|returning → ended: `window_reset` (a later weekly reset than at
  *   the start, or `until` passed) and `account_unusable` (paused, removed,
  *   unverified, unlimited), with no forced move; `stopped` (the operator),
- *   which hands the scopes back when the drain had `pull` or was returning
- *   (`hand_back_until`, rule 5 in services/account-policy.ts).
+ *   which hands the scopes back (`hand_back_until`, rule 5 in
+ *   services/account-policy.ts).
+ * Every drain pulls running scopes onto its account (operator decision
+ * 2026-11-30: a drain takes precedence over the other accounts); `pull` is no
+ * longer a choice, a start ignores it and every drain reports `pull: true`.
  * - active → ended `superseded`: at most one drain per engine is active, so
  *   starting one ends the other in the same step (`startAccountDrain`).
  * An ended drain stays on record for DRAIN_ENDED_KEEP_MS, then settle removes it.
@@ -81,8 +84,8 @@ export interface DrainView extends Omit<StoredDrain, 'engine'> {
   /** queued: the account whose drain goes first. */
   queued_behind: number | null;
   /**
-   * With `pull`, while open: whether there is room to pull running scopes
-   * (DRAIN_PULL_ROOM_POINTS below target and ceiling); null without `pull` or when not open.
+   * While open: whether there is room to pull running scopes
+   * (DRAIN_PULL_ROOM_POINTS below target and ceiling); null when not open.
    */
   pull_room: boolean | null;
 }
@@ -126,7 +129,7 @@ export function drainView(drain: StoredDrain, account: DrainAccount | undefined,
     else if (weekly >= drain.target_percent) phase = 'returning';
     else if (score < ceiling) {
       phase = 'open';
-      if (drain.pull) room = weekly <= drain.target_percent - DRAIN_PULL_ROOM_POINTS && score <= ceiling - DRAIN_PULL_ROOM_POINTS;
+      room = weekly <= drain.target_percent - DRAIN_PULL_ROOM_POINTS && score <= ceiling - DRAIN_PULL_ROOM_POINTS;
     } else if (exhausted) {
       reason = 'provider_limit';
       waiting = exhausted;
@@ -245,7 +248,7 @@ export async function settleDrains(db: Database, engine: Engine, pool: DrainAcco
 }
 
 /**
- * Starts a drain, or changes the target and pull of a running one. `account`
+ * Starts a drain, or changes the target of a running one. `account`
  * is the pool entry of the account (undefined: not in the engine's pool).
  * Another active drain of the engine ends (`superseded`) in the same step;
  * `superseded` lists the drains that ended so.
@@ -259,12 +262,11 @@ export async function startAccountDrain(
     policy: AccountPolicy;
     limitPercent: number;
     target_percent?: number;
-    pull?: boolean;
     actor: string | null;
     now?: number;
     /**
      * A live proof of the account when its stored proof is stale (≤ ~8 s):
-     * a drain steers launches and, with `pull`, running sessions onto it.
+     * a drain steers launches and running sessions onto it.
      */
     prove?: () => Promise<{ ok: boolean; code: string; reason?: string | null }>;
   },
@@ -272,7 +274,7 @@ export async function startAccountDrain(
   const { engine, account } = input;
   const now = input.now ?? Date.now();
   // Grok usage is display-only in owner selection: there is no score to steer by.
-  // Codex and Kimi drains steer launches; `pull` needs the engine's live switching.
+  // Codex and Kimi drains move running sessions only while the engine's live switching is on.
   if (engine === 'grok') throw new ConflictError('Account drains are not available for Grok', 'account_drain_unsupported_engine');
   if (!account || account.state !== 'enabled' || !account.verified || account.unlimited)
     throw new ConflictError('Only an enabled, verified account with a usage limit can be drained', 'account_drain_unavailable');
@@ -286,9 +288,6 @@ export async function startAccountDrain(
     input.target_percent ?? (editing ? Math.min(existing.target_percent, max) : Math.min(DRAIN_DEFAULT_TARGET, drainHandover(engine, input.policy, input.limitPercent)));
   if (!Number.isInteger(target) || target < DRAIN_MIN_TARGET || target > max)
     throw new ValidationError(`target_percent must be a whole number from ${DRAIN_MIN_TARGET} to ${max}`, { param: 'target_percent', extra: { min: DRAIN_MIN_TARGET, max } });
-  const pull = input.pull === true;
-  if (pull && !(await readLiveSwitch(db, engine)))
-    throw new ValidationError('Running sessions can only be moved onto an account of an engine with live switching', { param: 'pull' });
   const weekly = weeklyScore(account, now);
   if (weekly === null || weeklyDeadline(account.weekly_resets_at, now) === null)
     throw new ConflictError('The account has no current weekly usage reading with a known reset', 'account_drain_no_reading');
@@ -296,9 +295,9 @@ export async function startAccountDrain(
   if (!editing && weekly >= target)
     throw new ConflictError(`The account is already at ${Math.round(weekly)}% weekly usage`, 'account_drain_at_target', { weekly_percent: weekly });
   // Contract decision 2/7: a new drain makes the account the target of
-  // launches (and with `pull` of running sessions), so its login must be
-  // proven to work now (a live proof when the stored one is stale). Changing
-  // the target or pull of a running drain moves nothing new onto it.
+  // launches and running sessions, so its login must be proven to work now
+  // (a live proof when the stored one is stale). Changing the target of a
+  // running drain moves nothing new onto it.
   if (!editing && account.proven !== true) {
     const live = input.prove ? await input.prove() : null;
     if (!live?.ok)
@@ -316,13 +315,13 @@ export async function startAccountDrain(
     const writes: DrainWrite[] = others.map((d) => supersede(d, input.accountId, input.actor, now));
     let next: StoredDrain;
     if (own?.state === 'active') {
-      if (own.target_percent === target && own.pull === pull) next = own;
+      if (own.target_percent === target) next = own;
       else {
-        next = { ...own, target_percent: target, pull, changed_at: at };
+        next = { ...own, target_percent: target, pull: true, changed_at: at };
         writes.push({
           accountId: input.accountId,
           next,
-          audit: auditOf(next, 'provider_account.drain_updated', { actor: input.actor, before: { target_percent: own.target_percent, pull: own.pull } }),
+          audit: auditOf(next, 'provider_account.drain_updated', { actor: input.actor, before: { target_percent: own.target_percent } }),
         });
       }
     } else {
@@ -333,7 +332,7 @@ export async function startAccountDrain(
         account_id: input.accountId,
         engine,
         target_percent: target,
-        pull,
+        pull: true,
         started_at: sameWindow ? own!.started_at : at,
         started_by: input.actor,
         changed_at: at,
@@ -366,27 +365,25 @@ export async function startDrain(db: Database, input: Parameters<typeof startAcc
 }
 
 /**
- * Ends a running drain (`stopped`). Idempotent. A drain with `pull`, or one
- * that was returning, hands its scopes back: those bound to the account before
- * the stop move to the policy's pick without the dwell, and no move goes onto
- * the account for one dwell period (at least HAND_BACK_MIN_MS). Without
- * either, its scopes stay until the policy moves them.
+ * Ends a running drain (`stopped`). Idempotent. Every stop hands the scopes
+ * back: those bound to the account before the stop move to the policy's pick
+ * without the dwell, and no move goes onto the account for one dwell period
+ * (at least HAND_BACK_MIN_MS).
  */
 export async function stopDrain(db: Database, accountId: number, actor: string | null, now = Date.now()): Promise<StoredDrain | null> {
   const existing = await readStoredDrain(db, accountId);
   if (!existing || existing.state === 'ended') return existing;
-  const handBack = existing.pull || existing.state === 'returning';
-  const dwell = handBack ? (await readAccountPolicy(db, existing.engine)).min_dwell_minutes * 60_000 : 0;
+  const dwell = (await readAccountPolicy(db, existing.engine)).min_dwell_minutes * 60_000;
   const next: StoredDrain = {
     ...ended(existing, 'ended', 'stopped', now),
-    ...(handBack ? { hand_back_until: new Date(now + Math.max(dwell, HAND_BACK_MIN_MS)).toISOString() } : {}),
+    hand_back_until: new Date(now + Math.max(dwell, HAND_BACK_MIN_MS)).toISOString(),
   };
   if (
     !(await transition(
       db,
       existing,
       next,
-      auditOf(existing, 'provider_account.drain_ended', { reason: 'stopped', state: 'ended', previous_state: existing.state, actor, hand_back: handBack }),
+      auditOf(existing, 'provider_account.drain_ended', { reason: 'stopped', state: 'ended', previous_state: existing.state, actor, hand_back: true }),
     ))
   )
     throw new ConflictError('The drain changed; retry', 'account_drain_changed');
