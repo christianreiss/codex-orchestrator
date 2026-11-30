@@ -224,7 +224,9 @@ export function resetMarks(chart: PaceChart, frame: Pick<ChartFrame, "x" | "left
     const name = names.get(mark)!;
     Object.assign(mark, place(mark.x, mark.text === name ? [name] : [mark.text, name]));
   };
-  const ordered = [...marks].sort((a, b) => rank(a) - rank(b) || a.at - b.at || a.slot - b.slot);
+  // Within a rank the larger loss first, so the reset that wastes most keeps its level and "N expire".
+  const loss = (m: ResetMark) => m.reset.expiring_points ?? 0;
+  const ordered = [...marks].sort((a, b) => rank(a) - rank(b) || loss(b) - loss(a) || a.at - b.at || a.slot - b.slot);
   // The named reset first, then "Empty" over each empty span (the state the panel warns about), then the rest.
   for (const mark of ordered) if (rank(mark) === 0) placeMark(mark);
   const empties: EmptyMark[] = [];

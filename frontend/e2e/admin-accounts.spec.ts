@@ -477,7 +477,7 @@ test("quota pace: Room to spare names what expires, what is not counted and how 
     await expect(panel.getByTestId("pace-facts").locator("dd")).toHaveText(["52 points", "No", "3 of 3 accounts"]);
     await expect(panel.getByRole("button", { name: "Low confidence: Claude quota pace" })).toBeVisible();
     const list = await paceDetails(panel);
-    await expect(panel.getByRole("img", { name: "Current pace 0.67 points/h. 1.1–2.7 points/h uses what expires without running dry." })).toBeVisible();
+    await expect(panel.getByRole("img", { name: "Current pace 0.67 points/h. 1.1–2.7 points/h uses what expires without emptying the pool." })).toBeVisible();
     await expect(panel.getByTestId("pace-sentence")).toHaveText(/^Room to spare: at 0\.67 points\/h \(last 24 h\) 52 points expire unused, 4 on Claude Beta in 3 d and 48 on Claude Gamma in 5 d\./);
     await expect(list.locator("dt")).toHaveText(["Current pace", "To use what expires", "Before the pool is empty", "Expires unused", "Right now (5 h)", "Not counted"]);
     await expect(list.locator("dd").nth(0)).toContainText("0.67 points/h, measured over the last 24 h");

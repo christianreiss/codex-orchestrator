@@ -37,6 +37,12 @@
   const plotRight = $derived(frame.left + frame.plotWidth);
   const plotBottom = $derived(frame.top + frame.plotHeight);
   const nowX = $derived(frame.x(frame.now));
+  /** Without a usage rate the server draws no forecast: no tint, no caption, the key says so. */
+  const forecasting = $derived(chart.demand_per_hour !== null);
+  /** The axis caption, shortened or left out where it would run into "Now" (about 13 px each side). */
+  const caption = $derived(
+    !frame.compact && nowX - 13 > 2 + 140 ? "Used (100 % = used up)" : nowX - 13 > 2 + 48 ? "Used %" : null,
+  );
   const rows = $derived(resetRows(chart));
   const dayFormat = $derived(new Intl.DateTimeFormat(undefined, frame.compact ? { weekday: "short" } : { weekday: "short", day: "numeric" }));
 
@@ -83,7 +89,7 @@
 
   const counted = $derived(chart.accounts.filter((a) => a.counted));
   const description = $derived.by(() => {
-    const parts = [`${engineName} quota usage per account from ${formatDateTime(frame.from)} to ${formatDateTime(frame.until)}; left of now ${chart.history ? "measured" : "the newest reading"}, right of now forecast at the current pace.`];
+    const parts = [`${engineName} quota usage per account from ${formatDateTime(frame.from)} to ${formatDateTime(frame.until)}; left of now ${chart.history ? "measured" : "the newest reading"}, ${forecasting ? "right of now forecast at the current pace" : "no forecast without a usage rate"}.`];
     for (const a of chart.accounts) {
       const value = currentValue(a);
       const next = a.resets.find((r) => r.when === "future");
@@ -132,7 +138,9 @@
       >
         <svg width={frame.width} height={frame.height} viewBox={`0 0 ${frame.width} ${frame.height}`} class="block select-none text-caption" aria-hidden="true" data-testid="pace-chart-plot">
           <!-- The forecast side, tinted so measured and forecast read apart at a glance. -->
-          <rect x={nowX} y={frame.top} width={Math.max(0, plotRight - nowX)} height={frame.plotHeight} class="fill-muted/60" />
+          {#if forecasting}
+            <rect x={nowX} y={frame.top} width={Math.max(0, plotRight - nowX)} height={frame.plotHeight} class="fill-muted/60" />
+          {/if}
           <!-- Empty pool: amber, hatched and edged, so it does not rest on hue alone. -->
           <defs>
             <pattern id={`pace-empty-${chart.engine}`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -209,10 +217,12 @@
 
           <line x1={nowX} x2={nowX} y1={frame.top - 4} y2={plotBottom} class="stroke-foreground" stroke-width="1" data-testid="pace-chart-now" />
           <text x={nowX} y={11} text-anchor="middle" class="fill-foreground font-medium">Now</text>
-          {#if plotRight - nowX > 80}
+          {#if forecasting && plotRight - nowX > 80}
             <text x={plotRight} y={11} text-anchor="end" class="fill-muted-foreground">Forecast</text>
           {/if}
-          <text x={2} y={11} class="fill-muted-foreground">{frame.compact ? "Used %" : "Used (100 % = used up)"}</text>
+          {#if caption}
+            <text x={2} y={11} class="fill-muted-foreground" data-testid="pace-chart-caption">{caption}</text>
+          {/if}
           {#if chart.history && !frame.compact && nowX - frame.left > 230}
             <text x={nowX - 20} y={11} text-anchor="end" class="fill-muted-foreground">Measured</text>
           {/if}
@@ -298,7 +308,7 @@
       {/each}
     </ul>
     <p class="text-caption text-muted-foreground" data-testid="pace-chart-key">
-      {chart.history ? "Solid: measured." : "Dot: the newest reading."}{dotted ? " Dotted: no reading in between." : ""} Dashed on grey: forecast{chart.demand_per_hour !== null ? ` at the current pace` : ""}. Vertical marks: resets, {frame.compact ? "with the level reached and what expires in the table below" : `with the level reached and the points below the ${chart.target_percent} % target that expire there`}.{spans.length ? " Amber, hatched: the pool is empty." : ""}
+      {chart.history ? "Solid: measured." : "Dot: the newest reading."}{dotted ? " Dotted: no reading in between." : ""} {forecasting ? "Dashed on grey: forecast at the current pace." : "No forecast without a usage rate."} Vertical marks: resets, {frame.compact ? "with the level reached and what expires in the table below" : `with the level reached and the points below the ${chart.target_percent} % target that expire there`}.{spans.length ? " Amber, hatched: the pool is empty." : ""}
       {#if !chart.history}{engineName} keeps only the newest reading, so there is no measured history: each account shows that reading held to now.{/if}
     </p>
 

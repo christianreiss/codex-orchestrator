@@ -16,8 +16,8 @@ function account(id: number, engine: string, label: string, percent: number | nu
     usage: { supported: true, fetched_at: at, checked_at: at, stale: false, current_window: null, short_used_percent: percent, short_resets_at: at, weekly_used_percent: percent, weekly_resets_at: at }, sessions: [] };
 }
 
-async function serve(page: Page, kind: keyof typeof examples, options: { chartStatus?: number | (() => number | undefined); chartHeld?: Promise<void> } = {}) {
-  const example = examples[kind];
+async function serve(page: Page, kind: keyof typeof examples, options: { chartStatus?: number | (() => number | undefined); chartHeld?: Promise<void>; example?: Example } = {}) {
+  const example = options.example ?? examples[kind];
   const engine = example.pace.engine;
   const accounts = [account(1, engine, "Private", 0), account(2, engine, "ICS", 95), account(3, engine, "DLS", 53)];
   if (kind === "no_reading") accounts.push(account(4, engine, "Spare", null));
@@ -52,6 +52,18 @@ function shot(testInfo: import("@playwright/test").TestInfo, name: string): stri
 
 const label = (engine: string) => engine.charAt(0).toUpperCase() + engine.slice(1);
 
+/** The axis caption, when drawn, ends left of "Now" (measured in the browser). */
+async function expectCaptionClearOfNow(plot: Locator) {
+  const overlap = await plot.evaluate((svg) => {
+    const caption = svg.querySelector("[data-testid=pace-chart-caption]") as SVGGraphicsElement | null;
+    const now = [...svg.querySelectorAll("text")].find((t) => t.textContent === "Now") as SVGGraphicsElement | undefined;
+    if (!caption || !now) return false;
+    const [a, b] = [caption.getBBox(), now.getBBox()];
+    return a.x + a.width > b.x && a.y < b.y + b.height && b.y < a.y + a.height;
+  });
+  expect(overlap).toBe(false);
+}
+
 /** No reset or "Empty" stem runs through a label above the plot (measured in the browser). */
 async function expectNoStemThroughLabel(plot: Locator) {
   const hits = await plot.evaluate((svg) => {
@@ -82,6 +94,8 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
     // One sentence instead of "Too hot · dry in 6 d": until when, how close to the next reset, which rate lasts.
     await expect(panel.getByTestId("pace-summary")).toHaveText("Lasts until 6 Dec 2026, 06:48 CET, 9 h before Private resets. At up to 2.3 points/h it lasts through; the pool now uses 2.5 points/h.");
     await expect(panel.getByTestId("pace-summary").locator("time")).toHaveAttribute("datetime", "2026-12-06T05:48:00.000Z");
+    // Every account has a 5-hour reading here, so "Room now" counts them.
+    await expect(panel.getByTestId("pace-facts").locator("dd").nth(2)).toHaveText("3 of 3 accounts");
     // Every line is named with its value now; the average leads.
     await expect(chart.getByTestId("pace-chart-legend").getByRole("listitem")).toHaveText([/^\s*Average\s*49 % now$/, /^\s*Private\s*0 % now$/, /^\s*ICS\s*95 % now$/, /^\s*DLS\s*53 % now$/]);
     // Reset marks name the account and the level reached (desktop: with what expires).
@@ -148,6 +162,8 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   await expect(page.locator(`#pace-${engine}`).getByTestId("pace-band")).toBeHidden();
   await page.locator(`#pace-${engine}`).getByRole("button", { name: "Pace details" }).click();
   await expect(page.locator(`#pace-${engine}`).getByTestId("pace-band")).toBeVisible();
+  // Both ends of an empty stretch are dates: two relative times would read the same.
+  await expect(page.locator(`#pace-${engine}`).getByTestId("pace-dry").getByRole("listitem").first()).toHaveText(/^Empty from \d{1,2} Dec 2026, \d\d:\d\d CET until \d{1,2} Dec 2026, \d\d:\d\d CET$/);
   // Tall viewport and scrolled: the whole opened panel, clear of the sticky top bar.
   await page.setViewportSize({ width: 1440, height: 2600 });
   await page.locator(`#pace-${engine}`).scrollIntoViewIfNeeded();
@@ -191,11 +207,15 @@ for (const [kind, expectation] of [
       await expect(panel.getByTestId("pace-chart-plot")).toBeVisible();
       await expect(panel.getByTestId("pace-chart-legend")).toContainText(expectation.legend);
       await expect(panel.getByTestId("pace-summary")).toHaveText(expectation.summary);
+      // No account here has a 5-hour reading: "Room now" is a dash, not the server's count.
+      await expect(panel.getByTestId("pace-facts").locator("dd").nth(2)).toHaveText("—");
       // Grok and Kimi keep only the newest reading; the key says so.
       if (kind === "no_history") await expect(panel.getByTestId("pace-chart-key")).toContainText("Grok keeps only the newest reading");
       if (kind === "no_history_kimi") await expect(panel.getByTestId("pace-chart-key")).toContainText(/Kimi( Code)? keeps only the newest reading/);
       if (kind === "empty") await expect(panel.getByTestId("pace-chart-plot").locator("text", { hasText: "Empty" }).first()).toBeVisible();
       await expectNoStemThroughLabel(panel.getByTestId("pace-chart-plot"));
+      // Without history "Now" sits far left: the axis caption shortens or steps aside.
+      await expectCaptionClearOfNow(panel.getByTestId("pace-chart-plot"));
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await panel.scrollIntoViewIfNeeded();
       await panel.screenshot({ path: shot(testInfo, `${kind}-${width}-${scheme}.png`) });
@@ -203,11 +223,37 @@ for (const [kind, expectation] of [
   });
 }
 
+test("pace chart: without a usage rate there is no forecast, and the key says so", async ({ page }, testInfo) => {
+  // What the server sends when the pool has no rate: no forecast lines, no future resets, no empty span.
+  const base = examples.normal;
+  const chart = structuredClone(base.chart) as Record<string, any>;
+  chart.demand_per_hour = null;
+  chart.dry = [];
+  chart.average.forecast = [];
+  chart.summary = [{ text: "No usage rate yet: the pace is unknown." }];
+  for (const a of chart.accounts) {
+    a.forecast = [];
+    a.resets = a.resets.filter((r: { when: string }) => r.when !== "future");
+  }
+  const pace = { ...structuredClone(base.pace), verdict: "unknown", band: null, dry: [], demand: { ...(base.pace.demand as object), per_hour: null } };
+  const engine = await serve(page, "normal", { example: { pace, chart } });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`/admin/accounts?engine=${engine}`);
+  const panel = page.locator(`#pace-${engine}`);
+  const plot = panel.getByTestId("pace-chart-plot");
+  await expect(plot).toBeVisible();
+  await expect(panel.getByTestId("pace-chart-key")).toContainText("No forecast without a usage rate.");
+  await expect(panel.getByTestId("pace-chart-key")).not.toContainText("Dashed");
+  await expect(plot.locator("text", { hasText: /^Forecast$/ })).toHaveCount(0);
+  await panel.scrollIntoViewIfNeeded();
+  await panel.screenshot({ path: shot(testInfo, "no_rate-1440-light.png") });
+});
+
 test("pace chart: a failed chart load keeps the pace and offers Retry", async ({ page }, testInfo) => {
   const engine = await serve(page, "normal", { chartStatus: 503 });
   await page.goto(`/admin/accounts?engine=${engine}`);
   const panel = page.locator(`#pace-${engine}`);
-  await expect(panel.getByTestId("pace-chart-error")).toContainText("Could not load the quota chart.", { timeout: 15_000 });
+  await expect(panel.getByTestId("pace-chart-error")).toHaveText(/^\s*Could not load the quota chart: Chart unavailable\.\s*Retry chart\s*$/, { timeout: 15_000 });
   await expect(panel.getByRole("button", { name: "Retry chart" })).toBeVisible();
   // Without the chart the verdict and the facts lead; the "Pool empty" fact carries the answer, no headline fragment.
   await expect(panel.getByText("Too hot", { exact: true })).toBeVisible();

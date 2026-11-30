@@ -3,9 +3,9 @@
    * Quota pace on Accounts: per shown engine, how the pool's current burn rate fits the quota
    * left before each account resets. Every number and sentence comes from the server's pace
    * cache (`GET /admin/accounts/pace` and its chart, `GET /admin/accounts/pace/chart`); this view
-   * only formats them. At a glance: the chart (each account and the pool average from 7 days back
-   * to 7 days ahead, with every reset), under it the verdict and one server sentence saying how
-   * long the pool lasts, and three facts. The rate band, the full server sentence, the
+   * only formats them. At a glance, in every state: the verdict with one server sentence saying how
+   * long the pool lasts, three facts, then the chart (each account and the pool average from 7 days
+   * back to 7 days ahead, with every reset). The rate band, the full server sentence, the
    * per-account lists and the method sit behind "Pace details". Caveats (low confidence, a policy
    * that is not expiring-first) stay visible beside the sentence.
    */
@@ -66,6 +66,12 @@
     if (result.isError) return;
     await tick();
     document.querySelector<HTMLElement>(`#pace-${engine} [role="slider"]`)?.focus();
+  }
+
+  /** The chart load error with its reason, as the pace error names its own. */
+  function chartFailure(error: unknown): string {
+    const failure = loadFailure(error, "Could not load the quota chart");
+    return typeof failure === "string" ? `${failure.replace(/\.$/, "")}.` : "Could not load the quota chart: no access.";
   }
 
   /** The policy form follows the engine filter, so a link for another engine switches it. */
@@ -160,7 +166,7 @@
             <div class="h-[22rem] animate-pulse rounded-md bg-muted" aria-hidden="true"></div>
           {:else if $charts.isError}
             <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-error">
-              Could not load the quota chart.
+              {chartFailure($charts.error)}
               <Button size="sm" variant="outline" class="ml-1" onclick={() => retryChart(p.engine)} aria-disabled={$charts.isFetching}>Retry chart</Button>
             </p>
           {/if}
@@ -238,7 +244,7 @@
                 {#if p.dry.length}
                   <ul class="mt-0.5 space-y-0.5" data-testid="pace-dry">
                     {#each p.dry as span (span.from)}
-                      <li>Empty from <Timestamp value={span.from} /> until <Timestamp value={span.until} /></li>
+                      <li>Empty from <Timestamp value={span.from} absolute /> until <Timestamp value={span.until} absolute /></li>
                     {/each}
                   </ul>
                 {/if}

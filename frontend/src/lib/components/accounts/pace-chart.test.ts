@@ -142,9 +142,19 @@ it("labels a coming reset where points expire before past resets when rows run o
   const room = examples.room!.chart;
   const frame = chartLib.chartFrame(room, 710, 0);
   const { marks } = chartLib.resetMarks(room, frame, 1);
-  const expiring = marks.filter((m) => m.when === "future" && (m.reset.expiring_points ?? 0) >= 1);
+  const expiring = marks.filter((m) => m.when === "future" && (m.reset.expiring_points ?? 0) >= 1).sort((a, b) => b.reset.expiring_points! - a.reset.expiring_points!);
   assert.ok(expiring.length > 0);
-  assert.ok(expiring[0]!.row !== null, "the first coming waste keeps its label");
+  assert.ok(expiring[0]!.row !== null, "the largest coming waste keeps its label");
+});
+
+it("gives the largest coming loss its level and points, not only its name", () => {
+  const room = examples.room!.chart;
+  for (const width of [1126, 710]) {
+    const { marks } = chartLib.resetMarks(room, chartLib.chartFrame(room, width, 0));
+    const largest = marks.filter((m) => m.when === "future").sort((a, b) => (b.reset.expiring_points ?? 0) - (a.reset.expiring_points ?? 0))[0]!;
+    assert.equal(largest.text, "Private 15 % · 85 expire", `${width}`);
+    assert.notEqual(largest.row, null, `${width}`);
+  }
 });
 
 it("widens a short empty span to stay visible and explains dots only when drawn", () => {

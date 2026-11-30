@@ -170,7 +170,7 @@ export const bandRangeText = (band: NonNullable<EnginePace["band"]>): string =>
 export function bandLabel(pace: Pick<EnginePace, "band" | "demand">): string {
   if (!pace.band) return "";
   const now = pace.demand.per_hour === null ? "Current pace unavailable" : `Current pace ${rateText(pace.demand.per_hour)} points/h`;
-  return `${now}. ${bandRangeText(pace.band)} uses what expires without running dry.`;
+  return `${now}. ${bandRangeText(pace.band)} uses what expires without emptying the pool.`;
 }
 
 /** "52 points", "Nothing", or "—" while the pace is unknown (unavailable is never zero). */
@@ -180,6 +180,12 @@ export function wasteTotalText(pace: Pick<EnginePace, "demand" | "waste">): stri
   return total >= 1 ? `${total} points` : "Nothing";
 }
 
-/** "3 of 3 accounts", or "—" when no account is counted. */
-export const roomNowText = (pace: Pick<EnginePace, "now">): string =>
-  pace.now.counted > 0 ? `${pace.now.with_room} of ${pace.now.counted} ${pace.now.counted === 1 ? "account" : "accounts"}` : "—";
+/**
+ * "3 of 3 accounts", or "—" when no account is counted or none has a 5-hour reading
+ * (the server then counts every account below its weekly target as having room, while
+ * its own sentence says the 5-hour window is unread).
+ */
+export const roomNowText = (pace: Pick<EnginePace, "now" | "accounts">): string =>
+  pace.now.counted > 0 && pace.accounts.some((a) => a.short !== null)
+    ? `${pace.now.with_room} of ${pace.now.counted} ${pace.now.counted === 1 ? "account" : "accounts"}`
+    : "—";
