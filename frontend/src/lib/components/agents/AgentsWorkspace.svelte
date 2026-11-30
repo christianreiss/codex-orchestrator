@@ -24,10 +24,11 @@
   import { authStore } from "$lib/stores/auth";
   import { presenceView } from "$lib/portal/presence";
   import { wsStatus } from "$lib/stores/ws-status";
-  import { clientClock, isOnlineActiveAgent } from "$lib/portal/clients";
+  import { clientClock } from "$lib/portal/clients";
   import { watchClientEvents, type ClientFeedState } from "$lib/portal/client-events";
   import { agentSessionKeys, agentSessionsQuery, forceCloseMutation, type AgentSessionRow } from "$lib/api/agentSessions";
   import AgentDirectory from "./AgentDirectory.svelte";
+  import type { ListFilter } from "./inbox-text";
   import DirectConversation from "./DirectConversation.svelte";
   import { createConversationState } from "./conversation-state.svelte";
 
@@ -64,9 +65,26 @@
   const canManage = $derived($authStore.can("agent_portal.manage"));
   const canReadTranscript = $derived($authStore.can("agent_portal.reveal_transcript"));
   const canRemoteManage = $derived($authStore.can("agent_messaging.manage"));
-  let roomView = $state<'active' | 'history'>('active');
-  const sharedRooms = createInfiniteQuery(reactiveOptions(()=>roomOptions(!embedded && $authStore.can('agent_messaging.read'), roomView)));
-  const roomData = $derived($sharedRooms.data ? {enabled:$sharedRooms.data.pages[0]?.enabled, rooms:$sharedRooms.data.pages.flatMap(p=>p.rooms ?? []), has_more:$sharedRooms.hasNextPage} : undefined);
+  // Current/Recent is a filter on the list, kept in the URL (INT-1, NAV-4).
+  const list = $derived<ListFilter>(!embedded && page.url.searchParams.get('list') === 'recent' ? 'recent' : 'current');
+  async function setList(value: ListFilter) {
+    const url = new URL(page.url);
+    if (value === 'recent') url.searchParams.set('list', 'recent'); else url.searchParams.delete('list');
+    await goto(url, { keepFocus: true, noScroll: true });
+  }
+  const canReadRooms = $derived(!embedded && $authStore.can('agent_messaging.read'));
+  // Current reads the server's live view (rooms with an online member); Recent its history view.
+  const liveRooms = createInfiniteQuery(reactiveOptions(()=>roomOptions(canReadRooms, 'live')));
+  const historyRooms = createInfiniteQuery(reactiveOptions(()=>roomOptions(canReadRooms && list === 'recent', 'history')));
+  const roomData = $derived($liveRooms.data ? {enabled:$liveRooms.data.pages[0]?.enabled, rooms:$liveRooms.data.pages.flatMap(p=>p.rooms ?? []), has_more:$liveRooms.hasNextPage} : undefined);
+  const roomList = (query: typeof $liveRooms) => ({
+    rooms: query.data?.pages.flatMap(p => p.rooms ?? []) ?? [],
+    enabled: Boolean(query.data?.pages[0]?.enabled),
+    hasMore: query.hasNextPage,
+    loading: query.isPending && query.fetchStatus !== 'idle',
+    error: query.isError,
+    fetchingMore: query.isFetchingNextPage,
+  });
   const selectedRoom = $derived(embedded ? null : page.url.searchParams.get('room'));
   $effect(()=>{if(selectedRoom&&!roomDrafts[selectedRoom])roomDrafts[selectedRoom]=emptyRoomDraft();});
   let newRoomOpen = $state(false), messageSearchOpen = $state(false);
@@ -123,24 +141,34 @@
   const timings = $derived($sessions.data?.timings ?? {});
   const serverNow = $derived(clientClock($sessions.data, $sessions.dataUpdatedAt, now));
   const stale = $derived(Boolean($sessions.data) && $wsStatus !== "open");
-  // Same rule as the Android app: current rooms need a reachable member that is also an online agent.
-  const onlineSessionIds = $derived($sessions.data ? new Set(allRows.filter(row => isOnlineActiveAgent(row, serverNow, timings)).map(row => row.id)) : null);
   const selected = $derived(allRows.find((row) => row.id === selectedId) ?? null);
   const selectedView = $derived(selected ? presenceView(selected, serverNow, timings) : null);
   const actionsUnavailable = $derived(!enabled || stale || $sessions.isError);
   const disabledReason = $derived(!enabled ? "Agent sessions are disabled. Your draft is kept."
     : actionsUnavailable ? "Refresh client status before sending. Your draft is kept." : "");
   $effect(() => {
-    if ($sessions.data && selectedId && !allRows.some((row) => row.id === selectedId)) selectedId = null;
+    if (!$sessions.data || !selectedId || allRows.some((row) => row.id === selectedId)) return;
+    const gone = selectedId;
+    selectedId = null;
+    if (!embedded && page.url.searchParams.get('session') === gone) {
+      const url = new URL(page.url); url.searchParams.delete('session');
+      void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    }
   });
 
+  const canSend = (target: AgentSessionRow) => canManage && canReadTranscript && !actionsUnavailable && presenceView(target, serverNow, timings).canSend;
   const conversationState = createConversationState({
-    canSend: (target) => canManage && canReadTranscript && !actionsUnavailable && presenceView(target, serverNow, timings).canSend,
+    canSend,
     actor: () => String($authStore.user?.id ?? ""),
   });
+  const failedSends = $derived(Object.keys(conversationState.failedSends).map((id) => ({ sendId: id, conversation: id, errorCode: null, createdAt: null })));
 
   async function selectClient(id: string) {
-    if(selectedRoom) { const url=new URL(page.url);url.searchParams.delete('room');url.searchParams.set('session',id);await goto(url,{keepFocus:true,noScroll:true}); }
+    // Every selection is a history entry, so Back and reload keep it (NAV-4).
+    if (!embedded && page.url.searchParams.get('session') !== id) {
+      const url = new URL(page.url); url.searchParams.delete('room'); url.searchParams.set('session', id);
+      await goto(url, { keepFocus: true, noScroll: true });
+    }
     selectedId = id;
     conversationState.resetScroll();
     await tick();
@@ -150,6 +178,10 @@
   async function closeDetail() {
     const id = selectedId;
     selectedId = null;
+    if (!embedded && page.url.searchParams.has('session')) {
+      const url = new URL(page.url); url.searchParams.delete('session');
+      await goto(url, { keepFocus: true, noScroll: true });
+    }
     await tick();
     if (workspace === "remote") remoteId = null;
     if (id) document.getElementById(`client-${id}`)?.focus();
@@ -222,17 +254,16 @@
   {:else if rows.length === 0 && !$authStore.can("agent_messaging.read")}
     <EmptyState icon={BotIcon} title="No recorded clients" description="A session appears when an agent registers its session. Clients that cannot reach the server may appear after reconnecting." />
   {:else}
-    <div class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] bg-card lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] bg-card lg:grid-cols-[clamp(20rem,26vw,26rem)_minmax(0,1fr)]">
       <AgentDirectory
         sessions={rows}
-        {onlineSessionIds}
-        rooms={roomData?.rooms ?? []}
-        roomsEnabled={Boolean(roomData?.enabled)}
-        roomsHasMore={Boolean(roomData?.has_more)}
-        roomsLoading={$sharedRooms.isPending}
-        roomsError={$sharedRooms.isError}
-        roomsFetchingMore={$sharedRooms.isFetchingNextPage}
-        bind:roomView
+        liveRooms={roomList($liveRooms)}
+        historyRooms={roomList($historyRooms)}
+        {failedSends}
+        fresh={Boolean($sessions.data) && !$sessions.isError && $wsStatus === "open"}
+        sessionsUnavailable={$sessions.isError && !$sessions.data}
+        {list}
+        onlist={setList}
         bind:search
         bind:engine
         now={serverNow}
@@ -240,12 +271,15 @@
         {selectedId}
         {selectedRoom}
         agentOpen={Boolean(selected)}
+        canReply={canSend}
+        onanswer={(row, value) => conversationState.submit(row, value, true)}
         onselectclient={selectClient}
         onselectroom={selectRoom}
-        onretryrooms={() => $sharedRooms.refetch()}
-        onmorerooms={() => $sharedRooms.fetchNextPage()}
+        onretryrooms={() => { void $liveRooms.refetch(); if (list === 'recent') void $historyRooms.refetch(); }}
+        onmorerooms={() => list === 'recent' ? $historyRooms.fetchNextPage() : $liveRooms.fetchNextPage()}
         onsearchmessages={() => messageSearchOpen = true}
         onnewroom={() => newRoomOpen = true}
+        onstart={canRemoteManage ? () => { workspace = "remote"; startRemote = true; } : undefined}
       />
 
       <section class="min-h-0 min-w-0 flex-col {selected || selectedRoom ? 'flex' : 'hidden lg:flex'}" aria-label="Client details">
