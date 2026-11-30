@@ -254,7 +254,7 @@ test("shared rooms sit beside direct chats; switching preserves drafts and targe
     .fill("Review the edge cases");
   await page.getByRole("button", { name: "Choose recipients" }).click();
   await page.getByRole("radio", { name: "Choose agents", exact: true }).check();
-  await page.getByRole("checkbox", { name: "Liliana" }).check();
+  await page.getByRole("checkbox", { name: "Liliana · Listening", exact: true }).check();
   await page.keyboard.press("Escape");
   await page.locator(`#room-${CONF}`).click();
   await page.getByLabel("Message this conversation").fill("Conference draft");
@@ -310,7 +310,8 @@ test("room drafts survive chat switches and protect leaving the workspace", asyn
 test("operator conference closes gracefully", async ({ page }) => {
   await fixture(page);
   await page.goto(`/admin/agents?room=${CONF}`);
-  await page.getByRole("button", { name: "Conversation details" }).click();
+  await page.getByRole("button", { name: "1 of 1 online", exact: true }).click();
+  await expect(page.getByRole("dialog").getByText("codex · Listening")).toBeVisible();
   await page
     .getByRole("button", { name: "End conference", exact: true })
     .click();
@@ -389,6 +390,7 @@ test("one Send defaults to everyone, notes are explicit, and replies select the 
   const input = page.getByLabel("Message this conversation");
   const target = page.getByRole("button", { name: "Choose recipients" });
   await expect(target).toHaveText("To: Everyone");
+  await expect(page.getByText("Nobody you ask is online right now")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Ask the room" })).toHaveCount(0);
   await input.fill("Review together");
   await input.press("Enter");
@@ -428,8 +430,10 @@ test("an empty explicit selection cannot send and unavailable agents stay select
   await page.getByRole("button", { name: "Choose recipients" }).click();
   await page.getByRole("radio", { name: "Choose agents", exact: true }).check();
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-  await page.getByRole("checkbox", { name: "Morgan · unavailable" }).check();
+  await page.getByRole("checkbox", { name: "Morgan · Offline" }).check();
   await page.keyboard.press("Escape");
+  // Nobody chosen is online: the composer says so before sending but never blocks.
+  await expect(page.getByText("Nobody you ask is online right now")).toBeVisible();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(() => state.sends.length).toBe(1);
   expect(state.sends[0].recipients).toEqual(["77777777-7777-4777-8777-777777777777"]);
@@ -486,13 +490,13 @@ test("new messages retain the reading position, and unresolvable replies explain
   state.events.push(...Array.from({ length: 12 }, (_, i) => ({ ...state.events[0], id: `event-${i}`, created_at: new Date(Date.now() + i + 1).toISOString(), content: `Review ${i}. ` + "Further evidence. ".repeat(25) })));
   state.events[0].content = Array.from({length: 45}, (_, i) => `Evidence paragraph ${i + 1}.`).join("\n\n");
   state.events[0].reply_to = "older-event";
-  state.events[0].deliveries = [{ address_id: AGENT, status: "unreachable" }];
+  Object.assign(state.events[0], { actor: "admin:1", name: "Chris", deliveries: [{ address_id: AGENT, status: "unreachable", raw_status: null }] });
   await page.goto(`/admin/agents?room=${GROUP}`);
   const history = page.getByRole("region", { name: "Conversation history" });
   await history.evaluate(node => { node.scrollTop = 0; node.dispatchEvent(new Event("scroll")); });
   await expect(page.getByText("Load earlier history", { exact: false })).toBeVisible();
-  await expect(page.getByText("Some agents could not be reached")).toBeVisible();
-  await expect(page.getByText("Delivery details · 1 recipient")).toBeVisible();
+  await expect(page.getByText("0 of 1 answered · 1 not reached", { exact: true })).toBeVisible();
+  await expect(page.getByText("Some agents could not be reached")).toHaveCount(0);
   const paragraph = history.getByText("Evidence paragraph 24.", { exact: true });
   await paragraph.evaluate(node => node.scrollIntoView({ block: "center" }));
   const readingOffset = await paragraph.evaluate(node => node.getBoundingClientRect().top);
@@ -523,4 +527,89 @@ test("More keeps reactions and pins reachable by keyboard and copy failures visi
   await expect(page.getByRole("button", { name: /1 pinned message/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
+});
+
+test("own room messages summarise who answered in room words, and the header counts who is online and working", async ({ page }) => {
+  const state = await fixture(page);
+  const now = Date.now();
+  const at = (ms: number) => new Date(now + ms).toISOString();
+  const morgan = "77777777-7777-4777-8777-777777777777", ada = "88888888-8888-4888-8888-888888888888";
+  state.rooms[0].members.push(
+    { ...state.rooms[0].members[0], id: morgan, name: "Morgan", session_id: morgan },
+    { ...state.rooms[0].members[0], id: ada, name: "Ada", session_id: ada, reachable: false },
+  );
+  state.agents[0].activity = { state: "working", wait_reason: null, source: "hook", changed_at: at(0), expires_at: null };
+  state.events.push(
+    { id: "ask", actor: "admin:1", name: "Chris", created_at: at(10), content: "Who checked the rollout?", attachments: [], kind: "chat",
+      deliveries: [
+        { address_id: AGENT, status: "accepted", raw_status: "accepted" },
+        { address_id: morgan, status: "completed", raw_status: "completed" },
+        { address_id: ada, status: "unreachable", raw_status: null },
+      ] },
+    { id: "answer", actor: `agent:${morgan}`, name: "Morgan", created_at: at(20), content: "I did.", attachments: [], kind: "chat", reply_to: "ask" },
+    // An agent's own ask is not the operator's delivery to report.
+    { id: "agent-ask", actor: `agent:${AGENT}`, name: "Liliana", created_at: at(30), content: "Anyone?", attachments: [], kind: "chat",
+      deliveries: [{ address_id: morgan, status: "leased", raw_status: "leased" }] },
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/admin/agents?room=${GROUP}`);
+  const own = page.getByRole("article", { name: "Message from Chris" });
+  const summary = own.getByText("1 of 3 answered · 1 working · 1 not reached", { exact: true });
+  await expect(summary).toBeVisible();
+  await summary.click();
+  const asked = own.getByRole("list", { name: "Who was asked" });
+  await expect(asked.getByRole("listitem")).toHaveText(["Liliana · Working", "Morgan · Answered", "Ada · Not reached (offline)"]);
+  // No raw bus status reaches the operator.
+  await expect(own).not.toContainText("accepted");
+  await expect(own).not.toContainText("unreachable");
+  await expect(page.getByRole("article", { name: "Message from Liliana" }).filter({ hasText: "Anyone?" })).not.toContainText("answered");
+  // Header: online by the roster, working by the agent snapshot; a click opens the members.
+  await page.getByRole("button", { name: "2 of 3 online · 1 working", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("listitem")).toHaveText([/Liliana\s*codex · Working/, /Morgan\s*codex · Online/, /Ada\s*codex · Offline/]);
+  const axe = await new AxeBuilder({ page }).include('[aria-label="Shared conversation"]').analyze();
+  expect(axe.violations).toEqual([]);
+});
+
+test("the header leaves working out when it is unknown, and an ended room shows no live counts", async ({ page }) => {
+  const state = await fixture(page);
+  await page.route("**/admin/agent-sessions", (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+  await page.goto(`/admin/agents?room=${GROUP}`);
+  await expect(page.getByRole("button", { name: "1 of 1 online", exact: true })).toBeVisible();
+  await expect(page.getByText(/· \d+ working/)).toHaveCount(0);
+  await expect(page.getByText("Group · 1 of 1 online", { exact: true })).toBeVisible();
+  // Without the snapshot the directory row's server count stands in.
+  state.rooms[0].working_count = 1;
+  await state.update();
+  await expect(page.getByRole("button", { name: "1 of 1 online · 1 working", exact: true })).toBeVisible();
+  state.rooms[0].status = "closed";
+  state.rooms[0].workflow_run_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  await state.update();
+  await expect(page.getByText("Group · Closed", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "1 of 1 online", exact: true })).toHaveCount(0);
+});
+
+test("the composer warns before sending when nobody it asks is online, and never blocks", async ({ page }) => {
+  const state = await fixture(page);
+  state.rooms[0].members = [{ ...state.rooms[0].members[0], reachable: false }];
+  await page.goto(`/admin/agents?room=${GROUP}`);
+  const input = page.getByLabel("Message this conversation");
+  const warning = page.getByText("Nobody you ask is online right now", { exact: true });
+  await expect(page.getByRole("button", { name: "Choose recipients" })).toHaveText("To: Everyone");
+  await expect(warning).toBeVisible();
+  await expect(input).toHaveAttribute("aria-describedby", "room-nobody-online");
+  await input.fill("Status when you are back?");
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  // A note asks nobody, so there is nobody to miss.
+  await page.getByRole("button", { name: "Choose recipients" }).click();
+  await page.getByRole("radio", { name: "Post without requesting replies" }).check();
+  await page.keyboard.press("Escape");
+  await expect(warning).toHaveCount(0);
+  await page.getByRole("button", { name: "Choose recipients" }).click();
+  await page.getByRole("radio", { name: "Everyone", exact: true }).check();
+  await page.keyboard.press("Escape");
+  await expect(warning).toBeVisible();
+  await input.press("Control+Enter");
+  await expect.poll(() => state.sends.length).toBe(1);
+  expect(state.sends[0]).toMatchObject({ ask_all: true, content: "Status when you are back?" });
 });

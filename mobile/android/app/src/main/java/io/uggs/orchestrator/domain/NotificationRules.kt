@@ -49,6 +49,8 @@ const val ROOM_NOTIFICATION_HISTORY = 6
 object PushKinds {
     const val REPLY = "reply"
     const val ATTENTION = "attention"
+    /** Protocol 2: a waiting-input prompt with `answer_mode`, pushed whether or not the chat is followed (S4). */
+    const val QUESTION = "question"
     const val ROOM = "room"
     const val ROOM_READ = "room_read"
 }
@@ -83,7 +85,7 @@ fun pushTarget(data: Map<String, String>): PushTarget? {
     return if (room) PushTarget.Room(target) else PushTarget.Direct(target)
 }
 
-/** A push that belongs to one conversation: an agent reply or question (`reply`/`attention`) or a room message (`room`). */
+/** A push that belongs to one conversation: an agent reply, notice or question (`reply`/`attention`/`question`) or a room message (`room`). */
 data class ConversationPush(
     val kind: String,
     val notificationId: String,
@@ -116,7 +118,7 @@ private fun Map<String, String>.field(name: String, max: Int = 256): String? = t
 
 /** Null for approvals, read syncs, quota pushes, unknown kinds and malformed data. */
 fun parseConversationPush(data: Map<String, String>): ConversationPush? {
-    val kind = data["kind"]?.takeIf { it in setOf(PushKinds.REPLY, PushKinds.ATTENTION, PushKinds.ROOM) } ?: return null
+    val kind = data["kind"]?.takeIf { it in setOf(PushKinds.REPLY, PushKinds.ATTENTION, PushKinds.QUESTION, PushKinds.ROOM) } ?: return null
     val id = data.field("notification_id") ?: return null
     val target = pushTarget(data) ?: return null
     if ((kind == PushKinds.ROOM) != (target is PushTarget.Room)) return null
