@@ -4,7 +4,9 @@
   import { buildTimeline, visibleTimeline, eventText } from "$lib/portal/grouping";
   import type { TimelineSource } from "$lib/portal/types";
   import type { AgentSessionRow } from "$lib/api/agentSessions";
-  import { deliveryIndex, latestOwn, ownDelivery } from "$lib/components/agents/conversation-view";
+  import { agentName } from "$lib/components/agents/session-text";
+  import { deliveryIndex, mergeDelivery } from "$lib/agents/delivery";
+  import type { MessageDelivery } from "$lib/agents/types";
   import { prefersReducedMotion } from "$lib/portal/browser";
   import DaySeparator from "./DaySeparator.svelte";
   import TimeSeparator from "./TimeSeparator.svelte";
@@ -19,7 +21,7 @@
     portal: TimelineSource;
     agent: AgentSessionRow;
     /** The page's `deliveries[]` (receipts outside the event tail). */
-    deliveries?: unknown;
+    deliveries?: MessageDelivery[];
     onreply?: (cursor:number)=>void;
     /** Withdraw an own message by its server id. */
     onwithdraw?: (messageId: string) => Promise<void>;
@@ -28,7 +30,8 @@
   let scroller = $state<HTMLElement | null>(null);
   const items = $derived(buildTimeline(visibleTimeline(portal.timeline, agent.pending_prompt)));
   const delivery = $derived(deliveryIndex(portal.timeline, deliveries));
-  const newest = $derived(latestOwn(portal.timeline, delivery, agent, portal.now)?.cursor ?? null);
+  const newest = $derived(portal.timeline.findLast((event) => event.type === "user_message")?.cursor ?? null);
+  const idOf = (value: unknown) => (typeof value === "string" ? value : null);
 
   const ATTENTION_BOTTOM_GAP = 80;
 
@@ -83,12 +86,13 @@
         <MessageBubble
           event={item.event}
           role={item.role}
-          delivery={item.role === "you" ? ownDelivery(item.event, delivery, agent, portal.now) : null}
+          delivery={item.role === "you" ? mergeDelivery(idOf(item.event.payload.message_id), idOf(item.event.payload.client_message_id), delivery) : null}
+          now={portal.now}
           latest={item.event.cursor === newest}
           onwithdraw={onwithdraw && messageId ? () => onwithdraw(messageId) : undefined}
           session={agent.id}
           {onreply}
-          agentName={agent.launch_name || "Agent"}
+          agentName={agentName(agent)}
           replyName={original?.type === "user_message" ? "You" : agent.launch_name || "Agent"}
           replyText={original ? eventText(original) : undefined}
           onjump={original ? () => {

@@ -2,7 +2,7 @@
   import type { EventRow } from "$lib/portal/types";
   import { eventText } from "$lib/portal/grouping";
   import DeliveryLine from "$lib/components/agents/DeliveryLine.svelte";
-  import type { OwnDelivery } from "$lib/components/agents/conversation-view";
+  import type { DeliveryStatus } from "$lib/agents/delivery";
   import AttachmentList from "./AttachmentList.svelte";
   import MessageFrame from "./MessageFrame.svelte";
   import MessageContent from "./MessageContent.svelte";
@@ -14,6 +14,7 @@
     role,
     delivery = null,
     latest = false,
+    now = Date.now(),
     onwithdraw,
     session,
     onreply,
@@ -22,7 +23,8 @@
     event: EventRow;
     role: "you" | "agent";
     /** The delivery of an own message; null for agent messages or when unknown. */
-    delivery?: OwnDelivery | null;
+    delivery?: DeliveryStatus | null;
+    now?: number;
     /** The newest own message shows its delivery word. */
     latest?: boolean;
     onwithdraw?: () => Promise<void>;
@@ -39,6 +41,6 @@
   {#snippet actions()}
     {#if onreply}<button type="button" class="min-h-8 underline-offset-4 hover:underline pointer-coarse:min-h-11" onclick={() => onreply?.(event.cursor)}>Reply</button>{/if}
     <MessageActions text={eventText(event)} />
-    {#if delivery}<DeliveryLine {delivery} {latest} {onwithdraw} />{/if}
+    {#if delivery}<DeliveryLine {delivery} {agentName} {now} {latest} {onwithdraw} />{/if}
   {/snippet}
 </MessageFrame>

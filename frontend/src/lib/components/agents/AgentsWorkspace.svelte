@@ -28,7 +28,8 @@
   import AgentDirectory from "./AgentDirectory.svelte";
   import DirectConversation from "./DirectConversation.svelte";
   import { createConversationState } from "./conversation-state.svelte";
-  import { conversationGate } from "./conversation-view";
+  import { conversationGate } from "./conversation-gate";
+  import { agentName } from "./session-text";
 
   type Props = {
     embedded?: boolean;
@@ -134,7 +135,7 @@
   const conversationState = createConversationState({
     canSend: (target) => {
       if (!canManage || !canReadTranscript || !enabled) return false;
-      const gate = conversationGate(target, serverNow, timings);
+      const gate = conversationGate(target, agentName(target));
       // An open question makes the send an answer, which needs the agent ready.
       return target.pending_prompt ? gate.canAnswer : gate.sendability !== "no";
     },

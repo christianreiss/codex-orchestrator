@@ -15,7 +15,9 @@
   import { topologyQuery } from "$lib/api/topology";
   import type { StopTarget } from "$lib/api/agent-stop";
   import type { ConversationState } from "./conversation-state.svelte";
-  import { conversationGate, deliveryIndex, latestOwn } from "./conversation-view";
+  import { conversationGate, deliveryWord, stateDetail, stateWord } from "./conversation-gate";
+  import { deliveryIndex, mergeDelivery } from "$lib/agents/delivery";
+  import type { MessageDelivery } from "$lib/agents/types";
   import { agentName } from "./session-text";
   import ConversationHeader from "./ConversationHeader.svelte";
   import DecisionBar from "./DecisionBar.svelte";
@@ -62,11 +64,12 @@
   const canManage = $derived($authStore.can("agent_portal.manage"));
   const canReadTranscript = $derived($authStore.can("agent_portal.reveal_transcript"));
   const name = $derived(agentName(agent));
-  const gate = $derived(conversationGate(agent, now, timings));
+  const gate = $derived(conversationGate(agent, name));
+  const header = $derived(stateWord(agent, gate, now));
   // The query options store outlives this branch by a tick: when the selection
   // clears, it re-reads `agent` before the parent's `{#if}` removes this component.
   const events = sessionEventsQuery(() => canReadTranscript && enabled ? (agent?.id ?? null) : null);
-  const deliveries = $derived(($events.data as { deliveries?: unknown } | undefined)?.deliveries);
+  const deliveries = $derived<MessageDelivery[] | undefined>($events.data?.deliveries);
   const withdraw = withdrawMessageMutation();
   // Native process control and daemon links live in the topology snapshot;
   // without it (or without this agent in it) the stop dialog asks to close.
@@ -117,10 +120,17 @@
   );
   const placeholder = $derived(prompt ? "Your answer" : agent.close?.state === "pending" ? "Closing — say something if you need to stop it" : `Message ${name}…`);
 
-  const latest = $derived(canReadTranscript && $events.data ? latestOwn($events.data.events, deliveryIndex($events.data.events, deliveries), agent, now) : null);
+  const latestDelivery = $derived.by(() => {
+    if (!canReadTranscript || !$events.data) return null;
+    const own = $events.data.events.findLast((event) => event.type === "user_message");
+    if (!own) return null;
+    const id = (value: unknown) => (typeof value === "string" ? value : null);
+    const status = mergeDelivery(id(own.payload.message_id), id(own.payload.client_message_id), deliveryIndex($events.data.events, deliveries));
+    return status ? deliveryWord(status, name, now) : null;
+  });
   const localText = $derived(
     local?.kind === "sending" ? "Sending…"
-      : local?.kind === "not_sent" ? `Not sent: ${local.reason}`
+      : local?.kind === "not_sent" ? local.text
         : local?.kind === "unconfirmed" ? "Not confirmed"
           : local?.kind === "discarded" ? "Discarded" : "",
   );
@@ -129,7 +139,7 @@
   // this conversation is a live region.
   const announcement = $derived([
     canReadTranscript && $events.isError ? ($events.data ? "Timeline refresh failed. Showing saved messages." : "Timeline could not be loaded.") : "",
-    localText ? `Your message: ${localText}` : latest?.delivery ? `Your latest message: ${latest.delivery.word}` : "",
+    localText ? `Your message: ${localText}` : latestDelivery ? `Your latest message: ${latestDelivery}` : "",
     conversation.missed ? `${conversation.missed} new messages` : "",
   ].filter(Boolean).join(". "));
 
@@ -143,11 +153,11 @@
   {#if remoteControls}
     <div class="flex shrink-0 items-center gap-2 border-b px-4 py-2">
       <EngineAvatar engine={agent.engine} presence={gate.presence} size="xs" logo />
-      <p class="min-w-0 flex-1 truncate text-caption text-muted-foreground"><span class="font-medium text-foreground">{name}</span> · {agent.cwd}{#if remoteLive} · {gate.state.word}{/if}</p>
+      <p class="min-w-0 flex-1 truncate text-caption text-muted-foreground"><span class="font-medium text-foreground">{name}</span> · {agent.cwd}{#if remoteLive} · {header.word}{/if}</p>
       <Button variant="ghost" size="icon" class="h-8 w-8 shrink-0" aria-label="Agent info" onclick={() => (infoOpen = true)}><InfoIcon class="h-4 w-4" /></Button>
     </div>
   {:else}
-    <ConversationHeader {agent} {name} state={gate.state} workingSince={gate.workingSince} {now} presence={gate.presence} bind:heading {onclose} {oninspect}
+    <ConversationHeader {agent} {name} stateCode={gate.state} word={header.word} tone={header.tone} presence={gate.presence} bind:heading {onclose} {oninspect}
       oninfo={() => (infoOpen = true)}
       onstop={canManage && enabled && !agent.ended_at ? () => (stopOpen = true) : undefined} />
   {/if}
@@ -177,7 +187,7 @@
     {#if local && local.kind !== "sending"}
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-4 py-1.5 text-caption {local.kind === 'not_sent' ? 'bg-destructive-muted text-destructive-muted-foreground' : local.kind === 'unconfirmed' ? 'bg-warning-muted text-warning-muted-foreground' : 'text-muted-foreground'}" data-local-send={local.kind}>
         {#if local.kind === "not_sent"}
-          <span class="font-medium">Not sent: {local.reason}{local.choice ? ` · “${local.choice}”` : ""}</span>
+          <span class="font-medium">{local.text}{local.choice ? ` · “${local.choice}”` : ""}</span>
           {#if local.choice}<button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" disabled={conversation.sending} onclick={() => void submit(local.choice!, true)}>Try again</button>
           {:else}<button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" onclick={focusComposer}>Edit</button>{/if}
           <button type="button" class="min-h-8 underline underline-offset-4 pointer-coarse:min-h-11" onclick={() => conversation.discard(agent.id)}>Discard</button>
@@ -205,5 +215,5 @@
   {#if remoteControls}{@render remoteControls()}{/if}
 </div>
 
-<AgentInfoSheet {agent} bind:open={infoOpen} {name} {now} detail={gate.detail} ended={gate.presence === "ended"} {feedState} {canManage} {canReadTranscript} {enabled} {oninspect} />
+<AgentInfoSheet {agent} bind:open={infoOpen} {name} {now} detail={stateDetail(agent, gate)} ended={gate.state === "ended"} {feedState} {canManage} {canReadTranscript} {enabled} {oninspect} />
 {#if !remoteControls}<StopAgentDialog agent={stopTarget} bind:open={stopOpen} />{/if}

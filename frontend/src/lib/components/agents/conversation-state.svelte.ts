@@ -11,7 +11,8 @@ import { fromStore } from "svelte/store";
 import { toast } from "svelte-sonner";
 import { sendMutation, type AgentSessionRow } from "$lib/api/agentSessions";
 import type { UploadItem } from "$lib/portal/chat-files";
-import { refusalReason, refusedOnArrival } from "./conversation-view";
+import { refusal, refusedOnArrival } from "./conversation-gate";
+import { agentName } from "./session-text";
 
 export type SendMetadata = { attachments?: string[]; reply_to?: number; choice_value?: string };
 /** One send as the server saw it; a retry of unchanged text reuses it. */
@@ -25,7 +26,7 @@ export type SendIntent = { content: string; prompt: { id: string; version: numbe
 export type LocalLine =
   | { kind: "sending"; choice?: string }
   /** The server refused it, or recorded it as undeliverable. */
-  | { kind: "not_sent"; reason: string; choice?: string }
+  | { kind: "not_sent"; text: string; choice?: string }
   /** The response was lost; sending the same text again retries the same request. */
   | { kind: "unconfirmed"; choice?: string }
   /** Discarded by the operator; Undo restores what was cleared. */
@@ -37,12 +38,6 @@ export type ConversationStateOptions = {
   /** The signed-in operator; an unconfirmed send is only retried by the same actor. */
   actor: () => string;
 };
-
-/** A send or close the server recorded but could not deliver. */
-export function deliveryFailed(result: unknown) {
-  return typeof result === "object" && result !== null && "status" in result
-    && (result.status === "canceled" || result.status === "dead");
-}
 
 export class ConversationState {
   drafts = $state<Record<string, string>>({});
@@ -131,9 +126,9 @@ export class ConversationState {
     try {
       const result = await this.#send.current.mutateAsync({ id, content: intent.content, prompt: intent.prompt, metadata: intent.metadata });
       const retained = { ...this.failedSends }; delete retained[id]; this.failedSends = retained;
-      const refused = refusedOnArrival(result);
+      const refused = refusedOnArrival(result, agentName(target), Date.now());
       if (refused) {
-        this.#setLocal(id, { kind: "not_sent", reason: refused, choice });
+        this.#setLocal(id, { kind: "not_sent", text: refused, choice });
         return false;
       }
       this.#setLocal(id, undefined);
@@ -145,8 +140,8 @@ export class ConversationState {
       // A later denial cannot prove an earlier ambiguous attempt was rejected.
       // Keep the original answer intent until success or an explicitly new send.
       this.failedSends = { ...this.failedSends, [id]: intent };
-      const reason = refusalReason(error);
-      this.#setLocal(id, reason ? { kind: "not_sent", reason, choice } : { kind: "unconfirmed", choice });
+      const text = refusal(error);
+      this.#setLocal(id, text ? { kind: "not_sent", text, choice } : { kind: "unconfirmed", choice });
       return false;
     }
   }
