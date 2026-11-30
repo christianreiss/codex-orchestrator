@@ -70,6 +70,11 @@ class ApprovalsUiTest {
         compose.screenshot("approval-sheet")
         compose.onNodeWithTag("approval-allow").performScrollTo().performClick()
         compose.waitUntil(10_000) { decisions("approve").isNotEmpty() }
+        // The own decision is confirmed with host and deadline before the sheet closes.
+        compose.waitForTag("approval-done", 5_000)
+        val allowed = context.getString(R.string.approval_allowed, "edge", "\u0000").substringBefore('\u0000')
+        compose.onNode(hasText(allowed, substring = true), useUnmergedTree = true).assertExists()
+        compose.screenshot("approval-allowed")
         compose.waitGone("sheet-approval")
         compose.waitGone("access-requested:11")
         Assert.assertTrue(decisions("deny").isEmpty())

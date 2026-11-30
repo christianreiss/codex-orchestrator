@@ -87,9 +87,8 @@ fun HostsEntry(session: SessionGraph, route: HostsRoute, nav: AppNavigator, modi
     LaunchedEffect(vm) {
         vm.effect.collect { effect ->
             val text = when (effect) {
-                is HostsEffect.Extended -> resources.getString(R.string.hosts_window_extended, effect.shortName, effect.until?.let(::clockTime) ?: "—")
+                is HostsEffect.Extended -> resources.getString(R.string.hosts_window_extended, effect.shortName.ifEmpty { resources.getString(R.string.hosts_host_unknown) }, effect.until?.let(::clockTime) ?: "—")
                 is HostsEffect.Stopped -> resources.getString(R.string.hosts_stopped)
-                is HostsEffect.StopFailed -> resources.getString(R.string.hosts_stop_failed, hostsErrorText(resources, effect.error))
             }
             snackbar.showSnackbar(text)
         }
@@ -185,7 +184,6 @@ private fun HostsList(state: HostsUiState, vm: HostsViewModel, nav: AppNavigator
                     val error = state.error
                     if (error != null) InlineError(stringResource(R.string.hosts_load_failed) + ": " + hostsErrorText(error), Modifier.testTag("hosts-stale"),
                         asOf = state.loadedAt?.let { stringResource(R.string.hosts_as_of, clockTime(it)) }, onRetry = vm::retry)
-                    if (!state.online && state.canManageAccess && (model.windows.isNotEmpty() || model.fleetWindowUntil != null)) AccessOfflineNote()
                 }
             }
             if (model.attention.isNotEmpty()) {
@@ -193,7 +191,7 @@ private fun HostsList(state: HostsUiState, vm: HostsViewModel, nav: AppNavigator
                 items(model.attention, key = { "a:${it.id}" }) { row -> Row(row, state, vm, nav, twoPane) }
             }
             if (model.windows.isNotEmpty() || model.fleetWindowUntil != null) {
-                item(key = "h-access") { SectionHeader(stringResource(R.string.hosts_section_access), Modifier.contentWidth(MaxWidth.List), count = model.windows.size.takeIf { it > 0 }, tone = StatusTone.Warning) }
+                item(key = "h-access") { SectionHeader(stringResource(R.string.hosts_section_access), Modifier.contentWidth(MaxWidth.List), count = model.windows.size + (if (model.fleetWindowUntil != null) 1 else 0), tone = StatusTone.Warning) }
                 model.fleetWindowUntil?.let { until ->
                     item(key = "fleet") {
                         FleetWindowRow(until, state.now, state.online, state.canManageAccess, busy = state.fleetDialog?.busy == true, onEnd = vm::askEndFleet,

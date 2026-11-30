@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -187,6 +188,23 @@ class HostsUiTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("start-host") and hasText("web01", substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun failedStopStaysAtItsAgent() {
+        fleet.agents += InboxFleet.agentJson("host-agent", "Carolina", "Deploy check", "web01.uggs.io", "/srv/www", "Watching the rollout.").put("host_id", 7)
+            .put("daemon_session", true).put("remote_status", "running")
+        server.respond("POST", "/daemon-sessions/host-agent/stop") { CompanionTestServer.error(500, "internal") }
+        openHosts()
+        compose.showInHosts("host:7")
+        compose.onNodeWithTag("host:7").performClick()
+        compose.waitForTag("stop-agent:host-agent")
+        compose.onNodeWithTag("stop-agent:host-agent").performScrollTo().performClick()
+        compose.onNode(hasText(context.getString(R.string.hosts_stop)) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitForTag("stop-error:host-agent")
+        compose.onNode(hasText(context.getString(R.string.hosts_stop_failed, context.getString(R.string.hosts_error_server))), useUnmergedTree = true).assertExists()
+        Assert.assertEquals(1, server.requests("POST", "/daemon-sessions/host-agent/stop").size)
+        compose.onNodeWithTag("stop-error:host-agent", useUnmergedTree = true).performScrollTo()
+        compose.screenshot("hosts-stop-failed")
+    }
+
     // ---- Carried from 0.x CompanionUiTest ----
 
     @Test fun activeHostWindowShowsDomainHintAndCloses() {
@@ -236,7 +254,7 @@ class HostsUiTest {
         compose.showInHosts("fleet-window")
         compose.onNodeWithTag("end-fleet-window").performClick()
         compose.onNodeWithText(context.getString(R.string.hosts_fleet_confirm)).performClick()
-        val error = context.getString(R.string.hosts_fleet_failed, context.getString(R.string.hosts_error_server, 500))
+        val error = context.getString(R.string.hosts_fleet_failed, context.getString(R.string.hosts_error_server))
         compose.waitUntil(10_000) { compose.onAllNodes(hasText(error)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(context.getString(R.string.hosts_fleet_confirm_title)).assertExists()
         compose.screenshot("hosts-fleet-failed")

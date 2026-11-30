@@ -3,6 +3,7 @@ package io.uggs.orchestrator.feature.hosts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,15 +64,17 @@ fun WindowRow(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
             AccessGlyph()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(window.shortName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(window.shortName.ifEmpty { stringResource(R.string.hosts_host_unknown) }, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(R.string.hosts_window_until, clockTime(window.until), leftText(now, window.until)),
                     style = MaterialTheme.typography.bodyMedium.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (window.domainAllow != null) Note(stringResource(R.string.hosts_window_domain, window.domainAllow))
         if (canManage) {
+            // The reason a button is disabled sits right above it: offline first, then the covering fleet window.
+            if (!online) AccessOfflineNote(Modifier.align(Alignment.End))
+            else if (window.fleetCovered) Note(stringResource(R.string.hosts_window_fleet_covered), Modifier.align(Alignment.End).testTag("window-covered:${window.hostId}"))
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s2, Alignment.End), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-                if (window.fleetCovered) Note(stringResource(R.string.hosts_window_fleet_covered), Modifier.align(Alignment.CenterVertically))
                 TextButton(onExtend, Modifier.heightIn(min = Size.TouchMin).testTag("extend-window:${window.hostId}"), enabled = online && !busy) {
                     if (extending == HostAction.Running) Progress() else Text(stringResource(R.string.hosts_window_extend))
                 }
@@ -94,6 +100,7 @@ fun FleetWindowRow(until: Long, now: Long, online: Boolean, canManage: Boolean, 
         }
         Note(stringResource(R.string.hosts_fleet_body))
         if (canManage) {
+            if (!online) AccessOfflineNote(Modifier.align(Alignment.End))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 OutlinedButton(
                     onEnd, Modifier.heightIn(min = Size.TouchMin).testTag("end-fleet-window"), enabled = online && !busy,
@@ -104,17 +111,17 @@ fun FleetWindowRow(until: Long, now: Long, online: Boolean, canManage: Boolean, 
     }
 }
 
-/** Shown under the section while the link is down: the rows stay, their actions wait. */
+/** Shown at the disabled actions while the link is down: the rows stay, their actions wait. */
 @Composable
 fun AccessOfflineNote(modifier: Modifier = Modifier) {
-    Row(modifier.padding(horizontal = Space.s4, vertical = Space.s1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+    Row(modifier.testTag("access-offline"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
         Icon(AppIcons.CloudOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(stringResource(R.string.hosts_window_offline), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun AccessCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+private fun AccessCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.s4, vertical = Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) { content() }
     }
@@ -138,7 +145,7 @@ private fun Note(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun ErrorLine(text: String, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+    Row(modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
         Icon(AppIcons.Error, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     }

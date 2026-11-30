@@ -21,9 +21,11 @@
     <string name="approval_checking">Checking the request…</string>
     <string name="approval_handled">Already handled or expired</string>
     <string name="approval_handled_body">Someone answered this request, or the host stopped waiting. Nothing to do here.</string>
-    <string name="approval_forbidden">This device can\'t approve host access</string>
-    <string name="approval_forbidden_body">Approving needs the host access permission. Pair again with a token that has it, or answer in the console.</string>
+    <string name="approval_forbidden">This device can\'t allow host access</string>
+    <string name="approval_forbidden_body">Allowing needs the host access permission. Pair again with a token that has it, or answer in the console.</string>
     <string name="approval_failed">Not sent: %s. Try again; it won\'t be sent twice.</string>
     <string name="approval_close">Close</string>
     <string name="approval_open_host">Host details</string>
+    <string name="approval_allowed">Access for %1$s allowed until %2$s</string>
+    <string name="approval_denied">Access for %s denied</string>
 </resources>

@@ -21,6 +21,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -81,15 +82,16 @@ fun HostRow(
                 if (row.domain != null) Text(row.domain, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = if (large) 3 else 1, overflow = TextOverflow.Ellipsis)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
-                    StatusWord(status, hostStatusTone(row.status), icon = hostStatusIcon(row.status))
+                    RowStatus(status, hostStatusTone(row.status), hostStatusIcon(row.status), selected)
                     if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = if (large) 3 else 1, overflow = TextOverflow.Ellipsis)
                 }
                 val engines = row.engines.map(Engine::of)
                 val access = row.access?.takeIf { it.open && it.until != null }
+                val otherEngine = stringResource(R.string.hosts_engine_other)
                 if (engines.isNotEmpty() || row.running != null || access != null || row.requestId != null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
-                        if (engines.isNotEmpty()) Row(Modifier.clearAndSetSemantics { contentDescription = engines.joinToString { it.label.ifEmpty { "?" } } },
+                        if (engines.isNotEmpty()) Row(Modifier.clearAndSetSemantics { contentDescription = engines.joinToString { it.label.ifEmpty { otherEngine } } },
                             horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
                             engines.forEach { EngineLogo(it, size = Size.EngineLogoSmall) }
                         }
@@ -104,14 +106,28 @@ fun HostRow(
     )
 }
 
-/** The free slots or the one reason, whichever tells more ("2 of 4 free", "Access window closed"). */
+/** The free capacity or the one reason, whichever tells more ("2 of 4 free", "Access window closed"); offline, since when. */
 @Composable
 private fun rowDetail(row: HostRowModel, now: Long): String? = when {
-    row.status == HostStatusCode.Offline && !row.daemon -> row.lastSeenAt?.let { stringResource(R.string.hosts_last_seen, agoText(now, it)) } ?: stringResource(R.string.hosts_never_seen)
+    row.status == HostStatusCode.Offline && row.lastSeenAt != null -> stringResource(R.string.hosts_last_seen, agoText(now, row.lastSeenAt))
+    row.status == HostStatusCode.Offline && !row.daemon -> stringResource(R.string.hosts_never_seen)
     row.status == HostStatusCode.NoRemoteStart && !row.daemon -> stringResource(R.string.hosts_reason_no_daemon)
     row.reason != null && row.status != HostStatusCode.Ready -> hostReasonText(row.reason)
     row.slots != null -> stringResource(R.string.hosts_slots, row.slots.free, row.slots.total)
     else -> null
+}
+
+/**
+ * The row's status word. A selected row is tinted secondaryContainer, where the tone colours drop under 4.5:1:
+ * there the word takes the row's on-colour and only the glyph keeps the tone (still glyph + word).
+ */
+@Composable
+private fun RowStatus(label: String, tone: StatusTone, icon: ImageVector, selected: Boolean) {
+    if (!selected) { StatusWord(label, tone, icon = icon); return }
+    Row(Modifier.clearAndSetSemantics { contentDescription = label }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+        Icon(icon, null, Modifier.size(16.dp), tint = tone.colors().foreground)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable

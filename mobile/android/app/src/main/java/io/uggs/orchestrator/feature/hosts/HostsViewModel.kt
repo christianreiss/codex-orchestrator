@@ -41,7 +41,6 @@ data class FleetDialogState(val busy: Boolean = false, val error: AppError? = nu
 sealed interface HostsEffect {
     /** A window was extended; [until] is the new deadline. */
     data class Extended(val shortName: String, val until: Long?) : HostsEffect
-    data class StopFailed(val error: AppError) : HostsEffect
     data object Stopped : HostsEffect
 }
 
@@ -148,7 +147,8 @@ class HostsViewModel(private val session: SessionGraph) : ViewModel() {
     fun endWindow(hostId: Long) {
         val key = "end:$hostId"
         if (running(key) || running("extend:$hostId")) return
-        actions.update { it + (key to HostAction.Running) }
+        // A new attempt on the row replaces the failure line of either action.
+        actions.update { it - "extend:$hostId" + (key to HostAction.Running) }
         viewModelScope.launch {
             val result = session.approvals.disableWindow(hostId)
             settle(key, result)
@@ -160,7 +160,8 @@ class HostsViewModel(private val session: SessionGraph) : ViewModel() {
     fun extendWindow(hostId: Long, shortName: String) {
         val key = "extend:$hostId"
         if (running(key) || running("end:$hostId")) return
-        actions.update { it + (key to HostAction.Running) }
+        // A new attempt on the row replaces the failure line of either action.
+        actions.update { it - "end:$hostId" + (key to HostAction.Running) }
         viewModelScope.launch {
             val result = session.approvals.enableWindow(hostId, EXTEND_MINUTES)
             settle(key, result)
@@ -198,10 +199,8 @@ class HostsViewModel(private val session: SessionGraph) : ViewModel() {
         viewModelScope.launch {
             val result = session.starts.stop(sessionId, stopKeys.getOrPut(sessionId) { Idempotency.newKey() })
             settle(key, result)
-            when (result) {
-                is ApiResult.Ok -> { stopKeys.remove(sessionId); effects.trySend(HostsEffect.Stopped) }
-                is ApiResult.Err -> effects.trySend(HostsEffect.StopFailed(result.error))
-            }
+            // A failure stays as `stop:<id>` in [actions] and shows inline at the agent until the next attempt.
+            if (result is ApiResult.Ok) { stopKeys.remove(sessionId); effects.trySend(HostsEffect.Stopped) }
             session.agents.refresh(RefreshReason.Action)
         }
     }

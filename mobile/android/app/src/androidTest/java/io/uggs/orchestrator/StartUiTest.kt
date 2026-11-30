@@ -94,6 +94,9 @@ class StartUiTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("start-host") and hasText("web01", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         Assert.assertTrue("the host's first ready engine is chosen", compose.selected("start-engine:claude"))
         Assert.assertTrue("claude on web01 offers plan mode", compose.has("start-plan"))
+        // Both rules show at rest, without focusing a field.
+        compose.onNode(hasText(context.getString(R.string.start_task_hint)), useUnmergedTree = true).assertExists()
+        Assert.assertTrue(compose.onAllNodes(hasTestTag("start-cwd-hint"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         compose.screenshot("start-sheet")
         compose.onNodeWithText(context.getString(R.string.start_confirm_contact)).assertExists()
         confirm()

@@ -259,6 +259,7 @@ fun StartSheetEntry(session: SessionGraph, host: String?, nav: AppNavigator, onD
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PendingCard(start: PendingStart, online: Boolean, onCheck: () -> Unit, onDiscard: () -> Unit) {
     val colors = (if (start.sending) StatusTone.Info else StatusTone.Warning).colors()
@@ -275,7 +276,8 @@ private fun PendingCard(start: PendingStart, online: Boolean, onCheck: () -> Uni
             if (!start.sending) {
                 Text(stringResource(R.string.start_unknown_body, name), style = MaterialTheme.typography.bodyMedium)
                 start.request.task?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                // Wraps at large text: both labels stay whole.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Button(onCheck, Modifier.heightIn(min = Size.TouchMin).testTag("check-again:${start.clientMessageId}"), enabled = online) { Text(stringResource(R.string.start_check_again)) }
                     TextButton(onDiscard, Modifier.heightIn(min = Size.TouchMin).testTag("discard-start:${start.clientMessageId}")) { Text(stringResource(R.string.start_discard), color = colors.onContainer) }
                 }
@@ -325,14 +327,20 @@ private fun hostLine(host: Host, fleet: Host?): String {
 private fun EnginePicker(engines: List<String>, selected: String?, enabled: Boolean, hint: String?, onPick: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         Text(stringResource(R.string.start_engine), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             engines.forEach { wire ->
                 val engine = Engine.of(wire)
                 val on = wire == selected
                 FilterChip(
                     selected = on, onClick = { onPick(wire) }, enabled = enabled,
                     label = { Text(engine.label.ifEmpty { wire }) },
-                    leadingIcon = { EngineLogo(engine, size = 18.dp, tint = MaterialTheme.colorScheme.onSurface) },
+                    // Selected like the approval durations: a check mark, here beside the logo.
+                    leadingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+                            if (on) Icon(AppIcons.Check, null, Modifier.size(Size.IconSmall))
+                            EngineLogo(engine, size = 18.dp, tint = MaterialTheme.colorScheme.onSurface)
+                        }
+                    },
                     modifier = Modifier.heightIn(min = Size.TouchMin).testTag("start-engine:$wire").semantics { role = Role.RadioButton },
                 )
             }
@@ -359,16 +367,22 @@ private fun FolderField(value: String, defaultCwd: String?, recent: List<String>
         OutlinedTextField(
             value = value, onValueChange = onChange, enabled = enabled, singleLine = true,
             label = { Text(stringResource(R.string.start_folder)) },
-            placeholder = { Text(defaultCwd?.let { stringResource(R.string.start_folder_default, it) } ?: stringResource(R.string.start_folder_host_default), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             isError = problem != null,
-            supportingText = problem?.let { { Text(stringResource(if (it == CwdProblem.NotAbsolute) R.string.start_folder_not_absolute else R.string.start_folder_invalid)) } },
+            // The rule stays visible at rest: an empty folder means the host's default.
+            supportingText = {
+                Text(when (problem) {
+                    CwdProblem.NotAbsolute -> stringResource(R.string.start_folder_not_absolute)
+                    null -> defaultCwd?.let { stringResource(R.string.start_folder_default, it) } ?: stringResource(R.string.start_folder_host_default)
+                    else -> stringResource(R.string.start_folder_invalid)
+                }, Modifier.testTag("start-cwd-hint"))
+            },
             textStyle = MaterialTheme.typography.bodyLarge.monospace,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth().testTag("start-cwd"),
         )
         if (recent.isNotEmpty()) {
             Text(stringResource(R.string.start_folder_recent), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 recent.forEachIndexed { index, folder ->
                     InputChip(
                         selected = folder == value.trim().trimEnd('/').ifEmpty { value }, onClick = { onChange(folder) }, enabled = enabled,
@@ -392,8 +406,11 @@ private fun TaskField(value: String, enabled: Boolean, onChange: (String) -> Uni
     OutlinedTextField(
         value = value, onValueChange = onChange, enabled = enabled, minLines = 3, maxLines = 8,
         label = { Text(stringResource(R.string.start_task)) },
-        placeholder = { Text(stringResource(R.string.start_task_hint)) },
-        supportingText = if (near) ({ Text(stringResource(R.string.start_task_count, value.length, START_TASK_MAX_CHARS), style = MaterialTheme.typography.bodySmall.tabular) }) else null,
+        // The rule stays visible at rest: an empty task only says hello. Near the limit the count takes its place.
+        supportingText = {
+            if (near) Text(stringResource(R.string.start_task_count, value.length, START_TASK_MAX_CHARS), style = MaterialTheme.typography.bodySmall.tabular)
+            else Text(stringResource(R.string.start_task_hint), Modifier.testTag("start-task-hint"))
+        },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         modifier = Modifier.fillMaxWidth().testTag("start-task"),
     )

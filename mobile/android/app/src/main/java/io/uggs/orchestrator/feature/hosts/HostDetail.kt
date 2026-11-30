@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.R
+import io.uggs.orchestrator.core.model.HostStatusCode
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.ConfirmDialog
 import io.uggs.orchestrator.ui.components.Engine
@@ -86,21 +87,17 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
     }
     StatusChip(hostStatusLabel(row.status), hostStatusTone(row.status), Modifier.testTag("host-detail-status"), icon = hostStatusIcon(row.status))
 
-    // What's going on, and what to do about it.
-    Section(stringResource(R.string.hosts_detail_status)) {
-        if (detail.reasons.isEmpty()) {
-            val line = when {
-                !row.daemon -> stringResource(R.string.hosts_reason_no_daemon)
-                else -> stringResource(R.string.hosts_detail_all_good)
-            }
-            Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (row.lastSeenAt != null && (row.status == io.uggs.orchestrator.core.model.HostStatusCode.Offline || !row.daemon)) {
-            Text(stringResource(R.string.hosts_last_seen, agoText(now, row.lastSeenAt)), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else if (row.lastSeenAt == null && row.status == io.uggs.orchestrator.core.model.HostStatusCode.Offline) {
-            Text(stringResource(R.string.hosts_never_seen), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    // Status: every reason and what to do about it. A ready host has nothing to add to its chip.
+    val offline = row.status == HostStatusCode.Offline
+    val lastSeen = when {
+        row.lastSeenAt != null && (offline || !row.daemon) -> stringResource(R.string.hosts_last_seen, agoText(now, row.lastSeenAt))
+        row.lastSeenAt == null && offline -> stringResource(R.string.hosts_never_seen)
+        else -> null
+    }
+    if (detail.reasons.isNotEmpty() || !row.daemon || lastSeen != null) Section(stringResource(R.string.hosts_detail_status)) {
+        if (detail.reasons.isEmpty() && !row.daemon) Text(stringResource(R.string.hosts_reason_no_daemon), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (lastSeen != null) Text(lastSeen, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         detail.reasons.forEach { reason ->
             val colors = hostReasonTone(reason).colors()
             Surface(Modifier.fillMaxWidth().testTag("host-reason:${reason.wire.ifEmpty { "unknown" }}"), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
@@ -112,10 +109,11 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
         }
     }
 
-    if (row.daemon) {
+    // Capacity is a live figure: a host without contact shows none (only its default folder).
+    val capacity = if (offline) emptyList() else listOfNotNull(row.slots?.let { stringResource(R.string.hosts_slots, it.free, it.total) }, row.running?.let { runningText(it) })
+    if (row.daemon && (capacity.isNotEmpty() || detail.defaultCwd != null)) {
         Section(stringResource(R.string.hosts_detail_capacity)) {
-            val parts = listOfNotNull(row.slots?.let { stringResource(R.string.hosts_slots, it.free, it.total) }, row.running?.let { runningText(it) })
-            if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyLarge.tabular)
+            if (capacity.isNotEmpty()) Text(capacity.joinToString(" · "), Modifier.testTag("host-detail-capacity"), style = MaterialTheme.typography.bodyLarge.tabular)
             if (detail.defaultCwd != null) {
                 Text(stringResource(R.string.hosts_detail_folder), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(detail.defaultCwd, style = MaterialTheme.typography.bodyMedium.monospace)
@@ -129,7 +127,7 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
             row.engines.map(Engine::of).forEach { engine ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                     EngineLogo(engine, size = 20.dp, tint = MaterialTheme.colorScheme.onSurface)
-                    Text(engine.label.ifEmpty { "?" }, style = MaterialTheme.typography.bodyLarge)
+                    Text(engine.label.ifEmpty { stringResource(R.string.hosts_engine_other) }, style = MaterialTheme.typography.bodyLarge)
                 }
             }
         }
@@ -148,15 +146,18 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
                     val ending = state.actions["end:${row.id}"]
                     val extending = state.actions["extend:${row.id}"]
                     val busy = ending == HostAction.Running || extending == HostAction.Running
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-                        OutlinedButton(actions.onEnd, Modifier.heightIn(min = Size.TouchMin).testTag("detail-end-window"), enabled = state.online && !busy && !window.fleetCovered) {
-                            Text(stringResource(R.string.hosts_window_end))
-                        }
+                    // Same order, alignment and notes as the window card in the list.
+                    if (!state.online) AccessOfflineNote(Modifier.align(Alignment.End))
+                    else if (window.fleetCovered) Text(stringResource(R.string.hosts_window_fleet_covered), Modifier.align(Alignment.End),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s2, Alignment.End), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
                         TextButton(actions.onExtend, Modifier.heightIn(min = Size.TouchMin).testTag("detail-extend-window"), enabled = state.online && !busy) {
                             Text(stringResource(R.string.hosts_window_extend))
                         }
+                        OutlinedButton(actions.onEnd, Modifier.heightIn(min = Size.TouchMin).testTag("detail-end-window"), enabled = state.online && !busy && !window.fleetCovered) {
+                            Text(stringResource(R.string.hosts_window_end))
+                        }
                     }
-                    if (window.fleetCovered) Text(stringResource(R.string.hosts_window_fleet_covered), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     (ending as? HostAction.Failed ?: extending as? HostAction.Failed)?.let { ErrorLine(stringResource(R.string.hosts_window_failed, hostsErrorText(it.error))) }
                 }
             }
@@ -177,20 +178,26 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
         if (detail.agents.isEmpty()) Text(stringResource(R.string.hosts_detail_no_agents), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         detail.agents.forEach { agent ->
             val stopping = state.actions["stop:${agent.id}"] == HostAction.Running
+            val stopFailed = (state.actions["stop:${agent.id}"] as? HostAction.Failed)?.error
             Surface(onClick = { actions.onOpenAgent(agent.id) }, modifier = Modifier.fillMaxWidth().testTag("host-agent:${agent.id}"), shape = AppShape.Card,
                 color = MaterialTheme.colorScheme.surfaceContainer) {
-                Row(Modifier.heightIn(min = Size.RowMin).padding(start = Space.s3, end = Space.s1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-                    EngineLogo(Engine.of(agent.engine), size = 20.dp, tint = MaterialTheme.colorScheme.onSurface)
-                    Column(Modifier.weight(1f).padding(vertical = Space.s2)) {
-                        Text(agentTitleText(agent.title), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        StatusWord(agentStateText(agent.state), agentStateTone(agent.state), maxLines = 2)
-                    }
-                    if (state.canStop && agent.daemon && actions.stoppable(agent.id)) {
-                        TextButton({ confirmStop = agent.id }, Modifier.heightIn(min = Size.TouchMin).testTag("stop-agent:${agent.id}"), enabled = !stopping,
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                            if (stopping) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.hosts_stop))
+                Column {
+                    Row(Modifier.heightIn(min = Size.RowMin).padding(start = Space.s3, end = Space.s1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
+                        EngineLogo(Engine.of(agent.engine), size = 20.dp, tint = MaterialTheme.colorScheme.onSurface)
+                        Column(Modifier.weight(1f).padding(vertical = Space.s2)) {
+                            Text(agentTitleText(agent.title), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            StatusWord(agentStateText(agent.state), agentStateTone(agent.state), maxLines = 2)
+                        }
+                        if (state.canStop && agent.daemon && actions.stoppable(agent.id)) {
+                            TextButton({ confirmStop = agent.id }, Modifier.heightIn(min = Size.TouchMin).testTag("stop-agent:${agent.id}"), enabled = !stopping,
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                                if (stopping) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.hosts_stop))
+                            }
                         }
                     }
+                    // A failed stop stays at its agent until the next attempt.
+                    if (stopFailed != null) ErrorLine(stringResource(R.string.hosts_stop_failed, hostsErrorText(stopFailed)),
+                        Modifier.padding(start = Space.s3, end = Space.s3, bottom = Space.s2).testTag("stop-error:${agent.id}"))
                 }
             }
         }

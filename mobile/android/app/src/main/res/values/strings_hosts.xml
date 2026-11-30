@@ -35,23 +35,23 @@
     <string name="hosts_reason_no_engine">No engine ready</string>
     <string name="hosts_reason_engines_partial">Some engines not ready</string>
     <string name="hosts_reason_window_closed">Access window closed</string>
-    <string name="hosts_reason_busy">All slots in use</string>
+    <string name="hosts_reason_busy">No free capacity</string>
     <string name="hosts_reason_unknown">Needs a look on the host</string>
     <string name="hosts_reason_no_daemon">Remote start not set up</string>
 
     <!-- What to do about each reason (host detail; wording aligned with the console). -->
-    <string name="hosts_repair_messaging_disabled">Agent messaging or the API is switched off for the fleet. Switch it on again in the console.</string>
+    <string name="hosts_repair_messaging_disabled">Agent messaging or the API is switched off on the server. Switch it on again in the console.</string>
     <string name="hosts_repair_access_blocked">The host is deactivated or blocked. Reactivate it in the console.</string>
     <string name="hosts_repair_installing">The host service is being installed. Starts work once it reports in.</string>
     <string name="hosts_repair_migrating">The host service is moving to a new version. Starts work again when that is done.</string>
     <string name="hosts_repair_heartbeat_expired">The host has not reported in. Check that it is running and online.</string>
     <string name="hosts_repair_reconnecting">The host service lost its connection and is reconnecting. If this lasts, check the host\'s network.</string>
     <string name="hosts_repair_user_mismatch">The host service runs under another user than configured. Get a fresh install command from the console and run it as the right user.</string>
-    <string name="hosts_repair_daemon_error">The host service reported an error. Run cxx doctor on the host, or get a fresh install command from the console.</string>
+    <string name="hosts_repair_daemon_error">The host service reported an error. Run the host tools\' self-check on the host, or get a fresh install command from the console.</string>
     <string name="hosts_repair_no_engine">No engine is ready on this host. Assign one or sign it in from the console.</string>
     <string name="hosts_repair_engines_partial">Some assigned engines are not ready yet. Starts use the ready ones.</string>
-    <string name="hosts_repair_window_closed">This host keeps no credentials of its own. It needs open access to start agents: approve its next access request.</string>
-    <string name="hosts_repair_busy">Every slot is in use. A start can run once an agent finishes or is stopped.</string>
+    <string name="hosts_repair_window_closed">This host keeps no credentials of its own. It needs open access to start agents: allow its next access request.</string>
+    <string name="hosts_repair_busy">No capacity is free. A start can run once an agent finishes or is stopped.</string>
     <string name="hosts_repair_unknown">The host reported a state this app does not know. Open it in the console.</string>
 
     <string name="hosts_slots">%1$d of %2$d free</string>
@@ -78,10 +78,10 @@
 
     <!-- Open access. -->
     <string name="hosts_window_until">until %1$s · %2$s</string>
-    <string name="hosts_window_domain">The approval for %s may reopen this host when it next asks.</string>
+    <string name="hosts_window_domain">Access allowed for %s may reopen this host when it next asks.</string>
     <string name="hosts_window_end">End</string>
     <string name="hosts_window_extend">Extend +1 h</string>
-    <string name="hosts_window_fleet_covered">Ends with access for all hosts</string>
+    <string name="hosts_window_fleet_covered">Open through access for all hosts – end that first</string>
     <string name="hosts_window_offline">Reconnect to change access</string>
     <string name="hosts_window_extended">Access for %1$s extended until %2$s</string>
     <string name="hosts_window_failed">Couldn\'t change access: %s</string>
@@ -89,12 +89,12 @@
     <string name="hosts_fleet_body">Every host may fetch credentials until then.</string>
     <string name="hosts_fleet_end">End access for all hosts</string>
     <string name="hosts_fleet_confirm_title">End access for all hosts?</string>
-    <string name="hosts_fleet_confirm_body">Every host loses its open access now. Hosts that keep no credentials can\'t start agents until access is approved again.</string>
+    <string name="hosts_fleet_confirm_body">Every host loses its open access now. Hosts that keep no credentials can\'t start agents until you allow their access again.</string>
     <string name="hosts_fleet_confirm">End for all hosts</string>
     <string name="hosts_fleet_failed">Access stays open: %s</string>
 
     <!-- Detail. -->
-    <string name="hosts_detail_status">What\'s going on</string>
+    <string name="hosts_detail_status">Status</string>
     <string name="hosts_detail_all_good">Ready for new agents.</string>
     <string name="hosts_detail_capacity">Capacity</string>
     <string name="hosts_detail_engines">Engines</string>
@@ -134,10 +134,13 @@
 
     <!-- Errors of actions. -->
     <string name="hosts_error_offline">no connection</string>
-    <string name="hosts_error_timeout">the server did not answer</string>
+    <string name="hosts_error_timeout">the server did not answer. Try again</string>
     <string name="hosts_error_fleet_open">access for all hosts is open; end that first</string>
     <string name="hosts_error_not_found">this host no longer exists</string>
     <string name="hosts_error_forbidden">not allowed for this device</string>
-    <string name="hosts_error_server">server error %d</string>
-    <string name="hosts_error_other">unexpected answer</string>
+    <string name="hosts_error_server">the server had a problem. Try again</string>
+    <string name="hosts_error_other">unexpected answer. Try again</string>
+    <string name="hosts_host_unknown">Unknown host</string>
+    <string name="hosts_engine_other">Other engine</string>
+    <string name="hosts_detail_last_known">Last known: %s</string>
 </resources>

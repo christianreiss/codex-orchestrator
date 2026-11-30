@@ -80,6 +80,9 @@ import io.uggs.orchestrator.ui.theme.rememberHaptics
 import io.uggs.orchestrator.ui.theme.tabular
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.buildAnnotatedString
+import kotlinx.coroutines.delay
+import io.uggs.orchestrator.feature.hosts.clockTime
 import java.util.Locale
 import java.util.UUID
 
@@ -88,6 +91,9 @@ val APPROVAL_DURATIONS = listOf(15, 60, 480)
 const val APPROVAL_DEFAULT_MINUTES = 60
 
 enum class Decision { Allow, Deny }
+
+/** This device's own decision went through; [until] is the approximate end of the allowed access. */
+data class Decided(val decision: Decision, val until: Long?)
 
 /**
  * One open review: the request is "seen" once a snapshot listed it live. A seen request that expires
@@ -101,13 +107,18 @@ class ApprovalReview(private val session: SessionGraph, val id: Long, private va
     var sending by mutableStateOf<Decision?>(null); private set
     var error by mutableStateOf<AppError?>(null); private set
     var done by mutableStateOf(false); private set
+    /** The own decision that went through: the sheet confirms it briefly, then closes. */
+    var decided by mutableStateOf<Decided?>(null); private set
+    /** The request as last listed: it stays on screen while a decision is on its way and the live update removes it. */
+    var last by mutableStateOf<AccessRequest?>(null); private set
     /** The decision's key, reused when the operator retries after a failed or lost answer. */
     private val keys = mutableMapOf<Decision, String>()
 
     fun load() = scope.launch { session.approvals.refresh(RefreshReason.Open); checked = true }
 
     fun observe(request: AccessRequest?, listedFresh: Boolean, online: Boolean, now: Long) {
-        if (done) return
+        if (request != null) last = request
+        if (done || decided != null) return
         val live = request != null && liveApproval(request, now)
         if (live) seen = true
         else if (seen && (request != null || (listedFresh && online)) && sending == null) done = true
@@ -126,7 +137,7 @@ class ApprovalReview(private val session: SessionGraph, val id: Long, private va
             }
             sending = null
             when {
-                result is ApiResult.Ok -> done = true
+                result is ApiResult.Ok -> decided = Decided(decision, if (decision == Decision.Allow) Clock.System.now() + minutes * 60_000L else null)
                 result is ApiResult.Err && (result.error is AppError.NotFound || result.error is AppError.Conflict) -> done = true
                 result is ApiResult.Err -> error = result.error
             }
@@ -155,15 +166,19 @@ fun ApprovalSheetEntry(session: SessionGraph, id: Long, nav: AppNavigator, onDis
     val listedFresh = review.checked && snapshot.error == null
     LaunchedEffect(request, listedFresh, online, now) { review.observe(request, listedFresh, online, now) }
     LaunchedEffect(review.done) { if (review.done) onDismiss() }
+    LaunchedEffect(review.decided) { if (review.decided != null) { delay(CONFIRM_MS); onDismiss() } }
 
     val allowed = me.data?.can(Capability.HOSTS_ACCESS)
     val live = request != null && liveApproval(request, now)
+    val shown = request ?: review.last
+    val shortName = shown?.hostId?.let { hostId -> hosts.data?.snapshot?.hosts?.firstOrNull { h -> h.id == hostId }?.shortName }
 
     AppSheet(onDismiss, Modifier.testTag("sheet-approval")) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Layout.gutter), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             when {
+                review.decided != null -> Decided(review.decided!!, hostName(shortName, shown?.fqdn), onDismiss)
                 allowed == false -> Notice(stringResource(R.string.approval_forbidden), stringResource(R.string.approval_forbidden_body), onDismiss, "approval-forbidden")
-                review.seen || live -> request?.let { Review(it, review, minutes, { minutes = it }, online, now, hosts.data?.snapshot?.hosts?.firstOrNull { h -> h.id == it.hostId }?.shortName,
+                review.seen || live -> shown?.let { Review(it, review, minutes, { minutes = it }, online, now, shortName,
                     onAllow = { haptics.confirm(); review.decide(Decision.Allow, minutes) },
                     onDeny = { haptics.reject(); review.decide(Decision.Deny, minutes) },
                     onHost = it.hostId?.let { hostId -> { onDismiss(); nav.openHost(hostId.toString()) } }) }
@@ -193,7 +208,7 @@ private fun Review(
     onHost: (() -> Unit)?,
 ) {
     val fqdn = request.fqdn.orEmpty()
-    val name = shortName ?: fqdn.substringBefore('.').ifEmpty { fqdn }
+    val name = hostName(shortName, request.fqdn)
     val enabled = online && review.sending == null
     Text(stringResource(R.string.approval_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
 
@@ -210,7 +225,11 @@ private fun Review(
                 if (fqdn.isNotEmpty() && fqdn != name) Text(fqdn, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
                 else if (domain != null) Text(domain, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 request.requestIp?.takeIf { it.isNotBlank() }?.let {
-                    Text(stringResource(R.string.approval_from, it), style = MaterialTheme.typography.bodyMedium.monospace)
+                    // Only the address is set in monospace, not "From".
+                    val line = stringResource(R.string.approval_from, it)
+                    val at = line.indexOf(it)
+                    val mono = MaterialTheme.typography.bodyMedium.monospace.toSpanStyle()
+                    Text(buildAnnotatedString { append(line); if (at >= 0) addStyle(mono, at, at + it.length) }, style = MaterialTheme.typography.bodyMedium)
                 }
                 val meta = listOfNotNull(
                     epochMillis(request.requestedAt)?.let { stringResource(R.string.approval_asked, agoText(now, it)) },
@@ -240,7 +259,7 @@ private fun Review(
     // Duration: 15 min / 1 h / 8 h, 1 h selected (PLAN decision #4).
     Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         Text(stringResource(R.string.approval_duration), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             APPROVAL_DURATIONS.forEach { option ->
                 val selected = option == minutes
                 val long = durationLong(option)
@@ -283,6 +302,27 @@ private fun Review(
     else Row(horizontalArrangement = Arrangement.spacedBy(Space.s3)) { deny(Modifier.weight(1f)); allow(Modifier.weight(1.6f)) }
     if (onHost != null) TextButton(onHost, Modifier.heightIn(min = Size.TouchMin).testTag("approval-host")) { Text(stringResource(R.string.approval_open_host)) }
 }
+
+/** "Access for edge allowed until 16:02": the own decision is confirmed before the sheet closes. */
+@Composable
+private fun Decided(decided: Decided, name: String, onClose: () -> Unit) {
+    val text = when (decided.decision) {
+        Decision.Allow -> stringResource(R.string.approval_allowed, name, decided.until?.let(::clockTime) ?: "—")
+        Decision.Deny -> stringResource(R.string.approval_denied, name)
+    }
+    val tone = (if (decided.decision == Decision.Allow) StatusTone.Ok else StatusTone.Neutral).colors()
+    Row(Modifier.fillMaxWidth().padding(vertical = Space.s4).testTag("approval-done").semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
+        Icon(if (decided.decision == Decision.Allow) AppIcons.Ok else AppIcons.Close, null, Modifier.size(Size.Icon), tint = tone.foreground)
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        TextButton(onClose, Modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.approval_close)) }
+    }
+}
+
+private fun hostName(shortName: String?, fqdn: String?): String = shortName ?: fqdn.orEmpty().let { it.substringBefore('.').ifEmpty { it } }
+
+/** How long the own decision's confirmation stays before the sheet closes. */
+private const val CONFIRM_MS = 1_500L
 
 @Composable
 private fun Notice(title: String, body: String, onClose: () -> Unit, tag: String) {

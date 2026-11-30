@@ -56,6 +56,18 @@ class HostsModelTest {
         assertNull(model.hosts.single().requestId)
     }
 
+    @Test fun aHostWaitingForAnAccessDecisionLeadsTheHostsSection() {
+        val asking = AccessRequest(id = 50, hostId = 4, live = true, expiresAt = at(600_000))
+        val model = buildHostsModel(listOf(ready, legacy, windowed), null, ApprovalsSnapshot(requests = listOf(asking)), now)
+        assertEquals(4L, model.hosts.first().id)
+        assertEquals(50L, model.hosts.first().requestId)
+    }
+
+    @Test fun aWindowOfAnUnlistedHostWithoutNameGetsNoRawId() {
+        val approvals = ApprovalsSnapshot(activeWindows = listOf(AccessWindow(hostId = 77, enabledUntil = at(3_600_000))))
+        assertEquals("", buildHostsModel(listOf(ready), null, approvals, now).windows.single().shortName)
+    }
+
     @Test fun windowsComeFromApprovalsWhenManagedAndFromHostsOtherwise() {
         val approvals = ApprovalsSnapshot(activeWindows = listOf(
             AccessWindow(hostId = 1, fqdn = "web01.uggs.io", enabledUntil = at(3_600_000), domainAllow = "*.uggs.io"),

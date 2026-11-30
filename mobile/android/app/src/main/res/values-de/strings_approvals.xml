@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="approval_title">Hostzugriff erlauben?</string>
-    <string name="approval_body">Mit der Freigabe darf dieser Host für die gewählte Zeit Zugangsdaten abrufen. Er kann dann Agenten starten, ohne erneut zu fragen.</string>
+    <string name="approval_title">Zugriff für diesen Host erlauben?</string>
+    <string name="approval_body">Wenn du den Zugriff erlaubst, darf dieser Host für die gewählte Zeit Zugangsdaten abrufen. Er kann dann Agenten starten, ohne erneut zu fragen.</string>
     <string name="approval_from">Von %s</string>
     <string name="approval_asked">Gefragt %s</string>
     <string name="approval_engine">Für %s</string>
@@ -21,9 +21,11 @@
     <string name="approval_checking">Anfrage wird geprüft …</string>
     <string name="approval_handled">Bereits erledigt oder abgelaufen</string>
     <string name="approval_handled_body">Jemand hat die Anfrage beantwortet, oder der Host wartet nicht mehr. Hier ist nichts zu tun.</string>
-    <string name="approval_forbidden">Dieses Gerät darf keinen Hostzugriff freigeben</string>
+    <string name="approval_forbidden">Dieses Gerät darf keinen Hostzugriff erlauben</string>
     <string name="approval_forbidden_body">Dafür braucht es die Berechtigung für Hostzugriff. Koppel neu mit einem Token, das sie hat, oder antworte in der Konsole.</string>
     <string name="approval_failed">Nicht gesendet: %s. Versuch es erneut; es wird nicht doppelt gesendet.</string>
     <string name="approval_close">Schließen</string>
     <string name="approval_open_host">Hostdetails</string>
+    <string name="approval_allowed">Zugriff für %1$s bis %2$s erlaubt</string>
+    <string name="approval_denied">Zugriff für %s abgelehnt</string>
 </resources>

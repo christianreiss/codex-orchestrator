@@ -1,6 +1,5 @@
 package io.uggs.orchestrator.feature.hosts
 
-import android.content.res.Resources
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -131,28 +130,17 @@ fun leftText(now: Long, until: Long): String {
 @Composable @ReadOnlyComposable
 fun runningText(count: Int): String = pluralStringResource(R.plurals.hosts_running, count, count)
 
-/** An action's failure in a sentence ("Couldn't change access: no connection"). */
+/** An action's failure in a sentence ("Couldn't change access: no connection"); never a bare HTTP status. */
 @Composable @ReadOnlyComposable
-fun hostsErrorText(error: AppError): String {
-    val (res, status) = hostsErrorRes(error)
-    return if (status != null) stringResource(res, status) else stringResource(res)
-}
-
-/** [hostsErrorText] outside composition (snackbars). */
-fun hostsErrorText(resources: Resources, error: AppError): String {
-    val (res, status) = hostsErrorRes(error)
-    return if (status != null) resources.getString(res, status) else resources.getString(res)
-}
-
-private fun hostsErrorRes(error: AppError): Pair<Int, Int?> = when {
-    error is AppError.Offline || error is AppError.Tls -> R.string.hosts_error_offline to null
-    error is AppError.Timeout -> R.string.hosts_error_timeout to null
-    error.errorCode == "insecure_fleet_window_open" -> R.string.hosts_error_fleet_open to null
-    error is AppError.NotFound -> R.string.hosts_error_not_found to null
-    error is AppError.Forbidden -> R.string.hosts_error_forbidden to null
-    error.httpStatus != null -> R.string.hosts_error_server to error.httpStatus
-    else -> R.string.hosts_error_other to null
-}
+fun hostsErrorText(error: AppError): String = stringResource(when {
+    error is AppError.Offline || error is AppError.Tls -> R.string.hosts_error_offline
+    error is AppError.Timeout -> R.string.hosts_error_timeout
+    error.errorCode == "insecure_fleet_window_open" -> R.string.hosts_error_fleet_open
+    error is AppError.NotFound -> R.string.hosts_error_not_found
+    error is AppError.Forbidden -> R.string.hosts_error_forbidden
+    (error.httpStatus ?: 0) >= 500 -> R.string.hosts_error_server
+    else -> R.string.hosts_error_other
+})
 
 @Composable @ReadOnlyComposable
 fun agentStateText(state: AgentState): String = stringResource(when (state) {

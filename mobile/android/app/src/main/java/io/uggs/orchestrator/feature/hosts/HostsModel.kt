@@ -60,6 +60,7 @@ data class HostRowModel(
 @Immutable
 data class WindowModel(
     val hostId: Long,
+    /** Empty when the host is not listed and the window names no FQDN: the UI says "Unknown host". */
     val shortName: String,
     val fqdn: String?,
     val until: Long,
@@ -75,7 +76,7 @@ data class HostsModel(
     val summary: List<Pair<HostStatusCode, Int>>,
     /** Offline, error, blocked or wrong user; problems first. */
     val attention: List<HostRowModel>,
-    /** Every other host: ready, busy, then the rest, alphabetical within each group. */
+    /** Every other host: hosts waiting for an access decision first, then ready, busy and the rest, alphabetical within each group. */
     val hosts: List<HostRowModel>,
     val windows: List<WindowModel>,
     /** The fleet window's deadline while it is open. */
@@ -141,7 +142,7 @@ fun accessWindows(hosts: List<Host>, hostsFleet: FleetWindow?, approvals: Approv
     val windows = if (approvals != null) {
         approvals.activeWindows.filter { liveWindow(it, now) }.map { window ->
             val host = byId[window.hostId]
-            WindowModel(window.hostId, host?.displayShortName ?: window.fqdn?.substringBefore('.') ?: "#${window.hostId}",
+            WindowModel(window.hostId, host?.displayShortName ?: window.fqdn?.substringBefore('.') ?: "",
                 window.fqdn ?: host?.fqdn, epochMillis(window.enabledUntil)!!, window.domainAllow?.takeIf { it.isNotBlank() }, fleetUntil != null)
         }
     } else {
@@ -162,7 +163,7 @@ fun buildHostsModel(hosts: List<Host>, hostsFleet: FleetWindow?, approvals: Appr
         summary = SUMMARY_ORDER.mapNotNull { status -> counts[status]?.takeIf { it > 0 }?.let { status to it } } +
             counts.filterKeys { it !in SUMMARY_ORDER }.map { it.key to it.value },
         attention = problems.sortedWith(attentionOrder).map { hostRow(it, requests[it.hostId], now) },
-        hosts = others.sortedWith(hostOrder).map { hostRow(it, requests[it.hostId], now) },
+        hosts = others.sortedWith(compareBy<Host> { requests[it.hostId] == null }.then(hostOrder)).map { hostRow(it, requests[it.hostId], now) },
         windows = windows,
         fleetWindowUntil = fleetUntil,
     )
