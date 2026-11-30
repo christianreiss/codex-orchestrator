@@ -115,3 +115,38 @@ it("has lines to draw unless no account has a reading", () => {
   assert.equal(chartLib.chartHasLines({ ...normal, accounts: normal.accounts.map((a) => ({ ...a, measured: [], forecast: [] })) }), false);
   assert.equal(chartLib.currentValue(normal.accounts.find((a) => a.label === "ICS")!), 95);
 });
+
+it("starts an engine without history (Grok, Kimi) a day before now", () => {
+  for (const chart of [examples.no_history!.chart, examples.no_history_kimi!.chart]) {
+    const frame = chartLib.chartFrame(chart, 1000, 0);
+    assert.equal(frame.from, ms(chart.computed_at) - chartLib.NO_HISTORY_PAST_MS, chart.engine);
+    assert.equal(frame.until, ms(chart.until));
+  }
+  assert.equal(chartLib.chartFrame(normal, 1000, 0).from, ms(normal.from));
+});
+
+it("spaces day labels so they never touch", () => {
+  for (const width of [320, 390, 710, 1000, 1400]) {
+    const frame = chartLib.chartFrame(normal, width, 0);
+    const step = chartLib.dayStep(frame);
+    const perDay = frame.plotWidth / 14;
+    assert.ok(step * perDay >= chartLib.textWidth(frame.compact ? "Wed" : "Wed 25") + 14, `width ${width}`);
+  }
+  assert.equal(chartLib.dayStep(chartLib.chartFrame(normal, 1400, 0)), 1);
+});
+
+it("labels a coming reset where points expire before past resets when rows run out", () => {
+  const room = examples.room!.chart;
+  const frame = chartLib.chartFrame(room, 710, 0);
+  const { marks } = chartLib.resetMarks(room, frame, 1);
+  const expiring = marks.filter((m) => m.when === "future" && (m.reset.expiring_points ?? 0) >= 1);
+  assert.ok(expiring.length > 0);
+  assert.ok(expiring[0]!.row !== null, "the first coming waste keeps its label");
+});
+
+it("widens a short empty span to stay visible and explains dots only when drawn", () => {
+  const frame = chartLib.chartFrame(normal, 390, 0);
+  assert.ok(chartLib.drySpans(normal, frame).every((s) => s.width >= chartLib.MIN_DRY_WIDTH));
+  const solid = { ...normal, accounts: normal.accounts.map((a) => ({ ...a, measured: a.measured.map(({ at, used }) => ({ at, used })) })), average: { ...normal.average, measured: normal.average.measured.map(({ at, used }) => ({ at, used })) } };
+  assert.equal(chartLib.chartHasUnobserved(solid), false);
+});

@@ -2975,9 +2975,10 @@ Point: {at, used, unobserved?: true}
 - **Measured** (left of now). Codex and Claude: the long window's change points of the last
   7 days, plus the reading in force at the start (quota history retention is 7 days by default,
   so the line may start later). Readings of an older window that arrive after a newer one (filed
-  under the wrong account right after a switch) are skipped. A stretch of more than 3 h between
-  two readings with a change, the hold from the last reading to a reset, and the hold from a
-  reading older than 10 min to now carry `unobserved: true`. Grok and Kimi store only the newest
+  under the wrong account right after a switch) are skipped. A rise of at least 5 points after
+  more than 30 min without a change point, and the hold from a reading older than 10 min to now,
+  carry `unobserved: true`; the hold from the last reading to a reset is drawn as measured
+  (unchanged readings are not stored, so the level held). Grok and Kimi store only the newest
   reading (`history: false`): their measured line is that reading held to now. More than 400
   points per account are thinned to the last point of each hour, keeping both points of a reset.
 - **Forecast** (right of now). The pace simulation (same accounts, target, exhaustion markers

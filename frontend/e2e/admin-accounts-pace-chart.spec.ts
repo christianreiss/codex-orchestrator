@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 // Chart and pace payloads computed by the server's builder (`quota-pace-chart-fixtures.test.ts`):
 // the operator's Claude pool of 2026-11-30 09:00 UTC and variations of it.
 type Example = { pace: Record<string, unknown> & { engine: string }; chart: Record<string, unknown> };
-const examples = JSON.parse(readFileSync("e2e/quota-pace-chart-examples.json", "utf8")) as Record<"normal" | "no_reading" | "empty" | "room" | "no_history", Example>;
+const examples = JSON.parse(readFileSync("e2e/quota-pace-chart-examples.json", "utf8")) as Record<"normal" | "no_reading" | "empty" | "room" | "no_history" | "no_history_kimi", Example>;
 
 test.use({ timezoneId: "Europe/Berlin", locale: "en-GB" });
 
@@ -54,7 +54,7 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   const engine = await serve(page, "normal");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [1024, "light"], [1024, "dark"], [390, "light"], [390, "dark"], [320, "light"]] as const) {
+  for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [1024, "light"], [1024, "dark"], [768, "light"], [768, "dark"], [390, "light"], [390, "dark"], [320, "light"]] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: 1000 });
     await page.goto(`/admin/accounts?engine=${engine}`);
@@ -65,7 +65,7 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
     await expect(panel.getByTestId("pace-summary")).toHaveText("Lasts until 6 Dec 2026, 06:48 CET, 9 h before Private resets. At up to 2.3 points/h it lasts through; the pool now uses 2.5 points/h.");
     await expect(panel.getByTestId("pace-summary").locator("time")).toHaveAttribute("datetime", "2026-12-06T05:48:00.000Z");
     // Every line is named with its value now; the average leads.
-    await expect(chart.getByTestId("pace-chart-legend").getByRole("listitem")).toHaveText([/^\s*Average\s*49 %$/, /^\s*Private\s*0 %$/, /^\s*ICS\s*95 %$/, /^\s*DLS\s*53 %$/]);
+    await expect(chart.getByTestId("pace-chart-legend").getByRole("listitem")).toHaveText([/^\s*Average\s*49 % now$/, /^\s*Private\s*0 % now$/, /^\s*ICS\s*95 % now$/, /^\s*DLS\s*53 % now$/]);
     // Reset marks name the account and the level reached (desktop: with what expires).
     if (width >= 640) {
       await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "ICS ≥70 % · 30 expired" })).toHaveCount(1);
@@ -75,19 +75,20 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
     await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: /^Now$/ })).toHaveCount(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await panel.scrollIntoViewIfNeeded();
-    if (width !== 320) await panel.screenshot({ path: shot(testInfo, `normal-${width}-${scheme}.png`) });
+    await panel.screenshot({ path: shot(testInfo, `normal-${width}-${scheme}.png`) });
   }
   // Hover: one readout with every line; ahead of now it is the forecast.
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`/admin/accounts?engine=${engine}`);
   const chart = page.locator(`#pace-${engine}`).getByTestId("pace-chart");
+  await chart.scrollIntoViewIfNeeded();
   const box = (await chart.getByTestId("pace-chart-plot").locator("rect[role=presentation]").boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
   const tip = chart.getByTestId("pace-chart-tip");
-  await expect(tip).toContainText("forecast");
+  await expect(tip).toContainText("Forecast");
   await expect(tip.getByRole("listitem")).toHaveCount(4);
-  await page.locator(`#pace-${engine}`).screenshot({ path: shot(testInfo, "normal-1440-light-hover.png") });
+  await page.screenshot({ path: shot(testInfo, "normal-1440-light-hover.png") });
   await page.mouse.move(0, 0);
   await expect(tip).toHaveCount(0);
   // Keyboard: the chart is one time slider; arrows read the values out.
@@ -109,16 +110,25 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   expect((await new AxeBuilder({ page }).include(`#pace-${engine}`).analyze()).violations).toEqual([]);
   // The band moved into "Pace details".
   await expect(page.locator(`#pace-${engine}`).getByTestId("pace-band")).toBeHidden();
+  await page.locator(`#pace-${engine}`).getByRole("button", { name: "Pace details" }).click();
+  await expect(page.locator(`#pace-${engine}`).getByTestId("pace-band")).toBeVisible();
+  await page.locator(`#pace-${engine}`).screenshot({ path: shot(testInfo, "normal-1440-light-open.png") });
+  for (const [width, scheme] of [[390, "light"], [390, "dark"]] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width, height: 1000 });
+    await page.locator(`#pace-${engine}`).screenshot({ path: shot(testInfo, `normal-${width}-${scheme}-open.png`) });
+  }
   expect(errors).toEqual([]);
 });
 
 for (const [kind, expectation] of [
-  ["no_reading", { legend: /Spare\s*— · not counted: no reading/, summary: /Not counted: Spare \(no reading\)\.$/ }],
+  ["no_reading", { legend: /Spare\s*not counted: no reading/, summary: /Not counted: Spare \(no reading\)\.$/ }],
   ["empty", { legend: /ICS\s*95 %/, summary: /^Lasts until .+, 36 h before DLS resets\./ }],
   ["room", { legend: /DLS\s*53 %/, summary: /^Lasts through\. At 0\.29 points\/h 108 points expire unused, the first 23 on DLS at its reset .+\. At least 1\.0 points\/h would use them\.$/ }],
   ["no_history", { legend: /ICS\s*95 %/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
+  ["no_history_kimi", { legend: /ICS\s*95 %/, summary: /^Lasts through to Private's reset .+ with nothing expiring unused\./ }],
 ] as const) {
-  test(`pace chart: ${kind.replace("_", " ")} state`, async ({ page }, testInfo) => {
+  test(`pace chart: ${kind.replaceAll("_", " ")} state`, async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     const engine = await serve(page, kind);
     for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [1024, "light"], [390, "light"], [390, "dark"]] as const) {
@@ -129,7 +139,9 @@ for (const [kind, expectation] of [
       await expect(panel.getByTestId("pace-chart-plot")).toBeVisible();
       await expect(panel.getByTestId("pace-chart-legend")).toContainText(expectation.legend);
       await expect(panel.getByTestId("pace-summary")).toHaveText(expectation.summary);
+      // Grok and Kimi keep only the newest reading; the key says so.
       if (kind === "no_history") await expect(panel.getByTestId("pace-chart-key")).toContainText("Grok keeps only the newest reading");
+      if (kind === "no_history_kimi") await expect(panel.getByTestId("pace-chart-key")).toContainText(/Kimi( Code)? keeps only the newest reading/);
       if (kind === "empty") await expect(panel.getByTestId("pace-chart-plot").locator("text", { hasText: "Empty" }).first()).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await panel.scrollIntoViewIfNeeded();

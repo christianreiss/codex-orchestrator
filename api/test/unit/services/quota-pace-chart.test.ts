@@ -270,7 +270,8 @@ describe('quota pace chart: honest states', () => {
   });
 
   it('draws an account whose reset passed unread as assumed from 0 %', () => {
-    const input = production();
+    const base = production();
+    const input = { ...base, accounts: [...base.accounts] };
     input.accounts[0] = account(1, 'Private', 40, '2026-11-29T15:00:00Z', [row('2026-11-28T10:00:00Z', 40, '2026-11-29T15:00:00Z')], {
       long: { used_percent: 40, resets_at: '2026-11-29T15:00:00Z', limit_seconds: 604800, observed_at: '2026-11-28T10:00:00Z', history: [row('2026-11-28T10:00:00Z', 40, '2026-11-29T15:00:00Z')] },
     });

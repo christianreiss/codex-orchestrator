@@ -11,29 +11,27 @@
   import * as Collapsible from "$lib/components/ui/collapsible";
   import { Timestamp } from "$lib/components/page";
   import * as Table from "$lib/components/ui/table";
-  import type { Snippet } from "svelte";
   import type { PaceChart } from "$lib/api/accounts";
   import { accountSeriesColor } from "$lib/constants/graph-palette";
   import { formatDateTime } from "$lib/utils/format";
   import { EXCLUSION_WORDS } from "./pace";
   import {
-    PERCENT_TICKS, chartFrame, chartHasLines, currentValue, dayTicks, drySpans, endLabels, linePaths, readout, resetMarks, resetRows,
+    PERCENT_TICKS, chartFrame, chartHasLines, chartHasUnobserved, currentValue, dayStep, dayTicks, drySpans, endLabels, linePaths, readout, resetMarks, resetRows,
   } from "./pace-chart";
 
   type Props = {
     chart: PaceChart;
     engineName: string;
-    /** Shown under the plot and its legend, before the table: the panel's verdict, sentence and facts. */
-    below?: Snippet;
   };
-  let { chart, engineName, below }: Props = $props();
+  let { chart, engineName }: Props = $props();
 
   let width = $state(0);
   const drawable = $derived(chartHasLines(chart));
   const probe = $derived(chartFrame(chart, width || 720, 0));
   const placed = $derived(resetMarks(chart, probe));
   const frame = $derived(chartFrame(chart, width || 720, placed.rows));
-  const ticks = $derived(dayTicks(frame.from, frame.until, frame.compact ? 2 : 1));
+  const ticks = $derived(dayTicks(frame.from, frame.until, dayStep(frame)));
+  const dotted = $derived(chartHasUnobserved(chart));
   const spans = $derived(drySpans(chart, frame));
   const ends = $derived(endLabels(chart, frame));
   const plotRight = $derived(frame.left + frame.plotWidth);
@@ -44,8 +42,14 @@
 
   // Hover and keyboard readout: one instant, every line's value there.
   let at = $state<number | null>(null);
+  /** Shown while the chart has keyboard focus: how to move the readout. */
+  let keyboardHint = $state(false);
   const shown = $derived(at === null ? null : readout(chart, at));
   const STEP = 3 * 3_600_000;
+  /** A mouse leaving the plot clears the readout; a tap keeps it until the next tap or blur. */
+  function leave(event: PointerEvent) {
+    if (event.pointerType === "mouse") at = null;
+  }
   function point(event: PointerEvent) {
     const box = (event.currentTarget as SVGElement).getBoundingClientRect();
     at = Math.round(frame.timeAt(event.clientX - box.left) / 900_000) * 900_000;
@@ -53,8 +57,8 @@
   function key(event: KeyboardEvent) {
     const start = at ?? frame.now;
     const next =
-      event.key === "ArrowRight" ? start + STEP
-      : event.key === "ArrowLeft" ? start - STEP
+      event.key === "ArrowRight" || event.key === "ArrowUp" ? start + STEP
+      : event.key === "ArrowLeft" || event.key === "ArrowDown" ? start - STEP
       : event.key === "Home" ? frame.from
       : event.key === "End" ? frame.until
       : event.key === "Escape" ? null
@@ -117,14 +121,23 @@
         aria-valuenow={at ?? frame.now}
         aria-valuetext={shown ? readoutText : `Now, ${formatDateTime(frame.now)}. Arrow keys move 3 hours, Home and End go to the ends.`}
         onkeydown={key}
-        onblur={() => (at = null)}
+        onfocus={(event) => (keyboardHint = (event.currentTarget as HTMLElement).matches(":focus-visible"))}
+        onblur={() => ((at = null), (keyboardHint = false))}
       >
         <svg width={frame.width} height={frame.height} viewBox={`0 0 ${frame.width} ${frame.height}`} class="block select-none text-caption" aria-hidden="true" data-testid="pace-chart-plot">
           <!-- The forecast side, tinted so measured and forecast read apart at a glance. -->
           <rect x={nowX} y={frame.top} width={Math.max(0, plotRight - nowX)} height={frame.plotHeight} class="fill-muted/60" />
+          <!-- Empty pool: amber, hatched and edged, so it does not rest on hue alone. -->
+          <defs>
+            <pattern id={`pace-empty-${chart.engine}`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="6" class="stroke-warning" stroke-width="1.5" />
+            </pattern>
+          </defs>
           {#each spans as span (span.from)}
             <rect x={span.x} y={frame.top} width={span.width} height={frame.plotHeight} class="fill-warning-muted" />
-            <text x={Math.min(Math.max(span.x + span.width / 2, frame.left + 22), plotRight - 22)} y={plotBottom - 6} text-anchor="middle" class="fill-warning-muted-foreground font-medium">Empty</text>
+            <rect x={span.x} y={frame.top} width={span.width} height={frame.plotHeight} fill={`url(#pace-empty-${chart.engine})`} opacity="0.55" />
+            <line x1={span.x} x2={span.x} y1={frame.top} y2={plotBottom} class="stroke-warning" stroke-width="1.5" />
+            <line x1={span.x + span.width} x2={span.x + span.width} y1={frame.top} y2={plotBottom} class="stroke-warning" stroke-width="1.5" />
           {/each}
 
           {#each PERCENT_TICKS as tick (tick)}
@@ -143,12 +156,20 @@
             <text x={frame.x(tick)} y={plotBottom + 17} text-anchor="middle" class="fill-muted-foreground">{dayFormat.format(tick)}</text>
           {/each}
 
+          <!-- "Empty" in the label rows above its span, joined to the span's start. -->
+          {#each placed.empties as mark (mark.from)}
+            {#if mark.row !== null}
+              <line x1={mark.x} x2={mark.x} y1={18 + mark.row * 14 - 4} y2={frame.top} class="stroke-warning" stroke-width="1.5" />
+              <text x={mark.anchorEnd ? mark.x - 4 : mark.x + 4} y={18 + mark.row * 14 + 6} text-anchor={mark.anchorEnd ? "end" : "start"} class="fill-warning-muted-foreground stroke-background font-semibold" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Empty</text>
+            {/if}
+          {/each}
+
           <!-- Resets: a vertical mark per account and reset; the label row above the plot names it. -->
           {#each placed.marks as mark (`${mark.account_id}-${mark.at}`)}
-            <line x1={mark.x} x2={mark.x} y1={mark.row === null ? frame.top : 18 + mark.row * 14 - 4} y2={plotBottom} stroke={accountSeriesColor(mark.slot)} stroke-width="1" stroke-opacity="0.8" stroke-dasharray={mark.when === "future" ? "3 3" : undefined} />
+            <line x1={mark.x} x2={mark.x} y1={mark.row === null ? frame.top : 18 + mark.row * 14 - 4} y2={plotBottom} stroke={accountSeriesColor(mark.slot)} stroke-width="1" stroke-dasharray={mark.when === "future" ? "3 3" : undefined} />
             {#if mark.row !== null}
               {@const y = 18 + mark.row * 14 + 6}
-              <text x={mark.anchorEnd ? mark.x - 4 : mark.x + 4} {y} text-anchor={mark.anchorEnd ? "end" : "start"} class="fill-foreground">{mark.text}</text>
+              <text x={mark.anchorEnd ? mark.x - 4 : mark.x + 4} {y} text-anchor={mark.anchorEnd ? "end" : "start"} class="fill-foreground stroke-background" stroke-width="4" stroke-linejoin="round" paint-order="stroke">{mark.text}</text>
             {/if}
           {/each}
 
@@ -156,13 +177,14 @@
           {#each chart.accounts as account (account.account_id)}
             {@const color = accountSeriesColor(account.slot)}
             {#each linePaths(account.measured, frame) as part, i (i)}
-              <path d={part.d} fill="none" stroke={color} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray={part.unobserved ? "1 4" : undefined} stroke-opacity={account.counted ? 1 : 0.6} />
+              <path d={part.d} fill="none" stroke={color} stroke-width={account.counted ? 2 : 1.25} stroke-linejoin="round" stroke-linecap="round" stroke-dasharray={part.unobserved ? "1 4" : undefined} />
             {/each}
             {#if account.measured.length && !chart.history}
               <circle cx={frame.x(Date.parse(account.measured[0].at))} cy={frame.y(account.measured[0].used)} r="4" fill={color} class="stroke-card" stroke-width="2" />
             {/if}
+            <!-- Forecasts thinner than the measured lines, so the average leads on that side. -->
             {#each linePaths(account.forecast, frame) as part, i (i)}
-              <path d={part.d} fill="none" stroke={color} stroke-width="2" stroke-linejoin="round" stroke-dasharray="6 4" />
+              <path d={part.d} fill="none" stroke={color} stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="6 4" />
             {/each}
           {/each}
 
@@ -181,9 +203,9 @@
           {#if plotRight - nowX > 80}
             <text x={plotRight} y={11} text-anchor="end" class="fill-muted-foreground">Forecast</text>
           {/if}
-          <text x={2} y={11} class="fill-muted-foreground">Used</text>
-          {#if nowX - frame.left > 80}
-            <text x={frame.left + 4} y={11} class="fill-muted-foreground">Measured</text>
+          <text x={2} y={11} class="fill-muted-foreground">{frame.compact ? "Used %" : "Used (100 % = used up)"}</text>
+          {#if chart.history && !frame.compact && nowX - frame.left > 230}
+            <text x={nowX - 20} y={11} text-anchor="end" class="fill-muted-foreground">Measured</text>
           {/if}
 
           {#each ends as label (label.key)}
@@ -204,17 +226,21 @@
             fill="transparent"
             onpointermove={point}
             onpointerdown={point}
-            onpointerleave={() => (at = null)}
+            onpointerleave={leave}
             role="presentation"
           />
         </svg>
+        {#if keyboardHint && !shown}
+          <p class="pointer-events-none absolute right-0 top-0 rounded bg-popover px-1.5 py-0.5 text-caption text-muted-foreground shadow-pop" aria-hidden="true" data-testid="pace-chart-keyhint">← → move through time · Esc back to now</p>
+        {/if}
         {#if shown}
           <div
             class="pointer-events-none absolute z-10 w-52 rounded-lg border border-border/80 bg-popover p-2 text-caption text-popover-foreground shadow-pop"
             style="left: {tipFlip ? frame.x(shown.at) - 220 : tipLeft}px; top: {frame.top + 4}px"
             data-testid="pace-chart-tip"
           >
-            <p class="font-medium"><Timestamp value={shown.at} absolute />{#if shown.forecast}<span class="text-muted-foreground"> · forecast</span>{/if}</p>
+            <p class="font-medium"><Timestamp value={shown.at} absolute /></p>
+            {#if shown.forecast}<p class="text-muted-foreground">Forecast</p>{/if}
             {#if shown.empty}<p class="text-warning-muted-foreground">Pool empty</p>{/if}
             <ul class="mt-1 grid gap-0.5">
               {#each shown.rows as row (row.key)}
@@ -241,7 +267,7 @@
         <li class="flex items-center gap-1.5">
           <span class="h-1 w-4 rounded-full bg-foreground" aria-hidden="true"></span>
           <span class="font-medium">Average</span>
-          <span class="tabular-nums text-muted-foreground">{pct((chart.average.forecast[0] ?? chart.average.measured[chart.average.measured.length - 1])?.used ?? null)}</span>
+          <span class="tabular-nums text-muted-foreground">{pct((chart.average.forecast[0] ?? chart.average.measured[chart.average.measured.length - 1])?.used ?? null)} now</span>
         </li>
       {/if}
       {#each chart.accounts as account (account.account_id)}
@@ -249,15 +275,14 @@
         <li class="flex items-center gap-1.5">
           <span class="h-0.5 w-4 rounded-full" style="background-color: {accountSeriesColor(account.slot)}" aria-hidden="true"></span>
           <span class="font-medium">{account.label}</span>
-          <span class="tabular-nums text-muted-foreground">{account.measured.length || account.forecast.length ? pct(currentValue(account)) : "—"}{n ? ` · ${n}` : ""}</span>
+          <span class="tabular-nums text-muted-foreground">{[account.measured.length || account.forecast.length ? `${pct(currentValue(account))} now` : "", n].filter(Boolean).join(" · ")}</span>
         </li>
       {/each}
     </ul>
     <p class="text-caption text-muted-foreground" data-testid="pace-chart-key">
-      Solid: measured. Dotted: no reading in between. Dashed: forecast{chart.demand_per_hour !== null ? ` at the current pace` : ""}. Vertical marks: resets, with the level reached and the points below the {chart.target_percent} % target that expire there.{spans.length ? " Shaded: the pool is empty." : ""}
-      {#if !chart.history}{engineName} keeps only the newest reading, so there is no measured history: each account shows that reading and the start of its window.{/if}
+      Solid: measured.{dotted ? " Dotted: no reading in between." : ""} Dashed on grey: forecast{chart.demand_per_hour !== null ? ` at the current pace` : ""}. Vertical marks: resets, {frame.compact ? "with the level reached and what expires in the table below" : `with the level reached and the points below the ${chart.target_percent} % target that expire there`}.{spans.length ? " Amber, hatched: the pool is empty." : ""}
+      {#if !chart.history}{engineName} keeps only the newest reading, so there is no measured history: each account shows that reading held to now.{/if}
     </p>
-    {@render below?.()}
 
     <Collapsible.Root>
       <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -265,7 +290,8 @@
         Resets as a table
       </Collapsible.Trigger>
       <Collapsible.Content class="pb-2 pt-1">
-        <div class="overflow-x-auto" role="region" aria-label={`${engineName} resets`} tabindex="-1">
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (The named scroll region needs keyboard scrolling.) -->
+        <div class="overflow-x-auto" role="region" aria-label={`${engineName} resets`} tabindex="0">
           <Table.Root data-testid="pace-chart-table">
             <Table.Header>
               <Table.Row>

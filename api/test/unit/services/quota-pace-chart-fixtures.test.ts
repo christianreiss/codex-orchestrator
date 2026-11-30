@@ -15,8 +15,11 @@ const FIXTURE = fileURLToPath(new URL('../../../../frontend/e2e/quota-pace-chart
 function scenarios(): Record<string, PaceInput> {
   const noReading = productionPool();
   noReading.accounts = [...noReading.accounts, scenarioAccount(4, 'Spare', 0, '2026-12-06T15:00:00Z', null, { long: null })];
-  const history = productionPool({ engine: 'grok' });
-  history.accounts = history.accounts.map((a) => ({ ...a, long: a.long && { ...a.long, history: null } }));
+  const newestOnly = (engine: 'grok' | 'kimi') => {
+    const input = productionPool({ engine });
+    input.accounts = input.accounts.map((a) => ({ ...a, long: a.long && { ...a.long, history: null } }));
+    return input;
+  };
   return {
     // The operator's pool: runs dry on 06.12., 9 h before Private resets.
     normal: productionPool(),
@@ -25,8 +28,9 @@ function scenarios(): Record<string, PaceInput> {
     empty: productionPool({ icsGain: 45, dlsGain: 53 }),
     // A slow day: most of the quota expires unused.
     room: productionPool({ icsGain: 4, dlsGain: 3 }),
-    // Grok keeps only the newest reading.
-    no_history: history,
+    // Grok and Kimi keep only the newest reading.
+    no_history: newestOnly('grok'),
+    no_history_kimi: newestOnly('kimi'),
   };
 }
 
@@ -53,5 +57,6 @@ describe('quota pace chart console fixtures', () => {
     expect(built.empty!.pace.dry.length).toBeGreaterThan(0);
     expect(built.room!.pace.verdict).toBe('room');
     expect(built.no_history!.chart.history).toBe(false);
+    expect(built.no_history_kimi!.chart.history).toBe(false);
   });
 });

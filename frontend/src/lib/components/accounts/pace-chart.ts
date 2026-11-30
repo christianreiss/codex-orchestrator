@@ -32,22 +32,26 @@ export const LABEL_ROW = 14;
 /** Below this container width the chart is compact: no end labels, fewer ticks, short reset labels. */
 export const COMPACT_WIDTH = 640;
 
+/** Without stored history (Grok, Kimi) the past side is only this long: there is nothing to draw further back. */
+export const NO_HISTORY_PAST_MS = 24 * HOUR;
+
 /**
  * The plot box for a container `width`: a left gutter for the percent axis, a right gutter for
  * the line names (not when compact), a header for "Now" and `labelRows` rows of reset labels, and
- * a bottom band for the day ticks, all inside the returned `height`.
+ * a bottom band for the day ticks, all inside the returned `height`. An engine without history
+ * starts the time axis a day before now instead of seven.
  */
-export function chartFrame(chart: Pick<PaceChart, "from" | "until" | "computed_at">, width: number, labelRows: number): ChartFrame {
+export function chartFrame(chart: Pick<PaceChart, "from" | "until" | "computed_at"> & { history?: boolean }, width: number, labelRows: number): ChartFrame {
   const compact = width < COMPACT_WIDTH;
-  const left = compact ? 30 : 44;
+  const left = compact ? 36 : 44;
   const right = compact ? 8 : 84;
   const top = 18 + labelRows * LABEL_ROW;
   const plotHeight = compact ? 170 : 210;
   const bottom = 24;
   const plotWidth = Math.max(40, width - left - right);
-  const from = ms(chart.from);
-  const until = ms(chart.until);
   const now = ms(chart.computed_at);
+  const from = chart.history === false ? Math.max(ms(chart.from), now - NO_HISTORY_PAST_MS) : ms(chart.from);
+  const until = ms(chart.until);
   const span = Math.max(1, until - from);
   return {
     width,
@@ -106,6 +110,16 @@ export function valueAt(points: readonly PaceChartPoint[], t: number): number | 
   return hit;
 }
 
+/**
+ * Days between labelled ticks so the day labels ("Wed 25", compact "Wed") never touch: the
+ * smallest step whose spacing fits the widest label plus a gap.
+ */
+export function dayStep(frame: Pick<ChartFrame, "plotWidth" | "from" | "until" | "compact">): number {
+  const perDay = frame.plotWidth / Math.max(1, (frame.until - frame.from) / (24 * HOUR));
+  const label = textWidth(frame.compact ? "Wed" : "Wed 25") + 14;
+  return Math.max(1, Math.ceil(label / Math.max(1, perDay)));
+}
+
 /** Local midnights inside the chart, every `step` days. */
 export function dayTicks(from: number, until: number, step = 1): number[] {
   const ticks: number[] = [];
@@ -144,15 +158,25 @@ export interface ResetMark {
   reset: PaceChartReset;
 }
 
+/** The "Empty" label of an empty span, placed in the label rows like a reset (null: no room). */
+export interface EmptyMark {
+  from: string;
+  x: number;
+  row: number | null;
+  anchorEnd: boolean;
+}
+
 /** Rough text width at the 12 px caption size; labels are placed conservatively from it. */
 export const textWidth = (text: string): number => text.length * 6.8;
 
 /**
- * Every reset inside the chart as a vertical mark, with its label in the first free row (from
- * left to right). A label that would cross the right edge runs left of its line instead. At most
- * `maxRows` rows; a label that fits nowhere is left out of the plot.
+ * Every reset inside the chart as a vertical mark, with its label in the first free row. A label
+ * that would cross the right edge runs left of its line instead. At most `maxRows` rows; a label
+ * that fits nowhere is left out of the plot (the table and the hover still carry it). Labels are
+ * placed by importance, so a crowded chart drops the least useful first: a coming reset where
+ * points expire, then other coming resets, then past ones, each from left to right.
  */
-export function resetMarks(chart: PaceChart, frame: Pick<ChartFrame, "x" | "left" | "plotWidth" | "compact" | "from" | "until">, maxRows = frame.compact ? 2 : 3): { marks: ResetMark[]; rows: number } {
+export function resetMarks(chart: PaceChart, frame: Pick<ChartFrame, "x" | "left" | "plotWidth" | "compact" | "from" | "until">, maxRows = frame.compact ? 2 : 3): { marks: ResetMark[]; empties: EmptyMark[]; rows: number } {
   const marks: ResetMark[] = [];
   for (const account of chart.accounts)
     for (const reset of account.resets) {
@@ -161,22 +185,37 @@ export function resetMarks(chart: PaceChart, frame: Pick<ChartFrame, "x" | "left
       marks.push({ account_id: account.account_id, slot: account.slot, at, x: frame.x(at), when: reset.when, text: resetText(account, reset, frame.compact), row: null, anchorEnd: false, reset });
     }
   marks.sort((a, b) => a.at - b.at || a.slot - b.slot);
-  const ends: number[] = [];
+  const rank = (m: ResetMark) => (m.when === "past" ? 2 : (m.reset.expiring_points ?? 0) >= 1 ? 0 : 1);
+  const taken: Array<Array<[number, number]>> = Array.from({ length: maxRows }, () => []);
   const right = frame.left + frame.plotWidth;
-  for (const mark of marks) {
+  // "Empty" over each empty span comes first: it is the state the panel warns about.
+  const empties: EmptyMark[] = [];
+  for (const d of chart.dry) {
+    const from = ms(d.from);
+    if (from > frame.until) continue;
+    const x = frame.x(from);
+    const width = textWidth("Empty") + 12;
+    const anchorEnd = x + width > right + 4;
+    const start = anchorEnd ? x - width : x;
+    const end = anchorEnd ? x : x + width;
+    const row = taken.findIndex((spans) => spans.every(([a, b]) => end < a - 6 || start > b + 6));
+    if (row >= 0) taken[row]!.push([start, end]);
+    empties.push({ from: d.from, x, row: row >= 0 ? row : null, anchorEnd });
+  }
+  for (const mark of [...marks].sort((a, b) => rank(a) - rank(b) || a.at - b.at || a.slot - b.slot)) {
     const width = textWidth(mark.text) + 12;
     mark.anchorEnd = mark.x + width > right + 4;
     const start = mark.anchorEnd ? mark.x - width : mark.x;
     const end = mark.anchorEnd ? mark.x : mark.x + width;
     for (let row = 0; row < maxRows; row++) {
-      if (ends[row] === undefined || ends[row]! < start - 6) {
+      if (taken[row]!.every(([a, b]) => end < a - 6 || start > b + 6)) {
         mark.row = row;
-        ends[row] = end;
+        taken[row]!.push([start, end]);
         break;
       }
     }
   }
-  return { marks, rows: Math.max(0, ...marks.map((m) => (m.row === null ? 0 : m.row + 1))) };
+  return { marks, empties, rows: Math.max(0, ...[...marks, ...empties].map((m) => (m.row === null ? 0 : m.row + 1))) };
 }
 
 export interface EndLabel {
@@ -287,10 +326,19 @@ export const chartHasLines = (chart: PaceChart): boolean =>
 /** Grid lines of the percent axis; the routing target gets its own line when below 100. */
 export const PERCENT_TICKS = [0, 25, 50, 75, 100] as const;
 
-/** Spans of the forecast where no counted account has quota left, clipped to the chart. */
+/** Narrowest drawn empty span, so a short one still shows at phone width. */
+export const MIN_DRY_WIDTH = 8;
+
+/** Spans of the forecast where no counted account has quota left, clipped to the chart; a short one is widened around its middle. */
 export function drySpans(chart: PaceChart, frame: Pick<ChartFrame, "x">): Array<{ x: number; width: number; from: string; until: string; beyond_horizon: boolean }> {
   return chart.dry.map((d) => {
-    const x = frame.x(ms(d.from));
-    return { x, width: Math.max(1, frame.x(ms(d.until)) - x), from: d.from, until: d.until, beyond_horizon: d.beyond_horizon };
+    const start = frame.x(ms(d.from));
+    const width = frame.x(ms(d.until)) - start;
+    const x = width < MIN_DRY_WIDTH ? start - (MIN_DRY_WIDTH - width) / 2 : start;
+    return { x, width: Math.max(MIN_DRY_WIDTH, width), from: d.from, until: d.until, beyond_horizon: d.beyond_horizon };
   });
 }
+
+/** True when some measured stretch has no reading in it, so the key explains the dotted stroke. */
+export const chartHasUnobserved = (chart: PaceChart): boolean =>
+  chart.accounts.some((a) => a.measured.some((p) => p.unobserved)) || chart.average.measured.some((p) => p.unobserved);

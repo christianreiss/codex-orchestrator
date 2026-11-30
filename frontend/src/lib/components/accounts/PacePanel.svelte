@@ -38,7 +38,8 @@
   const query = paceQuery();
   const charts = paceChartQuery();
   const shown = $derived(paceEngines($query.data, engines));
-  const stale = $derived($query.isError && Boolean($query.data));
+  // A failed refresh of either the pace or its chart leaves the last result on screen, marked stale.
+  const stale = $derived(($query.isError && Boolean($query.data)) || ($charts.isError && Boolean($charts.data)));
 
   // A polite announcement only when a verdict changes, never on the first load or a quiet refresh.
   let announced: Map<string, PaceVerdict> | null = null;
@@ -132,7 +133,15 @@
           </dl>
         {/snippet}
         {#if chart}
-          <PaceChart {chart} engineName={engineLabel(p.engine)} below={verdictRow} />
+          <!-- The answer first (how long the pool lasts), then the picture behind it. -->
+          {@render verdictRow()}
+          {#if $charts.isError}
+            <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-stale">
+              The chart could not be refreshed; it shows the last result.
+              <Button size="sm" variant="outline" class="ml-1" onclick={() => $charts.refetch()} disabled={$charts.isFetching}>Retry chart</Button>
+            </p>
+          {/if}
+          <PaceChart {chart} engineName={engineLabel(p.engine)} />
         {:else}
           {#if $charts.isPending}
             <div class="h-64 animate-pulse rounded-md bg-muted" aria-hidden="true"></div>
