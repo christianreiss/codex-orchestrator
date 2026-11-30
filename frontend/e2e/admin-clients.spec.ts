@@ -119,9 +119,9 @@ test("client directory exposes both engines, searchable work, and accessible ava
   expect(await icon.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(0);
   await page.getByLabel("Engine", { exact: true }).selectOption("claude");
   await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
-  await page.getByLabel("Find a client").fill("release fix/claude");
+  await page.getByLabel("Find a conversation").fill("release fix/claude");
   await expect(page.locator(`#client-${CLAUDE}`)).toBeVisible();
-  await page.getByLabel("Find a client").fill("no match");
+  await page.getByLabel("Find a conversation").fill("no match");
   await expect(page.getByRole("heading", { name: "No clients match" })).toBeVisible();
   await page.getByRole("button", { name: "Clear filters", exact: true }).last().click();
   await page.locator(`#client-${CODEX}`).click();
@@ -423,7 +423,7 @@ test("Grok clients are visible and searchable by cgx", async ({ page }) => {
   await open(page);
   await expect(page.locator(`#client-${id}`)).toBeVisible();
   await page.getByLabel("Engine", { exact: true }).selectOption("grok");
-  await page.getByLabel("Find a client").fill("cgx");
+  await page.getByLabel("Find a conversation").fill("cgx");
   await expect(page.locator(`#client-${id}`)).toBeVisible();
   await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
   await page.locator(`#client-${id}`).click();
@@ -458,7 +458,7 @@ for (const width of [1440, 390]) {
     await expect(page.locator(`#client-${CLAUDE} [data-agent-state="working"]`)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: `/tmp/active-clients-cards-${width}.png`, fullPage: true });
-    await page.getByLabel("Find a client").fill("Vivienne Verified codex");
+    await page.getByLabel("Find a conversation").fill("Vivienne Verified codex");
     await expect(page.locator(`#client-${CODEX}`)).toBeVisible();
     await expect(page.locator(`#client-${CLAUDE}`)).toHaveCount(0);
     await page.locator(`#client-${CODEX}`).click();

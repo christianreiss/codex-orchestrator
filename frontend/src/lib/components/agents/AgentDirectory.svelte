@@ -129,10 +129,13 @@
       { value: "current", label: "Current", hint: "Agents and rooms online now" },
       { value: "recent", label: "Recent", hint: "Offline, ended and sleeping conversations and closed rooms" },
     ]} />
-    {#if $authStore.can("agent_messaging.reveal_content")}<Button variant="ghost" size="icon" aria-label="Search messages" aria-haspopup="dialog" onclick={onsearchmessages}><SearchIcon class="h-4 w-4" /></Button>{/if}
-    {#if $authStore.can("agent_messaging.manage")}<Button variant="ghost" size="icon" aria-label="New conversation" onclick={onnewroom}><PlusIcon class="h-4 w-4" /></Button>{/if}
+    <!-- Search and New stay together at the row's end when a narrow directory wraps the header. -->
+    <div class="ml-auto flex items-center">
+      {#if $authStore.can("agent_messaging.reveal_content")}<Button variant="ghost" size="icon" aria-label="Search messages" aria-haspopup="dialog" onclick={onsearchmessages}><SearchIcon class="h-4 w-4" /></Button>{/if}
+      {#if $authStore.can("agent_messaging.manage")}<Button variant="ghost" size="icon" aria-label="New conversation" onclick={onnewroom}><PlusIcon class="h-4 w-4" /></Button>{/if}
+    </div>
   </div>
-  <div class="px-2 pt-2"><Input bind:value={search} aria-label="Find a client" placeholder="Find a conversation" /></div>
+  <div class="px-2 pt-2"><Input bind:value={search} aria-label="Find a conversation" placeholder="Find a conversation" /></div>
   {#if canReadRooms && rooms.error}
     <!-- A fixed hint above the list, never a list row. -->
     <div role="alert" class="mx-2 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/30 bg-warning-muted px-3 py-2 text-caption">

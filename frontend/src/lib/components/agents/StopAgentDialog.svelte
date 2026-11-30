@@ -103,7 +103,8 @@
 </script>
 
 <Dialog.Root bind:open={() => open, (value) => { if (phase === "pending" && !value) return; open = value; }}>
-  <Dialog.Content size="sm" aria-busy={phase === "pending"}>
+  <!-- Focus starts on Cancel, never on a destructive or record-only action. -->
+  <Dialog.Content size="sm" aria-busy={phase === "pending"} onOpenAutoFocus={(event: Event) => { event.preventDefault(); focusById("stop-agent-cancel"); }}>
     <Dialog.Header>
       <Dialog.Title>{copy.title}</Dialog.Title>
       <Dialog.Description>{name} on {host}</Dialog.Description>

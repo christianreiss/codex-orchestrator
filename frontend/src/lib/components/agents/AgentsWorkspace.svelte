@@ -136,7 +136,7 @@
   {:else if rows.length === 0 && !$authStore.can("agent_messaging.read")}
     <EmptyState icon={BotIcon} title="No recorded clients" description="A session appears when an agent registers its session. Clients that cannot reach the server may appear after reconnecting." />
   {:else}
-    <div class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] bg-card lg:grid-cols-[clamp(20rem,26vw,26rem)_minmax(0,1fr)]">
+    <div class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] bg-card lg:grid-cols-[clamp(min(20rem,45%),26vw,26rem)_minmax(0,1fr)]">
       <AgentDirectory
         sessions={rows}
         daemonLinks={host.join.links}

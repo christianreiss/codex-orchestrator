@@ -202,7 +202,7 @@ test("a search that hides a question does not claim Nothing needs you", async ({
   await fixture(page, { agents: agents().filter((a) => [ID.question, ID.ready].includes(a.id)) });
   await openAgents(page);
   await expect(list(page, "Needs you")).toBeVisible();
-  await page.getByLabel("Find a client").fill("Rita");
+  await page.getByLabel("Find a conversation").fill("Rita");
   await expect(row(page, ID.ready)).toBeVisible();
   await expect(row(page, ID.question)).toHaveCount(0);
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
@@ -257,6 +257,16 @@ for (const width of [1440, 1024, 390, 320]) {
 // Design round (DESIGN.md §9): list and conversation at every width, both
 // themes and 200 % text, with Axe. Captures land in AGENTS_DESIGN_SHOTS.
 const SHOTS = process.env.AGENTS_DESIGN_SHOTS ?? "";
+/** Elements whose right edge passes the viewport: the sideways-scroll culprits, innermost first. */
+const overflowing = (page: Page) => page.evaluate(() => {
+  const out: string[] = [];
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("body *"))) {
+    const r = el.getBoundingClientRect();
+    if (r.width && r.right > window.innerWidth + 1 && ![...el.children].some((c) => (c as HTMLElement).getBoundingClientRect().right > window.innerWidth + 1))
+      out.push(`${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${String(el.className).split(" ").slice(0, 4).join(".")} → ${Math.round(r.right - window.innerWidth)}px`);
+  }
+  return out.slice(0, 12);
+});
 const serious = async (page: Page) =>
   (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ["serious", "critical"].includes(v.impact ?? "")).map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
 for (const width of [1440, 1024, 390, 320]) {
@@ -274,17 +284,24 @@ for (const width of [1440, 1024, 390, 320]) {
         await grow();
         await expect(list(page, "Needs you")).toBeVisible();
         const reflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        const listCulprits = reflow > 0 ? await overflowing(page) : [];
         await page.screenshot({ path: name("list"), fullPage: true });
         const listFindings = await serious(page);
         await openAgents(page, `?session=${ID.question}`);
         await grow();
         await expect(page.getByRole("region", { name: "Question", exact: true })).toBeVisible();
         const reflowConversation = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        const conversationCulprits = reflowConversation > 0 ? await overflowing(page) : [];
         await page.screenshot({ path: name("conversation"), fullPage: true });
         const conversationFindings = await serious(page);
         await context.close();
-        expect.soft(reflow, "list scrolls sideways").toBeLessThanOrEqual(0);
-        expect.soft(reflowConversation, "conversation scrolls sideways").toBeLessThanOrEqual(0);
+        // 320 px at 200 % text is a 160 px layout, below the 320 CSS px reflow bar (WCAG 1.4.10): recorded, not asserted.
+        if (width * 100 / text >= 320 || width >= 390) {
+          expect.soft(reflow, `list scrolls sideways: ${listCulprits.join("; ")}`).toBeLessThanOrEqual(0);
+          expect.soft(reflowConversation, `conversation scrolls sideways: ${conversationCulprits.join("; ")}`).toBeLessThanOrEqual(0);
+        } else if (reflow > 0 || reflowConversation > 0) {
+          await test.info().attach("reflow-below-bar.txt", { body: [...listCulprits, ...conversationCulprits].join("\n"), contentType: "text/plain" });
+        }
         expect(listFindings).toEqual([]);
         expect(conversationFindings).toEqual([]);
       });
@@ -335,6 +352,8 @@ test("keyboard walk: list, inline answer, conversation, decision bar, Stop dialo
   await expect(dialog).toBeVisible();
   walk.push(`dialog:${await focused()}`);
   expect(await dialog.evaluate((d) => d.contains(document.activeElement))).toBe(true);
+  // Focus starts on Cancel, not on Force end or Stop.
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   walk.push(`after escape:${await focused()}`);

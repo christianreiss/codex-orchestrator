@@ -268,7 +268,7 @@ test("search and engine filters handle a long retained list in Recent", async ({
   await expect(page.locator('[id^="client-history-"]')).toHaveCount(50);
   await page.getByLabel("Engine", { exact: true }).selectOption("grok");
   await expect(page.locator('[id^="client-history-"]')).toHaveCount(25);
-  await page.getByLabel("Find a client").fill("Archived review 48");
+  await page.getByLabel("Find a conversation").fill("Archived review 48");
   await expect(page.locator('[id^="client-history-"]')).toHaveCount(1);
   await page.locator("#client-history-48").click();
   await expect(page.getByRole("heading", { name: "Archived review 48", exact: true })).toBeVisible();
