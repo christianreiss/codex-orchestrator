@@ -386,7 +386,8 @@ test("embedded chat preserves drafts and spawn preselects the communicator host"
   await page.route('**/admin/agent-sessions', route => route.fulfill({ json: { enabled: true, generated_at: stamp(), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60 }, sessions } }));
   await page.route('**/admin/agent-sessions/events?*', route => route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': fixture\n\n' }));
   await page.route('**/admin/agent-sessions/*/events*', route => route.fulfill({ json: { events: [], next_cursor: 0 } }));
-  await page.route('**/admin/host-daemons', route => route.fulfill({ json: { hosts: [{ host_id: 4, fqdn: 'web01.example', enabled: true, username: 'alice', default_cwd: '/srv/work', max_parallel: 4, idle_minutes: 60, question_minutes: 60, health: { state: 'green', reasons: [], used_slots: 0, max_slots: 4, heartbeat_at: stamp(), evaluated_at: stamp() }, access: { allowed: true, reason: null }, engines: ['codex', 'claude', 'grok', 'kimi'], sessions: [] }] } }));
+  const daemonSessions: Record<string, unknown>[] = [];
+  await page.route('**/admin/host-daemons', route => route.fulfill({ json: { hosts: [{ host_id: 4, fqdn: 'web01.example', enabled: true, username: 'alice', default_cwd: '/srv/work', max_parallel: 4, idle_minutes: 60, question_minutes: 60, health: { state: 'green', reasons: [], used_slots: 0, max_slots: 4, heartbeat_at: stamp(), evaluated_at: stamp() }, access: { allowed: true, reason: null }, engines: ['codex', 'claude', 'grok', 'kimi'], sessions: daemonSessions }] } }));
   await open(page);
   await page.locator(`[data-node="${A1}"] .hit`).click();
   await page.getByRole('button', { name: 'Chat', exact: true }).click();
@@ -411,13 +412,17 @@ test("embedded chat preserves drafts and spawn preselects the communicator host"
   await dialog.getByLabel('Instruction', { exact: true }).fill('Inspect this host');
   await page.route('**/admin/daemon-sessions', async route => {
     state.posts.push({ path: '/admin/daemon-sessions', body: route.request().postDataJSON() });
+    daemonSessions.push({ id: C2, title: 'Inspect host', engine: 'codex', cwd: '/srv/work', status: 'queued', sessionId: null, addressId: null, createdAt: stamp() });
     await route.fulfill({ json: { session_id: C2 } });
   });
   await page.route(`**/admin/daemon-sessions/${C2}`, route => route.fulfill({ json: { id: C2, title: 'Inspect host', engine: 'codex', cwd: '/srv/work', status: 'queued', sessionId: null, addressId: null } }));
-  await dialog.getByRole('button', { name: 'Start session', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Start agent', exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(state.posts.at(-1)?.body).toMatchObject({ host_id: 4, cwd: '/srv/work', prompt: 'Inspect this host' });
-  await expect(chat.getByText('Inspect host', { exact: true })).toBeVisible();
+  // The started session opens in the drawer as the embedded conversation (a stand-in until its Portal session registers).
+  await expect(chat.getByRole('heading', { name: 'Inspect host' })).toBeVisible();
+  await expect(chat.locator('[data-daemon-status="queued"]')).toBeVisible();
+  expect((await new AxeBuilder({ page }).include('aside[aria-label="Topology conversation"]').analyze()).violations.filter(v => ['serious', 'critical'].includes(v.impact ?? ''))).toEqual([]);
   await expect(page.locator('[data-node]')).toHaveCount(5);
   await page.screenshot({ path: '/tmp/alicia-topology-spawn.png' });
 });

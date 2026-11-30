@@ -21,6 +21,7 @@
   import type { ListFilter } from "./inbox-text";
   import { buildInbox, type AgentNeed, type AgentRow, type FailedSendInfo, type InboxEntry, type InlineChoice } from "$lib/agents/inbox";
   import { agentState, workingSince } from "$lib/agents/liveness";
+  import type { DaemonLink } from "$lib/agents/daemon";
   import { roomWorkingMembers } from "$lib/agents/room-delivery";
   import { term } from "$lib/agents/vocabulary";
 
@@ -29,8 +30,12 @@
   type RoomList = { rooms: ChatRoom[]; enabled: boolean; hasMore: boolean; loading: boolean; error: boolean; fetchingMore: boolean };
 
   type Props = {
-    /** Direct sessions to list (daemon-launched ones are already removed). */
+    /** The rows to list: direct sessions and daemon conversations (`joinDaemon`). */
     sessions: AgentSessionRow[];
+    /** Daemon link per row id, from the same join the conversation uses. */
+    daemonLinks: ReadonlyMap<string, DaemonLink>;
+    /** Local unread replies per session id (PLAN §6 decision 6). */
+    unread: Readonly<Record<string, number>>;
     /** Rooms from `view=live` (Current) and `view=history` (Recent). */
     liveRooms: RoomList;
     historyRooms: RoomList;
@@ -67,7 +72,7 @@
     onstart?: () => void;
   };
   let {
-    sessions, liveRooms, historyRooms, failedSends, fresh, sessionsUnavailable,
+    sessions, daemonLinks, unread, liveRooms, historyRooms, failedSends, fresh, sessionsUnavailable,
     anyNeeds, sending, list, onlist, search = $bindable(""), engine = $bindable("all"),
     now, timings, selectedId, selectedRoom, agentOpen, canReply, onanswer,
     onselectclient, onselectroom, onretryrooms, onmorerooms, onsearchmessages, onnewroom, onstart,
@@ -88,6 +93,9 @@
     historyRooms: list === "recent" ? matchingRooms(historyRooms.rooms, search, engine) : [],
     failedSends,
     roomActivity,
+    daemonLinks,
+    unreadAgents: unread,
+    now,
   }));
   const byId = $derived(new Map(sessions.map((row) => [row.id, row])));
   const current = $derived(inbox.needsYou.length + inbox.working.length + inbox.ready.length);
@@ -111,7 +119,7 @@
   function resetFilters() { search = ""; engine = "all"; }
   /** A Needs-you or not-sent row reads its state word like every other agent row. */
   function agentEntry(key: string, agent: AgentSessionRow, daemon: AgentNeed["daemon"], since: number | null): AgentRow {
-    return { type: "agent", key, agent, daemon, state: agentState(agent, daemon), unread: 0, lastActivity: since, workingSince: workingSince(agent), openQuestion: false };
+    return { type: "agent", key, agent, daemon, state: agentState(agent, daemon, now), unread: unread[agent.id] ?? 0, lastActivity: since, workingSince: workingSince(agent), openQuestion: false };
   }
 </script>
 
@@ -148,7 +156,7 @@
             {:else}
               {@const target = byId.get(item.conversation)}
               {#if target}
-                <InboxRow id="send-{item.conversation}" entry={agentEntry(item.key, target, null, item.since)}
+                <InboxRow id="send-{item.conversation}" entry={agentEntry(item.key, target, daemonLinks.get(target.id) ?? null, item.since)}
                   notSent {now} {reveal} selected={target.id === selectedId} onopen={() => onselectclient(target.id)} />
               {/if}
             {/if}

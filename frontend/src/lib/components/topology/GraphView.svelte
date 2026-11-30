@@ -4,7 +4,9 @@
   import { Button } from "$lib/components/ui/button";
   import { Skeleton } from "$lib/components/ui/skeleton";
   import { StateBlock } from "$lib/components/page";
-  import ClientsWorkspace from "$lib/components/portal/ClientsWorkspace.svelte";
+  import DirectConversation from "$lib/components/agents/DirectConversation.svelte";
+  import DraftGuard from "$lib/components/page/DraftGuard.svelte";
+  import type { ConversationHost } from "$lib/components/agents/conversation-host.svelte";
   import { base } from '$app/paths';
   import { coordinationQuery, coordinationStateQuery } from '$lib/api/coordination';
   import { authStore } from '$lib/stores/auth';
@@ -14,7 +16,8 @@
   import TopologyList from "./TopologyList.svelte";
   import type { AgentsView } from "./agents-view.svelte";
 
-  let { agents }: { agents: AgentsView } = $props();
+  /** `host` is the page's conversation host; in this view its selection is the drawer's conversation. */
+  let { agents, host }: { agents: AgentsView; host: ConversationHost } = $props();
   const scopes = coordinationQuery();
   const coordination = coordinationStateQuery();
   let roomId = $state<string | null>(null);
@@ -30,6 +33,9 @@
   const stale = $derived(topology.isError && Boolean(topology.data));
   const updated = $derived(topology.data ? formatTime(topology.data.generated_at, { seconds: true }) || "—" : "—");
 </script>
+
+<!-- The drawer's drafts live in the page's conversation host, shared with Chats. -->
+<DraftGuard preserveOnSamePath dirty={host.conversation.dirty} />
 
 {#if topology.isError && !topology.data}
   <StateBlock state="error" cause={topology.error} message={`The topology could not be loaded. ${topology.error.message}`} onRetry={() => topology.refetch()} />
@@ -90,8 +96,24 @@
           <span class="text-body font-medium">Conversation</span>
           <Button size="sm" variant="ghost" onclick={() => (agents.chatOpen = false)}>Close chat</Button>
         </div>
-        {#if agents.chatId || agents.spawnOpen || agents.chatOpen}
-          <ClientsWorkspace embedded sessionId={agents.chatId} spawnHost={agents.spawnHost} bind:spawnOpen={agents.spawnOpen} />
+        {#if agents.chatOpen && host.selected && host.shown}
+          <DirectConversation
+            agent={host.shown}
+            daemon={host.link(host.shown)}
+            canRemoteManage={host.canRemoteManage}
+            now={host.now}
+            timings={host.timings}
+            enabled={host.enabled}
+            feedState={host.feedState}
+            conversation={host.conversation}
+            oninspect={(id) => agents.select(id)}
+            onselect={(id) => (agents.chatId = id)}
+            onclose={() => (agents.chatOpen = false)}
+          />
+        {:else if agents.chatOpen && host.missing}
+          <p class="p-4 text-body-sm text-muted-foreground">Session unavailable.</p>
+        {:else if agents.chatOpen && agents.chatId}
+          <p class="p-4 text-body-sm text-muted-foreground" role="status">Loading conversation…</p>
         {/if}
       </aside>
     </div>

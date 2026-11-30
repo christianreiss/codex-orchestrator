@@ -18,6 +18,8 @@
     readOnly = false,
     placeholder = "Message the agent…",
     hasAttachments = false,
+    hint = "",
+    sendLabel = "Send",
   }: {
     attachments: Snippet;
     sending: boolean;
@@ -30,6 +32,9 @@
     blockedReason?: string;
     /** A read-only conversation has no input at all, only the reason. */
     readOnly?: boolean;
+    /** What sending does beyond delivery (a restart on the host), before the key hint. */
+    hint?: string;
+    sendLabel?: string;
     placeholder?: string;
     hasAttachments?: boolean;
   } = $props();
@@ -87,10 +92,10 @@
                ring-offset-background placeholder:text-muted-foreground outline-none focus-visible:border-ring focus-visible:ring-2
                focus-visible:ring-ring focus-visible:ring-offset-2"
       ></textarea>
-      <Button type="submit" size="sm" disabled={sending || (!draft.trim() && !hasAttachments) || Boolean(blockedReason)}>{sending ? "Sending…" : "Send"}</Button>
+      <Button type="submit" size="sm" disabled={sending || (!draft.trim() && !hasAttachments) || Boolean(blockedReason)}>{sending ? "Sending…" : sendLabel}</Button>
     </form>
     <p id="portal-composer-hint" class="mx-auto mt-1 max-w-[75ch] text-caption text-muted-foreground">
-      Ctrl/⌘+Enter sends · Enter adds a line
+      {#if hint}{hint} · {/if}Ctrl/⌘+Enter sends · Enter adds a line
     </p>
   {/if}
 </footer>

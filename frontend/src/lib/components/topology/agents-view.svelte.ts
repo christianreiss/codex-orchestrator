@@ -26,10 +26,6 @@ class AgentsView {
   // One shared filter row.
   search = $state("");
   engine = $state<Engine>("all");
-  // Live view.
-  workspace = $state<"agents" | "remote">("agents");
-  startRemote = $state(false);
-  liveSelectedId = $state<string | null>(null);
   // Graph view.
   grouping = $state<'project' | 'connection'>('connection');
   layout = $state<"radial" | "list">("radial");
@@ -42,8 +38,9 @@ class AgentsView {
   // The conversation drawer that sits beside the graph.
   chatId = $state<string | null>(null);
   chatOpen = $state(false);
-  spawnHost = $state<number | undefined>();
-  spawnOpen = $state(false);
+  // The one Start agent sheet of both views, optionally for one host.
+  startHost = $state<number | undefined>();
+  startOpen = $state(false);
 
   now = $state(Date.now());
   ghostState = $state<GhostState>(emptyGhostState());
@@ -65,9 +62,18 @@ class AgentsView {
   );
 
   constructor() {
+    // The graph's ghosts age on this clock; it only runs while the Graph is shown and the page is visible.
     $effect(() => {
-      const timer = setInterval(() => (this.now = Date.now()), 1000);
-      return () => clearInterval(timer);
+      if (this.view !== "graph") return;
+      let timer: ReturnType<typeof setInterval> | undefined;
+      const sync = () => {
+        clearInterval(timer);
+        timer = document.visibilityState === "hidden" ? undefined : setInterval(() => (this.now = Date.now()), 1000);
+        this.now = Date.now();
+      };
+      sync();
+      document.addEventListener("visibilitychange", sync);
+      return () => { clearInterval(timer); document.removeEventListener("visibilitychange", sync); };
     });
     // Nodes that just left stay on the canvas, faded, for a few seconds.
     $effect(() => {
@@ -139,10 +145,8 @@ class AgentsView {
   }
 
   startAgent(host?: number) {
-    this.select(null);
-    this.spawnHost = host;
-    this.spawnOpen = true;
-    this.chatOpen = true;
+    this.startHost = host;
+    this.startOpen = true;
   }
 
   toggleCollapsed(id: string) {

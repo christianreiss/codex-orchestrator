@@ -18,7 +18,7 @@ const keys = <T extends string>(record: Record<T, true>) => Object.keys(record).
 const AGENT_STATES: Record<AgentState, true> = { working: true, ready: true, busy: true, paused: true, sleeping: true, offline: true, ended: true };
 const DELIVERY_KINDS: Record<DeliveryKind, true> = {
   sending: true, not_sent: true, queued: true, waiting: true, delivering: true, retrying: true, delivered: true,
-  read: true, working: true, replied: true, withdrawn: true, expired: true, failed: true,
+  read: true, working: true, replied: true, withdrawn: true, expired: true, failed: true, waking: true,
 };
 const ROOM_STATES: Record<RoomRecipientState, true> = {
   not_reached: true, queued: true, delivering: true, delivered: true, working: true, answered: true, no_answer: true, expired: true, failed: true,
@@ -26,7 +26,7 @@ const ROOM_STATES: Record<RoomRecipientState, true> = {
 const NEEDS_KINDS: Record<NeedsKind, true> = { question: true, blocker: true, notice: true, attention: true };
 const NEEDS_YOU: Record<NeedsYouKind, true> = { blocker: true, question: true, not_sent: true, notice: true, attention: true };
 const SECTIONS: Record<Section, true> = { needs_you: true, working: true, ready: true, recent: true };
-const SENDABILITY: Record<Sendability, true> = { now: true, waits: true, wakes: true, no: true };
+const SENDABILITY: Record<Sendability, true> = { now: true, waits: true, wakes: true, restarts: true, no: true };
 
 describe("agents domain types", () => {
   it("name exactly the vocabulary's codes", () => {
@@ -34,13 +34,13 @@ describe("agents domain types", () => {
     assert.deepEqual(keys(ROOM_STATES), Object.keys(VOCABULARY.room_recipient).sort());
     assert.deepEqual(keys(SECTIONS), Object.keys(VOCABULARY.section).sort());
     // The vocabulary adds the daemon's "Waking agent…", which no S6 delivery carries.
-    assert.deepEqual(keys(DELIVERY_KINDS), Object.keys(VOCABULARY.delivery).filter((code) => code !== "waking").sort());
+    assert.deepEqual(keys(DELIVERY_KINDS), Object.keys(VOCABULARY.delivery).sort());
     // needs_kind adds the plan variant and the local "Not sent to X".
     assert.deepEqual(keys(NEEDS_KINDS), Object.keys(VOCABULARY.needs_kind).filter((code) => code !== "plan" && code !== "not_sent").sort());
   });
 
   it("order every Needs-you kind once", () => {
     assert.deepEqual([...NEEDS_YOU_ORDER].sort(), keys(NEEDS_YOU));
-    assert.equal(keys(SENDABILITY).length, 4);
+    assert.equal(keys(SENDABILITY).length, 5);
   });
 });

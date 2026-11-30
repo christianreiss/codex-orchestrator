@@ -259,7 +259,8 @@ test("current rooms come from the server's live view with its counters", async (
   state.rooms[0].online_count = 0;
   await page.reload();
   await expect(page.getByRole("heading", { name: "No agent is online" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start agent" })).toBeVisible();
+  // The empty list offers Start agent beside the toolbar's.
+  await expect(page.getByLabel("Client directory").getByRole("button", { name: "Start agent" })).toBeVisible();
 });
 test("shared rooms sit beside direct chats; switching preserves drafts and targeted retry IDs", async ({
   page,

@@ -1,11 +1,14 @@
 import {
   createQuery,
   createMutation,
+  useQueryClient,
   type QueryClient,
 } from "@tanstack/svelte-query";
-import { toStore } from "svelte/store";
+import { get, toStore } from "svelte/store";
 import type { Engine } from "$lib/portal/types";
+import { authStore } from "../stores/auth";
 import { api } from "./client";
+import { createSessionWriter } from "./session-write";
 export interface DaemonSettings {
   enabled: boolean;
   resident_enabled?: boolean;
@@ -86,5 +89,67 @@ export function configureDaemon(qc: QueryClient, id: string | number) {
     mutationFn: (settings: DaemonSettings) =>
       api.put(`/admin/hosts/${id}/daemon`, settings),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["host-daemons"] }),
+  });
+}
+
+function daemonWriter() {
+  return createSessionWriter({
+    actor: () => {
+      const auth = get(authStore);
+      return auth.authenticated && auth.user ? String(auth.user.id) : null;
+    },
+    // The daemon routes answer with the accepted operation, not a message.
+    confirmed: (result) => typeof (result as Record<string, unknown>).operation_id === "string" || typeof (result as Record<string, unknown>).session_id === "string",
+  });
+}
+
+/**
+ * Wake or restart a daemon conversation with the operator's next instruction
+ * (`POST /admin/daemon-sessions/:id/messages`). The resume is a transcript
+ * event without S6 delivery; an exact retry after a lost response reuses its
+ * request id, so the server never runs the instruction twice.
+ */
+export function daemonResumeMutation() {
+  const client = useQueryClient();
+  const write = daemonWriter();
+  return createMutation<unknown, Error, { id: string; prompt: string }>({
+    mutationFn: ({ id, prompt }) => write(JSON.stringify(["resume", id, prompt]), (clientMessageId, signal) =>
+      api.post(`/admin/daemon-sessions/${encodeURIComponent(id)}/messages`, { prompt, client_message_id: clientMessageId }, { signal })),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["host-daemons"] });
+      void client.invalidateQueries({ queryKey: ["agent-sessions"] });
+    },
+  });
+}
+
+/**
+ * Approve a plan-mode daemon session. With its plan question still open the
+ * approval switches the mode without a resume of its own and answers that
+ * question (the Portal answer resumes the agent); otherwise the mode switch
+ * resumes the session with the execution turn. Both steps are idempotent and
+ * a retry after a lost response reuses the request id.
+ */
+export function approvePlanMutation() {
+  const client = useQueryClient();
+  const keys = new Map<string, string>();
+  return createMutation<unknown, Error, { id: string; agent?: string; prompt?: { id: string; version: number; choice: boolean } }>({
+    mutationFn: async ({ id, agent, prompt }) => {
+      const signature = JSON.stringify([get(authStore).user?.id, id, prompt?.id ?? null]);
+      const key = keys.get(signature) ?? crypto.randomUUID();
+      keys.set(signature, key);
+      const result = !agent || !prompt
+        ? await api.post(`/admin/daemon-sessions/${encodeURIComponent(id)}/permission-mode`, { mode: "default", client_message_id: key })
+        : await api.post(`/admin/daemon-sessions/${encodeURIComponent(id)}/permission-mode`, { mode: "default" }).then(() =>
+          api.post(`/admin/agent-sessions/${encodeURIComponent(agent)}/prompts/${encodeURIComponent(prompt.id)}/answer`, {
+            client_message_id: key, version: prompt.version,
+            ...(prompt.choice ? { answer: "approve", metadata: { choice_value: "approve" } } : { answer: "Approve plan & execute" }),
+          }));
+      keys.delete(signature);
+      return result;
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["host-daemons"] });
+      void client.invalidateQueries({ queryKey: ["agent-sessions"] });
+    },
   });
 }

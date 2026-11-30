@@ -5,7 +5,7 @@
   import type { TimelineSource } from "$lib/portal/types";
   import type { AgentSessionRow } from "$lib/api/agentSessions";
   import { agentName } from "$lib/components/agents/session-text";
-  import { deliveryIndex, mergeDelivery } from "$lib/agents/delivery";
+  import { deliveryIndex, mergeDelivery, type DeliveryStatus } from "$lib/agents/delivery";
   import type { MessageDelivery } from "$lib/agents/types";
   import { prefersReducedMotion } from "$lib/portal/browser";
   import DaySeparator from "./DaySeparator.svelte";
@@ -17,11 +17,13 @@
   import StatusRun from "./StatusRun.svelte";
   import CloseNotice from "./CloseNotice.svelte";
 
-  let { portal, agent, deliveries, onreply, onwithdraw }: {
+  let { portal, agent, deliveries, ladder = null, onreply, onwithdraw }: {
     portal: TimelineSource;
     agent: AgentSessionRow;
     /** The page's `deliveries[]` (receipts outside the event tail). */
     deliveries?: MessageDelivery[];
+    /** The daemon resume ladder for one own message without S6 delivery (cursor and word). */
+    ladder?: { cursor: number; status: DeliveryStatus } | null;
     onreply?: (cursor:number)=>void;
     /** Withdraw an own message by its server id. */
     onwithdraw?: (messageId: string) => Promise<void>;
@@ -86,7 +88,7 @@
         <MessageBubble
           event={item.event}
           role={item.role}
-          delivery={item.role === "you" ? mergeDelivery(idOf(item.event.payload.message_id), idOf(item.event.payload.client_message_id), delivery) : null}
+          delivery={item.role === "you" ? (mergeDelivery(idOf(item.event.payload.message_id), idOf(item.event.payload.client_message_id), delivery) ?? (ladder?.cursor === item.event.cursor ? ladder.status : null)) : null}
           now={portal.now}
           latest={item.event.cursor === newest}
           onwithdraw={onwithdraw && messageId ? () => onwithdraw(messageId) : undefined}

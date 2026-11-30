@@ -103,6 +103,9 @@ test("offline and ended chats move to Recent, and every selection is in the URL"
   state.sessions = state.sessions.filter(row => row.id !== CODEX);
   await state.update();
   await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
+  // The selection is the URL; the pane says the conversation is gone and Back to the list clears it.
+  await expect(page.getByRole("heading", { name: "This conversation is no longer listed" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to the list", exact: true }).click();
   await expect(page).not.toHaveURL(/session=/);
 });
 
@@ -154,9 +157,9 @@ test("Current sorts live agents into Working and Ready; offline and ended ones w
   await expect(working.locator(`#client-${CLAUDE} [data-agent-state="working"]`)).toBeVisible();
   await expect(ready.locator(`#client-${CODEX} [data-agent-state="ready"]`)).toBeVisible();
   await expect(ready.locator("#client-waiting")).toBeVisible();
-  // agents/liveness.ts isWorking reads activity.state without its expiry, so an expired
-  // working observation still lists as Working (open question to WA1a, pinned as is).
-  await expect(working.locator('#client-unknown [data-agent-state="working"]')).toBeVisible();
+  // An expired working observation (activity.expires_at in the past) is no running turn: Ready, not Working.
+  await expect(working.locator('#client-unknown')).toHaveCount(0);
+  await expect(ready.locator('#client-unknown [data-agent-state="ready"]')).toBeVisible();
   // Same rule as the Android app: offline and ended agents are not current chats, even with a notice.
   await expect(page.locator('#client-offline')).toHaveCount(0);
   await expect(page.locator('#client-ended-notice')).toHaveCount(0);
@@ -601,8 +604,8 @@ test("native activity changes labels without changing receiver send permission",
   }
   state.sessions[0].activity = { ...state.sessions[0].activity!, state: "working", expires_at: new Date(Date.now() - 1000).toISOString() };
   await state.update();
-  // An expired working observation still lists as Working (agents/liveness.ts ignores expires_at).
-  await expect(page.locator(`#client-${CODEX} [data-agent-state="working"]`)).toBeVisible();
+  // An expired working observation is no longer current: the reachable agent lists as Ready (liveness.ts activityCurrent).
+  await expect(page.locator(`#client-${CODEX} [data-agent-state="ready"]`)).toBeVisible();
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await page.screenshot({path: "/tmp/cxx-native-activity-web.png", fullPage: true});
 });

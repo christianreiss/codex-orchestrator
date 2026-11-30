@@ -66,7 +66,7 @@ describe("agent-states vocabulary", () => {
           assert.equal(typeof entry[field], "string", `${group}.${code}.${field}`);
           assert.doesNotMatch(entry[field] as string, /24\s*h/, `${group}.${code}.${field}: the TTL is server configuration`);
           for (const [, name] of (entry[field] as string).matchAll(/\{(\w+)\}/g)) {
-            assert.ok(["agent", "duration", "attempt", "reason", "time"].includes(name!), `${group}.${code}.${field}: {${name}}`);
+            assert.ok(["agent", "duration", "attempt", "reason", "time", "host"].includes(name!), `${group}.${code}.${field}: {${name}}`);
           }
         }
         assert.ok("glyph" in entry && "tone" in entry, `${group}.${code}`);

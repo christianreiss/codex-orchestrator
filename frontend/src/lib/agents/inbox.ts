@@ -90,6 +90,10 @@ export interface InboxInput {
   agents: readonly AgentSessionRow[];
   /** `/admin/host-daemons` hosts, for the daemon join and Sleeping; null while unknown. */
   daemonHosts?: readonly DaemonHost[] | null;
+  /** The daemon links of `joinDaemon` (wins over `daemonHosts`): one join for list and conversation. */
+  daemonLinks?: ReadonlyMap<string, DaemonLink>;
+  /** Server-corrected clock in ms; activity reports expire against it. */
+  now?: number;
   /** Rooms from `view=live`: trusted, no client-side predicate. */
   rooms?: readonly ChatRoom[];
   /** Rooms from `view=history`, for Recent. */
@@ -188,7 +192,7 @@ export function buildInbox(input: InboxInput): InboxModel {
 
   for (const agent of input.agents) {
     if (!agent.id?.trim()) continue;
-    const daemon = daemonLink(agent, input.daemonHosts);
+    const daemon = input.daemonLinks ? (input.daemonLinks.get(agent.id) ?? null) : daemonLink(agent, input.daemonHosts);
     const listing = liveness(agent, daemon);
     const listed = listing === "live" || listing === "sleeping";
     const need = needsOperator(agent);
@@ -197,7 +201,7 @@ export function buildInbox(input: InboxInput): InboxModel {
       key: `agent:${agent.id}`,
       agent,
       daemon,
-      state: agentState(agent, daemon),
+      state: agentState(agent, daemon, input.now),
       unread: input.unreadAgents?.[agent.id] ?? 0,
       lastActivity: time(agent.last_event_at) ?? time(agent.started_at),
       workingSince: workingSince(agent),

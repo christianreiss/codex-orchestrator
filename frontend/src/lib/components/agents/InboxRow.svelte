@@ -94,7 +94,8 @@
         <span class="flex items-baseline gap-2">
           <span class="min-w-0 truncate text-body-sm font-semibold {dim ? 'text-muted-foreground' : ''}" title={name}>{name}{#if agent?.host}<span class="font-normal text-muted-foreground">{" · "}{hostShort(agent.host)}</span>{/if}</span>
           <span class="ml-auto shrink-0 text-caption text-muted-foreground">{time}</span>
-          {#if unread > 0}<span class="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-caption font-semibold text-primary-foreground">{unread > 99 ? "99+" : unread}<span class="sr-only">{" unread"}</span></span>{/if}
+          {#if unread > 0 && agent}<span class="h-2.5 w-2.5 shrink-0 self-center rounded-full bg-primary" data-unread><span class="sr-only">{" · new reply"}</span></span>
+          {:else if unread > 0}<span class="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-caption font-semibold text-primary-foreground">{unread > 99 ? "99+" : unread}<span class="sr-only">{" unread"}</span></span>{/if}
         </span>
         <span class="mt-0.5 block truncate text-caption {need ? 'text-warning-muted-foreground' : notSent ? 'text-destructive' : 'text-muted-foreground'}">
           {#if notSent}
@@ -103,6 +104,8 @@
             <span class="font-medium">{needWord}</span>{#if needText}{": "}{needText}{/if}
           {:else if room && entry.type === "room"}
             {roomSummary(room, entry.online, entry.members, entry.working)}{#if roomLastEvent(room)}{" · "}{roomLastEvent(room)}{/if}
+          {:else if entry.type === "agent" && state === "ended" && entry.daemon?.continuable}
+            {stateWord}{" · "}<span class="font-medium text-foreground">{term("marker", "continue")}</span>{" on "}{hostShort(entry.daemon.host?.fqdn ?? agent?.host)}
           {:else if entry.type === "agent" && entry.openQuestion}
             <span class="font-medium text-warning-muted-foreground">{term("marker", "open_question")}</span>{" · "}{stateWord}
           {:else if state === "ready"}
