@@ -47,7 +47,10 @@ describe("agent-states vocabulary", () => {
     const liveness = nonEmpty([...daemon.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!), "liveness");
     assert.ok(liveness.includes("sleeping") && liveness.includes("live"));
     assert.deepEqual(missing(liveness.filter((code) => code !== "live"), "agent_state"), []);
-    assert.match(owned, /liveness: session\.endedAt \? 'ended' : connected \? 'live' : 'offline'/);
+    // The admin snapshot's own ternary: every literal it can emit is a known liveness.
+    const snapshot = /\bliveness: (session\.[^,\n]+),/.exec(owned)?.[1] ?? "";
+    const emitted = nonEmpty([...snapshot.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!), "snapshot liveness");
+    assert.deepEqual(emitted.filter((code) => !liveness.includes(code)), []);
   });
 
   it("covers the enqueue refusals the composer explains", () => {
