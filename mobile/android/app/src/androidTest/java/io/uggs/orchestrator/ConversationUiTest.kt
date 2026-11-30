@@ -380,9 +380,16 @@ class ConversationUiTest {
         compose.waitForTag("answer-chip")
         raiseKeyboard()
         // The whole question stays inside the bar: at most 40 % of what the keyboard leaves, scrolling inside.
+        // The root insets report the keyboard as soon as it starts to slide in, while Compose follows the
+        // animation frame by frame and Compose idleness does not wait for it, so the bar gets time to settle.
+        val slack = context.resources.displayMetrics.density * 10
+        fun barFits(): Boolean {
+            val top = imeTop() ?: return false
+            return compose.onNodeWithTag("decision-bar").fetchSemanticsNode().boundsInWindow.height <= top * 0.4f + slack
+        }
+        runCatching { compose.waitUntil(5_000) { barFits() } }
         val keyboard = imeTop() ?: error("the keyboard is not shown")
         val bar = compose.onNodeWithTag("decision-bar").fetchSemanticsNode().boundsInWindow
-        val slack = context.resources.displayMetrics.density * 10
         Assert.assertTrue("the bar is ${bar.height} px high, the keyboard leaves $keyboard px", bar.height <= keyboard * 0.4f + slack)
         assertAboveKeyboard("composer-field", "answer-chip")
         compose.screenshot("decision-long-keyboard")
