@@ -2,6 +2,16 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 export const CHATTY_PROTOCOL = 1;
+/** History bound (operator decision 2026-11-29): the newest 50 archived conversations per admin, each kept 90 days after its last activity. */
+export const CHATTY_HISTORY_LIMIT = 50;
+export const CHATTY_HISTORY_DAYS = 90;
+export const CHATTY_HISTORY_MS = CHATTY_HISTORY_DAYS * 86_400_000;
+/** A conversation is titled by its first question, whitespace collapsed, at most 80 characters. */
+export function conversationTitle(text: unknown): string {
+  const flat = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+  if (!flat) return 'Conversation';
+  return flat.length <= 80 ? flat : `${flat.slice(0, 79).trimEnd()}…`;
+}
 export const engineSchema = z.enum(['codex', 'claude', 'grok', 'kimi']);
 export const selectionSchema = z
   .object({

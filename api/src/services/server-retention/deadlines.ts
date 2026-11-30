@@ -4,6 +4,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import type { PersistenceTransaction } from '../../control-plane/persistence.js';
 import type { OwnerWorkObligation } from '../../ops/owner-worker.js';
 import { SERVER_RETENTION_SECONDS } from './guards.js';
+import { CHATTY_HISTORY_MS } from '../chatty/contracts.js';
 
 const DAY = SERVER_RETENTION_SECONDS * 1000;
 /** Each input is an overapproximation of a real retention branch. Eligibility
@@ -22,11 +23,15 @@ export const RETENTION_CLOCKS = {
   ],
   conversations: [{ table: 'agent_bus_conversations', column: 'last_activity_at', delay: DAY }],
   daemons: [{ table: 'host_daemon_sessions', column: 'last_activity_at', delay: DAY }],
+  // Chatty history keeps its own 90-day window (operator decision 2026-11-29); only
+  // the stale-run reconciliation follows history_hours (the DAY sentinel).
   chatty: [
-    { table: 'chatty_sessions', column: 'updated_at', delay: DAY },
+    { table: 'chatty_sessions', column: 'updated_at', delay: CHATTY_HISTORY_MS },
     { table: 'chatty_runs', column: 'updated_at', delay: DAY },
+    { table: 'chatty_runs', column: 'updated_at', delay: CHATTY_HISTORY_MS },
     { table: 'chatty_runs', column: 'lease_until', delay: DAY },
-    { table: 'chatty_events', column: 'created_at', delay: DAY },
+    { table: 'chatty_events', column: 'created_at', delay: CHATTY_HISTORY_MS },
+    { table: 'chatty_conversations', column: 'updated_at', delay: CHATTY_HISTORY_MS },
   ],
   rooms: [
     { table: 'agent_room_events', column: 'created_at', delay: DAY },
