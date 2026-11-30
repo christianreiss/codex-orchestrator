@@ -64,6 +64,100 @@ fun startOutcome(error: AppError): StartOutcome = when (val status = error.httpS
     else -> StartOutcome.UNKNOWN
 }
 
+/**
+ * A refused start, by the server's code (`docs/interface-api.md` › Hosts fleet view, approvals, starts).
+ * The start sheet words each one and stays open with its inputs.
+ */
+enum class StartError {
+    /** 403 `daemon_insecure_window_closed`: an insecure host without an open access window (or inactive). */
+    WindowClosed,
+    /** 403 `state_engine_unavailable`: the engine is not assigned to the host or switched off fleet-wide. */
+    EngineOff,
+    /** 403 `daemon_disabled`: remote starts are off, timed out or fenced for a migration. */
+    DaemonOff,
+    /** 403 otherwise: agent messaging or the API is switched off, or this device lacks a permission. */
+    NotAllowed,
+    /** 404: unknown or server-owned host. */
+    HostGone,
+    /** 409 `daemon_unreachable`. */
+    Unreachable,
+    /** 409 `daemon_engine_unavailable`: the engine is not ready on the host. */
+    EngineNotReady,
+    /** 409 `daemon_busy`: no free slot. */
+    Busy,
+    /** 422 `permission_mode_engine_unsupported`. */
+    PlanEngine,
+    /** 409 `permission_mode_unsupported`: the host's cxx is too old for plan mode. */
+    PlanHost,
+    /** 422 `validation_failed` (a relative folder, a too long prompt). */
+    Invalid,
+    /** 409 `conflict`: the same start id was used with other details. */
+    Conflict,
+    /** 503 `agent_portal_disabled` / `api_disabled` (an unknown outcome by the status, but worded). */
+    ServiceOff,
+    Other,
+}
+
+fun startError(error: AppError): StartError {
+    val code = error.errorCode
+    planStartError(error.httpStatus ?: 0, code)?.let { return if (it == PlanStartError.ENGINE) StartError.PlanEngine else StartError.PlanHost }
+    return when (error.httpStatus) {
+        403 -> when (code) {
+            "daemon_insecure_window_closed" -> StartError.WindowClosed
+            "state_engine_unavailable" -> StartError.EngineOff
+            "daemon_disabled" -> StartError.DaemonOff
+            else -> StartError.NotAllowed
+        }
+        404 -> StartError.HostGone
+        409 -> when (code) {
+            "daemon_unreachable" -> StartError.Unreachable
+            "daemon_engine_unavailable" -> StartError.EngineNotReady
+            "daemon_busy" -> StartError.Busy
+            "conflict" -> StartError.Conflict
+            else -> StartError.Other
+        }
+        422 -> StartError.Invalid
+        503 -> if (code == "agent_portal_disabled" || code == "api_disabled") StartError.ServiceOff else StartError.Other
+        else -> StartError.Other
+    }
+}
+
+/** The server's limits on a start body (`companionStartSchema`). */
+const val START_TASK_MAX_CHARS = 32_768
+const val START_CWD_MAX_CHARS = 1_024
+const val START_TITLE_MAX_CHARS = 160
+
+/** Why a typed folder cannot be sent; null when it is empty (the host's default) or usable. */
+enum class CwdProblem { NotAbsolute, Invalid }
+
+fun cwdProblem(cwd: String): CwdProblem? {
+    val value = cwd.trim()
+    return when {
+        value.isEmpty() -> null
+        '\u0000' in value || value.length > START_CWD_MAX_CHARS -> CwdProblem.Invalid
+        !value.startsWith('/') -> CwdProblem.NotAbsolute
+        else -> null
+    }
+}
+
+/**
+ * The title a start sends (the app always sends one, S8): the task's first line, cut at the server's 160
+ * characters, or [contactTitle] (localised "Say hello") for a contact-only start.
+ */
+fun startTitle(task: String, contactTitle: String): String {
+    val line = task.trim().lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+    return (line ?: contactTitle.trim()).take(START_TITLE_MAX_CHARS)
+}
+
+/** The device-local recent folders of a host: newest first, distinct, at most [RECENT_FOLDERS]. */
+fun rememberFolder(recent: List<String>, cwd: String?): List<String> {
+    if (cwd.isNullOrBlank() || cwdProblem(cwd) != null) return recent
+    val value = cwd.trim().trimEnd('/').ifEmpty { "/" }
+    return (listOf(value) + recent.filterNot { it == value }).take(RECENT_FOLDERS)
+}
+
+const val RECENT_FOLDERS = 5
+
 /** True for a plan-mode remote session that is still open. */
 fun isPlanSession(agent: AgentSession?): Boolean = agent != null && agent.daemonSession &&
     agent.permissionMode == PLAN_MODE && agent.remoteStatus !in setOf("closed", "failed")
