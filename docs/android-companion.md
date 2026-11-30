@@ -29,7 +29,7 @@ only when the device has its capability:
 |---|---|---|---|
 | **Inbox** | who needs me, who is working, talk | `agent_portal.read`, `agent_messaging.read` or `hosts.access` | number of "Needs you" items |
 | **Quotas** | multi-account usage per engine | `admin.read` + `auth.read_metadata` | dot: "!" (error) when a login needs a sign-in or failed, or an engine has no usable account; small amber dot when a pool is near quota or its pace is too hot |
-| **Hosts** | fleet health, open access, start agents | `admin.read` | number of hosts with a problem (offline, error, blocked, wrong user) |
+| **Hosts** | fleet health, open access, start agents | `admin.read` | number of hosts with a problem (offline, error, blocked) |
 
 - With only one destination left, the navigation is hidden. A route the device may not open shows
   "Not available for this device", never another screen.
@@ -49,7 +49,7 @@ separate room push screen.
 
 ## Link status
 
-One WebSocket (`/companion/v1/live`, scopes `me, agents, approvals, hosts, rooms, quotas`) runs while the
+One WebSocket (`/companion/v1/ws`, scopes `me, agents, approvals, hosts, rooms, quotas`) runs while the
 app is started. It reconnects with a 1–30 s backoff and jitter, waits for a validated network when
 offline, and closes after 40 s without a frame (the server pings every 15 s). A `changed` frame names
 the scope and, when the server knows them, the changed sessions and rooms; only those are re-read. In the
@@ -97,6 +97,14 @@ At large text, Retry sits under the sentence.
 - **States:** skeleton rows while loading; "No agent is online" with Start agent and a Hosts link; per-scope
   errors ("Couldn't load rooms · Retry") never hide the other scopes. Pull-to-refresh waits for the real
   reads.
+
+## Search
+
+The Inbox search icon opens a full-screen search. With an empty query it shows **Recent**: offline, ended and
+sleeping chats and inactive rooms, newest first, which is the history the Inbox no longer lists. Typing
+matches conversations locally (title, project, host, summary) and, with `search_protocol`, also message
+text through `GET /search` (snippets, load more). A conversation opened from Recent is read-only when its
+agent cannot take messages. There are no scope chips.
 
 ## Conversation
 
@@ -253,6 +261,31 @@ added to the draft for review; nothing is sent automatically.
   24 hours, readable on the internal network.
 - Trust: `network_security_config.xml` accepts the user CA store only for `mcp-voice.eulie.de` and
   `codex-auth.uggs.io`, the hosts with uggs.io Service CA certificates.
+
+## Server fields the app requires
+
+All under `/companion/v1` with the device bearer. The app reads them as nullable typed fields and ignores
+unknown ones.
+
+- `GET /me`: `companion_api` (must be ≥ 2), `capabilities`, `device_expires_at`, `server_version`,
+  `push_protocol`, `resolved_push_protocol`, the view flags `accounts_protocol`, `delivery_protocol`,
+  `rooms_live_protocol`, `hosts_fleet_protocol`, and the 0.x flags it still reads (`read_sync_protocol`,
+  `room_delta_protocol`, `search_protocol`, `portal_queue_protocol`, `feedback_protocol`, …).
+- `PATCH /device`: `fcm_token`, `notifications`, `push_protocol: 2`, `visible_session_id`.
+- `GET /agents`: per agent `liveness`, `needs_operator` (`kind`, `summary`, `prompt_id`, `answer_mode`,
+  `choices`, `severity`, `since`), `active_turn_started_at`, `last_operator_message` with its `delivery`
+  (`state`, `reason`, `attempts`, `max_attempts`, `retry_at`), `pending_prompt`, `remote_status`,
+  `daemon_session`, `read_only`, `unread_reply_count`.
+- `POST /agents/:id/messages` answers with the message's `delivery`; `agent_offline` is a final refusal.
+  `…/messages/:id/cancel` withdraws, `…/prompts/:id/answer` answers.
+- `GET /rooms?view=live` (online, member and working counts) and `view=all` for Recent; `/rooms/read`,
+  `/rooms/seen`, `/rooms/send`, `/rooms/changes`, `/rooms/:id/notifications`.
+- `GET /accounts` (engine blocks with pool, pace and account codes), `GET /hosts?view=fleet`,
+  `/approvals`, `/daemon-sessions` (start, stop), `/search`, `/feedback`.
+- Live channel `/ws`: `hello`, `changed` with `scopes` and the optional `sessions` and `rooms` hints,
+  `room_activity`, pings every 15 s.
+- Push data: `kind` (`approval`, `question`, `attention`, `reply`, `room`, `read`, `room_read`, `quota`,
+  `resolved`) with stable ids for the tags above.
 
 ## Server and Firebase setup
 

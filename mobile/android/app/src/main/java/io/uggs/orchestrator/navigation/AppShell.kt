@@ -280,7 +280,7 @@ private fun NavIcon(target: Destination, badge: NavBadge) {
             BadgedBox(badge = {
                 // The count grows with the font only up to 1.3x so it never covers the icon; TalkBack reads the number.
                 Badge(Modifier.testTag("nav-badge-count").semantics { contentDescription = badge.count.toString() }, containerColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.error else colors.foreground,
-                    contentColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.surface) { Text(text, fontSize = cappedSp(NAV_BADGE_SP), maxLines = 1, softWrap = false) }
+                    contentColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.surface) { Text(text, fontSize = cappedSp(NAV_BADGE_SP), lineHeight = cappedSp(NAV_BADGE_LINE_SP), maxLines = 1, softWrap = false) }
             }) { Icon(icon, null) }
         }
         is NavBadge.Dot -> {
@@ -293,7 +293,7 @@ private fun NavIcon(target: Destination, badge: NavBadge) {
                     Modifier.testTag("nav-badge-dot:${badge.tone.name.lowercase()}").semantics { contentDescription = description },
                     containerColor = if (error) MaterialTheme.colorScheme.error else colors.foreground,
                     contentColor = if (error) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.surface,
-                ) { if (error) Text("!", fontSize = cappedSp(NAV_BADGE_SP), fontWeight = FontWeight.Bold, maxLines = 1) }
+                ) { if (error) Text("!", fontSize = cappedSp(NAV_BADGE_SP), lineHeight = cappedSp(NAV_BADGE_LINE_SP), fontWeight = FontWeight.Bold, maxLines = 1) }
             }) { Icon(icon, null) }
         }
     }
@@ -301,6 +301,8 @@ private fun NavIcon(target: Destination, badge: NavBadge) {
 
 private const val NAV_LABEL_SP = 12f
 private const val NAV_BADGE_SP = 12f
+/** The line height grows with the cap too; uncapped it made the badge taller than the icon at 2.0x. */
+private const val NAV_BADGE_LINE_SP = 14f
 
 private val Destination.label: Int get() = when (this) {
     Destination.Inbox -> R.string.nav_inbox

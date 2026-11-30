@@ -313,5 +313,10 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
         }
     }
 
-    override fun onCleared() { effectChannel.close() }
+    override fun onCleared() {
+        // The undo timers die with this view model: their sends come back (rows and badge), never stay hidden.
+        val pending = discardState.value.keys
+        if (pending.isNotEmpty()) sharedDiscards.update { it - pending }
+        effectChannel.close()
+    }
 }

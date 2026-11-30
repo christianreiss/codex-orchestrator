@@ -144,8 +144,8 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
   is left. Each pane has its own top bar.
 - **Badges:** Inbox = count of "Needs you" items (attention tone). Quotas = a dot: a larger error badge
   with "!" for a sign-in, a failed login or an engine without a usable account; a small amber dot for
-  near quota or a hot pace. Hosts = count of hosts with a problem (offline, error, blocked, wrong user),
-  as PLAN §1.2 decides. Waiting approvals are counted in the Inbox, not on Hosts.
+  near quota or a hot pace. Hosts = count of hosts with a problem (offline, error, blocked), as PLAN
+  §1.2 decides. Waiting approvals are counted in the Inbox, not on Hosts.
 - The Settings avatar ends every top-level app bar; Search sits in the Inbox app bar; "Start agent" is the
   extended FAB on the Inbox.
 
@@ -181,4 +181,4 @@ font scale 1.0 and 2.0, and run through the fleet slop review before release.
 | Rule | Exact surface | User need / alternative | Verification | Decision | Review or removal condition |
 | --- | --- | --- | --- | --- | --- |
 | Principle 3 (no raw IDs) | Inbox, Search and conversation titles of an agent with neither launch name, task nor session name: "Session 3f1c2d4e" (first eight characters of the session id) | Several unnamed sessions on one host and folder must stay distinguishable in the list; a neutral word ("Unnamed session") would show identical rows. Alternative: the neutral word, which remains the fallback when no id is known. | `InboxUiTest.unnamedSessionsAreToldApartByTheirShortId`, screenshot `inbox-unnamed-sessions` | Android 1.0 AN1, 2026-11-30 (coordinator decision on the AN1 design review) | Remove when every agent carries a launch name or task title |
-| `outlineVariant` is for dividers only | `UsageBar` track (Quotas account rows and detail sheet) | The empty part of an 8 dp bar must stay visible on `surface` and on the in-use row's `surfaceContainerHigh`; `surfaceContainerHighest` vanished on the in-use row. Alternative: a container step, rejected for that reason. | `QuotasUiTest` screenshots, light and dark | Android 1.0 AN3, 2026-11-30 | Remove if a container step reaches 3:1 against both row backgrounds |
+| `outlineVariant` is for dividers only | `UsageBar` track (Quotas account rows and detail sheet) | The track must be one step darker than the row so the bar keeps its scale; an empty reading is the outlined track, never 0 %. Alternative: a surface container step as track. | `QuotasUiTest` screenshots, light and dark | Android 1.0 AN3, 2026-11-30 (reported as an exception by AN3) | Remove if a container step serves as track on every row background |
