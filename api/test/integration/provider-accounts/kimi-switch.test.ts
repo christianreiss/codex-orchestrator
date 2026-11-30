@@ -168,10 +168,11 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     expect(await beat()).toMatchObject({ status: 401, body: { code: 'kimi_login_required' } });
   });
 
-  it('keeps a Kimi launch exactly as before while the setting is off', async () => {
+  it('keeps a Kimi launch exactly as before while the setting is stored as 0', async () => {
     const a = await enroll('one');
     await enroll('two');
     const runs = await host();
+    await db.insert(versions).values({ name: liveSwitchKey('kimi'), version: '0', updatedAt: new Date().toISOString() });
     const acquired = await post(runs.key, '/auth/sessions', { engine: 'kimi', scope_id: 'kimi-scope-aaaaaaaaaaaa', session_id: 'kimi-lease-aaaaaaaaaaaa', account_id: a, switch_modes: ['restart'] });
     expect(acquired.status).toBe(200);
     expect(acquired.body).not.toHaveProperty('account_switch');

@@ -78,10 +78,11 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
   const scope = 'gate-scope-aaaaaaaaaaaa';
   const session = 'gate-session-aaaaaaaaaa';
 
-  it('keeps a Grok launch exactly as before while the setting is off, even when it advertises a mode', async () => {
+  it('keeps a Grok launch exactly as before while the setting is stored as 0, even when it advertises a mode', async () => {
     const a = await enroll('one');
     await enroll('two');
     const runs = await host();
+    await db.insert(versions).values({ name: liveSwitchKey('grok'), version: '0', updatedAt: new Date().toISOString() });
     const acquired = await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, account_id: a, switch_modes: ['live'] });
     expect(acquired.status).toBe(200);
     expect(acquired.body).not.toHaveProperty('binding_generation');

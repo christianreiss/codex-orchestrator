@@ -361,9 +361,11 @@ the mailbox until the model listens, even across receiver state updates.
 
 ### Account switching (multi-account phase 2, 2026-11-28)
 
-Off by default: nothing below runs until the fleet setting
-`account_live_switch_kimi` is on (`POST /admin/accounts/live-switch/kimi`).
-Turn it on only after the two-account live check below passed.
+On by default since 2026-11-30 (operator decision: no second Kimi account exists
+to test with; other installations verify it). Nothing below runs once the fleet setting
+`account_live_switch_kimi` is stored as `0` (`POST /admin/accounts/live-switch/kimi`,
+`{live_switch: false}`); an unset key reads as on. The two-account live check below
+is still the way to verify it.
 
 - **Scope.** Every `ckx` launch is its own account scope: the binding, session
   marker and repair flag live in the launch's private `KIMI_CODE_HOME`
@@ -550,7 +552,7 @@ seeded with its own `ckx login`; never this machine's own login):
 1. `ckx accounts list` shows A and B with distinct labels from `/me`. If the
    API log shows `kimi identity: /me response lacks user_id`, the live shape
    differs: capture the field names (not values) and adapt `parseUser`.
-2. Turn on `account_live_switch_kimi`. Start `ckx` interactively, send one
+2. Make sure `account_live_switch_kimi` is not turned off (default on). Start `ckx` interactively, send one
    prompt, wait for the answer.
 3. Ask for the switch from inside the session (the model runs `ckx accounts use <B>`
    through its shell tool, or calls the `account_switch` MCP tool), or use the Accounts
