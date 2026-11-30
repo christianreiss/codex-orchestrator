@@ -253,14 +253,14 @@
       <ModelPicker {engines} {selection} locked={selectionLocked} {onSelect} />
       <div class="flex items-center gap-1.5">
         {#if stoppable}
-          <button type="button" class="send-button stop" class:quiet={waiting || applying} disabled={busy} onclick={onStop} aria-label="Stop request">
+          <button type="button" class="send-button stop" class:quiet={waiting || applying} disabled={busy} onclick={onStop} aria-label="Stop Chatty's request">
             <!-- While a change waits, "Stop" alone sits too close to the card's own confirm ("Stop Carolina"). -->
-            <Square size={14} fill="currentColor" aria-hidden="true" /><span>{waiting ? "Stop request" : "Stop"}</span>
+            <Square size={14} fill="currentColor" aria-hidden="true" /><span>{waiting ? "Stop Chatty's request" : "Stop"}</span>
           </button>
         {:else}
           {#if answering}
             <!-- Chatty asked something: answering continues the request, Stop ends it. -->
-            <button type="button" class="send-button stop quiet" disabled={busy} onclick={onStop} aria-label="Stop request"><Square size={14} fill="currentColor" aria-hidden="true" /><span>Stop</span></button>
+            <button type="button" class="send-button stop quiet" disabled={busy} onclick={onStop} aria-label="Stop Chatty's request"><Square size={14} fill="currentColor" aria-hidden="true" /><span>Stop</span></button>
           {/if}
           <button type="submit" class="send-button" aria-label={answering ? "Send answer" : "Send message"} disabled={!canSend || !draft.trim()}><ArrowUp size={16} aria-hidden="true" /></button>
         {/if}

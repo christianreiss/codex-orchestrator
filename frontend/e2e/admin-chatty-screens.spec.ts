@@ -1,6 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
+import { CAPABILITIES } from "../src/lib/auth/capabilities";
+import { user } from "./admin-fixtures";
 import { AGENT_ANSWER, ANSWER, BUSY_STARTERS, HOST, PREVIEWS, READY_STATUS, STOP_ACTIVE, STOP_REQUEST, SWITCH_REQUEST, archivedConversation, chattyFixtures, engineChange, historyList, stopChange, type ChattyScenario } from "./chatty-fixtures";
 
 /**
@@ -300,6 +302,23 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(p.getByRole("dialog")).toHaveCount(0);
     });
     await captureC(page, "c22-slash-more-below", 1440, 640, scheme, "quiet", "/admin/hosts", false, async (p) => { await p.getByRole("textbox", { name: "Message to Chatty" }).fill("/"); });
+    // "Load older messages" in the archive: idle, loading (the page never answers) and failed.
+    const withOlder = () => ({ ...scenarios.history!(), handle: (path: string) => path === "/admin/chatty/conversations/6" ? { ...archivedConversation(true), has_older: true } : history(path) });
+    const olderPage = (p: Page, reply: "hang" | "fail") => p.route((url) => url.pathname === "/admin/chatty/conversations/6" && url.searchParams.has("before"),
+      (route) => reply === "hang" ? new Promise(() => {}) : route.fulfill({ status: 503, json: { status: "error", error: { message: "The database is not reachable", code: "db_unavailable" } } }));
+    const loadOlder = async (p: Page) => { await p.getByRole("button", { name: "Load older messages" }).click(); };
+    await capturePage(page, "c34-page-load-older-idle", 1440, 900, scheme, "/admin/assistant?c=6", async (p) => { await expect(p.getByRole("button", { name: "Load older messages" })).toBeVisible(); }, withOlder);
+    await capturePage(page, "c35-page-load-older-loading", 1440, 900, scheme, "/admin/assistant?c=6", async (p) => { await loadOlder(p); await expect(p.getByRole("button", { name: "Loading older messages…" })).toBeDisabled(); }, withOlder, (p) => olderPage(p, "hang"));
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await capturePage(page, "c36-page-load-older-error", 1440, 900, scheme, "/admin/assistant?c=6", async (p) => { await loadOlder(p); await expect(p.getByText("Older messages did not load", { exact: false })).toBeVisible(); }, withOlder, (p) => olderPage(p, "fail"));
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    // Page states: status loading, Chatty turned off, and a role without chatty.use.
+    await capturePage(page, "c37-page-loading", 1440, 900, scheme, "/admin/assistant", undefined, scenarios.history!, (p) => p.route("**/admin/chatty/status", () => new Promise(() => {})));
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await capturePage(page, "c38-page-off", 1440, 900, scheme, "/admin/assistant", async (p) => { await expect(p.getByText("Chatty is turned off")).toBeVisible(); },
+      () => ({ ...scenarios.history!(), status: { ...READY_STATUS, visible: false, enabled: false } }));
+    await capturePage(page, "c39-page-denied", 1440, 900, scheme, "/admin/assistant", async (p) => { await expect(p.getByText("Chatty isn't available to your role")).toBeVisible(); },
+      () => ({ ...scenarios.history!(), handle: (path: string) => path === "/admin/auth/status" ? { authenticated: true, enforced: true, user: { ...user, access_level: "viewer", roles: ["viewer"] }, roles: ["viewer"], capabilities: CAPABILITIES.filter((c) => c !== "chatty.use") } : history(path) }));
   });
 }
 
@@ -314,7 +333,7 @@ test.describe("phase C touch", () => {
 
 /** Axe results as JSON and a keyboard protocol (what each Tab reaches) for the slop bundle. */
 test("Chatty phase C accessibility trace", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(600_000);
   const report: Record<string, unknown> = {};
   const describeFocus = () => page.evaluate(() => {
     const el = document.activeElement as HTMLElement | null;
@@ -371,6 +390,26 @@ test("Chatty phase C accessibility trace", async ({ page }) => {
   await tabs("dialog-tab", 4);
   await page.keyboard.press("Escape");
   report["dialog-escape-returns-to"] = await describeFocus();
+  // A confirmed delete: focus moves to the directory heading and a status line says so.
+  await page.getByRole("button", { name: "Delete conversation…", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete conversation" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Conversations" })).toBeFocused();
+  report["delete-confirmed-focus"] = await describeFocus();
+  report["delete-confirmed-status"] = await page.locator("main [role=status]").allTextContents();
+  // The row's trash button opens the same dialog; Escape returns focus to that button.
+  await page.goto("/admin/assistant?c=6");
+  await expect(page.getByRole("note")).toBeVisible();
+  await page.getByRole("button", { name: /^Delete conversation: / }).first().click();
+  report["row-dialog-focus-on-open"] = await describeFocus();
+  await page.keyboard.press("Escape");
+  report["row-dialog-escape-returns-to"] = await describeFocus();
+  // Delete all: where focus starts and where Escape returns it.
+  await page.getByRole("button", { name: "Delete all conversations…" }).click();
+  report["delete-all-focus-on-open"] = await describeFocus();
+  await tabs("delete-all-tab", 3);
+  await page.keyboard.press("Escape");
+  report["delete-all-escape-returns-to"] = await describeFocus();
   await page.goto("/admin/assistant");
   await expect(page.locator("main").getByRole("complementary", { name: "Chatty" })).toBeVisible();
   report["axe-page-current"] = (await new AxeBuilder({ page }).include("main").analyze()).violations;
@@ -386,6 +425,18 @@ test("Chatty phase C accessibility trace", async ({ page }) => {
   report["axe-page-archived-390"] = (await new AxeBuilder({ page }).include("main").analyze()).violations;
   await page.locator("main").focus();
   await tabs("tab-page-archived-390", 8);
+  // Below lg, opening a conversation from the directory moves focus to the way back.
+  await page.goto("/admin/assistant");
+  await page.getByRole("link", { name: /Switch .* to Claude only/ }).first().click();
+  await expect(page.getByRole("note")).toBeVisible();
+  report["open-below-lg-focus"] = await describeFocus();
+  // Dark theme: the archived page and the stop card.
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  report["axe-page-archived-390-dark"] = (await new AxeBuilder({ page }).include("main").analyze()).violations;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin/assistant");
+  await expect(page.locator("main").getByRole("complementary", { name: "Chatty" })).toBeVisible();
+  report["axe-page-current-dark"] = (await new AxeBuilder({ page }).include("main").analyze()).violations;
   writeFileSync(`${dir}/a11y-trace.json`, JSON.stringify(report, null, 2));
   for (const key of Object.keys(report).filter((k) => k.startsWith("axe-"))) expect(report[key], key).toEqual([]);
 });

@@ -25,7 +25,8 @@
   import { Badge } from "$lib/components/ui/badge";
   import { tick } from "svelte";
   import { Button } from "$lib/components/ui/button";
-  import { DELETE_KEPT as KEPT } from "./presentation";
+  import { DELETE_KEPT as KEPT, DRAFT_STAYS } from "./presentation";
+  import { ApiError } from "$lib/api/client";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
   import { StateBlock } from "$lib/components/page";
   import { isPlainClick } from "./elements";
@@ -45,7 +46,8 @@
   const param = $derived(page.url.searchParams.get("c"));
   const chosen = $derived(param && /^\d+$/.test(param) ? Number(param) : null);
   const viewing = $derived(chosen ?? current);
-  const showingCurrent = $derived(viewing !== null && viewing === current);
+  /** The panel keeps its own session, so the current conversation stays reachable even when the list fails to load. */
+  const showingCurrent = $derived((viewing !== null && viewing === current) || (chosen === null && $list.isError));
   /** On narrow screens a conversation replaces the directory only when one was chosen. */
   const conversationOpen = $derived(param !== null);
   /** At lg and up the directory and a conversation show side by side. */
@@ -161,7 +163,7 @@
 
 <div class="chatty-history grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-md border bg-card lg:grid-cols-[16rem_minmax(0,1fr)]">
   <section class="min-h-0 min-w-0 flex-col lg:flex lg:border-r {conversationOpen ? 'hidden' : 'flex'}" aria-labelledby="chatty-directory-heading">
-    <div class="flex min-h-12 items-center gap-2 border-b px-3 py-2">
+    <div class="flex h-12 shrink-0 items-center gap-2 border-b px-3">
       <h2 bind:this={directoryHeading} id="chatty-directory-heading" tabindex="-1" class="flex-1 rounded text-body-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Conversations</h2>
       <p class="sr-only" role="status">{deleted}</p>
       <Button variant="outline" class="chatty-element" onclick={() => void newChat()}><SquarePen size={16} aria-hidden="true" />New chat</Button>
@@ -218,25 +220,25 @@
     {/if}
     {#if showingCurrent}
       <div bind:this={slot} class="flex min-h-0 flex-1 flex-col"></div>
-    {:else if viewing === null && $list.isError}
-      <!-- The directory states the failure and offers Retry; this column only says why it is empty. -->
-      <p class="p-4 text-body-sm text-muted-foreground">Conversations show here once the list loads.</p>
     {:else if viewing === null}
       <div class="p-4"><StateBlock state="loading" rows={3} /></div>
     {:else if $archived.isPending}
       <div class="p-4"><StateBlock state="loading" rows={6} /></div>
     {:else if $archived.isError}
+      {@const missing = $archived.error instanceof ApiError && $archived.error.status === 404}
       <div class="p-4">
-        <StateBlock state="error" message="Chatty couldn't open this conversation. It may have been deleted or be older than {CHATTY_HISTORY.days} days." cause={$archived.error} onRetry={() => void $archived.refetch()} />
-        <a href={`${base}/assistant?c=current`} class="mt-3 inline-flex text-body-sm text-primary underline-offset-4 hover:underline" onclick={(e) => open(e, "current")}>Open the current conversation</a>
+        <!-- A conversation known to be gone gets the way out as its action; Retry only where trying again can help. -->
+        <StateBlock state="error" message={missing ? `Chatty couldn't find this conversation. It may have been deleted or be older than ${CHATTY_HISTORY.days} days.` : "Chatty couldn't open this conversation."} cause={$archived.error} onRetry={missing ? undefined : () => void $archived.refetch()} />
+        <Button href={`${base}/assistant?c=current`} variant="outline" class="chatty-element mt-3" onclick={(e: MouseEvent) => open(e, "current")}>Open the current conversation</Button>
       </div>
     {:else if $archived.data}
       {@const data = $archived.data}
       <div class="min-h-0 flex-1 overflow-y-auto">
         <div class="history-measure px-3 py-4">
           <header class="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2">
-            <div class="min-w-0 flex-1">
-              <h2 class="break-words text-h2 font-semibold">{data.title}</h2>
+            <!-- A real basis lets "Delete conversation…" drop below the title on phones instead of squeezing it; hostnames break at their dots. -->
+            <div class="min-w-0 grow basis-56">
+              <h2 class="break-words text-h2 font-semibold">{#each data.title.split(".") as part, i (i)}{#if i > 0}.<wbr />{/if}{part}{/each}</h2>
               <p class="mt-0.5 flex flex-wrap gap-x-3 text-caption text-muted-foreground"><span>Started <span class="whitespace-nowrap">{@render when(data.created_at)}</span></span><span>Last message <span class="whitespace-nowrap">{@render when(data.updated_at)}</span></span></p>
             </div>
             <Button variant="outline" class="chatty-element" onclick={() => { deleting = conversations.find((c) => c.generation === data.generation) ?? { generation: data.generation, title: data.title, current: false, created_at: data.created_at, updated_at: data.updated_at }; failure = null; deleteOpen = true; }}>
@@ -247,7 +249,7 @@
             <Archive size={16} class="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span class="min-w-0">Read-only. This conversation is archived: its links still open, but nothing in it can be sent, retried or approved again. To carry on, <button type="button" class="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onclick={() => void newChat()}>start a new chat</button>; the current one moves to your history.</span>
           </p>
-          <div class="mt-2" role="log" aria-label="Archived conversation">
+          <div class="mt-2">
             {#if hasOlder}
               <Button variant="outline" class="chatty-element mt-3" disabled={loadingOlder} onclick={() => void loadOlder()}>{loadingOlder ? "Loading older messages…" : "Load older messages"}</Button>
               {#if olderError}<p class="mt-1 text-body-sm text-destructive" role="alert">Older messages did not load: {olderError}</p>{/if}
@@ -262,7 +264,7 @@
 
 <ConfirmDialog bind:open={deleteOpen} title="Delete this conversation?" description={deleting ? `“${deleting.title}” is removed from your history and cannot be restored. ${KEPT}` : undefined}
   confirmLabel="Delete conversation" destructive {busy} error={failure} onConfirm={confirmDelete} onClose={() => { deleting = null; }} />
-<ConfirmDialog bind:open={deleteAllOpen} title="Delete all conversations?" description={`The current conversation and every archived one are deleted for your account, on every device, and cannot be restored. A running request stops. ${KEPT} Your unsent draft stays.`}
+<ConfirmDialog bind:open={deleteAllOpen} title="Delete all conversations?" description={`The current conversation and every archived one are deleted for your account, on every device, and cannot be restored. A running request stops. ${KEPT} ${DRAFT_STAYS}`}
   confirmLabel="Delete all conversations" destructive {busy} error={failure} onConfirm={confirmDeleteAll} />
 
 <style>

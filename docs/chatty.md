@@ -109,7 +109,8 @@ that changes Chatty made and their audit records remain, and that the unsent dra
 stays. While the page shows an archived conversation the panel stays closed and the
 floating launcher is hidden (the directory's "Current" row and `C` lead to the
 current conversation); leaving the page restores the panel's earlier state. A
-conversation that no longer exists offers "Open the current conversation". Older
+conversation that no longer exists (404) offers "Open the current conversation" as
+its action instead of Retry; other load errors keep Retry. Older
 messages of an archived conversation load page by page ("Load older messages",
 with an error line when a page does not load).
 

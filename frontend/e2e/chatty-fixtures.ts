@@ -107,7 +107,7 @@ export const AGENT_ANSWER = [
     body: {
       text: `${AGENT} on ${HOST} isn't stuck on its own: it asked you a question at 08:40 and has been **waiting for your answer** since. It also has one open notice (blocker).\n\nAnswer it on Agents, or I can stop the session if it should not continue.`,
       engine: "claude", model: "claude-test",
-      elements: [{ type: "link", kind: "page", label: "Open Agents", path: "/agents" }, { type: "suggestion", text: `Stop ${AGENT}` }],
+      elements: [{ type: "link", kind: "page", label: "Open Agents", path: "/agents" }, { type: "suggestion", text: `Prepare a stop for ${AGENT}` }],
     },
   },
 ];

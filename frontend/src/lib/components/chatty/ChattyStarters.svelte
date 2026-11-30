@@ -108,7 +108,7 @@
   {/if}
 
   {#if questions.length}
-    <div class="mt-6 flex flex-wrap justify-center gap-2" role="group" aria-label="Questions to start with">
+    <div class="starter-questions mt-6 flex flex-wrap justify-center gap-2" role="group" aria-label="Questions to start with">
       {#each questions as question (question)}
         <button type="button" class="chatty-element chatty-suggestion" disabled={!canSend} aria-describedby={canSend ? undefined : leadId} onclick={() => onSend(question)}>
           <MessageSquarePlus size={16} class="shrink-0" aria-hidden="true" /><span class="min-w-0 break-words">{question}</span>
@@ -138,4 +138,7 @@
   .chatty-command { border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: 0 .375rem; font-family: var(--font-mono, ui-monospace, monospace); color: hsl(var(--foreground)); }
   .chatty-command:hover { background: hsl(var(--accent)); }
   @media (any-pointer: coarse) { .chatty-command, .starter-retry { min-height: 44px; min-width: 44px; } .starter-retry { display: inline-flex; align-items: center; } }
+  /* In a narrow column the chips would mix natural-width and wrapped full-width ones; make them one even stack. */
+  .starter-questions { container-type: inline-size; }
+  @container (max-width: 22rem) { .starter-questions :global(.chatty-suggestion) { width: 100%; } }
 </style>

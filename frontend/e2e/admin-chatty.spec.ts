@@ -203,7 +203,7 @@ test('Not now sends an optional note, and Stop is the send button while Chatty w
   await expect(panel.getByRole('log').getByText('Thinking…')).toBeVisible();
   // The send button is now a labelled Stop.
   await expect(panel.getByRole('button', { name: 'Send message' })).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Stop request' }).click();
+  await panel.getByRole('button', { name: "Stop Chatty's request" }).click();
   await expect.poll(() => cancelled).toBe(1);
   await expect(panel.getByRole('button', { name: 'Send message' })).toBeVisible();
 });
@@ -877,7 +877,9 @@ test('New chat archives the conversation, the full page lists it read-only, and 
   // An archived conversation is read-only: it says so, links still work, nothing can be sent or approved.
   await directory.getByRole('link', { name: new RegExp(`Switch ${HOST.replace(/\./g, '\\.')} to Claude only`) }).click();
   await expect(page).toHaveURL(/\?c=6$/);
-  const archived = page.getByRole('log', { name: 'Archived conversation' });
+  const archived = page.getByRole('region', { name: 'Archived conversation' });
+  // A static archive is not a live region.
+  await expect(page.locator('main [role=log]')).toHaveCount(0);
   await expect(page.getByRole('note')).toContainText('Read-only.');
   // The change card's target link and the answer's link both open the host.
   await expect(archived.getByRole('link', { name: `Open host ${HOST}` })).toHaveCount(2);

@@ -37,6 +37,8 @@ export type TimelineItem =
 export const LEGACY_STEP = "Working…";
 /** What a deleted conversation leaves behind; the panel and the Chatty page say the same. */
 export const DELETE_KEPT = "Changes Chatty made stay made, and their audit records remain.";
+/** The draft sentence of every New chat / Delete confirmation, inline and in dialogs. */
+export const DRAFT_STAYS = "Your unsent draft stays.";
 
 const TERMINAL: Record<string, NoticeTone> = { cancelled: "muted", failed: "destructive", unknown: "warning" };
 

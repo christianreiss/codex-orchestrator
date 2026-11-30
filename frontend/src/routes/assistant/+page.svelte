@@ -19,7 +19,7 @@
 </script>
 
 <PageShell title="Chatty" description={`Your conversations with Chatty. It keeps the last ${CHATTY_HISTORY.limit} for ${CHATTY_HISTORY.days} days; only you can read them.`}
-  class="chat-workspace h-full gap-3 {conversationOpen ? 'max-lg:[&>header]:sr-only' : ''}" width="wide">
+  class="chat-workspace h-full gap-3 {conversationOpen ? 'max-lg:[&>header]:sr-only' : ''}">
   {#if !can}
     <StateBlock state="denied" message="Chatty isn't available to your role" capability="chatty.use" />
   {:else if $status.isPending}
