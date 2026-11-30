@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { PageShell, StatStrip } from "$lib/components/page";
-  import ClientsWorkspace from "$lib/components/portal/ClientsWorkspace.svelte";
+  import AgentsWorkspace from "$lib/components/agents/AgentsWorkspace.svelte";
   import AgentInspector from "$lib/components/topology/AgentInspector.svelte";
   import AgentsToolbar from "$lib/components/topology/AgentsToolbar.svelte";
   import GraphView from "$lib/components/topology/GraphView.svelte";
@@ -39,7 +39,7 @@
         <StatStrip items={stats} />
         <GraphView {agents} />
       {:else}
-        <ClientsWorkspace
+        <AgentsWorkspace
           bind:search={agents.search}
           bind:engine={agents.engine}
           bind:workspace={agents.workspace}

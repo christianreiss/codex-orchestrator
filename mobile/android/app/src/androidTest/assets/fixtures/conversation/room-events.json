@@ -1,0 +1,11 @@
+[
+  {"id": "ev-1", "room_id": "room-release", "kind": "chat", "actor": "agent:addr-liliana", "name": "Liliana", "content": "The 0.9.224 build is green on all four engines.", "created_at": "{{ago:5400}}"},
+  {"id": "ev-2", "room_id": "room-release", "kind": "chat", "actor": "admin:1", "name": "Chris", "content": "Who can check the FreeBSD cron path before we ship?", "created_at": "{{ago:3000}}",
+   "deliveries": [
+     {"address_id": "addr-liliana", "status": "completed", "raw_status": "completed", "updated_at": "{{ago:2700}}"},
+     {"address_id": "addr-bruno", "status": "accepted", "raw_status": "accepted", "updated_at": "{{ago:2900}}"},
+     {"address_id": "addr-kira", "status": "unreachable", "raw_status": "queued", "updated_at": "{{ago:3000}}"}
+   ]},
+  {"id": "ev-3", "room_id": "room-release", "kind": "chat", "actor": "agent:addr-liliana", "name": "Liliana", "content": "I can. The reconcile is skipped there since a7f5967; I'll run it on the lab VM.", "reply_to": "ev-2", "created_at": "{{ago:2700}}"},
+  {"id": "ev-4", "room_id": "room-release", "kind": "chat", "actor": "agent:addr-bruno", "name": "Bruno", "content": "Looking at the wrapper side meanwhile.", "created_at": "{{ago:300}}"}
+]
