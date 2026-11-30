@@ -87,7 +87,11 @@ fun HostsEntry(session: SessionGraph, route: HostsRoute, nav: AppNavigator, modi
     LaunchedEffect(vm) {
         vm.effect.collect { effect ->
             val text = when (effect) {
-                is HostsEffect.Extended -> resources.getString(R.string.hosts_window_extended, effect.shortName.ifEmpty { resources.getString(R.string.hosts_host_unknown) }, effect.until?.let(::clockTime) ?: "—")
+                is HostsEffect.Extended -> {
+                    val name = effect.shortName.ifEmpty { resources.getString(R.string.hosts_host_unknown) }
+                    effect.until?.let { resources.getString(R.string.hosts_window_extended, name, clockTime(it)) }
+                        ?: resources.getString(R.string.hosts_window_extended_no_time, name)
+                }
                 is HostsEffect.Stopped -> resources.getString(R.string.hosts_stopped)
             }
             snackbar.showSnackbar(text)
@@ -174,7 +178,8 @@ private fun HostsList(state: HostsUiState, vm: HostsViewModel, nav: AppNavigator
             body = stringResource(R.string.hosts_empty_body), secondary = StateAction(stringResource(R.string.hosts_detail_console)) { nav.openConsole("/admin/hosts") })
         else -> LazyColumn(Modifier.fillMaxSize().testTag("hosts-list"), contentPadding = PaddingValues(bottom = Space.s6)) {
             item(key = "summary") {
-                Column(Modifier.contentWidth(MaxWidth.List).padding(horizontal = Layout.gutter, vertical = Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                // The list pane keeps one left edge: section headers, summary and access cards all start at Space.s4.
+                Column(Modifier.contentWidth(MaxWidth.List).padding(horizontal = Space.s4, vertical = Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     if (model.summary.isNotEmpty()) {
                         val sep = stringResource(R.string.hosts_summary_separator)
                         Text(model.summary.map { (status, count) -> summaryPart(status, count) }.joinToString(sep),
@@ -195,7 +200,7 @@ private fun HostsList(state: HostsUiState, vm: HostsViewModel, nav: AppNavigator
                 model.fleetWindowUntil?.let { until ->
                     item(key = "fleet") {
                         FleetWindowRow(until, state.now, state.online, state.canManageAccess, busy = state.fleetDialog?.busy == true, onEnd = vm::askEndFleet,
-                            modifier = Modifier.contentWidth(MaxWidth.List).padding(horizontal = Layout.gutter, vertical = Space.s1))
+                            modifier = Modifier.contentWidth(MaxWidth.List).padding(horizontal = Space.s4, vertical = Space.s1))
                     }
                 }
                 items(model.windows, key = { "w:${it.hostId}" }) { window ->
@@ -204,7 +209,7 @@ private fun HostsList(state: HostsUiState, vm: HostsViewModel, nav: AppNavigator
                         ending = state.actions["end:${window.hostId}"], extending = state.actions["extend:${window.hostId}"],
                         onEnd = { vm.endWindow(window.hostId) }, onExtend = { vm.extendWindow(window.hostId, window.shortName) },
                         onOpen = { vm.select(window.hostId) },
-                        modifier = Modifier.contentWidth(MaxWidth.List).padding(horizontal = Layout.gutter, vertical = Space.s1),
+                        modifier = Modifier.contentWidth(MaxWidth.List).padding(horizontal = Space.s4, vertical = Space.s1),
                     )
                 }
             }

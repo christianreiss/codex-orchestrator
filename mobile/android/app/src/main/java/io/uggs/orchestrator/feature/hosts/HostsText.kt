@@ -45,7 +45,8 @@ fun hostStatusIcon(status: HostStatusCode): ImageVector = when (status) {
     HostStatusCode.SettingUp -> AppIcons.Refresh
     HostStatusCode.Offline -> AppIcons.Offline
     HostStatusCode.Problem -> AppIcons.Error
-    HostStatusCode.NoRemoteStart, HostStatusCode.Unknown -> AppIcons.Hosts
+    HostStatusCode.NoRemoteStart -> AppIcons.Terminal
+    HostStatusCode.Unknown -> AppIcons.Attention
 }
 
 @Composable @ReadOnlyComposable

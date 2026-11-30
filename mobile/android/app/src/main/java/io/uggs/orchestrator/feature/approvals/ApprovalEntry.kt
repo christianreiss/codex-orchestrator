@@ -1,5 +1,6 @@
 package io.uggs.orchestrator.feature.approvals
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,7 +64,6 @@ import io.uggs.orchestrator.data.RefreshReason
 import io.uggs.orchestrator.domain.liveApproval
 import io.uggs.orchestrator.feature.hosts.agoText
 import io.uggs.orchestrator.feature.hosts.hostDomain
-import io.uggs.orchestrator.feature.hosts.hostsErrorText
 import io.uggs.orchestrator.navigation.AppNavigator
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.AppSheet
@@ -280,7 +280,7 @@ private fun Review(
         }
     }
     review.error?.let { error ->
-        Text(stringResource(R.string.approval_failed, hostsErrorText(error)), Modifier.testTag("approval-error").semantics { liveRegion = LiveRegionMode.Polite },
+        Text(stringResource(approvalErrorRes(error)), Modifier.testTag("approval-error").semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     }
 
@@ -321,8 +321,8 @@ private fun Decided(decided: Decided, name: String, onClose: () -> Unit) {
 
 private fun hostName(shortName: String?, fqdn: String?): String = shortName ?: fqdn.orEmpty().let { it.substringBefore('.').ifEmpty { it } }
 
-/** How long the own decision's confirmation stays before the sheet closes. */
-private const val CONFIRM_MS = 1_500L
+/** How long the own decision's confirmation stays before the sheet closes: long enough to read and be spoken. */
+private const val CONFIRM_MS = 4_000L
 
 @Composable
 private fun Notice(title: String, body: String, onClose: () -> Unit, tag: String) {
@@ -346,6 +346,17 @@ private fun durationLong(minutes: Int): String = stringResource(when (minutes) {
     480 -> R.string.approval_duration_480_long
     else -> R.string.approval_duration_60_long
 })
+
+/** One complete sentence per failure (retry advice only where a retry helps); NotFound and Conflict close the sheet instead. */
+@StringRes
+internal fun approvalErrorRes(error: AppError): Int = when (error) {
+    AppError.Offline, AppError.Tls -> R.string.approval_error_offline
+    AppError.Timeout -> R.string.approval_error_timeout
+    is AppError.Forbidden, is AppError.Unauthorized -> R.string.approval_error_forbidden
+    is AppError.RateLimited -> R.string.approval_error_rate_limited
+    is AppError.Server -> R.string.approval_error_server
+    else -> R.string.approval_error_other
+}
 
 /** "4:05" under an hour, "1:02:05" above. */
 internal fun countdown(ms: Long): String {

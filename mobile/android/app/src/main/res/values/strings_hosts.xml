@@ -34,7 +34,7 @@
     <string name="hosts_reason_daemon_error">Host service error</string>
     <string name="hosts_reason_no_engine">No engine ready</string>
     <string name="hosts_reason_engines_partial">Some engines not ready</string>
-    <string name="hosts_reason_window_closed">Access window closed</string>
+    <string name="hosts_reason_window_closed">No open access</string>
     <string name="hosts_reason_busy">No free capacity</string>
     <string name="hosts_reason_unknown">Needs a look on the host</string>
     <string name="hosts_reason_no_daemon">Remote start not set up</string>
@@ -81,7 +81,7 @@
     <string name="hosts_window_domain">Access allowed for %s may reopen this host when it next asks.</string>
     <string name="hosts_window_end">End</string>
     <string name="hosts_window_extend">Extend +1 h</string>
-    <string name="hosts_window_fleet_covered">Open through access for all hosts – end that first</string>
+    <string name="hosts_window_fleet_covered">Open through “All hosts” – end it there first</string>
     <string name="hosts_window_offline">Reconnect to change access</string>
     <string name="hosts_window_extended">Access for %1$s extended until %2$s</string>
     <string name="hosts_window_failed">Couldn\'t change access: %s</string>
@@ -100,8 +100,8 @@
     <string name="hosts_detail_engines">Engines</string>
     <string name="hosts_detail_folder">Default folder</string>
     <string name="hosts_detail_access">Access</string>
-    <string name="hosts_detail_access_secure">Keeps its own credentials: no access window needed.</string>
-    <string name="hosts_detail_access_closed">No open access window.</string>
+    <string name="hosts_detail_access_secure">Keeps its own credentials: needs no open access.</string>
+    <string name="hosts_detail_access_closed">No open access.</string>
     <string name="hosts_detail_access_fleet">Open through access for all hosts until %s.</string>
     <string name="hosts_detail_review_request">Review access request</string>
     <string name="hosts_detail_agents">Your agents here</string>
@@ -135,7 +135,7 @@
     <!-- Errors of actions. -->
     <string name="hosts_error_offline">no connection</string>
     <string name="hosts_error_timeout">the server did not answer. Try again</string>
-    <string name="hosts_error_fleet_open">access for all hosts is open; end that first</string>
+    <string name="hosts_error_fleet_open">“All hosts” is open; end it there first</string>
     <string name="hosts_error_not_found">this host no longer exists</string>
     <string name="hosts_error_forbidden">not allowed for this device</string>
     <string name="hosts_error_server">the server had a problem. Try again</string>
@@ -143,4 +143,5 @@
     <string name="hosts_host_unknown">Unknown host</string>
     <string name="hosts_engine_other">Other engine</string>
     <string name="hosts_detail_last_known">Last known: %s</string>
+    <string name="hosts_window_extended_no_time">Access for %s extended</string>
 </resources>

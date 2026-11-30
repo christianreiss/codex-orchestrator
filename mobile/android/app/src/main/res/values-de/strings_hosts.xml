@@ -31,7 +31,7 @@
     <string name="hosts_reason_daemon_error">Fehler im Host-Dienst</string>
     <string name="hosts_reason_no_engine">Keine Engine bereit</string>
     <string name="hosts_reason_engines_partial">Nicht alle Engines bereit</string>
-    <string name="hosts_reason_window_closed">Zugriffsfenster geschlossen</string>
+    <string name="hosts_reason_window_closed">Kein offener Zugriff</string>
     <string name="hosts_reason_busy">Keine freie Kapazität</string>
     <string name="hosts_reason_unknown">Auf dem Host prüfen</string>
     <string name="hosts_reason_no_daemon">Fernstart nicht eingerichtet</string>
@@ -75,7 +75,7 @@
     <string name="hosts_window_domain">Der erlaubte Zugriff für %s kann diesen Host bei seiner nächsten Anfrage wieder öffnen.</string>
     <string name="hosts_window_end">Beenden</string>
     <string name="hosts_window_extend">Verlängern +1 Std.</string>
-    <string name="hosts_window_fleet_covered">Über den Zugriff für alle Hosts offen – zuerst diesen beenden</string>
+    <string name="hosts_window_fleet_covered">Über „Alle Hosts“ offen – zuerst dort beenden</string>
     <string name="hosts_window_offline">Zum Ändern des Zugriffs neu verbinden</string>
     <string name="hosts_window_extended">Zugriff für %1$s bis %2$s verlängert</string>
     <string name="hosts_window_failed">Zugriff nicht geändert: %s</string>
@@ -93,8 +93,8 @@
     <string name="hosts_detail_engines">Engines</string>
     <string name="hosts_detail_folder">Standardordner</string>
     <string name="hosts_detail_access">Zugriff</string>
-    <string name="hosts_detail_access_secure">Hält eigene Zugangsdaten: Kein Zugriffsfenster nötig.</string>
-    <string name="hosts_detail_access_closed">Kein offenes Zugriffsfenster.</string>
+    <string name="hosts_detail_access_secure">Hält eigene Zugangsdaten: braucht keinen offenen Zugriff.</string>
+    <string name="hosts_detail_access_closed">Kein offener Zugriff.</string>
     <string name="hosts_detail_access_fleet">Offen über den Zugriff für alle Hosts bis %s.</string>
     <string name="hosts_detail_review_request">Zugriffsanfrage prüfen</string>
     <string name="hosts_detail_agents">Deine Agenten hier</string>
@@ -126,7 +126,7 @@
 
     <string name="hosts_error_offline">keine Verbindung</string>
     <string name="hosts_error_timeout">der Server hat nicht geantwortet. Versuch es erneut</string>
-    <string name="hosts_error_fleet_open">der Zugriff für alle Hosts ist offen, beende zuerst diesen</string>
+    <string name="hosts_error_fleet_open">„Alle Hosts“ ist offen, beende den Zugriff zuerst dort</string>
     <string name="hosts_error_not_found">dieser Host existiert nicht mehr</string>
     <string name="hosts_error_forbidden">für dieses Gerät nicht erlaubt</string>
     <string name="hosts_error_server">der Server hatte ein Problem. Versuch es erneut</string>
@@ -134,4 +134,5 @@
     <string name="hosts_host_unknown">Unbekannter Host</string>
     <string name="hosts_engine_other">Andere Engine</string>
     <string name="hosts_detail_last_known">Zuletzt bekannt: %s</string>
+    <string name="hosts_window_extended_no_time">Zugriff für %s verlängert</string>
 </resources>

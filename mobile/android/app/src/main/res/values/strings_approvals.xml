@@ -23,9 +23,14 @@
     <string name="approval_handled_body">Someone answered this request, or the host stopped waiting. Nothing to do here.</string>
     <string name="approval_forbidden">This device can\'t allow host access</string>
     <string name="approval_forbidden_body">Allowing needs the host access permission. Pair again with a token that has it, or answer in the console.</string>
-    <string name="approval_failed">Not sent: %s. Try again; it won\'t be sent twice.</string>
     <string name="approval_close">Close</string>
     <string name="approval_open_host">Host details</string>
     <string name="approval_allowed">Access for %1$s allowed until %2$s</string>
     <string name="approval_denied">Access for %s denied</string>
+    <string name="approval_error_offline">Not sent: no connection. Try again once you\'re back online; it won\'t be sent twice.</string>
+    <string name="approval_error_timeout">The server did not answer. Try again; your answer won\'t be sent twice.</string>
+    <string name="approval_error_forbidden">This device may not answer access requests. Answer in the console.</string>
+    <string name="approval_error_rate_limited">Too many requests right now. Wait a moment, then try again.</string>
+    <string name="approval_error_server">The server had a problem. Try again; your answer won\'t be sent twice.</string>
+    <string name="approval_error_other">The server did not take the answer. Try again; it won\'t be sent twice.</string>
 </resources>

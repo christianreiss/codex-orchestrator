@@ -76,7 +76,8 @@ fun HostRow(
         emphasized = false,
         stateDescription = listOfNotNull(status, detail).joinToString(", "),
         onClick = onOpen,
-        trailing = if (startable && !large) { { StartButton(row, online, selected, onStart) } } else null,
+        // The button sits trailing; the offline reason is a sentence, so it takes its own line below (never squeezed beside the title).
+        trailing = if (startable && !large && online) { { StartButton(row, online, selected, onStart) } } else null,
         supporting = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
                 if (row.domain != null) Text(row.domain, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -100,7 +101,7 @@ fun HostRow(
                         else if (access != null) AccessChip(stringResource(R.string.hosts_access_until, clockTime(access.until!!)))
                     }
                 }
-                if (large && startable) StartButton(row, online, selected, onStart)
+                if (startable && (large || !online)) StartButton(row, online, selected, onStart)
             }
         },
     )
@@ -138,7 +139,7 @@ private fun StartButton(row: HostRowModel, online: Boolean, selected: Boolean, o
             else ButtonDefaults.filledTonalButtonColors()
         FilledTonalButton(onStart, Modifier.heightIn(min = Size.TouchMin).testTag("start-host:${row.id}"), colors = colors) { Text(stringResource(R.string.hosts_start)) }
     } else {
-        Text(stringResource(R.string.hosts_start_reconnect), Modifier.padding(horizontal = Space.s2).testTag("start-host-offline:${row.id}"),
+        Text(stringResource(R.string.hosts_start_reconnect), Modifier.testTag("start-host-offline:${row.id}"),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

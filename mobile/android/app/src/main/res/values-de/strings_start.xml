@@ -20,14 +20,13 @@
     <string name="start_folder_recent">Zuletzt genutzte Ordner</string>
     <string name="start_folder_forget">%s vergessen</string>
     <string name="start_task">Aufgabe</string>
-    <string name="start_task_hint">Leer lassen, um nur Hallo zu sagen</string>
+    <string name="start_task_hint">Leer lassen, um den Agenten ohne Aufgabe zu starten</string>
     <string name="start_task_count">%1$d / %2$d</string>
-    <string name="start_contact_title">Hallo sagen</string>
+    <string name="start_contact_title">Ohne Aufgabe gestartet</string>
     <string name="start_plan">Erst planen</string>
     <string name="start_plan_body">Der Agent schreibt einen Plan und wartet auf deine Zustimmung, bevor er etwas ändert.</string>
     <string name="start_plan_needs_task">Für einen Plan braucht es eine Aufgabe.</string>
     <string name="start_confirm">Starten</string>
-    <string name="start_confirm_contact">Hallo sagen</string>
     <string name="start_offline">Zum Starten neu verbinden</string>
     <string name="start_error_window_closed">Dieser Host hat keinen offenen Zugriff. Erlaube seine Zugriffsanfrage und starte dann erneut.</string>
     <string name="start_error_engine_off">Diese Engine ist auf diesem Host nicht verfügbar.</string>

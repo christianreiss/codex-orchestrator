@@ -147,4 +147,16 @@ class ApprovalsUiTest {
         compose.onNodeWithTag("approval-close").performClick()
         compose.waitGone("sheet-approval")
     }
+
+    /** A refused decision is one complete sentence for its kind: forbidden sends you to the console, never "try again". */
+    @Test fun forbiddenDecisionPointsToTheConsoleWithoutRetry() {
+        server.respond("POST", "/approvals/42/approve") { CompanionTestServer.error(403, "forbidden") }
+        review()
+        compose.onNodeWithTag("approval-allow").performScrollTo().performClick()
+        compose.waitUntil(10_000) { decisions("approve").isNotEmpty() }
+        compose.waitForTag("approval-error", 5_000)
+        compose.onNode(hasTestTag("approval-error") and hasText(context.getString(R.string.approval_error_forbidden)), useUnmergedTree = true).assertExists()
+        compose.screenshot("approval-forbidden")
+        Assert.assertTrue("the sheet stays open for another choice", compose.has("sheet-approval"))
+    }
 }

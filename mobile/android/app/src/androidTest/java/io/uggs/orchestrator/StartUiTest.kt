@@ -100,7 +100,7 @@ class StartUiTest {
         compose.onNode(hasText(context.getString(R.string.start_task_hint)), useUnmergedTree = true).assertExists()
         Assert.assertTrue(compose.onAllNodes(hasTestTag("start-cwd-hint"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         compose.screenshot("start-sheet")
-        compose.onNodeWithText(context.getString(R.string.start_confirm_contact)).assertExists()
+        compose.onNode(hasTestTag("start-confirm") and hasText(context.getString(R.string.start_confirm))).assertExists()
         confirm()
         waitForStart()
         val body = starts().single()
