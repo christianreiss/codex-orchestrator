@@ -180,6 +180,10 @@
     <string name="chat_recipients_room">Room · share, no answer needed</string>
     <string name="chat_recipients_everyone">Everyone · ask every member</string>
     <string name="chat_recipients_nobody_online">Nobody you ask is online right now</string>
+    <string name="chat_to_now">%1$s · now</string>
+    <string name="chat_deliver_now">Deliver during the current turn</string>
+    <string name="chat_deliver_now_hint">Busy agents see it at their next step. Nothing is interrupted.</string>
+    <string name="chat_deliver_now_share">Only when you ask someone.</string>
     <string name="chat_dictation_off_network">Dictation works on the home network or VPN. Use your keyboard\'s mic instead.</string>
     <string name="chat_dictation_busy">Dictation is busy right now. Try again in a moment.</string>
     <string name="chat_dictation_no_speech">No speech was recognized.</string>

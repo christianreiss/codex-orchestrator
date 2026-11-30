@@ -180,6 +180,10 @@
     <string name="chat_recipients_room">Raum · teilen, keine Antwort nötig</string>
     <string name="chat_recipients_everyone">Alle · alle Mitglieder fragen</string>
     <string name="chat_recipients_nobody_online">Niemand, den du fragst, ist gerade online</string>
+    <string name="chat_to_now">%1$s · sofort</string>
+    <string name="chat_deliver_now">Noch im laufenden Turn zustellen</string>
+    <string name="chat_deliver_now_hint">Beschäftigte Agenten sehen es beim nächsten Schritt. Nichts wird unterbrochen.</string>
+    <string name="chat_deliver_now_share">Nur, wenn du jemanden fragst.</string>
     <string name="chat_dictation_off_network">Diktieren funktioniert im Heimnetz oder per VPN. Nutze stattdessen das Mikrofon deiner Tastatur.</string>
     <string name="chat_dictation_busy">Das Diktieren ist gerade ausgelastet. Versuch es gleich noch einmal.</string>
     <string name="chat_dictation_no_speech">Keine Sprache erkannt.</string>

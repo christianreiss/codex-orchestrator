@@ -471,16 +471,18 @@ class RoomsRepository(
     /**
      * Sends a message to [roomId]. It is persisted (frozen body, new `client_request_id`) before any request,
      * and the draft moves into its local bubble at once. Older unconfirmed sends of the room go first, so
-     * messages keep their order. Returns the new send's attempt, null when nothing was sent.
+     * messages keep their order. Returns the new send's attempt, null when nothing was sent. [immediate] asks
+     * during the current turn; it is frozen into the body (also across a restart) and dropped on a server
+     * without `room_send_timing_protocol`.
      */
-    suspend fun send(roomId: String, content: String, attachments: List<String> = emptyList(), recipients: RoomRecipients = RoomRecipients.Share, replyTo: String? = null): OutboxResult? {
+    suspend fun send(roomId: String, content: String, attachments: List<String> = emptyList(), recipients: RoomRecipients = RoomRecipients.Share, replyTo: String? = null, immediate: Boolean = false): OutboxResult? {
         val caps = granted
         if (Capability.MESSAGING_MANAGE !in caps || Capability.MESSAGING_CONTENT !in caps) return null
         val room = timelineState.value?.takeIf { it.roomId == roomId }?.room ?: directoryResource.flow.value.data?.rooms?.firstOrNull { it.id == roomId }
         if (room?.status != "open") return null
         if (content.isBlank() && attachments.isEmpty()) return null
         val id = Idempotency.newKey()
-        val body = roomSendBody(roomId, id, content, attachments, recipients.forMembers(room.members), replyTo)
+        val body = roomSendBody(roomId, id, content, attachments, recipients.forMembers(room.members), replyTo, immediate && protocols.sendTiming)
         val entry = OutboxEntry(id, key(roomId), Endpoints.ROOMS_SEND, body.toString(), Instant.ofEpochMilli(clock.now()).toString(), type = OutboxOps.ROOM_SEND)
         outbox.enqueue(entry, attempt = false)
         outbox.setDraft(key(roomId), "", null)

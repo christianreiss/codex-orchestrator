@@ -30,6 +30,7 @@ One word per thing, in every user-visible string of both locales. German uses th
 | Inbox | Eingang | the first tab |
 | chat, chats | der Chat, die Chats | one conversation with an agent or in a room |
 | room; Close room; This room is closed; Closed | Raum; Raum schließen; Dieser Raum ist geschlossen; Geschlossen | a multi-agent room and its end |
+| turn; Deliver during the current turn; · now | Turn; Noch im laufenden Turn zustellen; · sofort | one agent turn, and a room question shown to a busy agent at its next step instead of after that turn (`chat_deliver_now`, recipients menu, only with `room_send_timing_protocol`) |
 | All messages · When I'm asked or mentioned · Off | Alle Nachrichten · Wenn ich gefragt oder erwähnt werde · Aus | the three room notification modes (one string set, `inbox_mode_*`) |
 | sign-in; Sign in | Anmeldung; Melde dich … an | a provider account's credentials (Quotas) |
 | console | Konsole | the web console |

@@ -45,9 +45,9 @@ internal fun blobWriter(scope: CoroutineScope, file: File, maxBytes: Int): BlobW
     BlobWriter(EncryptedFileStore(file, TestCipher, maxBytes)).also { writer -> scope.launch { writer.drain() } }
 
 internal fun me(vararg capabilities: String = arrayOf(Capability.MESSAGING_READ, Capability.MESSAGING_CONTENT, Capability.MESSAGING_MANAGE),
-                delta: Boolean = false, notifications: Boolean = false, live: Boolean = false, actor: String? = null) =
+                delta: Boolean = false, notifications: Boolean = false, live: Boolean = false, actor: String? = null, sendTiming: Boolean = false) =
     Me(capabilities = capabilities.toList(), roomDeltaProtocol = if (delta) 1 else 0, roomNotificationsProtocol = if (notifications) 1 else 0,
-        roomsLiveProtocol = if (live) 1 else 0, actor = actor)
+        roomsLiveProtocol = if (live) 1 else 0, actor = actor, roomSendTimingProtocol = if (sendTiming) 1 else null)
 
 internal suspend fun until(message: String, condition: () -> Boolean) {
     withTimeout(5_000) { while (!condition()) delay(10) }

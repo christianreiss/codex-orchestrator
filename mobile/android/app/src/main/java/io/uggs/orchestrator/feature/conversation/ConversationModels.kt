@@ -169,6 +169,10 @@ data class ComposerUi(
     /** Rooms: who the message asks. */
     val recipients: RoomRecipients? = null,
     val recipientsWarning: Boolean = false,
+    /** Rooms: "Deliver during the current turn" is on (it only counts while someone is asked). */
+    val immediate: Boolean = false,
+    /** The server takes `delivery_timing` on room sends (`room_send_timing_protocol`). */
+    val timingAvailable: Boolean = false,
     val dictation: DictationUi = DictationUi(),
 ) {
     /** Uploads still running or failed hold the send. */

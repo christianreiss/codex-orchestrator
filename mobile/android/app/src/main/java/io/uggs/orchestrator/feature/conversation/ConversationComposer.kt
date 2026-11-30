@@ -475,13 +475,16 @@ private fun RecordingBar(dictation: DictationUi, vm: ConversationViewModel) {
 private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: ConversationViewModel, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     val members = ui.header.members
-    val label = when (recipients) {
+    val asks = recipients != RoomRecipients.Share
+    val now = ui.composer.timingAvailable && ui.composer.immediate && asks
+    val to = when (recipients) {
         RoomRecipients.Share -> stringResource(R.string.chat_to_room)
         RoomRecipients.AskAll -> stringResource(R.string.chat_to_everyone)
         is RoomRecipients.Members -> if (recipients.ids.size == 1)
             stringResource(R.string.chat_to_member, members.firstOrNull { it.id in recipients.ids }?.name ?: stringResource(R.string.chat_member_unnamed))
             else stringResource(R.string.chat_to_members, recipients.ids.size)
     }
+    val label = if (now) stringResource(R.string.chat_to_now, to) else to
     val warn = ui.composer.recipientsWarning
     val colors = if (warn) StatusTone.Warning.colors() else null
     val choose = stringResource(R.string.chat_choose_recipients)
@@ -522,6 +525,23 @@ private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: C
                     leadingIcon = { Checkbox(chosen, onCheckedChange = null) },
                     onClick = { vm.setRecipients(recipients.toggle(member.id)) },
                     modifier = Modifier.testTag("recipients-member-${member.id}").semantics { role = Role.Checkbox; toggleableState = ToggleableState(chosen) },
+                )
+            }
+            if (ui.composer.timingAvailable) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                // Only a message that asks someone is delivered; sharing asks nobody, so there is nothing to hurry.
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(R.string.chat_deliver_now))
+                            Text(stringResource(if (asks) R.string.chat_deliver_now_hint else R.string.chat_deliver_now_share),
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    leadingIcon = { Checkbox(now, onCheckedChange = null, enabled = asks) },
+                    enabled = asks,
+                    onClick = { vm.setImmediate(!ui.composer.immediate) },
+                    modifier = Modifier.testTag("recipients-now").semantics { role = Role.Checkbox; toggleableState = ToggleableState(now) },
                 )
             }
         }

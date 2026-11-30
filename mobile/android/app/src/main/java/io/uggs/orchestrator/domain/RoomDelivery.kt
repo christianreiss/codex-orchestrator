@@ -119,8 +119,12 @@ fun RoomRecipients.forMembers(members: List<RoomMember>): RoomRecipients {
     return if (kept.isEmpty()) RoomRecipients.Share else RoomRecipients.Members(kept)
 }
 
-/** The `/rooms/send` body (strict server schema): `ask_all` and `recipients` never appear together. */
-fun roomSendBody(roomId: String, requestId: String, content: String, attachments: List<String>, recipients: RoomRecipients, replyTo: String?): JsonObject =
+/**
+ * The `/rooms/send` body (strict server schema): `ask_all` and `recipients` never appear together. [immediate]
+ * ("Deliver during the current turn") adds `delivery_timing: "immediate"` only when someone is asked; the
+ * default after the turn is never written, so the body stays what older servers accept.
+ */
+fun roomSendBody(roomId: String, requestId: String, content: String, attachments: List<String>, recipients: RoomRecipients, replyTo: String?, immediate: Boolean = false): JsonObject =
     buildJsonObject {
         put("room_id", roomId); put("client_request_id", requestId); put("content", content)
         put("attachments", JsonArray(attachments.map(::JsonPrimitive)))
@@ -130,6 +134,7 @@ fun roomSendBody(roomId: String, requestId: String, content: String, attachments
             is RoomRecipients.Members -> put("recipients", JsonArray(recipients.ids.sorted().map(::JsonPrimitive)))
         }
         replyTo?.takeIf { it.isNotBlank() }?.let { put("reply_to", it) }
+        if (immediate && recipients != RoomRecipients.Share) put("delivery_timing", "immediate")
     }
 
 /** Delivery state of one room answer request. "Answered" is proven by a reply event, never inferred from transport status. */

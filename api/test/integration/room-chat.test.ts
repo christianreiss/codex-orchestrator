@@ -182,6 +182,34 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
       }),
     ).rejects.toThrow('Reply target');
   });
+  it('asks during the current turn only where the receiver can, and keeps after_turn as the default', async () => {
+    const id = await create();
+    const receiver = { generation: 'g1', probes: {}, heartbeat_at: new Date().toISOString(), delivery_timing_v1: true };
+    const [previous] = await db.select({ receiver: agentSessions.receiver }).from(agentSessions).where(eq(agentSessions.id, members[0]!.sessionId));
+    await db.update(agentSessions).set({ receiver }).where(eq(agentSessions.id, members[0]!.sessionId));
+    try {
+      const timings = async (eventId: string) => {
+        const rows = await db.select().from(agentRoomDeliveries).where(eq(agentRoomDeliveries.eventId, eventId));
+        const ids = rows.map((r) => r.messageId).filter((m): m is string => !!m);
+        const messages = await db.select().from(agentBusMessages).where(inArray(agentBusMessages.id, ids));
+        const byAddress = new Map(rows.map((r) => [r.addressId, messages.find((m) => m.id === r.messageId)?.deliveryTiming]));
+        return [byAddress.get(members[0]!.addressId), byAddress.get(members[1]!.addressId)];
+      };
+      const request = { room_id: id, client_request_id: randomUUID(), content: 'Hold the deploy', ask_all: true, delivery_timing: 'immediate' };
+      const now = await service.send(admin, request);
+      // The capable receiver gets it during its turn; the other one falls back to after the turn.
+      expect(await timings(now.id)).toEqual(['immediate', 'after_turn']);
+      expect((await service.send(admin, request)).id).toBe(now.id);
+      await expect(service.send(admin, { ...request, delivery_timing: 'after_turn' })).rejects.toThrow('Retry payload differs');
+      const plain = { room_id: id, client_request_id: randomUUID(), content: 'Later is fine', ask_all: true };
+      const later = await service.send(admin, plain);
+      expect(await timings(later.id)).toEqual(['after_turn', 'after_turn']);
+      // Omitted and explicit after_turn are the same request.
+      expect((await service.send(admin, { ...plain, delivery_timing: 'after_turn' })).id).toBe(later.id);
+    } finally {
+      await db.update(agentSessions).set({ receiver: previous?.receiver ?? null }).where(eq(agentSessions.id, members[0]!.sessionId));
+    }
+  });
   it('adds raw receipts to operator reads and the newest event and counts to the companion directory', async () => {
     const id = await create();
     const ask = await service.send(admin, {

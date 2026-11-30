@@ -11,7 +11,9 @@ import io.uggs.orchestrator.data.outbox.OUTBOX_MAX_RETRY_MS
 import io.uggs.orchestrator.data.outbox.OutboxEntry
 import io.uggs.orchestrator.data.outbox.OutboxResult
 import io.uggs.orchestrator.data.outbox.outboxRetryDelay
+import io.uggs.orchestrator.core.model.bool
 import io.uggs.orchestrator.domain.LocalSend
+import io.uggs.orchestrator.domain.RoomRecipients
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -136,6 +138,30 @@ class RoomOutboxTest {
         assertEquals(sends[0], sends[1])
         assertEquals("Accepted, ACK lost", sent(1).str("content"))
         assertEquals(h.keys.first { it.first == "/rooms/send" }.second, h.keys.last { it.first == "/rooms/send" }.second)
+    }
+
+    @Test fun deliverNowIsFrozenIntoTheQueuedBodyAndSurvivesARestart() = runBlocking {
+        val rooms = h.repository(me(sendTiming = true))
+        openRoom(rooms)
+        h.http = OkHttpClient.Builder().retryOnConnectionFailure(false).build()
+        sendResponses.add(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        assertTrue(rooms.send(roomId, "Hold the deploy", recipients = RoomRecipients.AskAll, immediate = true) is OutboxResult.Rejected)
+        h.http = OkHttpClient()
+        assertEquals("immediate", sent(0).str("delivery_timing"))
+        val restored = h.restartOutbox()
+        h.repository(me(sendTiming = true))
+        assertEquals("immediate", (AppJson.parseToJsonElement(restored.snapshot.value.entries(key).single().body) as JsonObject).str("delivery_timing"))
+        restored.pump()
+        until("resent") { sends.size == 2 && restored.snapshot.value.entries.isEmpty() }
+        assertEquals(sends[0], sends[1])
+    }
+
+    @Test fun deliverNowIsDroppedOnAServerWithoutTheProtocol() = runBlocking {
+        val rooms = h.repository(me())
+        openRoom(rooms)
+        assertTrue(rooms.send(roomId, "Hold the deploy", recipients = RoomRecipients.AskAll, immediate = true) is OutboxResult.Accepted)
+        assertTrue(sent(0).bool("ask_all") == true)
+        assertNull(sent(0)["delivery_timing"])
     }
 
     @Test fun aDefinitiveRejectionWaitsForRetryOrDiscard() = runBlocking {

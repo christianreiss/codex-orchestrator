@@ -421,6 +421,7 @@ test("one Send defaults to everyone, notes are explicit, and replies select the 
   await input.press("Control+Enter");
   await expect.poll(() => state.sends.length).toBe(1);
   expect(state.sends[0]).toMatchObject({ ask_all: true, recipients: [] });
+  expect(state.sends[0]).not.toHaveProperty("delivery_timing");
   await expect(input).toHaveValue("");
   await target.click();
   await page.getByRole("radio", { name: "Post without requesting replies" }).check();
@@ -443,6 +444,36 @@ test("one Send defaults to everyone, notes are explicit, and replies select the 
   await expect(original).toBeFocused();
   await page.getByRole("article", { name: "Message from Chris" }).first().getByRole("button", { name: "Reply", exact: true }).click();
   await expect(target).toHaveText("To: Everyone");
+});
+
+test("deliver during the current turn is sent per message, kept for the room, and off for notes", async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto(`/admin/agents?room=${GROUP}`);
+  const input = page.getByLabel("Message this conversation");
+  const now = page.getByRole("checkbox", { name: "Deliver during the current turn" });
+  await expect(now).not.toBeChecked();
+  await now.check();
+  await expect(page.getByText("Nothing is interrupted", { exact: false })).toBeVisible();
+  await input.fill("Hold the deploy");
+  state.dropNext();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Retry send" })).toBeVisible();
+  await expect(now).toBeDisabled();
+  await page.getByRole("button", { name: "Retry send" }).click();
+  await expect.poll(() => state.sends.length).toBe(2);
+  expect(state.sends[0]).toMatchObject({ ask_all: true, delivery_timing: "immediate" });
+  expect(state.sends[1]).toEqual(state.sends[0]);
+  await expect(input).toHaveValue("");
+  await expect(now).toBeChecked();
+  await page.getByRole("button", { name: "Choose recipients" }).click();
+  await page.getByRole("radio", { name: "Post without requesting replies" }).check();
+  await page.keyboard.press("Escape");
+  await expect(now).toBeDisabled();
+  await expect(now).not.toBeChecked();
+  await input.fill("For the record");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => state.sends.length).toBe(3);
+  expect(state.sends[2]).not.toHaveProperty("delivery_timing");
 });
 
 test("an empty explicit selection cannot send and unavailable agents stay selectable", async ({ page }) => {

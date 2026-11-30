@@ -23,6 +23,7 @@
     roomKeys,
     roomRoot,
     emptyRoomDraft,
+    roomSendImmediate,
     type RoomDraft,
     type RoomEvent,
     type RoomHistory,
@@ -241,12 +242,13 @@
       reply_to: draft.replyTo,
       recipients: draft.audience === "selected" ? draft.recipients : [],
       ask_all: askAll,
+      ...(roomSendImmediate(draft) ? { delivery_timing: "immediate" as const } : {}),
     };
     busy = true;
     error = "";
     try {
       await api.post(`${roomRoot}/send`, draft.pending);
-      draft = { ...emptyRoomDraft(), manageRequest: draft.manageRequest };
+      draft = { ...emptyRoomDraft(), manageRequest: draft.manageRequest, immediate: draft.immediate };
       following = true;
       await client.invalidateQueries({ queryKey: roomKeys });
     } catch (e) {

@@ -2,7 +2,7 @@
   import * as Popover from "$lib/components/ui/popover";
   import { Button } from "$lib/components/ui/button";
   import ChatUploads from "$lib/components/portal/ChatUploads.svelte";
-  import type { ChatRoom, RoomDraft, RoomEvent } from "$lib/api/roomChats";
+  import { roomSendImmediate, type ChatRoom, type RoomDraft, type RoomEvent } from "$lib/api/roomChats";
   import {
     NOBODY_ADDRESSED_ONLINE,
     ROOM_MEMBER_LABELS,
@@ -43,6 +43,7 @@
       return member ? (roomPersonName(member) ?? "Unnamed agent") : "Former member";
     }),
   );
+  const immediate = $derived(roomSendImmediate(draft));
   const replyTarget = $derived(draft.replyTo ? events.find((e) => e.id === draft.replyTo) : undefined);
   // Honest before sending: a passive line, never a block. The draft and Send stay as they are.
   const nobodyOnline = $derived(
@@ -186,7 +187,21 @@
             </fieldset>
           </Popover.Content>
         </Popover.Root>
+        <label
+          class="flex min-h-9 items-center gap-2 text-body-sm pointer-coarse:min-h-11"
+          class:text-muted-foreground={draft.audience === "note"}
+          ><input
+            type="checkbox"
+            checked={immediate}
+            disabled={busy || !!draft.pending || draft.audience === "note"}
+            aria-describedby={immediate ? "room-timing-help" : undefined}
+            onchange={(e) => (draft.immediate = e.currentTarget.checked)}
+          />Deliver during the current turn</label
+        >
       </div>
+      {#if immediate}<p id="room-timing-help" class="col-span-full text-caption text-muted-foreground">
+          Busy agents see it at their next step while their work keeps running. Nothing is interrupted; agents that cannot take it yet (Kimi, older wrappers) get it after the current turn.
+        </p>{/if}
       {#if nobodyOnline}<p id="room-nobody-online" class="col-span-full text-caption text-muted-foreground">
           {NOBODY_ADDRESSED_ONLINE}
         </p>{/if}

@@ -14,10 +14,29 @@ export const roomSendSchema = z
     reply_to: z.guid().optional(),
     recipients: z.array(z.guid()).max(100).default([]),
     ask_all: z.boolean().default(false),
+    /**
+     * When the asked members see the question. Omitted means `after_turn` (unchanged default);
+     * `immediate` is requested per recipient only from a receiver advertising `delivery_timing_v1`.
+     */
+    delivery_timing: z.enum(['immediate', 'after_turn']).optional(),
   })
   .strict()
   .refine((b) => !!b.content || b.attachments.length > 0, 'Write a message or attach a file')
   .refine((b) => !(b.ask_all && b.recipients.length), 'Choose individual recipients or the whole round');
+export type RoomSendBody = z.infer<typeof roomSendSchema>;
+/**
+ * The retry digest of a room send. An explicit `after_turn` hashes like an omitted field, so only
+ * `immediate` versus not changes the request (docs/agent-messaging-timing.md); bodies stored before
+ * the field existed keep their digest.
+ */
+export function roomSendDigestBody(body: RoomSendBody): Omit<RoomSendBody, 'delivery_timing'> & { delivery_timing?: 'immediate' } {
+  const { delivery_timing, ...rest } = body;
+  return delivery_timing === 'immediate' ? { ...rest, delivery_timing } : rest;
+}
+/** Timing for one asked member: `immediate` only when its receiver can take it, else the default. */
+export function roomMemberTiming(requested: RoomSendBody['delivery_timing'], receiver: { delivery_timing_v1?: boolean } | null): 'immediate' | undefined {
+  return requested === 'immediate' && receiver?.delivery_timing_v1 === true ? 'immediate' : undefined;
+}
 export const roomCreateSchema = z
   .object({
     client_request_id: z.guid(),

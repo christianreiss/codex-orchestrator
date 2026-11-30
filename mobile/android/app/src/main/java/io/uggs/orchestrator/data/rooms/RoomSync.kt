@@ -36,6 +36,8 @@ data class RoomProtocols(
     val notifications: Boolean = false,
     /** `rooms_live_protocol` ≥ 1 (S7): the server filters `view=live`. */
     val live: Boolean = false,
+    /** `room_send_timing_protocol` 1: room sends may ask during the current turn (`delivery_timing`). */
+    val sendTiming: Boolean = false,
     /** This operator's own actor (`admin:<id>`), for own-message detection. */
     val actor: String? = null,
 ) {
@@ -44,6 +46,7 @@ data class RoomProtocols(
             delta = me.roomDeltaProtocol == 1,
             notifications = me.roomNotificationsProtocol == 1,
             live = (me.roomsLiveProtocol ?: 0) >= 1,
+            sendTiming = me.roomSendTimingProtocol == 1,
             actor = me.actor?.takeIf { it.startsWith("admin:") && it.length in 7..128 },
         )
     }

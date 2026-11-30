@@ -28,6 +28,8 @@ data class Me(
     @SerialName("delivery_protocol") val deliveryProtocol: Int? = null,
     @SerialName("rooms_live_protocol") val roomsLiveProtocol: Int? = null,
     @SerialName("hosts_fleet_protocol") val hostsFleetProtocol: Int? = null,
+    /** 1: `/rooms/send` accepts `delivery_timing` ("Deliver during the current turn"). */
+    @SerialName("room_send_timing_protocol") val roomSendTimingProtocol: Int? = null,
     @SerialName("read_sync_protocol") val readSyncProtocol: Int = 0,
     @SerialName("room_notifications_protocol") val roomNotificationsProtocol: Int = 0,
     @SerialName("room_delta_protocol") val roomDeltaProtocol: Int = 0,

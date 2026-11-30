@@ -314,7 +314,7 @@ unknown ones.
 
 - `GET /me`: `companion_api` (must be ≥ 2), `capabilities`, `device_expires_at`, `server_version`,
   `push_protocol`, `resolved_push_protocol`, the view flags `accounts_protocol`, `delivery_protocol`,
-  `rooms_live_protocol`, `hosts_fleet_protocol`, and the 0.x flags it still reads (`read_sync_protocol`,
+  `rooms_live_protocol`, `hosts_fleet_protocol`, `room_send_timing_protocol` (gates the room composer's "Deliver during the current turn"), and the 0.x flags it still reads (`read_sync_protocol`,
   `room_delta_protocol`, `search_protocol`, `portal_queue_protocol`, `feedback_protocol`, …).
 - `PATCH /device`: `fcm_token`, `notifications`, `push_protocol: 2`, `visible_session_id`.
 - `GET /agents`: per agent `liveness`, `needs_operator` (`kind`, `summary`, `prompt_id`, `answer_mode`,

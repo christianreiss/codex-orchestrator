@@ -110,6 +110,14 @@ class RoomDeliveryTest {
         assertEquals(listOf("a", "z"), some.arr("recipients")!!.strings())
         assertNull("ask_all and recipients never appear together", some["ask_all"])
         assertEquals("e1", some.str("reply_to"))
+        assertNull("after the turn is the default and never written", all["delivery_timing"])
+    }
+
+    @Test fun deliverNowIsWrittenOnlyWhenSomeoneIsAsked() {
+        assertEquals("immediate", roomSendBody("r", "req", "Hold", emptyList(), RoomRecipients.AskAll, null, immediate = true).str("delivery_timing"))
+        assertEquals("immediate", roomSendBody("r", "req", "Hold", emptyList(), RoomRecipients.Members(setOf("a")), null, immediate = true).str("delivery_timing"))
+        val share = roomSendBody("r", "req", "Note", emptyList(), RoomRecipients.Share, null, immediate = true)
+        assertEquals("sharing asks nobody", setOf("room_id", "client_request_id", "content", "attachments"), share.keys)
     }
 
     @Test fun ownMessagesFollowTheMeActorWithTheOldRuleAsFallback() {
