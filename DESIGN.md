@@ -657,7 +657,9 @@ pointers through a pseudo-element, ACC-3).
 a snapshot taken when the answer was written and are never refreshed in place. They
 therefore show absolute times, not ticking relative ones: the time the shown state
 was reported ("Last contact 12:01 PM GMT+1") and "As of <answer time>"; the link
-opens the live page. They reuse the dashboard `UsageMeter` and `Timestamp`: kicker,
+opens the live page. They reuse the dashboard `UsageMeter` and the `formatTime` /
+`formatDateTime` helpers (time alone on the answer's day, the full zoned time as
+title and accessible label): kicker,
 title, a status badge, at most six fields and up to three meters ("Near its limit"
 in words from 90 %, VIS-4). Labels stack under values below 18 rem (390 and 320 px).
 

@@ -263,6 +263,8 @@ test('local slash commands stay in the panel; templates send ordinary text; the 
   await field.press('Enter');
   await expect.poll(() => selection).toEqual({ engine: 'claude', model: null });
   expect(messages).toEqual([]);
+  // The selection request has settled (the chip unlocks) before the next message.
+  await expect(panel.getByRole('button', { name: /Who answers: Claude/ })).toBeEnabled();
   await field.fill('/status');
   await field.press('Enter');
   await expect.poll(() => messages.map((m) => m.text)).toEqual(['What needs my attention right now?']);

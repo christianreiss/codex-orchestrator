@@ -17,7 +17,7 @@ const accountCard = { type: "card", kind: "account", kicker: "Account · Claude"
 const hostCard = { type: "card", kind: "host", kicker: "Host", title: HOST, status: { label: "Offline", tone: "danger" }, updated: { label: "Last contact", at: "2026-11-29T12:01:00Z" },
   fields: [{ label: "Engines", value: "Codex, Claude" }, { label: "Version", value: "cxx 0.9.231" }, { label: "Access", value: "Needs temporary access", tone: "warning" }, { label: "VIP", value: "No" }],
   meters: [], path: "/hosts/8", link_label: "Open host" };
-const runCard = { type: "card", kind: "workflow_run", kicker: "Workflow run", title: "Nightly release check", status: { label: "Running", tone: "neutral" }, updated: { label: "Last update", at: at(3) },
+const runCard = { type: "card", kind: "workflow_run", kicker: "Workflow run", title: "Nightly release check", status: { label: "Running", tone: "neutral" }, updated: { label: "Last update", at: at(1) },
   fields: [{ label: "Started", value: "14:01" }, { label: "Tasks", value: "3 of 5 done" }], meters: [], path: "/workflows/runs/7c1d", link_label: "Open run" };
 const PROPOSAL = "v1.bGVnYWN5.enable.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const ACTION_ANSWER = [

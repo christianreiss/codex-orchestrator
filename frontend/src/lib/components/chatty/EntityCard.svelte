@@ -4,12 +4,13 @@
    * server reads the entity with the operator's permission when it sends the
    * answer and checks every field; the panel checks the shape again
    * (elements.ts `entityCard`) and shows only what passed. It reuses the
-   * console's own meter and timestamp, so the card reads like the page it
-   * links to. The time line says when the shown state was reported.
+   * console's own meter, so the card reads like the page it links to. A card
+   * is a snapshot from when the answer was written: absolute times only
+   * (when the state was reported, and "as of" the answer), never ticking.
    */
   import { base } from "$app/paths";
   import { Badge, type BadgeVariant } from "$lib/components/ui/badge";
-  import { Timestamp } from "$lib/components/page";
+  import { formatDateTime, formatTime, toDate } from "$lib/utils/format";
   import UsageMeter from "$lib/components/dashboard/UsageMeter.svelte";
   import type { CardTone, EntityCardData } from "./elements";
   import Server from "@lucide/svelte/icons/server";
@@ -21,6 +22,9 @@
   const icons = { host: Server, account: UserRoundCog, workflow_run: Waypoints } as const;
   const Icon = $derived(icons[card.kind]);
   const badge: Record<CardTone, BadgeVariant> = { success: "success", warning: "warning", danger: "danger", neutral: "secondary" };
+  /** Absolute, compact: the time alone on the answer's day, the date too otherwise; the full zoned time is the accessible detail (INT-6). */
+  const sameDay = (at: string) => toDate(at)?.toDateString() === toDate(asOf)?.toDateString();
+  const short = (at: string) => (sameDay(at) ? formatTime(at) : formatDateTime(at));
   const toneText: Record<CardTone, string> = { success: "text-success", warning: "text-warning", danger: "text-destructive", neutral: "" };
 </script>
 
@@ -50,7 +54,7 @@
           <UsageMeter usedPercent={meter.percent} label={meter.label} valueLabel={`${meter.percent}%`} inline class="entity-meter" />
           {#if meter.percent >= 90 || meter.resets_at}
             <!-- The bar's colour is not the only cue (VIS-4): a high meter says so in words. -->
-            <p class="mt-0.5 text-caption text-muted-foreground">{#if meter.percent >= 90}<span class="font-medium text-destructive">Near its limit</span>{meter.resets_at ? " · " : ""}{/if}{#if meter.resets_at}{meter.percent >= 90 ? "resets" : "Resets"} <Timestamp value={meter.resets_at} absolute />{/if}</p>
+            <p class="mt-0.5 text-caption text-muted-foreground">{#if meter.percent >= 90}<span class="font-medium text-destructive">Near its limit</span>{meter.resets_at ? " · " : ""}{/if}{#if meter.resets_at}{meter.percent >= 90 ? "resets" : "Resets"} {@render when(meter.resets_at)}{/if}</p>
           {/if}
         </div>
       {/each}
@@ -58,13 +62,15 @@
   {/if}
 
   <footer class="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-    <p class="text-caption text-muted-foreground">
-      {#if card.updated}{card.updated.label} <Timestamp value={card.updated.at} absolute /> · {/if}As of <Timestamp value={asOf} absolute />
+    <p class="min-w-0 text-caption text-muted-foreground">
+      {#if card.updated}<span class="whitespace-nowrap">{card.updated.label} {@render when(card.updated.at)}</span>{" · "}{/if}<span class="whitespace-nowrap">as of {@render when(asOf)}</span>
     </p>
     <a class="chatty-element ml-auto inline-flex items-center rounded text-body-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       href={`${base}${card.path}`} onclick={(e) => onNavigate(e, card.path)}>{card.link_label}</a>
   </footer>
 </article>
+
+{#snippet when(at: string)}<time datetime={at} title={formatDateTime(at)} aria-label={formatDateTime(at)}>{short(at)}</time>{/snippet}
 
 <style>
   .entity-fields { grid-template-columns: minmax(5.5rem, auto) 1fr; }

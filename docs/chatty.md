@@ -215,7 +215,7 @@ at most three meters (percent 0–100) and the time the shown state was reported
 ("Last contact", "Usage read"). `ui_links_check` also checks `cards`. The console
 checks the shape again (closed kinds, console path, bounds) and renders nothing
 for a tampered or stale card; cards reuse the dashboard `UsageMeter` and the
-`Timestamp` component and link through the SvelteKit router. A card is a snapshot
+console's time formatting and link through the SvelteKit router. A card is a snapshot
 from when the answer was written: it shows absolute times and "As of <answer
 time>", never a ticking relative time.
 
