@@ -743,6 +743,7 @@ Default spec section: [Agent Messaging](interface-api.md#agent-messaging); lines
 - `GET /admin/agent-sessions/{id}/events` — admin session, `agent_portal.reveal_transcript`: one session's timeline (`after`, `limit`, `tail`) ([spec](interface-api.md#admin-admin-session-cookie))
 - `GET /admin/agent-sessions/events` — admin session, `agent_portal.reveal_transcript`: the fleet-wide event stream as SSE, with `Last-Event-ID` resume ([spec](interface-api.md#admin-admin-session-cookie))
 - `POST /admin/agent-sessions/{id}/messages` — admin session, `agent_portal.manage`: queue an operator instruction for a session (202) ([spec](interface-api.md#admin-admin-session-cookie))
+- `POST /admin/agent-sessions/{id}/messages/{messageId}/cancel` — admin session, `agent_portal.manage`: withdraw a still-queued message ([spec](interface-api.md#console-chat-additions))
 - `POST /admin/agent-sessions/{id}/prompts/{promptId}/answer` — admin session, `agent_portal.manage`: answer an open prompt (202) ([spec](interface-api.md#admin-admin-session-cookie))
 - `POST /admin/agent-sessions/{id}/close` — admin session, `agent_portal.manage`: queue a cooperative close (202) ([spec](interface-api.md#admin-admin-session-cookie))
 - `POST /admin/agent-sessions/{id}/close/force` — admin session, `agent_portal.manage`: end a session immediately, even one that is offline ([spec](interface-api.md#admin-admin-session-cookie))
