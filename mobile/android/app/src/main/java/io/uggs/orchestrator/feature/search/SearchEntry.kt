@@ -415,7 +415,8 @@ private fun HitRow(hit: SearchHit, target: ConversationItem?, now: Long, modifie
         onClick = onClick,
         supporting = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (author != null) Text(where, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // A direct chat's own reply is titled with the agent already; "with <agent>" would repeat it.
+                if (author != null && author != title) Text(where, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(highlighted(hit), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (Layout.largeText) 5 else 3, overflow = TextOverflow.Ellipsis)
             }
         },

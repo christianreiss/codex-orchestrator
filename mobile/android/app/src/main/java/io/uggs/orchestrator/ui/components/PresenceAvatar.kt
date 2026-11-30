@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -91,7 +92,11 @@ fun RoomAvatar(online: Int, total: Int, working: Boolean, modifier: Modifier = M
             color = if (online > 0) AppTheme.status.okContainer else colors.surfaceContainerHighest,
             contentColor = if (online > 0) AppTheme.status.onOkContainer else colors.onSurfaceVariant,
         ) {
-            Text("$online/$total", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
+            // The badge sits on a fixed-size avatar: its text grows with the font scale only up to 1.3x so "0/12"
+            // stays whole at 2.0x; the count is also in the row's content description.
+            val fontScale = LocalDensity.current.fontScale
+            val badgeSp = (12f * minOf(fontScale, LARGE_TEXT_SCALE) / fontScale).sp
+            Text("$online/$total", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = badgeSp, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
         }
     }
 }

@@ -32,7 +32,7 @@ const val LARGE_TEXT_SCALE = 1.3f
 
 /**
  * The shared row frame of the Inbox, Search and Hosts lists (PLAN §1.4 row anatomy; agents and rooms look
- * identical). Min height 64 dp, grows with its content. At large text the title wraps (up to three lines)
+ * identical). Min height 64 dp, grows with its content. The title wraps to two lines (three at large text)
  * and host chip and time move to their own line, so identities stay complete.
  *
  * [supporting] is the second line (question, working timer, "You: …", last preview), owned by the feature.
@@ -77,7 +77,8 @@ fun InboxRow(
                         Modifier.weight(1f, fill = !large || time == null),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (emphasized) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = if (large) 3 else 1,
+                        // Two lines at normal text: launch name and task are the identity and must not be cut short.
+                        maxLines = if (large) 3 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (!large) {

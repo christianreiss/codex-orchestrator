@@ -308,9 +308,13 @@ class InboxUiTest {
         waitFor("screen-conversation")
         fleet.rooms.clear()
         changed("rooms")
-        compose.gone("room:room-1")
-        compose.onNodeWithTag("agent:$session").assertExists()
+        compose.waitUntil(10_000) { server.requests("GET", "/rooms").isNotEmpty() }
+        compose.waitForIdle()
         compose.onNodeWithTag("screen-conversation").assertExists()
+        // A phone shows the conversation over the list: back to the Inbox, which lost the room and kept the rest.
+        if (!compose.exists("pane-list")) { scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }; waitFor("screen-inbox") }
+        compose.gone("room:room-1")
+        waitFor("agent:$session")
     }
 
     @Test fun unresolvedNoticesDoNotKeepOfflineAndEndedChatsInTheActiveList() {

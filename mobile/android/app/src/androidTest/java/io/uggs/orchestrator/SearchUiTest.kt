@@ -9,7 +9,8 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -70,6 +71,9 @@ class SearchUiTest {
     private fun waitFor(tag: String, timeout: Long = 10_000) = compose.waitForTag(tag, timeout)
     private fun unread(): Map<String, Int> = server.graph.unread.snapshot.value.counts
     private fun transcriptReads() = server.requests.count { it.method == "GET" && it.path.matches(Regex("/agents/[^/]+/events")) }
+    private fun results() = compose.onNodeWithTag("search-results")
+    /** The IME "search" action closes the keyboard, so screenshots show the whole list. */
+    private fun hideKeyboard() { compose.onNodeWithTag("search-field").performImeAction(); compose.waitForIdle() }
     private fun back() = scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
     // ---- Carried from 0.x CompanionUiTest ----
@@ -96,6 +100,7 @@ class SearchUiTest {
         waitFor("search-agent:search-payment")
         compose.onNode(hasText("Payment release reconciled.") and hasAnyAncestor(hasTestTag("search-agent:search-payment")), useUnmergedTree = true).assertExists()
         Assert.assertFalse(compose.exists("search-agent:search-policy"))
+        hideKeyboard()
         compose.screenshot("search-local")
 
         compose.onNodeWithTag("search-field").performTextReplacement("waiting.uggs.io")
@@ -147,6 +152,7 @@ class SearchUiTest {
         Assert.assertFalse("a live room is not history", compose.exists("search-room:room-live"))
         Assert.assertTrue(server.requests("GET", "/rooms").any { it.query == "view=all" })
         compose.onNode(hasText(context.getString(R.string.search_room_closed)) and hasAnyAncestor(hasTestTag("search-room:room-recent")), useUnmergedTree = true).assertExists()
+        hideKeyboard()
         compose.screenshot("search-recent")
         compose.onNodeWithTag("search-room:room-recent").performClick()
         waitFor("screen-conversation")
@@ -171,15 +177,20 @@ class SearchUiTest {
 
     @Test fun messageHitsShowSnippetsLoadMoreAndOpenTheirConversation() {
         start("deploy")
-        waitFor("search-hit:1", 15_000)
-        compose.onNodeWithText("The deploy checklist is complete and signed off.").assertExists()
-        waitFor("search-truncated")
+        waitFor("search-hit:0", 15_000)
+        hideKeyboard()
         compose.screenshot("search-results")
-        compose.onNodeWithTag("search-more").performScrollTo().performClick()
-        waitFor("search-hit:2", 15_000)
+        // At large text the list is longer than the screen: scroll to each part before asserting it.
+        results().performScrollToNode(hasText("The deploy checklist is complete and signed off."))
+        results().performScrollToNode(hasTestTag("search-truncated"))
+        results().performScrollToNode(hasTestTag("search-more"))
+        compose.onNodeWithTag("search-more").performClick()
+        compose.waitUntil(15_000) { server.requests("GET", "/search").any { it.query?.contains("cursor=c2") == true } }
+        results().performScrollToNode(hasTestTag("search-hit:2"))
         compose.onNode(hasText(context.getString(R.string.search_hit_you)) and hasAnyAncestor(hasTestTag("search-hit:2")), useUnmergedTree = true).assertExists()
         Assert.assertEquals(listOf("deploy"), server.requests("GET", "/search").map { Regex("q=([^&]*)").find(it.query.orEmpty())?.groupValues?.get(1) }.distinct())
-        compose.onNodeWithTag("search-hit:1").performScrollTo().performClick()
+        results().performScrollToNode(hasTestTag("search-hit:1"))
+        compose.onNodeWithTag("search-hit:1").performClick()
         waitFor("screen-conversation")
         Assert.assertEquals("the hit does not acknowledge", 1, unread()[session])
     }
@@ -187,7 +198,8 @@ class SearchUiTest {
     @Test fun typingIsDebouncedAndShortQueriesStayLocal() {
         start()
         compose.onNodeWithTag("search-field").performTextReplacement("d")
-        waitFor("search-too-short")
+        waitFor("search-results")
+        results().performScrollToNode(hasTestTag("search-too-short"))
         compose.onNodeWithTag("search-field").performTextReplacement("de")
         compose.onNodeWithTag("search-field").performTextReplacement("dep")
         compose.onNodeWithTag("search-field").performTextReplacement("deploy")
@@ -200,6 +212,7 @@ class SearchUiTest {
             .setBody("""{"status":"error","code":"rate_limited","message":"slow down"}""") }
         start("deploy")
         waitFor("search-rate-limited", 15_000)
+        hideKeyboard()
         compose.screenshot("search-rate-limited")
         server.on("GET", "/search") { Fixtures.read("search/results.json") }
         // The visible retry waits out Retry-After, then searches again by itself.
@@ -211,6 +224,7 @@ class SearchUiTest {
         server.respond("GET", "/search") { CompanionTestServer.error(500, "internal") }
         start("deploy")
         waitFor("search-error", 15_000)
+        hideKeyboard()
         compose.screenshot("search-error")
         server.on("GET", "/search") { Fixtures.read("search/results.json") }
         compose.onNodeWithText(context.getString(R.string.action_retry)).performClick()
@@ -223,6 +237,7 @@ class SearchUiTest {
         waitFor("search-agent:history-agent")
         waitFor("search-unavailable")
         Assert.assertTrue(server.requests("GET", "/search").isEmpty())
+        hideKeyboard()
         compose.screenshot("search-unavailable")
     }
 
@@ -230,6 +245,7 @@ class SearchUiTest {
         server.on("GET", "/search") { """{"results":[],"next_cursor":null,"truncated":false}""" }
         start("zebra crossing")
         waitFor("search-nothing", 15_000)
+        hideKeyboard()
         compose.screenshot("search-nothing")
     }
 }
