@@ -29,7 +29,7 @@ only when the device has its capability:
 |---|---|---|---|
 | **Inbox** | who needs me, who is working, talk | `agent_portal.read`, `agent_messaging.read` or `hosts.access` | number of "Needs you" items |
 | **Quotas** | multi-account usage per engine | `admin.read` + `auth.read_metadata` | dot: "!" (error) when a login needs a sign-in or failed, or an engine has no usable account; small amber dot when a pool is near quota or its pace is too hot |
-| **Hosts** | fleet health, open access, start agents | `admin.read` | number of hosts with a problem (offline, error, blocked) |
+| **Hosts** | fleet health, open access, start agents | `admin.read` | number of hosts that are offline or have a problem |
 
 - With only one destination left, the navigation is hidden. A route the device may not open shows
   "Not available for this device", never another screen.
@@ -176,24 +176,69 @@ and the app translates them (EN and DE).
 
 ## Hosts
 
-> Written from the plan; it is checked against the merged AN4 code in AN6 phase 2.
-
-- **Summary line:** "6 ready · 1 busy · 1 offline". **Sections:** Needs attention (offline, error, blocked,
-  wrong user), Open access (per-host windows with End and Extend +1 h; the fleet window with "End access
-  for all hosts"), Hosts (ready, busy, then others, alphabetical).
-- **Host row:** short name, domain, status glyph and word (Ready, Busy, Setting up, Offline, Problem, No
-  remote start), free slots, engine logos, running agents, an access chip ("Access until 14:20" or
-  "Access requested", which opens the approval sheet), and Start when startable. A disabled reason is text,
-  never a dead button.
-- **Host detail:** every reason with its repair line, engines, running agents (open, Stop), the access
-  window, Start agent here, Open in console. A sheet on phones, the right pane at ≥ 840 dp.
-- **Start sheet:** host, engine chips with a quota hint, folder (with recent folders on this device), task
-  (empty = "Just say hello"), Plan first when offered. Errors stay in the sheet with the inputs. A 4xx
-  (except 408 and 429) is final. A 5xx, timeout or lost answer becomes "A start may not have gone through"
-  in Needs you with Check again (same `client_message_id`) and Discard. After a 202 the conversation
-  opens in "Starting…".
-- **Approval sheet** (from the Inbox, a host row or the notification): host, address and reason; duration
-  chips 15 min / 1 h / 8 h with 1 h selected; Allow and Deny.
+- **Summary line:** counts per status with zero counts left out, "6 ready · 1 busy · 1 offline".
+- **Status:** Ready, Busy, Setting up, Offline, Problem, No remote start. The fleet view's `status` wins.
+  For daemon-only cards the server's precedence applies to the health reasons
+  (`domain/HostStatus.kt`):
+  - Problem: blocked, messaging off, wrong user.
+  - Offline: reconnecting, no contact.
+  - Setting up: installing, update in progress.
+  - Problem: host service error, no engine ready.
+  - No remote start: no open access.
+  - Busy: no free capacity.
+  - Ready.
+- **Sections:**
+  - **Needs attention:** Offline and Problem hosts, problems first, then alphabetical.
+  - **Open access:**
+    - The per-host windows, with the time left, End and Extend +1 h.
+    - The fleet window "All hosts", with "End access for all hosts" behind a confirmation.
+    - A host that is open only through the fleet window points there.
+  - **Hosts:** every other host. Hosts waiting for an access decision come first, then Ready, Busy and the
+    rest, alphabetical by FQDN.
+- **Host row:**
+  - Short name, domain, status glyph and word.
+  - The one reason, or the free slots ("2 of 4 free").
+  - Engine logos and the running count.
+  - The access chip: "Access until 14:20", or "Access requested", which opens the approval sheet.
+  - Last seen.
+  - Start when startable, "Reconnect to start" while the app is offline. A disabled reason is text, never
+    a dead button.
+- **Host detail** (`HostDetail.kt`):
+  - Status, with every reason and its repair line ("Ready for new agents." when there is none).
+  - Capacity, engines and the default folder.
+  - Access:
+    - Keeps its own credentials.
+    - No open access.
+    - The window, or the fleet window.
+    - Review access request.
+  - Your agents here: open, or Stop behind a confirmation.
+  - Start agent here and Open in console.
+  - On phones it is a sheet; at ≥ 840 dp it is the right pane, with "Select a host" until one is chosen.
+- **Hosts badge:** the number of hosts in Needs attention (`hostsWithProblems`). Waiting access requests
+  count in the Inbox, not here.
+- **Start sheet** (`feature/start`):
+  - Host: startable hosts only, with their free slots. With none: "No host can start an agent right now"
+    and Open Hosts.
+  - Engine chips, with a hint when an engine is near its quota or has no usable account.
+  - Folder:
+    - Empty uses the default folder.
+    - A path must be absolute.
+    - Recent folders are kept on this device and each can be forgotten.
+  - Task: empty starts the agent without a task, and the conversation is titled "Started without a task".
+  - Plan first, when the host and engine offer it. It needs a task.
+  - Errors stay in the sheet with the inputs.
+  - Any 4xx except 408 and 429 is final.
+  - A 5xx, a timeout or a lost answer becomes "No answer yet". It shows in the sheet and in Needs you, with
+    Check again (same `client_message_id`, which the server answers with the original operation) and
+    Discard.
+  - After a 202 the conversation opens.
+- **Approval sheet** (from the Inbox, a host row, the host detail or the notification):
+  - Host, address, engine, when it asked, and how long the host keeps waiting.
+  - Duration chips 15 min / 1 h / 8 h, with 1 h selected.
+  - "Allow for 1 h" and Deny.
+  - Offline it reads "Reconnect to review".
+  - A request answered elsewhere reads "Already handled or expired".
+  - A device without the permission is told to answer in the console.
 
 ## Settings
 

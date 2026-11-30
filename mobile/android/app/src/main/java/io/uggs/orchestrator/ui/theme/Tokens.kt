@@ -27,8 +27,19 @@ object Size {
     val EngineLogoSmall = 16.dp
     val UsageBar = 8.dp
     val InUseRail = 4.dp
+    /** A glyph beside a label inside a chip (lock, clock). */
+    val Glyph = 14.dp
+    /** An icon inline with body or label text. */
+    val IconInline = 16.dp
     val IconSmall = 18.dp
+    /** An engine logo in a detail list row. */
+    val EngineLogoRow = 20.dp
+    /** The glyph inside a 40 dp avatar. */
+    val AvatarGlyph = 22.dp
     val Icon = 24.dp
+    /** Minimum heights of a compact status chip and of a tappable chip's visible pill. */
+    val ChipCompact = 24.dp
+    val Chip = 32.dp
     /** Space under a list's last row so an extended FAB (56 dp + 16 dp margin + 16 dp air) never covers it. */
     val FabClearance = 88.dp
 }

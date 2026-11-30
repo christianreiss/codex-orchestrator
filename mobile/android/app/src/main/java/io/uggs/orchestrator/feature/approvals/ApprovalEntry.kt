@@ -183,7 +183,7 @@ fun ApprovalSheetEntry(session: SessionGraph, id: Long, nav: AppNavigator, onDis
                     onDeny = { haptics.reject(); review.decide(Decision.Deny, minutes) },
                     onHost = it.hostId?.let { hostId -> { onDismiss(); nav.openHost(hostId.toString()) } }) }
                 !review.checked && request == null -> Row(Modifier.fillMaxWidth().heightIn(min = 160.dp).testTag("approval-checking"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(Size.Icon), strokeWidth = 2.dp)
                     Text(stringResource(R.string.approval_checking), Modifier.padding(start = Space.s3), style = MaterialTheme.typography.bodyLarge)
                 }
                 !online && request == null && snapshot.error != null -> Notice(stringResource(R.string.approval_reconnect), stringResource(R.string.approval_reconnect_body), onDismiss, "approval-reconnect")
@@ -216,10 +216,10 @@ private fun Review(
     val tone = StatusTone.Warning.colors()
     Surface(Modifier.fillMaxWidth().testTag("approval-request"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.padding(Space.s3), horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-            Surface(Modifier.size(40.dp), shape = CircleShape, color = tone.container, contentColor = tone.onContainer) {
-                Box(contentAlignment = Alignment.Center) { Icon(AppIcons.Shield, null, Modifier.size(22.dp)) }
+            Surface(Modifier.size(Size.AvatarRow), shape = CircleShape, color = tone.container, contentColor = tone.onContainer) {
+                Box(contentAlignment = Alignment.Center) { Icon(AppIcons.Shield, null, Modifier.size(Size.AvatarGlyph)) }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.half)) {
                 Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val domain = hostDomain(fqdn)
                 if (fqdn.isNotEmpty() && fqdn != name) Text(fqdn, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
@@ -238,7 +238,7 @@ private fun Review(
                 request.engine?.takeIf { it.isNotBlank() }?.let { engine ->
                     val e = Engine.of(engine)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                        EngineLogo(e, size = 16.dp, tint = MaterialTheme.colorScheme.onSurface)
+                        EngineLogo(e, size = Size.EngineLogoSmall, tint = MaterialTheme.colorScheme.onSurface)
                         Text(stringResource(R.string.approval_engine, e.label.ifEmpty { engine }), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -287,14 +287,14 @@ private fun Review(
     val stack = Layout.largeText
     val allow: @Composable (Modifier) -> Unit = { modifier ->
         Button(onAllow, modifier.heightIn(min = Size.TouchMin).testTag("approval-allow"), enabled = enabled) {
-            if (review.sending == Decision.Allow) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+            if (review.sending == Decision.Allow) CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
             else Text(stringResource(R.string.approval_allow, durationLong(minutes)), maxLines = 2)
         }
     }
     val deny: @Composable (Modifier) -> Unit = { modifier ->
         OutlinedButton(onDeny, modifier.heightIn(min = Size.TouchMin).testTag("approval-deny"), enabled = enabled,
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-            if (review.sending == Decision.Deny) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            if (review.sending == Decision.Deny) CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp)
             else Text(stringResource(R.string.approval_deny))
         }
     }
