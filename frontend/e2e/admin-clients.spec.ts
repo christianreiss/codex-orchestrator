@@ -8,7 +8,7 @@ const CODEX = "11111111-1111-4111-8111-111111111111";
 const CLAUDE = "22222222-2222-4222-8222-222222222222";
 function session(id: string, engine: AgentSessionRow["engine"], presence: AgentSessionRow["presence"] = "listening"): AgentSessionRow {
   const now = Date.now();
-  return { id, engine, host_id: 1, host: `${engine}.example`, username: "operator", cwd: "/srv/fleet/auth", invocation_kind: "interactive", upstream_session_id: null, status: "active", presence, relay_ready: presence === "listening", relay_enabled: true, relay_heartbeat_at: new Date(now - 2_000).toISOString(), active_turn_id: presence === "working" ? "turn-1" : null, active_turn_started_at: presence === "working" ? new Date(now - 60_000).toISOString() : null, started_at: new Date(now - 600_000).toISOString(), heartbeat_at: new Date(now - 1_000).toISOString(), last_event_at: new Date(now - 10_000).toISOString(), attention: null, ended_at: null, expires_at: null, close_requested_at: null, close: null, read_only: false, pending_prompt: null, work: { task: engine === "codex" ? "Inspect token recovery" : "Review release checks", branch: `fix/${engine}`, target_branch: "main", declared_paths: ["api/auth"], worktree_path: "/srv/fleet", address: `agent-${engine}`, address_alias: `${engine}-review` } };
+  return { id, engine, host_id: 1, host: `${engine}.example`, username: "operator", cwd: "/srv/fleet/auth", invocation_kind: "interactive", upstream_session_id: null, status: "active", presence, liveness: presence === "ended" ? "ended" : presence === "offline" ? "offline" : "live", needs_operator: null, relay_ready: presence === "listening" || presence === "working", relay_enabled: true, relay_heartbeat_at: new Date(now - 2_000).toISOString(), active_turn_id: presence === "working" ? "turn-1" : null, active_turn_started_at: presence === "working" ? new Date(now - 60_000).toISOString() : null, started_at: new Date(now - 600_000).toISOString(), heartbeat_at: new Date(now - 1_000).toISOString(), last_event_at: new Date(now - 10_000).toISOString(), attention: null, ended_at: null, expires_at: null, close_requested_at: null, close: null, read_only: false, pending_prompt: null, work: { task: engine === "codex" ? "Inspect token recovery" : "Review release checks", branch: `fix/${engine}`, target_branch: "main", declared_paths: ["api/auth"], worktree_path: "/srv/fleet", address: `agent-${engine}`, address_alias: `${engine}-review` } };
 }
 async function fixtures(page: Page, manage = true) {
   let emit: ((data: string) => void) | undefined;
@@ -72,7 +72,7 @@ test("offline and ended chats move to Recent, and every selection is in the URL"
   const filter = page.getByRole("group", { name: "Show conversations" });
   for (const presence of ["offline", "ended", "listening"]) {
     Object.assign(state.sessions[0], {
-      presence, relay_ready: presence === "listening", read_only: presence === "ended",
+      presence, liveness: presence === "listening" ? "live" : presence, relay_ready: presence === "listening", read_only: presence === "ended",
       ended_at: presence === "ended" ? new Date().toISOString() : null,
       expires_at: presence === "ended" ? new Date(Date.now() + 86_400_000).toISOString() : null,
     });
@@ -93,7 +93,10 @@ test("offline and ended chats move to Recent, and every selection is in the URL"
     if (presence === "ended") await expect(page.getByLabel("Message this agent")).toHaveCount(0);
     else {
       await page.getByLabel("Message this agent").fill("Continue");
-      if (presence === "offline") await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+      if (presence === "offline") {
+        await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+        await expect(page.getByText("Agent offline · it can't receive messages", { exact: true })).toBeVisible();
+      }
       else await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
     }
   }
@@ -141,7 +144,9 @@ test("Current sorts live agents into Working and Ready; offline and ended ones w
   const ended = session("ended-notice", "claude", "ended");
   ended.ended_at = at;
   ended.attention = { since: at, summary: "Result needs review", severity: "critical" };
-  state.sessions.push(waiting, offline, ended);
+  const unknown = session("unknown", "codex");
+  unknown.activity = { state: "working", source: "engine", wait_reason: null, changed_at: at, expires_at: new Date(Date.now() - 1_000).toISOString() };
+  state.sessions.push(waiting, offline, ended, unknown);
   await open(page);
   await expect(page.getByRole("group", { name: "Show sessions" })).toHaveCount(0);
   const working = page.getByRole("list", { name: /^Working \d+$/ });
@@ -149,6 +154,9 @@ test("Current sorts live agents into Working and Ready; offline and ended ones w
   await expect(working.locator(`#client-${CLAUDE} [data-agent-state="working"]`)).toBeVisible();
   await expect(ready.locator(`#client-${CODEX} [data-agent-state="ready"]`)).toBeVisible();
   await expect(ready.locator("#client-waiting")).toBeVisible();
+  // agents/liveness.ts isWorking reads activity.state without its expiry, so an expired
+  // working observation still lists as Working (open question to WA1a, pinned as is).
+  await expect(working.locator('#client-unknown [data-agent-state="working"]')).toBeVisible();
   // Same rule as the Android app: offline and ended agents are not current chats, even with a notice.
   await expect(page.locator('#client-offline')).toHaveCount(0);
   await expect(page.locator('#client-ended-notice')).toHaveCount(0);
@@ -164,7 +172,7 @@ test("Current sorts live agents into Working and Ready; offline and ended ones w
   await page.screenshot({ path: "/tmp/active-clients-compact-desktop.png", fullPage: true });
 });
 
-test("failed refresh retains clients and drafts, then retry restores live actions", async ({ page }) => {
+test("failed refresh retains clients and drafts, says how old the data is, and still lets you send", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const state = await fixtures(page); await open(page);
   await page.locator(`#client-${CODEX}`).click();
@@ -172,14 +180,16 @@ test("failed refresh retains clients and drafts, then retry restores live action
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   state.failList = true;
   await state.update();
-  await expect(page.getByText("Client refresh failed", { exact: true })).toBeVisible();
+  const strip = page.locator("[data-staleness]");
+  await expect(strip).toContainText(/Couldn't refresh · showing data from \d{1,2}:\d{2}/);
   await expect(page.locator(`#client-${CODEX}`)).toBeVisible();
   await expect(page.getByLabel("Message this agent")).toHaveValue("Keep this draft");
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Retry status" })).toBeEnabled();
+  // Staleness informs, it never blocks: the server answers the send.
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  await expect(strip.getByRole("button", { name: "Retry", exact: true })).toBeEnabled();
   state.failList = false;
-  await page.getByRole("button", { name: "Retry status" }).click();
-  await expect(page.getByText("Client refresh failed", { exact: true })).toHaveCount(0);
+  await strip.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.locator("[data-staleness]")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
 });
 
@@ -193,7 +203,7 @@ test("SSE reconnect refreshes the selected timeline and preserves reading positi
   await timeline.evaluate((element) => { element.scrollTop = 0; element.dispatchEvent(new Event("scroll")); });
   await expect(page.getByRole("button", { name: "Latest" })).toBeVisible();
   await stream(page, "error");
-  await expect(page.getByText("Live updates reconnecting", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-staleness]")).toContainText("Reconnecting · showing data from");
   state.events.push({ cursor: 36, session_id: CODEX, type: "assistant_message", source: "engine", payload: { text: "Recovered latest event" }, created_at: new Date().toISOString() });
   await stream(page, "open");
   await expect(timeline).toContainText("Recovered latest event");
@@ -205,7 +215,10 @@ test("viewer capability gates transcripts, streams, sends, and close controls", 
   const state = await fixtures(page, false); await open(page); await page.locator(`#client-${CODEX}`).click();
   await expect(page.getByRole("heading", { name: "Timeline hidden" })).toBeVisible();
   await expect(page.getByLabel("Message this agent")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Force close", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Agent info" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /Stop agent/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   expect(state.calls.filter((call) => call.endsWith("/events"))).toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { clientFeeds: EventTarget[] }).clientFeeds.length)).toBe(0);
 });
@@ -228,13 +241,13 @@ test("mobile client details and return navigation remain reachable without overf
 test("a stale heartbeat becomes offline while stored status remains active", async ({ page }) => {
   const state = await fixtures(page);
   state.sessions[0].heartbeat_at = new Date(Date.now() - 120_000).toISOString();
-  // The list follows the server's liveness, which has already timed the heartbeat out.
-  Object.assign(state.sessions[0], { liveness: "offline" });
+  state.sessions[0].liveness = "offline";
   await open(page, CLAUDE);
   await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
   await page.goto(`/admin/agents?session=${CODEX}`);
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-  await expect(page.getByText("No confirmed connection. The client may reconnect; running work is unconfirmed.", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Agent offline · it can't receive messages", { exact: true })).toBeVisible();
+  await expect(page.locator("#client-detail [data-agent-state]")).toHaveText(/^Offline · last seen \d{1,2}:\d{2}/);
 });
 
 
@@ -262,6 +275,7 @@ test("ambiguous send failures retain draft and retry the same instruction key", 
   await expect.poll(() => state.bodies.filter((entry) => entry.path.endsWith("/messages")).length).toBe(2);
   await expect(send).toBeEnabled();
   await expect(composer).toHaveValue("Preserve this instruction");
+  await expect(page.locator('[data-local-send="unconfirmed"]')).toContainText("Not confirmed · sending the same text again retries the same request");
   await send.click();
   await expect(composer).toHaveValue("");
   const attempts = state.bodies.filter((entry) => entry.path.endsWith("/messages"));
@@ -284,12 +298,13 @@ test("an unconfirmed answer survives a later denial after the current prompt cle
   await composer.fill("Yes, continue"); await send.click();
   await expect.poll(() => state.bodies.filter((entry) => entry.path.includes("/prompts/")).length).toBe(2);
   await expect(send).toBeEnabled();
-  await expect(page.getByText(/A previous send was not confirmed/)).toBeVisible();
+  await expect(page.locator('[data-local-send="unconfirmed"]')).toBeVisible();
   state.denySendResponses = 1;
   await send.click();
   await expect.poll(() => state.bodies.filter((entry) => entry.path.includes("/prompts/")).length).toBe(3);
   await expect(send).toBeEnabled();
   await expect(composer).toHaveValue("Yes, continue");
+  await expect(page.locator('[data-local-send="not_sent"]')).toContainText("Not sent: Permission changed during retry");
   await send.click(); await expect(composer).toHaveValue("");
   const attempts = state.bodies.filter((entry) => entry.path.includes("/prompts/") || entry.path.endsWith("/messages"));
   expect(attempts).toHaveLength(4);
@@ -297,13 +312,15 @@ test("an unconfirmed answer survives a later denial after the current prompt cle
   expect(new Set(attempts.map((entry) => entry.body.client_message_id)).size).toBe(1);
 });
 
-test("an expired delivery response preserves the unsent draft", async ({ page }) => {
+test("an undeliverable send response is shown beside the composer and preserves the draft", async ({ page }) => {
   const state = await fixtures(page); state.sendStatus = "dead";
   await open(page); await page.locator(`#client-${CODEX}`).click();
   const composer = page.getByLabel("Message this agent");
   await composer.fill("Keep undelivered work");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByText("This instruction was not delivered. Your draft is kept.", { exact: true })).toBeVisible();
+  // Inline, not a toast (INT-5).
+  await expect(page.locator('[data-local-send="not_sent"]')).toContainText("Not delivered");
+  await expect(page.locator('[data-local-send="not_sent"]').getByRole("button", { name: "Edit" })).toBeVisible();
   await expect(composer).toHaveValue("Keep undelivered work");
 });
 
@@ -321,7 +338,7 @@ for (const engine of ["codex", "claude"] as const) {
       { cursor: 2, session_id: target.id, type: "waiting_input", source: "engine", payload: { prompt_id: question, prompt_version: 3, question: "Keep this question open?", options: ["Answer current question"] }, created_at: raised },
     ];
     await open(page); await page.locator(`#client-${target.id}`).click();
-    const banner = page.getByRole("region", { name: "Needs you", exact: true });
+    const banner = page.getByRole("region", { name: "Question", exact: true });
     await expect(banner).toBeVisible();
     await expect(banner).toContainText("Local acknowledgment needed");
     await page.getByLabel("Message this agent").fill("Keep my unrelated draft");
@@ -359,7 +376,7 @@ test("a current attention bar disappears on resolution without leaving chat noti
   state.sessions[0].attention = { since: raised, summary: "Check the local result" };
   // The current bar must work even when its original event is outside the tail.
   await open(page); await page.locator(`#client-${CODEX}`).click();
-  const banner = page.getByRole("region", { name: "Needs you", exact: true });
+  const banner = page.getByRole("region", { name: "Needs attention", exact: true });
   await expect(banner).toContainText("Check the local result");
   await page.getByLabel("Message this agent").fill("Draft stays with me");
   await banner.getByRole("button", { name: "Reply", exact: true }).click();
@@ -385,7 +402,9 @@ test("receiver health offers silent reconnection without model verification", as
   };
   await open(page);
   await page.locator(`#client-${CODEX}`).click();
-  await page.getByRole("button", { name: "Session details", exact: true }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Agent info" }).click();
+  await expect(page.getByRole("dialog", { name: "Agent info" })).toBeVisible();
   await expect(page.getByText("peer: ready · transport health", { exact: true })).toBeVisible();
   await expect(page.getByText(/model acknowledgment|Verify reception/)).toHaveCount(0);
   await page.getByRole("button", { name: "Reconnect receiver", exact: true }).click();
@@ -406,7 +425,7 @@ test("Grok clients are visible and searchable by cgx", async ({ page }) => {
   await expect(page.locator(`#client-${CODEX}`)).toHaveCount(0);
   await page.locator(`#client-${id}`).click();
   await expect(page.getByRole("heading", { name: "grok-review" })).toBeVisible();
-  await expect(page.getByText("Grok · Not listening", { exact: false })).toBeVisible();
+  await expect(page.locator("#client-detail [data-agent-state]")).toHaveText("Paused · can't take messages");
 });
 
 for (const width of [1440, 390]) {
@@ -486,11 +505,18 @@ test("questions with an answer mode lead Needs you and answer inline with stable
   await expect(needs.locator(`#client-${CODEX}`)).toContainText('Question: Deploy this change?');
   await needs.getByRole('group',{name:'Answer codex-review'}).getByRole('button',{name:'Approve deployment',exact:true}).click();
   await expect.poll(()=>state.bodies.some(b=>b.path.endsWith(`/prompts/${CODEX}/answer`)&&b.body.answer==='approve'&&b.body.version===1&&(b.body.metadata as Record<string,unknown>).choice_value==='approve')).toBe(true);
-  await page.locator(`#client-${CODEX}`).click();
-  await expect(page.getByRole('region',{name:'Your answer',exact:true})).toBeVisible();await expect(page.getByLabel('Message this agent')).toHaveCount(0);
-  const before=state.bodies.length;
-  await page.getByRole('region',{name:'Your answer',exact:true}).getByRole('button',{name:'Approve deployment',exact:true}).click();
-  await expect.poll(()=>state.bodies.slice(before).some(b=>b.body.answer==='approve' && (b.body.metadata as Record<string,unknown>).choice_value==='approve')).toBe(true);
+});
+
+test("rich buttons send stable values from the decision bar while the composer stays visible but locked",async({page})=>{
+  const state=await fixtures(page);state.sessions[0].pending_prompt={id:CODEX,version:1,question:'Deploy this change?',answer_mode:'buttons',choices:[{label:'Approve deployment',value:'approve'}],options:[],created_at:new Date().toISOString()};
+  await open(page);await page.locator(`#client-${CODEX}`).click();
+  await expect(page.getByRole('region',{name:'Question',exact:true})).toBeVisible();
+  await expect(page.getByRole('region',{name:'Your answer'})).toHaveCount(0);
+  await expect(page.getByLabel('Message this agent')).toBeVisible();
+  await expect(page.getByText('This question takes one of the choices above',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Send',exact:true})).toBeDisabled();
+  await page.getByRole('button',{name:'Approve deployment',exact:true}).click();
+  await expect.poll(()=>state.bodies.some(b=>b.body.answer==='approve' && (b.body.metadata as Record<string,unknown>).choice_value==='approve')).toBe(true);
 });
 
 test("highlights messages inline, including historical notices, without a resolution action", async ({ page }) => {
@@ -511,7 +537,7 @@ test("highlights messages inline, including historical notices, without a resolu
     await expect(messages.nth(index + 1)).toContainText(content);
     await expect(messages.nth(index + 1)).toHaveClass(/border-destructive/);
   }
-  await expect(page.getByRole("region", { name: "Needs you", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: /Needs attention|Question/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Mark resolved" })).toHaveCount(0);
 });
 
@@ -575,6 +601,8 @@ test("native activity changes labels without changing receiver send permission",
   }
   state.sessions[0].activity = { ...state.sessions[0].activity!, state: "working", expires_at: new Date(Date.now() - 1000).toISOString() };
   await state.update();
+  // An expired working observation still lists as Working (agents/liveness.ts ignores expires_at).
+  await expect(page.locator(`#client-${CODEX} [data-agent-state="working"]`)).toBeVisible();
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await page.screenshot({path: "/tmp/cxx-native-activity-web.png", fullPage: true});
 });
