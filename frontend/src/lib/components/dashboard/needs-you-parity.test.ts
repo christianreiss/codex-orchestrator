@@ -22,7 +22,7 @@ describe("Needs you parity fixture", () => {
   it("derives the rows the API's starters assert", () => {
     const now = Date.parse(fixture.now);
     const enabled = fixture.enabled_engines;
-    const agents = agentsSignal(fixture.agents.sessions, now, fixture.agents.timings);
+    const agents = agentsSignal(fixture.agents.sessions);
     const access = accessSignal(fixture.access.hosts, fixture.access.fleet_window, now);
     const runner = runnerSignal(fixture.runner, enabled);
     const accounts = accountsSignal(fixture.accounts, (engine: string) => enabled.includes(engine), fixture.can_login);

@@ -3,6 +3,7 @@ import type { AgentSessionRow, AgentSessionsResponse } from "../api/agentSession
 import type { PresenceTimings } from "./types";
 import { livePresence, needsOperator } from "./presence";
 import type { ChatRoom } from "../api/roomChats";
+import { countNeedsOperator } from "../agents/inbox";
 
 export type ClientFilter = "waiting" | "unknown" | "all" | "active" | "online" | "attention" | "working" | "listening" | "idle" | "offline" | "ended";
 export type ClientSort = "status" | "recent" | "host";
@@ -32,9 +33,13 @@ export function awaitsOperatorAnswer(row: AgentSessionRow, now: number, timings:
   return livePresence(row, now, timings) !== "ended" && Boolean(row.pending_prompt || (row.attention && !row.attention.severity));
 }
 
-/** Agents the Chats list shows with that badge; the Overview's "Needs you" count. */
-export function countAwaitingAnswer(rows: AgentSessionRow[], now: number, timings: PresenceTimings = {}): number {
-  return rows.filter((row) => isOnlineActiveAgent(row, now, timings) && awaitsOperatorAnswer(row, now, timings)).length;
+/**
+ * The Overview's "Needs you" count, the nav badge and Chatty's starter: listed
+ * agents (live or sleeping) whose server `needs_operator` is set. The rule
+ * lives in agents/inbox.ts (`countNeedsOperator`).
+ */
+export function countAwaitingAnswer(rows: readonly AgentSessionRow[]): number {
+  return countNeedsOperator(rows);
 }
 
 export function visibleClients(

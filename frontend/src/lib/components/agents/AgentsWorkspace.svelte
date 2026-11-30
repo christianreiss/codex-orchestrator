@@ -14,22 +14,22 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import BotIcon from "@lucide/svelte/icons/bot";
   import PowerOffIcon from "@lucide/svelte/icons/power-off";
-  import { toast } from "svelte-sonner";
   import { page } from "$app/state";
   import RemoteSessions from "$lib/components/portal/RemoteSessions.svelte";
-  import * as Dialog from "$lib/components/ui/dialog";
   import { Button } from "$lib/components/ui/button";
   import { EmptyState } from "$lib/components/ui/empty-state";
   import { Skeleton } from "$lib/components/ui/skeleton";
   import { authStore } from "$lib/stores/auth";
-  import { presenceView } from "$lib/portal/presence";
+  import { formatTime } from "$lib/utils/format";
   import { wsStatus } from "$lib/stores/ws-status";
   import { clientClock, isOnlineActiveAgent } from "$lib/portal/clients";
   import { watchClientEvents, type ClientFeedState } from "$lib/portal/client-events";
-  import { agentSessionKeys, agentSessionsQuery, forceCloseMutation, type AgentSessionRow } from "$lib/api/agentSessions";
+  import { agentSessionKeys, agentSessionsQuery } from "$lib/api/agentSessions";
   import AgentDirectory from "./AgentDirectory.svelte";
   import DirectConversation from "./DirectConversation.svelte";
   import { createConversationState } from "./conversation-state.svelte";
+  import { conversationGate } from "./conversation-gate";
+  import { agentName } from "./session-text";
 
   type Props = {
     embedded?: boolean;
@@ -126,16 +126,19 @@
   // Same rule as the Android app: current rooms need a reachable member that is also an online agent.
   const onlineSessionIds = $derived($sessions.data ? new Set(allRows.filter(row => isOnlineActiveAgent(row, serverNow, timings)).map(row => row.id)) : null);
   const selected = $derived(allRows.find((row) => row.id === selectedId) ?? null);
-  const selectedView = $derived(selected ? presenceView(selected, serverNow, timings) : null);
-  const actionsUnavailable = $derived(!enabled || stale || $sessions.isError);
-  const disabledReason = $derived(!enabled ? "Agent sessions are disabled. Your draft is kept."
-    : actionsUnavailable ? "Refresh client status before sending. Your draft is kept." : "");
+  // Staleness informs, it never blocks sending (INT-6): the server answers with a delivery or a refusal.
+  const dataTime = $derived($sessions.dataUpdatedAt ? formatTime($sessions.dataUpdatedAt) : "");
   $effect(() => {
     if ($sessions.data && selectedId && !allRows.some((row) => row.id === selectedId)) selectedId = null;
   });
 
   const conversationState = createConversationState({
-    canSend: (target) => canManage && canReadTranscript && !actionsUnavailable && presenceView(target, serverNow, timings).canSend,
+    canSend: (target) => {
+      if (!canManage || !canReadTranscript || !enabled) return false;
+      const gate = conversationGate(target, agentName(target));
+      // An open question makes the send an answer, which needs the agent ready.
+      return target.pending_prompt ? gate.canAnswer : gate.sendability !== "no";
+    },
     actor: () => String($authStore.user?.id ?? ""),
   });
 
@@ -177,12 +180,6 @@
     }
   });
 
-  let forceTarget = $state<AgentSessionRow | null>(null);
-  let forceOpen = $state(false);
-  const force = forceCloseMutation({
-    onSuccess: (result) => { forceOpen = false; result.already_ended ? toast.info("That session had already ended") : toast.success("Session ended"); },
-    onError: (error) => toast.error(error.message),
-  });
   function refresh() { void client.invalidateQueries({ queryKey: ["host-daemons"] }); void client.invalidateQueries({ queryKey: ["daemon-sessions"] }); void client.invalidateQueries({ queryKey: agentSessionKeys.all }); if (feedState === "reconnecting") feedRetry++; }
 </script>
 <DraftGuard preserveOnSamePath dirty={conversationState.dirty || Object.values(roomDrafts).some((draft) => draft.text.trim().length > 0 || draft.uploads.length > 0)} />
@@ -210,10 +207,11 @@
     <Button class="mt-4" variant="outline" onclick={refresh} disabled={$sessions.isFetching}>Retry clients</Button>
   </div>
 {:else}
-  {#if $sessions.isError || stale}
-    <div role="status" class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/30 bg-warning-muted px-4 py-2.5 text-body-sm">
-      <div class="min-w-0"><p class="font-medium">{$sessions.isError ? "Client refresh failed" : "Client status is stale"}</p><p class="mt-0.5 text-caption text-muted-foreground">{$sessions.error?.message ?? "A recent status check has not completed."} Last known clients remain visible; refresh before sending instructions.</p></div>
-      <Button variant="outline" size="sm" onclick={refresh} disabled={$sessions.isFetching}>Retry status</Button>
+  {#if $sessions.isError || stale || (selected && feedState === "reconnecting")}
+    <!-- One fixed strip, not a list item (INT-6): what is shown, and from when. Sending stays available. -->
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/30 bg-warning-muted px-4 py-2 text-body-sm text-warning-muted-foreground" data-staleness>
+      <p class="min-w-0 font-medium">{$sessions.isError ? "Couldn't refresh" : "Reconnecting"}{dataTime ? ` · showing data from ${dataTime}` : ""}</p>
+      <Button variant="outline" size="sm" onclick={refresh} disabled={$sessions.isFetching}>Retry</Button>
     </div>
   {/if}
   {#if !enabled && !roomData?.enabled}
@@ -251,7 +249,7 @@
       <section class="min-h-0 min-w-0 flex-col {selected || selectedRoom ? 'flex' : 'hidden lg:flex'}" aria-label="Client details">
         {#if selectedRoom && roomDrafts[selectedRoom]}
           {#key selectedRoom}<RoomConversation id={selectedRoom} bind:draft={roomDrafts[selectedRoom]} onclose={()=>selectRoom(null)}/>{/key}
-        {:else if !selected || !selectedView}
+        {:else if !selected}
           <div class="grid flex-1 place-content-center p-8 text-center"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h2 class="mt-3 text-body-sm font-medium">Choose a conversation</h2><p class="mx-auto mt-1 max-w-xs text-caption leading-relaxed text-muted-foreground">Direct messages, shared rooms and conferences, together in one place.</p></div>
         {:else}
           {@render direct()}
@@ -270,8 +268,6 @@
       now={serverNow}
       {timings}
       {enabled}
-      {actionsUnavailable}
-      {disabledReason}
       {feedState}
       conversation={conversationState}
       {remoteControls}
@@ -280,15 +276,10 @@
       {oninspect}
       onselect={selectClient}
       onclose={closeDetail}
-      onforceclose={(row) => { forceTarget = row; forceOpen = true; }}
-      forcing={$force.isPending}
     />
   {/if}
 {/snippet}
 
-<Dialog.Root bind:open={forceOpen}>
-  <Dialog.Content size="sm"><Dialog.Header><Dialog.Title>Force close this session?</Dialog.Title><Dialog.Description>End the portal session for {forceTarget?.username} on {forceTarget?.host}. This works when the relay cannot accept a close request. The local client may take time to observe it.</Dialog.Description></Dialog.Header><Dialog.Footer><Button variant="ghost" onclick={() => (forceOpen = false)} disabled={$force.isPending}>Cancel</Button><Button variant="destructive" disabled={!canManage || !enabled || $force.isPending || !forceTarget} onclick={() => { if (forceTarget && canManage && enabled) $force.mutate({ id: forceTarget.id }); }}>{$force.isPending ? "Ending…" : "Force close session"}</Button></Dialog.Footer></Dialog.Content>
-</Dialog.Root>
 
 {#if !embedded&&$authStore.can('agent_messaging.reveal_content')}<MessageSearch bind:open={messageSearchOpen} onroom={id=>selectRoom(id)} onclient={id=>selectClient(id)}/>{/if}
 {#if !embedded&&canRemoteManage}<NewRoom bind:open={newRoomOpen} oncreated={id=>selectRoom(id)}/>{/if}

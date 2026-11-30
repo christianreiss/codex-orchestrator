@@ -1,0 +1,236 @@
+import { ownerStream } from "./owner-stream";
+import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import type { AgentSessionRow } from "../src/lib/api/agentSessions";
+
+// WA3: the direct conversation reads the server's S5/S6 fields (liveness,
+// delivery, deliveries[]) and says what it can and cannot do in words.
+// Conversations are opened by link so the list markup (WA2) does not matter.
+const ID = "44444444-4444-4444-8444-444444444444";
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+type Row = AgentSessionRow & Record<string, unknown>;
+function session(overrides: Partial<Row> = {}): Row {
+  return {
+    id: ID, engine: "claude", host_id: 7, host: "build-02.example.test", username: "operator", cwd: "/srv/repo", invocation_kind: "interactive",
+    upstream_session_id: null, status: "active", presence: "listening", presence_source: "connection", liveness: "live", needs_operator: null,
+    relay_ready: true, relay_enabled: true, relay_heartbeat_at: ago(2_000), active_turn_id: null, active_turn_started_at: null,
+    started_at: ago(600_000), heartbeat_at: ago(1_000), last_event_at: ago(10_000), attention: null, ended_at: null, expires_at: null,
+    close_requested_at: null, close: null, read_only: false, pending_prompt: null, launch_name: "Dora",
+    work: { task: "Ship the release", branch: "fix/release", target_branch: "main", declared_paths: [], worktree_path: "/srv/repo", address: null, address_alias: null },
+    ...overrides,
+  } as Row;
+}
+const delivery = (state: string, extra: Record<string, unknown> = {}) => ({
+  state, reason: null, attempts: 0, max_attempts: 12, retry_at: null, waiting_for_receiver: false,
+  accepted_at: null, read_at: null, processing_at: null, replied_at: null, updated_at: ago(1_000), ...extra,
+});
+let cursor = 0;
+function own(text: string, messageId: string, d?: Record<string, unknown>) {
+  return { cursor: ++cursor, session_id: ID, type: "user_message", source: "portal", payload: { text, message_id: messageId, client_message_id: `c-${messageId}`, ...(d ? { delivery: d } : {}) }, created_at: ago(5_000 - cursor) };
+}
+
+type Reply = { status: number; body: unknown };
+async function fixtures(page: Page, options: { manage?: boolean; topology?: unknown } = {}) {
+  const manage = options.manage ?? true;
+  await page.routeWebSocket("**/conversation-ws", (ws) => ownerStream(ws));
+  await page.addInitScript(() => {
+    class Feed extends EventTarget { constructor(public url: string) { super(); queueMicrotask(() => this.dispatchEvent(new Event("open"))); } close() {} }
+    window.EventSource = Feed as unknown as typeof EventSource;
+  });
+  const state = {
+    row: session(), events: [] as Record<string, unknown>[], deliveries: [] as unknown[],
+    send: null as Reply | null, cancel: null as Reply | null,
+    posts: [] as Array<{ path: string; body: Record<string, unknown> }>,
+  };
+  await page.route("**/admin/**", async (route) => {
+    const request = route.request();
+    if (!request.headers().accept?.includes("application/json")) return route.continue();
+    const path = new URL(request.url()).pathname;
+    const json = (data: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(data) });
+    if (request.method() === "POST") state.posts.push({ path, body: request.postDataJSON() ?? {} });
+    if (path === "/admin/auth/status") return json({ authenticated: true, enforced: true, user: { id: 1, username: "operator", roles: ["owner"] }, capabilities: manage ? ["agent_portal.read", "agent_portal.manage", "agent_portal.reveal_transcript", "admin.read"] : ["agent_portal.read"] });
+    if (path === "/admin/setup/status") return json({ setup_complete: true, critical_complete: true, checks: [], next_actions: [], wizard: { completed_at: "2026-09-28T00:00:00Z", dismissed_at: null } });
+    if (path === "/admin/ws/info") return json({ enabled: true, url: new URL("/conversation-ws", request.url()).href.replace(/^http/, "ws") });
+    if (path === "/admin/agent-sessions") return json({ enabled: true, generated_at: new Date().toISOString(), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60, working_fresh_seconds: 3600, retention_hours: 24 }, sessions: [state.row] });
+    if (path.endsWith("/events")) return json({ events: state.events, next_cursor: state.events.length, deliveries: state.deliveries });
+    if (path === "/admin/topology") return json(options.topology ?? {});
+    if (path.endsWith("/cancel")) { const reply = state.cancel ?? { status: 200, body: { status: "canceled", terminal_reason: "withdrawn", already_canceled: false } }; return json(reply.body, reply.status); }
+    if (path.endsWith("/messages") || path.includes("/prompts/")) { const reply = state.send ?? { status: 200, body: { message_id: "m-new", status: "queued", delivery: delivery("queued") } }; return json(reply.body, reply.status); }
+    if (path === `/admin/agent-sessions/${ID}/stop` && request.method() === "POST") return json({ status: "requested", request_id: "r-1" });
+    if (path === `/admin/agent-sessions/${ID}/stop`) return json({ status: "exited" });
+    if (path === `/admin/agent-sessions/${ID}/close`) return json({ message_id: "close-1", status: "queued" });
+    return json({});
+  });
+  return state;
+}
+async function open(page: Page) {
+  await page.goto(`/admin/agents?session=${ID}`);
+  await expect(page.getByRole("heading", { name: "Dora", level: 2 })).toBeVisible({ timeout: 15_000 });
+}
+const detail = (page: Page) => page.locator("#client-detail");
+
+test("the header says one state word with the running time, and infrastructure moves to Agent info", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const state = await fixtures(page);
+  state.row = session({ presence: "working", active_turn_id: "t-1", active_turn_started_at: ago(130_000) });
+  await open(page);
+  await expect(detail(page).locator("[data-agent-state]")).toHaveText(/^Working 2m \d+s$/);
+  await expect(detail(page)).not.toContainText(/relay|heartbeat|#afk/i);
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Agent info" }).click();
+  const info = page.getByRole("dialog", { name: "Agent info" });
+  await expect(info).toContainText("Relay");
+  await expect(info).toContainText(ID);
+});
+
+test("delivery words follow the server: newest with its word, failures always with word and reason", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const state = await fixtures(page);
+  state.events = [
+    own("Old failed", "m1", delivery("failed", { reason: "session_ended" })),
+    own("Old expired", "m2", delivery("expired")),
+    own("Old withdrawn", "m3", delivery("withdrawn")),
+    own("Old read", "m4", delivery("read", { read_at: ago(3_000) })),
+    own("Newest", "m5", delivery("retrying", { attempts: 3, retry_at: ago(-30_000) })),
+  ];
+  await open(page);
+  const article = (text: string) => page.getByRole("article").filter({ hasText: text });
+  await expect(article("Old failed").locator("[data-delivery]")).toContainText("Not delivered: agent ended");
+  await expect(article("Old expired").locator("[data-delivery]")).toContainText("Expired, not delivered");
+  await expect(article("Old withdrawn").locator("[data-delivery]")).toContainText("Withdrawn");
+  // An older ordinary state is a glyph with its word only for assistive technology.
+  await expect(article("Old read").locator("[data-delivery] .sr-only")).toHaveText("Read");
+  await expect(article("Newest").locator("[data-delivery]")).toContainText("Retrying delivery (attempt 3)");
+  await expect(article("Newest").getByRole("button", { name: "Withdraw" })).toBeVisible();
+  await expect(article("Old read").getByRole("button", { name: "Withdraw" })).toHaveCount(0);
+});
+
+test("a message waiting for a busy agent says so, and deliveries[] outside the tail win over a stale payload", async ({ page }) => {
+  const state = await fixtures(page);
+  state.events = [own("Please continue", "m9", delivery("queued", { updated_at: ago(60_000) }))];
+  state.deliveries = [{ message_id: "m9", client_message_id: "c-m9", delivery: delivery("waiting", { reason: "busy", updated_at: ago(1_000) }) }];
+  await open(page);
+  await expect(page.getByRole("article").filter({ hasText: "Please continue" }).locator("[data-delivery]")).toContainText("Waiting for Dora · busy, delivers when free");
+  await expect(page.locator("[data-conversation-live]")).toHaveText("Your latest message: Waiting for Dora · busy, delivers when free");
+});
+
+test("withdraw sends the cancel route; a refusal stays beside the message", async ({ page }) => {
+  const state = await fixtures(page);
+  state.events = [own("Wrong instruction", "m7", delivery("queued"))];
+  await open(page);
+  const message = page.getByRole("article").filter({ hasText: "Wrong instruction" });
+  await message.getByRole("button", { name: "Withdraw" }).click();
+  await expect.poll(() => state.posts.some((post) => post.path === `/admin/agent-sessions/${ID}/messages/m7/cancel`)).toBe(true);
+  state.cancel = { status: 409, body: { status: "error", message: "Already leased", code: "agent_message_not_cancelable" } };
+  await message.getByRole("button", { name: "Withdraw" }).click();
+  await expect(message).toContainText("Couldn't withdraw · it may already be on its way");
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+});
+
+test("409 agent_offline is 'Not sent' with Edit and Discard; Discard offers an inline Undo, no toast", async ({ page }) => {
+  const state = await fixtures(page);
+  state.send = { status: 409, body: { status: "error", message: "The agent is offline. Messages cannot be queued for it.", code: "agent_offline" } };
+  await open(page);
+  const composer = page.getByLabel("Message this agent");
+  await composer.fill("Deploy now");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const line = page.locator('[data-local-send="not_sent"]');
+  await expect(line).toContainText("Not sent: agent offline");
+  await expect(composer).toHaveValue("Deploy now");
+  await line.getByRole("button", { name: "Edit" }).click();
+  await expect(composer).toBeFocused();
+  await line.getByRole("button", { name: "Discard" }).click();
+  await expect(composer).toHaveValue("");
+  const discarded = page.locator('[data-local-send="discarded"]');
+  await expect(discarded).toContainText("Discarded");
+  await discarded.getByRole("button", { name: "Undo" }).click();
+  await expect(composer).toHaveValue("Deploy now");
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+});
+
+test("a busy agent takes messages, but its question waits until it is ready", async ({ page }) => {
+  const state = await fixtures(page);
+  const receiver = { generation: "g", protocol: "claude-hooks-v1", native_session_id: "n", state: "busy", failure: null, heartbeat_at: ago(1_000), sources: [{ source: "portal", state: "busy", delivery_id: null, delivered_at: null, acknowledged_at: null, latency_ms: null }] };
+  state.row = session({ relay_ready: false, presence: "idle", receiver });
+  await open(page);
+  await expect(detail(page).locator("[data-agent-state]")).toHaveText("Busy · messages wait");
+  await page.getByLabel("Message this agent").fill("Queue this");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => state.posts.some((post) => post.path.endsWith("/messages") && post.body.content === "Queue this")).toBe(true);
+  state.row = session({ relay_ready: false, presence: "idle", receiver, pending_prompt: { id: "q1", version: 1, question: "Merge now?", options: [], answer_mode: "both", choices: [{ label: "Merge", value: "merge" }], created_at: ago(1_000) } });
+  await page.reload();
+  const bar = page.getByRole("region", { name: "Question", exact: true });
+  await expect(bar.getByRole("button", { name: "Merge" })).toBeDisabled();
+  await expect(bar).toContainText("Answer when Dora is ready");
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+});
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`the decision bar uses the attention tone, clamps a long question and offers Type answer (${scheme})`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: scheme });
+    const state = await fixtures(page);
+    const question = "Should I deploy the release candidate to every production host now? ".repeat(8).trim();
+    state.row = session({ pending_prompt: { id: "q2", version: 4, question, options: [], answer_mode: "both", choices: [{ label: "Deploy", value: "deploy" }, { label: "Wait", value: "wait" }], created_at: ago(1_000) } });
+    state.events = [own("Earlier note", "m1", delivery("replied", { replied_at: ago(2_000) }))];
+    await open(page);
+    const bar = page.getByRole("region", { name: "Question", exact: true });
+    await expect(bar).toHaveClass(/bg-warning-muted/);
+    await expect(bar).not.toContainText("Your answer");
+    await bar.getByRole("button", { name: "Show the whole question" }).click();
+    await expect(bar.getByRole("button", { name: "Show less" })).toBeVisible();
+    const deploy = bar.getByRole("button", { name: "Deploy" });
+    expect((await deploy.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+    await bar.getByRole("button", { name: "Type answer" }).click();
+    await expect(page.getByLabel("Message this agent")).toBeFocused();
+    await expect(page.getByLabel("Message this agent")).toHaveAttribute("placeholder", "Your answer");
+    await deploy.click();
+    await expect.poll(() => state.posts.some((post) => post.path.endsWith("/prompts/q2/answer") && post.body.answer === "deploy" && post.body.version === 4)).toBe(true);
+    await detail(page).screenshot({ path: info.outputPath(`decision-bar-${scheme}.png`) });
+    const results = await new AxeBuilder({ page }).include("#client-detail").analyze();
+    expect(results.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
+  });
+}
+
+test("the conversation has exactly one polite live region", async ({ page }) => {
+  const state = await fixtures(page);
+  state.events = [own("Count me", "m1", delivery("delivered", { accepted_at: ago(1_000) })), { cursor: 99, session_id: ID, type: "assistant_message", source: "engine", payload: { text: "On it" }, created_at: ago(500) }];
+  state.row = session({ reboot: { request_id: "r", state: "resumed", old_session_id: "old", new_session_id: ID } });
+  await open(page);
+  await expect(page.locator("[data-conversation-live]")).toHaveText("Your latest message: Delivered");
+  await expect(detail(page).locator('[aria-live], [role="status"], [role="alert"]')).toHaveCount(1);
+  await expect(detail(page).locator("[aria-live]")).toHaveAttribute("aria-live", "polite");
+});
+
+test("a viewer sees that a question is open without its text and without answer controls", async ({ page }) => {
+  const state = await fixtures(page, { manage: false });
+  state.row = session({ pending_prompt: null, needs_operator: { kind: "question", since: ago(5_000) } });
+  await open(page);
+  const bar = page.getByRole("region", { name: "Question", exact: true });
+  await expect(bar).toContainText("Reading the question needs transcript access");
+  await expect(bar.getByRole("button")).toHaveCount(0);
+  await expect(page.getByLabel("Message this agent")).toHaveCount(0);
+});
+
+test("Stop agent… uses the native stop with its receipt when the wrapper offers process control", async ({ page }) => {
+  await fixtures(page, { topology: { agents: [{ kind: "agent", id: ID, daemon: null, native_control: { instance_id: "i-1", binding_generation: 3, status: "attached", request_id: null, available: true, updated_at: ago(1_000) } }] } });
+  await open(page);
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Stop agent…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Stop this agent?" });
+  await expect(dialog).toContainText("Dora on build-02.example.test");
+  await dialog.getByRole("button", { name: "Stop agent", exact: true }).click();
+  await expect(dialog).toContainText("Process exited");
+});
+
+test("Stop agent… asks to close when no process control is known, and reports it in the dialog", async ({ page }) => {
+  const state = await fixtures(page);
+  await open(page);
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Stop agent…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Ask this agent to close?" });
+  await dialog.getByRole("button", { name: "Ask to close", exact: true }).click();
+  await expect(dialog).toContainText("Close request queued");
+  expect(state.posts.some((post) => post.path === `/admin/agent-sessions/${ID}/close`)).toBe(true);
+});
