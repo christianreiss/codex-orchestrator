@@ -181,8 +181,8 @@
     <div class="mt-3 flex items-start gap-2 rounded bg-success-muted px-3 py-2 text-body-sm text-success-muted-foreground">
       <Check size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
       <div class="min-w-0 flex-1">
-        {#each summary.length ? summary : ["Done."] as line (line)}<p class="break-words">{line}</p>{/each}
-        {#if receiptAt}<p class="text-caption">Done at <time datetime={receiptAt} title={formatDateTime(receiptAt)}>{formatTime(receiptAt)}</time></p>{/if}
+        <!-- The time sits on the first receipt line, so "Done." is said once (INT-5). -->
+        {#each summary.length ? summary : ["Done."] as line, i (line)}<p class="break-words"><span>{line}</span>{#if i === 0 && receiptAt}{" "}<time class="text-caption" datetime={receiptAt} title={formatDateTime(receiptAt)} aria-label={`at ${formatDateTime(receiptAt)}`}>{formatTime(receiptAt)}</time>{/if}</p>{/each}
       </div>
     </div>
   {:else if cardState === "refused"}

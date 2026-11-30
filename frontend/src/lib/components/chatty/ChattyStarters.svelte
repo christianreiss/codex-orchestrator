@@ -130,5 +130,5 @@
   .starter-ask { display: inline-flex; align-items: center; gap: .25rem; align-self: center; flex-shrink: 0; font-size: .875rem; font-weight: 500; color: hsl(var(--foreground)); }
   .chatty-command { border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: 0 .375rem; font-family: var(--font-mono, ui-monospace, monospace); color: hsl(var(--foreground)); }
   .chatty-command:hover { background: hsl(var(--accent)); }
-  @media (any-pointer: coarse) { .chatty-command { min-height: 44px; min-width: 44px; } }
+  @media (any-pointer: coarse) { .chatty-command, .starter-retry { min-height: 44px; min-width: 44px; } .starter-retry { display: inline-flex; align-items: center; } }
 </style>

@@ -667,15 +667,18 @@ in words from 90 %, VIS-4). Labels stack under values below 18 rem (390 and 320 
 proposal, so a minimize keeps the open card, its check, the receipt and a half-typed
 name. The card says "Change · checking" while the server checks; a check that did
 not answer shows quiet "Check again" and "Close" instead of closing; the receipt
-says "Done." because the title already names the change; "Show the change" appears
+says "Done." once, with the time on the same line, because the title already names
+the change; "Show the change" appears
 only when there is something to show; "Not now" returns focus to the button, which
-shows its open state with a chevron.
+shows its open state with a chevron. An open action-button card does not change
+the header caption or the pose: it is the operator's own open dialog, not a request
+waiting on them, and the card itself says "Change · needs your OK".
 
 Applicable rules: NAV-3, VIS-1/2/4/5, INT-3/4/5/6/7/8, ACC-1/2/3/4. Exception EX-3
 (below). Evidence: `frontend/e2e/admin-chatty.spec.ts` (starters, mentions with
 `@web01`, entity cards at 1440 and 390 with Axe, failed check, not-loaded send
 reason, launcher from status, card state across a minimize) and the phase B captures
-in `e2e/admin-chatty-screens.spec.ts` (b01–b34, all with reduced motion). Gaps:
+in `e2e/admin-chatty-screens.spec.ts` (b01–b35, all with reduced motion). Gaps:
 manual screen-reader and IME checks were not performed; the starters do not cover
 offline hosts because the Overview's Needs-you list does not (parity by design);
 motion was reviewed in code, not in captures.

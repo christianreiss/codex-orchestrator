@@ -207,5 +207,6 @@ test.describe("phase B touch", () => {
     await capture(page, "b28-starters-touch", 390, 844, "light", "starters");
     await capture(page, "b29-mention-chip-touch", 390, 844, "light", "mention", "/admin/hosts", false, withChip);
     await capture(page, "b30-cards-touch", 390, 844, "light", "cards");
+    await capture(page, "b35-starters-failed-touch", 390, 844, "light", "quiet", "/admin/hosts", false, undefined, { startersFail: true });
   });
 });
