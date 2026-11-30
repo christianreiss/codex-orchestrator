@@ -17,12 +17,11 @@
   import SeedAuthPanel from "$lib/components/setup/SeedAuthPanel.svelte";
   import { ENGINE_META } from "$lib/constants/engines";
   import { FormField } from "$lib/components/ui/form-field";
-  import { Switch } from "$lib/components/ui/switch";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   import { derived, toStore } from "svelte/store";
   import { createQuery } from "@tanstack/svelte-query";
   import { accountsApi, accountsKeys } from "$lib/api/accounts";
-  import { displayName, drainPullOffered, drainStopHandsBack, isDraining, runningDrainElsewhere, signInName } from "./account-state";
+  import { displayName, drainMovesRunning, isDraining, runningDrainElsewhere, signInName } from "./account-state";
 
   type Props = {
     dialog: AccountDialog | null;
@@ -35,7 +34,7 @@
     /** Pause the account (after this dialog's confirmation). */
     onPause?: (account: ProviderAccount) => void;
     onStored: () => void;
-    onDrain?: (account: ProviderAccount, input: { target_percent: number; pull: boolean }) => void;
+    onDrain?: (account: ProviderAccount, input: { target_percent: number }) => void;
     onStopDrain?: (account: ProviderAccount) => void;
     /** The last drain request's failure, shown beside the form. */
     drainError?: string | null;
@@ -44,11 +43,10 @@
   };
   let { dialog, scope, busy, onClose, onRename, onRemove, onPause, onStored, onDrain, onStopDrain, drainError = null, accounts = [] }: Props = $props();
 
-  // Running sessions move onto a drained account where the engine switches live:
+  // Every drain moves running sessions onto its account where the engine switches live:
   // Claude always, another engine once its live switching is on.
   const DRAIN_MIN = 50;
   let drainTarget = $state(95);
-  let drainPull = $state(false);
   const drainAccount = $derived(dialog?.kind === "drain" ? dialog.account : null);
   const drainMax = $derived(drainAccount?.drain_max_percent ?? 100);
   const drainHandover = $derived(drainAccount?.drain_ceiling_percent ?? drainMax);
@@ -64,7 +62,7 @@
       enabled: !!engine && engine !== "claude",
     })),
   );
-  const drainLive = $derived(!!drainAccount && drainPullOffered(drainAccount.engine, $drainLiveQuery.data?.live_switch));
+  const drainLive = $derived(!!drainAccount && drainMovesRunning(drainAccount.engine, $drainLiveQuery.data?.live_switch));
   const drainIssue = $derived(
     !Number.isInteger(drainTarget) || drainTarget < DRAIN_MIN || drainTarget > drainMax ? `A whole number from ${DRAIN_MIN} to ${drainMax}.` : "",
   );
@@ -74,7 +72,6 @@
     const handover = dialog.account.drain_ceiling_percent ?? dialog.account.drain_max_percent ?? 100;
     const max = dialog.account.drain_max_percent ?? 100;
     drainTarget = current && isDraining(dialog.account) ? Math.min(current.target_percent, max) : Math.min(95, handover);
-    drainPull = !!(current && isDraining(dialog.account) && current.pull);
   });
   const usageLine = (account: ProviderAccount) => {
     const weekly = account.pool?.weekly ?? account.usage.weekly_used_percent;
@@ -180,17 +177,17 @@
 <Dialog.Root open={dialog?.kind === "drain"} onOpenChange={(open) => { if (!open) onClose(); }}>
   <Dialog.Content size="md">
     {#if drainAccount}
-      <form onsubmit={(event) => { event.preventDefault(); if (!drainIssue) onDrain?.(drainAccount, { target_percent: drainTarget, pull: drainLive && drainPull }); }}>
+      <form onsubmit={(event) => { event.preventDefault(); if (!drainIssue) onDrain?.(drainAccount, { target_percent: drainTarget }); }}>
         <Dialog.Header>
           <Dialog.Title>{isDraining(drainAccount) ? "Change drain of" : "Drain"} {displayName(drainAccount)}</Dialog.Title>
-          <Dialog.Description>New sessions prefer this account until its weekly usage reaches the target. Then its sessions go back to the pool. The drain ends at the weekly reset at the latest.</Dialog.Description>
+          <Dialog.Description>New sessions prefer this account until its weekly usage reaches the target, and running sessions move here while it has room. When the target is reached or you stop the drain, its sessions go back to the pool. The drain ends at the weekly reset at the latest.</Dialog.Description>
         </Dialog.Header>
         <div class="my-4 grid gap-4">
           <p class="text-body-sm text-muted-foreground">
             {usageLine(drainAccount)}{#if drainAccount.usage.weekly_resets_at}; the weekly window resets <Timestamp value={drainAccount.usage.weekly_resets_at} />{/if}.
           </p>
           {#if drainReplaces}
-            <p class="text-body-sm text-foreground" data-testid="drain-replaces">Only one drain per engine runs at a time. Starting this one ends the running drain of {displayName(drainReplaces)}; sessions it pulled stay there unless this drain moves running sessions here.</p>
+            <p class="text-body-sm text-foreground" data-testid="drain-replaces">Only one drain per engine runs at a time. Starting this one ends the running drain of {displayName(drainReplaces)}; its running sessions move here like all others while this account has room.</p>
           {/if}
           {#if drainAboveMax !== null}
             <p class="text-body-sm text-muted-foreground">The running target of {drainAboveMax}% is above what the current policy allows ({drainMax}%). Saving sets it to {drainMax}% or less; until then the drain ends at {drainMax}%.</p>
@@ -204,15 +201,9 @@
             <p class="text-body-sm text-muted-foreground" aria-live="polite">Above {drainHandover}%, the pool's hand-over ceiling, this account keeps taking work up to the target and can reach the provider's limit. A managed session whose turn is refused switches to another account and continues by itself, once. Peer deliveries and sessions outside the agent bus stop with the provider's limit message and use another account at their next launch.</p>
           {/if}
           {#if drainLive}
-            <div class="flex items-start justify-between gap-4">
-              <div class="grid gap-1">
-                <span id="drain-pull-label" class="text-body-sm font-medium">Move running sessions onto this account now</span>
-                <p id="drain-pull-hint" class="text-body-sm text-muted-foreground">Running scopes of other accounts switch here (Claude at once, with the next model request), and move back to the other accounts once the target is reached. Each switch rebuilds the prompt cache. Scopes an operator, host or agent moved since the drain began stay where they are.{#if drainAccount.engine !== "claude"} A scope whose sessions can only restart (Codex, or Kimi between devices) restarts at an idle point for each move; with this off it moves neither way until its next launch.{/if} Off: only new sessions come here.</p>
-              </div>
-              <Switch checked={drainPull} onCheckedChange={(on) => (drainPull = on)} disabled={busy} aria-labelledby="drain-pull-label" aria-describedby="drain-pull-hint" />
-            </div>
+            <p class="text-body-sm text-muted-foreground" data-testid="drain-moves-running">Running sessions of other accounts switch here while it has room (Claude at once, with the next model request), and back to the other accounts at the target or when you stop the drain. Each switch rebuilds the prompt cache. Scopes an operator, host or agent moved since the drain began stay where they are.{#if drainAccount.engine !== "claude"} A scope whose sessions can only restart (Codex, or Kimi between devices) restarts at an idle point for each move.{/if}</p>
           {:else}
-            <p class="text-body-sm text-muted-foreground">Running {ENGINE_META[drainAccount.engine].label} sessions keep their account; only new sessions come here.</p>
+            <p class="text-body-sm text-muted-foreground">Running {ENGINE_META[drainAccount.engine].label} sessions keep their account while live switching is off; only new sessions come here.</p>
           {/if}
           {#if drainError}<p class="text-body-sm text-destructive" role="alert">{drainError}</p>{/if}
         </div>
@@ -228,9 +219,7 @@
 <ConfirmDialog
   open={dialog?.kind === "stopDrain"}
   title={target ? `Stop the drain of ${displayName(target)}?` : "Stop drain?"}
-  description={target && drainStopHandsBack(target)
-    ? "New sessions stop preferring this account. Its running sessions go back to the other accounts as soon as they can switch, without waiting for the minimum dwell, and none are moved here again for at least 15 minutes."
-    : "New sessions stop preferring this account. Its running sessions stay where they are until the distribution policy moves them."}
+  description="New sessions stop preferring this account. Its running sessions go back to the other accounts as soon as they can switch, without waiting for the minimum dwell, and none are moved here again for at least 15 minutes."
   confirmLabel="Stop drain"
   {busy}
   error={drainError}

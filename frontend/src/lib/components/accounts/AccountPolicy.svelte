@@ -46,6 +46,8 @@
   const dirty = $derived((draft !== null && JSON.stringify(draft) !== baseline) || liveDirty);
   // Pause rounds hold sessions at their hooks: only Claude's wrapper has them, once the server knows them.
   const pausable = $derived(always && draft?.pause !== undefined);
+  // Auto-drain before the weekly reset: Claude only, once the server knows it.
+  const autoDrainable = $derived(always && draft?.auto_drain !== undefined);
 
   // Adopt the server value, but never over unsaved edits. Never read `draft` here: the effect
   // would depend on the object it just wrote and rerun forever (effect_update_depth_exceeded),
@@ -80,9 +82,11 @@
       // Only what the chosen mode shows: a hidden, half-edited field must not fail the save.
       // Pausing is its own choice and applies in both modes; its durations are sent only while it is on.
       const pausing = !pausable ? {} : d.pause === "on" ? { pause: "on" as const, pause_after_seconds: d.pause_after_seconds, pause_hold_seconds: d.pause_hold_seconds } : { pause: "off" as const };
-      if (d.mode === "manual") return accountsApi.setPolicy(engine, { mode: "manual", ...pausing });
+      const autoDrain = autoDrainable ? { auto_drain: d.auto_drain === true } : {};
+      if (d.mode === "manual") return accountsApi.setPolicy(engine, { mode: "manual", ...pausing, ...autoDrain });
       return accountsApi.setPolicy(engine, {
         ...pausing,
+        ...autoDrain,
         mode: "auto",
         strategy: d.strategy,
         min_dwell_minutes: d.min_dwell_minutes,
@@ -109,7 +113,11 @@
   // A link to the form (the pace panel's "Change the distribution policy") opens it.
   $effect(() => { if (page.url.hash === "#account-policy") editing = true; });
   const showForm = $derived(editing || dirty);
-  const facts = $derived($query.data ? [...policyFacts($query.data), ...(!always && liveBaseline !== null ? [liveBaseline ? "Live switching on" : "Live switching off"] : [])] : []);
+  const facts = $derived($query.data ? [
+    ...policyFacts($query.data),
+    ...(!always && liveBaseline !== null ? [liveBaseline ? "Live switching on" : "Live switching off"] : []),
+    ...(always && $query.data.auto_drain !== undefined ? [$query.data.auto_drain ? "Auto-drain on" : "Auto-drain off"] : []),
+  ] : []);
   const label = $derived(ENGINE_META[engine].label);
 </script>
 
@@ -237,6 +245,24 @@
                 </FormField>
               </div>
             {/if}
+          </div>
+        {/if}
+
+        {#if autoDrainable}
+          <div class="flex items-start justify-between gap-4 border-t pt-4">
+            <div class="grid gap-1">
+              <span id={`${prefix}-auto-drain-label`} class="text-body-sm font-medium">Auto-drain before reset</span>
+              <p id={`${prefix}-auto-drain-hint`} class="text-body-sm text-muted-foreground">
+                Drains an account to 100 % in the 24 h before its weekly reset; Claude only.{draft.mode === "manual" ? " It needs the automatic mode." : ""}
+              </p>
+            </div>
+            <Switch
+              checked={draft.auto_drain === true}
+              onCheckedChange={(on) => edit({ auto_drain: on })}
+              disabled={!canManage || $save.isPending}
+              aria-labelledby={`${prefix}-auto-drain-label`}
+              aria-describedby={`${prefix}-auto-drain-hint`}
+            />
           </div>
         {/if}
       </fieldset>

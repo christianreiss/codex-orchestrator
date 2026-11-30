@@ -110,8 +110,10 @@ export interface ProviderAccount {
 export interface AccountDrain {
   account_id: number;
   target_percent: number;
+  /** Every drain pulls running sessions since 2026-11-30: `true` (older records may still say `false`). */
   pull: boolean;
   started_at: string;
+  /** Who started it: an operator's address, or `"auto"` for an auto-drain before the weekly reset. */
   started_by: string | null;
   /** The operator's last start or change (older servers: absent). */
   changed_at?: string;
@@ -129,7 +131,7 @@ export interface AccountDrain {
   waiting_reason?: "no_reading" | "provider_limit" | "short_window" | "ceiling" | null;
   /** `queued`: the account whose drain goes first. */
   queued_behind?: number | null;
-  /** With `pull`, while open: whether there is room to pull running sessions; null otherwise. */
+  /** While open: whether there is room to pull running sessions; null otherwise. */
   pull_room?: boolean | null;
 }
 
@@ -190,9 +192,14 @@ export interface AccountPolicy {
   pause: "off" | "on";
   pause_after_seconds: number;
   pause_hold_seconds: number;
+  /**
+   * Auto-drain: the server drains an account to 100 % in the 24 h before its weekly reset (Claude only,
+   * under the automatic policy; always false elsewhere). Absent on an older server.
+   */
+  auto_drain?: boolean;
 }
 export type AccountPolicyChanges = Partial<
-  Pick<AccountPolicy, "mode" | "strategy" | "spread" | "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause" | "pause_after_seconds" | "pause_hold_seconds">
+  Pick<AccountPolicy, "mode" | "strategy" | "spread" | "soft_ceiling" | "hard_ceiling" | "min_dwell_minutes" | "pause" | "pause_after_seconds" | "pause_hold_seconds" | "auto_drain">
 >;
 
 /** One live scope: every session of one user on one host shares this binding. */
@@ -252,7 +259,7 @@ export const accountsApi = {
   /** A live check of the login (spends the refresh token only when no host can be using it); `live_check` is absent on an older server. */
   verify: (id: number) =>
     api.post<{ account_id?: number; verification_state: string; reason?: string | null; probe?: boolean; live_check?: { ok: boolean; code: LiveCheckCode; reason: string | null } | null }>(`/admin/accounts/${id}/verify`, {}),
-  startDrain: (id: number, input: { target_percent?: number; pull?: boolean }) =>
+  startDrain: (id: number, input: { target_percent?: number }) =>
     api.post<{ account_id: number; drain: AccountDrain; superseded?: { account_id: number; account_label: string | null }[] }>(`/admin/accounts/${id}/drain`, input),
   stopDrain: (id: number) => api.delete<{ account_id: number; drain: AccountDrain | null }>(`/admin/accounts/${id}/drain`),
   pace: () => api.get<import("./accounts-pace").QuotaPaceResponse>("/admin/accounts/pace"),

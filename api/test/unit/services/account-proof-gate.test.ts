@@ -457,7 +457,7 @@ describe('the 2026-11-29 incident replayed', () => {
     await expect(
       startDrain(f.db, {
         engine: 'claude', accountId: 1, account: (await switches.pool('claude')).find((a) => a.id === 1), policy: await readAccountPolicy(f.db, 'claude'),
-        limitPercent: 95, pull: true, actor: 'operator@example.test', prove: () => switches.proveTarget('claude', 1, 'admin', null, 'drain_target'),
+        limitPercent: 95, actor: 'operator@example.test', prove: () => switches.proveTarget('claude', 1, 'admin', null, 'drain_target'),
       }),
     ).rejects.toMatchObject({ code: 'account_drain_target_unproven' });
   });
