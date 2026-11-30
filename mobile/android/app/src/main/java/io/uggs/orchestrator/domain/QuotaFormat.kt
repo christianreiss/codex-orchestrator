@@ -28,7 +28,7 @@ fun loginTone(login: AccountLogin?): QuotaTone = when (login?.code) {
     LoginCode.Ok -> QuotaTone.Ok
     LoginCode.Rejected, LoginCode.Failed -> QuotaTone.Danger
     LoginCode.Pending, LoginCode.Limit, LoginCode.Unchecked, LoginCode.Unproven -> QuotaTone.Warning
-    LoginCode.Removing, LoginCode.Paused, LoginCode.EngineOff -> QuotaTone.Neutral
+    LoginCode.Removing, LoginCode.Paused, LoginCode.EngineOff, LoginCode.InUse -> QuotaTone.Neutral
     LoginCode.Unknown, null -> QuotaTone.Neutral
 }
 

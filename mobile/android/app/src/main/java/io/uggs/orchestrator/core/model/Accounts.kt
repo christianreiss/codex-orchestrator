@@ -97,7 +97,7 @@ data class EnginePace(
 @Serializable(with = LoginCodeSerializer::class)
 enum class LoginCode(override val wire: String) : WireEnum {
     Removing("removing"), Rejected("rejected"), Failed("failed"), Paused("paused"), EngineOff("engine_off"), Pending("pending"),
-    Limit("limit"), Unchecked("unchecked"), Unproven("unproven"), Ok("ok"), Unknown("")
+    Limit("limit"), Unchecked("unchecked"), InUse("in_use"), Unproven("unproven"), Ok("ok"), Unknown("")
 }
 object LoginCodeSerializer : WireEnumSerializer<LoginCode>("LoginCode", LoginCode.entries, LoginCode.Unknown)
 

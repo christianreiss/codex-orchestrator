@@ -44,8 +44,8 @@ class QuotaTextTest {
             assertWorded("login $code", stringName(loginLabel(code)))
             if (code != LoginCode.Unknown) assertWorded("login detail $code", stringName(assertNotNullRes(loginDetail(code), "login detail $code")))
         }
-        // The ten console outcomes, each with its own word (no two codes read the same, except OK).
-        assertEquals(10, LoginCode.entries.filter { it != LoginCode.Unknown }.map { loginLabel(it) }.toSet().size)
+        // The eleven console outcomes, each with its own word (no two codes read the same, except OK).
+        assertEquals(11, LoginCode.entries.filter { it != LoginCode.Unknown }.map { loginLabel(it) }.toSet().size)
     }
 
     @Test fun everyUsageCodeHasALabelAndADetailInBothLanguages() {

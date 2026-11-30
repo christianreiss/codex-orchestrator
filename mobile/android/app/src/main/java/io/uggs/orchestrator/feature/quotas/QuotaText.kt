@@ -40,6 +40,7 @@ import java.util.Locale
     LoginCode.Pending -> R.string.quotas_login_pending
     LoginCode.Limit -> R.string.quotas_login_limit
     LoginCode.Unchecked -> R.string.quotas_login_unchecked
+    LoginCode.InUse -> R.string.quotas_login_in_use
     LoginCode.Unproven -> R.string.quotas_login_unproven
     LoginCode.Ok -> R.string.quotas_login_ok
     LoginCode.Unknown -> R.string.quotas_unknown
@@ -54,6 +55,7 @@ import java.util.Locale
     LoginCode.Pending -> R.string.quotas_login_detail_pending
     LoginCode.Limit -> R.string.quotas_login_detail_limit
     LoginCode.Unchecked -> R.string.quotas_login_detail_unchecked
+    LoginCode.InUse -> R.string.quotas_login_detail_in_use
     LoginCode.Unproven -> R.string.quotas_login_detail_unproven
     LoginCode.Ok -> R.string.quotas_login_detail_ok
     LoginCode.Unknown -> null

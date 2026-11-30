@@ -68,6 +68,7 @@
     <string name="quotas_login_pending">First check pending</string>
     <string name="quotas_login_limit">Usage limit reached</string>
     <string name="quotas_login_unchecked">Not checked for a while</string>
+    <string name="quotas_login_in_use">In use</string>
     <string name="quotas_login_unproven">Not confirmed yet</string>
     <string name="quotas_login_ok">OK</string>
 
@@ -135,6 +136,7 @@
     <string name="quotas_login_detail_pending">Waiting for the first check of this sign-in.</string>
     <string name="quotas_login_detail_limit">The provider refused a turn at its usage limit; new sessions use other accounts until it is back.</string>
     <string name="quotas_login_detail_unchecked">Nothing has checked this sign-in for a while, so it is not used as a switch target until it is checked again.</string>
+    <string name="quotas_login_detail_in_use">Agents are working on it and its sign-in was checked recently. It is not used as a switch target until a fresh check confirms it; agents on it carry on.</string>
     <string name="quotas_login_detail_unproven">Not confirmed yet. It is not used as a switch target until a check confirms it; sessions already on it carry on.</string>
     <string name="quotas_login_detail_ok">Checked and working.</string>
     <string name="quotas_proof_gap">Not confirmed yet: %1$s.</string>

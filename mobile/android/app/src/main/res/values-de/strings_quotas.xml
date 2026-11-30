@@ -63,6 +63,7 @@
     <string name="quotas_login_pending">Erste Prüfung steht aus</string>
     <string name="quotas_login_limit">Nutzungslimit erreicht</string>
     <string name="quotas_login_unchecked">Länger nicht geprüft</string>
+    <string name="quotas_login_in_use">In Benutzung</string>
     <string name="quotas_login_unproven">Noch nicht bestätigt</string>
     <string name="quotas_login_ok">OK</string>
 
@@ -126,6 +127,7 @@
     <string name="quotas_login_detail_pending">Wartet auf die erste Prüfung dieser Anmeldung.</string>
     <string name="quotas_login_detail_limit">Der Anbieter hat eine Anfrage am Nutzungslimit abgelehnt; neue Sitzungen nutzen andere Konten, bis es wieder frei ist.</string>
     <string name="quotas_login_detail_unchecked">Diese Anmeldung wurde länger nicht geprüft und ist deshalb kein Wechselziel, bis sie wieder geprüft ist.</string>
+    <string name="quotas_login_detail_in_use">Agenten arbeiten darauf, und die Anmeldung wurde vor Kurzem geprüft. Sie ist kein Wechselziel, bis eine neue Prüfung sie bestätigt; Agenten darauf arbeiten weiter.</string>
     <string name="quotas_login_detail_unproven">Noch nicht bestätigt. Kein Wechselziel, bis eine Prüfung sie bestätigt; Sitzungen, die sie schon nutzen, laufen weiter.</string>
     <string name="quotas_login_detail_ok">Geprüft und funktioniert.</string>
     <string name="quotas_proof_gap">Noch nicht bestätigt: %1$s.</string>
