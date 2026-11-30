@@ -126,7 +126,7 @@ private fun rowDetail(row: HostRowModel, now: Long): String? = when {
 private fun RowStatus(label: String, tone: StatusTone, icon: ImageVector, selected: Boolean) {
     if (!selected) { StatusWord(label, tone, icon = icon); return }
     Row(Modifier.clearAndSetSemantics { contentDescription = label }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-        Icon(icon, null, Modifier.size(16.dp), tint = tone.colors().foreground)
+        Icon(icon, null, Modifier.size(Size.IconInline), tint = tone.colors().foreground)
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -149,7 +149,7 @@ private fun StartButton(row: HostRowModel, online: Boolean, selected: Boolean, o
 fun HostAvatar(status: HostStatusCode, modifier: Modifier = Modifier) {
     val colors = hostStatusTone(status).colors()
     Box(modifier.size(Size.AvatarRow).background(colors.container, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(AppIcons.Hosts, null, Modifier.size(Size.Icon - 2.dp), tint = colors.onContainer)
+        Icon(AppIcons.Hosts, null, Modifier.size(Size.AvatarGlyph), tint = colors.onContainer)
     }
 }
 
@@ -157,8 +157,8 @@ fun HostAvatar(status: HostStatusCode, modifier: Modifier = Modifier) {
 private fun AccessChip(label: String) {
     val colors = StatusTone.Warning.colors()
     Surface(Modifier.clearAndSetSemantics { contentDescription = label }, shape = AppShape.Chip, color = colors.container, contentColor = colors.onContainer) {
-        Row(Modifier.heightIn(min = 24.dp).padding(horizontal = Space.s2, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Icon(AppIcons.Lock, null, Modifier.size(14.dp))
+        Row(Modifier.heightIn(min = Size.ChipCompact).padding(horizontal = Space.s2, vertical = Space.half), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+            Icon(AppIcons.Lock, null, Modifier.size(Size.Glyph))
             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
@@ -174,8 +174,8 @@ private fun RequestChip(hostId: Long, onClick: () -> Unit) {
         modifier = Modifier.minimumInteractiveComponentSize().testTag("access-requested:$hostId").semantics { role = Role.Button; contentDescription = label },
         shape = AppShape.Chip, color = colors.container, contentColor = colors.onContainer,
     ) {
-        Row(Modifier.heightIn(min = 32.dp).padding(horizontal = Space.s3), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Icon(AppIcons.Shield, null, Modifier.size(16.dp))
+        Row(Modifier.heightIn(min = Size.Chip).padding(horizontal = Space.s3), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+            Icon(AppIcons.Shield, null, Modifier.size(Size.IconInline))
             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }

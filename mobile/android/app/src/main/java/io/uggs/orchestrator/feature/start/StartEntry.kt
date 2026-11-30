@@ -215,7 +215,7 @@ fun StartSheetEntry(session: SessionGraph, host: String?, nav: AppNavigator, onD
             when {
                 cards == null && form.loadError != null -> InlineError(stringResource(R.string.start_load_failed, hostsErrorText(form.loadError!!)), Modifier.testTag("start-load-error"), onRetry = { form.load() })
                 cards == null -> Row(Modifier.fillMaxWidth().heightIn(min = 120.dp).testTag("start-loading"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(Size.Icon), strokeWidth = 2.dp)
                     Text(stringResource(R.string.start_loading), Modifier.padding(start = Space.s3), style = MaterialTheme.typography.bodyLarge)
                 }
                 startable.isEmpty() -> Column(Modifier.fillMaxWidth().testTag("start-no-host"), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
@@ -254,7 +254,7 @@ fun StartSheetEntry(session: SessionGraph, host: String?, nav: AppNavigator, onD
                         Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("start-confirm"),
                         enabled = ready && online && !form.sending,
                     ) {
-                        if (form.sending) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                        if (form.sending) CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                         else Text(stringResource(R.string.start_confirm))
                     }
                 }
@@ -271,10 +271,10 @@ private fun PendingCard(start: PendingStart, online: Boolean, onCheck: () -> Uni
     Surface(Modifier.fillMaxWidth().testTag("pending-start:${start.clientMessageId}"), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
         Column(Modifier.padding(Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                EngineLogo(Engine.of(start.request.engine), size = 16.dp, tint = colors.onContainer)
+                EngineLogo(Engine.of(start.request.engine), size = Size.EngineLogoSmall, tint = colors.onContainer)
                 if (start.sending) {
                     Text(stringResource(R.string.start_sending, name), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onContainer)
+                    CircularProgressIndicator(Modifier.size(Size.IconInline), strokeWidth = 2.dp, color = colors.onContainer)
                 } else Text(stringResource(R.string.start_unknown_title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             }
             if (!start.sending) {
@@ -342,7 +342,7 @@ private fun EnginePicker(engines: List<String>, selected: String?, enabled: Bool
                     leadingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
                             if (on) Icon(AppIcons.Check, null, Modifier.size(Size.IconSmall))
-                            EngineLogo(engine, size = 18.dp, tint = MaterialTheme.colorScheme.onSurface)
+                            EngineLogo(engine, size = Size.IconSmall, tint = MaterialTheme.colorScheme.onSurface)
                         }
                     },
                     modifier = Modifier.heightIn(min = Size.TouchMin).testTag("start-engine:$wire").semantics { role = Role.RadioButton },

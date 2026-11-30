@@ -1,6 +1,7 @@
 package io.uggs.orchestrator.feature.quotas
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -257,7 +258,7 @@ private fun SummaryStrip(snapshot: AccountsSnapshot, onClick: () -> Unit) {
         else -> (listOf(pluralStringResource(R.plurals.quotas_summary_attention, clauses.size, clauses.size)) + clauses).joinToString(" · ")
     }
     val showLabel = stringResource(R.string.quotas_summary_show)
-    val clickable = if (ok || summary.allOk) Modifier else Modifier.clickable(onClickLabel = showLabel, onClick = onClick)
+    val clickable = if (ok || summary.allOk) Modifier else Modifier.clickable(onClickLabel = showLabel, role = Role.Button, onClick = onClick)
     Surface(Modifier.fillMaxWidth(), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
         Row(
             clickable.testTag("quotas-summary").heightIn(min = Size.TouchMin).padding(horizontal = Space.s4, vertical = Space.s2).semantics(mergeDescendants = true) {},

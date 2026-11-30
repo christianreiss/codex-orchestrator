@@ -101,7 +101,7 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
         detail.reasons.forEach { reason ->
             val colors = hostReasonTone(reason).colors()
             Surface(Modifier.fillMaxWidth().testTag("host-reason:${reason.wire.ifEmpty { "unknown" }}"), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
-                Column(Modifier.padding(horizontal = Space.s3, vertical = Space.s2), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.padding(horizontal = Space.s3, vertical = Space.s2), verticalArrangement = Arrangement.spacedBy(Space.half)) {
                     Text(hostReasonText(reason), style = MaterialTheme.typography.titleSmall)
                     Text(hostRepairText(reason), style = MaterialTheme.typography.bodyMedium)
                 }
@@ -126,7 +126,7 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             row.engines.map(Engine::of).forEach { engine ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                    EngineLogo(engine, size = 20.dp, tint = MaterialTheme.colorScheme.onSurface)
+                    EngineLogo(engine, size = Size.EngineLogoRow, tint = MaterialTheme.colorScheme.onSurface)
                     Text(engine.label.ifEmpty { stringResource(R.string.hosts_engine_other) }, style = MaterialTheme.typography.bodyLarge)
                 }
             }
@@ -183,7 +183,7 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
                 color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column {
                     Row(Modifier.heightIn(min = Size.RowMin).padding(start = Space.s3, end = Space.s1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-                        EngineLogo(Engine.of(agent.engine), size = 20.dp, tint = MaterialTheme.colorScheme.onSurface)
+                        EngineLogo(Engine.of(agent.engine), size = Size.EngineLogoRow, tint = MaterialTheme.colorScheme.onSurface)
                         Column(Modifier.weight(1f).padding(vertical = Space.s2)) {
                             Text(agentTitleText(agent.title), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             StatusWord(agentStateText(agent.state), agentStateTone(agent.state), maxLines = 2)
@@ -191,7 +191,7 @@ fun ColumnScope.HostDetailContent(detail: HostDetailModel, state: HostsUiState, 
                         if (state.canStop && agent.daemon && actions.stoppable(agent.id)) {
                             TextButton({ confirmStop = agent.id }, Modifier.heightIn(min = Size.TouchMin).testTag("stop-agent:${agent.id}"), enabled = !stopping,
                                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                                if (stopping) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.hosts_stop))
+                                if (stopping) CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp) else Text(stringResource(R.string.hosts_stop))
                             }
                         }
                     }

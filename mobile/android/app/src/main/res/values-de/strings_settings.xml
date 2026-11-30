@@ -13,7 +13,7 @@
     <string name="permission_see_rooms">Räume sehen</string>
     <string name="permission_read_rooms">Räume lesen</string>
     <string name="permission_write_rooms">In Räumen schreiben</string>
-    <string name="permission_approve_access">Zugriffe freigeben</string>
+    <string name="permission_approve_access">Offenen Zugriff erlauben</string>
     <string name="permission_see_hosts">Hosts sehen</string>
     <string name="permission_see_quotas">Kontingente sehen</string>
     <string name="permission_report_problems">Probleme melden</string>
