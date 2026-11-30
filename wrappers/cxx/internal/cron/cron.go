@@ -98,9 +98,15 @@ var (
 // state, refreshed configs or engine content there would leave root-owned
 // files the owner can no longer read, so none of that runs. Only the schedule
 // is reconciled (from a read-only seed), because that is what rewrites such a
-// line to run as the home's owner; the refusal is still returned.
+// line to run as the home's owner; the refusal is still returned. The system
+// schedule's log file in that home is created owned by the home's owner.
 func foreignHomeRun(ctx context.Context, seed *config.Config, homeErr error) error {
 	errs := []error{homeErr}
+	if runtime.GOOS == "freebsd" {
+		// FreeBSD keeps the schedule in the caller's crontab and its log under
+		// HOME; reconciling it as root here would recreate the very line.
+		return homeErr
+	}
 	if seed == nil {
 		var err error
 		if seed, err = loadRunSeed(); err != nil {

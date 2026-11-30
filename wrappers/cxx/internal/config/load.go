@@ -11,6 +11,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/httpguard"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -75,11 +76,11 @@ func configFileError(path string, err error) error {
 		if homeowner.RootOwnedInOwnDir(path) {
 			home, _ := os.UserHomeDir()
 			roots := homeowner.RepairRoots(home, path)
-			if len(roots) == 0 {
-				roots = []string{path, path + ".sig"}
-				if strings.HasSuffix(path, ".sig") {
-					roots = []string{strings.TrimSuffix(path, ".sig"), path}
-				}
+			if !slices.Contains(roots, filepath.Dir(path)) {
+				// The config lives outside the repairable paths (for example a
+				// CLX_CONFIG_PATH elsewhere): name the two files themselves.
+				configPath := strings.TrimSuffix(path, ".sig")
+				roots = append([]string{configPath, configPath + ".sig"}, roots...)
 			}
 			return &loadError{path, "Root owns the signed wrapper configuration", "An earlier run as root wrote into this home. Give the files back to yourself with: " + homeowner.ManualCommand(roots), fmt.Errorf("%w: %w", ErrRootOwned, err)}
 		}

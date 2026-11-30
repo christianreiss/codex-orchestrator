@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -395,7 +396,9 @@ func repairRootOwned(ctx context.Context, path string, pubkey ed25519.PublicKey,
 		return nil, false, nil
 	}
 	roots := homeowner.RepairRoots(home, failed)
-	if len(roots) == 0 {
+	if !slices.Contains(roots, filepath.Dir(failed)) {
+		// A config outside the wrapper-owned paths under HOME is never handed
+		// to sudo; its error already names the manual chown.
 		return nil, false, nil
 	}
 	if err := rootOwnedRepair(ctx, roots); err != nil {

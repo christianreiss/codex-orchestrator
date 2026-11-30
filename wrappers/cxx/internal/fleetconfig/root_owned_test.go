@@ -149,3 +149,18 @@ func TestLoadOrRecoverDoesNotRepairOrdinaryPermissionErrors(t *testing.T) {
 		t.Fatalf("own unreadable file triggered a sudo repair: %v", *repairs)
 	}
 }
+
+func TestLoadOrRecoverNeverRepairsAConfigOutsideHome(t *testing.T) {
+	path, pub, _, repairs := rootLeftover(t)
+	t.Setenv("HOME", t.TempDir()) // the config directory is no longer under HOME
+	rootOwnedRepair = func(_ context.Context, roots []string) error {
+		*repairs = append(*repairs, roots)
+		return nil
+	}
+	if _, _, err := LoadOrRecover(context.Background(), path, pub, config.EngineClaude); !errors.Is(err, config.ErrRootOwned) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(*repairs) != 0 {
+		t.Fatalf("sudo repair attempted outside HOME: %v", *repairs)
+	}
+}

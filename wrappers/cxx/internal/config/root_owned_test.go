@@ -85,3 +85,32 @@ func TestLoadKeepsTheGenericPermissionMessageOtherwise(t *testing.T) {
 		t.Fatalf("summary %q", summary)
 	}
 }
+
+// A config kept outside HOME (CLX_CONFIG_PATH elsewhere) is not one of the
+// repairable roots, so the command must name the config and signature files.
+func TestLoadNamesTheFilesOfARootOwnedConfigOutsideHome(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	cfgPath, pub := writeSignedFixture(t, dir, validCfg())
+	unreadable(t, cfgPath)
+	me := os.Geteuid()
+	restore := homeowner.OverrideForTest(me, func(path string) (int, bool) {
+		switch path {
+		case cfgPath:
+			return 0, true
+		case dir:
+			return me, true
+		}
+		return 0, false
+	})
+	defer restore()
+
+	_, err := Load(cfgPath, pub, false)
+	if !errors.Is(err, ErrRootOwned) {
+		t.Fatalf("Load() = %v", err)
+	}
+	_, lines := err.(interface{ Diagnostic() (string, []string) }).Diagnostic()
+	if want := `sudo chown -hR "$USER:" ` + cfgPath + " " + cfgPath + ".sig"; !strings.Contains(strings.Join(lines, "\n"), want) {
+		t.Fatalf("advice %v does not name %q", lines, want)
+	}
+}
