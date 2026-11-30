@@ -171,10 +171,12 @@ export const textWidth = (text: string): number => text.length * 6.8;
 
 /**
  * Every reset inside the chart as a vertical mark, with its label in the first free row. A label
- * that would cross the right edge runs left of its line instead. At most `maxRows` rows; a label
- * that fits nowhere is left out of the plot (the table and the hover still carry it). Labels are
- * placed by importance, so a crowded chart drops the least useful first: a coming reset where
- * points expire, then other coming resets, then past ones, each from left to right.
+ * that would cross the right edge runs left of its line instead. A mark's stem runs from its
+ * label row down to the plot, so no label is placed across another mark's stem and no stem
+ * across another label. At most `maxRows` rows; a label that fits nowhere is left out of the
+ * plot (the table and the hover still carry it). Labels are placed by importance, so a crowded
+ * chart drops the least useful first: "Empty", the reset that ends the first empty span (the one
+ * the summary names), a coming reset where points expire, other coming resets, then past ones.
  */
 export function resetMarks(chart: PaceChart, frame: Pick<ChartFrame, "x" | "left" | "plotWidth" | "compact" | "from" | "until">, maxRows = frame.compact ? 2 : 3): { marks: ResetMark[]; empties: EmptyMark[]; rows: number } {
   const marks: ResetMark[] = [];
@@ -185,36 +187,39 @@ export function resetMarks(chart: PaceChart, frame: Pick<ChartFrame, "x" | "left
       marks.push({ account_id: account.account_id, slot: account.slot, at, x: frame.x(at), when: reset.when, text: resetText(account, reset, frame.compact), row: null, anchorEnd: false, reset });
     }
   marks.sort((a, b) => a.at - b.at || a.slot - b.slot);
-  const rank = (m: ResetMark) => (m.when === "past" ? 2 : (m.reset.expiring_points ?? 0) >= 1 ? 0 : 1);
-  const taken: Array<Array<[number, number]>> = Array.from({ length: maxRows }, () => []);
+  const firstDryEnd = chart.dry[0] ? ms(chart.dry[0].until) : null;
+  const rank = (m: ResetMark) =>
+    m.when === "past" ? 3 : firstDryEnd !== null && Math.abs(m.at - firstDryEnd) <= 60_000 ? 0 : (m.reset.expiring_points ?? 0) >= 1 ? 1 : 2;
   const right = frame.left + frame.plotWidth;
+  const placed: Array<{ row: number; x: number; start: number; end: number }> = [];
+  /** The first row where the label fits beside other labels and clear of every stem, or null. */
+  const place = (x: number, text: string): { row: number | null; anchorEnd: boolean } => {
+    const width = textWidth(text) + 12;
+    const anchorEnd = x + width > right + 4;
+    const start = anchorEnd ? x - width : x;
+    const end = anchorEnd ? x : x + width;
+    for (let row = 0; row < maxRows; row++) {
+      const free = placed.every((p) =>
+        p.row === row ? end < p.start - 6 || start > p.end + 6
+        : p.row < row ? p.x < start - 3 || p.x > end + 3
+        : x < p.start - 3 || x > p.end + 3,
+      );
+      if (free) {
+        placed.push({ row, x, start, end });
+        return { row, anchorEnd };
+      }
+    }
+    return { row: null, anchorEnd };
+  };
   // "Empty" over each empty span comes first: it is the state the panel warns about.
   const empties: EmptyMark[] = [];
   for (const d of chart.dry) {
     const from = ms(d.from);
     if (from > frame.until) continue;
     const x = frame.x(from);
-    const width = textWidth("Empty") + 12;
-    const anchorEnd = x + width > right + 4;
-    const start = anchorEnd ? x - width : x;
-    const end = anchorEnd ? x : x + width;
-    const row = taken.findIndex((spans) => spans.every(([a, b]) => end < a - 6 || start > b + 6));
-    if (row >= 0) taken[row]!.push([start, end]);
-    empties.push({ from: d.from, x, row: row >= 0 ? row : null, anchorEnd });
+    empties.push({ from: d.from, x, ...place(x, "Empty") });
   }
-  for (const mark of [...marks].sort((a, b) => rank(a) - rank(b) || a.at - b.at || a.slot - b.slot)) {
-    const width = textWidth(mark.text) + 12;
-    mark.anchorEnd = mark.x + width > right + 4;
-    const start = mark.anchorEnd ? mark.x - width : mark.x;
-    const end = mark.anchorEnd ? mark.x : mark.x + width;
-    for (let row = 0; row < maxRows; row++) {
-      if (taken[row]!.every(([a, b]) => end < a - 6 || start > b + 6)) {
-        mark.row = row;
-        taken[row]!.push([start, end]);
-        break;
-      }
-    }
-  }
+  for (const mark of [...marks].sort((a, b) => rank(a) - rank(b) || a.at - b.at || a.slot - b.slot)) Object.assign(mark, place(mark.x, mark.text));
   return { marks, empties, rows: Math.max(0, ...[...marks, ...empties].map((m) => (m.row === null ? 0 : m.row + 1))) };
 }
 

@@ -38,8 +38,10 @@
   const query = paceQuery();
   const charts = paceChartQuery();
   const shown = $derived(paceEngines($query.data, engines));
-  // A failed refresh of either the pace or its chart leaves the last result on screen, marked stale.
-  const stale = $derived(($query.isError && Boolean($query.data)) || ($charts.isError && Boolean($charts.data)));
+  // A failed refresh leaves the last result on screen, marked stale. The pace names its own
+  // failure above the panels; a chart failure has its own note and "Retry chart" in the panel.
+  const paceStale = $derived($query.isError && Boolean($query.data));
+  const stale = $derived(paceStale || ($charts.isError && Boolean($charts.data)));
 
   // A polite announcement only when a verdict changes, never on the first load or a quiet refresh.
   let announced: Map<string, PaceVerdict> | null = null;
@@ -76,7 +78,7 @@
     </Section>
   {/if}
 {:else}
-  {#if stale}
+  {#if paceStale}
     <p class="text-body-sm text-warning" role="alert" data-testid="pace-stale">
       Could not load quota pace, showing the last result; it may be stale.
       <Button size="sm" variant="outline" class="ml-1" onclick={() => $query.refetch()} disabled={$query.isFetching}>Retry quota pace</Button>
@@ -121,20 +123,20 @@
               <dd class="font-medium tabular-nums">{wasteTotalText(p)}</dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-caption text-muted-foreground">Runs dry</dt>
+              <dt class="text-caption text-muted-foreground">Pool empty</dt>
               <dd class="font-medium">
                 {#if p.demand.per_hour === null}—{:else if p.dry.length}<Timestamp value={p.dry[0].from} />{:else}No{/if}
               </dd>
             </div>
             <div class="min-w-0">
-              <dt class="text-caption text-muted-foreground">Room now (5 h)</dt>
+              <dt class="text-caption text-muted-foreground">Room now (5&nbsp;h)</dt>
               <dd class="font-medium tabular-nums">{roomNowText(p)}</dd>
             </div>
           </dl>
         {/snippet}
+        <!-- The answer first (how long the pool lasts) in every state, then the picture behind it. -->
+        {@render verdictRow()}
         {#if chart}
-          <!-- The answer first (how long the pool lasts), then the picture behind it. -->
-          {@render verdictRow()}
           {#if $charts.isError}
             <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-stale">
               The chart could not be refreshed; it shows the last result.
@@ -151,7 +153,6 @@
               <Button size="sm" variant="outline" class="ml-1" onclick={() => $charts.refetch()} disabled={$charts.isFetching}>Retry chart</Button>
             </p>
           {/if}
-          {@render verdictRow()}
         {/if}
 
         {#if p.assumes_expiring_first}
@@ -220,13 +221,13 @@
               <dt class="font-medium">To use what expires</dt>
               <dd class="mb-2 min-w-0 sm:mb-0">{#if p.band}{floorText(p.band)}{:else}<span class="text-muted-foreground">Unavailable</span>{/if}</dd>
 
-              <dt class="font-medium">Before the pool runs dry</dt>
+              <dt class="font-medium">Before the pool is empty</dt>
               <dd class="mb-2 min-w-0 sm:mb-0">
                 {#if p.band}<p>{ceilingText(p.band)}</p>{:else}<p class="text-muted-foreground">Unavailable</p>{/if}
                 {#if p.dry.length}
                   <ul class="mt-0.5 space-y-0.5" data-testid="pace-dry">
                     {#each p.dry as span (span.from)}
-                      <li>Dry from <Timestamp value={span.from} /> until <Timestamp value={span.until} /></li>
+                      <li>Empty from <Timestamp value={span.from} /> until <Timestamp value={span.until} /></li>
                     {/each}
                   </ul>
                 {/if}
@@ -279,10 +280,10 @@
               </Collapsible.Trigger>
               <Collapsible.Content class="max-w-prose space-y-2 pb-2 text-body-sm text-muted-foreground">
                 <p>The chart shows each account's weekly usage (Grok: its reported period) from 7 days back to 7 days ahead. Left of now it is measured from the stored readings; right of now it is the forecast below, at the current pace. The thick line is the average of the counted accounts. At a reset an account's line drops to 0; its mark names the level reached and the points below the target that expire there.</p>
-                <p>The band runs from the lowest pool rate that lets nothing expire to the highest that never runs dry; the tick is the current pace on the same scale.</p>
+                <p>The band runs from the lowest pool rate that lets nothing expire to the highest that never leaves the pool empty; the tick is the current pace on the same scale.</p>
                 <p>Points are percentage points of each account's weekly window (Codex, Claude and Kimi; Grok: its reported period), added up without weighting, so an account on a bigger plan counts the same as a smaller one.</p>
                 <p>Linear pace is a straight line from 0 at the start of an account's window to the target of {p.target_percent} %, the routing ceiling, at its reset. Ahead and behind compare the account with that line.</p>
-                <p>The pool is simulated as if new sessions always use the account whose quota expires first. What is left at an account's reset expires unused; a time with no quota left on any counted account is dry.</p>
+                <p>The pool is simulated as if new sessions always use the account whose quota expires first. What is left at an account's reset expires unused; a time with no quota left on any counted account is empty.</p>
                 <p>The current pace is the increase over the last 24 hours, nights and idle time included, and is assumed to continue steadily. Without enough history it is the average since the window started. The agents figure divides the last hour's rate by the running sessions and is shown only while sessions run on accounts of one plan.</p>
                 <p>The 5-hour window is not converted into weekly points; it only says whether the counted accounts can take work right now. Accounts without a current reading are not counted, never as unused and never as full.</p>
               </Collapsible.Content>

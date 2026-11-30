@@ -479,7 +479,7 @@ test("quota pace: Room to spare names what expires, what is not counted and how 
     const list = await paceDetails(panel);
     await expect(panel.getByRole("img", { name: "Current pace 0.67 points/h. 1.1–2.7 points/h uses what expires without running dry." })).toBeVisible();
     await expect(panel.getByTestId("pace-sentence")).toHaveText(/^Room to spare: at 0\.67 points\/h \(last 24 h\) 52 points expire unused, 4 on Claude Beta in 3 d and 48 on Claude Gamma in 5 d\./);
-    await expect(list.locator("dt")).toHaveText(["Current pace", "To use what expires", "Before the pool runs dry", "Expires unused", "Right now (5 h)", "Not counted"]);
+    await expect(list.locator("dt")).toHaveText(["Current pace", "To use what expires", "Before the pool is empty", "Expires unused", "Right now (5 h)", "Not counted"]);
     await expect(list.locator("dd").nth(0)).toContainText("0.67 points/h, measured over the last 24 h");
     await expect(list.locator("dd").nth(0)).toContainText("Last 60 min: 1.2 points/h with 2 running sessions, about 0.60 per agent");
     await expect(list.locator("dd").nth(1)).toHaveText("At least 1.1 points/h (+0.43, about 1 more agent running continuously)");

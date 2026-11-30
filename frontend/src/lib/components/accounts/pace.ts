@@ -77,7 +77,7 @@ export function floorText(band: NonNullable<EnginePace["band"]>): string {
 }
 
 /**
- * "Before the pool runs dry": the highest pool rate that never runs dry. No agents figure:
+ * "Before the pool is empty": the highest pool rate that never leaves the pool empty. No agents figure:
  * `agents_to_ceiling` is a single bound, while the server sentence beside it names the range.
  */
 export function ceilingText(band: NonNullable<EnginePace["band"]>): string {

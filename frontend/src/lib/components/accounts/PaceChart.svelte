@@ -42,6 +42,10 @@
 
   // Hover and keyboard readout: one instant, every line's value there.
   let at = $state<number | null>(null);
+  /** The reset table's scroll box: a tab stop only while it is wider than its box. */
+  let tableBox = $state<HTMLElement | null>(null);
+  let tableWidth = $state(0);
+  const tableOverflows = $derived(Boolean(tableBox && tableWidth > 0 && tableBox.scrollWidth > tableWidth + 1));
   /** Shown while the chart has keyboard focus: how to move the readout. */
   let keyboardHint = $state(false);
   const shown = $derived(at === null ? null : readout(chart, at));
@@ -51,8 +55,9 @@
     if (event.pointerType === "mouse") at = null;
   }
   function point(event: PointerEvent) {
+    // The hit rect starts at the plot's left edge; timeAt takes a position in the whole SVG.
     const box = (event.currentTarget as SVGElement).getBoundingClientRect();
-    at = Math.round(frame.timeAt(event.clientX - box.left) / 900_000) * 900_000;
+    at = Math.round(frame.timeAt(event.clientX - box.left + frame.left) / 900_000) * 900_000;
   }
   function key(event: KeyboardEvent) {
     const start = at ?? frame.now;
@@ -78,7 +83,7 @@
 
   const counted = $derived(chart.accounts.filter((a) => a.counted));
   const description = $derived.by(() => {
-    const parts = [`${engineName} quota usage per account, 7 days back to 7 days ahead; left of now measured, right of now forecast at the current pace.`];
+    const parts = [`${engineName} quota usage per account from ${formatDateTime(frame.from)} to ${formatDateTime(frame.until)}; left of now ${chart.history ? "measured" : "the newest reading"}, right of now forecast at the current pace.`];
     for (const a of chart.accounts) {
       const value = currentValue(a);
       const next = a.resets.find((r) => r.when === "future");
@@ -103,7 +108,8 @@
   }
 </script>
 
-<div class="grid gap-2" data-testid="pace-chart">
+<!-- One column that never grows past the panel: the reset table scrolls inside it instead. -->
+<div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2" data-testid="pace-chart">
   <div class="relative min-w-0" bind:clientWidth={width}>
     {#if !drawable}
       <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-empty">No usage to draw yet: no account has a reading.</p>
@@ -156,20 +162,23 @@
             <text x={frame.x(tick)} y={plotBottom + 17} text-anchor="middle" class="fill-muted-foreground">{dayFormat.format(tick)}</text>
           {/each}
 
-          <!-- "Empty" in the label rows above its span, joined to the span's start. -->
+          <!-- Resets and empty spans: every stem first, then every label on a halo, so no stem paints over a label. -->
           {#each placed.empties as mark (mark.from)}
             {#if mark.row !== null}
-              <line x1={mark.x} x2={mark.x} y1={18 + mark.row * 14 - 4} y2={frame.top} class="stroke-warning" stroke-width="1.5" />
-              <text x={mark.anchorEnd ? mark.x - 4 : mark.x + 4} y={18 + mark.row * 14 + 6} text-anchor={mark.anchorEnd ? "end" : "start"} class="fill-warning-muted-foreground stroke-background font-semibold" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Empty</text>
+              <line x1={mark.x} x2={mark.x} y1={18 + mark.row * 14 - 4} y2={frame.top} class="stroke-warning" stroke-width="1.5" data-stem />
             {/if}
           {/each}
-
-          <!-- Resets: a vertical mark per account and reset; the label row above the plot names it. -->
           {#each placed.marks as mark (`${mark.account_id}-${mark.at}`)}
-            <line x1={mark.x} x2={mark.x} y1={mark.row === null ? frame.top : 18 + mark.row * 14 - 4} y2={plotBottom} stroke={accountSeriesColor(mark.slot)} stroke-width="1" stroke-dasharray={mark.when === "future" ? "3 3" : undefined} />
+            <line x1={mark.x} x2={mark.x} y1={mark.row === null ? frame.top : 18 + mark.row * 14 - 4} y2={plotBottom} stroke={accountSeriesColor(mark.slot)} stroke-width="1" stroke-dasharray={mark.when === "future" ? "3 3" : undefined} data-stem />
+          {/each}
+          {#each placed.empties as mark (mark.from)}
             {#if mark.row !== null}
-              {@const y = 18 + mark.row * 14 + 6}
-              <text x={mark.anchorEnd ? mark.x - 4 : mark.x + 4} {y} text-anchor={mark.anchorEnd ? "end" : "start"} class="fill-foreground stroke-background" stroke-width="4" stroke-linejoin="round" paint-order="stroke">{mark.text}</text>
+              <text x={mark.anchorEnd ? mark.x - 4 : mark.x + 4} y={18 + mark.row * 14 + 6} text-anchor={mark.anchorEnd ? "end" : "start"} class="fill-warning-muted-foreground stroke-background font-semibold" stroke-width="4" stroke-linejoin="round" paint-order="stroke" data-mark-label>Empty</text>
+            {/if}
+          {/each}
+          {#each placed.marks as mark (`${mark.account_id}-${mark.at}`)}
+            {#if mark.row !== null}
+              <text x={mark.anchorEnd ? mark.x - 4 : mark.x + 4} y={18 + mark.row * 14 + 6} text-anchor={mark.anchorEnd ? "end" : "start"} class="fill-foreground stroke-background" stroke-width="4" stroke-linejoin="round" paint-order="stroke" data-mark-label>{mark.text}</text>
             {/if}
           {/each}
 
@@ -198,7 +207,7 @@
             {/each}
           {/if}
 
-          <line x1={nowX} x2={nowX} y1={frame.top - 4} y2={plotBottom} class="stroke-foreground" stroke-width="1" />
+          <line x1={nowX} x2={nowX} y1={frame.top - 4} y2={plotBottom} class="stroke-foreground" stroke-width="1" data-testid="pace-chart-now" />
           <text x={nowX} y={11} text-anchor="middle" class="fill-foreground font-medium">Now</text>
           {#if plotRight - nowX > 80}
             <text x={plotRight} y={11} text-anchor="end" class="fill-muted-foreground">Forecast</text>
@@ -234,9 +243,12 @@
           <p class="pointer-events-none absolute right-0 top-0 rounded bg-popover px-1.5 py-0.5 text-caption text-muted-foreground shadow-pop" aria-hidden="true" data-testid="pace-chart-keyhint">← → move through time · Esc back to now</p>
         {/if}
         {#if shown}
+          <!-- Compact: the readout docks under the plot instead of covering the lines it reports. -->
           <div
-            class="pointer-events-none absolute z-10 w-52 rounded-lg border border-border/80 bg-popover p-2 text-caption text-popover-foreground shadow-pop"
-            style="left: {tipFlip ? frame.x(shown.at) - 220 : tipLeft}px; top: {frame.top + 4}px"
+            class={frame.compact
+              ? "pointer-events-none mt-1 rounded-lg border border-border/80 bg-popover p-2 text-caption text-popover-foreground"
+              : "pointer-events-none absolute z-10 w-52 rounded-lg border border-border/80 bg-popover p-2 text-caption text-popover-foreground shadow-pop"}
+            style={frame.compact ? undefined : `left: ${tipFlip ? frame.x(shown.at) - 220 : tipLeft}px; top: ${frame.top + 4}px`}
             data-testid="pace-chart-tip"
           >
             <p class="font-medium"><Timestamp value={shown.at} absolute /></p>
@@ -280,18 +292,18 @@
       {/each}
     </ul>
     <p class="text-caption text-muted-foreground" data-testid="pace-chart-key">
-      Solid: measured.{dotted ? " Dotted: no reading in between." : ""} Dashed on grey: forecast{chart.demand_per_hour !== null ? ` at the current pace` : ""}. Vertical marks: resets, {frame.compact ? "with the level reached and what expires in the table below" : `with the level reached and the points below the ${chart.target_percent} % target that expire there`}.{spans.length ? " Amber, hatched: the pool is empty." : ""}
+      {chart.history ? "Solid: measured." : "Dot: the newest reading."}{dotted ? " Dotted: no reading in between." : ""} Dashed on grey: forecast{chart.demand_per_hour !== null ? ` at the current pace` : ""}. Vertical marks: resets, {frame.compact ? "with the level reached and what expires in the table below" : `with the level reached and the points below the ${chart.target_percent} % target that expire there`}.{spans.length ? " Amber, hatched: the pool is empty." : ""}
       {#if !chart.history}{engineName} keeps only the newest reading, so there is no measured history: each account shows that reading held to now.{/if}
     </p>
 
-    <Collapsible.Root>
+    <Collapsible.Root class="min-w-0">
       <Collapsible.Trigger class="group -ml-2 flex min-h-9 items-center gap-1.5 rounded-md px-2 text-body-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <ChevronRight class="h-4 w-4 transition-transform group-data-[state=open]:rotate-90" aria-hidden="true" />
         Resets as a table
       </Collapsible.Trigger>
       <Collapsible.Content class="pb-2 pt-1">
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex (The named scroll region needs keyboard scrolling.) -->
-        <div class="overflow-x-auto" role="region" aria-label={`${engineName} resets`} tabindex="0">
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (The named scroll region needs keyboard scrolling while it overflows.) -->
+        <div class="overflow-x-auto" role="region" aria-label={`${engineName} resets`} tabindex={tableOverflows ? 0 : undefined} bind:this={tableBox} bind:clientWidth={tableWidth}>
           <Table.Root data-testid="pace-chart-table">
             <Table.Header>
               <Table.Row>
@@ -305,8 +317,8 @@
             <Table.Body>
               {#each rows as row (row.key)}
                 <Table.Row>
-                  <Table.Cell class="font-medium">{row.label}</Table.Cell>
-                  <Table.Cell><Timestamp value={row.at} absolute /></Table.Cell>
+                  <Table.Cell class="whitespace-nowrap font-medium">{row.label}</Table.Cell>
+                  <Table.Cell class="whitespace-nowrap"><Timestamp value={row.at} absolute /></Table.Cell>
                   <Table.Cell class="text-right">{row.used}</Table.Cell>
                   <Table.Cell class="text-right">{row.expiring}</Table.Cell>
                   <Table.Cell class="text-muted-foreground">{row.note}</Table.Cell>
