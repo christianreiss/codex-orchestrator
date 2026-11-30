@@ -205,7 +205,8 @@ class HostsUiTest {
         compose.onNodeWithTag("extend-window:7").performClick()
         compose.waitUntil(10_000) { server.requests("POST", "/hosts/7/insecure/enable").isNotEmpty() }
         Assert.assertEquals(60, JSONObject(server.requests("POST", "/hosts/7/insecure/enable").single().body).getInt("duration_minutes"))
-        val confirmation = context.getString(R.string.hosts_window_extended, "web01", "").trim()
+        // The deadline's place differs by language: match the part before it.
+        val confirmation = context.getString(R.string.hosts_window_extended, "web01", "\u0000").substringBefore('\u0000')
         compose.waitUntil(10_000) { compose.onAllNodes(hasText(confirmation, substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -285,7 +286,8 @@ class HostsUiTest {
         openHosts()
         compose.showInHosts("end-window:7")
         compose.onNodeWithTag("end-window:7").performClick()
-        compose.waitForTag("window-error:7")
+        // The window card is one clickable node: its error line sits in the unmerged tree.
+        compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("window-error:7"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("window:7").assertExists()
         compose.screenshot("hosts-window-failed")
         fleet.disable = null

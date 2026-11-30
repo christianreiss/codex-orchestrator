@@ -71,6 +71,7 @@ import io.uggs.orchestrator.domain.PlanAvailability
 import io.uggs.orchestrator.domain.START_TASK_MAX_CHARS
 import io.uggs.orchestrator.domain.StartError
 import io.uggs.orchestrator.domain.cwdProblem
+import io.uggs.orchestrator.domain.hostSlots
 import io.uggs.orchestrator.domain.planAvailability
 import io.uggs.orchestrator.domain.planStartProblem
 import io.uggs.orchestrator.domain.startError
@@ -164,6 +165,7 @@ fun StartSheetEntry(session: SessionGraph, host: String?, nav: AppNavigator, onD
     val prefs by session.starts.prefs.collectAsStateWithLifecycle()
     val pending by session.starts.pendingStarts.collectAsStateWithLifecycle()
     val accounts by session.accounts.accounts.collectAsStateWithLifecycle()
+    val fleetHosts by session.hosts.hosts.collectAsStateWithLifecycle()
     val link by session.live.state.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
     val online = link is LinkState.Live
@@ -220,7 +222,9 @@ fun StartSheetEntry(session: SessionGraph, host: String?, nav: AppNavigator, onD
                     TextButton({ onDismiss(); nav.openHosts() }, Modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.start_open_hosts)) }
                 }
                 else -> {
-                    HostPicker(startable, selected, enabled = !form.sending) { picked ->
+                    // The default cards carry no slot totals; the fleet view (when loaded) does.
+                    val capacity = fleetHosts.data?.snapshot?.hosts.orEmpty().associateBy { it.hostId }
+                    HostPicker(startable, selected, capacity, enabled = !form.sending) { picked ->
                         if (picked.hostId != hostId) { hostId = picked.hostId; engine = null; cwd = ""; form.clearError() }
                     }
                     if (selected != null) {
@@ -282,11 +286,11 @@ private fun PendingCard(start: PendingStart, online: Boolean, onCheck: () -> Uni
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HostPicker(hosts: List<Host>, selected: Host?, enabled: Boolean, onPick: (Host) -> Unit) {
+private fun HostPicker(hosts: List<Host>, selected: Host?, capacity: Map<Long, Host>, enabled: Boolean, onPick: (Host) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded && enabled, onExpandedChange = { if (enabled) expanded = it }) {
         OutlinedTextField(
-            value = selected?.let { hostLine(it) }.orEmpty(), onValueChange = {}, readOnly = true, enabled = enabled, singleLine = true,
+            value = selected?.let { hostLine(it, capacity[it.hostId]) }.orEmpty(), onValueChange = {}, readOnly = true, enabled = enabled, singleLine = true,
             label = { Text(stringResource(R.string.start_host)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled).testTag("start-host"),
@@ -296,7 +300,7 @@ private fun HostPicker(hosts: List<Host>, selected: Host?, enabled: Boolean, onP
                 DropdownMenuItem(
                     text = {
                         Column {
-                            Text(hostLine(host), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(hostLine(host, capacity[host.hostId]), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             host.fqdn?.takeIf { it != host.displayShortName }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     },
@@ -311,10 +315,9 @@ private fun HostPicker(hosts: List<Host>, selected: Host?, enabled: Boolean, onP
 }
 
 @Composable
-private fun hostLine(host: Host): String {
-    val total = host.daemon?.slotsTotal
-    val free = host.freeSlots
-    return if (free != null && total != null) host.displayShortName + " · " + stringResource(R.string.start_host_slots, free, total) else host.displayShortName
+private fun hostLine(host: Host, fleet: Host?): String {
+    val slots = hostSlots(fleet ?: host)
+    return if (slots != null) host.displayShortName + " · " + stringResource(R.string.start_host_slots, slots.free, slots.total) else host.displayShortName
 }
 
 @OptIn(ExperimentalLayoutApi::class)

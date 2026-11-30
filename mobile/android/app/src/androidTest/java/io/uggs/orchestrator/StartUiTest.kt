@@ -90,6 +90,8 @@ class StartUiTest {
 
     /** 0.x kept the host search; 1.0 keeps the last used host, its engine and folders instead. */
     @Test fun startsWithOptionalTaskAndPreservesHostSearch() {
+        // The inbox shows its start button only beside a non-empty list.
+        fleet.agents += InboxFleet.agentJson("listed-agent", "Carolina", "Inbox row", "web01.uggs.io")
         startFrom(12)
         compose.onNodeWithTag("start-engine:codex").performClick()
         compose.onNodeWithTag("start-cwd").performTextInput("/srv/app/")
@@ -111,7 +113,7 @@ class StartUiTest {
         compose.waitForTag("sheet-start")
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("start-host") and hasText("build02", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         Assert.assertTrue(compose.selected("start-engine:codex"))
-        compose.onNode(hasTestTag("recent-folder:0") and hasText("/srv/app", substring = true), useUnmergedTree = true).assertExists()
+        compose.onNode(hasTestTag("recent-folder:0") and hasText("/srv/app", substring = true)).assertExists()
         compose.screenshot("start-sheet-remembered")
         compose.onNodeWithTag("recent-folder:0").performClick()
         compose.onNode(hasTestTag("start-cwd") and hasText("/srv/app")).assertExists()
