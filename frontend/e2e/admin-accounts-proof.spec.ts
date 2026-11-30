@@ -14,8 +14,8 @@ function account(id: number, label: string, patch: Record<string, unknown> = {})
 }
 const policy = { mode: "auto", strategy: "balanced", spread: "normal", spread_points: 20, soft_ceiling: 90, hard_ceiling: 96, min_dwell_minutes: 15, pause: "off", pause_after_seconds: 120, pause_hold_seconds: 90 };
 
-async function fixtures(page: Page, opts: { verify?: (id: number) => Promise<{ status?: number; body: Record<string, unknown> }>; scopes?: unknown[]; switchAnswer?: { status: number; body: Record<string, unknown> } } = {}) {
-  const accounts = [
+async function fixtures(page: Page, opts: { verify?: (id: number) => Promise<{ status?: number; body: Record<string, unknown> }>; scopes?: unknown[]; switchAnswer?: { status: number; body: Record<string, unknown> }; accounts?: ReturnType<typeof account>[] } = {}) {
+  const accounts = opts.accounts ?? [
     account(1, "Claude Alpha"),
     account(2, "Claude Beta"),
     // The server calls it OK but not proven: it is no switch target, so not green either.
@@ -117,6 +117,27 @@ test("only a proven login is green, and the detail row names the proof or its ga
   await expect(page.getByTestId("account-proof").filter({ hasText: "Proven to work, checked" })).toContainText("running sessions may move here");
   // The engine header counts it as not checked, like the row.
   await expect(page.getByTestId("account-group")).toContainText("1 login not checked");
+});
+
+test("an unchecked login with sessions on it reads Login in use, neutral, and the header stays OK", async ({ page }) => {
+  const soon = new Date(Date.now() + 8 * 60_000).toISOString();
+  const justNow = new Date(Date.now() - 60_000).toISOString();
+  await fixtures(page, {
+    accounts: [
+      account(1, "Claude Alpha"),
+      // Operator report 2026-11-30: access token inside the 15-minute proof margin, checked a minute ago, in use.
+      account(2, "Private", { login_health: "unchecked", proven: false, proof_gap: "access_expired", access_expires_at: soon, login_checked_at: justNow, verification_checked_at: justNow, sessions: [{ id: "s1", host_id: 7, expires_at: soon }] }),
+    ],
+  });
+  await page.goto("/admin/accounts?open=claude");
+  const status = rowOf(page, /^Private/).getByTestId("account-status");
+  await expect(status).toContainText("Login in use");
+  await expect(status).toContainText("Active");
+  await expect(status).not.toContainText("Login not checked");
+  await expect(page.getByTestId("account-group")).not.toContainText("not checked");
+  await page.getByRole("button", { name: "Details for Private", exact: true }).click();
+  await expect(page.getByTestId("account-detail")).toContainText(/Login in use\. Its access token expires in \d+ min; the host using it renews it and uploads the new one\./);
+  await expect(page.getByTestId("account-proof")).toContainText("Not proven: its access token has expired or expires within 15 minutes.");
 });
 
 test("scopes say who asked, when a move is stuck or withdrawn, and a refused switch says why in the dialog", async ({ page }) => {
