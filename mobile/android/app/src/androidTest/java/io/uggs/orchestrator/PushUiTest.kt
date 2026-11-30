@@ -94,13 +94,33 @@ class PushUiTest {
 
     /**
      * Finishes every MainActivity and waits until they are gone. ActivityScenario.close() is not used: after a
-     * notification's PendingIntent the scenario's activity can sit paused under the launcher (its task was
-     * started by the test runner), and close() then waits for a lifecycle state that never comes.
+     * notification's PendingIntent was sent in-process, close() waited for DESTROYED while the finishing
+     * activity sat paused under the launcher (seen on API 36), although [awaitResumed] shows the open itself
+     * brought exactly one MainActivity to the front.
      */
     private fun finishAll() {
         instrumentation.runOnMainSync { liveActivities().forEach { it.finish() } }
         shade.await(15_000) { activities().isEmpty() }
         scenario = null
+    }
+
+    /** A notification open must bring the app to the front: exactly one MainActivity, resumed. */
+    private fun awaitResumed() {
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        fun resumed(): List<android.app.Activity> {
+            var found = emptyList<android.app.Activity>()
+            instrumentation.runOnMainSync {
+                found = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<MainActivity>()
+            }
+            return found
+        }
+        while (SystemClock.elapsedRealtime() < deadline && !(resumed().size == 1 && activities().size == 1)) SystemClock.sleep(50)
+        if (resumed().size != 1 || activities().size != 1) {
+            val stack = DisplayRule.shell("dumpsys activity activities").lines().filter { "Hist" in it || "ResumedActivity" in it }.joinToString("\n")
+            val blocked = DisplayRule.shell("logcat -d -t 400").lines().filter { "Background activity" in it || "BAL" in it }.takeLast(5).joinToString("\n")
+            throw AssertionError("The app is not in front after a notification open: resumed=${resumed()} all=${activities()}\n$stack\n$blocked")
+        }
     }
 
     /** Every live MainActivity instance (a notification must reuse the one on screen). */
@@ -140,6 +160,7 @@ class PushUiTest {
         // The counter opens the conversation; opening (and the transcript fetch) is not reading.
         counter.notification.contentIntent.send()
         compose.waitForTag("screen-conversation")
+        awaitResumed()
         assertEquals("Opening a chat must not mark an unseen reply read", setOf(SESSION), ledger.unreadIds())
         // AN2 renders the reply and marks it read (see the AN6 notes). Here: newer replies count, one conversation stays one.
         replyCursor.set(4); unreadCount = 2
@@ -208,6 +229,7 @@ class PushUiTest {
         scenario!!.moveToState(Lifecycle.State.RESUMED)
         shown.contentIntent.send()
         compose.waitForTag("screen-conversation")
+        awaitResumed()
         shade.await { VisibleConversation.key == SESSION }
         // Reading happens in the conversation (AN2); its read clears the alert and the counter.
         ledger.markRead(SESSION, 3)
@@ -225,12 +247,14 @@ class PushUiTest {
         assertEquals(listOf(context.getString(R.string.push_action_deny), context.getString(R.string.push_action_review)), approval.actions.map { it.title.toString() })
         approval.actions[1].actionIntent.send()
         compose.waitForTag("sheet-approval")
+        awaitResumed()
         // Again from a fresh start: tapping the notification itself opens the same sheet.
         finishAll()
         launch()
         compose.waitForTag("screen-inbox")
         approval.contentIntent.send()
         compose.waitForTag("sheet-approval")
+        awaitResumed()
         assertTrue("Opening never decides a request", server.requests.none { it.path.startsWith("/approvals/42/") })
     }
 
@@ -244,14 +268,22 @@ class PushUiTest {
         shade.await { shade.find(Tags.approval(42), NotificationIds.APPROVAL) != null }
         val notification = shade.find(Tags.approval(42), NotificationIds.APPROVAL)!!.notification
         assertEquals(NotificationChannels.NEEDS_YOU, notification.channelId)
-        assertEquals(context.getString(R.string.push_approval_title), notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
-        assertTrue(notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("192.0.2.42"))
+        // Collapsed, the row names who asks, from where and until when (slop review P1).
+        assertEquals(context.getString(R.string.push_approval_host, "jadon.uggs.io"), notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        val collapsed = notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        val until = android.text.format.DateUtils.formatDateTime(context, expires.toEpochMilli(), android.text.format.DateUtils.FORMAT_SHOW_TIME)
+        assertTrue(collapsed, collapsed.contains("192.0.2.42") && collapsed.contains("Claude") && collapsed.contains(context.getString(R.string.push_approval_expires, until)))
+        assertTrue(notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains(context.getString(R.string.push_approval_hint)))
+        assertEquals(NotificationCompat.CATEGORY_REMINDER, notification.category)
         assertTrue("An approval lapses with its request", notification.timeoutAfter in 280_000L..300_000L)
-        assertEquals("The lock screen shows no host", false, notification.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("jadon"))
+        val public = notification.publicVersion.extras
+        assertEquals(context.getString(R.string.push_approval_unknown_host), public.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("The lock screen shows the deadline but no host", context.getString(R.string.push_approval_expires, until), public.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertTrue("A notification never approves", server.requests.none { it.path.startsWith("/approvals/42/") })
         scenario!!.moveToState(Lifecycle.State.RESUMED)
         notification.contentIntent.send()
         compose.waitForTag("sheet-approval")
+        awaitResumed()
         assertTrue("Opening review never approves", server.requests.none { it.path.startsWith("/approvals/42/") })
     }
 
@@ -267,6 +299,11 @@ class PushUiTest {
         assertEquals("Choices with their labels, then a typed answer", listOf("Deploy now", "Wait", context.getString(R.string.push_action_reply)),
             shade.find(question, NotificationIds.QUESTION)!!.notification.actions.map { it.title.toString() })
         shade.await { shade.groupSummary(NotificationChannels.NEEDS_YOU) != null }
+        // The bundle (and its lock-screen version) says what waits, by kind (slop review P2).
+        val byKind = context.resources.getQuantityString(R.plurals.push_count_approvals, 1, 1) + " · " + context.resources.getQuantityString(R.plurals.push_count_questions, 1, 1)
+        val summary = shade.groupSummary(NotificationChannels.NEEDS_YOU)!!.notification
+        assertEquals(byKind, summary.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals(byKind, summary.publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         shade.shot("push-needs-you")
         DisplayRule.shell("cmd statusbar collapse")
         server.push(payload("resolved"))
@@ -399,9 +436,100 @@ class PushUiTest {
         val quota = manager.activeNotifications.first { it.tag == Tags.quota("codex", "5") }.notification
         assertTrue("A quota warning lapses at the reset", quota.timeoutAfter > 0)
         shade.shot("push-shade")
-        DisplayRule.shell("input swipe 800 1400 800 500 300")
-        shade.shot("push-shade-scrolled", expand = false)
         DisplayRule.shell("cmd statusbar collapse")
+        // The silent counter carries the launcher badge (PLAN: `background` is min importance).
+        val record = DisplayRule.shell("dumpsys notification --noredact").lines()
+        DisplayRule.shell("sh -c 'dumpsys notification --noredact > /data/local/tmp/companion-dump-notification.txt'")
+        assertTrue("background channel allows badges", manager.getNotificationChannel(NotificationChannels.BACKGROUND).canShowBadge())
+        assertTrue("a pending needs-you item alone also badges", manager.getNotificationChannel(NotificationChannels.NEEDS_YOU).canShowBadge())
+        assertTrue("the counter is listed", record.any { "tag=${Tags.UNREAD}" in it && context.packageName in it })
+        if (InstrumentationRegistry.getArguments().getString("screenshots") != "false") {
+            DisplayRule.shell("input keyevent KEYCODE_HOME")
+            SystemClock.sleep(1_000)
+            DisplayRule.shell("input keyevent KEYCODE_ALL_APPS")
+            SystemClock.sleep(2_000)
+            DisplayRule.shell("screencap -p /data/local/tmp/companion-push-launcher-all-apps.png")
+            DisplayRule.shell("input keyevent KEYCODE_HOME")
+        }
+    }
+
+    /**
+     * The slop-review fixes as the operator reads them, in English and German at phone width: questions never
+     * show a partial set of choices, rooms do not repeat their name, alerts keep their severity on the lock
+     * screen, every needs-you kind shares one DND category, and "Not sent" names its reason. Screenshots
+     * `push-phone-{needs-you,messages}-{en,de}`.
+     */
+    @Test fun reviewedContentInEnglishAndGermanAtPhoneWidth() {
+        org.junit.Assume.assumeTrue("per-app locales need API 33", Build.VERSION.SDK_INT >= 33)
+        server.seedPairing()
+        shade.await { server.graph.session.value != null }
+        val locales = context.getSystemService(android.app.LocaleManager::class.java)
+        val before = locales.applicationLocales
+        val density = 420
+        try {
+            DisplayRule.shell("wm size ${411 * density / 160}x${891 * density / 160}")
+            DisplayRule.shell("wm density $density")
+            for (tag in listOf("en", "de")) {
+                locales.applicationLocales = android.os.LocaleList.forLanguageTags(tag)
+                shade.await(10_000) { context.getString(R.string.push_action_deny) == if (tag == "de") "Ablehnen" else "Deny" }
+                shade.reset()
+                shade.await { manager.activeNotifications.isEmpty() }
+                reviewedNeedsYou()
+                shade.shot("push-phone-needs-you-$tag")
+                DisplayRule.shell("cmd statusbar collapse")
+                shade.reset()
+                shade.await { manager.activeNotifications.isEmpty() }
+                reviewedMessages(cursor = if (tag == "de") 7 else 6)
+                shade.shot("push-phone-messages-$tag")
+                DisplayRule.shell("cmd statusbar collapse")
+            }
+        } finally {
+            locales.applicationLocales = before
+            DisplayRule.shell("wm size reset")
+            DisplayRule.shell("wm density reset")
+        }
+    }
+
+    private fun reviewedNeedsYou() {
+        val four = """[{"id":"a","label":"Deploy now"},{"id":"b","label":"Wait"},{"id":"c","label":"Roll back"},{"id":"d","label":"Ask Carolina"}]"""
+        server.push(payload("question", "prompt_id" to "prompt-4", "options" to four, "choices" to """["Deploy now","Wait","Roll back","Ask Carolina"]"""))
+        server.push(payload("attention"))
+        server.push(payload("approval"))
+        val wide = Tags.prompt(SESSION, "prompt-4")
+        val notice = Tags.notice(SESSION, "notice-3")
+        shade.await { listOf(wide to NotificationIds.QUESTION, Tags.approval(42) to NotificationIds.APPROVAL, notice to NotificationIds.ATTENTION).all { (t, i) -> shade.find(t, i) != null } }
+        val question = shade.find(wide, NotificationIds.QUESTION)!!.notification
+        assertEquals("No partial set of four choices", listOf(context.getString(R.string.push_action_answer_in_chat), context.getString(R.string.push_action_reply)),
+            question.actions.map { it.title.toString() })
+        assertTrue(question.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().endsWith(context.getString(R.string.push_question_more_in_chat)))
+        val alert = shade.find(notice, NotificationIds.ATTENTION)!!.notification
+        val severe = context.getString(R.string.push_attention_title_severity, "Carolina", context.getString(R.string.push_severity_blocker))
+        assertEquals("The lock screen keeps the severity", severe, alert.publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        for (n in listOf(question, alert, shade.find(Tags.approval(42), NotificationIds.APPROVAL)!!.notification)) assertEquals(NotificationCompat.CATEGORY_REMINDER, n.category)
+        // Three choices and a typed answer: the choices stay complete, a line points to the chat for the rest.
+        val three = """[{"id":"a","label":"Deploy now"},{"id":"b","label":"Wait"},{"id":"c","label":"Roll back"}]"""
+        server.push(payload("question", "prompt_id" to "prompt-3", "options" to three, "choices" to """["Deploy now","Wait","Roll back"]"""))
+        shade.await { shade.find(Tags.prompt(SESSION, "prompt-3"), NotificationIds.QUESTION) != null }
+        val full = shade.find(Tags.prompt(SESSION, "prompt-3"), NotificationIds.QUESTION)!!.notification
+        assertEquals(listOf("Deploy now", "Wait", "Roll back"), full.actions.map { it.title.toString() })
+        assertTrue(full.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().endsWith(context.getString(R.string.push_question_more_in_chat)))
+        manager.cancel(Tags.prompt(SESSION, "prompt-3"), NotificationIds.QUESTION)
+        NotificationPresenter.reconcile(context)
+    }
+
+    private fun reviewedMessages(cursor: Long) {
+        server.push(payload("room", "reason" to "mention", "summary" to "Victoria mentioned you in Release 1.0"))
+        server.push(payload("reply", "event_cursor" to cursor.toString()))
+        server.push(payload("quota"))
+        shade.await { shade.find(Tags.room(ROOM), NotificationIds.ROOM) != null && shade.find(Tags.chat(SESSION), NotificationIds.REPLY) != null }
+        assertEquals("The room line does not repeat the room", context.getString(R.string.push_room_mention), shade.lastText(shade.find(Tags.room(ROOM), NotificationIds.ROOM)!!))
+        NotificationPresenter.notSent(context, "entry-1", "agent:$SECOND", "Carolina", null, "prompt_already_answered")
+        shade.await { shade.find(Tags.notSent("entry-1"), NotificationIds.NOT_SENT) != null }
+        val notSent = shade.find(Tags.notSent("entry-1"), NotificationIds.NOT_SENT)!!.notification
+        val expected = context.getString(R.string.push_not_sent_reply, "Carolina", context.getString(R.string.push_not_sent_reason_settled)) + " " +
+            context.getString(R.string.push_not_sent_next_chat_state)
+        assertEquals(expected, notSent.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals(context.getString(R.string.push_not_sent_public_reply), notSent.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
     }
 
     // ---- Helpers -------------------------------------------------------------------------------------
@@ -427,6 +555,13 @@ class PushUiTest {
             DisplayRule.shell("input keyevent KEYCODE_WAKEUP")
             SystemClock.sleep(2_000)
             DisplayRule.shell("screencap -p /data/local/tmp/companion-push-lock-screen.png")
+            // With content allowed on the lock screen (the Android default), the operator sees the text, not more.
+            DisplayRule.shell("settings put secure lock_screen_allow_private_notifications 1")
+            DisplayRule.shell("input keyevent KEYCODE_SLEEP")
+            SystemClock.sleep(1_500)
+            DisplayRule.shell("input keyevent KEYCODE_WAKEUP")
+            SystemClock.sleep(2_000)
+            DisplayRule.shell("screencap -p /data/local/tmp/companion-push-lock-screen-content.png")
         } finally {
             DisplayRule.shell("locksettings clear --old $PIN")
             DisplayRule.shell("settings put secure lock_screen_allow_private_notifications ${private.takeIf { it == "0" || it == "1" } ?: "1"}")

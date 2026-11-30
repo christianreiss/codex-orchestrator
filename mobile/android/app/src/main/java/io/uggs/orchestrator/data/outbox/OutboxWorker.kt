@@ -66,11 +66,11 @@ class OutboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 when (entry.op) {
                     NotificationActionHandler.OP_DENY -> {
                         session.outbox.discard(id)
-                        NotificationPresenter.notSent(context, id, entry.conversation, title, entry.conversation.removePrefix(NotificationActionHandler.DENY_PREFIX).toLongOrNull())
+                        NotificationPresenter.notSent(context, id, entry.conversation, title, entry.conversation.removePrefix(NotificationActionHandler.DENY_PREFIX).toLongOrNull(), entry.error)
                     }
                     NotificationActionHandler.OP_ROOM_SEEN -> session.outbox.discard(id)
                     // Sends and answers stay in the outbox: the conversation shows them as "Not sent" with Retry.
-                    else -> NotificationPresenter.notSent(context, id, entry.conversation, title, null)
+                    else -> NotificationPresenter.notSent(context, id, entry.conversation, title, null, entry.error)
                 }
             }
             journal.forgetOps(scope, settled)

@@ -15,6 +15,9 @@
     <string name="push_new_reply">New reply from the agent.</string>
     <string name="push_replied_public">%1$s replied</string>
     <string name="push_room_message">New message</string>
+    <string name="push_room_mention">Mentioned you</string>
+    <string name="push_room_reply">Replied to you</string>
+    <string name="push_room_request">Asked you</string>
     <string name="push_room_public">New message in %1$s</string>
     <string name="push_group_chat">Group chat</string>
 
@@ -28,12 +31,12 @@
     <string name="push_severity_critical">critical</string>
     <string name="push_severity_blocker">blocker</string>
 
-    <string name="push_approval_title">Host access requested</string>
     <string name="push_approval_host">%1$s asks for access</string>
     <string name="push_approval_unknown_host">A host asks for access</string>
     <string name="push_approval_from">from %1$s</string>
     <string name="push_approval_expires">expires %1$s</string>
     <string name="push_approval_hint">Review to allow it, or deny it here.</string>
+    <string name="push_question_more_in_chat">More options in the chat.</string>
 
     <string name="push_action_reply">Reply</string>
     <string name="push_action_reply_hint">Message</string>
@@ -41,6 +44,7 @@
     <string name="push_action_mark_read">Mark read</string>
     <string name="push_action_deny">Deny</string>
     <string name="push_action_review">Review</string>
+    <string name="push_action_answer_in_chat">Answer in chat</string>
 
     <string name="push_unread_title">Unread replies</string>
     <plurals name="push_unread_text">
@@ -51,9 +55,21 @@
         <item quantity="one">%d item needs you</item>
         <item quantity="other">%d items need you</item>
     </plurals>
+    <plurals name="push_count_approvals">
+        <item quantity="one">%d access request</item>
+        <item quantity="other">%d access requests</item>
+    </plurals>
+    <plurals name="push_count_questions">
+        <item quantity="one">%d question</item>
+        <item quantity="other">%d questions</item>
+    </plurals>
+    <plurals name="push_count_alerts">
+        <item quantity="one">%d alert</item>
+        <item quantity="other">%d alerts</item>
+    </plurals>
     <plurals name="push_group_messages">
-        <item quantity="one">%d conversation</item>
-        <item quantity="other">%d conversations</item>
+        <item quantity="one">%d conversation with new messages</item>
+        <item quantity="other">%d conversations with new messages</item>
     </plurals>
 
     <string name="push_quota_title">%1$s quota</string>
@@ -62,10 +78,22 @@
     <string name="push_quota_window_weekly">Weekly window</string>
     <string name="push_quota_window_monthly">Monthly window</string>
     <string name="push_quota_used">%1$s: %2$d%% used</string>
+    <string name="push_quota_used_plain">%1$d%% used</string>
     <string name="push_quota_resets">resets %1$s</string>
 
     <string name="push_not_sent_title">Not sent</string>
-    <string name="push_not_sent_text">Your reply to %1$s was not sent. Open the chat to try again.</string>
-    <string name="push_deny_not_sent">Deny did not go through. Open the request to decide again.</string>
+    <string name="push_not_sent_reply">Your reply to %1$s was not sent: %2$s.</string>
+    <string name="push_not_sent_reply_unnamed">Your reply was not sent: %1$s.</string>
+    <string name="push_not_sent_deny">Deny was not sent: %1$s.</string>
+    <string name="push_not_sent_reason_gone">the chat or request is gone</string>
+    <string name="push_not_sent_reason_not_allowed">this device may not do that</string>
+    <string name="push_not_sent_reason_settled">it was already settled elsewhere</string>
+    <string name="push_not_sent_reason_refused">the server refused it</string>
+    <string name="push_not_sent_next_chat_retry">Open the chat to try again.</string>
+    <string name="push_not_sent_next_chat_state">Open the chat to see where it stands.</string>
+    <string name="push_not_sent_next_request_retry">Open the request to decide again.</string>
+    <string name="push_not_sent_next_request_state">Open the request to see where it stands.</string>
+    <string name="push_not_sent_public_reply">A reply was not sent</string>
+    <string name="push_not_sent_public_deny">A deny was not sent</string>
     <string name="push_outbox_sending">Sending queued messages…</string>
 </resources>

@@ -8,15 +8,16 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.domain.ConversationPush
-import io.uggs.orchestrator.domain.NOTIFICATION_MAX_ACTIONS
 import io.uggs.orchestrator.domain.NotificationActionRequest
 import io.uggs.orchestrator.domain.PushAction
 import io.uggs.orchestrator.domain.PushActionKind
 import io.uggs.orchestrator.domain.pushActions
+import io.uggs.orchestrator.navigation.DeepLinks
 
 /**
  * The buttons of the app's notifications (PLAN §1.3 #5 and #29, §2.6). Every action but "Mark read" needs
- * the device unlocked (`setAuthenticationRequired`): an answer, a typed reply or a deny can steer work.
+ * the device unlocked (`setAuthenticationRequired`, from Android 12; below it [NotificationActionReceiver] refuses
+ * them while the device is locked): an answer, a typed reply or a deny can steer work.
  * Approvals offer Deny and Review only; allowing access always goes through the approval sheet, which
  * shows the host and address. Actions reach [NotificationActionReceiver], which only writes an outbox op.
  */
@@ -38,12 +39,15 @@ object NotificationActions {
             .forEachIndexed { index, action -> builder.addAction(conversationAction(context, scope, tag, id, push, action, index, answerHint = false)) }
     }
 
-    /** A question: its choices (one to three) and, when the prompt takes text and a slot is left, a typed answer. */
-    fun addQuestionActions(context: Context, builder: NotificationCompat.Builder, scope: String, tag: String, event: PushEvent.Question) {
+    /** A question's [buttons] ([questionButtons]): all choices and a typed answer, or "Answer in chat" when they do not fit. */
+    fun addQuestionActions(context: Context, builder: NotificationCompat.Builder, scope: String, tag: String, event: PushEvent.Question, buttons: QuestionButtons) {
         val push = event.push.copy(options = event.choices)
-        val actions = event.choices.take(NOTIFICATION_MAX_ACTIONS).map { PushAction(PushActionKind.Answer, it) } +
-            listOfNotNull(PushAction(PushActionKind.Reply).takeIf { event.allowsText })
-        actions.take(NOTIFICATION_MAX_ACTIONS).forEachIndexed { index, action ->
+        val actions = buttons.choices.map { PushAction(PushActionKind.Answer, it) } + listOfNotNull(PushAction(PushActionKind.Reply).takeIf { buttons.reply })
+        if (buttons.openChat) {
+            builder.addAction(NotificationCompat.Action.Builder(R.drawable.ic_notification_message, context.getString(R.string.push_action_answer_in_chat),
+                NotificationPresenter.openIntent(context, DeepLinks.chat(event.sessionId))).setAuthenticationRequired(true).setShowsUserInterface(true).build())
+        }
+        actions.forEachIndexed { index, action ->
             builder.addAction(conversationAction(context, scope, tag, NotificationIds.QUESTION, push, action, index, answerHint = true))
         }
     }

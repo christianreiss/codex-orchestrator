@@ -53,6 +53,7 @@ object NotificationPresenter {
     const val EXTRA_QUOTA_SLOT = "io.uggs.orchestrator.quota_slot"
     const val EXTRA_THRESHOLD = "io.uggs.orchestrator.threshold"
     const val EXTRA_COUNT = "io.uggs.orchestrator.count"
+    const val EXTRA_SUMMARY = "io.uggs.orchestrator.summary"
     /** Group keys: one per channel that bundles. */
     const val GROUP_NEEDS_YOU = NotificationChannels.NEEDS_YOU
     const val GROUP_MESSAGES = NotificationChannels.MESSAGES
@@ -257,23 +258,31 @@ object NotificationPresenter {
             return
         }
         if (children.size < 2 && !shown) return
-        if (existing?.notification?.extras?.getInt(EXTRA_COUNT) == children.size && existing.notification.extras.getString(EXTRA_SCOPE) == scope) return
         val c = env.context
-        val text = c.resources.getQuantityString(if (group == GROUP_NEEDS_YOU) R.plurals.push_group_needs_you else R.plurals.push_group_messages, children.size, children.size)
-        // The count alone is not sensitive: the lock screen shows it instead of a blank "Orchestrator".
+        val text = if (group == GROUP_NEEDS_YOU) needsYouText(c, needsYouCounts(children))
+            else c.resources.getQuantityString(R.plurals.push_group_messages, children.size, children.size)
+        if (existing?.notification?.extras?.getString(EXTRA_SUMMARY) == text && existing.notification.extras.getString(EXTRA_SCOPE) == scope) return
+        // Counts by kind are not sensitive: the lock screen shows them instead of a blank "Orchestrator".
         val public = NotificationCompat.Builder(c, group).setSmallIcon(NotificationChannels.icon(group)).setContentTitle(text).build()
         val notification = NotificationCompat.Builder(c, group)
             .setSmallIcon(NotificationChannels.icon(group))
-            .setContentTitle(text).setContentText(text).setPublicVersion(public)
-            .setStyle(NotificationCompat.InboxStyle().setSummaryText(text))
+            .setContentTitle(text).setPublicVersion(public)
             .setContentIntent(openIntent(c, INBOX_LINK))
             .setGroup(group).setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setOnlyAlertOnce(true).setSilent(true).setAutoCancel(false)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .addExtras(meta(ShownKind.GROUP, scope).apply { putInt(EXTRA_COUNT, children.size) })
+            .addExtras(meta(ShownKind.GROUP, scope).apply { putInt(EXTRA_COUNT, children.size); putString(EXTRA_SUMMARY, text) })
             .build()
         post(env, tag, NotificationIds.GROUP, notification, Shown(tag, NotificationIds.GROUP, ShownKind.GROUP, scope, groupSummary = true, group = group))
     }
+
+    /** "1 access request · 2 questions": what needs the operator, by kind, without host, agent or text. */
+    private fun needsYouText(c: Context, counts: NeedsYouCounts): String = listOfNotNull(
+        counts.approvals.takeIf { it > 0 }?.let { c.resources.getQuantityString(R.plurals.push_count_approvals, it, it) },
+        counts.questions.takeIf { it > 0 }?.let { c.resources.getQuantityString(R.plurals.push_count_questions, it, it) },
+        counts.alerts.takeIf { it > 0 }?.let { c.resources.getQuantityString(R.plurals.push_count_alerts, it, it) },
+        counts.other.takeIf { it > 0 }?.let { c.resources.getQuantityString(R.plurals.push_group_needs_you, it, it) },
+    ).joinToString(" · ")
 
     private fun cancelSummaries(env: Env, active: List<StatusBarNotification>) {
         active.filter { it.notification.extras.getString(EXTRA_KIND) in setOf(ShownKind.UNREAD, ShownKind.GROUP) }.forEach { cancel(env, it.tag, it.id) }
@@ -286,7 +295,7 @@ object NotificationPresenter {
         val c = env.context
         val target = push.targetId
         val tag = Tags.chat(target)
-        val sender = push.sender ?: push.title ?: c.getString(R.string.push_agent)
+        val sender = agentName(c, push)
         val text = push.summary ?: c.getString(R.string.push_new_reply)
         val lines = appendNotificationLine(history(env, tag, NotificationIds.REPLY), NotificationLine(sender, text, push.time ?: System.currentTimeMillis()))
         val public = NotificationCompat.Builder(c, NotificationChannels.MESSAGES).setSmallIcon(NotificationChannels.icon(NotificationChannels.MESSAGES))
@@ -313,7 +322,14 @@ object NotificationPresenter {
         val existing = env.manager.activeNotifications.firstOrNull { it.tag == tag && it.id == NotificationIds.ROOM }?.notification
         val sender = push.sender ?: c.getString(R.string.push_agent)
         val title = push.title ?: c.getString(R.string.push_group_chat)
-        val lines = appendNotificationLine(history(env, tag, NotificationIds.ROOM), NotificationLine(sender, push.summary ?: c.getString(R.string.push_room_message), push.time ?: System.currentTimeMillis()))
+        // The notification already names the room and the sender: the line says what happened (or the excerpt the server sent).
+        val line = roomExcerpt(push.summary, push.title) ?: c.getString(when (push.reason) {
+            "mention" -> R.string.push_room_mention
+            "reply" -> R.string.push_room_reply
+            "request" -> R.string.push_room_request
+            else -> R.string.push_room_message
+        })
+        val lines = appendNotificationLine(history(env, tag, NotificationIds.ROOM), NotificationLine(sender, line, push.time ?: System.currentTimeMillis()))
         val through = listOfNotNull(existing?.extras?.getString(EXTRA_ROOM_THROUGH), push.ts).maxOrNull()
         val public = NotificationCompat.Builder(c, NotificationChannels.MESSAGES).setSmallIcon(NotificationChannels.icon(NotificationChannels.MESSAGES))
             .setContentTitle(c.getString(R.string.push_room_public, title)).build()
@@ -332,21 +348,24 @@ object NotificationPresenter {
     private fun postApproval(env: Env, scope: String, event: PushEvent.Approval) {
         val c = env.context
         val tag = Tags.approval(event.requestId)
-        val title = c.getString(R.string.push_approval_title)
-        val head = event.fqdn?.let { c.getString(R.string.push_approval_host, it) } ?: c.getString(R.string.push_approval_unknown_host)
+        // Collapsed, the row already says who asks, from where and until when; the hint only comes expanded.
+        val title = event.fqdn?.let { c.getString(R.string.push_approval_host, it) } ?: c.getString(R.string.push_approval_unknown_host)
+        val expires = event.expiresAt?.let { c.getString(R.string.push_approval_expires, time(c, it)) }
         val details = listOfNotNull(
             event.requestIp?.let { c.getString(R.string.push_approval_from, it) },
             Engine.of(event.engine).label.takeIf { it.isNotEmpty() },
-            event.expiresAt?.let { c.getString(R.string.push_approval_expires, time(c, it)) },
+            expires,
         ).joinToString(" · ")
-        val body = listOf(head, details, c.getString(R.string.push_approval_hint)).filter { it.isNotBlank() }.joinToString("\n")
+        val body = listOf(details, c.getString(R.string.push_approval_hint)).filter { it.isNotBlank() }.joinToString("\n")
         val link = DeepLinks.approval(event.requestId)
+        // Public: no host or address, but the deadline is not sensitive.
         val public = NotificationCompat.Builder(c, NotificationChannels.NEEDS_YOU).setSmallIcon(NotificationChannels.icon(NotificationChannels.NEEDS_YOU))
-            .setContentTitle(title).setContentText(c.getString(R.string.push_approval_unknown_host)).build()
+            .setContentTitle(c.getString(R.string.push_approval_unknown_host)).apply { expires?.let { setContentText(it) } }.build()
         val builder = NotificationCompat.Builder(c, NotificationChannels.NEEDS_YOU)
             .setSmallIcon(NotificationChannels.icon(NotificationChannels.NEEDS_YOU))
-            .setContentTitle(title).setContentText(head)
+            .setContentTitle(title).setContentText(details.ifEmpty { null })
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setCategory(NEEDS_YOU_CATEGORY)
             .setContentIntent(openIntent(c, link))
             .setGroup(GROUP_NEEDS_YOU).setAutoCancel(false)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
@@ -362,22 +381,24 @@ object NotificationPresenter {
         val c = env.context
         val push = event.push
         val tag = Tags.prompt(event.sessionId, event.promptId)
-        val agent = push.title ?: push.sender ?: c.getString(R.string.push_agent)
-        val text = push.summary ?: c.getString(R.string.push_question_fallback)
+        val agent = agentName(c, push)
+        val summary = push.summary ?: c.getString(R.string.push_question_fallback)
+        val buttons = questionButtons(event.choices, event.allowsText, event.choicesOverflow)
+        val text = if (buttons.moreInChat) summary + "\n" + c.getString(R.string.push_question_more_in_chat) else summary
         val public = NotificationCompat.Builder(c, NotificationChannels.NEEDS_YOU).setSmallIcon(NotificationChannels.icon(NotificationChannels.NEEDS_YOU))
             .setContentTitle(c.getString(R.string.push_question_public, agent)).build()
         val builder = NotificationCompat.Builder(c, NotificationChannels.NEEDS_YOU)
             .setSmallIcon(NotificationChannels.icon(NotificationChannels.NEEDS_YOU))
-            .setContentTitle(c.getString(R.string.push_question_title, agent)).setContentText(text)
+            .setContentTitle(c.getString(R.string.push_question_title, agent)).setContentText(summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openIntent(c, DeepLinks.chat(event.sessionId)))
             .setGroup(GROUP_NEEDS_YOU).setAutoCancel(false)
             .setOnlyAlertOnce(!alert).setSilent(!alert)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setCategory(NEEDS_YOU_CATEGORY)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
             .addExtras(meta(ShownKind.QUESTION, scope, event.sessionId, event.notificationId).apply { putString(EXTRA_ITEM, event.promptId) })
         push.time?.let { builder.setWhen(it).setShowWhen(true) }
-        NotificationActions.addQuestionActions(c, builder, scope, tag, event)
+        NotificationActions.addQuestionActions(c, builder, scope, tag, event, buttons)
         post(env, tag, NotificationIds.QUESTION, builder.build(),
             Shown(tag, NotificationIds.QUESTION, ShownKind.QUESTION, scope, event.sessionId, event.notificationId, event.promptId, group = GROUP_NEEDS_YOU))
     }
@@ -386,7 +407,7 @@ object NotificationPresenter {
         val c = env.context
         val push = event.push
         val tag = event.noticeId?.let { Tags.notice(event.sessionId, it) } ?: Tags.attention(event.sessionId)
-        val agent = push.title ?: push.sender ?: c.getString(R.string.push_agent)
+        val agent = agentName(c, push)
         val severity = when (push.severity) {
             "important" -> R.string.push_severity_important
             "critical" -> R.string.push_severity_critical
@@ -396,7 +417,7 @@ object NotificationPresenter {
         val title = severity?.let { c.getString(R.string.push_attention_title_severity, agent, c.getString(it)) } ?: c.getString(R.string.push_attention_title, agent)
         val text = push.summary ?: c.getString(R.string.push_attention_fallback)
         val public = NotificationCompat.Builder(c, NotificationChannels.NEEDS_YOU).setSmallIcon(NotificationChannels.icon(NotificationChannels.NEEDS_YOU))
-            .setContentTitle(c.getString(R.string.push_attention_title, agent)).build()
+            .setContentTitle(title).build()
         val builder = NotificationCompat.Builder(c, NotificationChannels.NEEDS_YOU)
             .setSmallIcon(NotificationChannels.icon(NotificationChannels.NEEDS_YOU))
             .setContentTitle(title).setContentText(text)
@@ -404,6 +425,7 @@ object NotificationPresenter {
             .setContentIntent(openIntent(c, DeepLinks.chat(event.sessionId)))
             .setGroup(GROUP_NEEDS_YOU).setAutoCancel(true)
             .setOnlyAlertOnce(!alert).setSilent(!alert)
+            .setCategory(NEEDS_YOU_CATEGORY)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
             .addExtras(meta(ShownKind.ATTENTION, scope, event.sessionId, event.notificationId).apply { event.noticeId?.let { putString(EXTRA_ITEM, it) } })
         NotificationActions.addConversationActions(c, builder, scope, tag, NotificationIds.ATTENTION, push, markRead = false)
@@ -416,13 +438,15 @@ object NotificationPresenter {
         val c = env.context
         val tag = Tags.quota(event.engine, event.accountId)
         val engine = Engine.of(event.engine).label.ifEmpty { event.engine.replaceFirstChar { it.uppercase() } }
-        val window = c.getString(when (event.window) {
+        // The server names short, weekly and monthly windows; an unknown one gets no (possibly wrong) label.
+        val window = when (event.window) {
+            "short" -> R.string.push_quota_window_short
             "weekly" -> R.string.push_quota_window_weekly
             "monthly" -> R.string.push_quota_window_monthly
-            else -> R.string.push_quota_window_short
-        })
+            else -> null
+        }?.let(c::getString)
         val text = listOfNotNull(
-            event.usedPercent?.let { c.getString(R.string.push_quota_used, window, it.roundToInt()) } ?: window,
+            event.usedPercent?.let { used -> window?.let { c.getString(R.string.push_quota_used, it, used.roundToInt()) } ?: c.getString(R.string.push_quota_used_plain, used.roundToInt()) } ?: window,
             event.resetsAt?.let { c.getString(R.string.push_quota_resets, time(c, it)) },
         ).joinToString(" · ")
         val public = NotificationCompat.Builder(c, NotificationChannels.QUOTA).setSmallIcon(NotificationChannels.icon(NotificationChannels.QUOTA))
@@ -445,21 +469,39 @@ object NotificationPresenter {
 
     /** "Not sent" for a notification action whose write the server refused for good. */
     @Synchronized
-    fun notSent(context: Context, entryId: String, conversation: String, title: String, deny: Long?) {
+    fun notSent(context: Context, entryId: String, conversation: String, title: String, deny: Long?, error: String?) {
         val env = env(context)
         val scope = env.scope ?: return
         val channel = if (deny != null) NotificationChannels.NEEDS_YOU else NotificationChannels.MESSAGES
         if (!canPost(env, channel)) return
         val c = env.context
-        val text = if (deny != null) c.getString(R.string.push_deny_not_sent) else c.getString(R.string.push_not_sent_text, title)
+        val reason = notSentReason(error)
+        val because = c.getString(when (reason) {
+            NotSentReason.Gone -> R.string.push_not_sent_reason_gone
+            NotSentReason.NotAllowed -> R.string.push_not_sent_reason_not_allowed
+            NotSentReason.Settled -> R.string.push_not_sent_reason_settled
+            NotSentReason.Refused -> R.string.push_not_sent_reason_refused
+        })
+        // A retry makes sense only when the target still waits; otherwise the next step is to look at it.
+        val retry = reason == NotSentReason.Refused || reason == NotSentReason.NotAllowed
+        val text = if (deny != null) {
+            c.getString(R.string.push_not_sent_deny, because) + " " + c.getString(if (retry) R.string.push_not_sent_next_request_retry else R.string.push_not_sent_next_request_state)
+        } else {
+            (if (title.isNotBlank()) c.getString(R.string.push_not_sent_reply, title, because) else c.getString(R.string.push_not_sent_reply_unnamed, because)) +
+                " " + c.getString(if (retry) R.string.push_not_sent_next_chat_retry else R.string.push_not_sent_next_chat_state)
+        }
         val link = deny?.let(DeepLinks::approval) ?: DeepLinks.chat(conversation)
         val tag = Tags.notSent(entryId)
+        val public = NotificationCompat.Builder(c, channel).setSmallIcon(NotificationChannels.icon(channel))
+            .setContentTitle(c.getString(R.string.push_not_sent_title))
+            .setContentText(c.getString(if (deny != null) R.string.push_not_sent_public_deny else R.string.push_not_sent_public_reply)).build()
         val notification = NotificationCompat.Builder(c, channel)
             .setSmallIcon(NotificationChannels.icon(channel))
             .setContentTitle(c.getString(R.string.push_not_sent_title)).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openIntent(c, link)).setAutoCancel(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
             .addExtras(meta(ShownKind.NOT_SENT, scope, conversation, null))
             .build()
         post(env, tag, NotificationIds.NOT_SENT, notification, Shown(tag, NotificationIds.NOT_SENT, ShownKind.NOT_SENT, scope, conversation))
@@ -482,6 +524,15 @@ object NotificationPresenter {
     }
 
     private fun key(tag: String?, id: Int) = "$tag#$id"
+
+    /** The agent a direct push is about (replies, questions and alerts name it the same way). */
+    private fun agentName(c: Context, push: ConversationPush): String = push.sender ?: push.title ?: c.getString(R.string.push_agent)
+
+    /**
+     * One Do Not Disturb class for everything in `needs_you` (approvals, questions, alerts): `reminder`, which
+     * priority mode can let through on its own. Replies and rooms are `message`, quota `status`.
+     */
+    private const val NEEDS_YOU_CATEGORY = NotificationCompat.CATEGORY_REMINDER
 
     private fun post(env: Env, tag: String, id: Int, notification: Notification, shown: Shown): Boolean {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(env.context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false

@@ -1,8 +1,10 @@
 package io.uggs.orchestrator.push
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.core.app.RemoteInput
 import io.uggs.orchestrator.app.OrchestratorApp
 import io.uggs.orchestrator.app.SessionGraph
@@ -35,6 +37,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val extras = intent.extras ?: return
         val values = extras.keySet().associateWith { extras.getString(it) }
+        // Android < 12 ignores setAuthenticationRequired: refuse steering actions on a locked device (PLAN §1.3 #29).
+        val locked = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: true
+        if (!actionAllowedNow(Build.VERSION.SDK_INT, locked, values[NotificationActions.EXTRA_ACTION])) return
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(NotificationActions.REMOTE_INPUT)?.toString()
         val app = context.applicationContext
         val result = goAsync()

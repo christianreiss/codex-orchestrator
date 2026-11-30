@@ -1,5 +1,9 @@
 package io.uggs.orchestrator.push
 
+import io.uggs.orchestrator.domain.NOTIFICATION_MAX_ACTIONS
+import io.uggs.orchestrator.domain.PromptOption
+import io.uggs.orchestrator.domain.PushActionKind
+
 /*
  * What the app's notifications should be (PLAN §2.6), as pure data: stable tags, the metadata a posted
  * notification carries, and [planReconcile], which decides from the current inputs which shown notifications
@@ -194,3 +198,61 @@ private fun keeps(entry: Shown, input: ReconcileInput): Boolean {
         else -> true
     }
 }
+
+// ---- Content decisions (pure, unit-tested) ---------------------------------------------------------------
+
+/**
+ * The buttons of a question (PLAN §2.6): every choice and, when the prompt takes text, a typed answer, as long
+ * as they all fit. A question never shows a partial set: when the choices do not fit it offers "Answer in chat"
+ * (plus a typed answer when allowed); when only the typed answer does not fit, the choices stay and a line
+ * says that more is possible in the chat.
+ */
+data class QuestionButtons(val choices: List<PromptOption>, val reply: Boolean, val openChat: Boolean, val moreInChat: Boolean)
+
+fun questionButtons(choices: List<PromptOption>, allowsText: Boolean, overflow: Boolean = false, max: Int = NOTIFICATION_MAX_ACTIONS): QuestionButtons = when {
+    overflow || choices.size > max -> QuestionButtons(emptyList(), reply = allowsText, openChat = true, moreInChat = true)
+    choices.size + (if (allowsText) 1 else 0) <= max -> QuestionButtons(choices, allowsText, openChat = false, moreInChat = false)
+    else -> QuestionButtons(choices, reply = false, openChat = false, moreInChat = true)
+}
+
+/** What a bundle of needs-you notifications holds, by kind (the kinds are not sensitive; the lock screen shows them). */
+data class NeedsYouCounts(val approvals: Int, val questions: Int, val alerts: Int, val other: Int)
+
+fun needsYouCounts(children: List<Shown>): NeedsYouCounts = NeedsYouCounts(
+    approvals = children.count { it.kind == ShownKind.APPROVAL },
+    questions = children.count { it.kind == ShownKind.QUESTION },
+    alerts = children.count { it.kind == ShownKind.ATTENTION },
+    other = children.count { it.kind !in setOf(ShownKind.APPROVAL, ShownKind.QUESTION, ShownKind.ATTENTION) },
+)
+
+/**
+ * The text of a room line. The server's room summaries are derived ("New message from Victoria in Release 1.0")
+ * and repeat sender and room, which the notification already shows; such a summary yields null and the line
+ * names only the reason. A summary the server sends explicitly (it never derives one from content) is kept.
+ */
+fun roomExcerpt(summary: String?, roomTitle: String?): String? {
+    val text = summary?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (roomTitle != null && text.endsWith(" in $roomTitle")) return null
+    return text
+}
+
+/** Why a write from a notification was refused for good, from the stored outbox error (an error code or `AppError` name). */
+enum class NotSentReason { Gone, NotAllowed, Settled, Refused }
+
+fun notSentReason(code: String?): NotSentReason {
+    val c = code?.lowercase().orEmpty()
+    return when {
+        c == "notfound" || "not_found" in c || "gone" in c || "unknown" in c -> NotSentReason.Gone
+        c == "forbidden" || "forbidden" in c || "not_allowed" in c || "denied" in c || "scope" in c -> NotSentReason.NotAllowed
+        c == "conflict" || "conflict" in c || "already" in c || "answered" in c || "resolved" in c || "not_pending" in c ||
+            "expired" in c || "stale" in c || "superseded" in c || "closed" in c -> NotSentReason.Settled
+        else -> NotSentReason.Refused
+    }
+}
+
+/**
+ * Below Android 12 `setAuthenticationRequired` has no effect, so the receiver itself refuses every action but
+ * Mark read while the device is locked (PLAN §1.3 #29); the notification stays for after unlocking.
+ */
+fun actionAllowedNow(sdk: Int, deviceLocked: Boolean, action: String?): Boolean =
+    sdk >= 31 || !deviceLocked || action == PushActionKind.MarkRead.name

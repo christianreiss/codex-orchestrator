@@ -3,6 +3,7 @@ package io.uggs.orchestrator.push
 import io.uggs.orchestrator.domain.PromptOption
 import io.uggs.orchestrator.domain.PushTarget
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,6 +85,11 @@ class PushEventTest {
             "threshold" to "80", "resets_at" to "2026-12-01T00:00:00Z"), device) as PushEvent.Quota
         assertEquals("long", quota.slot)
         assertEquals(80.0, quota.threshold!!, 0.0)
+        val four = """[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"},{"id":"d","label":"D"}]"""
+        val wide = PushEvent.parse(data("question", "conversation_key" to "agent:$session", "prompt_id" to "p", "options" to four), device) as PushEvent.Question
+        assertTrue("four choices: none shown, but the overflow is known", wide.choices.isEmpty() && wide.choicesOverflow)
+        val two = PushEvent.parse(data("question", "conversation_key" to "agent:$session", "prompt_id" to "p", "choices" to """["A","B"]"""), device) as PushEvent.Question
+        assertFalse(two.choicesOverflow)
         assertEquals("short", (PushEvent.parse(data("quota", "engine" to "codex", "account_id" to "5", "window" to "short"), device) as PushEvent.Quota).slot)
     }
 }

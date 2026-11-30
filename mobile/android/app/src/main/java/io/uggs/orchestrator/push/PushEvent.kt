@@ -47,6 +47,8 @@ sealed interface PushEvent {
         val promptVersion: Int?,
         val choices: List<PromptOption>,
         val allowsText: Boolean,
+        /** The prompt offers more choices than a notification has buttons: none are shown, the chat has them all. */
+        val choicesOverflow: Boolean = false,
     ) : PushEvent {
         val sessionId: String get() = push.targetId
     }
@@ -144,7 +146,8 @@ sealed interface PushEvent {
             val prompt = push.promptId ?: return null
             val mode = push.answerMode
             val choices = if (mode == "text") emptyList() else questionChoices(data["choices"], push.options)
-            return Question(id, push, prompt, data["prompt_version"]?.trim()?.toIntOrNull(), choices, allowsText = mode != "choice")
+            val overflow = mode != "text" && choices.isEmpty() && choicesOverflow(data["choices"], push.options)
+            return Question(id, push, prompt, data["prompt_version"]?.trim()?.toIntOrNull(), choices, allowsText = mode != "choice", choicesOverflow = overflow)
         }
 
         private fun quota(id: String, data: Map<String, String>): Quota? {
@@ -183,6 +186,10 @@ fun questionChoices(rawChoices: String?, options: List<PromptOption>): List<Prom
     val matched = labels.map { label -> options.firstOrNull { it.label == label } ?: return emptyList() }
     return matched.distinctBy { it.id }.takeIf { it.size == labels.size }.orEmpty()
 }
+
+/** Whether a prompt offers more (well-formed) choices than [NOTIFICATION_MAX_ACTIONS], so [questionChoices] shows none. */
+fun choicesOverflow(rawChoices: String?, options: List<PromptOption>): Boolean =
+    (parseLabels(rawChoices)?.size ?: options.size) > NOTIFICATION_MAX_ACTIONS
 
 /** Null when absent; an empty list when malformed. */
 private fun parseLabels(raw: String?): List<String>? {

@@ -49,11 +49,12 @@ object NotificationChannels {
         if (ensured && manager.getNotificationChannel(BACKGROUND) != null) return
         manager.createNotificationChannel(NotificationChannel(NEEDS_YOU, context.getString(R.string.push_channel_needs_you), NotificationManager.IMPORTANCE_HIGH).apply {
             description = context.getString(R.string.push_channel_needs_you_desc)
-            setShowBadge(false)
+            // A pending approval, question or blocker alone also puts a dot on the launcher icon.
+            setShowBadge(true)
         })
         manager.createNotificationChannel(NotificationChannel(MESSAGES, context.getString(R.string.push_channel_messages), NotificationManager.IMPORTANCE_HIGH).apply {
             description = context.getString(R.string.push_channel_messages_desc)
-            // The launcher counts conversations through the one silent counter in `background`.
+            // The launcher counts conversations through the one silent counter in `background` (and needs-you items).
             setShowBadge(false)
         })
         manager.createNotificationChannel(NotificationChannel(QUOTA, context.getString(R.string.push_channel_quota), NotificationManager.IMPORTANCE_DEFAULT).apply {
