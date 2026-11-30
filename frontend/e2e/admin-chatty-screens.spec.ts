@@ -334,6 +334,9 @@ for (const scheme of ["light", "dark"] as const) {
     // A failed refresh keeps the rows and says so quietly, with Retry.
     let listFails = false;
     await capturePage(page, "c46-page-refresh-failed", 1440, 900, scheme, "/admin/assistant", async (p) => {
+      // The panel's tab listener must be mounted before another tab says "changed".
+      await expect(p.locator("main").getByRole("complementary", { name: "Chatty" })).toBeVisible();
+      await expect(p.getByRole("region", { name: "Conversations" }).getByRole("link", { name: /Switch .* to Claude only/ })).toBeVisible();
       listFails = true; await changed(p);
       await expect(p.getByText("Chatty couldn't refresh this list.")).toBeVisible();
       await expect(p.getByRole("region", { name: "Conversations" }).getByRole("link", { name: /Switch .* to Claude only/ })).toBeVisible();
@@ -506,8 +509,7 @@ test("Chatty phase C accessibility trace", async ({ page }) => {
   for (const [where, path] of [["page", "/admin/assistant?c=6"], ["panel", "/admin/agents"]] as const) {
     olderFails = true;
     await page.goto(path);
-    const opener = page.getByRole("button", { name: /Open Chatty/ });
-    if (where === "panel" && await opener.count()) await opener.click();
+    if (where === "panel") await page.getByRole("button", { name: "Open Chatty" }).click();
     const button = page.getByRole("button", { name: "Load older messages" }).first();
     await button.click();
     await expect(page.getByText("Older messages did not load. Try again.").first()).toBeVisible();
