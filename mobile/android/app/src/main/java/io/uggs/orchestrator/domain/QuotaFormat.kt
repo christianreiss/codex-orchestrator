@@ -40,11 +40,14 @@ fun usageTone(code: UsageCode): QuotaTone = when (code) {
     UsageCode.DrainQueued, UsageCode.DrainDone, UsageCode.Unknown -> QuotaTone.Neutral
 }
 
-/** The engine's pool badge (console `poolState` tones). */
+/**
+ * The engine's pool badge (console `poolState` tones), except "no usable account": the console paints it
+ * amber, but here it is red like the summary strip and the tab badge, the most severe pool state.
+ */
 fun poolTone(code: PoolCode): QuotaTone = when (code) {
     PoolCode.Ok -> QuotaTone.Ok
-    PoolCode.LoginsAttention -> QuotaTone.Danger
-    PoolCode.NoUsable, PoolCode.LoginsUnchecked, PoolCode.PoolNearQuota, PoolCode.NearQuota -> QuotaTone.Warning
+    PoolCode.LoginsAttention, PoolCode.NoUsable -> QuotaTone.Danger
+    PoolCode.LoginsUnchecked, PoolCode.PoolNearQuota, PoolCode.NearQuota -> QuotaTone.Warning
     PoolCode.Unknown -> QuotaTone.Neutral
 }
 
@@ -155,9 +158,14 @@ fun rowWindows(account: Account): Pair<UsageWindow?, UsageWindow?> =
 /** Kimi's month totals and anything else beyond the two row windows (the detail sheet shows them). */
 fun extraWindows(account: Account): List<UsageWindow> = account.windows.filter { it.slot != "short" && it.slot != "long" }
 
-/** An engine block needs attention when its pool is not OK or its pace runs too hot. */
-fun engineNeedsAttention(engine: EngineAccounts): Boolean =
-    (engine.pool?.code ?: PoolCode.Ok) != PoolCode.Ok || engine.pace?.verdict == PaceVerdict.TooHot
+/**
+ * An engine block needs attention when its pool is not OK or its pace runs too hot. A pool code this app does
+ * not know is neutral, as its chip; the server's `attention.level` still raises the badge when it is real.
+ */
+fun engineNeedsAttention(engine: EngineAccounts): Boolean {
+    val pool = engine.pool?.code ?: PoolCode.Ok
+    return (pool != PoolCode.Ok && pool != PoolCode.Unknown) || engine.pace?.verdict == PaceVerdict.TooHot
+}
 
 /** The summary line: "All engines OK" or "2 need attention · Claude pace too hot". */
 data class QuotaSummary(val attention: Int, val hotEngines: List<String>, val firstProblemEngine: String?) {

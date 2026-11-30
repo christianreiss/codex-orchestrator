@@ -77,4 +77,13 @@ class QuotaTextTest {
     }
 
     private fun assertNotNullRes(id: Int?, what: String): Int { assertNotNull("$what has no resource", id); return id!! }
+
+    @Test fun aResetBeyondSixDaysShowsItsDateNotAWeekday() {
+        val zone = java.time.ZoneId.of("Europe/Berlin")
+        val now = java.time.Instant.parse("2026-11-30T13:00:00Z").toEpochMilli()
+        val inThreeDays = now + 3 * 86_400_000L
+        val inNineteenDays = now + 19 * 86_400_000L
+        assertEquals(QuotaTimes.weekdayTime(inThreeDays, java.util.Locale.GERMANY, zone), QuotaTimes.resetAt(inThreeDays, now, java.util.Locale.GERMANY, zone))
+        assertEquals("19.12.2026", QuotaTimes.resetAt(inNineteenDays, now, java.util.Locale.GERMANY, zone))
+    }
 }

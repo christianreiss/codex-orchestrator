@@ -181,7 +181,7 @@ private fun fallbackLevel(percent: Double) = when {
 
 /** One window: label, reset and percentage over an 8 dp bar, plus "last known · 43 h ago" or "reset passed". */
 @Composable
-fun WindowMeter(window: UsageWindow, now: Long, modifier: Modifier = Modifier) {
+fun WindowMeter(window: UsageWindow, now: Long, modifier: Modifier = Modifier, showReset: Boolean = true) {
     val label = windowLabelText(windowLabel(window))
     val reading = windowReading(window, now)
     val percent = when (reading) {
@@ -195,9 +195,9 @@ fun WindowMeter(window: UsageWindow, now: Long, modifier: Modifier = Modifier) {
         is WindowReading.Stale -> (reading.percent / 100).toFloat()
         else -> null
     }
-    val reset = when (val display = resetDisplay(window, now)) {
+    val reset = if (!showReset) null else when (val display = resetDisplay(window, now)) {
         is ResetDisplay.In -> stringResource(R.string.quotas_reset_in, durationText(display.time))
-        is ResetDisplay.At -> weekdayTimeText(display.epochMs)
+        is ResetDisplay.At -> resetAtText(display.epochMs, now)
         ResetDisplay.Passed -> if (reading is WindowReading.ResetPassed) null else stringResource(R.string.quotas_reset_passed)
         null -> null
     }
@@ -207,7 +207,14 @@ fun WindowMeter(window: UsageWindow, now: Long, modifier: Modifier = Modifier) {
         else -> null
     }
     Column(modifier.testTag("window:${window.slot}"), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-        UsageMeter(label, percent, fraction, meterLevel(window, now), reset = reset, description = listOfNotNull(label, spokenPercent, reset).joinToString(", "))
+        UsageMeter(
+            label, percent, fraction, meterLevel(window, now), reset = reset,
+            description = listOfNotNull(label, spokenPercent, reset).joinToString(", "),
+            // An old reading is drawn faded next to its "last known" caption.
+            muted = reading is WindowReading.Stale,
+            // Large text: the reset gets its own line instead of cutting the window label to "5 S…".
+            resetBelow = LocalDensity.current.fontScale > SIDE_BY_SIDE_MAX_SCALE,
+        )
         if (caption != null) {
             Row(Modifier.testTag("caption:${window.slot}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
                 Icon(AppIcons.Clock, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -48,7 +48,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.core.model.AccountsSnapshot
+import io.uggs.orchestrator.core.model.PoolCode
 import io.uggs.orchestrator.domain.QuotaAlert
+import io.uggs.orchestrator.domain.engineNeedsAttention
 import io.uggs.orchestrator.domain.findAccount
 import io.uggs.orchestrator.domain.quotaAlert
 import io.uggs.orchestrator.domain.quotaSummary
@@ -112,7 +114,7 @@ fun QuotasScreen(
         when (val phase = state.phase) {
             QuotasPhase.Loading -> QuotasSkeleton()
             QuotasPhase.ServerUpdateNeeded -> EmptyState(
-                stringResource(R.string.quotas_server_update_title), Modifier.testTag("quotas-server-update"), icon = AppIcons.ServerUpdate,
+                stringResource(R.string.quotas_server_update_title), Modifier.testTag("quotas-server-update"), icon = AppIcons.Hosts,
                 body = stringResource(R.string.quotas_server_update_body), tone = StatusTone.Attention,
                 primary = StateAction(stringResource(R.string.quotas_check_again), onCheckAgain),
             )
@@ -131,12 +133,13 @@ fun QuotasScreen(
 private fun UpdatedButton(state: QuotasUiState, onRefresh: () -> Unit) {
     val at = state.loadedAt?.let { clockText(it) }
     val description = at?.let { stringResource(R.string.quotas_refresh_a11y, it) } ?: stringResource(R.string.quotas_refresh)
-    TextButton(onRefresh, Modifier.heightIn(min = Size.TouchMin).testTag("quotas-refresh").clearAndSetSemantics { contentDescription = description }, enabled = !state.refreshing) {
+    // The button keeps its role, click action and disabled state; only the visible text is replaced by the sentence.
+    TextButton(onRefresh, Modifier.heightIn(min = Size.TouchMin).testTag("quotas-refresh").semantics { contentDescription = description }, enabled = !state.refreshing) {
         if (state.refreshing) CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp)
         else Icon(AppIcons.Refresh, null, Modifier.size(Size.IconSmall))
         // At large font scales the time alone keeps the "Quotas" title readable; the description keeps the full sentence.
         val large = LocalConfiguration.current.fontScale > 1.3f
-        if (at != null) Text(if (large) at else stringResource(R.string.quotas_updated_at, at), Modifier.padding(start = Space.s2), style = MaterialTheme.typography.labelLarge.tabular, maxLines = 1)
+        if (at != null) Text(if (large) at else stringResource(R.string.quotas_updated_at, at), Modifier.padding(start = Space.s2).clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge.tabular, maxLines = 1)
     }
 }
 
@@ -224,16 +227,25 @@ private fun QuotasGrid(
 @Composable
 private fun SummaryStrip(snapshot: AccountsSnapshot, onClick: () -> Unit) {
     val summary = quotaSummary(snapshot)
-    // Red when a login needs a sign-in or an engine has no usable account (as the tab badge), amber otherwise.
+    // Red when a login needs a sign-in or an engine has no usable account (as the tab badge), amber otherwise:
+    // the same warning role as the pool chips and the badge dot.
     val tone = when {
         summary.allOk -> StatusTone.Ok
         quotaAlert(snapshot) == QuotaAlert.Danger -> StatusTone.Error
-        else -> StatusTone.Attention
+        else -> StatusTone.Warning
     }
     val colors = tone.colors()
+    // Every engine that needs attention is named with its reason: the pool state when the pool is not OK,
+    // else the hot pace ("1 engine needs attention · Claude: 1 login needs attention").
     val text = if (summary.allOk) stringResource(R.string.quotas_summary_ok) else buildList {
         add(pluralStringResource(R.plurals.quotas_summary_attention, summary.attention, summary.attention))
-        summary.hotEngines.forEach { add(stringResource(R.string.quotas_summary_hot, engineName(it))) }
+        snapshot.engines.filter(::engineNeedsAttention).forEach { engine ->
+            val pool = engine.pool?.takeIf { it.code != PoolCode.Ok && it.code != PoolCode.Unknown }
+            add(
+                if (pool != null) stringResource(R.string.quotas_summary_engine, engineName(engine.engine), poolText(pool.code, pool.count))
+                else stringResource(R.string.quotas_summary_hot, engineName(engine.engine)),
+            )
+        }
     }.joinToString(" · ")
     val showLabel = stringResource(R.string.quotas_summary_show)
     val clickable = if (summary.allOk) Modifier else Modifier.clickable(onClickLabel = showLabel, onClick = onClick)
@@ -253,10 +265,24 @@ private fun SummaryStrip(snapshot: AccountsSnapshot, onClick: () -> Unit) {
 @Composable
 private fun QuotasSkeleton() {
     val loading = stringResource(R.string.loading)
-    Column(Modifier.contentWidth(MaxWidth.List).padding(horizontal = Layout.gutter, vertical = Space.s2).testTag("quotas-loading").semantics { contentDescription = loading }, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-        repeat(2) {
-            Surface(Modifier.fillMaxWidth(), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column(Modifier.padding(vertical = Space.s2)) { repeat(3) { index -> SkeletonRow(widthFraction = if (index == 0) 0.45f else 0.75f) } }
+    // The same grid as the content (width, columns, gutters), so nothing jumps when the data arrives.
+    val expanded = Layout.windowClass == WindowClass.Expanded
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyVerticalGrid(
+            columns = if (expanded) GridCells.Adaptive(400.dp) else GridCells.Fixed(1),
+            modifier = Modifier.contentWidth(if (expanded) MaxWidth.Grid else MaxWidth.List).fillMaxSize().testTag("quotas-loading").semantics { contentDescription = loading },
+            contentPadding = PaddingValues(horizontal = Layout.gutter, vertical = Space.s2),
+            horizontalArrangement = Arrangement.spacedBy(Space.s4),
+            verticalArrangement = Arrangement.spacedBy(Space.s4),
+            userScrollEnabled = false,
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Surface(Modifier.fillMaxWidth().heightIn(min = Size.TouchMin), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {}
+            }
+            items(2) {
+                Surface(Modifier.fillMaxWidth(), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.padding(vertical = Space.s2)) { repeat(3) { index -> SkeletonRow(widthFraction = if (index == 0) 0.45f else 0.75f) } }
+                }
             }
         }
     }

@@ -8,7 +8,8 @@
         <item quantity="one">%d engine needs attention</item>
         <item quantity="other">%d engines need attention</item>
     </plurals>
-    <string name="quotas_summary_hot">%1$s pace too hot</string>
+    <string name="quotas_summary_hot">%1$s: pace too hot</string>
+    <string name="quotas_summary_engine">%1$s: %2$s</string>
     <string name="quotas_summary_show">Show the first problem</string>
     <string name="quotas_refresh_failed">Couldn\'t refresh quotas</string>
     <string name="quotas_as_of">Showing data from %1$s</string>
@@ -60,10 +61,10 @@
     <string name="quotas_login_failed">Login failed</string>
     <string name="quotas_login_paused">Paused</string>
     <string name="quotas_login_engine_off">Engine off</string>
-    <string name="quotas_login_pending">Not verified yet</string>
+    <string name="quotas_login_pending">First check pending</string>
     <string name="quotas_login_limit">Usage limit reached</string>
-    <string name="quotas_login_unchecked">Login not checked</string>
-    <string name="quotas_login_unproven">Not recently checked</string>
+    <string name="quotas_login_unchecked">Not checked for a while</string>
+    <string name="quotas_login_unproven">Not proven</string>
     <string name="quotas_login_ok">OK</string>
 
     <!-- Usage (server usage.code; console usageState). -->
@@ -126,14 +127,14 @@
     <string name="quotas_login_detail_rejected_on">%1$s could not refresh this login: the provider rejected it. Sign in again in the console; nothing is moved onto it until then.</string>
     <string name="quotas_login_detail_failed">The last check of this login failed. Sign in again in the console, or replace the credentials.</string>
     <string name="quotas_login_detail_paused">Not used for new sessions; running sessions move to another account whose login is proven.</string>
-    <string name="quotas_login_detail_engine_off">The engine is switched off fleet-wide; the account is kept but not used.</string>
+    <string name="quotas_login_detail_engine_off">The engine is switched off for all hosts; the account is kept but not used.</string>
     <string name="quotas_login_detail_pending">Waiting for the first check of this login.</string>
     <string name="quotas_login_detail_limit">The provider refused a turn at its usage limit; new sessions use other accounts until then.</string>
     <string name="quotas_login_detail_unchecked">Nothing has checked this login for a while, so it is not used as a switch target until it is checked again.</string>
     <string name="quotas_login_detail_unproven">Not proven right now. It is not used as a switch target until a check proves it; sessions already on it carry on.</string>
     <string name="quotas_login_detail_ok">Checked and working.</string>
     <string name="quotas_proof_gap">Not proven: %1$s.</string>
-    <string name="quotas_proof_access_expired">its access token has expired or expires within 15 minutes</string>
+    <string name="quotas_proof_access_expired">its login has expired or expires within 15 minutes</string>
     <string name="quotas_proof_check_stale">its last check is older than 30 minutes</string>
     <string name="quotas_proof_never_checked">it has never been checked</string>
     <string name="quotas_proof_not_verified">it is not verified</string>
@@ -141,8 +142,8 @@
     <string name="quotas_proof_account_unusable">the account is paused or removed</string>
     <string name="quotas_proof_other">no recent proof</string>
     <string name="quotas_checked_at">Last checked %1$s</string>
-    <string name="quotas_access_expires">Access token expires %1$s</string>
-    <string name="quotas_access_expired">Access token expired %1$s</string>
+    <string name="quotas_access_expires">Login valid until %1$s</string>
+    <string name="quotas_access_expired">Login expired %1$s</string>
     <string name="quotas_time_with_relative">%1$s (%2$s)</string>
     <string name="quotas_ago">%1$s ago</string>
 
@@ -168,7 +169,7 @@
         <item quantity="one">%d session</item>
         <item quantity="other">%d sessions</item>
     </plurals>
-    <string name="quotas_sessions_runner">the server (runner task)</string>
+    <string name="quotas_sessions_runner">the server</string>
     <string name="quotas_sessions_none">No sessions on this account.</string>
     <string name="quotas_scope_switching_to">%1$s · switching to %2$s</string>
     <string name="quotas_scope_switching_here">%1$s · switching here</string>
@@ -178,7 +179,9 @@
     <string name="quotas_bound_admin">moved by an admin</string>
     <string name="quotas_bound_agent">moved by an agent</string>
     <string name="quotas_bound_host">moved by its host</string>
-    <string name="quotas_bound_other">moved (%1$s)</string>
+    <string name="quotas_bound_other">moved</string>
+    <string name="quotas_host_unknown">unknown host</string>
+    <string name="quotas_account_other">another account</string>
 
     <string name="quotas_window_resets_at">Resets %1$s · %2$s</string>
     <string name="quotas_window_read_ago">Read %1$s ago</string>

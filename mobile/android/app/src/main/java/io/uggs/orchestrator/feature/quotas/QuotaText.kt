@@ -198,6 +198,16 @@ object QuotaTimes {
     fun weekdayTime(epochMs: Long, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String =
         DateTimeFormatter.ofPattern("EEE", locale).format(Instant.ofEpochMilli(epochMs).atZone(zone)) + " " + time(epochMs, locale, zone)
 
+    /** "20.12.2026": a reset more than six days away, where a weekday alone would read as this week. */
+    fun date(epochMs: Long, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String =
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(Instant.ofEpochMilli(epochMs).atZone(zone))
+
+    /** A reset more than a day away: "Thu 14:00" within the week, the date beyond six days. */
+    fun resetAt(epochMs: Long, now: Long, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String =
+        if (epochMs - now > SIX_DAYS_MS) date(epochMs, locale, zone) else weekdayTime(epochMs, locale, zone)
+
+    private const val SIX_DAYS_MS = 6L * 24 * 60 * 60 * 1000
+
     /** "Today 16:40" is just "16:40"; another day gets its weekday. */
     fun whenText(epochMs: Long, now: Long, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String {
         val day = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
@@ -211,5 +221,5 @@ object QuotaTimes {
 
 @Composable @ReadOnlyComposable fun clockText(epochMs: Long): String = QuotaTimes.time(epochMs, locale())
 @Composable @ReadOnlyComposable fun whenText(epochMs: Long, now: Long): String = QuotaTimes.whenText(epochMs, now, locale())
-@Composable @ReadOnlyComposable fun weekdayTimeText(epochMs: Long): String = QuotaTimes.weekdayTime(epochMs, locale())
+@Composable @ReadOnlyComposable fun resetAtText(epochMs: Long, now: Long): String = QuotaTimes.resetAt(epochMs, now, locale())
 @Composable @ReadOnlyComposable fun fullTimeText(epochMs: Long): String = QuotaTimes.full(epochMs, locale())

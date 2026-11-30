@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -55,11 +56,14 @@ import io.uggs.orchestrator.ui.theme.Space
  * scopes, every window with absolute and relative reset, Kimi's month totals, the pace mark, "Open in console".
  * Read-only (decision #18). The sheet scrolls itself; it always shows the latest data of [account].
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountSheet(engine: EngineAccounts, account: Account, now: Long, onConsole: () -> Unit, onDismiss: () -> Unit) {
     AppSheet(onDismiss, Modifier.testTag("account-sheet")) {
+        // The details scroll; the read-only note and the actions stay pinned below them, so "Open in console"
+        // is never hidden under the fold of a long sheet (tablet landscape, font scale 2.0).
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.s6),
+            Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.s6).padding(bottom = Space.s4),
             verticalArrangement = Arrangement.spacedBy(Space.s5),
         ) {
             SheetTitle(engine, account, now)
@@ -68,8 +72,11 @@ fun AccountSheet(engine: EngineAccounts, account: Account, now: Long, onConsole:
             Section(R.string.quotas_sheet_sessions) { SessionsSection(engine, account) }
             Section(R.string.quotas_sheet_windows) { WindowsSection(account, now) }
             account.paceMark?.let { mark -> Section(R.string.quotas_sheet_pace) { PaceMark(mark, account.paceMarkKind) } }
+        }
+        HorizontalDivider()
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.s6).padding(top = Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(stringResource(R.string.quotas_sheet_read_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s2, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s2, Alignment.End), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
                 TextButton(onDismiss, Modifier.heightIn(min = Size.TouchMin).testTag("sheet-close")) { Text(stringResource(R.string.quotas_sheet_close)) }
                 Button(onConsole, Modifier.heightIn(min = Size.TouchMin).testTag("open-console")) {
                     Icon(AppIcons.OpenExternal, null, Modifier.size(Size.IconSmall))
@@ -175,11 +182,11 @@ private fun SessionsSection(engine: EngineAccounts, account: Account) {
     else Body(pluralStringResource(R.plurals.quotas_sessions_on, count, count, where.joinToString(", ")))
     val names = engine.accounts.associate { it.id to accountName(it) }
     scopesOf(engine, account).forEach { scope ->
-        val host = scope.hostShortName ?: "#${scope.hostId ?: 0}"
+        val host = scope.hostShortName ?: stringResource(R.string.quotas_host_unknown)
         val line = when {
             scope.pendingSwitchAccountId == account.id -> stringResource(R.string.quotas_scope_switching_here, host)
-            scope.pendingSwitchAccountId != null -> stringResource(R.string.quotas_scope_switching_to, host, names[scope.pendingSwitchAccountId] ?: "#${scope.pendingSwitchAccountId}")
-            else -> "$host · " + (boundReason(scope.boundReason)?.let { stringResource(it) } ?: stringResource(R.string.quotas_bound_other, scope.boundReason.orEmpty()))
+            scope.pendingSwitchAccountId != null -> stringResource(R.string.quotas_scope_switching_to, host, names[scope.pendingSwitchAccountId] ?: stringResource(R.string.quotas_account_other))
+            else -> "$host · " + (boundReason(scope.boundReason)?.let { stringResource(it) } ?: stringResource(R.string.quotas_bound_other))
         }
         Muted(line, Modifier.testTag("scope:${scope.id}"))
     }
@@ -200,7 +207,8 @@ private fun WindowsSection(account: Account, now: Long) {
 @Composable
 private fun SheetWindow(window: UsageWindow, now: Long) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-        WindowMeter(window, now)
+        // The line below states the reset absolute and relative, so the meter does not repeat it.
+        WindowMeter(window, now, showReset = false)
         epochMillis(window.resetsAt)?.let { at ->
             val relative = RelativeTime.between(now, at)
             val words = if (relative.past) stringResource(R.string.quotas_reset_passed) else stringResource(R.string.quotas_reset_in, durationText(relative))

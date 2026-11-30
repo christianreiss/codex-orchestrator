@@ -55,7 +55,8 @@ class QuotaFormatTest {
             {"engine":"grok","pool":{"code":"no_usable"}},
             {"engine":"kimi","pool":{"code":"something_new"}}]}""")
         val summary = quotaSummary(snapshot)
-        assertEquals(3, summary.attention)
+        // claude (hot pace) and grok (no usable account); kimi's unknown pool code is neutral.
+        assertEquals(2, summary.attention)
         assertEquals(listOf("claude"), summary.hotEngines)
         assertEquals("claude", summary.firstProblemEngine)
         assertTrue(quotaSummary(AccountsSnapshot()).allOk)
@@ -80,6 +81,16 @@ class QuotaFormatTest {
         assertEquals(QuotaAlert.Danger, quotaAlert(snapshot("""{"engines":[{"engine":"grok","pool":{"code":"no_usable"}}]}""")))
         assertEquals(QuotaAlert.Warning, quotaAlert(snapshot("""{"attention":{"level":"warning","count":1},"engines":[{"engine":"claude","pool":{"code":"pool_near_quota"}}]}""")))
         assertEquals(QuotaAlert.Warning, quotaAlert(snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"pace":{"verdict":"too_hot"}}]}""")))
+    }
+
+    @Test fun noUsableIsRedAndAnUnknownPoolCodeStaysQuiet() {
+        // The most severe pool state is red on the chip, as on the summary strip and the badge.
+        assertEquals(QuotaTone.Danger, poolTone(io.uggs.orchestrator.core.model.PoolCode.NoUsable))
+        // A pool code this app does not know is neutral and raises nothing by itself.
+        val unknown = snapshot("""{"engines":[{"engine":"claude","pool":{"code":"brand_new_state"},"pace":{"verdict":"room"}}]}""")
+        assertFalse(engineNeedsAttention(unknown.engines.single()))
+        assertEquals(QuotaAlert.None, quotaAlert(unknown))
+        assertTrue(quotaSummary(unknown).allOk)
     }
 
     @Test fun roomNowNeedsACountedAccountWithAFiveHourReading() {

@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -186,8 +185,8 @@ class QuotasUiTest {
         compose.onNodeWithTag("pace-mark").assert(hasText(plural(R.plurals.quotas_pace_mark_ahead, 8)))
         compose.screenshot("quotas-sheet")
         // "Open in console" leaves the app; the test only checks it is offered.
-        compose.onNodeWithTag("open-console").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("sheet-close").performScrollTo().performClick()
+        compose.onNodeWithTag("open-console").assertIsDisplayed()
+        compose.onNodeWithTag("sheet-close").performClick()
         compose.waitUntil(5_000) { !exists("account-sheet") }
     }
 
@@ -247,7 +246,7 @@ class QuotasUiTest {
         launch("orchestrator://quotas/claude/21")
         compose.waitForTag("account-sheet")
         compose.onNodeWithTag("login-detail").assertExists()
-        compose.onNodeWithTag("sheet-close").performScrollTo().performClick()
+        compose.onNodeWithTag("sheet-close").performClick()
         compose.waitUntil(5_000) { !exists("account-sheet") }
         // A later snapshot (live change) does not reopen it.
         server.changed("quotas")
