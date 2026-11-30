@@ -209,6 +209,11 @@ CLI. An explicit `update` needs a concrete target. A lower supported version
 can be selected by an exact pin. A disabled update or an operator-supplied
 binary path skips native installation.
 
+`ckx` shares the root-in-another-user's-home guard and the root-owned config
+repair of cxx 0.9.224 with the other personas (`~/.kimi-code`, `~/.ckx` and a
+`KIMI_CODE_HOME` inside `HOME` are among the repaired paths); see
+[interface-cdx.md](interface-cdx.md) beside `cxx native-entry`.
+
 ### Usage and quota
 
 Server-side, per account: `GET {base_url}/usages` with

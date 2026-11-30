@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/homeowner"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/httpguard"
 	"os"
 	"path/filepath"
@@ -55,8 +56,33 @@ func (e *loadError) Diagnostic() (string, []string) {
 	return e.summary, []string{"Path: " + e.path, e.advice}
 }
 
+// ErrRootOwned marks a configuration (or signature) file that an earlier run
+// as root left root-owned in the caller's own directory. fleetconfig repairs
+// it with non-interactive sudo; the message names the manual repair.
+var ErrRootOwned = errors.New("configuration file is owned by root")
+
+// RootOwnedPath returns the file that made err an ErrRootOwned load failure.
+func RootOwnedPath(err error) (string, bool) {
+	var le *loadError
+	if errors.Is(err, ErrRootOwned) && errors.As(err, &le) {
+		return le.path, true
+	}
+	return "", false
+}
+
 func configFileError(path string, err error) error {
 	if errors.Is(err, os.ErrPermission) {
+		if homeowner.RootOwnedInOwnDir(path) {
+			home, _ := os.UserHomeDir()
+			roots := homeowner.RepairRoots(home, path)
+			if len(roots) == 0 {
+				roots = []string{path, path + ".sig"}
+				if strings.HasSuffix(path, ".sig") {
+					roots = []string{strings.TrimSuffix(path, ".sig"), path}
+				}
+			}
+			return &loadError{path, "Root owns the signed wrapper configuration", "An earlier run as root wrote into this home. Give the files back to yourself with: " + homeowner.ManualCommand(roots), fmt.Errorf("%w: %w", ErrRootOwned, err)}
+		}
 		return &loadError{path, "Cannot read the signed wrapper configuration", "Check the permissions and run as the user who installed this wrapper.", err}
 	}
 	if errors.Is(err, os.ErrNotExist) {

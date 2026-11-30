@@ -21,6 +21,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/homeowner"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
@@ -156,6 +157,12 @@ func LoadOrRecover(ctx context.Context, path string, pubkey ed25519.PublicKey, e
 	cfg, err := config.LoadForEngine(path, pubkey, false, engine)
 	if err == nil {
 		return cfg, false, nil
+	}
+	if retried, ok, retryErr := repairRootOwned(ctx, path, pubkey, engine, err); ok {
+		cfg, err = retried, retryErr
+		if err == nil {
+			return cfg, false, nil
+		}
 	}
 	var expired *config.ExpiredError
 	if !errors.As(err, &expired) || expired.Config == nil {
@@ -364,4 +371,40 @@ func writeTemp(dir, pattern string, body []byte) (string, error) {
 	}
 	ok = true
 	return path, nil
+}
+
+// rootOwnedRepair and repairNotice are seams for tests.
+var (
+	rootOwnedRepair           = homeowner.Repair
+	repairNotice    io.Writer = os.Stderr
+)
+
+// repairRootOwned handles the leftover of an earlier run as root: the config
+// or its signature is root-owned inside the caller's own directory. It gives
+// every root-owned entry of the wrapper-owned paths under HOME back to the
+// caller through non-interactive sudo and loads exactly once more. Without
+// sudo, or when sudo refuses, the original error (which names the manual
+// chown) is returned unchanged.
+func repairRootOwned(ctx context.Context, path string, pubkey ed25519.PublicKey, engine string, loadErr error) (*config.Config, bool, error) {
+	failed, ok := config.RootOwnedPath(loadErr)
+	if !ok {
+		return nil, false, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, false, nil
+	}
+	roots := homeowner.RepairRoots(home, failed)
+	if len(roots) == 0 {
+		return nil, false, nil
+	}
+	if err := rootOwnedRepair(ctx, roots); err != nil {
+		if !errors.Is(err, homeowner.ErrNoSudo) {
+			fmt.Fprintf(repairNotice, "cxx: automatic repair of root-owned files failed: %v\n", err)
+		}
+		return nil, false, nil
+	}
+	fmt.Fprintf(repairNotice, "cxx: gave root-owned files back to you in %s\n", strings.Join(roots, ", "))
+	cfg, err := config.LoadForEngine(path, pubkey, false, engine)
+	return cfg, true, err
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/fleetconfig"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grokreap"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/homeowner"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/housekeeping"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/layout"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/maintenance"
@@ -88,7 +89,36 @@ var (
 	runHousekeeping        = housekeeping.Automatic
 	reapOrphans            = grokreap.Automatic
 	reconcilePersonaLinks  = layout.ReconcilePersonaLinks
+	checkHome              = homeowner.CheckHome
+	loadRunSeed            = loadAnySeedConfig
 )
+
+// foreignHomeRun is the coordinator of a root run whose HOME belongs to another
+// user, typically a schedule line written by an older cxx. Writing maintenance
+// state, refreshed configs or engine content there would leave root-owned
+// files the owner can no longer read, so none of that runs. Only the schedule
+// is reconciled (from a read-only seed), because that is what rewrites such a
+// line to run as the home's owner; the refusal is still returned.
+func foreignHomeRun(ctx context.Context, seed *config.Config, homeErr error) error {
+	errs := []error{homeErr}
+	if seed == nil {
+		var err error
+		if seed, err = loadRunSeed(); err != nil {
+			return errors.Join(append(errs, err)...)
+		}
+	}
+	exe, err := os.Executable()
+	if err == nil {
+		var canonical string
+		if canonical, err = layout.CanonicalExecutable(exe); err == nil {
+			err = reconcileRunSchedule(ctx, canonical, nightlyMaintenance([]*config.Config{seed}))
+		}
+	}
+	if err != nil {
+		errs = append(errs, fmt.Errorf("reconcile cxx cron schedule: %w", err))
+	}
+	return errors.Join(errs...)
+}
 
 // Install reconciles aliases first, then writes exactly one cxx schedule and
 // removes both legacy persona schedules. cfg is a verified seed config.
@@ -171,6 +201,9 @@ func run(ctx context.Context, seed *config.Config, minimal, due bool, stdout, st
 	defer stop()
 	runCtx, cancel := context.WithTimeout(signalCtx, coordinatorTimout)
 	defer cancel()
+	if homeErr := checkHome(); homeErr != nil {
+		return foreignHomeRun(runCtx, seed, homeErr)
+	}
 	lease, err := maintenance.Begin(runCtx, due)
 	if errors.Is(err, maintenance.ErrBusy) || errors.Is(err, maintenance.ErrNotDue) {
 		return nil
