@@ -20,7 +20,7 @@
   import { api, ApiError } from "$lib/api/client";
   import { chattyKeys, fetchChattyStatus, fetchChattySession, chattyContext, deleteChattyConversation, startChattyConversation, type ChattyDecision, type ChattyEvent, type Engine } from "$lib/api/chatty";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
-  import { isPlainClick } from "./elements";
+  import { conversationFrames, focusFirstNew, isPlainClick } from "./elements";
   import { chattyDock as dock, draftKey, loadDraft, saveDraft } from "./dock.svelte";
   import { cardStateOf, isLive, phaseOf, previewOf, reasonText, retryText, stateCaption, timeline, DELETE_KEPT, DRAFT_STAYS } from "./presentation";
   import { Button } from "$lib/components/ui/button";
@@ -310,12 +310,14 @@
     await operation(() => api.put("/admin/chatty/selection", { engine, model }));
   }
   /** Same control, wording and failure line as the archived conversation's "Load older messages". */
-  let loadingOlder = $state(false), olderError = $state<string | null>(null);
+  let loadingOlder = $state(false), olderError = $state<string | null>(null), olderHasMore = $state(false);
   async function more() {
     loadingOlder = true; olderError = null;
+    const before = conversationFrames(timelineEl);
     try {
       const data = await fetchChattySession(events[0]?.id);
-      olderGeneration = data.generation; older = [...data.events, ...events];
+      olderGeneration = data.generation; older = [...data.events, ...events]; olderHasMore = !!data.has_older;
+      await tick(); focusFirstNew(timelineEl, before);
     } catch (e) { olderError = e instanceof Error ? e.message : "Chatty couldn't load older messages."; }
     finally { loadingOlder = false; }
   }
@@ -500,9 +502,9 @@
       </header>
 
       <div bind:this={timelineEl} onscroll={trackReading} class="chatty-log min-h-0 flex-1 overflow-y-auto overscroll-contain px-3" role="log" aria-label="Chatty conversation">
-        {#if $session.data?.has_older}
-          <Button variant="outline" class="chatty-element mt-3" disabled={busy || loadingOlder} onclick={() => void more()}>{loadingOlder ? "Loading older messages…" : "Load older messages"}</Button>
-          {#if olderError}<p class="mt-1 text-body-sm text-destructive" role="alert">Older messages did not load: {olderError}</p>{/if}
+        {#if $session.data && ($session.data.generation === olderGeneration ? olderHasMore : $session.data.has_older)}
+          <Button variant="outline" class="chatty-element chatty-older mt-3" aria-disabled={busy || loadingOlder} aria-busy={loadingOlder} onclick={() => { if (!(busy || loadingOlder)) void more(); }}>{loadingOlder ? "Loading older messages…" : "Load older messages"}</Button>
+          {#if olderError}<p class="mt-1 text-body-sm text-destructive" role="status" title={olderError}>Older messages did not load. Try again.</p>{/if}
         {/if}
         {#if $session.isPending}
           <p class="flex items-center justify-center gap-2 py-12 text-body-sm text-muted-foreground" role="status"><ChattyMascot size={20} thinking />Loading the conversation…</p>
@@ -538,7 +540,7 @@
           {@const running = applying ? "A change is being applied right now. " : phase === "waiting_confirmation" ? "A change is waiting for your OK; it is not made if you go on. " : active ? "Chatty is still working on a request. " : ""}
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <div class="chatty-confirm-clear pt-2 text-body-sm" role="group" aria-labelledby="chatty-confirm-question" onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancelReset(); } }}>
-            <p id="chatty-confirm-question">{#if confirmReset === "new"}{running}Start a new chat anyway? The request stops and this conversation moves to your history. {DRAFT_STAYS}{:else}{running}Delete this conversation? It is not kept in your history and cannot be restored. {DELETE_KEPT} {DRAFT_STAYS}{/if}</p>
+            <p id="chatty-confirm-question">{#if confirmReset === "new"}{running}Start a new chat anyway? The request stops and this conversation moves to your history. {DRAFT_STAYS}{:else}{running}Delete this conversation? It is removed from your history and cannot be restored. {DELETE_KEPT} {DRAFT_STAYS}{/if}</p>
             <div class="mt-2 flex flex-wrap gap-2">
               <Button variant={confirmReset === "clear" ? "destructive" : "outline"} class="chatty-element" disabled={busy} onclick={() => void reset(confirmReset!)}>{confirmReset === "new" ? "Start a new chat" : "Delete conversation"}</Button>
               <Button variant="ghost" class="chatty-element chatty-keep" onclick={cancelReset}>Keep it</Button>

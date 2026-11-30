@@ -880,7 +880,7 @@ test('New chat archives the conversation, the full page lists it read-only, and 
   const archived = page.getByRole('region', { name: 'Archived conversation' });
   // A static archive is not a live region.
   await expect(page.locator('main [role=log]')).toHaveCount(0);
-  await expect(page.getByRole('note')).toContainText('Read-only.');
+  await expect(page.getByRole('note')).toContainText('Read-only archive');
   // The change card's target link and the answer's link both open the host.
   await expect(archived.getByRole('link', { name: `Open host ${HOST}` })).toHaveCount(2);
   await expect(archived.getByText('Also pause Codex fleet-wide?')).toHaveCount(0);

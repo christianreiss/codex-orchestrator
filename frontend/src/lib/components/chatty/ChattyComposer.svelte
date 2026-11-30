@@ -275,7 +275,7 @@
 <style>
   .chatty-field { font-size: 1rem; line-height: 1.6; max-height: 205px; }
   .composer-box:focus-within { box-shadow: 0 0 0 1px hsl(var(--ring)); }
-  .send-button { display: inline-flex; min-width: 36px; min-height: 36px; align-items: center; justify-content: center; gap: .375rem; border-radius: var(--radius-sm); background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: .875rem; font-weight: 500; transition: background-color var(--dur, .12s), opacity var(--dur, .12s); }
+  .send-button { display: inline-flex; white-space: nowrap; flex-shrink: 0; min-width: 36px; min-height: 36px; align-items: center; justify-content: center; gap: .375rem; border-radius: var(--radius-sm); background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: .875rem; font-weight: 500; transition: background-color var(--dur, .12s), opacity var(--dur, .12s); }
   .send-button:hover:not(:disabled) { background: hsl(var(--primary) / .9); }
   /* Disabled without opacity (ACC-2): a muted button with a legible glyph and a visible edge. */
   .send-button:disabled { cursor: not-allowed; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); box-shadow: inset 0 0 0 1px hsl(var(--input)); }

@@ -293,14 +293,25 @@ for (const scheme of ["light", "dark"] as const) {
       p.route(pattern, (route) => route.fulfill({ status, json: { status: "error", error: { message, code: status === 404 ? "not_found" : "db_unavailable" } } }));
     await capturePage(page, "c30-page-list-error", 1440, 900, scheme, "/admin/assistant", undefined, scenarios.history!, failing("**/admin/chatty/conversations", 503, "The database is not reachable"));
     await page.unroute("**/admin/chatty/conversations");
+    // On a phone the directory holds the error; the current conversation is one link away.
+    await capturePage(page, "c41-page-list-error-tablet", 768, 1024, scheme, "/admin/assistant", async (p) => { await expect(p.getByRole("link", { name: "Open the current conversation" })).toBeVisible(); }, scenarios.history!, failing("**/admin/chatty/conversations", 503, "The database is not reachable"));
+    await page.unroute("**/admin/chatty/conversations");
+    await capturePage(page, "c40-page-list-error-phone", 390, 844, scheme, "/admin/assistant", async (p) => { await expect(p.getByRole("link", { name: "Open the current conversation" })).toBeVisible(); }, scenarios.history!, failing("**/admin/chatty/conversations", 503, "The database is not reachable"));
+    await page.unroute("**/admin/chatty/conversations");
     await capturePage(page, "c31-page-archived-missing", 1440, 900, scheme, "/admin/assistant?c=6", undefined, scenarios.history!, failing("**/admin/chatty/conversations/6*", 404, "Conversation not found"));
     await page.unroute("**/admin/chatty/conversations/6*");
     await capturePage(page, "c32-page-1024", 1024, 768, scheme, "/admin/assistant");
+    // After the delete the next list response no longer has the conversation.
+    let removed = false;
+    const afterDelete = () => ({ ...scenarios.history!(), handle: (path: string) => path === "/admin/chatty/conversations"
+      ? (removed ? { ...historyList(true), conversations: historyList(true).conversations.filter((c) => c.generation !== 6) } : historyList(true)) : history(path) });
     await capturePage(page, "c33-page-delete-done", 1440, 900, scheme, "/admin/assistant?c=6", async (p) => {
       await p.getByRole("button", { name: "Delete conversation…", exact: true }).click();
       await p.getByRole("dialog").getByRole("button", { name: "Delete conversation" }).click();
       await expect(p.getByRole("dialog")).toHaveCount(0);
-    });
+      await expect(p.getByRole("link", { name: /Switch .* to Claude only/ })).toHaveCount(0);
+    }, afterDelete, (p) => p.route((url) => url.pathname === "/admin/chatty/conversations/6", (route) => { if (route.request().method() === "DELETE") removed = true; return route.fallback(); }));
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await captureC(page, "c22-slash-more-below", 1440, 640, scheme, "quiet", "/admin/hosts", false, async (p) => { await p.getByRole("textbox", { name: "Message to Chatty" }).fill("/"); });
     // "Load older messages" in the archive: idle, loading (the page never answers) and failed.
     const withOlder = () => ({ ...scenarios.history!(), handle: (path: string) => path === "/admin/chatty/conversations/6" ? { ...archivedConversation(true), has_older: true } : history(path) });
@@ -430,6 +441,18 @@ test("Chatty phase C accessibility trace", async ({ page }) => {
   await page.getByRole("link", { name: /Switch .* to Claude only/ }).first().click();
   await expect(page.getByRole("note")).toBeVisible();
   report["open-below-lg-focus"] = await describeFocus();
+  // "All conversations" leads back with focus on the directory heading.
+  await page.getByRole("link", { name: "All conversations" }).click();
+  await expect(page.getByRole("heading", { name: "Conversations" })).toBeFocused();
+  report["all-conversations-focus"] = await describeFocus();
+  // A failed list on a phone: the current conversation is one link away, and focus follows it.
+  await page.route("**/admin/chatty/conversations", (route) => route.fulfill({ status: 503, json: { status: "error", error: { message: "The database is not reachable", code: "db_unavailable" } } }));
+  await page.goto("/admin/assistant");
+  await page.getByRole("link", { name: "Open the current conversation" }).click();
+  await expect(page.getByRole("link", { name: "All conversations" })).toBeFocused();
+  report["list-error-open-current-focus"] = await describeFocus();
+  report["list-error-current-shown"] = await page.locator("main").getByLabel("Chatty", { exact: true }).isVisible();
+  await page.unroute("**/admin/chatty/conversations");
   // Dark theme: the archived page and the stop card.
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   report["axe-page-archived-390-dark"] = (await new AxeBuilder({ page }).include("main").analyze()).violations;

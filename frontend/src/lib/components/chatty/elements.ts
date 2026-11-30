@@ -34,6 +34,16 @@ export function latestAnswerId(events: readonly EventLike[]): number | null {
 }
 
 /** Ordinary clicks navigate in place; modified clicks keep the browser's own behavior (new tab, window). */
+/** Conversation frames under `root` (each message frame has a `chatty-…` id). */
+export const conversationFrames = (root: HTMLElement | null | undefined) => new Set<Element>(root?.querySelectorAll('[id^="chatty-"]') ?? []);
+/** After older messages load, focus moves to the first frame that was not there before. */
+export function focusFirstNew(root: HTMLElement | null | undefined, before: Set<Element>) {
+  const first = [...(root?.querySelectorAll<HTMLElement>('[id^="chatty-"]') ?? [])].find((el) => !before.has(el));
+  if (!first) return;
+  if (!first.hasAttribute("tabindex")) first.setAttribute("tabindex", "-1");
+  first.focus();
+}
+
 export function isPlainClick(event: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">) {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
