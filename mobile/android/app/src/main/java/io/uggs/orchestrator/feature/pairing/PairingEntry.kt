@@ -146,8 +146,8 @@ private fun defaultDeviceName(): String {
 
 /**
  * A centred, width-limited, scrollable step body that keeps clear of the system bars and the keyboard.
- * [actions] stay pinned under the body, above the keyboard, so the step's button is reachable while typing
- * and at large font sizes; a divider shows while the body has more content below.
+ * [actions] follow the body and stay pinned above the keyboard once the body overflows, so the step's button
+ * is reachable while typing and at large font sizes; a divider shows while the body has more content below.
  */
 @Composable
 private fun StepColumn(
@@ -159,7 +159,9 @@ private fun StepColumn(
     val scroll = rememberScrollState()
     Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
         top?.invoke()
-        Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
+        // With actions the body only takes the room it needs, so the buttons follow the form and are pinned
+        // above the keyboard only once the form overflows.
+        Box(Modifier.fillMaxWidth().weight(1f, fill = actions == null).verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.padding(horizontal = Space.s6, vertical = Space.s6).widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s4), content = content)
         }
         if (actions != null) {
