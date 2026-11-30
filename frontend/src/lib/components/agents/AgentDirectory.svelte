@@ -24,7 +24,8 @@
   import { roomWorkingMembers } from "$lib/agents/room-delivery";
   import { term } from "$lib/agents/vocabulary";
 
-  type Answer = { state: "sending" } | { state: "failed"; message: string };
+  /** An inline answer in flight or refused, for one prompt: a newer question never shows an older failure. */
+  type Answer = { prompt: string | undefined; state: "sending" } | { prompt: string | undefined; state: "failed"; message: string };
   type RoomList = { rooms: ChatRoom[]; enabled: boolean; hasMore: boolean; loading: boolean; error: boolean; fetchingMore: boolean };
 
   type Props = {
@@ -37,6 +38,10 @@
     failedSends: FailedSendInfo[];
     /** The agent list is a current read over an open live link ("Nothing needs you" may show). */
     fresh: boolean;
+    /** Some listed agent needs the operator, filtered out or not (the workspace counts all rows). */
+    anyNeeds: boolean;
+    /** A direct send or answer is in flight; inline answers wait for it. */
+    sending: boolean;
     /** The agent list failed to load and nothing is known. */
     sessionsUnavailable: boolean;
     list: ListFilter;
@@ -63,7 +68,7 @@
   };
   let {
     sessions, liveRooms, historyRooms, failedSends, fresh, sessionsUnavailable,
-    list, onlist, search = $bindable(""), engine = $bindable("all"),
+    anyNeeds, sending, list, onlist, search = $bindable(""), engine = $bindable("all"),
     now, timings, selectedId, selectedRoom, agentOpen, canReply, onanswer,
     onselectclient, onselectroom, onretryrooms, onmorerooms, onsearchmessages, onnewroom, onstart,
   }: Props = $props();
@@ -87,15 +92,20 @@
   const byId = $derived(new Map(sessions.map((row) => [row.id, row])));
   const current = $derived(inbox.needsYou.length + inbox.working.length + inbox.ready.length);
   const rooms = $derived(list === "recent" ? historyRooms : liveRooms);
-  const nothingNeedsYou = $derived(fresh && !liveRooms.error && failedSends.length === 0 && inbox.needsYou.length === 0 && current > 0);
+  const nothingNeedsYou = $derived(fresh && !anyNeeds && !liveRooms.error && failedSends.length === 0 && inbox.needsYou.length === 0 && current > 0);
 
   let answers = $state<Record<string, Answer>>({});
   async function answer(need: AgentNeed, choice: InlineChoice) {
     const id = need.agent.id;
-    answers = { ...answers, [id]: { state: "sending" } };
+    const prompt = need.needs.prompt_id;
+    answers = { ...answers, [id]: { prompt, state: "sending" } };
     const ok = await onanswer(need.agent, choice.value);
     const next = { ...answers };
-    if (ok) delete next[id]; else next[id] = { state: "failed", message: "Your answer was not confirmed. Open the conversation to check and retry." };
+    // No failed send on record means the server answered and did not deliver it.
+    if (ok) delete next[id];
+    else next[id] = { prompt, state: "failed", message: failedSends.some((send) => send.conversation === id)
+      ? "Your answer was not confirmed. Open the conversation to check and retry."
+      : "Your answer was not delivered. Open the conversation to retry." };
     answers = next;
   }
   function resetFilters() { search = ""; engine = "all"; }
@@ -120,7 +130,7 @@
   {#if canReadRooms && rooms.error}
     <!-- A fixed hint above the list, never a list row. -->
     <div role="alert" class="mx-2 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/30 bg-warning-muted px-3 py-2 text-caption">
-      <span>Rooms could not be loaded. Agents below are current.</span>
+      <span>Rooms could not be loaded.</span>
       <Button variant="outline" size="sm" onclick={onretryrooms}>Retry rooms</Button>
     </div>
   {/if}
@@ -132,7 +142,7 @@
           {#each inbox.needsYou as item (item.key)}
             {#if item.type === "agent"}
               <InboxRow entry={agentEntry(item.key, item.agent, item.daemon, item.since)} need={item} {now} {reveal} selected={item.agent.id === selectedId}
-                canReply={canReply(item.agent)} answer={answers[item.agent.id] ?? null}
+                canReply={canReply(item.agent)} busy={sending} answer={answers[item.agent.id]?.prompt === item.needs.prompt_id ? answers[item.agent.id] : null}
                 controls={agentOpen ? "client-detail" : undefined}
                 onopen={() => onselectclient(item.agent.id)} onanswer={(choice) => answer(item, choice)} />
             {:else}

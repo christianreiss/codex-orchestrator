@@ -29,13 +29,15 @@
     /** The viewer may answer from the list now (permissions and the conversation's send gate). */
     canReply?: boolean;
     answer?: Answer;
+    /** Another send is in flight: the choices wait for it. */
+    busy?: boolean;
     /** DOM id of the open control; defaults to `client-<id>` / `room-<id>`. */
     id?: string;
     controls?: string;
     onopen: () => void;
     onanswer?: (choice: InlineChoice) => void;
   };
-  let { entry, need = null, notSent = false, now, selected = false, reveal = true, canReply = false, answer = null, id, controls, onopen, onanswer }: Props = $props();
+  let { entry, need = null, notSent = false, now, selected = false, reveal = true, canReply = false, answer = null, busy = false, id, controls, onopen, onanswer }: Props = $props();
 
   const agent = $derived(entry.type === "agent" ? entry.agent : null);
   const room = $derived(entry.type === "room" ? entry.room : null);
@@ -104,7 +106,7 @@
           {:else if entry.type === "agent" && entry.openQuestion}
             <span class="font-medium text-warning-muted-foreground">{term("marker", "open_question")}</span>{" · "}{stateWord}
           {:else if state === "ready"}
-            <span class="sr-only">{stateWord}{preview || lastYou ? " · " : ""}</span>{#if lastYou}{`You · ${lastYou}`}{:else}{preview || "Ready"}{/if}
+            {#if lastYou || preview}<span class="sr-only">{`${stateWord} · `}</span>{/if}{#if lastYou}{`You · ${lastYou}`}{:else}{preview || stateWord}{/if}
           {:else}
             <span class="{state === 'working' ? 'font-medium text-primary' : state === 'busy' ? 'text-warning-muted-foreground' : ''}">{working}</span>{#if lastYou}{` · You · ${lastYou}`}{:else if preview}{` · ${preview}`}{/if}
           {/if}
@@ -119,7 +121,7 @@
           {#if choices.length}
             <div class="flex flex-wrap gap-2" role="group" aria-label={`Answer ${name}`}>
               {#each choices as choice (choice.value)}
-                <button type="button" class="min-h-9 rounded-md border border-input bg-card px-3 text-body-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11" onclick={() => onanswer?.(choice)}>{choice.label}</button>
+                <button type="button" disabled={busy} class="min-h-9 rounded-md border border-input bg-card px-3 text-body-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 pointer-coarse:min-h-11" onclick={() => onanswer?.(choice)}>{choice.label}</button>
               {/each}
             </div>
           {:else if blockedAnswer}

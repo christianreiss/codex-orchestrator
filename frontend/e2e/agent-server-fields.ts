@@ -5,9 +5,12 @@
  * snapshot's `liveness`). Spec fixtures describe a row by presence and
  * prompt; route handlers pass it through here at response time, so a test
  * that changes `presence` or `pending_prompt` mid-way stays consistent.
- * A row that already carries a field keeps it.
+ * A row that already carries a value keeps it; a null `needs_operator` is
+ * derived, since fixtures default it to null and set prompts later.
  */
 type Row = Record<string, unknown> & {
+  liveness?: string;
+  needs_operator?: unknown;
   presence?: string;
   ended_at?: string | null;
   pending_prompt?: { id: string; question: string; options?: string[]; answer_mode?: string; choices?: Array<{ label: string }>; version: number; created_at: string } | null;
@@ -40,6 +43,6 @@ export function serverLiveness(row: Row) {
 export function withServerFields<T extends object>(rows: readonly T[]): T[] {
   return rows.map((row) => {
     const r = row as Row;
-    return { liveness: serverLiveness(r), needs_operator: serverNeeds(r), ...row };
+    return { ...row, liveness: r.liveness ?? serverLiveness(r), needs_operator: r.needs_operator ?? serverNeeds(r) };
   });
 }

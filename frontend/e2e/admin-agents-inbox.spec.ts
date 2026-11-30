@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import type { AgentSessionRow } from "../src/lib/api/agentSessions";
 import { withServerFields } from "./agent-server-fields";
+import { fixture as adminFixture } from "./admin-fixtures";
 
 /** The Agents list (PLAN §1.1, WA2): sections, listing rule, inline answers, empty and error states. */
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -64,6 +65,7 @@ async function fixture(page: Page, options: Options = {}) {
     if (path === "/admin/setup/status") return json({ setup_complete: true, critical_complete: true, checks: [], next_actions: [], wizard: { completed_at: ago(0), dismissed_at: null } });
     if (path === "/admin/ws/info") return json(options.ws === false ? { enabled: false } : { enabled: true, url: new URL("/inbox-ws", req.url()).href.replace(/^http/, "ws") });
     if (path === "/admin/host-daemons") return json({ hosts: [] });
+    if (path === "/admin/topology") return json(adminFixture(path));
     if (path === "/admin/agent-sessions") {
       if (options.failAgents) return json({ message: "Agent list unavailable" }, 503);
       const rows = withServerFields(state.agents).map((row) => reveal ? row : {
@@ -142,8 +144,11 @@ test("Current groups Needs you, Working and Ready by the server's fields; Recent
   await recent.locator(`#client-${ID.offline}`).click();
   await expect(page).toHaveURL(new RegExp(`session=${ID.offline}`));
   await expect(row(page, ID.offline)).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("region", { name: "Session timeline" })).toBeVisible();
   await page.goBack();
   await expect(page).not.toHaveURL(/session=/);
+  await expect(page.getByRole("region", { name: "Session timeline" })).toHaveCount(0);
+  await expect(row(page, ID.offline)).not.toHaveAttribute("aria-current", "true");
 });
 
 test("inline choices answer the current prompt with its id and version; busy agents defer", async ({ page }) => {
@@ -186,6 +191,17 @@ test("Nothing needs you shows only after a current read over a live link", async
   await fixture(page, { agents: calm });
   await openAgents(page);
   await expect(page.getByText("Nothing needs you right now.")).toBeVisible();
+});
+
+test("a search that hides a question does not claim Nothing needs you", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await fixture(page, { agents: agents().filter((a) => [ID.question, ID.ready].includes(a.id)) });
+  await openAgents(page);
+  await expect(list(page, "Needs you")).toBeVisible();
+  await page.getByLabel("Find a client").fill("Rita");
+  await expect(row(page, ID.ready)).toBeVisible();
+  await expect(row(page, ID.question)).toHaveCount(0);
+  await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
 });
 
 test("without a live link Nothing needs you stays hidden", async ({ page }) => {
