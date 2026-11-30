@@ -19,7 +19,10 @@
   import InboxRow from "./InboxRow.svelte";
   import InboxSection from "./InboxSection.svelte";
   import type { ListFilter } from "./inbox-text";
-  import { agentState, buildInbox, term, workingSince, type AgentNeed, type AgentRow, type FailedSendInfo, type InboxEntry, type InlineChoice } from "./inbox-adapter";
+  import { buildInbox, type AgentNeed, type AgentRow, type FailedSendInfo, type InboxEntry, type InlineChoice } from "$lib/agents/inbox";
+  import { agentState, workingSince } from "$lib/agents/liveness";
+  import { roomWorkingMembers } from "$lib/agents/room-delivery";
+  import { term } from "$lib/agents/vocabulary";
 
   type Answer = { state: "sending" } | { state: "failed"; message: string };
   type RoomList = { rooms: ChatRoom[]; enabled: boolean; hasMore: boolean; loading: boolean; error: boolean; fetchingMore: boolean };
@@ -69,11 +72,17 @@
   const reveal = $derived($authStore.can("agent_portal.reveal_transcript"));
   const filtered = $derived(Boolean(search.trim()) || engine !== "all");
   const agents = $derived(visibleClients(sessions, { search, engine, filter: "all", sort: "recent" }, now, timings));
+  // Working members from the agent snapshot win over the server's working_count (room-delivery rules).
+  const roomActivity = $derived(Object.fromEntries([...liveRooms.rooms, ...historyRooms.rooms].flatMap((room) => {
+    const working = roomWorkingMembers(room.members, sessionsUnavailable ? null : sessions);
+    return working ? [[room.id, working.size]] : [];
+  })));
   const inbox = $derived(buildInbox({
     agents,
     rooms: matchingRooms(liveRooms.rooms, search, engine),
     historyRooms: list === "recent" ? matchingRooms(historyRooms.rooms, search, engine) : [],
     failedSends,
+    roomActivity,
   }));
   const byId = $derived(new Map(sessions.map((row) => [row.id, row])));
   const current = $derived(inbox.needsYou.length + inbox.working.length + inbox.ready.length);

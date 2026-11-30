@@ -4,6 +4,7 @@
  */
 import type { AgentSessionRow } from "$lib/api/agentSessions";
 import type { ChatRoom } from "$lib/api/roomChats";
+import { isLiveRoomStatus, roomCountsText } from "$lib/agents/room-delivery";
 
 /** The list filter: Current (online now) or Recent (URL `list=recent`). */
 export type ListFilter = "current" | "recent";
@@ -29,7 +30,7 @@ export function lastMessage(row: AgentSessionRow): string {
 }
 
 /** The last room event as "Author: snippet", or only the author when the snippet is withheld. */
-export function roomLastEvent(room: ChatRoom & { last_event?: { author_name: string; snippet?: string } | null }): string {
+export function roomLastEvent(room: ChatRoom): string {
   const event = room.last_event;
   if (!event) return "";
   return event.snippet ? `${event.author_name}: ${event.snippet}` : event.author_name;
@@ -37,6 +38,6 @@ export function roomLastEvent(room: ChatRoom & { last_event?: { author_name: str
 
 /** "3 of 4 online · 1 working" for an open room; its lifecycle word otherwise. */
 export function roomSummary(room: ChatRoom, online: number, members: number, working: number): string {
-  if (room.status !== "open") return { adjourning: "Closing", adjourned: "Ended", closed: "Closed" }[room.status] ?? room.status;
-  return `${online} of ${members} online${working > 0 ? ` · ${working} working` : ""}`;
+  if (!isLiveRoomStatus(room.status)) return { adjourned: "Ended", closed: "Closed" }[room.status] ?? room.status;
+  return roomCountsText({ online, total: members, working });
 }

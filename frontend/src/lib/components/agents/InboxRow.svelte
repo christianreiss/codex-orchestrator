@@ -12,7 +12,8 @@
   import { listTime } from "$lib/portal/grouping";
   import { agentName } from "./session-text";
   import { elapsed, hostShort, lastMessage, roomLastEvent, roomSummary } from "./inbox-text";
-  import { term, type AgentNeed, type AgentRow, type InlineChoice, type RoomRow } from "./inbox-adapter";
+  import type { AgentNeed, AgentRow, InlineChoice, RoomRow } from "$lib/agents/inbox";
+  import { term } from "$lib/agents/vocabulary";
 
   type Answer = { state: "sending" } | { state: "failed"; message: string } | null;
   type Props = {
@@ -48,11 +49,12 @@
   /** Needs-you text: the kind word, then the server summary when the viewer may read it. */
   const needWord = $derived(need ? term("needs_kind", need.plan ? "plan" : need.kind) ?? "Needs attention" : "");
   const needText = $derived(need && reveal && need.summary ? need.summary : "");
-  const choices = $derived(need && reveal && canReply && need.canAnswer && agent?.pending_prompt?.id === need.needs.prompt_id ? need.choices : []);
-  const blockedAnswer = $derived(need?.kind === "question" && reveal && need.choices.length > 0 && !need.canAnswer);
+  // The open conversation answers in its own decision bar; its row does not repeat the choices.
+  const choices = $derived(need && reveal && canReply && !selected && need.canAnswer && agent?.pending_prompt?.id === need.needs.prompt_id ? need.choices : []);
+  const blockedAnswer = $derived(need?.kind === "question" && reveal && !selected && need.choices.length > 0 && !need.canAnswer);
   const preview = $derived(agent && reveal ? lastMessage(agent) : "");
   const lastYou = $derived.by(() => {
-    const message = (agent as { last_operator_message?: { created_at: string; delivery?: { state: string } } } | null)?.last_operator_message;
+    const message = agent?.last_operator_message;
     if (!message?.delivery) return "";
     const previewAt = agent?.preview?.created_at ? Date.parse(agent.preview.created_at) : -Infinity;
     return Date.parse(message.created_at) >= previewAt ? term("delivery", message.delivery.state) ?? "" : "";
@@ -88,23 +90,23 @@
       {/if}
       <span class="min-w-0 flex-1">
         <span class="flex items-baseline gap-2">
-          <span class="min-w-0 truncate text-body-sm font-semibold {dim ? 'text-muted-foreground' : ''}" title={name}>{name}{#if agent?.host}<span class="font-normal text-muted-foreground"> · {hostShort(agent.host)}</span>{/if}</span>
+          <span class="min-w-0 truncate text-body-sm font-semibold {dim ? 'text-muted-foreground' : ''}" title={name}>{name}{#if agent?.host}<span class="font-normal text-muted-foreground">{" · "}{hostShort(agent.host)}</span>{/if}</span>
           <span class="ml-auto shrink-0 text-caption text-muted-foreground">{time}</span>
-          {#if unread > 0}<span class="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-caption font-semibold text-primary-foreground">{unread > 99 ? "99+" : unread}<span class="sr-only"> unread</span></span>{/if}
+          {#if unread > 0}<span class="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-caption font-semibold text-primary-foreground">{unread > 99 ? "99+" : unread}<span class="sr-only">{" unread"}</span></span>{/if}
         </span>
         <span class="mt-0.5 block truncate text-caption {need ? 'text-warning-muted-foreground' : notSent ? 'text-destructive' : 'text-muted-foreground'}">
           {#if notSent}
-            <span class="font-medium">{term("needs_kind", "not_sent", { values: { agent: name } })}</span> · open the conversation to retry
+            <span class="font-medium">{term("needs_kind", "not_sent", { values: { agent: name } })}</span>{" · open the conversation to retry"}
           {:else if need}
-            <span class="font-medium">{needWord}</span>{#if needText}: {needText}{/if}
+            <span class="font-medium">{needWord}</span>{#if needText}{": "}{needText}{/if}
           {:else if room && entry.type === "room"}
-            {roomSummary(room, entry.online, entry.members, entry.working)}{#if roomLastEvent(room)} · {roomLastEvent(room)}{/if}
+            {roomSummary(room, entry.online, entry.members, entry.working)}{#if roomLastEvent(room)}{" · "}{roomLastEvent(room)}{/if}
           {:else if entry.type === "agent" && entry.openQuestion}
-            <span class="font-medium text-warning-muted-foreground">{term("marker", "open_question")}</span> · {stateWord}
+            <span class="font-medium text-warning-muted-foreground">{term("marker", "open_question")}</span>{" · "}{stateWord}
           {:else if state === "ready"}
-            <span class="sr-only">{stateWord}{preview || lastYou ? " · " : ""}</span>{#if lastYou}You · {lastYou}{:else}{preview || "Ready"}{/if}
+            <span class="sr-only">{stateWord}{preview || lastYou ? " · " : ""}</span>{#if lastYou}{`You · ${lastYou}`}{:else}{preview || "Ready"}{/if}
           {:else}
-            <span class="{state === 'working' ? 'font-medium text-primary' : state === 'busy' ? 'text-warning-muted-foreground' : ''}">{working}</span>{#if lastYou} · You · {lastYou}{:else if preview} · {preview}{/if}
+            <span class="{state === 'working' ? 'font-medium text-primary' : state === 'busy' ? 'text-warning-muted-foreground' : ''}">{working}</span>{#if lastYou}{` · You · ${lastYou}`}{:else if preview}{` · ${preview}`}{/if}
           {/if}
         </span>
       </span>
