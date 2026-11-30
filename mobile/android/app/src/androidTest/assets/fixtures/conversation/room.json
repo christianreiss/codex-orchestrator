@@ -1,0 +1,17 @@
+{
+  "id": "room-release",
+  "kind": "conference",
+  "title": "Release workshop",
+  "status": "open",
+  "created_at": "{{ago:7200}}",
+  "last_activity_at": "{{ago:300}}",
+  "read_at": "{{ago:3600}}",
+  "member_count": 4,
+  "online_count": 2,
+  "members": [
+    {"id": "addr-liliana", "name": "Liliana", "engine": "claude", "session_id": "sess-liliana", "chat_capable": true, "reachable": true},
+    {"id": "addr-bruno", "name": "Bruno", "engine": "codex", "session_id": "sess-bruno", "chat_capable": true, "reachable": true},
+    {"id": "addr-kira", "name": "Kira", "engine": "grok", "session_id": "sess-kira", "chat_capable": true, "reachable": false},
+    {"id": "addr-chris", "name": "Chris", "engine": "server", "chat_capable": true, "reachable": true}
+  ]
+}

@@ -7,6 +7,7 @@ import io.uggs.orchestrator.core.model.Delivery
 import io.uggs.orchestrator.core.model.Me
 import io.uggs.orchestrator.core.model.PendingPrompt
 import io.uggs.orchestrator.core.model.TranscriptEvent
+import io.uggs.orchestrator.core.model.long
 import io.uggs.orchestrator.core.model.obj
 import io.uggs.orchestrator.core.model.str
 import io.uggs.orchestrator.core.network.ApiClient
@@ -211,7 +212,10 @@ class TranscriptRepository(
         val path = Endpoints.messages(session)
         val meta = metadata(attachments, replyTo)
         val body = { id: String -> buildJsonObject { put("client_message_id", id); put("content", content); meta?.let { put("metadata", it) } } }
-        return write(session, path, OutboxOps.SEND, body) { existing -> existing.str("content") == content && existing.obj("metadata") == meta }
+        val result = write(session, path, OutboxOps.SEND, body) { existing -> existing.str("content") == content && existing.obj("metadata") == meta }
+        // The text now lives in the message's local bubble; the composer starts empty.
+        outbox.setDraft(session, "", null)
+        return result
     }
 
     /** Answers [prompt]; [choiceValue] is the chosen value of a choice prompt (S2 `choices`). */
@@ -240,6 +244,24 @@ class TranscriptRepository(
         val entry = OutboxEntry(id, session, path, body(id).toString(), now(), type = op)
         outbox.enqueue(entry, attempt = false)
         return outbox.sendInOrder(session, id)
+    }
+
+    /** "Retry now" on an unconfirmed direct send or answer: the same id and frozen body. */
+    suspend fun retry(entryId: String): OutboxResult? =
+        outbox.snapshot.value.entries.firstOrNull { it.id == entryId && !it.room }?.let { outbox.retry(it.id) }
+
+    /**
+     * Drops a send refused for good. With [restoreDraft] ("Edit") its text and reply go back to the composer,
+     * unless the operator already typed a new draft there; plain "Discard" drops the text too.
+     */
+    suspend fun discard(entryId: String, restoreDraft: Boolean = false): OutboxEntry? {
+        val entry = outbox.snapshot.value.entries.firstOrNull { it.id == entryId && !it.room } ?: return null
+        val dropped = outbox.discard(entry.id) ?: return null
+        if (!restoreDraft || dropped.op != OutboxOps.SEND) return dropped
+        val body = runCatching { AppJson.parseToJsonElement(dropped.body) as? JsonObject }.getOrNull() ?: return dropped
+        if (outbox.draft(dropped.conversation)?.text.isNullOrBlank())
+            outbox.setDraft(dropped.conversation, body.str("content").orEmpty(), body.obj("metadata")?.long("reply_to")?.toString())
+        return dropped
     }
 
     /** Follows (push for every reply) or unfollows [session] on this device; an idempotent PUT. */

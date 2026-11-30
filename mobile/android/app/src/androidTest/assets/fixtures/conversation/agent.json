@@ -1,0 +1,20 @@
+{
+  "id": "sess-liliana",
+  "engine": "claude",
+  "host": "build01",
+  "fqdn": "build01.uggs.io",
+  "host_id": 7,
+  "username": "chris",
+  "cwd": "/home/chris/src/codex-orchestrator",
+  "launch_name": "Liliana",
+  "task_title": "Release notes for 0.9.224",
+  "presence": "idle",
+  "presence_source": "connection",
+  "liveness": "live",
+  "relay_ready": true,
+  "heartbeat_at": "{{ago:5}}",
+  "started_at": "{{ago:7200}}",
+  "last_event_at": "{{ago:600}}",
+  "reply_cursor": 7,
+  "read_cursor": 2
+}
