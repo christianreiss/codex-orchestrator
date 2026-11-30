@@ -74,7 +74,8 @@ class ShellUiTest {
         launch()
         waitFor("screen-inbox")
         listOf("nav-inbox", "nav-quotas", "nav-hosts").forEach { compose.onNodeWithTag(it).assertExists() }
-        compose.onAllNodesWithTag("coming-soon").fetchSemanticsNodes().let { Assert.assertTrue(it.isNotEmpty()) }
+        // The Inbox is a real screen since AN1: with nothing listed it shows its empty state.
+        waitFor("inbox-empty")
         compose.screenshot("shell-inbox")
         compose.onNodeWithTag("nav-quotas").performClick()
         waitFor("screen-quotas")

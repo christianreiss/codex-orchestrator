@@ -23,7 +23,7 @@ import io.uggs.orchestrator.ui.theme.tabular
  * background so it works as a sticky header. [tone] colours the title (Needs you uses Attention).
  */
 @Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier, count: Int? = null, tone: StatusTone = StatusTone.Neutral, action: (@Composable () -> Unit)? = null) {
+fun SectionHeader(title: String, modifier: Modifier = Modifier, count: Int? = null, tone: StatusTone = StatusTone.Neutral, countLabel: String? = null, action: (@Composable () -> Unit)? = null) {
     val color = if (tone == StatusTone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else tone.colors().foreground
     Surface(modifier.fillMaxWidth().semantics { heading() }, color = MaterialTheme.colorScheme.surface) {
         Row(
@@ -32,7 +32,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, count: Int? = nu
             horizontalArrangement = Arrangement.spacedBy(Space.s2),
         ) {
             Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.sectionHeader, color = color)
-            if (count != null) Text(count.toString(), style = MaterialTheme.typography.sectionHeader.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (count != null || countLabel != null) Text(countLabel ?: count.toString(), style = MaterialTheme.typography.sectionHeader.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (action != null) { Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) { action() } }
         }
     }

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_hint">Chats und Nachrichten suchen</string>
+    <string name="search_hint_short">Suchen</string>
+    <string name="search_clear">Suche löschen</string>
+    <string name="search_recent">Zuletzt</string>
+    <string name="search_recent_empty_title">Keine letzten Chats</string>
+    <string name="search_recent_empty_body">Offline, beendete und schlafende Chats sowie Räume ohne Online-Mitglied erscheinen hier.</string>
+    <string name="search_recent_error">„Zuletzt“ konnte nicht geladen werden</string>
+    <string name="search_conversations">Unterhaltungen</string>
+    <string name="search_messages">Nachrichten</string>
+    <string name="search_count_at_least">%1$d+</string>
+    <string name="search_no_conversations">Kein Name, Host oder Ordner passt.</string>
+    <string name="search_no_messages">Keine Nachricht passt.</string>
+    <string name="search_nothing_title">Nichts gefunden</string>
+    <string name="search_nothing_body">Zu „%1$s“ passt nichts. Versuch weniger oder andere Wörter.</string>
+    <plurals name="search_too_short">
+        <item quantity="one">Mindestens %d Zeichen eingeben, um Nachrichten zu durchsuchen.</item>
+        <item quantity="other">Mindestens %d Zeichen eingeben, um Nachrichten zu durchsuchen.</item>
+    </plurals>
+    <string name="search_unavailable">Nachrichtensuche ist hier nicht verfügbar. Namen, Hosts und Ordner werden trotzdem durchsucht.</string>
+    <string name="search_searching">Nachrichten werden durchsucht…</string>
+    <string name="search_rate_limited">Zu viele Suchen hintereinander. Gleich wird erneut gesucht.</string>
+    <string name="search_rate_limited_wait">Nächste Suche in %1$s</string>
+    <string name="search_failed">Nachrichtensuche fehlgeschlagen.</string>
+    <string name="search_offline">Du bist offline. Die Nachrichtensuche braucht den Server.</string>
+    <string name="search_load_more">Mehr laden</string>
+    <string name="search_loading_more">Lädt mehr…</string>
+    <string name="search_truncated">Das sind nur die ersten Treffer. Ein weiteres Wort grenzt ein.</string>
+    <string name="search_in_room">in %1$s</string>
+    <string name="search_with_agent">mit %1$s</string>
+    <string name="search_hit_you">Du</string>
+    <string name="search_read_only">Nur lesen</string>
+    <string name="search_room_none_online">Niemand online</string>
+    <string name="search_room_closed">Geschlossen</string>
+</resources>
