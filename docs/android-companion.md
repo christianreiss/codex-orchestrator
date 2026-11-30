@@ -235,7 +235,7 @@ and the app translates them (EN and DE).
 - **Approval sheet** (from the Inbox, a host row, the host detail or the notification):
   - Host, address, engine, when it asked, and how long the host keeps waiting.
   - Duration chips 15 min / 1 h / 8 h, with 1 h selected.
-  - "Allow for 1 h" and Deny.
+  - "Allow for 1 hour" (the chosen duration spelled out) and Deny.
   - Offline it reads "Reconnect to review".
   - A request answered elsewhere reads "Already handled or expired".
   - A device without the permission is told to answer in the console.
