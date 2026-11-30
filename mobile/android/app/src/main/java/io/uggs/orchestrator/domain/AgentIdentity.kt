@@ -12,32 +12,59 @@ import io.uggs.orchestrator.core.time.epochMillis
 
 /** How an agent is named; the UI words [Session] ("Session 1a2b3c4d") and [Unnamed] itself. */
 sealed interface AgentTitle {
-    data class Named(val text: String) : AgentTitle
+    /** [text] is the whole title ("Carolina · Inbox polish"); [lead] the launch name in front of the task, if any. */
+    data class Named(val text: String, val lead: String? = null) : AgentTitle
     /** No name: the first 8 characters of the native or Portal session id. */
     data class Session(val shortId: String) : AgentTitle
     data object Unnamed : AgentTitle
 }
 
+/** Between the launch name and the task in a title (R1-47, operator decision 2026-11-30). */
+const val TITLE_SEPARATOR = " · "
+
+private val PAREN_NAME = Regex("^\\(([^()]{1,80})\\)(?:\\s+(.*))?$")
+
 /**
- * `(Launch name) Task`, else the session name, else a session id fallback (0.x `agentTitle`).
- * A task that already starts with the `(Name)` prefix is not prefixed twice.
+ * `Name · Task` (R1-47: the 0.x `(Name) Task` read like code), else the session name, else a session id fallback.
+ * Fleet session names arrive as `(Name) Task`; that prefix is read as the name, never shown in brackets.
  */
 fun agentTitle(agent: AgentSession): AgentTitle {
     val name = compactSummary(agent.launchName)
-    val title = compactSummary(agent.sessionName)
+    val session = compactSummary(agent.sessionName)
     if (name != null) {
-        val prefix = "($name)"
-        val task = compactSummary(agent.taskTitle) ?: title
-        return AgentTitle.Named(compactSummary(when {
-            task == null -> prefix
-            task == prefix || task.startsWith("$prefix ") -> task
-            else -> "$prefix $task"
-        })!!)
+        val task = (compactSummary(agent.taskTitle) ?: session)?.let { stripName(it, name) }
+        return if (task == null) AgentTitle.Named(name) else titled(name, task)
     }
-    title?.let { return AgentTitle.Named(it) }
+    session?.let { raw ->
+        val m = PAREN_NAME.matchEntire(raw) ?: return AgentTitle.Named(raw)
+        val lead = m.groupValues[1].trim()
+        val task = m.groupValues[2].trim()
+        return if (task.isEmpty()) AgentTitle.Named(lead) else titled(lead, task)
+    }
     agent.upstreamSessionId?.trim()?.takeIf { it.isNotBlank() }?.let { return AgentTitle.Session(it.take(8)) }
     agent.id.trim().takeIf { it.isNotBlank() }?.let { return AgentTitle.Session(it.take(8)) }
     return AgentTitle.Unnamed
+}
+
+private fun titled(name: String, task: String) = AgentTitle.Named(compactSummary("$name$TITLE_SEPARATOR$task")!!, name)
+
+/** A task that repeats the name (`(Name) Task`, `(Name)`, `Name · Task`) loses it; null when nothing else is left. */
+private fun stripName(task: String, name: String): String? {
+    val rest = when {
+        task == "($name)" -> ""
+        task.startsWith("($name) ") -> task.removePrefix("($name) ")
+        task.startsWith("$name$TITLE_SEPARATOR") -> task.removePrefix("$name$TITLE_SEPARATOR")
+        else -> task
+    }
+    return rest.trim().takeIf { it.isNotEmpty() }
+}
+
+/** A title the server wrote (search hits, push senders): `(Name) Task` reads `Name · Task`; anything else unchanged. */
+fun readableAgentTitle(raw: String?): String? {
+    val text = compactSummary(raw) ?: return null
+    val m = PAREN_NAME.matchEntire(text) ?: return text
+    val task = m.groupValues[2].trim()
+    return if (task.isEmpty()) m.groupValues[1].trim() else "${m.groupValues[1].trim()}$TITLE_SEPARATOR$task"
 }
 
 /** The host as the server names it (a blank `host` falls back to `fqdn`, as in 0.x); the UI shows its first DNS label ([hostShortName]). */

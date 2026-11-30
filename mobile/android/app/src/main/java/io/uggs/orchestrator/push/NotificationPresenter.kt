@@ -24,6 +24,7 @@ import io.uggs.orchestrator.core.store.PrefsStore
 import io.uggs.orchestrator.data.UnreadLedger
 import io.uggs.orchestrator.domain.ConversationPush
 import io.uggs.orchestrator.domain.NotificationLine
+import io.uggs.orchestrator.domain.readableAgentTitle
 import io.uggs.orchestrator.domain.PushTarget
 import io.uggs.orchestrator.domain.appendNotificationLine
 import io.uggs.orchestrator.navigation.DeepLinks
@@ -320,7 +321,7 @@ object NotificationPresenter {
         val roomId = push.targetId
         val tag = Tags.room(roomId)
         val existing = env.manager.activeNotifications.firstOrNull { it.tag == tag && it.id == NotificationIds.ROOM }?.notification
-        val sender = push.sender ?: c.getString(R.string.push_agent)
+        val sender = readableAgentTitle(push.sender) ?: c.getString(R.string.push_agent)
         val title = push.title ?: c.getString(R.string.push_group_chat)
         // The notification already names the room and the sender: the line says what happened (or the excerpt the server sent).
         val line = roomExcerpt(push.summary, push.title) ?: c.getString(when (push.reason) {
@@ -526,7 +527,7 @@ object NotificationPresenter {
     private fun key(tag: String?, id: Int) = "$tag#$id"
 
     /** The agent a direct push is about (replies, questions and alerts name it the same way). */
-    private fun agentName(c: Context, push: ConversationPush): String = push.sender ?: push.title ?: c.getString(R.string.push_agent)
+    private fun agentName(c: Context, push: ConversationPush): String = readableAgentTitle(push.sender) ?: readableAgentTitle(push.title) ?: c.getString(R.string.push_agent)
 
     /**
      * One Do Not Disturb class for everything in `needs_you` (approvals, questions, alerts): `reminder`, which

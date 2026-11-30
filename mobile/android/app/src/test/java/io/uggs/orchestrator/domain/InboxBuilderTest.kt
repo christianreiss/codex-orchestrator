@@ -80,14 +80,28 @@ class InboxBuilderTest {
 
     @Test fun launchNamesIdentifyChatsWithAndWithoutTaskTitles() {
         fun title(json: String) = agentTitle(agent(json))
-        assertEquals(AgentTitle.Named("(Claudia) Release review"), title("""{"id":"11111111-aaaa","launch_name":"Claudia","session_name":"Release review","task_title":"Release review"}"""))
-        assertEquals(AgentTitle.Named("(Claudia) Release review"), title("""{"id":"11111111-aaaa","launch_name":"Claudia","session_name":"(Claudia) Release review","task_title":"Release review"}"""))
-        assertEquals(AgentTitle.Named("(Claudia) Release review"), title("""{"id":"11111111-aaaa","launch_name":"Claudia","session_name":"(Claudia) Release review","task_title":null}"""))
-        assertEquals(AgentTitle.Named("(Claudia)"), title("""{"id":"11111111-aaaa","launch_name":"Claudia","session_name":null,"task_title":null}"""))
-        assertEquals(AgentTitle.Named("(Bärbel) Schema prepared"), title("""{"id":"11111111-aaaa","launch_name":" Bärbel ","task_title":" Schema\nprepared "}"""))
+        fun named(text: String, lead: String?) = AgentTitle.Named(text, lead)
+        assertEquals(named("Claudia · Release review", "Claudia"), title("""{"id":"11111111-aaaa","launch_name":"Claudia","session_name":"Release review","task_title":"Release review"}"""))
+        assertEquals(named("Claudia · Release review", "Claudia"), title("""{"id":"11111111-aaaa","launch_name":"Claudia","session_name":"(Claudia) Release review","task_title":"Release review"}"""))
+        assertEquals(named("Claudia · Release review", "Claudia"), title("""{"id":"11111111-aaaa","launch_name":"Claudia","session_name":"(Claudia) Release review","task_title":null}"""))
+        assertEquals(named("Claudia · Release review", "Claudia"), title("""{"id":"11111111-aaaa","launch_name":"Claudia","task_title":"Claudia · Release review"}"""))
+        assertEquals(named("Claudia", null), title("""{"id":"11111111-aaaa","launch_name":"Claudia","session_name":null,"task_title":null}"""))
+        assertEquals(named("Claudia", null), title("""{"id":"11111111-aaaa","launch_name":"Claudia","session_name":"(Claudia)","task_title":null}"""))
+        assertEquals(named("Bärbel · Schema prepared", "Bärbel"), title("""{"id":"11111111-aaaa","launch_name":" Bärbel ","task_title":" Schema\nprepared "}"""))
         assertEquals(AgentTitle.Session("11111111"), title("""{"id":"11111111-aaaa","launch_name":null,"task_title":" Schema\nprepared "}"""))
         assertEquals(AgentTitle.Session("11111111"), title("""{"id":"11111111-aaaa","launch_name":" ","task_title":"x"}"""))
-        assertEquals(AgentTitle.Named("(Paula) Checks passed"), title("""{"session_name":"(Paula) Checks passed"}"""))
+        // A fleet session name without a launch name: the bracketed prefix is read as the name.
+        assertEquals(named("Paula · Checks passed", "Paula"), title("""{"session_name":"(Paula) Checks passed"}"""))
+        assertEquals(named("Paula", null), title("""{"session_name":"(Paula)"}"""))
+        // Brackets that are not a leading name stay as written.
+        assertEquals(named("Fix (urgent) bug", null), title("""{"session_name":"Fix (urgent) bug"}"""))
+    }
+
+    @Test fun serverWrittenTitlesReadAsNameAndTask() {
+        assertEquals("Tanja · Database migration", readableAgentTitle("(Tanja) Database migration"))
+        assertEquals("Tanja", readableAgentTitle(" (Tanja) "))
+        assertEquals("Release crew", readableAgentTitle("Release crew"))
+        assertEquals(null, readableAgentTitle("  "))
     }
 
     @Test fun namesDistinguishSessionsInTheSameProjectAndUnnamedSessionsHaveAnIdentity() {

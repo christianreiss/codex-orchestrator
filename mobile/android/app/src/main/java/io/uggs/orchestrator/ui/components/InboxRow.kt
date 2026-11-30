@@ -23,7 +23,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.ui.theme.AppShape
@@ -46,6 +51,8 @@ const val LARGE_TEXT_SCALE = 1.3f
 @Composable
 fun InboxRow(
     title: String,
+    /** The launch name at the start of [title]: kept at title strength, the task after it muted (R1-47). */
+    titleLead: String? = null,
     avatar: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     host: String? = null,
@@ -90,7 +97,7 @@ fun InboxRow(
                 // whether the title wraps or not.
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(
-                        title,
+                        titleText(title, titleLead, colors.onSurfaceVariant),
                         Modifier.weight(1f, fill = !large || time == null).alignByBaseline(),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (emphasized) FontWeight.Bold else FontWeight.SemiBold,
@@ -142,3 +149,11 @@ fun RowSupportingText(text: String, modifier: Modifier = Modifier, maxLines: Int
     Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
+/** `Name · Task` with the task (and its separator) muted and at normal weight; plain when [lead] does not start [title]. */
+private fun titleText(title: String, lead: String?, muted: Color): AnnotatedString {
+    if (lead.isNullOrEmpty() || title.length <= lead.length || !title.startsWith(lead)) return AnnotatedString(title)
+    return buildAnnotatedString {
+        append(lead)
+        withStyle(SpanStyle(color = muted, fontWeight = FontWeight.Normal)) { append(title.substring(lead.length)) }
+    }
+}

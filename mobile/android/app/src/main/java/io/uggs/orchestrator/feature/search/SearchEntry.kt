@@ -66,6 +66,8 @@ import io.uggs.orchestrator.data.UnreadSnapshot
 import io.uggs.orchestrator.domain.AgentState
 import io.uggs.orchestrator.domain.agentHost
 import io.uggs.orchestrator.domain.hostShortName
+import io.uggs.orchestrator.domain.readableAgentTitle
+import io.uggs.orchestrator.feature.inbox.agentTitleLead
 import io.uggs.orchestrator.feature.inbox.agentTitleText
 import io.uggs.orchestrator.feature.inbox.durationText
 import io.uggs.orchestrator.feature.inbox.presenceOf
@@ -373,6 +375,7 @@ private fun ConversationRow(item: ConversationItem, now: Long, onClick: () -> Un
             val where = joinLine(agent.fqdn?.takeIf { it.isNotBlank() } ?: agentHost(agent), folderName(agent.cwd))
             InboxRow(
                 title = agentTitleText(agent),
+                titleLead = agentTitleLead(agent),
                 // The state is visible text and in the state description; the avatar names the engine only.
                 avatar = { PresenceAvatar(engine, presenceOf(item.state), contentDescription = engine.label.ifBlank { null }) },
                 modifier = Modifier.testTag("search-agent:${agent.id}"),
@@ -453,10 +456,10 @@ private fun highlighted(hit: SearchHit): AnnotatedString {
 /** One message hit: where it is (room or chat), who wrote it, when, and the snippet with the matches marked. */
 @Composable
 private fun HitRow(hit: SearchHit, target: ConversationItem?, now: Long, modifier: Modifier, onClick: (() -> Unit)?) {
-    val title = hit.title?.takeIf { it.isNotBlank() } ?: stringResource(if (hit.isRoom) R.string.inbox_unnamed_room else R.string.inbox_unnamed_session)
+    val title = (if (hit.isRoom) hit.title?.takeIf { it.isNotBlank() } else readableAgentTitle(hit.title)) ?: stringResource(if (hit.isRoom) R.string.inbox_unnamed_room else R.string.inbox_unnamed_session)
     val author = when {
         hit.actor == "operator" -> stringResource(R.string.search_hit_you)
-        else -> hit.author?.takeIf { it.isNotBlank() }
+        else -> readableAgentTitle(hit.author)
     }
     val where = stringResource(if (hit.isRoom) R.string.search_in_room else R.string.search_with_agent, title)
     InboxRow(

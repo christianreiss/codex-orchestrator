@@ -28,7 +28,7 @@ import java.util.Locale
  * Words and small formats shared by the Inbox and Search rows (EN/DE from strings_inbox.xml).
  */
 
-/** How a row names an agent: `(Launch name) Task`, the session name, or the session id fallback. */
+/** How a row names an agent: `Launch name · Task`, the session name, or the session id fallback. */
 @Composable
 @ReadOnlyComposable
 fun agentTitleText(agent: AgentSession): String = when (val title = agentTitle(agent)) {
@@ -36,6 +36,9 @@ fun agentTitleText(agent: AgentSession): String = when (val title = agentTitle(a
     is AgentTitle.Session -> stringResource(R.string.inbox_session, title.shortId)
     AgentTitle.Unnamed -> stringResource(R.string.inbox_unnamed_session)
 }
+
+/** The launch name in front of the task, drawn at full strength while the task is muted (R1-47); null without one. */
+fun agentTitleLead(agent: AgentSession): String? = (agentTitle(agent) as? AgentTitle.Named)?.lead
 
 @Composable
 @ReadOnlyComposable

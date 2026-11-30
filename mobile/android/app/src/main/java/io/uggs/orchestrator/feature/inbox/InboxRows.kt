@@ -93,6 +93,7 @@ fun AgentInboxRow(row: InboxEntry.AgentRow, own: OwnLine?, selected: Boolean, no
     val host = hostShortName(agentHost(agent))
     InboxRow(
         title = agentTitleText(agent),
+        titleLead = agentTitleLead(agent),
         // The avatar names the engine only: the state is said once, in the state description.
         avatar = { PresenceAvatar(engine, presenceOf(row.state), contentDescription = engine.label.ifBlank { null }) },
         modifier = modifier.testTag("agent:${agent.id}"),
@@ -262,6 +263,7 @@ fun NeedsAgentRow(
     val state = agentState(agent, now)
     InboxRow(
         title = agentTitleText(agent),
+        titleLead = agentTitleLead(agent),
         avatar = { PresenceAvatar(engine, presenceOf(state), contentDescription = engine.label.ifBlank { null }) },
         modifier = modifier.testTag("agent:${agent.id}"),
         host = hostShortName(agentHost(agent)),

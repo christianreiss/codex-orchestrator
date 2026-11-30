@@ -265,8 +265,8 @@ class InboxUiTest {
             .put("session_name", JSONObject.NULL)
         start()
         waitFor("agent:name-migration")
-        compose.onNodeWithText("(Claudia) Release review").assertExists()
-        compose.onNodeWithText("(Tanja) Database migration").assertExists()
+        compose.onNodeWithText("Claudia · Release review").assertExists()
+        compose.onNodeWithText("Tanja · Database migration").assertExists()
         compose.onNode(hasText("Checks passed.", substring = true) and hasAnyAncestor(hasTestTag("agent:name-review")), useUnmergedTree = true).assertExists()
         compose.screenshot("inbox-session-names")
     }
@@ -297,7 +297,7 @@ class InboxUiTest {
         compose.onNodeWithTag("inbox-list").performTouchInput { swipeUp() }
         compose.waitForIdle()
         compose.onNodeWithTag("agent:dense-9").assertIsDisplayed()
-        compose.onNodeWithText("(Jill) edge-proxy").assertIsDisplayed()
+        compose.onNodeWithText("Jill · edge-proxy").assertIsDisplayed()
         // The last row scrolls clear of Start: above the FAB, or (at large text) Start is in the app bar.
         val last = compose.onNodeWithTag("agent:dense-9").fetchSemanticsNode().boundsInRoot
         val start = compose.onNodeWithTag("start-agent").fetchSemanticsNode().boundsInRoot
@@ -635,7 +635,7 @@ class InboxUiTest {
         compose.screenshot("inbox-quick-sheet-stop")
         compose.onNodeWithTag("quick-stop").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.textExists(context.getString(R.string.inbox_stop_title)) }
-        Assert.assertTrue("the dialog names the agent, not only its host", compose.textExists(context.getString(R.string.inbox_stop_body, "(Selma) Say hello", "worker")))
+        Assert.assertTrue("the dialog names the agent, not only its host", compose.textExists(context.getString(R.string.inbox_stop_body, "Selma · Say hello", "worker")))
         compose.screenshot("inbox-stop-dialog")
         Assert.assertTrue("nothing stops before the confirmation", server.requests.none { it.method == "POST" && it.path.contains("stop") })
     }
@@ -665,7 +665,7 @@ class InboxUiTest {
         compose.waitUntil(15_000) { compose.textExists(problem) }
         compose.onNode(confirm).assertIsEnabled()
         compose.onNode(cancel).assertIsEnabled()
-        Assert.assertTrue(compose.textExists(context.getString(R.string.inbox_stop_body, "(Selma) Say hello", "worker")))
+        Assert.assertTrue(compose.textExists(context.getString(R.string.inbox_stop_body, "Selma · Say hello", "worker")))
         compose.screenshot("inbox-stop-failed")
         // Accepted: the dialog closes.
         server.on("POST", "/daemon-sessions/sleeper/stop") { """{"session_id":"sleeper","status":"stopping"}""" }

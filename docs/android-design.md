@@ -36,6 +36,7 @@ One word per thing, in every user-visible string of both locales. German uses th
 | pairing, pair | Kopplung, koppeln | linking this device to the Orchestrator |
 | device | Gerät | this phone or tablet |
 | Orchestrator | Orchestrator | the server, also in place of "Orchestrator server" |
+| Name · Task | Name · Task | an agent's title: launch name at title strength, the task muted after " · " (`agentTitle`); fleet session names written `(Name) Task` are shown the same way, never in brackets (R1-47, operator decision 2026-11-30) |
 
 Banned in user-visible text: "Agents" (DE), "Posteingang", "Unterhaltung"/"conversation", "Konferenz"/
 "conference", "Login"/"login", "Operator"/"Betreiber" for the reader (say "You can change this in the
