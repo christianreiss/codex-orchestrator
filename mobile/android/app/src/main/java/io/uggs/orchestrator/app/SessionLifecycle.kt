@@ -3,6 +3,8 @@ package io.uggs.orchestrator.app
 import android.content.Context
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import io.uggs.orchestrator.push.NotificationPresenter
+import io.uggs.orchestrator.push.NotificationSync
 import io.uggs.orchestrator.push.PushRegistration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +43,9 @@ class SessionLifecycle(private val context: Context, private val graph: AppGraph
         scope.launch {
             @OptIn(ExperimentalCoroutinesApi::class)
             graph.session.collectLatest { session ->
-                if (session == null) return@collectLatest
+                // Signed out or revoked: every notification of the pairing goes (AN5).
+                if (session == null) { NotificationPresenter.reconcile(context); return@collectLatest }
+                NotificationSync.start(context, graph, session)
                 launch {
                     // The pairing's Firebase project first; a changed configuration on `/me` re-registers.
                     merge(flowOf(session.connection.firebase), session.me.me.mapNotNull { it.data }.map { it.firebase })

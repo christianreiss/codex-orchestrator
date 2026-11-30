@@ -1,0 +1,74 @@
+package io.uggs.orchestrator.push
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import androidx.annotation.DrawableRes
+import io.uggs.orchestrator.R
+import io.uggs.orchestrator.core.store.KeyValueStore
+import io.uggs.orchestrator.core.store.PrefsStore
+
+/**
+ * The four channels of app 1.0 (PLAN §1.3 #28, §2.6): `needs_you` (questions, blockers, approvals; high),
+ * `messages` (replies and rooms; high), `quota` (default) and `background` (the silent unread counter and
+ * background sending; min). On the first 1.0 start the six 0.x channels are deleted once (Android also
+ * removes their notifications), so their per-channel settings do not linger; a flag records it.
+ */
+object NotificationChannels {
+    const val NEEDS_YOU = "needs_you"
+    const val MESSAGES = "messages"
+    const val QUOTA = "quota"
+    const val BACKGROUND = "background"
+    val ALL = listOf(NEEDS_YOU, MESSAGES, QUOTA, BACKGROUND)
+
+    /** The 0.10.2 channel ids (`PushService.kt`), deleted once. */
+    val LEGACY = listOf("approvals", "agents", "agent-replies", "unread-replies", "quota-warnings", "rooms")
+    const val FLAGS = "push-channels"
+    const val LEGACY_DELETED = "legacy_deleted_v1"
+    /** 0.x dedupe and policy preferences (push ids and cursors only), superseded by [PushJournal]. */
+    private val LEGACY_PREFERENCES = listOf("push-seen", "reply-notification-policy")
+
+    @Volatile private var ensured = false
+
+    /** The small icon of a channel's notifications (message, shield, gauge, app). */
+    @DrawableRes fun icon(channel: String): Int = when (channel) {
+        NEEDS_YOU -> R.drawable.ic_notification_shield
+        MESSAGES -> R.drawable.ic_notification_message
+        QUOTA -> R.drawable.ic_notification_gauge
+        else -> R.drawable.ic_notification_app
+    }
+
+    /** Creates the channels (names follow the locale; user settings are kept) and runs the one-time migration. */
+    fun ensure(context: Context, flags: KeyValueStore = PrefsStore(context, FLAGS)) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (!flags.getBoolean(LEGACY_DELETED, false)) {
+            LEGACY.forEach { runCatching { manager.deleteNotificationChannel(it) } }
+            LEGACY_PREFERENCES.forEach { runCatching { context.deleteSharedPreferences(it) } }
+            flags.edit { putBoolean(LEGACY_DELETED, true) }
+        }
+        if (ensured && manager.getNotificationChannel(BACKGROUND) != null) return
+        manager.createNotificationChannel(NotificationChannel(NEEDS_YOU, context.getString(R.string.push_channel_needs_you), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = context.getString(R.string.push_channel_needs_you_desc)
+            setShowBadge(false)
+        })
+        manager.createNotificationChannel(NotificationChannel(MESSAGES, context.getString(R.string.push_channel_messages), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = context.getString(R.string.push_channel_messages_desc)
+            // The launcher counts conversations through the one silent counter in `background`.
+            setShowBadge(false)
+        })
+        manager.createNotificationChannel(NotificationChannel(QUOTA, context.getString(R.string.push_channel_quota), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = context.getString(R.string.push_channel_quota_desc)
+            setShowBadge(false)
+        })
+        manager.createNotificationChannel(NotificationChannel(BACKGROUND, context.getString(R.string.push_channel_background), NotificationManager.IMPORTANCE_MIN).apply {
+            description = context.getString(R.string.push_channel_background_desc)
+            setShowBadge(true)
+            setSound(null, null)
+            enableVibration(false)
+        })
+        ensured = true
+    }
+
+    fun allowed(manager: NotificationManager, channel: String): Boolean =
+        manager.getNotificationChannel(channel)?.importance.let { it != null && it != NotificationManager.IMPORTANCE_NONE }
+}

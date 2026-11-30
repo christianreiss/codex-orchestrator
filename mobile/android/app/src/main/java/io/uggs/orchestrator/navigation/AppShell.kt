@@ -162,6 +162,8 @@ private fun ShellContent(
     val inboxPane = windowClass.twoPane && destination != null && (destination.hasRoute<InboxRoute>() || destination.hasRoute<ConversationRoute>())
     val openKey = entry?.takeIf { it.destination.hasRoute<ConversationRoute>() }?.toRoute<ConversationRoute>()?.key
     val activityOwner = LocalActivity.current as? ComponentActivity
+    // The open conversation is "visible" for notifications while resumed (AN5, push/VisibleConversation.kt).
+    io.uggs.orchestrator.push.ReportVisibleConversation(session, openKey)
 
     CompositionLocalProvider(LocalShellChrome provides chrome) {
         NavigationSuiteScaffold(

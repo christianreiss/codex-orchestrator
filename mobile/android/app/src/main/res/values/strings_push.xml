@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notifications (AN5, PLAN §2.6). -->
+<resources>
+    <string name="push_channel_needs_you">Needs you</string>
+    <string name="push_channel_needs_you_desc">Questions, blockers and host access requests</string>
+    <string name="push_channel_messages">Messages</string>
+    <string name="push_channel_messages_desc">Agent replies and group messages</string>
+    <string name="push_channel_quota">Quota</string>
+    <string name="push_channel_quota_desc">Accounts near their usage limit</string>
+    <string name="push_channel_background">Unread summary</string>
+    <string name="push_channel_background_desc">A silent count of chats with unread replies, and sending in the background</string>
+
+    <string name="push_agent">Agent</string>
+    <string name="push_you">You</string>
+    <string name="push_new_reply">New reply from the agent.</string>
+    <string name="push_replied_public">%1$s replied</string>
+    <string name="push_room_message">New message</string>
+    <string name="push_room_public">New message in %1$s</string>
+    <string name="push_group_chat">Group chat</string>
+
+    <string name="push_question_title">%1$s asks you</string>
+    <string name="push_question_public">%1$s needs an answer</string>
+    <string name="push_question_fallback">Open the chat to answer.</string>
+    <string name="push_attention_title">%1$s needs you</string>
+    <string name="push_attention_title_severity">%1$s needs you · %2$s</string>
+    <string name="push_attention_fallback">Open the chat to see what it needs.</string>
+    <string name="push_severity_important">important</string>
+    <string name="push_severity_critical">critical</string>
+    <string name="push_severity_blocker">blocker</string>
+
+    <string name="push_approval_title">Host access requested</string>
+    <string name="push_approval_host">%1$s asks for access</string>
+    <string name="push_approval_unknown_host">A host asks for access</string>
+    <string name="push_approval_from">from %1$s</string>
+    <string name="push_approval_expires">expires %1$s</string>
+    <string name="push_approval_hint">Review to allow it, or deny it here.</string>
+
+    <string name="push_action_reply">Reply</string>
+    <string name="push_action_reply_hint">Message</string>
+    <string name="push_action_answer_hint">Your answer</string>
+    <string name="push_action_mark_read">Mark read</string>
+    <string name="push_action_deny">Deny</string>
+    <string name="push_action_review">Review</string>
+
+    <string name="push_unread_title">Unread replies</string>
+    <plurals name="push_unread_text">
+        <item quantity="one">%d chat has an unread reply</item>
+        <item quantity="other">%d chats have unread replies</item>
+    </plurals>
+    <plurals name="push_group_needs_you">
+        <item quantity="one">%d item needs you</item>
+        <item quantity="other">%d items need you</item>
+    </plurals>
+    <plurals name="push_group_messages">
+        <item quantity="one">%d conversation</item>
+        <item quantity="other">%d conversations</item>
+    </plurals>
+
+    <string name="push_quota_title">%1$s quota</string>
+    <string name="push_quota_public">An account is near its quota</string>
+    <string name="push_quota_window_short">Short window</string>
+    <string name="push_quota_window_weekly">Weekly window</string>
+    <string name="push_quota_window_monthly">Monthly window</string>
+    <string name="push_quota_used">%1$s: %2$d%% used</string>
+    <string name="push_quota_resets">resets %1$s</string>
+
+    <string name="push_not_sent_title">Not sent</string>
+    <string name="push_not_sent_text">Your reply to %1$s was not sent. Open the chat to try again.</string>
+    <string name="push_deny_not_sent">Deny did not go through. Open the request to decide again.</string>
+    <string name="push_outbox_sending">Sending queued messages…</string>
+</resources>

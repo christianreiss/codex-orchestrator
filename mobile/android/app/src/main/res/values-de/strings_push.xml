@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Benachrichtigungen (AN5, PLAN §2.6). -->
+<resources>
+    <string name="push_channel_needs_you">Braucht dich</string>
+    <string name="push_channel_needs_you_desc">Fragen, Blocker und Anfragen für Hostzugriff</string>
+    <string name="push_channel_messages">Nachrichten</string>
+    <string name="push_channel_messages_desc">Antworten von Agents und Gruppennachrichten</string>
+    <string name="push_channel_quota">Kontingent</string>
+    <string name="push_channel_quota_desc">Konten nahe am Nutzungslimit</string>
+    <string name="push_channel_background">Ungelesen-Übersicht</string>
+    <string name="push_channel_background_desc">Eine stille Anzahl der Chats mit ungelesenen Antworten und Senden im Hintergrund</string>
+
+    <string name="push_agent">Agent</string>
+    <string name="push_you">Du</string>
+    <string name="push_new_reply">Neue Antwort vom Agent.</string>
+    <string name="push_replied_public">%1$s hat geantwortet</string>
+    <string name="push_room_message">Neue Nachricht</string>
+    <string name="push_room_public">Neue Nachricht in %1$s</string>
+    <string name="push_group_chat">Gruppenchat</string>
+
+    <string name="push_question_title">%1$s fragt dich</string>
+    <string name="push_question_public">%1$s braucht eine Antwort</string>
+    <string name="push_question_fallback">Öffne den Chat, um zu antworten.</string>
+    <string name="push_attention_title">%1$s braucht dich</string>
+    <string name="push_attention_title_severity">%1$s braucht dich · %2$s</string>
+    <string name="push_attention_fallback">Öffne den Chat, um zu sehen, was gebraucht wird.</string>
+    <string name="push_severity_important">wichtig</string>
+    <string name="push_severity_critical">kritisch</string>
+    <string name="push_severity_blocker">Blocker</string>
+
+    <string name="push_approval_title">Hostzugriff angefragt</string>
+    <string name="push_approval_host">%1$s bittet um Zugriff</string>
+    <string name="push_approval_unknown_host">Ein Host bittet um Zugriff</string>
+    <string name="push_approval_from">von %1$s</string>
+    <string name="push_approval_expires">läuft ab %1$s</string>
+    <string name="push_approval_hint">Zum Erlauben prüfen oder hier ablehnen.</string>
+
+    <string name="push_action_reply">Antworten</string>
+    <string name="push_action_reply_hint">Nachricht</string>
+    <string name="push_action_answer_hint">Deine Antwort</string>
+    <string name="push_action_mark_read">Gelesen</string>
+    <string name="push_action_deny">Ablehnen</string>
+    <string name="push_action_review">Prüfen</string>
+
+    <string name="push_unread_title">Ungelesene Antworten</string>
+    <plurals name="push_unread_text">
+        <item quantity="one">%d Chat hat eine ungelesene Antwort</item>
+        <item quantity="other">%d Chats haben ungelesene Antworten</item>
+    </plurals>
+    <plurals name="push_group_needs_you">
+        <item quantity="one">%d Eintrag braucht dich</item>
+        <item quantity="other">%d Einträge brauchen dich</item>
+    </plurals>
+    <plurals name="push_group_messages">
+        <item quantity="one">%d Unterhaltung</item>
+        <item quantity="other">%d Unterhaltungen</item>
+    </plurals>
+
+    <string name="push_quota_title">%1$s-Kontingent</string>
+    <string name="push_quota_public">Ein Konto ist nahe am Kontingent</string>
+    <string name="push_quota_window_short">Kurzes Fenster</string>
+    <string name="push_quota_window_weekly">Wochenfenster</string>
+    <string name="push_quota_window_monthly">Monatsfenster</string>
+    <string name="push_quota_used">%1$s: %2$d %% genutzt</string>
+    <string name="push_quota_resets">Reset %1$s</string>
+
+    <string name="push_not_sent_title">Nicht gesendet</string>
+    <string name="push_not_sent_text">Deine Antwort an %1$s wurde nicht gesendet. Öffne den Chat, um es erneut zu versuchen.</string>
+    <string name="push_deny_not_sent">Ablehnen hat nicht geklappt. Öffne die Anfrage, um neu zu entscheiden.</string>
+    <string name="push_outbox_sending">Ausstehende Nachrichten werden gesendet…</string>
+</resources>

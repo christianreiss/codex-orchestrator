@@ -18,6 +18,8 @@ class OrchestratorApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // The 1.0 channels, and the one-time removal of the 0.x ones (AN5).
+        runCatching { io.uggs.orchestrator.push.NotificationChannels.ensure(this) }
         graph
     }
 
