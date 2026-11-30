@@ -491,7 +491,8 @@ describe("server read after a reset", () => {
 });
 
 describe("Login in use (operator report 2026-11-30)", () => {
-  const now = Date.parse("2026-11-30T16:31:00Z");
+  // The clock now: enginePools and entryRank judge with Date.now().
+  const now = Date.now();
   const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
   const sessions = (...hosts: number[]) => hosts.map((host_id, i) => ({ id: `s${i}`, host_id, expires_at: at(5) }));
   const unchecked = (patch: Partial<ProviderAccount> & { id: number }) => account({ login_health: "unchecked", proven: false, ...patch });
@@ -541,7 +542,7 @@ describe("Login in use (operator report 2026-11-30)", () => {
   });
 
   it("(e) a single Codex account, check 40 min ago, in use: neutral", () => {
-    const codex = unchecked({ id: 2, engine: "codex", label: "ChatGPT", proof_gap: "check_stale", access_expires_at: "2026-12-04T10:00:00Z", ...checked(-40), sessions: sessions(6) });
+    const codex = unchecked({ id: 2, engine: "codex", label: "ChatGPT", proof_gap: "check_stale", access_expires_at: at(4 * 1440), ...checked(-40), sessions: sessions(6) });
     const status = accountStatus(codex, true, false, now);
     assert.deepEqual([status.tone, status.label], ["neutral", "Login in use"]);
     assert.equal(status.detail, "Checked 40 min ago and in use. It is re-checked before anything is moved onto it.");
@@ -550,7 +551,7 @@ describe("Login in use (operator report 2026-11-30)", () => {
   });
 
   it("(f) check_stale without sessions: a warning whose words match the check age", () => {
-    const a = unchecked({ id: 2, engine: "codex", proof_gap: "check_stale", access_expires_at: "2026-12-04T10:00:00Z", ...checked(-40) });
+    const a = unchecked({ id: 2, engine: "codex", proof_gap: "check_stale", access_expires_at: at(4 * 1440), ...checked(-40) });
     const status = accountStatus(a, true, false, now);
     assert.deepEqual([status.tone, status.label], ["warning", "Login not checked"]);
     assert.equal(status.detail, "Last checked 40 min ago; a check proves a login for 30 minutes, so it is not used as a switch target until a check proves it.");
@@ -568,7 +569,7 @@ describe("Login in use (operator report 2026-11-30)", () => {
     assert.equal(loginInUse(unchecked({ id: 1, ...base, sessions: sessions(0) }), now), false, "runner task only");
     assert.equal(loginInUse(unchecked({ id: 1, ...base, access_expires_at: null, sessions: sessions(3) }), now), false, "unknown expiry");
     assert.match(accountStatus(unchecked({ id: 1, ...base, access_expires_at: null, sessions: sessions(3) }), true, false, now).detail, /^The expiry of its access token is unknown/);
-    assert.equal(loginInUse(unchecked({ id: 1, proof_gap: "check_stale", access_expires_at: "2026-12-04T10:00:00Z", ...checked(-7 * 60), sessions: sessions(3) }), now), false, "check older than 6 h 15 min");
+    assert.equal(loginInUse(unchecked({ id: 1, proof_gap: "check_stale", access_expires_at: at(4 * 1440), ...checked(-7 * 60), sessions: sessions(3) }), now), false, "check older than 6 h 15 min");
     assert.equal(loginInUse(unchecked({ id: 1, ...base, proof_gap: "never_checked", login_checked_at: null, verification_checked_at: null, sessions: sessions(3) }), now), false);
     assert.equal(loginInUse(unchecked({ id: 1, ...base, proof_gap: undefined, sessions: sessions(3) }), now), false, "older server");
     assert.equal(loginInUse(unchecked({ id: 1, ...base, refresh_expires_at: at(-1), sessions: sessions(3) }), now), false);
@@ -578,5 +579,10 @@ describe("Login in use (operator report 2026-11-30)", () => {
     assert.equal(idle.label, "Login not checked");
     assert.match(idle.detail, /^Its access token expires in 8 min, too soon to count as proven/);
     assert.equal(accountStatus(unchecked({ id: 1, proof_gap: "never_checked" }), true, false, now).detail, "Nothing has checked this login yet, so it is not used as a switch target until a check proves it.");
+    // Kimi/Grok: the server renews their short tokens and counts the login as proven while login_health reads unchecked.
+    const kimi = accountStatus(account({ id: 9, engine: "kimi", login_health: "unchecked", proven: true, proof_gap: null, access_expires_at: at(10), ...checked(-2) }), true, false, now);
+    assert.equal(kimi.label, "Login not checked");
+    assert.equal(kimi.detail, "The server counts this login as proven, but its access token expires within 15 minutes, so it is not shown as OK until a renewed token is stored.");
+    assert.doesNotMatch(kimi.detail, /Not proven/);
   });
 });

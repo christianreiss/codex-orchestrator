@@ -575,6 +575,10 @@ function uncheckedDetail(account: ProviderAccount, now: number): string {
     case "never_checked":
       return `Nothing has checked this login yet, ${NOT_A_TARGET}.`;
     default:
+      // The proof counts the login as proven (Grok/Kimi: the server renews their short tokens itself),
+      // although `login_health` reads unchecked: say only that, never "not proven".
+      if (account.proven === true)
+        return `The server counts this login as proven, but its access token ${Number.isFinite(expires) && expires <= now ? `expired ${readingAge(account.access_expires_at, now)}` : "expires within 15 minutes"}, so it is not shown as OK until a renewed token is stored.`;
       // An older server (no `proof_gap`): only what the timestamps show.
       if (Number.isFinite(expires) && expires <= now) return expiredText();
       if (Number.isFinite(checked)) return `Not proven right now (last checked ${readingAge(checkedAt, now)}), ${NOT_A_TARGET}.`;
@@ -616,7 +620,7 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
     return { tone: "danger", label: "Login failed", detail: `${reason} Sign in again as ${who}, or replace the credentials.`, times: checkedTime(account, "Checked"), signIn: true };
   }
   if (account.state === "paused")
-    return { tone: "neutral", label: "Paused", detail: `Not used for new sessions; running sessions move to another account whose login is proven.${health === "ok" ? "" : " Its login has not been checked recently."}`, times: checkedTime(account), signIn: false };
+    return { tone: "neutral", label: "Paused", detail: `Not used for new sessions; running sessions move to another account whose login is proven.${health === "ok" ? "" : " Its login is not proven right now."}`, times: checkedTime(account), signIn: false };
   if (!engineOn) return { tone: "neutral", label: "Engine off", detail: "Disabled fleet-wide; the account is kept but not used.", times: [], signIn: false };
   if (health === "pending")
     return { tone: "warning", label: "Not verified yet", detail: account.verification_reason ?? "Waiting for the first check of this login.", times: [], signIn: false };
