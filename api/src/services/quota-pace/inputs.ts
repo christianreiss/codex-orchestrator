@@ -19,8 +19,8 @@ import { isTruthyFlagValue } from '../settings.js';
 import { policyCeiling, readAccountPolicy } from '../account-policy.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
 import { SettingsService } from '../settings.js';
+import { CHART_SPAN_MS, buildPaceChart } from './chart.js';
 import {
-  LONG_LOOKBACK_MS,
   buildEnginePace,
   type EnginePace,
   type PaceAccountInput,
@@ -232,7 +232,9 @@ export async function collectPaceInput(db: Database, keyring: Keyring, engine: E
     readAccountPolicy(db, engine),
     limitPercent(db),
   ]);
-  const since = new Date(now - LONG_LOOKBACK_MS).toISOString();
+  // Seven days of change points for the chart; the 24 h rate reads its own
+  // lookback out of them (the row in force at its start is among them).
+  const since = new Date(now - CHART_SPAN_MS).toISOString();
   const accounts: PaceAccountInput[] = [];
   for (const a of listed) {
     if (a.state === 'removed') continue;
@@ -271,7 +273,7 @@ export async function collectPaceInput(db: Database, keyring: Keyring, engine: E
   };
 }
 
-/** Gathers and computes one engine's pace (the worker's pass and a cold admin read). */
+/** Gathers and computes one engine's pace with its chart (the worker's pass and a cold admin read). */
 export async function computeEnginePace(
   db: Database,
   keyring: Keyring,
@@ -279,5 +281,7 @@ export async function computeEnginePace(
   previous: PreviousVerdict | null,
   now: number = Date.now(),
 ): Promise<EnginePace> {
-  return buildEnginePace(await collectPaceInput(db, keyring, engine, now), previous);
+  const input = await collectPaceInput(db, keyring, engine, now);
+  const pace = buildEnginePace(input, previous);
+  return { ...pace, chart: buildPaceChart(input, pace) };
 }

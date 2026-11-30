@@ -2858,9 +2858,10 @@ never counts as unused or as full (2026-11-29; before, every passed reset was ex
 could be forecast to run dry while one account had a fresh week). Emulated windows are not
 provider quota and play no part.
 
-**Burn rate.** Codex and Claude keep change-point history: the rows of the last 24 h plus the
-reading in force at the lookback start (cold database), with the account's newest RAM row merged
-in. Rows are grouped by reset (resets within 10 min are one window); each window adds
+**Burn rate.** Codex and Claude keep change-point history: the worker reads the rows of the last
+7 days (for the chart) plus the reading in force at their start (cold database), with the
+account's newest RAM row merged in; the rate looks only at the last 24 h of them and the reading
+in force at that lookback start, so the longer read changes no pace number. Rows are grouped by reset (resets within 10 min are one window); each window adds
 max(0, last − its value at the lookback start), 0 for a window that began inside the lookback.
 Without a reading at the lookback start the covered span runs from the first reading and must be
 at least 2 h. Otherwise, and always for Grok and Kimi, the rate is the window average
@@ -2898,8 +2899,8 @@ boundary. It publishes the admin WebSocket event `quota.pace.updated {engine, ve
 when the verdict or a rendered text changes.
 
 `GET /admin/accounts/pace` — admin session, `auth.read_metadata`. Returns
-`{computed_at, engines: {[engine]: EnginePace}}`; engines switched off fleet-wide or without an
-account are omitted. A cold cache (right after boot) computes once. `EnginePace`:
+`{computed_at, engines: {[engine]: EnginePace}}` without the chart (below); engines switched off
+fleet-wide or without an account are omitted. A cold cache (right after boot) computes once. `EnginePace`:
 
 ```
 { engine, computed_at, horizon_until, target_percent, strategy, assumes_expiring_first,
@@ -2943,6 +2944,65 @@ Host payloads (cache only; omitted on a cold cache or by older servers):
   demand_per_hour} | null, computed_at}` whenever cached, also for a single account. Advisory:
   `room` means fanning out work is fine, `hot` means defer optional fan-out. It never says pause;
   `recommendation` keeps that meaning.
+
+#### Quota pace chart
+
+`GET /admin/accounts/pace/chart` — admin session, `auth.read_metadata`. Returns
+`{computed_at, engines: {[engine]: PaceChart}}` for the same engines as `/admin/accounts/pace`,
+from the same cache entries: the worker builds the chart in the pass that computes the pace
+(`services/quota-pace/chart.ts`), so no reader computes and `/admin/accounts/pace`, the host
+payloads and `quota_get` never carry it. Its purpose is the at-a-glance view on Accounts: how
+full each account is, when it resets, how full it is at the reset, and how long the pool lasts.
+
+```
+PaceChart: { engine, computed_at, from, until, target_percent, horizon_until, history: bool, demand_per_hour,
+  accounts: [{account_id, label, slot, counted: bool, excluded_reason: <PaceExclusion>|null,
+              freshness: <PaceFreshness>|null, observed_at,
+              measured: [Point], forecast: [Point],
+              resets: [{at, when: past|future, used_percent|null, lower_bound: bool,
+                        expiring_points|null, assumed: bool}]}],
+  average: {measured: [Point], forecast: [Point], measured_accounts, counted},
+  dry: [{from, until, beyond_horizon: bool}],
+  summary: [{text} | {at}] }
+Point: {at, used, unobserved?: true}
+```
+
+- **Span and units.** `from` is 7 days before `computed_at`, `until` 7 days after. Every series is
+  a polyline in used percent of the account's long window (weekly; Grok's reported period):
+  linear between consecutive points, and a reset as two points at the same instant, the level held
+  up to it and then 0. `slot` is the account's place by id among the engine's accounts (counted
+  or not), so a colour stays with the account when another one drops out.
+- **Measured** (left of now). Codex and Claude: the long window's change points of the last
+  7 days, plus the reading in force at the start (quota history retention is 7 days by default,
+  so the line may start later). Readings of an older window that arrive after a newer one (filed
+  under the wrong account right after a switch) are skipped. A stretch of more than 3 h between
+  two readings with a change, the hold from the last reading to a reset, and the hold from a
+  reading older than 10 min to now carry `unobserved: true`. Grok and Kimi store only the newest
+  reading (`history: false`): their measured line is that reading held to now. More than 400
+  points per account are thinned to the last point of each hour, keeping both points of a reset.
+- **Forecast** (right of now). The pace simulation (same accounts, target, exhaustion markers
+  and demand `D`, routed expiring-first) run on to `until`; before the first reset the line
+  starts at the reading, so an account above the target or spent by a provider refusal keeps
+  its reading. Up to `horizon_until` its waste and dry spans equal the pace's `waste` and `dry`;
+  beyond it the refilled windows are run on at the same `D` (`beyond_horizon`). Empty without
+  `D`. Accounts not counted (`excluded_reason`) have no forecast and no future resets.
+- **Resets.** Past resets come from the readings: `used_percent` is the last reading before the
+  reset (`lower_bound` when that reading was more than 10 min older), null when nothing was read
+  in that window (also the start of a Grok or Kimi window); `assumed` marks the newest reset
+  when nothing has been read since (the pace's `assumed_reset`). Future resets are the current
+  reset and later ones one window length apart, with the forecast level before the reset.
+  `expiring_points` is measured to the routing target `T`, like the pace's `waste`, not to 100:
+  at T 95 a reset at 95 % expires nothing.
+- **Average.** The mean of the counted accounts at the union of their points (both sides of
+  every reset), over the span all of them cover: measured from the latest first reading among
+  them, forecast from now to `until`.
+- **Summary.** One sentence instead of the verdict words, from the pace's own `dry`, `band`,
+  `waste` and `horizon_until`, with instants as `{at}` parts so the console renders them in
+  local time: "Lasts until {at}, 9 h before Private resets. At up to 2.3 points/h it lasts
+  through; the pool now uses 2.5 points/h." Without dry spans it says what expires and the
+  floor, or that nothing expires and the ceiling; a dry span only the longer run finds is added
+  ("Kept up past the next resets, the pool would run empty {at}."). Not counted and
+  assumed-reset accounts are named as in the pace sentence. Unknown pace: the pace sentence.
 
 ## Automatic receiver protocol (0.8.10)
 

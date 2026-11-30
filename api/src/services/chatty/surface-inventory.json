@@ -372,6 +372,7 @@
       "POST /admin/accounts/live-switch/:engine",
       "GET /admin/accounts/scopes",
       "GET /admin/accounts/pace",
+      "GET /admin/accounts/pace/chart",
       "POST /admin/accounts/scopes/switch",
       "POST /admin/accounts/:id/drain",
       "DELETE /admin/accounts/:id/drain",

@@ -582,6 +582,7 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `DELETE /admin/accounts/{id}/drain` — admin session, `auth.manage`: stop an account drain ([spec](interface-api.md#account-drain))
 - `GET /admin/accounts/scopes` — admin session, `auth.read_metadata`: running scopes with bound account, generation and pending switch ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `GET /admin/accounts/pace` — admin session, `auth.read_metadata`: per-engine quota pace from the owner cache (verdict, band, waste at reset, dry intervals) ([spec](interface-api.md#quota-pace))
+- `GET /admin/accounts/pace/chart` — admin session, `auth.read_metadata`: per-engine 14-day quota chart from the same cache (measured and forecast long-window lines per account, pool average, resets, empty spans, one summary sentence) ([spec](interface-api.md#quota-pace-chart))
 - `POST /admin/accounts/scopes/switch` — admin session, `auth.manage`: request a live switch of one scope ([spec](interface-api.md#claude-multiple-accounts-and-live-switching))
 - `GET /admin/accounts/logins` — admin session, `auth.read_metadata`: console sign-in availability per engine, sidecar reachability and open attempts (no URL or code) ([spec](interface-api.md#console-provider-sign-in))
 - `POST /admin/accounts/logins` — admin session, `auth.login`: start a console sign-in to renew an account or add one ([spec](interface-api.md#console-provider-sign-in))
