@@ -4,10 +4,14 @@
  * on AN2): who is online, who is working, how far an ask got, and whether
  * anybody the composer addresses is online.
  *
- * Self-contained on purpose (local types, English labels): WA1a owns the shared
- * vocabulary and types in this folder, and WA8 dedupes. No `$lib` or Svelte
- * imports, so `node --test` can load it directly.
+ * Recipient states and their words come from the shared vocabulary
+ * (docs/contracts/agent-states.json: `room_recipient`, `room_raw_status`).
+ * No `$lib` or Svelte imports, so `node --test` can load it.
  */
+import type { RoomRecipientState } from "./types";
+import { ROOM_RAW_STATUS, VOCABULARY } from "./vocabulary";
+
+export type { RoomRecipientState };
 
 /** The parts of a room roster member these rules read (`/admin/agent-messaging/chats/read`). */
 export interface RoomMemberLike {
@@ -188,28 +192,10 @@ export function roomMemberState(
 
 // ---- Delivery per recipient (room_recipient vocabulary) ----
 
-export type RoomRecipientState =
-  | "not_reached"
-  | "queued"
-  | "delivering"
-  | "delivered"
-  | "working"
-  | "answered"
-  | "no_answer"
-  | "expired"
-  | "failed";
-
-export const ROOM_RECIPIENT_LABELS: Record<RoomRecipientState, string> = {
-  not_reached: "Not reached (offline)",
-  queued: "Queued",
-  delivering: "Delivering…",
-  delivered: "Delivered",
-  working: "Working",
-  answered: "Answered",
-  no_answer: "No answer",
-  expired: "Expired",
-  failed: "Failed",
-};
+/** The English word of each recipient state (vocabulary `room_recipient`, short). */
+export const ROOM_RECIPIENT_LABELS: Readonly<Record<RoomRecipientState, string>> = Object.fromEntries(
+  Object.entries(VOCABULARY.room_recipient).map(([code, term]) => [code, term.en_short]),
+) as Record<RoomRecipientState, string>;
 
 /** Reasons the server writes instead of a bus status when no message was sent. */
 const NOT_REACHED = new Set(["unreachable", "wrapper_update_required", "undeliverable"]);
@@ -218,7 +204,7 @@ const NOT_REACHED = new Set(["unreachable", "wrapper_update_required", "undelive
  * One recipient: an answer (a reply event from that member) wins; then the
  * aggregated [status] for "not reached"; then the bus [raw] status. Without a
  * `raw_status` the aggregated status (the bus status when there is no reason)
- * stands in for it. A status the rules do not know reads as queued, as on Android.
+ * stands in for it. A status the contract does not know reads as queued, as on Android.
  */
 export function roomRecipientState(
   status: string | null | undefined,
@@ -228,27 +214,10 @@ export function roomRecipientState(
 ): RoomRecipientState {
   if (answered) return "answered";
   if (status && NOT_REACHED.has(status)) return "not_reached";
-  switch (raw ?? status) {
-    case "queued":
-    case "batched":
-    case "reboot_hold":
-      return "queued";
-    case "leased":
-      return "delivering";
-    case "accepted":
-      return working ? "working" : "delivered";
-    case "completed":
-      return "no_answer";
-    case "expired":
-      return "expired";
-    case "dead":
-    case "canceled":
-    case "ambiguous":
-    case "failed":
-      return "failed";
-    default:
-      return "queued";
-  }
+  const code = raw ?? status ?? "";
+  // The contract maps bus statuses; an aggregated `failed` is not one of them.
+  const mapped = Object.hasOwn(ROOM_RAW_STATUS, code) ? ROOM_RAW_STATUS[code]! : code === "failed" ? "failed" : "queued";
+  return mapped === "delivered" && working ? "working" : mapped;
 }
 
 export interface RoomRecipient {

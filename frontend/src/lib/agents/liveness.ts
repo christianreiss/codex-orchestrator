@@ -60,7 +60,7 @@ export function isQueueable(agent: LivenessRow, daemon?: DaemonLink | null): boo
 /**
  * The activity report still stands at [now]: connection-owned evidence
  * (`expires_at: null`) holds until the connection says otherwise; any other
- * report expires at `expires_at` (Android `legacyActivity`, portal/activity.ts).
+ * report expires at `expires_at` (Android `legacyActivity`).
  */
 export function activityCurrent(activity: LivenessRow["activity"], now: number): boolean {
   if (!activity) return false;

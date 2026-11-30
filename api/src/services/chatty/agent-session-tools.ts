@@ -10,7 +10,9 @@ import { visibleHost } from '../internal-hosts.js';
 import { NativeStopService } from '../native-stop.js';
 import { listQuotaStops } from '../quota-stops.js';
 import { createStartersReader } from '../../routes/admin/chatty/starters.js';
+import { withSleepingLiveness } from '../companion/remote.js';
 import { actorAccess } from './elements.js';
+import { needsOperatorListed } from './needs-you.js';
 import { define } from './tool-definition.js';
 import type { ChattyTool, ToolContext } from './tools.js';
 
@@ -25,6 +27,16 @@ import type { ChattyTool, ToolContext } from './tools.js';
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
 const MAX_SESSIONS = 50;
+const NEED_KINDS = ['question', 'blocker', 'notice', 'attention'] as const;
+type NeedKind = (typeof NEED_KINDS)[number];
+const at = (since: string | null, word: string) => (since ? ` (${word} ${since})` : '');
+/** What the agent needs, by kind; an agent that is not listed (offline, ended, read-only) cannot be answered now. */
+const NEED_HINTS: Record<NeedKind, (since: string | null, listed: boolean) => string> = {
+  question: (since, listed) => `It ${listed ? 'is waiting for an answer to' : 'left'} its question${at(since, 'asked')}${listed ? '' : ' but is not reachable now'}.`,
+  blocker: (since, listed) => `It is blocked and needs you${at(since, 'since')}${listed ? '' : '; it is not reachable now'}.`,
+  notice: (since, listed) => `It left a notice for you${at(since, 'since')}${listed ? '' : '; it is not reachable now'}.`,
+  attention: (since, listed) => `It asked for your attention${at(since, 'since')}${listed ? '' : '; it is not reachable now'}.`,
+};
 
 /** One session as the model sees it: state, timing and work context, never a body. */
 export function sessionSummary(row: Record<string, unknown>, stops: readonly QuotaStopSummary[] = []) {
@@ -33,7 +45,9 @@ export function sessionSummary(row: Record<string, unknown>, stops: readonly Quo
 }
 function sessionFields(row: Record<string, unknown>, stops: readonly QuotaStopSummary[]) {
   const activity = isRecord(row.activity) ? row.activity : {};
-  const prompt = isRecord(row.pending_prompt) ? row.pending_prompt : null;
+  // The server's S5 decision, as Overview and the starters count it; only its kind and time, never its summary or choices.
+  const needs = isRecord(row.needs_operator) ? row.needs_operator : null;
+  const needKind = needs ? (NEED_KINDS.find((k) => k === needs.kind) ?? 'attention') : null;
   const attention = isRecord(row.attention) ? row.attention : null;
   const close = isRecord(row.close) ? row.close : null;
   const reboot = isRecord(row.reboot) ? row.reboot : null;
@@ -50,14 +64,15 @@ function sessionFields(row: Record<string, unknown>, stops: readonly QuotaStopSu
     username: str(row.username),
     cwd: str(row.cwd),
     presence: str(row.presence),
+    liveness: str(row.liveness),
     activity: {
       state: str(activity.state),
       wait_reason: str(activity.wait_reason),
       source: str(activity.source),
       changed_at: str(activity.changed_at),
     },
-    waiting_for_answer: !!prompt,
-    question_since: prompt ? str(prompt.created_at) : null,
+    waiting_for_answer: needs !== null && needsOperatorListed(row),
+    needs: needs && needKind ? { kind: needKind, since: str(needs.since) } : null,
     attention: attention ? { severity: str(attention.severity) ?? 'attention', since: str(attention.since) } : null,
     open_notices: notices.length,
     relay_ready: row.relay_ready === true,
@@ -77,7 +92,7 @@ type SessionSummary = ReturnType<typeof sessionFields>;
 export function sessionHints(s: SessionSummary): string[] {
   const hints: string[] = [];
   if (s.ended_at) hints.push(`The session ended at ${s.ended_at}.`);
-  if (s.waiting_for_answer) hints.push(`It is waiting for an answer to its question${s.question_since ? ` (asked ${s.question_since})` : ''}.`);
+  if (s.needs) hints.push(NEED_HINTS[s.needs.kind](s.needs.since, s.waiting_for_answer));
   const stop = s.quota_stops.find((q) => q.state === 'open' || q.state === 'recovering');
   if (stop)
     hints.push(
@@ -85,9 +100,9 @@ export function sessionHints(s: SessionSummary): string[] {
     );
   if (!s.ended_at && s.presence === 'offline') hints.push(`No heartbeat is fresh; last contact ${s.heartbeat_at ?? 'unknown'}.`);
   if (s.presence === 'working') hints.push(`It is working on a turn${s.active_turn_started_at ? ` since ${s.active_turn_started_at}` : ''}.`);
-  if (s.activity.state === 'waiting' && s.activity.wait_reason && !s.waiting_for_answer)
+  if (s.activity.state === 'waiting' && s.activity.wait_reason && !s.needs)
     hints.push(`It reports waiting (${s.activity.wait_reason}).`);
-  if (s.attention) hints.push(`It raised a ${s.attention.severity} notice${s.attention.since ? ` at ${s.attention.since}` : ''}.`);
+  if (s.attention && !s.needs) hints.push(`It raised a ${s.attention.severity} notice${s.attention.since ? ` at ${s.attention.since}` : ''}.`);
   if (s.close_requested) hints.push(`A close was requested (${s.close_requested}).`);
   if (s.reboot) hints.push(`A planned host reboot is in progress (${s.reboot}).`);
   if (!hints.length && s.presence === 'listening') hints.push('It is idle and listening for messages.');
@@ -133,7 +148,8 @@ export function quotaStopSummary(row: Record<string, unknown>): QuotaStopSummary
 async function sessions(c: ToolContext) {
   const portal = createAgentPortalService(c.db, c.env, c.keyring);
   if (!(await portal.isEnabled())) return { enabled: false as const, rows: [] as Record<string, unknown>[] };
-  return { enabled: true as const, rows: (await portal.listAgentsSnapshot()).sessions };
+  // Sleeping daemon conversations are listed, as in the Agents list and the starters.
+  return { enabled: true as const, rows: await withSleepingLiveness(c, (await portal.listAgentsSnapshot()).sessions) };
 }
 async function stopsFor(c: ToolContext) {
   // A role without agent_messaging.read sees sessions but no quota-stop detail.

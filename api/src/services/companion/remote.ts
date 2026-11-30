@@ -112,6 +112,62 @@ export function daemonLiveness(presence: string, resumable: boolean): 'live' | '
   return ['working', 'listening', 'idle'].includes(presence) ? 'live' : 'offline';
 }
 
+/**
+ * A daemon session sleeps (`liveness: 'sleeping'`): idle or waiting, with an
+ * agent address, a bound Portal session that has an upstream session id, and
+ * a startable host that offers its engine. The console's `daemonSleeping`
+ * (frontend lib/agents/daemon.ts) applies the same rule.
+ */
+export function daemonResumable(
+  row: { status: string; addressId: string | null; engine: string },
+  bound: Record<string, unknown> | undefined,
+  host: { startable: boolean; engines: string[] } | undefined,
+): boolean {
+  return (
+    ['idle', 'waiting'].includes(row.status) &&
+    !!row.addressId &&
+    !!bound?.upstream_session_id &&
+    !!host?.startable &&
+    host.engines.includes(row.engine)
+  );
+}
+
+/**
+ * The admin snapshot's `sleeping` overlay: a Portal session bound to a
+ * resumable daemon session is listed as sleeping, whatever its own connection
+ * says (after the CLI exits it reads offline or ended, yet a message wakes
+ * it). Overview, the Agents rail badge and Chatty's starters count the same
+ * rows as the Agents list this way. Daemon sessions of every operator count,
+ * as in the console's host-daemon list.
+ */
+export async function withSleepingLiveness<T extends Record<string, unknown>>(ctx: RouteContext, sessions: T[]): Promise<T[]> {
+  if (!sessions.length) return sessions;
+  try {
+    return await overlaySleeping(ctx, sessions);
+  } catch {
+    // The overlay only refines the listing; a failing daemon read never hides the snapshot.
+    return sessions;
+  }
+}
+async function overlaySleeping<T extends Record<string, unknown>>(ctx: RouteContext, sessions: T[]): Promise<T[]> {
+  const owner = ownerRuntimeFor(ctx.db); owner?.assertOwner();
+  const rows = owner
+    ? owner.state.snapshot().table('hostDaemonSessions').all()
+    : await ctx.db.select().from(hostDaemonSessions);
+  const candidates = rows.filter((row) => row.sessionId && ['idle', 'waiting'].includes(row.status) && row.addressId);
+  if (!candidates.length) return sessions;
+  const hosts = await new CompanionRemote(ctx).hosts();
+  const byId = new Map(sessions.map((s) => [String(s.id), s]));
+  const sleeping = new Set(
+    candidates
+      .filter((row) => daemonResumable(row, byId.get(row.sessionId!), hosts.find((h) => h.host_id === row.hostId)))
+      .map((row) => row.sessionId!),
+  );
+  return sleeping.size
+    ? sessions.map((s) => (sleeping.has(String(s.id)) ? { ...s, liveness: 'sleeping' } : s))
+    : sessions;
+}
+
 export function hostStartable(host: {
   health: { reasons: string[] };
   engines: string[];
@@ -307,12 +363,7 @@ export class CompanionRemote {
       if (row.sessionId && !bound) continue;
       const host = hosts.find((h) => h.host_id === row.hostId);
       if (!host?.engines.includes(row.engine) && !bound) continue;
-      const resumable =
-        ['idle', 'waiting'].includes(row.status) &&
-        !!row.addressId &&
-        !!bound?.upstream_session_id &&
-        !!host?.startable &&
-        host.engines.includes(row.engine);
+      const resumable = daemonResumable(row, bound, host);
       const running = row.status === 'running';
       // The persisted operation state survives lost connections. Only a fresh
       // daemon or a reachable bound agent can justify live working presence.

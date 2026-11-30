@@ -10,6 +10,7 @@
   import { signOut } from "$lib/auth/sign-out";
   import * as Sheet from "$lib/components/ui/sheet";
   import InsecureApprovalsNavAlert from "./InsecureApprovalsNavAlert.svelte";
+  import AgentsNavBadge from "./AgentsNavBadge.svelte";
   import { insecureApprovalsPendingQuery } from "$lib/api/overview";
   import Menu from "@lucide/svelte/icons/menu";
   import LogOut from "@lucide/svelte/icons/log-out";
@@ -46,8 +47,8 @@
       {@const Icon = item.icon}
       {@const active = isActive(item, path)}
       <li>
-        <a href={`${base}${item.route}`} class={cn("flex h-full min-w-0 flex-col items-center justify-center gap-1 rounded-md text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")} aria-current={active ? "page" : undefined}>
-          <Icon class="h-5 w-5" /> <span class="max-w-full truncate">{item.label}</span>
+        <a href={`${base}${item.route}`} class={cn("relative flex h-full min-w-0 flex-col items-center justify-center gap-1 rounded-md text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")} aria-current={active ? "page" : undefined}>
+          <Icon class="h-5 w-5" /> <span class="max-w-full truncate">{item.label}</span>{#if item.id === "agents"}<AgentsNavBadge variant="tab" />{/if}
         </a>
       </li>
     {/each}

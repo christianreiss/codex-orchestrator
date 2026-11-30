@@ -14,8 +14,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Button } from "$lib/components/ui/button";
   import { authStore } from "$lib/stores/auth";
-  import { visibleClients } from "$lib/portal/clients";
-  import type { PresenceTimings } from "$lib/portal/types";
+  import { matchingAgents } from "$lib/agents/directory";
   import InboxRow from "./InboxRow.svelte";
   import InboxSection from "./InboxSection.svelte";
   import type { ListFilter } from "./inbox-text";
@@ -54,7 +53,6 @@
     search: string;
     engine: "all" | "codex" | "claude" | "grok" | "kimi";
     now: number;
-    timings: PresenceTimings;
     selectedId: string | null;
     selectedRoom: string | null;
     /** A direct conversation is open (its detail pane carries `id="client-detail"`). */
@@ -74,14 +72,14 @@
   let {
     sessions, daemonLinks, unread, liveRooms, historyRooms, failedSends, fresh, sessionsUnavailable,
     anyNeeds, sending, list, onlist, search = $bindable(""), engine = $bindable("all"),
-    now, timings, selectedId, selectedRoom, agentOpen, canReply, onanswer,
+    now, selectedId, selectedRoom, agentOpen, canReply, onanswer,
     onselectclient, onselectroom, onretryrooms, onmorerooms, onsearchmessages, onnewroom, onstart,
   }: Props = $props();
 
   const canReadRooms = $derived($authStore.can("agent_messaging.read"));
   const reveal = $derived($authStore.can("agent_portal.reveal_transcript"));
   const filtered = $derived(Boolean(search.trim()) || engine !== "all");
-  const agents = $derived(visibleClients(sessions, { search, engine, filter: "all", sort: "recent" }, now, timings));
+  const agents = $derived(matchingAgents(sessions, search, engine));
   // Working members from the agent snapshot win over the server's working_count (room-delivery rules).
   const roomActivity = $derived(Object.fromEntries([...liveRooms.rooms, ...historyRooms.rooms].flatMap((room) => {
     const working = roomWorkingMembers(room.members, sessionsUnavailable ? null : sessions);

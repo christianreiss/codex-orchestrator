@@ -2,12 +2,13 @@
  * Daemon (remote) conversations in the console: the join of a host-daemon
  * session with its Portal session, and the Sleeping rule.
  *
- * The admin snapshot never says `sleeping` (PLAN §3.4: the companion projection
- * only covers the operator's own daemon sessions). The console derives it from
- * the `/admin/host-daemons` rows it loads anyway, by the same rule as
- * `CompanionRemote.project` (api/src/services/companion/remote.ts, `resumable`
- * and `daemonLiveness`): idle or waiting, an address, a bound Portal session
- * with an upstream session id, and a startable host that offers the engine.
+ * The admin snapshot marks a Portal session bound to a resumable daemon
+ * session `sleeping` (`withSleepingLiveness`, so Overview, the rail badge and
+ * Chatty count it), but stand-ins, folded runs, plan mode and Continue need the
+ * daemon rows. The console derives them from the `/admin/host-daemons` rows it
+ * loads anyway, by the same rule as the server (api/src/services/companion/remote.ts,
+ * `daemonResumable` and `daemonLiveness`): idle or waiting, an address, a bound
+ * Portal session with an upstream session id, and a startable host that offers the engine.
  */
 import type { AgentSessionRow } from "../api/agentSessions";
 import type { DaemonHost, RemoteSession } from "../api/hostDaemons";
@@ -208,10 +209,24 @@ export function daemonLadder(status: string, events: readonly Pick<EventRow, "ty
 /**
  * The daemon session behind an agent row for display (status, continue,
  * stop): by bound session id, or by the agent address an earlier run of the
- * same conversation registered (carried from portal/remote-sessions.ts).
+ * same conversation registered.
  */
 export function remoteForAgent(agent: AgentSessionRow | undefined, sessions: readonly RemoteSession[]): RemoteSession | undefined {
   if (!agent) return undefined;
   return sessions.find((remote) => remote.sessionId === agent.id ||
     (remote.addressId && agent.work.address === `agent:${remote.addressId}`));
+}
+
+/** The status of a daemon session in words, for a stand-in row's pane. */
+export function remoteState(status: string): { label: string; detail: string } {
+  switch (status) {
+    case "queued": return { label: "Queued", detail: "Waiting for the host to accept the start request." };
+    case "running": return { label: "Running", detail: "The remote process is running. Its conversation appears when registered." };
+    case "idle": return { label: "Ready to continue", detail: "Send a new instruction to continue this conversation." };
+    case "waiting": return { label: "Waiting for input", detail: "The session is waiting for your next instruction." };
+    case "stopping": return { label: "Stopping", detail: "The host has been asked to stop this session." };
+    case "closed": return { label: "Ended", detail: "The process has ended. You can continue if its native transcript is still available." };
+    case "failed": return { label: "Failed", detail: "The last operation failed. Check its details before continuing." };
+    default: return { label: "Outcome unknown", detail: "The result has not been confirmed. Check the host before starting more work." };
+  }
 }

@@ -13,7 +13,6 @@ import type { AgentState, Sendability } from "$lib/agents/types";
 import { resumeBlockReason, type DaemonLink } from "$lib/agents/daemon";
 import type { AgentSessionRow } from "$lib/api/agentSessions";
 import type { Presence } from "$lib/portal/types";
-import { notListeningDetail } from "$lib/portal/presence";
 
 export type Tone = "muted" | "primary" | "success" | "warning" | "destructive";
 
@@ -86,6 +85,25 @@ export function stateWord(agent: AgentSessionRow, gate: ConversationGate, now: n
   const duration = gate.workingSince !== null ? formatDuration(now - gate.workingSince) : undefined;
   const time = gate.state === "offline" && agent.heartbeat_at ? formatTime(agent.heartbeat_at) : undefined;
   return { word: term("agent_state", gate.state, { length: "long", values: { duration, time } }) ?? "Unknown", tone: toneOf(look("agent_state", gate.state)?.tone) };
+}
+
+/**
+ * Why a connected agent does not take a message now (Agent info): its
+ * receiver, a close in flight, or a local CLI whose relay is closed. Never
+ * "Busy" for an agent whose operator simply never opened a relay.
+ */
+export function notListeningDetail(agent: Pick<AgentSessionRow, "receiver" | "close">): string {
+  if (agent.receiver) return agent.receiver.failure ?? (agent.receiver.state === "verifying" ? "Connecting this conversation to the receiver." : "Receiver is unavailable. Inspect connection details and reconnect the receiver.");
+  switch (agent.close?.state) {
+    case "pending":
+      return "Closing — waiting for the agent to pick up the note";
+    case "acknowledged":
+      return "Closed by you — the terminal is still open";
+    case "undeliverable":
+      return "The close could not be delivered";
+    default:
+      return "Local CLI is running; remote relay is closed. Run #afk in the local session to open it.";
+  }
 }
 
 /** The sentence behind the state word, for Agent info. Infrastructure lives here, not in the header. */

@@ -77,7 +77,7 @@
       {:else if item.kind === "run"}
         <StatusRun events={item.events} />
       {:else if item.role === "prompt"}
-        <PromptCard event={item.event} active={false} onanswer={() => {}} readonly />
+        <PromptCard event={item.event} />
       {:else if item.role === "close"}
         <CloseNotice event={item.event} />
       {:else if item.role === "lifecycle"}

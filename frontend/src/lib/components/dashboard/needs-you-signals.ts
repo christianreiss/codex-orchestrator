@@ -12,7 +12,7 @@ import type { AgentSessionRow } from "../../api/agentSessions";
 import type { RunnerStatus } from "../../api/runner";
 import type { Engine } from "../../constants/engines";
 import { loginNeedsRenewal, nearQuotaCounted, needsAttention } from "../accounts/account-state";
-import { countAwaitingAnswer } from "../../portal/clients";
+import { countNeedsOperator } from "../../agents/inbox";
 import { isInsecureWindowActive } from "../../api/insecure-window";
 import { failedRunnerEngines } from "./runner-state";
 
@@ -28,7 +28,7 @@ export function accountsSignal(accounts: readonly ProviderAccount[], isEnabled: 
 }
 
 /** Listed agents (live or sleeping) whose server `needs_operator` is set. */
-export const agentsSignal = (sessions: readonly AgentSessionRow[]) => countAwaitingAnswer(sessions);
+export const agentsSignal = (sessions: readonly AgentSessionRow[]) => countNeedsOperator(sessions);
 
 /** Open per-host temporary access windows, and the fleet-wide window's deadline. */
 export function accessSignal(

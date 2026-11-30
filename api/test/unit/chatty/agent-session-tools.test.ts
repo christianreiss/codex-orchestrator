@@ -39,6 +39,8 @@ const waiting = {
   launch_name: 'Carolina',
   task_title: 'Deploy the release',
   presence: 'listening',
+  liveness: 'live',
+  needs_operator: { kind: 'question', since: '2026-11-30T08:40:00.000Z', summary: SECRET, choices: [SECRET], answer_mode: 'choice', prompt_id: 'p', prompt_version: 1 },
   activity: { state: 'waiting', wait_reason: 'input', source: 'portal-question', changed_at: '2026-11-30T08:40:00.000Z', extra: SECRET },
   relay_ready: true,
   started_at: '2026-11-30T08:00:00.000Z',
@@ -58,6 +60,7 @@ const stopped = {
   presence: 'idle',
   activity: {},
   pending_prompt: null,
+  needs_operator: null,
   notices: [],
   attention: null,
 };
@@ -99,12 +102,24 @@ describe('Chatty agent session read tools', () => {
     expect(read).toMatchObject({
       name: 'Carolina',
       waiting_for_answer: true,
-      question_since: '2026-11-30T08:40:00.000Z',
+      needs: { kind: 'question', since: '2026-11-30T08:40:00.000Z' },
       attention: { severity: 'blocker', since: '2026-11-30T08:41:00.000Z' },
       open_notices: 1,
       remote_stop: { available: true, status: 'ready' },
     });
     expect(read.hints[0]).toBe('It is waiting for an answer to its question (asked 2026-11-30T08:40:00.000Z).');
+  });
+
+  it('flags what the agent needs by the shared needs_operator rule, never from pending_prompt', () => {
+    const blocked = { ...stopped, needs_operator: { kind: 'blocker', since: '2026-11-30T08:41:00.000Z', summary: SECRET, severity: 'blocker' }, liveness: 'sleeping' };
+    expect(sessionSummary(blocked)).toMatchObject({ waiting_for_answer: true, needs: { kind: 'blocker' } });
+    expect(sessionSummary(blocked).hints[0]).toBe('It is blocked and needs you (since 2026-11-30T08:41:00.000Z).');
+    // A prompt without the server's decision is not a need; an offline agent's question is not answerable now.
+    expect(sessionSummary({ ...stopped, pending_prompt: waiting.pending_prompt })).toMatchObject({ waiting_for_answer: false, needs: null });
+    const offline = sessionSummary({ ...waiting, liveness: 'offline' });
+    expect(offline).toMatchObject({ waiting_for_answer: false, needs: { kind: 'question' } });
+    expect(offline.hints[0]).toBe('It left its question (asked 2026-11-30T08:40:00.000Z) but is not reachable now.');
+    expect(JSON.stringify(sessionSummary(blocked))).not.toContain(SECRET);
   });
 
   it('answers "why is Elgin stuck" from its quota stop', async () => {

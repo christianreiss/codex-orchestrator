@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
 import type { RoomAgentLike, RoomMemberLike, RoomEventLike } from "./room-delivery";
 
 // `node --test` strips types but resolves specifiers verbatim, so the runtime
 // import needs the ".ts" extension TypeScript rejects on a static import.
+registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^\.\.?\//.test(specifier) && !/\.[a-z]+$/.test(specifier) ? `${specifier}.ts` : specifier, context); } });
 const roomModule: string = "./room-delivery.ts";
 const {
   ROOM_RECIPIENT_LABELS,

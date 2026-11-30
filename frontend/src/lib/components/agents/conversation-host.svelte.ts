@@ -10,7 +10,7 @@ import { useQueryClient } from "@tanstack/svelte-query";
 import { agentSessionKeys, agentSessionsQuery, type AgentSessionRow } from "$lib/api/agentSessions";
 import { hostDaemonsQuery } from "$lib/api/hostDaemons";
 import { authStore } from "$lib/stores/auth";
-import { clientClock } from "$lib/portal/clients";
+import { clientClock } from "$lib/agents/directory";
 import { watchClientEvents, type ClientFeedState } from "$lib/portal/client-events";
 import { joinDaemon, remoteForAgent, rowForRemote, type DaemonLink } from "$lib/agents/daemon";
 import { baseline, markSeen, readSeen, seenKey, unreadAgents, writeSeen, type SeenMap } from "$lib/agents/unread";

@@ -12,6 +12,7 @@ import { AdminEventsService } from '../../../services/admin-events.js';
 import { createAgentPortalService, type PortalActor } from '../../../services/agent-portal.js';
 import { emptyWork, loadSessionWork, type SessionWorkInput } from '../../../services/agent-session-work.js';
 import { companionPreviews } from '../../../services/companion/summary.js';
+import { withSleepingLiveness } from '../../../services/companion/remote.js';
 import { withoutTranscript } from '../../../services/companion/transcript-redaction.js';
 import { roleHasCapability } from '../../../security/capabilities.js';
 
@@ -110,12 +111,14 @@ export async function registerAdminAgentSessionsRoutes(
     // `registerAgent` has been discarding every registration. The page cannot
     // tell those apart from the rows alone, and the second one reads as a bug.
     const [enabled, snapshot] = await Promise.all([portal.isEnabled(), portal.listAgentsSnapshot()]);
+    // Sleeping daemon conversations are listed like the Agents list lists them.
+    const listed = await withSleepingLiveness(ctx, snapshot.sessions);
     const sessions = roleHasCapability(req.admin!.user.accessLevel, 'agent_portal.reveal_transcript')
-      ? await companionPreviews(ctx, snapshot.sessions)
+      ? await companionPreviews(ctx, listed)
       // Without the transcript grant the question text and the attention/notice
       // summaries are withheld, as on the companion route. Names stay: the list
       // needs them and they were always part of this snapshot.
-      : snapshot.sessions.map((session): Record<string, unknown> => {
+      : listed.map((session): Record<string, unknown> => {
           const redacted = withoutTranscript(session);
           return {
             ...session,

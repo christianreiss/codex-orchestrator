@@ -15,10 +15,9 @@
   import type { ConversationState } from "./conversation-state.svelte";
   import { conversationGate, deliveryWord, stateDetail, stateWord } from "./conversation-gate";
   import { deliveryIndex, mergeDelivery, type DeliveryStatus } from "$lib/agents/delivery";
-  import { daemonLadder, type DaemonLink } from "$lib/agents/daemon";
+  import { daemonLadder, remoteState, type DaemonLink } from "$lib/agents/daemon";
   import type { MessageDelivery } from "$lib/agents/types";
   import { agentName } from "./session-text";
-  import { remoteState } from "$lib/portal/remote-sessions";
   import { term } from "$lib/agents/vocabulary";
   import ConversationHeader from "./ConversationHeader.svelte";
   import DecisionBar from "./DecisionBar.svelte";

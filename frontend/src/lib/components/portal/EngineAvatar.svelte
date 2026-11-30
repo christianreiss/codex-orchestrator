@@ -1,7 +1,6 @@
 <script lang="ts">
   import { ENGINE_META } from "$lib/constants/engines";
-  import type { ActivityState, Engine, Presence } from "$lib/portal/types";
-  import ClientStatusIcon from "./ClientStatusIcon.svelte";
+  import type { Engine, Presence } from "$lib/portal/types";
   import codexLogo from "$lib/assets/engines/codex.svg?no-inline";
   import claudeLogo from "$lib/assets/engines/claude.svg?no-inline";
   import grokLogo from "$lib/assets/engines/grok.svg?no-inline";
@@ -12,11 +11,8 @@
     engine,
     presence = "listening",
     size = "md",
-    badge = false,
     logo = false,
-    activity = null,
-    status = "",
-  }: { engine: Engine; presence?: Presence; size?: "xs" | "sm" | "md"; badge?: boolean; logo?: boolean; activity?: ActivityState | null; status?: string } = $props();
+  }: { engine: Engine; presence?: Presence; size?: "xs" | "sm" | "md"; logo?: boolean } = $props();
 
   const dim = $derived(presence === "offline" || presence === "ended");
 </script>
@@ -28,9 +24,4 @@
            {ENGINE_META[engine].color}
            {dim ? 'grayscale' : ''}"
   >{#if logo}<img src={logos[engine]} alt={ENGINE_META[engine].label} class="h-[55%] w-[55%] brightness-0 invert" />{:else}{ENGINE_META[engine].avatar}{/if}</span>
-  {#if badge}
-    <span class="absolute -bottom-1 -right-1">
-      <ClientStatusIcon {presence} {activity} label={status} />
-    </span>
-  {/if}
 </span>

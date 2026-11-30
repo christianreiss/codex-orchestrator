@@ -6,12 +6,16 @@
    * key the Agents page and the Overview already use, so it adds no polling;
    * the shared live-update invalidations keep it current. Hidden at zero,
    * without `agent_portal.read`, with the module off and while the list fails.
+   * `rail` sits after the hub label (a dot when the rail is collapsed); `tab`
+   * is the phone tab bar's count on the icon, its words in the link name.
    */
   import { createQuery } from "@tanstack/svelte-query";
   import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { agentSessionsQueryOptions, type AgentSessionsResponse } from "$lib/api/agentSessions";
   import { countNeedsOperator } from "$lib/agents/inbox";
   import { authStore } from "$lib/stores/auth";
+
+  let { variant = "rail" }: { variant?: "rail" | "tab" } = $props();
 
   const auth = $derived($authStore);
   const canRead = $derived(auth.authenticated && auth.can("agent_portal.read"));
@@ -22,7 +26,10 @@
   const label = $derived(count === 1 ? "1 agent needs you" : `${count} agents need you`);
 </script>
 
-{#if count > 0}
+{#if count > 0 && variant === "tab"}
+  <span class="sr-only">({label})</span>
+  <span class="absolute left-1/2 top-1 ml-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-warning px-1 text-overline tabular-nums text-warning-foreground ring-2 ring-card" aria-hidden="true" data-testid="agents-tab-badge">{count > 99 ? "99+" : count}</span>
+{:else if count > 0}
   <span class="sr-only">({label})</span>
   <span class="ml-auto grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-warning px-1.5 text-caption tabular-nums text-warning-foreground md:max-lg:hidden" aria-hidden="true" data-testid="agents-nav-badge">{count}</span>
   <!-- The collapsed rail has no room for the number: a dot on the icon, the count in the name. -->

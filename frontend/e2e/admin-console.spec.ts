@@ -571,6 +571,12 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   const rail = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(rail.getByTestId("agents-nav-badge")).toHaveText("1");
   await expect(rail.getByRole("link", { name: /^Agents \(1 agent needs you\)$/ })).toBeVisible();
+  // The phone tab bar carries the same count on the Agents tab.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tabs = page.getByRole("navigation", { name: "Mobile primary navigation" });
+  await expect(tabs.getByTestId("agents-tab-badge")).toHaveText("1");
+  await expect(tabs.getByRole("link", { name: /^Agents \(1 agent needs you\)$/ })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
   // Provider usage groups the two Claude accounts under one pool header, collapsed by default.
   const group = page.getByTestId("account-group");
   await expect(group).toHaveCount(1);

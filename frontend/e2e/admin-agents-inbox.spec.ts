@@ -1,6 +1,8 @@
 import { ownerStream } from "./owner-stream";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { AgentSessionRow } from "../src/lib/api/agentSessions";
 import { withServerFields } from "./agent-server-fields";
 import { fixture as adminFixture } from "./admin-fixtures";
@@ -39,7 +41,7 @@ function agents(): AgentSessionRow[] {
     agent(ID.working, "Wanda", { presence: "working", active_turn_id: "turn", active_turn_started_at: ago(130_000) }),
     agent(ID.ready, "Rita"),
     agent(ID.busy, "Bruno", { relay_ready: false, receiver: { generation: "g", protocol: "p", native_session_id: "n", state: "ready", failure: null, heartbeat_at: ago(1_000), sources: [{ source: "portal", state: "idle", delivery_id: null, delivered_at: null, acknowledged_at: null, latency_ms: null }] } }),
-    // The admin snapshot never says sleeping (the console joins daemon rows for it); the row field stands in here.
+    // The admin snapshot says sleeping for a bound, resumable daemon session (withSleepingLiveness).
     { ...agent(ID.sleeping, "Sasha"), liveness: "sleeping" },
     agent(ID.offline, "Olga", { presence: "offline", relay_ready: false, pending_prompt: { id: "prompt-2", version: 1, question: "Which branch?", options: [], created_at: ago(300_000) } }),
     agent(ID.ended, "Edda", { presence: "ended", read_only: true, ended_at: ago(600_000) }),
@@ -247,7 +249,96 @@ for (const width of [1440, 1024, 390, 320]) {
     }
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
-    await page.screenshot({ path: `/tmp/agents-inbox-${width}.png`, fullPage: true });
+    await page.screenshot({ path: test.info().outputPath(`agents-inbox-${width}.png`), fullPage: true });
     await context.close();
   });
 }
+
+// Design round (DESIGN.md §9): list and conversation at every width, both
+// themes and 200 % text, with Axe. Captures land in AGENTS_DESIGN_SHOTS.
+const SHOTS = process.env.AGENTS_DESIGN_SHOTS ?? "";
+const serious = async (page: Page) =>
+  (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ["serious", "critical"].includes(v.impact ?? "")).map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+for (const width of [1440, 1024, 390, 320]) {
+  for (const scheme of ["light", "dark"] as const) {
+    for (const text of [100, 200]) {
+      test(`design round ${width}px ${scheme} ${text}% text: list and conversation`, async ({ browser, baseURL }) => {
+        test.skip(!SHOTS, "design-round captures run with AGENTS_DESIGN_SHOTS=<dir>");
+        mkdirSync(SHOTS, { recursive: true });
+        const context = await browser.newContext({ baseURL, viewport: { width, height: 900 }, hasTouch: width < 1024, colorScheme: scheme });
+        const page = await context.newPage();
+        await fixture(page);
+        const grow = () => text === 200 ? page.addStyleTag({ content: "html { font-size: 200% !important; }" }) : Promise.resolve();
+        const name = (surface: string) => join(SHOTS, `agents-${surface}-${width}-${scheme}-${text}.png`);
+        await openAgents(page);
+        await grow();
+        await expect(list(page, "Needs you")).toBeVisible();
+        const reflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        await page.screenshot({ path: name("list"), fullPage: true });
+        const listFindings = await serious(page);
+        await openAgents(page, `?session=${ID.question}`);
+        await grow();
+        await expect(page.getByRole("region", { name: "Question", exact: true })).toBeVisible();
+        const reflowConversation = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        await page.screenshot({ path: name("conversation"), fullPage: true });
+        const conversationFindings = await serious(page);
+        await context.close();
+        expect.soft(reflow, "list scrolls sideways").toBeLessThanOrEqual(0);
+        expect.soft(reflowConversation, "conversation scrolls sideways").toBeLessThanOrEqual(0);
+        expect(listFindings).toEqual([]);
+        expect(conversationFindings).toEqual([]);
+      });
+    }
+  }
+}
+
+test("keyboard walk: list, inline answer, conversation, decision bar, Stop dialog", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const state = await fixture(page);
+  await openAgents(page);
+  const focused = () => page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    return el ? `${el.tagName.toLowerCase()}:${(el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 60)}` : "none";
+  });
+  const walk: string[] = [];
+  const tabTo = async (match: RegExp, limit = 80, key = "Tab") => {
+    for (let i = 0; i < limit; i++) {
+      await page.keyboard.press(key);
+      const now = await focused();
+      walk.push(now);
+      if (match.test(now)) return now;
+    }
+    throw new Error(`never reached ${match}: ${walk.slice(-12).join(" | ")}`);
+  };
+  // 1. The list: the first inline answer is reachable by Tab and answers on Enter.
+  await tabTo(/^button:Approve$/);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => state.answers.length).toBe(1);
+  // 2. The conversation opens from its row by keyboard.
+  // Shift+Tab from the inline answer reaches its row.
+  await tabTo(/Quinn/, 10, "Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`session=${ID.question}`));
+  walk.push(`after open:${await focused()}`);
+  // 3. The decision bar's answer buttons follow in tab order.
+  const bar = page.getByRole("region", { name: "Question", exact: true });
+  await expect(bar).toBeVisible();
+  await tabTo(/^button:(Approve|Reject|Type answer)/);
+  // 4. More → Stop agent… opens the dialog with focus inside; Escape returns focus to More.
+  await page.getByRole("button", { name: "More", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Stop agent…" })).toBeVisible();
+  for (let i = 0; i < 6 && !/Stop agent/.test(await focused()); i++) await page.keyboard.press("ArrowDown");
+  walk.push(`menu:${await focused()}`);
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  walk.push(`dialog:${await focused()}`);
+  expect(await dialog.evaluate((d) => d.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  walk.push(`after escape:${await focused()}`);
+  await test.info().attach("keyboard-walk.txt", { body: walk.join("\n"), contentType: "text/plain" });
+  if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); (await import("node:fs")).writeFileSync(join(SHOTS, "keyboard-walk.txt"), walk.join("\n")); }
+  expect(await focused()).toMatch(/^button:More$/);
+});

@@ -16,6 +16,7 @@ import { createRunnerValidationService, enabledProviderAccountIds } from '../../
 import { createPooledAuthStoreService } from '../../../services/pooled-auth-store.js';
 import { createRunnerClient } from '../../../services/runner-client.js';
 import { listConsoleAccounts } from '../accounts/index.js';
+import { withSleepingLiveness } from '../../../services/companion/remote.js';
 import {
   accessSignal,
   accountsSignal,
@@ -65,7 +66,7 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
       agents: await read(can('agent_portal.read'), async () => {
         if (!(await portal.isEnabled())) return null; // the module is off: hidden, like the Overview
         const snapshot = await portal.listAgentsSnapshot();
-        return agentsSignal(snapshot.sessions);
+        return agentsSignal(await withSleepingLiveness(ctx, snapshot.sessions));
       }),
       access: await read(can('hosts.read'), async () => {
         // The same read `GET /admin/hosts/insecure` answers with (it closes a lapsed fleet window first).

@@ -151,7 +151,6 @@
         bind:search
         bind:engine
         now={host.now}
-        timings={host.timings}
         selectedId={selected?.id ?? null}
         {selectedRoom}
         agentOpen={Boolean(host.selectedId)}

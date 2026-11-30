@@ -190,10 +190,13 @@ export function accountsSignal(rows: readonly unknown[], enabledEngines: readonl
  * or notices; the snapshot row already carries the server's decision.
  */
 export function agentsSignal(sessions: readonly unknown[]): number {
-  return sessions.map(obj).filter((a) => {
-    const listed = a.liveness === 'sleeping' || (a.liveness === 'live' && !a.read_only);
-    return listed && a.needs_operator != null;
-  }).length;
+  return sessions.filter(needsOperatorListed).length;
+}
+/** One row of {@link agentsSignal}: listed (sleeping, or live and writable) with `needs_operator` set. */
+export function needsOperatorListed(session: unknown): boolean {
+  const a = obj(session);
+  const listed = a.liveness === 'sleeping' || (a.liveness === 'live' && !a.read_only);
+  return listed && a.needs_operator != null;
 }
 
 // ── Temporary access (api/hosts.ts isInsecureWindowActive) ──────────────────

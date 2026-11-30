@@ -11,7 +11,7 @@ registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^
 const fixturesModule: string = "./test-fixtures.ts";
 const daemonModule: string = "./daemon.ts";
 const { agent, host, remote } = (await import(fixturesModule)) as typeof import("./test-fixtures");
-const { daemonLadder, daemonLink, daemonLiveness, daemonSleeping, hostStartable, joinDaemon, remoteForAgent, resumeBlockReason, rowForRemote } = (await import(daemonModule)) as typeof import("./daemon");
+const { daemonLadder, daemonLink, daemonLiveness, daemonSleeping, hostStartable, joinDaemon, remoteForAgent, remoteState, resumeBlockReason, rowForRemote } = (await import(daemonModule)) as typeof import("./daemon");
 const livenessModule: string = "./liveness.ts";
 const { agentState, sendability } = (await import(livenessModule)) as typeof import("./liveness");
 
@@ -136,5 +136,10 @@ describe("daemon conversations", () => {
     assert.equal(daemonLadder("waiting", [...own, { type: "assistant_message" as const, cursor: 3 }]), "replied");
     assert.equal(daemonLadder("closed", own), null);
     assert.equal(daemonLadder("queued", [{ type: "assistant_message" as const, cursor: 1 }]), null);
+  });
+  it("names a stand-in's daemon status in words; an unknown status is never a guess", () => {
+    assert.equal(remoteState("closed").label, "Ended");
+    assert.equal(remoteState("queued").label, "Queued");
+    assert.equal(remoteState("unrecognized").label, "Outcome unknown");
   });
 });
