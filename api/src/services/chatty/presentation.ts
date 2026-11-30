@@ -510,11 +510,11 @@ const PRESENTERS: Record<string, Presenter> = {
       confirm_label: `Stop ${name}`,
       changes: [{ field: 'session', label: 'Session', before: 'Running', after: 'Stop requested' }],
       consequences: [
-        `${where} is asked to exit; its wrapper ends the native process and the session closes when it confirms.`,
+        `${where} is asked to stop; the session closes once it confirms.`,
         'Work in the current turn can be lost. Live watchdogs and the scheduled recovery of this run are cancelled.',
       ],
       risk: 'danger',
-      done: [`Stop requested for ${where}; it ends when its wrapper confirms`],
+      done: [`Stop requested for ${where}; it closes once it confirms`],
       before: { session: name },
     };
   },

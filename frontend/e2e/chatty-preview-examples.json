@@ -102,7 +102,7 @@
         }
       ],
       "consequences": [
-        "Carolina on web01.example.org is asked to exit; its wrapper ends the native process and the session closes when it confirms.",
+        "Carolina on web01.example.org is asked to stop; the session closes once it confirms.",
         "Work in the current turn can be lost. Live watchdogs and the scheduled recovery of this run are cancelled."
       ],
       "risk": "danger",
@@ -110,7 +110,7 @@
       "confirm_text": "Carolina"
     },
     "done": [
-      "Stop requested for Carolina on web01.example.org; it ends when its wrapper confirms"
+      "Stop requested for Carolina on web01.example.org; it closes once it confirms"
     ]
   }
 }

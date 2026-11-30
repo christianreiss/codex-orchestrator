@@ -239,6 +239,13 @@ test('local slash commands stay in the panel; templates send ordinary text; the 
   await field.fill('/');
   const commands = panel.getByRole('listbox', { name: 'Chatty commands' });
   await expect(commands.getByRole('option')).toHaveCount(10);
+  // "N more below" counts the rows under the list's fold, not all of them.
+  const hidden = await commands.evaluate((list) => {
+    const bottom = list.getBoundingClientRect().bottom;
+    return [...list.querySelectorAll('[role=option]')].filter((row) => { const r = row.getBoundingClientRect(); return r.top + r.height / 2 > bottom; }).length;
+  });
+  if (hidden) await expect(panel.getByText(`${hidden} more below`)).toBeVisible();
+  else await expect(panel.getByText(/more below/)).toHaveCount(0);
   // A textbox with a suggestion list: focus stays in the field, arrows move the active option.
   await expect(field).toHaveAttribute('aria-controls', (await commands.getAttribute('id'))!);
   await field.press('ArrowDown');
@@ -872,14 +879,15 @@ test('New chat archives the conversation, the full page lists it read-only, and 
   await expect(page).toHaveURL(/\?c=6$/);
   const archived = page.getByRole('log', { name: 'Archived conversation' });
   await expect(page.getByRole('note')).toContainText('Read-only.');
-  await expect(archived.getByRole('link', { name: `Open host ${HOST}` })).toBeVisible();
+  // The change card's target link and the answer's link both open the host.
+  await expect(archived.getByRole('link', { name: `Open host ${HOST}` })).toHaveCount(2);
   await expect(archived.getByText('Also pause Codex fleet-wide?')).toHaveCount(0);
   await expect(archived.getByRole('button', { name: /Retry|Not now|Remove Codex/ })).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'Chatty' })).toHaveCount(0);
   expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([]);
 
   // Delete one: a named confirmation, then it leaves the list.
-  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete conversation…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete this conversation?' });
   await dialog.getByRole('button', { name: 'Delete conversation' }).click();
   await expect.poll(() => calls).toEqual(['archive', 'delete 6']);

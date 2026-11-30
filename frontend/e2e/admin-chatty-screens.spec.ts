@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ANSWER, BUSY_STARTERS, HOST, PREVIEWS, READY_STATUS, SWITCH_REQUEST, chattyFixtures, engineChange, type ChattyScenario } from "./chatty-fixtures";
+import { writeFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
+import { AGENT_ANSWER, ANSWER, BUSY_STARTERS, HOST, PREVIEWS, READY_STATUS, STOP_ACTIVE, STOP_REQUEST, SWITCH_REQUEST, archivedConversation, chattyFixtures, engineChange, historyList, stopChange, type ChattyScenario } from "./chatty-fixtures";
 
 /**
  * Design-review captures of the Chatty panel (PLAN §6). Not part of the gate:
@@ -34,7 +36,23 @@ async function verifyAs(page: Page, mode: Verify) {
     : route.fulfill({ json: { status: "ok", data: VERIFIED } }));
 }
 const openAction = async (p: Page) => { await p.getByRole("button", { name: new RegExp(`Enable Claude on ${HOST.replace(/\./g, "\\.")}`) }).click(); };
+/** Phase C: a request that finishes (or is stopped) while the panel watches, for the done pose and header captures. */
+const lifecycle = { ended: false };
+const history = (path: string) => path === "/admin/chatty/conversations" ? historyList(true) : path === "/admin/chatty/conversations/6" ? archivedConversation(true) : undefined;
+const NEAR_CARD = { ...accountCard, meters: [{ label: "5-hour", percent: 85, resets_at: "2026-11-29T16:00:00Z" }, { label: "Weekly", percent: 93, resets_at: "2026-12-02T08:00:00Z" }] };
 const scenarios: Record<string, () => ChattyScenario> = {
+  agent: () => ({ events: AGENT_ANSWER, generation: 7, handle: history }),
+  stop: () => ({ events: [...STOP_REQUEST, stopChange("act-stop", "pending", at(32))], active: { ...STOP_ACTIVE, started_at: at(2) }, generation: 7, handle: history }),
+  history: () => ({ events: AGENT_ANSWER, generation: 7, handle: history }),
+  finishing: () => lifecycle.ended
+    ? { events: [...SWITCH_REQUEST.slice(0, 1), { id: 9, kind: "answer", runId: "run", createdAt: at(3), body: { text: `${HOST} runs Codex and Claude. Nothing needs changing.`, engine: "claude", model: "claude-test" } }] }
+    : { events: SWITCH_REQUEST.slice(0, 2), active: { id: "run", status: "running", generation: 1, steps: 1, phase: "thinking", started_at: at(2), pending_action_id: null } },
+  stopping: () => lifecycle.ended
+    ? { events: [...SWITCH_REQUEST.slice(0, 2), { id: 9, kind: "status", runId: "run", createdAt: at(3), body: { status: "cancelled", text: "Stopped." } }] }
+    : { events: SWITCH_REQUEST.slice(0, 2), active: { id: "run", status: "running", generation: 1, steps: 1, phase: "thinking", started_at: at(2), pending_action_id: null } },
+  nearcard: () => ({ events: [{ id: 1, kind: "user", runId: "r", createdAt: at(1), body: { text: "How is the Claude account doing?" } },
+    { id: 3, kind: "answer", runId: "r", createdAt: at(2), body: { text: "Close to its limits on both windows.", engine: "claude", model: "claude-test", sources: [], elements: [NEAR_CARD, runCard] } }] }),
+  failedonly: () => ({ events: [], starters: { needs_you: [], failed: ["feedback", "access requests"], calm: false, page: [] } }),
   empty: () => ({ events: [] }),
   answer: () => ({ events: ANSWER }),
   running: () => ({ events: [...ANSWER, ...SWITCH_REQUEST], active: { id: "run", status: "running", generation: 1, steps: 2, phase: "tool", started_at: at(2), pending_action_id: null } }),
@@ -84,14 +102,14 @@ const scenarios: Record<string, () => ChattyScenario> = {
 };
 
 async function capture(page: Page, name: string, width: number, height: number, scheme: "light" | "dark", scenario: keyof typeof scenarios, path = "/admin/hosts", wide = false,
-  prepare?: (page: Page) => Promise<void>, options: { loading?: boolean; loadFailure?: boolean; verify?: Verify; startersFail?: boolean } = {}) {
+  prepare?: (page: Page) => Promise<void>, options: { loading?: boolean; loadFailure?: boolean; verify?: Verify; startersFail?: boolean; clock?: string } = {}) {
   const current = scenarios[scenario]!;
   // Each capture starts without a saved draft from the previous one.
   await page.addInitScript(() => { try { for (const k of Object.keys(localStorage)) if (k.startsWith("chatty:draft:")) localStorage.removeItem(k); } catch { /* capture only */ } });
   await page.addInitScript((on) => { try { localStorage.setItem("chatty:wide", on ? "1" : "0"); } catch { /* capture only */ } }, wide);
   await page.setViewportSize({ width, height });
   // Pin the clock to just after the fixture conversation, so times and expiries agree.
-  await page.clock.setFixedTime(new Date("2026-11-29T14:04:00Z"));
+  await page.clock.setFixedTime(new Date(options.clock ?? "2026-11-29T14:04:00Z"));
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
   await chattyFixtures(page, () => current());
   // A session request that never answers shows the loading state.
@@ -209,4 +227,165 @@ test.describe("phase B touch", () => {
     await capture(page, "b30-cards-touch", 390, 844, "light", "cards");
     await capture(page, "b35-starters-failed-touch", 390, 844, "light", "quiet", "/admin/hosts", false, undefined, { startersFail: true });
   });
+});
+
+/** Phase C: the Chatty page, history, agent sessions, the stop card, poses and the phase B leftovers. */
+/** Another tab saying "changed" makes the panel re-read the conversation, as the SSE event would. */
+const changed = async (p: Page) => { await p.evaluate(() => { const c = new BroadcastChannel("codex-chatty"); c.postMessage({ user: 1 }); c.close(); }); };
+async function capturePage(page: Page, name: string, width: number, height: number, scheme: "light" | "dark", path: string, prepare?: (page: Page) => Promise<void>, scenario: () => ChattyScenario = scenarios.history!, before?: (page: Page) => Promise<unknown>) {
+  await page.setViewportSize({ width, height });
+  await page.clock.setFixedTime(new Date(PHASE_C_CLOCK));
+  await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+  await chattyFixtures(page, scenario);
+  await before?.(page);
+  await page.goto(path);
+  await expect(page.getByRole("heading", { level: 1, name: "Chatty" })).toBeVisible();
+  await prepare?.(page);
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: `${dir}/${name}-${width}-${scheme}.png` });
+}
+/** Phase C pins the clock after the agent-session turns (14:05), still before the stop card expires (14:32). */
+const PHASE_C_CLOCK = "2026-11-29T14:20:00Z";
+const captureC = (page: Page, name: string, width: number, height: number, scheme: "light" | "dark", scenario: keyof typeof scenarios, path = "/admin/hosts", wide = false, prepare?: (page: Page) => Promise<void>) =>
+  capture(page, name, width, height, scheme, scenario, path, wide, prepare, { clock: PHASE_C_CLOCK });
+const more = async (p: Page) => { await p.getByRole("button", { name: "More Chatty actions" }).click(); };
+for (const scheme of ["light", "dark"] as const) {
+  test(`Chatty phase C screens (${scheme})`, async ({ page }) => {
+    test.setTimeout(900_000);
+    await capturePage(page, "c01-page-current", 1440, 900, scheme, "/admin/assistant", async (p) => { await expect(p.locator("main").getByText("waiting for your answer", { exact: false })).toBeVisible(); });
+    await capturePage(page, "c02-page-archived", 1440, 900, scheme, "/admin/assistant?c=6", async (p) => { await expect(p.getByRole("note")).toBeVisible(); });
+    await capturePage(page, "c03-page-wide", 1920, 1080, scheme, "/admin/assistant?c=6");
+    await capturePage(page, "c04-page-directory-phone", 390, 844, scheme, "/admin/assistant");
+    await capturePage(page, "c05-page-archived-phone", 390, 844, scheme, "/admin/assistant?c=6", async (p) => { await expect(p.getByRole("note")).toBeVisible(); });
+    await capturePage(page, "c06-page-current-320", 320, 640, scheme, "/admin/assistant?c=current");
+    await capturePage(page, "c07-page-archived-320", 320, 640, scheme, "/admin/assistant?c=6");
+    await capturePage(page, "c08-page-delete-dialog", 1440, 900, scheme, "/admin/assistant?c=6", async (p) => { await p.getByRole("button", { name: "Delete conversation…", exact: true }).click(); });
+    await capturePage(page, "c09-page-tablet", 768, 1024, scheme, "/admin/assistant");
+    await captureC(page, "c10-agent-answer-docked", 1440, 900, scheme, "agent", "/admin/agents");
+    await captureC(page, "c11-stop-danger-docked", 1440, 900, scheme, "stop", "/admin/agents");
+    await captureC(page, "c12-stop-danger-phone", 390, 844, scheme, "stop", "/admin/agents");
+    await captureC(page, "c13-stop-danger-320", 320, 640, scheme, "stop", "/admin/agents");
+    await captureC(page, "c14-more-menu", 1440, 900, scheme, "agent", "/admin/hosts", false, more);
+    await captureC(page, "c15-delete-confirm-inline", 1440, 900, scheme, "agent", "/admin/hosts", false, async (p) => { await more(p); await p.getByRole("menuitem", { name: "Delete conversation…" }).click(); });
+    lifecycle.ended = false;
+    await captureC(page, "c16-header-thinking", 1440, 900, scheme, "finishing", "/admin/hosts", false, async (p) => { await expect(p.getByText("Thinking…").first()).toBeVisible(); });
+    lifecycle.ended = false;
+    await captureC(page, "c17-done-pose", 1440, 900, scheme, "finishing", "/admin/hosts", false, async (p) => {
+      await expect(p.getByText("Thinking…").first()).toBeVisible();
+      lifecycle.ended = true; await changed(p); await expect(p.getByText("Nothing needs changing", { exact: false })).toBeVisible();
+    });
+    lifecycle.ended = false;
+    await captureC(page, "c18-after-stop-pose", 1440, 900, scheme, "stopping", "/admin/hosts", false, async (p) => {
+      await expect(p.getByText("Thinking…").first()).toBeVisible();
+      lifecycle.ended = true; await changed(p); await expect(p.getByText("Thinking…")).toHaveCount(0);
+    });
+    lifecycle.ended = false;
+    await captureC(page, "c19-near-quota-card", 1440, 900, scheme, "nearcard");
+    await captureC(page, "c20-near-quota-card-320", 320, 640, scheme, "nearcard", "/admin/hosts", false, async (p) => { await p.getByText("Near quota").first().scrollIntoViewIfNeeded(); });
+    await captureC(page, "c21-failed-only-320", 320, 640, scheme, "failedonly");
+    await captureC(page, "c26-stop-danger-unlocked", 1440, 900, scheme, "stop", "/admin/agents", false, async (p) => { await p.getByRole("textbox", { name: /Type Carolina/ }).fill("Carolina"); });
+    await capturePage(page, "c27-page-delete-all-dialog", 1440, 900, scheme, "/admin/assistant", async (p) => { await p.getByRole("button", { name: "Delete all conversations…" }).click(); });
+    await captureC(page, "c28-new-chat-while-running", 1440, 900, scheme, "stop", "/admin/hosts", false, async (p) => { await more(p); await p.getByRole("menuitem", { name: "New chat" }).click(); });
+    await capturePage(page, "c29-page-empty", 1440, 900, scheme, "/admin/assistant", undefined, () => ({ events: [], generation: 1, handle: (path) => path === "/admin/chatty/conversations" ? { generation: 1, limit: 50, conversations: [{ generation: 1, title: "New conversation", current: true, created_at: at(19), updated_at: at(19) }] } : undefined }));
+    const failing = (pattern: string, status: number, message: string) => async (p: Page) =>
+      p.route(pattern, (route) => route.fulfill({ status, json: { status: "error", error: { message, code: status === 404 ? "not_found" : "db_unavailable" } } }));
+    await capturePage(page, "c30-page-list-error", 1440, 900, scheme, "/admin/assistant", undefined, scenarios.history!, failing("**/admin/chatty/conversations", 503, "The database is not reachable"));
+    await page.unroute("**/admin/chatty/conversations");
+    await capturePage(page, "c31-page-archived-missing", 1440, 900, scheme, "/admin/assistant?c=6", undefined, scenarios.history!, failing("**/admin/chatty/conversations/6*", 404, "Conversation not found"));
+    await page.unroute("**/admin/chatty/conversations/6*");
+    await capturePage(page, "c32-page-1024", 1024, 768, scheme, "/admin/assistant");
+    await capturePage(page, "c33-page-delete-done", 1440, 900, scheme, "/admin/assistant?c=6", async (p) => {
+      await p.getByRole("button", { name: "Delete conversation…", exact: true }).click();
+      await p.getByRole("dialog").getByRole("button", { name: "Delete conversation" }).click();
+      await expect(p.getByRole("dialog")).toHaveCount(0);
+    });
+    await captureC(page, "c22-slash-more-below", 1440, 640, scheme, "quiet", "/admin/hosts", false, async (p) => { await p.getByRole("textbox", { name: "Message to Chatty" }).fill("/"); });
+  });
+}
+
+test.describe("phase C touch", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  for (const scheme of ["light", "dark"] as const) test(`Chatty phase C screens on a touch phone (${scheme})`, async ({ page }) => {
+    await captureC(page, "c23-mention-chips-touch", 390, 844, scheme, "mention", "/admin/hosts", false, async (p) => { await withChip(p); await p.getByRole("textbox", { name: "Message to Chatty" }).pressSequentially(" and @build"); await p.keyboard.press("Enter"); });
+    await captureC(page, "c24-slash-touch", 390, 844, scheme, "quiet", "/admin/hosts", false, async (p) => { await p.getByRole("textbox", { name: "Message to Chatty" }).fill("/"); });
+    await capturePage(page, "c25-page-directory-touch", 390, 844, scheme, "/admin/assistant");
+  });
+});
+
+/** Axe results as JSON and a keyboard protocol (what each Tab reaches) for the slop bundle. */
+test("Chatty phase C accessibility trace", async ({ page }) => {
+  test.setTimeout(180_000);
+  const report: Record<string, unknown> = {};
+  const describeFocus = () => page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el || el === document.body) return "(body)";
+    const role = el.getAttribute("role") ?? ({ A: "link", BUTTON: "button", TEXTAREA: "textbox", INPUT: "textbox", H2: "heading" } as Record<string, string>)[el.tagName] ?? el.tagName.toLowerCase();
+    const labelled = (el as HTMLInputElement).labels?.[0]?.textContent;
+    const name = el.getAttribute("aria-label") ?? labelled?.trim().replace(/\s+/g, " ") ?? el.textContent?.trim().replace(/\s+/g, " ").slice(0, 120) ?? "";
+    const where = el.closest("aside[aria-label=Chatty], [role=dialog][aria-label=Chatty]") ? "chatty" : el.closest("[role=dialog], [role=alertdialog]") ? "dialog" : el.closest("main") ? "main" : "shell";
+    return `${where} · ${role} · ${name}`;
+  });
+  const tabs = async (key: string, count: number) => { const seen: string[] = []; for (let i = 0; i < count; i++) { await page.keyboard.press("Tab"); seen.push(await describeFocus()); } report[key] = seen; };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date(PHASE_C_CLOCK));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await chattyFixtures(page, scenarios.stop!);
+  await page.goto("/admin/agents");
+  await page.getByRole("button", { name: /Open Chatty/ }).click();
+  report["axe-panel-stop-card"] = (await new AxeBuilder({ page }).include('aside[aria-label="Chatty"]').analyze()).violations;
+  // Where opening the panel puts focus, then what Tab reaches from there (past the panel it leaves the document).
+  report["state-on-open"] = "stop card waiting for the typed name (Carolina), request waiting_confirmation";
+  await expect(page.getByRole("button", { name: "Not now" })).toBeFocused();
+  report["focus-on-open"] = await describeFocus();
+  // Forwards from the safe choice to the end of the document, then backwards through the card
+  // (the locked confirm is skipped until the name matches).
+  await tabs("tab-from-not-now", 5);
+  await page.getByRole("button", { name: "Not now" }).focus();
+  const back: string[] = []; for (let i = 0; i < 6; i++) { await page.keyboard.press("Shift+Tab"); back.push(await describeFocus()); } report["shift-tab-from-not-now"] = back;
+  await page.getByRole("textbox", { name: /Type Carolina/ }).focus();
+  await page.keyboard.type("Carolina");
+  await page.keyboard.press("Tab");
+  report["tab-after-typing-the-name"] = await describeFocus();
+  // Escape inside the docked panel minimizes it and hands focus to the launcher.
+  await page.getByRole("textbox", { name: "Message to Chatty" }).focus();
+  await page.keyboard.press("Escape");
+  report["escape-from-panel"] = await describeFocus();
+  // The inline delete confirmation takes focus on "Keep it"; Escape cancels and returns to the composer.
+  await page.getByRole("button", { name: /Open Chatty/ }).click();
+  await expect(page.getByRole("button", { name: "Not now" })).toBeFocused();
+  await page.getByRole("button", { name: "More Chatty actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete conversation…" }).click();
+  await expect(page.getByRole("button", { name: "Keep it" })).toBeFocused();
+  report["inline-delete-focus"] = await describeFocus();
+  await page.keyboard.press("Escape");
+  report["inline-delete-escape"] = await describeFocus();
+  report["inline-delete-closed"] = (await page.getByRole("button", { name: "Keep it" }).count()) === 0;
+  await page.goto("/admin/assistant?c=6");
+  await expect(page.getByRole("note")).toBeVisible();
+  report["axe-page-archived"] = (await new AxeBuilder({ page }).include("main").analyze()).violations;
+  await page.locator("main").focus();
+  await tabs("tab-page-archived", 20);
+  // The delete dialog: where focus starts, that Tab stays inside, and where Escape returns it.
+  await page.getByRole("button", { name: "Delete conversation…", exact: true }).click();
+  report["dialog-focus-on-open"] = await describeFocus();
+  await tabs("dialog-tab", 4);
+  await page.keyboard.press("Escape");
+  report["dialog-escape-returns-to"] = await describeFocus();
+  await page.goto("/admin/assistant");
+  await expect(page.locator("main").getByRole("complementary", { name: "Chatty" })).toBeVisible();
+  report["axe-page-current"] = (await new AxeBuilder({ page }).include("main").analyze()).violations;
+  await page.locator("main").focus();
+  await tabs("tab-page-current", 24);
+  await page.getByRole("textbox", { name: "Message to Chatty" }).focus();
+  await page.keyboard.press("Escape");
+  report["escape-on-page-keeps-panel"] = await page.locator("main").getByRole("complementary", { name: "Chatty" }).isVisible();
+  // Below lg the page shows the directory or one conversation; "All conversations" leads back.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/assistant?c=6");
+  await expect(page.getByRole("note")).toBeVisible();
+  report["axe-page-archived-390"] = (await new AxeBuilder({ page }).include("main").analyze()).violations;
+  await page.locator("main").focus();
+  await tabs("tab-page-archived-390", 8);
+  writeFileSync(`${dir}/a11y-trace.json`, JSON.stringify(report, null, 2));
+  for (const key of Object.keys(report).filter((k) => k.startsWith("axe-"))) expect(report[key], key).toEqual([]);
 });

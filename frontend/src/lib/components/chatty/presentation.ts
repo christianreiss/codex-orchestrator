@@ -35,6 +35,8 @@ export type TimelineItem =
 
 /** Progress text for an event without a server label; never the raw `text`, which older APIs filled with a tool name. */
 export const LEGACY_STEP = "Working…";
+/** What a deleted conversation leaves behind; the panel and the Chatty page say the same. */
+export const DELETE_KEPT = "Changes Chatty made stay made, and their audit records remain.";
 
 const TERMINAL: Record<string, NoticeTone> = { cancelled: "muted", failed: "destructive", unknown: "warning" };
 

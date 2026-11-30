@@ -73,7 +73,7 @@
   </footer>
 </article>
 
-{#snippet when(at: string)}<time datetime={at} title={formatDateTime(at)} aria-label={formatDateTime(at)}>{short(at)}</time>{/snippet}
+{#snippet when(at: string)}<time class="whitespace-nowrap" datetime={at} title={formatDateTime(at)} aria-label={formatDateTime(at)}>{short(at)}</time>{/snippet}
 
 <style>
   .entity-fields { grid-template-columns: minmax(5.5rem, auto) 1fr; }

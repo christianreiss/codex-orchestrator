@@ -73,7 +73,7 @@ describe.skipIf(!config)('Chatty mentions in the owner runtime (real MySQL)', ()
       spy.mockRestore();
 
       expect(hostRead).not.toHaveBeenCalled();
-      const prompt = inference.run.mock.calls[0]![0] as unknown as string;
+      const prompt = (inference.run.mock.calls[0] as unknown[])[0] as string;
       expect(prompt).toContain('"role":"mentions"');
       expect(prompt).toContain('Claude Max');
       expect(prompt).toContain('"dropped":2');

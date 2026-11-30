@@ -92,7 +92,7 @@ describe.skipIf(!config)('Chatty stops an agent session only with the typed name
         expect(after).toMatchObject({ status: 'requested', actorId: userId });
         expect(after?.requestId).toMatch(/^[0-9a-f-]{36}$/);
         const receipt = (await store.events(userId, conversation.generation)).filter((e) => e.kind === 'result').at(-1)!.body;
-        expect(receipt).toMatchObject({ outcome: 'applied', summary: [`Stop requested for Stopptest on ${slug}.example.test; it ends when its wrapper confirms`] });
+        expect(receipt).toMatchObject({ outcome: 'applied', summary: [`Stop requested for Stopptest on ${slug}.example.test; it closes once it confirms`] });
       } finally {
         co?.stop();
         const epoch = owner?.runtime.state.revision().epoch;

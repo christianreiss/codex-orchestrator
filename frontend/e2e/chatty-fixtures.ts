@@ -120,19 +120,25 @@ export const STOP_ACTIVE = { id: "run-stop", status: "waiting_confirmation", gen
 
 /** History: the current conversation, one archived today and one from earlier. */
 const today = (h: number, m: number) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString(); };
-export function historyList() {
+/** Pinned: the stamps of the conversations' own events, for captures whose clock is pinned to that day. */
+const stamps = (pinned: boolean) => pinned
+  ? { current: [t(5), t(5, 6)], archived: [t(2), t(3, 5)] }
+  : { current: [today(9, 5), today(9, 6)], archived: [today(8, 2), today(8, 3)] };
+export function historyList(pinned = false) {
+  const at = stamps(pinned);
   return {
     generation: 7, limit: 50,
     conversations: [
-      { generation: 7, title: `Why is ${AGENT} stuck?`, current: true, created_at: today(9, 5), updated_at: today(9, 6) },
-      { generation: 6, title: `Switch ${HOST} to Claude only`, current: false, created_at: today(8, 2), updated_at: today(8, 3) },
+      { generation: 7, title: `Why is ${AGENT} stuck?`, current: true, created_at: at.current[0], updated_at: at.current[1] },
+      { generation: 6, title: `Switch ${HOST} to Claude only`, current: false, created_at: at.archived[0], updated_at: at.archived[1] },
       { generation: 3, title: "How much quota is left on each engine, and when does the weekly window reset for the Claude pool?", current: false, created_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:04:00Z" },
     ],
   };
 }
-export function archivedConversation() {
+export function archivedConversation(pinned = false) {
+  const at = stamps(pinned);
   return {
-    generation: 6, current: false, read_only: true, title: `Switch ${HOST} to Claude only`, created_at: today(8, 2), updated_at: today(8, 3), has_older: false,
+    generation: 6, current: false, read_only: true, title: `Switch ${HOST} to Claude only`, created_at: at.archived[0], updated_at: at.archived[1], has_older: false,
     events: [
       ...SWITCH_REQUEST,
       { ...engineChange("act-old", "approved"), id: 3 },

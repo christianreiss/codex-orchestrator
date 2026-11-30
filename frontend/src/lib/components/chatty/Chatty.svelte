@@ -22,7 +22,7 @@
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import { isPlainClick } from "./elements";
   import { chattyDock as dock, draftKey, loadDraft, saveDraft } from "./dock.svelte";
-  import { cardStateOf, isLive, phaseOf, previewOf, reasonText, retryText, stateCaption, timeline } from "./presentation";
+  import { cardStateOf, isLive, phaseOf, previewOf, reasonText, retryText, stateCaption, timeline, DELETE_KEPT } from "./presentation";
   import { Button } from "$lib/components/ui/button";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import { engineLabel } from "$lib/constants/engines";
@@ -122,6 +122,8 @@
   $effect(() => {
     const id = active?.id ?? null;
     if (lastActiveId && !id) { doneFlash = true; const timer = setTimeout(() => { doneFlash = false; }, 4_000); lastActiveId = id; return () => clearTimeout(timer); }
+    // A new request ends the previous flash (its timer was cleared with this re-run).
+    if (id) doneFlash = false;
     lastActiveId = id;
   });
   const troubled = $derived.by(() => { const last = items.at(-1); return last?.type === "notice" && last.tone !== "muted"; });
@@ -141,6 +143,8 @@
   const routeContext = $derived(chattyContext(page.url.pathname));
   // The Chatty page itself is no context worth sending.
   const onChattyPage = $derived(path === "/assistant");
+  /** The Chatty page shows an archived conversation (`?c=<generation>`); the current one has its own slot. */
+  const archivedOnPage = $derived(onChattyPage && /^\d+$/.test(page.url.searchParams.get("c") ?? ""));
   const contextDropped = $derived(onChattyPage || contextDroppedFor === page.url.pathname);
   const contextLabel = $derived.by(() => {
     if (contextDropped) return null;
@@ -272,8 +276,17 @@
    * Both keep the unsent draft and move it to the new conversation. New chat asks once while a
    * request or change is still running; deleting always asks once, since it cannot be undone.
    */
+  /** A reset asked for before the conversation loaded (New chat on a cold Chatty page) runs once it has. */
+  let pendingReset = $state<"new" | "clear" | null>(null);
+  $effect(() => {
+    if (!pendingReset || !$session.data || busy) return;
+    const kind = pendingReset;
+    pendingReset = null;
+    void untrack(() => reset(kind));
+  });
   async function reset(kind: "new" | "clear") {
-    if (busy || !$session.data) return;
+    if (!$session.data) { pendingReset = kind; return; }
+    if (busy) return;
     // An empty conversation has nothing to keep or delete.
     if (!events.length && !active) { confirmReset = null; focusComposer(); return; }
     if (confirmReset !== kind && (kind === "clear" || active || applying)) { confirmReset = kind; return; }
@@ -289,6 +302,9 @@
     if (key !== oldKey) { saveDraft(oldKey, ""); saveDraft(key, draft); }
     focusComposer();
   }
+  /** The confirmation takes focus on its safe choice; Escape or "Keep it" hands it back to the composer. */
+  function cancelReset() { confirmReset = null; input?.focus(); }
+  $effect(() => { if (confirmReset) void tick().then(() => panelEl?.querySelector<HTMLElement>(".chatty-confirm-clear .chatty-keep")?.focus()); });
   async function select(engine: Engine | null, model: string | null = null) {
     if (selectionLocked) return;
     await operation(() => api.put("/admin/chatty/selection", { engine, model }));
@@ -360,10 +376,14 @@
   let panelEl = $state<HTMLElement>();
   let openBeforePage: boolean | null = null;
   $effect(() => {
-    const slot = dock.slot;
+    const slot = dock.slot, onPage = onChattyPage, archivedShown = archivedOnPage;
     untrack(() => {
-      if (slot && openBeforePage === null) { openBeforePage = dock.open; dock.open = true; }
-      else if (!slot && openBeforePage !== null) { dock.open = openBeforePage && !dock.phone; openBeforePage = null; }
+      if (slot) { if (openBeforePage === null) openBeforePage = dock.open; dock.open = true; }
+      // An archived conversation on the page: the panel stays out of the way until the operator leaves the page.
+      else if (archivedShown) { if (openBeforePage === null) openBeforePage = dock.open; dock.open = false; }
+      // Still on the page (its list is loading, the slot comes next): leave the panel and its stream as they are.
+      else if (onPage) { /* unchanged */ }
+      else if (openBeforePage !== null) { dock.open = openBeforePage && !dock.phone; openBeforePage = null; }
     });
   });
   $effect(() => {
@@ -415,7 +435,11 @@
   });
   onMount(() => {
     const show = (event: Event) => { const text = (event as CustomEvent<{ text?: string } | undefined>).detail?.text; void openPanel(text); };
-    const flip = () => { if ($status.data?.visible && !dock.slot) toggle(); };
+    const flip = () => {
+      if (!$status.data?.visible || dock.slot) return;
+      // On the Chatty page the current conversation lives in the page, not in a panel over it.
+      if (onChattyPage) void goto(`${base}/assistant?c=current`); else toggle();
+    };
     // The Chatty page's "New chat" goes through the panel, which asks once while a request still runs.
     const resetFrom = (event: Event) => { const kind = (event as CustomEvent<"new" | "clear">).detail; if (kind === "new" || kind === "clear") void tick().then(() => reset(kind)); };
     window.addEventListener("codex:open-chatty", show);
@@ -426,12 +450,15 @@
 </script>
 
 {#if can && $status.data?.visible}
+  <!-- The Chatty page lists the current conversation itself; a launcher there would open it a second time. -->
   {#if !dock.open}
+    {#if !onChattyPage}
     <button bind:this={launcher} type="button" class="chatty-launcher" aria-label={`Open Chatty${!ready ? ", no AI access available" : launcherNeedsYou ? ", a change needs your OK" : launcherPhase === "waiting_input" ? ", Chatty asked you something" : launcherWorking ? ", working" : ""}`}
       title={!ready ? "Chatty · no AI access available" : launcherNeedsYou ? "Chatty · a change needs your OK (C)" : launcherPhase === "waiting_input" ? "Chatty · asked you something (C)" : launcherWorking ? "Chatty · working (C)" : "Chatty (C)"} onclick={() => void openPanel()}>
       <ChattyMascot size={42} {pose} />
       {#if !ready}<span class="offline" aria-hidden="true"></span>{:else if launcherNeedsYou || launcherPhase === "waiting_input"}<span class="needs-you" aria-hidden="true">!</span>{:else if launcherWorking}<span class="working" aria-hidden="true"></span>{/if}
     </button>
+    {/if}
   {:else}
     {@const sheet = dock.phone && !dock.slot}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -456,11 +483,11 @@
               <DropdownMenu.Item onSelect={() => void goto(`${base}/assistant`)}><AppWindow size={16} aria-hidden="true" />Open full page</DropdownMenu.Item>
             {/if}
             <DropdownMenu.Item onSelect={() => { showHelp = true; }}><CircleHelp size={16} aria-hidden="true" />Commands</DropdownMenu.Item>
-            <DropdownMenu.Separator />
-            <DropdownMenu.Item disabled={busy || !$session.data} onSelect={() => void reset("clear")}><Trash2 size={16} aria-hidden="true" />Delete conversation…</DropdownMenu.Item>
             {#if $authStore.can("chatty.manage")}
               <DropdownMenu.Item onSelect={() => void goto(`${base}/settings#chatty`).then(() => { if (dock.phone && !dock.slot) dock.open = false; })}><Settings size={16} aria-hidden="true" />Chatty settings</DropdownMenu.Item>
             {/if}
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item disabled={busy || !$session.data} onSelect={() => void reset("clear")}><Trash2 size={16} aria-hidden="true" />Delete conversation…</DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Root>
         {#if !dock.slot}
@@ -501,12 +528,13 @@
           <p class="pt-2 text-body-sm text-muted-foreground">Chatty can't reach an AI right now{unavailableReason ? `: ${unavailableReason}` : ""}.{draft.trim() ? " Your draft stays here." : ""}{#if $authStore.can("chatty.manage")}{" "}<a class="text-primary underline-offset-4 hover:underline" href={`${base}/settings#chatty`} onclick={(e) => void navigate(e, "/settings#chatty")}>Chatty settings</a>{/if}</p>
         {/if}
         {#if confirmReset}
-          {@const running = active || applying ? (applying ? "A change is being applied right now. " : "Chatty is still working on a request. ") : ""}
-          <div class="chatty-confirm-clear pt-2 text-body-sm" role="alert">
-            <p>{#if confirmReset === "new"}{running}Start a new chat anyway? The request stops and this conversation moves to your history. Your draft stays.{:else}{running}Delete this conversation? It is not kept in your history and cannot be restored. Your draft stays.{/if}</p>
+          {@const running = applying ? "A change is being applied right now. " : phase === "waiting_confirmation" ? "A change is waiting for your OK; it is not made if you go on. " : active ? "Chatty is still working on a request. " : ""}
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+          <div class="chatty-confirm-clear pt-2 text-body-sm" role="alert" onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancelReset(); } }}>
+            <p>{#if confirmReset === "new"}{running}Start a new chat anyway? The request stops and this conversation moves to your history. Your draft stays.{:else}{running}Delete this conversation? It is not kept in your history and cannot be restored. {DELETE_KEPT} Your draft stays.{/if}</p>
             <div class="mt-2 flex flex-wrap gap-2">
-              <Button variant={confirmReset === "clear" ? "destructive" : "outline"} size="sm" class="chatty-element" disabled={busy} onclick={() => void reset(confirmReset!)}>{confirmReset === "new" ? "Start a new chat" : "Delete conversation"}</Button>
-              <Button variant="ghost" size="sm" class="chatty-element" onclick={() => { confirmReset = null; input?.focus(); }}>Keep it</Button>
+              <Button variant={confirmReset === "clear" ? "destructive" : "outline"} class="chatty-element" disabled={busy} onclick={() => void reset(confirmReset!)}>{confirmReset === "new" ? "Start a new chat" : "Delete conversation"}</Button>
+              <Button variant="ghost" class="chatty-element chatty-keep" onclick={cancelReset}>Keep it</Button>
             </div>
           </div>
         {/if}
@@ -576,7 +604,7 @@
      conversation keeps a 75ch measure (the conversation slice) while its scroll area spans the column. */
   .chatty-dock.in-page { position: relative; inset: auto; z-index: auto; flex-shrink: 1; width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; box-shadow: none; animation: none; padding-bottom: 0; }
   .chatty-dock.in-page > :global(*) { width: 100%; }
-  .chatty-dock.in-page > header, .chatty-dock.in-page > .chatty-below, .chatty-dock.in-page > :global(.chatty-composer) { padding-inline: max(.75rem, calc((100% - 75ch) / 2)); }
-  .chatty-dock.in-page > .chatty-log { padding-inline: max(.75rem, calc((100% - 75ch) / 2)); }
+  .chatty-dock.in-page > header, .chatty-dock.in-page > .chatty-below, .chatty-dock.in-page > :global(.chatty-composer) { padding-inline: .75rem max(.75rem, calc(100% - 75ch - .75rem)); }
+  .chatty-dock.in-page > .chatty-log { padding-inline: .75rem max(.75rem, calc(100% - 75ch - .75rem)); }
   @media (prefers-reduced-motion: reduce) { .chatty-dock { animation: none; } .chatty-pulse { animation: none; } }
 </style>

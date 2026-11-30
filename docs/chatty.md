@@ -104,6 +104,14 @@ An archived conversation says it is read-only; its links still open the console
 pages, its suggestions, Retry, question options and confirm/danger buttons are
 gone, and a card that was still waiting shows as closed. It can be deleted on its
 own (named confirmation), and "Delete all conversations…" deletes the history.
+Both confirmations, and the panel's inline one, say that deleting cannot be undone,
+that changes Chatty made and their audit records remain, and that the unsent draft
+stays. While the page shows an archived conversation the panel stays closed and the
+floating launcher is hidden (the directory's "Current" row and `C` lead to the
+current conversation); leaving the page restores the panel's earlier state. A
+conversation that no longer exists offers "Open the current conversation". Older
+messages of an archived conversation load page by page ("Load older messages",
+with an error line when a page does not load).
 
 ## Knowledge and tools
 

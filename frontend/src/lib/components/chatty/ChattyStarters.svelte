@@ -47,6 +47,8 @@
   const rows = $derived(Array.isArray(data?.needs_you) ? data.needs_you : []);
   const questions = $derived(pageQuestions(context.page, context.kind));
   const failed = $derived(Array.isArray(data?.failed) ? data.failed : []);
+  /** "feedback and access requests", as the Overview's own note says it. */
+  const failedText = $derived(new Intl.ListFormat("en", { type: "conjunction" }).format(failed));
   /** Calm only when every Overview signal answered with zero; a failed source is never "all quiet". */
   const calm = $derived(!!data?.calm && !failed.length);
   const headline = $derived(
@@ -73,7 +75,7 @@
     <p id={leadId} class="mt-1 text-body text-muted-foreground">{lead}{#if offline && settingsHref}{" "}<a class="text-primary underline-offset-4 hover:underline" href={settingsHref} onclick={(e) => onSettings?.(e)}>Chatty settings</a>{/if}</p>
     {#if failed.length && !rows.length && !offline}
       <!-- With no rows, what could not be read is the whole answer: its own sentence, above the fold at 320 px. -->
-      <p class="mt-2 text-body-sm text-muted-foreground">I couldn't read {failed.join(", ")}, so I can't say whether anything there needs you.</p>
+      <p class="mt-2 text-body-sm text-muted-foreground">I couldn't read {failedText}, so I can't say whether anything there needs you.</p>
     {/if}
   </div>
 
@@ -102,7 +104,7 @@
     </ul>
   {/if}
   {#if failed.length && rows.length}
-    <p class="mt-3 text-center text-caption text-muted-foreground">I couldn't read {failed.join(", ")}, so this may not be everything.</p>
+    <p class="mt-3 text-center text-caption text-muted-foreground">I couldn't read {failedText}, so this may not be everything.</p>
   {/if}
 
   {#if questions.length}

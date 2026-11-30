@@ -697,17 +697,29 @@ panel, moved into the page's conversation column; the page never mounts a second
 conversation or event stream. There the panel is neither minimized nor modal
 (also on phones), its header names it "Current conversation", and Widen, Minimize,
 `C` and Escape-to-minimize do not apply; leaving the page returns it to its dock
-in the state it had before. The conversation keeps a 75ch measure inside the
+in the state it had before. While the page shows an archived conversation the
+panel stays closed and the launcher is not shown (it would open the current
+conversation a second time; the directory's "Current" row leads there, and `C`
+goes to it). The conversation keeps a left-aligned 75ch measure inside the
 column; the 16rem directory scrolls on its own (the conversation slice), and below
 `lg` the page shows the directory or one conversation with an "All conversations"
-link back.
+link back, which takes focus when a conversation opens. Below `lg` no row is
+marked open until one is chosen.
 
 **History (INT-4, INT-5, INT-8).** New chat archives; it never deletes. Delete is
 named for what it does ("Delete conversation…", "Delete all conversations…") and
 always confirms once: inline in the panel (the conversation's own confirmation
-grammar), a named `ConfirmDialog` on the page. Each says what stays (changes Chatty
-made, audit records, the draft). New chat asks only while a request or change is
-running, because it stops that request. An archived conversation says
+grammar), a named `ConfirmDialog` on the page. Each says that it cannot be undone
+and what stays, in the same words (`DELETE_KEPT`: changes Chatty made, audit
+records; and the unsent draft). The inline confirmation takes focus on "Keep it";
+Escape or "Keep it" returns focus to the composer. After a delete on the page focus
+moves to the directory heading and a status line announces it. Delete is the last
+item of the More menu, alone after a separator. New chat asks only while a request
+or change is running, because it stops that request, and names which (a change
+waiting for the OK is not made). Days group by the last message ("Today",
+"Earlier"); the current conversation carries its badge, not a group of its own.
+Directory times never wrap. A failed list states the failure once, in the
+directory; a missing archived conversation offers the current one. An archived conversation says
 "Read-only." in a note above it and renders through the same timeline: links still
 navigate, while suggestions, Retry, question options and confirm/danger buttons are
 absent, not disabled, and a card that was waiting shows as closed.
@@ -734,7 +746,9 @@ signal.
 Two facts in a card footer are separated by a gap, not a "·" that could hang at the
 line end at 320 px. With no Needs-you rows, a signal that could not be read is its
 own sentence under the greeting (above the fold at 320 px). The `/` list says how
-many commands are below while it scrolls. A `/status` pill runs when a draft exists
+many commands are below the list's fold while it scrolls. While a change waits for
+the OK, the composer's Stop reads "Stop request", so it is not mistaken for the
+card's own confirm ("Stop Carolina"). A `/status` pill runs when a draft exists
 and fills an empty draft otherwise. After a starter, focus returns to the composer
 (on the phone sheet, its heading).
 

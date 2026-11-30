@@ -90,7 +90,7 @@
           </p>
         {:else}
           <p class="my-2 flex items-start gap-2 text-body-sm {item.tone === 'destructive' ? 'text-destructive' : item.tone === 'warning' ? 'text-warning' : 'text-muted-foreground'}">
-            {#if item.tone === "muted"}<Square size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{:else if item.tone === "destructive"}<DangerIcon size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{:else}<WarningIcon size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{/if}
+            {#if item.tone === "muted"}<Square size={16} fill="currentColor" class="mt-0.5 shrink-0" aria-hidden="true" />{:else if item.tone === "destructive"}<DangerIcon size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{:else}<WarningIcon size={16} class="mt-0.5 shrink-0" aria-hidden="true" />{/if}
             <span class="min-w-0 break-words">{item.text}</span>
           </p>
           {#if !readOnly && item.tone !== "muted" && !changed && turn === chatTurns.at(-1) && retryText(events, item.event.id)}

@@ -195,7 +195,7 @@
       </div>
       <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         {#each SLASH_COMMANDS as command (command.name)}<dt class="font-mono">/{command.name}{command.args ? ` ${command.args}` : ""}</dt><dd class="text-muted-foreground">{command.description}</dd>{/each}
-        <dt class="font-mono">@name</dt><dd class="text-muted-foreground">Point me at a host, account, project, workflow or skill</dd>
+        <dt class="font-mono">@name</dt><dd class="text-muted-foreground">Point Chatty at a host, account, project, workflow or skill</dd>
       </dl>
       <p class="mt-2 text-caption text-muted-foreground">Commands that only change the panel never reach the AI. The others send an ordinary question.</p>
     </section>
@@ -203,7 +203,7 @@
   {#if listOpen}
     <div class="chatty-suggestions mb-2 rounded-lg border bg-popover shadow-pop">
       {#if options.length}
-        <ul bind:this={listEl} onscroll={measureList} id={listId} role="listbox" class="max-h-56 overflow-y-auto p-1" aria-label={slashList.length ? "Chatty commands" : "Things to mention"}>
+        <ul bind:this={listEl} onscroll={measureList} id={listId} role="listbox" class="relative max-h-56 overflow-y-auto p-1" aria-label={slashList.length ? "Chatty commands" : "Things to mention"}>
           {#each options as option, i (option.key)}
             <!-- svelte-ignore a11y_click_events_have_key_events -- the field owns the keyboard (aria-activedescendant) -->
             <li id={`${uid}-option-${i}`} role="option" aria-selected={i === active} class="suggestion-row" class:active={i === active}
@@ -254,7 +254,8 @@
       <div class="flex items-center gap-1.5">
         {#if stoppable}
           <button type="button" class="send-button stop" class:quiet={waiting || applying} disabled={busy} onclick={onStop} aria-label="Stop request">
-            <Square size={14} fill="currentColor" aria-hidden="true" /><span>Stop</span>
+            <!-- While a change waits, "Stop" alone sits too close to the card's own confirm ("Stop Carolina"). -->
+            <Square size={14} fill="currentColor" aria-hidden="true" /><span>{waiting ? "Stop request" : "Stop"}</span>
           </button>
         {:else}
           {#if answering}
