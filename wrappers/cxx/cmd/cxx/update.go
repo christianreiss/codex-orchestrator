@@ -73,6 +73,9 @@ func runHostUpdate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "Usage: cxx update [--minimal]")
 		return 0
 	}
+	if refuseForeignHome("cxx", args, stderr) {
+		return 1
+	}
 	minimal := false
 	for _, arg := range args {
 		switch arg {

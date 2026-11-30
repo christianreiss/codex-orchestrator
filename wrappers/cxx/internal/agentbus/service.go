@@ -20,6 +20,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/buildinfo"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/homeowner"
 )
 
 const (
@@ -92,6 +93,9 @@ func renderLaunchAgent(executable, binaryDigest string, environment map[string]s
 `
 }
 
+// checkServiceHome is a seam: tests cannot run as root.
+var checkServiceHome = homeowner.CheckHome
+
 func runServiceCommand(args []string, stdout, stderr io.Writer) error {
 	if len(args) != 1 {
 		return errors.New("service action must be install, remove, start, stop, restart, or status")
@@ -106,6 +110,13 @@ func runServiceCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	if action != "install" && action != "remove" && action != "start" && action != "stop" && action != "restart" {
 		return fmt.Errorf("unknown service action %q", action)
+	}
+	// The unit and ~/.cxx/agent/service-deployment live under HOME. Root with
+	// another user's HOME would leave them root-owned there (the cnt incident),
+	// so every mutating action refuses before the foreign-worker sweep, the
+	// policy query or any write. `cxx daemon install` never reaches this.
+	if err := checkServiceHome(); err != nil {
+		return err
 	}
 	if action == "install" || action == "start" || action == "restart" {
 		// The worker resumes dormant agents headless: remote execution, which

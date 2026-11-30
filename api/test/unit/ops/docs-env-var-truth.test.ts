@@ -65,6 +65,7 @@ const NON_API_VARS: Record<string, string> = {
   BIN_DIR: 'api/src/services/wrapper-transition.ts (generated installer)',
   CXX_REDUCED_MOTION: 'wrappers/cxx/internal/launchpad/model.go (wrapper animation opt-out)',
   CODEX_HOME: 'wrappers/cxx/internal/codex/auth_writer.go',
+  CLAUDE_CONFIG_DIR: 'wrappers/cxx/internal/homeowner/homeowner.go (repair root of the Claude config dir)',
   CODEX_INSTALL_CURL_INSECURE: 'api/src/services/wrapper-transition.ts (generated installer)',
   GROK_CONFIG: 'wrappers/cxx/internal/grok/runtime_overlay.go (native process overlay)',
   GROK_CONFIG_PATH: 'wrappers/cxx/internal/grok/runtime_overlay.go (native process overlay file)',
