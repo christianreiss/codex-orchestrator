@@ -293,6 +293,9 @@ func runHostSync(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "Usage: cxx sync [--minimal] [--allow-concurrent-sync]")
 		return 0
 	}
+	if refuseForeignHome("cxx", args, stderr) {
+		return 1
+	}
 	var passthrough []string
 	for _, arg := range args {
 		switch arg {
@@ -471,6 +474,9 @@ func runPersona(engine string, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "rtk" {
 		return rtk.Command(args[1:], engine, os.Stdin, stdout, stderr)
 	}
+	if refuseForeignHome(personaPrefix(engine), args, stderr) {
+		return 1
+	}
 	// Everything after `secret exec ... --` is another program's command line,
 	// so it is dispatched before the --no-rtk filter below could rewrite it.
 	if len(args) > 1 && args[0] == "secret" && args[1] == "exec" {
@@ -563,4 +569,17 @@ func dispatchChoice(engine string, args []string, stdout, stderr io.Writer, run 
 		return run(engine, args, s)
 	}
 	return code
+}
+
+func personaPrefix(engine string) string {
+	switch engine {
+	case "claude":
+		return "clx"
+	case "grok":
+		return "cgx"
+	case "kimi":
+		return "ckx"
+	default:
+		return "cdx"
+	}
 }
