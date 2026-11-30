@@ -190,6 +190,9 @@ describe.skipIf(!handle)('Claude account identity and live switching on MySQL', 
     await expect(
       switches.requestSwitch({ hostId: 1, engine: 'claude', scopeId: 'scope-cccccccccccccccc', target: b, reason: 'host' }),
     ).rejects.toMatchObject({ code: 'account_switch_target_unavailable' });
+    // Codex live switching is on unless stored as '0' (default on since 2026-11-30).
+    await db.insert(versions).values({ name: 'account_live_switch_codex', version: '0', updatedAt: new Date().toISOString() })
+      .onDuplicateKeyUpdate({ set: { version: '0' } });
     await expect(
       switches.requestSwitch({ hostId: 1, engine: 'codex', scopeId: 'scope-cccccccccccccccc', target: b, reason: 'host' }),
     ).rejects.toMatchObject({ code: 'account_switch_unsupported_engine' });
