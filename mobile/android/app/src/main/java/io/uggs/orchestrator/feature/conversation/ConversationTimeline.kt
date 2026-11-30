@@ -7,7 +7,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,7 +72,9 @@ import io.uggs.orchestrator.domain.timeline.StatusLine
 import io.uggs.orchestrator.feature.conversation.markdown.ChatMarkdown
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.AppSheet
+import io.uggs.orchestrator.ui.components.DeliveryGlyph
 import io.uggs.orchestrator.ui.components.DeliveryLabel
+import io.uggs.orchestrator.ui.components.DeliveryTone
 import io.uggs.orchestrator.ui.components.Layout
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.colors
@@ -139,12 +145,6 @@ internal fun Timeline(ui: ConversationUi, vm: ConversationViewModel, onReply: (i
             reverseLayout = true,
             contentPadding = PaddingValues(top = Space.s2, bottom = Space.s3),
         ) {
-            // At the bottom, right above the composer: the reader sees it where new messages would appear.
-            if (ui.fromCache || ui.refreshError != null) item(key = "cache-note") {
-                Text(stringResource(if (ui.fromCache) R.string.chat_cached else R.string.chat_refresh_failed),
-                    Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s2).testTag("conversation-cached"),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            }
             items(reversed, key = { it.key }, contentType = { it::class }) { row ->
                 Box(Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter)) {
                     RowContent(row, ui, vm, onLongPress = { actionsFor = it })
@@ -220,8 +220,24 @@ private fun UnreadDividerRow() {
 private fun BubbleRow(row: ConversationRow.Bubble, ui: ConversationUi, vm: ConversationViewModel, onLongPress: (ChatMessage) -> Unit) {
     val message = row.message
     val replyLabel = stringResource(R.string.chat_action_reply)
+    val copyLabel = stringResource(R.string.chat_action_copy)
+    val actionsLabel = stringResource(R.string.chat_message_actions)
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     val top = if (row.startsGroup) Space.s3 else Space.s1
-    val press = Modifier.combinedClickable(onClick = {}, onLongClick = { onLongPress(message) }, onLongClickLabel = replyLabel)
+    // A message is not a button: a tap does nothing, a long press opens its actions. Screen readers get the
+    // same sheet as the long-press action plus Reply and Copy text directly.
+    val press = Modifier
+        .pointerInput(message.key) { detectTapGestures(onLongPress = { onLongPress(message) }) }
+        .semantics {
+            onLongClick(label = actionsLabel) { onLongPress(message); true }
+            customActions = listOfNotNull(
+                CustomAccessibilityAction(replyLabel) { vm.replyTo(message.key); true },
+                if (message.text.isNotBlank()) CustomAccessibilityAction(copyLabel) {
+                    scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", message.text))) }; true
+                } else null,
+            )
+        }
     Column(Modifier.fillMaxWidth().padding(top = top).testTag("bubble-${row.key}"), horizontalAlignment = if (row.own) Alignment.End else Alignment.Start) {
         if (row.own) {
             Surface(press.widthIn(max = 560.dp), shape = AppShape.Bubble, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
@@ -309,7 +325,7 @@ private fun DirectDelivery(delivery: DeliveryUi.Direct, time: String, vm: Conver
             if (time.isNotEmpty()) Text(time, style = MaterialTheme.typography.labelMedium.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // One word per node: the visible word is the description; a glyph alone carries it as its state.
             Box(Modifier.testTag("delivery-state").clearAndSetSemantics { if (delivery.word) contentDescription = stable else stateDescription = stable }) {
-                DeliveryLabel(deliveryGlyph(shown), word, showWord = delivery.word, tone = deliveryTone(shown))
+                DeliveryLabel(deliveryGlyph(shown), word, showWord = delivery.word, tone = deliveryTone(shown), style = MaterialTheme.typography.labelMedium)
             }
         }
         if (delivery.actions.isNotEmpty()) {
@@ -362,14 +378,27 @@ private fun RoomAskLine(delivery: DeliveryUi.RoomAskUi, time: String, key: Strin
                     val word = recipientWord(member.state)
                     val tone = recipientTone(member.state)
                     Column(Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).padding(horizontal = Space.s3, vertical = Space.s2)
-                        .semantics(mergeDescendants = true) {}.testTag("room-ask-member-${member.addressId}")) {
+                        .testTag("room-ask-member-${member.addressId}").clearAndSetSemantics { contentDescription = "$name, $word" }) {
                         Text(name, style = MaterialTheme.typography.bodyMedium)
-                        Text(word, style = MaterialTheme.typography.labelMedium, color = if (tone == StatusTone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else tone.colors().foreground)
+                        // Glyph + word (§1.7): the same delivery glyphs as a direct conversation.
+                        DeliveryLabel(recipientGlyph(member.state), word,
+                            tone = if (tone == StatusTone.Error) DeliveryTone.Error else DeliveryTone.Muted, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
         }
     }
+}
+
+private fun recipientGlyph(state: RecipientState): DeliveryGlyph = when (state) {
+    RecipientState.NotReached -> DeliveryGlyph.ClockOffline
+    RecipientState.Queued -> DeliveryGlyph.Check
+    RecipientState.Delivering -> DeliveryGlyph.Arrow
+    RecipientState.Delivered -> DeliveryGlyph.DoubleCheck
+    RecipientState.Working -> DeliveryGlyph.Ring
+    RecipientState.Answered -> DeliveryGlyph.Reply
+    RecipientState.NoAnswer -> DeliveryGlyph.Alert
+    RecipientState.Expired, RecipientState.Failed -> DeliveryGlyph.Cross
 }
 
 private fun recipientTone(state: RecipientState): StatusTone = when (state) {
@@ -479,5 +508,26 @@ internal fun SheetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Icon(icon, null)
         Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/**
+ * Stale is not current (DESIGN INT-6): a fixed strip above the composer, outside the scrolling timeline, says
+ * that the messages are the saved copy or that the last refresh failed; the failed case offers Retry.
+ */
+@Composable
+internal fun StaleStrip(ui: ConversationUi, onRetry: () -> Unit) {
+    if (ui.body != BodyState.Ready || (!ui.fromCache && ui.refreshError == null)) return
+    val failed = !ui.fromCache
+    val tone = if (failed) StatusTone.Warning.colors() else null
+    Row(
+        Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter).heightIn(min = Size.TouchMin).testTag("conversation-cached"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2),
+    ) {
+        Icon(if (failed) AppIcons.Warning else AppIcons.CloudOff, null, Modifier.size(Size.IconSmall),
+            tint = tone?.foreground ?: MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(if (failed) R.string.chat_refresh_failed else R.string.chat_cached), Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (failed) TextButton(onRetry, Modifier.heightIn(min = Size.TouchMin).testTag("conversation-cached-retry")) { Text(stringResource(R.string.action_retry)) }
     }
 }

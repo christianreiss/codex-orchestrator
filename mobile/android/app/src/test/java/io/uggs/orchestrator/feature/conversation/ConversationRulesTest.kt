@@ -191,6 +191,8 @@ class ConversationRulesTest {
         val items = buildTimeline(roomTimelineEntries(events, "admin:1"))
         assertEquals("event:c", firstUnreadKey(items, null, "2026-11-30T10:00:30Z"))
         assertNull(firstUnreadKey(items, null, "2026-11-30T10:05:00Z"))
+        // Replies before the operator's own latest message were seen: the divider never goes above it.
+        assertEquals("event:c", firstUnreadKey(items, null, "2026-11-30T09:00:00Z"))
         assertEquals("event:b", latestOwnKey(items))
     }
 

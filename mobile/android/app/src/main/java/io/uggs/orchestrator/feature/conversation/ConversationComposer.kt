@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -176,9 +177,11 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
     val haptics = rememberHaptics()
     var expanded by rememberSaveable(decision.promptId) { mutableStateOf(false) }
     var overflow by remember(decision.promptId) { mutableStateOf(false) }
+    // "Needs you" (§1.7 status.attention): the one surface that holds the agent stands apart from own bubbles.
+    val tone = StatusTone.Attention.colors()
     Surface(
         Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s1).testTag("decision-bar"),
-        shape = AppShape.Card, color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = AppShape.Card, color = tone.container, contentColor = tone.onContainer,
     ) {
         Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             if (decision.promptId.isNotBlank()) {
@@ -196,6 +199,9 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
                             onClick = { haptics.confirm(); vm.choose(choice) },
                             enabled = !decision.busy,
                             modifier = Modifier.heightIn(min = Size.TouchMin).testTag("choice-${choice.value}"),
+                            // The attention foreground outlines each answer (>= 3:1 against the bar in both themes).
+                            border = androidx.compose.foundation.BorderStroke(Space.half, if (decision.busy) tone.foreground.copy(alpha = 0.38f) else tone.foreground),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = tone.onContainer),
                         ) { Text(choice.label) }
                     }
                 }
@@ -246,7 +252,7 @@ internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: Comp
                 stringResource(if (composer.dictation.phase == DictationPhase.Checking) R.string.chat_checking else R.string.chat_transcribing),
                 tag = if (composer.dictation.phase == DictationPhase.Checking) "dictation-checking" else "dictation-transcribing",
             )
-            if (room && large) composer.recipients?.let { RecipientsChip(it, ui, vm) }
+            if (room && large && composer.block == null) composer.recipients?.let { RecipientsChip(it, ui, vm) }
             if (room && composer.recipientsWarning) Row(Modifier.testTag("recipients-warning"), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Icon(ChatIcons.Warning, null, Modifier.size(Size.IconSmall), tint = AppTheme.status.warning)
@@ -255,9 +261,9 @@ internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: Comp
             if (composer.dictation.phase == DictationPhase.Recording) RecordingBar(composer.dictation, vm)
             else Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
                 IconButton(onAttach, Modifier.testTag("composer-attach"), enabled = composer.block == null) {
-                    Icon(ChatIcons.Attach, stringResource(R.string.chat_attach))
+                    Icon(AppIcons.Add, stringResource(R.string.chat_attach))
                 }
-                if (room && !large) composer.recipients?.let { Box(Modifier.heightIn(min = Size.TouchMin), contentAlignment = Alignment.Center) { RecipientsChip(it, ui, vm) } }
+                if (room && !large && composer.block == null) composer.recipients?.let { Box(Modifier.heightIn(min = Size.TouchMin), contentAlignment = Alignment.Center) { RecipientsChip(it, ui, vm) } }
                 TextField(
                     value = composer.text,
                     onValueChange = vm::setText,
@@ -271,7 +277,7 @@ internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: Comp
                         },
                     placeholder = { Text(stringResource(if (composer.answering) R.string.chat_your_answer else R.string.chat_message_hint)) },
                     maxLines = 6,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = FieldShape,
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -354,11 +360,12 @@ private fun UploadChip(upload: Upload, vm: ConversationViewModel) {
 /** "Dictation not transcribed · Retry · Discard": the buttons sit under the words, never beside them. */
 @Composable
 private fun ClipChip(clip: DictationClip, vm: ConversationViewModel, enabled: Boolean) {
+    // Quieter than the decision bar, which owns the attention container: a neutral card with an attention glyph.
     val colors = StatusTone.Attention.colors()
-    Surface(Modifier.fillMaxWidth().testTag("dictation-clip"), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
+    Surface(Modifier.fillMaxWidth().testTag("dictation-clip"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(Modifier.padding(start = Space.s3, end = Space.s1, top = Space.s2)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                Icon(AppIcons.Mic, null, Modifier.size(Size.IconSmall))
+                Icon(AppIcons.Warning, null, Modifier.size(Size.IconSmall), tint = colors.foreground)
                 Text(stringResource(R.string.chat_clip_not_transcribed), style = MaterialTheme.typography.bodyMedium)
             }
             Row(Modifier.align(Alignment.End)) {
@@ -371,13 +378,18 @@ private fun ClipChip(clip: DictationClip, vm: ConversationViewModel, enabled: Bo
 
 @Composable
 private fun MicButton(dictation: DictationUi, media: ComposerMedia, vm: ConversationViewModel) {
-    val offNetwork = dictation.availability == DictationAvailability.HomeNetworkOnly || dictation.availability == DictationAvailability.Busy
+    val offNetwork = dictation.availability == DictationAvailability.HomeNetworkOnly
+    // The speech service answered but is busy: the mic keeps its look and says so; a tap explains, as off-network.
+    val serviceBusy = dictation.availability == DictationAvailability.Busy
     val unavailable = stringResource(R.string.chat_dictate_off_network)
+    val serviceBusyWord = stringResource(R.string.chat_dictate_busy)
     val busy = dictation.phase != DictationPhase.Idle
     IconButton(
-        onClick = { if (offNetwork) vm.explainDictation() else media.dictate() },
+        onClick = { if (offNetwork || serviceBusy) vm.explainDictation() else media.dictate() },
         enabled = !busy,
-        modifier = Modifier.size(Size.TouchMin).testTag("composer-mic").semantics { if (offNetwork) stateDescription = unavailable },
+        modifier = Modifier.size(Size.TouchMin).testTag("composer-mic").semantics {
+            if (offNetwork) stateDescription = unavailable else if (serviceBusy) stateDescription = serviceBusyWord
+        },
     ) {
         // Off the home network the mic looks disabled but still explains itself on a tap.
         Icon(if (offNetwork) AppIcons.MicOff else AppIcons.Mic, stringResource(R.string.chat_dictate), Modifier.alpha(if (offNetwork) 0.6f else 1f))
@@ -401,16 +413,16 @@ private fun RecordingBar(dictation: DictationUi, vm: ConversationViewModel) {
     val recording = stringResource(R.string.chat_recording)
     val meter: @Composable () -> Unit = {
         Row(Modifier.clearAndSetSemantics { contentDescription = recording }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.error, CircleShape))
+            Box(Modifier.size(Space.s3).background(MaterialTheme.colorScheme.error, CircleShape))
             Text(timer, style = MaterialTheme.typography.titleSmall.tabular)
-            LinearProgressIndicator(progress = { level }, modifier = Modifier.widthIn(min = 48.dp, max = 160.dp))
+            LinearProgressIndicator(progress = { level }, modifier = Modifier.widthIn(min = Size.TouchMin, max = 160.dp))
         }
     }
     val buttons: @Composable () -> Unit = {
         TextButton({ haptics.reject(); vm.cancelDictation() }, Modifier.heightIn(min = Size.TouchMin).testTag("dictation-cancel")) { Text(stringResource(R.string.action_cancel)) }
         Button({ haptics.confirm(); vm.finishDictation() }, Modifier.heightIn(min = Size.TouchMin).testTag("dictation-stop")) { Text(stringResource(R.string.chat_stop_insert)) }
     }
-    Surface(Modifier.fillMaxWidth().testTag("dictation-recording"), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(Modifier.fillMaxWidth().testTag("dictation-recording"), shape = FieldShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         if (Layout.largeText) Column(Modifier.padding(Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             meter()
             Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(Space.s2)) { buttons() }
@@ -475,3 +487,6 @@ private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: C
         }
     }
 }
+
+/** The composer field and the recording bar that replaces it: rounded on the s6 grid step. */
+private val FieldShape = RoundedCornerShape(Space.s6)

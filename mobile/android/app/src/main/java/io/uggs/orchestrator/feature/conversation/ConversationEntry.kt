@@ -2,6 +2,14 @@ package io.uggs.orchestrator.feature.conversation
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.core.animateFloat
+import io.uggs.orchestrator.ui.theme.AppShape
+import io.uggs.orchestrator.ui.theme.MaxWidth
+import io.uggs.orchestrator.ui.components.contentWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -165,7 +173,7 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (val body = ui.body) {
                 BodyState.Loading -> ConversationSkeleton()
-                is BodyState.Failed -> ErrorState(stringResource(R.string.chat_error_title), body = stringResource(R.string.chat_error_body), onRetry = vm::refresh)
+                is BodyState.Failed -> ErrorState(stringResource(R.string.chat_error_title), body = stringResource(errorBodyRes(body.error)), onRetry = vm::refresh)
                 BodyState.Unavailable -> EmptyState(stringResource(R.string.chat_unavailable_title), Modifier.testTag("conversation-unavailable"),
                     icon = AppIcons.Room, body = stringResource(R.string.chat_unavailable_body), tone = StatusTone.Neutral,
                     primary = StateAction(stringResource(R.string.chat_back_to_inbox), nav::openInbox))
@@ -174,7 +182,9 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
                 BodyState.Ready -> Timeline(ui, vm, onReply = vm::replyTo)
             }
         }
-        if (ui.body == BodyState.Ready || ui.body == BodyState.Loading) {
+        // The composer stays while the first load fails: sends queue in the outbox as they do offline (§1.4).
+        if (ui.body == BodyState.Ready || ui.body == BodyState.Loading || ui.body is BodyState.Failed) {
+            StaleStrip(ui, onRetry = vm::refresh)
             ui.decision?.let { DecisionBar(it, vm, ui.composer.answering, focus) }
             Composer(ui, vm, media, focus, onAttach = { sheet = Sheet.Attach }, Modifier.padding(bottom = padding.calculateBottomPadding()))
         } else Box(Modifier.padding(bottom = padding.calculateBottomPadding()))
@@ -203,6 +213,14 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
             destructive = true, busy = state.busy, error = if (state.failed) stringResource(R.string.chat_end_failed) else null,
         )
     }
+}
+
+/** Connection advice only for transport failures; a server-side failure is not the operator's connection. */
+private fun errorBodyRes(error: io.uggs.orchestrator.core.network.AppError): Int = when (error) {
+    io.uggs.orchestrator.core.network.AppError.Offline, io.uggs.orchestrator.core.network.AppError.Timeout,
+    io.uggs.orchestrator.core.network.AppError.Tls -> R.string.chat_error_body
+    is io.uggs.orchestrator.core.network.AppError.Local -> if (error.cause is java.io.IOException) R.string.chat_error_body else R.string.chat_error_body_server
+    else -> R.string.chat_error_body_server
 }
 
 private fun problemRes(problem: ConversationProblem): Int = when (problem) {
@@ -236,8 +254,11 @@ private fun headerTitle(ui: ConversationUi): String {
 @Composable
 private fun statusLine(ui: ConversationUi, now: Long): String? {
     val header = ui.header
+    // An ended conference says so; live presence above "This conference has ended" would contradict it.
+    if (header.room != null && header.room.status != "open") return stringResource(R.string.chat_status_ended)
     header.roomCounts?.let { counts ->
-        return if (counts.working > 0) stringResource(R.string.chat_room_counts_working, counts.online, counts.total, counts.working)
+        return if (counts.working > 0) stringResource(R.string.chat_room_counts_working, counts.online, counts.total,
+            androidx.compose.ui.res.pluralStringResource(R.plurals.chat_room_working, counts.working, counts.working))
         else stringResource(R.string.chat_room_counts, counts.online, counts.total)
     }
     return when (val status = header.status ?: return null) {
@@ -351,5 +372,27 @@ private fun OverflowMenu(ui: ConversationUi, expanded: Boolean, onDismiss: () ->
 
 @Composable
 private fun ConversationSkeleton() {
-    io.uggs.orchestrator.ui.components.SkeletonList(Modifier.fillMaxSize().padding(top = Space.s4).testTag("conversation-loading"), count = 5)
+    // The shape of what arrives: unframed reply lines, an own bubble on the right, more reply lines.
+    val alpha = if (io.uggs.orchestrator.ui.theme.rememberAnimationsEnabled()) {
+        androidx.compose.animation.core.rememberInfiniteTransition(label = "skeleton").animateFloat(0.55f, 1f,
+            androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "alpha").value
+    } else 1f
+    val loading = stringResource(R.string.loading)
+    val fill = MaterialTheme.colorScheme.surfaceContainerHigh
+    val line: @Composable (Float) -> Unit = { width ->
+        Box(Modifier.fillMaxWidth(width).height(Space.s4).background(fill, AppShape.Chip))
+    }
+    Column(
+        Modifier.fillMaxSize().contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s4)
+            .testTag("conversation-loading").clearAndSetSemantics { contentDescription = loading }.alpha(alpha),
+        verticalArrangement = Arrangement.spacedBy(Space.s2, Alignment.Bottom),
+    ) {
+        line(0.9f); line(0.75f); line(0.4f)
+        Spacer(Modifier.height(Space.s3))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.fillMaxWidth(0.6f).height(Space.s8 + Space.s2).background(fill, AppShape.Bubble))
+        }
+        Spacer(Modifier.height(Space.s3))
+        line(0.85f); line(0.65f)
+    }
 }

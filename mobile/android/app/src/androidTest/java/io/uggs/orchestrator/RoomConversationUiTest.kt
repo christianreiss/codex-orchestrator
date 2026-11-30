@@ -2,6 +2,7 @@ package io.uggs.orchestrator
 
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -84,7 +85,7 @@ class RoomConversationUiTest {
     }
 
     private fun member(id: String, word: String) =
-        compose.onNode(hasTestTag("room-ask-member-$id") and hasText(word, substring = true), useUnmergedTree = false).assertExists()
+        compose.onNode(hasTestTag("room-ask-member-$id") and hasContentDescription(word, substring = true)).assertExists()
 
     @Test fun roomAggregateDeliveryExpandsPerMember() {
         open()

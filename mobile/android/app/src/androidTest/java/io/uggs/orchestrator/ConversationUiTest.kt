@@ -30,6 +30,8 @@ import io.uggs.orchestrator.harness.waitForTag
 import io.uggs.orchestrator.navigation.DeepLinks
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -200,6 +202,32 @@ class ConversationUiTest {
     }
 
     private fun bubble(cursor: Long) = "message:$cursor"
+
+    /** Focuses the composer and waits for the software keyboard. */
+    private fun raiseKeyboard() {
+        compose.onNodeWithTag("composer-field").performClick()
+        compose.waitUntil(10_000) { imeTop() != null }
+    }
+
+    /** The window y where the keyboard begins, or null while it is hidden. */
+    private fun imeTop(): Int? {
+        var top: Int? = null
+        scenario?.onActivity { activity ->
+            val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+            if (insets?.isVisible(WindowInsetsCompat.Type.ime()) == true)
+                top = activity.window.decorView.height - insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+        }
+        return top
+    }
+
+    /** Each of [tags] is on screen and ends above the keyboard (PLAN §1.4: the keyboard keeps the composer visible). */
+    private fun assertAboveKeyboard(vararg tags: String) {
+        val keyboard = imeTop() ?: error("the keyboard is not shown")
+        for (tag in tags) {
+            val bottom = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInWindow.bottom
+            Assert.assertTrue("$tag ends at $bottom, the keyboard starts at $keyboard", bottom <= keyboard + 1)
+        }
+    }
     /** Every reply already read: the conversation opens at its end instead of the unread divider. */
     private fun readAll() { chat.agent.put("read_cursor", chat.events.filter { it.getString("type") == "assistant_message" }.maxOf { it.getLong("cursor") }) }
     private fun waitForText(text: String, timeout: Long = 15_000) = compose.waitUntil(timeout) { compose.showsText(text) }
@@ -231,6 +259,7 @@ class ConversationUiTest {
 
     @Test fun deliveryLadderShowsQueuedDeliveredReadWorkingReplied() {
         open()
+        raiseKeyboard()
         send("Ship it once the FreeBSD check is green?")
         compose.waitUntil(10_000) { server.requests("POST", "/agents/${chat.session}/messages").isNotEmpty() }
         chat.changed()
@@ -238,6 +267,8 @@ class ConversationUiTest {
         val id = chat.events.last().getJSONObject("payload").getString("message_id")
         val key = bubble(chat.cursorOf(id))
         compose.waitForDelivery(key, string(R.string.chat_d_queued))
+        compose.waitForIdle()
+        assertAboveKeyboard("composer", "delivery-$key")
         compose.screenshot("delivery-queued")
         chat.deliver(id, "delivered") { put("accepted_at", ChatFixture.iso(0)) }
         compose.waitForDelivery(key, string(R.string.chat_d_delivered))
@@ -336,11 +367,13 @@ class ConversationUiTest {
     @Test fun failedImmediateSendRetainsBubbleAndOffersEdit() {
         chat.sendAnswer = { CompanionTestServer.error(409, "agent_offline", "The agent went offline") }
         open()
+        raiseKeyboard()
         send("Rebuild the wrapper.")
         compose.waitForTag("delivery-action-edit")
-        compose.onNodeWithTag("delivery-action-retrynow").assertExists()
-        compose.onNodeWithTag("delivery-action-discard").assertExists()
         waitForText("Rebuild the wrapper.")
+        compose.waitForIdle()
+        // With the keyboard up the definitive state, its actions and the composer stay in view.
+        assertAboveKeyboard("composer", "delivery-action-retrynow", "delivery-action-edit", "delivery-action-discard")
         compose.screenshot("delivery-not-sent")
         compose.onNodeWithTag("delivery-action-edit").performClick()
         compose.waitUntil(10_000) { !compose.hasTag("delivery-action-edit") }
@@ -413,6 +446,15 @@ class ConversationUiTest {
         }
         compose.onNode(hasTestTag("composer-field") and hasText("Check the arm64 build", substring = true)).assertExists()
         compose.screenshot("conversation-offline")
+        // The note is not part of the scrolling timeline: at the oldest message it is still in view.
+        scrollTo("bubble-${bubble(1)}")
+        compose.onNodeWithTag("conversation-cached").assertIsDisplayed()
+        // Its Retry reads again; once the server answers, the note goes.
+        chat.eventsAnswer = null
+        val failed = server.requests("GET", "/agents/${chat.session}/events").size
+        compose.onNodeWithTag("conversation-cached-retry").performClick()
+        compose.waitUntil(15_000) { server.requests("GET", "/agents/${chat.session}/events").size > failed }
+        compose.waitUntil(15_000) { !compose.hasTag("conversation-cached") }
     }
 
     @Test fun endedAgentBlocksSendingButKeepsTheDraft() {

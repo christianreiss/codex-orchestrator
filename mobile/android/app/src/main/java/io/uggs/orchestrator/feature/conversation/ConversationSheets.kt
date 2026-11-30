@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -71,6 +72,7 @@ internal fun AgentInfoSheet(header: ConversationHeader, nav: AppNavigator, onDis
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(io.uggs.orchestrator.feature.conversation.markdown.COPIED_MS); copied = false } }
     AppSheet(onDismiss, Modifier.testTag("agent-info")) {
         Column(Modifier.padding(horizontal = Space.s6), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(stringResource(R.string.chat_agent_info), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)

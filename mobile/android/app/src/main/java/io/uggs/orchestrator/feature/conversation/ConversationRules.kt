@@ -279,9 +279,12 @@ fun newestReplyCursor(events: List<TranscriptEvent>): Long =
 
 /**
  * Where the first-unread divider goes: the key of the first bubble from the other side after the read
- * position ([readCursor] for direct chats, [readAt] for rooms). Null when everything was read.
+ * position ([readCursor] for direct chats, [readAt] for rooms). Null when everything was read. Whatever came
+ * before the operator's latest own message was seen (they answered after it), so the search starts there.
  */
-fun firstUnreadKey(items: List<TimelineItem>, readCursor: Long?, readAt: String?): String? = items.firstOrNull { item ->
+fun firstUnreadKey(items: List<TimelineItem>, readCursor: Long?, readAt: String?): String? = items
+    .drop(items.indexOfLast { it is TimelineItem.Bubble && it.own } + 1)
+    .firstOrNull { item ->
     item is TimelineItem.Bubble && !item.own && when (val key = item.message.key) {
         is MessageKey.PortalEvent -> readCursor != null && !key.local && key.cursor > readCursor
         is MessageKey.RoomEvent -> readAt != null && (item.message.createdAtRaw ?: "") > readAt

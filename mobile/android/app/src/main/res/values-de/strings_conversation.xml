@@ -11,7 +11,7 @@
     <string name="chat_status_offline_seen">Offline · zuletzt gesehen %1$s</string>
     <string name="chat_status_ended">Beendet</string>
     <string name="chat_room_counts">%1$d von %2$d online</string>
-    <string name="chat_room_counts_working">%1$d von %2$d online · %3$d arbeiten</string>
+    <string name="chat_room_counts_working">%1$d von %2$d online · %3$s</string>
     <string name="chat_unnamed">Unbenannte Sitzung</string>
     <string name="chat_session_short">Sitzung %1$s</string>
     <string name="chat_room_untitled">Raum</string>
@@ -51,6 +51,7 @@
     <string name="chat_empty_body">Schreib unten die erste Nachricht.</string>
     <string name="chat_error_title">Unterhaltung konnte nicht geladen werden</string>
     <string name="chat_error_body">Prüf die Verbindung und versuch es erneut.</string>
+    <string name="chat_error_body_server">Der Server hat nicht geantwortet. Versuch es erneut.</string>
     <string name="chat_unavailable_title">Diese Unterhaltung ist nicht mehr verfügbar</string>
     <string name="chat_unavailable_body">Sie wurde beendet oder entfernt, oder dieses Gerät darf sie nicht mehr lesen.</string>
     <string name="chat_back_to_inbox">Zurück zum Posteingang</string>
@@ -152,6 +153,7 @@
     <string name="chat_send">Senden</string>
     <string name="chat_dictate">Diktieren</string>
     <string name="chat_dictate_off_network">In diesem Netz nicht verfügbar</string>
+    <string name="chat_dictate_busy">Diktat ist gerade belegt</string>
     <string name="chat_block_offline">Agent offline · kann keine Nachrichten empfangen</string>
     <string name="chat_block_ended">Sitzung beendet · kann keine Nachrichten empfangen</string>
     <string name="chat_block_read_only">Nur lesbar · Antworten sind aus</string>
@@ -195,6 +197,7 @@
     <string name="chat_camera_permission">Erlaube die Kamera für Fotos.</string>
     <string name="chat_action_reply">Antworten</string>
     <string name="chat_action_copy">Text kopieren</string>
+    <string name="chat_message_actions">Nachrichtenaktionen</string>
     <string name="chat_attachment_open">%1$s öffnen</string>
     <string name="chat_attachment_unknown">Anhang</string>
     <string name="chat_attachment_failed">Der Anhang konnte nicht geöffnet werden</string>
@@ -232,5 +235,9 @@
     <plurals name="chat_working_many">
         <item quantity="one">%d Mitglied arbeitet</item>
         <item quantity="other">%d Mitglieder arbeiten</item>
+    </plurals>
+    <plurals name="chat_room_working">
+        <item quantity="one">%d arbeitet</item>
+        <item quantity="other">%d arbeiten</item>
     </plurals>
 </resources>
