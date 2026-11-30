@@ -3,7 +3,7 @@ import { requireOwnerRuntime, mutateOwnerState } from '../../control-plane/state
 import { stageStopWatchdog } from '../../control-plane/state/session-lifecycle.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import type { StateRow } from '../../control-plane/state/catalog.js';
-import { quotaRecoveryAllowed } from '../quota-observation.js';
+import { watchdogQuotaAllowed } from '../quota-pool.js';
 import { quotaSwitchWatchdog } from '../watchdog-lifecycle.js';
 import { messagingHostEligible } from '../agent-messaging/eligibility.js';
 import { activeHostEngines } from '../host-engine-policy.js';
@@ -38,11 +38,12 @@ export async function tickOwnedWatchdogs(db: Database, now = new Date()) {
     )
       return { status: 'blocked', reason: 'target_unavailable' };
     // A continuation on another account is the account policy's decision; the
-    // quota policy's auto-resume switches apply once it has to wait for a reset.
+    // quota policy's auto-resume switches apply once it has to wait for a reset
+    // (`watchdogQuotaAllowed`), for the agent's or the supervisor's own watchdog too.
     if (
       row.quotaAccountId &&
       !quotaSwitchWatchdog(row) &&
-      !(await quotaRecoveryAllowed(db, target.engine, row.quotaAccountId, row.quotaWindow, !!row.quotaStopId))
+      !(await watchdogQuotaAllowed(db, target.engine, row))
     )
       return { status: 'blocked', reason: 'quota_policy_disabled' };
     if (target.lastUpstreamSessionId !== row.nativeSessionId || target.continuity !== 'native')

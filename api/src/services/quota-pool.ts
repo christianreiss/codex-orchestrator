@@ -16,7 +16,7 @@ import {
 import { readGrokUsage } from './grok-usage.js';
 import { quotaWindowScore } from './account-selection.js';
 import { poolPosition } from './account-switch.js';
-import { quotaAttemptGate, quotaResumeGate, quotaSnapshot, type QuotaRecovery } from './quota-observation.js';
+import { quotaAttemptGate, quotaRecoveryAllowed, quotaResumeGate, quotaSnapshot, type QuotaRecovery } from './quota-observation.js';
 import { readQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
 import type { QuotaPolicy } from './quota-policy.js';
 import { SettingsService } from './settings.js';
@@ -328,6 +328,24 @@ function pooled(state: PoolQuotaState, accountId: number): boolean {
  */
 export async function poolRecoveryApplies(db: Database, engine: Engine, accountId: number, now = Date.now()): Promise<boolean> {
   return (await readLiveSwitch(db, engine)) && pooled(await poolQuotaState(db, engine, now), accountId);
+}
+
+/**
+ * Whether a watchdog stamped with a quota interruption may keep running. Where
+ * the pool decides the recovery (`poolRecoveryApplies`) the auto-resume switch
+ * of the account it failed on says nothing: the session goes on elsewhere, and
+ * `quotaRecoveryGate` produces any wait. Otherwise that account's quota policy
+ * decides, as before. (Incident 2026-11-30: a supervisor watchdog was blocked
+ * `quota_policy_disabled` one second after a drain moved its session.)
+ */
+export async function watchdogQuotaAllowed(
+  db: Database,
+  engine: Engine,
+  row: { quotaAccountId: number | null; quotaWindow: string | null; quotaStopId: string | null },
+): Promise<boolean> {
+  if (!row.quotaAccountId) return true;
+  if (await poolRecoveryApplies(db, engine, row.quotaAccountId)) return true;
+  return quotaRecoveryAllowed(db, engine, row.quotaAccountId, row.quotaWindow, !!row.quotaStopId);
 }
 
 export type QuotaGate =

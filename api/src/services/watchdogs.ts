@@ -9,7 +9,7 @@ import { ownedCredentialDeadline } from '../control-plane/credentials.js';
 import { stageStopWatchdog } from '../control-plane/state/session-lifecycle.js';
 import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { tickOwnedWatchdogs } from './schedules/watchdog-owner.js';
-import { quotaSnapshot, quotaInterruption, quotaRecoveryAllowed } from './quota-observation.js';
+import { quotaSnapshot, quotaInterruption } from './quota-observation.js';
 import type { Engine } from '../util/engine.js';
 import { assertNoRebootRecovery } from './reboot-handoffs.js';
 import { randomUUID } from 'node:crypto';
@@ -54,7 +54,7 @@ import {
   type WatchdogFailure,
 } from './watchdog-lifecycle.js';
 import { exhaustionInterruption, quotaExhaustionEnd, recordQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
-import { continueLeases, poolContinuePossible, poolRecoveryApplies } from './quota-pool.js';
+import { continueLeases, poolContinuePossible, poolRecoveryApplies, watchdogQuotaAllowed } from './quota-pool.js';
 import { AccountSwitchService } from './account-switch.js';
 import { accountProverFor } from './account-live-proof.js';
 import { loadEnv, type Env } from '../env.js';
@@ -509,7 +509,7 @@ export class WatchdogsService {
       .where(and(eq(agentPrompts.sessionId, sessionId), eq(agentPrompts.status, 'open')))
       .limit(1);
     const watchdog = row ? await this.get(row.id) : null;
-    const quotaAllowed = !row?.quotaAccountId || await quotaRecoveryAllowed(this.db, session.engine as Engine, row.quotaAccountId, row.quotaWindow, !!row.quotaStopId);
+    const quotaAllowed = !row || await watchdogQuotaAllowed(this.db, session.engine as Engine, row);
     return {
       server_time: new Date().toISOString(),
       watchdog,
@@ -941,7 +941,7 @@ export class WatchdogsService {
           await this.stop(tx, row, 'blocked', 'target_unavailable', timestamp);
           return;
         }
-        if (row.quotaAccountId && !(await quotaRecoveryAllowed(tx, target.engine as Engine, row.quotaAccountId, row.quotaWindow, !!row.quotaStopId))) {
+        if (row.quotaAccountId && !(await watchdogQuotaAllowed(this.db, target.engine as Engine, row))) {
           await this.stop(tx, row, 'blocked', 'quota_policy_disabled', timestamp);
           return;
         }

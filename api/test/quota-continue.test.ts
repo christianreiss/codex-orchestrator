@@ -551,6 +551,28 @@ describe('a recovery that cannot continue at once follows the pool', () => {
     expect(due(manual, watchdogs(manual)[0]!)).toBeGreaterThan(2.9 * HOUR);
   });
 
+  it('keeps a watchdog that was already running when a weekly refusal moved its session (incident 2026-11-30)', async () => {
+    // The default quota policy does not wait for a weekly reset. A watchdog the
+    // session already had (the supervisor's, or the agent's own) took the
+    // refusal's stamp and the next tick blocked it `quota_policy_disabled`,
+    // although the pool had moved the session to an account with room.
+    const own = { task_key: 'my-task', continuation: 'Continue my task.', duration_seconds: 3600, progress_timeout_seconds: 600 };
+    const weekly = { a: { short: 20, weekly: 100, weeklyReset: at(6 * HOUR) } };
+    const f = pool(weekly), a = await idleOnA(f), dogs = new WatchdogsService(f.db, f.keyring);
+    await dogs.enable({ target: `agent:${a.addressId}`, ...own }, `agent:${a.addressId}`, a.id);
+    await dogs.activity(a.id, f.token, quotaFailure(f));
+    expect(watchdogs(f)[0]).toMatchObject({ taskKey: 'my-task', quotaAccountId: A, quotaWindow: 'long' });
+    await tickOwnedWatchdogs(f.db, soon());
+    expect(watchdogs(f)[0]!.status).not.toBe('blocked');
+    expect(watchdogs(f)[0]!.lastError).not.toBe('quota_policy_disabled');
+    // Without a pool to decide (manual distribution) the account's policy holds, as before.
+    const manual = pool({ ...weekly, mode: 'manual' }), b = await idleOnA(manual), manualDogs = new WatchdogsService(manual.db, manual.keyring);
+    await manualDogs.enable({ target: `agent:${b.addressId}`, ...own }, `agent:${b.addressId}`, b.id);
+    await manualDogs.activity(b.id, manual.token, quotaFailure(manual));
+    await tickOwnedWatchdogs(manual.db, soon());
+    expect(watchdogs(manual)[0]).toMatchObject({ status: 'blocked', lastError: 'quota_policy_disabled' });
+  });
+
   it('applies only to an engine with live switching, the automatic policy and a second usable account', async () => {
     expect(await poolRecoveryApplies(pool().db, 'claude', A)).toBe(true);
     expect(await poolRecoveryApplies(pool({ mode: 'manual' }).db, 'claude', A)).toBe(false);
