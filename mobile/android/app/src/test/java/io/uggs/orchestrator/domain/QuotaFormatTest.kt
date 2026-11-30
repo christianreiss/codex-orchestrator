@@ -19,11 +19,15 @@ class QuotaFormatTest {
         assertEquals(WindowReading.Current(0.0), windowReading(window("""{"used_percent":0,"resets_at":"2026-11-01T08:00:00Z"}"""), now))
         assertEquals(WindowReading.NoReading, windowReading(window("""{"used_percent":null}"""), now))
         assertTrue(windowReading(window("""{"used_percent":40,"stale":true,"observed_at":"2026-10-24T13:00:00Z"}"""), now) is WindowReading.Stale)
-        val passed = windowReading(window("""{"used_percent":40,"resets_at":"2026-10-26T07:00:00Z"}"""), now) as WindowReading.Stale
-        assertNull(passed.age)
+        // A window past its reset no longer carries its old figure (shown as "—", "reset passed").
+        assertEquals(WindowReading.ResetPassed(40.0), windowReading(window("""{"used_percent":40,"resets_at":"2026-10-26T07:00:00Z"}"""), now))
+        assertEquals(WindowReading.ResetPassed(5.0), windowReading(window("""{"used_percent":5,"reset_passed":true,"stale":true}"""), now))
+        // Without the server's reading_age the device clock ages the reading (43 h).
         val stale = windowReading(window("""{"used_percent":40,"stale":true,"observed_at":"2026-10-24T13:00:00Z"}"""), now) as WindowReading.Stale
-        assertEquals(1L, stale.age!!.days); assertEquals(19L, stale.age!!.hours); assertTrue(stale.age!!.past)
-        assertTrue(windowReading(window("""{"used_percent":5,"reset_passed":true}"""), now) is WindowReading.Stale)
+        assertEquals(ReadingAgeValue(43, AgeUnit.Hours), stale.age)
+        // The server's reading_age wins 1:1 (server time, not the phone's clock).
+        val server = windowReading(window("""{"used_percent":40,"stale":true,"observed_at":"2026-10-24T13:00:00Z","reading_age":{"value":4,"unit":"days"}}"""), now) as WindowReading.Stale
+        assertEquals(ReadingAgeValue(4, AgeUnit.Days), server.age)
     }
 
     @Test fun preservesProviderWindowMeaning() {
@@ -63,5 +67,74 @@ class QuotaFormatTest {
         val (short, long) = rowWindows(snapshot.engines.single().accounts.single())
         assertEquals("five_hour", short!!.kind)
         assertEquals("weekly", long!!.kind)
+    }
+
+    private fun snapshot(json: String) = AppJson.decodeFromString(AccountsSnapshot.serializer(), json)
+
+    @Test fun badgeIsRedForSignInsAndNoUsableAndAmberForNearQuotaOrHotPace() {
+        assertEquals(QuotaAlert.None, quotaAlert(null))
+        assertEquals(QuotaAlert.None, quotaAlert(snapshot("""{"attention":{"level":"none"},"engines":[{"engine":"codex","pool":{"code":"ok"},"accounts":[{"id":1,"login":{"code":"ok"}}]}]}""")))
+        assertEquals(QuotaAlert.Danger, quotaAlert(snapshot("""{"attention":{"level":"critical","count":1},"engines":[]}""")))
+        // A sign-in is red even when an older server sends no attention level.
+        assertEquals(QuotaAlert.Danger, quotaAlert(snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"accounts":[{"id":1,"login":{"code":"rejected","sign_in":true}}]}]}""")))
+        assertEquals(QuotaAlert.Danger, quotaAlert(snapshot("""{"engines":[{"engine":"grok","pool":{"code":"no_usable"}}]}""")))
+        assertEquals(QuotaAlert.Warning, quotaAlert(snapshot("""{"attention":{"level":"warning","count":1},"engines":[{"engine":"claude","pool":{"code":"pool_near_quota"}}]}""")))
+        assertEquals(QuotaAlert.Warning, quotaAlert(snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"pace":{"verdict":"too_hot"}}]}""")))
+    }
+
+    @Test fun roomNowNeedsACountedAccountWithAFiveHourReading() {
+        val read = snapshot("""{"engines":[{"engine":"claude","pace":{"verdict":"room","with_room":2,"counted":3},
+            "accounts":[{"id":1,"windows":[{"slot":"short","used_percent":20},{"slot":"long","used_percent":40}]}]}]}""").engines.single()
+        assertEquals(2 to 3, roomNow(read))
+        // The server counts accounts without a 5-hour value as having room: hidden then, never "2 of 2".
+        val unread = snapshot("""{"engines":[{"engine":"claude","pace":{"verdict":"room","with_room":2,"counted":2},
+            "accounts":[{"id":1,"windows":[{"slot":"short","used_percent":null},{"slot":"long","used_percent":40}]}]}]}""").engines.single()
+        assertNull(roomNow(unread))
+        assertNull(roomNow(snapshot("""{"engines":[{"engine":"claude","pace":{"verdict":"no_data","with_room":0,"counted":0},"accounts":[{"id":1,"windows":[{"slot":"short","used_percent":5}]}]}]}""").engines.single()))
+        assertNull(roomNow(snapshot("""{"engines":[{"engine":"claude","pace":null}]}""").engines.single()))
+    }
+
+    @Test fun resetsReadRelativeWithinADayAbsoluteBeyondAndPassedAfter() {
+        assertTrue(resetDisplay(window("""{"used_percent":3,"resets_at":"2026-10-26T09:20:00Z"}"""), now) is ResetDisplay.In)
+        assertEquals(ResetDisplay.At(Instant.parse("2026-10-28T09:20:00Z").toEpochMilli()), resetDisplay(window("""{"resets_at":"2026-10-28T09:20:00Z"}"""), now))
+        assertEquals(ResetDisplay.Passed, resetDisplay(window("""{"resets_at":"2026-10-26T07:00:00Z"}"""), now))
+        assertEquals(ResetDisplay.Passed, resetDisplay(window("""{"reset_passed":true}"""), now))
+        assertNull(resetDisplay(window("""{}"""), now))
+    }
+
+    @Test fun barLevelIsTheServerLevelOnlyWhileTheReadingApplies() {
+        assertEquals(io.uggs.orchestrator.core.model.UsageLevel.Critical, barLevel(window("""{"used_percent":97,"level":"critical","resets_at":"2026-10-27T08:00:00Z"}"""), now))
+        assertEquals(io.uggs.orchestrator.core.model.UsageLevel.Warn, barLevel(window("""{"used_percent":85,"level":"warn","stale":true}"""), now))
+        assertEquals(io.uggs.orchestrator.core.model.UsageLevel.None, barLevel(window("""{"used_percent":97,"level":"critical","reset_passed":true}"""), now))
+        assertEquals(io.uggs.orchestrator.core.model.UsageLevel.None, barLevel(window("""{"used_percent":null,"level":"none"}"""), now))
+    }
+
+    @Test fun unknownCodesReadNeutralNeverAsAProblem() {
+        val accounts = snapshot("""{"engines":[{"engine":"claude","pool":{"code":"brand_new"},"accounts":[{"id":1,"login":{"code":"brand_new"},"usage":{"code":"brand_new"}}]}]}""").engines.single()
+        assertEquals(QuotaTone.Neutral, poolTone(accounts.pool!!.code))
+        assertEquals(QuotaTone.Neutral, loginTone(accounts.accounts.single().login))
+        assertEquals(QuotaTone.Neutral, usageTone(accounts.accounts.single().usage!!.code))
+        assertEquals(QuotaTone.Danger, loginTone(snapshot("""{"engines":[{"engine":"c","accounts":[{"id":1,"login":{"code":"failed"}}]}]}""").engines.single().accounts.single().login))
+    }
+
+    @Test fun poolLineNamesLeastUsedAndUnreadAccounts() {
+        val engine = snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok","accounts":3,"usable":2,
+            "usage_line":{"window":"weekly","percent":60,"reporting":1,"of":2,"least_used":{"account_id":5,"percent":15},
+              "unread":[{"account_id":6,"reason":"reset_passed"},{"account_id":7,"reason":"never_read"}]}},
+            "accounts":[{"id":5,"name":"alpha"},{"id":6,"name":"beta"},{"id":7,"name":"","label":"gamma"}]}]}""").engines.single()
+        val line = poolLine(engine)!!
+        assertEquals("weekly", line.window); assertEquals(60.0, line.percent!!, 0.0)
+        assertEquals("alpha", line.leastUsedName); assertEquals(listOf("beta"), line.unreadSinceReset); assertEquals(listOf("gamma"), line.neverRead)
+        assertEquals(2, line.usable); assertEquals(3, line.accounts)
+        // One account and no usage line: nothing to say.
+        assertNull(poolLine(snapshot("""{"engines":[{"engine":"codex","pool":{"code":"ok","accounts":1,"usable":1},"accounts":[{"id":1}]}]}""").engines.single()))
+    }
+
+    @Test fun deepLinksFindTheirAccount() {
+        val data = snapshot("""{"engines":[{"engine":"codex","accounts":[{"id":4}]},{"engine":"claude","accounts":[{"id":5,"name":"alpha"}]}]}""")
+        assertEquals("claude", findAccount(data, "claude", "5")!!.first.engine)
+        assertEquals(5L, findAccount(data, null, "5")!!.second.id)
+        assertNull(findAccount(data, "codex", "5"))
+        assertNull(findAccount(data, "claude", "x"))
     }
 }

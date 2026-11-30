@@ -1,0 +1,189 @@
+<resources>
+    <!-- Quotas (AN3, PLAN §1.4 Quotas). Login and usage words follow the web console (account-state.ts). -->
+    <string name="quotas_updated_at">Updated %1$s</string>
+    <string name="quotas_refresh_a11y">Updated %1$s. Refresh</string>
+    <string name="quotas_refresh">Refresh</string>
+    <string name="quotas_summary_ok">All engines OK</string>
+    <plurals name="quotas_summary_attention">
+        <item quantity="one">%d engine needs attention</item>
+        <item quantity="other">%d engines need attention</item>
+    </plurals>
+    <string name="quotas_summary_hot">%1$s pace too hot</string>
+    <string name="quotas_summary_show">Show the first problem</string>
+    <string name="quotas_refresh_failed">Couldn\'t refresh quotas</string>
+    <string name="quotas_as_of">Showing data from %1$s</string>
+    <string name="quotas_load_failed">Couldn\'t load quotas</string>
+    <string name="quotas_load_failed_body">The server did not answer. Your link and the server status are in the banner above.</string>
+    <string name="quotas_empty_title">No accounts yet</string>
+    <string name="quotas_empty_body">Provider accounts are added in the web console. They show up here as soon as one exists.</string>
+    <string name="quotas_open_console">Open in console</string>
+    <string name="quotas_server_update_title">Server update needed for quotas</string>
+    <string name="quotas_server_update_body">This server does not send the account view this app needs. Update the server, then check again. The rest of the app keeps working.</string>
+    <string name="quotas_check_again">Check again</string>
+
+    <!-- Pool badge (server pool.code). -->
+    <string name="quotas_pool_ok">OK</string>
+    <string name="quotas_pool_near_quota">Near quota</string>
+    <string name="quotas_pool_pool_near_quota">Pool near quota</string>
+    <string name="quotas_pool_no_usable">No usable account</string>
+    <plurals name="quotas_pool_logins_attention">
+        <item quantity="one">%d login needs attention</item>
+        <item quantity="other">%d logins need attention</item>
+    </plurals>
+    <plurals name="quotas_pool_logins_unchecked">
+        <item quantity="one">%d login not checked</item>
+        <item quantity="other">%d logins not checked</item>
+    </plurals>
+    <string name="quotas_unknown">Unknown</string>
+
+    <!-- Pace (server pace.verdict, 1:1). -->
+    <string name="quotas_pace_room">Room to spare</string>
+    <string name="quotas_pace_on_course">On course</string>
+    <string name="quotas_pace_too_hot">Too hot</string>
+    <string name="quotas_pace_no_data">No data</string>
+    <string name="quotas_pace_a11y">Pace: %1$s</string>
+    <string name="quotas_room_now">Room now %1$d of %2$d</string>
+
+    <!-- Engine header line (server pool.usage_line). -->
+    <string name="quotas_line_weekly">Weekly %1$s avg</string>
+    <string name="quotas_line_short">5-hour %1$s avg</string>
+    <string name="quotas_line_partial">%1$s (%2$d of %3$d)</string>
+    <string name="quotas_line_none">No usage reported yet</string>
+    <string name="quotas_line_least_used">least used %1$s %2$s</string>
+    <string name="quotas_line_unread_reset">%1$s: not read since its reset</string>
+    <string name="quotas_line_never_read">%1$s: no reading yet</string>
+    <string name="quotas_line_usable">%1$d of %2$d usable</string>
+
+    <!-- Login (server login.code; console accountStatus). -->
+    <string name="quotas_login_removing">Removing</string>
+    <string name="quotas_login_rejected">Sign-in needed</string>
+    <string name="quotas_login_failed">Login failed</string>
+    <string name="quotas_login_paused">Paused</string>
+    <string name="quotas_login_engine_off">Engine off</string>
+    <string name="quotas_login_pending">Not verified yet</string>
+    <string name="quotas_login_limit">Usage limit reached</string>
+    <string name="quotas_login_unchecked">Login not checked</string>
+    <string name="quotas_login_unproven">Not recently checked</string>
+    <string name="quotas_login_ok">OK</string>
+
+    <!-- Usage (server usage.code; console usageState). -->
+    <string name="quotas_usage_active">Active</string>
+    <string name="quotas_usage_cooldown">Cooldown</string>
+    <string name="quotas_usage_cooldown_back">Cooldown · back %1$s</string>
+    <string name="quotas_usage_draining">Draining</string>
+    <string name="quotas_usage_draining_to">Draining → %1$s</string>
+    <string name="quotas_usage_draining_back">Draining · back %1$s</string>
+    <string name="quotas_usage_drain_queued">Drain queued</string>
+    <string name="quotas_usage_drain_done">Drain done</string>
+
+    <!-- Windows. -->
+    <string name="quotas_window_hours">%1$dh</string>
+    <string name="quotas_window_days">%1$dd</string>
+    <string name="quotas_window_monthly">Monthly</string>
+    <string name="quotas_window_period">Period</string>
+    <string name="quotas_window_emulated">Emulated %1$dh</string>
+    <string name="quotas_window_emulated_plain">Emulated</string>
+    <string name="quotas_window_month_total">Month total</string>
+    <string name="quotas_window_month_code">Month (code)</string>
+    <string name="quotas_window_current">Current</string>
+    <string name="quotas_percent">%1$d%%</string>
+    <string name="quotas_no_reading">—</string>
+    <string name="quotas_no_reading_a11y">no reading</string>
+    <string name="quotas_reset_in">in %1$s</string>
+    <string name="quotas_reset_passed">reset passed</string>
+    <string name="quotas_reset_passed_caption">Reset passed · no new reading yet</string>
+    <string name="quotas_last_known">last known · %1$s ago</string>
+    <string name="quotas_unlimited">Unlimited</string>
+    <string name="quotas_note_unsupported">Quota not reported by this provider</string>
+    <string name="quotas_note_no_reading">Usage unavailable</string>
+    <string name="quotas_note_waiting">Waiting for usage data</string>
+    <string name="quotas_in_use">In use</string>
+
+    <!-- Durations and ages. -->
+    <string name="quotas_duration_dh">%1$d d %2$d h</string>
+    <string name="quotas_duration_hm">%1$d h %2$d m</string>
+    <string name="quotas_duration_h">%1$d h</string>
+    <string name="quotas_duration_m">%1$d m</string>
+    <string name="quotas_duration_less_than_minute">under 1 m</string>
+    <string name="quotas_age_minutes">%1$d min</string>
+    <string name="quotas_age_hours">%1$d h</string>
+    <plurals name="quotas_age_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+
+    <!-- Detail sheet. -->
+    <string name="quotas_sheet_login">Login</string>
+    <string name="quotas_sheet_usage">Usage now</string>
+    <string name="quotas_sheet_windows">Usage windows</string>
+    <string name="quotas_sheet_sessions">Sessions and hosts</string>
+    <string name="quotas_sheet_pace">Pace</string>
+    <string name="quotas_sheet_close">Close</string>
+    <string name="quotas_sheet_read_only">Switching, draining and sign-in happen in the web console.</string>
+
+    <string name="quotas_login_detail_removing">Waiting for active sessions to finish; then the stored credentials are retired.</string>
+    <string name="quotas_login_detail_rejected">The provider no longer accepts this login. Sign in again in the console; nothing is moved onto it until then.</string>
+    <string name="quotas_login_detail_rejected_on">%1$s could not refresh this login: the provider rejected it. Sign in again in the console; nothing is moved onto it until then.</string>
+    <string name="quotas_login_detail_failed">The last check of this login failed. Sign in again in the console, or replace the credentials.</string>
+    <string name="quotas_login_detail_paused">Not used for new sessions; running sessions move to another account whose login is proven.</string>
+    <string name="quotas_login_detail_engine_off">The engine is switched off fleet-wide; the account is kept but not used.</string>
+    <string name="quotas_login_detail_pending">Waiting for the first check of this login.</string>
+    <string name="quotas_login_detail_limit">The provider refused a turn at its usage limit; new sessions use other accounts until then.</string>
+    <string name="quotas_login_detail_unchecked">Nothing has checked this login for a while, so it is not used as a switch target until it is checked again.</string>
+    <string name="quotas_login_detail_unproven">Not proven right now. It is not used as a switch target until a check proves it; sessions already on it carry on.</string>
+    <string name="quotas_login_detail_ok">Checked and working.</string>
+    <string name="quotas_proof_gap">Not proven: %1$s.</string>
+    <string name="quotas_proof_access_expired">its access token has expired or expires within 15 minutes</string>
+    <string name="quotas_proof_check_stale">its last check is older than 30 minutes</string>
+    <string name="quotas_proof_never_checked">it has never been checked</string>
+    <string name="quotas_proof_not_verified">it is not verified</string>
+    <string name="quotas_proof_login_required">it needs a new sign-in</string>
+    <string name="quotas_proof_account_unusable">the account is paused or removed</string>
+    <string name="quotas_proof_other">no recent proof</string>
+    <string name="quotas_checked_at">Last checked %1$s</string>
+    <string name="quotas_access_expires">Access token expires %1$s</string>
+    <string name="quotas_access_expired">Access token expired %1$s</string>
+    <string name="quotas_time_with_relative">%1$s (%2$s)</string>
+    <string name="quotas_ago">%1$s ago</string>
+
+    <string name="quotas_usage_detail_active">In use by its sessions.</string>
+    <string name="quotas_usage_detail_cooldown_refused">The provider refused a turn at its usage limit; new sessions use other accounts until it is back.</string>
+    <string name="quotas_usage_detail_cooldown_ceiling">At or over the %1$s hand-over limit: running sessions move to other accounts and new ones start elsewhere until it resets.</string>
+    <string name="quotas_usage_detail_cooldown_ceiling_plain">At or over the hand-over limit: running sessions move to other accounts and new ones start elsewhere until it resets.</string>
+    <string name="quotas_usage_detail_draining">Draining to %1$s weekly · now %2$s.</string>
+    <string name="quotas_usage_detail_drain_waiting">Draining to %1$s weekly; waiting before it moves sessions again.</string>
+    <string name="quotas_usage_detail_drain_queued">Drain to %1$s weekly queued: another drain of this engine goes first.</string>
+    <string name="quotas_usage_detail_drain_done">Drain done; sessions go back to the pool.</string>
+    <string name="quotas_usage_detail_idle">Not in use right now.</string>
+    <string name="quotas_time_back">Back %1$s</string>
+    <string name="quotas_time_ends">Ends %1$s</string>
+    <string name="quotas_time_resets">Resets %1$s</string>
+    <string name="quotas_time_done">Done %1$s</string>
+
+    <plurals name="quotas_sessions_on">
+        <item quantity="one">%1$d session on %2$s</item>
+        <item quantity="other">%1$d sessions on %2$s</item>
+    </plurals>
+    <plurals name="quotas_sessions_count">
+        <item quantity="one">%d session</item>
+        <item quantity="other">%d sessions</item>
+    </plurals>
+    <string name="quotas_sessions_runner">the server (runner task)</string>
+    <string name="quotas_sessions_none">No sessions on this account.</string>
+    <string name="quotas_scope_switching_to">%1$s · switching to %2$s</string>
+    <string name="quotas_scope_switching_here">%1$s · switching here</string>
+    <string name="quotas_bound_launch">bound at launch</string>
+    <string name="quotas_bound_policy">moved by the policy</string>
+    <string name="quotas_bound_drain">moved by a drain</string>
+    <string name="quotas_bound_admin">moved by an admin</string>
+    <string name="quotas_bound_agent">moved by an agent</string>
+    <string name="quotas_bound_host">moved by its host</string>
+    <string name="quotas_bound_other">moved (%1$s)</string>
+
+    <string name="quotas_window_resets_at">Resets %1$s · %2$s</string>
+    <string name="quotas_window_read_ago">Read %1$s ago</string>
+    <string name="quotas_window_last_reading">Last reading %1$s, before the reset</string>
+    <string name="quotas_pace_mark_ahead">%1$d points ahead of an even pace on the long window</string>
+    <string name="quotas_pace_mark_behind">%1$d points behind an even pace on the long window</string>
+    <string name="quotas_pace_mark_on">On an even pace on the long window</string>
+</resources>

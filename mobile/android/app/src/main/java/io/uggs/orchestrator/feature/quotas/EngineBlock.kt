@@ -1,0 +1,111 @@
+package io.uggs.orchestrator.feature.quotas
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import io.uggs.orchestrator.R
+import io.uggs.orchestrator.core.model.Account
+import io.uggs.orchestrator.core.model.EngineAccounts
+import io.uggs.orchestrator.core.model.PoolCode
+import io.uggs.orchestrator.domain.PoolLine
+import io.uggs.orchestrator.domain.paceTone
+import io.uggs.orchestrator.domain.poolLine
+import io.uggs.orchestrator.domain.poolTone
+import io.uggs.orchestrator.domain.roomNow
+import io.uggs.orchestrator.ui.components.AppIcons
+import io.uggs.orchestrator.ui.components.Engine
+import io.uggs.orchestrator.ui.components.EngineLogo
+import io.uggs.orchestrator.ui.components.StatusChip
+import io.uggs.orchestrator.ui.components.color
+import io.uggs.orchestrator.ui.theme.AppShape
+import io.uggs.orchestrator.ui.theme.Size
+import io.uggs.orchestrator.ui.theme.Space
+
+/** The engine's product name ("Kimi Code"); an engine this app does not know keeps the server's id. */
+fun engineName(engine: String): String = Engine.of(engine).label.ifEmpty { engine }
+
+/** One engine (PLAN §1.4): header with pool badge, pace chip and the pool line, then its accounts in server order. */
+@Composable
+fun EngineBlock(engine: EngineAccounts, now: Long, onAccount: (Account) -> Unit, modifier: Modifier = Modifier) {
+    Surface(modifier.fillMaxWidth().testTag("engine:${engine.engine}"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column {
+            EngineHeader(engine)
+            engine.accounts.forEach { account ->
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                AccountQuotaRow(account, now, onClick = { onAccount(account) })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EngineHeader(engine: EngineAccounts) {
+    val kind = Engine.of(engine.engine)
+    Column(Modifier.fillMaxWidth().padding(start = Space.s4, end = Space.s4, top = Space.s4, bottom = Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Space.s2),
+            verticalArrangement = Arrangement.spacedBy(Space.s2),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                EngineLogo(kind, size = Size.Icon, tint = kind.color())
+                Text(engineName(engine.engine), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            val pool = engine.pool
+            if (pool != null) StatusChip(poolText(pool.code, pool.count), poolTone(pool.code).status(), Modifier.testTag("pool:${engine.engine}"))
+        }
+        val pace = engine.pace
+        val room = roomNow(engine)
+        if (pace != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
+                val word = stringResource(paceLabel(pace.verdict))
+                StatusChip(stringResource(R.string.quotas_pace_a11y, word), paceTone(pace.verdict).status(), Modifier.testTag("pace:${engine.engine}"), icon = AppIcons.Quotas)
+                if (room != null) Text(
+                    stringResource(R.string.quotas_room_now, room.first, room.second), Modifier.testTag("room-now:${engine.engine}"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        poolLine(engine)?.let { line -> poolLineText(line, engine.pool?.code) }?.takeIf { it.isNotBlank() }?.let { text ->
+            Text(text, Modifier.testTag("pool-line:${engine.engine}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** "Weekly 60% avg · least used alpha 15% · 2 of 3 usable" (console `poolUsageText` plus the usable count). */
+@Composable
+private fun poolLineText(line: PoolLine, code: PoolCode?): String {
+    val parts = mutableListOf<String>()
+    val percent = line.percent
+    val average = when {
+        line.window == "weekly" && percent != null -> stringResource(R.string.quotas_line_weekly, percentText(percent))
+        line.window == "short" && percent != null -> stringResource(R.string.quotas_line_short, percentText(percent))
+        line.window == null && line.of > 0 -> stringResource(R.string.quotas_line_none)
+        else -> null
+    }
+    if (average != null) parts += if (line.reporting in 1 until line.of) stringResource(R.string.quotas_line_partial, average, line.reporting, line.of) else average
+    if (line.leastUsedName != null) parts += stringResource(R.string.quotas_line_least_used, line.leastUsedName, line.leastUsedPercent?.let { percentText(it) } ?: stringResource(R.string.quotas_no_reading))
+    if (line.unreadSinceReset.isNotEmpty()) parts += stringResource(R.string.quotas_line_unread_reset, line.unreadSinceReset.joinToString(", "))
+    if (line.neverRead.isNotEmpty()) parts += stringResource(R.string.quotas_line_never_read, line.neverRead.joinToString(", "))
+    // "N of M usable" says nothing new when every account is usable and the pool is fine.
+    if (line.accounts > 1 && (line.usable < line.accounts || code != PoolCode.Ok)) parts += stringResource(R.string.quotas_line_usable, line.usable, line.accounts)
+    return parts.joinToString(" · ")
+}
