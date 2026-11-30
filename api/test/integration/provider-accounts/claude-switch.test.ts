@@ -11,7 +11,7 @@ import {
   providerAccountSessions,
   versions,
 } from '../../../src/db/schema.js';
-import { eq } from 'drizzle-orm';
+import { eq, like, or } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import { buildHostApiTestApp } from '../../helpers/build-host-api-app.js';
@@ -21,7 +21,8 @@ import { createRunnerValidationService } from '../../../src/services/runner-vali
 import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
 import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
 import { AccountSwitchService } from '../../../src/services/account-switch.js';
-import { writeAccountPolicy } from '../../../src/services/account-policy.js';
+import { autoDrainKey, writeAccountPolicy } from '../../../src/services/account-policy.js';
+import { readStoredDrain } from '../../../src/services/account-drain.js';
 import { setClaudeIdentityFetch } from '../../../src/services/claude-identity.js';
 import { ClaudeUsageService } from '../../../src/services/claude-usage.js';
 import type { RunnerClient } from '../../../src/services/runner-client.js';
@@ -70,7 +71,7 @@ describe.skipIf(!handle)('Claude account identity and live switching on MySQL', 
     await db.delete(authPayloads);
     await db.delete(providerAccounts);
     await db.delete(agentSessions);
-    await db.delete(versions).where(eq(versions.name, 'account_policy_claude'));
+    await db.delete(versions).where(or(eq(versions.name, 'account_policy_claude'), eq(versions.name, autoDrainKey('claude')), like(versions.name, 'account_drain_%')));
   };
   beforeEach(async () => {
     await cleanup();
@@ -217,7 +218,8 @@ describe.skipIf(!handle)('Claude account identity and live switching on MySQL', 
   it('the reset-aware policy moves a running scope to the account whose weekly reset comes first', async () => {
     const a = (await put('alice-1')).account_id!;
     const b = (await put('bob-1')).account_id!;
-    await writeAccountPolicy(db, 'claude', { mode: 'auto', strategy: 'reset_aware' });
+    // The strategy alone: b's reset is under 24 h away, which the auto-drain would take (next test).
+    await writeAccountPolicy(db, 'claude', { mode: 'auto', strategy: 'reset_aware', auto_drain: false });
     await accounts.acquire(1, 'claude', 'scope-ffffffffffffffff', 'lease-ffffffffffffffff', 95, a);
     await db.update(providerAccountSessions).set({ boundAt: '2026-11-26T00:00:00Z' });
     const hours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
@@ -228,6 +230,20 @@ describe.skipIf(!handle)('Claude account identity and live switching on MySQL', 
     expect((await switches.sessionBinding(1, 'claude', 'lease-ffffffffffffffff')).account_switch).toMatchObject({ account_id: b, reason: 'policy' });
     const view = await switches.poolView('claude', a, 60);
     expect(view.launch_account_id).toBe(b);
+  });
+
+  it('auto-drains the account whose weekly reset is under 24 h away and pulls the running scope onto it', async () => {
+    const a = (await put('alice-1')).account_id!;
+    const b = (await put('bob-1')).account_id!;
+    await writeAccountPolicy(db, 'claude', { mode: 'auto', strategy: 'reset_aware' });
+    await accounts.acquire(1, 'claude', 'scope-dddddddddddddddd', 'lease-dddddddddddddddd', 95, a);
+    await db.update(providerAccountSessions).set({ boundAt: '2026-11-26T00:00:00Z' });
+    const hours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+    await new ClaudeUsageService(db, a).store({ accountId: a, hostId: 1, source: 'test', sevenDayUsedPercent: 15, sevenDayResetsAt: hours(119), fiveHourUsedPercent: null, fiveHourResetsAt: null });
+    await new ClaudeUsageService(db, b).store({ accountId: b, hostId: 1, source: 'test', sevenDayUsedPercent: 55, sevenDayResetsAt: hours(23), fiveHourUsedPercent: null, fiveHourResetsAt: null });
+    expect(await switches.evaluate('claude')).toBe(1);
+    expect(await readStoredDrain(db, b)).toMatchObject({ state: 'active', started_by: 'auto', target_percent: 100, pull: true });
+    expect((await switches.sessionBinding(1, 'claude', 'lease-dddddddddddddddd')).account_switch).toMatchObject({ account_id: b, reason: 'drain' });
   });
 
   it('withdraws a pending policy move once the readings no longer call for it', async () => {

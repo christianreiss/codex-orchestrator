@@ -175,8 +175,12 @@ describe('a drain in the policy passes', () => {
       stageUpdate(ctx, 'providerAccountSessions', 'lease-a', { boundAt: at(-HOUR), boundReason: 'admin' });
       return null;
     } });
-    await new AccountSwitchService(f.db, f.keyring).evaluate('claude');
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    await switches.evaluate('claude');
     expect(lease(f)).toMatchObject({ accountId: A, desiredAccountId: null });
+    // The pool advice follows the same guard: it announces no move to B for this scope.
+    expect((await switches.poolView('claude', A, 30, at(-HOUR), true, 'admin')).recommendation).toMatchObject({ action: 'continue', account_id: null });
+    expect((await switches.poolView('claude', A, 30, at(-HOUR), true, null)).recommendation).toMatchObject({ action: 'switch', account_id: B });
   });
 
   it('latches the target, returns the scopes at once and steers launches away', async () => {

@@ -701,10 +701,10 @@ export class AccountSwitchService {
     return (await this.leases({ hostId, engine })).find((r) => r.id === sessionId)?.scopeId ?? null;
   }
 
-  /** When the scope of a session was bound to its account (null: unknown session). */
-  async boundAt(hostId: number, engine: Engine, sessionId: string): Promise<string | null> {
+  /** When and why the scope of a session was bound to its account (`bound_reason`, null at launch; both null: unknown session). */
+  async boundState(hostId: number, engine: Engine, sessionId: string): Promise<{ boundAt: string | null; boundReason: string | null }> {
     const row = (await this.leases({ hostId, engine })).find((r) => r.id === sessionId);
-    return row ? (row.boundAt ?? row.createdAt) : null;
+    return row ? { boundAt: row.boundAt ?? row.createdAt, boundReason: row.boundReason ?? null } : { boundAt: null, boundReason: null };
   }
 
   /**
@@ -1397,7 +1397,7 @@ export class AccountSwitchService {
    * verdict for "the whole pool is high". `launch_account_id` is the account a
    * new launch would be assigned now (same selection as `POST /auth/sessions`).
    */
-  async poolView(engine: Engine, boundAccountId: number | null, warnPercent?: number, boundAt: string | null = null, live?: boolean) {
+  async poolView(engine: Engine, boundAccountId: number | null, warnPercent?: number, boundAt: string | null = null, live?: boolean, boundReason: string | null = null) {
     const [policy, pool, limitPercent] = await Promise.all([
       readAccountPolicy(this.db, engine),
       this.pool(engine),
@@ -1419,10 +1419,11 @@ export class AccountSwitchService {
       weekly: a.unlimited ? null : weeklyScore(a, now),
     });
     const candidates = this.candidates(pool, bound?.id ?? null);
-    // With the scope's `boundAt` the advice respects the dwell like the policy
-    // itself: it does not announce a move the evaluator will not request yet.
+    // With the scope's `boundAt` and `boundReason` the advice respects the dwell
+    // and the drain's explicit-move guard like the policy itself: it does not
+    // announce a move the evaluator will not request.
     const planned = bound
-      ? rebalanceTarget(policy, bound.id, candidates, boundAt, Date.now(), limitPercent)?.id ?? null
+      ? rebalanceTarget(policy, bound.id, candidates, boundAt, Date.now(), limitPercent, boundReason)?.id ?? null
       : null;
     const recommendation: PoolRecommendation = poolRecommendation(
       policy,
