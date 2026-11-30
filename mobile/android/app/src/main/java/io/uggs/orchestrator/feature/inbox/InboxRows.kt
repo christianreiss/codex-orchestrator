@@ -25,6 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -91,6 +94,7 @@ fun AgentInboxRow(row: InboxEntry.AgentRow, own: OwnLine?, selected: Boolean, no
         stateDescription = description,
         onClick = onClick,
         onLongClick = onLongClick,
+        onLongClickLabel = stringResource(R.string.inbox_more_actions),
         supporting = { AgentLine(agentLine(row, own), Modifier.testTag("agent-line:${agent.id}")) },
     )
 }
@@ -138,7 +142,8 @@ private fun OwnMessageLine(own: OwnLine, modifier: Modifier = Modifier) {
     val tone = deliveryTone(own.delivery.kind)
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
         if (own.text != null) {
-            DeliveryLabel(glyph, word, showWord = own.delivery.kind.alwaysLabelled, tone = tone)
+            // The row's own line is always the latest unconfirmed message: glyph and word (PLAN §1.6), never the glyph alone.
+            DeliveryLabel(glyph, word, showWord = true, tone = tone)
             RowSupportingText(stringResource(R.string.inbox_you, own.text), Modifier.weight(1f, fill = false), maxLines = 1)
         } else {
             Text(stringResource(R.string.inbox_you_status, ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -167,6 +172,7 @@ fun RoomInboxRow(row: InboxEntry.RoomRow, own: OwnLine?, selected: Boolean, now:
         stateDescription = joinLine(counts, row.unread.takeIf { it > 0 }?.let { unreadMessages(it) }),
         onClick = onClick,
         onLongClick = onLongClick,
+        onLongClickLabel = stringResource(R.string.inbox_more_actions),
         supporting = {
             Column(Modifier.testTag("room-line:${row.room.id}"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val color = if (line.working > 0) StatusTone.Working.colors().foreground else MaterialTheme.colorScheme.onSurfaceVariant
@@ -250,6 +256,7 @@ fun NeedsAgentRow(
         stateDescription = joinLine(kind, unread.takeIf { it > 0 }?.let { unreadReplies(it) }),
         onClick = onClick,
         onLongClick = onLongClick,
+        onLongClickLabel = stringResource(R.string.inbox_more_actions),
         supporting = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
                 StatusWord(kind, tone, icon = if (item.kind == NeedsYouKind.Question) AppIcons.Attention else tone.defaultIconOrNull())
@@ -293,14 +300,18 @@ fun ApprovalRow(item: NeedsYouItem.Approval, now: Long, onReview: () -> Unit, mo
         onClick = onReview,
         trailing = { FilledTonalButton(onReview, Modifier.heightIn(min = Size.TouchMin).testTag("review:${request.id}")) { Text(stringResource(R.string.inbox_review)) } },
         supporting = {
-            RowSupportingText(joinLine(request.requestIp?.let { stringResource(R.string.inbox_approval_from, it) }, request.fqdn?.takeIf { it != host }, expires))
+            // The expiry is the urgency: its own line first, so the address takes any truncation, never the time.
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                expires?.let { Text(it, Modifier.testTag("approval-expires:${request.id}"), style = MaterialTheme.typography.bodyMedium, color = StatusTone.Attention.colors().foreground) }
+                RowSupportingText(joinLine(request.requestIp?.let { stringResource(R.string.inbox_approval_from, it) }, request.fqdn?.takeIf { it != host }))
+            }
         },
     )
 }
 
-/** A send the server refused for good: "Not sent to X", Open (the row) or Discard. */
+/** A send the server refused for good (PLAN §1.6 `not_sent`): "Not sent to X", its text, Edit (opens the chat) or Discard. */
 @Composable
-fun FailedSendRow(item: NeedsYouItem.FailedSend, target: String, now: Long, onOpen: () -> Unit, onDiscard: () -> Unit, modifier: Modifier = Modifier) {
+fun FailedSendRow(item: NeedsYouItem.FailedSend, target: String, text: String?, now: Long, onOpen: () -> Unit, onDiscard: () -> Unit, modifier: Modifier = Modifier) {
     InboxRow(
         title = stringResource(R.string.inbox_failed_title, target),
         avatar = { ToneAvatar(AppIcons.Error, StatusTone.Error) },
@@ -310,9 +321,15 @@ fun FailedSendRow(item: NeedsYouItem.FailedSend, target: String, now: Long, onOp
         onClick = onOpen,
         supporting = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
+                if (text != null) {
+                    Text(
+                        stringResource(R.string.inbox_failed_text, text), Modifier.testTag("failed-text:${item.sendId}"),
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 RowSupportingText(stringResource(if (item.errorCode == "agent_offline") R.string.inbox_failed_offline else R.string.inbox_failed_generic))
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                    TextButton(onOpen, Modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.inbox_open)) }
+                    TextButton(onOpen, Modifier.heightIn(min = Size.TouchMin).testTag("edit-send:${item.sendId}")) { Text(stringResource(R.string.inbox_edit)) }
                     TextButton(onDiscard, Modifier.heightIn(min = Size.TouchMin).testTag("discard-send:${item.sendId}")) { Text(stringResource(R.string.inbox_discard)) }
                 }
             }
@@ -322,7 +339,7 @@ fun FailedSendRow(item: NeedsYouItem.FailedSend, target: String, now: Long, onOp
 
 /** A start whose outcome is unknown: Check again (same request) or Discard. */
 @Composable
-fun UnknownStartRow(item: NeedsYouItem.UnknownStart, checking: Boolean, now: Long, onCheck: () -> Unit, onDiscard: () -> Unit, modifier: Modifier = Modifier) {
+fun UnknownStartRow(item: NeedsYouItem.UnknownStart, checking: Boolean, stillUnknown: Boolean, now: Long, onCheck: () -> Unit, onDiscard: () -> Unit, modifier: Modifier = Modifier) {
     val host = item.start.hostName ?: stringResource(R.string.inbox_a_host)
     InboxRow(
         title = stringResource(R.string.inbox_start_unknown, host),
@@ -333,6 +350,14 @@ fun UnknownStartRow(item: NeedsYouItem.UnknownStart, checking: Boolean, now: Lon
         supporting = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
                 RowSupportingText(stringResource(R.string.inbox_start_unknown_body), maxLines = 4)
+                // "Check again" came back without an answer again: say so (and announce it) instead of silently re-arming.
+                if (stillUnknown && !checking) {
+                    Text(
+                        stringResource(R.string.inbox_start_still_unknown),
+                        Modifier.testTag("start-still-unknown:${item.start.clientMessageId}").semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyMedium, color = StatusTone.Warning.colors().foreground,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalAlignment = Alignment.CenterVertically) {
                     FilledTonalButton(onCheck, Modifier.heightIn(min = Size.TouchMin).testTag("check-start:${item.start.clientMessageId}"), enabled = !checking) {
                         Text(stringResource(if (checking) R.string.inbox_checking else R.string.inbox_check_again))

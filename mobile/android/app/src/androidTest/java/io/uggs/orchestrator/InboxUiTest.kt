@@ -1,6 +1,7 @@
 package io.uggs.orchestrator
 
 import android.Manifest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
@@ -20,12 +21,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.uggs.orchestrator.app.MainActivity
+import io.uggs.orchestrator.core.model.Host
+import io.uggs.orchestrator.data.StartResult
 import io.uggs.orchestrator.domain.AgentTitle
 import io.uggs.orchestrator.domain.agentTitle
 import io.uggs.orchestrator.harness.CompanionTestServer
@@ -40,6 +45,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.coroutines.runBlocking
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -184,6 +190,8 @@ class InboxUiTest {
     }).fetchSemanticsNodes().isNotEmpty()
     private fun agentReads() = server.requests.filter { it.path == "/agents" }
     private fun line(id: String) = hasTestTag("agent-line:$id")
+    private fun tagPrefix(prefix: String) = SemanticsMatcher("tag $prefix*") { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.startsWith(prefix) == true }
+    private fun tagged(prefix: String) = compose.onAllNodes(tagPrefix(prefix), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun lineHas(id: String, text: String) = compose.onAllNodes(line(id) and hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     // ---- Carried from 0.x CompanionUiTest ----
@@ -367,10 +375,13 @@ class InboxUiTest {
         waitFor("inbox-error:agents", 20_000)
         compose.onNodeWithTag("agent:$session").assertExists()
         Assert.assertEquals(1, unread()[session])
+        // No all-clear from a read that just failed.
+        compose.gone("inbox-nothing-needs-you")
         compose.screenshot("inbox-read-failed")
         fleet.serveAgents()
         compose.onNodeWithTag("inbox-list").performTouchInput { swipeDown() }
         compose.gone("inbox-error:agents", 20_000)
+        waitFor("inbox-nothing-needs-you")
         compose.onNodeWithTag("agent:$session").assertExists()
         Assert.assertEquals(1, unread()[session])
     }
@@ -483,6 +494,93 @@ class InboxUiTest {
         fleet.agents[0] = InboxFleet.agentJson(session, state = "offline")
         changed()
         compose.gone("sheet-inbox-quick")
+    }
+
+    @Test fun rowsAreOneAccessibleNodeWithStateActionsAndLabelledLongPress() {
+        fleet.agents += InboxFleet.question(InboxFleet.agentJson("idle", "Ida", "Idle helper"), "Choose a target.", "Staging", "Production")
+        start()
+        waitFor("choice:idle:staging")
+        compose.waitUntil(10_000) { unread()[session] == 1 }
+        for (tag in listOf("agent:$session", "agent:idle")) {
+            // The node TalkBack focuses (merged tree) carries the title, the state and both actions.
+            val config = compose.onNodeWithTag(tag).fetchSemanticsNode().config
+            Assert.assertTrue("$tag has its state", config.getOrElseNullable(SemanticsProperties.StateDescription) { null }?.isNotBlank() == true)
+            Assert.assertTrue("$tag is the click target", SemanticsActions.OnClick in config)
+            Assert.assertEquals("$tag names its long press", context.getString(R.string.inbox_more_actions), config.getOrElseNullable(SemanticsActions.OnLongClick) { null }?.label)
+            Assert.assertTrue("$tag says its title", config.getOrElseNullable(SemanticsProperties.Text) { null }.orEmpty().any { it.text.contains("Inbox polish") || it.text.contains("Idle helper") })
+        }
+        // Semantics export for the design review (adb logcat -s CompanionSemantics).
+        compose.onNodeWithTag("agent:idle").printToLog("CompanionSemantics")
+        compose.onNodeWithTag("agent:$session").printToLog("CompanionSemantics")
+    }
+
+    @Test fun refusedAnswerBecomesNotSentWithItsTextEditAndDiscard() {
+        fleet.agents += InboxFleet.question(InboxFleet.agentJson("idle", "Ida", "Idle helper"), "Choose a target.", "Staging", "Production")
+        server.respond("POST", "/agents/idle/prompts/p1/answer") { CompanionTestServer.error(409, "agent_offline") }
+        start()
+        waitFor("choice:idle:staging")
+        compose.onNodeWithTag("choice:idle:staging").performClick()
+        compose.waitUntil(15_000) { tagged("failed-send:") }
+        // The row shows what was not sent, so Discard is an informed choice.
+        Assert.assertTrue(compose.onAllNodes(tagPrefix("failed-text:") and hasText("Staging", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        Assert.assertTrue(tagged("edit-send:"))
+        Assert.assertFalse("the row is the feedback; no snackbar covers its buttons", compose.textExists("not accepted"))
+        compose.screenshot("inbox-failed-send")
+        compose.onNodeWithTag("inbox-list").performScrollToNode(tagPrefix("discard-send:"))
+        compose.onNode(tagPrefix("discard-send:")).performClick()
+        compose.waitUntil(10_000) { !tagged("failed-send:") }
+    }
+
+    @Test fun aSendThatKeepsFailingShowsItsDeliveryOnTheRow() {
+        start()
+        server.respond("POST", "/agents/$session/messages") { CompanionTestServer.error(503, "unavailable") }
+        runBlocking { server.graph.session.value!!.transcripts.send(session, "Please deploy to staging.") }
+        // "You: …" with the delivery glyph and word, inside the agent's row.
+        compose.waitUntil(15_000) {
+            compose.onAllNodes(hasText("Please deploy to staging.", substring = true) and hasAnyAncestor(line(session)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        // After the first failed attempt the word says it is retrying.
+        val retrying = context.getString(R.string.inbox_delivery_retrying_local)
+        compose.waitUntil(15_000) { compose.onAllNodes(hasText(retrying, substring = true) and hasAnyAncestor(line(session)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.screenshot("inbox-delivery-retrying")
+    }
+
+    @Test fun checkAgainThatStaysUnknownSaysSo() {
+        start()
+        server.respond("POST", "/daemon-sessions") { CompanionTestServer.error(503, "unavailable") }
+        val result = runBlocking {
+            server.graph.session.value!!.starts.start(Host(id = 7, fqdn = "build-02.uggs.io", shortName = "build-02"), "claude", "Fix the flaky test", "Flaky test", "/srv/companion", false)
+        }
+        Assert.assertTrue("a 503 leaves the outcome unknown", result is StartResult.Unknown)
+        compose.waitUntil(15_000) { tagged("check-start:") }
+        compose.screenshot("inbox-unknown-start")
+        val checks = server.requests("POST", "/daemon-sessions").size
+        compose.onNode(tagPrefix("check-start:")).performClick()
+        compose.waitUntil(15_000) { tagged("start-still-unknown:") }
+        Assert.assertTrue("the same request went again", server.requests("POST", "/daemon-sessions").size > checks)
+        compose.screenshot("inbox-unknown-start-checked")
+    }
+
+    @Test fun stopAsksFirstForAnOwnDaemonSession() {
+        fleet.agents += InboxFleet.agentJson("sleeper", "Selma", "Say hello", state = "sleeping", engine = "kimi")
+        start()
+        waitFor("agent:sleeper")
+        compose.onNodeWithTag("agent:sleeper").performTouchInput { longClick() }
+        waitFor("quick-stop")
+        compose.onNodeWithTag("quick-stop").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.textExists(context.getString(R.string.inbox_stop_confirm)) }
+        compose.screenshot("inbox-stop-dialog")
+        Assert.assertTrue("nothing stops before the confirmation", server.requests.none { it.method == "POST" && it.path.contains("stop") })
+    }
+
+    @Test fun longPressOnARoomOpensItsSheet() {
+        fleet.rooms += InboxFleet.roomJson("busy", "Release crew", members = listOf(Triple("Claudia", "claude", true), Triple("Kai", "codex", false)),
+            snippet = "Release notes are ready.", author = "Claudia")
+        start()
+        waitFor("room:busy")
+        compose.onNodeWithTag("room:busy").performTouchInput { longClick() }
+        waitFor("sheet-inbox-quick")
+        compose.screenshot("inbox-room-sheet")
     }
 
     @Test fun emptyInboxOffersStartAndRecent() {

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="search_hint">Search chats and messages</string>
+    <string name="search_hint_short">Search</string>
     <string name="search_clear">Clear search</string>
     <string name="search_recent">Recent</string>
     <string name="search_recent_empty_title">Nothing here yet</string>
@@ -23,7 +24,7 @@
     <string name="search_offline">You\'re offline. Message search needs the server.</string>
     <string name="search_load_more">Load more</string>
     <string name="search_loading_more">Loading more…</string>
-    <string name="search_truncated">The server stopped early, so more messages may match. Add a word to narrow it down.</string>
+    <string name="search_truncated">These are the first matches only. Add a word to narrow it down.</string>
     <string name="search_in_room">in %1$s</string>
     <string name="search_with_agent">with %1$s</string>
     <string name="search_hit_you">You</string>

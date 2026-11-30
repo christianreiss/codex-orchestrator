@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="search_hint">Chats und Nachrichten durchsuchen</string>
+    <string name="search_hint_short">Suchen</string>
     <string name="search_clear">Suche löschen</string>
     <string name="search_recent">Zuletzt</string>
     <string name="search_recent_empty_title">Noch nichts da</string>
@@ -23,7 +24,7 @@
     <string name="search_offline">Du bist offline. Die Nachrichtensuche braucht den Server.</string>
     <string name="search_load_more">Mehr laden</string>
     <string name="search_loading_more">Lädt mehr…</string>
-    <string name="search_truncated">Der Server hat früh aufgehört, es können weitere Nachrichten passen. Ein weiteres Wort grenzt ein.</string>
+    <string name="search_truncated">Das sind nur die ersten Treffer. Ein weiteres Wort grenzt ein.</string>
     <string name="search_in_room">in %1$s</string>
     <string name="search_with_agent">mit %1$s</string>
     <string name="search_hit_you">Du</string>

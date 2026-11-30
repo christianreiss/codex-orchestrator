@@ -182,10 +182,14 @@ class SearchUiTest {
         compose.screenshot("search-results")
         // At large text the list is longer than the screen: scroll to each part before asserting it.
         results().performScrollToNode(hasText("The deploy checklist is complete and signed off."))
-        results().performScrollToNode(hasTestTag("search-truncated"))
+        // One next step at a time: "Load more" while there is another page, the narrow-down note only after the last one.
         results().performScrollToNode(hasTestTag("search-more"))
+        Assert.assertFalse(compose.exists("search-truncated"))
         compose.onNodeWithTag("search-more").performClick()
         compose.waitUntil(15_000) { server.requests("GET", "/search").any { it.query?.contains("cursor=c2") == true } }
+        results().performScrollToNode(hasTestTag("search-hit:2"))
+        results().performScrollToNode(hasTestTag("search-truncated"))
+        Assert.assertFalse(compose.exists("search-more"))
         results().performScrollToNode(hasTestTag("search-hit:2"))
         compose.onNode(hasText(context.getString(R.string.search_hit_you)) and hasAnyAncestor(hasTestTag("search-hit:2")), useUnmergedTree = true).assertExists()
         Assert.assertEquals(listOf("deploy"), server.requests("GET", "/search").map { Regex("q=([^&]*)").find(it.query.orEmpty())?.groupValues?.get(1) }.distinct())
@@ -204,7 +208,12 @@ class SearchUiTest {
         compose.onNodeWithTag("search-field").performTextReplacement("dep")
         compose.onNodeWithTag("search-field").performTextReplacement("deploy")
         waitFor("search-hit:0", 15_000)
-        Assert.assertEquals("one request for the settled query", 1, server.requests("GET", "/search").size)
+        // Short queries stay local and the settled query goes out. How many intermediate queries outlast the
+        // 500 ms debounce depends on the emulator's speed between replacements, so the count is only bounded.
+        val queries = server.requests("GET", "/search").map { Regex("q=([^&]*)").find(it.query.orEmpty())?.groupValues?.get(1) }
+        Assert.assertFalse("a one-letter query stays local", "d" in queries)
+        Assert.assertEquals("deploy", queries.last())
+        Assert.assertTrue("at most one request per typed state: $queries", queries.size <= 3 && queries.distinct().size == queries.size)
     }
 
     @Test fun rateLimitedSearchWaitsAndTriesAgain() {

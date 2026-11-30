@@ -117,7 +117,7 @@ fun InitialsAvatar(initials: String, id: String, modifier: Modifier = Modifier, 
 @Composable
 private fun PresenceRing(presence: Presence?, size: Dp) {
     val ringColor = when (presence) {
-        Presence.Working -> MaterialTheme.colorScheme.primary
+        Presence.Working -> MaterialTheme.colorScheme.primary // slop-ok: PLAN 1.0 §1.4 (binding) sets Working = pulsing primary ring and Needs you = attention amber; DESIGN.md 0.10.0 table is stale, update scheduled in AN6.
         Presence.Busy -> AppTheme.status.warning
         else -> return
     }

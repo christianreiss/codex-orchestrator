@@ -43,7 +43,7 @@ sealed interface ActionState {
 }
 
 /** Why an action failed, worded by the screen. */
-enum class InboxProblem { AnswerNotSent, Offline, Stop, Follow, RoomMode, MarkRead, Start }
+enum class InboxProblem { Offline, Stop, Follow, RoomMode, MarkRead, Start }
 
 /** One-off effects the screen consumes once (snackbar, navigation). */
 sealed interface InboxEffect {
@@ -138,10 +138,10 @@ class InboxViewModel(private val session: SessionGraph, private val ledger: Unre
             when (val result = session.transcripts.answer(agent.id, prompt, choice.label, choice.value)) {
                 is OutboxResult.Accepted -> { setAction(key, null); session.agents.refresh(RefreshReason.Action) }
                 is OutboxResult.Rejected -> {
-                    // A transient failure stays queued in the outbox and is retried; only say so.
-                    val problem = if (result.kind == io.uggs.orchestrator.core.network.FailureKind.Definitive) InboxProblem.AnswerNotSent else InboxProblem.Offline
                     setAction(key, null)
-                    effectChannel.trySend(InboxEffect.Problem(problem))
+                    // A definitive refusal becomes the "Not sent to X" row in Needs you (text, Edit, Discard); a snackbar
+                    // would repeat it and cover the row's buttons. A transient failure stays queued and retried: say so.
+                    if (result.kind != io.uggs.orchestrator.core.network.FailureKind.Definitive) effectChannel.trySend(InboxEffect.Problem(InboxProblem.Offline))
                 }
                 null -> setAction(key, null)
             }

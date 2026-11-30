@@ -117,9 +117,13 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
             // The empty state carries its own "Start agent" button; a second one in the FAB would repeat it.
             if (canStart && (state.loading || items(state).isNotEmpty())) {
                 val pending = state.startPending
+                // At large text the label would cover row metadata in mid-list: icon only, the label moves to TalkBack.
+                val expanded = !Layout.largeText
+                val label = stringResource(if (pending) R.string.inbox_start_pending else R.string.inbox_start_agent)
                 ExtendedFloatingActionButton(
-                    text = { Text(stringResource(if (pending) R.string.inbox_start_pending else R.string.inbox_start_agent)) },
-                    icon = { Icon(if (pending) AppIcons.Clock else AppIcons.Add, null) },
+                    text = { Text(label) },
+                    icon = { Icon(if (pending) AppIcons.Clock else AppIcons.Add, if (expanded) null else label) },
+                    expanded = expanded,
                     onClick = {
                         // While a start is pending the FAB leads to its card instead of a second start.
                         if (pending) scope.launch { listState.animateScrollToItem(startCardIndex(state)) } else nav.startAgent()
@@ -215,7 +219,10 @@ private fun items(state: InboxUiState): List<Item> = buildList {
     if (model.needsYou.isNotEmpty()) {
         add(Item.Header("needs-you", R.string.inbox_section_needs_you, model.needsYou.size, StatusTone.Attention))
         model.needsYou.forEach { add(Item.Needs(it)) }
-    } else if (state.hasRows) add(Item.NothingNeedsYou)
+    } else if (state.hasRows && state.errors.isEmpty() && state.linkLive) {
+        // An all-clear only from a current read: after a failed read or without the live link it would vouch for stale data.
+        add(Item.NothingNeedsYou)
+    }
     if (model.working.isNotEmpty() || state.starting.isNotEmpty()) {
         add(Item.Header("working", R.string.inbox_section_working, model.working.size + state.starting.size, StatusTone.Neutral))
         state.starting.forEach { add(Item.Starting(it)) }
@@ -335,10 +342,11 @@ private fun ItemContent(
                 val target = state.sendTargets[needs.conversation]
                 val name = target?.agent?.let { agentTitleText(it) } ?: target?.room?.title?.takeIf { it.isNotBlank() }
                     ?: stringResource(if (ConversationKeys.isRoom(needs.conversation)) R.string.inbox_failed_room else R.string.inbox_failed_chat)
-                FailedSendRow(needs, name, now, onOpen = { nav.openConversation(needs.conversation) }, onDiscard = { vm.discardSend(needs.sendId) })
+                FailedSendRow(needs, name, state.failedTexts[needs.sendId], now, onOpen = { nav.openConversation(needs.conversation) }, onDiscard = { vm.discardSend(needs.sendId) })
             }
             is NeedsYouItem.UnknownStart -> UnknownStartRow(
-                needs, checking = actions["start:${needs.start.clientMessageId}"] == ActionState.Running, now = now,
+                needs, checking = actions["start:${needs.start.clientMessageId}"] == ActionState.Running,
+                stillUnknown = actions["start:${needs.start.clientMessageId}"] is ActionState.Failed, now = now,
                 onCheck = { vm.checkStart(needs.start.clientMessageId) }, onDiscard = { vm.discardStart(needs.start.clientMessageId) },
             )
             is NeedsYouItem.SignIn -> SignInRow(needs, onOpen = { nav.openQuotas(needs.account.engine, needs.account.accountId.toString()) })
@@ -363,7 +371,6 @@ private fun InfoLine(text: String, tag: String, tone: StatusTone = StatusTone.Ne
 
 @Composable
 private fun problemTexts(): Map<InboxProblem, String> = mapOf(
-    InboxProblem.AnswerNotSent to stringResource(R.string.inbox_problem_answer),
     InboxProblem.Offline to stringResource(R.string.inbox_problem_offline),
     InboxProblem.Stop to stringResource(R.string.inbox_problem_stop),
     InboxProblem.Follow to stringResource(R.string.inbox_problem_follow),

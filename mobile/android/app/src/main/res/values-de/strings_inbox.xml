@@ -6,7 +6,7 @@
     <string name="inbox_no_agents_title">Kein Agent ist online</string>
     <string name="inbox_no_agents_body">Agenten und Räume erscheinen hier, solange sie verbunden sind. Beendete und offline Chats findest du unter Suche › Zuletzt.</string>
     <string name="inbox_no_agents_inline">Gerade ist kein Agent online.</string>
-    <string name="inbox_open_hosts">Hosts</string>
+    <string name="inbox_open_hosts">Hosts prüfen</string>
     <string name="inbox_open_recent">Letzte Chats</string>
     <string name="inbox_start_agent">Agent starten</string>
     <string name="inbox_start_pending">Start läuft</string>
@@ -34,6 +34,10 @@
     <string name="inbox_failed_offline">Der Agent war offline. Öffne den Chat, um es erneut zu senden.</string>
     <string name="inbox_failed_generic">Der Server hat es abgelehnt. Öffne den Chat, um es zu bearbeiten oder erneut zu senden.</string>
     <string name="inbox_open">Öffnen</string>
+    <string name="inbox_edit">Bearbeiten</string>
+    <string name="inbox_failed_text">„%1$s“</string>
+    <string name="inbox_more_actions">Weitere Aktionen</string>
+    <string name="inbox_start_still_unknown">Noch immer nicht bestätigt. Prüfe später erneut oder verwirf ihn.</string>
     <string name="inbox_discard">Verwerfen</string>
     <string name="inbox_start_unknown">Ein Start auf %1$s ist vielleicht nicht angekommen</string>
     <string name="inbox_start_unknown_body">Der Server hat ihn nicht bestätigt. „Erneut prüfen“ sendet dieselbe Anfrage, es startet also nichts doppelt.</string>
@@ -110,7 +114,6 @@
     <string name="inbox_stop_body">Die Sitzung auf %1$s endet sofort. Ihr Verlauf bleibt unter Suche › Zuletzt lesbar.</string>
     <string name="inbox_stop_confirm">Stoppen</string>
 
-    <string name="inbox_problem_answer">Die Antwort wurde nicht angenommen. Öffne den Chat, um zu antworten.</string>
     <string name="inbox_problem_offline">Noch nicht gesendet · die Antwort geht raus, sobald der Server erreichbar ist.</string>
     <string name="inbox_problem_stop">Der Agent konnte nicht gestoppt werden. Versuch es noch einmal.</string>
     <string name="inbox_problem_follow">Benachrichtigungen konnten nicht geändert werden. Versuch es noch einmal.</string>

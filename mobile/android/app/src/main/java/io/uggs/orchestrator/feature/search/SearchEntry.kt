@@ -21,7 +21,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -41,12 +42,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -86,6 +89,7 @@ import io.uggs.orchestrator.ui.components.SkeletonList
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.colors
 import io.uggs.orchestrator.ui.components.contentWidth
+import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.MaxWidth
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
@@ -108,12 +112,23 @@ fun SearchEntry(session: SessionGraph, query: String, nav: AppNavigator, modifie
 
     AppScaffold(stringResource(R.string.nav_search), modifier.testTag("screen-search"), onBack = nav::back) { padding ->
         Column(Modifier.fillMaxSize()) {
-            OutlinedTextField(
+            // DESIGN.md: search and composer fields are filled pills without outline; focus shows as a deeper container and the cursor.
+            val fieldColors = MaterialTheme.colorScheme
+            TextField(
                 value = text,
                 onValueChange = vm::setText,
                 modifier = Modifier.contentWidth(MaxWidth.List).padding(horizontal = Layout.gutter, vertical = Space.s2)
                     .fillMaxWidth().focusRequester(focus).testTag("search-field"),
-                placeholder = { Text(stringResource(R.string.search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                shape = AppShape.Pill,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = fieldColors.surfaceContainerHighest,
+                    unfocusedContainerColor = fieldColors.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                ),
+                // At large text the long hint would be cut; the screen title already says what is searched.
+                placeholder = { Text(stringResource(if (Layout.largeText) R.string.search_hint_short else R.string.search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(AppIcons.Search, null) },
                 trailingIcon = {
                     if (text.isNotEmpty()) IconButton({ vm.clear(); runCatching { focus.requestFocus() } }, Modifier.testTag("search-clear")) {
@@ -154,7 +169,7 @@ private fun RecentList(state: SearchUiState, bottom: PaddingValues, onOpen: (Str
         Modifier.fillMaxSize().testTag("search-recent"), listState,
         contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + Space.s4),
     ) {
-        stickyHeader(key = "h:recent") { Centered { SectionHeader(stringResource(R.string.search_recent), count = state.recent.size.takeIf { it > 0 }) } }
+        stickyHeader(key = "h:recent") { Centered(Modifier.padding(horizontal = headerInset)) { SectionHeader(stringResource(R.string.search_recent), count = state.recent.size.takeIf { it > 0 }) } }
         state.recentError?.let { error ->
             item(key = "recent-error") {
                 Centered(Modifier.padding(horizontal = Layout.gutter, vertical = Space.s1)) {
@@ -172,7 +187,7 @@ private fun RecentList(state: SearchUiState, bottom: PaddingValues, onOpen: (Str
 private fun LazyListScope.items(list: List<ConversationItem>, now: Long, onOpen: (String) -> Unit) {
     list.forEach { item ->
         item(key = "c:" + item.key) {
-            Centered(Modifier.animateItem().padding(horizontal = Space.s2)) { ConversationRow(item, now) { onOpen(item.key) } }
+            Centered(Modifier.padding(horizontal = rowInset), root = Modifier.animateItem()) { ConversationRow(item, now) { onOpen(item.key) } }
         }
     }
 }
@@ -201,7 +216,7 @@ private fun ResultsList(state: SearchUiState, bottom: PaddingValues, onOpen: (St
         contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + Space.s4),
     ) {
         stickyHeader(key = "h:conversations") {
-            Centered { SectionHeader(stringResource(R.string.search_conversations), count = state.matches.size.takeIf { it > 0 }) }
+            Centered(Modifier.padding(horizontal = headerInset)) { SectionHeader(stringResource(R.string.search_conversations), count = state.matches.size.takeIf { it > 0 }) }
         }
         if (state.matches.isEmpty()) {
             item(key = "no-conversations") { Centered(Modifier.padding(horizontal = Layout.gutter)) { Note(stringResource(R.string.search_no_conversations), Modifier.testTag("search-no-conversations")) } }
@@ -209,7 +224,7 @@ private fun ResultsList(state: SearchUiState, bottom: PaddingValues, onOpen: (St
 
         stickyHeader(key = "h:messages") {
             val count = (messages as? MessagesState.Hits)?.state?.hits?.size?.takeIf { it > 0 }
-            Centered { SectionHeader(stringResource(R.string.search_messages), count = count) }
+            Centered(Modifier.padding(horizontal = headerInset)) { SectionHeader(stringResource(R.string.search_messages), count = count) }
         }
         when (messages) {
             is MessagesState.Hits -> {
@@ -220,7 +235,7 @@ private fun ResultsList(state: SearchUiState, bottom: PaddingValues, onOpen: (St
                 result.hits.forEachIndexed { index, hit ->
                     val key = hitKey(hit.scope, hit.conversationKey, hit.conversationId)
                     item(key = "m:${hit.conversationKey}:${hit.eventId ?: hit.eventCursor ?: index}") {
-                        Centered(Modifier.padding(horizontal = Space.s2)) {
+                        Centered(Modifier.padding(horizontal = rowInset)) {
                             HitRow(hit, key?.let { state.targets[it] }, state.now, Modifier.testTag("search-hit:$index"), onClick = key?.let { { onOpen(it) } })
                         }
                     }
@@ -232,7 +247,8 @@ private fun ResultsList(state: SearchUiState, bottom: PaddingValues, onOpen: (St
                         }
                     }
                 }
-                if (result.truncated) item(key = "truncated") { Centered(Modifier.padding(horizontal = Layout.gutter)) { Note(stringResource(R.string.search_truncated), Modifier.testTag("search-truncated")) } }
+                // One next step: "Load more" while the server has another page, the narrow-down hint only after the last one.
+                if (result.truncated && result.nextCursor == null) item(key = "truncated") { Centered(Modifier.padding(horizontal = Layout.gutter)) { Note(stringResource(R.string.search_truncated), Modifier.testTag("search-truncated")) } }
                 if (result.nextCursor != null) {
                     item(key = "more") {
                         Centered(Modifier.padding(horizontal = Layout.gutter, vertical = Space.s2)) {
@@ -293,9 +309,14 @@ private fun Progress(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Centered(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { Box(modifier.contentWidth(MaxWidth.List)) { content() } }
+private fun Centered(modifier: Modifier = Modifier, root: Modifier = Modifier, content: @Composable () -> Unit) {
+    // Width limit first, then the caller's padding: every inset is measured from the same column edge as the field.
+    Box(root.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { Box(Modifier.contentWidth(MaxWidth.List).then(modifier)) { content() } }
 }
+
+/** The Inbox's inset rule: row content (avatar) and header text start on the gutter, like the field and the notes. */
+private val rowInset: Dp @Composable get() = (Layout.gutter - Space.s3).coerceAtLeast(0.dp)
+private val headerInset: Dp @Composable get() = (Layout.gutter - Space.s4).coerceAtLeast(0.dp)
 
 private fun joinLine(vararg parts: String?): String = parts.filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
 
@@ -332,7 +353,8 @@ private fun ConversationRow(item: ConversationItem, now: Long, onClick: () -> Un
                                 if (where.isNotBlank()) append(" · $where")
                             },
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = if (Layout.largeText) 3 else 1, overflow = TextOverflow.Ellipsis,
+                            // Two lines at normal text: host and folder are what the row is found by, the state word must not push them out.
+                            maxLines = if (Layout.largeText) 3 else 2, overflow = TextOverflow.Ellipsis,
                         )
                         agent.preview?.summary?.takeIf { it.isNotBlank() }?.let { RowSupportingText(it, maxLines = if (Layout.largeText) 3 else 1) }
                     }

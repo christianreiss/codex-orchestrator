@@ -111,6 +111,8 @@ data class InboxUiState(
     val sendTargets: Map<String, SendTarget> = emptyMap(),
     /** Unread replies per agent session id (the device ledger; empty without `agent_portal.transcript`). */
     val unreadAgents: Map<String, Int> = emptyMap(),
+    /** The text of each definitively failed send by send id ("Not sent to X" shows it, so Discard is an informed choice). */
+    val failedTexts: Map<String, String> = emptyMap(),
     val now: Long = 0,
 ) {
     val needsYouCount: Int get() = model.needsYouCount
@@ -191,6 +193,7 @@ fun buildInboxUi(sources: InboxSources): InboxUiState {
             else SendTarget(agent = agents.firstOrNull { it.id == key })
         },
         unreadAgents = input.unreadAgents.filterValues { it > 0 },
+        failedTexts = sources.outbox.entries.filter { it.failed }.mapNotNull { e -> sentText(e, "content", "answer")?.let { e.id to it } }.toMap(),
         now = sources.now,
     )
 }
@@ -223,8 +226,10 @@ fun ownLines(outbox: OutboxSnapshot, inFlight: Set<String>, linkLive: Boolean): 
         .groupBy { it.conversation }
         .mapValues { (_, entries) -> entries.last().let { OwnLine(sentText(it), localDelivery(it, inFlight, linkLive), epochMillis(it.createdAt)) } }
 
-private fun sentText(entry: OutboxEntry): String? =
-    runCatching { (AppJson.parseToJsonElement(entry.body) as? JsonObject)?.str("content") }.getOrNull()?.let { compactSummary(it, 120) }
+/** The text an outbox entry carries: a message's `content`, or an answer's `answer` when [fields] asks for it. */
+private fun sentText(entry: OutboxEntry, vararg fields: String = arrayOf("content")): String? =
+    runCatching { (AppJson.parseToJsonElement(entry.body) as? JsonObject)?.let { body -> fields.firstNotNullOfOrNull { body.str(it)?.takeIf(String::isNotBlank) } } }
+        .getOrNull()?.let { compactSummary(it, 120) }
 
 private fun localDelivery(entry: OutboxEntry, inFlight: Set<String>, linkLive: Boolean): DeliveryStatus = when {
     !linkLive -> DeliveryStatus(DeliveryKind.Offline)

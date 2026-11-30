@@ -3,6 +3,7 @@ package io.uggs.orchestrator.ui.components
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -16,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -52,24 +54,31 @@ fun InboxRow(
     stateDescription: String? = null,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    /** What the long press offers, read by TalkBack ("More actions"); required with [onLongClick] to be discoverable. */
+    onLongClickLabel: String? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
     supporting: (@Composable () -> Unit)? = null,
 ) {
     val large = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
     val colors = MaterialTheme.colorScheme
-    val clickable = if (onClick != null || onLongClick != null) Modifier.combinedClickable(onClick = { onClick?.invoke() }, onLongClick = onLongClick) else Modifier
+    // Click, long click and the state description sit on one node (the Surface's own chain), so TalkBack focuses a
+    // single row that says its title, its state and both actions. The clip keeps the ripple inside the card shape.
+    val clickable = if (onClick != null || onLongClick != null) {
+        Modifier.clip(AppShape.Card).combinedClickable(onClick = { onClick?.invoke() }, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel)
+    } else Modifier
     Surface(
-        modifier.fillMaxWidth().semantics(mergeDescendants = true) { if (stateDescription != null) this.stateDescription = stateDescription },
+        modifier.fillMaxWidth().then(clickable).semantics(mergeDescendants = true) { if (stateDescription != null) this.stateDescription = stateDescription },
         shape = AppShape.Card,
         color = if (selected) colors.secondaryContainer else colors.surface,
         contentColor = if (selected) colors.onSecondaryContainer else colors.onSurface,
     ) {
         Row(
-            clickable.heightIn(min = Size.RowMin).padding(horizontal = Space.s3, vertical = Space.s2),
+            Modifier.heightIn(min = Size.RowMin).padding(horizontal = Space.s3, vertical = Space.s2),
             verticalAlignment = if (large) Alignment.Top else Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s3),
         ) {
-            avatar()
+            // Top-aligned: in tall rows (question, buttons) the avatar stays beside the name it identifies.
+            Box(Modifier.align(Alignment.Top)) { avatar() }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(
