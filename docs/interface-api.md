@@ -4005,6 +4005,12 @@ an account is *open* while its drain is `active`, its weekly reading is below th
 below its ceiling: the hand-over ceiling, or the target for a drain past the ceiling (`accountCeiling`).
 1. Launch: an open drained account takes every new launch (legacy duplicates: earliest weekly reset, then ID).
 2. Hold: a scope on an open drained account stays; strategy moves do not take it away.
+2b. Leave (2026-11-30): a scope whose account is at or above `soft_ceiling` and which the strategy moves
+   anyway goes to the open drained account first (earliest weekly reset), when that one has room below
+   its own ceiling (`accountCeiling`), in every strategy, with reason `drain`; the dwell rules of the
+   move stay the strategy's. Where the strategy keeps the scope, so does the drain; under `manual` the
+   strategy moves nothing. The move at the hard ceiling already prefers the open drain, so the pool
+   recommendation and the actual move name the same account.
 3. Return: once the weekly reading reaches the target (or the drain is `returning`), the scope gets a
    pending switch with reason `drain` to the policy's pick among the other accounts, at once and without
    the dwell, in every strategy and in `manual`. With no headroom elsewhere it stays.
@@ -4022,7 +4028,7 @@ Pull targets and the account a returning or stopped (hand-back) drain hands its 
 (*Account switch safety*).
 
 `drain` requests are re-derived on every pass like `policy` ones and are never withdrawn for age. A strategy
-move whose target is an open drain (the bound account left the pool, or reached the ceiling) has reason `drain`,
+move whose target is an open drain (the bound account left the pool, reached the ceiling, or a soft-ceiling move by rule 2b) has reason `drain`,
 and a pending derived request to the same target takes the new reason in place (`desired_at` kept; audit
 `provider_account.switch_requested` with `previous_reason`). Under `manual` the strategy asks for nothing, so a
 pending `policy` request is withdrawn (`provider_account.switch_withdrawn`, `withdrawn: "manual"`); an

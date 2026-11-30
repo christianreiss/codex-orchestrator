@@ -2450,7 +2450,8 @@ watchdog's next attempt is not before it.
 No wrapper change; wire contract in `docs/interface-api.md` → *Account drain* and *Quota stops*.
 
 - **Drain.** An operator drains a Claude account to a weekly target (Accounts → "Drain…"). New
-  launches prefer it, scopes on it stay, and with `pull` scopes of other accounts move onto it
+  launches prefer it, scopes on it stay, a scope that has to leave a full account (soft ceiling)
+  goes to it first, and with `pull` scopes of other accounts move onto it
   (switch reason `drain`, shown as a plain string by the wrapper). At the target its scopes go
   back through the normal live switch. `quota_pool.accounts[].drain` carries the drain, and the
   recommendation tells an agent on it to keep working.

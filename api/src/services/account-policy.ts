@@ -481,6 +481,12 @@ interface Ranked {
  * manual policy too: starting a drain is the explicit instruction.
  * 1. Launch: the open drained account wins.
  * 2. Hold: a scope on an open drained account stays; the ceiling still applies.
+ * 2b. Leave: a scope whose account is at or above the soft ceiling, and which
+ *    the strategy moves anyway, goes to the open drained account first (the
+ *    one with the earliest weekly reset), in every strategy; the dwell rules
+ *    of that move are the strategy's. Where the strategy keeps the scope, so
+ *    does the drain, and under the manual policy the strategy moves nothing.
+ *    The hard-ceiling move already prefers the open drain (`preferredTarget`).
  * 3. Return: once the account reached its target (or was latched returning) its
  *    scopes move to the policy's pick among the other accounts at once, without
  *    the dwell; with no headroom elsewhere they stay.
@@ -784,9 +790,12 @@ export function rebalanceMove(
     const pulled = drainPull(policy, others, boundAt, boundReason, ceiling, now);
     if (pulled) return { target: pulled, reason: 'drain' };
   }
-  const target = strategyTarget(policy, currentId, unspent(policy, movable), current, boundAt, now, limitPercent);
+  let target = strategyTarget(policy, currentId, unspent(policy, movable), current, boundAt, now, limitPercent);
   if (!target) return null;
-  // The strategy chose an open drain (the bound account left the pool, or is at the ceiling): the drain asks for it.
+  // Rule 2b: a scope that must leave its account at the soft ceiling goes to the open drain first.
+  if (policy.drains?.length && current && effective(current.score) >= policy.soft_ceiling)
+    target = openDrains(policy, movable, ceiling, now)[0] ?? target;
+  // The strategy chose an open drain (the bound account left the pool, or is at a ceiling): the drain asks for it.
   return { target, reason: drainOpen(drainOf(policy, target.id), target, ceiling) ? 'drain' : 'policy' };
 }
 

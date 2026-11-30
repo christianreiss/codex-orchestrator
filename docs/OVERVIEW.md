@@ -340,7 +340,8 @@ same session on the next account with room; a recovery waits for the earliest re
 pool only when every account is full. See `docs/interface-api.md` → *Provider usage-limit
 refusals and continuing on another account*.
 An operator can drain one account to a weekly target: the pool prefers it until the target and
-then hands its sessions back. With `pull`, running sessions are moved onto it and back off it at
+then hands its sessions back. A running session that has to leave a full account (soft ceiling) goes
+to the drained account first. With `pull`, running sessions are moved onto it and back off it at
 the target: Claude always, Codex and Kimi once their live switching is on (a restart-only scope
 restarts at an idle point for it). A Claude drain under the `auto` policy may target 100 %: its
 account then runs past the hand-over ceiling until the provider refuses a turn, and the refused
