@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_title">Hostzugriff erlauben?</string>
+    <string name="approval_body">Mit der Freigabe darf dieser Host für die gewählte Zeit Zugangsdaten abrufen. Er kann dann Agenten starten, ohne erneut zu fragen.</string>
+    <string name="approval_from">Von %s</string>
+    <string name="approval_asked">Gefragt %s</string>
+    <string name="approval_engine">Für %s</string>
+    <string name="approval_expires">Der Host wartet noch %s</string>
+    <string name="approval_expires_soon">Der Host hört gleich auf zu warten</string>
+    <string name="approval_duration">Erlauben für</string>
+    <string name="approval_duration_15">15 Min.</string>
+    <string name="approval_duration_60">1 Std.</string>
+    <string name="approval_duration_480">8 Std.</string>
+    <string name="approval_duration_15_long">15 Minuten</string>
+    <string name="approval_duration_60_long">1 Stunde</string>
+    <string name="approval_duration_480_long">8 Stunden</string>
+    <string name="approval_allow">Für %s erlauben</string>
+    <string name="approval_deny">Ablehnen</string>
+    <string name="approval_reconnect">Zum Prüfen neu verbinden</string>
+    <string name="approval_reconnect_body">Die Anfrage wurde vielleicht schon anderswo beantwortet. Die Schaltflächen gehen wieder, sobald die App online ist.</string>
+    <string name="approval_checking">Anfrage wird geprüft …</string>
+    <string name="approval_handled">Bereits erledigt oder abgelaufen</string>
+    <string name="approval_handled_body">Jemand hat die Anfrage beantwortet, oder der Host wartet nicht mehr. Hier ist nichts zu tun.</string>
+    <string name="approval_forbidden">Dieses Gerät darf keinen Hostzugriff freigeben</string>
+    <string name="approval_forbidden_body">Dafür braucht es die Berechtigung für Hostzugriff. Koppel neu mit einem Token, das sie hat, oder antworte in der Konsole.</string>
+    <string name="approval_failed">Nicht gesendet: %s. Versuch es erneut; es wird nicht doppelt gesendet.</string>
+    <string name="approval_close">Schließen</string>
+    <string name="approval_open_host">Hostdetails</string>
+</resources>

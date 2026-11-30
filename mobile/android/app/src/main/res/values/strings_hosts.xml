@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Summary line ("6 ready · 1 busy · 1 offline"). -->
+    <string name="hosts_summary_ready">%d ready</string>
+    <string name="hosts_summary_busy">%d busy</string>
+    <string name="hosts_summary_setting_up">%d setting up</string>
+    <string name="hosts_summary_no_remote_start">%d without remote start</string>
+    <string name="hosts_summary_offline">%d offline</string>
+    <string name="hosts_summary_problem">%d with a problem</string>
+    <string name="hosts_summary_other">%d other</string>
+    <string name="hosts_summary_separator">" · "</string>
+
+    <string name="hosts_section_attention">Needs attention</string>
+    <string name="hosts_section_access">Open access</string>
+    <string name="hosts_section_hosts">Hosts</string>
+
+    <!-- Status words (glyph + word + colour). -->
+    <string name="hosts_status_ready">Ready</string>
+    <string name="hosts_status_busy">Busy</string>
+    <string name="hosts_status_setting_up">Setting up</string>
+    <string name="hosts_status_offline">Offline</string>
+    <string name="hosts_status_problem">Problem</string>
+    <string name="hosts_status_no_remote_start">No remote start</string>
+    <string name="hosts_status_unknown">Unknown state</string>
+
+    <!-- The one reason a row shows. -->
+    <string name="hosts_reason_messaging_disabled">Agent messaging is switched off</string>
+    <string name="hosts_reason_access_blocked">Access blocked</string>
+    <string name="hosts_reason_installing">Installing</string>
+    <string name="hosts_reason_migrating">Update in progress</string>
+    <string name="hosts_reason_heartbeat_expired">No contact</string>
+    <string name="hosts_reason_reconnecting">Reconnecting</string>
+    <string name="hosts_reason_user_mismatch">Wrong user account</string>
+    <string name="hosts_reason_daemon_error">Host service error</string>
+    <string name="hosts_reason_no_engine">No engine ready</string>
+    <string name="hosts_reason_engines_partial">Some engines not ready</string>
+    <string name="hosts_reason_window_closed">Access window closed</string>
+    <string name="hosts_reason_busy">All slots in use</string>
+    <string name="hosts_reason_unknown">Needs a look on the host</string>
+    <string name="hosts_reason_no_daemon">Remote start not set up</string>
+
+    <!-- What to do about each reason (host detail; wording aligned with the console). -->
+    <string name="hosts_repair_messaging_disabled">Agent messaging or the API is switched off for the fleet. Switch it on again in the console.</string>
+    <string name="hosts_repair_access_blocked">The host is deactivated or blocked. Reactivate it in the console.</string>
+    <string name="hosts_repair_installing">The host service is being installed. Starts work once it reports in.</string>
+    <string name="hosts_repair_migrating">The host service is moving to a new version. Starts work again when that is done.</string>
+    <string name="hosts_repair_heartbeat_expired">The host has not reported in. Check that it is running and online.</string>
+    <string name="hosts_repair_reconnecting">The host service lost its connection and is reconnecting. If this lasts, check the host\'s network.</string>
+    <string name="hosts_repair_user_mismatch">The host service runs under another user than configured. Get a fresh install command from the console and run it as the right user.</string>
+    <string name="hosts_repair_daemon_error">The host service reported an error. Run cxx doctor on the host, or get a fresh install command from the console.</string>
+    <string name="hosts_repair_no_engine">No engine is ready on this host. Assign one or sign it in from the console.</string>
+    <string name="hosts_repair_engines_partial">Some assigned engines are not ready yet. Starts use the ready ones.</string>
+    <string name="hosts_repair_window_closed">This host keeps no credentials of its own. It needs open access to start agents: approve its next access request.</string>
+    <string name="hosts_repair_busy">Every slot is in use. A start can run once an agent finishes or is stopped.</string>
+    <string name="hosts_repair_unknown">The host reported a state this app does not know. Open it in the console.</string>
+
+    <string name="hosts_slots">%1$d of %2$d free</string>
+    <plurals name="hosts_running">
+        <item quantity="one">%d agent running</item>
+        <item quantity="other">%d agents running</item>
+    </plurals>
+    <string name="hosts_access_until">Access until %s</string>
+    <string name="hosts_access_requested">Access requested</string>
+    <string name="hosts_start">Start</string>
+    <string name="hosts_start_reconnect">Reconnect to start</string>
+    <string name="hosts_last_seen">Last seen %s</string>
+    <string name="hosts_never_seen">Never connected</string>
+    <string name="hosts_engines_none">No engine assigned</string>
+
+    <!-- Relative times. -->
+    <string name="hosts_ago_now">just now</string>
+    <string name="hosts_ago_minutes">%d min ago</string>
+    <string name="hosts_ago_hours">%d h ago</string>
+    <string name="hosts_ago_days">%d days ago</string>
+    <string name="hosts_left_minutes">%d min left</string>
+    <string name="hosts_left_hours">%1$d h %2$d min left</string>
+    <string name="hosts_left_soon">less than a minute left</string>
+
+    <!-- Open access. -->
+    <string name="hosts_window_until">until %1$s · %2$s</string>
+    <string name="hosts_window_domain">The approval for %s may reopen this host when it next asks.</string>
+    <string name="hosts_window_end">End</string>
+    <string name="hosts_window_extend">Extend +1 h</string>
+    <string name="hosts_window_fleet_covered">Ends with access for all hosts</string>
+    <string name="hosts_window_offline">Reconnect to change access</string>
+    <string name="hosts_window_extended">Access for %1$s extended until %2$s</string>
+    <string name="hosts_window_failed">Couldn\'t change access: %s</string>
+    <string name="hosts_fleet_title">All hosts</string>
+    <string name="hosts_fleet_body">Every host may fetch credentials until then.</string>
+    <string name="hosts_fleet_end">End access for all hosts</string>
+    <string name="hosts_fleet_confirm_title">End access for all hosts?</string>
+    <string name="hosts_fleet_confirm_body">Every host loses its open access now. Hosts that keep no credentials can\'t start agents until access is approved again.</string>
+    <string name="hosts_fleet_confirm">End for all hosts</string>
+    <string name="hosts_fleet_failed">Access stays open: %s</string>
+
+    <!-- Detail. -->
+    <string name="hosts_detail_status">What\'s going on</string>
+    <string name="hosts_detail_all_good">Ready for new agents.</string>
+    <string name="hosts_detail_capacity">Capacity</string>
+    <string name="hosts_detail_engines">Engines</string>
+    <string name="hosts_detail_folder">Default folder</string>
+    <string name="hosts_detail_access">Access</string>
+    <string name="hosts_detail_access_secure">Keeps its own credentials: no access window needed.</string>
+    <string name="hosts_detail_access_closed">No open access window.</string>
+    <string name="hosts_detail_access_fleet">Open through access for all hosts until %s.</string>
+    <string name="hosts_detail_review_request">Review access request</string>
+    <string name="hosts_detail_agents">Your agents here</string>
+    <string name="hosts_detail_no_agents">None of your agents run here.</string>
+    <string name="hosts_detail_start">Start agent here</string>
+    <string name="hosts_detail_console">Open in console</string>
+    <string name="hosts_detail_close">Close host details</string>
+    <string name="hosts_detail_gone">This host is no longer listed.</string>
+    <string name="hosts_select_title">Select a host</string>
+    <string name="hosts_select_body">Its status, agents and access show here.</string>
+
+    <string name="hosts_agent_working">Working</string>
+    <string name="hosts_agent_ready">Ready</string>
+    <string name="hosts_agent_busy">Busy</string>
+    <string name="hosts_agent_sleeping">Sleeping · wakes on message</string>
+    <string name="hosts_agent_offline">Offline</string>
+    <string name="hosts_agent_ended">Ended</string>
+    <string name="hosts_agent_unnamed">Unnamed agent</string>
+    <string name="hosts_agent_session">Session %s</string>
+    <string name="hosts_stop">Stop</string>
+    <string name="hosts_stop_title">Stop this agent?</string>
+    <string name="hosts_stop_body">The agent on the host stops. The conversation stays readable.</string>
+    <string name="hosts_stopped">Agent is stopping</string>
+    <string name="hosts_stop_failed">Couldn\'t stop the agent: %s</string>
+
+    <!-- Empty, loading and error states. -->
+    <string name="hosts_empty_title">No hosts yet</string>
+    <string name="hosts_empty_body">Hosts appear here once they are installed from the console.</string>
+    <string name="hosts_load_failed">Couldn\'t load hosts</string>
+    <string name="hosts_as_of">Showing data from %s</string>
+
+    <!-- Errors of actions. -->
+    <string name="hosts_error_offline">no connection</string>
+    <string name="hosts_error_timeout">the server did not answer</string>
+    <string name="hosts_error_fleet_open">access for all hosts is open; end that first</string>
+    <string name="hosts_error_not_found">this host no longer exists</string>
+    <string name="hosts_error_forbidden">not allowed for this device</string>
+    <string name="hosts_error_server">server error %d</string>
+    <string name="hosts_error_other">unexpected answer</string>
+</resources>

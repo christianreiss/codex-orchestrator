@@ -82,6 +82,50 @@ val hostOrder: Comparator<Host> = compareBy<Host>({
 /** The summary line ("6 ready · 1 busy · 1 offline"): counts per status, zero counts left out. */
 fun hostSummary(hosts: List<Host>): Map<HostStatusCode, Int> = hosts.groupingBy(::hostStatus).eachCount()
 
+/** Needs attention first by severity (problem, then offline), then alphabetical by FQDN. */
+val attentionOrder: Comparator<Host> = compareBy<Host>({ if (hostStatus(it) == HostStatusCode.Problem) 0 else 1 }, { it.fqdn.orEmpty().lowercase() }, { it.hostId })
+
+/** The Hosts badge (PLAN §1.2): hosts that are offline or have a problem (error, blocked, wrong user). */
+fun hostsWithProblems(hosts: List<Host>): Int = hosts.count(::needsAttention)
+
+/**
+ * The reasons the host detail explains, each with its repair line: every known reason of the host, in the
+ * row's precedence, plus "no engine" for a daemon host without any engine. Unknown codes collapse into one
+ * [HostReason.Unknown] at the end ("needs a look on the host").
+ */
+fun detailReasons(host: Host): List<HostReason> {
+    val reasons = hostReasons(host)
+    val order = listOf(HostReason.AccessBlocked, HostReason.MessagingDisabled, HostReason.UserMismatch, HostReason.HeartbeatExpired,
+        HostReason.Reconnecting, HostReason.DaemonError, HostReason.Installing, HostReason.Migrating, HostReason.NoEngine,
+        HostReason.EnginesPartial, HostReason.WindowClosed, HostReason.Busy)
+    val known = order.filter { it in reasons }.toMutableList()
+    if (host.daemon != null && host.engines.isEmpty() && HostReason.NoEngine !in known) known += HostReason.NoEngine
+    if (HostReason.Unknown in reasons) known += HostReason.Unknown
+    return known
+}
+
+/** Slots of a daemon host ("2 of 4 free"); null without a daemon or when the server sent no total. */
+data class HostSlots(val free: Int, val total: Int)
+
+fun hostSlots(host: Host): HostSlots? {
+    val total = host.daemon?.slotsTotal ?: return host.freeSlotsLegacy?.let { free -> host.health?.usedSlots?.let { HostSlots(free, free + it) } }
+    return HostSlots((host.daemon.slotsFree ?: 0).coerceIn(0, total), total)
+}
+
+/** An insecure host's access as one value: open until a deadline (own window or the fleet window), or closed. */
+data class HostAccessState(val open: Boolean, val until: Long?, val fleet: Boolean)
+
+/**
+ * The access of [host] at [now] (the fleet view's `access`); null for a
+ * secure host (`access` null) and on the default cards. A lapsed deadline reads closed without an event.
+ */
+fun hostAccess(host: Host, now: Long): HostAccessState? {
+    val access = host.access ?: return null
+    val until = io.uggs.orchestrator.core.time.epochMillis(access.until)
+    val open = access.open && (until == null || until > now)
+    return HostAccessState(open, until?.takeIf { open }, access.fleet && open)
+}
+
 /** A daemon session's `remote_status`. */
 enum class RemoteStatus(val wire: String) {
     Queued("queued"), Running("running"), Stopping("stopping"), Idle("idle"), Waiting("waiting"),

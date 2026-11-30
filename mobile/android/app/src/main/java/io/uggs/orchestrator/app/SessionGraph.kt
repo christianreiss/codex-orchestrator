@@ -104,7 +104,8 @@ class SessionGraph(val connection: Connection, private val deps: SessionDeps) {
     val hosts = HostsRepository(api, current, now)
     val accounts = AccountsRepository(api, current, now)
     val search = SearchRepository(api, current)
-    val starts = StartRepository(api, EncryptedFileStore(File(deps.dir, StartRepository.FILE), deps.cipher, StartRepository.MAX_BYTES), connection.owner, clock)
+    val starts = StartRepository(api, EncryptedFileStore(File(deps.dir, StartRepository.FILE), deps.cipher, StartRepository.MAX_BYTES), connection.owner, clock,
+        EncryptedFileStore(File(deps.dir, StartRepository.PREFS_FILE), deps.cipher, StartRepository.PREFS_MAX_BYTES))
     val feedback = FeedbackRepository(outbox, now)
 
     private val roomsWriter = BlobWriter(EncryptedFileStore(File(deps.dir, SessionFiles.ROOMS), deps.cipher, SessionFiles.ROOMS_MAX_BYTES))
