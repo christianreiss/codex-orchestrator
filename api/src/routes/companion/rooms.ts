@@ -9,6 +9,7 @@ import { createAgentMessagingService } from '../../services/agent-messaging.js';
 import { createAdminEventsService } from '../../services/admin-events.js';
 import { createAgentPortalService } from '../../services/agent-portal.js';
 import { roleHasCapability } from '../../security/capabilities.js';
+import { workingSessionIds } from '../../services/agent-room-chat/live-view.js';
 import { roomListSchema } from '../../services/agent-room-chat/contracts.js';
 import { ROOM_PUSH_MODES } from '../../services/companion/room-push.js';
 import { roomPinSchema, roomReactionSchema, SlidingWindowLimiter } from '../../services/agent-room-chat/annotations.js';
@@ -33,20 +34,7 @@ export function registerCompanionRooms(app: FastifyInstance, ctx: RouteContext) 
     const { user, device } = await devices.authenticate(req.headers.authorization, capability);
     return { adminId: user.id, name: user.name, deviceId: device.id };
   };
-  /** Session ids whose activity is `working`: the same source as the live `room_activity` frame. */
-  const working = async (): Promise<ReadonlySet<string> | null> => {
-    try {
-      if (!(await portal.isEnabled())) return new Set();
-      return new Set(
-        (await portal.listAgentsSnapshot()).sessions
-          .filter((s) => (s.activity as { state?: string } | null)?.state === 'working')
-          .map((s) => String(s.id)),
-      );
-    } catch {
-      // The directory never fails on the activity source; `working_count` is then absent.
-      return null;
-    }
-  };
+  const working = () => workingSessionIds(portal);
   // A request that names a view (companion API 2) adds member/online/working counts,
   // `last_event` and `my_mode`. Without `view` (the plasmoid, older APKs) the output is unchanged.
   app.get('/companion/v1/rooms', async (req) => {
