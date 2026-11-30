@@ -19,6 +19,7 @@
   import * as Sheet from "$lib/components/ui/sheet";
   import HiddenEngineNote from "$lib/components/engines/HiddenEngineNote.svelte";
   import ConversationRow from "./ConversationRow.svelte";
+  import StopAgentDialog from "$lib/components/agents/StopAgentDialog.svelte";
   import BotIcon from "@lucide/svelte/icons/bot";
   import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
 
@@ -106,7 +107,7 @@
   }
   const turn = createMutation({ mutationFn: ({ id, text, key }: { id: string; text: string; key: string }) => api.post(`/admin/daemon-sessions/${id}/messages`, { prompt: text, client_message_id: key }) });
   async function resume() {
-    if (!selected || resumeReason || $turn.isPending || $stop.isPending) return;
+    if (!selected || resumeReason || $turn.isPending) return;
     const id = selected.id, text = (drafts[id] ?? "").trim();
     if (!text) return;
     const { key, signature } = requestKey("resume", { id, text });
@@ -131,7 +132,7 @@
     },
   });
   async function approvePlan() {
-    if (!selected || !inPlan || approveReason || $approve.isPending || $turn.isPending || $stop.isPending) return;
+    if (!selected || !inPlan || approveReason || $approve.isPending || $turn.isPending) return;
     const id = selected.id, open = native?.pending_prompt;
     const prompt = native && open ? { id: open.id, version: open.version, choice: open.answer_mode !== "text" && Boolean(open.choices?.some(choice => choice.value === "approve")) } : undefined;
     const { key, signature } = requestKey("approve-plan", { id, prompt: prompt?.id ?? null });
@@ -140,8 +141,8 @@
       refresh(); void $detail.refetch();
     } catch { /* Keep the request key so a retry cannot resume the session twice. */ }
   }
-  const stop = createMutation({ mutationFn: (id: string) => api.post(`/admin/daemon-sessions/${id}/stop`, {}), onSuccess: () => refresh() });
-  async function select(id: string) { selectedId = id; detailsOpen = false; if (!$turn.isPending) $turn.reset(); if (!$stop.isPending) $stop.reset(); if (!$approve.isPending) $approve.reset(); await tick(); heading?.focus(); }
+  let stopOpen = $state(false);
+  async function select(id: string) { selectedId = id; detailsOpen = false; if (!$turn.isPending) $turn.reset(); stopOpen = false; if (!$approve.isPending) $approve.reset(); await tick(); heading?.focus(); }
   async function back() { const id = selectedId; selectedId = null; await tick(); document.getElementById(`remote-${id}`)?.focus(); }
 </script>
 <DraftGuard dirty={Object.values(drafts).some((draft) => draft.trim().length > 0)} />
@@ -182,16 +183,15 @@
           <p class="break-all">{engineLabel(selected.engine)} · {selected.cwd}</p>
           {#if selectedHost}<a class="text-primary underline" href={`${base}/hosts/${selectedHost.host_id}`}>Host settings</a>{/if}
           {#if canRead}{#each selected.operations ?? [] as operation}<div class="whitespace-pre-wrap break-words border-t pt-2"><p>{operation.status}</p>{#if operation.result?.error}<p class="text-destructive">{operation.result.error}</p>{/if}{#if operation.result?.reply}<p>{operation.result.reply}</p>{/if}</div>{/each}{/if}
-          {#if canManage && !['closed', 'stopping'].includes(selected.status)}<Button variant="outline" size="sm" disabled={$stop.isPending || $turn.isPending || !!error || stale} onclick={() => $stop.mutate(selected!.id)}>End session</Button>{/if}
+          {#if canManage && !['closed', 'stopping'].includes(selected.status)}<Button variant="outline" size="sm" disabled={$turn.isPending || !!error || stale} onclick={() => stopOpen = true}>End session…</Button>{/if}
         </div>{/if}
         {#if $detail.error}<p role="alert" class="px-4 py-2 text-body-sm text-destructive">{$detail.error.message} <button class="underline" onclick={() => $detail.refetch()}>Retry session</button></p>{/if}
         {#if inPlan && selected && !['closed', 'failed', 'unknown'].includes(selected.status)}<div class="flex shrink-0 flex-wrap items-center gap-2 border-b bg-muted/20 px-4 py-2 text-body-sm">
           <p class="min-w-0 flex-1 text-muted-foreground">Plan mode: the agent proposes a plan and changes nothing. Approving switches it to the host's normal permissions and tells it to execute the plan; answering its plan question directly keeps plan mode.</p>
-          {#if canRead && canManage}<Button size="sm" disabled={!!approveReason || $approve.isPending || $turn.isPending || $stop.isPending} onclick={() => void approvePlan()}>{$approve.isPending ? 'Approving…' : 'Approve plan & execute'}</Button>{/if}
+          {#if canRead && canManage}<Button size="sm" disabled={!!approveReason || $approve.isPending || $turn.isPending} onclick={() => void approvePlan()}>{$approve.isPending ? 'Approving…' : 'Approve plan & execute'}</Button>{/if}
           {#if approveReason && canRead && canManage}<p class="w-full text-caption text-muted-foreground">{approveReason}</p>{/if}
           {#if $approve.error && $approve.variables?.id === selected.id}<p role="alert" class="w-full text-body-sm text-destructive">{$approve.error.message} Retry sends the same request.</p>{/if}
         </div>{/if}
-        {#if $stop.error && $stop.variables === selectedId}<p role="alert" class="px-4 py-2 text-body-sm text-destructive">{$stop.error.message}</p>{/if}
         {#if native}{@render conversation(native.id, controls, live)}
         {:else}<div class="grid flex-1 place-content-center p-6 text-center"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h3 class="mt-3 text-body-sm font-medium">{selected ? remoteState(selected.status).label : 'Loading session…'}</h3><p class="mt-1 max-w-sm text-body-sm text-muted-foreground">{selected ? remoteState(selected.status).detail : 'Waiting for session details.'}</p></div>{@render controls()}{/if}
       {:else}<div class="grid flex-1 place-content-center p-8 text-center"><BotIcon class="mx-auto h-8 w-8 text-muted-foreground/60" /><h2 class="mt-3 text-body-sm font-medium">Select a remote session</h2><p class="mt-1 max-w-xs text-caption text-muted-foreground">Start work on a host, follow its conversation and continue it here.</p></div>{/if}
@@ -206,7 +206,7 @@
       {#if $turn.error && $turn.variables?.id === selected.id}<p role="alert" class="text-body-sm text-destructive">{$turn.error.message} Your draft is kept. Retry sends the same request.</p>{/if}
       {#if canRead && canManage}<form class="flex items-end gap-2" onsubmit={event => { event.preventDefault(); void resume(); }}>
         <Textarea aria-label="Continue remote session" placeholder="Next instruction…" rows={1} maxlength={100000} value={drafts[selected.id] ?? ''} oninput={event => drafts = { ...drafts, [selected!.id]: event.currentTarget.value }} class="min-h-9 flex-1 resize-none" />
-        <Button type="submit" disabled={!!resumeReason || !(drafts[selected.id] ?? '').trim() || $turn.isPending || $stop.isPending}>{$turn.isPending ? 'Continuing…' : 'Continue'}</Button>
+        <Button type="submit" disabled={!!resumeReason || !(drafts[selected.id] ?? '').trim() || $turn.isPending}>{$turn.isPending ? 'Continuing…' : 'Continue'}</Button>
       </form>{/if}
     </footer>
   {/if}
@@ -232,3 +232,5 @@
     </form>
   </Sheet.Content>
 </Sheet.Root>
+
+{#if selected}<StopAgentDialog agent={null} remote={{ id: selected.id, title: selected.title, host: selectedHost?.fqdn ?? "this host" }} bind:open={stopOpen} />{/if}
