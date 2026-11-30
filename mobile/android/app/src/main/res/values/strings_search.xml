@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_hint">Search chats and messages</string>
+    <string name="search_clear">Clear search</string>
+    <string name="search_recent">Recent</string>
+    <string name="search_recent_empty_title">Nothing here yet</string>
+    <string name="search_recent_empty_body">Offline and ended chats and rooms without anyone online show up here.</string>
+    <string name="search_recent_error">Couldn\'t load Recent</string>
+    <string name="search_conversations">Conversations</string>
+    <string name="search_messages">Messages</string>
+    <string name="search_no_conversations">No conversation name, host or folder matches.</string>
+    <string name="search_no_messages">No message matches.</string>
+    <string name="search_nothing_title">Nothing found</string>
+    <string name="search_nothing_body">Nothing matches “%1$s”. Try fewer or other words.</string>
+    <plurals name="search_too_short">
+        <item quantity="one">Type at least %d character to search messages.</item>
+        <item quantity="other">Type at least %d characters to search messages.</item>
+    </plurals>
+    <string name="search_unavailable">Message search isn\'t available here. Names, hosts and folders are still searched.</string>
+    <string name="search_searching">Searching messages…</string>
+    <string name="search_rate_limited">Too many searches in a row. Searching again in %1$s.</string>
+    <string name="search_failed">Message search failed.</string>
+    <string name="search_offline">You\'re offline. Message search needs the server.</string>
+    <string name="search_load_more">Load more</string>
+    <string name="search_loading_more">Loading more…</string>
+    <string name="search_truncated">The server stopped early, so more messages may match. Add a word to narrow it down.</string>
+    <string name="search_in_room">in %1$s</string>
+    <string name="search_with_agent">with %1$s</string>
+    <string name="search_hit_you">You</string>
+    <string name="search_read_only">Read only</string>
+    <string name="search_room_none_online">No one online</string>
+    <string name="search_room_closed">Closed</string>
+</resources>

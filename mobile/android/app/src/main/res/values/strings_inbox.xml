@@ -1,0 +1,126 @@
+<resources>
+    <!-- Owned by AN1 (feature/inbox). PLAN §1.4 Inbox. -->
+    <string name="inbox_section_needs_you">Needs you</string>
+    <string name="inbox_section_working">Working</string>
+    <string name="inbox_section_ready">Ready</string>
+    <string name="inbox_nothing_needs_you">Nothing needs you</string>
+    <string name="inbox_no_agents_title">No agent is online</string>
+    <string name="inbox_no_agents_body">Agents and rooms appear here while they are connected. Ended and offline chats are in Search › Recent.</string>
+    <string name="inbox_no_agents_inline">No agent is online right now.</string>
+    <string name="inbox_open_hosts">Hosts</string>
+    <string name="inbox_open_recent">Recent chats</string>
+    <string name="inbox_start_agent">Start agent</string>
+    <string name="inbox_start_pending">Start pending</string>
+    <string name="inbox_portal_disabled">Agent chats are turned off on the server.</string>
+
+    <string name="inbox_error_agents">Couldn\'t load agents</string>
+    <string name="inbox_error_rooms">Couldn\'t load rooms</string>
+    <string name="inbox_error_approvals">Couldn\'t load access requests</string>
+    <string name="inbox_as_of">Showing data from %1$s</string>
+
+    <!-- Needs you -->
+    <string name="inbox_approval_title">%1$s asks for access</string>
+    <string name="inbox_approval_from">From %1$s</string>
+    <string name="inbox_approval_expires">Expires in %1$s</string>
+    <string name="inbox_approval_unknown_host">A host</string>
+    <string name="inbox_review">Review</string>
+    <string name="inbox_kind_question">Question</string>
+    <string name="inbox_kind_plan">Plan waiting for approval</string>
+    <string name="inbox_kind_blocker">Blocked</string>
+    <string name="inbox_kind_notice">Notice</string>
+    <string name="inbox_kind_attention">Needs attention</string>
+    <string name="inbox_answer_sending">Sending answer…</string>
+    <string name="inbox_failed_title">Not sent to %1$s</string>
+    <string name="inbox_failed_room">a room</string>
+    <string name="inbox_failed_chat">a chat</string>
+    <string name="inbox_failed_offline">The agent was offline. Open the chat to send it again.</string>
+    <string name="inbox_failed_generic">The server refused it. Open the chat to edit or send it again.</string>
+    <string name="inbox_open">Open</string>
+    <string name="inbox_discard">Discard</string>
+    <string name="inbox_start_unknown">A start on %1$s may not have gone through</string>
+    <string name="inbox_start_unknown_body">The server did not confirm it. Check again sends the same request, so nothing starts twice.</string>
+    <string name="inbox_starting">Starting on %1$s…</string>
+    <string name="inbox_check_again">Check again</string>
+    <string name="inbox_checking">Checking…</string>
+    <string name="inbox_a_host">a host</string>
+    <string name="inbox_sign_in">%1$s account %2$s needs a sign-in</string>
+    <string name="inbox_sign_in_unnamed">%1$s account needs a sign-in</string>
+    <string name="inbox_sign_in_body">Agents cannot use this account until it is signed in again.</string>
+
+    <!-- Rows -->
+    <string name="inbox_state_working">Working</string>
+    <string name="inbox_state_working_for">Working %1$s</string>
+    <string name="inbox_state_ready">Ready</string>
+    <string name="inbox_state_busy">Busy · messages wait</string>
+    <string name="inbox_state_sleeping">Sleeping · wakes on message</string>
+    <string name="inbox_state_offline">Offline</string>
+    <string name="inbox_state_ended">Ended</string>
+    <string name="inbox_you">You: %1$s</string>
+    <string name="inbox_you_status">You · %1$s</string>
+    <plurals name="inbox_room_online">
+        <item quantity="one">%1$d of %2$d online</item>
+        <item quantity="other">%1$d of %2$d online</item>
+    </plurals>
+    <plurals name="inbox_room_working">
+        <item quantity="one">%d working</item>
+        <item quantity="other">%d working</item>
+    </plurals>
+    <string name="inbox_room_author">%1$s: %2$s</string>
+    <plurals name="inbox_unread_replies">
+        <item quantity="one">%d unread reply</item>
+        <item quantity="other">%d unread replies</item>
+    </plurals>
+    <plurals name="inbox_unread_messages">
+        <item quantity="one">%d unread message</item>
+        <item quantity="other">%d unread messages</item>
+    </plurals>
+    <string name="inbox_room">Room</string>
+    <string name="inbox_unnamed_session">Unnamed session</string>
+    <string name="inbox_session">Session %1$s</string>
+    <string name="inbox_unnamed_room">Unnamed room</string>
+
+    <!-- Durations ("Working 2m 10s") -->
+    <string name="inbox_duration_s">%1$ds</string>
+    <string name="inbox_duration_ms">%1$dm %2$ds</string>
+    <string name="inbox_duration_hm">%1$dh %2$dm</string>
+    <string name="inbox_duration_min">%1$d min</string>
+
+    <!-- Delivery of the own latest message (PLAN §1.6; same words as the conversation) -->
+    <string name="inbox_delivery_sending">Sending…</string>
+    <string name="inbox_delivery_offline">Sends when online</string>
+    <string name="inbox_delivery_retrying_local">Not sent · retrying</string>
+    <string name="inbox_delivery_not_sent">Not sent</string>
+    <string name="inbox_delivery_queued">Queued</string>
+    <string name="inbox_delivery_waiting">Waiting · agent busy</string>
+    <string name="inbox_delivery_delivering">Delivering…</string>
+    <string name="inbox_delivery_retrying">Retrying delivery</string>
+    <string name="inbox_delivery_delivered">Delivered</string>
+    <string name="inbox_delivery_read">Read</string>
+    <string name="inbox_delivery_working">Working</string>
+    <string name="inbox_delivery_replied">Replied</string>
+    <string name="inbox_delivery_withdrawn">Withdrawn</string>
+    <string name="inbox_delivery_expired">Expired, not delivered</string>
+    <string name="inbox_delivery_failed">Not delivered</string>
+
+    <!-- Long-press quick sheet -->
+    <string name="inbox_quick_mark_read">Mark read</string>
+    <string name="inbox_quick_notifications">Notifications</string>
+    <string name="inbox_quick_follow">Notify me about every reply</string>
+    <string name="inbox_quick_follow_body">Off: only questions and urgent notices notify.</string>
+    <string name="inbox_mode_follow">All messages</string>
+    <string name="inbox_mode_default">When I\'m asked or mentioned</string>
+    <string name="inbox_mode_mute">Off</string>
+    <string name="inbox_quick_open_host">Open host</string>
+    <string name="inbox_quick_stop">Stop agent</string>
+    <string name="inbox_stop_title">Stop this agent?</string>
+    <string name="inbox_stop_body">The session on %1$s ends now. Its history stays readable in Search › Recent.</string>
+    <string name="inbox_stop_confirm">Stop</string>
+
+    <!-- Problems (snackbar) -->
+    <string name="inbox_problem_answer">The answer was not accepted. Open the chat to answer.</string>
+    <string name="inbox_problem_offline">Not sent yet · the answer goes out when the server is reachable.</string>
+    <string name="inbox_problem_stop">Couldn\'t stop the agent. Try again.</string>
+    <string name="inbox_problem_follow">Couldn\'t change notifications. Try again.</string>
+    <string name="inbox_problem_mark_read">Couldn\'t mark as read. Try again.</string>
+    <string name="inbox_problem_start">The server refused this start.</string>
+</resources>

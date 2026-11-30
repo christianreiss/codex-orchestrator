@@ -1,20 +1,419 @@
 package io.uggs.orchestrator.feature.search
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.uggs.orchestrator.R
+import io.uggs.orchestrator.app.OrchestratorApp
 import io.uggs.orchestrator.app.SessionGraph
+import io.uggs.orchestrator.core.model.SearchHit
+import io.uggs.orchestrator.core.network.AppError
+import io.uggs.orchestrator.core.time.Clock
+import io.uggs.orchestrator.core.time.epochMillis
+import io.uggs.orchestrator.data.SearchRepository
+import io.uggs.orchestrator.data.UnreadSnapshot
+import io.uggs.orchestrator.domain.AgentState
+import io.uggs.orchestrator.domain.agentHost
+import io.uggs.orchestrator.domain.hostShortName
+import io.uggs.orchestrator.feature.inbox.agentTitleText
+import io.uggs.orchestrator.feature.inbox.durationText
+import io.uggs.orchestrator.feature.inbox.presenceOf
+import io.uggs.orchestrator.feature.inbox.rowTime
+import io.uggs.orchestrator.feature.inbox.stateTone
+import io.uggs.orchestrator.feature.inbox.stateWord
+import io.uggs.orchestrator.feature.inbox.unreadMessages
+import io.uggs.orchestrator.feature.inbox.unreadReplies
 import io.uggs.orchestrator.navigation.AppNavigator
 import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.AppScaffold
-import io.uggs.orchestrator.ui.components.ComingSoon
+import io.uggs.orchestrator.ui.components.EmptyState
+import io.uggs.orchestrator.ui.components.Engine
+import io.uggs.orchestrator.ui.components.InboxRow
+import io.uggs.orchestrator.ui.components.InlineError
+import io.uggs.orchestrator.ui.components.Layout
+import io.uggs.orchestrator.ui.components.PresenceAvatar
+import io.uggs.orchestrator.ui.components.RoomAvatar
+import io.uggs.orchestrator.ui.components.RowSupportingText
+import io.uggs.orchestrator.ui.components.SectionHeader
+import io.uggs.orchestrator.ui.components.SkeletonList
+import io.uggs.orchestrator.ui.components.StatusTone
+import io.uggs.orchestrator.ui.components.colors
+import io.uggs.orchestrator.ui.components.contentWidth
+import io.uggs.orchestrator.ui.theme.MaxWidth
+import io.uggs.orchestrator.ui.theme.Size
+import io.uggs.orchestrator.ui.theme.Space
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 
-/* Placeholder owned by AN1 from here on (keep the signature). */
-
-/** Full-screen search; an empty [query] shows Recent. */
+/** Full-screen search; an empty [query] shows Recent (PLAN decision #7). */
 @Composable
 fun SearchEntry(session: SessionGraph, query: String, nav: AppNavigator, modifier: Modifier = Modifier) {
-    AppScaffold(stringResource(R.string.nav_search), modifier.testTag("screen-search"), onBack = nav::back) { ComingSoon(icon = AppIcons.Search) }
+    val context = LocalContext.current
+    val unread = remember(context) { (context.applicationContext as? OrchestratorApp)?.graph?.unread?.snapshot ?: flowOf(UnreadSnapshot()) }
+    val vm: SearchViewModel = viewModel { SearchViewModel(session, unread, query) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val text by vm.text.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    // A fresh, empty search opens with the keyboard; a restored one (back from a chat) does not.
+    LaunchedEffect(Unit) { if (text.isEmpty()) runCatching { focus.requestFocus() } }
+
+    AppScaffold(stringResource(R.string.nav_search), modifier.testTag("screen-search"), onBack = nav::back) { padding ->
+        Column(Modifier.fillMaxSize()) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = vm::setText,
+                modifier = Modifier.contentWidth(MaxWidth.List).padding(horizontal = Layout.gutter, vertical = Space.s2)
+                    .fillMaxWidth().focusRequester(focus).testTag("search-field"),
+                placeholder = { Text(stringResource(R.string.search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(AppIcons.Search, null) },
+                trailingIcon = {
+                    if (text.isNotEmpty()) IconButton({ vm.clear(); runCatching { focus.requestFocus() } }, Modifier.testTag("search-clear")) {
+                        Icon(AppIcons.Close, stringResource(R.string.search_clear))
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+            )
+            val open: (String) -> Unit = { key -> focusManager.clearFocus(); nav.openConversation(key) }
+            if (state.showsRecent) {
+                PullToRefreshBox(refreshing, vm::refresh, Modifier.fillMaxSize().testTag("search-refresh")) {
+                    RecentList(state, padding, open, vm::refresh)
+                }
+            } else {
+                ResultsList(state, padding, open, vm::retry, vm::loadMore)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RecentList(state: SearchUiState, bottom: PaddingValues, onOpen: (String) -> Unit, onRetry: () -> Unit) {
+    val listState = rememberLazyListState()
+    LazyColumn(
+        Modifier.fillMaxSize().testTag("search-recent"), listState,
+        contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + Space.s4),
+    ) {
+        stickyHeader(key = "h:recent") { Centered { SectionHeader(stringResource(R.string.search_recent), count = state.recent.size.takeIf { it > 0 }) } }
+        state.recentError?.let { error ->
+            item(key = "recent-error") {
+                Centered(Modifier.padding(horizontal = Layout.gutter, vertical = Space.s1)) {
+                    InlineError(errorText(error, R.string.search_recent_error), Modifier.testTag("search-recent-error"), onRetry = onRetry)
+                }
+            }
+        }
+        when {
+            state.recent.isEmpty() && state.recentLoading -> item(key = "recent-loading") { Centered { SkeletonList(Modifier.testTag("search-loading"), count = 5) } }
+            state.recent.isEmpty() && state.recentError == null -> item(key = "recent-empty") {
+                EmptyState(
+                    stringResource(R.string.search_recent_empty_title), Modifier.testTag("search-recent-empty").padding(top = Space.s6),
+                    icon = AppIcons.Clock, body = stringResource(R.string.search_recent_empty_body), tone = StatusTone.Neutral,
+                )
+            }
+            else -> items(state.recent, state.now, onOpen)
+        }
+    }
+}
+
+private fun LazyListScope.items(list: List<ConversationItem>, now: Long, onOpen: (String) -> Unit) {
+    list.forEach { item ->
+        item(key = "c:" + item.key) {
+            Centered(Modifier.animateItem().padding(horizontal = Space.s2)) { ConversationRow(item, now) { onOpen(item.key) } }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ResultsList(state: SearchUiState, bottom: PaddingValues, onOpen: (String) -> Unit, onRetry: () -> Unit, onLoadMore: () -> Unit) {
+    val listState = rememberLazyListState()
+    // A new query starts at the top.
+    LaunchedEffect(state.query) { listState.scrollToItem(0) }
+    val messages = state.messages
+    val messagesDone = messages is MessagesState.Hits && messages.state.hits.isEmpty() && !messages.state.loading
+    val nothing = state.matches.isEmpty() && (messagesDone || messages is MessagesState.Unavailable || messages is MessagesState.TooShort)
+    LazyColumn(
+        Modifier.fillMaxSize().testTag("search-results"), listState,
+        contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + Space.s4),
+    ) {
+        if (nothing) {
+            item(key = "nothing") {
+                EmptyState(
+                    stringResource(R.string.search_nothing_title), Modifier.testTag("search-nothing").padding(top = Space.s6),
+                    icon = AppIcons.Search, body = stringResource(R.string.search_nothing_body, state.query), tone = StatusTone.Neutral,
+                )
+            }
+            messageNote(messages)?.let { note -> item(key = "nothing-note") { Centered(Modifier.padding(horizontal = Layout.gutter)) { note() } } }
+            return@LazyColumn
+        }
+        stickyHeader(key = "h:conversations") {
+            Centered { SectionHeader(stringResource(R.string.search_conversations), count = state.matches.size.takeIf { it > 0 }) }
+        }
+        if (state.matches.isEmpty()) {
+            item(key = "no-conversations") { Centered(Modifier.padding(horizontal = Layout.gutter)) { Note(stringResource(R.string.search_no_conversations), Modifier.testTag("search-no-conversations")) } }
+        } else items(state.matches, state.now, onOpen)
+
+        stickyHeader(key = "h:messages") {
+            val count = (messages as? MessagesState.Hits)?.state?.hits?.size?.takeIf { it > 0 }
+            Centered { SectionHeader(stringResource(R.string.search_messages), count = count) }
+        }
+        when (messages) {
+            is MessagesState.Hits -> {
+                val result = messages.state
+                if (result.hits.isEmpty()) {
+                    item(key = "no-messages") { Centered(Modifier.padding(horizontal = Layout.gutter)) { Note(stringResource(R.string.search_no_messages), Modifier.testTag("search-no-messages")) } }
+                }
+                result.hits.forEachIndexed { index, hit ->
+                    val key = hitKey(hit.scope, hit.conversationKey, hit.conversationId)
+                    item(key = "m:${hit.conversationKey}:${hit.eventId ?: hit.eventCursor ?: index}") {
+                        Centered(Modifier.padding(horizontal = Space.s2)) {
+                            HitRow(hit, key?.let { state.targets[it] }, state.now, Modifier.testTag("search-hit:$index"), onClick = key?.let { { onOpen(it) } })
+                        }
+                    }
+                }
+                if (result.error != null) {
+                    item(key = "more-error") {
+                        Centered(Modifier.padding(horizontal = Layout.gutter, vertical = Space.s1)) {
+                            InlineError(errorText(result.error, R.string.search_failed), Modifier.testTag("search-more-error"), onRetry = onLoadMore)
+                        }
+                    }
+                }
+                if (result.truncated) item(key = "truncated") { Centered(Modifier.padding(horizontal = Layout.gutter)) { Note(stringResource(R.string.search_truncated), Modifier.testTag("search-truncated")) } }
+                if (result.nextCursor != null) {
+                    item(key = "more") {
+                        Centered(Modifier.padding(horizontal = Layout.gutter, vertical = Space.s2)) {
+                            if (result.loading) Progress(stringResource(R.string.search_loading_more), Modifier.testTag("search-loading-more"))
+                            else OutlinedButton(onLoadMore, Modifier.heightIn(min = Size.TouchMin).testTag("search-more")) { Text(stringResource(R.string.search_load_more)) }
+                        }
+                    }
+                }
+            }
+            is MessagesState.Failed -> item(key = "messages-error") {
+                Centered(Modifier.padding(horizontal = Layout.gutter, vertical = Space.s1)) {
+                    InlineError(errorText(messages.error, R.string.search_failed), Modifier.testTag("search-error"), onRetry = onRetry)
+                }
+            }
+            else -> messageNote(messages)?.let { note -> item(key = "messages-note") { Centered(Modifier.padding(horizontal = Layout.gutter)) { note() } } }
+        }
+    }
+}
+
+/** The one-line state of the Messages group when it has no hits to show. */
+private fun messageNote(messages: MessagesState): (@Composable () -> Unit)? = when (messages) {
+    MessagesState.Unavailable -> { { Note(stringResource(R.string.search_unavailable), Modifier.testTag("search-unavailable")) } }
+    MessagesState.TooShort -> { { Note(pluralStringResource(R.plurals.search_too_short, SearchRepository.MIN_QUERY, SearchRepository.MIN_QUERY), Modifier.testTag("search-too-short")) } }
+    MessagesState.Searching -> { { Progress(stringResource(R.string.search_searching), Modifier.testTag("search-searching")) } }
+    is MessagesState.RateLimited -> { { RateLimitedNote(messages.retryAt) } }
+    else -> null
+}
+
+@Composable
+private fun RateLimitedNote(retryAt: Long) {
+    val now by produceState(Clock.System.now(), retryAt) { while (value < retryAt) { delay(1_000); value = Clock.System.now() } }
+    val wait = durationText((retryAt - now).coerceAtLeast(1_000))
+    Note(stringResource(R.string.search_rate_limited, wait), Modifier.testTag("search-rate-limited"), tone = StatusTone.Warning)
+}
+
+@Composable
+private fun errorText(error: AppError, fallback: Int): String =
+    if (error is AppError.Offline || error is AppError.Timeout) stringResource(R.string.search_offline) else stringResource(fallback)
+
+@Composable
+private fun Note(text: String, modifier: Modifier = Modifier, tone: StatusTone = StatusTone.Neutral) {
+    val color = if (tone == StatusTone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else tone.colors().foreground
+    Text(
+        text, modifier.fillMaxWidth().padding(vertical = Space.s2).semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodyMedium, color = color,
+    )
+}
+
+@Composable
+private fun Progress(text: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = Size.TouchMin).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2),
+    ) {
+        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Centered(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { Box(modifier.contentWidth(MaxWidth.List)) { content() } }
+}
+
+private fun joinLine(vararg parts: String?): String = parts.filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+
+/** The last path segment of a working directory ("payment-mobile" of "/srv/payment-mobile"). */
+internal fun folderName(cwd: String?): String? = cwd?.trim()?.trimEnd('/')?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+
+/** A conversation of Recent or of the local matches. Shows the full host and folder, the words it is found by. */
+@Composable
+private fun ConversationRow(item: ConversationItem, now: Long, onClick: () -> Unit) {
+    when (item) {
+        is ConversationItem.AgentItem -> {
+            val agent = item.agent
+            val engine = Engine.of(agent.engine)
+            val state = stateWord(item.state)
+            val readOnly = item.state == AgentState.Offline || item.state == AgentState.Ended
+            val where = joinLine(agentHost(agent), folderName(agent.cwd))
+            InboxRow(
+                title = agentTitleText(agent),
+                avatar = { PresenceAvatar(engine, presenceOf(item.state), contentDescription = joinLine(engine.label.ifBlank { null }, state)) },
+                modifier = Modifier.testTag("search-agent:${agent.id}"),
+                host = hostShortName(agentHost(agent)).takeIf { where.isBlank() },
+                time = rowTime(item.lastActivity, now),
+                unread = item.unread,
+                emphasized = item.unread > 0,
+                stateDescription = joinLine(state, item.unread.takeIf { it > 0 }?.let { unreadReplies(it) }),
+                onClick = onClick,
+                supporting = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val tone = stateTone(item.state)
+                        val stateColor = if (tone == StatusTone.Idle) MaterialTheme.colorScheme.onSurfaceVariant else tone.colors().foreground
+                        Text(
+                            buildAnnotatedString {
+                                withStyleSpan(SpanStyle(color = stateColor)) { append(joinLine(state, stringResource(R.string.search_read_only).takeIf { readOnly })) }
+                                if (where.isNotBlank()) append(" · $where")
+                            },
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (Layout.largeText) 3 else 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        agent.preview?.summary?.takeIf { it.isNotBlank() }?.let { RowSupportingText(it, maxLines = if (Layout.largeText) 3 else 1) }
+                    }
+                },
+            )
+        }
+        is ConversationItem.RoomItem -> {
+            val room = item.room
+            val title = room.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.inbox_unnamed_room)
+            val closed = room.status != null && room.status !in setOf("open", "adjourning")
+            val counts = when {
+                closed -> stringResource(R.string.search_room_closed)
+                item.online == 0 -> stringResource(R.string.search_room_none_online)
+                else -> pluralStringResource(R.plurals.inbox_room_online, item.members, item.online, item.members)
+            }
+            val unread = room.unread ?: 0
+            val last = room.lastEvent?.snippet?.takeIf { it.isNotBlank() }?.let { snippet ->
+                room.lastEvent.authorName?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.inbox_room_author, it, snippet) } ?: snippet
+            }
+            InboxRow(
+                title = title,
+                avatar = { RoomAvatar(item.online, item.members, false, contentDescription = joinLine(stringResource(R.string.inbox_room), counts)) },
+                modifier = Modifier.testTag("search-room:${room.id}"),
+                time = rowTime(item.lastActivity, now),
+                unread = unread,
+                stateDescription = joinLine(counts, unread.takeIf { it > 0 }?.let { unreadMessages(it) }),
+                onClick = onClick,
+                supporting = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(counts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (last != null) RowSupportingText(last, maxLines = if (Layout.largeText) 3 else 1)
+                    }
+                },
+            )
+        }
+    }
+}
+
+private inline fun AnnotatedString.Builder.withStyleSpan(style: SpanStyle, block: AnnotatedString.Builder.() -> Unit) {
+    val index = pushStyle(style)
+    try { block() } finally { pop(index) }
+}
+
+/** The server's snippet with its highlight ranges in bold on a tinted background. */
+@Composable
+private fun highlighted(hit: SearchHit): AnnotatedString {
+    val snippet = hit.snippet.orEmpty()
+    val tint = StatusTone.Info.colors().container
+    return buildAnnotatedString {
+        append(snippet)
+        hit.highlights.forEach { h ->
+            val start = h.start.coerceIn(0, snippet.length)
+            val end = (h.start + h.length).coerceIn(start, snippet.length)
+            if (end > start) addStyle(SpanStyle(fontWeight = FontWeight.SemiBold, background = tint), start, end)
+        }
+    }
+}
+
+/** One message hit: where it is (room or chat), who wrote it, when, and the snippet with the matches marked. */
+@Composable
+private fun HitRow(hit: SearchHit, target: ConversationItem?, now: Long, modifier: Modifier, onClick: (() -> Unit)?) {
+    val title = hit.title?.takeIf { it.isNotBlank() } ?: stringResource(if (hit.isRoom) R.string.inbox_unnamed_room else R.string.inbox_unnamed_session)
+    val author = when {
+        hit.actor == "operator" -> stringResource(R.string.search_hit_you)
+        else -> hit.author?.takeIf { it.isNotBlank() }
+    }
+    val where = stringResource(if (hit.isRoom) R.string.search_in_room else R.string.search_with_agent, title)
+    InboxRow(
+        title = author ?: title,
+        avatar = {
+            when {
+                target is ConversationItem.RoomItem -> RoomAvatar(target.online, target.members, false, contentDescription = stringResource(R.string.inbox_room))
+                hit.isRoom -> RoomAvatar(0, 0, false, contentDescription = stringResource(R.string.inbox_room))
+                target is ConversationItem.AgentItem -> PresenceAvatar(Engine.of(target.agent.engine), presenceOf(target.state))
+                else -> PresenceAvatar(Engine.of(null), null)
+            }
+        },
+        modifier = modifier,
+        time = rowTime(epochMillis(hit.createdAt), now),
+        onClick = onClick,
+        supporting = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (author != null) Text(where, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(highlighted(hit), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (Layout.largeText) 5 else 3, overflow = TextOverflow.Ellipsis)
+            }
+        },
+    )
 }
