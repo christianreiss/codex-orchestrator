@@ -194,6 +194,24 @@ export const PROVIDER_KEYS_FIXTURE = {
   ],
 };
 
+/** S6 delivery of an operator message the agent has read and is working on (the active turn). */
+function workingDelivery() {
+  const accepted = new Date(Date.now() - 60_000).toISOString();
+  return {
+    state: "working",
+    reason: null,
+    attempts: 1,
+    max_attempts: 12,
+    retry_at: null,
+    waiting_for_receiver: false,
+    accepted_at: accepted,
+    read_at: new Date(Date.now() - 59_000).toISOString(),
+    processing_at: new Date(Date.now() - 58_000).toISOString(),
+    replied_at: null,
+    updated_at: new Date(Date.now() - 58_000).toISOString(),
+  };
+}
+
 export function fixture(pathname: string): Record<string, unknown> {
   const workflow = workflowFixture(pathname);
   if (workflow) return workflow;
@@ -293,6 +311,16 @@ export function fixture(pathname: string): Record<string, unknown> {
             close: null,
             read_only: false,
             pending_prompt: null,
+            // Snapshot fields (S5/S6, `docs/interface-api.md` › Agent snapshot and delivery):
+            // connected and working on the operator's last message, nothing waiting on the operator.
+            liveness: "live",
+            needs_operator: null,
+            last_operator_message: {
+              message_id: "msg-1",
+              client_message_id: "c0ffee00-0000-4000-8000-000000000001",
+              created_at: new Date(Date.now() - 62_000).toISOString(),
+              delivery: workingDelivery(),
+            },
             work: {
               task: "Mirror the portal read surface into the console",
               branch: "feat/console-agent-sessions",
@@ -304,6 +332,23 @@ export function fixture(pathname: string): Record<string, unknown> {
             },
           },
         ],
+      };
+    case "/admin/agent-sessions/11111111-1111-4111-8111-111111111111/events":
+      // The operator message behind the active turn, with its delivery on the event
+      // and in the page-level `deliveries[]` (newest first, also outside the tail).
+      return {
+        events: [
+          {
+            cursor: 1,
+            session_id: "11111111-1111-4111-8111-111111111111",
+            type: "user_message",
+            source: "portal",
+            payload: { text: "Mirror the portal read surface", client_message_id: "c0ffee00-0000-4000-8000-000000000001", delivery: workingDelivery() },
+            created_at: new Date(Date.now() - 62_000).toISOString(),
+          },
+        ],
+        next_cursor: 1,
+        deliveries: [{ message_id: "msg-1", client_message_id: "c0ffee00-0000-4000-8000-000000000001", delivery: workingDelivery() }],
       };
     case "/admin/accounts": return { accounts: [] };
     case "/admin/accounts/pace": return { computed_at: "2026-11-28T12:00:00.000Z", engines: {} };
