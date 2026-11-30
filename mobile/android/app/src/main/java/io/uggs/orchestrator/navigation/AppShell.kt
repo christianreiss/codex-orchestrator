@@ -278,7 +278,8 @@ private fun NavIcon(target: Destination, badge: NavBadge) {
         }
         is NavBadge.Dot -> {
             val colors = badge.tone.colors()
-            BadgedBox(badge = { Badge(containerColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.error else colors.foreground) }) { Icon(icon, null) }
+            val attention = stringResource(R.string.nav_badge_attention)
+            BadgedBox(badge = { Badge(Modifier.testTag("nav-badge-dot:${badge.tone.name.lowercase()}").semantics { contentDescription = attention }, containerColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.error else colors.foreground) }) { Icon(icon, null) }
         }
     }
 }

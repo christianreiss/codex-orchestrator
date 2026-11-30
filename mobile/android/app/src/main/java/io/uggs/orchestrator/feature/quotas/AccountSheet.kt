@@ -219,8 +219,8 @@ private fun PaceMark(mark: Double, kind: String?) {
     val points = kotlin.math.abs(kotlin.math.round(mark)).toInt()
     val text = when {
         kind == "on_pace" || points == 0 -> stringResource(R.string.quotas_pace_mark_on)
-        kind == "behind" || (kind != "ahead" && mark < 0) -> stringResource(R.string.quotas_pace_mark_behind, points)
-        else -> stringResource(R.string.quotas_pace_mark_ahead, points)
+        kind == "behind" || (kind != "ahead" && mark < 0) -> pluralStringResource(R.plurals.quotas_pace_mark_behind, points, points)
+        else -> pluralStringResource(R.plurals.quotas_pace_mark_ahead, points, points)
     }
     Body(text, Modifier.testTag("pace-mark"))
 }

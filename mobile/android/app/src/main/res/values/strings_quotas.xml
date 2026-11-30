@@ -183,7 +183,13 @@
     <string name="quotas_window_resets_at">Resets %1$s · %2$s</string>
     <string name="quotas_window_read_ago">Read %1$s ago</string>
     <string name="quotas_window_last_reading">Last reading %1$s, before the reset</string>
-    <string name="quotas_pace_mark_ahead">%1$d points ahead of an even pace on the long window</string>
-    <string name="quotas_pace_mark_behind">%1$d points behind an even pace on the long window</string>
+    <plurals name="quotas_pace_mark_ahead">
+        <item quantity="one">%d point ahead of an even pace on the long window</item>
+        <item quantity="other">%d points ahead of an even pace on the long window</item>
+    </plurals>
+    <plurals name="quotas_pace_mark_behind">
+        <item quantity="one">%d point behind an even pace on the long window</item>
+        <item quantity="other">%d points behind an even pace on the long window</item>
+    </plurals>
     <string name="quotas_pace_mark_on">On an even pace on the long window</string>
 </resources>

@@ -47,7 +47,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.core.model.AccountsSnapshot
+import io.uggs.orchestrator.domain.QuotaAlert
 import io.uggs.orchestrator.domain.findAccount
+import io.uggs.orchestrator.domain.quotaAlert
 import io.uggs.orchestrator.domain.quotaSummary
 import io.uggs.orchestrator.navigation.AppNavigator
 import io.uggs.orchestrator.navigation.NavBadge
@@ -219,7 +221,12 @@ private fun QuotasGrid(
 @Composable
 private fun SummaryStrip(snapshot: AccountsSnapshot, onClick: () -> Unit) {
     val summary = quotaSummary(snapshot)
-    val tone = if (summary.allOk) StatusTone.Ok else StatusTone.Attention
+    // Red when a login needs a sign-in or an engine has no usable account (as the tab badge), amber otherwise.
+    val tone = when {
+        summary.allOk -> StatusTone.Ok
+        quotaAlert(snapshot) == QuotaAlert.Danger -> StatusTone.Error
+        else -> StatusTone.Attention
+    }
     val colors = tone.colors()
     val text = if (summary.allOk) stringResource(R.string.quotas_summary_ok) else buildList {
         add(pluralStringResource(R.plurals.quotas_summary_attention, summary.attention, summary.attention))
@@ -227,12 +234,12 @@ private fun SummaryStrip(snapshot: AccountsSnapshot, onClick: () -> Unit) {
     }.joinToString(" · ")
     val showLabel = stringResource(R.string.quotas_summary_show)
     val clickable = if (summary.allOk) Modifier else Modifier.clickable(onClickLabel = showLabel, onClick = onClick)
-    Surface(Modifier.fillMaxWidth().testTag("quotas-summary"), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
+    Surface(Modifier.fillMaxWidth(), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
         Row(
-            clickable.heightIn(min = Size.TouchMin).padding(horizontal = Space.s4, vertical = Space.s2).semantics(mergeDescendants = true) {},
+            clickable.testTag("quotas-summary").heightIn(min = Size.TouchMin).padding(horizontal = Space.s4, vertical = Space.s2).semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
         ) {
-            Icon(if (summary.allOk) AppIcons.Ok else AppIcons.Warning, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
+            Icon(if (summary.allOk) AppIcons.Ok else if (tone == StatusTone.Error) AppIcons.Error else AppIcons.Warning, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
             Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             if (!summary.allOk) Icon(AppIcons.Chevron, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
         }

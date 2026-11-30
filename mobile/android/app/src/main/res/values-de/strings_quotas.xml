@@ -62,8 +62,8 @@
     <string name="quotas_login_ok">OK</string>
 
     <string name="quotas_usage_active">Aktiv</string>
-    <string name="quotas_usage_cooldown">Pause</string>
-    <string name="quotas_usage_cooldown_back">Pause · zurück %1$s</string>
+    <string name="quotas_usage_cooldown">Cooldown</string>
+    <string name="quotas_usage_cooldown_back">Cooldown · zurück %1$s</string>
     <string name="quotas_usage_draining">Wird geleert</string>
     <string name="quotas_usage_draining_to">Wird geleert → %1$s</string>
     <string name="quotas_usage_draining_back">Wird geleert · zurück %1$s</string>
@@ -174,7 +174,13 @@
     <string name="quotas_window_resets_at">Reset %1$s · %2$s</string>
     <string name="quotas_window_read_ago">Gelesen vor %1$s</string>
     <string name="quotas_window_last_reading">Letzter Wert %1$s, vor dem Reset</string>
-    <string name="quotas_pace_mark_ahead">%1$d Punkte vor gleichmäßigem Tempo im langen Fenster</string>
-    <string name="quotas_pace_mark_behind">%1$d Punkte hinter gleichmäßigem Tempo im langen Fenster</string>
+    <plurals name="quotas_pace_mark_ahead">
+        <item quantity="one">%d Punkt vor gleichmäßigem Tempo im langen Fenster</item>
+        <item quantity="other">%d Punkte vor gleichmäßigem Tempo im langen Fenster</item>
+    </plurals>
+    <plurals name="quotas_pace_mark_behind">
+        <item quantity="one">%d Punkt hinter gleichmäßigem Tempo im langen Fenster</item>
+        <item quantity="other">%d Punkte hinter gleichmäßigem Tempo im langen Fenster</item>
+    </plurals>
     <string name="quotas_pace_mark_on">Gleichmäßiges Tempo im langen Fenster</string>
 </resources>

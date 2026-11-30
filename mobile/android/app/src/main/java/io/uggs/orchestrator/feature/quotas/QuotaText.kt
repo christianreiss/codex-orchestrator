@@ -7,7 +7,6 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.core.os.ConfigurationCompat
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.model.LoginCode
 import io.uggs.orchestrator.core.model.PaceVerdict
@@ -188,7 +187,7 @@ fun poolText(code: PoolCode, count: Int): String = when (val text = poolLabel(co
 }
 
 @Composable @ReadOnlyComposable
-private fun locale(): Locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
+private fun locale(): Locale = LocalConfiguration.current.locales[0]
 
 /** Device-local clock times; the zone is the phone's. */
 object QuotaTimes {
