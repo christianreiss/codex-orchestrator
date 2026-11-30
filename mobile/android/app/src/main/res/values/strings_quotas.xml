@@ -10,6 +10,10 @@
     </plurals>
     <string name="quotas_summary_hot">%1$s: pace too hot</string>
     <string name="quotas_summary_engine">%1$s: %2$s</string>
+    <string name="quotas_summary_server">The server reports a problem</string>
+    <string name="quotas_pool_ok_accounts">Accounts OK</string>
+    <string name="quotas_account_unnamed">Unnamed account</string>
+    <string name="quotas_last_known_plain">last known</string>
     <string name="quotas_summary_show">Show the first problem</string>
     <string name="quotas_refresh_failed">Couldn\'t refresh quotas</string>
     <string name="quotas_as_of">Showing data from %1$s</string>
@@ -47,8 +51,8 @@
 
     <!-- Engine header line (server pool.usage_line). -->
     <string name="quotas_line_weekly">Weekly %1$s avg</string>
-    <string name="quotas_line_short">5-hour %1$s avg</string>
-    <string name="quotas_line_partial">%1$s (%2$d of %3$d)</string>
+    <string name="quotas_line_short">%1$s %2$s avg</string>
+    <string name="quotas_line_partial">%1$s (from %2$d of %3$d accounts)</string>
     <string name="quotas_line_none">No usage reported yet</string>
     <string name="quotas_line_least_used">least used %1$s %2$s</string>
     <string name="quotas_line_unread_reset">%1$s: not read since its reset</string>
@@ -85,7 +89,7 @@
     <string name="quotas_window_emulated">Emulated %1$dh</string>
     <string name="quotas_window_emulated_plain">Emulated</string>
     <string name="quotas_window_month_total">Month total</string>
-    <string name="quotas_window_month_code">Month (code)</string>
+    <string name="quotas_window_month_code">Month · coding</string>
     <string name="quotas_window_current">Current</string>
     <string name="quotas_percent">%1$d%%</string>
     <string name="quotas_no_reading">—</string>
@@ -129,7 +133,7 @@
     <string name="quotas_login_detail_paused">Not used for new sessions; running sessions move to another account whose login is proven.</string>
     <string name="quotas_login_detail_engine_off">The engine is switched off for all hosts; the account is kept but not used.</string>
     <string name="quotas_login_detail_pending">Waiting for the first check of this login.</string>
-    <string name="quotas_login_detail_limit">The provider refused a turn at its usage limit; new sessions use other accounts until then.</string>
+    <string name="quotas_login_detail_limit">The provider refused a turn at its usage limit; new sessions use other accounts until it is back.</string>
     <string name="quotas_login_detail_unchecked">Nothing has checked this login for a while, so it is not used as a switch target until it is checked again.</string>
     <string name="quotas_login_detail_unproven">Not proven right now. It is not used as a switch target until a check proves it; sessions already on it carry on.</string>
     <string name="quotas_login_detail_ok">Checked and working.</string>

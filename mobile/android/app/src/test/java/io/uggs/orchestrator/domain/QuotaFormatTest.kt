@@ -93,6 +93,26 @@ class QuotaFormatTest {
         assertTrue(quotaSummary(unknown).allOk)
     }
 
+    @Test fun summaryStripNeverShowsOkUnderARedOrAmberBadge() {
+        // A server level alone (no engine to name) still turns the strip: amber or red, never green.
+        val serverOnly = snapshot("""{"attention":{"level":"warning","count":1},"engines":[{"engine":"codex","pool":{"code":"ok"}}]}""")
+        assertTrue(quotaSummary(serverOnly).allOk)
+        assertEquals(quotaAlert(serverOnly), summaryAlert(serverOnly))
+        assertEquals(QuotaAlert.Danger, summaryAlert(snapshot("""{"attention":{"level":"critical"},"engines":[]}""")))
+        // A login that needs a sign-in under an OK pool names its engine and is red.
+        val signIn = snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"accounts":[{"id":1,"login":{"code":"rejected","sign_in":true}}]}]}""")
+        assertTrue(engineNeedsAttention(signIn.engines.single()))
+        assertEquals(QuotaAlert.Danger, summaryAlert(signIn))
+        // The strip and the badge agree on every fixture shape.
+        listOf(serverOnly, signIn, snapshot("""{"engines":[{"engine":"claude","pool":{"code":"ok"},"pace":{"verdict":"too_hot"}}]}"""), AccountsSnapshot())
+            .forEach { assertEquals(quotaAlert(it), summaryAlert(it)) }
+    }
+
+    @Test fun accountNameNeverPrintsARawId() {
+        val account = snapshot("""{"engines":[{"engine":"claude","accounts":[{"id":7}]}]}""").engines.single().accounts.single()
+        assertEquals("Unnamed", accountName(account, "Unnamed"))
+    }
+
     @Test fun roomNowNeedsACountedAccountWithAFiveHourReading() {
         val read = snapshot("""{"engines":[{"engine":"claude","pace":{"verdict":"room","with_room":2,"counted":3},
             "accounts":[{"id":1,"windows":[{"slot":"short","used_percent":20},{"slot":"long","used_percent":40}]}]}]}""").engines.single()

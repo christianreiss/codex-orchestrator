@@ -164,8 +164,13 @@ fun extraWindows(account: Account): List<UsageWindow> = account.windows.filter {
  */
 fun engineNeedsAttention(engine: EngineAccounts): Boolean {
     val pool = engine.pool?.code ?: PoolCode.Ok
-    return (pool != PoolCode.Ok && pool != PoolCode.Unknown) || engine.pace?.verdict == PaceVerdict.TooHot
+    return (pool != PoolCode.Ok && pool != PoolCode.Unknown) || engine.pace?.verdict == PaceVerdict.TooHot ||
+        engine.accounts.any(::loginNeedsYou)
 }
+
+/** A login that needs a sign-in or failed: red on the badge, and named on the summary strip. */
+fun loginNeedsYou(account: Account): Boolean =
+    account.login?.signIn == true || account.login?.code == LoginCode.Rejected || account.login?.code == LoginCode.Failed
 
 /** The summary line: "All engines OK" or "2 need attention · Claude pace too hot". */
 data class QuotaSummary(val attention: Int, val hotEngines: List<String>, val firstProblemEngine: String?) {
@@ -189,11 +194,20 @@ fun quotaAlert(snapshot: AccountsSnapshot?): QuotaAlert {
     if (snapshot == null) return QuotaAlert.None
     val accounts = snapshot.engines.flatMap { it.accounts }
     val danger = snapshot.attention?.level == "critical" ||
-        accounts.any { it.login?.signIn == true || it.login?.code == LoginCode.Rejected || it.login?.code == LoginCode.Failed } ||
+        accounts.any(::loginNeedsYou) ||
         snapshot.engines.any { it.pool?.code == PoolCode.NoUsable || it.pool?.code == PoolCode.LoginsAttention }
     if (danger) return QuotaAlert.Danger
     val warning = snapshot.attention?.level == "warning" || snapshot.engines.any(::engineNeedsAttention)
     return if (warning) QuotaAlert.Warning else QuotaAlert.None
+}
+
+/**
+ * The summary strip's tone: the badge's alert first, so a green "All engines OK" never sits under a red or
+ * amber badge (a server `attention.level` with no engine to name gives a warning strip, not an OK one).
+ */
+fun summaryAlert(snapshot: AccountsSnapshot): QuotaAlert {
+    val alert = quotaAlert(snapshot)
+    return if (alert == QuotaAlert.None && !quotaSummary(snapshot).allOk) QuotaAlert.Warning else alert
 }
 
 /**
@@ -225,10 +239,10 @@ data class PoolLine(
     val accounts: Int,
 )
 
-fun poolLine(engine: EngineAccounts): PoolLine? {
+fun poolLine(engine: EngineAccounts, unnamed: String = ""): PoolLine? {
     val pool = engine.pool ?: return null
     val line = pool.usageLine
-    val names = engine.accounts.associate { it.id to accountName(it) }
+    val names = engine.accounts.associate { it.id to accountName(it, unnamed) }
     val least = line?.leastUsed
     return PoolLine(
         window = line?.window,
@@ -244,9 +258,9 @@ fun poolLine(engine: EngineAccounts): PoolLine? {
     ).takeIf { line != null || it.accounts > 1 }
 }
 
-/** The display name (server `displayName`): never empty. */
-fun accountName(account: Account): String =
-    account.name?.takeIf { it.isNotBlank() } ?: account.label?.takeIf { it.isNotBlank() } ?: account.email?.takeIf { it.isNotBlank() } ?: "#${account.id}"
+/** The display name (server `displayName`, documented as never empty); [unnamed] is the word for a guard case. */
+fun accountName(account: Account, unnamed: String = ""): String =
+    account.name?.takeIf { it.isNotBlank() } ?: account.label?.takeIf { it.isNotBlank() } ?: account.email?.takeIf { it.isNotBlank() } ?: unnamed
 
 /** The live host scopes on [account], or switching to it. */
 fun scopesOf(engine: EngineAccounts, account: Account): List<AccountScope> =

@@ -21,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -45,8 +46,8 @@ import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.AppSheet
 import io.uggs.orchestrator.ui.components.Engine
 import io.uggs.orchestrator.ui.components.EngineLogo
-import io.uggs.orchestrator.ui.components.StatusWord
 import io.uggs.orchestrator.ui.components.StatusTone
+import io.uggs.orchestrator.ui.components.StatusWord
 import io.uggs.orchestrator.ui.components.color
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
@@ -59,6 +60,7 @@ import io.uggs.orchestrator.ui.theme.Space
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountSheet(engine: EngineAccounts, account: Account, now: Long, onConsole: () -> Unit, onDismiss: () -> Unit) {
+    val largeText = LocalDensity.current.fontScale > 1.15f
     AppSheet(onDismiss, Modifier.testTag("account-sheet")) {
         // The details scroll; the read-only note and the actions stay pinned below them, so "Open in console"
         // is never hidden under the fold of a long sheet (tablet landscape, font scale 2.0).
@@ -72,10 +74,12 @@ fun AccountSheet(engine: EngineAccounts, account: Account, now: Long, onConsole:
             Section(R.string.quotas_sheet_sessions) { SessionsSection(engine, account) }
             Section(R.string.quotas_sheet_windows) { WindowsSection(account, now) }
             account.paceMark?.let { mark -> Section(R.string.quotas_sheet_pace) { PaceMark(mark, account.paceMarkKind) } }
+            // Large text: only the actions stay pinned; the unchanging note scrolls with the details.
+            if (largeText) ReadOnlyNote()
         }
         HorizontalDivider()
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.s6).padding(top = Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Text(stringResource(R.string.quotas_sheet_read_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!largeText) ReadOnlyNote()
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s2, Alignment.End), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
                 TextButton(onDismiss, Modifier.heightIn(min = Size.TouchMin).testTag("sheet-close")) { Text(stringResource(R.string.quotas_sheet_close)) }
                 Button(onConsole, Modifier.heightIn(min = Size.TouchMin).testTag("open-console")) {
@@ -88,6 +92,10 @@ fun AccountSheet(engine: EngineAccounts, account: Account, now: Long, onConsole:
     }
 }
 
+@Composable
+private fun ReadOnlyNote() =
+    Text(stringResource(R.string.quotas_sheet_read_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SheetTitle(engine: EngineAccounts, account: Account, now: Long) {
@@ -95,9 +103,9 @@ private fun SheetTitle(engine: EngineAccounts, account: Account, now: Long) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
             EngineLogo(kind, size = Size.Icon, tint = kind.color())
-            Text(accountName(account), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Text(accountNameText(account), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         }
-        val sub = listOfNotNull(engineName(engine.engine), account.email?.takeIf { it != accountName(account) }).joinToString(" · ")
+        val sub = listOfNotNull(engineName(engine.engine), account.email?.takeIf { it != accountNameText(account) }).joinToString(" · ")
         Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1), itemVerticalAlignment = Alignment.CenterVertically) {
             LoginStatus(account)
@@ -180,7 +188,8 @@ private fun SessionsSection(engine: EngineAccounts, account: Account) {
     if (count == 0) Body(stringResource(R.string.quotas_sessions_none))
     else if (where.isEmpty()) Body(pluralStringResource(R.plurals.quotas_sessions_count, count, count))
     else Body(pluralStringResource(R.plurals.quotas_sessions_on, count, count, where.joinToString(", ")))
-    val names = engine.accounts.associate { it.id to accountName(it) }
+    val unnamed = stringResource(R.string.quotas_account_unnamed)
+    val names = engine.accounts.associate { it.id to accountName(it, unnamed) }
     scopesOf(engine, account).forEach { scope ->
         val host = scope.hostShortName ?: stringResource(R.string.quotas_host_unknown)
         val line = when {

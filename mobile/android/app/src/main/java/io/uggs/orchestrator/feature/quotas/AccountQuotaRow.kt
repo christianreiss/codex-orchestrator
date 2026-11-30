@@ -37,7 +37,6 @@ import io.uggs.orchestrator.core.model.UsageWindow
 import io.uggs.orchestrator.core.time.epochMillis
 import io.uggs.orchestrator.domain.ResetDisplay
 import io.uggs.orchestrator.domain.WindowReading
-import io.uggs.orchestrator.domain.accountName
 import io.uggs.orchestrator.domain.barLevel
 import io.uggs.orchestrator.domain.loginTone
 import io.uggs.orchestrator.domain.resetDisplay
@@ -58,6 +57,9 @@ import io.uggs.orchestrator.ui.theme.Space
 
 /** Font scale up to which the two windows of a row sit side by side on a wide window (PLAN §1.4). */
 private const val SIDE_BY_SIDE_MAX_SCALE = 1.15f
+
+/** Status chips of this tab wrap rather than end in an ellipsis (font scale 2.0 on a phone). */
+const val CHIP_MAX_LINES = 3
 
 /**
  * One account (`AccountQuotaRow`, PLAN §1.4): name and the two-part status, then the short and long windows.
@@ -92,7 +94,7 @@ fun AccountQuotaRow(account: Account, now: Long, onClick: () -> Unit, modifier: 
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                accountName(account), Modifier.weight(1f).widthIn(min = 120.dp),
+                accountNameText(account), Modifier.weight(1f).widthIn(min = 120.dp),
                 style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             LoginStatus(account)
@@ -109,13 +111,14 @@ fun LoginStatus(account: Account, modifier: Modifier = Modifier) {
     val tone = loginTone(account.login).status()
     val label = stringResource(loginLabel(code))
     if (code == LoginCode.Ok) StatusWord(label, tone, modifier.testTag("login:${account.id}"))
-    else StatusChip(label, tone, modifier.testTag("login:${account.id}"))
+    else StatusChip(label, tone, modifier.testTag("login:${account.id}"), maxLines = CHIP_MAX_LINES)
 }
 
 /** The usage half: "Active", "Cooldown · back 16:40", "Draining → 80%", "Drain queued", "Drain done". */
 @Composable
 fun UsageStatus(usage: AccountUsage, now: Long, modifier: Modifier = Modifier) {
-    StatusChip(usageText(usage, now), usageTone(usage.code).status(), modifier.testTag("usage:${usage.code.wire.ifEmpty { "unknown" }}"), icon = usageIcon(usage.code))
+    // The chip wraps instead of cutting its only variable part, the time ("Cooldown · wieder ab 17:…").
+    StatusChip(usageText(usage, now), usageTone(usage.code).status(), modifier.testTag("usage:${usage.code.wire.ifEmpty { "unknown" }}"), icon = usageIcon(usage.code), maxLines = CHIP_MAX_LINES)
 }
 
 private fun usageIcon(code: UsageCode) = when (code) {
@@ -202,18 +205,21 @@ fun WindowMeter(window: UsageWindow, now: Long, modifier: Modifier = Modifier, s
         null -> null
     }
     val caption = when (reading) {
-        is WindowReading.Stale -> reading.age?.let { stringResource(R.string.quotas_last_known, ageText(it)) }
+        is WindowReading.Stale -> reading.age?.let { stringResource(R.string.quotas_last_known, ageText(it)) } ?: stringResource(R.string.quotas_last_known_plain)
         is WindowReading.ResetPassed -> stringResource(R.string.quotas_reset_passed_caption)
         else -> null
     }
     Column(modifier.testTag("window:${window.slot}"), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
+        // Read aloud, and alone under the bar, the time is named as the reset ("Reset in 1 h 20 m").
+        val namedReset = reset?.let { stringResource(R.string.quotas_time_resets, it) }
+        val below = LocalDensity.current.fontScale > SIDE_BY_SIDE_MAX_SCALE
         UsageMeter(
-            label, percent, fraction, meterLevel(window, now), reset = reset,
-            description = listOfNotNull(label, spokenPercent, reset).joinToString(", "),
+            label, percent, fraction, meterLevel(window, now), reset = if (below) namedReset else reset,
+            description = listOfNotNull(label, spokenPercent, namedReset).joinToString(", "),
             // An old reading is drawn faded next to its "last known" caption.
             muted = reading is WindowReading.Stale,
             // Large text: the reset gets its own line instead of cutting the window label to "5 S…".
-            resetBelow = LocalDensity.current.fontScale > SIDE_BY_SIDE_MAX_SCALE,
+            resetBelow = below,
         )
         if (caption != null) {
             Row(Modifier.testTag("caption:${window.slot}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {

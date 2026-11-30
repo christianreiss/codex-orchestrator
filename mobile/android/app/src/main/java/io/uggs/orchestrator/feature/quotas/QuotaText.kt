@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.uggs.orchestrator.R
+import io.uggs.orchestrator.core.model.Account
 import io.uggs.orchestrator.core.model.LoginCode
 import io.uggs.orchestrator.core.model.PaceVerdict
 import io.uggs.orchestrator.core.model.PoolCode
@@ -17,6 +18,7 @@ import io.uggs.orchestrator.domain.AgeUnit
 import io.uggs.orchestrator.domain.QuotaTone
 import io.uggs.orchestrator.domain.ReadingAgeValue
 import io.uggs.orchestrator.domain.WindowLabel
+import io.uggs.orchestrator.domain.accountName
 import io.uggs.orchestrator.ui.components.StatusTone
 import java.time.Instant
 import java.time.ZoneId
@@ -218,6 +220,9 @@ object QuotaTimes {
     fun full(epochMs: Long, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String =
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale).format(Instant.ofEpochMilli(epochMs).atZone(zone))
 }
+
+/** The account's display name; "Unnamed account" for the guard case of a server that sends none. */
+@Composable @ReadOnlyComposable fun accountNameText(account: Account): String = accountName(account, stringResource(R.string.quotas_account_unnamed))
 
 @Composable @ReadOnlyComposable fun clockText(epochMs: Long): String = QuotaTimes.time(epochMs, locale())
 @Composable @ReadOnlyComposable fun whenText(epochMs: Long, now: Long): String = QuotaTimes.whenText(epochMs, now, locale())

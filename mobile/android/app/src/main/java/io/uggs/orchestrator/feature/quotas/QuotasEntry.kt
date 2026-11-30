@@ -52,8 +52,9 @@ import io.uggs.orchestrator.core.model.PoolCode
 import io.uggs.orchestrator.domain.QuotaAlert
 import io.uggs.orchestrator.domain.engineNeedsAttention
 import io.uggs.orchestrator.domain.findAccount
-import io.uggs.orchestrator.domain.quotaAlert
+import io.uggs.orchestrator.domain.loginNeedsYou
 import io.uggs.orchestrator.domain.quotaSummary
+import io.uggs.orchestrator.domain.summaryAlert
 import io.uggs.orchestrator.navigation.AppNavigator
 import io.uggs.orchestrator.navigation.NavBadge
 import io.uggs.orchestrator.navigation.QuotasRoute
@@ -227,36 +228,44 @@ private fun QuotasGrid(
 @Composable
 private fun SummaryStrip(snapshot: AccountsSnapshot, onClick: () -> Unit) {
     val summary = quotaSummary(snapshot)
-    // Red when a login needs a sign-in or an engine has no usable account (as the tab badge), amber otherwise:
-    // the same warning role as the pool chips and the badge dot.
-    val tone = when {
-        summary.allOk -> StatusTone.Ok
-        quotaAlert(snapshot) == QuotaAlert.Danger -> StatusTone.Error
-        else -> StatusTone.Warning
+    // The badge's alert decides the tone first, so a green "All engines OK" never sits under a red or amber
+    // badge: red for a sign-in or no usable account, amber otherwise (the pool chips' warning role).
+    val alert = summaryAlert(snapshot)
+    val tone = when (alert) {
+        QuotaAlert.Danger -> StatusTone.Error
+        QuotaAlert.Warning -> StatusTone.Warning
+        QuotaAlert.None -> StatusTone.Ok
     }
     val colors = tone.colors()
-    // Every engine that needs attention is named with its reason: the pool state when the pool is not OK,
-    // else the hot pace ("1 engine needs attention · Claude: 1 login needs attention").
-    val text = if (summary.allOk) stringResource(R.string.quotas_summary_ok) else buildList {
-        add(pluralStringResource(R.plurals.quotas_summary_attention, summary.attention, summary.attention))
-        snapshot.engines.filter(::engineNeedsAttention).forEach { engine ->
-            val pool = engine.pool?.takeIf { it.code != PoolCode.Ok && it.code != PoolCode.Unknown }
-            add(
-                if (pool != null) stringResource(R.string.quotas_summary_engine, engineName(engine.engine), poolText(pool.code, pool.count))
-                else stringResource(R.string.quotas_summary_hot, engineName(engine.engine)),
-            )
+    // Every engine that needs attention is named with its reason: the pool state when the pool is not OK, else
+    // a login that needs you, else the hot pace. The count only leads from two engines up; with nothing to
+    // name (a server level alone) the strip says the server reports a problem.
+    val clauses = snapshot.engines.filter(::engineNeedsAttention).map { engine ->
+        val pool = engine.pool?.takeIf { it.code != PoolCode.Ok && it.code != PoolCode.Unknown }
+        val login = engine.accounts.firstOrNull(::loginNeedsYou)?.login?.code
+        when {
+            pool != null -> stringResource(R.string.quotas_summary_engine, engineName(engine.engine), poolText(pool.code, pool.count))
+            login != null -> stringResource(R.string.quotas_summary_engine, engineName(engine.engine), stringResource(loginLabel(login)))
+            else -> stringResource(R.string.quotas_summary_hot, engineName(engine.engine))
         }
-    }.joinToString(" · ")
+    }
+    val ok = alert == QuotaAlert.None
+    val text = when {
+        ok -> stringResource(R.string.quotas_summary_ok)
+        clauses.isEmpty() -> stringResource(R.string.quotas_summary_server)
+        clauses.size == 1 -> clauses.single()
+        else -> (listOf(pluralStringResource(R.plurals.quotas_summary_attention, clauses.size, clauses.size)) + clauses).joinToString(" · ")
+    }
     val showLabel = stringResource(R.string.quotas_summary_show)
-    val clickable = if (summary.allOk) Modifier else Modifier.clickable(onClickLabel = showLabel, onClick = onClick)
+    val clickable = if (ok || summary.allOk) Modifier else Modifier.clickable(onClickLabel = showLabel, onClick = onClick)
     Surface(Modifier.fillMaxWidth(), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
         Row(
             clickable.testTag("quotas-summary").heightIn(min = Size.TouchMin).padding(horizontal = Space.s4, vertical = Space.s2).semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
         ) {
-            Icon(if (summary.allOk) AppIcons.Ok else if (tone == StatusTone.Error) AppIcons.Error else AppIcons.Warning, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
+            Icon(if (ok) AppIcons.Ok else if (tone == StatusTone.Error) AppIcons.Error else AppIcons.Warning, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
             Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            if (!summary.allOk) Icon(AppIcons.Chevron, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
+            if (!ok && !summary.allOk) Icon(AppIcons.Chevron, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
         }
     }
 }

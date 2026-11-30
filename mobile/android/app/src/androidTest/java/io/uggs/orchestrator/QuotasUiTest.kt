@@ -100,10 +100,10 @@ class QuotasUiTest {
         // Server order (problems first): the near-quota account sits above the active one.
         Assert.assertTrue(top("account:23") < top("account:22"))
         compose.onNodeWithTag("account:22").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.quotas_in_use)))
-        compose.onNodeWithTag("account:22").assert(hasDescription(hours(5) + ", " + pct(42) + ", " + str(R.string.quotas_reset_in, str(R.string.quotas_duration_hm, 1, 20))))
+        compose.onNodeWithTag("account:22").assert(hasDescription(hours(5) + ", " + pct(42) + ", " + str(R.string.quotas_time_resets, str(R.string.quotas_reset_in, str(R.string.quotas_duration_hm, 1, 20)))))
         // The weekly reset is three days away: weekday and time instead of a countdown.
         val weekly = QuotaTimes.weekdayTime(answeredAt + 3 * 86_400_000L, locale)
-        compose.onNodeWithTag("account:22").assert(hasDescription(days(7) + ", " + pct(51) + ", " + weekly))
+        compose.onNodeWithTag("account:22").assert(hasDescription(days(7) + ", " + pct(51) + ", " + str(R.string.quotas_time_resets, weekly)))
         compose.onNodeWithTag("pace:claude").assert(hasDescription(str(R.string.quotas_pace_a11y, str(R.string.quotas_pace_too_hot))))
         compose.onNodeWithTag("room-now:claude").assert(hasText(str(R.string.quotas_room_now, 1, 2)))
         compose.onNodeWithTag("pool-line:claude").assert(hasText(str(R.string.quotas_line_weekly, pct(61)) + " · " + str(R.string.quotas_line_least_used, "work@acme.example", pct(51))))
@@ -123,7 +123,7 @@ class QuotasUiTest {
         openQuotas("quotas/accounts-signin.json")
         waitForBadge("error")
         // The summary is the first grid item: check it before scrolling it out of composition (font 2.0 on a phone).
-        compose.onNodeWithTag("quotas-summary").assert(hasText(plural(R.plurals.quotas_summary_attention, 1), substring = true))
+        compose.onNodeWithTag("quotas-summary").assert(hasText(str(R.string.quotas_summary_engine, "Claude", plural(R.plurals.quotas_pool_logins_attention, 1)), substring = true))
         scrollTo("account:21")
         compose.onNodeWithTag("login:21", useUnmergedTree = true).assert(hasDescription(context.getString(R.string.quotas_login_rejected)))
         scrollTo("engine:claude")
