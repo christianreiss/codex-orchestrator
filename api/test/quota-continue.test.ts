@@ -75,7 +75,7 @@ function pool(options: PoolOptions = {}) {
   const versions = [
     { name: 'agent_messaging_enabled', version: '1', updatedAt: now },
     ...(options.mode ? [{ name: `account_policy_${engine}`, version: JSON.stringify({ ...DEFAULT_ACCOUNT_POLICY, mode: options.mode }), updatedAt: now }] : []),
-    ...(options.liveSwitch ? [{ name: liveSwitchKey(engine as 'grok'), version: '1', updatedAt: now }] : []),
+    { name: liveSwitchKey(engine as 'grok'), version: options.liveSwitch ? '1' : '0', updatedAt: now },
     ...(options.quotaPolicy ? [{ name: `quota_policy_${engine}`, version: JSON.stringify({ unlimited: false, short_warn_percent: 85, long_warn_percent: 85, short_auto_resume: true, long_auto_resume: false, ...options.quotaPolicy }), updatedAt: now }] : []),
   ];
   const f = supervisorFixture(engine, {

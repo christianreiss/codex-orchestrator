@@ -1873,9 +1873,9 @@ next_launch_account_label, note}` after recording the choice. An interactive `cd
 `switch_modes: ["restart"]` once its switch supervisor and app-server run (see *Live switching by
 restart* below); `cgx` and `ckx` launches state theirs the same way, only once their supervisor runs
 (`interface-cgx.md`, `interface-ckx.md`). The server still moves a running scope only while
-`account_live_switch_<engine>` is on (default off) and every live lease of the scope shares a mode
-(`interface-api.md` → *Live switching gate*). Turning the setting on is not proof the provider accepts the
-move: each engine needs its two-account live test first
+`account_live_switch_<engine>` is on (default on since 2026-11-30; only a stored `0` turns it off) and every live lease of the scope shares a mode
+(`interface-api.md` → *Live switching gate*). Being on is not proof the provider accepts the
+move: it was not tested with two real accounts by the operator, the other installations verify it
 (`docs/reports/multi-account-engines.md#implementation-state-2026-11-28`).
 
 Restating modes (server 2026-11-29, sent from cxx 0.9.223): when a lease, heartbeat or commit answer carries
@@ -1896,7 +1896,7 @@ Codex app-server did not attach within 2 minutes) clears its pending lease at on
 
 A running Codex caches `auth.json` in memory and refuses to reload another ChatGPT `account_id`, so
 `cdx` moves a scope to another account by restarting its app-server, never in place. Nothing of this
-runs unless the fleet setting `account_live_switch_codex` is on (default off; see *Live switching gate*
+runs unless the fleet setting `account_live_switch_codex` is on (default on since 2026-11-30; a stored `0` turns it off; see *Live switching gate*
 in `interface-api.md`) and every lease of the scope advertises a mode.
 
 - **Who advertises.** Only an attended, interactive TUI launch whose wrapper owns the app-server
@@ -2012,7 +2012,7 @@ Wire contract: `docs/interface-api.md` → *Account drain* and *Quota stops*.
 
 - **Drain.** A Codex account can be drained to a weekly target, at most `quota_limit_percent`
   (Codex refuses launches above it). Drains steer new launches. `pull` is refused while
-  `account_live_switch_codex` is off; with it on, the drain dialog offers it, and a drain with `pull`
+  `account_live_switch_codex` is off (stored `0`); with it on (the default), the drain dialog offers it, and a drain with `pull`
   sends its moves (onto the drained account, and back off it at the target) as urgent, so a restart-only
   `cdx` scope restarts its app-server at an idle point to follow them. A drain without `pull` is not
   urgent: such a scope keeps its account until its next launch. While the drain runs, `/auth` reports

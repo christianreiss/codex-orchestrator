@@ -31,8 +31,8 @@
 
   const qc = useQueryClient();
   const query = createQuery(derived(toStore(() => engine), (e) => ({ queryKey: accountsKeys.policy(e), queryFn: () => accountsApi.policy(e) })));
-  // Claude always switches running sessions; Codex, Grok and Kimi only once the operator turns
-  // live switching on (default off until verified with two real accounts).
+  // Claude always switches running sessions; Codex, Grok and Kimi unless the operator turns
+  // live switching off (default on since 2026-11-30; not verified with two real accounts here).
   const always = $derived(engine === "claude");
   const liveQuery = createQuery(derived(toStore(() => engine), (e) => ({ queryKey: accountsKeys.liveSwitch(e), queryFn: () => accountsApi.liveSwitch(e), enabled: e !== "claude" })));
   let liveDraft = $state<boolean | null>(null);
@@ -247,7 +247,7 @@
             <div class="grid gap-1">
               <span id={`${prefix}-live-label`} class="text-body-sm font-medium">Live switching</span>
               <p id={`${prefix}-live-hint`} class="text-body-sm text-muted-foreground">
-                Not yet verified with two real accounts. When on, running {label} sessions whose wrapper can switch are moved to another account by the policy; a move that needs a backend restart happens only when the account cannot carry on or somebody asks for it. Off: the account changes at the next launch only. Today no {label} wrapper can switch yet, so this has no effect until one can.
+                On by default, but not verified with two real accounts on this installation. When on, running {label} sessions whose wrapper can switch are moved to another account by the policy; a move that needs a backend restart happens only when the account cannot carry on or somebody asks for it. Off: the account changes at the next launch only. Today no {label} wrapper can switch yet, so this has no effect until one can.
               </p>
             </div>
             <Switch

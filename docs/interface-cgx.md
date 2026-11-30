@@ -791,8 +791,10 @@ contract: [official CLI billing handler](https://github.com/xai-org/grok-build/b
 
 Multi-account phase 2. The server balances Grok accounts by their billing
 reading and can move a running interactive launch to another subscription.
-Live switching stays off until the operator turns on
-`account_live_switch_grok` (`POST /admin/accounts/live-switch/grok`).
+Live switching is on by default (operator decision 2026-11-30: no second Grok
+account exists to test with; other installations verify it). An operator turns it off with
+`account_live_switch_grok` = `0` (`POST /admin/accounts/live-switch/grok`, `{live_switch: false}`);
+an unset key reads as on, and a session still moves only when every lease of its scope states `switch_modes`.
 
 - **Scope per launch.** An interactive launch under the wrapper's private
   leader leases with its own scope (`sha256("grok-rt:" + runtime dir)`),
