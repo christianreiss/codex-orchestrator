@@ -1,17 +1,7 @@
 package io.uggs.orchestrator.feature.conversation
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.StopCircle
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.uggs.orchestrator.R
@@ -29,18 +19,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-
-/** Glyphs this feature needs that the shared [io.uggs.orchestrator.ui.components.AppIcons] lacks (request to AN0b). */
-internal object ChatIcons {
-    val Attach: ImageVector = Icons.Rounded.AttachFile
-    val Photos: ImageVector = Icons.Rounded.PhotoLibrary
-    val Camera: ImageVector = Icons.Rounded.PhotoCamera
-    val File: ImageVector = Icons.AutoMirrored.Rounded.InsertDriveFile
-    val Stop: ImageVector = Icons.Rounded.StopCircle
-    val Warning: ImageVector = Icons.Rounded.Warning
-    val ExpandMore: ImageVector = Icons.Rounded.KeyboardArrowDown
-    val ExpandLess: ImageVector = Icons.Rounded.KeyboardArrowUp
-}
 
 /*
  * Words of the conversation: every code of the presentation rules maps to a string resource here, so no raw

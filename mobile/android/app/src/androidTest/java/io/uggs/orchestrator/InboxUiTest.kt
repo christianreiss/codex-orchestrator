@@ -538,9 +538,12 @@ class InboxUiTest {
         Assert.assertTrue(tagged("edit-send:"))
         Assert.assertFalse("the row is the feedback; no snackbar covers its buttons", compose.textExists("not accepted"))
         compose.screenshot("inbox-failed-send")
+        val before = inboxBadgeCount()
         compose.onNodeWithTag("inbox-list").performScrollToNode(tagPrefix("discard-send:"))
         compose.onNode(tagPrefix("discard-send:")).performClick()
         compose.waitUntil(10_000) { !tagged("failed-send:") }
+        // AN6: the navigation badge drops the discarded send at once, not when the 10 s undo window ends.
+        compose.waitUntil(3_000) { inboxBadgeCount() == before - 1 }
         // Discard can be undone while the snackbar is up: the row comes back unchanged.
         val undo = context.getString(R.string.inbox_undo)
         compose.waitUntil(5_000) { compose.textExists(undo) }
@@ -554,6 +557,10 @@ class InboxUiTest {
         compose.waitUntil(20_000) { server.graph.session.value!!.outbox.snapshot.value.entries.none { it.failed } }
         Assert.assertFalse(tagged("failed-send:"))
     }
+
+    /** The Inbox destination's count badge (0 without one). */
+    private fun inboxBadgeCount(): Int = compose.onAllNodes(hasTestTag("nav-badge-count") and hasAnyAncestor(hasTestTag("nav-inbox")), useUnmergedTree = true)
+        .fetchSemanticsNodes().firstOrNull()?.config?.getOrElseNullable(SemanticsProperties.ContentDescription) { null }?.firstOrNull()?.toIntOrNull() ?: 0
 
     @Test fun aSendThatKeepsFailingShowsItsDeliveryOnTheRow() {
         start()

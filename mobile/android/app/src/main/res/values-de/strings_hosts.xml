@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hosts_summary_ready">%d bereit</string>
+    <string name="hosts_summary_busy">%d ausgelastet</string>
+    <string name="hosts_summary_setting_up">%d in Einrichtung</string>
+    <string name="hosts_summary_no_remote_start">%d ohne Fernstart</string>
+    <string name="hosts_summary_offline">%d offline</string>
+    <string name="hosts_summary_problem">%d mit Problem</string>
+    <string name="hosts_summary_other">%d sonstige</string>
+    <string name="hosts_summary_separator">" · "</string>
+
+    <string name="hosts_section_attention">Braucht Aufmerksamkeit</string>
+    <string name="hosts_section_access">Offener Zugriff</string>
+    <string name="hosts_section_hosts">Hosts</string>
+
+    <string name="hosts_status_ready">Bereit</string>
+    <string name="hosts_status_busy">Ausgelastet</string>
+    <string name="hosts_status_setting_up">Wird eingerichtet</string>
+    <string name="hosts_status_offline">Offline</string>
+    <string name="hosts_status_problem">Problem</string>
+    <string name="hosts_status_no_remote_start">Kein Fernstart</string>
+    <string name="hosts_status_unknown">Unbekannter Zustand</string>
+
+    <string name="hosts_reason_messaging_disabled">Agent-Nachrichten sind abgeschaltet</string>
+    <string name="hosts_reason_access_blocked">Zugriff gesperrt</string>
+    <string name="hosts_reason_installing">Wird installiert</string>
+    <string name="hosts_reason_migrating">Aktualisierung läuft</string>
+    <string name="hosts_reason_heartbeat_expired">Kein Kontakt</string>
+    <string name="hosts_reason_reconnecting">Verbindet neu</string>
+    <string name="hosts_reason_user_mismatch">Falsches Benutzerkonto</string>
+    <string name="hosts_reason_daemon_error">Fehler im Host-Dienst</string>
+    <string name="hosts_reason_no_engine">Keine Engine bereit</string>
+    <string name="hosts_reason_engines_partial">Nicht alle Engines bereit</string>
+    <string name="hosts_reason_window_closed">Kein offener Zugriff</string>
+    <string name="hosts_reason_busy">Keine freie Kapazität</string>
+    <string name="hosts_reason_unknown">Auf dem Host prüfen</string>
+    <string name="hosts_reason_no_daemon">Fernstart nicht eingerichtet</string>
+
+    <string name="hosts_repair_messaging_disabled">Agent-Nachrichten oder die API sind auf dem Server abgeschaltet. In der Konsole wieder einschalten.</string>
+    <string name="hosts_repair_access_blocked">Der Host ist deaktiviert oder gesperrt. In der Konsole wieder aktivieren.</string>
+    <string name="hosts_repair_installing">Der Host-Dienst wird installiert. Starts gehen, sobald er sich meldet.</string>
+    <string name="hosts_repair_migrating">Der Host-Dienst wechselt auf eine neue Version. Danach gehen Starts wieder.</string>
+    <string name="hosts_repair_heartbeat_expired">Der Host hat sich nicht gemeldet. Prüfe, ob er läuft und online ist.</string>
+    <string name="hosts_repair_reconnecting">Der Host-Dienst hat die Verbindung verloren und verbindet neu. Hält das an, prüfe das Netz des Hosts.</string>
+    <string name="hosts_repair_user_mismatch">Der Host-Dienst läuft unter einem anderen Benutzer als eingestellt. Hol dir in der Konsole einen neuen Installationsbefehl und führe ihn als richtiger Benutzer aus.</string>
+    <string name="hosts_repair_daemon_error">Der Host-Dienst meldet einen Fehler. Starte auf dem Host die Selbstprüfung der Host-Werkzeuge oder hol dir in der Konsole einen neuen Installationsbefehl.</string>
+    <string name="hosts_repair_no_engine">Auf diesem Host ist keine Engine bereit. Weise in der Konsole eine zu oder melde sie an.</string>
+    <string name="hosts_repair_engines_partial">Einige zugewiesene Engines sind noch nicht bereit. Starts nutzen die bereiten.</string>
+    <string name="hosts_repair_window_closed">Dieser Host hält keine eigenen Zugangsdaten. Zum Starten braucht er offenen Zugriff: Erlaube seine nächste Zugriffsanfrage.</string>
+    <string name="hosts_repair_busy">Keine Kapazität frei. Ein Start geht, sobald ein Agent fertig ist oder gestoppt wird.</string>
+    <string name="hosts_repair_unknown">Der Host meldet einen Zustand, den diese App nicht kennt. Öffne ihn in der Konsole.</string>
+
+    <string name="hosts_slots">%1$d von %2$d frei</string>
+    <plurals name="hosts_running">
+        <item quantity="one">%d Agent läuft</item>
+        <item quantity="other">%d Agenten laufen</item>
+    </plurals>
+    <string name="hosts_access_until">Zugriff bis %s</string>
+    <string name="hosts_access_requested">Zugriff angefragt</string>
+    <string name="hosts_start">Starten</string>
+    <string name="hosts_start_reconnect">Zum Starten neu verbinden</string>
+    <string name="hosts_last_seen">Zuletzt gesehen %s</string>
+    <string name="hosts_never_seen">Noch nie verbunden</string>
+    <string name="hosts_engines_none">Keine Engine zugewiesen</string>
+
+    <string name="hosts_ago_now">gerade eben</string>
+    <string name="hosts_ago_minutes">vor %d Min.</string>
+    <string name="hosts_ago_hours">vor %d Std.</string>
+    <string name="hosts_ago_days">vor %d Tagen</string>
+    <string name="hosts_left_minutes">noch %d Min.</string>
+    <string name="hosts_left_hours">noch %1$d Std. %2$d Min.</string>
+    <string name="hosts_left_soon">noch weniger als eine Minute</string>
+
+    <string name="hosts_window_until">bis %1$s · %2$s</string>
+    <string name="hosts_window_domain">Der erlaubte Zugriff für %s kann diesen Host bei seiner nächsten Anfrage wieder öffnen.</string>
+    <string name="hosts_window_end">Beenden</string>
+    <string name="hosts_window_extend">Verlängern +1 Std.</string>
+    <string name="hosts_window_fleet_covered">Über „Alle Hosts“ offen – zuerst dort beenden</string>
+    <string name="hosts_window_offline">Zum Ändern des Zugriffs neu verbinden</string>
+    <string name="hosts_window_extended">Zugriff für %1$s bis %2$s verlängert</string>
+    <string name="hosts_window_failed">Zugriff nicht geändert: %s</string>
+    <string name="hosts_fleet_title">Alle Hosts</string>
+    <string name="hosts_fleet_body">Jeder Host darf bis dahin Zugangsdaten abrufen.</string>
+    <string name="hosts_fleet_end">Zugriff für alle Hosts beenden</string>
+    <string name="hosts_fleet_confirm_title">Zugriff für alle Hosts beenden?</string>
+    <string name="hosts_fleet_confirm_body">Jeder Host verliert jetzt seinen offenen Zugriff. Hosts ohne eigene Zugangsdaten können erst wieder Agenten starten, wenn du ihren Zugriff erlaubst.</string>
+    <string name="hosts_fleet_confirm">Für alle beenden</string>
+    <string name="hosts_fleet_failed">Zugriff bleibt offen: %s</string>
+
+    <string name="hosts_detail_status">Zustand</string>
+    <string name="hosts_detail_all_good">Bereit für neue Agenten.</string>
+    <string name="hosts_detail_capacity">Kapazität</string>
+    <string name="hosts_detail_engines">Engines</string>
+    <string name="hosts_detail_folder">Standardordner</string>
+    <string name="hosts_detail_access">Zugriff</string>
+    <string name="hosts_detail_access_secure">Hält eigene Zugangsdaten: braucht keinen offenen Zugriff.</string>
+    <string name="hosts_detail_access_closed">Kein offener Zugriff.</string>
+    <string name="hosts_detail_access_fleet">Offen über den Zugriff für alle Hosts bis %s.</string>
+    <string name="hosts_detail_review_request">Zugriffsanfrage prüfen</string>
+    <string name="hosts_detail_agents">Deine Agenten hier</string>
+    <string name="hosts_detail_no_agents">Hier läuft keiner deiner Agenten.</string>
+    <string name="hosts_detail_start">Agent hier starten</string>
+    <string name="hosts_detail_console">In der Konsole öffnen</string>
+    <string name="hosts_detail_gone">Dieser Host ist nicht mehr gelistet.</string>
+    <string name="hosts_select_title">Host auswählen</string>
+    <string name="hosts_select_body">Hier erscheinen Zustand, Agenten und Zugriff.</string>
+
+    <string name="hosts_agent_working">Arbeitet</string>
+    <string name="hosts_agent_ready">Bereit</string>
+    <string name="hosts_agent_busy">Beschäftigt</string>
+    <string name="hosts_agent_sleeping">Schläft · wacht bei Nachricht auf</string>
+    <string name="hosts_agent_offline">Offline</string>
+    <string name="hosts_agent_ended">Beendet</string>
+    <string name="hosts_agent_unnamed">Unbenannter Agent</string>
+    <string name="hosts_agent_session">Sitzung %s</string>
+    <string name="hosts_stop">Stoppen</string>
+    <string name="hosts_stop_title">Diesen Agenten stoppen?</string>
+    <string name="hosts_stop_body">Der Agent auf dem Host wird gestoppt. Die Unterhaltung bleibt lesbar.</string>
+    <string name="hosts_stopped">Agent wird gestoppt</string>
+    <string name="hosts_stop_failed">Agent nicht gestoppt: %s</string>
+
+    <string name="hosts_empty_title">Noch keine Hosts</string>
+    <string name="hosts_empty_body">Hosts erscheinen hier, sobald sie über die Konsole installiert sind.</string>
+    <string name="hosts_load_failed">Hosts nicht geladen</string>
+    <string name="hosts_as_of">Daten von %s</string>
+
+    <string name="hosts_error_offline">keine Verbindung</string>
+    <string name="hosts_error_timeout">der Server hat nicht geantwortet. Versuch es erneut</string>
+    <string name="hosts_error_fleet_open">„Alle Hosts“ ist offen, beende den Zugriff zuerst dort</string>
+    <string name="hosts_error_not_found">dieser Host existiert nicht mehr</string>
+    <string name="hosts_error_forbidden">für dieses Gerät nicht erlaubt</string>
+    <string name="hosts_error_server">der Server hatte ein Problem. Versuch es erneut</string>
+    <string name="hosts_error_other">unerwartete Antwort. Versuch es erneut</string>
+    <string name="hosts_host_unknown">Unbekannter Host</string>
+    <string name="hosts_engine_other">Andere Engine</string>
+    <string name="hosts_detail_last_known">Zuletzt bekannt: %s</string>
+    <string name="hosts_window_extended_no_time">Zugriff für %s verlängert</string>
+</resources>

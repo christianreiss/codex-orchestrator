@@ -169,7 +169,7 @@ internal fun Timeline(ui: ConversationUi, vm: ConversationViewModel, onReply: (i
                 modifier = Modifier.testTag("new-messages"),
             ) {
                 Row(Modifier.padding(horizontal = Space.s4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                    Icon(ChatIcons.ExpandMore, null)
+                    Icon(AppIcons.ArrowDown, null)
                     Text(stringResource(R.string.chat_new_messages), style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -379,7 +379,7 @@ private fun RoomAskLine(delivery: DeliveryUi.RoomAskUi, time: String, key: Strin
         ) {
             Text(summary, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
                 modifier = Modifier.weight(1f, fill = false))
-            Icon(if (open) ChatIcons.ExpandLess else ChatIcons.ExpandMore, null, Modifier.size(Size.IconSmall), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(if (open) AppIcons.ArrowUp else AppIcons.ArrowDown, null, Modifier.size(Size.IconSmall), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (open) Surface(Modifier.widthIn(max = 420.dp).testTag("room-ask-members"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.padding(vertical = Space.s1)) {
@@ -432,7 +432,7 @@ private fun RunRow(row: ConversationRow.Run) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1),
         ) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Icon(if (open) ChatIcons.ExpandLess else ChatIcons.ExpandMore, null, Modifier.size(Size.IconSmall), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(if (open) AppIcons.ArrowUp else AppIcons.ArrowDown, null, Modifier.size(Size.IconSmall), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (open) Column(Modifier.padding(start = Space.s3, bottom = Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
             row.lines.forEach { line -> RunLine(line) }

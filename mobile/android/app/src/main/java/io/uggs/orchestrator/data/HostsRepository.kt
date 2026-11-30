@@ -37,5 +37,12 @@ class HostsRepository(
         }
     }
 
+    /**
+     * The daemon cards of the default view (`GET /hosts` without `view`) for the start sheet: only they carry
+     * the engines ready on each daemon and the `permission_modes` a start accepts (the fleet view lists the
+     * engines assigned to a host, not the ready ones). Read once per open sheet, never cached here.
+     */
+    suspend fun startCards(): ApiResult<HostsSnapshot> = api.get(Endpoints.hosts(fleet = false), HostsSnapshot.serializer())
+
     fun reset() = resource.reset()
 }

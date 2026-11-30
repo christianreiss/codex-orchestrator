@@ -13,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import io.uggs.orchestrator.ui.theme.Gutter
 
 /**
@@ -57,4 +59,16 @@ fun CenteredContent(max: Dp, modifier: Modifier = Modifier, content: @Composable
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.fillMaxWidth().widthIn(max = max), content = content)
     }
+}
+
+/**
+ * [sp] that follows the font scale only up to [cap]: for text on fixed-size chrome (navigation labels and
+ * badges, avatar badges) that would otherwise break mid-word or cover its icon at 2.0x. The same words must
+ * be available unscaled elsewhere (content description, row text).
+ */
+@Composable
+@ReadOnlyComposable
+fun cappedSp(sp: Float, cap: Float = LARGE_TEXT_SCALE): TextUnit {
+    val scale = LocalDensity.current.fontScale
+    return (sp * minOf(scale, cap) / scale).sp
 }

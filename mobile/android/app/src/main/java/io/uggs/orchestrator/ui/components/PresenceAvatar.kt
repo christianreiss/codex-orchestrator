@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -20,7 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -87,15 +87,15 @@ fun RoomAvatar(online: Int, total: Int, working: Boolean, modifier: Modifier = M
             Icon(AppIcons.Room, null, Modifier.size(size * 0.55f), tint = colors.onSecondaryContainer)
         }
         Surface(
-            Modifier.align(Alignment.BottomEnd).border(1.5.dp, colors.surface, CircleShape),
+            // Unbounded: "12/12" may be wider than a 32 dp app-bar avatar; it overhangs instead of being clipped ("2/").
+            Modifier.align(Alignment.BottomEnd).wrapContentSize(Alignment.BottomEnd, unbounded = true).border(1.5.dp, colors.surface, CircleShape),
             shape = CircleShape,
             color = if (online > 0) AppTheme.status.okContainer else colors.surfaceContainerHighest,
             contentColor = if (online > 0) AppTheme.status.onOkContainer else colors.onSurfaceVariant,
         ) {
             // The badge sits on a fixed-size avatar: its text grows with the font scale only up to 1.3x so "0/12"
             // stays whole at 2.0x; the count is also in the row's content description.
-            val fontScale = LocalDensity.current.fontScale
-            val badgeSp = (12f * minOf(fontScale, LARGE_TEXT_SCALE) / fontScale).sp
+            val badgeSp = cappedSp(12f)
             Text("$online/$total", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall.tabular.copy(fontSize = badgeSp, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
         }
     }
@@ -117,7 +117,7 @@ fun InitialsAvatar(initials: String, id: String, modifier: Modifier = Modifier, 
 @Composable
 private fun PresenceRing(presence: Presence?, size: Dp) {
     val ringColor = when (presence) {
-        Presence.Working -> MaterialTheme.colorScheme.primary // slop-ok: PLAN 1.0 §1.4 (binding) sets Working = pulsing primary ring and Needs you = attention amber; DESIGN.md 0.10.0 table is stale, update scheduled in AN6.
+        Presence.Working -> MaterialTheme.colorScheme.primary // Working = pulsing primary ring (docs/android-design.md, status roles).
         Presence.Busy -> AppTheme.status.warning
         else -> return
     }

@@ -14,14 +14,12 @@
     <string name="nav_hosts">Hosts</string>
     <string name="nav_search">Search</string>
     <string name="nav_badge_attention">Needs attention</string>
+    <string name="nav_badge_warning">Near a limit</string>
 
     <string name="coming_in_this_build">Coming in this build</string>
     <string name="coming_in_this_build_body">This part of the app is being rebuilt and arrives with a later update.</string>
-    <string name="stub_conversation_title">Conversation</string>
     <string name="select_conversation">Select a conversation</string>
     <string name="select_conversation_body">Pick a chat from the list to read and reply.</string>
-    <string name="stub_start_title">Start an agent</string>
-    <string name="stub_approval_title">Access request</string>
 
     <string name="link_connecting">Connecting…</string>
     <string name="link_reconnecting">Reconnecting…</string>

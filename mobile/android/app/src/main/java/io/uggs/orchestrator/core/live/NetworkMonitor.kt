@@ -22,19 +22,29 @@ interface NetworkMonitor {
  * [NetworkMonitor] backed by `ConnectivityManager.registerDefaultNetworkCallback` (API 24+). Registered
  * once per process; the default network's `VALIDATED` capability is the signal.
  */
-class ConnectivityNetworkMonitor(context: Context) : NetworkMonitor {
+class ConnectivityNetworkMonitor(context: Context) : NetworkMonitor, AutoCloseable {
     private val manager = context.getSystemService(ConnectivityManager::class.java)
     private val state = MutableStateFlow(currentlyValidated())
     override val available: StateFlow<Boolean> = state.asStateFlow()
 
+    private val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            state.value = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+        override fun onLost(network: Network) { state.value = false }
+        override fun onUnavailable() { state.value = false }
+    }
+
     init {
-        manager?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                state.value = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            }
-            override fun onLost(network: Network) { state.value = false }
-            override fun onUnavailable() { state.value = false }
-        })
+        manager?.registerDefaultNetworkCallback(callback)
+    }
+
+    /**
+     * Unregisters the callback. Android allows about 100 callbacks per app; an instrumentation run that
+     * rebuilds the graph per test hit `TooManyRequestsException` after ~100 tests without this.
+     */
+    override fun close() {
+        runCatching { manager?.unregisterNetworkCallback(callback) }
     }
 
     private fun currentlyValidated(): Boolean {

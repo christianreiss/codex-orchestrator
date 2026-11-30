@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -85,12 +86,23 @@ fun LinkBanner(state: LinkBannerState?, onRetry: () -> Unit, modifier: Modifier 
         val look = shown.look()
         val colors = look.tone.colors()
         Surface(Modifier.fillMaxWidth().testTag("link-banner").semantics { liveRegion = LiveRegionMode.Polite }, color = if (look.tone == StatusTone.Neutral) MaterialTheme.colorScheme.surfaceContainerHigh else colors.container, contentColor = if (look.tone == StatusTone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else colors.onContainer) {
-            Row(Modifier.heightIn(min = 40.dp).padding(start = Space.s4, end = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                if (look.progress) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else if (look.icon != null) Icon(look.icon, null, Modifier.size(Size.IconSmall))
-                Text(look.text, Modifier.weight(1f).padding(vertical = Space.s2), style = MaterialTheme.typography.bodySmall)
-                if (look.action) TextButton(onRetry, Modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.action_retry)) }
+            // Large text: the action goes under the sentence, which then keeps the full width (at 2.0x it was
+            // squeezed into five lines beside Retry).
+            val stacked = Layout.largeText
+            Column(Modifier.padding(start = Space.s4, end = Space.s2)) {
+                Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    if (look.progress) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else if (look.icon != null) Icon(look.icon, null, Modifier.size(Size.IconSmall))
+                    Text(look.text, Modifier.weight(1f).padding(vertical = Space.s2), style = MaterialTheme.typography.bodySmall)
+                    if (look.action && !stacked) RetryButton(onRetry)
+                }
+                if (look.action && stacked) RetryButton(onRetry, Modifier.align(Alignment.End))
             }
         }
     }
+}
+
+@Composable
+private fun RetryButton(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(onRetry, modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.action_retry)) }
 }

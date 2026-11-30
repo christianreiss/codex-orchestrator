@@ -23,6 +23,7 @@ import io.uggs.orchestrator.data.UnreadLedger
 import io.uggs.orchestrator.data.attachments.Upload
 import io.uggs.orchestrator.data.dictation.DictationAvailability
 import io.uggs.orchestrator.data.dictation.DictationClip
+import io.uggs.orchestrator.data.dictation.AudioRecorder
 import io.uggs.orchestrator.data.dictation.DictationRepository
 import io.uggs.orchestrator.data.dictation.DictationResult
 import io.uggs.orchestrator.data.dictation.appendDictation
@@ -129,6 +130,7 @@ class ConversationViewModel(
     private val ledger: UnreadLedger,
     private val dictation: DictationRepository,
     private val clock: Clock,
+    private val newRecorder: () -> AudioRecorder,
 ) : ViewModel() {
     private val local = MutableStateFlow(LocalState())
     private val effects = Channel<ConversationEffect>(Channel.BUFFERED)
@@ -729,7 +731,7 @@ class ConversationViewModel(
 
     private fun beginRecording() {
         val file = File(appContext.cacheDir, "dictation-recording-${java.util.UUID.randomUUID()}.m4a")
-        val r = ConversationServices.recorder(appContext)
+        val r = newRecorder()
         try {
             r.start(file)
         } catch (e: Exception) {

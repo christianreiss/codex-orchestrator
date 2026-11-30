@@ -129,7 +129,7 @@ fun SettingsEntry(app: AppGraph, session: SessionGraph, nav: AppNavigator, modif
         }
     }
 
-    AppScaffold(stringResource(R.string.settings_title), modifier.testTag("screen-settings"), onBack = nav::back, showSettings = false, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+    AppScaffold(stringResource(R.string.settings_title), modifier.testTag("screen-settings"), onBack = nav::back, showSettings = false, snackbarHost = { SnackbarHost(snackbar) }, contentMaxWidth = MaxWidth.Form) { padding ->
         val gutter = Layout.gutter
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = gutter, end = gutter, top = Space.s2, bottom = padding.calculateBottomPadding() + Space.s6)) {
             item { ServerSection(state) }

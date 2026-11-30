@@ -1,0 +1,8 @@
+{"generated_at":"2026-11-30T10:00:00Z","hosts":[
+ {"host_id":7,"fqdn":"web01.uggs.io","engines":["claude","codex"],"free_slots":2,"startable":true,"default_cwd":"/srv/www",
+  "permission_modes":{"claude":["default","plan"],"codex":["default"]},"health":{"state":"ready","reasons":[],"used_slots":2}},
+ {"host_id":12,"fqdn":"build02.uggs.io","engines":["claude","codex","kimi"],"free_slots":1,"startable":true,"default_cwd":"/home/ci",
+  "permission_modes":{"claude":["default"],"codex":["default"],"kimi":["default"]},"health":{"state":"ready","reasons":[],"used_slots":1}},
+ {"host_id":8,"fqdn":"render.uggs.io","engines":["claude"],"free_slots":0,"startable":false,"default_cwd":"/srv/render",
+  "permission_modes":{"claude":["default","plan"]},"health":{"state":"busy","reasons":["busy"],"used_slots":2}}
+]}

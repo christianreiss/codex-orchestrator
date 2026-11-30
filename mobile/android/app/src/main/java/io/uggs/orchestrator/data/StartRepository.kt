@@ -17,6 +17,7 @@ import io.uggs.orchestrator.core.time.Clock
 import io.uggs.orchestrator.domain.PendingStartInfo
 import io.uggs.orchestrator.domain.StartOutcome
 import io.uggs.orchestrator.domain.planApprovalRequest
+import io.uggs.orchestrator.domain.rememberFolder
 import io.uggs.orchestrator.domain.startOutcome
 import io.uggs.orchestrator.domain.startRequest
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +43,24 @@ data class PendingStart(
     fun info() = PendingStartInfo(clientMessageId, request.hostId, hostName, request.engine, createdAt)
 }
 
+/**
+ * What the start sheet remembers on this device (PLAN §1.3 #38): the last host used and, per host, the last
+ * engine and the recent folders (newest first, at most five). Kept per pairing, encrypted, wiped at sign-out.
+ */
+@Serializable
+data class StartPrefs(
+    @SerialName("last_host") val lastHost: Long? = null,
+    val hosts: Map<String, HostStartPrefs> = emptyMap(),
+) {
+    fun forHost(id: Long): HostStartPrefs = hosts[id.toString()] ?: HostStartPrefs()
+}
+
+@Serializable
+data class HostStartPrefs(val engine: String? = null, val folders: List<String> = emptyList())
+
+@Serializable
+private data class StartPrefsFile(val version: Int = 1, val owner: String = "", val prefs: StartPrefs = StartPrefs())
+
 @Serializable
 private data class PendingStartsFile(val version: Int = 1, val owner: String = "", val starts: List<PendingStart> = emptyList())
 
@@ -66,9 +85,14 @@ class StartRepository(
     private val file: EncryptedFileStore,
     private val owner: String,
     private val clock: Clock,
+    /** The [StartPrefs] file; null keeps them in memory only (tests). */
+    private val prefsFile: EncryptedFileStore? = null,
 ) {
     private val lock = Mutex()
     private val state = MutableStateFlow(restore())
+    private val prefsState = MutableStateFlow(restorePrefs())
+    /** Last host, last engine per host and recent folders per host (device-local). */
+    val prefs: StateFlow<StartPrefs> = prefsState.asStateFlow()
     /** Unconfirmed starts, oldest first. */
     val pendingStarts: StateFlow<List<PendingStart>> = state.asStateFlow()
     /** The inbox's "may not have gone through" rows. */
@@ -78,6 +102,31 @@ class StartRepository(
         val saved = runCatching { file.read()?.let { AppJson.decodeFromString(PendingStartsFile.serializer(), it) } }.getOrNull()
         // A start that was in flight when the process died has an unknown outcome now.
         return saved?.takeIf { it.version == 1 && it.owner == owner }?.starts.orEmpty().map { it.copy(sending = false) }
+    }
+
+    private fun restorePrefs(): StartPrefs {
+        val saved = runCatching { prefsFile?.read()?.let { AppJson.decodeFromString(StartPrefsFile.serializer(), it) } }.getOrNull()
+        return saved?.takeIf { it.version == 1 && it.owner == owner }?.prefs ?: StartPrefs()
+    }
+
+    private fun persistPrefs(prefs: StartPrefs) {
+        prefsState.value = prefs
+        runCatching { prefsFile?.write(if (prefs == StartPrefs()) null else AppJson.encodeToString(StartPrefsFile.serializer(), StartPrefsFile(owner = owner, prefs = prefs))) }
+    }
+
+    /** An accepted start: its host becomes the last used, its engine the host's default, its folder a recent one. */
+    private fun remember(request: StartRequest) {
+        val current = prefsState.value
+        val key = request.hostId.toString()
+        val host = current.forHost(request.hostId)
+        persistPrefs(current.copy(lastHost = request.hostId, hosts = current.hosts + (key to host.copy(engine = request.engine, folders = rememberFolder(host.folders, request.cwd)))))
+    }
+
+    /** Forgets one recent folder of [hostId] (long-press "Remove" on its chip). */
+    suspend fun forgetFolder(hostId: Long, folder: String) = lock.withLock {
+        val current = prefsState.value
+        val host = current.hosts[hostId.toString()] ?: return@withLock
+        persistPrefs(current.copy(hosts = current.hosts + (hostId.toString() to host.copy(folders = host.folders - folder))))
     }
 
     private fun persist(starts: List<PendingStart>) {
@@ -125,6 +174,7 @@ class StartRepository(
                 is StartResult.Unknown -> state.value.map { if (it.clientMessageId == pending.clientMessageId) it.copy(sending = false) else it }
                 else -> state.value.filterNot { it.clientMessageId == pending.clientMessageId }
             })
+            if (result is StartResult.Started) remember(pending.request)
         }
         return result
     }
@@ -141,11 +191,13 @@ class StartRepository(
         api.send("POST", Endpoints.permissionMode(session), planApprovalRequest(clientMessageId, promptId), PermissionModeRequest.serializer(),
             PermissionModeResponse.serializer(), idempotencyKey = clientMessageId)
 
-    /** Sign-out: the file goes with the pairing. */
-    suspend fun clear() = lock.withLock { persist(emptyList()) }
+    /** Sign-out: the files go with the pairing (pending starts and the remembered hosts and folders). */
+    suspend fun clear() = lock.withLock { persist(emptyList()); persistPrefs(StartPrefs()) }
 
     companion object {
         const val FILE = "pending-starts.bin"
         const val MAX_BYTES = 256 * 1024
+        const val PREFS_FILE = "start-prefs.bin"
+        const val PREFS_MAX_BYTES = 64 * 1024
     }
 }

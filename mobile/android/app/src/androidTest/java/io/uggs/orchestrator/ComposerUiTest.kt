@@ -34,8 +34,8 @@ import io.uggs.orchestrator.data.dictation.DictationClient
 import io.uggs.orchestrator.data.dictation.DictationClips
 import io.uggs.orchestrator.data.dictation.DictationProbe
 import io.uggs.orchestrator.data.dictation.DictationRepository
-import io.uggs.orchestrator.feature.conversation.AudioRecorder
-import io.uggs.orchestrator.feature.conversation.ConversationServices
+import io.uggs.orchestrator.data.dictation.AudioRecorder
+import io.uggs.orchestrator.app.AppGraph
 import io.uggs.orchestrator.harness.CompanionTestServer
 import io.uggs.orchestrator.harness.screenshot
 import io.uggs.orchestrator.harness.waitForTag
@@ -91,17 +91,18 @@ class ComposerUiTest {
         voice.start()
         val url = voice.url("/").toString().trimEnd('/')
         val clips = File(context.cacheDir, "test-dictation-clips")
-        ConversationServices.dictationOverride = DictationRepository(
+        val dictation = DictationRepository(
             DictationClient(url, voiceHttp, submitWaitSeconds = 1, pollMs = 50, deadlineMs = 10_000), DictationProbe(url, voiceHttp), DictationClips(clips, Clock.System), Clock.System)
-        ConversationServices.recorderOverride = { FakeRecorder() }
+        AppGraph.dictationFactory = { dictation }
+        AppGraph.recorderFactory = { FakeRecorder() }
         InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
     }
 
     @After fun tearDown() {
         scenario?.close()
-        ConversationServices.dictationOverride?.pendingClips()?.forEach { ConversationServices.dictationOverride?.discard(it) }
-        ConversationServices.dictationOverride = null
-        ConversationServices.recorderOverride = null
+        AppGraph.dictationFactory?.invoke(context)?.let { repo -> repo.pendingClips().forEach(repo::discard) }
+        AppGraph.dictationFactory = null
+        AppGraph.recorderFactory = null
         voice.shutdown()
     }
 
@@ -246,7 +247,7 @@ class ComposerUiTest {
         compose.waitForTag("dictation-clip", 20_000)
         compose.onNodeWithText(string(R.string.chat_clip_not_transcribed)).assertExists()
         compose.screenshot("dictation-clip-kept")
-        Assert.assertEquals(1, ConversationServices.dictationOverride!!.pendingClips().size)
+        Assert.assertEquals(1, server.graph.dictation.pendingClips().size)
         uploadAnswer = null
         probeStatus = 405
         compose.onNodeWithTag("clip-retry").performClick()
@@ -254,7 +255,7 @@ class ComposerUiTest {
             compose.onAllNodes(hasTestTag("composer-field") and hasText("Tag the release after the lab run", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
         compose.waitUntil(10_000) { !compose.hasTag("dictation-clip") }
-        Assert.assertTrue("a transcribed clip is deleted", ConversationServices.dictationOverride!!.pendingClips().isEmpty())
+        Assert.assertTrue("a transcribed clip is deleted", server.graph.dictation.pendingClips().isEmpty())
     }
 
     @Test fun cancellingARecordingKeepsNothing() {
@@ -263,7 +264,7 @@ class ComposerUiTest {
         compose.waitForTag("dictation-recording", 15_000)
         compose.onNodeWithTag("dictation-cancel").performClick()
         compose.waitUntil(10_000) { !compose.hasTag("dictation-recording") }
-        Assert.assertTrue(ConversationServices.dictationOverride!!.pendingClips().isEmpty())
+        Assert.assertTrue(server.graph.dictation.pendingClips().isEmpty())
         Assert.assertTrue(voice.requestCount <= 1)
     }
 
