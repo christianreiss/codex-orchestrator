@@ -83,6 +83,16 @@
   /** The list shows while there is something to say: options, loading, nothing found, or the mention limit. */
   const listOpen = $derived(options.length > 0 || !!token);
   let active = $state(0);
+  /** The list's own height decides whether all commands show; when it scrolls, the footer says how many are below. */
+  let listEl = $state<HTMLUListElement>();
+  let hiddenBelow = $state(0);
+  function measureList() {
+    const el = listEl;
+    if (!el) { hiddenBelow = 0; return; }
+    const bottom = el.scrollTop + el.clientHeight;
+    hiddenBelow = [...el.querySelectorAll<HTMLElement>("[role=option]")].filter((row) => row.offsetTop + row.offsetHeight / 2 > bottom).length;
+  }
+  $effect(() => { void options.length; void listEl; void tick().then(measureList); });
   $effect(() => { void options.length; void token?.query; active = 0; });
   const activeId = $derived(options.length ? `${uid}-option-${Math.min(active, options.length - 1)}` : undefined);
   $effect(() => { if (token) onMentionsWanted(); });
@@ -193,7 +203,7 @@
   {#if listOpen}
     <div class="chatty-suggestions mb-2 rounded-lg border bg-popover shadow-pop">
       {#if options.length}
-        <ul id={listId} role="listbox" class="max-h-56 overflow-y-auto p-1" aria-label={slashList.length ? "Chatty commands" : "Things to mention"}>
+        <ul bind:this={listEl} onscroll={measureList} id={listId} role="listbox" class="max-h-56 overflow-y-auto p-1" aria-label={slashList.length ? "Chatty commands" : "Things to mention"}>
           {#each options as option, i (option.key)}
             <!-- svelte-ignore a11y_click_events_have_key_events -- the field owns the keyboard (aria-activedescendant) -->
             <li id={`${uid}-option-${i}`} role="option" aria-selected={i === active} class="suggestion-row" class:active={i === active}
@@ -204,8 +214,8 @@
           {/each}
         </ul>
       {/if}
-      <p class="border-t px-3 py-1.5 text-caption text-muted-foreground {options.length ? '' : 'border-t-0'}" class:keys-hint={slashList.length > 0 || (options.length > 0 && !found.more)} aria-hidden="true">
-        {#if slashList.length}↑↓ to move · Enter to choose · Esc to close
+      <p class="border-t px-3 py-1.5 text-caption text-muted-foreground {options.length ? '' : 'border-t-0'}" class:keys-hint={(slashList.length > 0 && !hiddenBelow) || (options.length > 0 && !slashList.length && !found.more)} aria-hidden="true">
+        {#if slashList.length}{#if hiddenBelow}<span>{hiddenBelow} more below</span>{/if}<span class="keys-only">{hiddenBelow ? " · " : ""}↑↓ to move · Enter to choose · Esc to close</span>
         {:else if full}You can mention up to {MAX_MENTIONS} things in one message.
         {:else if options.length}{#if found.more}{found.more} more · keep typing to narrow it down{:else}↑↓ to move · Enter to choose · Esc to close{/if}
         {:else if mentionsLoading}Loading what you can mention…
@@ -274,9 +284,10 @@
   .send-button.stop.quiet:hover:not(:disabled) { background: hsl(var(--accent)); }
   .send-button:focus-visible, .chip-close:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
   .chip { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: .25rem; border-radius: var(--radius-sm); background: hsl(var(--muted)); padding: .125rem .125rem .125rem .5rem; font-size: .75rem; line-height: 1rem; color: hsl(var(--muted-foreground)); }
-  /* 24 px visually, 44 px to a finger: on coarse pointers a pseudo-element widens the hit area without growing the chip (ACC-3). */
-  .chip-close { position: relative; display: inline-flex; flex-shrink: 0; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: var(--radius-sm); }
-  @media (any-pointer: coarse) { .chip-close::after { content: ""; position: absolute; inset: -10px; } }
+  /* 24 px for a mouse. On coarse pointers the button itself is 44 px and the chip grows with it, so the
+     hit area never reaches over the neighbouring chip or the field (ACC-3; no pseudo-element). */
+  .chip-close { display: inline-flex; flex-shrink: 0; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: var(--radius-sm); }
+  @media (any-pointer: coarse) { .chip-close { width: 44px; height: 44px; } .chip { padding-block: 0; } }
   .chip-close:hover { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
   .suggestion-row { display: flex; width: 100%; min-height: 2.25rem; cursor: pointer; align-items: center; gap: .75rem; border-radius: var(--radius-sm); padding: .375rem .5rem; font-size: .875rem; }
   .suggestion-row:hover, .suggestion-row.active { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
@@ -286,5 +297,5 @@
   @media (max-height: 560px) { .chatty-suggestions ul { max-height: 9rem; } }
   @media (any-pointer: coarse) { .send-button, .suggestion-row { min-height: 44px; } .send-button { min-width: 44px; } }
   /* Keyboard hints mean nothing to a finger. */
-  @media (pointer: coarse) { .keys-hint { display: none; } }
+  @media (pointer: coarse) { .keys-hint, .keys-only { display: none; } }
 </style>

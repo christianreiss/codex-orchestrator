@@ -211,7 +211,7 @@ describe('Chatty rich reply elements', () => {
       title: ref === 'evil' ? 'web01\u202e<b>approve</b>\n' + 'x'.repeat(200) : 'web01.example.org',
       status: { label: 'Login OK', tone: kind === 'host' ? 'neon' : 'success' },
       updated: { label: 'Last contact', at: '2026-11-29T14:02:00Z' },
-      fields: [{ label: 'Engines', value: 'Codex · Claude' }, { label: '', value: 'dropped' }],
+      fields: [{ label: 'Engines', value: 'Codex · Claude' }, { label: '', value: 'dropped' }, { label: 'Started', value: 'ignored', at: '2026-11-29T13:01:00Z' }, { label: 'Ended', value: 'Not yet', at: 'not a time' }],
       meters: [{ label: '5 h', percent: 250, resets_at: 'not a time' }, { label: 'Week', percent: 51.4, resets_at: '2026-12-01T00:00:00Z' }],
       path: ref === 'outside' ? 'https://evil.example/hosts/7' : kind === 'host' ? '/hosts/7' : '/accounts',
       link_label: 'Open host',
@@ -230,7 +230,8 @@ describe('Chatty rich reply elements', () => {
         type: 'card', kind: 'host', kicker: 'Host', title: 'web01.example.org',
         status: { label: 'Login OK', tone: 'neutral' },
         updated: { label: 'Last contact', at: '2026-11-29T14:02:00.000Z' },
-        fields: [{ label: 'Engines', value: 'Codex · Claude' }],
+        // A typed time keeps its instant (the console shows it in the viewer's zone); a bad one stays plain text.
+        fields: [{ label: 'Engines', value: 'Codex · Claude' }, { label: 'Started', value: '2026-11-29T13:01:00.000Z', at: '2026-11-29T13:01:00.000Z' }, { label: 'Ended', value: 'Not yet' }],
         meters: [{ label: '5 h', percent: 100, resets_at: null }, { label: 'Week', percent: 51, resets_at: '2026-12-01T00:00:00.000Z' }],
         path: '/hosts/7', link_label: 'Open host',
       });

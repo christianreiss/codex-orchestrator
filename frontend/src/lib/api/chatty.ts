@@ -90,9 +90,29 @@ export interface ChattySnapshot {
 }
 /** Body of POST /admin/chatty/actions/:id/decision. A wrong or missing confirm_text on a danger preview is a 409 `chatty_confirm_text`. */
 export interface ChattyDecision { generation: number; approve: boolean; confirm_text?: string; note?: string }
-export const chattyKeys = { status: ['chatty', 'status'] as const, session: ['chatty', 'session'] as const, starters: ['chatty', 'starters'] as const };
+export const chattyKeys = {
+  status: ['chatty', 'status'] as const, session: ['chatty', 'session'] as const, starters: ['chatty', 'starters'] as const,
+  conversations: ['chatty', 'conversations'] as const,
+};
+/** History bounds (server: CHATTY_HISTORY_LIMIT / CHATTY_HISTORY_DAYS in api/src/services/chatty/contracts.ts). */
+export const CHATTY_HISTORY = { limit: 50, days: 90 } as const;
+/** One entry of the history directory (GET /admin/chatty/conversations): the current conversation first, then archived ones. */
+export interface ChattyConversationSummary { generation: number; title: string; current: boolean; created_at: string; updated_at: string }
+export interface ChattyConversationList { generation: number; limit: number; conversations: ChattyConversationSummary[] }
+/** GET /admin/chatty/conversations/:generation. Archived conversations are read-only. */
+export interface ChattyConversation {
+  generation: number; current: boolean; read_only: boolean; title: string; created_at: string; updated_at: string;
+  events: ChattyEvent[]; has_older: boolean;
+}
 export const fetchChattyStatus = () => api.get<ChattyStatus>('/admin/chatty/status');
 export const fetchChattySession = (before?: number) => api.get<ChattySnapshot>(`/admin/chatty/session${before ? `?before=${before}` : ''}`);
+export const fetchChattyConversations = () => api.get<ChattyConversationList>('/admin/chatty/conversations');
+export const fetchChattyConversation = (generation: number, before?: number) =>
+  api.get<ChattyConversation>(`/admin/chatty/conversations/${generation}${before ? `?before=${before}` : ''}`);
+/** "New chat": archives the current conversation (read-only from then on) and starts the next one. */
+export const startChattyConversation = () => api.post<{ generation: number; archived: boolean }>('/admin/chatty/conversations');
+/** Deletes one conversation; deleting the current one starts a new conversation. */
+export const deleteChattyConversation = (generation: number) => api.delete<{ generation: number; deleted: boolean }>(`/admin/chatty/conversations/${generation}`);
 export const fetchChattyStarters = (context: { page: string; kind?: string }) => {
   const query = new URLSearchParams({ page: context.page, ...(context.kind ? { kind: context.kind } : {}) });
   return api.get<ChattyStarters>(`/admin/chatty/starters?${query}`);

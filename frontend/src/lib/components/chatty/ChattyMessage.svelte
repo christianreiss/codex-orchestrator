@@ -49,14 +49,16 @@
     onRetry: () => void;
     onOther: () => void;
     onNavigate: (event: MouseEvent, path: string) => void;
+    /** An archived conversation: links stay, nothing in it can be sent, retried or confirmed. */
+    readOnly?: boolean;
   };
-  let { event, latest, asking, canSend, clock, retryable, proposals, onSend, onRetry, onOther, onNavigate }: Props = $props();
+  let { event, latest, asking, canSend, clock, retryable, proposals, onSend, onRetry, onOther, onNavigate, readOnly = false }: Props = $props();
 
   type LinkElement = Extract<ChattyElement, { type: "link" }>;
   const elements = $derived(event.body.elements ?? []);
   const links = $derived(elements.filter((e): e is LinkElement => e?.type === "link" && typeof e.label === "string" && !!chattyPath(e.path)));
   const suggestions = $derived(latest ? elements.flatMap((e) => (e?.type === "suggestion" && typeof e.text === "string" && e.text.trim() ? [e.text] : [])) : []);
-  const buttons = $derived(elements.flatMap((e) => { const action = chattyAction(e); return action && (action.risk !== "safe" || actionPath(action)) ? [action] : []; }));
+  const buttons = $derived(elements.flatMap((e) => { const action = chattyAction(e); return action && (readOnly ? action.risk === "safe" && actionPath(action) : action.risk !== "safe" || actionPath(action)) ? [action] : []; }));
   const cards = $derived(elements.flatMap((e) => { const card = entityCard(e); return card ? [card] : []; }) as EntityCardData[]);
   const riskIcons = { safe: ListFilter, confirm: Play, danger: TriangleAlert } as const;
   const riskHint = { safe: "", confirm: " (asks for confirmation)", danger: " (dangerous: type the name to confirm)" } as const;

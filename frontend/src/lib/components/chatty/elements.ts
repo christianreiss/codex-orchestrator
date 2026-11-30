@@ -45,7 +45,8 @@ export interface EntityCardData {
   title: string;
   status: { label: string; tone: CardTone } | null;
   updated: { label: string; at: string } | null;
-  fields: Array<{ label: string; value: string; tone?: CardTone }>;
+  /** `at`: a point in time, shown in the viewer's zone through formatTime (the value is its ISO fallback). */
+  fields: Array<{ label: string; value: string; tone?: CardTone; at?: string }>;
   meters: Array<{ label: string; percent: number; resets_at: string | null }>;
   path: string;
   link_label: string;
@@ -74,7 +75,8 @@ export function entityCard(element: unknown): EntityCardData | null {
     const f = (raw ?? {}) as Record<string, unknown>;
     const label = text(f.label, 30), value = text(f.value, 80);
     if (!label || !value) return null;
-    fields.push({ label, value, ...(f.tone ? { tone: toneOf(f.tone) } : {}) });
+    const at = instant(f.at);
+    fields.push({ label, value, ...(f.tone ? { tone: toneOf(f.tone) } : {}), ...(at ? { at } : {}) });
   }
   const meters: EntityCardData["meters"] = [];
   for (const raw of e.meters as unknown[]) {

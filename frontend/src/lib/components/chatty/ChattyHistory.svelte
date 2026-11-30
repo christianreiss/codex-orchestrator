@@ -1,0 +1,233 @@
+<script lang="ts">
+  /**
+   * The Chatty page (/admin/assistant): a 16rem conversation directory beside
+   * the conversation. The current conversation is the one mounted Chatty panel,
+   * lent this column through `dock.slot` (no second conversation or stream);
+   * an archived conversation is read once and shown read-only. Narrow screens
+   * show the directory or a conversation, never both.
+   */
+  import { toStore } from "svelte/store";
+  import { goto } from "$app/navigation";
+  import { base } from "$app/paths";
+  import { page } from "$app/state";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { api } from "$lib/api/client";
+  import {
+    CHATTY_HISTORY,
+    chattyKeys,
+    deleteChattyConversation,
+    fetchChattyConversation,
+    fetchChattyConversations,
+    type ChattyConversationSummary,
+    type ChattyEvent,
+  } from "$lib/api/chatty";
+  import { formatDateTime, formatTime, toDate } from "$lib/utils/format";
+  import { Badge } from "$lib/components/ui/badge";
+  import { Button } from "$lib/components/ui/button";
+  import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
+  import { StateBlock } from "$lib/components/page";
+  import { isPlainClick } from "./elements";
+  import { chattyDock as dock } from "./dock.svelte";
+  import { ProposalCards } from "./proposals.svelte";
+  import ChattyTimeline from "./ChattyTimeline.svelte";
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Archive from "@lucide/svelte/icons/archive";
+  import SquarePen from "@lucide/svelte/icons/square-pen";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
+
+  const qc = useQueryClient();
+  const list = createQuery(toStore(() => ({ queryKey: chattyKeys.conversations, queryFn: fetchChattyConversations, retry: false, refetchOnWindowFocus: true })));
+  const current = $derived($list.data?.generation ?? null);
+  const conversations = $derived($list.data?.conversations ?? []);
+  /** `?c=<generation>` opens one conversation; `?c=current` (or nothing, beside the directory) the current one. */
+  const param = $derived(page.url.searchParams.get("c"));
+  const chosen = $derived(param && /^\d+$/.test(param) ? Number(param) : null);
+  const viewing = $derived(chosen ?? current);
+  const showingCurrent = $derived(viewing !== null && viewing === current);
+  /** On narrow screens a conversation replaces the directory only when one was chosen. */
+  const conversationOpen = $derived(param !== null);
+
+  const archived = createQuery(toStore(() => ({
+    queryKey: [...chattyKeys.conversations, viewing],
+    queryFn: () => fetchChattyConversation(viewing!),
+    enabled: viewing !== null && !showingCurrent,
+    retry: false,
+  })));
+  let older = $state<{ generation: number; events: ChattyEvent[] }>({ generation: 0, events: [] });
+  const archivedEvents = $derived([...(older.generation === viewing ? older.events : []), ...($archived.data?.events ?? [])]);
+  let loadingOlder = $state(false);
+  async function loadOlder() {
+    if (viewing === null || !archivedEvents.length) return;
+    loadingOlder = true;
+    try {
+      const data = await fetchChattyConversation(viewing, archivedEvents[0]!.id);
+      older = { generation: viewing, events: [...data.events, ...(older.generation === viewing ? older.events : [])] };
+    } finally { loadingOlder = false; }
+  }
+  const proposals = new ProposalCards();
+
+  // The current conversation: this column becomes the panel's slot while it is shown.
+  let slot = $state<HTMLDivElement>();
+  $effect(() => {
+    if (!showingCurrent || !slot) return;
+    dock.slot = slot;
+    return () => { if (dock.slot === slot) dock.slot = null; };
+  });
+
+  /** Today first, then earlier days; the current conversation always leads. */
+  const groups = $derived.by(() => {
+    const today = new Date().toDateString();
+    const isToday = (c: ChattyConversationSummary) => toDate(c.updated_at)?.toDateString() === today;
+    return [
+      { label: "Today", items: conversations.filter((c) => c.current || isToday(c)) },
+      { label: "Earlier", items: conversations.filter((c) => !c.current && !isToday(c)) },
+    ].filter((g) => g.items.length);
+  });
+  const sameDay = (at: string) => toDate(at)?.toDateString() === new Date().toDateString();
+
+  function open(event: MouseEvent, generation: number | "current") {
+    if (!isPlainClick(event)) return;
+    event.preventDefault();
+    void goto(`${base}/assistant?c=${generation}`, { keepFocus: true, noScroll: true });
+  }
+  /** New chat goes through the panel, which asks once while a request still runs. */
+  async function newChat() {
+    await goto(`${base}/assistant?c=current`, { keepFocus: true, noScroll: true });
+    window.dispatchEvent(new CustomEvent("codex:chatty-reset", { detail: "new" }));
+  }
+
+  let deleting = $state<ChattyConversationSummary | null>(null);
+  let deleteOpen = $state(false);
+  let deleteAllOpen = $state(false);
+  let busy = $state(false);
+  let failure = $state<string | null>(null);
+  async function confirmDelete() {
+    if (!deleting) return;
+    busy = true; failure = null;
+    try {
+      await deleteChattyConversation(deleting.generation);
+      const was = deleting.generation;
+      deleteOpen = false; deleting = null;
+      await qc.invalidateQueries({ queryKey: ["chatty"] });
+      if (chosen === was) await goto(`${base}/assistant`, { keepFocus: true, noScroll: true });
+    } catch (e) { failure = e instanceof Error ? e.message : "The conversation was not deleted."; }
+    finally { busy = false; }
+  }
+  async function confirmDeleteAll() {
+    busy = true; failure = null;
+    try {
+      await api.delete("/admin/chatty/session");
+      deleteAllOpen = false;
+      await qc.invalidateQueries({ queryKey: ["chatty"] });
+      await goto(`${base}/assistant`, { keepFocus: true, noScroll: true });
+    } catch (e) { failure = e instanceof Error ? e.message : "The history was not deleted."; }
+    finally { busy = false; }
+  }
+  function navigate(event: MouseEvent, target: string) {
+    if (!isPlainClick(event)) return;
+    event.preventDefault();
+    void goto(`${base}${target}`);
+  }
+</script>
+
+{#snippet when(at: string)}<time datetime={at} title={formatDateTime(at)} aria-label={formatDateTime(at)}>{sameDay(at) ? formatTime(at) : formatDateTime(at)}</time>{/snippet}
+
+<div class="chatty-history grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-md border bg-card lg:grid-cols-[16rem_minmax(0,1fr)]">
+  <section class="min-h-0 min-w-0 flex-col lg:flex lg:border-r {conversationOpen ? 'hidden' : 'flex'}" aria-labelledby="chatty-directory-heading">
+    <div class="flex min-h-12 items-center gap-2 border-b px-3 py-2">
+      <h2 id="chatty-directory-heading" class="flex-1 text-body-sm font-medium">Conversations</h2>
+      <Button variant="outline" size="sm" class="chatty-element" onclick={() => void newChat()}><SquarePen size={16} aria-hidden="true" />New chat</Button>
+    </div>
+    <div class="min-h-0 flex-1 overflow-y-auto p-1.5">
+      {#if $list.isPending}
+        <StateBlock state="loading" rows={4} />
+      {:else if $list.isError}
+        <StateBlock state="error" message="Chatty couldn't load your conversations." cause={$list.error} onRetry={() => void $list.refetch()} />
+      {:else if !conversations.length}
+        <p class="px-2 py-3 text-body-sm text-muted-foreground">No conversations yet. When you start a new chat, the one before it is kept here.</p>
+      {:else}
+        {#each groups as group (group.label)}
+          <h3 class="px-2 pb-1 pt-3 text-caption font-medium text-muted-foreground">{group.label}</h3>
+          <ul class="space-y-0.5">
+            {#each group.items as item (item.generation)}
+              {@const selected = viewing === item.generation}
+              <li class="history-row group flex min-w-0 items-stretch rounded {selected ? 'bg-accent' : 'hover:bg-muted'}">
+                <a href={`${base}/assistant?c=${item.current ? "current" : item.generation}`} class="history-link min-w-0 flex-1 rounded px-2 py-1.5" aria-current={selected ? "page" : undefined}
+                  onclick={(e) => open(e, item.current ? "current" : item.generation)}>
+                  <span class="line-clamp-2 break-words text-body-sm {selected ? 'font-medium' : ''}">{item.title}</span>
+                  <span class="mt-0.5 flex items-center gap-2 text-caption text-muted-foreground">
+                    {#if item.current}<Badge variant="secondary" class="px-1.5 py-0 text-caption">Current</Badge>{:else}<Archive size={12} class="shrink-0" aria-hidden="true" /><span class="sr-only">Archived,</span>{/if}
+                    {@render when(item.updated_at)}
+                  </span>
+                </a>
+                {#if !item.current}
+                  <button type="button" class="history-delete chatty-icon-button shrink-0 self-center" aria-label={`Delete conversation: ${item.title}`} title="Delete this conversation"
+                    onclick={() => { deleting = item; failure = null; deleteOpen = true; }}><Trash2 size={16} aria-hidden="true" /></button>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/each}
+      {/if}
+    </div>
+    {#if conversations.length}
+      <div class="border-t px-3 py-2">
+        <button type="button" class="chatty-element rounded text-body-sm text-destructive underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onclick={() => { failure = null; deleteAllOpen = true; }}>Delete all conversations…</button>
+      </div>
+    {/if}
+  </section>
+
+  <section class="min-h-0 min-w-0 flex-col lg:flex {conversationOpen ? 'flex' : 'hidden'}" aria-label={showingCurrent ? "Current conversation" : "Archived conversation"}>
+    {#if conversationOpen}
+      <div class="border-b px-2 py-1 lg:hidden">
+        <a href={`${base}/assistant`} class="chatty-element inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-body-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onclick={(e) => { if (!isPlainClick(e)) return; e.preventDefault(); void goto(`${base}/assistant`, { noScroll: true }); }}><ArrowLeft size={16} aria-hidden="true" />All conversations</a>
+      </div>
+    {/if}
+    {#if showingCurrent}
+      <div bind:this={slot} class="flex min-h-0 flex-1 flex-col"></div>
+    {:else if viewing === null}
+      <div class="p-4"><StateBlock state="loading" rows={3} /></div>
+    {:else if $archived.isPending}
+      <div class="p-4"><StateBlock state="loading" rows={6} /></div>
+    {:else if $archived.isError}
+      <div class="p-4"><StateBlock state="error" message="Chatty couldn't open this conversation. It may have been deleted or be older than {CHATTY_HISTORY.days} days." cause={$archived.error} onRetry={() => void $archived.refetch()} /></div>
+    {:else if $archived.data}
+      {@const data = $archived.data}
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <div class="history-measure px-3 py-4">
+          <header class="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2">
+            <div class="min-w-0 flex-1">
+              <h2 class="break-words text-h3 font-semibold">{data.title}</h2>
+              <p class="mt-0.5 flex flex-wrap gap-x-3 text-caption text-muted-foreground"><span class="whitespace-nowrap">Started {@render when(data.created_at)}</span><span class="whitespace-nowrap">Last message {@render when(data.updated_at)}</span></p>
+            </div>
+            <Button variant="outline" size="sm" class="chatty-element" onclick={() => { deleting = conversations.find((c) => c.generation === data.generation) ?? { generation: data.generation, title: data.title, current: false, created_at: data.created_at, updated_at: data.updated_at }; failure = null; deleteOpen = true; }}>
+              <Trash2 size={16} aria-hidden="true" />Delete
+            </Button>
+          </header>
+          <p class="mt-3 flex items-start gap-2 rounded border bg-muted px-3 py-2 text-body-sm" role="note">
+            <Archive size={16} class="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span class="min-w-0">Read-only. This conversation is archived: its links still open, but nothing in it can be sent, retried or approved again. <button type="button" class="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onclick={() => void newChat()}>Start a new chat</button> to pick it up.</span>
+          </p>
+          <div class="mt-2" role="log" aria-label="Archived conversation">
+            {#if data.has_older && older.generation !== viewing}
+              <button type="button" class="mt-3 text-body-sm text-primary underline-offset-4 hover:underline" disabled={loadingOlder} onclick={() => void loadOlder()}>Load older messages</button>
+            {/if}
+            <ChattyTimeline events={archivedEvents} active={null} canSend={false} clock={Date.now()} {proposals} readOnly onNavigate={navigate} />
+          </div>
+        </div>
+      </div>
+    {/if}
+  </section>
+</div>
+
+<ConfirmDialog bind:open={deleteOpen} title="Delete this conversation?" description={deleting ? `“${deleting.title}” is removed from your history. Changes Chatty made stay made, and their audit records remain.` : undefined}
+  confirmLabel="Delete conversation" destructive {busy} error={failure} onConfirm={confirmDelete} onClose={() => { deleting = null; }} />
+<ConfirmDialog bind:open={deleteAllOpen} title="Delete all conversations?" description="The current conversation and every archived one are deleted for your account, on every device. A running request stops. Changes Chatty made stay made, and their audit records remain."
+  confirmLabel="Delete all conversations" destructive {busy} error={failure} onConfirm={confirmDeleteAll} />
+
+<style>
+  .history-measure { max-width: calc(75ch + 1.5rem); margin-inline: auto; }
+  .history-link:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+  @media (any-pointer: coarse) { .history-link { min-height: 44px; } }
+</style>

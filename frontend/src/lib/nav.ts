@@ -307,6 +307,7 @@ function trailFor(pathname: string): Breadcrumb[] {
   if (pathname === "/login") return [{ label: "Sign in" }];
   if (pathname === "/password/reset") return [{ label: "Reset password" }];
   if (pathname === "/setup") return [{ label: "Setup" }];
+  if (pathname === "/assistant") return [{ label: "Chatty" }];
 
   const direct = CONTEXT_BY_ROUTE.get(pathname);
   if (direct) return [{ label: direct }];

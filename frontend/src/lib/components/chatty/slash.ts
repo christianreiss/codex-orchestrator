@@ -25,8 +25,8 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { name: "why", args: "<agent>", description: "Why is an agent stuck?", kind: "prompt" },
   { name: "model", args: "<engine|auto>", description: "Choose who answers", kind: "local" },
   { name: "wide", description: "Widen or narrow the panel", kind: "local" },
-  { name: "new", description: "Start over (clears this conversation)", kind: "local" },
-  { name: "clear", description: "Clear this conversation", kind: "local" },
+  { name: "new", description: "Start a new chat (this one moves to your history)", kind: "local" },
+  { name: "clear", description: "Delete this conversation (not kept in history)", kind: "local" },
   { name: "help", description: "List these commands", kind: "local" },
 ];
 
