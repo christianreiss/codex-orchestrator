@@ -46,6 +46,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
@@ -166,7 +168,6 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
                     openInfo = { sheet = if (room) Sheet.Members else Sheet.Info })
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         // At large text the status line and host leave the app bar (it has one line of room there).
         if (Layout.largeText) HeaderStrip(ui)
@@ -181,6 +182,8 @@ private fun ConversationScreen(vm: ConversationViewModel, nav: AppNavigator, inP
                     icon = AppIcons.Lock, body = stringResource(R.string.chat_hidden_body), tone = StatusTone.Neutral)
                 BodyState.Ready -> Timeline(ui, vm, onReply = vm::replyTo)
             }
+            // Snackbars sit at the bottom of the timeline, above the decision bar and the composer: never over the field (DESIGN ACC-3).
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).testTag("conversation-snackbar"))
         }
         // The composer stays while the first load fails: sends queue in the outbox as they do offline (§1.4).
         if (ui.body == BodyState.Ready || ui.body == BodyState.Loading || ui.body is BodyState.Failed) {
@@ -353,7 +356,8 @@ private fun OverflowMenu(ui: ConversationUi, expanded: Boolean, onDismiss: () ->
                                 text = { Text(stringResource(label)) },
                                 leadingIcon = { RadioButton(selected = header.pushMode == mode, onClick = null) },
                                 onClick = { onDismiss(); vm.setPushMode(mode) },
-                                modifier = Modifier.testTag("menu-push-${mode.wire}"),
+                                // The drawn radio has no callback, so the row carries the role and the selection.
+                                modifier = Modifier.testTag("menu-push-${mode.wire}").semantics { role = Role.RadioButton; selected = header.pushMode == mode },
                             )
                         }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

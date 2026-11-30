@@ -198,6 +198,11 @@ class ComposerUiTest {
         compose.onNodeWithTag("composer-mic").performClick()
         compose.waitUntil(15_000) { compose.showsText(string(R.string.chat_dictation_off_network)) }
         Assert.assertFalse("nothing is recorded off the home network", compose.hasTag("dictation-recording"))
+        // The snackbar sits above the composer: the field it points to stays uncovered (DESIGN ACC-3).
+        val snackbar = compose.onNodeWithTag("conversation-snackbar").fetchSemanticsNode().boundsInWindow
+        val composerTop = compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInWindow.top
+        Assert.assertTrue("the snackbar ends at ${snackbar.bottom}, the composer starts at $composerTop", snackbar.height > 0 && snackbar.bottom <= composerTop + 1)
+        compose.onNodeWithTag("composer-field").assertIsDisplayed()
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasTestTag("composer-mic")).fetchSemanticsNodes().any {
                 it.config.getOrElseNullable(SemanticsProperties.StateDescription) { null } == string(R.string.chat_dictate_off_network)

@@ -24,6 +24,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -89,7 +92,7 @@ internal fun AgentInfoSheet(header: ConversationHeader, nav: AppNavigator, onDis
                     },
                     modifier = Modifier.heightIn(min = Size.TouchMin).testTag("copy-session"),
                 ) {
-                    Icon(AppIcons.Copy, null, Modifier.size(Size.IconSmall).padding(end = Space.s1))
+                    Icon(AppIcons.Copy, null, Modifier.padding(end = Space.s1).size(Size.IconSmall))
                     Text(stringResource(if (copied) R.string.chat_copied else R.string.chat_copy_session))
                 }
             }
@@ -181,16 +184,23 @@ private fun AttachmentTile(conversation: String, id: String) {
             if (bitmap != null) TileState.Image(name, bitmap) else TileState.File(name, mime, info.sizeBytes)
         } else TileState.File(name, mime, info.sizeBytes)
     }
+    // Opening downloads first: the tile shows that it is working and says so when the download or the hand-off fails (INT-5, INT-7).
+    var opening by remember(conversation, id) { mutableStateOf(false) }
+    var openFailed by remember(conversation, id) { mutableStateOf(false) }
     fun open(name: String, mime: String) {
+        if (opening) return
+        opening = true; openFailed = false
         scope.launch {
-            val file = (session.attachments.download(conversation, id) as? ApiResult.Ok)?.value ?: return@launch
-            runCatching {
+            val file = (session.attachments.download(conversation, id) as? ApiResult.Ok)?.value
+            val handed = file != null && runCatching {
                 val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime.ifBlank { "application/octet-stream" })
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
+            }.isSuccess
+            opening = false; openFailed = !handed
         }
     }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
     when (val s = state) {
         TileState.Loading -> Surface(Modifier.size(width = 200.dp, height = 56.dp), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerHigh) {}
         is TileState.Image -> Image(
@@ -217,6 +227,10 @@ private fun AttachmentTile(conversation: String, id: String) {
             val text = stringResource(R.string.chat_attachment_failed)
             Text(text, Modifier.semantics { contentDescription = text }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+    if (opening) LinearProgressIndicator(Modifier.widthIn(max = 320.dp).fillMaxWidth().testTag("attachment-opening"))
+    if (openFailed) Text(stringResource(R.string.chat_attachment_failed), Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("attachment-open-failed"),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
 }
 

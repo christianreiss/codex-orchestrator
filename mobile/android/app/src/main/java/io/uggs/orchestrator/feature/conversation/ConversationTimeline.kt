@@ -1,6 +1,7 @@
 package io.uggs.orchestrator.feature.conversation
 
 import android.content.ClipData
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,6 +37,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
@@ -158,7 +160,7 @@ internal fun Timeline(ui: ConversationUi, vm: ConversationViewModel, onReply: (i
                 }
             }
         }
-        if (rows.isEmpty()) EmptyTimeline()
+        if (rows.isEmpty()) EmptyTimeline(invite = ui.composer.block == null)
         AnimatedVisibility(pill, Modifier.align(Alignment.BottomCenter).padding(bottom = Space.s3), enter = fadeIn(), exit = fadeOut()) {
             SmallFloatingActionButton(
                 onClick = { scope.launch { if (animate) list.animateScrollToItem(0) else list.scrollToItem(0) } },
@@ -173,14 +175,16 @@ internal fun Timeline(ui: ConversationUi, vm: ConversationViewModel, onReply: (i
             }
         }
     }
-    actionsFor?.let { message -> MessageActions(message, onDismiss = { actionsFor = null }, onReply = { onReply(message.key); actionsFor = null }) }
+    actionsFor?.let { message -> MessageActions(message, onDismiss = { actionsFor = null }, onReply = { onReply(message.key); actionsFor = null },
+        onCopied = { vm.notify(ConversationEffect.Copied) }) }
 }
 
 @Composable
-private fun EmptyTimeline() {
+private fun EmptyTimeline(invite: Boolean) {
     Column(Modifier.fillMaxSize().padding(Space.s6), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(stringResource(R.string.chat_empty_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        Text(stringResource(R.string.chat_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        // No invitation to write when the composer below says nothing can be sent.
+        if (invite) Text(stringResource(R.string.chat_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 
@@ -253,10 +257,16 @@ private fun BubbleRow(row: ConversationRow.Bubble, ui: ConversationUi, vm: Conve
             if (severity != null) {
                 val tone = if (message.severity == "important") StatusTone.Attention else StatusTone.Error
                 val colors = tone.colors()
-                Surface(press.fillMaxWidth(), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
+                // Errors fill the error container. An important notice is a neutral card with the attention glyph, so the
+                // filled attention surface stays reserved for the decision bar that needs an answer.
+                val notice = tone == StatusTone.Attention
+                Surface(press.fillMaxWidth(), shape = AppShape.Card,
+                    color = if (notice) MaterialTheme.colorScheme.surfaceContainerHigh else colors.container,
+                    contentColor = if (notice) MaterialTheme.colorScheme.onSurface else colors.onContainer) {
                     Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-                            Icon(if (tone == StatusTone.Error) AppIcons.Error else AppIcons.Attention, null, Modifier.size(Size.IconSmall))
+                            Icon(if (notice) AppIcons.Attention else AppIcons.Error, null, Modifier.size(Size.IconSmall),
+                                tint = if (notice) colors.foreground else LocalContentColor.current)
                             Text(severity, style = MaterialTheme.typography.labelLarge)
                         }
                         MessageBody(message, ui)
@@ -446,7 +456,7 @@ private fun LifecycleRow(line: StatusLine) {
     val color = if (tone == StatusTone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else tone.colors().foreground
     Row(Modifier.fillMaxWidth().padding(vertical = Space.s2), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         val icon = when (tone) { StatusTone.Ok -> AppIcons.Ok; StatusTone.Error -> AppIcons.Error; else -> null }
-        icon?.let { Icon(it, null, Modifier.size(Size.IconSmall).padding(end = Space.s1), tint = color) }
+        icon?.let { Icon(it, null, Modifier.padding(end = Space.s1).size(Size.IconSmall), tint = color) }
         Text(lineText(line.text), style = MaterialTheme.typography.bodySmall, color = color, textAlign = TextAlign.Center)
     }
 }
@@ -489,13 +499,15 @@ private fun WorkingRow(row: ConversationRow.Working) {
 
 /** Long-press on a message: Reply, Copy text. */
 @Composable
-private fun MessageActions(message: ChatMessage, onDismiss: () -> Unit, onReply: () -> Unit) {
+private fun MessageActions(message: ChatMessage, onDismiss: () -> Unit, onReply: () -> Unit, onCopied: () -> Unit) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     AppSheet(onDismiss, Modifier.testTag("message-actions")) {
         SheetRow(AppIcons.Replied, stringResource(R.string.chat_action_reply), onReply)
         if (message.text.isNotBlank()) SheetRow(AppIcons.Copy, stringResource(R.string.chat_action_copy)) {
             scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", message.text))) }
+            // Android 13+ confirms a copy with its own clipboard preview; older releases get ours.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) onCopied()
             onDismiss()
         }
         Spacer(Modifier.height(Space.s2))
@@ -518,7 +530,8 @@ internal fun SheetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 @Composable
 internal fun StaleStrip(ui: ConversationUi, onRetry: () -> Unit) {
     if (ui.body != BodyState.Ready || (!ui.fromCache && ui.refreshError == null)) return
-    val failed = !ui.fromCache
+    // A failed refresh wins over the saved copy: the cloud-off wording only stands while a refresh may still succeed.
+    val failed = ui.refreshError != null
     val tone = if (failed) StatusTone.Warning.colors() else null
     Row(
         Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter).heightIn(min = Size.TouchMin).testTag("conversation-cached"),

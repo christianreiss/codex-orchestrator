@@ -35,6 +35,7 @@ import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -361,7 +362,33 @@ class ConversationUiTest {
         compose.waitForTag("choice-Yes")
         compose.onNodeWithTag("type-answer").performClick()
         compose.waitForTag("answer-chip")
+        // The bar keeps the question; the chip only names the mode and cancels it.
+        compose.onNode(hasText("Tag the release now?", substring = true) and hasAnyAncestor(hasTestTag("answer-chip")), useUnmergedTree = true).assertDoesNotExist()
         compose.screenshot("decision-typed")
+    }
+
+    @Test fun longDecisionQuestionStaysCappedAboveTheKeyboard() {
+        val question = (1..14).joinToString(" ") { "Step $it: check that the release branch, the changelog and the fleet room note all name the same build before tagging." }
+        chat.agent.put("pending_prompt", JSONObject().put("id", "p3").put("question", question)
+            .put("options", JSONArray().put("Yes").put("Later")))
+        readAll()
+        open()
+        compose.waitForTag("decision-toggle")
+        compose.onNodeWithTag("decision-toggle").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("decision-toggle") and hasText(string(R.string.chat_show_less), substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("type-answer").performScrollTo().performClick()
+        compose.waitForTag("answer-chip")
+        raiseKeyboard()
+        // The whole question stays inside the bar: at most 40 % of what the keyboard leaves, scrolling inside.
+        val keyboard = imeTop() ?: error("the keyboard is not shown")
+        val bar = compose.onNodeWithTag("decision-bar").fetchSemanticsNode().boundsInWindow
+        val slack = context.resources.displayMetrics.density * 10
+        Assert.assertTrue("the bar is ${bar.height} px high, the keyboard leaves $keyboard px", bar.height <= keyboard * 0.4f + slack)
+        assertAboveKeyboard("composer-field", "answer-chip")
+        compose.screenshot("decision-long-keyboard")
+        // It folds back.
+        compose.onNodeWithTag("decision-toggle").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("decision-toggle") and hasText(string(R.string.chat_show_question), substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun failedImmediateSendRetainsBubbleAndOffersEdit() {
@@ -398,7 +425,16 @@ class ConversationUiTest {
     @Test fun emptyConversationInvitesTheFirstMessage() {
         open(history = false)
         waitForText(string(R.string.chat_empty_title))
+        Assert.assertTrue("an open conversation invites the first message", compose.showsText(string(R.string.chat_empty_body)))
         compose.screenshot("conversation-empty")
+    }
+
+    @Test fun emptyEndedConversationDoesNotInvite() {
+        chat.agent.put("liveness", "ended").put("presence", "ended").put("ended_at", ChatFixture.iso(300))
+        open(history = false)
+        waitForText(string(R.string.chat_empty_title))
+        compose.waitForTag("composer-block")
+        Assert.assertFalse("nothing can be sent, so nothing invites a message", compose.showsText(string(R.string.chat_empty_body)))
     }
 
     @Test fun loadingThenErrorThenRetryShowsTheTranscript() {
@@ -454,6 +490,25 @@ class ConversationUiTest {
         val failed = server.requests("GET", "/agents/${chat.session}/events").size
         compose.onNodeWithTag("conversation-cached-retry").performClick()
         compose.waitUntil(15_000) { server.requests("GET", "/agents/${chat.session}/events").size > failed }
+        compose.waitUntil(15_000) { !compose.hasTag("conversation-cached") }
+    }
+
+    @Test fun coldStartOfflineOffersRetryOnTheSavedCopy() {
+        readAll()
+        open()
+        compose.waitForRow("bubble-${bubble(7)}")
+        scenario?.close()
+        // A cold start: a new graph restores the saved transcript from disk while every read fails.
+        chat.eventsAnswer = { CompanionTestServer.error(503, "unavailable", "Try later") }
+        server.seedPairing()
+        scenario = openConversation(chat.session)
+        compose.waitForRow("bubble-${bubble(7)}", 20_000)
+        // The failed refresh wins over the saved-copy note: the strip says so and offers Retry.
+        compose.waitForTag("conversation-cached-retry", 20_000)
+        compose.onNode(hasText(string(R.string.chat_refresh_failed), substring = true) and hasAnyAncestor(hasTestTag("conversation-cached")), useUnmergedTree = true).assertExists()
+        compose.screenshot("conversation-offline-cold")
+        chat.eventsAnswer = null
+        compose.onNodeWithTag("conversation-cached-retry").performClick()
         compose.waitUntil(15_000) { !compose.hasTag("conversation-cached") }
     }
 

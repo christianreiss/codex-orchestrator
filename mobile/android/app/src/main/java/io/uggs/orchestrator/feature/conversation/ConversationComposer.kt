@@ -8,13 +8,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -65,11 +68,20 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -179,18 +191,23 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
     var overflow by remember(decision.promptId) { mutableStateOf(false) }
     // "Needs you" (§1.7 status.attention): the one surface that holds the agent stands apart from own bubbles.
     val tone = StatusTone.Attention.colors()
+    // The bar takes at most 40 % of what the keyboard leaves and scrolls inside, so a long question never pushes the composer away.
+    val density = LocalDensity.current
+    val window = LocalWindowInfo.current.containerSize.height
+    val keyboard = WindowInsets.ime.getBottom(density)
+    val cap = with(density) { ((window - keyboard).coerceAtLeast(0) * DECISION_SHARE).toDp() }
     Surface(
-        Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s1).testTag("decision-bar"),
+        Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s1).heightIn(max = cap).testTag("decision-bar"),
         shape = AppShape.Card, color = tone.container, contentColor = tone.onContainer,
     ) {
-        Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             if (decision.promptId.isNotBlank()) {
                 Text(stringResource(R.string.chat_decision_heading), Modifier.semantics { heading() }, style = MaterialTheme.typography.sectionHeader)
                 if (decision.question.isNotBlank()) {
                     Text(decision.question, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis, onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow })
-                    if (overflow && !expanded) TextButton({ expanded = true }, Modifier.heightIn(min = Size.TouchMin)) {
-                        Text(stringResource(R.string.chat_show_question))
+                    if (overflow) TextButton({ expanded = !expanded }, Modifier.heightIn(min = Size.TouchMin).testTag("decision-toggle")) {
+                        Text(stringResource(if (expanded) R.string.chat_show_less else R.string.chat_show_question))
                     }
                 }
                 if (decision.choices.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
@@ -218,7 +235,7 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
                     enabled = decision.plan == PlanState.Ready,
                     modifier = Modifier.heightIn(min = Size.TouchMin).testTag("approve-plan"),
                 ) {
-                    if (decision.plan == PlanState.Busy) CircularProgressIndicator(Modifier.size(Size.IconSmall).padding(end = Space.s2), strokeWidth = 2.dp)
+                    if (decision.plan == PlanState.Busy) CircularProgressIndicator(Modifier.padding(end = Space.s2).size(Size.IconSmall), strokeWidth = 2.dp)
                     Text(stringResource(R.string.chat_approve_plan))
                 }
             }
@@ -242,7 +259,7 @@ internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: Comp
                     closeLabel = stringResource(R.string.chat_cancel_reply), tag = "reply-chip") { vm.replyTo(null) }
             }
             if (composer.answering) ui.decision?.let { decision ->
-                ContextChip(stringResource(R.string.chat_your_answer), decision.question, closeLabel = stringResource(R.string.chat_cancel_answer), tag = "answer-chip") {
+                ContextChip(stringResource(R.string.chat_your_answer), "", closeLabel = stringResource(R.string.chat_cancel_answer), tag = "answer-chip") {
                     vm.answerByTyping(false)
                 }
             }
@@ -259,11 +276,12 @@ internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: Comp
                 Text(stringResource(R.string.chat_recipients_nobody_online), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (composer.dictation.phase == DictationPhase.Recording) RecordingBar(composer.dictation, vm)
-            else Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+            else BoxWithConstraints { val chipMax = maxWidth / 3
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
                 IconButton(onAttach, Modifier.testTag("composer-attach"), enabled = composer.block == null) {
                     Icon(AppIcons.Add, stringResource(R.string.chat_attach))
                 }
-                if (room && !large && composer.block == null) composer.recipients?.let { Box(Modifier.heightIn(min = Size.TouchMin), contentAlignment = Alignment.Center) { RecipientsChip(it, ui, vm) } }
+                if (room && !large && composer.block == null) composer.recipients?.let { Box(Modifier.heightIn(min = Size.TouchMin), contentAlignment = Alignment.Center) { RecipientsChip(it, ui, vm, Modifier.widthIn(max = chipMax)) } }
                 TextField(
                     value = composer.text,
                     onValueChange = vm::setText,
@@ -275,7 +293,7 @@ internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: Comp
                                 true
                             } else false
                         },
-                    placeholder = { Text(stringResource(if (composer.answering) R.string.chat_your_answer else R.string.chat_message_hint)) },
+                    placeholder = { Text(stringResource(if (composer.answering) R.string.chat_type_answer else R.string.chat_message_hint)) },
                     maxLines = 6,
                     shape = FieldShape,
                     colors = TextFieldDefaults.colors(
@@ -292,6 +310,7 @@ internal fun Composer(ui: ConversationUi, vm: ConversationViewModel, media: Comp
                 else FilledIconButton(::send, Modifier.size(Size.TouchMin).testTag("composer-send"), enabled = composer.canSend) {
                     Icon(AppIcons.Sending, stringResource(R.string.chat_send))
                 }
+            }
             }
             composer.block?.let { block ->
                 Text(blockText(block), Modifier.fillMaxWidth().testTag("composer-block"), style = MaterialTheme.typography.bodySmall,
@@ -435,7 +454,7 @@ private fun RecordingBar(dictation: DictationUi, vm: ConversationViewModel) {
 
 /** "To: Everyone ▾": who a room message asks (§1.4); amber with a warning when nobody asked is online. */
 @Composable
-private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: ConversationViewModel) {
+private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: ConversationViewModel, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     val members = ui.header.members
     val label = when (recipients) {
@@ -451,24 +470,26 @@ private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: C
     Box {
         Surface(
             onClick = { open = true },
-            modifier = Modifier.heightIn(min = 40.dp).semantics { stateDescription = choose }.testTag("recipients-chip"),
+            modifier = modifier.heightIn(min = 40.dp).semantics { stateDescription = choose }.testTag("recipients-chip"),
             shape = AppShape.Chip,
             color = colors?.container ?: MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = colors?.onContainer ?: MaterialTheme.colorScheme.onSurface,
         ) {
             Row(Modifier.padding(horizontal = Space.s3, vertical = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
                 if (warn) Icon(ChatIcons.Warning, null, Modifier.size(Size.IconSmall))
-                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Icon(ChatIcons.ExpandMore, null, Modifier.size(Size.IconSmall))
             }
         }
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem(text = { Text(stringResource(R.string.chat_recipients_room)) },
                 leadingIcon = { RadioButton(recipients == RoomRecipients.Share, onClick = null) },
-                onClick = { vm.setRecipients(RoomRecipients.Share); open = false }, modifier = Modifier.testTag("recipients-share"))
+                onClick = { vm.setRecipients(RoomRecipients.Share); open = false },
+                modifier = Modifier.testTag("recipients-share").semantics { role = Role.RadioButton; selected = recipients == RoomRecipients.Share })
             DropdownMenuItem(text = { Text(stringResource(R.string.chat_recipients_everyone)) },
                 leadingIcon = { RadioButton(recipients == RoomRecipients.AskAll, onClick = null) },
-                onClick = { vm.setRecipients(RoomRecipients.AskAll); open = false }, modifier = Modifier.testTag("recipients-all"))
+                onClick = { vm.setRecipients(RoomRecipients.AskAll); open = false },
+                modifier = Modifier.testTag("recipients-all").semantics { role = Role.RadioButton; selected = recipients == RoomRecipients.AskAll })
             if (members.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             members.forEach { member ->
                 val chosen = recipients is RoomRecipients.Members && member.id in recipients.ids
@@ -481,12 +502,15 @@ private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: C
                     },
                     leadingIcon = { Checkbox(chosen, onCheckedChange = null) },
                     onClick = { vm.setRecipients(recipients.toggle(member.id)) },
-                    modifier = Modifier.testTag("recipients-member-${member.id}"),
+                    modifier = Modifier.testTag("recipients-member-${member.id}").semantics { role = Role.Checkbox; toggleableState = ToggleableState(chosen) },
                 )
             }
         }
     }
 }
+
+/** The largest share of the height the keyboard leaves that the decision bar may take. */
+private const val DECISION_SHARE = 0.4f
 
 /** The composer field and the recording bar that replaces it: rounded on the s6 grid step. */
 private val FieldShape = RoundedCornerShape(Space.s6)

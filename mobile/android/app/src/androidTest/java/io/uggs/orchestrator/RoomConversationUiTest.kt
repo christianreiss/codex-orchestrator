@@ -23,6 +23,15 @@ import io.uggs.orchestrator.harness.waitForTag
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.isSelected
 import org.junit.Assert
 import org.junit.Rule
 import org.junit.Test
@@ -102,12 +111,26 @@ class RoomConversationUiTest {
     }
 
     @Test fun askChosenMembersNamesThemAndWarnsWhenNobodyIsOnline() {
+        // A long name: the chip must leave the message field most of the row.
+        room.getJSONArray("members").getJSONObject(2).put("name", "Kira, release captain for the arm64 and x86 builds")
         open()
         compose.onNodeWithTag("recipients-chip").performClick()
         compose.waitForTag("recipients-member-addr-kira")
+        // The drawn radio buttons and checkboxes have no callback of their own: each row carries its role and state.
+        compose.onNodeWithTag("recipients-share").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).assertIsSelected()
+        compose.onNodeWithTag("recipients-all").assertIsNotSelected()
+        compose.onNodeWithTag("recipients-member-addr-kira").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)).assertIsOff()
         compose.screenshot("room-recipients")
         compose.onNodeWithTag("recipients-member-addr-kira").performClick()
         compose.waitForTag("recipients-warning")
+        compose.onNodeWithTag("recipients-member-addr-kira").assertIsOn()
+        compose.onNodeWithTag("recipients-share").assertIsNotSelected()
+        // Beside the field the chip takes at most a third of the row; at large text it has its own line (§1.4).
+        val chip = compose.onNodeWithTag("recipients-chip").fetchSemanticsNode().boundsInRoot
+        val field = compose.onNodeWithTag("composer-field").fetchSemanticsNode().boundsInRoot
+        val row = compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot.width
+        if (chip.bottom > field.top && chip.top < field.bottom)
+            Assert.assertTrue("the recipients chip is ${chip.width} px of a $row px composer", chip.width <= row / 3 + 1)
         compose.onNodeWithText(string(R.string.chat_recipients_nobody_online)).assertExists()
         compose.screenshot("room-recipients-offline")
         // The member list is a multi-select: it stays open until dismissed.
@@ -163,6 +186,9 @@ class RoomConversationUiTest {
         server.on("PUT", "/rooms/$roomId/notifications") { """{"mode":"mute"}""" }
         compose.onNodeWithTag("conversation-menu").performClick()
         compose.waitForTag("menu-push-mute")
+        // The current mode is announced as selected, not only drawn.
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("menu-push-default") and isSelected()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("menu-push-mute").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).assertIsNotSelected()
         compose.screenshot("room-menu")
         compose.onNodeWithTag("menu-push-mute").performClick()
         compose.waitUntil(10_000) { server.requests("PUT", "/rooms/$roomId/notifications").isNotEmpty() }

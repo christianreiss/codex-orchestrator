@@ -26,7 +26,7 @@
     <string name="chat_stop">Stop agent</string>
     <string name="chat_stop_title">Stop this agent?</string>
     <string name="chat_stop_body">The remote session ends now. The conversation stays readable.</string>
-    <string name="chat_stop_confirm">Stop</string>
+    <string name="chat_stop_confirm">Stop agent</string>
     <string name="chat_stop_failed">Couldn\'t stop the agent. Try again.</string>
     <string name="chat_members">Members</string>
     <string name="chat_show_members">Show members</string>
