@@ -7,7 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import io.uggs.orchestrator.ui.theme.AppShape
+import io.uggs.orchestrator.ui.theme.Size
+import io.uggs.orchestrator.ui.theme.Space
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -223,7 +225,7 @@ internal fun annotate(inlines: List<MdInline>, colors: MarkdownColors): Annotate
 /** Display agent Markdown as native text; HTML is never evaluated. */
 @Composable internal fun ChatMarkdown(text: String, modifier: Modifier = Modifier, colors: MarkdownColors = defaultMarkdownColors()) {
     val blocks = remember(text) { parseMarkdown(text) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) { blocks.forEach { MarkdownBlock(it, colors) } }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s2)) { blocks.forEach { MarkdownBlock(it, colors) } }
 }
 
 @Composable private fun MarkdownBlock(block: MdBlock, colors: MarkdownColors) {
@@ -233,22 +235,22 @@ internal fun annotate(inlines: List<MdInline>, colors: MarkdownColors): Annotate
         is MdBlock.Heading -> Text(annotate(block.inlines, colors), style = when (block.level) {
             1 -> MaterialTheme.typography.titleLarge; 2 -> MaterialTheme.typography.titleMedium; else -> MaterialTheme.typography.titleSmall
         }, fontWeight = FontWeight.SemiBold)
-        is MdBlock.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        is MdBlock.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(Space.half)) {
             block.items.forEach { item ->
                 Row(Modifier.padding(start = (item.depth * 16).dp)) {
-                    Text(item.marker, Modifier.widthIn(min = 20.dp).padding(end = 4.dp), style = body)
+                    Text(item.marker, Modifier.widthIn(min = Space.s5).padding(end = Space.s1), style = body)
                     Text(annotate(item.inlines, colors), style = body)
                 }
             }
         }
         is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-            Box(Modifier.width(3.dp).fillMaxHeight().background(colors.quoteBar, RoundedCornerShape(2.dp)))
-            Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(colors.quoteBar, AppShape.Chip))
+            Column(Modifier.padding(start = Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 CompositionLocalProvider(LocalContentColor provides LocalContentColor.current.copy(alpha = .8f)) { block.blocks.forEach { MarkdownBlock(it, colors) } }
             }
         }
         is MdBlock.Code -> CodeBlock(block, colors)
-        MdBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.quoteBar.copy(alpha = .5f))
+        MdBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = Space.s1), color = colors.quoteBar.copy(alpha = .5f))
     }
 }
 
@@ -256,19 +258,24 @@ internal fun annotate(inlines: List<MdInline>, colors: MarkdownColors): Annotate
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var copied by remember(block.code) { mutableStateOf(false) }
+    // The confirmation is momentary: after two seconds the button offers the copy again.
+    LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(COPIED_MS); copied = false } }
     val copyLabel = stringResource(R.string.chat_copy_code)
-    Surface(shape = RoundedCornerShape(8.dp), color = colors.codeBackground, contentColor = LocalContentColor.current, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = AppShape.Chip, color = colors.codeBackground, contentColor = LocalContentColor.current, modifier = Modifier.fillMaxWidth()) {
         Column {
-            Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(block.language.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = LocalContentColor.current.copy(alpha = .7f))
+            Row(Modifier.fillMaxWidth().padding(start = Space.s3), verticalAlignment = Alignment.CenterVertically) {
+                Text(block.language.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = LocalContentColor.current.copy(alpha = .7f))
                 TextButton(onClick = {
                     scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(copyLabel, block.code))); copied = true }
-                }, modifier = Modifier.heightIn(min = 48.dp)) {
+                }, modifier = Modifier.heightIn(min = Size.TouchMin)) {
                     Text(if (copied) stringResource(R.string.chat_copied) else copyLabel, style = MaterialTheme.typography.labelMedium)
                 }
             }
-            Text(block.code, Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+            Text(block.code, Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.s3, end = Space.s3, bottom = Space.s3),
                 style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = MaterialTheme.typography.bodySmall.fontSize, lineHeight = MaterialTheme.typography.bodySmall.lineHeight), softWrap = false)
         }
     }
 }
+
+/** How long a "Copied" confirmation stays before the copy action returns. */
+internal const val COPIED_MS = 2_000L

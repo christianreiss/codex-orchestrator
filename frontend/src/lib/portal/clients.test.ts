@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
 import type { AgentSessionRow, AgentSessionsResponse } from "../api/agentSessions";
-registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(specifier === "./presence" ? "./presence.ts" : specifier === "./activity" ? "./activity.ts" : specifier, context); } });
+registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^\.\.?\//.test(specifier) && !/\.[a-z]+$/.test(specifier) ? `${specifier}.ts` : specifier, context); } });
 const modulePath: string = "./clients.ts";
 const { awaitsOperatorAnswer, clientClock, countAwaitingAnswer, isOnlineActiveAgent, roomHasActiveAgent, visibleClients } = await import(modulePath) as typeof import("./clients");
 const NOW = Date.parse("2026-09-08T12:00:00Z");
@@ -44,22 +44,25 @@ describe("client directory", () => {
     assert.deepEqual(visibleClients([pending], { ...options, filter: "attention" }, NOW), [pending]);
     assert.deepEqual(visibleClients([{ ...pending, ended_at: new Date(NOW).toISOString() }], { ...options, filter: "attention" }, NOW), []);
   });
-  it("counts the agents the Chats list badges as waiting for an answer", () => {
+  it("counts listed agents whose server needs_operator is set (agents/inbox.ts rule)", () => {
     const prompt = { id: "p", version: 1, question: "Continue?", options: [], created_at: new Date(NOW).toISOString() };
-    const notice = { since: "x", summary: "Needs a decision" };
+    const question = { kind: "question", since: new Date(NOW).toISOString(), summary: "Continue?" };
     const rows = [
-      row("asks", { pending_prompt: prompt }),
-      row("notice", { presence: "working", attention: notice }),
-      // A notice with a severity is a warning, not a question.
-      row("warned", { attention: { ...notice, severity: "critical" as const } }),
-      // Not in the Chats list: offline, finished or read-only.
-      row("offline", { presence: "offline", pending_prompt: prompt }),
-      row("ended", { ended_at: new Date(NOW).toISOString(), pending_prompt: prompt }),
-      row("read-only", { read_only: true, pending_prompt: prompt }),
-      row("quiet"),
+      row("asks", { liveness: "live", needs_operator: question, pending_prompt: prompt }),
+      // Blockers and notices need the operator too; before WA7 only questions and unrated notices counted.
+      row("blocked", { liveness: "live", presence: "working", needs_operator: { kind: "blocker", since: "x", severity: "critical" } }),
+      row("sleeping", { liveness: "sleeping", needs_operator: { kind: "notice", since: "x" } }),
+      // Not listed: offline, ended, read-only, or no server liveness (no presence fallback).
+      row("offline", { liveness: "offline", needs_operator: question }),
+      row("ended", { liveness: "ended", needs_operator: question }),
+      row("read-only", { liveness: "live", read_only: true, needs_operator: question }),
+      row("no-liveness", { needs_operator: question }),
+      // The server decides: a prompt without needs_operator is not counted.
+      row("prompt-only", { liveness: "live", pending_prompt: prompt }),
+      row("quiet", { liveness: "live" }),
     ];
-    assert.equal(countAwaitingAnswer(rows, NOW), 2);
-    assert.equal(awaitsOperatorAnswer(rows[3]!, NOW), true);
+    assert.equal(countAwaitingAnswer(rows), 3);
+    assert.equal(awaitsOperatorAnswer(rows[7]!, NOW), true);
     assert.equal(awaitsOperatorAnswer(rows[4]!, NOW), false);
   });
   it("searches across work identity and filters both engines without mutating source rows", () => {

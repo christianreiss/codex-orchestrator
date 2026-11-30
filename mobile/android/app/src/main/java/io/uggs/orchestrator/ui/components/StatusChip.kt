@@ -60,7 +60,7 @@ fun StatusTone.defaultIcon(): ImageVector? = when (this) {
 
 /** A filled status chip: glyph + word on the tone's container (8 dp corners). Not clickable. */
 @Composable
-fun StatusChip(label: String, tone: StatusTone, modifier: Modifier = Modifier, icon: ImageVector? = tone.defaultIcon()) {
+fun StatusChip(label: String, tone: StatusTone, modifier: Modifier = Modifier, icon: ImageVector? = tone.defaultIcon(), maxLines: Int = 1) {
     val colors = tone.colors()
     Surface(modifier.clearAndSetSemantics { contentDescription = label }, shape = AppShape.Chip, color = colors.container, contentColor = colors.onContainer) {
         Row(
@@ -69,7 +69,7 @@ fun StatusChip(label: String, tone: StatusTone, modifier: Modifier = Modifier, i
             horizontalArrangement = Arrangement.spacedBy(Space.s1),
         ) {
             if (icon != null) Icon(icon, null, Modifier.size(14.dp), tint = colors.onContainer)
-            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
         }
     }
 }

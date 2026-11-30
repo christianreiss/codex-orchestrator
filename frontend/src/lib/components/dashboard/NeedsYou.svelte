@@ -23,7 +23,6 @@
   import { accountsQuery } from "$lib/api/accounts";
   import { quotaStopsQuery } from "$lib/api/quota-stops";
   import { createRunnerStateQuery } from "$lib/api/runner";
-  import { clientClock } from "$lib/portal/clients";
   import { accessSignal, accountsSignal, agentsSignal, runnerSignal } from "./needs-you-signals";
   import { needsYou, type NeedsYouId, type Source } from "./needs-you";
   import { cn } from "$lib/utils/cn";
@@ -50,13 +49,6 @@
     reactiveOptions(() => ({ ...agentSessionsQueryOptions(), enabled: canReadAgents })),
   );
 
-  // Presence ages with time, so the waiting count is re-read twice a minute.
-  let now = $state(Date.now());
-  $effect(() => {
-    const timer = setInterval(() => (now = Date.now()), 30_000);
-    return () => clearInterval(timer);
-  });
-
   type Readable<D> = { isPending: boolean; isError: boolean; data: D | undefined };
   function read<D, T>(allowed: boolean, query: Readable<D>, pick: (data: D) => T): Source<T> {
     if (!allowed) return { status: "hidden" };
@@ -70,7 +62,7 @@
       approvals: read(canReadHosts, $approvals, (data) => data.requests?.length ?? 0),
       agents: $sessions.data?.enabled === false
         ? { status: "hidden" }
-        : read(canReadAgents, $sessions, (data) => agentsSignal(data.sessions ?? [], clientClock(data, $sessions.dataUpdatedAt, now), data.timings ?? {})),
+        : read(canReadAgents, $sessions, (data) => agentsSignal(data.sessions ?? [])),
       access: read(canReadHosts, $access, (data) => accessSignal(data.hosts ?? [], data.fleet_window)),
       runner: read(auth.can("admin.read"), $runner, (data) => runnerSignal(data.runner, $fleet.enabled)),
       accounts: read(auth.can("auth.read_metadata"), $accounts, (data) => accountsSignal(data.accounts ?? [], $fleet.isEnabled, auth.can("auth.login"))),

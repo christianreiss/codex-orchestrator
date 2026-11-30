@@ -11,6 +11,7 @@ import { api } from "./client";
 import { authStore } from "../stores/auth";
 import { createSessionWriter } from "./session-write";
 import type { Agent, EventRow, PresenceTimings } from "$lib/portal/types";
+import type { DeliveryView, LastOperatorMessage, LivenessCode, MessageDelivery, NeedsOperator } from "$lib/agents/types";
 
 /** What the Git Director and Agent Messaging know about a session's work. */
 export interface SessionWork {
@@ -34,6 +35,12 @@ export interface AgentSessionRow extends Agent {
   upstream_session_id: string | null;
   active_turn_id: string | null;
   work: SessionWork;
+  /** S5: the server's listing class (admin snapshot: live|offline|ended; `sleeping` comes from the daemon join). */
+  liveness?: LivenessCode | (string & {});
+  /** S5: why the operator is needed, or null. Viewers without transcript access get `{kind, since, severity?}` only. */
+  needs_operator?: NeedsOperator | null;
+  /** S5: the newest operator message with its S6 delivery. */
+  last_operator_message?: LastOperatorMessage | null;
 }
 
 export interface AgentSessionsResponse {
@@ -51,6 +58,15 @@ export interface AgentSessionsResponse {
 export interface SessionEventsResponse {
   events: EventRow[];
   next_cursor: number;
+  /** S6: deliveries of the session's non-terminal or recently changed messages, also outside the event tail. */
+  deliveries?: MessageDelivery[];
+}
+
+/** `POST /admin/agent-sessions/:id/messages`: the enqueued message and its S6 delivery. */
+export interface EnqueueResult {
+  message_id: string;
+  client_message_id?: string | null;
+  delivery?: DeliveryView;
 }
 
 export interface ForceCloseResult {

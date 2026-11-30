@@ -1,0 +1,247 @@
+/**
+ * The Agents list: who needs the operator, who is working, who is ready, and
+ * what was recent (port of Android domain/InboxBuilder.kt, PLAN §1.1 and §4 WA1a).
+ * Pure; the list component renders it.
+ *
+ * Needs you is the server's S5 `needs_operator`, never re-derived from
+ * prompts, notices or attention. Only listed agents (live, or a sleeping
+ * daemon conversation) and live rooms are in Current. An offline agent with an
+ * open question is not in Needs you (the server refuses `agent_offline`); it
+ * leads Recent with the "Open question" marker (PLAN §6 decision 4).
+ *
+ * Host access requests, account sign-ins and uncertain starts stay out (PLAN §6
+ * decision 2): the Overview, the top bar and the Start sheet own them.
+ */
+import type { AgentSessionRow } from "../api/agentSessions";
+import type { DaemonHost } from "../api/hostDaemons";
+import type { ChatRoom } from "../api/roomChats";
+import { daemonLink, type DaemonLink } from "./daemon";
+import { agentState, canAnswer, liveness, workingSince } from "./liveness";
+import type { AgentState, NeedsKind, NeedsOperator, NeedsYouKind } from "./types";
+
+/** One answer the row offers inline (≤ 3 choices). */
+export interface InlineChoice { label: string; value: string }
+
+/** A question, blocker, notice or attention of a listed agent. */
+export interface AgentNeed {
+  type: "agent";
+  key: string;
+  kind: NeedsYouKind;
+  agent: AgentSessionRow;
+  daemon: DaemonLink | null;
+  needs: NeedsOperator;
+  /** Null for a viewer without transcript access: the state shows, the text does not. */
+  summary: string | null;
+  choices: InlineChoice[];
+  /** The plan-approval variant of a question (an open plan-mode daemon session). */
+  plan: boolean;
+  /** Answers go through now (Now or Wakes); otherwise "Answer when <agent> is ready". */
+  canAnswer: boolean;
+  /** Wall-clock ms the item waits since; null sorts last within its kind. */
+  since: number | null;
+}
+
+/** A send the server refused for good ("Not sent to X"); the browser holds it, there is no outbox. */
+export interface FailedSendNeed {
+  type: "not_sent";
+  key: string;
+  kind: "not_sent";
+  sendId: string;
+  conversation: string;
+  errorCode: string | null;
+  since: number | null;
+}
+export type NeedsYouItem = AgentNeed | FailedSendNeed;
+
+export interface AgentRow {
+  type: "agent";
+  key: string;
+  agent: AgentSessionRow;
+  daemon: DaemonLink | null;
+  state: AgentState;
+  unread: number;
+  lastActivity: number | null;
+  workingSince: number | null;
+  /** Recent only: an offline or ended agent whose question is still open. */
+  openQuestion: boolean;
+}
+export interface RoomRow {
+  type: "room";
+  key: string;
+  room: ChatRoom;
+  online: number;
+  members: number;
+  working: number;
+  unread: number;
+  lastActivity: number | null;
+}
+export type InboxEntry = AgentRow | RoomRow;
+
+export interface InboxModel {
+  needsYou: NeedsYouItem[];
+  working: InboxEntry[];
+  ready: InboxEntry[];
+  recent: InboxEntry[];
+}
+
+export interface FailedSendInfo { sendId: string; conversation: string; errorCode: string | null; createdAt: number | null }
+
+export interface InboxInput {
+  agents: readonly AgentSessionRow[];
+  /** `/admin/host-daemons` hosts, for the daemon join and Sleeping; null while unknown. */
+  daemonHosts?: readonly DaemonHost[] | null;
+  /** Rooms from `view=live`: trusted, no client-side predicate. */
+  rooms?: readonly ChatRoom[];
+  /** Rooms from `view=history`, for Recent. */
+  historyRooms?: readonly ChatRoom[];
+  failedSends?: readonly FailedSendInfo[];
+  /** Unread replies per session id (local, PLAN §6 decision 6). */
+  unreadAgents?: Readonly<Record<string, number>>;
+  /** Unread events per room id; the room's own `unread` otherwise. */
+  unreadRooms?: Readonly<Record<string, number>>;
+  /** Working members per room id from live `room_activity` frames; they win over `working_count`. */
+  roomActivity?: Readonly<Record<string, number>>;
+}
+
+/** Needs-you kinds in severity order: blocker, question (plan variant), unsent message, notice, attention. */
+export const NEEDS_YOU_ORDER: readonly NeedsYouKind[] = ["blocker", "question", "not_sent", "notice", "attention"];
+
+const time = (value: string | null | undefined): number | null => {
+  const at = value ? Date.parse(value) : NaN;
+  return Number.isFinite(at) ? at : null;
+};
+
+/** The server's S5 `needs_operator`; absent means nothing is needed (no client derivation). */
+export function needsOperator(agent: Pick<AgentSessionRow, "needs_operator">): NeedsOperator | null {
+  return agent.needs_operator ?? null;
+}
+
+/** The Needs-you kind of a server need; a future code is plain attention, never dropped. */
+export function needsKind(needs: NeedsOperator): NeedsKind {
+  return (["question", "blocker", "notice", "attention"] as const).find((kind) => kind === needs.kind) ?? "attention";
+}
+
+/**
+ * Inline answers for ≤ 3 choices when the answer mode allows a choice. Values
+ * come from the prompt when the row carries it; with the S5 labels only, the
+ * answer is the label. A redacted need (no choices) offers none.
+ */
+export function inlineChoices(agent: Pick<AgentSessionRow, "pending_prompt">, needs: NeedsOperator): InlineChoice[] {
+  if (needsKind(needs) !== "question" || needs.answer_mode === "text") return [];
+  const prompt = agent.pending_prompt;
+  const choices = prompt?.choices?.length
+    ? prompt.choices.map((c) => ({ label: c.label, value: c.value }))
+    : prompt?.options?.length
+      ? prompt.options.map((o) => ({ label: o, value: o }))
+      : (needs.choices ?? []).map((c) => ({ label: c, value: c }));
+  const usable = choices.filter((c) => typeof c.label === "string" && c.label.trim() !== "");
+  return usable.length >= 1 && usable.length <= 3 ? usable : [];
+}
+
+/**
+ * The listing rule the Overview, Chatty's starters and the nav badge share
+ * (PLAN WA7): a listed agent (live and writable, or sleeping) whose server
+ * `needs_operator` is set. It reads the row's own `liveness`, so all three
+ * count the same snapshot rows; the API port is `agentsSignal` in
+ * api/src/services/chatty/needs-you.ts, held by api/test/fixtures/needs-you-parity.json.
+ */
+export function needsOperatorListed(row: Pick<AgentSessionRow, "liveness" | "read_only" | "needs_operator">): boolean {
+  const listed = row.liveness === "sleeping" || (row.liveness === "live" && !row.read_only);
+  return listed && row.needs_operator != null;
+}
+
+/** How many listed agents need the operator. */
+export function countNeedsOperator(rows: readonly Pick<AgentSessionRow, "liveness" | "read_only" | "needs_operator">[]): number {
+  return rows.filter(needsOperatorListed).length;
+}
+
+function roomRow(room: ChatRoom, input: InboxInput): RoomRow {
+  const agents = room.members.filter((m) => m.engine !== "server");
+  return {
+    type: "room",
+    key: `room:${room.id}`,
+    room,
+    online: room.online_count ?? agents.filter((m) => m.reachable).length,
+    members: room.member_count ?? agents.length,
+    working: input.roomActivity?.[room.id] ?? room.working_count ?? 0,
+    unread: input.unreadRooms?.[room.id] ?? room.unread ?? 0,
+    lastActivity: time(room.last_event?.at) ?? time(room.last_activity_at),
+  };
+}
+
+const byKey = (a: { key: string }, b: { key: string }) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+const newest = (a: InboxEntry, b: InboxEntry) => (b.lastActivity ?? -Infinity) - (a.lastActivity ?? -Infinity) || byKey(a, b);
+/** Unread first, then newest activity first. */
+const rowOrder = (a: InboxEntry, b: InboxEntry) => Number(b.unread > 0) - Number(a.unread > 0) || newest(a, b);
+/** Open questions lead Recent, then newest first. */
+const recentOrder = (a: InboxEntry, b: InboxEntry) =>
+  Number(b.type === "agent" && b.openQuestion) - Number(a.type === "agent" && a.openQuestion) || newest(a, b);
+const needsOrder = (a: NeedsYouItem, b: NeedsYouItem) =>
+  NEEDS_YOU_ORDER.indexOf(a.kind) - NEEDS_YOU_ORDER.indexOf(b.kind) ||
+  (a.since ?? Infinity) - (b.since ?? Infinity) || byKey(a, b);
+
+export function buildInbox(input: InboxInput): InboxModel {
+  const needsYou: NeedsYouItem[] = [];
+  const working: InboxEntry[] = [];
+  const ready: InboxEntry[] = [];
+  const recent: InboxEntry[] = [];
+
+  for (const agent of input.agents) {
+    if (!agent.id?.trim()) continue;
+    const daemon = daemonLink(agent, input.daemonHosts);
+    const listing = liveness(agent, daemon);
+    const listed = listing === "live" || listing === "sleeping";
+    const need = needsOperator(agent);
+    const row: AgentRow = {
+      type: "agent",
+      key: `agent:${agent.id}`,
+      agent,
+      daemon,
+      state: agentState(agent, daemon),
+      unread: input.unreadAgents?.[agent.id] ?? 0,
+      lastActivity: time(agent.last_event_at) ?? time(agent.started_at),
+      workingSince: workingSince(agent),
+      openQuestion: !listed && need !== null && needsKind(need) === "question",
+    };
+    if (listing !== "live") recent.push(row);
+    if (!listed) continue;
+    if (need) {
+      const kind = needsKind(need);
+      needsYou.push({
+        type: "agent",
+        key: row.key,
+        kind,
+        agent,
+        daemon,
+        needs: need,
+        summary: typeof need.summary === "string" && need.summary.trim() ? need.summary : null,
+        choices: inlineChoices(agent, need),
+        plan: kind === "question" && daemon?.plan === true,
+        canAnswer: canAnswer(agent, daemon),
+        since: time(need.since),
+      });
+      continue;
+    }
+    (row.state === "working" ? working : ready).push(row);
+  }
+
+  for (const room of input.rooms ?? []) {
+    if (!room.id?.trim()) continue;
+    const row = roomRow(room, input);
+    // A live view that lost its last online member between reads is hidden too.
+    if (row.online <= 0) continue;
+    (row.working > 0 ? working : ready).push(row);
+  }
+  for (const room of input.historyRooms ?? []) if (room.id?.trim()) recent.push(roomRow(room, input));
+
+  for (const send of input.failedSends ?? []) {
+    needsYou.push({ type: "not_sent", key: `send:${send.sendId}`, kind: "not_sent", sendId: send.sendId, conversation: send.conversation, errorCode: send.errorCode, since: send.createdAt });
+  }
+
+  return {
+    needsYou: needsYou.sort(needsOrder),
+    working: working.sort(rowOrder),
+    ready: ready.sort(rowOrder),
+    recent: recent.sort(recentOrder),
+  };
+}
