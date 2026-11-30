@@ -353,7 +353,8 @@ private fun ConversationRow(item: ConversationItem, now: Long, onClick: () -> Un
                 time = rowTime(item.lastActivity, now),
                 unread = item.unread,
                 emphasized = item.unread > 0,
-                stateDescription = joinLine(state, item.unread.takeIf { it > 0 }?.let { unreadReplies(it) }),
+                // The state is the row's visible second line; the state description adds only the unread count.
+                stateDescription = item.unread.takeIf { it > 0 }?.let { unreadReplies(it) },
                 onClick = onClick,
                 supporting = {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
