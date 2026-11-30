@@ -176,6 +176,9 @@ branch on the theme except through tokens.
 UI changes are checked against this file with emulator screenshots (`harness/Screenshots.kt`,
 `compose.screenshot(...)`) on the `lm-tablet` AVD as a tablet and as a 411×891 dp phone, light and dark,
 font scale 1.0 and 2.0, and run through the fleet slop review before release.
+`mobile/android/tools/screens/capture-all.sh` captures every screen and state for the named configurations
+(`phone`, `phone-dark`, `phone-font2`, `tablet`, `tablet-dark`, …) in one command per emulator;
+`sheets.py` turns the frames into labelled contact sheets for the review.
 
 ## Exceptions
 
