@@ -523,7 +523,10 @@ test("Overview says calmly when nothing needs you", async ({ page }) => {
 test("Overview lists what needs you, counted like the owning pages and linked to them", async ({ page }) => {
   const soon = new Date(Date.now() + 600_000).toISOString();
   const sessions = fixture("/admin/agent-sessions") as { sessions: Record<string, unknown>[] };
-  const asking = { ...sessions.sessions[0], pending_prompt: { id: "p1", version: 1, question: "Merge now?", options: [], created_at: new Date().toISOString() } };
+  // The count follows the server's S5 needs_operator on a listed (live) agent, not the prompt itself.
+  const asking = { ...sessions.sessions[0], liveness: "live", read_only: false,
+    pending_prompt: { id: "p1", version: 1, question: "Merge now?", options: [], created_at: new Date().toISOString() },
+    needs_operator: { kind: "question", since: new Date().toISOString(), summary: "Merge now?", prompt_id: "p1", prompt_version: 1, answer_mode: "both", choices: [] } };
   const account = (id: number, engine: string, patch: Record<string, unknown>) => ({
     id, engine, label: `${engine}-${id}`, state: "enabled", verification_state: "verified", verification_reason: null, refresh_state: "idle",
     verification_checked_at: null, generation: 1, sessions: [],
@@ -564,6 +567,10 @@ test("Overview lists what needs you, counted like the owning pages and linked to
     ["1 account needs attention or is near quota 1 needs attention", "/admin/accounts?login=1"], // its login needs renewal
     ["3 unclaimed feedback reports", "/admin/reports"],
   ]);
+  // The rail's Agents hub counts the same agent as the Overview row (one rule, agents/inbox.ts).
+  const rail = page.getByRole("navigation", { name: "Primary navigation" });
+  await expect(rail.getByTestId("agents-nav-badge")).toHaveText("1");
+  await expect(rail.getByRole("link", { name: /^Agents \(1 agent needs you\)$/ })).toBeVisible();
   // Provider usage groups the two Claude accounts under one pool header, collapsed by default.
   const group = page.getByTestId("account-group");
   await expect(group).toHaveCount(1);

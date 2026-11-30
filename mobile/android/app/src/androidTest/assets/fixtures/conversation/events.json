@@ -1,0 +1,12 @@
+{
+  "events": [
+    {"cursor": 1, "type": "user_message", "created_at": "{{ago:7000}}", "payload": {"message_id": "m1", "text": "Can you draft the release notes for cxx 0.9.224? Keep them short.", "delivery": {"state": "replied", "updated_at": "{{ago:6900}}"}}},
+    {"cursor": 2, "type": "tool_call", "created_at": "{{ago:6950}}", "payload": {"text": "git log --oneline v0.9.223..HEAD"}},
+    {"cursor": 3, "type": "tool_call", "created_at": "{{ago:6930}}", "payload": {"text": "Read wrappers/cxx/CHANGELOG.md"}},
+    {"cursor": 4, "type": "tool_call", "created_at": "{{ago:6880}}", "payload": {"text": "Read docs/interface-clx.md"}},
+    {"cursor": 5, "type": "assistant_message", "created_at": "{{ago:6860}}", "payload": {"text": "Here is a first draft:\n\n**cxx 0.9.224**\n\n- Agent service actions refuse to run as root in a foreign `HOME`.\n- Out-of-home configs are named in `cxx doctor`.\n- FreeBSD skips the cron reconcile.\n\n```sh\ncxx --update\n```\n\nShall I add the upgrade note?"}},
+    {"cursor": 6, "type": "user_message", "created_at": "{{ago:900}}", "payload": {"message_id": "m2", "text": "Yes, and mention the root-owned file repair.", "reply_to": 5, "delivery": {"state": "replied", "updated_at": "{{ago:800}}"}}},
+    {"cursor": 7, "type": "assistant_message", "created_at": "{{ago:600}}", "payload": {"text": "Added both. The repair runs on the next `cxx sync`; nothing to do by hand."}}
+  ],
+  "next_cursor": 7
+}

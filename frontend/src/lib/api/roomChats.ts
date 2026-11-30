@@ -25,6 +25,12 @@ export interface ChatRoom {
   deadline_at?: string;
   unread?: number;
   last_activity_at?: string;
+  /** `view=live|history`: non-operator members, how many are online, how many work right now. */
+  member_count?: number;
+  online_count?: number;
+  working_count?: number;
+  /** `view=live|history`: the newest canonical room event; `snippet` only with `agent_messaging.reveal_content`. */
+  last_event?: { id: string; at: string; author_name: string; kind: string; snippet?: string } | null;
 }
 export interface RoomEvent {
   id: string;
@@ -35,7 +41,8 @@ export interface RoomEvent {
   kind: string;
   attachments: string[];
   reply_to?: string;
-  deliveries?: { address_id: string; status: string }[];
+  /** `raw_status` and its times on operator reads only: the bus message status unchanged (null without a message). */
+  deliveries?: { address_id: string; status: string; raw_status?: string | null; accepted_at?: string | null; updated_at?: string | null }[];
   /** Canonical room events only; absent on older servers. */
   reactions?: ReactionSummary[];
 }

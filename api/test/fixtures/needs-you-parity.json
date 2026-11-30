@@ -7,14 +7,17 @@
   "stops": 1,
   "feedback": 3,
   "agents": {
-    "timings": { "heartbeat_fresh_seconds": 45, "relay_fresh_seconds": 60, "working_fresh_seconds": 600 },
+    "description": "Counted: listed (liveness live and not read-only, or sleeping) with needs_operator set. No presence fallback, no derivation from pending_prompt, notices or attention.",
     "sessions": [
-      { "id": "a1", "presence": "listening", "presence_source": "connection", "relay_ready": true, "read_only": false, "heartbeat_at": "2026-11-29T13:59:55.000Z", "ended_at": null, "attention": null, "pending_prompt": { "id": "p1" } },
-      { "id": "a2", "presence": "listening", "presence_source": "heartbeat", "relay_ready": true, "read_only": false, "heartbeat_at": "2026-11-29T13:58:00.000Z", "ended_at": null, "attention": { "severity": null }, "pending_prompt": null },
-      { "id": "a3", "presence": "listening", "presence_source": "connection", "relay_ready": true, "read_only": true, "heartbeat_at": "2026-11-29T13:59:55.000Z", "ended_at": null, "attention": null, "pending_prompt": { "id": "p3" } },
-      { "id": "a4", "presence": "working", "presence_source": "connection", "relay_ready": true, "read_only": false, "heartbeat_at": "2026-11-29T13:59:55.000Z", "active_turn_started_at": "2026-11-29T13:59:30.000Z", "ended_at": null, "attention": { "severity": null }, "pending_prompt": null },
-      { "id": "a5", "presence": "idle", "presence_source": "connection", "relay_ready": false, "read_only": false, "heartbeat_at": "2026-11-29T13:59:55.000Z", "ended_at": null, "attention": { "severity": "warning" }, "pending_prompt": null },
-      { "id": "a6", "presence": "listening", "presence_source": "connection", "relay_ready": true, "read_only": false, "heartbeat_at": "2026-11-29T13:59:55.000Z", "ended_at": "2026-11-29T13:50:00.000Z", "attention": null, "pending_prompt": { "id": "p6" } }
+      { "id": "a1", "liveness": "live", "read_only": false, "presence": "listening", "needs_operator": { "kind": "question", "since": "2026-11-29T13:59:00.000Z", "summary": "Merge now?", "prompt_id": "p1", "prompt_version": 1, "answer_mode": "both", "choices": ["Yes", "No"] }, "pending_prompt": { "id": "p1" } },
+      { "id": "a2", "liveness": "live", "read_only": false, "presence": "working", "needs_operator": { "kind": "blocker", "since": "2026-11-29T13:58:00.000Z", "summary": "Disk full", "severity": "blocker" }, "pending_prompt": null },
+      { "id": "a3", "liveness": "live", "read_only": true, "presence": "listening", "needs_operator": { "kind": "question", "since": "2026-11-29T13:59:00.000Z" }, "pending_prompt": { "id": "p3" } },
+      { "id": "a4", "liveness": "sleeping", "read_only": true, "presence": "listening", "needs_operator": { "kind": "notice", "since": "2026-11-29T13:00:00.000Z", "severity": "important" }, "pending_prompt": null },
+      { "id": "a5", "liveness": "offline", "read_only": false, "presence": "offline", "needs_operator": { "kind": "question", "since": "2026-11-29T13:00:00.000Z" }, "pending_prompt": { "id": "p5" } },
+      { "id": "a6", "liveness": "ended", "read_only": true, "presence": "ended", "needs_operator": { "kind": "attention", "since": "2026-11-29T13:00:00.000Z" }, "pending_prompt": null },
+      { "id": "a7", "liveness": "live", "read_only": false, "presence": "listening", "needs_operator": null, "pending_prompt": { "id": "p7" }, "attention": { "severity": null } },
+      { "id": "a8", "presence": "listening", "read_only": false, "needs_operator": { "kind": "question", "since": "2026-11-29T13:59:00.000Z" } },
+      { "id": "a9", "liveness": "live", "read_only": false, "presence": "idle", "needs_operator": { "kind": "vote", "since": null } }
     ]
   },
   "access": {
@@ -40,13 +43,13 @@
     { "id": 6, "engine": "grok", "state": "enabled", "verification_state": "failed", "login_health": "rejected", "usage": { "short_used_percent": 99, "weekly_used_percent": 99 }, "pool": { "usable": false, "score": 99 }, "drain": null, "quota_policy": { "unlimited": false } }
   ],
   "expected": {
-    "agents": 2,
+    "agents": 4,
     "access": { "windows": 1, "fleetUntil": null },
     "runner": 2,
     "accounts": { "attention": 2, "nearQuota": 1, "either": 3, "renew": null },
     "rows": [
       { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are waiting for temporary access approval" },
-      { "id": "agents", "count": 2, "tone": "warning", "href": "/agents", "text": "2 agents are waiting for your answer" },
+      { "id": "agents", "count": 4, "tone": "warning", "href": "/agents", "text": "4 agents are waiting for your answer" },
       { "id": "access", "count": 1, "tone": "warning", "href": "/hosts?insecure=1", "text": "1 temporary access window is open" },
       { "id": "runner", "count": 2, "tone": "danger", "href": "/dashboard?tab=runner", "text": "2 engines fail login verification" },
       { "id": "accounts", "count": 3, "tone": "danger", "href": "/accounts", "text": "3 accounts need attention or are near quota", "detail": "2 need attention · 1 near quota" },

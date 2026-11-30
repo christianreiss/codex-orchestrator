@@ -17,6 +17,8 @@ on:
       - 'api/**'
       # `npm run check` runs the design gate kept at the repo root.
       - 'scripts/slop-grep.sh'
+      # `lib/agents/vocabulary.ts` reads the shared agent-state vocabulary.
+      - 'docs/contracts/**'
       - '.github/workflows/frontend.yml'
   pull_request:
     paths:
@@ -27,6 +29,7 @@ on:
       # is spelled twice and the test above requires both copies to carry it.
       - 'api/**'
       - 'scripts/slop-grep.sh'
+      - 'docs/contracts/**'
       - '.github/workflows/frontend.yml'
 
 concurrency:

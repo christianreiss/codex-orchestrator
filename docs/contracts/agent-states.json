@@ -1,0 +1,86 @@
+{
+  "description": "One vocabulary for agent state, message delivery and Needs you, shared by the web console (frontend/src/lib/agents/vocabulary.ts) and the Android app. Codes are the server's codes; local-only codes are marked in `source`. Texts come from the design-reviewed Android strings (strings_inbox.xml, strings_conversation.xml); the one deliberate change is no hard-wired '24 h' (the message TTL is server configuration). Placeholders: {agent}, {duration}, {attempt}, {reason}, {time}. `glyph` and `tone` are semantic names, not icon or token names; null where a term is only ever read inside another sentence.",
+  "version": 1,
+  "groups": {
+    "agent_state": {
+      "working": { "en_short": "Working", "en_long": "Working {duration}", "de_short": "Arbeitet", "de_long": "Arbeitet {duration}", "glyph": "ring", "tone": "primary" },
+      "ready": { "en_short": "Ready", "en_long": "Ready", "de_short": "Bereit", "de_long": "Bereit", "glyph": "dot", "tone": "success" },
+      "busy": { "en_short": "Busy · messages wait", "en_long": "Busy · messages wait", "de_short": "Beschäftigt · Nachrichten warten", "de_long": "Beschäftigt · Nachrichten warten", "glyph": "outline", "tone": "warning" },
+      "paused": { "en_short": "Paused · can't take messages", "en_long": "Paused · can't take messages", "de_short": "Pausiert · nimmt keine Nachrichten an", "de_long": "Pausiert · nimmt keine Nachrichten an", "glyph": "outline", "tone": "muted", "source": "web: connected, the server holds nothing (docs/android-design.md 'Paused')" },
+      "sleeping": { "en_short": "Sleeping · wakes on message", "en_long": "Sleeping · wakes on message", "de_short": "Schläft · wacht bei Nachricht auf", "de_long": "Schläft · wacht bei Nachricht auf", "glyph": "hollow_dot", "tone": "muted" },
+      "offline": { "en_short": "Offline", "en_long": "Offline · last seen {time}", "de_short": "Offline", "de_long": "Offline · zuletzt gesehen {time}", "glyph": "hollow_ring", "tone": "muted" },
+      "ended": { "en_short": "Ended", "en_long": "Ended", "de_short": "Beendet", "de_long": "Beendet", "glyph": "stop", "tone": "muted" }
+    },
+    "delivery": {
+      "sending": { "en_short": "Sending…", "en_long": "Sending…", "de_short": "Wird gesendet…", "de_long": "Wird gesendet…", "glyph": "clock", "tone": "muted", "source": "local" },
+      "not_sent": { "en_short": "Not sent", "en_long": "Not sent: {reason}", "de_short": "Nicht gesendet", "de_long": "Nicht gesendet: {reason}", "glyph": "alert", "tone": "destructive", "source": "local" },
+      "queued": { "en_short": "Queued", "en_long": "Queued", "de_short": "In Warteschlange", "de_long": "In Warteschlange", "glyph": "check", "tone": "muted" },
+      "waiting": { "en_short": "Waiting · agent busy", "en_long": "Waiting for {agent} · busy, delivers when free", "de_short": "Wartet · Agent beschäftigt", "de_long": "Wartet auf {agent} · beschäftigt", "glyph": "clock", "tone": "warning" },
+      "delivering": { "en_short": "Delivering…", "en_long": "Delivering…", "de_short": "Wird zugestellt…", "de_long": "Wird zugestellt…", "glyph": "arrow", "tone": "muted" },
+      "retrying": { "en_short": "Retrying delivery", "en_long": "Retrying delivery (attempt {attempt})", "de_short": "Neuer Zustellversuch", "de_long": "Neuer Zustellversuch ({attempt})", "glyph": "arrow", "tone": "warning" },
+      "delivered": { "en_short": "Delivered", "en_long": "Delivered", "de_short": "Zugestellt", "de_long": "Zugestellt", "glyph": "double_check", "tone": "muted" },
+      "read": { "en_short": "Read", "en_long": "Read", "de_short": "Gelesen", "de_long": "Gelesen", "glyph": "double_check_filled", "tone": "primary" },
+      "working": { "en_short": "Working", "en_long": "Working · {duration}", "de_short": "Arbeitet", "de_long": "Arbeitet · {duration}", "glyph": "ring", "tone": "primary" },
+      "replied": { "en_short": "Replied", "en_long": "Replied", "de_short": "Beantwortet", "de_long": "Beantwortet", "glyph": "reply", "tone": "success" },
+      "withdrawn": { "en_short": "Withdrawn", "en_long": "Withdrawn", "de_short": "Zurückgezogen", "de_long": "Zurückgezogen", "glyph": "undo", "tone": "muted" },
+      "expired": { "en_short": "Expired, not delivered", "en_long": "Expired, not delivered", "de_short": "Abgelaufen, nicht zugestellt", "de_long": "Abgelaufen, nicht zugestellt", "glyph": "x", "tone": "warning" },
+      "failed": { "en_short": "Not delivered", "en_long": "Not delivered: {reason}", "de_short": "Nicht zugestellt", "de_long": "Nicht zugestellt: {reason}", "glyph": "x", "tone": "destructive" },
+      "waking": { "en_short": "Waking agent…", "en_long": "Waking agent…", "de_short": "Agent wird geweckt…", "de_long": "Agent wird geweckt…", "glyph": "clock", "tone": "primary", "source": "daemon resume ladder from remote_status (no S6 delivery)" }
+    },
+    "delivery_reason": {
+      "session_ended": { "en_short": "agent ended", "en_long": "agent ended", "de_short": "Agent beendet", "de_long": "Agent beendet", "glyph": null, "tone": null },
+      "attempts_exhausted": { "en_short": "too many attempts", "en_long": "after {attempt} attempts", "de_short": "zu viele Versuche", "de_long": "nach {attempt} Versuchen", "glyph": null, "tone": null },
+      "refused": { "en_short": "refused by agent", "en_long": "refused by agent", "de_short": "vom Agent abgelehnt", "de_long": "vom Agent abgelehnt", "glyph": null, "tone": null },
+      "operator_inactive": { "en_short": "you were away too long", "en_long": "you were away too long", "de_short": "zu lange abwesend", "de_long": "zu lange abwesend", "glyph": null, "tone": null },
+      "busy": { "en_short": "agent busy", "en_long": "agent busy", "de_short": "Agent beschäftigt", "de_long": "Agent beschäftigt", "glyph": null, "tone": null },
+      "receiver_not_ready": { "en_short": "agent not ready", "en_long": "agent not ready", "de_short": "Agent nicht bereit", "de_long": "Agent nicht bereit", "glyph": null, "tone": null },
+      "agent_offline": { "en_short": "agent offline", "en_long": "agent offline", "de_short": "Agent offline", "de_long": "Agent offline", "glyph": null, "tone": null, "source": "send error" },
+      "agent_queue_full": { "en_short": "too many waiting messages", "en_long": "too many waiting messages", "de_short": "zu viele wartende Nachrichten", "de_long": "zu viele wartende Nachrichten", "glyph": null, "tone": null, "source": "send error" },
+      "agent_relay_not_ready": { "en_short": "agent not ready", "en_long": "agent not ready", "de_short": "Agent nicht bereit", "de_long": "Agent nicht bereit", "glyph": null, "tone": null, "source": "send error" },
+      "agent_session_finished": { "en_short": "agent ended", "en_long": "agent ended", "de_short": "Agent beendet", "de_long": "Agent beendet", "glyph": null, "tone": null, "source": "send error" }
+    },
+    "room_recipient": {
+      "not_reached": { "en_short": "Not reached (offline)", "en_long": "Not reached (offline)", "de_short": "Nicht erreicht (offline)", "de_long": "Nicht erreicht (offline)", "glyph": "hollow_ring", "tone": "warning", "source": "delivery status `unreachable`" },
+      "queued": { "en_short": "Queued", "en_long": "Queued", "de_short": "In Warteschlange", "de_long": "In Warteschlange", "glyph": "check", "tone": "muted" },
+      "delivering": { "en_short": "Delivering…", "en_long": "Delivering…", "de_short": "Wird zugestellt…", "de_long": "Wird zugestellt…", "glyph": "arrow", "tone": "muted" },
+      "delivered": { "en_short": "Delivered", "en_long": "Delivered", "de_short": "Zugestellt", "de_long": "Zugestellt", "glyph": "double_check", "tone": "muted" },
+      "working": { "en_short": "Working", "en_long": "Working", "de_short": "Arbeitet", "de_long": "Arbeitet", "glyph": "ring", "tone": "primary", "source": "accepted + member working in room_activity" },
+      "answered": { "en_short": "Answered", "en_long": "Answered", "de_short": "Beantwortet", "de_long": "Beantwortet", "glyph": "reply", "tone": "success", "source": "reply event with reply_to from that member" },
+      "no_answer": { "en_short": "No answer", "en_long": "No answer", "de_short": "Keine Antwort", "de_long": "Keine Antwort", "glyph": "dash", "tone": "muted" },
+      "expired": { "en_short": "Expired", "en_long": "Expired", "de_short": "Abgelaufen", "de_long": "Abgelaufen", "glyph": "x", "tone": "warning" },
+      "failed": { "en_short": "Failed", "en_long": "Failed", "de_short": "Fehlgeschlagen", "de_long": "Fehlgeschlagen", "glyph": "x", "tone": "destructive" }
+    },
+    "needs_kind": {
+      "question": { "en_short": "Question", "en_long": "Question", "de_short": "Frage", "de_long": "Frage", "glyph": "question", "tone": "attention" },
+      "plan": { "en_short": "Plan waiting for approval", "en_long": "Plan waiting for approval", "de_short": "Plan wartet auf Freigabe", "de_long": "Plan wartet auf Freigabe", "glyph": "question", "tone": "attention", "source": "client: the question of an open plan-mode daemon session" },
+      "blocker": { "en_short": "Blocked", "en_long": "Blocked", "de_short": "Blockiert", "de_long": "Blockiert", "glyph": "alert", "tone": "destructive" },
+      "notice": { "en_short": "Notice", "en_long": "Notice", "de_short": "Hinweis", "de_long": "Hinweis", "glyph": "info", "tone": "warning" },
+      "attention": { "en_short": "Needs attention", "en_long": "Needs attention", "de_short": "Braucht Aufmerksamkeit", "de_long": "Braucht Aufmerksamkeit", "glyph": "info", "tone": "attention" },
+      "not_sent": { "en_short": "Not sent to {agent}", "en_long": "Not sent to {agent}", "de_short": "Nicht gesendet an {agent}", "de_long": "Nicht gesendet an {agent}", "glyph": "alert", "tone": "destructive", "source": "local: a send the server refused for good" }
+    },
+    "section": {
+      "needs_you": { "en_short": "Needs you", "en_long": "Needs you", "de_short": "Braucht dich", "de_long": "Braucht dich", "glyph": null, "tone": "attention" },
+      "working": { "en_short": "Working", "en_long": "Working", "de_short": "Arbeitet", "de_long": "Arbeitet", "glyph": null, "tone": "primary" },
+      "ready": { "en_short": "Ready", "en_long": "Ready", "de_short": "Bereit", "de_long": "Bereit", "glyph": null, "tone": "success" },
+      "recent": { "en_short": "Recent", "en_long": "Recent", "de_short": "Zuletzt", "de_long": "Zuletzt", "glyph": null, "tone": "muted" }
+    },
+    "marker": {
+      "open_question": { "en_short": "Open question", "en_long": "Open question · answer when {agent} returns", "de_short": "Offene Frage", "de_long": "Offene Frage · antworten, wenn {agent} zurück ist", "glyph": "question", "tone": "attention", "source": "client: an offline or ended agent with an open question (Recent only)" }
+    }
+  },
+  "room_raw_status": {
+    "description": "`deliveries[].raw_status` (operator room reads) → room_recipient code. `accepted` becomes `working` while the member works and `answered` once its reply event arrives; `completed` without a reply is `no_answer`.",
+    "map": {
+      "queued": "queued",
+      "batched": "queued",
+      "reboot_hold": "queued",
+      "leased": "delivering",
+      "accepted": "delivered",
+      "completed": "no_answer",
+      "expired": "expired",
+      "dead": "failed",
+      "canceled": "failed",
+      "ambiguous": "failed"
+    }
+  }
+}

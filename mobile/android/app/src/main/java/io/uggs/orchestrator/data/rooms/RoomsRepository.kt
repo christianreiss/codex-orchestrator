@@ -298,6 +298,16 @@ class RoomsRepository(
 
     fun close() { selection.incrementAndGet(); timelineState.value = null }
 
+    /**
+     * Closes [roomId] only while it is still the open room: a two-pane switch opens the next room before the
+     * previous screen leaves, and that screen must not close the new one.
+     */
+    fun close(roomId: String) {
+        if (timelineState.value?.roomId != roomId) return
+        selection.incrementAndGet()
+        timelineState.update { if (it?.roomId == roomId) null else it }
+    }
+
     /** Brings [roomId] (when open) up to date: a delta read from its cached cursor, else a full read. */
     suspend fun sync(roomId: String) = readLock.withLock {
         if (protocols.delta && withCache(persist = false) { after(roomId) } != null) readDeltaLocked(roomId) else readLocked(roomId, null)
@@ -480,10 +490,14 @@ class RoomsRepository(
     /** "Retry now" from a bubble; also re-arms a definitively failed send (same id and body). */
     suspend fun retry(entryId: String): OutboxResult? = outbox.snapshot.value.entries.firstOrNull { it.id == entryId && it.room }?.let { outbox.retry(it.id) }
 
-    /** Drops a definitively failed send; its text and reply return to an empty composer. */
-    suspend fun discard(entryId: String): OutboxEntry? {
+    /**
+     * Drops a definitively failed send. With [restoreDraft] ("Edit") its text and reply return to an empty
+     * composer; without it ("Discard") the text goes too.
+     */
+    suspend fun discard(entryId: String, restoreDraft: Boolean = true): OutboxEntry? {
         val entry = outbox.snapshot.value.entries.firstOrNull { it.id == entryId && it.room } ?: return null
         val dropped = outbox.discard(entry.id) ?: return null
+        if (!restoreDraft) return dropped
         val body = runCatching { AppJson.parseToJsonElement(dropped.body) as? JsonObject }.getOrNull() ?: return dropped
         if (outbox.draft(dropped.conversation) == null) outbox.setDraft(dropped.conversation, body.str("content").orEmpty(), body.text("reply_to"))
         return dropped

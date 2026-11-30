@@ -162,6 +162,8 @@ private fun ShellContent(
     val inboxPane = windowClass.twoPane && destination != null && (destination.hasRoute<InboxRoute>() || destination.hasRoute<ConversationRoute>())
     val openKey = entry?.takeIf { it.destination.hasRoute<ConversationRoute>() }?.toRoute<ConversationRoute>()?.key
     val activityOwner = LocalActivity.current as? ComponentActivity
+    // The open conversation is "visible" for notifications while resumed (AN5, push/VisibleConversation.kt).
+    io.uggs.orchestrator.push.ReportVisibleConversation(session, openKey)
 
     CompositionLocalProvider(LocalShellChrome provides chrome) {
         NavigationSuiteScaffold(
@@ -278,7 +280,8 @@ private fun NavIcon(target: Destination, badge: NavBadge) {
         }
         is NavBadge.Dot -> {
             val colors = badge.tone.colors()
-            BadgedBox(badge = { Badge(containerColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.error else colors.foreground) }) { Icon(icon, null) }
+            val attention = stringResource(R.string.nav_badge_attention)
+            BadgedBox(badge = { Badge(Modifier.testTag("nav-badge-dot:${badge.tone.name.lowercase()}").semantics { contentDescription = attention }, containerColor = if (badge.tone == StatusTone.Error) MaterialTheme.colorScheme.error else colors.foreground) }) { Icon(icon, null) }
         }
     }
 }

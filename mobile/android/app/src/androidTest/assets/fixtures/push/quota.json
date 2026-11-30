@@ -1,0 +1,1 @@
+{"kind":"quota","target_id":"5","engine":"codex","account_id":"5","account_label":"team@example.org","window":"weekly","used_percent":"87.4","threshold":"80","resets_at":"__RESETS__","summary":"Weekly window at 87%"}

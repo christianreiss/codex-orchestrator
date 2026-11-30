@@ -79,7 +79,6 @@ class ShellUiTest {
         compose.screenshot("shell-inbox")
         compose.onNodeWithTag("nav-quotas").performClick()
         waitFor("screen-quotas")
-        compose.onNodeWithText(context.getString(R.string.coming_in_this_build)).assertExists()
         compose.screenshot("shell-quotas")
         compose.onNodeWithTag("nav-hosts").performClick()
         waitFor("screen-hosts")
