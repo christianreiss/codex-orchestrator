@@ -75,5 +75,42 @@
     "done": [
       "VIP on for web01.example.org"
     ]
+  },
+  "agent_session_stop": {
+    "tool": "agent_session_stop",
+    "arguments": {
+      "id": "6f1c2a51-8d3e-4b7a-9c20-5e4f3a2b1c0d"
+    },
+    "before": {
+      "session": "Carolina"
+    },
+    "preview": {
+      "title": "Stop agent session Carolina on web01.example.org",
+      "target": {
+        "kind": "agent_session",
+        "id": "6f1c2a51-8d3e-4b7a-9c20-5e4f3a2b1c0d",
+        "name": "Carolina",
+        "label": "Agent session",
+        "href": "/agents"
+      },
+      "changes": [
+        {
+          "field": "session",
+          "label": "Session",
+          "before": "Running",
+          "after": "Stop requested"
+        }
+      ],
+      "consequences": [
+        "Carolina on web01.example.org is asked to exit; its wrapper ends the native process and the session closes when it confirms.",
+        "Work in the current turn can be lost. Live watchdogs and the scheduled recovery of this run are cancelled."
+      ],
+      "risk": "danger",
+      "confirm_label": "Stop Carolina",
+      "confirm_text": "Carolina"
+    },
+    "done": [
+      "Stop requested for Carolina on web01.example.org; it ends when its wrapper confirms"
+    ]
   }
 }

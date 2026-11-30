@@ -181,6 +181,10 @@ describe('Chatty change previews', () => {
       expect(risk(name, argsFor(tool(name)), null), name).toBe('danger');
     expect(present(tool('user_delete'), { id: 2 }, { id: 2, username: 'ada' }).preview.confirm_text).toBe('ada');
     expect(present(tool('engine_set'), { engine: 'grok', enabled: false }, null).preview.confirm_text).toBe('Grok');
+    const agent = { id: '6f1c2a51-8d3e-4b7a-9c20-5e4f3a2b1c0d', display_name: 'Carolina', host: 'web01.example.org' };
+    const stop = present(tool('agent_session_stop'), { id: agent.id }, agent).preview;
+    expect(stop).toMatchObject({ risk: 'danger', confirm_text: 'Carolina', title: 'Stop agent session Carolina on web01.example.org', confirm_label: 'Stop Carolina' });
+    expect(stop.target).toMatchObject({ kind: 'agent_session', name: 'Carolina', href: '/agents' });
   });
 
   it('parks a danger change even when the tool runs directly', () => {

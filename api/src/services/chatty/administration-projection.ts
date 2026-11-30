@@ -1,6 +1,7 @@
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import type { OwnedTableName } from '../../control-plane/state/catalog.js';
 import { RETENTION_POLICY_KEY, RETENTION_RUN_KEY } from '../server-retention/policy.js';
+import { ownerStopIdentity } from './agent-session-tools.js';
 
 /** Metadata consulted by new administrative mutations, bound to the action approval. */
 export function administrationProjection(
@@ -17,6 +18,8 @@ export function administrationProjection(
         .filter((row) => predicate(row as unknown as Record<string, unknown>)),
     );
   };
+  // Only the stable identity a stop is bound to: heartbeats and control freshness move every few seconds.
+  if (name === 'agent_session_stop') return [ownerStopIdentity(state, String(args.id))];
   if (name.startsWith('quota_') || name.startsWith('account_quota_')) {
     const account = name.startsWith('account_quota_')
       ? state.table('providerAccounts').get(Number(args.id))

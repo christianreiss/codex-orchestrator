@@ -263,6 +263,7 @@ const KIND_BY_PREFIX: Array<[RegExp, string, string]> = [
   [/^gateway_keys?_/, 'gateway_key', 'Gateway key'],
   [/^watchdogs?_/, 'watchdog', 'Watchdog'],
   [/^engines?_/, 'engine', 'Engine'],
+  [/^agent_sessions?_/, 'agent_session', 'Agent session'],
 ];
 function kindOf(name: string): { kind: string; label: string } | undefined {
   const match = KIND_BY_PREFIX.find(([pattern]) => pattern.test(name));
@@ -306,7 +307,9 @@ function targetOf(
                   ? '/workflows'
                   : kind.kind === 'engine'
                     ? '/engines'
-                    : undefined;
+                    : kind.kind === 'agent_session'
+                      ? '/agents'
+                      : undefined;
   return { kind: kind.kind, id, name, label: kind.label, ...(href ? { href } : {}) };
 }
 
@@ -498,6 +501,23 @@ const HOST_TOGGLES: Record<string, { column: string; label: string; on: string; 
 const SYNC = 'Hosts pick this up at their next synchronization; Chatty does not push it.';
 
 const PRESENTERS: Record<string, Presenter> = {
+  agent_session_stop(args, before, target) {
+    const name = target?.name ?? `session ${String(args.id).slice(0, 8)}`;
+    const host = isRecord(before) && typeof before.host === 'string' ? before.host : null;
+    const where = host ? `${name} on ${host}` : name;
+    return {
+      title: `Stop agent session ${where}`,
+      confirm_label: `Stop ${name}`,
+      changes: [{ field: 'session', label: 'Session', before: 'Running', after: 'Stop requested' }],
+      consequences: [
+        `${where} is asked to exit; its wrapper ends the native process and the session closes when it confirms.`,
+        'Work in the current turn can be lost. Live watchdogs and the scheduled recovery of this run are cancelled.',
+      ],
+      risk: 'danger',
+      done: [`Stop requested for ${where}; it ends when its wrapper confirms`],
+      before: { session: name },
+    };
+  },
   host_engines(args, before, target) {
     const name = target?.name ?? `host ${String(args.id)}`;
     const prior = engineList(lookup(before, 'engines').value ?? 'codex');
