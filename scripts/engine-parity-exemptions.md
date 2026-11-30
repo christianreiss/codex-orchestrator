@@ -292,7 +292,6 @@ python3 scripts/check-engine-parity.py
 | `frontend/src/lib/topology/model.test.ts` | Grok is a negative search term against a Claude node; search is engine-neutral. |
 | `mobile/android/app/src/main/assets/third-party/lobe-icons-LICENSE.txt` | Unmodified upstream license attribution; never rewrite third-party legal text to insert an engine. |
 | `mobile/android/app/src/main/res/drawable/ic_engine_grok.xml` | Grok vector artwork only; Kimi has a separate engine icon. |
-| `mobile/android/app/src/test/java/io/uggs/orchestrator/NativeActivityTest.kt` | Activity state/expiry predicates ignore source; grok-session is one chosen fixture, not a source allow-list. |
 | `mobile/android/app/src/test/java/io/uggs/orchestrator/domain/LivenessTest.kt` | Liveness derivation ignores source; grok-session is one chosen fixture, not a source allow-list. |
 | `mobile/android/app/src/test/resources/fixtures/api/agents-owned.json` | Recorded /agents fixture with three sample engines; parsing is engine-neutral and Kimi needs no separate fixture row. |
 | `wrappers/cxx/internal/agentbus/activity_test.go` | Grok ACP state mapping and unavailable leader observation are Grok-only. |

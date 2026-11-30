@@ -197,7 +197,7 @@ class UnreadStoreTest {
         assertNotEquals(scope("https://one.example", "device"), scope("https://one.example", "another"))
         assertEquals("credentials are not part of the scope", Connection("https://one.example", "a", "device").unreadScope,
             Connection("https://one.example", "b", "device").unreadScope)
-        assertEquals("same derivation as 0.x", io.uggs.orchestrator.unreadScope("https://one.example", "device"), scope("https://one.example", "device"))
+        assertEquals("same derivation as 0.x", io.uggs.orchestrator.support.Legacy0102.unreadScope("https://one.example", "device"), scope("https://one.example", "device"))
     }
 
     // ---- The persisted store (0.x UnreadStore) ----

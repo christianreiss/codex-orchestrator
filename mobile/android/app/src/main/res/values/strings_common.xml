@@ -1,0 +1,45 @@
+<resources>
+    <!-- Shell, navigation and shared components (AN0b). Features keep their own strings_<feature>.xml. -->
+    <string name="app_name" translatable="false">Orchestrator</string>
+    <string name="loading">Loading</string>
+
+    <string name="action_back">Back</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_connect">Connect</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_retry">Retry</string>
+
+    <string name="nav_inbox">Inbox</string>
+    <string name="nav_quotas">Quotas</string>
+    <string name="nav_hosts">Hosts</string>
+    <string name="nav_search">Search</string>
+
+    <string name="coming_in_this_build">Coming in this build</string>
+    <string name="coming_in_this_build_body">This part of the app is being rebuilt and arrives with a later update.</string>
+    <string name="stub_conversation_title">Conversation</string>
+    <string name="select_conversation">Select a conversation</string>
+    <string name="select_conversation_body">Pick a chat from the list to read and reply.</string>
+    <string name="stub_start_title">Start an agent</string>
+    <string name="stub_approval_title">Access request</string>
+
+    <string name="link_connecting">Connecting…</string>
+    <string name="link_reconnecting">Reconnecting…</string>
+    <string name="link_reconnecting_as_of">Reconnecting · showing data from %1$s</string>
+    <string name="link_offline">Offline · messages send when online</string>
+    <string name="link_unverified">Can\'t verify this device</string>
+    <string name="link_service_disabled">The companion service is turned off on the server</string>
+    <string name="link_revoked">Device access revoked</string>
+
+    <string name="startup_connecting">Connecting to %1$s</string>
+    <string name="startup_body">Loading what this device may see. Your messages and caches stay on the phone.</string>
+    <string name="startup_sign_out">Sign out of this server</string>
+
+    <string name="server_update_title">Server update needed</string>
+    <string name="server_update_body">%1$s runs an older Orchestrator. This version of the app needs a newer server. Ask the operator to update it, then try again.</string>
+    <string name="server_update_retry">Check again</string>
+
+    <string name="not_available_title">Not available for this device</string>
+    <string name="not_available_body">This device has no permission for this part of the app, or the link is not one the app knows. An operator can change the device\'s permissions in the console.</string>
+    <string name="not_available_home">Go to the start screen</string>
+    <string name="no_destinations_body">This device may not see agents, quotas or hosts. An operator can grant permissions in the console.</string>
+</resources>

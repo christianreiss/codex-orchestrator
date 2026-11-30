@@ -1,0 +1,76 @@
+<resources>
+    <string name="settings_title">Einstellungen</string>
+
+    <string name="settings_section_server">Server &amp; Gerät</string>
+    <string name="settings_signed_in_as">Angemeldet als %1$s</string>
+    <string name="settings_this_device">Dieses Gerät</string>
+    <string name="settings_device_expires">Kopplung gültig bis %1$s</string>
+    <string name="settings_server_version">Serverversion</string>
+    <string name="settings_permissions">Dieses Gerät darf</string>
+    <string name="permission_see_agents">Agents sehen</string>
+    <string name="permission_read_conversations">Unterhaltungen lesen</string>
+    <string name="permission_manage_agents">Agents starten und antworten</string>
+    <string name="permission_see_rooms">Räume sehen</string>
+    <string name="permission_read_rooms">Räume lesen</string>
+    <string name="permission_write_rooms">In Räumen schreiben</string>
+    <string name="permission_approve_access">Zugriffe freigeben</string>
+    <string name="permission_see_hosts">Hosts sehen</string>
+    <string name="permission_see_quotas">Kontingente sehen</string>
+    <string name="permission_report_problems">Probleme melden</string>
+
+    <string name="settings_section_notifications">Benachrichtigungen</string>
+    <string name="settings_notifications_master">Benachrichtigungen von diesem Server</string>
+    <string name="settings_notifications_on">An: Fragen, Antworten und Freigaben</string>
+    <string name="settings_notifications_off">Aus: Dieses Telefon bekommt nichts</string>
+    <string name="settings_notifications_failed">Benachrichtigungen konnten nicht geändert werden. Versuche es erneut.</string>
+    <string name="settings_notifications_phone">Auf diesem Telefon</string>
+    <string name="settings_notifications_healthy">Benachrichtigungen sind erlaubt</string>
+    <string name="settings_notifications_blocked">Benachrichtigungen sind blockiert</string>
+    <string name="settings_notifications_some_off">Einige Benachrichtigungsarten sind aus</string>
+    <string name="settings_push_failed">Push-Registrierung fehlgeschlagen; neuer Versuch folgt</string>
+    <string name="settings_push_registering">Registriere für Push…</string>
+    <string name="settings_notifications_allow">Benachrichtigungen erlauben</string>
+    <string name="settings_channels">Kanaleinstellungen</string>
+    <string name="settings_channels_body">Ton, Vibration und Sperrbildschirm je Benachrichtigungsart</string>
+
+    <string name="settings_section_appearance">Darstellung</string>
+    <string name="settings_theme">Design</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Hell</string>
+    <string name="settings_theme_dark">Dunkel</string>
+
+    <string name="settings_section_dictation">Diktat</string>
+    <string name="settings_dictation">Spracheingabe</string>
+    <string name="settings_dictation_body">Sprache wird auf dem Heimserver transkribiert.</string>
+    <string name="settings_dictation_available">In diesem Netz verfügbar</string>
+    <string name="settings_dictation_home_only">Nur im Heimnetz oder per VPN</string>
+    <string name="settings_dictation_busy">Gerade ausgelastet</string>
+    <string name="settings_dictation_unknown">Noch nicht geprüft</string>
+    <string name="settings_dictation_test">Testen</string>
+
+    <string name="settings_section_feedback">Hilfe</string>
+    <string name="settings_feedback">Problem melden</string>
+    <string name="settings_feedback_body">Schicke einen Fehler, eine Idee oder anderes Feedback an den Betreiber</string>
+    <string name="settings_feedback_no_permission">Dieses Gerät darf keine Meldungen senden</string>
+    <string name="settings_feedback_server_old">Dieser Server nimmt noch keine Meldungen aus der App an</string>
+    <string name="settings_feedback_sent">Meldung gesendet. Danke!</string>
+    <string name="settings_feedback_queued">Meldung gespeichert; sie geht raus, sobald der Server erreichbar ist.</string>
+    <string name="settings_feedback_failed">Der Server hat die Meldung nicht angenommen.</string>
+    <string name="feedback_type_bug">Fehler</string>
+    <string name="feedback_type_idea">Idee</string>
+    <string name="feedback_type_other">Sonstiges</string>
+    <string name="feedback_title">Titel</string>
+    <string name="feedback_body">Was ist passiert?</string>
+    <string name="feedback_privacy">Die Meldung geht nur an deinen Orchestrator-Server, unter deinem Namen.</string>
+    <string name="feedback_send">Senden</string>
+
+    <string name="settings_section_about">Über</string>
+    <string name="settings_version">Version %1$s</string>
+    <string name="settings_licences">Open-Source-Lizenzen</string>
+    <string name="settings_licences_body">Schrift Inter, Lobe Icons</string>
+
+    <string name="settings_sign_out">Abmelden</string>
+    <string name="settings_sign_out_hint">Entfernt die Kopplung und alles, was auf dem Telefon zwischengespeichert ist</string>
+    <string name="settings_sign_out_title">Von diesem Server abmelden?</string>
+    <string name="settings_sign_out_body">Die Kopplung mit %1$s und alle zwischengespeicherten Nachrichten werden jetzt von diesem Telefon entfernt. Nicht gesendete Nachrichten gehen verloren. Zum erneuten Verwenden brauchst du einen neuen Code.</string>
+</resources>

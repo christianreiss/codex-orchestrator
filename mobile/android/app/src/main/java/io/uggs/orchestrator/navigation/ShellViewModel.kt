@@ -1,0 +1,52 @@
+package io.uggs.orchestrator.navigation
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import io.uggs.orchestrator.app.AppGraph
+import io.uggs.orchestrator.app.SessionGraph
+import io.uggs.orchestrator.feature.hosts.hostsBadge
+import io.uggs.orchestrator.feature.inbox.inboxBadge
+import io.uggs.orchestrator.feature.quotas.quotasBadge
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+
+/**
+ * The shell's state (PLAN §2.1 navigation/): which phase to show, the link banner and the destination
+ * badges, all from the current session. One instance per activity.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ShellViewModel(private val graph: AppGraph) : ViewModel() {
+    val phase: StateFlow<ShellPhase> = graph.session.flatMapLatest { session ->
+        if (session == null) graph.sessionEnd.map { ShellPhase.Unpaired(it) }
+        else combine(session.me.me, session.me.health, session.live.state) { me, health, link ->
+            shellPhase(true, serverHost(session.connection.server), me.data, health, link, me.loadedAt, null)
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, initial())
+
+    /** Badges per destination, each from its feature's provider. */
+    val badges: StateFlow<Map<Destination, NavBadge>> = graph.session.flatMapLatest { session ->
+        if (session == null) flowOf(emptyMap())
+        else combine(inboxBadge(session), quotasBadge(session), hostsBadge(session)) { inbox, quotas, hosts ->
+            mapOf(Destination.Inbox to inbox, Destination.Quotas to quotas, Destination.Hosts to hosts)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val session: SessionGraph? get() = graph.session.value
+
+    /** "Retry" in the banner and on the startup screens: re-read `/me`, reconnect, pump the outbox. */
+    fun retry() { graph.session.value?.retry() }
+
+    fun signOut() = graph.signOut()
+
+    private fun initial(): ShellPhase {
+        val session = graph.session.value ?: return ShellPhase.Unpaired(graph.sessionEnd.value)
+        val me = session.me.me.value
+        return shellPhase(true, serverHost(session.connection.server), me.data, session.me.health.value, session.live.state.value, me.loadedAt, null)
+    }
+}

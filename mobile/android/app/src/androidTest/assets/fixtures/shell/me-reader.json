@@ -1,0 +1,9 @@
+{
+  "device_id": "test-device",
+  "name": "Reader",
+  "capabilities": ["agent_portal.read", "agent_portal.reveal_transcript"],
+  "notifications": true,
+  "companion_api": 2,
+  "server_version": "2026.11.29-a1b2c3d",
+  "feedback_protocol": 1
+}

@@ -257,7 +257,7 @@ class ChatOutboxTest {
 
         // What 1.0 writes back is still a 0.10.2 document: the old reader takes it unchanged.
         val rewritten = outbox.json()!!
-        val old = io.uggs.orchestrator.ChatOutbox(oldOwner, rewritten)
+        val old = io.uggs.orchestrator.support.Legacy0102.Outbox(oldOwner, rewritten)
         assertEquals(outbox.entries.map { it.id }, old.entries.map { it.id })
         assertEquals(outbox.entries.map { it.body }, old.entries.map { it.body })
         assertEquals(outbox.drafts.keys.toList(), old.drafts.keys.toList())

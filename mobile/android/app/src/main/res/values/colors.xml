@@ -1,4 +1,5 @@
 <resources>
-    <color name="splash_background">#F7F8FA</color>
-    <color name="launcher_background">#2D5BE3</color>
+    <!-- Splash and launcher (PLAN §1.7: they keep values-night). Same values as Palette.Light surface / primary. -->
+    <color name="splash_background">#FBFBFE</color>
+    <color name="launcher_background">#3B4FD8</color>
 </resources>
