@@ -65,7 +65,8 @@
       "recent": { "en_short": "Recent", "en_long": "Recent", "de_short": "Zuletzt", "de_long": "Zuletzt", "glyph": null, "tone": "muted" }
     },
     "marker": {
-      "open_question": { "en_short": "Open question", "en_long": "Open question · answer when {agent} returns", "de_short": "Offene Frage", "de_long": "Offene Frage · antworten, wenn {agent} zurück ist", "glyph": "question", "tone": "attention", "source": "client: an offline or ended agent with an open question (Recent only)" }
+      "open_question": { "en_short": "Open question", "en_long": "Open question · answer when {agent} returns", "de_short": "Offene Frage", "de_long": "Offene Frage · antworten, wenn {agent} zurück ist", "glyph": "question", "tone": "attention", "source": "client: an offline or ended agent with an open question (Recent only)" },
+      "continue": { "en_short": "Continue", "en_long": "Ended · continue to start it again on {host}", "de_short": "Fortsetzen", "de_long": "Beendet · fortsetzen startet sie auf {host} neu", "glyph": "play", "tone": "muted", "source": "client: a closed or failed daemon session with a native transcript on a host that takes work (Recent only, PLAN §6 decision 8)" }
     }
   },
   "room_raw_status": {

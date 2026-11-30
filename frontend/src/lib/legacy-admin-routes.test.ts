@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 const routesModule: string = "./legacy-admin-routes.ts";
-const { legacyTarget, settingsLegacyTarget } = (await import(routesModule)) as typeof import("./legacy-admin-routes");
+const { agentsDeepLink, legacyTarget, settingsLegacyTarget } = (await import(routesModule)) as typeof import("./legacy-admin-routes");
 
 const q = (s = "") => new URLSearchParams(s);
 
@@ -23,6 +23,7 @@ describe("legacy admin destinations", () => {
 
   it("sends every merged page to its new home", () => {
     assert.equal(legacyTarget("/clients", q()), "/agents");
+    assert.equal(legacyTarget("/clients", q("view=remote&host=4")), "/agents?view=remote&host=4");
     assert.equal(legacyTarget("/topology", q()), "/agents?view=graph");
     assert.equal(legacyTarget("/logs/events", q()), "/activity?type=changes");
     assert.equal(legacyTarget("/logs/mcp", q()), "/activity?type=changes");
@@ -84,5 +85,18 @@ describe("legacy admin destinations", () => {
     for (const path of ["/dashboard", "/hosts", "/hosts/3", "/agents", "/library", "/settings", "/people", "/api-keys", "/secrets", "/account", "/projects", "/projects/alpha/board"]) {
       assert.equal(legacyTarget(path, q()), null, path);
     }
+  });
+
+  it("folds the retired Remote sessions view of Agents into the list and the Start agent sheet", () => {
+    assert.equal(agentsDeepLink(q()), null);
+    assert.equal(agentsDeepLink(q("session=a&list=recent")), null);
+    assert.equal(agentsDeepLink(q("view=graph")), null);
+    const remote = agentsDeepLink(q("view=remote&remote=r1"))!;
+    assert.equal(remote.search.toString(), "remote=r1");
+    assert.equal(remote.startHost, null);
+    const host = agentsDeepLink(q("view=remote&host=4"))!;
+    assert.equal(host.search.toString(), "");
+    assert.equal(host.startHost, 4);
+    assert.equal(agentsDeepLink(q("host=nonsense"))!.startHost, null);
   });
 });

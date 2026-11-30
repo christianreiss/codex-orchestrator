@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
    * The one filter row of the Agents page. One switch picks what the page
-   * shows (Chats, Remote sessions, Graph) and one engine filter serves all
-   * three.
+   * shows (Chats, Graph), one engine filter serves both, and one "Start agent"
+   * opens the Start agent sheet in either view.
    */
   import { engineLabel } from "$lib/constants/engines";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
@@ -20,15 +20,11 @@
 
   const client = useQueryClient();
   const canManage = $derived($authStore.can("agent_messaging.manage"));
-  const remote = $derived(agents.view === "live" && agents.workspace === "remote");
   const statuses = $derived([...new Set(agents.model.agents.map((a) => a.node.presence))]);
   const hosts = $derived([...new Map([...agents.model.communicators, ...agents.model.agents].map((a) => [a.node.host_id, a.node.host])).entries()]);
-  const section = $derived(agents.view === "graph" ? "graph" : remote ? "remote" : "chats");
-  function show(next: "chats" | "remote" | "graph") {
-    if (next === "graph") return agents.setView("graph");
-    agents.workspace = next === "remote" ? "remote" : "agents";
-    agents.liveSelectedId = null;
-    if (agents.view === "graph") agents.setView("live");
+  const section = $derived(agents.view === "graph" ? "graph" : "chats");
+  function show(next: "chats" | "graph") {
+    agents.setView(next === "graph" ? "graph" : "live");
   }
   const count = $derived(
     agents.view === "graph" && agents.topology.current.data
@@ -53,8 +49,7 @@
     value={section}
     onChange={show}
     options={[
-      { value: "chats", label: "Chats", hint: "Direct messages, shared rooms and conferences" },
-      ...(canManage ? [{ value: "remote" as const, label: "Remote sessions", hint: "Sessions launched by a host daemon" }] : []),
+      { value: "chats", label: "Chats", hint: "Agents, remote sessions, rooms and conferences" },
       { value: "graph", label: "Graph", hint: "How agents connect to the server (topology)" },
     ]}
   />
@@ -94,14 +89,10 @@
     <Button size="sm" variant="ghost" disabled={!agents.selectedId} onclick={() => agents.graph?.centerSelection()}>Center selection</Button>
     {#if !agents.fullscreen}<Button size="sm" variant="ghost" onclick={() => (agents.fullscreen = true)}>Fullscreen</Button>{/if}
   {/if}
-  {#if agents.view === "graph" || remote}<Button size="sm" variant="outline" aria-label="Refresh agents" disabled={agents.topology.current.isFetching} onclick={refresh}>
+  {#if agents.view === "graph"}<Button size="sm" variant="outline" aria-label="Refresh agents" disabled={agents.topology.current.isFetching} onclick={refresh}>
     <RefreshCw class="h-4 w-4 {agents.topology.current.isFetching ? 'animate-spin motion-reduce:animate-none' : ''}" /> Refresh
   </Button>{/if}
-  {#if agents.view === "graph"}
-    <Button disabled={!canManage} onclick={() => agents.startAgent()}><Plus class="h-4 w-4" /> Start agent</Button>
-  {:else if canManage}
-    <Button variant={remote ? "default" : "outline"} size="sm" onclick={() => { agents.workspace = "remote"; agents.startRemote = true; }}><Plus class="h-4 w-4" /> Start remote session</Button>
-  {/if}
+  {#if canManage}<Button size="sm" aria-haspopup="dialog" onclick={() => agents.startAgent()}><Plus class="h-4 w-4" /> Start agent</Button>{/if}
 {/snippet}
 
 {#if agents.view === "live"}

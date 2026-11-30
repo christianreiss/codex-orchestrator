@@ -2,14 +2,17 @@
  * Per-workspace conversation state for direct agent chats: drafts, uploads,
  * reply targets, unconfirmed sends and the one `submit` path.
  *
- * Created once by `AgentsWorkspace` during component init (the send mutation
+ * Created once by the conversation host during component init (the send mutation
  * needs the query client), so drafts survive deselection, room selection and
- * the agents/remote switch, and `DraftGuard` can read them. `submit` takes the
+ * the Chats/Graph switch, and `DraftGuard` can read them. `submit` takes the
  * target row, so a caller can answer a row that is not the open conversation.
  */
 import { fromStore } from "svelte/store";
 import { toast } from "svelte-sonner";
 import { sendMutation, type AgentSessionRow } from "$lib/api/agentSessions";
+import { approvePlanMutation, daemonResumeMutation } from "$lib/api/hostDaemons";
+import type { DaemonLink } from "$lib/agents/daemon";
+import { sendability } from "$lib/agents/liveness";
 import type { UploadItem } from "$lib/portal/chat-files";
 import { refusal, refusedOnArrival } from "./conversation-gate";
 import { agentName } from "./session-text";
@@ -37,6 +40,8 @@ export type ConversationStateOptions = {
   canSend: (target: AgentSessionRow) => boolean;
   /** The signed-in operator; an unconfirmed send is only retried by the same actor. */
   actor: () => string;
+  /** The row's daemon link (one join for list and conversation), or null. */
+  daemon: (target: AgentSessionRow) => DaemonLink | null;
 };
 
 export class ConversationState {
@@ -52,16 +57,42 @@ export class ConversationState {
   atBottom = $state(true);
   missed = $state(0);
 
+  /** Plan approvals in flight or refused, per daemon session id. */
+  approvals = $state<Record<string, { state: "pending" } | { state: "failed"; message: string }>>({});
+
   readonly #options: ConversationStateOptions;
   readonly #send;
+  readonly #resume;
+  readonly #approve;
+  /**
+   * Requests in flight, counted here rather than read from the mutation
+   * store: a store read outside a reactive context (the list answering a row
+   * whose conversation is closed) is a one-off snapshot, so `isPending` could
+   * stay true after the request settled.
+   */
+  #pending = $state(0);
 
   constructor(options: ConversationStateOptions) {
     this.#options = options;
     // Failures are shown beside the composer (INT-5), never only as a toast.
     this.#send = fromStore(sendMutation());
+    this.#resume = fromStore(daemonResumeMutation());
+    this.#approve = fromStore(approvePlanMutation());
   }
 
-  get sending() { return this.#send.current.isPending; }
+  get sending() { return this.#pending > 0; }
+
+  /**
+   * The message goes to the daemon (wake a sleeping conversation, restart an
+   * ended one) rather than the Portal session. An open question is always
+   * answered through the Portal answer route, which resumes the agent itself.
+   */
+  resumes(target: AgentSessionRow): DaemonLink | null {
+    const link = this.#options.daemon(target);
+    if (!link || target.pending_prompt) return null;
+    const value = sendability(target, link);
+    return value === "wakes" || value === "restarts" ? link : null;
+  }
 
   /** Unsent text or uploads in any direct conversation. */
   get dirty() {
@@ -110,6 +141,53 @@ export class ConversationState {
 
   async submit(target: AgentSessionRow | null, text: string, currentQuestion = false): Promise<boolean> {
     if (!target || this.sending || !this.#options.canSend(target)) return false;
+    const link = this.resumes(target);
+    if (link) return this.#run(() => this.#resumeDaemon(target.id, link, text));
+    return this.#run(() => this.#submit(target, text, currentQuestion));
+  }
+
+  async #run(work: () => Promise<boolean>): Promise<boolean> {
+    this.#pending++;
+    try { return await work(); } finally { this.#pending--; }
+  }
+
+  /** The resume body is only the instruction: attachments and reply targets cannot travel with it. */
+  async #resumeDaemon(id: string, link: DaemonLink, text: string): Promise<boolean> {
+    const prompt = text.trim();
+    if (!prompt) return false;
+    this.#setLocal(id, { kind: "sending" });
+    try {
+      await this.#resume.current.mutateAsync({ id: link.remote.id, prompt });
+      this.#setLocal(id, undefined);
+      if ((this.drafts[id] ?? "").trim() === prompt) this.drafts = { ...this.drafts, [id]: "" };
+      return true;
+    } catch (error) {
+      const text = refusal(error);
+      this.#setLocal(id, text ? { kind: "not_sent", text } : { kind: "unconfirmed" });
+      return false;
+    }
+  }
+
+  /** Approve a plan-mode daemon session (the decision bar's "Approve plan"). */
+  async approvePlan(target: AgentSessionRow, link: DaemonLink): Promise<boolean> {
+    const id = link.remote.id;
+    if (this.approvals[id]?.state === "pending") return false;
+    const open = target.pending_prompt;
+    const prompt = open && !link.standIn
+      ? { id: open.id, version: open.version, choice: open.answer_mode !== "text" && Boolean(open.choices?.some((choice) => choice.value === "approve")) }
+      : undefined;
+    this.approvals = { ...this.approvals, [id]: { state: "pending" } };
+    try {
+      await this.#approve.current.mutateAsync({ id, agent: prompt ? target.id : undefined, prompt });
+      const next = { ...this.approvals }; delete next[id]; this.approvals = next;
+      return true;
+    } catch (error) {
+      this.approvals = { ...this.approvals, [id]: { state: "failed", message: `${error instanceof Error ? error.message : "The approval was not confirmed."} Retry sends the same request.` } };
+      return false;
+    }
+  }
+
+  async #submit(target: AgentSessionRow, text: string, currentQuestion: boolean): Promise<boolean> {
     const { id, pending_prompt: prompt } = target;
     const actor = this.#options.actor();
     const items = this.uploads[id] ?? [];

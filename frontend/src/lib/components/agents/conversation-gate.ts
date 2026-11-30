@@ -10,7 +10,7 @@ import { agentState, canAnswer, sendability, workingSince } from "$lib/agents/li
 import { serverDelivery, type DeliveryStatus } from "$lib/agents/delivery";
 import { look, term } from "$lib/agents/vocabulary";
 import type { AgentState, Sendability } from "$lib/agents/types";
-import type { DaemonLink } from "$lib/agents/daemon";
+import { resumeBlockReason, type DaemonLink } from "$lib/agents/daemon";
 import type { AgentSessionRow } from "$lib/api/agentSessions";
 import type { Presence } from "$lib/portal/types";
 import { notListeningDetail } from "$lib/portal/presence";
@@ -26,6 +26,8 @@ export interface ConversationGate {
   workingSince: number | null;
   /** Why the composer cannot send a message; empty when it can. */
   composerReason: string;
+  /** What a message does beyond delivery, shown under the composer (a restart on the host); empty otherwise. */
+  composerHint: string;
   /** Why the open question cannot be answered; empty when it can. */
   answerReason: string;
   /** Avatar ring. */
@@ -51,18 +53,26 @@ export const TONE_CLASS: Record<Tone, string> = {
 
 const PRESENCE: Record<AgentState, Presence> = { working: "working", ready: "listening", busy: "idle", paused: "idle", sleeping: "idle", offline: "offline", ended: "ended" };
 
-export function conversationGate(agent: AgentSessionRow, name: string, daemon?: DaemonLink | null): ConversationGate {
-  const state = agentState(agent, daemon);
+export function conversationGate(agent: AgentSessionRow, name: string, daemon?: DaemonLink | null, now = Date.now()): ConversationGate {
+  const state = agentState(agent, daemon, now);
   const send = sendability(agent, daemon);
   const answer = canAnswer(agent, daemon);
-  const composerReason = send !== "no" ? ""
+  // A daemon conversation wakes or restarts through its host, so the host and its run decide.
+  const daemonReason = daemon ? resumeBlockReason(daemon.remote, daemon.host) : "";
+  const composerReason = send === "wakes" || send === "restarts" ? daemonReason
+    : send !== "no" ? ""
+    : daemonReason ? daemonReason
     : state === "ended" ? "Session ended · it can't receive messages"
       : agent.read_only ? "Read-only conversation · replies are off"
         : state === "offline" ? "Agent offline · it can't receive messages"
           : term("agent_state", "paused") ?? "Paused · can't take messages";
+  const host = daemon?.host?.fqdn ?? agent.host;
   return {
     sendability: send,
     canAnswer: answer,
+    composerHint: composerReason ? ""
+      : send === "restarts" ? `Starts the session again on ${host || "its host"}`
+        : send === "wakes" ? `Wakes ${name} on ${host || "its host"}` : "",
     state,
     workingSince: state === "working" ? workingSince(agent) : null,
     composerReason,

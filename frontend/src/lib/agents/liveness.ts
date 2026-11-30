@@ -58,20 +58,35 @@ export function isQueueable(agent: LivenessRow, daemon?: DaemonLink | null): boo
 }
 
 /**
- * A live agent with a running turn: the server's connection-owned presence or
- * activity says so. A live daemon conversation whose Portal session cannot
- * take messages yet is working on the host (the projection's `working`).
+ * The activity report still stands at [now]: connection-owned evidence
+ * (`expires_at: null`) holds until the connection says otherwise; any other
+ * report expires at `expires_at` (Android `legacyActivity`, portal/activity.ts).
  */
-export function isWorking(agent: LivenessRow, daemon?: DaemonLink | null): boolean {
+export function activityCurrent(activity: LivenessRow["activity"], now: number): boolean {
+  if (!activity) return false;
+  if (activity.expires_at === null) return true;
+  const until = Date.parse(activity.expires_at ?? "");
+  return Number.isFinite(until) && until > now;
+}
+
+/**
+ * A live agent with a running turn: the server's connection-owned presence or
+ * a current activity report says so; an expired "working" report is not a
+ * running turn. A live daemon conversation whose Portal session cannot take
+ * messages yet is working on the host (the projection's `working`).
+ */
+export function isWorking(agent: LivenessRow, daemon?: DaemonLink | null, now = Date.now()): boolean {
   if (liveness(agent, daemon) !== "live") return false;
   if (daemon && !(agent.relay_ready === true && !agent.read_only)) return true;
-  return agent.presence === "working" || agent.activity?.state === "working";
+  return agent.presence === "working" || (agent.activity?.state === "working" && activityCurrent(agent.activity, now));
 }
 
 /** How a message sent now would be handled. */
 export function sendability(agent: LivenessRow, daemon?: DaemonLink | null): Sendability {
   switch (liveness(agent, daemon)) {
     case "sleeping": return "wakes";
+    // An ended daemon conversation with a native transcript starts again on the host (PLAN §6 decision 8).
+    case "ended": case "offline": return daemon?.continuable ? "restarts" : "no";
     case "live": return isReachable(agent, daemon) ? "now" : isQueueable(agent, daemon) ? "waits" : "no";
     default: return "no";
   }
@@ -88,10 +103,10 @@ export function canAnswer(agent: LivenessRow, daemon?: DaemonLink | null): boole
 }
 
 /** The one state word of a row and the conversation header. */
-export function agentState(agent: LivenessRow, daemon?: DaemonLink | null): AgentState {
+export function agentState(agent: LivenessRow, daemon?: DaemonLink | null, now = Date.now()): AgentState {
   const value = liveness(agent, daemon);
   if (value !== "live") return value;
-  if (isWorking(agent, daemon)) return "working";
+  if (isWorking(agent, daemon, now)) return "working";
   if (isReachable(agent, daemon)) return "ready";
   return isQueueable(agent, daemon) ? "busy" : "paused";
 }

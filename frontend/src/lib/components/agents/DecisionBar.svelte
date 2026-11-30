@@ -25,7 +25,7 @@
     onchoice: (value: string) => void;
     /** Focus the composer for a typed answer (or a reply to an attention notice). */
     ontype: () => void;
-    /** Slot for "Approve plan" (WA6). */
+    /** "Approve plan" of an open plan-mode daemon session; the bar shows it also without a question. */
     plan?: Snippet;
   };
   let { agent, canAnswer, answerReason, canAct, busy = false, onchoice, ontype, plan }: Props = $props();
@@ -38,7 +38,7 @@
   const hiddenQuestion = $derived(!prompt && needs?.kind === "question");
   const choices = $derived(prompt?.choices?.length ? prompt.choices : (prompt?.options ?? []).map((value) => ({ label: value, value })));
   const enabled = $derived(canAct && canAnswer && !busy);
-  const heading = $derived(prompt || hiddenQuestion ? "Question" : "Needs attention");
+  const heading = $derived(prompt || hiddenQuestion ? "Question" : attentionText ? "Needs attention" : "Plan");
 
   let expanded = $state(false);
   let clamped = $state(false);
@@ -54,7 +54,7 @@
   });
 </script>
 
-{#if prompt || hiddenQuestion || attentionText}
+{#if prompt || hiddenQuestion || attentionText || plan}
   <section aria-label={heading} class="max-h-[50%] shrink-0 overflow-y-auto border-t border-warning/30 bg-warning-muted px-4 py-3 text-warning-muted-foreground">
     <div class="mx-auto max-w-[75ch]">
       {#if attentionText}
@@ -86,6 +86,11 @@
       {:else if hiddenQuestion}
         <p class="text-caption font-semibold">Question</p>
         <p class="mt-1 text-body-sm text-foreground">The agent is waiting for an answer. Reading the question needs transcript access.</p>
+      {/if}
+      {#if plan && (!prompt || !canAct)}
+        <p class="text-caption font-semibold {prompt || hiddenQuestion || attentionText ? 'mt-3' : ''}">Plan</p>
+        <p class="mt-1 text-body-sm text-foreground">The agent proposes a plan and changes nothing until you approve it. Approving switches it to the host's normal permissions and tells it to execute the plan.</p>
+        <div class="mt-2 flex flex-wrap gap-2">{@render plan()}</div>
       {/if}
     </div>
   </section>

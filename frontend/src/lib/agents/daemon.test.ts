@@ -11,7 +11,9 @@ registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^
 const fixturesModule: string = "./test-fixtures.ts";
 const daemonModule: string = "./daemon.ts";
 const { agent, host, remote } = (await import(fixturesModule)) as typeof import("./test-fixtures");
-const { daemonLink, daemonLiveness, daemonSleeping, hostStartable, remoteForAgent } = (await import(daemonModule)) as typeof import("./daemon");
+const { daemonLadder, daemonLink, daemonLiveness, daemonSleeping, hostStartable, joinDaemon, remoteForAgent, resumeBlockReason, rowForRemote } = (await import(daemonModule)) as typeof import("./daemon");
+const livenessModule: string = "./liveness.ts";
+const { agentState, sendability } = (await import(livenessModule)) as typeof import("./liveness");
 
 const bound = agent("p1", { liveness: "ended", read_only: true, relay_ready: false, upstream_session_id: "u1" });
 
@@ -73,5 +75,66 @@ describe("daemon conversations", () => {
     assert.equal(remoteForAgent(agent("y", { work: { ...agent("y").work, address: "agent:42" } }), sessions)?.id, "d2");
     assert.equal(remoteForAgent(agent("z"), sessions), undefined);
     assert.equal(remoteForAgent(undefined, sessions), undefined);
+  });
+
+  it("lists each daemon conversation once: bound run, folded earlier runs, stand-ins for unbound sessions", () => {
+    const address = (id: string, at: string) => agent(id, { last_event_at: at, work: { ...agent(id).work, address: "agent:addr-1" } });
+    const old = address("run-1", "2026-11-30T09:00:00Z");
+    const latest = address("run-2", "2026-11-30T10:00:00Z");
+    const plain = agent("plain");
+    const hosts = [host([
+      remote("d1", { status: "closed", sessionId: null }),
+      remote("queued", { status: "queued", sessionId: null, addressId: null }),
+      remote("gone", { status: "idle", sessionId: "expired-portal", addressId: "other" }),
+    ])];
+    const join = joinDaemon([old, latest, plain], hosts);
+    assert.deepEqual(join.rows.map((row) => row.id), ["run-2", "plain", "queued"]);
+    assert.equal(join.links.get("run-2")?.remote.id, "d1");
+    assert.equal(join.links.get("run-2")?.continuable, true);
+    assert.equal(join.links.get("queued")?.standIn, true);
+    assert.equal(join.links.has("plain"), false);
+    assert.equal(rowForRemote(join, "d1")?.id, "run-2");
+    assert.equal(rowForRemote(join, "queued")?.id, "queued");
+    // A queued stand-in is working on the host; it takes no message yet.
+    const standIn = join.rows.find((row) => row.id === "queued")!;
+    assert.equal(agentState(standIn, join.links.get("queued")), "working");
+    assert.equal(sendability(standIn, join.links.get("queued")), "no");
+    // Without daemon data the rows pass unchanged.
+    assert.deepEqual(joinDaemon([old, plain], null).rows.map((row) => row.id), ["run-1", "plain"]);
+  });
+
+  it("keeps ended sessions with a native transcript continuable on a host that takes work (decision 8)", () => {
+    const ended = agent("p1", { liveness: "ended", read_only: true, relay_ready: false });
+    for (const status of ["closed", "failed"]) {
+      const link = daemonLink(ended, [host([remote("d1", { sessionId: "p1", status })])])!;
+      assert.equal(link.continuable, true, status);
+      assert.equal(agentState(ended, link), "ended");
+      assert.equal(sendability(ended, link), "restarts");
+    }
+    assert.equal(daemonLink(ended, [host([remote("d1", { sessionId: "p1", status: "closed", addressId: null })])])!.continuable, false, "no transcript");
+    assert.equal(daemonLink(ended, [host([remote("d1", { sessionId: "p1", status: "closed" })], { enabled: false })])!.continuable, false, "host disabled");
+    assert.equal(daemonLink(ended, [host([remote("d1", { sessionId: "p1", status: "unknown" })])])!.continuable, false, "outcome unknown");
+    assert.equal(sendability(ended, daemonLink(ended, [host([remote("d1", { sessionId: "p1", status: "closed", addressId: null })])])), "no");
+  });
+
+  it("says why a daemon conversation cannot resume", () => {
+    assert.equal(resumeBlockReason(remote("d", { status: "idle" }), host([])), "");
+    assert.equal(resumeBlockReason(remote("d", { status: "closed" }), host([])), "");
+    assert.match(resumeBlockReason(remote("d", { status: "queued" }), host([])), /current work/);
+    assert.match(resumeBlockReason(remote("d", { status: "unknown" }), host([])), /unknown/);
+    assert.match(resumeBlockReason(remote("d", { addressId: null }), host([])), /No native transcript/);
+    assert.match(resumeBlockReason(remote("d"), host([], { enabled: false })), /disabled on this host/);
+  });
+
+  it("walks the resume ladder from the daemon status, not from S6", () => {
+    const own = [{ type: "assistant_message" as const, cursor: 1 }, { type: "user_message" as const, cursor: 2 }];
+    assert.equal(daemonLadder("queued", own), "waking");
+    assert.equal(daemonLadder("running", own), "working");
+    assert.equal(daemonLadder("stopping", own), "working");
+    // Idle right after the resume is still waking: only a reply after the own message is "Replied".
+    assert.equal(daemonLadder("idle", own), "waking");
+    assert.equal(daemonLadder("waiting", [...own, { type: "assistant_message" as const, cursor: 3 }]), "replied");
+    assert.equal(daemonLadder("closed", own), null);
+    assert.equal(daemonLadder("queued", [{ type: "assistant_message" as const, cursor: 1 }]), null);
   });
 });

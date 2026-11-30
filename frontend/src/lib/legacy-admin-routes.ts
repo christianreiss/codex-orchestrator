@@ -74,6 +74,24 @@ function accessTarget(search: URLSearchParams, hash: string): string {
 }
 
 /**
+ * The retired Remote sessions view of `/agents` (PLAN WA6): its sessions are
+ * rows of the one Agents list now. `?view=remote` becomes the list,
+ * `?remote=<id>` stays (the list opens that daemon conversation) and
+ * `?host=<id>` opens the Start agent sheet for that host. Returns the
+ * canonical query and the host to start on, or null when nothing is retired.
+ */
+export function agentsDeepLink(search: URLSearchParams): { search: URLSearchParams; startHost: number | null } | null {
+  const remoteView = search.get("view") === "remote";
+  const host = search.get("host");
+  if (!remoteView && host === null) return null;
+  const next = new URLSearchParams(search);
+  if (remoteView) next.delete("view");
+  next.delete("host");
+  const id = Number(host);
+  return { search: next, startHost: Number.isInteger(id) && id > 0 ? id : null };
+}
+
+/**
  * The current location of a retired URL, or null when the path was never a
  * route. `pathname` is base-relative (no `/admin`).
  */

@@ -76,7 +76,7 @@
     </fieldset>
     <div class="flex flex-wrap items-center gap-2">
       <Button type="submit" size="sm" disabled={!$authStore.can('agent_messaging.manage') || !dirty || $save.isPending || $query.isPending || !!$query.error}>{$save.isPending ? 'Saving…' : 'Save settings'}</Button>
-      <Button variant="outline" size="sm" href={`${base}/clients?view=remote&host=${id}`}>Open remote sessions</Button>
+      <Button variant="outline" size="sm" href={`${base}/agents?host=${id}`}>Start agent on this host</Button>
       {#if $save.isSuccess && !dirty}<span role="status" class="text-body-sm text-muted-foreground">Settings saved.</span>{/if}
     </div>
     {#if $save.error}<p role="alert" class="text-body text-destructive">{$save.error.message}</p>{/if}

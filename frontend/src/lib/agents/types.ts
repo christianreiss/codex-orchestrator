@@ -80,6 +80,8 @@ export type Sendability =
   | "waits"
   /** A sleeping daemon conversation resumes on the message. */
   | "wakes"
+  /** An ended daemon conversation with a native transcript starts again on its host (PLAN §6 decision 8). */
+  | "restarts"
   /** Offline, ended or read-only: the composer says why. */
   | "no";
 
@@ -93,7 +95,7 @@ export type Section = "needs_you" | "working" | "ready" | "recent";
 export type NeedsYouKind = "blocker" | "question" | "not_sent" | "notice" | "attention";
 
 /** The delivery vocabulary of an own message: two local states, then S6. */
-export type DeliveryKind = "sending" | "not_sent" | DeliveryState;
+export type DeliveryKind = "sending" | "not_sent" | "waking" | DeliveryState;
 
 /** Per-recipient state of a room message (vocabulary group `room_recipient`). */
 export type RoomRecipientState =

@@ -27,7 +27,7 @@ export interface Vocabulary {
   room_recipient: Record<RoomRecipientState, Term>;
   needs_kind: Record<NeedsKind | "plan" | "not_sent", Term>;
   section: Record<Section, Term>;
-  marker: Record<"open_question", Term>;
+  marker: Record<"open_question" | "continue", Term>;
 }
 export type Group = keyof Vocabulary;
 
@@ -36,7 +36,7 @@ export const VOCABULARY: Vocabulary = states.groups as unknown as Vocabulary;
 /** `deliveries[].raw_status` → room recipient state, before reply events and room activity refine it. */
 export const ROOM_RAW_STATUS: Readonly<Record<string, RoomRecipientState>> = states.room_raw_status.map as Record<string, RoomRecipientState>;
 
-export type Placeholders = Partial<Record<"agent" | "duration" | "attempt" | "reason" | "time", string | number>>;
+export type Placeholders = Partial<Record<"agent" | "duration" | "attempt" | "reason" | "time" | "host", string | number>>;
 
 /**
  * The text of one code. Placeholders are filled from `values`; a long text

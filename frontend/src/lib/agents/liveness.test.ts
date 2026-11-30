@@ -42,6 +42,17 @@ describe("liveness", () => {
     assert.equal(isWorking(agent("c", { presence: "listening", activity: { state: "working", wait_reason: null, source: null, changed_at: null, expires_at: null } })), true);
   });
 
+  it("does not list an expired working report as Working (activity.expires_at)", () => {
+    const report = (expires_at: string | null) => agent("e", { presence: "listening", activity: { state: "working", wait_reason: null, source: "hook", changed_at: null, expires_at } });
+    assert.equal(isWorking(report(at(NOW + 60_000)), null, NOW), true, "still current");
+    assert.equal(isWorking(report(at(NOW - 1)), null, NOW), false, "expired");
+    assert.equal(agentState(report(at(NOW - 1)), null, NOW), "ready");
+    assert.equal(isWorking(report("garbage"), null, NOW), false, "unreadable expiry");
+    // Connection-owned evidence has no expiry; the server's presence still says working on its own.
+    assert.equal(isWorking(report(null), null, NOW), true);
+    assert.equal(isWorking(agent("p", { presence: "working", activity: { state: "idle", wait_reason: null, source: null, changed_at: null, expires_at: at(NOW - 1) } }), null, NOW), true);
+  });
+
   it("does not advertise offline, ended or read-only agents as working", () => {
     for (const row of [agent("a", { liveness: "offline", presence: "working" }), agent("a", { liveness: "ended", presence: "working" }), agent("a", { read_only: true, presence: "working" })]) {
       assert.equal(isWorking(row), false);
