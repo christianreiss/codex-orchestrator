@@ -613,7 +613,9 @@ you."), clear, offline, and failed ("I couldn't check what needs you." with Chec
 again; the page questions still show). The clear state names its scope ("Your
 Needs-you list is clear. Nothing from the Overview's checks is waiting on you…")
 and is shown only when every signal answered; it never claims the page itself is
-fine, since an offline host on the Hosts page is outside that list. Each row is one
+fine, since an offline host on the Hosts page is outside that list. It also needs at
+least one signal actually read: when every signal is hidden (no permission, module
+off) no check ran, and the panel keeps its plain greeting. Each row is one
 button with a tone icon, a visible "Ask →" cue and the accessible name "Ask about:
 <row>"; page questions follow as solid-bordered suggestion chips (follow-up
 suggestions use the same chip). Disabled starters stay legible (ACC-2): muted
@@ -661,7 +663,7 @@ opens the live page. They reuse the dashboard `UsageMeter` and the `formatTime` 
 `formatDateTime` helpers (time alone on the answer's day, the full zoned time as
 title and accessible label): kicker,
 title, a status badge, at most six fields and up to three meters ("Near its limit"
-in words from 90 %, VIS-4). Labels stack under values below 18 rem (390 and 320 px).
+in words from 90 %, VIS-4). Labels stack under values below 18 rem of card width (the 320 px floor).
 
 **Action-button cards (INT-3, INT-5).** The panel keeps each card's state by its
 proposal, so a minimize keeps the open card, its check, the receipt and a half-typed

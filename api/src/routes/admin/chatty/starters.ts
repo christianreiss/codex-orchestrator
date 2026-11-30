@@ -22,6 +22,7 @@ import {
   agentsSignal,
   needsYou,
   needsYouStarters,
+  startersCalm,
   pageStarters,
   runnerSignal,
   type NeedsYouInput,
@@ -86,7 +87,7 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
     return {
       needs_you: needsYouStarters(state),
       failed: state.failed.map((f) => f.label),
-      calm: state.calm,
+      calm: startersCalm(state, sources),
       page: pageStarters(input.page, input.kind),
     };
   };

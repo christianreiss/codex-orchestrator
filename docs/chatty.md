@@ -177,7 +177,7 @@ or near quota, quota stops, unclaimed feedback) with the operator's own read
 capabilities and returns each non-zero row with the Overview's sentence, count and
 tone plus a question to send (`needs_you`); a signal the role cannot read is
 omitted, one that failed is named in `failed`, and `calm` is true only when every
-signal answered with zero (the panel then says "Your Needs-you list is clear", naming
+readable signal answered with zero and at least one was read (the panel then says "Your Needs-you list is clear", naming
 that scope; it never claims a page is fine). `page` lists questions for the current
 page or entity.
 The Overview computed these rules in the console only, so phase B ported them to

@@ -199,7 +199,7 @@
             <li id={`${uid}-option-${i}`} role="option" aria-selected={i === active} class="suggestion-row" class:active={i === active}
               onmousedown={(e) => e.preventDefault()} onclick={() => choose(option)}>
               <span class="min-w-0 truncate {option.command ? 'font-mono font-medium' : 'font-medium'}">{option.primary}</span>
-              <span class="min-w-0 flex-1 truncate text-right text-muted-foreground {option.command ? 'text-left' : ''}">{option.secondary}</span>
+              <span class="min-w-0 flex-1 truncate text-muted-foreground {option.command ? 'text-left' : 'text-right'}">{option.secondary}</span>
             </li>
           {/each}
         </ul>

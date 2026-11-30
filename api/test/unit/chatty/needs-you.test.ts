@@ -8,6 +8,7 @@ import {
   needsYouStarters,
   pageStarters,
   runnerSignal,
+  startersCalm,
   type NeedsYouInput,
 } from '../../../src/services/chatty/needs-you.js';
 
@@ -52,6 +53,15 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     expect(partial.rows.map((r) => r.id)).toEqual(['stops']);
     expect(partial.failed).toEqual([{ id: 'feedback', label: 'feedback' }]);
     expect(partial.calm).toBe(false);
+  });
+
+  it('lets the starters call the list clear only when at least one signal was read', () => {
+    const hidden = { status: 'hidden' as const };
+    const none: NeedsYouInput = { approvals: hidden, agents: hidden, access: hidden, runner: hidden, accounts: hidden, stops: hidden, feedback: hidden };
+    expect(needsYou(none).calm).toBe(true); // the Overview's rule
+    expect(startersCalm(needsYou(none), none)).toBe(false);
+    const one: NeedsYouInput = { ...none, stops: ok(0) };
+    expect(startersCalm(needsYou(one), one)).toBe(true);
   });
 
   it('counts the fleet-wide access window and the single account to renew like the Overview', () => {

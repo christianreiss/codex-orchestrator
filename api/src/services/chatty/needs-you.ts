@@ -118,6 +118,16 @@ export function needsYou(input: NeedsYouInput): NeedsYouState {
   return { rows, failed, calm: rows.length === 0 && failed.length === 0 };
 }
 
+/**
+ * Chatty's clear state is stricter than the Overview's: the starters may say "Your
+ * Needs-you list is clear" only when at least one signal was actually read. With every
+ * signal hidden (no permission, module off) no check ran, so the panel keeps its plain
+ * greeting instead of claiming a clear list.
+ */
+export function startersCalm(state: NeedsYouState, input: NeedsYouInput): boolean {
+  return state.calm && ORDER.some((id) => input[id].status === 'ok');
+}
+
 // ── Accounts (account-state.ts) ─────────────────────────────────────────────
 type Row = Record<string, unknown>;
 const obj = (value: unknown): Row => (value && typeof value === 'object' ? (value as Row) : {});

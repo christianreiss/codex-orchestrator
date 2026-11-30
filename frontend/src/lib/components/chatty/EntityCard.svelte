@@ -74,7 +74,7 @@
 
 <style>
   .entity-fields { grid-template-columns: minmax(5.5rem, auto) 1fr; }
-  /* Narrow answers (390 px phone, 320 px reflow): label above value, meter label above its bar. */
+  /* Narrow answers (the 320 px reflow; a 390 px phone still fits both): label above value, meter label above its bar. */
   .chatty-entity { container-type: inline-size; }
   @container (max-width: 18rem) {
     .entity-fields { grid-template-columns: 1fr; }
