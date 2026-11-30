@@ -240,7 +240,7 @@
           />
         </svg>
         {#if keyboardHint && !shown}
-          <p class="pointer-events-none absolute right-0 top-0 rounded bg-popover px-1.5 py-0.5 text-caption text-muted-foreground shadow-pop" aria-hidden="true" data-testid="pace-chart-keyhint">← → move through time · Esc back to now</p>
+          <p class="pointer-events-none mt-1 text-caption text-muted-foreground" aria-hidden="true" data-testid="pace-chart-keyhint">← → move through time · Esc back to now</p>
         {/if}
         {#if shown}
           <!-- Compact: the readout docks under the plot instead of covering the lines it reports. -->
@@ -285,7 +285,12 @@
       {#each chart.accounts as account (account.account_id)}
         {@const n = note(account)}
         <li class="flex items-center gap-1.5">
-          <span class="h-0.5 w-4 rounded-full" style="background-color: {accountSeriesColor(account.slot)}" aria-hidden="true"></span>
+          {#if account.measured.length || account.forecast.length}
+            <span class="h-0.5 w-4 rounded-full" style="background-color: {accountSeriesColor(account.slot)}" aria-hidden="true"></span>
+          {:else}
+            <!-- Not drawn: no line sample, so the legend promises no line. -->
+            <span class="w-4" aria-hidden="true"></span>
+          {/if}
           <span class="font-medium">{account.label}</span>
           <span class="tabular-nums text-muted-foreground">{[account.measured.length || account.forecast.length ? `${pct(currentValue(account))} now` : "", n].filter(Boolean).join(" · ")}</span>
         </li>
@@ -307,11 +312,11 @@
           <Table.Root data-testid="pace-chart-table">
             <Table.Header>
               <Table.Row>
-                <Table.Head>Account</Table.Head>
-                <Table.Head>Reset</Table.Head>
-                <Table.Head class="text-right">Used at reset</Table.Head>
-                <Table.Head class="text-right">Points expiring</Table.Head>
-                <Table.Head>Basis</Table.Head>
+                <Table.Head class="whitespace-nowrap">Account</Table.Head>
+                <Table.Head class="whitespace-nowrap">Reset</Table.Head>
+                <Table.Head class="whitespace-nowrap text-right">Used at reset</Table.Head>
+                <Table.Head class="whitespace-nowrap text-right">Points expiring</Table.Head>
+                <Table.Head class="min-w-48">Basis</Table.Head>
               </Table.Row>
             </Table.Header>
             <Table.Body>
@@ -319,9 +324,9 @@
                 <Table.Row>
                   <Table.Cell class="whitespace-nowrap font-medium">{row.label}</Table.Cell>
                   <Table.Cell class="whitespace-nowrap"><Timestamp value={row.at} absolute /></Table.Cell>
-                  <Table.Cell class="text-right">{row.used}</Table.Cell>
-                  <Table.Cell class="text-right">{row.expiring}</Table.Cell>
-                  <Table.Cell class="text-muted-foreground">{row.note}</Table.Cell>
+                  <Table.Cell class="whitespace-nowrap text-right tabular-nums">{row.used}</Table.Cell>
+                  <Table.Cell class="whitespace-nowrap text-right tabular-nums">{row.expiring}</Table.Cell>
+                  <Table.Cell class="min-w-48 text-muted-foreground">{row.note}</Table.Cell>
                 </Table.Row>
               {:else}
                 <Table.Row><Table.Cell colspan={5} class="text-muted-foreground">No reset in these two weeks.</Table.Cell></Table.Row>

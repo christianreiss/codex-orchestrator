@@ -9,7 +9,7 @@
    * per-account lists and the method sit behind "Pace details". Caveats (low confidence, a policy
    * that is not expiring-first) stay visible beside the sentence.
    */
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { page } from "$app/state";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { cn } from "$lib/utils/cn";
@@ -24,7 +24,7 @@
   import { loadFailure } from "$lib/api/access-denied";
   import {
     VERDICTS, REASON_WORDS, agedReadings, bandLabel, bandRangeText, basisText, ceilingText, excludedRows, floorText,
-    headlineDetail, paceBandGeometry, paceEngines, rateText, roomNowText, strategyText, verdictAnnouncement, wasteRows, wasteTotalText,
+    paceBandGeometry, paceEngines, rateText, roomNowText, strategyText, verdictAnnouncement, wasteRows, wasteTotalText,
   } from "./pace";
 
   type Props = {
@@ -55,6 +55,18 @@
       announced = new Map([...(announced ?? []), ...list.map((p) => [p.engine, p.verdict] as const)]);
     });
   });
+
+  /**
+   * Retry the chart (ignored while a fetch runs: the button stays focusable, aria-disabled). After a
+   * successful retry, focus moves into the panel onto the chart, since the button itself is gone.
+   */
+  async function retryChart(engine: Engine) {
+    if ($charts.isFetching) return;
+    const result = await $charts.refetch();
+    if (result.isError) return;
+    await tick();
+    document.querySelector<HTMLElement>(`#pace-${engine} [role="slider"]`)?.focus();
+  }
 
   /** The policy form follows the engine filter, so a link for another engine switches it. */
   function policyHref(engine: Engine): string {
@@ -89,7 +101,6 @@
     {@const waste = wasteRows(p)}
     {@const aged = agedReadings(p)}
     {@const excluded = excludedRows(p)}
-    {@const detail = headlineDetail(p)}
     {@const geometry = paceBandGeometry(p)}
     <Section id={`pace-${p.engine}`} title={`${engineLabel(p.engine)} quota pace`}>
       {#snippet actions()}
@@ -105,8 +116,6 @@
               <p class="max-w-prose text-body font-medium" data-testid="pace-summary">
                 {#each chart.summary as part, i (i)}{#if "at" in part}<Timestamp value={part.at} absolute />{:else}{part.text}{/if}{/each}
               </p>
-            {:else if detail}
-              <p class="text-body font-medium" data-testid="pace-headline">{detail}</p>
             {/if}
             {#if p.confidence === "low" && p.reasons.length}
               <InfoTip label={`Low confidence: ${engineLabel(p.engine)} quota pace`}>
@@ -118,18 +127,19 @@
             {/if}
           </div>
           <dl class="grid max-w-xl grid-cols-3 gap-x-4 gap-y-1 text-body-sm" data-testid="pace-facts">
-            <div class="min-w-0">
-              <dt class="text-caption text-muted-foreground">Expires unused</dt>
+            <!-- Each fact a column whose label takes the slack, so the values share one baseline when a label wraps. -->
+            <div class="flex min-w-0 flex-col">
+              <dt class="flex-1 text-caption text-muted-foreground">Expires unused</dt>
               <dd class="font-medium tabular-nums">{wasteTotalText(p)}</dd>
             </div>
-            <div class="min-w-0">
-              <dt class="text-caption text-muted-foreground">Pool empty</dt>
+            <div class="flex min-w-0 flex-col">
+              <dt class="flex-1 text-caption text-muted-foreground">Pool empty</dt>
               <dd class="font-medium">
                 {#if p.demand.per_hour === null}—{:else if p.dry.length}<Timestamp value={p.dry[0].from} />{:else}No{/if}
               </dd>
             </div>
-            <div class="min-w-0">
-              <dt class="text-caption text-muted-foreground">Room now (5&nbsp;h)</dt>
+            <div class="flex min-w-0 flex-col">
+              <dt class="flex-1 text-caption text-muted-foreground">Room now (5&nbsp;h)</dt>
               <dd class="font-medium tabular-nums">{roomNowText(p)}</dd>
             </div>
           </dl>
@@ -140,17 +150,18 @@
           {#if $charts.isError}
             <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-stale">
               The chart could not be refreshed; it shows the last result.
-              <Button size="sm" variant="outline" class="ml-1" onclick={() => $charts.refetch()} disabled={$charts.isFetching}>Retry chart</Button>
+              <Button size="sm" variant="outline" class="ml-1" onclick={() => retryChart(p.engine)} aria-disabled={$charts.isFetching}>Retry chart</Button>
             </p>
           {/if}
           <PaceChart {chart} engineName={engineLabel(p.engine)} />
         {:else}
           {#if $charts.isPending}
-            <div class="h-64 animate-pulse rounded-md bg-muted" aria-hidden="true"></div>
+            <!-- As tall as the loaded chart with its legend and key, so nothing jumps when it arrives. -->
+            <div class="h-[22rem] animate-pulse rounded-md bg-muted" aria-hidden="true"></div>
           {:else if $charts.isError}
             <p class="text-body-sm text-muted-foreground" data-testid="pace-chart-error">
               Could not load the quota chart.
-              <Button size="sm" variant="outline" class="ml-1" onclick={() => $charts.refetch()} disabled={$charts.isFetching}>Retry chart</Button>
+              <Button size="sm" variant="outline" class="ml-1" onclick={() => retryChart(p.engine)} aria-disabled={$charts.isFetching}>Retry chart</Button>
             </p>
           {/if}
         {/if}
@@ -188,7 +199,7 @@
                 </div>
                 <p class="flex items-center gap-1.5 text-caption text-muted-foreground" aria-hidden="true">
                   <span class="inline-block h-2.5 w-4 shrink-0 rounded-sm bg-primary/25 ring-1 ring-inset ring-primary/45"></span>
-                  Target pace {bandRangeText(p.band)}: slower leaves quota unused at its reset, faster runs the pool dry before the next reset
+                  Target pace {bandRangeText(p.band)}: slower leaves quota unused at its reset, faster empties the pool before the next reset
                 </p>
               </div>
             {/if}

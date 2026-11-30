@@ -89,6 +89,9 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
       await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "ICS ≥70 % · 30 expired" })).toHaveCount(1);
       await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "ICS 100 %" })).toHaveCount(1);
       await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: "Empty" })).toHaveCount(1);
+      // The reset the sentence names ("9 h before Private resets") carries its label.
+      // (The node test pins which reset; Private's earlier coming reset may carry a label too.)
+      await expect(chart.getByTestId("pace-chart-plot").locator("text[data-mark-label]", { hasText: /^Private( 100 %)?$/ }).first()).toBeVisible();
     }
     await expect(chart.getByTestId("pace-chart-plot").locator("text", { hasText: /^Now$/ })).toHaveCount(1);
     await expectNoStemThroughLabel(chart.getByTestId("pace-chart-plot"));
@@ -142,11 +145,15 @@ test("pace chart: the operator's pool reads at a glance, by mouse, keyboard and 
   await expect(page.locator(`#pace-${engine}`).getByTestId("pace-band")).toBeHidden();
   await page.locator(`#pace-${engine}`).getByRole("button", { name: "Pace details" }).click();
   await expect(page.locator(`#pace-${engine}`).getByTestId("pace-band")).toBeVisible();
+  // Tall viewport and scrolled: the whole opened panel, clear of the sticky top bar.
+  await page.setViewportSize({ width: 1440, height: 2600 });
+  await page.locator(`#pace-${engine}`).scrollIntoViewIfNeeded();
   await page.locator(`#pace-${engine}`).screenshot({ path: shot(testInfo, "normal-1440-light-open.png") });
   for (const [width, scheme] of [[390, "light"], [390, "dark"]] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.setViewportSize({ width, height: 1000 });
+    await page.setViewportSize({ width, height: 3400 });
     await expect(page.locator(`#pace-${engine}`).getByTestId("pace-details")).toBeVisible();
+    await page.locator(`#pace-${engine}`).scrollIntoViewIfNeeded();
     // Opened table and details never widen the page: the table scrolls in its own region.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.locator(`#pace-${engine}`).screenshot({ path: shot(testInfo, `normal-${width}-${scheme}-open.png`) });
@@ -199,8 +206,10 @@ test("pace chart: a failed chart load keeps the pace and offers Retry", async ({
   const panel = page.locator(`#pace-${engine}`);
   await expect(panel.getByTestId("pace-chart-error")).toContainText("Could not load the quota chart.", { timeout: 15_000 });
   await expect(panel.getByRole("button", { name: "Retry chart" })).toBeVisible();
-  // Without the chart, the verdict keeps the server headline, still above everything else.
-  await expect(panel.getByTestId("pace-headline")).toHaveText("dry in 5 d 21 h");
+  // Without the chart the verdict and the facts lead; the "Pool empty" fact carries the answer, no headline fragment.
+  await expect(panel.getByText("Too hot", { exact: true })).toBeVisible();
+  await expect(panel.getByTestId("pace-headline")).toHaveCount(0);
+  await expect(panel.getByTestId("pace-facts")).toContainText("Pool empty");
   await panel.screenshot({ path: shot(testInfo, "chart-error-1440-light.png") });
 });
 
@@ -213,8 +222,8 @@ test("pace chart: loading keeps the answer first, and a failed chart refresh is 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`/admin/accounts?engine=${engine}`);
   const panel = page.locator(`#pace-${engine}`);
-  // Loading: the verdict and headline lead, the chart's place is held by a skeleton.
-  await expect(panel.getByTestId("pace-headline")).toBeVisible();
+  // Loading: the verdict and facts lead, the chart's place is held by a skeleton.
+  await expect(panel.getByTestId("pace-facts")).toBeVisible();
   await panel.scrollIntoViewIfNeeded();
   await panel.screenshot({ path: shot(testInfo, "loading-1440-light.png") });
   release();
@@ -230,4 +239,6 @@ test("pace chart: loading keeps the answer first, and a failed chart refresh is 
   failing = false;
   await panel.getByRole("button", { name: "Retry chart" }).click();
   await expect(panel.getByTestId("pace-chart-stale")).toHaveCount(0);
+  // The button is gone after a successful retry; focus lands on the chart inside the panel.
+  await expect(panel.getByRole("slider")).toBeFocused();
 });

@@ -62,7 +62,7 @@ it("names each reset with its level and what expires there, shortly on a phone",
   assert.equal(chartLib.resetText(ics, { ...past, when: "future", used_percent: 80, lower_bound: false, expiring_points: 20 }), "ICS 80 % · 20 expire");
 });
 
-it("places reset labels in rows without overlap and runs a label left near the right edge", () => {
+it("places reset labels in rows without overlap and inside the plot's width", () => {
   const frame = chartLib.chartFrame(normal, 1000, 0);
   const { marks, rows } = chartLib.resetMarks(normal, frame);
   assert.ok(rows >= 1 && rows <= 3);
@@ -75,7 +75,10 @@ it("places reset labels in rows without overlap and runs a label left near the r
       const [b1, b2] = span(b);
       assert.ok(a2 < b1 || b2 < a1, `${a.text} overlaps ${b.text}`);
     }
-  for (const m of placed) if (m.anchorEnd) assert.ok(m.x + chartLib.textWidth(m.text) > frame.left + frame.plotWidth - 12);
+  for (const m of placed) {
+    const [start, end] = m.anchorEnd ? [m.x - chartLib.textWidth(m.text) - 12, m.x] : [m.x, m.x + chartLib.textWidth(m.text) + 12];
+    assert.ok(start >= frame.left - 4 && end <= frame.left + frame.plotWidth + 4, m.text);
+  }
 });
 
 it("keeps end labels 13 px apart and leaves them out when compact", () => {
@@ -149,4 +152,20 @@ it("widens a short empty span to stay visible and explains dots only when drawn"
   assert.ok(chartLib.drySpans(normal, frame).every((s) => s.width >= chartLib.MIN_DRY_WIDTH));
   const solid = { ...normal, accounts: normal.accounts.map((a) => ({ ...a, measured: a.measured.map(({ at, used }) => ({ at, used })) })), average: { ...normal.average, measured: normal.average.measured.map(({ at, used }) => ({ at, used })) } };
   assert.equal(chartLib.chartHasUnobserved(solid), false);
+});
+
+it("labels the reset the summary names and every coming reset where points expire", () => {
+  for (const kind of ["normal", "empty", "room"] as const) {
+    const chart = examples[kind]!.chart;
+    for (const width of [1126, 710]) {
+      const frame = chartLib.chartFrame(chart, width, 0);
+      const { marks, empties } = chartLib.resetMarks(chart, frame);
+      const firstDryEnd = chart.dry[0] ? ms(chart.dry[0].until) : null;
+      for (const m of marks) {
+        const important = m.when === "future" && ((m.reset.expiring_points ?? 0) >= 1 || (firstDryEnd !== null && Math.abs(m.at - firstDryEnd) <= 60_000));
+        if (important && m.at <= frame.until) assert.notEqual(m.row, null, `${kind} ${width}: ${m.text}`);
+      }
+      assert.ok(empties.every((e) => e.row !== null), `${kind} ${width}: Empty`);
+    }
+  }
 });

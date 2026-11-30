@@ -148,18 +148,6 @@ export function verdictAnnouncement(
 }
 
 /**
- * The server headline without its leading verdict word, for the line beside the verdict badge:
- * "Room to spare: 52 points expire unused" gives "52 points expire unused". Empty when the
- * headline is only the word ("On course"), so the word is never shown twice.
- */
-export function headlineDetail(pace: Pick<EnginePace, "verdict" | "text">): string {
-  const word = (VERDICTS[pace.verdict] ?? VERDICTS.unknown).label;
-  const headline = (pace.text.headline ?? "").trim();
-  if (headline === word) return "";
-  return headline.startsWith(`${word}:`) ? headline.slice(word.length + 1).trim() : headline;
-}
-
-/**
  * Where the current pace sits against the band that uses everything without running dry, as
  * percentages of one 0..max scale (max: 1.2 × the largest of the three rates). Null without a
  * band or without any rate above zero: nothing to draw, never a zero.
@@ -192,6 +180,6 @@ export function wasteTotalText(pace: Pick<EnginePace, "demand" | "waste">): stri
   return total >= 1 ? `${total} points` : "Nothing";
 }
 
-/** "3 of 3", or "—" when no account is counted. */
+/** "3 of 3 accounts", or "—" when no account is counted. */
 export const roomNowText = (pace: Pick<EnginePace, "now">): string =>
-  pace.now.counted > 0 ? `${pace.now.with_room} of ${pace.now.counted}` : "—";
+  pace.now.counted > 0 ? `${pace.now.with_room} of ${pace.now.counted} ${pace.now.counted === 1 ? "account" : "accounts"}` : "—";

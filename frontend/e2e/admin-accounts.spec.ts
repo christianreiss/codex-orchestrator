@@ -472,9 +472,9 @@ test("quota pace: Room to spare names what expires, what is not counted and how 
     const panel = page.locator("#pace-claude");
     await expect(panel.getByRole("heading", { name: "Claude quota pace", level: 2 })).toBeVisible();
     await expect(panel.getByText("Room to spare", { exact: true })).toBeVisible();
-    // At a glance (no chart served here): the server headline and three facts; the band and the rest behind "Pace details".
-    await expect(panel.getByTestId("pace-headline")).toHaveText("52 points expire unused");
-    await expect(panel.getByTestId("pace-facts").locator("dd")).toHaveText(["52 points", "No", "3 of 3"]);
+    // At a glance (no chart served here): the verdict and three facts, no headline fragment; the band and the rest behind "Pace details".
+    await expect(panel.getByTestId("pace-headline")).toHaveCount(0);
+    await expect(panel.getByTestId("pace-facts").locator("dd")).toHaveText(["52 points", "No", "3 of 3 accounts"]);
     await expect(panel.getByRole("button", { name: "Low confidence: Claude quota pace" })).toBeVisible();
     const list = await paceDetails(panel);
     await expect(panel.getByRole("img", { name: "Current pace 0.67 points/h. 1.1–2.7 points/h uses what expires without running dry." })).toBeVisible();
@@ -522,7 +522,7 @@ test("quota pace: Too hot names the dry spans, and a non-expiring-first policy s
   await page.goto("/admin/accounts");
   const panel = page.locator("#pace-claude");
   await expect(panel.getByText("Too hot", { exact: true })).toBeVisible();
-  await expect(panel.getByTestId("pace-headline")).toHaveText("dry in 2 d 17 h");
+  await expect(panel.getByTestId("pace-headline")).toHaveCount(0);
   await expect(panel.getByTestId("pace-facts").locator("dd time")).toHaveAttribute("datetime", "2026-12-01T04:51:25.714Z");
   // The policy caveat stays beside the headline, outside the details.
   await expect(panel.getByTestId("pace-strategy-note")).toBeVisible();
