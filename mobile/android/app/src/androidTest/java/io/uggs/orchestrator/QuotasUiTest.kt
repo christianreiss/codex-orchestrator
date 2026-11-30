@@ -123,10 +123,13 @@ class QuotasUiTest {
     @Test fun signInNeededTurnsBadgeRed() {
         openQuotas("quotas/accounts-signin.json")
         waitForBadge("error")
+        // The summary is the first grid item: check it before scrolling it out of composition (font 2.0 on a phone).
+        compose.onNodeWithTag("quotas-summary").assert(hasText(plural(R.plurals.quotas_summary_attention, 1), substring = true))
         scrollTo("account:21")
         compose.onNodeWithTag("login:21", useUnmergedTree = true).assert(hasDescription(context.getString(R.string.quotas_login_rejected)))
+        scrollTo("engine:claude")
         compose.onNodeWithTag("pool:claude", useUnmergedTree = true).assert(hasDescription(plural(R.plurals.quotas_pool_logins_attention, 1)))
-        compose.onNodeWithTag("quotas-summary").assert(hasText(plural(R.plurals.quotas_summary_attention, 1), substring = true))
+        scrollTo("account:21")
         compose.screenshot("quotas-sign-in-needed")
         // The sheet says where the login was rejected and what to do.
         compose.onNodeWithTag("account:21").performClick()

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -14,11 +15,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.core.model.Account
 import io.uggs.orchestrator.core.model.EngineAccounts
@@ -65,9 +69,15 @@ private fun EngineHeader(engine: EngineAccounts) {
             verticalArrangement = Arrangement.spacedBy(Space.s2),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+            // The name keeps its full width: when name and pool chip do not fit on one line, the chip wraps below
+            // (font scale 2.0 on a phone) instead of the name being cut to "Kimi C…".
+            val name = engineName(engine.engine)
+            val nameStyle = MaterialTheme.typography.titleMedium
+            val measurer = rememberTextMeasurer()
+            val nameWidth = with(LocalDensity.current) { measurer.measure(name, nameStyle, maxLines = 1).size.width.toDp() }
+            Row(Modifier.weight(1f).widthIn(min = Size.Icon + Space.s2 + nameWidth + 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                 EngineLogo(kind, size = Size.Icon, tint = kind.color())
-                Text(engineName(engine.engine), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, Modifier.semantics { heading() }, style = nameStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val pool = engine.pool
             if (pool != null) StatusChip(poolText(pool.code, pool.count), poolTone(pool.code).status(), Modifier.testTag("pool:${engine.engine}"))

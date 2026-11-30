@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -172,7 +173,8 @@ private fun ShellContent(
                         selected = current == target,
                         onClick = { navigator.openTopLevel(target) },
                         icon = { NavIcon(target, badge) },
-                        label = { Text(stringResource(target.label)) },
+                        // One line: at font scale 2.0 "Kontingente" otherwise breaks mid-word into "Kontingent / e".
+                        label = { Text(stringResource(target.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         modifier = Modifier.testTag("nav-${target.name.lowercase()}"),
                     )
                 }

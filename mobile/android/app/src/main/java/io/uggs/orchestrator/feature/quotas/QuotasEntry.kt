@@ -34,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -133,7 +134,9 @@ private fun UpdatedButton(state: QuotasUiState, onRefresh: () -> Unit) {
     TextButton(onRefresh, Modifier.heightIn(min = Size.TouchMin).testTag("quotas-refresh").clearAndSetSemantics { contentDescription = description }, enabled = !state.refreshing) {
         if (state.refreshing) CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp)
         else Icon(AppIcons.Refresh, null, Modifier.size(Size.IconSmall))
-        if (at != null) Text(stringResource(R.string.quotas_updated_at, at), Modifier.padding(start = Space.s2), style = MaterialTheme.typography.labelLarge.tabular)
+        // At large font scales the time alone keeps the "Quotas" title readable; the description keeps the full sentence.
+        val large = LocalConfiguration.current.fontScale > 1.3f
+        if (at != null) Text(if (large) at else stringResource(R.string.quotas_updated_at, at), Modifier.padding(start = Space.s2), style = MaterialTheme.typography.labelLarge.tabular, maxLines = 1)
     }
 }
 

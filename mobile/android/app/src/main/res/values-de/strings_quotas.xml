@@ -70,8 +70,8 @@
     <string name="quotas_usage_drain_queued">Leeren geplant</string>
     <string name="quotas_usage_drain_done">Leeren fertig</string>
 
-    <string name="quotas_window_hours">%1$d Std.</string>
-    <string name="quotas_window_days">%1$d T.</string>
+    <string name="quotas_window_hours">%1$d\u00A0Std.</string>
+    <string name="quotas_window_days">%1$d\u00A0T.</string>
     <string name="quotas_window_monthly">Monat</string>
     <string name="quotas_window_period">Zeitraum</string>
     <string name="quotas_window_emulated">Emuliert %1$d Std.</string>
@@ -79,7 +79,7 @@
     <string name="quotas_window_month_total">Monat gesamt</string>
     <string name="quotas_window_month_code">Monat (Code)</string>
     <string name="quotas_window_current">Aktuell</string>
-    <string name="quotas_percent">%1$d %%</string>
+    <string name="quotas_percent">%1$d\u00A0%%</string>
     <string name="quotas_no_reading">—</string>
     <string name="quotas_no_reading_a11y">kein Wert</string>
     <string name="quotas_reset_in">in %1$s</string>
@@ -92,13 +92,13 @@
     <string name="quotas_note_waiting">Warte auf Nutzungsdaten</string>
     <string name="quotas_in_use">In Benutzung</string>
 
-    <string name="quotas_duration_dh">%1$d T. %2$d Std.</string>
-    <string name="quotas_duration_hm">%1$d Std. %2$d Min.</string>
-    <string name="quotas_duration_h">%1$d Std.</string>
-    <string name="quotas_duration_m">%1$d Min.</string>
-    <string name="quotas_duration_less_than_minute">unter 1 Min.</string>
-    <string name="quotas_age_minutes">%1$d Min.</string>
-    <string name="quotas_age_hours">%1$d Std.</string>
+    <string name="quotas_duration_dh">%1$d\u00A0T. %2$d\u00A0Std.</string>
+    <string name="quotas_duration_hm">%1$d\u00A0Std. %2$d\u00A0Min.</string>
+    <string name="quotas_duration_h">%1$d\u00A0Std.</string>
+    <string name="quotas_duration_m">%1$d\u00A0Min.</string>
+    <string name="quotas_duration_less_than_minute">unter 1\u00A0Min.</string>
+    <string name="quotas_age_minutes">%1$d\u00A0Min.</string>
+    <string name="quotas_age_hours">%1$d\u00A0Std.</string>
     <plurals name="quotas_age_days">
         <item quantity="one">%d Tag</item>
         <item quantity="other">%d Tagen</item>
