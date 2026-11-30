@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.LightMode
@@ -81,6 +82,8 @@ object AppIcons {
     val Warning: ImageVector = Icons.Rounded.WarningAmber
     val Error: ImageVector = Icons.Rounded.ErrorOutline
     val Offline: ImageVector = Icons.Rounded.WifiOff
+    /** Reachable at home or over VPN only (dictation); not the Idle moon (AN7 R1-32). */
+    val HomeNetwork: ImageVector = Icons.Rounded.Home
     val CloudOff: ImageVector = Icons.Rounded.CloudOff
     val Sleeping: ImageVector = Icons.Rounded.Bedtime
     val Lock: ImageVector = Icons.Rounded.Lock

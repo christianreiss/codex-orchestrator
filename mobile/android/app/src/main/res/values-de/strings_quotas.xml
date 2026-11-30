@@ -30,12 +30,12 @@
     <string name="quotas_pool_pool_near_quota">Pool fast am Limit</string>
     <string name="quotas_pool_no_usable">Kein nutzbares Konto</string>
     <plurals name="quotas_pool_logins_attention">
-        <item quantity="one">%d Login braucht Aufmerksamkeit</item>
-        <item quantity="other">%d Logins brauchen Aufmerksamkeit</item>
+        <item quantity="one">%d Anmeldung braucht Aufmerksamkeit</item>
+        <item quantity="other">%d Anmeldungen brauchen Aufmerksamkeit</item>
     </plurals>
     <plurals name="quotas_pool_logins_unchecked">
-        <item quantity="one">%d Login nicht geprüft</item>
-        <item quantity="other">%d Logins nicht geprüft</item>
+        <item quantity="one">%d Anmeldung nicht geprüft</item>
+        <item quantity="other">%d Anmeldungen nicht geprüft</item>
     </plurals>
     <string name="quotas_unknown">Unbekannt</string>
 
@@ -44,26 +44,26 @@
     <string name="quotas_pace_too_hot">Zu schnell</string>
     <string name="quotas_pace_no_data">Keine Daten</string>
     <string name="quotas_pace_a11y">Tempo: %1$s</string>
-    <string name="quotas_room_now">Jetzt Luft: %1$d von %2$d</string>
+    <string name="quotas_room_now">%1$d von %2$d Konten mit Reserve</string>
 
     <string name="quotas_line_weekly">Woche Ø %1$s</string>
     <string name="quotas_line_short">%1$s Ø %2$s</string>
     <string name="quotas_line_partial">%1$s (aus %2$d von %3$d Konten)</string>
     <string name="quotas_line_none">Noch keine Nutzung gemeldet</string>
     <string name="quotas_line_least_used">am wenigsten genutzt %1$s %2$s</string>
-    <string name="quotas_line_unread_reset">%1$s: seit dem Reset nicht gelesen</string>
+    <string name="quotas_line_unread_reset">%1$s: seit dem Reset kein Messwert</string>
     <string name="quotas_line_never_read">%1$s: noch kein Wert</string>
     <string name="quotas_line_usable">%1$d von %2$d nutzbar</string>
 
     <string name="quotas_login_removing">Wird entfernt</string>
     <string name="quotas_login_rejected">Anmeldung nötig</string>
-    <string name="quotas_login_failed">Login fehlgeschlagen</string>
+    <string name="quotas_login_failed">Anmeldung fehlgeschlagen</string>
     <string name="quotas_login_paused">Pausiert</string>
     <string name="quotas_login_engine_off">Engine aus</string>
     <string name="quotas_login_pending">Erste Prüfung steht aus</string>
     <string name="quotas_login_limit">Nutzungslimit erreicht</string>
     <string name="quotas_login_unchecked">Länger nicht geprüft</string>
-    <string name="quotas_login_unproven">Nicht nachgewiesen</string>
+    <string name="quotas_login_unproven">Noch nicht bestätigt</string>
     <string name="quotas_login_ok">OK</string>
 
     <string name="quotas_usage_active">Aktiv</string>
@@ -79,8 +79,8 @@
     <string name="quotas_window_days">%1$d\u00A0Tage</string>
     <string name="quotas_window_monthly">Monat</string>
     <string name="quotas_window_period">Zeitraum</string>
-    <string name="quotas_window_emulated">Emuliert %1$d Std.</string>
-    <string name="quotas_window_emulated_plain">Emuliert</string>
+    <string name="quotas_window_emulated">%1$d-Std.-Fenster (geschätzt)</string>
+    <string name="quotas_window_emulated_plain">Geschätzt</string>
     <string name="quotas_window_month_total">Monat gesamt</string>
     <string name="quotas_window_month_code">Monat · Coding</string>
     <string name="quotas_window_current">Aktuell</string>
@@ -109,7 +109,7 @@
         <item quantity="other">%d Tagen</item>
     </plurals>
 
-    <string name="quotas_sheet_login">Login</string>
+    <string name="quotas_sheet_login">Anmeldung</string>
     <string name="quotas_sheet_usage">Nutzung jetzt</string>
     <string name="quotas_sheet_windows">Nutzungsfenster</string>
     <string name="quotas_sheet_sessions">Sitzungen und Hosts</string>
@@ -118,27 +118,27 @@
     <string name="quotas_sheet_read_only">Wechseln, Aufbrauchen und Anmelden erledigst du in der Web-Konsole.</string>
 
     <string name="quotas_login_detail_removing">Wartet, bis aktive Sitzungen enden; dann werden die gespeicherten Zugangsdaten entfernt.</string>
-    <string name="quotas_login_detail_rejected">Der Anbieter akzeptiert diesen Login nicht mehr. Melde dich in der Konsole neu an; bis dahin wird nichts auf dieses Konto verschoben.</string>
-    <string name="quotas_login_detail_rejected_on">%1$s konnte diesen Login nicht erneuern: Der Anbieter hat ihn abgelehnt. Melde dich in der Konsole neu an; bis dahin wird nichts auf dieses Konto verschoben.</string>
-    <string name="quotas_login_detail_failed">Die letzte Prüfung dieses Logins ist fehlgeschlagen. Melde dich in der Konsole neu an oder ersetze die Zugangsdaten.</string>
-    <string name="quotas_login_detail_paused">Wird für neue Sitzungen nicht genutzt; laufende Sitzungen wechseln auf ein anderes Konto mit nachgewiesenem Login.</string>
+    <string name="quotas_login_detail_rejected">Der Anbieter akzeptiert diese Anmeldung nicht mehr. Melde dich in der Konsole neu an; bis dahin wird nichts auf dieses Konto verschoben.</string>
+    <string name="quotas_login_detail_rejected_on">%1$s konnte diese Anmeldung nicht erneuern: Der Anbieter hat sie abgelehnt. Melde dich in der Konsole neu an; bis dahin wird nichts auf dieses Konto verschoben.</string>
+    <string name="quotas_login_detail_failed">Die letzte Prüfung dieser Anmeldung ist fehlgeschlagen. Melde dich in der Konsole neu an oder ersetze die Zugangsdaten.</string>
+    <string name="quotas_login_detail_paused">Wird für neue Sitzungen nicht genutzt; laufende Sitzungen wechseln auf ein anderes Konto mit bestätigter Anmeldung.</string>
     <string name="quotas_login_detail_engine_off">Die Engine ist für alle Hosts abgeschaltet; das Konto bleibt erhalten, wird aber nicht genutzt.</string>
-    <string name="quotas_login_detail_pending">Wartet auf die erste Prüfung dieses Logins.</string>
+    <string name="quotas_login_detail_pending">Wartet auf die erste Prüfung dieser Anmeldung.</string>
     <string name="quotas_login_detail_limit">Der Anbieter hat eine Anfrage am Nutzungslimit abgelehnt; neue Sitzungen nutzen andere Konten, bis es wieder frei ist.</string>
-    <string name="quotas_login_detail_unchecked">Dieser Login wurde länger nicht geprüft und ist deshalb kein Wechselziel, bis er wieder geprüft ist.</string>
-    <string name="quotas_login_detail_unproven">Gerade nicht nachgewiesen. Kein Wechselziel, bis eine Prüfung ihn bestätigt; Sitzungen, die ihn schon nutzen, laufen weiter.</string>
+    <string name="quotas_login_detail_unchecked">Diese Anmeldung wurde länger nicht geprüft und ist deshalb kein Wechselziel, bis sie wieder geprüft ist.</string>
+    <string name="quotas_login_detail_unproven">Noch nicht bestätigt. Kein Wechselziel, bis eine Prüfung sie bestätigt; Sitzungen, die sie schon nutzen, laufen weiter.</string>
     <string name="quotas_login_detail_ok">Geprüft und funktioniert.</string>
-    <string name="quotas_proof_gap">Nicht nachgewiesen: %1$s.</string>
-    <string name="quotas_proof_access_expired">der Login ist abgelaufen oder läuft in 15 Minuten ab</string>
+    <string name="quotas_proof_gap">Noch nicht bestätigt: %1$s.</string>
+    <string name="quotas_proof_access_expired">die Anmeldung ist abgelaufen oder läuft in 15 Minuten ab</string>
     <string name="quotas_proof_check_stale">die letzte Prüfung ist älter als 30 Minuten</string>
-    <string name="quotas_proof_never_checked">er wurde noch nie geprüft</string>
-    <string name="quotas_proof_not_verified">er ist nicht verifiziert</string>
-    <string name="quotas_proof_login_required">er braucht eine neue Anmeldung</string>
+    <string name="quotas_proof_never_checked">sie wurde noch nie geprüft</string>
+    <string name="quotas_proof_not_verified">sie ist nicht verifiziert</string>
+    <string name="quotas_proof_login_required">du musst dich neu anmelden</string>
     <string name="quotas_proof_account_unusable">das Konto ist pausiert oder wird entfernt</string>
     <string name="quotas_proof_other">kein aktueller Nachweis</string>
     <string name="quotas_checked_at">Zuletzt geprüft %1$s</string>
-    <string name="quotas_access_expires">Login gültig bis %1$s</string>
-    <string name="quotas_access_expired">Login abgelaufen seit %1$s</string>
+    <string name="quotas_access_expires">Anmeldung gültig bis %1$s</string>
+    <string name="quotas_access_expired">Anmeldung abgelaufen seit %1$s</string>
     <string name="quotas_time_with_relative">%1$s (%2$s)</string>
     <string name="quotas_ago">vor %1$s</string>
 
@@ -179,7 +179,7 @@
     <string name="quotas_account_other">ein anderes Konto</string>
 
     <string name="quotas_window_resets_at">Reset %1$s · %2$s</string>
-    <string name="quotas_window_read_ago">Gelesen vor %1$s</string>
+    <string name="quotas_window_read_ago">Stand vor %1$s</string>
     <string name="quotas_window_last_reading">Letzter Wert %1$s, vor dem Reset</string>
     <plurals name="quotas_pace_mark_ahead">
         <item quantity="one">%d Punkt vor gleichmäßigem Tempo im langen Fenster</item>
@@ -190,4 +190,12 @@
         <item quantity="other">%d Punkte hinter gleichmäßigem Tempo im langen Fenster</item>
     </plurals>
     <string name="quotas_pace_mark_on">Gleichmäßiges Tempo im langen Fenster</string>
+    <plurals name="quotas_summary_cooldown">
+        <item quantity="one">%d Konto im Cooldown</item>
+        <item quantity="other">%d Konten im Cooldown</item>
+    </plurals>
+    <plurals name="quotas_summary_cooldown_until">
+        <item quantity="one">%1$d Konto im Cooldown bis %2$s</item>
+        <item quantity="other">%1$d Konten im Cooldown, das erste bis %2$s</item>
+    </plurals>
 </resources>

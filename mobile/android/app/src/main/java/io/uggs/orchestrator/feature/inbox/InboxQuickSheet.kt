@@ -66,7 +66,7 @@ fun InboxQuickSheet(
                 title, Modifier.padding(horizontal = Space.s6, vertical = Space.s2).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,
             )
-            SheetAction(AppIcons.Chevron, stringResource(R.string.inbox_open), "quick-open", onOpen)
+            SheetAction(AppIcons.Inbox, stringResource(R.string.inbox_open), "quick-open", onOpen)
             val unread = when (target) { is QuickTarget.Agent -> target.unread; is QuickTarget.RoomTarget -> target.unread }
             if (unread > 0) SheetAction(AppIcons.DoubleCheck, stringResource(R.string.inbox_quick_mark_read), "quick-mark-read", onMarkRead)
             when (target) {
@@ -85,7 +85,7 @@ fun InboxQuickSheet(
                         HorizontalDivider(Modifier.padding(vertical = Space.s1), color = MaterialTheme.colorScheme.outlineVariant)
                         SheetAction(AppIcons.Hosts, stringResource(R.string.inbox_quick_open_host), "quick-open-host", onOpenHost)
                     }
-                    if (target.canStop) SheetAction(AppIcons.Close, stringResource(R.string.inbox_quick_stop), "quick-stop", onStop, destructive = true)
+                    if (target.canStop) SheetAction(AppIcons.Stop, stringResource(R.string.inbox_quick_stop), "quick-stop", onStop, destructive = true)
                 }
                 is QuickTarget.RoomTarget -> if (target.modesSupported) {
                     HorizontalDivider(Modifier.padding(vertical = Space.s1), color = MaterialTheme.colorScheme.outlineVariant)

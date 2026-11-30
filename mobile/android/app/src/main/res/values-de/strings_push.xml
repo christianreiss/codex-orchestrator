@@ -4,7 +4,7 @@
     <string name="push_channel_needs_you">Braucht dich</string>
     <string name="push_channel_needs_you_desc">Fragen, Blocker und Anfragen für Hostzugriff</string>
     <string name="push_channel_messages">Nachrichten</string>
-    <string name="push_channel_messages_desc">Antworten von Agents und Gruppennachrichten</string>
+    <string name="push_channel_messages_desc">Antworten von Agenten und Nachrichten in Räumen</string>
     <string name="push_channel_quota">Kontingent</string>
     <string name="push_channel_quota_desc">Konten nahe am Nutzungslimit</string>
     <string name="push_channel_background">Ungelesen-Übersicht</string>
@@ -19,7 +19,7 @@
     <string name="push_room_reply">Hat dir geantwortet</string>
     <string name="push_room_request">Hat dich gefragt</string>
     <string name="push_room_public">Neue Nachricht in %1$s</string>
-    <string name="push_group_chat">Gruppenchat</string>
+    <string name="push_group_chat">Raum</string>
 
     <string name="push_question_title">%1$s fragt dich</string>
     <string name="push_question_public">%1$s braucht eine Antwort</string>
@@ -68,8 +68,8 @@
         <item quantity="other">%d Hinweise</item>
     </plurals>
     <plurals name="push_group_messages">
-        <item quantity="one">%d Unterhaltung mit neuen Nachrichten</item>
-        <item quantity="other">%d Unterhaltungen mit neuen Nachrichten</item>
+        <item quantity="one">%d Chat mit neuen Nachrichten</item>
+        <item quantity="other">%d Chats mit neuen Nachrichten</item>
     </plurals>
 
     <string name="push_quota_title">%1$s-Kontingent</string>

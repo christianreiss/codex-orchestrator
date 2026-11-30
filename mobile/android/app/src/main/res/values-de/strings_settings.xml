@@ -1,5 +1,6 @@
 <resources>
     <string name="settings_title">Einstellungen</string>
+    <string name="settings_title_attention">Einstellungen · Benachrichtigungen sind blockiert</string>
 
     <string name="settings_section_server">Server &amp; Gerät</string>
     <string name="settings_signed_in_as">Angemeldet als %1$s</string>
@@ -7,9 +8,9 @@
     <string name="settings_device_expires">Kopplung gültig bis %1$s</string>
     <string name="settings_server_version">Serverversion</string>
     <string name="settings_permissions">Dieses Gerät darf</string>
-    <string name="permission_see_agents">Agents sehen</string>
-    <string name="permission_read_conversations">Unterhaltungen lesen</string>
-    <string name="permission_manage_agents">Agents starten und antworten</string>
+    <string name="permission_see_agents">Agenten sehen</string>
+    <string name="permission_read_conversations">Chats lesen</string>
+    <string name="permission_manage_agents">Agenten starten und antworten</string>
     <string name="permission_see_rooms">Räume sehen</string>
     <string name="permission_read_rooms">Räume lesen</string>
     <string name="permission_write_rooms">In Räumen schreiben</string>
@@ -21,9 +22,9 @@
     <string name="settings_section_notifications">Benachrichtigungen</string>
     <string name="settings_notifications_master">Benachrichtigungen von diesem Server</string>
     <string name="settings_notifications_on">An: Fragen, Antworten und Freigaben</string>
-    <string name="settings_notifications_off">Aus: Dieses Telefon bekommt nichts</string>
+    <string name="settings_notifications_off">Aus: Dieses Gerät bekommt nichts</string>
     <string name="settings_notifications_failed">Benachrichtigungen konnten nicht geändert werden. Versuche es erneut.</string>
-    <string name="settings_notifications_phone">Auf diesem Telefon</string>
+    <string name="settings_notifications_phone">Auf diesem Gerät</string>
     <string name="settings_notifications_healthy">Benachrichtigungen sind erlaubt</string>
     <string name="settings_notifications_blocked">Benachrichtigungen sind blockiert</string>
     <string name="settings_notifications_some_off">Einige Benachrichtigungsarten sind aus</string>
@@ -50,7 +51,7 @@
 
     <string name="settings_section_feedback">Hilfe</string>
     <string name="settings_feedback">Problem melden</string>
-    <string name="settings_feedback_body">Schicke einen Fehler, eine Idee oder anderes Feedback an den Betreiber</string>
+    <string name="settings_feedback_body">Melde einen Fehler, schick eine Idee oder anderes Feedback</string>
     <string name="settings_feedback_no_permission">Dieses Gerät darf keine Meldungen senden</string>
     <string name="settings_feedback_server_old">Dieser Server nimmt noch keine Meldungen aus der App an</string>
     <string name="settings_feedback_sent">Meldung gesendet. Danke!</string>
@@ -61,7 +62,7 @@
     <string name="feedback_type_other">Sonstiges</string>
     <string name="feedback_title">Titel</string>
     <string name="feedback_body">Was ist passiert?</string>
-    <string name="feedback_privacy">Die Meldung geht nur an deinen Orchestrator-Server, unter deinem Namen.</string>
+    <string name="feedback_privacy">Die Meldung geht nur an deinen Orchestrator, unter deinem Namen.</string>
     <string name="feedback_send">Senden</string>
 
     <string name="settings_section_about">Über</string>
@@ -70,7 +71,7 @@
     <string name="settings_licences_body">Schrift Inter, Lobe Icons</string>
 
     <string name="settings_sign_out">Abmelden</string>
-    <string name="settings_sign_out_hint">Entfernt die Kopplung und alles, was auf dem Telefon zwischengespeichert ist</string>
+    <string name="settings_sign_out_hint">Entfernt die Kopplung und alles, was auf diesem Gerät gespeichert ist</string>
     <string name="settings_sign_out_title">Von diesem Server abmelden?</string>
-    <string name="settings_sign_out_body">Die Kopplung mit %1$s und alle zwischengespeicherten Nachrichten werden jetzt von diesem Telefon entfernt. Nicht gesendete Nachrichten gehen verloren. Zum erneuten Verwenden brauchst du einen neuen Code.</string>
+    <string name="settings_sign_out_body">Die Kopplung mit %1$s und alles, was auf diesem Gerät gespeichert ist, werden jetzt entfernt. Nicht gesendete Nachrichten gehen verloren. Zum erneuten Verwenden brauchst du einen neuen Code.</string>
 </resources>

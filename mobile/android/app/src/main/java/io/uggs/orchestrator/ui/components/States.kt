@@ -73,30 +73,42 @@ fun EmptyState(
 
 /** A full error state with Retry: used when a screen has nothing to show because its load failed. */
 @Composable
-fun ErrorState(title: String, modifier: Modifier = Modifier, body: String? = null, onRetry: (() -> Unit)? = null) {
+fun ErrorState(title: String, modifier: Modifier = Modifier, body: String? = null, onRetry: (() -> Unit)? = null, secondary: StateAction? = null) {
     EmptyState(
         title, modifier, icon = AppIcons.Error, body = body, tone = StatusTone.Error,
-        primary = onRetry?.let { StateAction(stringResource(R.string.action_retry), it) },
+        primary = onRetry?.let { StateAction(stringResource(R.string.action_retry), it) }, secondary = secondary,
     )
 }
 
 /**
- * A per-scope error line ("Couldn't load rooms · Retry") that never hides other content (PLAN §1.4).
- * [asOf] adds "showing data from 14:02" when older data stays visible.
+ * A per-scope notice ("Couldn't load rooms · Retry") that never hides other content (PLAN §1.4): the one inset,
+ * tone-coloured card for scoped problems (Inbox read errors, Search errors and limits). [asOf] adds "showing data
+ * from 14:02" when older data stays visible. At large text Retry goes under the words, as in [LinkBanner], so the
+ * sentence keeps whole words.
  */
 @Composable
-fun InlineError(message: String, modifier: Modifier = Modifier, asOf: String? = null, onRetry: (() -> Unit)? = null) {
-    val colors = StatusTone.Error.colors()
+fun InlineError(message: String, modifier: Modifier = Modifier, asOf: String? = null, tone: StatusTone = StatusTone.Error, onRetry: (() -> Unit)? = null) {
+    val colors = tone.colors()
+    val glyph = tone.defaultIcon() ?: AppIcons.About
+    val stacked = Layout.largeText
     Surface(modifier.fillMaxWidth().widthIn(max = MaxWidth.List), shape = AppShape.Card, color = colors.container, contentColor = colors.onContainer) {
-        Row(Modifier.heightIn(min = Size.TouchMin).padding(start = Space.s3, end = Space.s1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Icon(AppIcons.Error, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
-            Column(Modifier.weight(1f).padding(vertical = Space.s2)) {
-                Text(message, style = MaterialTheme.typography.bodyMedium)
-                if (asOf != null) Text(asOf, style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.padding(start = Space.s3, end = Space.s1)) {
+            Row(Modifier.heightIn(min = Size.TouchMin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                Icon(glyph, null, Modifier.size(Size.IconSmall), tint = colors.onContainer)
+                Column(Modifier.weight(1f).padding(vertical = Space.s2).padding(end = if (stacked) Space.s2 else 0.dp)) {
+                    Text(message, style = MaterialTheme.typography.bodyMedium)
+                    if (asOf != null) Text(asOf, style = MaterialTheme.typography.bodySmall)
+                }
+                if (onRetry != null && !stacked) RetryButton(onRetry, colors.onContainer)
             }
-            if (onRetry != null) TextButton(onRetry, Modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.action_retry), color = colors.onContainer) }
+            if (onRetry != null && stacked) Box(Modifier.align(Alignment.End)) { RetryButton(onRetry, colors.onContainer) }
         }
     }
+}
+
+@Composable
+private fun RetryButton(onRetry: () -> Unit, color: androidx.compose.ui.graphics.Color) {
+    TextButton(onRetry, Modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.action_retry), color = color, maxLines = 1, softWrap = false) }
 }
 
 /** The stub of a destination whose feature package has not landed yet ("Coming in this build"). */

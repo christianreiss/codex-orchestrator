@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +63,7 @@ import io.uggs.orchestrator.core.time.epochMillis
 import io.uggs.orchestrator.core.time.tick
 import io.uggs.orchestrator.data.RefreshReason
 import io.uggs.orchestrator.domain.liveApproval
+import io.uggs.orchestrator.feature.inbox.durationText
 import io.uggs.orchestrator.feature.hosts.agoText
 import io.uggs.orchestrator.feature.hosts.hostDomain
 import io.uggs.orchestrator.navigation.AppNavigator
@@ -72,6 +74,7 @@ import io.uggs.orchestrator.ui.components.EngineLogo
 import io.uggs.orchestrator.ui.components.Layout
 import io.uggs.orchestrator.ui.components.StatusTone
 import io.uggs.orchestrator.ui.components.colors
+import io.uggs.orchestrator.ui.components.outlinedButtonBorder
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.Size
 import io.uggs.orchestrator.ui.theme.Space
@@ -83,7 +86,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.text.buildAnnotatedString
 import kotlinx.coroutines.delay
 import io.uggs.orchestrator.feature.hosts.clockTime
-import java.util.Locale
 import java.util.UUID
 
 /** The approval durations (PLAN decision #4): 1 h is selected by default. */
@@ -181,7 +183,8 @@ fun ApprovalSheetEntry(session: SessionGraph, id: Long, nav: AppNavigator, onDis
                 review.seen || live -> shown?.let { Review(it, review, minutes, { minutes = it }, online, now, shortName,
                     onAllow = { haptics.confirm(); review.decide(Decision.Allow, minutes) },
                     onDeny = { haptics.reject(); review.decide(Decision.Deny, minutes) },
-                    onHost = it.hostId?.let { hostId -> { onDismiss(); nav.openHost(hostId.toString()) } }) }
+                    onHost = it.hostId?.let { hostId -> { onDismiss(); nav.openHost(hostId.toString()) } },
+                    onConsole = { onDismiss(); nav.openConsole("/admin/hosts") }, onClose = onDismiss) }
                 !review.checked && request == null -> Row(Modifier.fillMaxWidth().heightIn(min = 160.dp).testTag("approval-checking"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(Size.Icon), strokeWidth = 2.dp)
                     Text(stringResource(R.string.approval_checking), Modifier.padding(start = Space.s3), style = MaterialTheme.typography.bodyLarge)
@@ -206,10 +209,14 @@ private fun Review(
     onAllow: () -> Unit,
     onDeny: () -> Unit,
     onHost: (() -> Unit)?,
+    onConsole: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val fqdn = request.fqdn.orEmpty()
     val name = hostName(shortName, request.fqdn)
-    val enabled = online && review.sending == null
+    // A definitive refusal (this device may not answer): Allow and Deny cannot succeed, so they give way to the console.
+    val refused = review.error is AppError.Forbidden || review.error is AppError.Unauthorized
+    val enabled = online && review.sending == null && !refused
     Text(stringResource(R.string.approval_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
 
     // Who is asking: the host, where from, when and for which engine (PLAN decision #5: the context of a security decision).
@@ -248,7 +255,7 @@ private fun Review(
     epochMillis(request.expiresAt)?.let { until ->
         val left = until - now
         Text(
-            if (left < 10_000) stringResource(R.string.approval_expires_soon) else stringResource(R.string.approval_expires, countdown(left)),
+            if (left < 10_000) stringResource(R.string.approval_expires_soon) else stringResource(R.string.approval_expires, durationText(left)),
             Modifier.testTag("approval-expires"),
             style = MaterialTheme.typography.bodyMedium.tabular,
             color = if (left < 60_000) StatusTone.Warning.colors().foreground else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -264,7 +271,7 @@ private fun Review(
                 val selected = option == minutes
                 val long = durationLong(option)
                 FilterChip(
-                    selected = selected, onClick = { onMinutes(option) }, enabled = review.sending == null,
+                    selected = selected, onClick = { onMinutes(option) }, enabled = review.sending == null && !refused,
                     label = { Text(durationShort(option)) },
                     leadingIcon = if (selected) ({ Icon(AppIcons.Check, null, Modifier.size(Size.IconSmall)) }) else null,
                     modifier = Modifier.heightIn(min = Size.TouchMin).testTag("approval-duration:$option").semantics { role = Role.RadioButton; stateDescription = long },
@@ -292,13 +299,20 @@ private fun Review(
         }
     }
     val deny: @Composable (Modifier) -> Unit = { modifier ->
-        OutlinedButton(onDeny, modifier.heightIn(min = Size.TouchMin).testTag("approval-deny"), enabled = enabled,
+        OutlinedButton(onDeny, modifier.heightIn(min = Size.TouchMin).testTag("approval-deny"), enabled = enabled, border = outlinedButtonBorder(enabled),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
             if (review.sending == Decision.Deny) CircularProgressIndicator(Modifier.size(Size.IconSmall), strokeWidth = 2.dp)
             else Text(stringResource(R.string.approval_deny))
         }
     }
-    if (stack) Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) { allow(Modifier.fillMaxWidth()); deny(Modifier.fillMaxWidth()) }
+    if (refused) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            FilledTonalButton(onConsole, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("approval-console")) {
+                Icon(AppIcons.OpenExternal, null, Modifier.size(Size.IconSmall)); Text(stringResource(R.string.approval_open_console), Modifier.padding(start = Space.s2))
+            }
+            TextButton(onClose, Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).testTag("approval-close")) { Text(stringResource(R.string.approval_close)) }
+        }
+    } else if (stack) Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) { allow(Modifier.fillMaxWidth()); deny(Modifier.fillMaxWidth()) }
     else Row(horizontalArrangement = Arrangement.spacedBy(Space.s3)) { deny(Modifier.weight(1f)); allow(Modifier.weight(1.6f)) }
     if (onHost != null) TextButton(onHost, Modifier.heightIn(min = Size.TouchMin).testTag("approval-host")) { Text(stringResource(R.string.approval_open_host)) }
 }
@@ -358,11 +372,3 @@ internal fun approvalErrorRes(error: AppError): Int = when (error) {
     else -> R.string.approval_error_other
 }
 
-/** "4:05" under an hour, "1:02:05" above. */
-internal fun countdown(ms: Long): String {
-    val total = (ms / 1000).coerceAtLeast(0)
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%d:%02d", m, s)
-}

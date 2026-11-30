@@ -13,8 +13,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -83,9 +82,11 @@ import io.uggs.orchestrator.ui.components.AppSheet
 import io.uggs.orchestrator.ui.components.ConfirmDialog
 import io.uggs.orchestrator.ui.components.Layout
 import io.uggs.orchestrator.ui.components.StatusTone
+import io.uggs.orchestrator.ui.components.defaultIcon
 import io.uggs.orchestrator.ui.components.StatusWord
 import io.uggs.orchestrator.ui.components.colors
 import io.uggs.orchestrator.ui.components.contentWidth
+import io.uggs.orchestrator.ui.components.outlinedButtonBorder
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.Appearance
 import io.uggs.orchestrator.ui.theme.MaxWidth
@@ -182,7 +183,7 @@ private fun appNotificationSettings(context: Context): Intent =
 @Composable
 private fun Section(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(modifier.contentWidth(MaxWidth.Form).padding(top = Space.s4)) {
-        Text(title, Modifier.padding(start = Space.s4, bottom = Space.s2).semantics { heading() }, style = MaterialTheme.typography.sectionHeader, color = MaterialTheme.colorScheme.primary)
+        Text(title, Modifier.padding(start = Space.s4, bottom = Space.s2).semantics { heading() }, style = MaterialTheme.typography.sectionHeader, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Surface(shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) { Column { content() } }
     }
 }
@@ -219,7 +220,6 @@ private fun formatDate(raw: String?): String? {
     return remember(instant) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(instant.toEpochMilli())) }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ServerSection(state: SettingsUiState) {
     Section(stringResource(R.string.settings_section_server)) {
@@ -231,17 +231,19 @@ private fun ServerSection(state: SettingsUiState) {
         )
         if (state.serverVersion != null) {
             RowDivider()
-            SettingRow(stringResource(R.string.settings_server_version), icon = AppIcons.About, trailing = {
-                Text(state.serverVersion, style = MaterialTheme.typography.bodyMedium.monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            })
+            // The value under its label: beside it, the unbreakable version squeezed the label mid-word at large text.
+            SettingRow(stringResource(R.string.settings_server_version), icon = AppIcons.About, supporting = state.serverVersion)
         }
         if (state.permissions.isNotEmpty()) {
             RowDivider()
             SettingRow(stringResource(R.string.settings_permissions), icon = AppIcons.Shield, below = {
-                FlowRow(Modifier.padding(start = Size.Icon + Space.s4, top = Space.s2), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                // A plain list: chip-shaped tokens read as filters that do something on tap.
+                Column(Modifier.padding(start = Size.Icon + Space.s4, top = Space.s1), verticalArrangement = Arrangement.spacedBy(Space.half)) {
                     state.permissions.forEach { permission ->
-                        Surface(shape = AppShape.Chip, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                            Text(permissionText(permission), Modifier.padding(horizontal = Space.s2, vertical = Space.s1), style = MaterialTheme.typography.labelMedium)
+                        // The bullet is decoration, with a hanging indent; the item is read as its words.
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                            Text("•", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(permissionText(permission), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -341,7 +343,7 @@ private fun DictationSection(availability: DictationAvailability, testing: Boole
     Section(stringResource(R.string.settings_section_dictation)) {
         val (tone, word) = when (availability) {
             DictationAvailability.Available -> StatusTone.Ok to stringResource(R.string.settings_dictation_available)
-            DictationAvailability.HomeNetworkOnly -> StatusTone.Idle to stringResource(R.string.settings_dictation_home_only)
+            DictationAvailability.HomeNetworkOnly -> StatusTone.Info to stringResource(R.string.settings_dictation_home_only)
             DictationAvailability.Busy -> StatusTone.Warning to stringResource(R.string.settings_dictation_busy)
             DictationAvailability.Unknown -> StatusTone.Neutral to stringResource(R.string.settings_dictation_unknown)
         }
@@ -351,8 +353,9 @@ private fun DictationSection(availability: DictationAvailability, testing: Boole
             supporting = stringResource(R.string.settings_dictation_body),
             below = {
                 Row(Modifier.padding(start = Size.Icon + Space.s4, top = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-                    Box(Modifier.weight(1f)) { StatusWord(word, tone, Modifier.testTag("settings-dictation-status"), maxLines = Int.MAX_VALUE) }
-                    OutlinedButton(onTest, Modifier.heightIn(min = Size.TouchMin).testTag("settings-dictation-test"), enabled = !testing) {
+                    Box(Modifier.weight(1f)) { StatusWord(word, tone, Modifier.testTag("settings-dictation-status"),
+                        icon = if (availability == DictationAvailability.HomeNetworkOnly) AppIcons.HomeNetwork else tone.defaultIcon(), maxLines = Int.MAX_VALUE) }
+                    OutlinedButton(onTest, Modifier.heightIn(min = Size.TouchMin).testTag("settings-dictation-test"), enabled = !testing, border = outlinedButtonBorder(!testing)) {
                         if (testing) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.size(Space.s2)) }
                         Text(stringResource(R.string.settings_dictation_test))
                     }
@@ -412,10 +415,26 @@ private fun FeedbackSheet(sending: Boolean, onDismiss: () -> Unit, onSend: (Feed
         Column(Modifier.padding(horizontal = Space.s6).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(stringResource(R.string.settings_feedback), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             val types = FeedbackType.entries
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            val typeLabel: @Composable (FeedbackType) -> String = { value ->
+                stringResource(when (value) { FeedbackType.Bug -> R.string.feedback_type_bug; FeedbackType.Idea -> R.string.feedback_type_idea; FeedbackType.Other -> R.string.feedback_type_other })
+            }
+            // As the theme picker: three segments clip at large text ("Sonstig"), so the choice becomes a radio list (AN7).
+            if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) {
+                Column(Modifier.fillMaxWidth().selectableGroup().testTag("feedback-type")) {
+                    types.forEachIndexed { index, value ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = Size.TouchMin).selectable(type == index, role = Role.RadioButton) { type = index },
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3),
+                        ) {
+                            RadioButton(type == index, onClick = null)
+                            Text(typeLabel(value), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().testTag("feedback-type")) {
                 types.forEachIndexed { index, value ->
                     SegmentedButton(type == index, { type = index }, SegmentedButtonDefaults.itemShape(index, types.size), Modifier.heightIn(min = Size.TouchMin)) {
-                        Text(stringResource(when (value) { FeedbackType.Bug -> R.string.feedback_type_bug; FeedbackType.Idea -> R.string.feedback_type_idea; FeedbackType.Other -> R.string.feedback_type_other }), maxLines = 1)
+                        Text(typeLabel(value), maxLines = 1)
                     }
                 }
             }

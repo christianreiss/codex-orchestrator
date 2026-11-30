@@ -84,7 +84,7 @@ import java.util.Date
 /**
  * The Inbox list (PLAN §1.4 Inbox): Needs you, Working, Ready. [selectedKey] is the conversation open in
  * the detail pane of a two-pane window (null on phones and when none is open); the list highlights it.
- * [canStart] shows the "Start agent" FAB.
+ * [canStart] shows "Start agent": the FAB, or an app bar action at large text.
  */
 @Composable
 fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, canStart: Boolean, modifier: Modifier = Modifier) {
@@ -126,24 +126,29 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
         }
     }
 
+    // The empty state carries its own "Start agent" button; a second one would repeat it.
+    val showStart = canStart && (state.loading || items(state).isNotEmpty())
+    val startPending = state.startPending
+    val startLabel = stringResource(if (startPending) R.string.inbox_start_pending else R.string.inbox_start_agent)
+    // While a start is pending, Start leads to its card instead of a second start.
+    val onStart: () -> Unit = { if (startPending) scope.launch { listState.animateScrollToItem(startCardIndex(state)) } else nav.startAgent() }
+    // At large text a floating button covers row text and row actions wherever the list stands: Start moves into the
+    // app bar there, and the list needs no room for it.
+    val startInBar = Layout.largeText
     AppScaffold(
         stringResource(R.string.nav_inbox), modifier.testTag("screen-inbox"),
-        actions = { IconButton({ nav.openSearch() }, Modifier.testTag("inbox-search")) { Icon(AppIcons.Search, stringResource(R.string.nav_search)) } },
+        actions = {
+            if (showStart && startInBar) {
+                IconButton(onStart, Modifier.testTag("start-agent")) { Icon(if (startPending) AppIcons.Clock else AppIcons.Add, startLabel) }
+            }
+            IconButton({ nav.openSearch() }, Modifier.testTag("inbox-search")) { Icon(AppIcons.Search, stringResource(R.string.nav_search)) }
+        },
         floatingActionButton = {
-            // The empty state carries its own "Start agent" button; a second one in the FAB would repeat it.
-            if (canStart && (state.loading || items(state).isNotEmpty())) {
-                val pending = state.startPending
-                // At large text the label would cover row metadata in mid-list: icon only, the label moves to TalkBack.
-                val expanded = !Layout.largeText
-                val label = stringResource(if (pending) R.string.inbox_start_pending else R.string.inbox_start_agent)
+            if (showStart && !startInBar) {
                 ExtendedFloatingActionButton(
-                    text = { Text(label) },
-                    icon = { Icon(if (pending) AppIcons.Clock else AppIcons.Add, if (expanded) null else label) },
-                    expanded = expanded,
-                    onClick = {
-                        // While a start is pending the FAB leads to its card instead of a second start.
-                        if (pending) scope.launch { listState.animateScrollToItem(startCardIndex(state)) } else nav.startAgent()
-                    },
+                    text = { Text(startLabel) },
+                    icon = { Icon(if (startPending) AppIcons.Clock else AppIcons.Add, null) },
+                    onClick = onStart,
                     modifier = Modifier.testTag("start-agent"),
                 )
             }
@@ -153,7 +158,7 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
         PullToRefreshBox(refreshing, vm::refresh, Modifier.fillMaxSize().testTag("inbox-refresh")) {
             InboxContent(
                 state = state, actions = actions, modes = modes, selectedKey = selectedKey, listState = listState,
-                bottom = padding, canStart = canStart, nav = nav, vm = vm,
+                bottom = padding, fabClearance = showStart && !startInBar, canStart = canStart, nav = nav, vm = vm,
                 onLongPress = { quickKey = it },
                 onAnswer = { agent, choice -> haptics.confirm(); vm.answer(agent, choice) },
             )
@@ -195,6 +200,7 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
             onDismiss = { stopKey = null; vm.clearStop(agent.id) },
             destructive = true,
             busy = actions["stop:${agent.id}"] == ActionState.Running,
+            busyLabel = stringResource(R.string.action_stopping),
             error = (actions["stop:${agent.id}"] as? ActionState.Failed)?.let { problems.getValue(it.problem) },
         )
     } ?: run { if (stopKey != null) LaunchedEffect(stopKey) { stopKey = null } }
@@ -254,7 +260,7 @@ private fun items(state: InboxUiState): List<Item> = buildList {
         add(Item.Header("ready", R.string.inbox_section_ready, model.ready.size, StatusTone.Neutral))
         model.ready.forEach { add(Item.Row(it)) }
     }
-    if (!state.hasRows && state.starting.isEmpty() && model.needsYou.isNotEmpty()) add(Item.NoAgents)
+    if (!state.hasListedAgents && state.starting.isEmpty() && model.needsYou.isNotEmpty()) add(Item.NoAgents)
 }
 
 private val UNSENT = setOf(DeliveryKind.NotSentRetrying, DeliveryKind.NotSent, DeliveryKind.Offline)
@@ -272,6 +278,7 @@ private fun InboxContent(
     selectedKey: String?,
     listState: LazyListState,
     bottom: PaddingValues,
+    fabClearance: Boolean,
     canStart: Boolean,
     nav: AppNavigator,
     vm: InboxViewModel,
@@ -300,7 +307,7 @@ private fun InboxContent(
         Modifier.contentWidth(MaxWidth.List).fillMaxSize().testTag("inbox-list"),
         state = listState,
         // Room for the FAB under the last row.
-        contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + Size.FabClearance),
+        contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + if (fabClearance) Size.FabClearance else Space.s4),
     ) {
         list.forEach { item ->
             when (item) {

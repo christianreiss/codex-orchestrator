@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,8 +58,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -196,11 +201,16 @@ internal fun DecisionBar(decision: DecisionUi, vm: ConversationViewModel, answer
     val window = LocalWindowInfo.current.containerSize.height
     val keyboard = WindowInsets.ime.getBottom(density)
     val cap = with(density) { ((window - keyboard).coerceAtLeast(0) * DECISION_SHARE).toDp() }
+    val scroll = rememberScrollState()
+    // Typing an answer folds the question back to its first two lines, read from its first word, so the bar
+    // leaves the keyboard room; "Show question" opens it again (AN7 R1-23).
+    LaunchedEffect(answering) { if (answering) { expanded = false; scroll.scrollTo(0) } }
     Surface(
         Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s1).heightIn(max = cap).testTag("decision-bar"),
         shape = AppShape.Card, color = tone.container, contentColor = tone.onContainer,
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        // Capped and scrolling: a fade at each edge that hides text says there is more (AN7 R1-23).
+        Column(Modifier.scrollFades(scroll, tone.container).verticalScroll(scroll).padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             if (decision.promptId.isNotBlank()) {
                 Text(stringResource(R.string.chat_decision_heading), Modifier.semantics { heading() }, style = MaterialTheme.typography.sectionHeader)
                 if (decision.question.isNotBlank()) {
@@ -362,9 +372,16 @@ private fun UploadChip(upload: Upload, vm: ConversationViewModel) {
     Surface(Modifier.testTag("upload-${upload.name}"), shape = AppShape.Chip, color = colors?.container ?: MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = colors?.onContainer ?: MaterialTheme.colorScheme.onSurface) {
         Row(Modifier.padding(start = Space.s3), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.widthIn(max = 180.dp).semantics(mergeDescendants = true) { stateDescription = stateWord }) {
+            // The state is glyph + word, and the word may wrap: at large text a one-line cap left "Upload" of "Upload failed".
+            Column(Modifier.widthIn(max = if (Layout.largeText) 260.dp else 180.dp).semantics(mergeDescendants = true) { stateDescription = stateWord }) {
                 Text(upload.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(stateWord, style = MaterialTheme.typography.labelMedium, color = colors?.onContainer ?: MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
+                    if (upload.state != UploadState.Uploading) {
+                        Icon(if (failed) AppIcons.Error else AppIcons.Check, null, Modifier.size(Size.IconSmall),
+                            tint = colors?.onContainer ?: StatusTone.Ok.colors().foreground)
+                    }
+                    Text(stateWord, style = MaterialTheme.typography.labelMedium, color = colors?.onContainer ?: MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                }
                 if (upload.state == UploadState.Uploading)
                     LinearProgressIndicator(progress = { upload.progress }, modifier = Modifier.widthIn(min = 80.dp).padding(top = Space.s1).clearAndSetSemantics {})
             }
@@ -388,8 +405,9 @@ private fun ClipChip(clip: DictationClip, vm: ConversationViewModel, enabled: Bo
                 Text(stringResource(R.string.chat_clip_not_transcribed), style = MaterialTheme.typography.bodyMedium)
             }
             Row(Modifier.align(Alignment.End)) {
-                TextButton({ vm.discardClip(clip) }, Modifier.heightIn(min = Size.TouchMin).testTag("clip-discard"), enabled = enabled) { Text(stringResource(R.string.chat_discard)) }
+                // The constructive action first, as everywhere else (Edit · Discard, Check again · Discard).
                 TextButton({ vm.retryClip(clip) }, Modifier.heightIn(min = Size.TouchMin).testTag("clip-retry"), enabled = enabled) { Text(stringResource(R.string.action_retry)) }
+                TextButton({ vm.discardClip(clip) }, Modifier.heightIn(min = Size.TouchMin).testTag("clip-discard"), enabled = enabled) { Text(stringResource(R.string.chat_discard)) }
             }
         }
     }
@@ -476,7 +494,8 @@ private fun RecipientsChip(recipients: RoomRecipients, ui: ConversationUi, vm: C
             contentColor = colors?.onContainer ?: MaterialTheme.colorScheme.onSurface,
         ) {
             Row(Modifier.padding(horizontal = Space.s3, vertical = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
-                if (warn) Icon(AppIcons.WarningFilled, null, Modifier.size(Size.IconSmall))
+                // The warning has its own line with glyph and words under the chip; inside the chip (a third of the
+                // row, PLAN §1.4) the glyph cost the name its last letters ("An: Kir…", AN7 R1-43).
                 Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Icon(AppIcons.ArrowDown, null, Modifier.size(Size.IconSmall))
             }
@@ -514,3 +533,14 @@ private const val DECISION_SHARE = 0.4f
 
 /** The composer field and the recording bar that replaces it: rounded on the s6 grid step. */
 private val FieldShape = RoundedCornerShape(Space.s6)
+
+/** Draws a [color] fade over the top and bottom edge of a scrolled viewport while content is hidden there. */
+private fun Modifier.scrollFades(scroll: ScrollState, color: Color): Modifier = drawWithContent {
+    drawContent()
+    val edge = 24.dp.toPx().coerceAtMost(size.height / 3)
+    if (scroll.value > 0) drawRect(Brush.verticalGradient(listOf(color, Color.Transparent), startY = 0f, endY = edge), size = androidx.compose.ui.geometry.Size(size.width, edge))
+    if (scroll.value < scroll.maxValue) drawRect(
+        Brush.verticalGradient(listOf(Color.Transparent, color), startY = size.height - edge, endY = size.height),
+        topLeft = Offset(0f, size.height - edge), size = androidx.compose.ui.geometry.Size(size.width, edge),
+    )
+}

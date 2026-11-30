@@ -16,7 +16,7 @@
 
     <string name="coming_in_this_build">Kommt in diesem Build</string>
     <string name="coming_in_this_build_body">Dieser Teil der App wird neu gebaut und kommt mit einem späteren Update.</string>
-    <string name="select_conversation">Unterhaltung auswählen</string>
+    <string name="select_conversation">Chat auswählen</string>
     <string name="select_conversation_body">Wähle links einen Chat, um zu lesen und zu antworten.</string>
 
     <string name="link_connecting">Verbinde…</string>
@@ -24,19 +24,25 @@
     <string name="link_reconnecting_as_of">Verbinde neu · Daten von %1$s</string>
     <string name="link_offline">Offline · Nachrichten gehen raus, sobald du online bist</string>
     <string name="link_unverified">Gerät kann nicht geprüft werden</string>
-    <string name="link_service_disabled">Der Companion-Dienst ist auf dem Server ausgeschaltet</string>
+    <string name="link_service_disabled">Die App ist auf dem Server ausgeschaltet</string>
     <string name="link_revoked">Gerätezugriff entzogen</string>
 
     <string name="startup_connecting">Verbinde mit %1$s</string>
-    <string name="startup_body">Lade, was dieses Gerät sehen darf. Nachrichten und Caches bleiben auf dem Telefon.</string>
+    <string name="startup_body">Lade, was dieses Gerät sehen darf.</string>
     <string name="startup_sign_out">Von diesem Server abmelden</string>
+    <string name="startup_unverified_title">Gerät konnte nicht geprüft werden</string>
+    <string name="startup_unverified_body">Der Server hat dieses Gerät gerade nicht bestätigt. Die Kopplung bleibt erhalten, versuch es erneut.</string>
+    <string name="startup_disabled_body">Die App verbindet sich wieder, sobald sie auf dem Server eingeschaltet ist. Die Kopplung bleibt erhalten.</string>
 
     <string name="server_update_title">Server-Update nötig</string>
-    <string name="server_update_body">Auf %1$s läuft ein älterer Orchestrator. Diese App-Version braucht einen neueren Server. Bitte den Betreiber um ein Update und versuche es dann erneut.</string>
+    <string name="server_update_body">Auf %1$s läuft ein älterer Orchestrator. Diese App-Version braucht einen neueren Server. Aktualisiere den Orchestrator und prüfe dann erneut.</string>
     <string name="server_update_retry">Erneut prüfen</string>
 
     <string name="not_available_title">Für dieses Gerät nicht verfügbar</string>
-    <string name="not_available_body">Dieses Gerät hat keine Berechtigung für diesen Teil der App, oder der Link ist der App unbekannt. Ein Betreiber kann die Berechtigungen des Geräts in der Konsole ändern.</string>
+    <string name="not_available_body">Dieses Gerät hat keine Berechtigung für diesen Teil der App, oder der Link ist der App unbekannt. Die Berechtigungen des Geräts lassen sich in der Konsole ändern.</string>
     <string name="not_available_home">Zum Startbildschirm</string>
-    <string name="no_destinations_body">Dieses Gerät darf weder Agents noch Kontingente oder Hosts sehen. Ein Betreiber kann in der Konsole Berechtigungen vergeben.</string>
+    <string name="no_destinations_body">Dieses Gerät darf weder Agenten noch Kontingente oder Hosts sehen. Berechtigungen lassen sich in der Konsole vergeben.</string>
+    <string name="action_working">Läuft…</string>
+    <string name="action_stopping">Wird gestoppt…</string>
+    <string name="action_ending">Wird beendet…</string>
 </resources>

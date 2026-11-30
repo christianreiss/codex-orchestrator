@@ -77,12 +77,13 @@ fun showsWord(shown: ShownDelivery, latest: Boolean): Boolean = latest || shown.
 /**
  * The actions of a delivery line. [local] is the outbox id of an unconfirmed send; [messageId] the server id
  * of a confirmed one; [canWrite] the operator may send here. Withdraw needs the server id (the cancel route
- * takes it); local failures offer Retry now, and a definitive one also Edit and Discard.
+ * takes it); a transient local failure offers Retry now, a definitive one Edit and Discard (§1.6): resending the
+ * same text unchanged would only fail the same way.
  */
 fun deliveryActions(shown: ShownDelivery, local: String?, messageId: String?, canWrite: Boolean): List<DeliveryAction> {
     if (!canWrite) return emptyList()
     return when {
-        local != null && shown.kind == DeliveryKind.NotSent -> listOf(DeliveryAction.RetryNow, DeliveryAction.Edit, DeliveryAction.Discard)
+        local != null && shown.kind == DeliveryKind.NotSent -> listOf(DeliveryAction.Edit, DeliveryAction.Discard)
         local != null && shown.kind == DeliveryKind.NotSentRetrying -> listOf(DeliveryAction.RetryNow)
         local == null && messageId != null && shown.kind.withdrawable && !shown.waking -> listOf(DeliveryAction.Withdraw)
         else -> emptyList()

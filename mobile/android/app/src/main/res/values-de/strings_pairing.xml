@@ -1,13 +1,13 @@
 <resources>
     <string name="pair_welcome_title">Mit deinem Orchestrator verbinden</string>
-    <string name="pair_welcome_body">Kopple dieses Telefon einmal mit deinem Flottenserver, um deinen Agents zu folgen, ihnen zu antworten und Zugriffe von überall freizugeben.</string>
+    <string name="pair_welcome_body">Kopple dieses Gerät einmal mit deinem Orchestrator, um deinen Agenten zu folgen, ihnen zu antworten und Zugriffe von überall freizugeben.</string>
     <string name="pair_scan">QR-Code scannen</string>
     <string name="pair_enter_code">Code eingeben</string>
     <string name="pair_scan_prompt">Scanne den Kopplungscode aus der Orchestrator-Konsole</string>
     <string name="pair_where">Wo bekomme ich den Code?</string>
     <string name="pair_where_body">Öffne die Orchestrator-Konsole im Browser und gehe zu Account › Companion devices › Pair companion device. Dort steht ein QR-Code und derselbe Code als Text. Jeder Code gilt einmal und läuft nach wenigen Minuten ab.</string>
     <string name="pair_notice_revoked">Der Server hat dieses Gerät abgemeldet. Kopple es erneut, um weiterzumachen.</string>
-    <string name="pair_notice_unreadable">Die gespeicherte Kopplung konnte auf diesem Telefon nicht gelesen werden. Kopple es erneut, um weiterzumachen.</string>
+    <string name="pair_notice_unreadable">Die gespeicherte Kopplung konnte auf diesem Gerät nicht gelesen werden. Kopple es erneut, um weiterzumachen.</string>
 
     <string name="pair_code_title">Kopplungscode eingeben</string>
     <string name="pair_code_body">Kopiere den Codetext aus dem Kopplungsdialog der Konsole und füge ihn hier ein.</string>
@@ -17,7 +17,7 @@
     <string name="pair_code_unsupported">Dieser Code stammt von einem neueren Server. Aktualisiere die App und versuche es erneut.</string>
     <string name="pair_code_unsafe_server">Dieser Code zeigt auf eine Adresse, der die App nicht vertraut. Erlaubt sind nur https-Serveradressen.</string>
 
-    <string name="pair_confirm_title">Dieses Telefon koppeln</string>
+    <string name="pair_confirm_title">Dieses Gerät koppeln</string>
     <string name="pair_confirm_server">Server</string>
     <string name="pair_device_name">Gerätename</string>
     <string name="pair_device_name_hint">Erscheint in der Geräteliste der Konsole</string>

@@ -7,10 +7,14 @@
 #   phone          1080x2400 @420, light, font 1.0     tablet        native size, light, font 1.0
 #   phone-dark     1080x2400 @420, dark,  font 1.0     tablet-dark   native size, dark,  font 1.0
 #   phone-font2    1080x2400 @420, light, font 2.0     tablet-font2  native size, light, font 2.0
-#   phone-font13   1080x2400 @420, light, font 1.3
+#   phone-dark-font2  dark, font 2.0                   tablet-dark-font2  native size, dark, font 2.0
+#   phone-font13   1080x2400 @420, light, font 1.3     tablet-font13 native size, light, font 1.3
+# The review standard (docs/android-design.md › Review) needs the eight phone|tablet × light|dark × 1.0|2.0
+# sets from one build: phone phone-dark phone-font2 phone-dark-font2 tablet tablet-dark tablet-font2
+# tablet-dark-font2.
 #
 # Groups split the suites, because one instrumentation run over every suite kills the emulator:
-#   a  Shell, Pairing, Inbox, Search, Settings, Upgrade, RemoteLive, DictationLive
+#   a  Shell, Pairing, Inbox, Search, Settings, Upgrade, RemoteLive, DictationLive, Components
 #   b  Conversation, Room conversation, Composer, Quotas, Push, Reply notification
 #   c  Hosts, Approvals, Start
 # --classes runs only the named test classes (short names, e.g. InboxUiTest or InboxUiTest#emptyInbox) as
@@ -35,7 +39,7 @@ while [ $# -gt 0 ]; do
     --install) install=yes; shift ;;
     --groups) groups=${2:?groups}; shift 2 ;;
     --classes) classes=${2:?classes}; groups=x; shift 2 ;;
-    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
     --*) echo "unknown option $1" >&2; exit 2 ;;
     *) break ;;
   esac
@@ -50,7 +54,7 @@ pkg=io.uggs.orchestrator
 group_classes() {
   local list
   case "$1" in
-    a) list=ShellUiTest,PairingUiTest,InboxUiTest,SearchUiTest,SettingsUiTest,UpgradeUiTest,RemoteLiveTest,DictationLiveTest ;;
+    a) list=ShellUiTest,PairingUiTest,InboxUiTest,SearchUiTest,SettingsUiTest,UpgradeUiTest,RemoteLiveTest,DictationLiveTest,ComponentsUiTest ;;
     b) list=ConversationUiTest,RoomConversationUiTest,ComposerUiTest,QuotasUiTest,PushUiTest,ReplyNotificationTest ;;
     c) list=HostsUiTest,ApprovalsUiTest,StartUiTest ;;
     x) list=$classes ;;
@@ -67,9 +71,12 @@ display_for() {
     phone-dark) echo "1080x2400 420 1.0 yes" ;;
     phone-font2) echo "1080x2400 420 2.0 no" ;;
     phone-font13) echo "1080x2400 420 1.3 no" ;;
+    phone-dark-font2) echo "1080x2400 420 2.0 yes" ;;
     tablet) echo "- - 1.0 no" ;;
     tablet-dark) echo "- - 1.0 yes" ;;
     tablet-font2) echo "- - 2.0 no" ;;
+    tablet-font13) echo "- - 1.3 no" ;;
+    tablet-dark-font2) echo "- - 2.0 yes" ;;
     *) echo "unknown configuration $1" >&2; return 1 ;;
   esac
 }

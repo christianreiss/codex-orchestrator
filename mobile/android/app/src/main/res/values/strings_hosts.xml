@@ -78,7 +78,7 @@
 
     <!-- Open access. -->
     <string name="hosts_window_until">until %1$s · %2$s</string>
-    <string name="hosts_window_domain">Access allowed for %s may reopen this host when it next asks.</string>
+    <string name="hosts_window_domain">Access is allowed for %s: if this host asks again, it gets access without asking you.</string>
     <string name="hosts_window_end">End</string>
     <string name="hosts_window_extend">Extend +1 h</string>
     <string name="hosts_window_fleet_covered">Open through “All hosts” – end it there first</string>
@@ -100,7 +100,7 @@
     <string name="hosts_detail_engines">Engines</string>
     <string name="hosts_detail_folder">Default folder</string>
     <string name="hosts_detail_access">Access</string>
-    <string name="hosts_detail_access_secure">Keeps its own credentials: needs no open access.</string>
+    <string name="hosts_detail_access_secure">Has its own credentials and needs no open access.</string>
     <string name="hosts_detail_access_closed">No open access.</string>
     <string name="hosts_detail_access_fleet">Open through access for all hosts until %s.</string>
     <string name="hosts_detail_review_request">Review access request</string>
@@ -122,7 +122,7 @@
     <string name="hosts_agent_session">Session %s</string>
     <string name="hosts_stop">Stop</string>
     <string name="hosts_stop_title">Stop this agent?</string>
-    <string name="hosts_stop_body">The agent on the host stops. The conversation stays readable.</string>
+    <string name="hosts_stop_body">The agent stops now. The chat stays readable.</string>
     <string name="hosts_stopped">Agent is stopping</string>
     <string name="hosts_stop_failed">Couldn\'t stop the agent: %s</string>
 

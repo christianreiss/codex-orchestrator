@@ -20,6 +20,30 @@ no longer apply anywhere.
 4. **Every status is glyph + word + colour.** Never colour alone. Text reaches 4.5:1 on its background in
    both themes (`ContrastTest` computes it from the token table).
 
+## Terms (glossary)
+
+One word per thing, in every user-visible string of both locales. German uses the informal "du".
+
+| English | German | Means |
+| --- | --- | --- |
+| agent, agents | Agent, Agenten | one running agent session |
+| Inbox | Eingang | the first tab |
+| chat, chats | der Chat, die Chats | one conversation with an agent or in a room |
+| room; Close room; This room is closed; Closed | Raum; Raum schließen; Dieser Raum ist geschlossen; Geschlossen | a multi-agent room and its end |
+| All messages · When I'm asked or mentioned · Off | Alle Nachrichten · Wenn ich gefragt oder erwähnt werde · Aus | the three room notification modes (one string set, `inbox_mode_*`) |
+| sign-in; Sign in | Anmeldung; Melde dich … an | a provider account's credentials (Quotas) |
+| console | Konsole | the web console |
+| pairing, pair | Kopplung, koppeln | linking this device to the Orchestrator |
+| device | Gerät | this phone or tablet |
+| Orchestrator | Orchestrator | the server, also in place of "Orchestrator server" |
+
+Banned in user-visible text: "Agents" (DE), "Posteingang", "Unterhaltung"/"conversation", "Konferenz"/
+"conference", "Login"/"login", "Operator"/"Betreiber" for the reader (say "You can change this in the
+console." / "Das lässt sich in der Konsole ändern."), "fleet"/"Flotte", "cache"/"Cache", "companion
+service"/"Companion-Dienst", "remote session"/"entfernte Sitzung", "phone"/"Telefon" for this device. The one
+exception is `pair_where_body`, which quotes the console's own menu labels verbatim. `GlossaryTest` enforces
+the list.
+
 ## Colour (`Palette.kt`)
 
 Brand "calm operations console": slate neutrals, one indigo accent. Card containers are tonal steps, never
@@ -49,6 +73,11 @@ containers, on `surfaceContainerHigh` or on `secondaryContainer` (the selected-r
 - `outlineVariant` is for dividers and the usage-bar track only (see Exceptions).
 - **Engine identity:** Codex #10A37F, Claude #D97757, Grok #6B7280, Kimi #3B82F6. Used as a 16 % avatar tint
   behind the engine logo and as the quota header accent, always together with the logo.
+  Small inline logos (16 dp, host rows and chips) stay monochrome in `onSurfaceVariant`: at that size the
+  shape names the engine and a tint would read as a status colour.
+- Outlined buttons (answer chips, secondary actions) draw their edge in `outline` via
+  `outlinedButtonBorder()`, never the Material default `outlineVariant`: it must keep 3:1 against every
+  surface step and the selected-row tint (`ContrastTest`, WCAG 1.4.11).
 
 ### Status tones (`StatusTone`)
 
@@ -115,7 +144,11 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
   is the node's description; a glyph alone carries the word as its state description.
 - `UsageBar`: 8 dp bar on the `outlineVariant` track; warning at 80 %, danger at 95 %; "no reading" is an
   outlined empty track, never 0 %.
-- `SectionHeader`, `Skeleton` rows, the empty/error states in `States.kt`, `Dialogs`.
+- `SectionHeader`, `Skeleton` rows, the empty/error states in `States.kt`, `Dialogs`. `ConfirmDialog`
+  shows a spinner and its busy word ("Wird gestoppt…") in the confirm button while the action runs.
+- Status lines read "Word · fact" with the Inbox separator (" · "), e.g. a host row's
+  "Offline · Zuletzt gesehen vor 2 Std.".
+- A badge is never colour alone: the Settings avatar's badge carries "!" and the button names the reason.
 - `AppIcons`: every icon (Material Symbols Rounded). Screens never import `Icons.*`.
 
 ## Row anatomy
@@ -177,8 +210,11 @@ UI changes are checked against this file with emulator screenshots (`harness/Scr
 `compose.screenshot(...)`) on the `lm-tablet` AVD as a tablet and as a 411×891 dp phone, light and dark,
 font scale 1.0 and 2.0, and run through the fleet slop review before release.
 `mobile/android/tools/screens/capture-all.sh` captures every screen and state for the named configurations
-(`phone`, `phone-dark`, `phone-font2`, `tablet`, `tablet-dark`, …) in one command per emulator;
-`sheets.py` turns the frames into labelled contact sheets for the review.
+(`phone`, `phone-dark`, `phone-font2`, `phone-dark-font2`, `tablet`, `tablet-dark`, `tablet-font2`,
+`tablet-dark-font2`, plus `phone-font13`/`tablet-font13`) in one command per emulator; `sheets.py` turns the
+frames into labelled contact sheets for the review. `compose.screenshot` waits until no node moves (the
+keyboard slides in after Compose reports idle), and tests that change the window put the capture's
+window back instead of resetting it.
 
 ## Exceptions
 

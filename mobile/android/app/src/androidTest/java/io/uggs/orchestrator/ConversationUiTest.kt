@@ -392,10 +392,18 @@ class ConversationUiTest {
         val bar = compose.onNodeWithTag("decision-bar").fetchSemanticsNode().boundsInWindow
         Assert.assertTrue("the bar is ${bar.height} px high, the keyboard leaves $keyboard px", bar.height <= keyboard * 0.4f + slack)
         assertAboveKeyboard("composer-field", "answer-chip")
-        compose.screenshot("decision-long-keyboard")
-        // It folds back.
-        compose.onNodeWithTag("decision-toggle").performScrollTo().performClick()
+        // Typing folds the question to its first two lines, from its first word, with the way back in (AN7 R1-23).
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("decision-toggle") and hasText(string(R.string.chat_show_question), substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText("Step 1: check", substring = true) and hasAnyAncestor(hasTestTag("decision-bar")), useUnmergedTree = true).assertIsDisplayed()
+        compose.screenshot("decision-long-keyboard")
+        // Opened again while typing, it stays within its share and scrolls inside.
+        compose.onNodeWithTag("decision-toggle").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("decision-toggle") and hasText(string(R.string.chat_show_less), substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        runCatching { compose.waitUntil(5_000) { barFits() } }
+        val open = compose.onNodeWithTag("decision-bar").fetchSemanticsNode().boundsInWindow
+        val left = imeTop() ?: error("the keyboard is not shown")
+        Assert.assertTrue("the open bar is ${open.height} px high, the keyboard leaves $left px", open.height <= left * 0.4f + slack)
+        compose.screenshot("decision-long-keyboard-open")
     }
 
     @Test fun failedImmediateSendRetainsBubbleAndOffersEdit() {
@@ -407,7 +415,8 @@ class ConversationUiTest {
         waitForText("Rebuild the wrapper.")
         compose.waitForIdle()
         // With the keyboard up the definitive state, its actions and the composer stay in view.
-        assertAboveKeyboard("composer", "delivery-action-retrynow", "delivery-action-edit", "delivery-action-discard")
+        assertAboveKeyboard("composer", "delivery-action-edit", "delivery-action-discard")
+        Assert.assertFalse("a definitive failure offers no unchanged resend", compose.hasTag("delivery-action-retrynow"))
         compose.screenshot("delivery-not-sent")
         compose.onNodeWithTag("delivery-action-edit").performClick()
         compose.waitUntil(10_000) { !compose.hasTag("delivery-action-edit") }
@@ -498,6 +507,19 @@ class ConversationUiTest {
         compose.onNodeWithTag("conversation-cached-retry").performClick()
         compose.waitUntil(15_000) { server.requests("GET", "/agents/${chat.session}/events").size > failed }
         compose.waitUntil(15_000) { !compose.hasTag("conversation-cached") }
+    }
+
+    /** A dropped link shows the same link banner as the Inbox under the conversation's app bar (phone). */
+    @Test fun aDroppedLinkShowsTheLinkBannerInTheConversation() {
+        open()
+        compose.waitForRow("bubble-${bubble(7)}")
+        compose.waitUntil(10_000) { server.liveOpen() }
+        server.liveBlocked.set(true)
+        try {
+            server.dropLive()
+            compose.waitForTag("link-banner", 20_000)
+            compose.screenshot("conversation-link-down")
+        } finally { server.liveBlocked.set(false) }
     }
 
     @Test fun coldStartOfflineOffersRetryOnTheSavedCopy() {
@@ -601,6 +623,11 @@ class ConversationUiTest {
         readAll()
         open()
         waitForText("Disk on build01 is 92 % full")
+        compose.waitForIdle()
+        // The newest item opens whole above the composer, not cut off under it.
+        val notice = compose.onAllNodes(hasText("the next build may fail", substring = true), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
+        val composer = compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot
+        Assert.assertTrue("the notice ends above the composer (${notice.bottom} vs ${composer.top})", notice.bottom <= composer.top + 1f)
         compose.screenshot("conversation-notice")
     }
 
