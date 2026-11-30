@@ -240,7 +240,8 @@ class SearchUiTest {
         waitFor("search-loading-more")
         compose.screenshot("search-loading-more")
         compose.waitUntil(15_000) { server.requests("GET", "/search").any { it.query?.contains("cursor=c2") == true } }
-        results().performScrollToNode(hasTestTag("search-hit:2"))
+        // The request is recorded when it arrives; its delayed answer adds the hit a few seconds later.
+        compose.waitUntil(15_000) { runCatching { results().performScrollToNode(hasTestTag("search-hit:2")) }.isSuccess }
         results().performScrollToNode(hasTestTag("search-truncated"))
         Assert.assertFalse(compose.exists("search-more"))
         compose.screenshot("search-truncated")

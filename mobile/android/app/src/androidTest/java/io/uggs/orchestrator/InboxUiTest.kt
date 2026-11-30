@@ -611,15 +611,16 @@ class InboxUiTest {
 
     @Test fun offlineInboxSaysMessagesSendWhenOnline() {
         start()
-        server.available.set(false)
-        try {
-            server.dropLive()
-            runBlocking { server.graph.session.value!!.transcripts.send(session, "Ship it when you are back.") }
-            val offline = context.getString(R.string.inbox_delivery_offline)
-            compose.waitUntil(20_000) { compose.onAllNodes(hasText(offline, substring = true) and hasAnyAncestor(line(session)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-            Assert.assertFalse("no all-clear while a message waits", compose.exists("inbox-nothing-needs-you"))
-            compose.screenshot("inbox-offline")
-        } finally { server.available.set(true) }
+        // The live link goes down and stays down; the message cannot go out either, so it waits in the outbox.
+        server.liveBlocked.set(true)
+        server.respond("POST", "/agents/$session/messages") { CompanionTestServer.error(503, "unavailable") }
+        server.dropLive()
+        compose.waitUntil(15_000) { !server.liveOpen() }
+        runBlocking { server.graph.session.value!!.transcripts.send(session, "Ship it when you are back.") }
+        val offline = context.getString(R.string.inbox_delivery_offline)
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText(offline, substring = true) and hasAnyAncestor(line(session)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        Assert.assertFalse("no all-clear while a message waits", compose.exists("inbox-nothing-needs-you"))
+        compose.screenshot("inbox-offline")
     }
 
     @Test fun followSwitchMovesAtOnceAndRollsBackWhenRefused() {

@@ -82,6 +82,7 @@ class CompanionTestServer(
     override fun after() {
         live.getAndSet(null)?.close(1001, "Test finished")
         holdMe.set(false)
+        liveBlocked.set(false)
         runCatching { graph.connectionStore.clear() }
         AppGraph.networkFactory = originalFactory
         InstrumentationRegistry.getInstrumentation().runOnMainSync { app.replaceGraph() }
@@ -127,7 +128,10 @@ class CompanionTestServer(
 
     fun liveOpen(): Boolean = live.get() != null
 
-    /** Closes the live socket from the server side (with [available] false, the app cannot reconnect). */
+    /** While set, the live socket cannot (re)connect; every other route keeps answering. */
+    val liveBlocked = AtomicBoolean(false)
+
+    /** Closes the live socket from the server side (with [liveBlocked] set, the app cannot reconnect). */
     fun dropLive() { live.getAndSet(null)?.close(1001, "Test offline") }
 
     /** Delivers an FCM data payload the way FirebaseService does. */
@@ -144,6 +148,7 @@ class CompanionTestServer(
         if (path == "/pair" && request.method == "POST" && route == null) return ok(Fixtures.read("shell/pair.json"))
         if (route != null && path == "/pair") return route(request)
         if (request.getHeader("Authorization") != "Bearer $token") return error(401, "unauthorized")
+        if (path == "/ws" && liveBlocked.get()) return error(503, "unavailable")
         if (path == "/ws") return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { live.set(webSocket); webSocket.send("""{"type":"hello","resync":true}""") }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
