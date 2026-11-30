@@ -39,10 +39,18 @@
     sources = buildDynamicSources(qc);
     sources.push(async (query) => {
       const auth = get(authStore);
-      if (!auth.can('chatty.use') || (query && !['chatty', 'assistant', 'help'].some(word => word.includes(query.toLowerCase())))) return [];
+      if (!auth.can('chatty.use')) return [];
+      const named = !query || ['chatty', 'assistant', 'help'].some(word => word.includes(query.toLowerCase()));
+      // Any other query of a few characters can become a question: it opens Chatty with the text in the composer, unsent.
+      const question = query.trim();
+      if (!named && question.length < 3) return [];
       const status = await qc.fetchQuery({ queryKey: [...chattyKeys.status, auth.user?.id], queryFn: fetchChattyStatus, staleTime: 30000 });
       if (!status.visible) return [];
-      return [{ id: 'action:chatty', label: 'Open Chatty', description: 'Ask product questions or get help with administration', group: 'Actions', run() {
+      if (!named) return [{ id: 'action:ask-chatty', label: `Ask Chatty: ${question}`, description: 'Opens Chatty with this question ready to send', group: 'Actions', run() {
+        commandPalette.close();
+        window.dispatchEvent(new CustomEvent('codex:open-chatty', { detail: { text: question } }));
+      } }];
+      return [{ id: 'action:chatty', label: 'Open Chatty', description: 'Ask product questions or get help with administration (C)', group: 'Actions', run() {
         commandPalette.close();
         window.dispatchEvent(new CustomEvent('codex:open-chatty'));
       } }];

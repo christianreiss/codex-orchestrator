@@ -31,6 +31,7 @@
       title: "Actions",
       entries: [
         { keys: ["N"], description: "Register a new host" },
+        { keys: ["C"], description: "Open or close Chatty" },
       ],
     },
     {

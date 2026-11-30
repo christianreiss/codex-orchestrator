@@ -19,7 +19,7 @@ import {
   type EventKind,
   type RunStatus,
 } from './contracts.js';
-import type { ChattyStore, Run, RunState, Session } from './store.js';
+import { activeView, type ChattyStore, type Run, type RunState, type Session } from './store.js';
 
 const claims = new WeakMap<object, Set<string>>();
 export class OwnedChattyStore {
@@ -127,7 +127,16 @@ export class OwnedChattyStore {
       .table('chattyRuns')
       .all()
       .find((r) => r.userId === userId && ACTIVE_STATUSES.includes(r.status));
-    return r ? { id: r.id, status: r.status, generation: r.generation, steps: r.steps } : null;
+    if (!r) return null;
+    const pending =
+      r.status === 'waiting_confirmation'
+        ? (this.owner.state
+            .snapshot()
+            .table('chattyActions')
+            .all()
+            .find((a) => a.runId === r.id && a.status === 'pending')?.id ?? null)
+        : null;
+    return activeView(r, pending);
   }
   async submit(
     actor: ChattyActor,

@@ -9,7 +9,29 @@ import { chattyActions, chattyRuns, chattySessions } from '../../db/schema.js';
 import { ApiError, ConflictError, ForbiddenError, NotFoundError } from '../../http/errors.js';
 import { roleHasCapability } from '../../security/capabilities.js';
 import { AdminEventsService } from '../admin-events.js';
-import { ChattyStore, later, now, type Run, type RunState } from './store.js';
+import { ChattyStore, later, now, setToolPhase, type Run, type RunState } from './store.js';
+import {
+  discoveryActivity,
+  errorActivity,
+  humanError,
+  present,
+  readActivity,
+  refusedSummary,
+  toolTitle,
+} from './presentation.js';
+import {
+  CLOSING_FALLBACK,
+  actionEvent,
+  appliedReceipt,
+  assertConfirmText,
+  failureReason,
+  parksFor,
+  rejectedReceipt,
+  rejectionMessage,
+  sealedPreview,
+  type DecisionExtra,
+  type SealedAction,
+} from './decisions.js';
 import { ChattyInference } from './inference.js';
 import {
   administrationTools,
@@ -74,10 +96,13 @@ function bounded(value: unknown, limit = 16000) {
 /**
  * Earlier answers return to the model without their resolved buttons: a stored
  * label/path is not the request shape, and imitating it would only be refused.
+ * Server-built presentation (previews, activity lines, receipt summaries) is
+ * for the operator; the model keeps the tool, arguments and outcome.
  */
-function contextEvent<T extends { body: Record<string, unknown> }>(event: T): T {
-  if (!('elements' in event.body) && !('elements_omitted' in event.body)) return event;
-  const { elements: _elements, elements_omitted: _omitted, ...body } = event.body;
+const PRESENTATION_KEYS = ['elements', 'elements_omitted', 'preview', 'activity', 'summary'];
+export function contextEvent<T extends { body: Record<string, unknown> }>(event: T): T {
+  if (!PRESENTATION_KEYS.some((key) => key in event.body)) return event;
+  const body = Object.fromEntries(Object.entries(event.body).filter(([key]) => !PRESENTATION_KEYS.includes(key)));
   return { ...event, body };
 }
 
@@ -381,11 +406,14 @@ export class ChattyCoordinator {
             .limit(1)
         )[0];
         if (approved) {
+          setToolPhase(run.id, true);
           try {
             await this.perform(run, approved.id, state);
           } catch (error) {
-            await this.failAction(run, approved.id);
+            await this.failAction(run, approved.id, error);
             throw error;
+          } finally {
+            setToolPhase(run.id, false);
           }
           continue;
         }
@@ -400,8 +428,20 @@ export class ChattyCoordinator {
         state.preferredEngine = result.engine;
         await this.store.current(run);
         state.messages.push({ role: 'assistant', content: result.response });
-        const model = { engine: result.engine, model: result.model, fallback: result.fallback };
+        const model = { engine: result.engine, model: result.model, fallback: result.fallback ?? false };
         const response = result.response;
+        if (state.closing) {
+          // The one closing step after a declined change: it answers, it never acts.
+          state.closing = false;
+          state.elementsRetried = true;
+          if (response.kind === 'tool_call') {
+            await this.store.update(run, state, 'succeeded', Date.now() - start, {
+              kind: 'answer',
+              data: { text: CLOSING_FALLBACK, sources: [], elements: [], ...model },
+            });
+            return;
+          }
+        }
         if (response.kind === 'answer') {
           const user = await this.store.authorize({ userId: run.userId, sessionId: run.adminSessionId });
           const can = capabilityChecker(user.accessLevel);
@@ -460,40 +500,60 @@ export class ChattyCoordinator {
           state.toolCalls = (state.toolCalls ?? 0) + 1;
           if (state.toolCalls > 24) throw new ConflictError('Tool limit reached');
           if (DISCOVERY.some((t) => t.name === response.name)) {
-            const output = await this.discovery(run, state, response.name, response.arguments);
+            setToolPhase(run.id, true);
+            const output = await this.discovery(run, state, response.name, response.arguments).finally(() =>
+              setToolPhase(run.id, false),
+            );
             state.messages.push({ role: 'tool', content: { name: response.name, result: bounded(output) } });
+            const described =
+              response.name === 'tool_describe'
+                ? this.tools.find((t) => t.name === String(response.arguments.name))
+                : undefined;
+            const activity = discoveryActivity(response.name, response.arguments, {
+              toolTitle: described ? toolTitle(described) : undefined,
+              sources: (Array.isArray(output) ? output : [output]).filter(
+                (s): s is { title: string } => !!s && typeof (s as { title?: unknown }).title === 'string',
+              ),
+            });
             await this.store.update(run, state, 'running', Date.now() - start, {
               kind: 'status',
-              data: { text: response.name, ...model },
+              data: { text: activity.label, activity, ...model },
             });
           } else {
             const tool = requireTool(this.tools, response.name);
             await this.authorizedTool(run, tool);
             const args = tool.parse(response.arguments);
             if (!tool.write) {
-              const output = bounded(await tool.run(this.toolContext(run), args));
+              setToolPhase(run.id, true);
+              const raw = await tool.run(this.toolContext(run), args).finally(() => setToolPhase(run.id, false));
+              const output = bounded(raw);
               this.trackRead(state, tool.name, args, output);
               state.messages.push({ role: 'tool', content: { name: tool.name, result: output } });
+              const activity = readActivity(tool, args, raw);
               await this.store.update(run, state, 'running', Date.now() - start, {
                 kind: 'status',
-                data: { text: tool.description, ...model },
+                data: { text: activity.label, activity, ...model },
               });
             } else {
               this.checkRead(state, tool.name, args);
-              await this.prepare(run, tool, args, state, Date.now() - start);
-              if (tool.confirm) return;
+              if (await this.prepare(run, tool, args, state, Date.now() - start)) return;
             }
           }
         } catch (error) {
           await this.store.current(run);
+          const zod = error instanceof Error && error.name === 'ZodError';
           const message =
-            error instanceof ApiError || (error instanceof Error && error.name === 'ZodError')
-              ? error.message
-              : 'Tool failed; no successful receipt was recorded.';
+            error instanceof ApiError || zod ? error.message : 'Tool failed; no successful receipt was recorded.';
           state.messages.push({ role: 'tool', content: { error: message } });
+          const shown = zod ? humanError(error) : message;
+          const activity = errorActivity(
+            this.tools.find((t) => t.name === response.name),
+            response.arguments,
+            shown,
+          );
           await this.store.update(run, state, 'running', Date.now() - start, {
             kind: 'status',
-            data: { text: message, error: true },
+            data: { text: shown, error: true, activity },
           });
         }
       }
@@ -518,19 +578,24 @@ export class ChattyCoordinator {
       clearTimeout(deadline);
     }
   }
+  /** Prepares one mutation; returns true when the run parked for the operator's decision. */
   private async prepare(
     run: Run,
     tool: ChattyTool,
     args: Record<string, unknown>,
     state: RunState,
     elapsed: number,
-  ) {
+  ): Promise<boolean> {
     if (this.ownedActions) return this.ownedActions.prepare(run, tool, args, state, elapsed);
+    let parked = false;
     await this.ctx.db.transaction(async (tx) => {
       const db = tx as unknown as Database;
       await this.store.lockSession(run.userId, db);
       const fresh = await this.store.current(run, db);
       const before = await tool.snapshot!(this.toolContext(run, db), args);
+      const shown = present(tool, args, before);
+      // A danger diff always waits for the operator, whatever the tool's own flag says.
+      parked = parksFor(tool, shown);
       const id = randomUUID();
       await db.insert(chattyActions).values({
         id,
@@ -538,8 +603,8 @@ export class ChattyCoordinator {
         userId: run.userId,
         generation: run.generation,
         tool: tool.name,
-        status: tool.confirm ? 'pending' : 'approved',
-        payloadEnc: this.store.seal({ args, before }),
+        status: parked ? 'pending' : 'approved',
+        payloadEnc: this.store.seal({ args, before, preview: shown.preview, done: shown.done } satisfies SealedAction),
         expiresAt: later(1800000),
         createdAt: now(),
         updatedAt: now(),
@@ -547,29 +612,21 @@ export class ChattyCoordinator {
       await db
         .update(chattyRuns)
         .set({
-          status: tool.confirm ? 'waiting_confirmation' : 'running',
+          status: parked ? 'waiting_confirmation' : 'running',
           stateEnc: this.store.seal(state),
           steps: fresh.steps + 1,
           activeMs: fresh.activeMs + elapsed,
           updatedAt: now(),
-          ...(tool.confirm ? { claimId: null, leaseUntil: null } : {}),
+          ...(parked ? { claimId: null, leaseUntil: null } : {}),
         })
         .where(eq(chattyRuns.id, run.id));
-      await this.store.event(db, run, run.id, 'action', {
-        id,
-        tool: tool.name,
-        description: tool.description,
-        arguments: modelSafe(args),
-        before: bounded(before, 4000),
-        status: tool.confirm ? 'pending' : 'approved',
-        href: tool.href?.(args),
-        expires_at: later(1800000),
-      });
+      await this.store.event(db, run, run.id, 'action', actionEvent(id, tool, args, shown, parked));
     });
+    return parked;
   }
   private get ownedActions() { return this.store.owned ? new OwnedChattyActions({ store: this.store, tools: this.tools, context: (run) => this.toolContext(run) }) : undefined; }
-  async decide(actor: ChattyActor, id: string, approve: boolean, generation: number) {
-    if (this.ownedActions) return this.ownedActions.decide(actor, id, approve, generation);
+  async decide(actor: ChattyActor, id: string, approve: boolean, generation: number, extra: DecisionExtra = {}) {
+    if (this.ownedActions) return this.ownedActions.decide(actor, id, approve, generation, extra);
     return this.ctx.db.transaction(async (tx) => {
       const db = tx as unknown as Database;
       const session = await this.store.lockSession(actor.userId, db);
@@ -591,23 +648,42 @@ export class ChattyCoordinator {
       const run = (await db.select().from(chattyRuns).where(eq(chattyRuns.id, action.runId)))[0];
       if (!run || run.status !== 'waiting_confirmation')
         throw new ConflictError('Request is no longer awaiting confirmation');
+      const sealed = this.store.open<SealedAction>(action.payloadEnc);
+      const preview = sealedPreview(this.tools.find((t) => t.name === action.tool), sealed);
+      if (approve) assertConfirmText(preview, extra.confirm_text);
+      // A declined change is a conversation turn: one closing model step answers it.
+      const state = approve ? undefined : this.store.open<RunState>(run.stateEnc);
+      if (state) {
+        state.messages.push(rejectionMessage(preview?.title, extra.note));
+        state.closing = true;
+      }
       await db
         .update(chattyActions)
         .set({ status: approve ? 'approved' : 'rejected', updatedAt: now() })
         .where(eq(chattyActions.id, id));
       await db
         .update(chattyRuns)
-        .set({ adminSessionId: actor.sessionId, status: approve ? 'queued' : 'cancelled', updatedAt: now() })
+        .set({
+          adminSessionId: actor.sessionId,
+          status: 'queued',
+          ...(state ? { stateEnc: this.store.seal(state) } : {}),
+          updatedAt: now(),
+        })
         .where(eq(chattyRuns.id, run.id));
-      await this.store.event(db, session, run.id, 'result', {
-        id,
-        tool: action.tool,
-        status: approve ? 'approved' : 'rejected',
-      });
+      await this.store.event(
+        db,
+        session,
+        run.id,
+        'result',
+        approve
+          ? { id, tool: action.tool, status: 'approved', outcome: 'approved', summary: [] }
+          : rejectedReceipt(id, action.tool, preview, extra.note),
+      );
     });
   }
-  private async failAction(run: Run, id: string) {
-    if (this.ownedActions) return this.ownedActions.fail(run, id);
+  private async failAction(run: Run, id: string, error?: unknown) {
+    const reason = failureReason(error);
+    if (this.ownedActions) return this.ownedActions.fail(run, id, reason);
     await this.ctx.db
       .transaction(async (tx) => {
         const db = tx as unknown as Database;
@@ -621,10 +697,13 @@ export class ChattyCoordinator {
           .update(chattyActions)
           .set({ status: 'failed', updatedAt: now() })
           .where(eq(chattyActions.id, id));
+        const sealed = this.store.open<SealedAction>(action.payloadEnc);
         await this.store.event(db, run, run.id, 'result', {
           id,
           tool: action.tool,
           status: 'failed',
+          outcome: 'refused',
+          summary: refusedSummary(sealedPreview(this.tools.find((t) => t.name === action.tool), sealed), reason),
           text: 'No change was committed. Read the current target before retrying.',
         });
       })
@@ -642,18 +721,11 @@ export class ChattyCoordinator {
       if (!action || action.status !== 'approved') return;
       const tool = requireTool(this.tools, action.tool);
       await this.authorizedTool(run, tool, db);
-      const { args, before } = this.store.open<{ args: Record<string, unknown>; before: unknown }>(
-        action.payloadEnc,
-      );
+      const sealed = this.store.open<SealedAction>(action.payloadEnc);
+      const { args, before } = sealed;
       checkSnapshot(before, await tool.snapshot!(this.toolContext(run, db), args));
       const result = bounded(await tool.run(this.toolContext(run, db), args));
-      const receipt = {
-        id: action.id,
-        tool: tool.name,
-        status: 'succeeded',
-        result,
-        href: tool.href?.(args),
-      };
+      const receipt = appliedReceipt(action.id, tool, args, result, sealed);
       await db
         .update(chattyActions)
         .set({ status: 'succeeded', resultEnc: this.store.seal(result), updatedAt: now() })
@@ -680,3 +752,4 @@ export class ChattyCoordinator {
     });
   }
 }
+

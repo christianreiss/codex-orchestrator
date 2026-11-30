@@ -20,13 +20,30 @@ failures may fall back to the next usable engine; manual selection never silentl
 changes engine. Replies identify the engine and model. Grok refresh uses the
 existing centralized owner; all runner homes contain access-only projections.
 
-Engine and model selection use compact buttons in the chat: Automatic follows
-the configured engine order, and Default model follows the selected engine’s
-default. The selected choice is highlighted. Model buttons scroll horizontally
-when needed; selection is locked during active work. Minimize, stop and new chat
-also live in the chat. The trash button
-starts a new conversation with one click, without confirmation, and focuses the
-empty message field. Enter sends;
+The panel is one mounted `<aside aria-label="Chatty">` (`frontend/src/lib/components/chatty/`):
+docked beside main from 1440 px (400 px; the 560 px wide mode docks from 1680 px),
+a non-modal overlay from 768 px, a full-screen modal sheet below (the shell is
+`inert`). `C` toggles it outside text fields; Escape minimizes and returns focus
+to the launcher. While a run is active the session query and `/admin/chatty/events`
+stay open after a minimize, so the launcher's thinking pose and "needs you" badge
+follow the run; with no active run a closed panel makes no Chatty requests besides
+status. Status events render as activity lines (live while running, then
+collapsed to "Looked up N things"); an event with only `text` and no `activity`,
+as older APIs stored them, renders as "Working…", never as a tool name. Answers
+show the mascot and the engine label (", fallback" when the chosen engine was not
+used); the model ID is under Details with Copy and Retry (a new
+`client_message_id`).
+
+Engine and model selection is one chip under the field: Automatic follows the
+configured engine order, or a popover lists engines with their state and reason
+and the chosen engine's models. Selection is locked during active work. The send
+button turns into a labelled Stop while a request is active. A `/` menu offers
+local commands (`/model`, `/wide`, `/new` = `/clear`, `/help`), which never call
+`/admin/chatty/messages`, and prompt templates (`/status`, `/quota`, `/host`,
+`/explain`, `/why`), which send ordinary text. A removable "On: <page>" chip sends
+the page as `context`; removed, the message carries `context: null`. Clear
+(header menu, or `/new`) starts a new conversation without confirmation. The
+unsent draft is kept per user and generation in `localStorage`. Enter sends;
 Shift+Enter inserts a newline. The settings card on `/admin/settings#chatty`
 controls availability, engine priority and concurrency. Deactivation stops active
 model calls. The API kill switch also suspends the worker.
@@ -167,7 +184,7 @@ is not a no-op or bound to fail: an engine already assigned, the last engine of 
 host, a host without an open insecure window or with the fleet window open, an
 unchanged auto-update override. Adding an engine that is switched off fleet-wide is
 refused; removing one is allowed, matching the host service. `account.verify`
-requires the account's engine to be switched on. The label and the dialog text come
+requires the account's engine to be switched on. The label and the card text come
 from templates in that file and the stored entity name (control and bidirectional
 characters removed); model prose never becomes button text.
 
@@ -183,13 +200,14 @@ it fixes each action's risk, so a tampered payload cannot downgrade a mutation t
 direct click, builds navigation paths only from enumerated filter values, and
 accepts a server plan only when it fits the endpoint (for engines: the list after is
 the list before plus or minus the named engine, never empty). Safe actions navigate
-directly. Any other action opens the shared confirmation dialog, which first calls
+directly. Any other action expands an inline change card in the conversation (the
+same `ChangeCard` that server actions use, never a dialog), which first calls
 `POST /admin/chatty/proposals/verify` and shows the fresh title, target, summary and
 consequences. Danger actions additionally require typing the host name. On confirm
 the console verifies again; if the plan changed, it shows the new description and
 asks for a new confirmation. Then it calls the existing endpoint through the same
 client mutation the page uses, so the route's own capability gate, validation and
-whatever audit record it writes apply unchanged. The outcome appears under the buttons; a refused request says it
+whatever audit record it writes apply unchanged. The outcome appears on the card; a refused request says it
 did not run, a transport or server failure says the outcome is unknown. Expired
 buttons are disabled with a note to ask again.
 
@@ -215,8 +233,44 @@ and the re-verification before every execution take the place of single use.
 
 Ordinary clear instructions may execute directly. Ambiguous requests produce a
 persisted question. Destructive, security, account and fleet configuration changes
-produce a concrete action card containing the tool, arguments and target snapshot.
-Decisions expire after 30 minutes. The action transaction locks the conversation
+produce a concrete action card. Decisions expire after 30 minutes.
+
+Every write, including one that runs directly, carries a server-built **preview**
+(`api/src/services/chatty/presentation.ts`): a title that names the change and its
+target ("Remove Codex from web01.example.org"), before → after rows as display
+strings, consequences, a risk and an object-named confirm label. Hand-written
+presenters cover host engines, host deletion and the host toggles, provider
+accounts, engine switches, admin users, schedules, gateway-key state and the quota
+tools; every other tool gets a generic diff of its changed fields, or the explicit
+consequence "No field changes shown". The event's `before` holds only the changed
+fields; the complete target snapshot and the preview are sealed with the action.
+Receipts say what happened in words (`outcome` and `summary`); the raw request and
+result remain available as technical detail.
+
+**Danger is derived from the change and enforced by the server.** Removing an engine
+from a host, deleting or removing anything (`*_delete`, `*_remove`), retiring an
+account, changing a host's secure flag, turning off a host's TLS verification,
+suspending an engine fleet-wide and disabling an admin user are `danger`. A danger
+change always waits for confirmation, even from a tool that otherwise runs
+directly, and approving it requires `confirm_text` equal to the preview's
+`confirm_text` (the target's name). The check reads the sealed preview, never the
+event or the request; a missing or wrong text is a 409 `chatty_confirm_text` and
+nothing runs. A console from before this change cannot send the text and has to be
+reloaded to approve a danger card.
+
+**Declining is a conversation turn.** `approve: false` with an optional note (≤500
+characters) records a `rejected` receipt, adds the decision and the note to the
+run's sealed state and queues the run for exactly one closing model step. That
+step answers; it cannot run a tool (a tool call there ends the run with "Okay, I
+left it unchanged."). It counts against the step budget, and Stop still cancels it.
+
+Progress is recorded as human activity lines, never as tool names: each tool has a
+title ("Read host"), and a step reads "Read host web01.example.org", "Checked how to
+set host engines" (discovery is phrased by subject, never as tool selection), "Searched the docs: Hosts" or, when it failed, "Couldn't read host 8:
+Host not found". `active.phase` reports `queued`, `thinking`, `tool`,
+`waiting_input` or `waiting_confirmation`; `tool` is known only to the API process
+running the step. Previews, activity lines and receipt summaries are not replayed
+to the model. The action transaction locks the conversation
 and target, checks the current user/session/capability and generation, compares the
 target snapshot, executes the domain service and commits an encrypted receipt.
 A changed target fails the old action. Database changes and the successful receipt

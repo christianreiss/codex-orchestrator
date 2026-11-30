@@ -19,6 +19,7 @@ Single-key shortcuts pause while typing in an editable target (`input`, `textare
 | `/` | Open the search modal (fuzzy search over hosts, projects, skills, users) |
 | `n` | New host — opens the "New host" sheet on `/hosts` |
 | `?` | Show the keyboard-shortcuts help modal |
+| `c` | Open or close Chatty (when Chatty is available to you) |
 | `Esc` | Close the command palette (dialog-based overlays also close on `Esc` via their own handling) |
 
 The command palette groups results as Recent, Hosts, Navigation, Actions, Projects, Library, People, and Theme & session. It searches every sidebar destination, including Engines, Settings, Agent rules, and the coordination tools, plus Activity and Account deep links (searching Logs still finds Activity). Destination descriptions explain where each result leads; searching either **Codex** or **Claude** finds shared engine controls. Quick actions include New host, Quick VM, New project, New API key, Open shortcuts, Sign out, and theme switching.

@@ -156,6 +156,12 @@ owning components when moving a setting; update this table in the same change.
 Below 768 px: no rail; MobileNav (64 px) holds the Chatty launcher at
 its right end, main keeps 1rem of scroll padding above it, and the
 Menu sheet lists every hub with that hub's pages beneath it.
+
+Optional right column: aside "Chatty", open only on request.
+  >= 1440 px  docked column 400 px beside main (main keeps >= 784 px);
+              wide 560 px docks only from 1680 px, overlays below that
+  768-1439    the same aside floats over main, non-modal
+  < 768 px    the same aside is a full-screen modal sheet; the shell is inert
 ```
 
 **Shell controls.** Every top-bar control is 36 px high (the shared `Button` icon size) with a 16 px glyph and 4 px corners; status chips differ only by tone, and the search trigger stays rightmost so a chip appearing never moves it. A connected live transport takes no space; a polite status region announces its changes, and a connecting or disconnected chip waits 1.5 s so a load or a quick reconnect does not flash one. The brand row is 48 px like the top bar, so both rules form one line. Rail rows, hubs and pages alike, are at least 32 px with a 16 px glyph and 8 px gaps. The current page is the one filled row; a hub that lists its pages is marked in signal blue without fill, and its pages align with the hub label beside a guide line through the hub icon (in the 56 px rail they sit in a muted well). The account row is a single menu trigger (initials and name). Its menu holds Account, Password & passkeys and Companion devices, the Light/Dark/System appearance switch, Manual and Keyboard shortcuts (`?`), and Sign out. Below 768 px the Menu sheet lists Manual, Account, Keyboard shortcuts, the account sections and Sign out; Appearance there links to the account page instead of switching in place.
@@ -333,7 +339,7 @@ This is a source audit, not a live visual acceptance report. All 45 `+page.svelt
 | Unknown route / unexpected page error | Catch-all throws 404; current `+error.svelte` uses `PageShell` and `StateBlock` with retry and Overview recovery | Check title, recovery and keyboard path in the surrounding frame |
 | Sidebar (brand row, hubs and pages, account menu with appearance, manual, shortcuts and sign-out), top bar (breadcrumb, degraded live-updates, temporary-access and unhandled-reports chips, search), mobile menu, hub/project navigation | App shell, registry (hub pages as `Sidebar` and `MobileNav` children, utility pages in the account menu), `ProjectTabsNav`, page-label store for detail breadcrumbs, `appearance.svelte.ts` shared by the account menu and the top-bar failure alert | All destinations reachable at touch widths; no contradictory active locations; indicators hidden at zero and without the read capability, a connected live transport shows no chip, and the temporary-access count read from the fleet-wide summary on every page; a failed appearance save stays in the header after the menu closes |
 | Cmd/Ctrl-K, global search, shortcuts help | Command palette, search modal, shortcuts components | Focus entry/exit, no results, accessible selection; shortcuts do not intercept typing; "Sign in to a provider account" and per-account "Renew login" (needs `auth.login`) open Accounts with `?login=`; a switched-off engine's views are not offered, Recent included; old page names and Settings row aliases still find their page |
-| Chatty assistant | Shared shell assistant and chatty components (English panel; Chatty answers in the language it is asked in) | Availability/role gates, drafts, errors and confirmation of concrete changes; server-verified answer links (navigate in place, phone panel minimizes), latest-answer suggestion chips and action buttons (safe navigation, or the shared `ConfirmDialog` with typed name for danger, then the existing admin endpoint) |
+| Chatty assistant | Shared shell assistant and chatty components (English panel; Chatty answers in the language it is asked in) | Docked non-modal assistant (≥1440 px pushes main, 768–1439 px overlay, phone sheet); availability/role gates, per-user drafts, activity runs instead of tool names, an inline change card for every mutation (server-executed tools and console action buttons) with before → after rows and a typed name for danger (server-enforced), "Not now" with a note, starters, slash commands, model chip, Stop; server-verified answer links (navigate in place, phone panel minimizes), latest-answer suggestion chips |
 | Client/session detail and attachments | Portal components inside Agents | Directory, retained chats, attention, timeline, composer, uploads, remote sessions, close/reconnect states |
 | Host creation, quick VM, seed auth and insecure approval popup | Host sheets/dialogs and shared `SeedAuthPanel` (Sign in here, Upload, One-time command) | One upload UI for subscription/host auth, including the console sign-in tab (provider API keys are entered on the API keys page's Provider keys tab); focus return, pending/error, safety consequences |
 | Project About/settings, card editor, report creation/detail | Project and report sheets/dialogs | Preserve originating selection and draft; destructive scope clear |
@@ -385,7 +391,7 @@ The signed-in operator and the server-reported authorization mode, roles and cap
 | Auth flows | `frontend/e2e/admin-auth-screens.spec.ts` | Entire setup, assistive authentication and all recovery failures |
 | Conversation retention, reconnect, drafts, attention and mobile | `frontend/e2e/admin-clients.spec.ts` | Manual screen-reader reading of a long live conversation |
 | Slop tells (regex) | [`scripts/slop-grep.sh`](scripts/slop-grep.sh) via `npm run slop`, part of `npm run check`: raw palette steps, arbitrary radii, raw shadows, hard-coded fonts, raw hex in components, inline uppercase eyebrows, glass, gradient text, emoji glyphs, focus outlines removed without a same-line `focus-visible:` replacement. `slop-ok: <reason>` on the same line accepts a reviewed hit | Context: a finding is a review prompt, a clean run proves no rule. `slop-ok` marks a false positive or a pattern this standard allows; a departure from a rule still needs a section 10 entry |
-| Domain flows | `frontend/e2e/admin-host-detail.spec.ts`, `admin-accounts.spec.ts`, `admin-agent-messaging.spec.ts`, `admin-schedules.spec.ts`, `admin-git-director.spec.ts`, `admin-chatty.spec.ts`, `admin-companion.spec.ts`, `admin-project-board.spec.ts` | Compliance of every page/variant just because the feature suite passes |
+| Domain flows | `frontend/e2e/admin-host-detail.spec.ts`, `admin-accounts.spec.ts`, `admin-agent-messaging.spec.ts`, `admin-schedules.spec.ts`, `admin-git-director.spec.ts`, `admin-chatty.spec.ts` (including Chatty's dock modes and the no-plumbing assertions), `admin-companion.spec.ts`, `admin-project-board.spec.ts` | Compliance of every page/variant just because the feature suite passes |
 
 For UI implementation, run `npm run check` and `npm run test:e2e` from `frontend/`; the former includes unit tests and the slop gate. The latter rebuilds the committed SPA and starts its own preview on port 4173, refusing to reuse another checkout's server. Run these in the implementation worktree and review generated changes. `npm run build` is the standalone artifact build. **None of these commands is required merely to adopt this documentation; no SPA rebuild belongs in step 1.**
 
@@ -500,9 +506,11 @@ payloads; manual screen-reader and independent usability review remain separate.
 Chatty answers may offer up to three server-verified action buttons in a separate
 named group below the links. Safe navigation actions (filtered hosts or activity)
 are outline anchors like links. Mutating actions are secondary buttons with a risk
-icon (danger also uses a destructive border and an accessible "gefährlich" hint, so
-risk is not conveyed by color alone); expired proposals render disabled with a muted
-note. A click opens the shared `ConfirmDialog`, now extended with optional details,
+icon (danger also uses a destructive border and an accessible "(dangerous: type the
+name to confirm)" hint, so risk is not conveyed by color alone); expired proposals
+render disabled with a muted note. *Superseded 2026-11-29 by the Chatty overhaul
+slice: the click now expands the inline change card; the stacked-dialog rationale
+below is historical.* A click opens the shared `ConfirmDialog`, now extended with optional details,
 an inline error and a typed-name field, nested inside the Chatty panel. This stacks
 a confirmation over the panel deliberately: INT-4's "do not stack routine dialogs"
 does not cover an explicit mutation confirmation, Escape closes only the
@@ -513,6 +521,86 @@ unknown results (INT-6). Applicable rules: NAV-3, VIS-1/4, INT-4/5/6/8 and ACC-1
 No exception. Playwright covers desktop and 390 px, Escape, typed confirmation, a
 changed target, tampered payloads and Axe on the panel and the settled dialog. Dark
 mode, manual screen-reader and independent usability review were not performed.
+
+### Chatty overhaul, phase A (2026-11-29)
+
+Chatty stops reading like a debug console. One mounted `<aside aria-label="Chatty">`
+switches layout by width (shell sketch above), so resizing never remounts the
+conversation, its draft or its stream. **VIS-3**: the 400 px dock pushes only from
+1440 px so main keeps ≥784 px and tables keep their layout; wide (560 px) pushes only
+from 1680 px and overlays below; below 1440 px the panel always overlays, non-modal,
+and Escape returns focus to the launcher; below 768 px it is a modal sheet and the
+rest of the shell is `inert`. `C` toggles the panel outside text fields; the palette
+offers "Ask Chatty: <query>", which prefills without sending.
+
+**INT-4**: every mutation, whether the model proposes it or an answer's action
+button does, is confirmed by one inline change card in the conversation, never a
+dialog. The card names the object and the change (title, target with an Open link,
+before → after rows, "What happens"), keeps raw arguments under "Technical details",
+asks for the typed name on danger (the server enforces it and answers 409
+`chatty_confirm_text`, shown inline) and offers "Not now" with an optional note
+that Chatty continues from. Its outcome (applied, not carried out, outcome unknown,
+declined, refused) stays on the card (INT-5/6); a settled card folds to that receipt
+with "Show the change". A locked danger confirm stays legible (solid muted button with a lock
+glyph, "The button unlocks when the name matches."; dashed outlines belong to
+suggestions only). While declining, the typed-name field steps aside; its value
+returns with Back. "Needs your OK" appears only
+while the card's buttons are out of view. Focus follows the decision (INT-4, ACC-1):
+opening the panel on a waiting card and the "Needs your OK" strip both focus
+"Not now", "Not now" focuses the note field, "Back" returns to "Not now", and a
+settled card takes focus itself only when focus was inside it (no focus steal on a
+background settle, INT-5). A proposal that expired on the client clock leaves the
+strip and the "Needs your OK" caption; the composer says to stop the request. The typed
+name and note belong to the panel, so minimizing keeps them (INT-3). This supersedes
+the stacked `ConfirmDialog` of the action-buttons slice.
+
+One run is one message: its steps, change cards, notices and answer sit under a
+single `MessageFrame` name row (mascot, "Chatty", the engine that answered and
+", fallback" when the chosen one was not used), so the panel no longer reads as a
+log. Activity lines replace tool names (discovery is phrased by subject, "Checked
+how to set host engines"): finished steps first and the live step last while Chatty
+works, collapsed to "Looked up N things · M steps failed" afterwards; status events
+from older APIs render as "Working…". The model ID shows only under Details; Copy and
+Retry sit under the answer. Terminal notices speak in Chatty's voice, mention
+earlier changes only when the run applied one, and a failed request offers "Try
+again" (INT-7), except on a turn that already applied a change; unavailability
+reasons are words, not codes and are stated once, in the strip. Every disclosure
+(Technical details, Details, sources, Show the change) uses the same chevron.
+Loading shows "Loading the conversation…"; a failed load names the failure with
+Try again instead of the greeting (INT-7), once, and the header caption says
+"Conversation not loaded". While a run is active the session and its event stream
+stay live after a minimize, so the launcher keeps its thinking pose honest and
+shows a filled "!" badge (accessible name "Open Chatty, a change needs your OK");
+offline is a hollow ring, so the two differ by shape, not colour (VIS-4). On a
+phone the sheet focuses its heading on open instead of raising the keyboard. The composer has a removable
+page-context chip, a 16 px autosizing field, a model chip (popover listing engines
+with their state and the chosen engine's models), a `/` command menu (local commands
+never reach the AI; the others send ordinary text) and one Send button that becomes
+a labelled Stop (an outline Stop while a change waits, so the card's buttons lead).
+A blocked Enter keeps the draft and says why. Escape closes the innermost layer
+first (command menu, Commands, note form) and only then minimizes. The model chip
+shows the chosen engine's avatar, or a route glyph for Automatic. On coarse pointers
+the header buttons, the chip's remove button and every message control reach 44 px.
+Enter sends and Shift+Enter adds a line, the assistant convention;
+the Ctrl/⌘+Enter rule of the agent conversation slice covers room and direct-chat
+composers only, so no exception is needed.
+
+**VIS-5**: the mascot appears in the header, the empty state and beside Chatty's
+messages; its only motion is a "thinking" pose while a request runs, and the live
+activity line has a pulsing dot; reduced motion removes both. They are state
+indicators, not decoration. The panel opens in 160 ms with no entry choreography. Reuse:
+`MessageFrame` (new optional `muted`, `lead`, `meta`), `EngineAvatar` (model chip only; replies carry the mascot),
+`ui/code-block`, `ui/button`, `Popover`, `DropdownMenu`; no new tokens. Applicable
+rules: NAV-1/3, VIS-1/3/4/5, INT-4/5/6/8, ACC-1/2/3/4. No exception. Evidence:
+`frontend/e2e/admin-chatty.spec.ts` (dock, overlay, sheet and 320 px reflow; no
+tool names or JSON outside Technical details; typed name and inline 409; Not now
+with a note; Stop; slash commands without a request; action buttons as inline
+cards; Escape layering; focus on the note field; typed name kept across a minimize;
+Axe light and dark) and design-review captures (1440/1920 docked, 1024 and 768
+overlay, 390/320 phone, a touch phone, wide, loading, slash menu, model picker, note
+form, approved, expired, long host name; light and dark) from
+`e2e/admin-chatty-screens.spec.ts` (run only with `CHATTY_SCREENS_DIR`). Manual
+screen-reader and IME checks were not performed.
 
 ### Room reactions, pins and search slice (2026-10-29)
 

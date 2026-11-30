@@ -293,6 +293,8 @@ python3 scripts/check-engine-parity.py
 | `mobile/android/app/src/main/assets/third-party/lobe-icons-LICENSE.txt` | Unmodified upstream license attribution; never rewrite third-party legal text to insert an engine. |
 | `mobile/android/app/src/main/res/drawable/ic_engine_grok.xml` | Grok vector artwork only; Kimi has a separate engine icon. |
 | `mobile/android/app/src/test/java/io/uggs/orchestrator/NativeActivityTest.kt` | Activity state/expiry predicates ignore source; grok-session is one chosen fixture, not a source allow-list. |
+| `mobile/android/app/src/test/java/io/uggs/orchestrator/domain/LivenessTest.kt` | Liveness derivation ignores source; grok-session is one chosen fixture, not a source allow-list. |
+| `mobile/android/app/src/test/resources/fixtures/api/agents-owned.json` | Recorded /agents fixture with three sample engines; parsing is engine-neutral and Kimi needs no separate fixture row. |
 | `wrappers/cxx/internal/agentbus/activity_test.go` | Grok ACP state mapping and unavailable leader observation are Grok-only. |
 | `wrappers/cxx/internal/agentbus/discovery_errors_test.go` | Grok discovery filter and legacy ACP automatic-receiver tests; Kimi hook receiver has separate coverage. |
 | `wrappers/cxx/internal/agentbus/mcp_catalog_compatibility_test.go` | Grok MCP doctor export is an optional consumer of the shared catalog, not engine routing. |

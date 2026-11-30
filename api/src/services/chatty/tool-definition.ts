@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Capability } from '../../security/capabilities.js';
 import type { ToolContext, ChattyTool } from './tools.js';
+import { humanizeToolName } from './presentation.js';
 
 /** The subset of Zod used in this registry; unknown types fail at registration. */
 export function jsonSchema(s: z.ZodTypeAny): Record<string, unknown> {
@@ -40,6 +41,8 @@ export function define<S extends z.ZodRawShape>(
   shape: S,
   run: (ctx: ToolContext, args: z.infer<z.ZodObject<S>>) => Promise<unknown>,
   options: {
+    /** Human title for activity lines and previews; defaults to a humanized name. */
+    title?: string;
     confirm?: boolean;
     snapshot?: (ctx: ToolContext, args: z.infer<z.ZodObject<S>>) => Promise<unknown>;
     href?: (args: z.infer<z.ZodObject<S>>) => string;
@@ -48,6 +51,7 @@ export function define<S extends z.ZodRawShape>(
   const schema = z.object(shape).strict();
   return {
     name,
+    title: options.title ?? humanizeToolName(name),
     description,
     capability,
     parameters: jsonSchema(schema),

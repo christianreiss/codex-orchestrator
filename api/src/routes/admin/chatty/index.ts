@@ -11,6 +11,7 @@ import { ChattyCoordinator } from '../../../services/chatty/coordinator.js';
 import { messageSchema, selectionSchema, settingsSchema } from '../../../services/chatty/contracts.js';
 import { capabilityChecker } from '../../../services/chatty/elements.js';
 import { verifyProposal } from '../../../services/chatty/actions.js';
+import { onPhaseChange } from '../../../services/chatty/store.js';
 
 function parse<S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S> {
   const result = schema.safeParse(value);
@@ -76,10 +77,22 @@ export async function registerAdminChattyRoutes(app: FastifyInstance, ctx: Route
   });
   app.post('/admin/chatty/actions/:id/decision', { preHandler: app.requireAdmin }, async (req) => {
     const input = parse(
-      z.object({ generation: z.number().int().positive(), approve: z.boolean() }).strict(),
+      z
+        .object({
+          generation: z.number().int().positive(),
+          approve: z.boolean(),
+          // Required, exactly, to approve a danger preview (checked against sealed server data).
+          confirm_text: z.string().max(500).optional(),
+          // Optional note with a rejection; Chatty answers it in one closing step.
+          note: z.string().trim().max(500).optional(),
+        })
+        .strict(),
       req.body,
     );
-    await chatty.decide(actor(req), runId(req), input.approve, input.generation);
+    await chatty.decide(actor(req), runId(req), input.approve, input.generation, {
+      confirm_text: input.confirm_text,
+      note: input.note || undefined,
+    });
     return ok({ accepted: true });
   });
   // Read-only: re-checks a Chatty action button for this admin session and returns the
@@ -146,7 +159,7 @@ export async function registerAdminChattyRoutes(app: FastifyInstance, ctx: Route
     const runtime = ownerRuntimeFor(ctx.db);
     if (runtime) {
       let closed = false, last = '';
-      const close = () => { if (closed) return; closed = true; unsubscribe(); clearInterval(keepalive); clearTimeout(expiry); streams.delete(close); perUser.set(owner.userId, Math.max(0, (perUser.get(owner.userId) ?? 1) - 1)); reply.raw.end(); };
+      const close = () => { if (closed) return; closed = true; unsubscribe(); unphase(); clearInterval(keepalive); clearTimeout(expiry); streams.delete(close); perUser.set(owner.userId, Math.max(0, (perUser.get(owner.userId) ?? 1) - 1)); reply.raw.end(); };
       const notify = () => {
         if (closed) return;
         try {
@@ -157,6 +170,8 @@ export async function registerAdminChattyRoutes(app: FastifyInstance, ctx: Route
         } catch { close(); }
       };
       const unsubscribe = runtime.state.subscribe(notify);
+      // The "tool" phase is an in-process overlay, not owner state.
+      const unphase = onPhaseChange(notify);
       const keepalive = setInterval(() => { if (!closed && !reply.raw.write(': keepalive\n\n')) close(); }, 15_000); keepalive.unref();
       const expiresAt = runtime.state.snapshot().table('adminSessions').get(owner.sessionId)?.expiresAt;
       const expiry = setTimeout(close, Math.min(2_147_483_647, Math.max(0, Date.parse(expiresAt ?? '') - Date.now()))); expiry.unref();

@@ -27,6 +27,7 @@ import {
   type EventKind,
   type RunStatus,
 } from './contracts.js';
+import type { ChattyPhase } from './presentation.js';
 
 export type Run = typeof chattyRuns.$inferSelect;
 export type Session = typeof chattySessions.$inferSelect;
@@ -41,6 +42,51 @@ export interface RunState {
   /** An answer with unverifiable elements already received its one correction turn. */
   elementsRetried?: boolean;
   reads?: Record<string, { sha256: string; offset: number; complete: boolean }>;
+  /** The operator declined a change: exactly one closing model step follows, and it cannot run a tool. */
+  closing?: boolean;
+}
+
+/**
+ * `active.phase` "tool" is an in-process overlay: the run row only knows
+ * `running`, and a migration for a sub-second state would be wasteful. A run
+ * executing in another API process shows "thinking" until its next event.
+ */
+const toolPhases = new Set<string>();
+const phaseListeners = new Set<() => void>();
+export function setToolPhase(runId: string, on: boolean) {
+  if (on === toolPhases.has(runId)) return;
+  if (on) toolPhases.add(runId);
+  else toolPhases.delete(runId);
+  for (const listener of phaseListeners) listener();
+}
+/** Owner-mode SSE subscribes here: the overlay is not owner state, so the state subscription cannot see it. */
+export function onPhaseChange(listener: () => void) {
+  phaseListeners.add(listener);
+  return () => void phaseListeners.delete(listener);
+}
+export function activeView(
+  r: { id: string; status: string; generation: number; steps: number; createdAt: string },
+  pendingActionId: string | null,
+) {
+  const phase: ChattyPhase =
+    r.status === 'queued'
+      ? 'queued'
+      : r.status === 'waiting_input'
+        ? 'waiting_input'
+        : r.status === 'waiting_confirmation'
+          ? 'waiting_confirmation'
+          : toolPhases.has(r.id)
+            ? 'tool'
+            : 'thinking';
+  return {
+    id: r.id,
+    status: r.status,
+    generation: r.generation,
+    steps: r.steps,
+    phase,
+    started_at: r.createdAt,
+    pending_action_id: r.status === 'waiting_confirmation' ? pendingActionId : null,
+  };
 }
 export const now = () => new Date().toISOString();
 export const later = (ms: number) => new Date(Date.now() + ms).toISOString();
@@ -144,7 +190,18 @@ export class ChattyStore {
         .where(and(eq(chattyRuns.userId, userId), inArray(chattyRuns.status, ACTIVE_STATUSES)))
         .limit(1)
     )[0];
-    return r ? { id: r.id, status: r.status, generation: r.generation, steps: r.steps } : null;
+    if (!r) return null;
+    const pending =
+      r.status === 'waiting_confirmation'
+        ? (
+            await this.db
+              .select({ id: chattyActions.id })
+              .from(chattyActions)
+              .where(and(eq(chattyActions.runId, r.id), eq(chattyActions.status, 'pending')))
+              .limit(1)
+          )[0]?.id ?? null
+        : null;
+    return activeView(r, pending);
   }
   async hasReceipt(userId: number, clientMessageId: string) {
     return (

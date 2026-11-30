@@ -158,6 +158,7 @@
           Escape: () => commandPalette.close(),
           "?": () => window.dispatchEvent(new CustomEvent("codex:open-shortcuts")),
           n: () => openNewHostSheet(),
+          c: () => window.dispatchEvent(new CustomEvent("codex:toggle-chatty")),
         });
       } else if (!state.authenticated) {
         unbindPrivateShortcuts?.();

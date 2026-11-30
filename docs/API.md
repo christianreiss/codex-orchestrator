@@ -760,7 +760,7 @@ Default spec section: [Agent Messaging](interface-api.md#agent-messaging); lines
 - `POST /admin/chatty/messages` — admin session, `chatty.use`: queue a user message (deduplicated by `client_message_id`) ([spec](interface-api.md#chatty-personal-product-assistant))
 - `POST /admin/chatty/runs/{id}/answer` — admin session, `chatty.use`: answer the pending question of a run ([spec](interface-api.md#chatty-personal-product-assistant))
 - `POST /admin/chatty/runs/{id}/cancel` — admin session, `chatty.use`: cancel the user request of a run ([spec](interface-api.md#chatty-personal-product-assistant))
-- `POST /admin/chatty/actions/{id}/decision` — admin session, `chatty.use`: approve or deny the current proposed action ([spec](interface-api.md#chatty-personal-product-assistant))
+- `POST /admin/chatty/actions/{id}/decision` — admin session, `chatty.use`: approve (danger needs the typed `confirm_text`) or decline (optional `note`, answered in one closing step) the current proposed action ([spec](interface-api.md#chatty-personal-product-assistant))
 - `POST /admin/chatty/proposals/verify` — admin session, `chatty.use`: verify an action-button proposal token ([spec](interface-api.md#chatty-personal-product-assistant))
 - `DELETE /admin/chatty/session` — admin session, `chatty.use`: delete the conversation and advance the generation ([spec](interface-api.md#chatty-personal-product-assistant))
 - `GET /admin/chatty/events` — admin session, `chatty.use`: personal SSE change notifications ([spec](interface-api.md#chatty-personal-product-assistant))

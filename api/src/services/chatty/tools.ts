@@ -59,6 +59,8 @@ export interface ToolContext extends RouteContext {
 }
 export interface ChattyTool {
   name: string;
+  /** Human title ("Read host"); never shown as the raw name. Missing on hand-built test tools. */
+  title?: string;
   description: string;
   capability: Capability;
   write: boolean;
