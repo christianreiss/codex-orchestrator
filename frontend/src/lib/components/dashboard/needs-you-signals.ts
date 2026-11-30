@@ -11,7 +11,6 @@ import type { ProviderAccount } from "../../api/accounts";
 import type { AgentSessionRow } from "../../api/agentSessions";
 import type { RunnerStatus } from "../../api/runner";
 import type { Engine } from "../../constants/engines";
-import type { PresenceTimings } from "../../portal/types";
 import { loginNeedsRenewal, nearQuotaCounted, needsAttention } from "../accounts/account-state";
 import { countAwaitingAnswer } from "../../portal/clients";
 import { isInsecureWindowActive } from "../../api/insecure-window";
@@ -28,8 +27,8 @@ export function accountsSignal(accounts: readonly ProviderAccount[], isEnabled: 
   return { attention: rows.filter(needsAttention).length, nearQuota: high.size, either: listed.length, renew };
 }
 
-/** Agents in the Chats list waiting on the operator's answer. */
-export const agentsSignal = (sessions: AgentSessionRow[], now: number, timings: PresenceTimings = {}) => countAwaitingAnswer(sessions, now, timings);
+/** Listed agents (live or sleeping) whose server `needs_operator` is set. */
+export const agentsSignal = (sessions: readonly AgentSessionRow[]) => countAwaitingAnswer(sessions);
 
 /** Open per-host temporary access windows, and the fleet-wide window's deadline. */
 export function accessSignal(

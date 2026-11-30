@@ -1,5 +1,5 @@
 import { sveltekit } from "@sveltejs/kit/vite";
-import { defineConfig, type ProxyOptions } from "vite";
+import { defineConfig, searchForWorkspaceRoot, type ProxyOptions } from "vite";
 import type { IncomingMessage } from "node:http";
 
 // The backend registers its API directly under /admin/* (no /api prefix —
@@ -46,6 +46,9 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: false,
+    // `lib/agents/vocabulary.ts` imports docs/contracts/agent-states.json, the
+    // one source shared with the Android app; the dev server must serve it.
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), "../docs/contracts/agent-states.json"] },
     proxy: {
       "/admin/ws": { target: "ws://127.0.0.1:8488", ws: true },
       "/admin": adminProxy,

@@ -1,3 +1,4 @@
+import { withServerFields } from "./agent-server-fields";
 import { ownerStream } from "./owner-stream";
 import { fixture as adminFixture } from "./admin-fixtures";
 import { test, expect, type Page } from "@playwright/test";
@@ -9,7 +10,7 @@ const REMOTE = "22222222-2222-4222-8222-222222222222";
 const OTHER = "33333333-3333-4333-8333-333333333333";
 const stamp = () => new Date().toISOString();
 function agent(id: string): AgentSessionRow {
-  return { id, engine: "codex", launch_name: id === NATIVE ? "Rebecca" : "Judith", session_name: "Review", host_id: 1, host: "worker.test", username: "operator", cwd: "/srv/project", invocation_kind: "interactive", upstream_session_id: "upstream", status: "active", presence: "listening", relay_ready: true, relay_heartbeat_at: stamp(), active_turn_id: null, active_turn_started_at: null, started_at: stamp(), heartbeat_at: stamp(), last_event_at: stamp(), attention: null, ended_at: null, expires_at: null, close_requested_at: null, close: null, read_only: false, pending_prompt: null, work: { task: "Review release", branch: null, target_branch: null, declared_paths: [], worktree_path: null, address: null, address_alias: null } };
+  return { id, engine: "codex", launch_name: id === NATIVE ? "Rebecca" : "Judith", session_name: "Review", host_id: 1, host: "worker.test", username: "operator", cwd: "/srv/project", invocation_kind: "interactive", upstream_session_id: "upstream", status: "active", presence: "listening", liveness: "live", relay_ready: true, relay_heartbeat_at: stamp(), active_turn_id: null, active_turn_started_at: null, started_at: stamp(), heartbeat_at: stamp(), last_event_at: stamp(), attention: null, ended_at: null, expires_at: null, close_requested_at: null, close: null, read_only: false, pending_prompt: null, work: { task: "Review release", branch: null, target_branch: null, declared_paths: [], worktree_path: null, address: null, address_alias: null } };
 }
 async function fixture(page: Page, read = true, manage = true) {
   let emit: ((data: string) => void) | undefined;
@@ -35,7 +36,7 @@ async function fixture(page: Page, read = true, manage = true) {
     if (path === "/admin/ws/info") return json({ enabled: true, url: new URL("/remote-clients-ws", req.url()).href.replace(/^http/, "ws") });
     if (path === "/admin/host-daemons") return json({ hosts: [host] });
     if (path === "/admin/topology") return json(adminFixture(path));
-    if (path === "/admin/agent-sessions") return json({ enabled: true, generated_at: stamp(), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60 }, sessions: state.agents });
+    if (path === "/admin/agent-sessions") return json({ enabled: true, generated_at: stamp(), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60 }, sessions: withServerFields(state.agents) });
     if (path.endsWith("/events")) return json({ events: [{ cursor: 1, session_id: NATIVE, type: "assistant_message", source: "engine", payload: { text: "The real conversation is here." }, created_at: stamp() }], next_cursor: 1 });
     if (req.method() === "POST") {
       state.posts.push({ path, body: req.postDataJSON() });
