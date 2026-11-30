@@ -3,8 +3,8 @@
  * starters (`GET /admin/chatty/starters`).
  *
  * The rule lives in the console (frontend/src/lib/components/dashboard/needs-you.ts
- * and the helpers it reads: accounts/account-state.ts, portal/presence.ts,
- * portal/clients.ts, dashboard/runner-state.ts). This is a port of exactly those
+ * and the helpers it reads: accounts/account-state.ts, agents/inbox.ts,
+ * dashboard/runner-state.ts). This is a port of exactly those
  * rules over the same response rows, kept honest by one shared parity fixture
  * (api/test/fixtures/needs-you-parity.json) that both the API and the console
  * tests assert. Change both, or the fixture fails.
@@ -183,46 +183,16 @@ export function accountsSignal(rows: readonly unknown[], enabledEngines: readonl
   return { attention: accounts.filter((a) => needsAttention(a, now)).length, nearQuota: high.size, either: listed.length, renew };
 }
 
-// ── Agents (portal/presence.ts, portal/clients.ts) ──────────────────────────
-interface Timings { heartbeat_fresh_seconds?: number; relay_fresh_seconds?: number; working_fresh_seconds?: number }
-const HEARTBEAT_FRESH_MS = 45_000;
-const positiveWindow = (seconds: unknown, fallback: number) =>
-  typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : fallback;
-function fresh(value: unknown, now: number, freshMs: number) {
-  const at = typeof value === 'string' && value ? Date.parse(value) : NaN;
-  return Number.isFinite(at) && Number.isFinite(now) && at <= now && now - at <= freshMs;
-}
-function receiverFresh(a: Row, now: number) {
-  return a.presence_source === 'connection'
-    ? a.presence !== 'offline' && a.presence !== 'ended'
-    : !!a.receiver && fresh(obj(a.receiver).heartbeat_at, now, 45_000);
-}
-function livePresence(a: Row, now: number, t: Timings): string {
-  if (a.presence === 'ended' || a.ended_at) return 'ended';
-  if (a.presence === 'offline') return 'offline';
-  if (a.presence_source !== 'connection' && !fresh(a.heartbeat_at, now, positiveWindow(t.heartbeat_fresh_seconds, HEARTBEAT_FRESH_MS))) return 'offline';
-  if (a.receiver) {
-    const r = obj(a.receiver);
-    const sources = Array.isArray(r.sources) ? r.sources.map(obj) : [];
-    if (!receiverFresh(a, now) || !sources.some((s) => s.source === 'portal' && s.state === 'ready') || r.failure)
-      return a.presence === 'working' ? 'working' : 'idle';
-  }
-  const relayFresh = a.relay_enabled !== false && (a.presence_source === 'connection' || a.relay_heartbeat_at === undefined
-    ? !!a.relay_ready
-    : fresh(a.relay_heartbeat_at, now, positiveWindow(t.relay_fresh_seconds, 60_000)));
-  if (a.presence === 'listening' && !relayFresh) return 'idle';
-  if (a.presence === 'working' && typeof t.working_fresh_seconds === 'number' && !fresh(a.active_turn_started_at, now, positiveWindow(t.working_fresh_seconds, 0)))
-    return relayFresh ? 'listening' : 'idle';
-  return String(a.presence);
-}
-
-/** `countAwaitingAnswer`: online, not read-only, and carrying an open question or an unrated notice. */
-export function agentsSignal(sessions: readonly unknown[], now: number, timings: Timings = {}): number {
+// ── Agents (frontend lib/agents/inbox.ts `countNeedsOperator`) ─────────────
+/**
+ * Listed agents whose server S5 `needs_operator` is set: live and not
+ * read-only, or sleeping. No presence fallback and no derivation from prompts
+ * or notices; the snapshot row already carries the server's decision.
+ */
+export function agentsSignal(sessions: readonly unknown[]): number {
   return sessions.map(obj).filter((a) => {
-    if (a.read_only) return false;
-    const presence = livePresence(a, now, timings);
-    if (!['listening', 'working', 'idle'].includes(presence)) return false;
-    return !!(a.pending_prompt || (a.attention && !obj(a.attention).severity));
+    const listed = a.liveness === 'sleeping' || (a.liveness === 'live' && !a.read_only);
+    return listed && a.needs_operator != null;
   }).length;
 }
 

@@ -65,7 +65,7 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
       agents: await read(can('agent_portal.read'), async () => {
         if (!(await portal.isEnabled())) return null; // the module is off: hidden, like the Overview
         const snapshot = await portal.listAgentsSnapshot();
-        return agentsSignal(snapshot.sessions, now, portal.timings());
+        return agentsSignal(snapshot.sessions);
       }),
       access: await read(can('hosts.read'), async () => {
         // The same read `GET /admin/hosts/insecure` answers with (it closes a lapsed fleet window first).

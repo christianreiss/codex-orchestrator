@@ -11,6 +11,7 @@
   import { themeStore } from "$lib/stores/theme";
   import BrandMark from "$lib/components/brand/BrandMark.svelte";
   import InsecureApprovalsNavAlert from "./InsecureApprovalsNavAlert.svelte";
+  import AgentsNavBadge from "./AgentsNavBadge.svelte";
   import { fleetDisabledTitle, useFleetEngines } from "$lib/engines/fleet-engines";
   import { engineLabel } from "$lib/constants/engines";
   import * as Tooltip from "$lib/components/ui/tooltip";
@@ -96,7 +97,7 @@
                   href={`${base}${hub.route}`}
                   class={cn(
                     row,
-                    "font-medium",
+                    "relative font-medium",
                     // The current page is the one filled row. A hub that lists
                     // its pages is the section they sit in: signal blue, unfilled.
                     active && !pages.length && "bg-primary/15 text-primary",
@@ -108,6 +109,7 @@
                 >
                   <Icon class="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span class="min-w-0 break-words md:max-lg:sr-only">{hub.label}</span>
+                  {#if hub.id === "agents"}<AgentsNavBadge />{/if}
                 </a>{/snippet}
                 </Tooltip.Trigger>
                 <Tooltip.Content side="right" class="max-w-64 lg:hidden">{hub.label} · {hub.description}</Tooltip.Content>

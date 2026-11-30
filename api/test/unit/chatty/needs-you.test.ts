@@ -18,7 +18,7 @@ const now = Date.parse(fixture.now);
 
 describe('Chatty starters: the Overview Needs-you rules on the server', () => {
   it('derives the same counts and rows as the console from the shared parity fixture', () => {
-    const agents = agentsSignal(fixture.agents.sessions, now, fixture.agents.timings);
+    const agents = agentsSignal(fixture.agents.sessions);
     const access = accessSignal(fixture.access.hosts, fixture.access.fleet_window, now);
     const runner = runnerSignal(fixture.runner, fixture.enabled_engines);
     const accounts = accountsSignal(fixture.accounts, fixture.enabled_engines, fixture.can_login, now);
