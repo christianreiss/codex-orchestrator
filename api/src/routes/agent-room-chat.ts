@@ -10,7 +10,8 @@ import { roomListSchema } from '../services/agent-room-chat/contracts.js';
 import { roomPinSchema, roomReactionSchema, SlidingWindowLimiter } from '../services/agent-room-chat/annotations.js';
 import { ConversationSearch, searchConversations, searchQuerySchema } from '../services/conversation-search.js';
 import { createAgentPortalService } from '../services/agent-portal.js';
-import { capabilitiesForRole } from '../security/capabilities.js';
+import { workingSessionIds } from '../services/agent-room-chat/live-view.js';
+import { capabilitiesForRole, roleHasCapability } from '../security/capabilities.js';
 
 const reactionBody = roomReactionSchema.omit({ room_id: true, event_id: true });
 const pinBody = roomPinSchema.omit({ room_id: true, event_id: true });
@@ -27,9 +28,16 @@ export function registerAgentRoomChatRoutes(app: FastifyInstance, ctx: RouteCont
     adminId: req.admin!.user.id,
     name: req.admin!.user.name,
   });
-  app.get('/admin/agent-messaging/chats', { preHandler: app.requireAdmin }, (req) => {
+  app.get('/admin/agent-messaging/chats', { preHandler: app.requireAdmin }, async (req) => {
     const { offset, view } = roomListSchema.parse(req.query);
-    return service.list(actor(req), offset, view);
+    // Counters and `last_event` are for the console's live and history lists only; the
+    // default view (`active`, used by /admin/agent-messaging and agent bridges) is unchanged.
+    if (view !== 'live' && view !== 'history') return service.list(actor(req), offset, view);
+    return service.list(actor(req), offset, view, {
+      working: await workingSessionIds(portal),
+      // Room bodies are guarded by the room-content grant, as on rooms/read.
+      reveal: roleHasCapability(req.admin!.user.accessLevel, 'agent_messaging.reveal_content'),
+    });
   });
   app.post(
     '/admin/agent-messaging/chats/read',
