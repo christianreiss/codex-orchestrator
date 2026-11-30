@@ -10,7 +10,7 @@ function account(id: number, label: string, weekly: number, drain: Record<string
   };
 }
 const activeDrain = {
-  account_id: 1, target_percent: 95, pull: false, started_at: "2026-11-28T08:00:00Z", started_by: "operator", long_resets_at: reset, until: reset,
+  account_id: 1, target_percent: 95, pull: true, started_at: "2026-11-28T08:00:00Z", started_by: "operator", long_resets_at: reset, until: reset,
   state: "active", ended_at: null, ended_reason: null, phase: "open", weekly_percent: 88, waiting_until: null,
 };
 function stop(id: string, name: string, mode: "continue" | "manual", reason: string | null) {
@@ -42,7 +42,7 @@ async function fixtures(page: Page, engine = "claude", liveSwitch: boolean | nul
     else if (method !== "GET") {
       const payload = request.postData() ? request.postDataJSON() : {};
       writes.push({ method, path, body: payload });
-      if (path === "/admin/accounts/2/drain") body = { drain: { ...activeDrain, account_id: 2, target_percent: payload.target_percent, pull: payload.pull }, superseded: [{ account_id: 1, account_label: `${name} Alpha` }] };
+      if (path === "/admin/accounts/2/drain") body = { drain: { ...activeDrain, account_id: 2, target_percent: payload.target_percent, pull: true }, superseded: [{ account_id: 1, account_label: `${name} Alpha` }] };
       else if (path === "/admin/accounts/1/drain" && method === "DELETE") body = { account_id: 1, drain: { ...alphaDrain, state: "ended", phase: "ended", ended_reason: "stopped", ended_at: reset } };
       else if (path === "/admin/quota-stops/s2/resume") { stops[1]!.state = "recovering"; stops[1]!.resume_mode = "continue"; body = { stop: stops[1], switch_requested: false }; }
     }
@@ -72,26 +72,43 @@ test("a draining account reads as draining, not near quota, and another can be d
   await dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" }).fill("40");
   await expect(dialog.getByRole("button", { name: "Start drain" })).toBeDisabled();
   await dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" }).fill("90");
-  await dialog.getByRole("switch", { name: "Move running sessions onto this account now" }).click();
+  // Every drain moves running sessions: there is no choice to make.
+  await expect(dialog.getByRole("switch")).toHaveCount(0);
+  await expect(dialog.getByTestId("drain-moves-running")).toContainText("Running sessions of other accounts switch here while it has room");
   await dialog.getByRole("button", { name: "Start drain" }).click();
-  await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 90, pull: true } });
+  await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 90 } });
+  expect(writes.find((w) => w.path === "/admin/accounts/2/drain")?.body).not.toHaveProperty("pull");
   await expect(page.getByText("Drain saved; the drain of Claude Alpha ended")).toBeVisible();
 });
 
+// A drain stored before 2026-11-30 may still say `pull: false`; every stop hands the sessions back.
 for (const pull of [true, false]) {
-  test(`stopping a drain ${pull ? "with" : "without"} pull says where its running sessions go`, async ({ page }) => {
-    const writes = await fixtures(page, "claude", null, 95, 95, { ...activeDrain, pull, pull_room: pull ? true : null });
+  test(`stopping a drain (stored pull ${pull}) says its running sessions go back`, async ({ page }) => {
+    const writes = await fixtures(page, "claude", null, 95, 95, { ...activeDrain, pull, pull_room: true });
     await page.goto("/admin/accounts?open=claude");
     await rowOf(page, /^Claude Alpha/).getByRole("button", { name: "Actions for Claude Alpha" }).click();
     await page.getByRole("menuitem", { name: "Stop drain", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Stop the drain of Claude Alpha?" })).toBeVisible();
-    if (pull) await expect(dialog).toContainText("go back to the other accounts as soon as they can switch, without waiting for the minimum dwell");
-    else await expect(dialog).toContainText("stay where they are until the distribution policy moves them");
+    await expect(dialog).toContainText("go back to the other accounts as soon as they can switch, without waiting for the minimum dwell");
     await dialog.getByRole("button", { name: "Stop drain" }).click();
     await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/1/drain")?.method).toBe("DELETE");
   });
 }
+
+test("an auto-drain reads as Draining (auto) with the time to its reset, and stops as usual", async ({ page }) => {
+  const until = new Date(Date.now() + 11 * 3_600_000 + 60_000).toISOString();
+  const writes = await fixtures(page, "claude", null, 100, 95, { ...activeDrain, started_by: "auto", target_percent: 100, until });
+  await page.goto("/admin/accounts?open=claude");
+  const alpha = rowOf(page, /^Claude Alpha/);
+  await expect(alpha).toContainText("Draining (auto)");
+  await alpha.getByRole("button", { name: "Draining (auto): Claude Alpha" }).focus();
+  await expect(page.getByRole("tooltip")).toContainText("Auto-drain: resets in 11 h");
+  await alpha.getByRole("button", { name: "Actions for Claude Alpha" }).click();
+  await page.getByRole("menuitem", { name: "Stop drain", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Stop drain" }).click();
+  await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/1/drain")?.method).toBe("DELETE");
+});
 
 test("a waiting drain says why it waits", async ({ page }) => {
   await fixtures(page, "claude", null, 95, 95, { ...activeDrain, phase: "waiting", waiting_reason: "no_reading", weekly_percent: null });
@@ -126,23 +143,22 @@ test("a Claude drain past the ceiling says what happens at the provider's limit"
 });
 
 for (const live of [true, false]) {
-  test(`a Codex drain offers moving running sessions only with live switching ${live ? "on" : "off"}`, async ({ page }) => {
+  test(`a Codex drain says running sessions move only with live switching ${live ? "on" : "off"}`, async ({ page }) => {
     const writes = await fixtures(page, "codex", live);
     await page.goto("/admin/accounts?open=codex");
     await rowOf(page, /^Codex Beta/).getByRole("button", { name: "Actions for Codex Beta" }).click();
     await page.getByRole("menuitem", { name: "Drain…", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("spinbutton", { name: "Stop at (weekly usage, %)" }).fill("90");
-    const pull = dialog.getByRole("switch", { name: "Move running sessions onto this account now" });
+    await expect(dialog.getByRole("switch")).toHaveCount(0);
     if (live) {
-      await expect(dialog).toContainText("can only restart (Codex, or Kimi between devices) restarts at an idle point for each move");
-      await pull.click();
+      await expect(dialog.getByTestId("drain-moves-running")).toContainText("can only restart (Codex, or Kimi between devices) restarts at an idle point for each move");
     } else {
-      await expect(pull).toHaveCount(0);
-      await expect(dialog).toContainText("Running Codex sessions keep their account; only new sessions come here.");
+      await expect(dialog.getByTestId("drain-moves-running")).toHaveCount(0);
+      await expect(dialog).toContainText("Running Codex sessions keep their account while live switching is off; only new sessions come here.");
     }
     await dialog.getByRole("button", { name: "Start drain" }).click();
-    await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 90, pull: live } });
+    await expect.poll(() => writes.find((w) => w.path === "/admin/accounts/2/drain")).toMatchObject({ method: "POST", body: { target_percent: 90 } });
   });
 }
 

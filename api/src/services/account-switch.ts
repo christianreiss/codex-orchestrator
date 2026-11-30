@@ -42,7 +42,8 @@ import {
   type PoolRecommendation,
   type SwitchMode,
 } from './account-policy.js';
-import { drainMaxTarget, drainViews, readStoredDrains, settleDrains, weeklyScore, type DrainView } from './account-drain.js';
+import { drainMaxTarget, drainViews, readStoredDrains, settleDrains, startAutoDrain, weeklyScore, type DrainView } from './account-drain.js';
+import { isFleetEngineEnabled } from './engine-switch.js';
 import { accountUsable, type ProofGap } from './account-proof.js';
 import type { AccountProver, LiveProofResult } from './account-live-proof.js';
 
@@ -700,10 +701,10 @@ export class AccountSwitchService {
     return (await this.leases({ hostId, engine })).find((r) => r.id === sessionId)?.scopeId ?? null;
   }
 
-  /** When the scope of a session was bound to its account (null: unknown session). */
-  async boundAt(hostId: number, engine: Engine, sessionId: string): Promise<string | null> {
+  /** When and why the scope of a session was bound to its account (`bound_reason`, null at launch; both null: unknown session). */
+  async boundState(hostId: number, engine: Engine, sessionId: string): Promise<{ boundAt: string | null; boundReason: string | null }> {
     const row = (await this.leases({ hostId, engine })).find((r) => r.id === sessionId);
-    return row ? (row.boundAt ?? row.createdAt) : null;
+    return row ? { boundAt: row.boundAt ?? row.createdAt, boundReason: row.boundReason ?? null } : { boundAt: null, boundReason: null };
   }
 
   /**
@@ -1396,7 +1397,7 @@ export class AccountSwitchService {
    * verdict for "the whole pool is high". `launch_account_id` is the account a
    * new launch would be assigned now (same selection as `POST /auth/sessions`).
    */
-  async poolView(engine: Engine, boundAccountId: number | null, warnPercent?: number, boundAt: string | null = null, live?: boolean) {
+  async poolView(engine: Engine, boundAccountId: number | null, warnPercent?: number, boundAt: string | null = null, live?: boolean, boundReason: string | null = null) {
     const [policy, pool, limitPercent] = await Promise.all([
       readAccountPolicy(this.db, engine),
       this.pool(engine),
@@ -1418,10 +1419,11 @@ export class AccountSwitchService {
       weekly: a.unlimited ? null : weeklyScore(a, now),
     });
     const candidates = this.candidates(pool, bound?.id ?? null);
-    // With the scope's `boundAt` the advice respects the dwell like the policy
-    // itself: it does not announce a move the evaluator will not request yet.
+    // With the scope's `boundAt` and `boundReason` the advice respects the dwell
+    // and the drain's explicit-move guard like the policy itself: it does not
+    // announce a move the evaluator will not request.
     const planned = bound
-      ? rebalanceTarget(policy, bound.id, candidates, boundAt, Date.now(), limitPercent)?.id ?? null
+      ? rebalanceTarget(policy, bound.id, candidates, boundAt, Date.now(), limitPercent, boundReason)?.id ?? null
       : null;
     const recommendation: PoolRecommendation = poolRecommendation(
       policy,
@@ -1496,6 +1498,12 @@ export class AccountSwitchService {
     if ((await readStoredDrains(this.db, engine)).length) {
       pool = await this.pool(engine);
       await settleDrains(this.db, engine, pool, Date.now(), drainMaxTarget(engine, await readAccountPolicy(this.db, engine), await this.limitPercent()));
+    }
+    // Auto-drain (Claude under auto): an account whose weekly reset is under 24 h away is drained to 100 %.
+    const before = await readAccountPolicy(this.db, engine);
+    if (before.auto_drain && before.mode === 'auto' && (await isFleetEngineEnabled(this.db, engine))) {
+      pool ??= await this.pool(engine);
+      await startAutoDrain(this.db, { engine, pool, policy: before, limitPercent: await this.limitPercent() });
     }
     // Claude always; another engine only once its live switching is on.
     if (!(await readLiveSwitch(this.db, engine))) return 0;
@@ -1603,8 +1611,8 @@ export class AccountSwitchService {
       }
       let target = move?.target ?? null;
       // A scope that can only restart its backend is moved only when it
-      // cannot carry on or a drain with `pull` moves it; a balancing move, or
-      // a drain move without `pull`, waits for the next launch.
+      // cannot carry on or a drain moves it (every drain pulls); a balancing
+      // move waits for the next launch.
       if (target && !scope.switch_modes.includes('live')) {
         const bound = pool.find((a) => a.id === scope.account_id);
         const pulls = drainPulls(policy, scope.account_id, target.id);

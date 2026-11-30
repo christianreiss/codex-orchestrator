@@ -351,6 +351,31 @@ test("the distribution policy is chosen on cards and limited on one two-thumb sl
   expect(posts[1]).toEqual({ mode: "manual" });
 });
 
+test("auto-drain before the weekly reset is a Claude policy switch saved with the policy", async ({ page }) => {
+  await fixtures(page);
+  let policy = { mode: "auto", strategy: "reset_aware", spread: "normal", spread_points: 20, soft_ceiling: 95, hard_ceiling: 100, min_dwell_minutes: 15, auto_drain: true };
+  const posts: unknown[] = [];
+  await page.route("**/admin/accounts/policy/claude", async (route) => {
+    if (route.request().method() === "POST") {
+      const changes = route.request().postDataJSON();
+      posts.push(changes);
+      policy = { ...policy, ...changes };
+    }
+    await route.fulfill({ json: { status: "ok", data: policy } });
+  });
+  await page.goto("/admin/accounts");
+  await expect(page.getByTestId("policy-summary")).toContainText("Auto-drain on");
+  await page.getByRole("button", { name: "Change policy" }).click();
+  const toggle = page.getByRole("switch", { name: "Auto-drain before reset" });
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByText("Drains an account to 100 % in the 24 h before its weekly reset; Claude only.")).toBeVisible();
+  await toggle.click();
+  await page.getByRole("button", { name: "Save policy" }).click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ mode: "auto", auto_drain: false });
+  await expect(page.getByTestId("policy-summary")).toContainText("Auto-drain off");
+});
+
 for (const mobile of [false, true]) {
   test(`pausing sessions for a switch is its own choice and each scope says where it stands (${mobile ? "mobile" : "desktop"})`, async ({ page }, testInfo) => {
     if (mobile) await page.setViewportSize({ width: 320, height: 900 });
