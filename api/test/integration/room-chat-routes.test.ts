@@ -34,6 +34,7 @@ describe('shared room HTTP access', () => {
       expect.objectContaining({ adminId: expect.any(Number) }),
       50,
       'history',
+      expect.objectContaining({ reveal: true }),
     );
   });
   it.each(['strict', 'compatible'] as const)(

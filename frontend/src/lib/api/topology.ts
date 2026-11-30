@@ -289,7 +289,7 @@ export function stopNativeSessionMutation() {
   const client = useQueryClient();
   const write = writer();
   return createMutation({
-    mutationFn: (target: TopologyAgent) => {
+    mutationFn: (target: Pick<TopologyAgent, "id" | "native_control">) => {
       if (!target.native_control) throw new Error("Native process control is unavailable.");
       const expect = { instance_id: target.native_control.instance_id, binding_generation: target.native_control.binding_generation };
       return write(JSON.stringify(["native-stop", target.id, expect]), (key, signal) => api.post<{ status: string }>(`/admin/agent-sessions/${encodeURIComponent(target.id)}/stop`, { client_message_id: key, expect }, { signal }));
