@@ -3,7 +3,7 @@
  * (`frontend/e2e/quota-pace-chart-examples.json`): the operator's Claude pool
  * of Monday 2026-11-30 09:00 UTC and variations of it.
  */
-import { HOUR_MS, type PaceAccountInput, type PaceInput, type UsageRow } from '../../src/services/quota-pace.js';
+import { FLAT_24H_RATE, HOUR_MS, type PaceAccountInput, type PaceInput, type UsageRow } from '../../src/services/quota-pace.js';
 import type { Engine } from '../../src/util/engine.js';
 
 export const SCENARIO_NOW = Date.parse('2026-11-30T09:00:00Z');
@@ -66,6 +66,8 @@ export function productionPool(options: { icsGain?: number; dlsGain?: number; en
     target_percent: 100,
     mode: 'auto',
     strategy: 'reset_aware',
+    // The console fixtures and worked numbers were measured on the flat 24 h basis.
+    rate_basis: FLAT_24H_RATE,
     accounts: [
       scenarioAccount(1, 'Private', 0, '2026-12-06T15:00:00Z', [
         ...rampRows('2026-11-29T15:00:00Z', ['2026-11-22T12:00:00Z', 10], ['2026-11-24T08:00:00Z', 12], ['2026-11-28T10:00:00Z', 40]),

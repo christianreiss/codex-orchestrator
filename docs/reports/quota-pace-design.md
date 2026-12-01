@@ -117,7 +117,7 @@ Input: the account's rows from cold DB over the lookback (only `ok`/`rate_limite
 
 Lookbacks:
 
-- 7d window: 24 h. This is the **demand** basis; it includes nights.
+- 7d window: 24 h. This is the **demand** basis; it includes nights. **Superseded 2026-12-01:** 72 h, each step weighted 2^(−age / 12 h) and divided by the weighted length of the covered span (`history_weighted`); strays filed under another account are dropped before segmenting (`withoutStrays`), and each segment sums its signed steps (unweighted equal to step 2). The flat 24 h basis stays available as `FLAT_24H_RATE` for the worked examples below.
 - 5h window: 60 min. This is the "right now" basis and is used for the per-agent rate.
 
 Grok and Kimi always use `window_average`, so their confidence is `low`.
@@ -439,7 +439,7 @@ Go only renders server strings. Older servers omit `pace` and the output is unch
 
 1. **Plans of different sizes** (Pro, Max 5×, Max 20×). **Unweighted points; `mixed_plans` gives low confidence and hides the agents figure; weights in v2.** Deriving weights from the plan name contradicts `provider-plan.ts:1` ("never infer").
 2. **Target T.** **`policyCeiling`, the routing ceiling.** Drain may use its own ~95 % target.
-3. **Steady-demand assumption** (nights, weekends). **A 24 h basis, which includes idle time, plus the stated assumption.** A 7-day option comes later.
+3. **Steady-demand assumption** (nights, weekends). **A 24 h basis, which includes idle time, plus the stated assumption.** A 7-day option comes later. *Decided 2026-12-01 by the operator:* recent behaviour weighs more, so a 12 h half-life over 72 h (section 2.2); a flat 24 h basis lagged a heavy burst by a day and averaged a burst and the quiet after it.
 4. **Claude is push-only.** Use outside the fleet (claude.ai) is invisible until a fleet session reports, so demand is underestimated. **Mark aged readings; low confidence only when sessions are bound.**
 5. **Integer % resolution.** **Lookbacks of at least 2 h for long-window rates.**
 6. **Hysteresis kept in RAM.** **Accept that a restart resets it.** Persisting in `versions` would trigger `settings.changed` on every verdict change.

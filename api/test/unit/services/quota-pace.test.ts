@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FLAT_24H_RATE,
   HOUR_MS,
   buildEnginePace,
   paceBand,
@@ -57,6 +58,7 @@ function workedPool(gains: { private?: number; ics?: number } = {}): PaceInput {
     target_percent: T,
     mode: 'auto',
     strategy: 'reset_aware',
+    rate_basis: FLAT_24H_RATE,
     accounts: [
       account(1, 'Private', 86, 24, rows(24, [-25, 86 - privateGain], [-61 / 60, 85], [-10 / 60, 86]), { sessions: 1 }),
       account(2, 'ICS', 52, 72, rows(72, [-25, 52 - icsGain], [-61 / 60, 51.8], [-5 / 60, 52]), {
@@ -218,6 +220,7 @@ describe('quota pace: a reset that passed without a new reading', () => {
     target_percent: T,
     mode: 'auto',
     strategy: 'reset_aware',
+    rate_basis: FLAT_24H_RATE,
     accounts: [
       account(1, 'Private', 99, -3, null, {
         long: { used_percent: 99, resets_at: at(-3), limit_seconds: 604800, observed_at: at(-6), history: rows(-3, [-30, 90], [-4, 99]) },

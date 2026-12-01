@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOUR_MS, buildEnginePace, simulatePool, type PaceAccountInput, type PaceInput, type UsageRow } from '../../../src/services/quota-pace.js';
+import { FLAT_24H_RATE, HOUR_MS, buildEnginePace, simulatePool, type PaceAccountInput, type PaceInput, type UsageRow } from '../../../src/services/quota-pace.js';
 import {
   CHART_SPAN_MS,
   averageSeries,
@@ -329,6 +329,7 @@ describe('quota pace chart: honest states', () => {
       target_percent: 100,
       mode: 'auto',
       strategy: 'reset_aware',
+      rate_basis: FLAT_24H_RATE,
       accounts: [account(1, 'Solo', 20, iso(h(24)), [row(iso(h(-30)), 0, iso(h(24))), row(iso(h(-1)), 20, iso(h(24)))])],
     };
     const { chart, pace } = chartOf(input);
@@ -345,5 +346,21 @@ describe('quota pace chart: an average needs every counted account', () => {
     input.accounts[0]!.long!.history = input.accounts[0]!.long!.history!.filter((r) => r.at >= Date.parse('2026-11-28T10:00:00Z'));
     const chart = buildPaceChart(input, buildEnginePace(input, null));
     expect(chart.average.measured[0]!.at).toBe('2026-11-28T10:00:00.000Z');
+  });
+});
+
+describe('quota pace chart: a reading filed under the wrong account', () => {
+  it('draws one continuous line and lists no reset for a stray of a newer window', () => {
+    const own = iso(h(48));
+    const other = iso(h(100));
+    const input: PaceInput = {
+      engine: 'claude', now: NOW, target_percent: 100, mode: 'auto', strategy: 'reset_aware', rate_basis: FLAT_24H_RATE,
+      accounts: [account(1, 'DLS', 40, own, [row(iso(h(-60)), 0, own), row(iso(h(-30)), 20, own), row(iso(h(-29)), 91, other), row(iso(h(-28)), 21, own), row(iso(h(-1)), 40, own)])],
+    };
+    const { chart } = chartOf(input);
+    const dls = chart.accounts.find((a) => a.label === 'DLS')!;
+    expect(dls.measured.map((p) => p.used)).not.toContain(91);
+    expect(dls.measured.map((p) => p.used)).toContain(21);
+    expect(dls.resets.filter((r) => r.when === 'past')).toEqual([]);
   });
 });

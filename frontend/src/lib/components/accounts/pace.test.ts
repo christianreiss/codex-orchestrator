@@ -57,6 +57,7 @@ it("Unknown has no band and names its uncounted account", () => {
 });
 
 it("puts the demand basis and low-confidence reasons into words", () => {
+  assert.equal(pace.basisText("history_weighted"), "measured over the last 3 days, recent hours weighted most (half as much every 12 h back)");
   assert.equal(pace.basisText("history_24h"), "measured over the last 24 h");
   assert.match(pace.basisText("window_average"), /average/);
   for (const reason of ["partial_coverage", "window_average", "mixed_plans", "aged_with_sessions"] as const) assert.ok(pace.REASON_WORDS[reason].length > 20);

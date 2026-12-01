@@ -18,7 +18,8 @@ export type PaceVerdict = 'room' | 'on_course' | 'hot' | 'unknown';
 export type PaceFreshness = 'fresh' | 'aged' | 'reset_passed' | 'assumed_reset' | 'unavailable';
 export type PaceMark = 'ahead' | 'behind' | 'on_pace';
 export type WindowRateBasis = 'history' | 'history_partial' | 'window_average' | null;
-export type DemandBasis = 'history_24h' | 'history_partial' | 'window_average' | null;
+/** `history_weighted`: recent readings weigh more (`PACE_HALF_LIFE_MS`); `history_24h` is the flat basis of older caches. */
+export type DemandBasis = 'history_weighted' | 'history_24h' | 'history_partial' | 'window_average' | null;
 export type PaceReason = 'partial_coverage' | 'window_average' | 'mixed_plans' | 'aged_with_sessions' | 'assumed_reset';
 export type PaceExclusion =
   | 'paused'
@@ -36,7 +37,15 @@ export const PACE_FRESH_MS = 10 * 60_000;
 export const PACE_AGED_SESSIONS_MS = HOUR_MS;
 /** Two resets this close are the same window (`claude-usage.ts` RESET_SLACK_MS). */
 export const PACE_RESET_SLACK_MS = 10 * 60_000;
-export const LONG_LOOKBACK_MS = 24 * HOUR_MS;
+/**
+ * The long window's rate reads three days and weighs each gain by its age:
+ * half as much every PACE_HALF_LIFE_MS (operator decision 2026-12-01: the
+ * forecast follows what happens now and lately, so a burst after quiet days
+ * shows within hours and a burst days ago fades). Three half-lives hold
+ * 87.5 % of the weight, six 98.4 %; older gains no longer matter.
+ */
+export const PACE_HALF_LIFE_MS = 12 * HOUR_MS;
+export const LONG_LOOKBACK_MS = 72 * HOUR_MS;
 export const SHORT_LOOKBACK_MS = 60 * 60_000;
 /** Without a reading at the lookback start, the covered span must be this long. */
 export const MIN_PARTIAL_COVERAGE_MS = 2 * HOUR_MS;
@@ -57,57 +66,95 @@ export interface UsageRow {
 }
 
 export interface HistoryRate {
-  /** Points per hour over the covered span. */
+  /** Points per hour over the covered span (weighted by age when a half-life is given). */
   rate: number;
   basis: 'history' | 'history_partial';
   covered_ms: number;
 }
 
+const sameResetWindow = (a: number | null, b: number | null) => a === null || b === null || Math.abs(a - b) <= PACE_RESET_SLACK_MS;
+
+/**
+ * Readings filed under the wrong account (statusline reports right after a
+ * switch carry the previous account's window): a reading of an older window
+ * after a newer one, and a reading of another window between two readings of
+ * the same window. Both would otherwise count another account's whole usage
+ * as a gain, or end the window on the chart. A real reset keeps its rows: the
+ * new window's readings follow it. `rows` must be sorted by time.
+ */
+export function withoutStrays<T extends UsageRow>(rows: readonly T[]): T[] {
+  const out: T[] = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]!;
+    const prev = out[out.length - 1];
+    const next = rows[i + 1];
+    if (prev && prev.resetsAt !== null && row.resetsAt !== null && !sameResetWindow(prev.resetsAt, row.resetsAt)) {
+      if (row.resetsAt < prev.resetsAt) continue;
+      // Sandwiched, unless its own window comes back later (a real reset followed by a late reading of the old one).
+      const returns = rows.slice(i + 1).some((r) => r.resetsAt !== null && sameResetWindow(r.resetsAt, row.resetsAt));
+      if (!returns && next && next.resetsAt !== null && sameResetWindow(prev.resetsAt, next.resetsAt)) continue;
+    }
+    out.push(row);
+  }
+  return out;
+}
+
 /**
  * Burn rate of one window from change-point history (section 2.2). Rows are
  * the account's stored readings: the newest one at or before the lookback
- * start (the anchor) plus every reading inside it. Readings are grouped by
- * reset identity; each group adds max(0, last - its value at the lookback
- * start), which is 0 for a window that began inside the lookback. Taking the
- * maximum per window, not the sum of positive steps, absorbs a held reading
- * that later stepped down and a reading filed under the wrong account right
- * after a switch. Storage keeps change points only, so no new row since the
- * anchor means the account gained nothing. Returns null when the covered span
- * is too short; the caller falls back to the window average.
+ * start (the anchor) plus every reading inside it, strays removed
+ * (`withoutStrays`). Each window adds its signed steps, at least 0: unweighted
+ * that is max(0, last - its value at the lookback start), which absorbs a
+ * held reading that later stepped down; a window that began inside the
+ * lookback starts from 0. Storage keeps change points only, so no new row since the anchor
+ * means the account gained nothing, and a gain is dated at the reading that
+ * showed it. With `halfLifeMs` each gain weighs 2^(-age / half-life) and the
+ * sum is divided by the weight of the covered span, so a steady burn reads
+ * the same and an idle stretch counts as idle, weighted by when it was.
+ * Returns null when the covered span is too short; the caller falls back to
+ * the window average.
  */
 export function historyRate(
   rows: readonly UsageRow[],
   now: number,
   lookbackMs: number,
   minPartialMs: number = Math.min(MIN_PARTIAL_COVERAGE_MS, lookbackMs),
+  halfLifeMs: number | null = null,
 ): HistoryRate | null {
   const start = now - lookbackMs;
-  const sorted = rows
-    .filter((r) => Number.isFinite(r.at) && Number.isFinite(r.used) && r.at <= now)
-    .sort((a, b) => a.at - b.at);
+  const sorted = withoutStrays(
+    rows.filter((r) => Number.isFinite(r.at) && Number.isFinite(r.used) && r.at <= now).sort((a, b) => a.at - b.at),
+  );
   let anchor: UsageRow | undefined;
   for (const row of sorted) if (row.at <= start) anchor = row;
   const inside = sorted.filter((r) => r.at > start);
   if (!anchor && !inside.length) return null;
   const covered = anchor ? lookbackMs : now - inside[0]!.at;
   if (!anchor && covered < minPartialMs) return null;
-  const sameWindow = (a: number | null, b: number | null) =>
-    a === null || b === null || Math.abs(a - b) <= PACE_RESET_SLACK_MS;
-  let increase = 0;
-  let base = anchor ? anchor.used : inside[0]!.used;
+  const weight = (at: number) => (halfLifeMs ? 2 ** (-(now - at) / halfLifeMs) : 1);
+  let gained = 0;
+  // Per window the signed steps, each weighted when it showed: unweighted that is
+  // max(0, last - start), so a held reading corrected downwards counts once.
+  let windowGain = 0;
+  let value = anchor ? anchor.used : inside[0]!.used;
   let reset = anchor ? anchor.resetsAt : inside[0]!.resetsAt;
-  let last = base;
   for (const row of inside) {
-    if (!sameWindow(reset, row.resetsAt)) {
-      increase += Math.max(0, last - base);
+    if (!sameResetWindow(reset, row.resetsAt)) {
+      gained += Math.max(0, windowGain);
+      windowGain = 0;
       // A new window began inside the lookback: it started from nothing.
-      base = 0;
+      value = 0;
     }
     if (row.resetsAt !== null) reset = row.resetsAt;
-    last = row.used;
+    windowGain += (row.used - value) * weight(row.at);
+    value = row.used;
   }
-  increase += Math.max(0, last - base);
-  return { rate: increase / (covered / HOUR_MS), basis: anchor ? 'history' : 'history_partial', covered_ms: covered };
+  gained += Math.max(0, windowGain);
+  // The covered span in weighted hours: its length for a flat rate.
+  const hours = halfLifeMs
+    ? ((halfLifeMs / Math.LN2) * (1 - 2 ** (-covered / halfLifeMs))) / HOUR_MS
+    : covered / HOUR_MS;
+  return { rate: gained / hours, basis: anchor ? 'history' : 'history_partial', covered_ms: covered };
 }
 
 /** One window as gathered by `quota-pace/inputs.ts`. */
@@ -145,7 +192,19 @@ export interface PaceInput {
   mode: string;
   strategy: string;
   accounts: readonly PaceAccountInput[];
+  /** How the long window's rate is measured; absent: `WEIGHTED_RATE`. */
+  rate_basis?: RateBasis;
 }
+
+/** Lookback and half-life of the long window's rate (null: every gain weighs the same). */
+export interface RateBasis {
+  lookback_ms: number;
+  half_life_ms: number | null;
+}
+/** The production basis: three days, half the weight every 12 h back. */
+export const WEIGHTED_RATE: RateBasis = { lookback_ms: LONG_LOOKBACK_MS, half_life_ms: PACE_HALF_LIFE_MS };
+/** The flat 24 h basis of the first design (worked examples in docs/reports/quota-pace-design.md). */
+export const FLAT_24H_RATE: RateBasis = { lookback_ms: 24 * HOUR_MS, half_life_ms: null };
 
 export interface WindowPace {
   used_percent: number;
@@ -301,6 +360,7 @@ export function windowPace(
   target: number,
   now: number,
   lookbackMs: number,
+  halfLifeMs: number | null = null,
 ): WindowPace {
   const used = window.used_percent ?? 0;
   const length = windowLengthMs(window);
@@ -308,7 +368,7 @@ export function windowPace(
   const start = parse(window.starts_at) ?? (reset !== null && length !== null ? reset - length : null);
   const elapsed = start !== null && length !== null ? clamp((now - start) / length, 0, 1) : null;
   const expected = elapsed === null ? null : target * elapsed;
-  const history = window.history ? historyRate(window.history, now, lookbackMs) : null;
+  const history = window.history ? historyRate(window.history, now, lookbackMs, undefined, halfLifeMs) : null;
   const average = history ? null : windowAverageRate(used, start, length, now);
   const rate = history?.rate ?? average;
   const basis: WindowRateBasis = history ? history.basis : average !== null ? 'window_average' : null;
@@ -660,6 +720,7 @@ export const assumesExpiringFirst = (mode: string, strategy: string) => !(mode =
 
 export function buildEnginePace(input: PaceInput, previous: PreviousVerdict | null): EnginePace {
   const { now, target_percent: T } = input;
+  const rateBasis = input.rate_basis ?? WEIGHTED_RATE;
   const excluded: EnginePace['excluded'] = [];
   const counted: Array<{ input: PaceAccountInput; long: WindowPace; short: WindowPace | null }> = [];
   const assumed = new Set<number>();
@@ -673,7 +734,7 @@ export function buildEnginePace(input: PaceInput, previous: PreviousVerdict | nu
       continue;
     }
     if (reset) assumed.add(account.id);
-    const computed = windowPace(account.long!, T, now, LONG_LOOKBACK_MS);
+    const computed = windowPace(account.long!, T, now, rateBasis.lookback_ms, rateBasis.half_life_ms);
     const long: WindowPace = reset ? { ...computed, freshness: 'assumed_reset' } : computed;
     const shortFresh = windowFreshness(account.short, now);
     const short =
@@ -694,7 +755,7 @@ export function buildEnginePace(input: PaceInput, previous: PreviousVerdict | nu
       reasons.add('aged_with_sessions');
   }
 
-  // Demand: the long windows' rates (24 h basis, nights included).
+  // Demand: the long windows' rates (three days, recent gains weigh more, nights included).
   const rated = counted.filter((c) => c.long.rate_per_hour !== null);
   const demand = rated.length ? rated.reduce((s, c) => s + (c.long.rate_per_hour ?? 0), 0) : null;
   let basis: DemandBasis = null;
@@ -704,7 +765,7 @@ export function buildEnginePace(input: PaceInput, previous: PreviousVerdict | nu
     if (measured.some((c) => c.long.rate_basis !== 'history' && c.long.rate_basis !== 'history_partial'))
       basis = 'window_average';
     else if (measured.some((c) => c.long.rate_basis === 'history_partial')) basis = 'history_partial';
-    else basis = 'history_24h';
+    else basis = rateBasis.half_life_ms ? 'history_weighted' : 'history_24h';
   }
   if (basis === 'window_average') reasons.add('window_average');
   // "Right now": the long windows over the last 60 minutes, for the agents figure.
@@ -880,7 +941,13 @@ export function paceText(p: Omit<EnginePace, 'text'>, ctx: TextContext): PaceTex
       ? ` Not counted: ${unmeasured.map((e) => `${e.label} (${EXCLUSION_WORDS[e.reason]})`).join(', ')}.`
       : '') + (assumedLabels.length ? ` ${listText(assumedLabels)}: ${ASSUMED_RESET_WORDS}.` : '');
   const basisText =
-    p.demand.basis === 'history_24h' ? 'last 24 h' : p.demand.basis === 'history_partial' ? 'since the first reading' : 'window average';
+    p.demand.basis === 'history_weighted'
+      ? 'recent hours weighted most'
+      : p.demand.basis === 'history_24h'
+        ? 'last 24 h'
+        : p.demand.basis === 'history_partial'
+          ? 'since the first reading'
+          : 'window average';
   const horizon = p.horizon_until ? Date.parse(p.horizon_until) : null;
   const horizonOwner = horizon !== null ? ctx.resetOwner(horizon) : null;
   const ceilingOwner = ctx.ceilingDryEnd !== null ? ctx.resetOwner(ctx.ceilingDryEnd) : horizonOwner;

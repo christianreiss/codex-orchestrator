@@ -21,6 +21,7 @@ import {
   HOUR_MS,
   PACE_FRESH_MS,
   PACE_RESET_SLACK_MS,
+  withoutStrays,
   paceSimAccounts,
   rateText,
   simulatePool,
@@ -139,7 +140,8 @@ export function measuredSeries(
   opts: { from: number; now: number; lengthMs: number | null; target: number },
 ): Measured {
   const { from, now, lengthMs, target } = opts;
-  const sorted = rows.filter((r) => Number.isFinite(r.at) && Number.isFinite(r.used) && r.at <= now).sort((a, b) => a.at - b.at);
+  // Another account's reading filed under this one would end the window on the chart (`withoutStrays`).
+  const sorted = withoutStrays(rows.filter((r) => Number.isFinite(r.at) && Number.isFinite(r.used) && r.at <= now).sort((a, b) => a.at - b.at));
   let anchor: UsageRow | undefined;
   for (const r of sorted) if (r.at <= from) anchor = r;
   const inside = sorted.filter((r) => r.at > from);

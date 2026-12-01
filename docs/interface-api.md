@@ -2880,14 +2880,21 @@ provider quota and play no part.
 
 **Burn rate.** Codex and Claude keep change-point history: the worker reads the rows of the last
 7 days (for the chart) plus the reading in force at their start (cold database), with the
-account's newest RAM row merged in; the rate looks only at the last 24 h of them and the reading
-in force at that lookback start, so the longer read changes no pace number. Rows are grouped by reset (resets within 10 min are one window); each window adds
-max(0, last − its value at the lookback start), 0 for a window that began inside the lookback.
+account's newest RAM row merged in; the rate looks at the last 72 h of them and the reading
+in force at that lookback start. Readings filed under the wrong account are dropped first: a reading
+of an older window after a newer one, and a reading of another window between two readings of the
+same window whose own window does not come back later. Rows are grouped by reset (resets within
+10 min are one window); each window adds its signed steps, at least 0, a window that began inside
+the lookback starting from 0. Since 2026-12-01 each step weighs 2^(−age / 12 h), dated at the
+reading that showed it, and the sum is divided by the weighted length of the covered span
+(the pace half-life in `quota-pace.ts`, operator decision: the forecast follows what happens now and lately, so a
+burst after quiet days shows within hours and a burst days ago fades). Unweighted this is
+max(0, last − its value at the lookback start) over the span's hours.
 Without a reading at the lookback start the covered span runs from the first reading and must be
 at least 2 h. Otherwise, and always for Grok and Kimi, the rate is the window average
 u / hours since the window start, gated like the wrapper's projection (at least max(5 min, 1 %
-of the window) elapsed). Pool demand `D` is the sum of the counted accounts' 24 h rates (nights
-included). The 60-minute rate of the same long windows, divided by the engine's live sessions,
+of the window) elapsed). Pool demand `D` is the sum of the counted accounts' weighted rates
+(nights included; `demand.basis: history_weighted`). The 60-minute rate of the same long windows, divided by the engine's live sessions,
 is the per-agent rate behind the "about N more agents" figure; it is shown only with live
 sessions, a recent rate and uniform plans.
 
@@ -2925,7 +2932,7 @@ fleet-wide or without an account are omitted. A cold cache (right after boot) co
 ```
 { engine, computed_at, horizon_until, target_percent, strategy, assumes_expiring_first,
   verdict: room|on_course|hot|unknown, raw_verdict, verdict_since, confidence: normal|low, reasons[],
-  demand: {per_hour, basis: history_24h|history_partial|window_average|null, recent_per_hour,
+  demand: {per_hour, basis: history_weighted|history_24h|history_partial|window_average|null, recent_per_hour,
            active_sessions, per_agent_per_hour},
   band: {floor_per_hour, ceiling_per_hour, add_to_floor, add_to_ceiling, agents_to_floor, agents_to_ceiling} | null,
   waste: {total, by_account: [{account_id, points, at}]}, dry: [{from, until}],

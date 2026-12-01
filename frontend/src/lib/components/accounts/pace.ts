@@ -34,8 +34,9 @@ export const REASON_WORDS: Record<PaceReason, string> = {
 };
 
 export function basisText(basis: PaceDemandBasis): string {
+  if (basis === "history_weighted") return "measured over the last 3 days, recent hours weighted most (half as much every 12 h back)";
   if (basis === "history_24h") return "measured over the last 24 h";
-  if (basis === "history_partial") return "measured since the first reading (less than 24 h of history)";
+  if (basis === "history_partial") return "measured since the first reading (less than 3 days of history)";
   if (basis === "window_average") return "the average since each window started";
   return "";
 }
