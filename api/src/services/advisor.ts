@@ -47,7 +47,7 @@ import { buildModelPolicy, modelPolicyKey, readModelPolicy } from './model-polic
 import { buildModelTierTable, MODEL_TIER_OVERRIDES_KEY, modelTier, tierResolver } from './model-tiers.js';
 import { ADVISOR_KINDS, advisorFailureDiagnostic, type AdvisorKind } from './advisor-delivery.js';
 import { compareWrapperVersions, highestVersion } from './wrapper-rollout.js';
-import { advisorStartupDiagnostic } from './advisor-startup.js';
+import { advisorStartupDiagnostic, advisorViewStatus } from './advisor-startup.js';
 
 type AdvisorDiagnostic = ReturnType<typeof advisorFailureDiagnostic> | ReturnType<typeof advisorStartupDiagnostic>;
 
@@ -508,13 +508,7 @@ export class AdvisorService {
     owner.assertOwner();
     const snapshot = owner.state.snapshot(),
       daemon = snapshot.table('hostDaemonSessions').get(row.daemonSessionId);
-    const ended = !daemon || ['closed', 'failed', 'unknown'].includes(daemon.status),
-      status =
-        row.status !== 'closed' && row.status !== 'failed' && ended
-          ? daemon?.status === 'closed'
-            ? 'closed'
-            : 'failed'
-          : row.status;
+    const status = advisorViewStatus(row.status, daemon);
     const operations = [...snapshot.table('hostDaemonOperations').by('sessionId', row.daemonSessionId)]
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const latest = operations[1]?.createdAt === operations[0]?.createdAt ? undefined : operations[0];
@@ -710,15 +704,7 @@ export class AdvisorService {
       .select()
       .from(hostDaemonSessions)
       .where(eq(hostDaemonSessions.id, row.daemonSessionId));
-    // The daemon may end a session the advisor row never heard about (an
-    // offer that expired before any host accepted it); report the effective state.
-    const ended = !daemon || ['closed', 'failed', 'unknown'].includes(daemon.status);
-    const status =
-      row.status !== 'closed' && row.status !== 'failed' && ended
-        ? daemon?.status === 'closed'
-          ? 'closed'
-          : 'failed'
-        : row.status;
+    const status = advisorViewStatus(row.status, daemon);
     const [operation, previous] = await this.ctx.db
       .select({ status: hostDaemonOperations.status, resultEnc: hostDaemonOperations.resultEnc, createdAt: hostDaemonOperations.createdAt })
       .from(hostDaemonOperations)

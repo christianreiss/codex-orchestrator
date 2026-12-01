@@ -428,8 +428,14 @@ if [[ "${deploys_api}" -eq 1 || " ${services[*]} " == *" media-worker "* || " ${
 fi
 
 build_args=(build)
+if [[ "$advisor_was_running" -eq 1 ]]; then
+  build_args=(--profile advisor build)
+fi
 if [[ "${#services[@]}" -gt 0 ]]; then
   build_args+=("${services[@]}")
+  if [[ "$advisor_was_running" -eq 1 && " ${services[*]} " != *" advisor "* ]]; then
+    build_args+=(advisor)
+  fi
 fi
 log "building compose services"
 "${compose[@]}" "${build_args[@]}"

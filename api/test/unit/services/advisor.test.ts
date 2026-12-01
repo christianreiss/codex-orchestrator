@@ -164,7 +164,7 @@ describe('Advisor terminal diagnostics', () => {
     expect(result).toMatchObject({ status: 'starting', diagnostic: { code: 'advisor_startup_pending', phase: 'queued' } });
     expect(JSON.stringify(result)).not.toContain('private stderr');
     Object.assign(f.db.tables.get(hostDaemonSessions)![0]!, { status: 'running', addressId: randomUUID() });
-    expect(await f.status()).toMatchObject({ diagnostic: null });
+    expect(await f.status()).toMatchObject({ status: 'open', busy: true, turns: 0, diagnostic: null });
   });
   it('does not retain an older failure while the latest operation has no result', async () => {
     const f = fixture('Native process exited unsuccessfully; exit_status=1');

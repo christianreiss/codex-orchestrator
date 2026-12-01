@@ -4,7 +4,8 @@
 FROM debian:bookworm-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git python3 tini procps \
+ && apt-get install -y --no-install-recommends ca-certificates curl git python3 python3-pil tini procps \
+ && python3 -I -c 'from PIL import Image; assert Image.new("RGB", (4, 3)).crop((1, 0, 3, 3)).size == (2, 3)' \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 --shell /bin/sh advisor \
  && install -d -o advisor -g advisor /work

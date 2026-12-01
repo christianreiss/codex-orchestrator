@@ -14,6 +14,18 @@ describe('advisor CA bind refresh on deploy', () => {
     expect(output.trim().split('\n').filter(Boolean)).toEqual(running
       ? ['--profile', 'advisor', 'up', '-d', '--no-deps', '--force-recreate', 'advisor'] : []);
   });
+  it.each([
+    [0, [], ['build']],
+    [1, [], ['--profile', 'advisor', 'build']],
+    [1, ['api'], ['--profile', 'advisor', 'build', 'api', 'advisor']],
+    [1, ['api', 'advisor'], ['--profile', 'advisor', 'build', 'api', 'advisor']],
+    [0, ['api'], ['build', 'api']],
+  ] as const)('builds the advisor image before cutover when already running (%i, %j)', (running, services, expected) => {
+    const deploy = readFileSync(resolve(root, 'scripts/deploy.sh'), 'utf8');
+    const build = deploy.slice(deploy.indexOf('build_args=(build)'), deploy.indexOf('log "building compose services"'));
+    const output = execFileSync('bash', ['-c', `advisor_was_running=$1; shift; services=("$@"); ${build}printf '%s\\n' "${'$'}{build_args[@]}"`, '--', String(running), ...services], { encoding: 'utf8' });
+    expect(output.trim().split('\n')).toEqual(expected);
+  });
   it('keeps custom bundle mounts and verified TLS and does not recreate the whole stack', () => {
     const compose = readFileSync(resolve(root, 'docker-compose.yml'), 'utf8');
     expect(compose).toContain('${ADVISOR_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}:/etc/ssl/certs/ca-certificates.crt:ro');
