@@ -3,6 +3,7 @@ package claudequota
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -129,4 +130,49 @@ func TestBankedLoopStops(t *testing.T) {
 	stop := startBankedLoop(context.Background(), bankedDeps{interval: time.Hour}, time.Hour, nil)
 	stop()
 	stop()
+}
+
+func TestFailedBankedReportFreesTheClaimAfterTheRetryDelay(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	var reports atomic.Int32
+	fail := true
+	deps := bankedDeps{
+		account: func() int64 { return 3 },
+		token:   func() string { return "tok" },
+		version: func(context.Context) string { return "2.1.333" },
+		fetch: func(context.Context, string, string) (map[string]any, error) {
+			return map[string]any{"eligible": true, "grants": []any{}}, nil
+		},
+		report: func(context.Context, map[string]any) error {
+			reports.Add(1)
+			if fail {
+				return errors.New("POST /claude/banked-resets/report -> 403: communicator route forbidden")
+			}
+			return nil
+		},
+		statePath: func(int64) (string, error) { return filepath.Join(dir, "banked-3.json"), nil },
+		now:       func() time.Time { return now },
+		interval:  time.Hour,
+		retry:     10 * time.Minute,
+	}
+	if read, err := readBankedOnce(context.Background(), deps); !read || err == nil {
+		t.Fatalf("failed report: read=%v err=%v", read, err)
+	}
+	now = now.Add(5 * time.Minute)
+	if read, _ := readBankedOnce(context.Background(), deps); read {
+		t.Fatal("within the retry delay another session must not ask again")
+	}
+	now = now.Add(6 * time.Minute)
+	fail = false
+	if read, err := readBankedOnce(context.Background(), deps); !read || err != nil {
+		t.Fatalf("after the retry delay: read=%v err=%v", read, err)
+	}
+	now = now.Add(30 * time.Minute)
+	if read, _ := readBankedOnce(context.Background(), deps); read {
+		t.Fatal("a successful read keeps the full hour")
+	}
+	if reports.Load() != 2 {
+		t.Fatalf("reports=%d", reports.Load())
+	}
 }

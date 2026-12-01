@@ -290,6 +290,16 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 			res.Body = responseBody(raw)
 		}
 	}
+	if err == nil && res.StatusCode == http.StatusForbidden && newerThanOwnerRoute(req, ep.base) && res.Header.Get("X-Cxx-Communicator-Refusal") == "" {
+		raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+		res.Body.Close()
+		if strings.TrimSpace(string(raw)) == routeForbidden {
+			if direct, directErr := t.replayDirect(req); directErr == nil {
+				return direct, nil
+			}
+		}
+		res.Body = responseBody(raw)
+	}
 	if err != nil && req.Method != "GET" && req.Method != "HEAD" {
 		return &http.Response{StatusCode: 409, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: responseBody([]byte(`{"error":{"code":"communicator_outcome_unknown","message":"Local communicator disconnected; request outcome unknown"}}`)), Request: req}, nil
 	}
@@ -337,6 +347,28 @@ func updateProbeRequest(req *http.Request, base string) bool {
 		return false
 	}
 	return strings.TrimPrefix(req.URL.Path, strings.TrimRight(original.Path, "/")) == "/cron/check"
+}
+
+// routeForbidden is the owner's local refusal of a path outside its managed
+// route list (server.go); nothing reached the server.
+const routeForbidden = "communicator route forbidden"
+
+// newerThanOwnerRoute names report routes added after owners in the field were
+// built: POST /claude/banked-resets/report (cxx 0.9.226). An owner keeps
+// running its old binary while native sessions of the user run (days on a
+// busy host) and refuses such a path locally with a plain 403. That refusal
+// proves nothing was sent, and the report is an idempotent upsert, so this
+// one path goes over direct HTTPS then. A server's own 403 (a JSON verdict
+// such as host_* or engine_disabled) is never replayed.
+func newerThanOwnerRoute(req *http.Request, base string) bool {
+	if req.Method != http.MethodPost {
+		return false
+	}
+	original, err := url.Parse(base)
+	if err != nil {
+		return false
+	}
+	return strings.TrimPrefix(req.URL.Path, strings.TrimRight(original.Path, "/")) == "/claude/banked-resets/report"
 }
 
 // replayDirect sends a request whose body may already have been consumed by the

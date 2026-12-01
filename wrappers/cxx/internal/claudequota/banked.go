@@ -41,7 +41,10 @@ const BankedUsageURL = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&
 const (
 	bankedFirstRead    = 2 * time.Minute
 	bankedReadInterval = time.Hour
-	bankedTimeout      = 10 * time.Second
+	// bankedRetry follows a failed attempt (fetch, report, no token, repair
+	// pending): an hour of silence per failure would hide a host's accounts.
+	bankedRetry   = 10 * time.Minute
+	bankedTimeout = 10 * time.Second
 	// The token must outlive the request comfortably.
 	bankedTokenMargin = time.Minute
 	// Used when the local Claude Code version cannot be read; a published
@@ -179,10 +182,20 @@ func bankedDue(path string, now time.Time, interval time.Duration) bool {
 			return false
 		}
 	}
-	raw, _ := json.Marshal(bankedState{CheckedAt: now})
+	writeBankedState(path, now)
+	return true
+}
+
+func writeBankedState(path string, at time.Time) {
+	raw, _ := json.Marshal(bankedState{CheckedAt: at})
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	_ = os.WriteFile(path, raw, 0o600)
-	return true
+}
+
+// bankedRelease shortens a failed attempt's claim to the retry delay, so the
+// next session or the next loop turn on this host may try again.
+func bankedRelease(path string, now time.Time, interval, retry time.Duration) {
+	writeBankedState(path, now.Add(retry-interval))
 }
 
 type bankedDeps struct {
@@ -196,6 +209,7 @@ type bankedDeps struct {
 	statePath func(int64) (string, error)
 	now       func() time.Time
 	interval  time.Duration
+	retry     time.Duration
 }
 
 var errBankedNoToken = errors.New("no unexpired Claude access token")
@@ -223,14 +237,17 @@ func readBankedOnce(ctx context.Context, d bankedDeps) (bool, error) {
 	rctx, cancel := context.WithTimeout(ctx, bankedTimeout)
 	defer cancel()
 	block, err := d.fetch(rctx, token, ClaudeCLIUserAgent(d.version(rctx)))
-	if err != nil || block == nil {
-		return true, err
+	if err == nil && block != nil {
+		body := map[string]any{"source": "session", "cedar_ember": SanitizeCedarEmber(block)}
+		if account > 0 {
+			body["account_id"] = account
+		}
+		err = d.report(rctx, body)
 	}
-	body := map[string]any{"source": "session", "cedar_ember": SanitizeCedarEmber(block)}
-	if account > 0 {
-		body["account_id"] = account
+	if err != nil && d.retry > 0 {
+		bankedRelease(path, d.now(), d.interval, d.retry)
 	}
-	return true, d.report(rctx, body)
+	return true, err
 }
 
 // StartBankedResetReader runs the reader beside a Claude session and returns
@@ -271,6 +288,7 @@ func StartBankedResetReader(ctx context.Context, client *orchestrator.Client, lo
 		statePath: bankedStatePath,
 		now:       func() time.Time { return time.Now().UTC() },
 		interval:  bankedReadInterval,
+		retry:     bankedRetry,
 	}
 	return startBankedLoop(ctx, deps, bankedFirstRead, logger)
 }
@@ -292,7 +310,11 @@ func startBankedLoop(ctx context.Context, deps bankedDeps, first time.Duration, 
 			if logger != nil && err != nil {
 				logger.Debug("banked resets read", "read", read, "err", err)
 			}
-			timer.Reset(deps.interval)
+			if err != nil && deps.retry > 0 {
+				timer.Reset(deps.retry)
+			} else {
+				timer.Reset(deps.interval)
+			}
 		}
 	}()
 	var once sync.Once

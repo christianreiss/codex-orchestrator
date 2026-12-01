@@ -655,7 +655,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !managedRequestAllowed(r) {
-		http.Error(w, "communicator route forbidden", http.StatusForbidden)
+		http.Error(w, routeForbidden, http.StatusForbidden)
 		return
 	}
 	// Binary transfer requests never enter the bounded control-frame buffer.
@@ -866,7 +866,7 @@ func (s *server) download(w http.ResponseWriter, r *http.Request, body []byte) {
 
 func (s *server) forwardTransfer(w http.ResponseWriter, r *http.Request, body io.Reader, length int64) {
 	if !managedRequestAllowed(r) {
-		http.Error(w, "communicator route forbidden", http.StatusForbidden)
+		http.Error(w, routeForbidden, http.StatusForbidden)
 		return
 	}
 	cfg := s.configSnapshot()

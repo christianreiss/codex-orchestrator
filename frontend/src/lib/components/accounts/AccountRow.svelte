@@ -119,6 +119,9 @@
   const inUse = $derived(row.sessions > 0);
   const hostIds = $derived([...new Set(account.sessions.map((s) => s.host_id))].filter((id) => id !== 0));
   const usageTone = { active: "text-foreground", cooldown: "text-warning", draining: "text-info" } as const;
+  // Detail list: a label column of fixed width per pair; two pairs per line from 1024 px, stacked below 640 px.
+  const pair = "grid min-w-0 gap-0.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-3";
+  const wide = `${pair} lg:col-span-2`;
 </script>
 
 {#snippet times(list: StatusTime[])}
@@ -228,90 +231,127 @@
 {#if expanded}
   <Table.Row id={detailId} class="bg-muted/20 hover:bg-muted/20" data-testid="account-detail">
     <Table.Cell colspan={5} class="py-3">
-      <dl class={cn("grid gap-x-6 gap-y-2 text-body-sm sm:grid-cols-[auto_1fr] lg:grid-cols-[auto_1fr_auto_1fr]", nested && "sm:pl-11")}>
-        <dt class="text-muted-foreground">Status</dt>
-        <dd class="lg:col-span-3">{status.label === "OK" ? "Login OK" : status.label}. {status.detail}</dd>
+      <!-- One row per pair, fixed label column: wide pairs never shift the ones after them. -->
+      <dl class={cn("grid gap-x-8 gap-y-2 whitespace-normal text-body-sm lg:grid-cols-2", nested && "sm:pl-11")}>
+        <div class={wide}>
+          <dt class="text-muted-foreground">Status</dt>
+          <dd>{status.label === "OK" ? "Login OK" : status.label}. {status.detail}</dd>
+        </div>
         {#if usageNow}
-          <dt class="text-muted-foreground">Usage</dt>
-          <dd class="lg:col-span-3" data-testid="account-usage-detail">{usageNow.label}. {usageNow.detail}{#each usageNow.times as time (time.label)}{" "}{time.label} <Timestamp value={time.at} />.{/each}</dd>
+          <div class={wide}>
+            <dt class="text-muted-foreground">Usage</dt>
+            <dd data-testid="account-usage-detail">{usageNow.label}. {usageNow.detail}{#each usageNow.times as time (time.label)}{" "}{time.label} <Timestamp value={time.at} />.{/each}</dd>
+          </div>
         {/if}
-        <dt class="text-muted-foreground">Login checked</dt>
-        <dd><Timestamp value={account.login_checked_at ?? account.verification_checked_at} fallback="Never" /></dd>
+        <div class={pair}>
+          <dt class="text-muted-foreground">Login checked</dt>
+          <dd><Timestamp value={account.login_checked_at ?? account.verification_checked_at} fallback="Never" /></dd>
+        </div>
         {#if proof}
-          <dt class="text-muted-foreground">Switch target</dt>
-          <dd data-testid="account-proof">{#if proof.proven}{proof.text}{" "}<Timestamp value={proof.at} fallback="recently" />; running sessions may move here.{:else}{proof.text}{/if}</dd>
+          <div class={pair}>
+            <dt class="text-muted-foreground">Switch target</dt>
+            <dd data-testid="account-proof">{#if proof.proven}{proof.text}{" "}<Timestamp value={proof.at} fallback="recently" />; running sessions may move here.{:else}{proof.text}{/if}</dd>
+          </div>
         {/if}
-        <dt class="text-muted-foreground">Access token</dt>
-        <dd>
-          {#if account.access_expires_at}{Date.parse(account.access_expires_at) <= Date.now() ? "Expired" : "Expires"} <Timestamp value={account.access_expires_at} />{:else}No expiry reported{/if}
-        </dd>
+        <div class={pair}>
+          <dt class="text-muted-foreground">Access token</dt>
+          <dd>
+            {#if account.access_expires_at}{Date.parse(account.access_expires_at) <= Date.now() ? "Expired" : "Expires"} <Timestamp value={account.access_expires_at} />{:else}No expiry reported{/if}
+          </dd>
+        </div>
         {#if account.refresh_expires_at}
-          <dt class="text-muted-foreground">Refresh token</dt>
-          <dd>{Date.parse(account.refresh_expires_at) <= Date.now() ? "Expired" : "Expires"} <Timestamp value={account.refresh_expires_at} /></dd>
+          <div class={pair}>
+            <dt class="text-muted-foreground">Refresh token</dt>
+            <dd>{Date.parse(account.refresh_expires_at) <= Date.now() ? "Expired" : "Expires"} <Timestamp value={account.refresh_expires_at} /></dd>
+          </div>
         {/if}
-        <dt class="text-muted-foreground">Last refresh</dt>
-        <dd><Timestamp value={account.last_refresh} fallback="Unknown" /></dd>
-        <dt class="text-muted-foreground">Provider e-mail</dt>
-        <dd>{email ?? "Not known yet; recorded at the next login upload"}</dd>
-        <dt class="text-muted-foreground">Plan</dt>
-        <dd>{meta.label}{#if account.plan?.name}{" · "}{account.plan.name}{/if}{#if account.quota_policy?.unlimited}{" · "}PayG / unlimited{/if}</dd>
-        {#if account.identity_known === false}
-          <dt class="text-muted-foreground">Identity</dt>
-          <dd>Unknown: a later login cannot be matched to this account automatically. Use Replace credentials to record it.</dd>
-        {/if}
-        <dt class="text-muted-foreground">Sessions</dt>
-        <dd class="lg:col-span-3" data-testid="account-sessions">
-          {#if inUse}
-            <span class="tabular-nums">{row.sessions}</span>{row.sessions === 1 ? " session" : " sessions"}{#if hostIds.length || account.sessions.some((s) => s.host_id === 0)}:{" "}{/if}<span class="inline-flex flex-wrap gap-x-2">{#each hostIds as id (id)}<a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${id}`}>{hostNames.get(id) ?? "Unknown host"}</a>{/each}{#if account.sessions.some((s) => s.host_id === 0)}<span class="text-muted-foreground">Runner task</span>{/if}</span>
-          {:else}
-            None running
-          {/if}
-        </dd>
+        <div class={pair}>
+          <dt class="text-muted-foreground">Last refresh</dt>
+          <dd><Timestamp value={account.last_refresh} fallback="Unknown" /></dd>
+        </div>
+        <div class={pair}>
+          <dt class="text-muted-foreground">Provider e-mail</dt>
+          <dd class="break-words">{email ?? "Not known yet; recorded at the next login upload"}</dd>
+        </div>
+        <div class={pair}>
+          <dt class="text-muted-foreground">Plan</dt>
+          <dd>{meta.label}{#if account.plan?.name}{" · "}{account.plan.name}{/if}{#if account.quota_policy?.unlimited}{" · "}PayG / unlimited{/if}</dd>
+        </div>
         {#if ended}
-          <dt class="text-muted-foreground">Drain</dt>
-          <dd>{ended.text}{#if ended.at}{" "}<Timestamp value={ended.at} />{/if}</dd>
+          <div class={pair}>
+            <dt class="text-muted-foreground">Drain</dt>
+            <dd>{ended.text}{#if ended.at}{" "}<Timestamp value={ended.at} />{/if}</dd>
+          </div>
         {/if}
         {#if mark}
-          <dt class="text-muted-foreground">Pace</dt>
-          <dd data-testid="pace-mark">{mark}</dd>
+          <div class={pair}>
+            <dt class="text-muted-foreground">Pace</dt>
+            <dd data-testid="pace-mark">{mark}</dd>
+          </div>
         {/if}
         {#if stale}
-          <dt class="text-muted-foreground">Usage reading</dt>
-          <dd>Last known, taken <Timestamp value={account.usage.fetched_at} fallback="at an unknown time" /></dd>
+          <div class={pair}>
+            <dt class="text-muted-foreground">Usage reading</dt>
+            <dd>Last known, taken <Timestamp value={account.usage.fetched_at} fallback="at an unknown time" /></dd>
+          </div>
         {/if}
         {#each otherWindows as window (window.kind)}
-          <dt class="text-muted-foreground">{window.kind === "month_total" ? "Monthly total" : "Monthly code"}</dt>
-          <dd>{window.used_percent}%</dd>
+          <div class={pair}>
+            <dt class="text-muted-foreground">{window.kind === "month_total" ? "Monthly total" : "Monthly code"}</dt>
+            <dd>{window.used_percent}%</dd>
+          </div>
         {/each}
-        {#if account.engine === "claude"}
-          <dt class="text-muted-foreground">Banked resets</dt>
-          <dd class="lg:col-span-3" data-testid="account-banked-detail">
-            <p>{bankedSummary(account)}{#if banked?.checked_at}{" "}Checked <Timestamp value={banked.checked_at} />{banked.source === "server_read" ? " by the server" : ""}.{/if}</p>
-            {#if banked?.likely_new_grant}
-              <p class="text-muted-foreground">Another account received “{banked.likely_new_grant.label}” after this one was last checked; it likely has it too.</p>
-            {/if}
-            {#if bankedGrants.length}
-              <ul class="mt-1 grid gap-1">
-                {#each bankedGrants as grant (grant.grant_key)}
-                  <li data-testid="banked-grant" data-state={grant.state}>
-                    <span class={grant.state === "usable" || grant.state === "held" || grant.state === "pending" ? "font-medium" : "text-muted-foreground"}>{kindCount(grant.kind, grant.resets_total)}</span>
-                    <span class="text-muted-foreground">({kindDetail(grant.kind)})</span>:
-                    {stateWords(grant.state)}{#if grant.resets_total > 1}, {grant.resets_left} of {grant.resets_total} left{/if}{#if grant.state === "pending" && grant.starts_at}, starts <Timestamp value={grant.starts_at} />{/if}{#if grant.ends_at && grant.state !== "used_up"}{grant.state === "expired" ? ", expired " : ", expires "}<Timestamp value={grant.ends_at} />{/if}.
-                    {#if grant.advice?.text}<span data-testid="banked-advice" data-advice={grant.advice.state}> {grant.advice.text}{#if grant.advice.from && grant.advice.until}{" "}(<Timestamp value={grant.advice.from} absolute /> to <Timestamp value={grant.advice.until} absolute />){/if}</span>{/if}
-                    <span class="block text-caption text-muted-foreground">{grant.label}</span>
-                  </li>
-                {/each}
-              </ul>
+        {#if account.identity_known === false}
+          <div class={wide}>
+            <dt class="text-muted-foreground">Identity</dt>
+            <dd>Unknown: a later login cannot be matched to this account automatically. Use Replace credentials to record it.</dd>
+          </div>
+        {/if}
+        <div class={wide}>
+          <dt class="text-muted-foreground">Sessions</dt>
+          <dd data-testid="account-sessions">
+            {#if inUse}
+              <span class="tabular-nums">{row.sessions}</span>{row.sessions === 1 ? " session" : " sessions"}{#if hostIds.length || account.sessions.some((s) => s.host_id === 0)}:{" "}{/if}<span class="inline-flex flex-wrap gap-x-2">{#each hostIds as id (id)}<a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${id}`}>{hostNames.get(id) ?? "Unknown host"}</a>{/each}{#if account.sessions.some((s) => s.host_id === 0)}<span class="text-muted-foreground">Runner task</span>{/if}</span>
+            {:else}
+              None running
             {/if}
           </dd>
-        {/if}
+        </div>
         {#if readNote}
-          <dt class="text-muted-foreground">Server read</dt>
-          <dd data-testid="server-read">{readNote}</dd>
+          <div class={wide}>
+            <dt class="text-muted-foreground">Server read</dt>
+            <dd data-testid="server-read">{readNote}</dd>
+          </div>
         {/if}
         {#if emulatedNote}
-          <dt class="text-muted-foreground">Emulated quota</dt>
-          <dd>{emulatedNote}</dd>
+          <div class={wide}>
+            <dt class="text-muted-foreground">Emulated quota</dt>
+            <dd>{emulatedNote}</dd>
+          </div>
+        {/if}
+        {#if account.engine === "claude"}
+          <div class={wide}>
+            <dt class="text-muted-foreground">Banked resets</dt>
+            <dd data-testid="account-banked-detail">
+              <p>{bankedSummary(account)}{#if banked?.checked_at}{" "}Checked <Timestamp value={banked.checked_at} />{banked.source === "server_read" ? " by the server" : ""}.{/if}</p>
+              {#if banked?.likely_new_grant}
+                <p class="text-muted-foreground">Another account received “{banked.likely_new_grant.label}” after this one was last checked; it likely has it too.</p>
+              {/if}
+              {#if bankedGrants.length}
+                <ul class="mt-1 grid gap-1">
+                  {#each bankedGrants as grant (grant.grant_key)}
+                    <li data-testid="banked-grant" data-state={grant.state}>
+                      <span class={grant.state === "usable" || grant.state === "held" || grant.state === "pending" ? "font-medium" : "text-muted-foreground"}>{kindCount(grant.kind, grant.resets_total)}</span>
+                      <span class="text-muted-foreground">({kindDetail(grant.kind)})</span>:
+                      {stateWords(grant.state)}{#if grant.resets_total > 1}, {grant.resets_left} of {grant.resets_total} left{/if}{#if grant.state === "pending" && grant.starts_at}, starts <Timestamp value={grant.starts_at} />{/if}{#if grant.ends_at && grant.state !== "used_up"}{grant.state === "expired" ? ", expired " : ", expires "}<Timestamp value={grant.ends_at} />{/if}.
+                      {#if grant.advice?.text}<span data-testid="banked-advice" data-advice={grant.advice.state}> {grant.advice.text}{#if grant.advice.from && grant.advice.until}{" "}(<Timestamp value={grant.advice.from} absolute /> to <Timestamp value={grant.advice.until} absolute />){/if}</span>{/if}
+                      <span class="block text-caption text-muted-foreground">{grant.label}</span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </dd>
+          </div>
         {/if}
       </dl>
     </Table.Cell>

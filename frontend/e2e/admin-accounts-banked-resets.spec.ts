@@ -85,6 +85,18 @@ for (const width of [1280, 320]) {
     await expect(alpha).toContainText("Holds 1 Fable reset; 1 used.");
     await expect(alpha.getByTestId("banked-grant")).toHaveCount(2);
     await expect(alpha.locator("[data-state=used_up]")).toContainText("Used");
+    // Layout: every label sits on its value's line (from 640 px) and on one of at most two label columns.
+    const geometry = await page.getByTestId("account-detail").locator("dl > div").evaluateAll((pairs) =>
+      pairs.map((p) => {
+        const dt = p.querySelector("dt")!.getBoundingClientRect();
+        const dd = p.querySelector("dd")!.getBoundingClientRect();
+        return { dtLeft: Math.round(dt.left), dtTop: Math.round(dt.top), ddTop: Math.round(dd.top), ddLeft: Math.round(dd.left) };
+      }),
+    );
+    expect(geometry.length).toBeGreaterThan(8);
+    if (width >= 640) for (const g of geometry) expect(Math.abs(g.dtTop - g.ddTop)).toBeLessThanOrEqual(2);
+    expect(new Set(geometry.map((g) => g.dtLeft)).size).toBeLessThanOrEqual(2);
+    if (process.env.SHOT_DIR) await page.getByTestId("account-detail").screenshot({ path: `${process.env.SHOT_DIR}/detail-${width}.png` });
     await page.getByRole("button", { name: "Details for Alpha" }).click();
     await page.getByRole("button", { name: "Details for Beta" }).click();
     await expect(page.getByTestId("banked-advice")).toContainText("Use it on Beta between in 5 h and in 9 h");

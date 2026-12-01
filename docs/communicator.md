@@ -949,6 +949,14 @@ channel turned every nightly update into a local 503 (2026-10-24 to 2026-11-04, 
 insecure hosts on cxx 0.9.123); wrappers before this release keep that behaviour, so the
 server must keep the transport open for every wrapper version in the fleet.
 
+`POST /claude/banked-resets/report` (cxx 0.9.226) is newer than owners that keep
+running an old binary while the user's native sessions run. Such an owner refuses
+it locally with a plain `403 communicator route forbidden` (no
+`X-Cxx-Communicator-Refusal`), which proves nothing reached the server, and since
+cxx 0.9.227 the wrapper then sends that one idempotent report over direct HTTPS. A
+server 403 (a JSON verdict such as `host_*` or `engine_disabled`) and every other
+path keep the owner's answer.
+
 From cxx 0.9.203, startup recovery fetches the signed config and verified wrapper
 download directly from the HTTPS origin, even if a local owner is running.
 Expired config renewal and maintenance assignment discovery use the same direct
