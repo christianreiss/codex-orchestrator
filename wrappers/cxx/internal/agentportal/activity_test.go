@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"github.com/google/uuid"
 	"golang.org/x/net/websocket"
 	"net"
@@ -182,7 +183,7 @@ func TestClaudeChannelDeliveryDefersOnlyForAFreshActiveTurn(t *testing.T) {
 	// Fresh positive evidence of a running turn defers after_turn before any
 	// owner callback (409 is the proven non-submission).
 	b := claudeTurnBrokerFixture(t)
-	b.dir = t.TempDir()
+	b.dir = testhome.SocketDir(t)
 	instance, binding := b.nativeTurnIdentity()
 	b.updateClaudeTurnProof("native", instance, binding, "UserPromptSubmit")
 	b.hookActivityAt, b.hookActivityNativeID = time.Now(), "native"
@@ -199,7 +200,7 @@ func TestClaudeChannelDeliveryDefersOnlyForAFreshActiveTurn(t *testing.T) {
 	if code := deliver(b, "after_turn"); code != 502 {
 		t.Fatalf("stale active turn: %d", code)
 	}
-	unknown := &Broker{session: &Session{ID: "fixture", Engine: "claude"}, nativeID: "native", dir: t.TempDir()}
+	unknown := &Broker{session: &Session{ID: "fixture", Engine: "claude"}, nativeID: "native", dir: testhome.SocketDir(t)}
 	if code := deliver(unknown, "after_turn"); code != 502 {
 		t.Fatalf("unknown turn: %d", code)
 	}
@@ -211,7 +212,7 @@ func TestClaudeChannelDeliveryDefersOnlyForAFreshActiveTurn(t *testing.T) {
 
 func claudeTurnBrokerFixture(t *testing.T) *Broker {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testhome.SocketDir(t)
 	socket := filepath.Join(dir, "state.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {

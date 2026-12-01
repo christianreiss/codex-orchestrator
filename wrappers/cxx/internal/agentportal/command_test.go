@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 // recordedCall is one request the CLI made through the broker socket.
@@ -51,7 +53,7 @@ func (s *portalStub) callsTo(path string) []recordedCall {
 
 func startPortalStub(t *testing.T, stub *portalStub) string {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "portal.sock")
+	socket := filepath.Join(testhome.SocketDir(t), "portal.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatalf("listen: %v", err)

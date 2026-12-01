@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"github.com/google/uuid"
 	"golang.org/x/net/websocket"
 	"net"
@@ -75,7 +76,7 @@ func TestNativeControlStatePushStopsWithoutPolling(t *testing.T) {
 	oldDial, oldAvailable := dialPortalState, portalStateAvailable
 	defer func() { dialPortalState = oldDial; portalStateAvailable = oldAvailable }()
 	portalStateAvailable = func(context.Context, string) bool { return true }
-	socket := filepath.Join(t.TempDir(), "state.sock")
+	socket := filepath.Join(testhome.SocketDir(t), "state.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +165,7 @@ func TestNativeControlShutdownCancelsInitialSnapshotForEveryEngine(t *testing.T)
 		t.Run(engine, func(t *testing.T) {
 			entered, release := make(chan struct{}), make(chan struct{})
 			defer close(release)
-			socket := filepath.Join(t.TempDir(), "s")
+			socket := filepath.Join(testhome.SocketDir(t), "s")
 			ln, err := net.Listen("unix", socket)
 			if err != nil {
 				t.Fatal(err)

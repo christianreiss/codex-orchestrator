@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"github.com/google/uuid"
 	"golang.org/x/net/websocket"
 )
@@ -27,7 +28,7 @@ func TestCloseRetainsSessionAttachmentUntilTerminalReceipt(t *testing.T) {
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
 		for _, failure := range []bool{false, true} {
 			t.Run(engine+map[bool]string{false: "/success", true: "/failed_receipt"}[failure], func(t *testing.T) {
-				socket := filepath.Join(t.TempDir(), "state.sock")
+				socket := filepath.Join(testhome.SocketDir(t), "state.sock")
 				listener, err := net.Listen("unix", socket)
 				if err != nil {
 					t.Fatal(err)
