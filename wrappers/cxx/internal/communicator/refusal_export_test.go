@@ -4,13 +4,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 // NewRefusedOwner is the caller-test bridge for a control channel that cannot be
@@ -40,11 +40,7 @@ func NewRefusedOwner(t *testing.T, status int, code, body string) (string, *atom
 	}
 	// Every on-demand redial fails again, as it would against the same server.
 	fakeLoop(s, 5*time.Millisecond, false, nil)
-	dir, err := os.MkdirTemp("", "cxx-refused-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	socket := filepath.Join(dir, "owner.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {

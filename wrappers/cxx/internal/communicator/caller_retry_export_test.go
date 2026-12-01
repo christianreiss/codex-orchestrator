@@ -4,12 +4,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"golang.org/x/net/websocket"
 )
 
@@ -41,11 +41,7 @@ func NewCallerRetryOwner(t *testing.T, remote func(*websocket.Conn, CallerRetryF
 	}
 	reconnect()
 	// A short private directory avoids sun_path truncation, even with long test names.
-	dir, err := os.MkdirTemp("", "cxx-retry-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	socket := filepath.Join(dir, "owner.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {

@@ -12,21 +12,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 // relocationRoots returns two private runtime roots and a server base unique to
 // this test, so no real owner record or socket can answer.
 func relocationRoots(t *testing.T, tag string) (string, string, string) {
 	t.Helper()
-	mk := func(suffix string) string {
-		dir, err := os.MkdirTemp("", "cc-"+tag+"-"+suffix+"-")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { os.RemoveAll(dir) })
-		return dir
-	}
-	return mk("old"), mk("new"), fmt.Sprintf("https://relocate-%s.%d.example", tag, time.Now().UnixNano())
+	return testhome.SocketDir(t), testhome.SocketDir(t), fmt.Sprintf("https://relocate-%s.%d.example", tag, time.Now().UnixNano())
 }
 
 func failIfSpawned(t *testing.T, root string) {

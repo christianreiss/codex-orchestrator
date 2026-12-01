@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"golang.org/x/net/websocket"
 )
 
@@ -233,11 +234,7 @@ func TestOwnerStatusCarriesTheAPIBlock(t *testing.T) {
 // statusReportFor runs statusReport against one stub owner answering status.
 func statusReportFor(t *testing.T, status map[string]any) bool {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "cxa")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	saved := map[any]any{}
 	registry.Range(func(k, v any) bool { saved[k] = v; registry.Delete(k); return true })
 	defer func() {

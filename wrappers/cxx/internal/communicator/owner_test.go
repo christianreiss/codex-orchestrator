@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 func ownerSocket(t *testing.T, dir, name string, handler http.HandlerFunc) string {
@@ -38,11 +40,7 @@ func statusBody(body string) http.HandlerFunc {
 // A transfer preflight reads the owner that is already running and never
 // starts one; anything it cannot read reports ok=false so callers proceed.
 func TestOwnerStatusReadsOnlyARunningOwner(t *testing.T) {
-	dir, err := os.MkdirTemp("", "cxo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	old := ownerSocket(t, dir, "old.sock", statusBody(`{"protocol":1,"version":"0.9.83","pid":4242,"mode":"resident","connected":true}`))
 	text := ownerSocket(t, dir, "text.sock", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("not json")) })
 	cases := []struct {
@@ -101,11 +99,7 @@ func TestOlderThan(t *testing.T) {
 // doctor names an owner older than the cxx running it, with the supported
 // replacement step, without failing on that alone.
 func TestDoctorWarnsAboutStaleOwner(t *testing.T) {
-	dir, err := os.MkdirTemp("", "cxd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	// Only the stubs: this host's own signed endpoints must not decide the verdict.
 	saved := map[any]any{}
 	registry.Range(func(k, v any) bool { saved[k] = v; registry.Delete(k); return true })

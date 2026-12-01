@@ -5,12 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 func TestNativeScopeCapableOwnerKeepsProtocol3ReceiptWithoutDirectReplay(t *testing.T) {
@@ -19,11 +19,7 @@ func TestNativeScopeCapableOwnerKeepsProtocol3ReceiptWithoutDirectReplay(t *test
 			var direct, dispatched atomic.Int32
 			remote := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { direct.Add(1) }))
 			defer remote.Close()
-			dir, err := os.MkdirTemp("", "cxx-native-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer os.RemoveAll(dir)
+			dir := testhome.SocketDir(t)
 			socket := ownerSocket(t, dir, "owner.sock", func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/_comm/status" {
 					_ = json.NewEncoder(w).Encode(map[string]any{"version": "0.9.130", "cache": map[string]int{"protocol": 2, "local_content_protocol": 3, "native_scope_protocol": 1}})

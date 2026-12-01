@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 // sun_path is 108 bytes on Linux (104 on the BSDs). An oversized runtime root
@@ -46,11 +47,7 @@ func TestSocketPathStaysBindableWhenRuntimeRootIsTooLong(t *testing.T) {
 }
 
 func TestSocketPathPrefersTheRuntimeRootWhenItFits(t *testing.T) {
-	root, err := os.MkdirTemp("", "cc-fit-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(root) })
+	root := testhome.SocketDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", root)
 	path, err := socketPath("https://socket-fit.example")
 	if err != nil {
@@ -64,11 +61,7 @@ func TestSocketPathPrefersTheRuntimeRootWhenItFits(t *testing.T) {
 // A child that dies while starting must be reported with its own message right
 // away, not after the ten second wait and without the cause.
 func TestEnsureReportsStartupFailureFast(t *testing.T) {
-	root, err := os.MkdirTemp("", "cc-fail-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(root) })
+	root := testhome.SocketDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", root)
 	script := filepath.Join(root, "fake-cxx")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\necho 'listen unix: bind: boom' >&2\nexit 1\n"), 0700); err != nil {
@@ -142,11 +135,7 @@ func TestLongScopesFallBackToDistinctSockets(t *testing.T) {
 func TestSocketLimitBoundaryUsesThePlatformLimit(t *testing.T) {
 	base := fmt.Sprintf("https://scope-boundary.%d.example", time.Now().UnixNano())
 	fixed := len(filepath.Join("/", "cxx-comm-0123456789abcdef", "control.sock")) // bytes the socket adds to the root
-	parent, err := os.MkdirTemp("", "cc-lim-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(parent) })
+	parent := testhome.SocketDir(t)
 	rootWithPathLen := func(total int) string {
 		name := total - fixed - len(parent) - 1
 		if name < 1 {

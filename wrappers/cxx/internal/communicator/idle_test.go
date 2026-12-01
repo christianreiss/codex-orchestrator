@@ -4,19 +4,16 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 func serveUnderSupervision(t *testing.T, s *server, interval, idleAfter time.Duration) (cancel context.CancelFunc, served chan error) {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "cc-idle-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	listener, err := net.Listen("unix", filepath.Join(dir, "s.sock"))
 	if err != nil {
 		t.Fatal(err)

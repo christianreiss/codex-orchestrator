@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 func statusLineFor(t *testing.T, out, base string) map[string]any {
@@ -27,11 +28,7 @@ func statusLineFor(t *testing.T, out, base string) map[string]any {
 // nothing: every unreachable or unreadable owner yields a line with an error
 // and the runtime directory that was searched (feedback b03e3dbb).
 func TestStatusNeverSilentForUnreadableOwner(t *testing.T) {
-	dir, err := os.MkdirTemp("", "cxs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	restore := sessionRuntimeRoot
 	sessionRuntimeRoot = func() string { return filepath.Join(dir, "no-logind") }

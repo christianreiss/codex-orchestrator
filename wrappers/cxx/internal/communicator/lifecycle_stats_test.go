@@ -9,14 +9,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 func TestLifecycleStatsReportActualOwnerAndCurrentClientCounts(t *testing.T) {
-	dir, err := os.MkdirTemp("", "cxs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	var clients atomic.Int64
 	clients.Store(3)
 	socket := ownerSocket(t, dir, "status.sock", func(w http.ResponseWriter, r *http.Request) {
@@ -64,11 +62,7 @@ func TestLifecycleStatsReportActualOwnerAndCurrentClientCounts(t *testing.T) {
 }
 
 func TestLifecycleStatsExposeOwnerReplacementAndMissingCounts(t *testing.T) {
-	dir, err := os.MkdirTemp("", "cxs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	var body atomic.Value
 	body.Store(`{"version":"old","pid":42,"owner_instance_id":"one","sessions":0}`)
 	socket := ownerSocket(t, dir, "status.sock", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, body.Load()) })
@@ -97,11 +91,7 @@ func TestLifecycleStatsExposeOwnerReplacementAndMissingCounts(t *testing.T) {
 }
 
 func TestLifecycleStatsBoundAnUnresponsiveOwner(t *testing.T) {
-	dir, err := os.MkdirTemp("", "cxs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	socket := ownerSocket(t, dir, "slow.sock", func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 	base := "https://lifecycle-slow.example"
 	registry.Store(base, &endpoint{base: base, socket: socket})
