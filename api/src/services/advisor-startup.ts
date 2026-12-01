@@ -1,3 +1,14 @@
+/** The first native binding makes the advisor open while its first answer is still in flight. */
+export function advisorViewStatus(
+  status: string,
+  daemon: { status: string; addressId: string | null } | undefined,
+): string {
+  if (status === 'closed' || status === 'failed') return status;
+  if (!daemon || daemon.status === 'failed' || daemon.status === 'unknown') return 'failed';
+  if (daemon.status === 'closed') return 'closed';
+  return status === 'starting' && daemon.status === 'running' && daemon.addressId ? 'open' : status;
+}
+
 /** Launch evidence is metadata, never native output or an inferred TLS diagnosis. */
 export function advisorStartupDiagnostic(
   operation: { status: string; createdAt: string } | undefined,

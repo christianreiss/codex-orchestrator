@@ -45,9 +45,10 @@ describe('full Slop advisor launch', () => {
     expect(drop).not.toHaveBeenCalled();
   });
   it.each([null, 'agent:reviewer'])('describes launch separately from an attached reviewer (%s)', async (address) => {
-    const f = fixture('starting', address);
+    const status = address ? 'open' : 'starting';
+    const f = fixture(status, address);
     const response = await (f.service as unknown as { runResponse(run: SlopRun, wait: number): Promise<Record<string, unknown>> }).runResponse(f.run, 0);
-    expect(response.run).toMatchObject({ review_phase: address ? 'reviewing' : 'starting', advisor: { status: 'starting' } });
+    expect(response.run).toMatchObject({ review_phase: address ? 'reviewing' : 'starting', advisor: { status } });
     expect(response.next).toContain(address ? 'is reviewing' : 'launch is pending');
     expect(f.finish).not.toHaveBeenCalled();
   });

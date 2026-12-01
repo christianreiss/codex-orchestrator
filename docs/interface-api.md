@@ -5250,7 +5250,9 @@ available model (highest tier, canonical engine order). The model is pinned on t
 - `POST .../advisor/close` `{advisor_session_id}`: the caller's done confirmation; stops the daemon session and records `close_reason: done`. Only the opening agent may close or follow up (403 otherwise).
 - `POST .../advisor/status` `{advisor_session_id?}`: one advisor, or the caller's last 20 plus `availability` (`enabled`, `reason`, `engines`, `models[{engine, model, tier}]`, `default`).
 
-Advisor view fields: `advisor_session_id`, `kind`, `status` (`starting|open|closed|failed`, derived from the daemon session when it ended without the advisor row hearing of it), `busy`, `turns`, `advisor_address`, `conversation_id`, `verdict`, `close_reason` (`done|idle|stopped|error`), `diagnostic`, `created_at`, `closed_at`.
+Advisor view fields: `advisor_session_id`, `kind`, `status` (`starting|open|closed|failed`, a running daemon with a bound native address is already open during its first answer, and a terminal daemon supplies the final state), `busy`, `turns`, `advisor_address`, `conversation_id`, `verdict`, `close_reason` (`done|idle|stopped|error`), `diagnostic`, `created_at`, `closed_at`.
+
+During the first answer, `status: open`, `busy: true`, and `turns: 0` show an attached advisor at work. The counter records completed answers.
 
 `diagnostic` includes safe launch metadata before the first turn/address:
 `{code:"advisor_startup_pending"|"advisor_startup_timeout", phase, elapsed_seconds,
