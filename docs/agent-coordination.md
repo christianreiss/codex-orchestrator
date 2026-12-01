@@ -147,7 +147,10 @@ manual groups, conferences, direct requests and task results are unchanged.
 ## Claims
 
 `resource_claim_acquire` requires a stable UUID `client_request_id`, `purpose` and
-1–64 resources. All resources are acquired atomically:
+1–64 resources. The MCP wrapper budgets 25 seconds for acquisition. If it times
+out without a receipt, `claim_outcome_unknown` carries the original
+`client_request_id`. Retry the identical request with that ID, then check
+`resource_claim_status` before using the resource. All resources are acquired atomically:
 
 - `{kind:"path", host_id, path}` reserves a canonical absolute path and descendants.
 - `{kind:"git", host_id, common_dir, branch?}` reserves shared Git metadata or a target branch.

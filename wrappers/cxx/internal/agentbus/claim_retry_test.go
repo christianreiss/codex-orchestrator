@@ -163,3 +163,24 @@ func TestClaimAttachmentReconnectPreservesLostWriteResponse(t *testing.T) {
 		})
 	}
 }
+
+func TestAcquireToolReturnsReconciliationIDBeforeMCPTimeout(t *testing.T) {
+	const id = "741bb44b-aa4c-4c36-866c-25dbc27d36d9"
+	calls := 0
+	var budget time.Duration
+	client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if deadline, ok := r.Context().Deadline(); ok {
+			budget = time.Until(deadline)
+		}
+		return nil, context.DeadlineExceeded // broker accepted the write but returned no receipt
+	})}}
+	_, err := callMCPTool(context.Background(), client, nil, "resource_claim_acquire", map[string]any{"client_request_id": id})
+	var failure *APIError
+	if !errors.As(err, &failure) || failure.Code != "claim_outcome_unknown" || failure.Details["client_request_id"] != id || !strings.Contains(err.Error(), id) {
+		t.Fatalf("lost reconciliation details: %v", err)
+	}
+	if calls != 1 || budget <= 0 || budget >= 35*time.Second {
+		t.Fatalf("unexpected replay or timeout budget: calls=%d, budget=%s", calls, budget)
+	}
+}

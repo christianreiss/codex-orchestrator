@@ -3,6 +3,8 @@ package agentbus
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 )
 
 var coordinationPaths = map[string]string{
@@ -36,7 +38,26 @@ func callCoordinationTool(ctx context.Context, client *sessionClient, name strin
 	if !ok {
 		return nil, errors.New("unknown coordination operation")
 	}
+	if name == "resource_claim_acquire" {
+		// Leave time to return the request ID before the native client's
+		// 35-second tools/call timeout discards our response.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+	}
 	var out map[string]any
 	err := client.post(ctx, path, args, &out)
+	if name == "resource_claim_acquire" && errors.Is(err, context.DeadlineExceeded) {
+		var serverError *APIError
+		if !errors.As(err, &serverError) {
+			// A dispatched operation may already hold its resources. Reuse
+			// the server's existing idempotency key rather than resubmitting.
+			id := stringArg(args, "client_request_id")
+			const code = "claim_outcome_unknown"
+			message := fmt.Sprintf("No acquisition receipt before the deadline. Retry the identical acquire with client_request_id %s and verify resource_claim_status before mutation.", id)
+			return nil, &APIError{Status: 504, Path: path, Code: code, Message: message,
+				Details: map[string]any{"code": code, "message": message, "client_request_id": id}}
+		}
+	}
 	return out, err
 }
