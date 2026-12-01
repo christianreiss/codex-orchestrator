@@ -168,7 +168,7 @@ func TestBackgroundUpgradePublishesOnlyAfterValidationAndPreservesRunningChild(t
 		t.Fatalf("old child ready: %q, %v", line, err)
 	}
 	updated := make(chan error, 1)
-	go func() { updated <- EnsureCodexBackground(ctx, "9.9.9", true, backgroundLogger()) }()
+	go func() { updated <- EnsureCodexBackground(ctx, nil, "9.9.9", true, backgroundLogger()) }()
 	select {
 	case <-started:
 	case <-ctx.Done():
@@ -230,7 +230,7 @@ func TestBackgroundUpgradeFailurePreservesSelectedRelease(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home, oldCLI := backgroundFixture(t, tc.fixture)
-			err := EnsureCodexBackground(context.Background(), "9.9.9", true, backgroundLogger())
+			err := EnsureCodexBackground(context.Background(), nil, "9.9.9", true, backgroundLogger())
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want %q", err, tc.want)
 			}
@@ -257,7 +257,7 @@ func TestBackgroundUpgradeCancellationPreservesCache(t *testing.T) {
 		cancel()
 		<-r.Context().Done()
 	}})
-	if err := EnsureCodexBackground(ctx, "9.9.9", true, backgroundLogger()); err == nil {
+	if err := EnsureCodexBackground(ctx, nil, "9.9.9", true, backgroundLogger()); err == nil {
 		t.Fatal("canceled install succeeded")
 	}
 	if cli, err := FindCLI(); err != nil || cli != oldCLI {
@@ -268,7 +268,7 @@ func TestBackgroundUpgradeCancellationPreservesCache(t *testing.T) {
 func TestBackgroundUpdateRespectsExplicitCLIOverride(t *testing.T) {
 	_, oldCLI := backgroundFixture(t, backgroundReleaseFixture{})
 	t.Setenv("CDX_CODEX_BIN", oldCLI)
-	if err := EnsureCodexBackground(context.Background(), "9.9.9", true, backgroundLogger()); err == nil || !strings.Contains(err.Error(), "CDX_CODEX_BIN") {
+	if err := EnsureCodexBackground(context.Background(), nil, "9.9.9", true, backgroundLogger()); err == nil || !strings.Contains(err.Error(), "CDX_CODEX_BIN") {
 		t.Fatalf("explicit override not reported: %v", err)
 	}
 	if got := Version(context.Background()); got != "1.0.0" {
@@ -341,7 +341,7 @@ func TestPruneEngineStoreKeepsOnlyTheSelectedRelease(t *testing.T) {
 	root := filepath.Join(home, ".cxx", "engines", "codex")
 	stale := filepath.Join(root, "1.0.0-old")
 	writeBackgroundExecutable(t, filepath.Join(stale, "codex"), "#!/bin/sh\necho 'codex 1.0.0'\n")
-	if err := EnsureCodexBackground(context.Background(), "9.9.9", true, backgroundLogger()); err != nil {
+	if err := EnsureCodexBackground(context.Background(), nil, "9.9.9", true, backgroundLogger()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(stale); err != nil {
@@ -373,7 +373,7 @@ func TestBackgroundCodexSpaceGatePreventsArtifactDownload(t *testing.T) {
 	downloaded := false
 	_, before := backgroundFixture(t, backgroundReleaseFixture{beforeNative: func(*http.Request) { downloaded = true }})
 	ctx := installspace.WithProbe(context.Background(), func(string) (installspace.Capacity, error) { return installspace.Capacity{}, nil })
-	err := EnsureCodexBackground(ctx, "9.9.9", true, backgroundLogger())
+	err := EnsureCodexBackground(ctx, nil, "9.9.9", true, backgroundLogger())
 	if !installspace.IsCapacity(err) || downloaded {
 		t.Fatalf("space gate: downloaded=%v, error=%v", downloaded, err)
 	}
@@ -438,7 +438,7 @@ func TestBackgroundCodexCleanupCanMakeRoomWithoutRemovingCurrent(t *testing.T) {
 		}
 		return installspace.Capacity{Bytes: free}, nil
 	})
-	if err := EnsureCodexBackground(ctx, "9.9.9", true, backgroundLogger()); err != nil {
+	if err := EnsureCodexBackground(ctx, nil, "9.9.9", true, backgroundLogger()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
@@ -462,7 +462,7 @@ func TestBackgroundCodexDoesNotPublishIfCleanupInvalidationFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(marker, "blocking-file"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	err := EnsureCodexBackground(context.Background(), "9.9.9", true, backgroundLogger())
+	err := EnsureCodexBackground(context.Background(), nil, "9.9.9", true, backgroundLogger())
 	if err == nil || !strings.Contains(err.Error(), "invalidate pressure-cleanup admission") {
 		t.Fatalf("publication did not fail closed: %v", err)
 	}
@@ -480,12 +480,12 @@ func TestBackgroundCodexDoesNotPublishIfCleanupInvalidationFails(t *testing.T) {
 func TestBackgroundCodexReplacesSameVersionMUSLAndStopsReinstalling(t *testing.T) {
 	_, _ = backgroundFixture(t, backgroundReleaseFixture{gnuNative: "#!/bin/sh\necho 'codex 9.9.9'\n# GNU fixture\n", gnuCompanion: "#!/bin/sh\necho GNU companion\n"})
 	muslCtx := libcselect.WithHost(context.Background(), libcselect.Host{GNU: false, Fingerprint: "musl-host"})
-	if err := EnsureCodexBackground(muslCtx, "9.9.9", true, nil); err != nil {
+	if err := EnsureCodexBackground(muslCtx, nil, "9.9.9", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	old, _ := FindCLI()
 	gnuCtx := libcselect.WithHost(context.Background(), libcselect.Host{GNU: true, Fingerprint: "gnu-host"})
-	if err := EnsureCodexBackground(gnuCtx, "9.9.9", true, nil); err != nil {
+	if err := EnsureCodexBackground(gnuCtx, nil, "9.9.9", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	selected, _ := FindCLI()
@@ -500,7 +500,7 @@ func TestBackgroundCodexReplacesSameVersionMUSLAndStopsReinstalling(t *testing.T
 		t.Fatal("live old prefix removed", err)
 	}
 	for range 3 {
-		if err := EnsureCodexBackground(gnuCtx, "9.9.9", true, nil); err != nil {
+		if err := EnsureCodexBackground(gnuCtx, nil, "9.9.9", true, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

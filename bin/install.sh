@@ -949,6 +949,9 @@ step_wrappers() {
     grep -aFq "$key_b64" "$binary" || grep -aFq "$(cat "$WRAPPER_PUBLIC_KEY")" "$binary" || complete=0
   done
 
+  python3 "$ROOT_DIR/wrappers/scripts/publish-pfsense-ports.py" "${publish_root%/bin}/ports/pfsense" --if-enabled >&2 ||
+    fatal "pfSense package preflight failed; see docs/pfsense-codex-pilot.md to seed retained archives"
+
   if (( complete )); then
     publish_readable "$publish_root"
     step_done "five platforms present at v$version, signed by this installation"

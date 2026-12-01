@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { open } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { RouteContext } from '../index.js';
 import { isEngine, parseEngine, ENGINE_COMMANDS, type Engine } from '../../util/engine.js';
@@ -27,7 +28,8 @@ import {
 import { createWrapperDownloadService } from '../../services/wrapper-download.js';
 import { publishHostEvent } from '../../services/ws-bridge.js';
 import { withSpan } from '../../observability/tracing.js';
-import { assertHostEngineAssigned } from '../../services/host-engine-policy.js';
+import { readFleetEngineState } from '../../services/engine-switch.js';
+import { assertHostEngineAssigned, assertHostEngineEnabled } from '../../services/host-engine-policy.js';
 import { loadWrapperRollout, readRolloutEnabled } from '../../services/wrapper-rollout.js';
 
 /**
@@ -39,13 +41,14 @@ import { loadWrapperRollout, readRolloutEnabled } from '../../services/wrapper-r
  *
  * Every endpoint is host-authenticated via `app.requireHost`.
  *
- * Engine gating is the host *assignment* only. An engine switched off
+ * For wrapper binaries and signed configuration, engine gating is the host *assignment* only. An engine switched off
  * fleet-wide (engine-switch.ts) still gets a 200 signed config — carrying
  * `host.fleet_disabled_engines` and no messaging — because a 403
  * `engine_disabled` here makes the wrapper coordinator delete that engine's
  * alias and config, and a host whose every engine is suspended could then
  * never recover without a reinstall. The binaries are the shared `cxx`
- * wrapper, not engine use, so they stay downloadable too.
+ * wrapper, not engine use, so they stay downloadable too. Native pfSense packages
+ * require Codex enabled on both the host and the fleet.
  *
  * When the active wrapper signing key is absent every endpoint returns a
  * 503 with the standard envelope: `{ status: 'error', code:
@@ -253,6 +256,36 @@ export async function registerWrapperV2Routes(
     '/wrapper/v2/download/:artifact/:platform/v:version/:binary',
     { preHandler: [app.requireHost] },
     binHandler,
+  );
+
+  app.get<{ Params: { sha256: string } }>(
+    '/wrapper/v2/ports/pfsense/:sha256.pkg',
+    { preHandler: [app.requireHost] },
+    async (req, reply) => {
+      await unavailableGuard();
+      const host = req.authHost;
+      if (!host) throw new ServiceUnavailableError('host context missing', 'host_context_missing');
+      assertHostEngineEnabled(host, 'codex', await readFleetEngineState(ctx.db));
+      const { sha256 } = req.params;
+      if (!/^[a-f0-9]{64}$/.test(sha256)) throw new NotFoundError('unknown package', 'package_not_found');
+      const path = resolve(binRoot, '..', 'ports', 'pfsense', `${sha256}.pkg`);
+      const file = await open(path, 'r').catch((err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') throw new NotFoundError('Package missing from the pfSense bakery; seed the accepted archives as documented in docs/pfsense-codex-pilot.md', 'package_not_found');
+        throw err;
+      });
+      try {
+        const { size } = await file.stat();
+        reply.envelopeRaw = true;
+        reply.type('application/octet-stream');
+        reply.header('content-length', size);
+        reply.header('etag', `"${sha256}"`);
+        reply.header('cache-control', 'private, max-age=86400, immutable');
+        return reply.send(file.createReadStream());
+      } catch (error) {
+        await file.close();
+        throw error;
+      }
+    },
   );
 
   async function streamBinary(

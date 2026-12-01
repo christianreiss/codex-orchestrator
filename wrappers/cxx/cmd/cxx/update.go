@@ -50,7 +50,7 @@ type hostUpdateDeps struct {
 	protect        func(context.Context, *config.Config) error
 	installWrapper func(context.Context, *config.Config, *orchestrator.CronWrapperBlock) (string, error)
 	reexec         func(string, string, []string) error
-	install        func(context.Context, string, string, bool) error
+	install        func(context.Context, *config.Config, string, bool) error
 	sync           func(context.Context, *config.Config) error
 	report         func(context.Context, *config.Config, string) error
 	reconcile      func(*config.Config, io.Writer)
@@ -431,10 +431,11 @@ func defaultHostUpdateDeps() hostUpdateDeps {
 			// ReexecAfterUpdateAs retains existing Codex auth-session handoffs.
 			return personaUpdate.ReExecAfterUpdateAs(exe, "", append([]string{"update"}, args...))
 		},
-		install: func(ctx context.Context, engine, target string, exact bool) error {
+		install: func(ctx context.Context, cfg *config.Config, target string, exact bool) error {
+			engine := cfg.Engine
 			switch engine {
 			case "codex":
-				return codex.EnsureCodexBackground(ctx, target, exact, logger)
+				return codex.EnsureCodexBackground(ctx, cfg, target, exact, logger)
 			case "claude":
 				return claude.EnsureClaudeBackground(ctx, target, exact, logger)
 			case "grok":

@@ -405,6 +405,8 @@ else
   [[ -n "${wrapper_version}" ]] || fail "could not read VERSION from wrappers/Makefile"
   wrapper_root="$(wrapper_publish_root)"
   [[ -n "${wrapper_root}" ]] || fail "could not resolve the api /app/storage mount from docker compose config"
+  python3 "${repo_root}/wrappers/scripts/publish-pfsense-ports.py" "${wrapper_root%/bin}/ports/pfsense" --if-enabled \
+    || fail "pfSense package preflight failed; running API and wrapper manifests were not changed"
   publish_wrappers "${wrapper_version}" "${wrapper_root}"
 fi
 

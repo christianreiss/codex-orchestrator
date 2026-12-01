@@ -14,10 +14,11 @@ describe('detached self-deployment', () => {
  m.__file__=str(root/'scripts'/'deploy-detached.py')
  sys.argv=['deploy-detached.py','--','--no-backup','--service','api']
  calls=[]
- with patch.object(m.subprocess,'check_output',return_value='a'*40), patch.object(m.subprocess,'run',side_effect=lambda command, **kwargs: calls.append(command)):
+ with patch.dict(m.os.environ, {'CXX_PFSENSE_PORTS':'1'}), patch.object(m.subprocess,'check_output',return_value='a'*40), patch.object(m.subprocess,'run',side_effect=lambda command, **kwargs: calls.append(command)):
   assert m.main()==0
  command=calls[0]
  assert command[0]=='systemd-run'
+ assert '--setenv=CXX_PFSENSE_PORTS=1' in command
  assert any(arg.startswith('--setenv=HOME=') for arg in command)
  assert any(arg.startswith('--setenv=PATH=') for arg in command)
  result=next((root/'backups'/'deployments').glob('*/result.json'))

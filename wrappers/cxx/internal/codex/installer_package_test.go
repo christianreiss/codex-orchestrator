@@ -78,7 +78,7 @@ func TestFullPackageRepairsSameVersionAndPreservesOldPrefix(t *testing.T) {
 	var archive []byte
 	_, _ = backgroundFixture(t, backgroundReleaseFixture{fullPackage: func() []byte { return archive }})
 	ctx := context.Background()
-	if err := EnsureCodexBackground(ctx, "9.9.9", true, nil); err != nil {
+	if err := EnsureCodexBackground(ctx, nil, "9.9.9", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	old, _ := FindCLI()
@@ -87,7 +87,7 @@ func TestFullPackageRepairsSameVersionAndPreservesOldPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	archive = packageFixture(t, nil)
-	if err := EnsureCodexBackground(ctx, "9.9.9", true, nil); err != nil {
+	if err := EnsureCodexBackground(ctx, nil, "9.9.9", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	cli, _ := FindCLI()
@@ -97,7 +97,7 @@ func TestFullPackageRepairsSameVersionAndPreservesOldPrefix(t *testing.T) {
 	if _, err := os.Stat(old); err != nil {
 		t.Fatal("old running prefix lost", err)
 	}
-	if err := EnsureCodexBackground(ctx, "9.9.9", true, nil); err != nil {
+	if err := EnsureCodexBackground(ctx, nil, "9.9.9", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	same, _ := FindCLI()
@@ -109,7 +109,7 @@ func TestFullPackageRepairsSameVersionAndPreservesOldPrefix(t *testing.T) {
 	if err := os.WriteFile(lib, []byte("x"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := EnsureCodexBackground(ctx, "9.9.9", true, nil); err != nil {
+	if err := EnsureCodexBackground(ctx, nil, "9.9.9", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	repaired, _ := FindCLI()
@@ -148,7 +148,7 @@ func TestFullPackageFailureKeepsSelectedCLI(t *testing.T) {
 			archive := packageFixture(t, tc.mutate)
 			home, before := backgroundFixture(t, backgroundReleaseFixture{fullPackage: func() []byte { return archive }})
 			ctx := libcselect.WithHost(context.Background(), libcselect.Host{GNU: true, Fingerprint: "test"})
-			if err := EnsureCodexBackground(ctx, "9.9.9", true, nil); err == nil {
+			if err := EnsureCodexBackground(ctx, nil, "9.9.9", true, nil); err == nil {
 				t.Fatal("invalid package published")
 			}
 			after, _ := FindCLI()
@@ -261,7 +261,7 @@ func TestVoiceRuntimeProbeRequiresRuntimeReadiness(t *testing.T) {
 func TestPackageDigestFailureDoesNotFallbackToStandalone(t *testing.T) {
 	archive := packageFixture(t, nil)
 	_, before := backgroundFixture(t, backgroundReleaseFixture{fullPackage: func() []byte { return archive }, badPackageDigest: true})
-	err := EnsureCodexBackground(context.Background(), "9.9.9", true, nil)
+	err := EnsureCodexBackground(context.Background(), nil, "9.9.9", true, nil)
 	if !errors.Is(err, libcselect.ErrIntegrity) {
 		t.Fatalf("digest error = %v", err)
 	}

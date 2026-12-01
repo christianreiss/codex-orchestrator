@@ -65,7 +65,8 @@ func newUpdateFixture(t *testing.T, installed ...string) *updateFixture {
 			return "/verified/cxx", nil
 		},
 		reexec: func(string, string, []string) error { f.reexecs++; return nil },
-		install: func(ctx context.Context, engine, target string, _ bool) error {
+		install: func(ctx context.Context, cfg *config.Config, target string, _ bool) error {
+			engine := cfg.Engine
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.installs = append(f.installs, engine)
@@ -338,11 +339,12 @@ func TestHostUpdateFailedNativeInstallStillSyncsAndContinues(t *testing.T) {
 		return r, err
 	}
 	install := f.deps.install
-	f.deps.install = func(ctx context.Context, engine, target string, exact bool) error {
+	f.deps.install = func(ctx context.Context, cfg *config.Config, target string, exact bool) error {
+		engine := cfg.Engine
 		if engine == "codex" {
 			return errors.New("download checksum mismatch")
 		}
-		return install(ctx, engine, target, exact)
+		return install(ctx, cfg, target, exact)
 	}
 	var out bytes.Buffer
 	if code := updateHost(context.Background(), nil, &out, ui.Caps{}, f.deps, false); code != 1 {
