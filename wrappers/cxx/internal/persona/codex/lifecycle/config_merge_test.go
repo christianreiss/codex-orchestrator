@@ -222,3 +222,44 @@ func TestWriteMergedConfigAndDigest(t *testing.T) {
 		t.Fatalf("manifest %+v", m)
 	}
 }
+
+func TestTrustLossRemovesOwnedMCPServers(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(map[bool]string{true: "legacy", false: "manifest"}[legacy], func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			path := filepath.Join(home, "config.toml")
+			if err := os.WriteFile(path, []byte(mergeLocalWithUser), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if !legacy {
+				if err := saveMCPManifest(home, mcpManifest{Names: []string{"cdx", "browseros"}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i := 0; i < 2; i++ {
+				if err := stripManagedContext(filepath.Join(home, "auth.json")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := parse(t, data)
+			if got.Has("mcp_servers.cdx") || bytes.Contains(data, []byte("new-bearer")) ||
+				(!legacy && got.Has("mcp_servers.browseros")) {
+				t.Fatal("fleet MCP entry survived explicit trust loss")
+			}
+			before := parse(t, []byte(mergeLocalWithUser))
+			for _, name := range []string{"ressourcen", "my.server"} {
+				if !reflect.DeepEqual(subMap(got, name), subMap(before, name)) {
+					t.Errorf("local MCP entry %q changed", name)
+				}
+			}
+			if got.Get("model") != before.Get("model") {
+				t.Error("unrelated config changed")
+			}
+		})
+	}
+}

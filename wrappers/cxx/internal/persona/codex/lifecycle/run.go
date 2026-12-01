@@ -2012,5 +2012,5 @@ func buildSessionCounts(fs *orchestrator.FleetSessions) *summary.SessionCounts {
 // Explicit trust loss removes fleet-owned context. Outages preserve it.
 func stripManagedContext(authPath string) error {
 	_, err := memoryrouting.Apply("codex", filepath.Dir(authPath), &memoryrouting.Bundle{Enabled: false}, nil)
-	return errors.Join(err, codex.StripSkillEntries())
+	return errors.Join(err, codex.StripSkillEntries(), stripFleetMCP(filepath.Dir(authPath)))
 }

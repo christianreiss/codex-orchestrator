@@ -87,6 +87,50 @@ func saveMCPManifest(home string, m mcpManifest) error {
 	return atomicWrite(mcpManifestPath(home), append(body, '\n'), 0o600)
 }
 
+// stripFleetMCP removes credentials from the active config after explicit
+// trust loss. Older installations always used cdx for the fleet connection.
+func stripFleetMCP(home string) error {
+	path := filepath.Join(home, "config.toml")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	tree, err := toml.LoadBytes(raw)
+	if err != nil {
+		// Parser diagnostics can quote a credential from the failing line.
+		return errors.New("cannot clean fleet MCP entries from invalid config.toml")
+	}
+	manifest, _ := loadMCPManifest(home)
+	changed := false
+	for _, name := range append(manifest.Names, "cdx") {
+		key := []string{"mcp_servers", name}
+		if tree.HasPath(key) {
+			if err := tree.DeletePath(key); err != nil {
+				return err
+			}
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	body, err := tree.ToTomlString()
+	if err != nil {
+		return errors.New("cannot encode cleaned config.toml")
+	}
+	current, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(raw, current) {
+		return errors.New("config.toml changed during fleet MCP cleanup; retry cleanup")
+	}
+	return atomicWrite(path, []byte(body), configTomlMode)
+}
+
 // bundleConfigDigest is the digest cdx reports for config.toml. While the file
 // is exactly what the last merge wrote, it reports the server text the merge
 // was built from, so the server can answer `unchanged`.
