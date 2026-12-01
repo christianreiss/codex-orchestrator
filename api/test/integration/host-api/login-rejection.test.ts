@@ -116,6 +116,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('centrally refreshed account health', () => {
+  it.each(['kimi', 'grok'] as const)('shows a proven %s login as healthy through access renewal', async (engine) => {
+    const { db } = seed();
+    const expires = new Date(Date.now() + 60_000).toISOString();
+    db.tables.set(providerAccounts, [{ ...accountRow(1, 'Test', 934), engine }]);
+    db.tables.set(authPayloads, [{
+      id: 934, accountId: 1, engine, credentialKind: engine + '_oauth',
+      verificationState: 'verified', verificationCheckedAt: new Date().toISOString(), accessExpiresAt: expires,
+    }]);
+    const rows = await new ProviderAccountsService(db as unknown as Database, keyring)
+      .list(engine, { maintenance: false, decryptBodies: false });
+    expect(rows[0]).toMatchObject({ login_health: 'ok', proven: true, access_expires_at: expires });
+  });
+});
+
 describe('POST /auth rejected_canonical', () => {
   it('fails the exact verified head, audits it, notifies the UI and answers with the failed head', async () => {
     const { db, idle } = seed();

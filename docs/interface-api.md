@@ -3747,6 +3747,7 @@ gateway request that only moves the check time of a proven head does not.
 (judged on the login alone, so a paused account can read `ok`), `unchecked` for a verified login without a
 check in the proof window or with an access token that would not outlast it, `rejected` also when the refresh
 token's own expiry (`refresh_expires_at`) has passed, which is now a proof gap too (`login_required`).
+Grok and Kimi use the server's refresh state and verification time for both verdicts. The row still reports the actual access-token expiry.
 `GET /admin/accounts/scopes` rows add `previous_account_id`, `attention` (`{kind: "no_proven_target", at,
 bound_proof_gap}` while the policy cannot move the scope off its unusable account; cleared once a move is
 requested or the account recovers) and `last_withdrawal` (`{withdrawn, at, to_account_id, requested_reason,

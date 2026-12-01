@@ -34,8 +34,6 @@ export interface LoginHealthInput extends Omit<ProofInput, 'state'> {
   hasHead: boolean;
   /** auth_payloads.refresh_expires_at (Claude reports one; others null). */
   refreshExpiresAt: string | null;
-  /** The head is an OAuth login (it has an access token that expires). */
-  oauth: boolean;
   /** @deprecated `ok` now means proven; kept so older callers still type-check. */
   checkMaxAgeMs?: number;
 }
@@ -46,18 +44,10 @@ const past = (iso: string | null, now: number) => {
   return Number.isFinite(at) && at <= now;
 };
 
-/**
- * The access expiry as the proof predicate must see it: an OAuth login whose
- * expiry is unknown is treated as expired (`''` never parses), never as an API key.
- */
-export const proofAccessExpiry = (accessExpiresAt: string | null, oauth: boolean): string | null =>
-  accessExpiresAt ?? (oauth ? '' : null);
-
 export function loginHealth(input: LoginHealthInput, now = Date.now()): LoginHealth {
   if (input.refreshState === 'login_required' || past(input.refreshExpiresAt, now)) return 'rejected';
   if (input.verificationState === 'failed') return 'failed';
   if (!input.hasHead || input.verificationState !== 'verified') return 'pending';
-  const accessExpiresAt = proofAccessExpiry(input.accessExpiresAt, input.oauth);
   // Login health judges the login, not the account's lifecycle: a paused account can still have a good login.
-  return accountProof({ ...input, accessExpiresAt, state: 'enabled' }, now).proven ? 'ok' : 'unchecked';
+  return accountProof({ ...input, state: 'enabled' }, now).proven ? 'ok' : 'unchecked';
 }

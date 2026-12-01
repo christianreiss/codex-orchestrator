@@ -1,6 +1,6 @@
-import { accountProof } from '../../../src/services/account-proof.js';
+import { accountProof, proofInput } from '../../../src/services/account-proof.js';
 import { describe, expect, it } from 'vitest';
-import { loginHealth, proofAccessExpiry, type LoginHealthInput } from '../../../src/services/account-login-health.js';
+import { loginHealth, type LoginHealthInput } from '../../../src/services/account-login-health.js';
 import { codexEmail } from '../../../src/services/codex-identity.js';
 import { hostLoginRejectionHost, hostLoginRejectionReason } from '../../../src/services/host-login-rejection.js';
 
@@ -18,7 +18,6 @@ const base = (patch: Partial<LoginHealthInput> = {}): LoginHealthInput => ({
   accessExpiresAt: iso(8 * HOUR),
   refreshExpiresAt: null,
   refreshState: null,
-  oauth: true,
   ...patch,
 });
 
@@ -70,10 +69,9 @@ describe('loginHealth', () => {
   });
 
   it('never treats an OAuth head with unknown expiry as an API key', () => {
-    expect(loginHealth(base({ accessExpiresAt: null }), now)).toBe('unchecked');
-    expect(loginHealth(base({ accessExpiresAt: null, oauth: false }), now)).toBe('ok');
-    expect(proofAccessExpiry(null, true)).toBe('');
-    expect(proofAccessExpiry(null, false)).toBeNull();
+    const payload = { ...base(), accessExpiresAt: null };
+    expect(loginHealth({ ...payload, ...proofInput('enabled', { ...payload, credentialKind: 'claude_oauth' }) }, now)).toBe('unchecked');
+    expect(loginHealth({ ...payload, ...proofInput('enabled', { ...payload, credentialKind: 'api_key' }) }, now)).toBe('ok');
   });
 });
 

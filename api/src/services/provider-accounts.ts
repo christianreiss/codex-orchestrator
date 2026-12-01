@@ -685,7 +685,6 @@ export class ProviderAccountsService {
           }
           // Without the body a Claude/Codex head lacking metadata cannot be told from an API key: judged as OAuth of unknown expiry.
           const unknownHead = !decryptBodies && !!payload && (a.engine === 'claude' || a.engine === 'codex') && (credentialKind === null || accessExpiresAt === null) && credentialKind !== 'api_key';
-          const oauth = unknownHead || (credentialKind !== null ? credentialKind !== 'api_key' : a.engine === 'grok' || a.engine === 'kimi');
           // A host reported that the provider refused this login's refresh:
           // only a new login repairs it, which is what `login_required` says.
           const loginRejected =
@@ -697,9 +696,10 @@ export class ProviderAccountsService {
           const refreshExpiresAt = payload?.refreshExpiresAt ?? null;
           // Whether this login is proven to work right now: the condition for
           // making the account the target of a move (account-proof.ts).
-          const proof = accountProof(proofInput(a.state, payload, refreshState ?? (refresh?.state ?? null), accessExpiresAt ?? (unknownHead ? '' : null)), nowMs);
+          const input = proofInput(a.state, { ...payload, credentialKind }, refreshState, accessExpiresAt ?? (unknownHead ? '' : null));
+          const proof = accountProof(input, nowMs);
           const health = loginHealth(
-            { hasHead: !!payload, verificationState, verificationCheckedAt, accessExpiresAt, refreshState, refreshExpiresAt, oauth, checkMaxAgeMs: options.loginCheckMaxAgeMs },
+            { ...input, hasHead: !!payload, refreshExpiresAt },
             nowMs,
           );
           const providerEmail = a.providerEmail ?? codexLoginEmail ?? (a.label.includes('@') ? a.label : null);
