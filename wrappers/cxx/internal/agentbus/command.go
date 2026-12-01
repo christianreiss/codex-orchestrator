@@ -9,6 +9,8 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountgate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/clihelp"
 	"io"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -129,11 +131,33 @@ func runList(args []string, stdout, stderr io.Writer) error {
 	if len(fqdns) > 0 {
 		body["fqdn"] = []string(fqdns)
 	}
-	var out map[string]any
-	if err := client.post(context.Background(), "list", body, &out); err != nil {
+	out, err := client.listPeers(context.Background(), body)
+	if err != nil {
 		return err
 	}
 	return writeJSON(stdout, out)
+}
+
+func (c *sessionClient) listPeers(ctx context.Context, body map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if err := c.post(ctx, "list", body, &out); err != nil {
+		return nil, err
+	}
+	if body["scope"] == "checkout" && out["effective_scope"] == "checkout" {
+		// The server cannot see when a previously checked-in linked worktree
+		// has been removed. Only present a checkout result for a live root.
+		root := stringArg(out, "checkout_root")
+		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if filepath.IsAbs(root) {
+			got, err := exec.CommandContext(probe, "git", "-C", root, "rev-parse", "--show-toplevel").Output()
+			if err == nil && filepath.Clean(strings.TrimSuffix(string(got), "\n")) == root {
+				return out, nil
+			}
+		}
+		return nil, fmt.Errorf("checkout occupancy unknown: cannot verify the checked-in Git root %q; call agent_context_update with the current workspace and repeat agent_list", root)
+	}
+	return out, nil
 }
 
 // fqdnFlag collects --fqdn values; each may also be a comma-separated list.

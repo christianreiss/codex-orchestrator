@@ -2343,8 +2343,11 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   `checkout_root` (nullable), falls back to directory matching without caller
   Git-root metadata, and marks coverage limited if the caller has no Git root
   or any eligible local peer has missing/unavailable workspace metadata.
-  Unknown peers on other hosts do not limit checkout coverage. Legacy peers
-  still match exact cwd, with limited coverage. Use `online:true` in MCP or
+  The shared wrapper verifies the returned checkout root with local Git and
+  reports unknown occupancy if that root has disappeared. The HTTP service
+  can only see registered workspace metadata. Unknown peers on other hosts
+  do not limit checkout coverage. Legacy peers still match exact cwd, with
+  limited coverage. Use `online:true` in MCP or
   `include_offline:false` in HTTP to exclude offline sessions; all engines count.
   Project also matches the same common Git directory on that host or the same
   normalized network origin across hosts. Each session is independent, even
