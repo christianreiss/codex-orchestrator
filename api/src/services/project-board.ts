@@ -1493,7 +1493,7 @@ export class ProjectBoardService {
         boards.push(
           slug
             ? await this.withBoard(each, actor, (ctx) => this.renderBoard(ctx, filters),Boolean(ownerRuntimeFor(this.deps.db)))
-            : await this.readBoard(each, actor, filters),
+            : await this.readBoard(each, actor, filters, !filters.column && !filters.role && !filters.mine && !filters.unclaimed),
         );
       } catch (error) {
         // A project deleted between listing and rendering is not an error for a
@@ -1520,6 +1520,7 @@ export class ProjectBoardService {
     slug: string,
     actor: CardActor,
     filters: { column: string | null; role: string | null; mine: boolean; unclaimed: boolean },
+    compact = false,
   ): Promise<Record<string, unknown>> {
     const project = await this.deps.projects.requireProject(slug);
     const boards = this.snapshot()?.table('coordProjectBoards').all().filter(row=>row.projectId===project.id&&row.slug===DEFAULT_BOARD_SLUG) ?? await this.deps.db
@@ -1542,6 +1543,7 @@ export class ProjectBoardService {
         publishes: [],
       },
       filters,
+      compact,
     );
   }
 
@@ -1629,11 +1631,30 @@ export class ProjectBoardService {
   private async renderBoard(
     ctx: BoardContext,
     filters: { column: string | null; role: string | null; mine: boolean; unclaimed: boolean },
+    compact = false,
   ): Promise<Record<string, unknown>> {
     const cards = await this.cardsOf(ctx.tx, ctx.project.id);
     const dead = await this.deadAddressIds(ctx.tx,
       cards.filter((card) => card.claimReleasedAt === null)
         .map((card) => card.claimedAgentBusAddressId).filter((id): id is string => Boolean(id)), ctx.now);
+    if (compact) {
+      const counts = new Map<string, number>();
+      const yourClaims = [];
+      const labels = new Map<number, string>();
+      for (const card of cards) {
+        counts.set(card.columnId, (counts.get(card.columnId) ?? 0) + 1);
+        const claim = this.claimWire(card, ctx.now, ctx.actor, labels, dead);
+        if (claim?.['yours'] === true) {
+          yourClaims.push({ number: Number(card.cardNumber), title: card.title, expires_at: claim['expires_at'] });
+        }
+      }
+      return {
+        project: ctx.project.slug,
+        board_slug: DEFAULT_BOARD_SLUG,
+        columns: ctx.columns.map((column) => ({ key: column.columnKey, card_count: counts.get(column.id) ?? 0 })),
+        your_claims: yourClaims,
+      };
+    }
     const labels = await this.hostLabels(
       ctx.tx,
       cards.map((card) => (card.claimedByHostId === null ? null : Number(card.claimedByHostId))),
