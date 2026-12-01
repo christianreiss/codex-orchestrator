@@ -63,6 +63,7 @@ const NON_API_VARS: Record<string, string> = {
   KIMI_CODE_HOME: 'api/src/services/install-token.ts (generated Kimi seed script)',
   ANTHROPIC_MODEL: 'wrappers/cxx/internal/persona/claude/summary/local_settings.go',
   BIN_DIR: 'api/src/services/wrapper-transition.ts (generated installer)',
+  CXX_AGENT_NAME: 'wrappers/cxx/internal/agentportal/broker.go (launch name exported to child processes)',
   CXX_REDUCED_MOTION: 'wrappers/cxx/internal/launchpad/model.go (wrapper animation opt-out)',
   CODEX_HOME: 'wrappers/cxx/internal/codex/auth_writer.go',
   CLAUDE_CONFIG_DIR: 'wrappers/cxx/internal/homeowner/homeowner.go (repair root of the Claude config dir)',
