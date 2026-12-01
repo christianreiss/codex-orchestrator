@@ -230,7 +230,11 @@ function releaseAnswer(
 const BLOCKING_SEVERITIES = ['blocker', 'critical'];
 /**
  * What the operator is asked for, first match wins: an open question, a blocking
- * notice, another notice, then a plain attention event (severity-only attention is a notice).
+ * notice, then a plain attention event. A non-blocking (`important`) notice asks
+ * for nothing: the only writer is task supervision reporting that it stopped
+ * (`stageSupervisorAttention`), which stays in the timeline but offered the
+ * operator no action and outlived its incident (operator decision 2026-12-01).
+ * Attention that carries a severity is such a notice too and is ignored.
  */
 export function needsOperator(
   prompt: { id: string; question: string; options: string[]; answer_mode: string; choices: Array<{ label: string }>; version: number; created_at: string } | null,
@@ -247,15 +251,15 @@ export function needsOperator(
       answer_mode: prompt.answer_mode,
       choices: prompt.choices.length ? prompt.choices.map((c) => c.label) : prompt.options,
     };
-  const notice = notices.find((n) => BLOCKING_SEVERITIES.includes(n.severity)) ?? notices[0];
+  const notice = notices.find((n) => BLOCKING_SEVERITIES.includes(n.severity));
   if (notice)
     return {
-      kind: BLOCKING_SEVERITIES.includes(notice.severity) ? ('blocker' as const) : ('notice' as const),
+      kind: 'blocker' as const,
       since: notice.since,
       summary: plainSummary(notice.summary),
       severity: notice.severity,
     };
-  if (attention) return { kind: 'attention' as const, since: attention.since, summary: plainSummary(attention.summary) };
+  if (attention && !(attention as { severity?: unknown }).severity) return { kind: 'attention' as const, since: attention.since, summary: plainSummary(attention.summary) };
   return null;
 }
 
@@ -1603,13 +1607,14 @@ export class OwnedPortal {
           }
         : null;
       const activity = activityView(session, at ?? Date.now(), !!prompt, this.activityConnected(session));
-      const attentionView =
-        sessionNotices[0] ??
-        (!session.endedAt &&
-        session.portalAttentionCursor > session.portalAttentionClearedCursor &&
-        attention && attentionApplies(attention.payload, session.activity, activity)
-          ? { since: attention.createdAt, summary: attention.payload.summary ?? null }
-          : null);
+      const cursorAttention =
+          !session.endedAt &&
+          session.portalAttentionCursor > session.portalAttentionClearedCursor &&
+          attention &&
+          attentionApplies(attention.payload, session.activity, activity)
+            ? { since: attention.createdAt, summary: attention.payload.summary ?? null }
+            : null,
+        attentionView = sessionNotices[0] ?? cursorAttention;
       const messages = snapshot
         .table('agentMessages')
         .by('sessionId', session.id)
@@ -1672,7 +1677,7 @@ export class OwnedPortal {
         pending_prompt: pendingPrompt,
         // A daemon conversation's `sleeping` is set by the remote projection merge.
         liveness: session.endedAt ? 'ended' : connected ? 'live' : 'offline',
-        needs_operator: needsOperator(pendingPrompt, sessionNotices, sessionNotices.length ? null : attentionView),
+        needs_operator: needsOperator(pendingPrompt, sessionNotices, cursorAttention),
         last_operator_message: lastOperator
           ? {
               message_id: lastOperator.messageId,

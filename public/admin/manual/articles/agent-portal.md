@@ -12,8 +12,9 @@ The paired Android companion provides mobile chat, decisions and notifications.
 The old `/go` webchat, magic links and portal-user management have been removed.
 
 The list applies the same rules as the Android app, with search and engine
-selection. **Current** shows **Needs you** (questions, blockers and notices the
-server says need you, in warning tone), **Working** and **Ready**: live agents,
+selection. **Current** shows **Needs you** (questions, blockers and attention the
+server says need you, in warning tone; a task-supervision note stays in the
+conversation's timeline and is not listed), **Working** and **Ready**: live agents,
 sleeping remote sessions (they wake on your message) and shared rooms with an online
 member. **Recent** ("Show conversations: Current · Recent") holds offline and ended
 agents, an offline agent's open question (marked "Open question") and closed rooms;

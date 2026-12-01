@@ -261,11 +261,25 @@ describe('owned portal: agent snapshot (S5)', () => {
   it.each([
     ['blocker', 'blocker'],
     ['critical', 'blocker'],
-    ['important', 'notice'],
   ])('maps an unresolved %s notice to %s', async (severity, kind) => {
     const f = fixture();
     seedNotice(f, severity, 'Needs a look');
     expect((await snapshotOf(f)).needs_operator).toEqual({ kind, since: expect.any(String), summary: 'Needs a look', severity });
+  });
+
+  it('asks nothing for an important notice: supervision housekeeping stays in the snapshot only', async () => {
+    const f = fixture();
+    seedNotice(f, 'important', 'Task supervision needs attention: handoff unanswered');
+    const snap = await snapshotOf(f);
+    expect(snap.needs_operator).toBeNull();
+    expect(snap.notices).toHaveLength(1);
+  });
+
+  it('still reports plain attention beside an important notice', async () => {
+    const f = fixture();
+    seedNotice(f, 'important', 'minor');
+    await event(f, 'attention', { summary: 'Look here' });
+    expect((await snapshotOf(f)).needs_operator).toEqual({ kind: 'attention', since: expect.any(String), summary: 'Look here' });
   });
 
   it('prefers a blocking notice over an older important one', async () => {

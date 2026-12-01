@@ -413,7 +413,7 @@ export class CompanionRemote {
               needs_operator: needsOperator(
                 (bound?.pending_prompt ?? null) as Parameters<typeof needsOperator>[0],
                 notices as unknown as Parameters<typeof needsOperator>[1],
-                (notices.length ? null : (bound?.attention ?? null)) as Parameters<typeof needsOperator>[2],
+                (bound?.attention ?? null) as Parameters<typeof needsOperator>[2],
               ),
               active_turn_started_at: bound?.active_turn_started_at ?? null,
               last_operator_message: bound?.last_operator_message ?? null,
