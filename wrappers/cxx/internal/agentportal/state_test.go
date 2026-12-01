@@ -20,7 +20,7 @@ import (
 )
 
 func TestConnectionStateSuppressesSessionAndClaimRenewals(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "state.sock")
+	socket := filepath.Join(testhome.SocketDir(t), "state.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestConnectionStateSuppressesSessionAndClaimRenewals(t *testing.T) {
 
 func TestPendingAdmissionRecoversBeforeRequiredStateAndKeepsIdentity(t *testing.T) {
 	testhome.Isolate(t)
-	socket := filepath.Join(t.TempDir(), "state.sock")
+	socket := filepath.Join(testhome.SocketDir(t), "state.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestPendingAdmissionRecoversBeforeRequiredStateAndKeepsIdentity(t *testing.
 
 func serveStateSocket(t *testing.T, handler http.Handler) string {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "state.sock")
+	socket := filepath.Join(testhome.SocketDir(t), "state.sock")
 	ln, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
