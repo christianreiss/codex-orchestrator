@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,17 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/net/websocket"
 )
+
+// A Unix socket address must fit in sun_path even when GOTMPDIR is long.
+func stateSocketPath(t *testing.T, name string) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "cxx-state-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return filepath.Join(dir, name)
+}
 
 // Shutdown must interrupt both the HTTP upgrade and the initial snapshot,
 // before the established stream's cancellation watcher exists.
@@ -26,7 +38,7 @@ func TestStateHandshakeCancellation(t *testing.T) {
 			defer cancel()
 			var socket string
 			if phase == "upgrade" {
-				socket = filepath.Join(t.TempDir(), "s")
+				socket = stateSocketPath(t, "s")
 				ln, err := net.Listen("unix", socket)
 				if err != nil {
 					t.Fatal(err)
@@ -97,7 +109,7 @@ func TestRequestFrameOmitsStateStreamID(t *testing.T) {
 
 func stateTestSocket(t *testing.T, handle func(*websocket.Conn, StateFrame)) string {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "state.sock")
+	socket := stateSocketPath(t, "state.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -297,7 +309,7 @@ func TestBrokerParentLossClosesAllLocalStateClients(t *testing.T) {
 	c.stateEnabled = true
 	c.stateLocalLiveness = true
 	c.mu.Unlock()
-	socket := filepath.Join(t.TempDir(), "broker.sock")
+	socket := stateSocketPath(t, "broker.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -444,7 +456,7 @@ func TestAuthorizationRefreshThroughCommunicatorTransport(t *testing.T) {
 	c.mu.Lock()
 	c.stateEnabled = true
 	c.mu.Unlock()
-	socket := filepath.Join(t.TempDir(), "broker.sock")
+	socket := stateSocketPath(t, "broker.sock")
 	ln, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
