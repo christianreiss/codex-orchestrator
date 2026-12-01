@@ -113,7 +113,7 @@ describe('POST /cron/check', () => {
     }
   });
 
-  it.each([[null, '0.167.0'], ['0.165.0', '0.165.0']] as const)('serves the FreeBSD port target with host pin %s', async (pin, target) => {
+  it.each([[null, '0.171.0'], ['0.165.0', '0.165.0']] as const)('serves the FreeBSD port target with host pin %s', async (pin, target) => {
     const db = createDbFake();
     const apiKey = 'freebsd-platform-fixture';
     db.tables.set(hostsTable, [{ ...hostRow(apiKey), clientVersionOverride: pin }]);
@@ -121,17 +121,24 @@ describe('POST /cron/check', () => {
       { name: 'client_version_codex', version: '0.170.0' },
       { name: 'auto_update_enabled', version: '1' },
     ]);
-    const app = await buildHostApiTestApp({ db: db as never, env, keyring: makeKeyring() });
+    const dataRoot = await mkdtemp(join(tmpdir(), 'pfsense-cron-'));
+    const dir = join(dataRoot, 'wrapper', 'v2', 'ports', 'pfsense');
+    await mkdir(dir, { recursive: true });
+    const app = await buildHostApiTestApp({ db: db as never, env: { ...env, DATA_ROOT: dataRoot }, keyring: makeKeyring() });
     try {
-      const response = await app.inject({
-        method: 'POST', url: '/cron/check',
-        headers: { authorization: `Bearer ${apiKey}`, 'x-wrapper-platform': 'freebsd-amd64' },
-        payload: { engine: 'codex', client_version: '0.160.0' },
-      });
+      const headers = { authorization: `Bearer ${apiKey}`, 'x-wrapper-platform': 'freebsd-amd64' };
+      const check = (client_version: string | null, wrapper_version = '0.9.225') =>
+        app.inject({ method: 'POST', url: '/cron/check', headers, payload: { engine: 'codex', client_version, wrapper_version } });
+      expect((await check(null)).statusCode).toBe(503);
+      expect((await check('0.167.0')).json()).toMatchObject({ action: 'no_update' });
+      await writeFile(join(dir, 'accepted-version'), '0.171.0\n');
+      expect((await check('0.167.0', '0.9.224')).json()).toMatchObject({ action: 'no_update' });
+      const response = await check('0.160.0');
       expect(response.statusCode).toBe(200);
       expect(response.json()).toMatchObject({ action: 'update', target_version: target });
     } finally {
       await app.close();
+      await rm(dataRoot, { recursive: true, force: true });
     }
   });
 

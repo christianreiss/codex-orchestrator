@@ -5,6 +5,7 @@ import { ownedEngineState } from '../../control-plane/state/messaging.js';
 import { requestHost } from '../../control-plane/state/admission.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { eq } from 'drizzle-orm';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { hosts as hostsTable, type Host } from '../../db/schema.js';
 import type { RouteContext } from '../index.js';
@@ -202,10 +203,25 @@ export async function registerHostRoutes(app: FastifyInstance, ctx: RouteContext
 
     // OpenAI's release channel and the independently packaged pfSense port
     // advance separately. Explicit per-host pins still take precedence.
-    const platformClient = engine === ENGINE_CODEX && requestedPlatform.os === 'freebsd' && requestedPlatform.arch === 'amd64'
-      ? '0.167.0'
-      : summary.client_version;
-    const targetClient = summary.client_version_override ?? platformClient;
+    let targetClient = summary.client_version_override ?? summary.client_version;
+    if (engine === ENGINE_CODEX && requestedPlatform.os === 'freebsd' && requestedPlatform.arch === 'amd64') {
+      const current = submittedClient && /^\d+\.\d+\.\d+$/.test(normalizeVersionForCompare(submittedClient)) ? submittedClient : null;
+      const marker = join(binRoot, '..', 'ports', 'pfsense', 'accepted-version');
+      const accepted = await readFile(marker, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      });
+      if (accepted.trim() !== '0.171.0') {
+        if (!current) throw new ApiError('Enable or seed the pfSense package bakery; see docs/pfsense-codex-pilot.md', { status: 503, code: 'pfsense_packages_unavailable' });
+        targetClient = current;
+      } else if (submittedWrapper && compareSemver(normalizeVersionForCompare(submittedWrapper), '0.9.224') <= 0) {
+        // A pre-bakery binary knows only the retired rolling package set.
+        // Let it upgrade the wrapper first and ask again with the new installer.
+        targetClient = current;
+      } else {
+        targetClient = summary.client_version_override ?? '0.171.0';
+      }
+    }
     const wrapperUpdate = {
       action: 'no_update' as 'no_update' | 'update',
       target_version: targetWrapper,

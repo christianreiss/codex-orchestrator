@@ -186,7 +186,7 @@ func TickWithOptions(ctx context.Context, cfg *config.Config, minimal bool) (Res
 		logger.Info("cron: Codex update", "from", codexVer, "to", targetClient, "enforce_exact", check.EnforceExact)
 		res.CodexTarget = targetClient
 		beforeCLI, _ := codex.FindCLI()
-		if err := codex.EnsureCodexBackground(ctx, targetClient, check.EnforceExact, logger); err != nil {
+		if err := codex.EnsureCodexBackground(ctx, cfg, targetClient, check.EnforceExact, logger); err != nil {
 			return res, fmt.Errorf("cron: codex update: %w", err)
 		}
 		if afterCLI, _ := codex.FindCLI(); afterCLI != beforeCLI {
@@ -324,7 +324,7 @@ func EnsureEngineCurrent(ctx context.Context, cfg *config.Config, logger *slog.L
 	logger.Info("engine check: Codex update", "from", codexVer, "to", targetClient, "enforce_exact", check.EnforceExact)
 	res.CodexTarget = targetClient
 	beforeCLI, _ := codex.FindCLI()
-	if err := codex.EnsureCodexBackground(ctx, targetClient, check.EnforceExact, logger); err != nil {
+	if err := codex.EnsureCodexBackground(ctx, cfg, targetClient, check.EnforceExact, logger); err != nil {
 		res.CodexAction = "failed"
 		return res, fmt.Errorf("codex update: %w", err)
 	}

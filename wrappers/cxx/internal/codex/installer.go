@@ -472,7 +472,11 @@ func downloadFile(ctx context.Context, url, dest string) error {
 		return err
 	}
 	req.Header.Set("User-Agent", "cdx-wrapper-update-check")
-	client := &http.Client{Timeout: 5 * time.Minute}
+	return downloadToFile(ctx, &http.Client{Timeout: 5 * time.Minute}, req, dest)
+}
+
+func downloadToFile(ctx context.Context, client *http.Client, req *http.Request, dest string) error {
+	url := req.URL.String()
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("download %s: %w", url, err)

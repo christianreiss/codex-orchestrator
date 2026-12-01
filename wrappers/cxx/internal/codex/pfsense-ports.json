@@ -1,0 +1,50 @@
+[
+  {
+    "name": "codex-0.171.0~2$nqdmqxfi.pkg",
+    "sha256": "b7171def4b0619341780f2c99726d67b0543c5ffe49e924d347422322435152a",
+    "files": [
+      {
+        "member": "bin/codex",
+        "dest": "codex.bin"
+      },
+      {
+        "member": "bin/codex-code-mode-host",
+        "dest": "codex-code-mode-host.bin"
+      },
+      {
+        "member": "share/licenses/codex-0.171.0/LICENSE",
+        "dest": "codex.LICENSE"
+      }
+    ]
+  },
+  {
+    "name": "dbus-1.16.4_2,1~2$a3n5u6ff.pkg",
+    "sha256": "3b56fa5b571fe108c60bd172658b658d7c3746576f98e3784086a14b31b08b41",
+    "files": [
+      {
+        "member": "lib/libdbus-1.so.3.38.5",
+        "dest": "lib/libdbus-1.so.3"
+      }
+    ]
+  },
+  {
+    "name": "oniguruma-6.9.10_1~2$8rzfe5bo.pkg",
+    "sha256": "4f116822075b0ef2c9ae9fc78b147f3af842c7c1f837272d0a82f4277a754ab9",
+    "files": [
+      {
+        "member": "lib/libonig.so.5.5.0",
+        "dest": "lib/libonig.so.5"
+      }
+    ]
+  },
+  {
+    "name": "ripgrep-16.0.0~2$xh1ug57q.pkg",
+    "sha256": "fd4a5f41cfef4c2ddf17d99e84c441cf847b5c0287a08e7a48a45a9a70ce326f",
+    "files": [
+      {
+        "member": "bin/rg",
+        "dest": "rg"
+      }
+    ]
+  }
+]

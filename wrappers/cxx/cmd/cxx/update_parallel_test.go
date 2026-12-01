@@ -35,7 +35,8 @@ func TestHostUpdateInstallsOverlapAfterGuardsBeforeSync(t *testing.T) {
 	var guards []string
 	f.deps.protect = func(_ context.Context, cfg *config.Config) error { guards = append(guards, cfg.Engine); return nil }
 	install := f.deps.install
-	f.deps.install = func(ctx context.Context, engine, target string, exact bool) error {
+	f.deps.install = func(ctx context.Context, cfg *config.Config, target string, exact bool) error {
+		engine := cfg.Engine
 		if len(guards) != 4 {
 			return errors.New("installation started before all guards finished")
 		}
@@ -44,7 +45,7 @@ func TestHostUpdateInstallsOverlapAfterGuardsBeforeSync(t *testing.T) {
 		entered <- engine
 		select {
 		case <-release:
-			return install(ctx, engine, target, exact)
+			return install(ctx, cfg, target, exact)
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -116,7 +117,7 @@ func TestHostUpdateCancellationJoinsWorkersAndSkipsSync(t *testing.T) {
 	defer cancel()
 	entered := make(chan struct{}, 4)
 	var active atomic.Int32
-	f.deps.install = func(ctx context.Context, _, _ string, _ bool) error {
+	f.deps.install = func(ctx context.Context, _ *config.Config, _ string, _ bool) error {
 		active.Add(1)
 		defer active.Add(-1)
 		entered <- struct{}{}

@@ -180,7 +180,7 @@ func (j *engineUpdateJob) install(deps hostUpdateDeps) {
 	}
 	if j.err == nil && j.target != "" {
 		j.row.Observe(updateprogress.Event{Phase: "installing"})
-		j.err = deps.install(j.ctx, j.e.name, j.target, j.e.check.EnforceExact)
+		j.err = deps.install(j.ctx, j.e.cfg, j.target, j.e.check.EnforceExact)
 		j.version = deps.version(j.ctx, j.e.name)
 		if j.err == nil && (j.version == "" || (j.e.check.EnforceExact && j.version != j.target)) {
 			j.err = fmt.Errorf("installed version %q does not match target %s", j.version, j.target)

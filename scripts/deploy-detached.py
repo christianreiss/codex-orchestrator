@@ -45,6 +45,8 @@ def main():
         command = ['systemd-run']
         if os.geteuid() != 0:
             command.append('--user')
+        if os.environ.get('CXX_PFSENSE_PORTS') == '1':
+            command.append('--setenv=CXX_PFSENSE_PORTS=1')
         command += ['--collect', '--unit=cxx-deploy-' + task_id,
                     '--property=Type=exec', '--working-directory=' + str(root),
                     '--setenv=HOME=' + os.environ['HOME'],

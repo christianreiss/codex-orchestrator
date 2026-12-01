@@ -482,6 +482,33 @@ describe('wrapper-v2 routes', () => {
     await app.close();
   });
 
+  it('serves a retained pfSense package by exact digest to assigned Codex hosts', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'wrapper-pfsense-'));
+    const payload = Buffer.from('retained bytes');
+    const digest = createHash('sha256').update(payload).digest('hex');
+    const directory = join(root, 'ports', 'pfsense');
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, `${digest}.pkg`), payload);
+    const host = fakeHost();
+    const app = await buildProductionApp(
+      { db: fakeDb(host), env: fakeEnv(), keyring: makeKeyring() },
+      makeSigner(kp.privateKey), host, join(root, 'bin'),
+    );
+    try {
+      const url = `/wrapper/v2/ports/pfsense/${digest}.pkg`;
+      const response = await app.inject({ url });
+      expect(response.statusCode).toBe(200);
+      expect(response.rawPayload).toEqual(payload);
+      expect(response.headers.etag).toBe(`"${digest}"`);
+      expect((await app.inject({ url: url.replace(digest, '0'.repeat(64)) })).statusCode).toBe(404);
+      host.engines = 'claude';
+      expect((await app.inject({ url })).statusCode).toBe(403);
+    } finally {
+      await app.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('GET /wrapper/v2/config returns signed JSON + headers + emits host.updated', async () => {
     const host = fakeHost();
     const app = await buildApp(

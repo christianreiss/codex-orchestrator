@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/enginestore"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/installspace"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/libcselect"
@@ -26,9 +27,9 @@ import (
 // but only once the superseded prefix has not been the pointer target for a
 // full tick and no live process runs from it. A pre-install shortage may invoke
 // the same protected sweep before this installer creates or publishes a stage.
-func EnsureCodexBackground(ctx context.Context, target string, enforceExact bool, logger *slog.Logger) error {
+func EnsureCodexBackground(ctx context.Context, cfg *config.Config, target string, enforceExact bool, logger *slog.Logger) error {
 	if runtime.GOOS != "linux" || strings.TrimSpace(os.Getenv("CDX_CODEX_BIN")) != "" {
-		return ensureCodexBackground(ctx, target, enforceExact, logger)
+		return ensureCodexBackground(ctx, cfg, target, enforceExact, logger)
 	}
 	root, err := ManagedCodexRoot()
 	if err != nil {
@@ -62,11 +63,11 @@ func EnsureCodexBackground(ctx context.Context, target string, enforceExact bool
 		if resolved != nil {
 			attempt = context.WithValue(attempt, reconcileReleaseKey{}, *resolved)
 		}
-		return ensureCodexBackground(attempt, libcselect.Target(attempt), enforceExact, logger)
+		return ensureCodexBackground(attempt, cfg, libcselect.Target(attempt), enforceExact, logger)
 	}, logger)
 }
 
-func ensureCodexBackground(ctx context.Context, target string, enforceExact bool, logger *slog.Logger) (retErr error) {
+func ensureCodexBackground(ctx context.Context, cfg *config.Config, target string, enforceExact bool, logger *slog.Logger) (retErr error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -168,7 +169,7 @@ func ensureCodexBackground(ctx context.Context, target string, enforceExact bool
 	}()
 	cli := filepath.Join(dir, "codex")
 	if runtime.GOOS == "freebsd" {
-		if err := installPfSensePort(ctx, dir); err != nil {
+		if err := installPfSensePort(ctx, cfg, dir); err != nil {
 			return err
 		}
 	} else if fullPackage.Name != "" {

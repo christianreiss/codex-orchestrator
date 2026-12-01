@@ -1,6 +1,6 @@
 # cdx Wrapper Interface (Source of Truth)
 
-From CXX 0.9.188, the [pfSense CE Codex pilot](pfsense-codex-pilot.md) installs the FreeBSD CLI and companion under the invoking user’s private engine prefix. Native execution on the appliance requires a signed full-access posture.
+From CXX 0.9.188, the [pfSense CE Codex pilot](pfsense-codex-pilot.md) installs the FreeBSD CLI and companion under the invoking user’s private engine prefix. Native execution on the appliance requires a signed full-access posture. Codex 0.171.0 and its three dependency packages are pinned by SHA-256 and fetched from the signed host configuration’s Orchestrator URL.
 
 From cxx 0.9.180, `cxx doctor` checks the local PATH commands without loading
 signed config, contacting the API or starting background services. Its report
