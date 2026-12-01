@@ -319,22 +319,24 @@ export class OwnedRoomChat {
           )
           .map((c) => c.id),
       );
+    const address = session?.agentBusAddressId;
+    const topics = session ? new Set(snapshot.table('agentBusSubscriptions').all()
+      .filter((sub) => sub.subscriberAddressId === address).map((sub) => sub.topic)) : null;
+    const seats = session ? new Set(snapshot.table('agentBusConferenceMembers').all()
+      .filter((seat) => seat.addressId === address && !seat.leftAt).map((seat) => seat.conferenceId)) : null;
+    const scopes = session ? new Set(snapshot.table('agentScopeMembers').all()
+      .filter((m) => m.state === 'active' && snapshot.sessions.get(m.sessionId)?.agentBusAddressId === address).map((m) => m.scopeId)) : null;
     const ids = [
-      ...snapshot
-        .table('agentBusGroups')
-        .all()
-        .filter(
-          (g) =>
-            view === 'all' ||
-            (view === 'history'
-              ? !!ownedWorkflowRunGroup(snapshot, g.id)?.closed
-              : !ownedWorkflowRunGroup(snapshot, g.id)?.closed),
-        ),
-      ...snapshot
-        .table('agentBusConferences')
-        .all()
-        .filter((c) => view === 'all' || (view === 'history' ? ended.has(c.id) : !ended.has(c.id))),
-      ...(view === 'history' ? [] : snapshot.table('agentScopes').all()),
+      ...snapshot.table('agentBusGroups').all().filter((group) => {
+        const managed = ownedWorkflowRunGroup(snapshot, group.id);
+        if (session && (managed
+          ? !managed.members.some((m) => m.agentAddressId === address && m.sessionId === session.id && m.bindingGeneration === session.bindingGeneration)
+          : !topics?.has(`group:${group.slug}`))) return false;
+        return view === 'all' || (view === 'history' ? managed?.closed : !managed?.closed);
+      }),
+      ...snapshot.table('agentBusConferences').all().filter((c) => (!seats || seats.has(c.id)) &&
+        (view === 'all' || (view === 'history' ? ended.has(c.id) : !ended.has(c.id)))),
+      ...(view === 'history' ? [] : snapshot.table('agentScopes').all().filter((scope) => !scopes || scopes.has(scope.id))),
     ].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
     const rooms: Room[] = [];
     for (const { id } of ids.slice(offset, offset + 50)) {
