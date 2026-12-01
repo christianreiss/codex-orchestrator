@@ -24,6 +24,7 @@ type autoReceiver struct {
 	queueDeliveryV1            bool
 	queuePolicyV1              bool
 	deliveryTimingV1           bool
+	approvalAttentionV1        bool
 	immediateUsed              bool
 	immediateBudgetInitialized bool
 	immediateBudgetEpoch       string
@@ -414,6 +415,7 @@ func (r *autoReceiver) connection(parent context.Context) error {
 		Sources      []string `json:"sources"`
 		Capabilities struct {
 			Activity             bool `json:"activity_v1"`
+			ApprovalAttention    bool `json:"approval_attention_v1"`
 			ControlStateProtocol int  `json:"control_state_protocol"`
 			QueueDelivery        bool `json:"queue_delivery_v1"`
 			QueuePolicy          bool `json:"queue_policy_v1"`
@@ -458,6 +460,7 @@ func (r *autoReceiver) connection(parent context.Context) error {
 	r.generation = generation
 	r.nativeDeliveryID = nativeID
 	r.queueDeliveryV1 = registered.Capabilities.QueueDelivery
+	r.approvalAttentionV1 = registered.Capabilities.ApprovalAttention
 	r.deliveryTimingV1 = registered.Capabilities.DeliveryTiming && nativeTimingReady
 	r.immediateUnsupported = !nativeTimingReady
 	r.queuePolicyV1 = registered.Capabilities.QueuePolicy || registered.Capabilities.QueueDelivery

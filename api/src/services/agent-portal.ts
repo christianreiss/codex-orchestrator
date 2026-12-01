@@ -5,7 +5,7 @@ import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { runOwnerPortalRetention } from './server-retention/portal-owner.js';
 import { protectedSession } from './server-retention/guards.js';
 import { visibleHost } from './internal-hosts.js';
-import { acceptActivity, activityView, notifyActivityObservation, type ActivityInput } from './agent-activity.js';
+import { acceptActivity, activityView, attentionApplies, notifyActivityObservation, type ActivityInput } from './agent-activity.js';
 import { ChatAttachments } from './agent-chat/attachments.js';
 import { normalizeWorkspace, type WorkspaceInput } from './agent-messaging/workspace.js';
 import { chatMetadataSchema, promptChoices, severitySchema, validAnswer, type ChatMetadata } from './agent-chat/contracts.js';
@@ -751,6 +751,8 @@ export class AgentPortalService {
         !session.endedAt && attentionId > Number(stats?.clearedId ?? 0)
           ? detailById.get(attentionId)
           : undefined;
+      const activity = activityView(session, snapshotTime, Boolean(promptBySession.get(session.id)));
+      const attentionPayload = attentionRow ? this.decodeJson<Record<string, unknown>>(attentionRow.payloadEnc, {}) : null;
       const closeRow = closeBySession.get(session.id);
       const named = detailById.get(Number(stats?.namedId ?? 0));
       const naming = named ? this.decodeJson<Record<string, unknown>>(named.payloadEnc, {}) : null;
@@ -773,7 +775,7 @@ export class AgentPortalService {
         // is not a liveness signal. Read `presence`.
         status: effectiveStatus,
         presence,
-        activity: activityView(session, snapshotTime, Boolean(promptBySession.get(session.id))),
+        activity,
         relay_ready: relayReady,
         receiver: receiverView(session.receiver, snapshotTime),
         relay_enabled: session.relayEnabled === 1,
@@ -786,13 +788,10 @@ export class AgentPortalService {
         notices: notices.filter(n => n.sessionId === session.id).map(n => ({ summary: this.decodeJson<Record<string, unknown>>(n.payloadEnc, {}).summary ?? null, id: n.id, severity: n.severity, since: n.createdAt })),
         attention: notices.some(n => n.sessionId === session.id)
           ? (() => { const n = notices.find(n => n.sessionId === session.id)!; return { summary: this.decodeJson<Record<string, unknown>>(n.payloadEnc, {}).summary ?? null, id: n.id, severity: n.severity, since: n.createdAt }; })()
-          : attentionRow && !this.decodeJson<Record<string, unknown>>(attentionRow.payloadEnc, {}).severity
+          : attentionRow && attentionPayload && attentionApplies(attentionPayload, session.activity, activity)
           ? {
               since: attentionRow.createdAt,
-              summary:
-                (this.decodeJson<Record<string, unknown>>(attentionRow.payloadEnc, {}).summary as
-                  | string
-                  | undefined) ?? null,
+              summary: (attentionPayload.summary as string | undefined) ?? null,
             }
           : null,
         ended_at: session.endedAt,
@@ -1543,6 +1542,9 @@ export class AgentPortalService {
         }
         return { row: existing[0], payload };
       }
+      if (input.type === 'attention' && normalized.payload.wait_reason === 'approval' &&
+        !attentionApplies(normalized.payload, session.activity, activityView(session)))
+        throw new ConflictError('Terminal approval is no longer pending', 'approval_wait_changed');
       if (input.type === 'message_read' || input.type === 'message_processing') {
         const messageId = normalizeUuid(normalized.payload.message_id, 'message_id');
         const [message] = await tx.select().from(agentMessages)
@@ -2445,6 +2447,10 @@ export function normalizeEvent(type: AgentEventType, input: Record<string, unkno
   const summary = normalizeOptionalText(input.summary, 1000);
   if (summary) payload.summary = summary;
   if ((type === 'completed' || type === 'failed') && WATCHDOG_FAILURES.includes(input.watchdog_failure as WatchdogFailure)) payload.watchdog_failure = input.watchdog_failure;
+  if (type === 'attention' && input.wait_reason === 'approval') {
+    payload.wait_reason = 'approval';
+    payload.approval_id = normalizeUuid(input.approval_id, 'approval_id');
+  }
   // Resolution is self-authored timeline evidence, never a prompt answer or
   // an operator message. Ignore unrelated payload fields on this event.
   if (type === 'attention_resolved' && input.notice_id !== undefined) payload.notice_id = normalizeUuid(input.notice_id, 'notice_id');

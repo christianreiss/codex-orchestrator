@@ -1737,7 +1737,7 @@ System Spawn is optional new-host provisioning through server MCP, restricted to
 
 Agent chat supports explicit Needs you severity, reply buttons/text, and files/media in both directions; see [Agent chat](agent-chat.md). The isolated local media worker is part of the Compose stack.
 
-Native chat activity: cxx 0.9.60 observes Codex/Grok native status and bounded Claude hook evidence. API migration 0060 persists the latest fenced observation; WebUI and Android 0.4.16 display Working, Idle, Waiting for you or Unknown independently of connection readiness. Unknown includes expired/unsupported evidence; see `interface-api.md` and the engine interfaces.
+Native chat activity: cxx 0.9.60 observes Codex/Grok native status and bounded Claude hook evidence. API migration 0060 persists the latest fenced observation; WebUI and Android 0.4.16 display Working, Idle, Waiting for you or Unknown independently of connection readiness. Unknown includes expired/unsupported evidence; see `interface-api.md` and the engine interfaces. Claude terminal approval requests stay visible across root and background threads. After two minutes the receiver also posts one attention event for the portal and companion.
 
 ## Orchestrator Feedback
 

@@ -18,6 +18,12 @@ describe('explicit agent-chat urgency', () => {
     for (const type of ['assistant_message', 'waiting_input', 'attention'])
       expect(notificationKind(type, false, { severity })).toBeNull();
   });
+  it('keeps delayed terminal approvals eligible for attention push without following', () => {
+    const approval_id = '22222222-2222-4222-8222-222222222222';
+    const { payload } = normalizeEvent('attention', { summary: 'Terminal approval', wait_reason: 'approval', approval_id });
+    expect(payload).toEqual({ summary: 'Terminal approval', wait_reason: 'approval', approval_id });
+    expect(notificationKind('attention', false, payload)).toBe('attention');
+  });
   it('does not send a notification for resolution', () => {
     expect(notificationKind('attention_resolved', true)).toBeNull();
   });
