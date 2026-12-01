@@ -1,7 +1,7 @@
 # Android companion
 
 The current contract of the native Android app (`mobile/android`, package `io.uggs.orchestrator`) from
-**app 1.0.0** (`versionCode` 100). The app is a supervisor's companion. It shows who needs you, which agents
+**app 1.0.1** (`versionCode` 101). The app is a supervisor's companion. It shows who needs you, which agents
 are working and how much quota is left. You can talk to an agent, answer it, approve host access and start
 agents. The visual standard is [`android-design.md`](android-design.md). The server routes are in
 [`interface-api.md` → Companion API 2](interface-api.md#companion-api-2-app-10).
@@ -455,6 +455,8 @@ To disable a phone, revoke it in Account. To stop outbound delivery, remove the 
 configuration and restart the API. The companion tables are additive, so an older build can run on them.
 
 ## History
+
+- 1.0.1 (2026-12-01) displays Markdown tables in conversations with aligned, horizontally scrollable columns.
 
 - 1.0.0 (2026-11-30): rebuild on Companion API 2 (Inbox, Quotas, Hosts; live-only lists; server delivery
   states; multi-account quotas; four notification channels; Tools, reactions and pins removed).
