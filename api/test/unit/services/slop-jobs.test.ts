@@ -180,6 +180,8 @@ describe('slop review protocol', () => {
     const q = reviewQuestion({ jobTitle: 'Login "v2"', runSeq: 3, transferId: 'tid', bundleName: 'slop-r.tar', sourceCount: 2, screenshotCount: 1, hasDescription: false });
     expect(q).toContain('cxx transfer get tid --output ./slop-r.tar --json');
     expect(q).toContain('-C ./slop-r');
+    expect(q).toContain('full MANIFEST.json files[].path verbatim');
+    expect(q).toContain('cite "shots/phone/home.png" even when its archive_name is "shots/shots/phone/home.png"');
     expect(q).toContain('absent for this run');
     expect(q).toContain('including Go');
     expect(q).toContain('PTY transcript/text evidence under tree/');

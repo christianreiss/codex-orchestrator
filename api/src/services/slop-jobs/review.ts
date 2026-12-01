@@ -44,7 +44,9 @@ Answer with your findings first, then exactly one fenced block tagged \`${REVIEW
 \`\`\`${REVIEW_FENCE}
 {"version": 1, "findings": [{"rule": "hierarchy", "priority": "P1", "kind": "review", "location": "src/page.svelte:42", "evidence": "what you saw, quoted or described", "message": "the defect", "remedy": "smallest correction", "acceptance": "how to check it is fixed", "alternative": "a plausible legitimate explanation"}]}
 \`\`\`
-Rules for findings: kind is always "review"; priority P1 or P2 only (P0 is reserved for measured defects); "location" is "path:line" for a source file under tree/ (the job path, without the tree/ prefix) or the job path of a screenshot (without shots/), and the line must exist; every finding needs a non-empty "alternative"; at most ${MAX_FINDINGS} findings; an empty list is a valid answer. Then your json verdict block: agree = no material issues, disagree = material issues found, needs_info = evidence missing.`;
+Copy each finding’s full MANIFEST.json files[].path verbatim into "location". For source files append the existing line number as ":line". For screenshots use the entire path alone, including all folders and any leading shots/. For example, cite "shots/phone/home.png" even when its archive_name is "shots/shots/phone/home.png" and a tablet screenshot also has the basename "home.png". Use archive_name only to open the file.
+
+Rules for findings: kind is always "review"; priority P1 or P2 only (P0 is reserved for measured defects); every finding needs a non-empty "alternative"; at most ${MAX_FINDINGS} findings; an empty list is a valid answer. Then your json verdict block: agree = no material issues, disagree = material issues found, needs_info = evidence missing.`;
 }
 
 export interface ParsedReview {
