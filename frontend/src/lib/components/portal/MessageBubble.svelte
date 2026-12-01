@@ -18,6 +18,7 @@
     onwithdraw,
     session,
     onreply,
+    onresolve,
     agentName, replyName, replyText, onjump,
   }: {
     event: EventRow;
@@ -30,8 +31,25 @@
     onwithdraw?: () => Promise<void>;
     session?: string;
     onreply?: (cursor:number)=>void;
+    /** "Mark resolved" on a notice that is still open; absent once resolved or without manage rights. */
+    onresolve?: () => Promise<void>;
     agentName: string; replyName?: string; replyText?: string; onjump?: () => void;
   } = $props();
+
+  let resolving = $state(false);
+  let resolveError = $state("");
+  async function resolve() {
+    if (!onresolve || resolving) return;
+    resolving = true;
+    resolveError = "";
+    try {
+      await onresolve();
+    } catch {
+      resolveError = "Could not mark it resolved. Try again.";
+    } finally {
+      resolving = false;
+    }
+  }
 </script>
 
 <MessageFrame important={event.payload.important === true || !!event.payload.severity} id={`session-event-${event.cursor}`} name={role === "you" ? "You" : agentName} createdAt={event.created_at} operator={role === "you"}>
@@ -39,6 +57,8 @@
   <MessageContent text={eventText(event)} markdown={role === "agent"} />
   {#if session && Array.isArray(event.payload.attachments)}<AttachmentList {session} ids={event.payload.attachments as string[]} />{/if}
   {#snippet actions()}
+    {#if onresolve}<button type="button" class="min-h-8 underline-offset-4 hover:underline disabled:opacity-60 pointer-coarse:min-h-11" disabled={resolving} onclick={resolve}>{resolving ? "Resolving…" : "Mark resolved"}</button>{/if}
+    {#if resolveError}<span role="alert" class="text-destructive">{resolveError}</span>{/if}
     {#if onreply}<button type="button" class="min-h-8 underline-offset-4 hover:underline pointer-coarse:min-h-11" onclick={() => onreply?.(event.cursor)}>Reply</button>{/if}
     <MessageActions text={eventText(event)} />
     {#if delivery}<DeliveryLine {delivery} {agentName} {now} {latest} {onwithdraw} />{/if}

@@ -209,6 +209,8 @@ export async function registerAgentChatRoutes(app: FastifyInstance, ctx: RouteCo
   app.get('/companion/v1/agents/:id/attachments/:attachmentId/content', handler('download'));
   app.delete('/companion/v1/agents/:id/attachments/:attachmentId', handler('delete'));
   app.post('/companion/v1/agents/:id/notices/resolve', handler('resolve'));
+  // The console's "Mark resolved" on a notice in the conversation (agent_portal.manage).
+  app.post('/admin/agent-sessions/:id/notices/resolve', { preHandler: app.requireAdmin }, handler('resolve'));
   app.post('/host/agent-sessions/:id/attachments', handler('create'));
   app.post('/host/agent-sessions/:id/attachments/:attachmentId/chunks', handler('put'));
   app.post('/host/agent-sessions/:id/attachments/:attachmentId/seal', handler('seal'));

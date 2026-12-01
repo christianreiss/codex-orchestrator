@@ -9,7 +9,7 @@
   import { visibleTimeline, eventText } from "$lib/portal/grouping";
   import type { ClientFeedState } from "$lib/portal/client-events";
   import type { PresenceTimings, TimelineSource } from "$lib/portal/types";
-  import { sessionEventsQuery, withdrawMessageMutation, type AgentSessionRow } from "$lib/api/agentSessions";
+  import { resolveNoticeMutation, sessionEventsQuery, withdrawMessageMutation, type AgentSessionRow } from "$lib/api/agentSessions";
   import { topologyQuery } from "$lib/api/topology";
   import type { StopTarget } from "$lib/api/agent-stop";
   import type { ConversationState } from "./conversation-state.svelte";
@@ -72,6 +72,7 @@
   const events = sessionEventsQuery(() => canReadTranscript && enabled && !standIn ? agent.id : null);
   const deliveries = $derived<MessageDelivery[] | undefined>($events.data?.deliveries);
   const withdraw = withdrawMessageMutation();
+  const resolveNotice = resolveNoticeMutation();
   // Native process control and daemon links live in the topology snapshot;
   // without it (or without this agent in it) the stop dialog asks to close.
   const topology = topologyQuery();
@@ -168,6 +169,7 @@
   function submit(text: string, currentQuestion = false) { return conversation.submit(agent, text, currentQuestion); }
   function focusComposer() { composerInput?.focus(); }
   async function withdrawMessage(messageId: string) { await $withdraw.mutateAsync({ id: agent.id, messageId }); }
+  async function markNoticeResolved(noticeId: string) { await $resolveNotice.mutateAsync({ id: agent.id, noticeId }); }
 </script>
 
 <div id="client-detail" class="flex min-h-0 flex-1 flex-col">
@@ -196,6 +198,7 @@
     {#if $events.isPending && !$events.data}<div class="flex-1 space-y-2 p-4" aria-busy="true" aria-label="Loading timeline">{#each Array(4) as _, i (i)}<Skeleton class="h-9 w-2/3 rounded-md {i % 2 ? 'ml-auto' : ''}" />{/each}</div>
     {:else if $events.data}{#key agent.id}<Timeline portal={timelineSource} {agent} {deliveries} {ladder}
       onwithdraw={canManage ? withdrawMessage : undefined}
+      onresolvenotice={canManage ? markNoticeResolved : undefined}
       onreply={resumes ? undefined : cursor => { conversation.setReplyTarget(agent.id, cursor); focusComposer(); }} />{/key}
     {:else}<div class="flex-1"></div>{/if}
   {/if}

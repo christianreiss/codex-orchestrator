@@ -14,7 +14,8 @@ The old `/go` webchat, magic links and portal-user management have been removed.
 The list applies the same rules as the Android app, with search and engine
 selection. **Current** shows **Needs you** (questions, blockers and attention the
 server says need you, in warning tone; a task-supervision note stays in the
-conversation's timeline and is not listed), **Working** and **Ready**: live agents,
+conversation's timeline and is not listed. It resolves by itself once its cause
+is over, and **Mark resolved** on the note closes it earlier), **Working** and **Ready**: live agents,
 sleeping remote sessions (they wake on your message) and shared rooms with an online
 member. **Recent** ("Show conversations: Current · Recent") holds offline and ended
 agents, an offline agent's open question (marked "Open question") and closed rooms;

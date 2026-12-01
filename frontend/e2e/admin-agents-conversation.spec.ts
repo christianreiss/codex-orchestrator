@@ -115,6 +115,23 @@ test("a message waiting for a busy agent says so, and deliveries[] outside the t
   await expect(page.locator("[data-conversation-live]")).toHaveText("Your latest message: Waiting for Dora · busy, delivers when free");
 });
 
+test("an open supervision notice offers Mark resolved, which posts the resolve route; a resolved one does not", async ({ page }) => {
+  const state = await fixtures(page);
+  const notice = "5b5b5b5b-5b5b-4b5b-8b5b-5b5b5b5b5b5b";
+  state.row = session({ notices: [{ id: notice, severity: "important", summary: "Task supervision needs attention: handoff unanswered", since: ago(60_000) }] });
+  state.events = [
+    { cursor: ++cursor, session_id: ID, type: "attention", source: "server", payload: { notice_id: notice, severity: "important", summary: "Task supervision needs attention: handoff unanswered" }, created_at: ago(60_000) },
+    { cursor: ++cursor, session_id: ID, type: "attention", source: "server", payload: { notice_id: "6c6c6c6c-6c6c-4c6c-8c6c-6c6c6c6c6c6c", severity: "important", summary: "Task supervision needs attention: provider error" }, created_at: ago(50_000) },
+  ];
+  await open(page);
+  const open_ = page.getByRole("article").filter({ hasText: "handoff unanswered" });
+  const settled = page.getByRole("article").filter({ hasText: "provider error" });
+  await expect(settled.getByRole("button", { name: "Mark resolved" })).toHaveCount(0);
+  await open_.getByRole("button", { name: "Mark resolved" }).click();
+  await expect.poll(() => state.posts.find((post) => post.path === `/admin/agent-sessions/${ID}/notices/resolve`)?.body.notice_id).toBe(notice);
+  await expect(new AxeBuilder({ page }).include("#client-detail").analyze().then((r) => r.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? "")))).resolves.toEqual([]);
+});
+
 test("withdraw sends the cancel route; a refusal stays beside the message", async ({ page }) => {
   const state = await fixtures(page);
   state.events = [own("Wrong instruction", "m7", delivery("queued"))];

@@ -225,6 +225,23 @@ export function reconnectReceiverMutation() {
  * or delivered message is 409 `agent_message_not_cancelable`, which the caller
  * shows beside the message.
  */
+/** Marks an open notice of the conversation resolved (`POST /admin/agent-sessions/{id}/notices/resolve`). */
+export function resolveNoticeMutation(opts: MutationOpts<unknown, { id: string; noticeId: string }> = {}) {
+  const client = useQueryClient();
+  return createMutation<unknown, Error, { id: string; noticeId: string }>({
+    mutationFn: ({ id, noticeId }) =>
+      api.post(`/admin/agent-sessions/${encodeURIComponent(id)}/notices/resolve`, {
+        notice_id: noticeId,
+        client_event_id: crypto.randomUUID(),
+      }),
+    ...opts,
+    onSettled: (...args) => {
+      void client.invalidateQueries({ queryKey: agentSessionKeys.all });
+      opts.onSettled?.(...args);
+    },
+  });
+}
+
 export function withdrawMessageMutation(opts: MutationOpts<unknown, { id: string; messageId: string }> = {}) {
   const client = useQueryClient();
   return createMutation<unknown, Error, { id: string; messageId: string }>({

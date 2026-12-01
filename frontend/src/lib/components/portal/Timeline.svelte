@@ -17,7 +17,7 @@
   import StatusRun from "./StatusRun.svelte";
   import CloseNotice from "./CloseNotice.svelte";
 
-  let { portal, agent, deliveries, ladder = null, onreply, onwithdraw }: {
+  let { portal, agent, deliveries, ladder = null, onreply, onwithdraw, onresolvenotice }: {
     portal: TimelineSource;
     agent: AgentSessionRow;
     /** The page's `deliveries[]` (receipts outside the event tail). */
@@ -27,7 +27,11 @@
     onreply?: (cursor:number)=>void;
     /** Withdraw an own message by its server id. */
     onwithdraw?: (messageId: string) => Promise<void>;
+    /** Mark an open notice resolved by its id; absent without manage rights. */
+    onresolvenotice?: (noticeId: string) => Promise<void>;
   } = $props();
+  /** Notices the server still lists as open; a notice event offers "Mark resolved" only while it is one. */
+  const openNotices = $derived(new Set((agent.notices ?? []).map((n) => n.id)));
 
   let scroller = $state<HTMLElement | null>(null);
   const items = $derived(buildTimeline(visibleTimeline(portal.timeline, agent.pending_prompt)));
@@ -85,6 +89,7 @@
       {:else if item.role === "you" || item.role === "agent"}
         {@const original = portal.timeline.find(e => e.cursor === item.event.payload.reply_to)}
         {@const messageId = typeof item.event.payload.message_id === "string" ? item.event.payload.message_id : null}
+        {@const noticeId = item.event.type === "attention" && typeof item.event.payload.notice_id === "string" && openNotices.has(item.event.payload.notice_id) ? item.event.payload.notice_id : null}
         <MessageBubble
           event={item.event}
           role={item.role}
@@ -92,6 +97,7 @@
           now={portal.now}
           latest={item.event.cursor === newest}
           onwithdraw={onwithdraw && messageId ? () => onwithdraw(messageId) : undefined}
+          onresolve={onresolvenotice && noticeId ? () => onresolvenotice(noticeId) : undefined}
           session={agent.id}
           {onreply}
           agentName={agentName(agent)}
