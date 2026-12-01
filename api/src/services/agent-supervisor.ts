@@ -16,7 +16,7 @@ import { ownerPresence } from '../control-plane/presence.js';
 import { activityView } from './agent-activity.js';
 import { WatchdogsService, WATCHDOG_LIVE } from './watchdogs.js';
 import { stageSupervisorDependencies } from './agent-supervisor/dependencies.js';
-import { stageSupervisorAttention } from './agent-supervisor/notices.js';
+import { resolveSettledSupervisorNotices, stageSupervisorAttention } from './agent-supervisor/notices.js';
 import { stageSupervisorArm } from './agent-supervisor/arm.js';
 import {
   stageWithdrawSupervisorReminders,
@@ -73,6 +73,14 @@ function put(ctx: OwnerMutationContext, work: Work) {
     ctx.write(async (tx) => tx.insert(agentWorkStates).values(work));
   }
 }
+/** Escalations whose cause is outside the task: renewed work after them proves it gone. */
+const RESUMABLE_ESCALATIONS: readonly string[] = [
+  'quota_policy_disabled',
+  'provider_error',
+  'auth_rejected',
+  'receiver_unavailable',
+];
+
 export class AgentSupervisor {
   constructor(
     private readonly db: Database,
@@ -290,6 +298,8 @@ export class AgentSupervisor {
   async tick(now = new Date()) {
     const owner = requireOwnerRuntime(this.db);
     owner.assertOwner();
+    // A notice of an incident that is over resolves even while supervision is switched off.
+    await resolveSettledSupervisorNotices(this.db, this.keyring, now.toISOString());
     if (!supervisorEnabled(owner.state.snapshot())) return;
     await cleanupAbandonedObservation(this.db, this.keyring, now.toISOString());
     const before = owner.state.snapshot().table('agentWorkStates');
@@ -342,9 +352,22 @@ export class AgentSupervisor {
         });
         continue;
       }
+      // A task stopped by an outside refusal or outage ends once the agent visibly works
+      // again after the stop (a new turn, or a turn that carried on elsewhere): supervision
+      // then follows the new work instead of keeping a stopped task, and its notice, open
+      // for good. Stops that spent the recovery budget, a pause or an unconfirmed
+      // termination never end this way, so renewed activity cannot buy fresh recovery.
+      const resumedAfterEscalation =
+        !!old?.escalation &&
+        RESUMABLE_ESCALATIONS.includes(old.escalation) &&
+        !old.paused &&
+        WORK_LIVE.includes(old.state) &&
+        activity.state === 'working' &&
+        Date.parse(String(activity.changed_at ?? '')) > Date.parse(old.updatedAt);
       if (
         (!old ||
           old.nativeSessionId !== session.upstreamSessionId ||
+          resumedAfterEscalation ||
           (!WORK_LIVE.includes(old.state) &&
             ((!!session.activeTurnId && old.turnId !== session.activeTurnId) ||
               (old.reason === 'native_idle' && activity.state === 'working')))) &&

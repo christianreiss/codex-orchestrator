@@ -64,6 +64,28 @@ A handoff unanswered for another five minutes creates operator attention. Explic
 wait cycles create attention and notify the named coordinator. User-input waits,
 open questions and observed idle sessions do not authorize process termination.
 
+Such attention is an `important` notice ("Task supervision needs attention: …") in
+the conversation's timeline; it is not listed in Needs you (2026-12-01). It resolves
+by itself, with an `attention_resolved` event "Resolved automatically: …", once the
+incident it reports is over (`resolveSettledSupervisorNotices`, every supervisor
+scan, also while supervision is switched off). For a handoff, that is when the edge
+is no longer `attention`. For a task, the work row must no longer carry that task
+with that escalation in a live state: the task finished, the agent reported another
+task, or supervision resumed. An ended conversation alone settles nothing, because
+the escalation still guards the retained native session.
+
+A task stopped by an outside refusal or outage (`quota_policy_disabled`,
+`provider_error`, `auth_rejected`, `receiver_unavailable`) ends when the agent
+visibly works again after the stop: its observed activity turns `working` later than
+the escalation, through a new turn or one that carried on elsewhere. The supervisor
+then observes that work as a new task, which also settles the notice. Before
+2026-12-01 such a task stayed escalated indefinitely. A spent recovery budget
+(`recovery_deadline`, `recovery_limit`), a pause, an unconfirmed termination and the
+handoff or cycle stops never end this way, so renewed activity cannot buy fresh
+recovery. An automatic resolution writes no `attention_resolved` event when the
+agent has raised a later attention of its own, because that event would withdraw it;
+then only the notice is resolved.
+
 An automatically discovered native/turn observation ends at confirmed native idle
 when it has no outstanding accepted or uncertain execution, open question or workflow
 obligation. This retires observation only; it never fabricates a work-result receipt

@@ -13,7 +13,7 @@ import { stageOwnerLiveness } from '../src/control-plane/state/session-abandonme
 import { stageSessionFinish } from '../src/control-plane/state/session-lifecycle.js';
 import { loadTestEnv } from './helpers/test-keyring.js';
 import { stagePortalEvent } from '../src/control-plane/state/portal-events.js';
-import { stageSupervisorAttention } from '../src/services/agent-supervisor/notices.js';
+import { stageSupervisorAttention, supervisorNoticeSubject } from '../src/services/agent-supervisor/notices.js';
 import { newQueuedMessage } from '../src/services/agent-messaging/views.js';
 
 const closers: Array<() => void> = [];
@@ -127,7 +127,8 @@ describe('external fleet task supervisor', () => {
     const dog = f.state.snapshot().table('agentWatchdogs').get(work.watchdogId!)!;
     expect(dog.status).toBe(pending !== 'none' ? 'recovering' : 'disabled');
     expect(f.state.snapshot().table('agentChatNotices').all()[0]?.resolvedAt === null).toBe(pending !== 'none');
-    expect(f.state.snapshot().table('agentChatNotices').all()[1]?.resolvedAt).toBeNull();
+    // Nothing carries the unrelated task, so its notice settles on its own.
+    expect(f.state.snapshot().table('agentChatNotices').all()[1]?.resolvedAt).not.toBeNull();
     const events = f.fake.inserts.length;
     await f.service.tick();
     expect(f.fake.inserts).toHaveLength(events);
@@ -242,6 +243,139 @@ describe('external fleet task supervisor', () => {
     expect(notices).toBeGreaterThan(0);
     await f.service.tick();
     expect(f.state.snapshot().table('agentChatNotices').all()).toHaveLength(notices);
+  });
+  describe('supervision notices resolve when their incident is over', () => {
+    async function escalate(f: ReturnType<typeof fixture>, reason: string, taskKey?: string) {
+      const a = f.agents[0]!;
+      await mutateOwnerState(f.owner, {
+        kind: 'test.escalate', payload: {}, prepare(ctx) {
+          const work = ctx.draft.table('agentWorkStates').get(a.addressId)!;
+          if (!taskKey) stageUpdate(ctx, 'agentWorkStates', a.addressId, { escalation: reason, updatedAt: f.now });
+          stageSupervisorAttention(ctx, f.keyring, { sessionId: a.id, target: `agent:${a.addressId}`,
+            taskKey: taskKey ?? work.taskKey, reason }, f.now);
+          return null;
+        },
+      });
+    }
+    const notice = (f: ReturnType<typeof fixture>) => f.state.snapshot().table('agentChatNotices').all()[0]!;
+    function settledSummary(f: ReturnType<typeof fixture>) {
+      const row = f.fake.inserts.map((i) => i.values as Record<string, unknown>)
+        .find((v) => v.eventType === 'attention_resolved' && String(v.clientEventId).startsWith('supervisor:settled:'));
+      return row ? JSON.parse(decrypt(String(row.payloadEnc), f.keyring)).summary : null;
+    }
+
+    it('keeps the notice while the escalation stands and resolves it once the task finishes', async () => {
+      const f = fixture(), a = f.agents[0]!;
+      await f.service.tick();
+      await escalate(f, 'provider_error');
+      await f.service.tick();
+      await f.service.tick();
+      expect(notice(f).resolvedAt).toBeNull();
+      const work = f.state.snapshot().table('agentWorkStates').get(a.addressId)!;
+      await f.service.report(a.id, f.token, { task_key: work.taskKey, state: 'completed' });
+      await f.service.tick();
+      expect(notice(f).resolvedAt).not.toBeNull();
+      expect(settledSummary(f)).toBe('Resolved automatically: the task finished.');
+      const inserts = f.fake.inserts.length;
+      await f.service.tick();
+      expect(f.fake.inserts).toHaveLength(inserts);
+    });
+
+    it('resolves the notice when the agent moves on to another task', async () => {
+      const f = fixture(), a = f.agents[0]!;
+      await f.service.tick();
+      await escalate(f, 'quota_policy_disabled');
+      await f.service.report(a.id, f.token, { task_key: 'next-task', state: 'working' });
+      await f.service.tick();
+      expect(notice(f).resolvedAt).not.toBeNull();
+      expect(settledSummary(f)).toBe('Resolved automatically: the agent moved on to other work.');
+    });
+
+    it('keeps a handoff notice while its edge waits and resolves it once the handoff is answered', async () => {
+      const f = fixture(), [a, peer] = f.agents, edgeId = randomUUID();
+      await f.service.tick();
+      await mutateOwnerState(f.owner, {
+        kind: 'test.edge', payload: {}, prepare(ctx) {
+          ctx.draft.upsert('agentWorkDependencies', { id: edgeId, waiterAddressId: a!.addressId,
+            dependencyAddressId: peer!.addressId, messageId: randomUUID(), workflowTaskId: null,
+            status: 'attention', reminderAt: f.now, createdAt: f.now, updatedAt: f.now } as never);
+          return null;
+        },
+      });
+      await escalate(f, 'handoff_unanswered', edgeId);
+      await f.service.tick();
+      expect(notice(f).resolvedAt).toBeNull();
+      await mutateOwnerState(f.owner, {
+        kind: 'test.edge-notified', payload: {}, prepare(ctx) {
+          stageUpdate(ctx, 'agentWorkDependencies', edgeId, { status: 'notified' });
+          return null;
+        },
+      });
+      await f.service.tick();
+      expect(notice(f).resolvedAt).not.toBeNull();
+      expect(settledSummary(f)).toBe('Resolved automatically: the handoff was answered.');
+    });
+
+    it('ends an escalated task when the agent works again after the stop, then resolves its notice', async () => {
+      const f = fixture(), a = f.agents[0]!;
+      await f.service.tick();
+      await escalate(f, 'quota_policy_disabled');
+      await observe(f, 'working');
+      await f.service.tick();
+      expect(f.state.snapshot().table('agentWorkStates').get(a.addressId)?.escalation).toBe('quota_policy_disabled');
+      const later = new Date(Date.parse(f.now) + 60000).toISOString();
+      const session = f.state.snapshot().sessions.get(a.id)!;
+      await patch(f, 'agentSessions', a.id, { activity: { ...(session.activity as object), changed_at: later } });
+      await f.service.tick();
+      expect(f.state.snapshot().table('agentWorkStates').get(a.addressId)).toMatchObject({ state: 'working', escalation: null });
+      await f.service.tick();
+      expect(notice(f).resolvedAt).not.toBeNull();
+    });
+
+    it.each([
+      ['a spent recovery budget', 'recovery_deadline', {}],
+      ['a paused task', 'quota_policy_disabled', { paused: 1 }],
+    ])('keeps %s stopped although the agent works again', async (_label, reason, extra) => {
+      const f = fixture(), a = f.agents[0]!;
+      await f.service.tick();
+      await escalate(f, reason);
+      if (Object.keys(extra).length) await patch(f, 'agentWorkStates', a.addressId, extra);
+      await observe(f, 'working');
+      const later = new Date(Date.parse(f.now) + 60000).toISOString();
+      const session = f.state.snapshot().sessions.get(a.id)!;
+      await patch(f, 'agentSessions', a.id, { activity: { ...(session.activity as object), changed_at: later } });
+      await f.service.tick();
+      await f.service.tick();
+      expect(f.state.snapshot().table('agentWorkStates').get(a.addressId)?.escalation).toBe(reason);
+      expect(notice(f).resolvedAt).toBeNull();
+    });
+
+    it('does not withdraw a later attention of the agent when its notice settles', async () => {
+      const f = fixture(), a = f.agents[0]!;
+      await f.service.tick();
+      await escalate(f, 'quota_policy_disabled');
+      await mutateOwnerState(f.owner, {
+        kind: 'test.agent-attention', payload: {}, prepare(ctx) {
+          stagePortalEvent(ctx, { sessionId: a.id, clientEventId: randomUUID(), eventType: 'attention',
+            source: 'bridge', payloadEnc: 'fixture', createdAt: f.now });
+          return null;
+        },
+      });
+      await f.service.report(a.id, f.token, { task_key: 'next-task', state: 'working' });
+      await f.service.tick();
+      expect(notice(f).resolvedAt).not.toBeNull();
+      expect(settledSummary(f)).toBeNull();
+      const session = f.state.snapshot().sessions.get(a.id)!;
+      expect(session.portalAttentionCursor).toBeGreaterThan(session.portalAttentionClearedCursor);
+    });
+
+    it('reads the subject of a notice written before it was stored structurally', () => {
+      const address = randomUUID();
+      expect(supervisorNoticeSubject({
+        content: `agent:${address}, task message:abc: handoff_unanswered. Automatic intervention has stopped. Inspect it.`,
+      })).toEqual({ addressId: address, taskKey: 'message:abc', reason: 'handoff_unanswered' });
+      expect(supervisorNoticeSubject({ summary: 'something else' })).toBeNull();
+    });
   });
   it('rejects foreign work messages and stale versions without changing state', async () => {
     const f = fixture(),
