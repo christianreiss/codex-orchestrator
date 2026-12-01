@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   acceptActivity,
   activityView,
+  attentionApplies,
   activityInputSchema,
   appliedObservations,
   observationApplied,
@@ -35,6 +36,20 @@ const session = {
   },
 };
 describe('native activity observation', () => {
+  it('keeps a native alert actionable only during its own wait', () => {
+    const claude = { ...session, engine: 'claude' };
+    const approvalId = '22222222-2222-4222-8222-222222222222';
+    const payload = { approval_id: approvalId, wait_reason: 'approval' };
+    const waiting = acceptActivity(claude, { ...input, state: 'waiting', wait_reason: 'approval', source: 'claude-hooks', approval_id: approvalId }, now);
+    const view = activityView({ ...claude, activity: waiting }, now);
+    expect(attentionApplies(payload, waiting, view)).toBe(true);
+    const resumed = { ...claude, receiver: { ...claude.receiver, generation: '33333333-3333-4333-8333-333333333333' }, activity: waiting };
+    const reported = acceptActivity(resumed, { ...input, state: 'waiting', wait_reason: 'approval', source: 'claude-hooks', approval_id: approvalId, generation: resumed.receiver.generation }, now + 100);
+    expect(attentionApplies(payload, reported, activityView({ ...resumed, activity: reported }, now + 100))).toBe(true);
+    expect(attentionApplies({ ...payload, approval_id: input.generation }, waiting, view)).toBe(false);
+    expect(attentionApplies(payload, waiting, { ...view, state: 'unknown', wait_reason: null })).toBe(false);
+    expect(attentionApplies({}, null, view)).toBe(true);
+  });
   it('expires evidence independently of wrapper contact and turn age', () => {
     const activity = acceptActivity(session, input, now);
     expect(activityView({ ...session, activity }, now + 44_999).state).toBe('working');

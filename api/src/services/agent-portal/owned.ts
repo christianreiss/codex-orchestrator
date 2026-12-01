@@ -59,7 +59,7 @@ import { stageAttachmentLink } from '../../control-plane/streams/attachments.js'
 import { ownerPresence } from '../../control-plane/presence.js';
 import { ownedCredentialDeadline } from '../../control-plane/credentials.js';
 import { legacyDrainFor } from '../../control-plane/legacy-drain.js';
-import { acceptActivity, activityView, type ActivityInput } from '../agent-activity.js';
+import { acceptActivity, activityView, attentionApplies, type ActivityInput } from '../agent-activity.js';
 import { hostAuthFingerprint, safeHashEqual } from '../agent-messaging/internals.js';
 import { normalizeWorkspace } from '../agent-messaging/workspace.js';
 import { namedSessionTitle } from '../agent-messaging/names.js';
@@ -669,6 +669,9 @@ export class OwnedPortal {
               created_at: named.createdAt,
             });
         }
+        if (input.type === 'attention' && normalized.payload.wait_reason === 'approval' &&
+          !attentionApplies(normalized.payload, session.activity, activityView(session, Date.now(), false, this.activityConnected(session))))
+          throw new ConflictError('Terminal approval is no longer pending', 'approval_wait_changed');
         if (input.type === 'message_read' || input.type === 'message_processing') {
           const message = ctx.snapshot
             .table('agentMessages')
@@ -1599,11 +1602,12 @@ export class OwnedPortal {
             created_at: prompt.createdAt,
           }
         : null;
+      const activity = activityView(session, at ?? Date.now(), !!prompt, this.activityConnected(session));
       const attentionView =
         sessionNotices[0] ??
         (!session.endedAt &&
         session.portalAttentionCursor > session.portalAttentionClearedCursor &&
-        attention && !attention.payload.severity
+        attention && attentionApplies(attention.payload, session.activity, activity)
           ? { since: attention.createdAt, summary: attention.payload.summary ?? null }
           : null);
       const messages = snapshot
@@ -1646,7 +1650,7 @@ export class OwnedPortal {
                 ? 'listening'
                 : 'idle',
         presence_source: 'connection',
-        activity: activityView(session, at ?? Date.now(), !!prompt, this.activityConnected(session)),
+        activity,
         relay_ready: listening,
         receiver: ownedReceiverView(this.runtime, session),
         relay_enabled: session.relayEnabled === 1,

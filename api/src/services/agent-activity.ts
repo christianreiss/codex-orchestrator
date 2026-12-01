@@ -31,13 +31,15 @@ export const activityInputSchema = z
     // as long as the same receiver remains current. Without it (older
     // wrappers), an observation expires on its own and must be resent.
     receiver_bound: z.boolean().optional(),
+    approval_id: z.guid().optional(),
     turn_proof: receiverTurnProofSchema.optional(),
   })
   .strict()
   .refine(
     (v) => (v.state === 'waiting' ? v.wait_reason !== null : v.wait_reason === null),
     'Only waiting activity has a wait reason',
-  );
+  )
+  .refine(v => !v.approval_id || (v.source === 'claude-hooks' && v.wait_reason === 'approval'), 'Only Claude approval waits have an approval ID');
 export type ActivityInput = z.infer<typeof activityInputSchema>;
 export type ActivityRecord = ActivityInput & {
   received_at: string;
@@ -156,6 +158,7 @@ export function acceptActivity(
     previous.native_session_id === input.native_session_id &&
     previous.state === input.state &&
     previous.wait_reason === input.wait_reason &&
+    previous.approval_id === input.approval_id &&
     (previous.receiver_bound === true || Date.parse(previous.expires_at) > now);
   const started = turnStart(previous, input, now);
   // Applied watchdog observations outlive the activity report they sat beside.
@@ -208,4 +211,12 @@ export function activityView(
     reason:
       portalWait || (valid && state !== 'unknown') ? null : value ? 'expired_or_unavailable' : 'unsupported',
   };
+}
+
+/** A delayed terminal-approval alert only needs action during the same wait. */
+export function attentionApplies(payload: Record<string, unknown>, rawActivity: unknown, view: ReturnType<typeof activityView>) {
+  if (payload.severity) return false;
+  if (payload.wait_reason !== 'approval') return true;
+  return view.state === 'waiting' && view.wait_reason === 'approval' &&
+    typeof payload.approval_id === 'string' && payload.approval_id === record(rawActivity)?.approval_id;
 }

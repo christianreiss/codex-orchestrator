@@ -109,7 +109,7 @@ func claudePluginArgs(args []string, receiver bool) ([]string, error) {
 		command := quote(binary) + " agent native-session"
 		hook := map[string]any{"type": "command", "command": command, "timeout": 5}
 		hooks["SessionStart"] = []any{map[string]any{"hooks": []any{hook}}}
-		for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "Elicitation", "ElicitationResult", "Stop", "StopFailure", "SessionEnd"} {
+		for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "SubagentStop", "Elicitation", "ElicitationResult", "Stop", "StopFailure", "SessionEnd"} {
 			entry := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": quote(binary) + " agent activity-event", "timeout": 1}}}
 			prior, _ := hooks[event].([]any)
 			hooks[event] = append(prior, entry)

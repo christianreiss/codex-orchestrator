@@ -175,6 +175,7 @@ function response(runtime: OwnerRuntime, id: string) {
     capabilities: {
       control_state_protocol: 1,
       activity_v1: state.activity_v1 === true,
+      approval_attention_v1: session.engine === 'claude' && state.activity_v1 === true,
       queue_policy_v1: true,
       queue_delivery_v1: state.queue_delivery_v1 === true,
       peer_batch_v1: state.peer_batch_v1 === true,

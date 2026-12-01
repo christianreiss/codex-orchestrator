@@ -146,7 +146,7 @@ export class AgentReceiverService {
       binding_generation: bound.bindingGeneration,
     } : null;
     return { receiver: receiverView(state), sources: Object.keys(state.probes) as ReceiverSource[],
-      capabilities: { activity_v1: state.activity_v1 === true, queue_policy_v1: true, queue_delivery_v1: state.queue_delivery_v1 === true, peer_batch_v1: state.peer_batch_v1 === true, delivery_timing_v1: state.delivery_timing_v1 === true, immediate_claim_notice_v1: state.immediate_claim_notice_v1 === true, claim_gate_v1: state.claim_gate_v1 === true }, binding_generation: bound?.bindingGeneration ?? 0, identity };
+      capabilities: { activity_v1: state.activity_v1 === true, approval_attention_v1: auth.engine === 'claude' && state.activity_v1 === true, queue_policy_v1: true, queue_delivery_v1: state.queue_delivery_v1 === true, peer_batch_v1: state.peer_batch_v1 === true, delivery_timing_v1: state.delivery_timing_v1 === true, immediate_claim_notice_v1: state.immediate_claim_notice_v1 === true, claim_gate_v1: state.claim_gate_v1 === true }, binding_generation: bound?.bindingGeneration ?? 0, identity };
   }
 
   async update(

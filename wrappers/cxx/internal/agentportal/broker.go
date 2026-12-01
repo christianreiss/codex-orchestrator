@@ -54,6 +54,7 @@ type Broker struct {
 	lockedNativeID       string
 	nativeID             string
 	pendingNativeID      string
+	approvals            claudeApprovals
 	hookActivity         ActivityObservation
 	hookActivityAt       time.Time
 	hookActivityNativeID string

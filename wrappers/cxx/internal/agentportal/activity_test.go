@@ -439,3 +439,52 @@ func TestClaudeChannelOnlyCorrelatedPrewrite409IsRetryable(t *testing.T) {
 		})
 	}
 }
+
+func TestChildApprovalsOutliveUnrelatedHooksAndDoNotChangeRootProof(t *testing.T) {
+	b := claudeTurnBrokerFixture(t)
+	hook := func(event, agent, tool string) ActivityObservation {
+		t.Helper()
+		w := httptest.NewRecorder()
+		data, _ := json.Marshal(ActivityHook{NativeID: "native", Event: event, AgentID: agent, ToolUseID: tool, Observer: event == ""})
+		b.activityHook(w, data)
+		var a ActivityObservation
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &a) != nil {
+			t.Fatalf("%v %s", w.Code, w.Body)
+		}
+		return a
+	}
+	root := hook("Stop", "", "").TurnProof
+	for _, agent := range []string{"a", "b"} {
+		a := hook("PermissionRequest", agent, "1")
+		if a.State != "waiting" || *a.TurnProof != *root {
+			t.Fatal(a)
+		}
+	}
+	if a := hook("", "", ""); a.ApprovalNoticeDue {
+		t.Fatal("alert before grace period", a)
+	}
+	b.approvals.since = time.Now().Add(-3 * time.Minute)
+	b.hookActivityAt = time.Now().Add(-time.Hour)
+	alert := hook("", "", "")
+	id := alert.ApprovalID
+	if id == "" || !alert.ApprovalNoticeDue {
+		t.Fatal("no alert after grace period")
+	}
+	for _, other := range [][]string{{"Stop", "", ""}, {"PostToolUse", "a", "other"}, {"PermissionDenied", "b", "1"}} {
+		if a := hook(other[0], other[1], other[2]); a.State != "waiting" {
+			t.Fatal(a)
+		}
+	}
+	if a := hook("", "", ""); !a.ApprovalNoticeDue || a.ApprovalID != id {
+		t.Fatal("alert ID changed", a)
+	}
+	if a := hook("SubagentStop", "a", ""); a.State != "idle" || a.ApprovalNoticeDue || a.ApprovalID != "" {
+		t.Fatal(a)
+	}
+	if a := hook("PermissionRequest", "", "2"); a.ApprovalID == "" || a.ApprovalID == id {
+		t.Fatal("new wait reused alert", a)
+	}
+	if a := hook("PostToolUse", "", "2"); a.State != "working" || a.ApprovalID != "" {
+		t.Fatal("root wait did not clear", a)
+	}
+}

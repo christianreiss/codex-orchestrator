@@ -5686,6 +5686,8 @@ carry a previous UTC day's reading into the current daily gate.
 
 ### Native conversation activity (migration 0060, cxx 0.9.60)
 
+With the `approval_attention_v1` registration capability, Claude receivers report an opaque `approval_id` while waiting for terminal approval and send a delayed `attention` event with the same ID and `wait_reason: "approval"`. It enters the ordinary attention push path and appears in current attention only while the matching native session remains in the same approval wait. The transcript retains the event.
+
 Receiver registration negotiates `capabilities.activity_v1` when Portal is enabled and
 returns the current numeric `binding_generation`. Capabilities remain fixed for that
 receiver generation, including registration retries. Older wrappers ignore these fields;

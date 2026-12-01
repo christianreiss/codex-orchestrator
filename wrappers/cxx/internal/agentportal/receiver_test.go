@@ -446,7 +446,7 @@ func TestClaudePluginHooksCombineActivityAndFailureLifecycle(t *testing.T) {
 			}
 			if receiver {
 				expected["SessionStart"] = []string{"native-session"}
-				for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "Elicitation", "ElicitationResult", "Stop", "StopFailure", "SessionEnd"} {
+				for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Elicitation", "ElicitationResult", "Stop", "SubagentStop", "StopFailure", "SessionEnd"} {
 					expected[event] = append(expected[event], "activity-event")
 				}
 			}

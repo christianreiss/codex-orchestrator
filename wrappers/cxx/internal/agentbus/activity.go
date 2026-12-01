@@ -105,7 +105,7 @@ func (r *autoReceiver) observeActivity(ctx context.Context, engine, nativeID, ge
 	var seq int64
 	var last activityObservation
 	var sent time.Time
-	var proofEpoch string
+	var proofEpoch, notifiedApproval string
 	var proofBaseline uint64
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
@@ -157,12 +157,21 @@ func (r *autoReceiver) observeActivity(ctx context.Context, engine, nativeID, ge
 		// every 15 s was about 0.7 requests/s fleet-wide.
 		r.mu.Lock()
 		timingEnabled := r.deliveryTimingV1
+		approvalAttention := r.approvalAttentionV1
 		r.mu.Unlock()
-		if sent.IsZero() || a.State != last.State || reason(a.WaitReason) != reason(last.WaitReason) || (timingEnabled && !reflect.DeepEqual(a.TurnProof, last.TurnProof)) {
+		if sent.IsZero() || a.State != last.State || reason(a.WaitReason) != reason(last.WaitReason) || (approvalAttention && a.ApprovalID != last.ApprovalID) || (timingEnabled && !reflect.DeepEqual(a.TurnProof, last.TurnProof)) {
 			seq++
 			body := map[string]any{"generation": generation, "binding_generation": binding, "native_session_id": nativeID,
 				"sequence": seq, "state": a.State, "wait_reason": a.WaitReason, "source": a.Source, "evidence_age_ms": a.EvidenceAgeMS,
 				"receiver_bound": true}
+			// The broker confirms a pending approval on every poll. Its separate
+			// root-hook age still governs native delivery timing locally.
+			if engine == "claude" && a.State == "waiting" && reason(a.WaitReason) == "approval" {
+				body["evidence_age_ms"] = 0
+				if approvalAttention && a.ApprovalID != "" {
+					body["approval_id"] = a.ApprovalID
+				}
+			}
 			if timingEnabled && a.TurnProof != nil {
 				proof := *a.TurnProof
 				if proofEpoch != proof.Epoch {
@@ -187,6 +196,17 @@ func (r *autoReceiver) observeActivity(ctx context.Context, engine, nativeID, ge
 				sent = time.Now()
 			}
 		}
+		if approvalAttention && a.ApprovalNoticeDue && a.ApprovalID != "" && a.ApprovalID == last.ApprovalID && a.ApprovalID != notifiedApproval {
+			// Ordinary attention is push-eligible independently of follow settings.
+			// No tool contents leave the broker. Keep the ID on uncertain retries.
+			noticeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			body := map[string]any{"client_event_id": a.ApprovalID, "type": "attention",
+				"payload": map[string]any{"summary": "Claude has been waiting for terminal approval for two minutes.", "wait_reason": "approval", "approval_id": a.ApprovalID}}
+			if err := r.client.sessionPost(noticeCtx, "events", body, nil); err == nil {
+				notifiedApproval = a.ApprovalID
+			}
+			cancel()
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -202,12 +222,17 @@ func reportActivityHook(stdin io.Reader) error {
 		Tool      string `json:"tool_name"`
 		Source    string `json:"source"`
 		AgentID   string `json:"agent_id"`
+		ToolUseID string `json:"tool_use_id"`
 	}
 	if err := json.NewDecoder(io.LimitReader(stdin, 1<<20)).Decode(&h); err != nil {
 		return err
 	}
 	if subagentHook(h.AgentID) {
-		return nil
+		switch h.Event {
+		case "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "Stop", "StopFailure", "SubagentStop":
+		default:
+			return nil
+		}
 	}
 	timeout := activityHookTimeout(h.Event)
 	client, err := sessionClientFromEnv(timeout)
@@ -216,7 +241,7 @@ func reportActivityHook(stdin io.Reader) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return client.receiver(ctx, "activity-hook", agentportal.ActivityHook{NativeID: h.SessionID, Event: h.Event, Tool: h.Tool, Source: h.Source}, nil)
+	return client.receiver(ctx, "activity-hook", agentportal.ActivityHook{NativeID: h.SessionID, Event: h.Event, Tool: h.Tool, Source: h.Source, AgentID: h.AgentID, ToolUseID: h.ToolUseID}, nil)
 }
 
 // subagentHook reports a hook that fired inside a subagent. Claude Code runs

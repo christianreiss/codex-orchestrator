@@ -13,17 +13,22 @@ import (
 
 // ActivityObservation contains metadata only, never prompt or tool contents.
 type ActivityObservation struct {
-	State         string           `json:"state"`
-	TurnProof     *ClaudeTurnProof `json:"turn_proof,omitempty"`
-	WaitReason    *string          `json:"wait_reason"`
-	Source        string           `json:"source"`
-	EvidenceAgeMS int64            `json:"evidence_age_ms"`
+	// The opaque ID correlates the current wait with a single delayed attention event.
+	ApprovalID        string           `json:"approval_id,omitempty"`
+	ApprovalNoticeDue bool             `json:"approval_notice_due,omitempty"`
+	State             string           `json:"state"`
+	TurnProof         *ClaudeTurnProof `json:"turn_proof,omitempty"`
+	WaitReason        *string          `json:"wait_reason"`
+	Source            string           `json:"source"`
+	EvidenceAgeMS     int64            `json:"evidence_age_ms"`
 }
 
 type ActivityHook struct {
-	NativeID string `json:"native_session_id"`
-	Event    string `json:"event"`
-	Tool     string `json:"tool,omitempty"`
+	AgentID   string `json:"agent_id,omitempty"`
+	ToolUseID string `json:"tool_use_id,omitempty"`
+	NativeID  string `json:"native_session_id"`
+	Event     string `json:"event"`
+	Tool      string `json:"tool,omitempty"`
 	// Source is SessionStart's startup|resume|clear|compact; empty elsewhere.
 	Source string `json:"source,omitempty"`
 	// Observer marks a poll from the receiver's activity loop, the one reader that
@@ -61,11 +66,24 @@ func (b *Broker) activityHook(w http.ResponseWriter, raw []byte) {
 	}
 	b.nativeMu.Lock()
 	defer b.nativeMu.Unlock()
+	if b.approvals.native != b.nativeID {
+		b.approvals = claudeApprovals{native: b.nativeID}
+	}
 	if h.Event != "" {
 		if (b.session.Engine != "claude" && b.session.Engine != "kimi") || h.NativeID == "" || h.NativeID != b.nativeID {
 			writeBrokerError(w, 409, "activity_hook_stale", "Native identity changed")
 			return
 		}
+		if b.session.Engine == "claude" {
+			b.approvals.observe(h, time.Now())
+			// A child hook affects its own approval, never the root turn's
+			// activity timestamp, account-switch gate or delivery proof.
+			if h.AgentID != "" || h.Event == "SubagentStop" {
+				h.Event = ""
+			}
+		}
+	}
+	if h.Event != "" {
 		b.hookActivity = ClaudeActivity(h)
 		if b.session.Engine == "kimi" {
 			b.hookActivity = KimiActivity(h)
@@ -110,6 +128,13 @@ func (b *Broker) activityHook(w http.ResponseWriter, raw []byte) {
 	}
 	if b.session.Engine == "kimi" {
 		a.Source = "kimi-hooks"
+	}
+	if b.session.Engine == "claude" && b.approvals.native == b.nativeID &&
+		(h.NativeID == "" || h.NativeID == b.nativeID) && len(b.approvals.pending) > 0 {
+		approval := "approval"
+		a.State, a.WaitReason = "waiting", &approval
+		a.ApprovalID = b.approvals.noticeID
+		a.ApprovalNoticeDue = h.Observer && time.Since(b.approvals.since) >= 2*time.Minute
 	}
 	a.TurnProof = &proof
 	_ = json.NewEncoder(w).Encode(a)

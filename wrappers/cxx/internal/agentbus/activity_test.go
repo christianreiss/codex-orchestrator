@@ -159,6 +159,7 @@ func TestActivityObserverIndependentOfDelivery(t *testing.T) {
 // the host run that same validator when the Go build image has no Node runtime.
 func TestClaudeActivityObserverWireMatchesStrictAPISchema(t *testing.T) {
 	const generation = "11111111-1111-4111-8111-111111111111"
+	const approvalID = "44444444-4444-4444-8444-444444444444"
 	const epoch = "22222222-2222-4222-8222-222222222222"
 	const instance = "33333333-3333-4333-8333-333333333333"
 	socket := filepath.Join(t.TempDir(), "broker.sock")
@@ -168,10 +169,11 @@ func TestClaudeActivityObserverWireMatchesStrictAPISchema(t *testing.T) {
 	}
 	var stage atomic.Int32
 	reports := make(chan json.RawMessage, 8)
+	notices := make(chan map[string]any, 1)
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/host/agent-sessions/session/receiver/activity-hook":
-			json.NewEncoder(w).Encode(map[string]any{"state": "idle", "wait_reason": nil, "source": "claude-hooks", "evidence_age_ms": 0,
+			json.NewEncoder(w).Encode(map[string]any{"state": "waiting", "wait_reason": "approval", "source": "claude-hooks", "evidence_age_ms": 120000, "approval_id": approvalID, "approval_notice_due": stage.Load() > 0,
 				"turn_proof": map[string]any{"epoch": epoch, "sequence": 7 + stage.Load(), "state": "idle", "native_instance_id": instance, "binding_generation": 7}})
 		case "/host/agent-sessions/session/activity":
 			var body json.RawMessage
@@ -182,6 +184,13 @@ func TestClaudeActivityObserverWireMatchesStrictAPISchema(t *testing.T) {
 			reports <- body
 			stage.Store(1)
 			w.Write([]byte(`{"accepted":true}`))
+		case "/host/agent-sessions/session/events":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			notices <- body
+			w.Write([]byte(`{"accepted":true}`))
 		default:
 			t.Errorf("wrong wire endpoint: %s", r.URL.Path)
 			w.WriteHeader(404)
@@ -191,7 +200,7 @@ func TestClaudeActivityObserverWireMatchesStrictAPISchema(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	receiver := &autoReceiver{client: sessionClientAt(socket, "session", time.Second), generation: generation, deliveryTimingV1: true}
+	receiver := &autoReceiver{client: sessionClientAt(socket, "session", time.Second), generation: generation, deliveryTimingV1: true, approvalAttentionV1: true}
 	done := make(chan struct{})
 	go func() { defer close(done); receiver.observeActivity(ctx, "claude", "native-claude", generation, 7) }()
 	var captured []json.RawMessage
@@ -202,6 +211,9 @@ func TestClaudeActivityObserverWireMatchesStrictAPISchema(t *testing.T) {
 			var body map[string]json.RawMessage
 			if json.Unmarshal(raw, &body) != nil {
 				t.Fatal("invalid JSON")
+			}
+			if string(body["approval_id"]) != `"`+approvalID+`"` || string(body["evidence_age_ms"]) != "0" {
+				t.Fatalf("approval wait lost its correlation or inherited the stale root activity age: %s", raw)
 			}
 			if _, exists := body["native_instance_id"]; exists {
 				t.Error("observer sent redundant top-level native_instance_id rejected by strict activityInputSchema")
@@ -217,6 +229,15 @@ func TestClaudeActivityObserverWireMatchesStrictAPISchema(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("missing observer payload")
 		}
+	}
+	select {
+	case notice := <-notices:
+		payload, ok := notice["payload"].(map[string]any)
+		if notice["client_event_id"] != approvalID || notice["type"] != "attention" || !ok || payload["approval_id"] != approvalID || payload["wait_reason"] != "approval" || payload["severity"] != nil {
+			t.Fatalf("uncorrelated approval notice: %#v", notice)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing delayed approval notice")
 	}
 	cancel()
 	<-done
