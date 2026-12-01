@@ -5,6 +5,8 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 func TestPreferDialContext_PrefersIPv4(t *testing.T) {
@@ -63,7 +65,7 @@ func TestPreferDialContext_FallsBackToIPv6Only(t *testing.T) {
 }
 
 func TestPreferDialContext_NonTCPUnaffected(t *testing.T) {
-	ln, err := net.Listen("unix", t.TempDir()+"/dial.sock")
+	ln, err := net.Listen("unix", testhome.SocketDir(t)+"/dial.sock")
 	if err != nil {
 		t.Fatalf("listen unix: %v", err)
 	}

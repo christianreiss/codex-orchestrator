@@ -8,10 +8,11 @@ import (
 	"testing"
 )
 
-func Isolate(t testing.TB) {
+// SocketDir returns a private directory short enough for Unix socket addresses,
+// even when TMPDIR or GOTMPDIR is longer than sockaddr_un.sun_path.
+func SocketDir(t testing.TB) string {
 	t.Helper()
-	// A test name in the runtime directory can exceed the Unix socket limit.
-	dir, err := os.MkdirTemp("", "cxx-test.")
+	dir, err := os.MkdirTemp("/tmp", "cxx-test.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,6 +21,12 @@ func Isolate(t testing.TB) {
 			t.Error(err)
 		}
 	})
+	return dir
+}
+
+func Isolate(t testing.TB) {
+	t.Helper()
+	dir := SocketDir(t)
 	run := filepath.Join(dir, "run")
 	if err := os.Mkdir(run, 0o700); err != nil {
 		t.Fatal(err)

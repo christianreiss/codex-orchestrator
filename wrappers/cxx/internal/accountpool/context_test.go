@@ -16,6 +16,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 type fakeClient struct {
@@ -48,11 +49,7 @@ func TestLeaseReleaseUsesDurableHandoffAndSynchronousFallback(t *testing.T) {
 			t.Run(engine+"/"+mode, func(t *testing.T) {
 				home := t.TempDir()
 				t.Setenv("HOME", home)
-				runtime, err := os.MkdirTemp("", "lease-exit-")
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer os.RemoveAll(runtime)
+				runtime := testhome.SocketDir(t)
 				t.Setenv("XDG_RUNTIME_DIR", runtime)
 				t.Setenv("CXX_COMMUNICATOR_SYNC", "")
 				base := "https://lease-" + strconv.FormatInt(time.Now().UnixNano(), 10) + ".fixture.invalid"

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"golang.org/x/net/websocket"
 )
 
@@ -200,7 +201,7 @@ func TestReceiverWithoutBackendKeepsItsArguments(t *testing.T) {
 // WebSocket on a Unix socket, after an unrelated notification.
 func fakeAppServer(t *testing.T, statuses map[string]string) string {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "app.sock")
+	socket := filepath.Join(testhome.SocketDir(t), "app.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
