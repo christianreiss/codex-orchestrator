@@ -660,7 +660,7 @@ overwritten. Names outside `[A-Za-z0-9_-]{1,64}` are skipped on both sides.
 
 ## Locally added MCP servers (cxx 0.9.224)
 
-Explicit host trust loss removes the fleet-owned MCP tables and their credentials from the active config. The wrapper uses the ownership manifest and always removes the reserved `cdx` entry, including on legacy installations. Personal servers survive cleanup. An outage preserves the config.
+Explicit host trust loss removes the fleet-owned MCP tables and their credentials from the active config. The wrapper uses the ownership manifest when available. Pre-manifest installations recognize both historical fleet server names, `cdx` and `codex-orchestrator`. Personal servers survive cleanup. An outage preserves the config.
 
 
 `cdx` used to replace `config.toml` wholesale, so a server added with

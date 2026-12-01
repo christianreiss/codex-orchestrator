@@ -88,7 +88,7 @@ func saveMCPManifest(home string, m mcpManifest) error {
 }
 
 // stripFleetMCP removes credentials from the active config after explicit
-// trust loss. Older installations always used cdx for the fleet connection.
+// trust loss. A manifest records exactly which server names the fleet owns.
 func stripFleetMCP(home string) error {
 	path := filepath.Join(home, "config.toml")
 	raw, err := os.ReadFile(path)
@@ -103,9 +103,14 @@ func stripFleetMCP(home string) error {
 		// Parser diagnostics can quote a credential from the failing line.
 		return errors.New("cannot clean fleet MCP entries from invalid config.toml")
 	}
-	manifest, _ := loadMCPManifest(home)
+	manifest, recorded := loadMCPManifest(home)
+	owned := manifest.Names
+	if !recorded {
+		// Both names have shipped for the pre-manifest fleet connection.
+		owned = []string{"cdx", "codex-orchestrator"}
+	}
 	changed := false
-	for _, name := range append(manifest.Names, "cdx") {
+	for _, name := range owned {
 		key := []string{"mcp_servers", name}
 		if tree.HasPath(key) {
 			if err := tree.DeletePath(key); err != nil {

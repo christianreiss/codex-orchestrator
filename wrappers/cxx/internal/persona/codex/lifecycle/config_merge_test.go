@@ -263,3 +263,34 @@ func TestTrustLossRemovesOwnedMCPServers(t *testing.T) {
 		})
 	}
 }
+
+func TestTrustLossHonorsOwnershipOfHistoricalServerNames(t *testing.T) {
+	for _, recorded := range []bool{false, true} {
+		t.Run(map[bool]string{true: "recorded personal names", false: "legacy fleet names"}[recorded], func(t *testing.T) {
+			home := t.TempDir()
+			path := filepath.Join(home, "config.toml")
+			const local = "[mcp_servers.cdx]\ncommand = 'tool-one'\n[mcp_servers.codex-orchestrator]\ncommand = 'tool-two'\n"
+			if err := os.WriteFile(path, []byte(local), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if recorded {
+				if err := saveMCPManifest(home, mcpManifest{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := stripFleetMCP(home); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := parse(t, raw)
+			for _, name := range []string{"cdx", "codex-orchestrator"} {
+				if got.HasPath([]string{"mcp_servers", name}) != recorded {
+					t.Errorf("incorrect ownership for %q", name)
+				}
+			}
+		})
+	}
+}
