@@ -59,6 +59,17 @@ class ChatMarkdownTest {
         assertEquals(MdBlock.Paragraph(listOf(MdInline("tail"))), blocks[5])
     }
 
+    @Test fun pipeTablesKeepColumnAlignmentAndInlineFormatting() {
+        val table = parseMarkdown("| A | B |\n|---|:---:|\n| 1 | **x** |\nleft\\|pipe |\n\ntail")
+        val block = table.first() as MdBlock.Table
+        assertEquals(listOf(listOf(MdInline("A")), listOf(MdInline("B"))), block.header)
+        assertEquals(listOf(MdInline("x", bold = true)), block.rows[0][1])
+        assertEquals(listOf(MdInline("left|pipe")), block.rows[1][0])
+        assertTrue(block.rows[1][1].isEmpty())
+        assertEquals(MdBlock.Paragraph(listOf(MdInline("tail"))), table.last())
+        assertTrue(parseMarkdown("A | B\n---|---|---").single() is MdBlock.Paragraph)
+    }
+
     @Test fun anUnclosedFenceRunsToTheEndAndHtmlStaysText() {
         assertEquals(listOf(MdBlock.Code(null, "a\nb")), parseMarkdown("```\na\nb"))
         assertEquals(listOf(MdBlock.Paragraph(listOf(MdInline("<b>hi</b>")))), parseMarkdown("<b>hi</b>"))

@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
 
 /*
  * A small Markdown subset for chat: headings, paragraphs (line breaks kept),
- * bullet / numbered / task lists, block quotes, fenced code, rules, and inline
+ * bullet / numbered / task lists, pipe tables, block quotes, fenced code, rules, and inline
  * bold, italic, strike, code and links. The parser is pure Kotlin; HTML is never
  * evaluated, and only http(s) and mailto targets become links.
  */
@@ -55,6 +55,7 @@ internal sealed interface MdBlock {
     data class Paragraph(val inlines: List<MdInline>) : MdBlock
     data class Heading(val level: Int, val inlines: List<MdInline>) : MdBlock
     data class ListBlock(val items: List<MdListItem>) : MdBlock
+    data class Table(val header: List<List<MdInline>>, val rows: List<List<List<MdInline>>>) : MdBlock
     data class Quote(val blocks: List<MdBlock>) : MdBlock
     data class Code(val language: String?, val code: String) : MdBlock
     data object Rule : MdBlock
@@ -66,6 +67,38 @@ private val QUOTE = Regex("^ {0,3}>\\s?(.*)$")
 private val LIST_ITEM = Regex("^(\\s*)([-*+]|\\d{1,9}[.)])\\s+(.*)$")
 private val FENCE = Regex("^ {0,3}(```+|~~~+)\\s*([^`\\s]*).*$")
 
+private val TABLE_DELIMITER = Regex(":?-{1,}:?")
+
+/** Split only unescaped pipes. Keep every other backslash for the inline parser. */
+private fun tableCells(line: String): List<String>? {
+    val text = line.trim()
+    if ('|' !in text) return null
+    val cells = mutableListOf<String>()
+    val cell = StringBuilder()
+    var i = 0
+    var lastWasPipe = false
+    while (i < text.length) {
+        val c = text[i++]
+        lastWasPipe = false
+        if (c == '\\' && i < text.length) {
+            if (text[i] != '|') cell.append(c)
+            cell.append(text[i++])
+        } else if (c == '|') {
+            if (i != 1) cells += cell.toString().trim()
+            cell.clear()
+            lastWasPipe = true
+        } else cell.append(c)
+    }
+    if (!lastWasPipe) cells += cell.toString().trim()
+    return cells.takeIf { it.isNotEmpty() }
+}
+
+private fun tableHeader(lines: List<String>, index: Int): List<String>? {
+    val delimiter = lines.getOrNull(index + 1)?.let(::tableCells) ?: return null
+    if (!delimiter.all(TABLE_DELIMITER::matches)) return null
+    return tableCells(lines[index])?.takeIf { it.size == delimiter.size }
+}
+
 internal fun parseMarkdown(text: String): List<MdBlock> = parseBlocks(text.replace("\r\n", "\n").split('\n'))
 
 private fun parseBlocks(lines: List<String>): List<MdBlock> {
@@ -76,6 +109,7 @@ private fun parseBlocks(lines: List<String>): List<MdBlock> {
     while (i < lines.size) {
         val line = lines[i]
         val fence = FENCE.matchEntire(line)
+        val header = tableHeader(lines, i)
         when {
             fence != null -> {
                 flush()
@@ -84,6 +118,18 @@ private fun parseBlocks(lines: List<String>): List<MdBlock> {
                 i++
                 while (i < lines.size && !lines[i].trimStart().let { it.startsWith(marker) && it.trim().all { c -> c == marker[0] } }) { body += lines[i]; i++ }
                 blocks += MdBlock.Code(fence.groupValues[2].ifBlank { null }, body.joinToString("\n"))
+            }
+            header != null -> {
+                flush()
+                val rows = mutableListOf<List<List<MdInline>>>()
+                i += 2
+                while (i < lines.size) {
+                    val cells = tableCells(lines[i]) ?: break
+                    rows += header.indices.map { parseInline(cells.getOrNull(it).orEmpty()) }
+                    i++
+                }
+                blocks += MdBlock.Table(header.map(::parseInline), rows)
+                continue
             }
             line.isBlank() -> flush()
             HEADING.matches(line) -> {
@@ -240,6 +286,22 @@ internal fun annotate(inlines: List<MdInline>, colors: MarkdownColors): Annotate
                 Row(Modifier.padding(start = (item.depth * 16).dp)) {
                     Text(item.marker, Modifier.widthIn(min = Space.s5).padding(end = Space.s1), style = body)
                     Text(annotate(item.inlines, colors), style = body)
+                }
+            }
+        }
+        is MdBlock.Table -> BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val width = (maxWidth / block.header.size).coerceIn(112.dp, 280.dp)
+            Column(Modifier.horizontalScroll(rememberScrollState())) {
+                Row {
+                    block.header.forEach { cell ->
+                        Text(annotate(cell, colors), Modifier.width(width).padding(Space.s1), style = body, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                block.rows.forEach { row ->
+                    HorizontalDivider(Modifier.width(width * block.header.size), color = colors.quoteBar.copy(alpha = .5f))
+                    Row {
+                        row.forEach { cell -> Text(annotate(cell, colors), Modifier.width(width).padding(Space.s1), style = body) }
+                    }
                 }
             }
         }
