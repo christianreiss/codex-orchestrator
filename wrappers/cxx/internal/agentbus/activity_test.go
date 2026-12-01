@@ -56,7 +56,7 @@ func TestActivityReaderFailureReturnsNil(t *testing.T) {
 // End-to-end adapter transport: the observer must run even while delivery is
 // held, never answer reverse approvals, and survive a lost server receipt.
 func TestActivityObserverIndependentOfDelivery(t *testing.T) {
-	nativeSocket := filepath.Join(t.TempDir(), "native.sock")
+	nativeSocket := filepath.Join(socketFixtureDir(t), "native.sock")
 	listener, err := net.Listen("unix", nativeSocket)
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func TestActivityObserverIndependentOfDelivery(t *testing.T) {
 	})}
 	go native.Serve(listener)
 	defer native.Close()
-	socket := filepath.Join(t.TempDir(), "broker.sock")
+	socket := filepath.Join(socketFixtureDir(t), "broker.sock")
 	brokerListener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestClaudeActivityObserverWireMatchesStrictAPISchema(t *testing.T) {
 	const approvalID = "44444444-4444-4444-8444-444444444444"
 	const epoch = "22222222-2222-4222-8222-222222222222"
 	const instance = "33333333-3333-4333-8333-333333333333"
-	socket := filepath.Join(t.TempDir(), "broker.sock")
+	socket := filepath.Join(socketFixtureDir(t), "broker.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

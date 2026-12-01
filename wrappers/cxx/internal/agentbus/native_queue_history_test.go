@@ -30,7 +30,7 @@ type nativeAnswer struct {
 
 func fakeCodexAppServer(t *testing.T, answer func(method string, params map[string]any) nativeAnswer) (string, func() []string) {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "native.sock")
+	socket := filepath.Join(socketFixtureDir(t), "native.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

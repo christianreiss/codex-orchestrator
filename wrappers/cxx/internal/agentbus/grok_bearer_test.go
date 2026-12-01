@@ -15,7 +15,7 @@ import (
 // response without id; nil result plus code: an error answer).
 func grokBearerLeader(t *testing.T, reply map[string]any) string {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "leader.sock")
+	socket := filepath.Join(socketFixtureDir(t), "leader.sock")
 	l, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

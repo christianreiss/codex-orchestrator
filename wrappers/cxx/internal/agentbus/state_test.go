@@ -20,7 +20,7 @@ import (
 )
 
 func TestRelayStateClaimsOnlyOnWorkRevision(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "state.sock")
+	socket := filepath.Join(socketFixtureDir(t), "state.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestRelayStateClaimsOnlyOnWorkRevision(t *testing.T) {
 
 func TestRelayStateDisconnectDoesNotCancelAcceptedProcess(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	socket := filepath.Join(t.TempDir(), "state.sock")
+	socket := filepath.Join(socketFixtureDir(t), "state.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

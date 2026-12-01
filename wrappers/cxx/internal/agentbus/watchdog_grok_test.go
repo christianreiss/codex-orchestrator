@@ -79,7 +79,7 @@ func TestGrokLeaderIdleReadsTheWholeRoster(t *testing.T) {
 		{"dead and unloaded ignored", []map[string]any{{"sessionId": "a", "resident": true, "activity": "dead"}, {"sessionId": "b", "resident": false, "activity": "working"}}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			socket := filepath.Join(t.TempDir(), "leader.sock")
+			socket := filepath.Join(socketFixtureDir(t), "leader.sock")
 			l, err := net.Listen("unix", socket)
 			if err != nil {
 				t.Fatal(err)

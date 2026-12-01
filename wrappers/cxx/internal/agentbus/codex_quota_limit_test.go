@@ -43,7 +43,7 @@ func TestCodexUsageLimitErrorReadsTheStructuredVariant(t *testing.T) {
 // test stores.
 func codexTurnServer(t *testing.T, turn *atomic.Value) string {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "native.sock")
+	socket := filepath.Join(socketFixtureDir(t), "native.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

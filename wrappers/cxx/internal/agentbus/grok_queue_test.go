@@ -45,7 +45,7 @@ func TestGrokQueueStdioIdentityAndAdmission(t *testing.T) {
 }
 
 func testGrokQueueStdioIdentityAndAdmission(t *testing.T, wrapped bool) {
-	socket := filepath.Join(t.TempDir(), "leader.sock")
+	socket := filepath.Join(socketFixtureDir(t), "leader.sock")
 	l, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

@@ -23,7 +23,7 @@ func TestKimiReceiverOwnsStateWithoutClaimingIdleWork(t *testing.T) {
 		t.Run(reason, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			t.Setenv("CXX_AGENT_PORTAL_ENGINE", "kimi")
-			socket := filepath.Join(t.TempDir(), "r.sock")
+			socket := filepath.Join(socketFixtureDir(t), "r.sock")
 			listener, err := net.Listen("unix", socket)
 			if err != nil {
 				t.Fatal(err)
@@ -131,7 +131,7 @@ func TestKimiReceiverOwnsStateWithoutClaimingIdleWork(t *testing.T) {
 }
 
 func TestReceiverCannotDowngradeNegotiatedState(t *testing.T) {
-	r := &autoReceiver{client: &sessionClient{id: "launch", socket: filepath.Join(t.TempDir(), "missing")}}
+	r := &autoReceiver{client: &sessionClient{id: "launch", socket: filepath.Join(socketFixtureDir(t), "missing")}}
 	ctx := context.Background()
 	if s, e := r.openReceiverState(ctx, "kimi", "gen", 1, false); s != nil || e != nil {
 		t.Fatal("legacy registration without state", s, e)

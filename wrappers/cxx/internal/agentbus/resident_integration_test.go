@@ -209,11 +209,7 @@ func TestResidentCombinedAdaptersDrainAndRecoverLostCompletionWithoutReplay(t *t
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
 		t.Run(engine, func(t *testing.T) {
 			home := t.TempDir()
-			runtimeRoot, err := os.MkdirTemp("", "cc-combined-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer os.RemoveAll(runtimeRoot)
+			runtimeRoot := socketFixtureDir(t)
 			fixture := &combinedResidentFixture{op: daemonOperation{ID: uuid.NewString(), Claim: uuid.NewString(), Session: uuid.NewString(), Engine: engine, Cwd: home, Title: "test", Prompt: "hello", Upstream: "native-fixture"}, settings: daemonSettings{Enabled: true, ResidentEnabled: true, Username: currentUserName(), MaxParallel: 1}, replySeen: make(chan struct{}, 1), stopReply: make(chan bool, 1), errors: make(chan error, 8)}
 			if engine == "kimi" {
 				fixture.op.Upstream = testKimiID

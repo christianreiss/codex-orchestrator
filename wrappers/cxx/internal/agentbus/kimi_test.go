@@ -225,7 +225,7 @@ func TestKimiPollCommandsUseNativeExitProtocol(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "kimi")
 	t.Setenv(envSessionID, "kimi-poll")
-	socket := filepath.Join(t.TempDir(), "broker.sock")
+	socket := filepath.Join(socketFixtureDir(t), "broker.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

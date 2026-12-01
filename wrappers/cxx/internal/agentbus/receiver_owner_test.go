@@ -42,7 +42,7 @@ func ownerTool(name string, args map[string]any) mcpRequest {
 
 func TestSharedReceiverRoutesFollowerPortalReplyAndListen(t *testing.T) {
 	var runs atomic.Int32
-	path := filepath.Join(t.TempDir(), "owner.sock")
+	path := filepath.Join(socketFixtureDir(t), "owner.sock")
 	owner := ownerFixture(t, path, &runs)
 	follower := ownerFixture(t, path, &runs)
 	follower.tracker.receiver.connected = false
@@ -83,7 +83,7 @@ func TestSharedReceiverRoutesFollowerPortalReplyAndListen(t *testing.T) {
 
 func TestSharedReceiverElectsOnlyOneAndHandsOverAfterExit(t *testing.T) {
 	var runs atomic.Int32
-	path := filepath.Join(t.TempDir(), "owner.sock")
+	path := filepath.Join(socketFixtureDir(t), "owner.sock")
 	first := ownerFixture(t, path, &runs)
 	second := ownerFixture(t, path, &runs)
 	ctx1, cancel1 := context.WithCancel(context.Background())
@@ -117,7 +117,7 @@ func TestSharedReceiverElectsOnlyOneAndHandsOverAfterExit(t *testing.T) {
 func TestSharedReceiverDoesNotRetryUncertainTool(t *testing.T) {
 	var calls atomic.Int32
 	var runs atomic.Int32
-	o := ownerFixture(t, filepath.Join(t.TempDir(), "owner.sock"), &runs)
+	o := ownerFixture(t, filepath.Join(socketFixtureDir(t), "owner.sock"), &runs)
 	// Simulate a server mutation whose response is lost; forwarding must not
 	// retry and duplicate the call. The retry advice keeps the same arguments.
 	o.client.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) { calls.Add(1); return nil, io.ErrUnexpectedEOF })

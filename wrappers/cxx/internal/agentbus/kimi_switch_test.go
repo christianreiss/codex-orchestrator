@@ -16,7 +16,7 @@ import (
 // kimiBroker is a fake portal broker socket that records activity events.
 func kimiBroker(t *testing.T, pending *atomic.Value) (events func() []string) {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "broker.sock")
+	socket := filepath.Join(socketFixtureDir(t), "broker.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
