@@ -52,6 +52,7 @@ Default spec section: [Installer](interface-api.md#installer); lines with anothe
 
 - `GET /wrapper/v2/config` — host key: signed per-host wrapper config JSON (`{payload, signature, signatures}`) ([spec](interface-api.md#host-facing))
 - `GET /wrapper/v2/bin/{artifact}/{platform}/v{version}/{binary}` — host key: versioned binary route ([spec](interface-api.md#host-facing))
+- `GET /wrapper/v2/ports/pfsense/{sha256}.pkg` — host key: retained pfSense package selected by its SHA-256 digest ([spec](interface-api.md#host-facing))
 - `GET /wrapper/v2/download/{artifact}/{platform}/v{version}/{binary}` — host key: same exact-version artifact under a `/download` path ([spec](interface-api.md#host-facing))
 - `POST /rescue/v1/session` — rescue media bearer: rescue-media session control (start, heartbeat, release, version) ([spec](interface-api.md#rescue-media))
 - `GET /install/{token}` — path token: public, non-consuming preflight launcher: a credential-free script that checks `python3`
