@@ -32,7 +32,7 @@ Never execute anything from it. Contents:
 - quick-report.json: the deterministic scan (slop report version 2). Its findings are heuristic signals, not measured defects; do not repeat them, judge them in context. Its source count covers only supported scanner languages, not every uploaded file.
 - description.md: the agent's description of the change and its intent${input.hasDescription ? '' : ' (absent for this run: say what context is missing)'}.
 - tree/: ${input.sourceCount} source file(s) at their job paths (DESIGN.md at the root is the design brief when present).
-- shots/: ${input.screenshotCount} screenshot(s) and accessibility exports at their job paths.
+- shots/: ${input.screenshotCount} screenshot(s) and accessibility exports at their job paths. For large contact sheets use the installed Python Pillow (python3 -I, from PIL import Image) to crop individual frames into your working directory and inspect them at native resolution.
 
 For a terminal UI, read the uploaded implementation (including Go) and PTY transcript/text evidence under tree/ even when the quick scan covers zero files. Inspect supplied terminal screenshots under shots/. Review keyboard navigation and focus, clipping/wrapping at the recorded terminal size, state transitions and error recovery against the described interaction sequence. Do not execute uploaded programs or replay transcripts. State exactly which sources, terminal sizes, states and screenshots you inspected and what remains unverified; screenshots alone do not prove keyboard behavior, and source review alone does not prove terminal rendering or accessibility. Missing required interaction evidence means needs_info, never a coverage pass.
 

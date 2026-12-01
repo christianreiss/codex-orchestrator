@@ -5229,7 +5229,9 @@ and `install.sh` create the directory owned by 10001), which the container mount
 keeps config requests and their redirects on the bootstrap origin, and verifies the downloaded cxx artifact against the advertised SHA-256 before replacing it. A binary redirect to another HTTPS origin drops the host credential for all later hops. The entrypoint then runs `cxx update` and `cxx daemon run`
 in the foreground. The host's CA bundle (`ADVISOR_CA_BUNDLE`, default
 `/etc/ssl/certs/ca-certificates.crt`) is mounted read-only, so a public API behind a private CA verifies.
-An API deployment recreates an already running advisor with `up -d --no-deps
+The advisor image includes Python Pillow for inspecting screenshot dimensions and cropping frames from contact sheets. Use `python3 -I` in review workspaces.
+
+An API deployment builds and recreates an already running advisor with `up -d --no-deps
 --force-recreate advisor`, even when its image is unchanged. Atomic host bundle
 replacement otherwise leaves a file bind mount on the old inode. Custom
 `ADVISOR_CA_BUNDLE` paths remain supported. This is deployment-time convergence,
