@@ -295,7 +295,7 @@ func (b *Broker) channelDeliver(w http.ResponseWriter, request *http.Request, ra
 	// retry a failed transport: it may already have written the channel event.
 	body, _ := json.Marshal(map[string]any{"session_id": b.session.ID, "message_id": input.MessageID, "content": input.Content, "native_session_id": input.NativeID, "write_deadline_ms": time.Now().Add(250 * time.Millisecond).UnixMilli()})
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(b.dir, "receiver-owner.sock"))
+		return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(b.dir, ReceiverOwnerSocketName))
 	}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 3 * time.Second}

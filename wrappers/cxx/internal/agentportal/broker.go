@@ -89,11 +89,29 @@ type Broker struct {
 	obsRetryBase time.Duration
 }
 
+// ReceiverOwnerSocketName is the longest Unix socket name in a launch's broker directory.
+const ReceiverOwnerSocketName = "receiver-owner.sock"
+
+func newBrokerDir() (string, error) {
+	const prefix = "cxx-agent-portal-"
+	dir, err := os.MkdirTemp("", prefix)
+	if err != nil {
+		return "", err
+	}
+	if len(filepath.Join(dir, ReceiverOwnerSocketName)) <= ipc.UnixSocketPathLimit() {
+		return dir, nil
+	}
+	if err := os.Remove(dir); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp("/tmp", prefix)
+}
+
 func (s *Session) StartBroker(parent context.Context) (*Broker, error) {
 	if s == nil || s.ID == "" || s.BridgeToken == "" {
 		return nil, errors.New("agent portal: no active session for local broker")
 	}
-	dir, err := os.MkdirTemp("", "cxx-agent-portal-")
+	dir, err := newBrokerDir()
 	if err != nil {
 		return nil, fmt.Errorf("agent portal: create broker directory: %w", err)
 	}
