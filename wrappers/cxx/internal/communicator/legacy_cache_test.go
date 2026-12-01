@@ -6,22 +6,18 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 func legacyCacheEndpoint(t *testing.T, remote string, protocol int, requests *atomic.Int32) *endpoint {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "cxx-old-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	socket := ownerSocket(t, dir, "owner.sock", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/_comm/status" {
 			status := map[string]any{"version": "0.9.111", "pid": 123, "sessions": 44}
@@ -142,11 +138,7 @@ func TestLegacyOwnerWritesKeepTheirOriginalBodyAndRoute(t *testing.T) {
 	var oldRequests, directRequests atomic.Int32
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { directRequests.Add(1) }))
 	defer remote.Close()
-	dir, err := os.MkdirTemp("", "cxx-old-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	want := `{"command":"store","auth":{"fixture":true}}`
 	socket := ownerSocket(t, dir, "owner.sock", func(w http.ResponseWriter, r *http.Request) {
 		oldRequests.Add(1)

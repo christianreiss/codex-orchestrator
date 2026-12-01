@@ -11,17 +11,14 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 // sweepRoot is a private stand-in for /run/user/$UID; tests never sweep a real root.
 func sweepRoot(t *testing.T) string {
 	t.Helper()
 	// Short, so a control.sock inside still fits sun_path.
-	parent, err := os.MkdirTemp("", "cs-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(parent) })
+	parent := testhome.SocketDir(t)
 	root := filepath.Join(parent, "run")
 	if err := os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)

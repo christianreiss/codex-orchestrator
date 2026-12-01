@@ -26,6 +26,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"golang.org/x/net/websocket"
 )
 
@@ -38,11 +39,7 @@ func TestIndependentRemoteTerminateExitLockAndSurvivingClients(t *testing.T) {
 		t.Skip("builds the real multicall binary")
 	}
 	root := t.TempDir()
-	runtimeRoot, err := os.MkdirTemp("", "cc-term-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(runtimeRoot) })
+	runtimeRoot := testhome.SocketDir(t)
 	pub, priv, err := ed25519.GenerateKey(cryptorand.Reader)
 	if err != nil {
 		t.Fatal(err)

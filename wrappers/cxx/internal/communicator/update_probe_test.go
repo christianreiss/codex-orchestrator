@@ -5,9 +5,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 // A refused control channel must not strand a host on its release: POST
@@ -15,11 +16,7 @@ import (
 // channel is unavailable, while a credential verdict and every other managed
 // request keep the owner's answer.
 func TestUpdateProbeFallsBackToDirectHTTPSWhenChannelUnavailable(t *testing.T) {
-	dir, err := os.MkdirTemp("", "cxu")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	verdict := false
 	socket := ownerSocket(t, dir, "o.sock", func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)

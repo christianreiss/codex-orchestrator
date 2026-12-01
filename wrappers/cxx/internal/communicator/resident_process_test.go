@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/residency"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 func TestResidentProcessRunsWithoutMessagingClientsOrAccountAdmission(t *testing.T) {
@@ -31,11 +32,7 @@ func TestResidentProcessRunsWithoutMessagingClientsOrAccountAdmission(t *testing
 		t.Skip("builds a real signed runtime fixture")
 	}
 	root := t.TempDir()
-	runtimeRoot, err := os.MkdirTemp("", "cc-resident-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(runtimeRoot)
+	runtimeRoot := testhome.SocketDir(t)
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)

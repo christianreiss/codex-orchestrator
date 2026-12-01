@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"golang.org/x/net/websocket"
 )
 
@@ -44,11 +45,7 @@ func newHungFixture(t *testing.T, base string) *hungFixture {
 		t.Skip("builds a signed real binary and waits for the 15 s worker deadline")
 	}
 	root := t.TempDir()
-	runtimeRoot, err := os.MkdirTemp("", "cc-hung-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(runtimeRoot) })
+	runtimeRoot := testhome.SocketDir(t)
 	pub, priv, _ := ed25519.GenerateKey(cryptorand.Reader)
 	der, _ := x509.MarshalPKIXPublicKey(pub)
 	key := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))

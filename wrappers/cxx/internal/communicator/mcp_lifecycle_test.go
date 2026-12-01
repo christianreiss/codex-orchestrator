@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"golang.org/x/net/websocket"
 )
 
@@ -50,11 +51,7 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 	}
 	root := t.TempDir()
 	// Short 0700 runtime root: a long t.TempDir path can exceed sun_path.
-	runtimeRoot, err := os.MkdirTemp("", "cc-mcp-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(runtimeRoot) })
+	runtimeRoot := testhome.SocketDir(t)
 	pub, priv, err := ed25519.GenerateKey(cryptorand.Reader)
 	if err != nil {
 		t.Fatal(err)

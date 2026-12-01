@@ -5,21 +5,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 // staleOwnerReport runs status against one stub owner, with this cxx being
 // version, installed at installed, at the wall-clock time now.
 func staleOwnerReport(t *testing.T, body, version string, installed, now time.Time) (line map[string]any, failed bool, warnings []string) {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "cxl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := testhome.SocketDir(t)
 	saved := map[any]any{}
 	registry.Range(func(k, v any) bool { saved[k] = v; registry.Delete(k); return true })
 	t.Cleanup(func() {

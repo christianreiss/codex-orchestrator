@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 func fixtureJob(t *testing.T, engine string) syncJob {
@@ -171,11 +173,7 @@ func TestEmptyTransportLeaseCannotCauseSyncFeedback(t *testing.T) {
 }
 
 func TestLateConfigBindingAndOlderOwnerCompatibility(t *testing.T) {
-	root, err := os.MkdirTemp("", "comm-bind-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(root)
+	root := testhome.SocketDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", root)
 	t.Setenv("HOME", root)
 	t.Setenv("CXX_COMMUNICATOR_SYNC", "")

@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"golang.org/x/net/websocket"
 )
 
@@ -405,11 +406,7 @@ func envInt(name string, def int) int {
 func newProfRig(t *testing.T, comm bool, adjust ...func(*config.Config)) *profRig {
 	t.Helper()
 	root := t.TempDir()
-	runtime, err := os.MkdirTemp("", "cc-prof-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(runtime) })
+	runtime := testhome.SocketDir(t)
 	// socketPath derives the owner socket from the process environment; keep that
 	// pointing at this rig for the test and restore it afterwards, so a later call
 	// cannot recreate the directory after cleanup.

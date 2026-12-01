@@ -26,6 +26,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"golang.org/x/net/websocket"
 )
 
@@ -36,11 +37,7 @@ func TestDedicatedWorkersConvergeAllEnginesWithoutMaintenance(t *testing.T) {
 		t.Skip("builds signed real binary")
 	}
 	root := t.TempDir()
-	runtimeRoot, err := os.MkdirTemp("", "cc-sync-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(runtimeRoot)
+	runtimeRoot := testhome.SocketDir(t)
 	pub, priv, _ := ed25519.GenerateKey(cryptorand.Reader)
 	der, _ := x509.MarshalPKIXPublicKey(pub)
 	key := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))

@@ -12,15 +12,12 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"github.com/google/uuid"
 )
 
 func TestResidentNamespaceLiveDiscoveryAndExclusion(t *testing.T) {
-	root, err := os.MkdirTemp("", "cc-ns-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(root)
+	root := testhome.SocketDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", root)
 	base := "https://" + uuid.NewString() + ".example"
 	socket, err := socketPath(base)
@@ -72,11 +69,7 @@ func TestResidentNamespaceLiveDiscoveryAndExclusion(t *testing.T) {
 }
 
 func TestResidentNamespaceStaleRecordRequiresExistingSafeLock(t *testing.T) {
-	root, err := os.MkdirTemp("", "cc-stale-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(root)
+	root := testhome.SocketDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", root)
 	base := "https://" + uuid.NewString() + ".example"
 	socket, err := socketPath(base)

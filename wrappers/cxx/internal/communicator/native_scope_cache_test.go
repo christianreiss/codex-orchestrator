@@ -6,12 +6,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 )
 
 func TestNativeCachePreservesPairedIdentityAndSessionIsolation(t *testing.T) {
@@ -78,11 +78,7 @@ func TestExpandedAndNativeReadsBypassUncapableOwnerBeforeDispatch(t *testing.T) 
 				_, _ = w.Write(f.Body)
 			}))
 			defer remote.Close()
-			dir, err := os.MkdirTemp("", "cxx-scope-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer os.RemoveAll(dir)
+			dir := testhome.SocketDir(t)
 			socket := ownerSocket(t, dir, "owner.sock", func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/_comm/status" {
 					_ = json.NewEncoder(w).Encode(map[string]any{"version": "0.9.127", "cache": map[string]int{"protocol": 2, "local_content_protocol": tc.localProtocol}})

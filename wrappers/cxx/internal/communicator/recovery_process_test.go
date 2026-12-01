@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"golang.org/x/net/websocket"
 )
 
@@ -43,11 +44,7 @@ func TestRecoveredAndCustomConfigsRouteEveryEngineStatus(t *testing.T) {
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
 		for _, mode := range []string{"expired-default", "custom-path"} {
 			t.Run(engine+"/"+mode, func(t *testing.T) {
-				root, err := os.MkdirTemp("", "cc-recover-")
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer os.RemoveAll(root)
+				root := testhome.SocketDir(t)
 				var directControl, control, repairs atomic.Int32
 				var fresh []byte
 				reply := []byte(`{"status":"valid","verification_state":"verified","host":{"secure":true},"versions":{}}`)

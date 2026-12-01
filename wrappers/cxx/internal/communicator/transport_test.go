@@ -19,6 +19,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/testhome"
 	"golang.org/x/net/websocket"
 )
 
@@ -153,11 +154,7 @@ func TestSocketDirectoryIsolation(t *testing.T) {
 func TestSocketPathIgnoresMissingRuntimeEnvironment(t *testing.T) {
 	// A short root: a long t.TempDir() would legitimately trigger the
 	// socket-length fallback and make the three results indistinguishable.
-	session, err := os.MkdirTemp("", "cc-sess-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(session) })
+	session := testhome.SocketDir(t)
 	os.Chmod(session, 0700)
 	previous := sessionRuntimeRoot
 	sessionRuntimeRoot = func() string { return session }
