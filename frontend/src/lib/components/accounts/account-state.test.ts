@@ -9,6 +9,7 @@ const {
   loginHealthOf, drainBadge, usageCells, sessionSummary, signInName, poolDetailText,
   runningDrainElsewhere, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
   rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse,
+  poolResets, poolNextResetText, poolResetOrderText, untilPrecise,
 } = (await import(mod)) as typeof import("./account-state");
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
@@ -584,5 +585,52 @@ describe("Login in use (operator report 2026-11-30)", () => {
     assert.equal(kimi.label, "Login not checked");
     assert.equal(kimi.detail, "The server counts this login as proven, but its access token expires within 15 minutes, so it is not shown as OK until a renewed token is stored.");
     assert.doesNotMatch(kimi.detail, /Not proven/);
+  });
+});
+
+describe("pool resets", () => {
+  const now = Date.parse("2026-12-01T07:30:00Z");
+  const weekly = (id: number, label: string, at: string | null, short: { used: number | null; at: string | null } = { used: null, at: null }) =>
+    account({ id, label, usage: { fetched_at: null, stale: false, short_used_percent: short.used, short_resets_at: short.at, weekly_used_percent: 20, weekly_resets_at: at } });
+
+  it("formats the time to a reset precisely enough to plan by", () => {
+    assert.equal(untilPrecise(now + 40 * 60_000, now), "40 min");
+    assert.equal(untilPrecise(now + 5 * 3_600_000 + 20 * 60_000, now), "5 h 20 min");
+    assert.equal(untilPrecise(now + 3 * 3_600_000, now), "3 h");
+    assert.equal(untilPrecise(now + 52 * 3_600_000, now), "2 d 4 h");
+    assert.equal(untilPrecise(now + 48 * 3_600_000, now), "2 d");
+  });
+
+  it("orders the weekly resets soonest first and names the account that gets capacity back next", () => {
+    const pool = enginePools([
+      weekly(1, "Private", "2026-12-06T14:59:59Z"),
+      weekly(8, "DLS", "2026-12-04T11:00:00Z"),
+      weekly(9, "ICS", "2026-12-08T03:00:00Z"),
+    ])[0]!;
+    assert.deepEqual(poolResets(pool, now).map((r) => [r.account.label, r.window, r.in]), [
+      ["DLS", "weekly", "3 d 3 h"],
+      ["Private", "weekly", "5 d 7 h"],
+      ["ICS", "weekly", "6 d 19 h"],
+    ]);
+    assert.equal(poolNextResetText(pool, now), "Next weekly reset: DLS in 3 d 3 h");
+    assert.equal(poolResetOrderText(pool, now), "Weekly resets: DLS in 3 d 3 h, Private in 5 d 7 h, ICS in 6 d 19 h.");
+  });
+
+  it("adds the next 5-hour reset where an account still has that window, and skips passed or unread windows", () => {
+    const pool = enginePools([
+      weekly(1, "Private", "2026-12-06T14:59:59Z", { used: 40, at: "2026-12-01T09:00:00Z" }),
+      weekly(8, "DLS", "2026-11-30T11:00:00Z"),
+      weekly(9, "ICS", "2026-12-08T03:00:00Z", { used: 0, at: null }),
+      account({ id: 10, label: "Paused", state: "paused", usage: { fetched_at: null, stale: false, short_used_percent: null, short_resets_at: null, weekly_used_percent: 5, weekly_resets_at: "2026-12-02T00:00:00Z" } }),
+    ])[0]!;
+    assert.deepEqual(poolResets(pool, now).map((r) => [r.account.label, r.window]), [["Private", "short"], ["Private", "weekly"], ["ICS", "weekly"]]);
+    assert.equal(poolNextResetText(pool, now), "Next weekly reset: Private in 5 d 7 h · next 5-hour reset: Private in 1 h 30 min");
+  });
+
+  it("says nothing without a known reset, and lists no order for a single one", () => {
+    const pool = enginePools([weekly(1, "Private", null), weekly(2, "Other", "2026-12-03T07:30:00Z")])[0]!;
+    assert.equal(poolNextResetText(pool, now), "Next weekly reset: Other in 2 d");
+    assert.equal(poolResetOrderText(pool, now), "");
+    assert.equal(poolNextResetText(enginePools([weekly(1, "Private", null), weekly(2, "Other", null)])[0]!, now), "");
   });
 });

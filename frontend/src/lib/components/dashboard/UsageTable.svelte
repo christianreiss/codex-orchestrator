@@ -14,7 +14,7 @@
   import { DataTable, StateBlock } from "$lib/components/page";
   import { ENGINE_META } from "$lib/constants/engines";
   import type { ProviderAccount } from "$lib/api/accounts";
-  import { periodElapsedPercent, resetsIn } from "$lib/utils/format";
+  import { formatDateTime, periodElapsedPercent, resetsIn } from "$lib/utils/format";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
   import { cn } from "$lib/utils/cn";
   import KimiUsage from "./KimiUsage.svelte";
@@ -24,7 +24,7 @@
   import PaceWaste from "./PaceWaste.svelte";
   import PaceMark from "$lib/components/accounts/PaceMark.svelte";
   import AccountGroupRow from "$lib/components/accounts/AccountGroupRow.svelte";
-  import { accountEntries, accountStatus, displayName, entryKey, parseOpen, toggleOpen, type EnginePool } from "$lib/components/accounts/account-state";
+  import { accountEntries, accountStatus, displayName, entryKey, parseOpen, poolResets, rowStatus, toggleOpen, type EnginePool, type PoolReset } from "$lib/components/accounts/account-state";
 
   type Props = {
     accounts: ProviderAccount[] | undefined;
@@ -53,6 +53,9 @@
     return { label: state.label, variant: STATUS_VARIANT[state.tone] };
   }
 
+  // Same tones as the Accounts row's usage word.
+  const USAGE_TONE = { active: "text-foreground", cooldown: "text-warning", draining: "text-info" } as const;
+
   /** Named only when some usable account has no current reading: an unmeasured account is not zero. */
   function poolCoverage(rows: ReturnType<typeof poolQuotaRows>): string | null {
     const partial = rows.filter((row) => row.reporting < row.of);
@@ -64,6 +67,14 @@
     const read = pool.usable.filter((account) => account.usage.fetched_at);
     const oldest = read.map((account) => account.usage.fetched_at!).sort()[0] ?? null;
     return { at: oldest, stale: read.some((account) => account.usage.stale) };
+  }
+
+  /** The pool's next reset per window kind, with the account that gets capacity back first. */
+  const RESET_LABEL = { short: "5-hour", weekly: "Weekly", period: "Period" } as const;
+  function nextResets(pool: EnginePool): (PoolReset & { label: string })[] {
+    const firsts = new Map<PoolReset["window"], PoolReset>();
+    for (const reset of poolResets(pool)) if (!firsts.has(reset.window)) firsts.set(reset.window, reset);
+    return (["short", "weekly", "period"] as const).flatMap((window) => { const reset = firsts.get(window); return reset ? [{ ...reset, label: RESET_LABEL[window] }] : []; });
   }
 
   /** One line per quota window for the "Reset in" column; unknown stays unknown. */
@@ -136,12 +147,12 @@
       {/if}
     </Table.Cell>
     <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground" data-testid="reset-in">
-      {#if rows.some((row) => row.reset)}
+      {@const next = nextResets(pool)}
+      {#if next.length}
         <span class="text-caption sm:hidden">Next reset in</span>
         <div class="space-y-1">
-          {#each rows as quota (quota.key)}
-            {@const when = resetsIn(quota.reset)}
-            <p title="The first reset among the pool's accounts">{#if rows.length > 1}<span class="mr-1 text-caption">{quota.label}:</span>{/if}<time datetime={quota.reset ?? undefined}>{quota.reset ? when === "passed" ? "Reset passed" : when || "Unknown" : "Unknown"}</time></p>
+          {#each next as reset (reset.window)}
+            <p title={`The first ${reset.label.toLowerCase()} reset among the pool's accounts: ${displayName(reset.account)}`}>{#if next.length > 1}<span class="mr-1 text-caption">{reset.label}:</span>{/if}<time datetime={reset.at} title={formatDateTime(reset.at)} aria-label={`in ${reset.in}; ${formatDateTime(reset.at)}`}>in {reset.in}</time><span class="block text-caption" data-testid="reset-account">{displayName(reset.account)}</span></p>
           {/each}
         </div>
       {:else}<span aria-label="No reset time">—</span>{/if}
@@ -159,7 +170,10 @@
     {@const grok = account.engine === "grok" ? account.usage.current_window : null}
     {@const state = status(account)}
     {@const resets = resetLines(account, rows)}
-    <Table.Row>
+    {@const usageNow = rowStatus(account, $fleet.isEnabled(account.engine)).usage}
+    {@const inUse = account.sessions.length > 0}
+    <!-- In use: the same faint primary tint and "Active" word as the Accounts row (VIS-4: never colour alone). -->
+    <Table.Row class={cn(inUse && "bg-primary/[0.05] hover:bg-primary/[0.09] dark:bg-primary/[0.09] dark:hover:bg-primary/[0.13]")} data-in-use={inUse ? "true" : undefined}>
       <Table.Cell>
         <a href={`${base}/accounts`} class={cn("flex items-center gap-2 font-medium hover:underline", nested && "pl-6")}>
           <span class={cn("h-2 w-2 shrink-0 rounded-full", ENGINE_META[account.engine].color)} aria-hidden="true"></span>
@@ -172,6 +186,10 @@
       <Table.Cell>
         <div class="flex flex-wrap items-center gap-1">
           <Badge variant={state.variant} title={`Verification: ${account.verification_state}`}>{state.label}</Badge>
+          {#if usageNow}
+            <span class="text-body-sm text-muted-foreground" aria-hidden="true">·</span>
+            <span class={cn("text-body-sm font-medium", USAGE_TONE[usageNow.kind])} title={usageNow.kind === "active" ? undefined : usageNow.detail} data-testid="usage-state">{usageNow.label}</span>
+          {/if}
         </div>
         <p class="mt-0.5 text-body-sm text-muted-foreground">{account.sessions.length} active {account.sessions.length === 1 ? "session" : "sessions"}</p>
       </Table.Cell>

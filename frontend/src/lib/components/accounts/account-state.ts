@@ -301,6 +301,72 @@ export function poolDetailText(pool: EnginePool): string {
   return lines.join(" ");
 }
 
+/** One upcoming quota reset of a pool account: when that account gets capacity back. */
+export interface PoolReset {
+  account: ProviderAccount;
+  /** `period` is Grok's one billing window (weekly or monthly). */
+  window: "short" | "weekly" | "period";
+  at: string;
+  /** "2 d 4 h", "5 h 20 min" or "40 min" from now. */
+  in: string;
+}
+
+/** "2 d 4 h", "5 h 20 min" or "40 min" until `at`: precise enough to plan the next hours by. */
+export function untilPrecise(at: number, now = Date.now()): string {
+  const minutes = Math.max(1, Math.round((at - now) / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${days} d ${hours % 24} h` : `${days} d`;
+}
+
+/**
+ * The upcoming resets of the pool's usable accounts, soonest first: the weekly (long) window of
+ * every account that reports one, Grok's billing period, and the 5-hour window where an account
+ * still has one. A window whose reset has passed, or without a reading, has nothing to come back.
+ */
+export function poolResets(pool: Pick<EnginePool, "usable">, now = Date.now()): PoolReset[] {
+  const out: PoolReset[] = [];
+  const add = (account: ProviderAccount, window: PoolReset["window"], used: number | null | undefined, at: string | null | undefined) => {
+    const time = at ? Date.parse(at) : NaN;
+    if (typeof used !== "number" || !Number.isFinite(used) || !Number.isFinite(time) || time <= now) return;
+    out.push({ account, window, at: new Date(time).toISOString(), in: untilPrecise(time, now) });
+  };
+  for (const account of pool.usable) {
+    if (account.quota_policy?.unlimited || account.usage.supported === false) continue;
+    const grok = account.engine === "grok" ? account.usage.current_window : null;
+    if (grok) add(account, "period", grok.used_percent, grok.resets_at);
+    else add(account, "weekly", account.usage.weekly_used_percent, account.usage.weekly_resets_at);
+    add(account, "short", account.usage.short_used_percent, account.usage.short_resets_at);
+  }
+  return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.account.id - b.account.id);
+}
+
+const RESET_WORDS: Record<PoolReset["window"], string> = { short: "5-hour", weekly: "weekly", period: "billing period" };
+
+/**
+ * The group header's next-reset line: "Next weekly reset: DLS in 2 d 4 h", plus the next 5-hour
+ * reset when an account still has that window. "" when no reset is known.
+ */
+export function poolNextResetText(pool: Pick<EnginePool, "usable">, now = Date.now()): string {
+  const resets = poolResets(pool, now);
+  const long = resets.find((reset) => reset.window !== "short");
+  const short = resets.find((reset) => reset.window === "short");
+  const parts: string[] = [];
+  if (long) parts.push(`Next ${RESET_WORDS[long.window]} reset: ${displayName(long.account)} in ${long.in}`);
+  if (short) parts.push(`next 5-hour reset: ${displayName(short.account)} in ${short.in}`);
+  const text = parts.join(" · ");
+  return text ? text[0]!.toUpperCase() + text.slice(1) : "";
+}
+
+/** The order of the long resets for the header tooltip: "Weekly resets: DLS in 2 d 4 h, Private in 5 d 8 h." */
+export function poolResetOrderText(pool: Pick<EnginePool, "usable">, now = Date.now()): string {
+  const long = poolResets(pool, now).filter((reset) => reset.window !== "short");
+  if (long.length < 2) return "";
+  return `${long[0]!.window === "period" ? "Billing periods reset" : "Weekly resets"}: ${long.map((reset) => `${displayName(reset.account)} in ${reset.in}`).join(", ")}.`;
+}
+
 /** A table entry: a single-account engine stays one row; an engine with several accounts becomes a group. */
 export type AccountEntry =
   | { kind: "account"; account: ProviderAccount }

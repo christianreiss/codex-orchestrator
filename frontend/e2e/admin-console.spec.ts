@@ -546,7 +546,7 @@ test("Overview lists what needs you, counted like the owning pages and linked to
       return { accounts: [
         account(1, "codex", { refresh_state: "login_required" }),
         account(2, "claude", { usage: { fetched_at: null, stale: false, short_used_percent: 92, short_resets_at: null, weekly_used_percent: 40, weekly_resets_at: new Date(Date.now() + 20 * 3600_000).toISOString() } }),
-        account(3, "claude", { usage: { fetched_at: null, stale: false, short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: new Date(Date.now() + 70 * 3600_000).toISOString() } }),
+        account(3, "claude", { sessions: [{ id: "s1", host_id: 2, expires_at: "2099-01-01T00:00:00Z" }], usage: { fetched_at: null, stale: false, short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: new Date(Date.now() + 70 * 3600_000).toISOString() } }),
       ] };
     }
     if (path === "/admin/feedback/summary") return { open: 3, in_progress: 1, blocked: 0 };
@@ -590,6 +590,9 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   // The average hides who is about to lose quota: the server's waste at the current pace names it.
   await expect(group.getByTestId("pool-expiring")).toHaveText(/^\s*Expires at the next reset at the current pace:\s*4 points of claude-2 in .+, 48 points of claude-3 in .+$/);
   await expect(group.getByTestId("pool-expiring").locator("time")).toHaveCount(2);
+  // The next reset names the account that gets capacity back first, in precise relative time.
+  await expect(group.getByTestId("reset-in")).toContainText(/in (19 h \d+ min|20 h)/);
+  await expect(group.getByTestId("reset-account")).toHaveText("claude-2");
   const accountRow = (name: RegExp) => page.getByRole("row", { name }).and(page.locator(":not([data-testid=account-group])"));
   await expect(accountRow(/claude-2/)).toHaveCount(0);
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
@@ -603,6 +606,11 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(page).toHaveURL(/[?&]open=claude/);
   await expect(accountRow(/claude-2/)).toBeVisible();
+  // The account in use is tinted and says Active, as on Accounts; the idle one does not.
+  await expect(accountRow(/claude-3/)).toHaveAttribute("data-in-use", "true");
+  await expect(accountRow(/claude-3/).getByTestId("usage-state")).toHaveText("Active");
+  await expect(accountRow(/claude-2/)).not.toHaveAttribute("data-in-use", "true");
+  await expect(accountRow(/claude-2/).getByTestId("usage-state")).toHaveCount(0);
   await expect(page.getByRole("row", { name: /codex-1/ })).toBeVisible();
   // The expanded groups survive a tab switch and come back with the Provider tab.
   await page.getByRole("tab", { name: "Engines" }).click();
@@ -1585,7 +1593,7 @@ test("Grok usage on Accounts retains unknown state and supports dark mode", asyn
   await expectNoSeriousAxeFindings(page);
 });
 
-test("accounts lists every provider with an always-visible engine filter", async ({ page }) => {
+test("accounts shows one tab per provider", async ({ page }) => {
   let total = 6;
   await installFixtures(page, path => path === "/admin/auth/status" ? { ...fixture(path), capabilities: ["auth.manage"] } : path === "/admin/accounts" ? {
     accounts: Array.from({ length: total }, (_, i) => ({
@@ -1596,16 +1604,21 @@ test("accounts lists every provider with an always-visible engine filter", async
         short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null },
     })),
   } : undefined);
-  // Account rows only: each engine here has two accounts, so it is a group, opened through the URL.
+  // Account rows only: each engine here has two accounts, so its tab shows one open group.
   const rows = page.getByRole("row", { name: /Subscription/ }).and(page.locator(":not([data-testid=account-group])"));
+  const tabs = page.getByRole("tablist", { name: "Engines" });
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
-    await page.goto("/admin/accounts?open=codex,claude,grok");
-    await expect(rows).toHaveCount(6);
-    await expect(page.getByRole("button", { name: "Codex", exact: true })).toBeVisible();
-    // Nested rows leave the engine to their group header.
-    for (const engine of ["Codex", "Claude", "Grok"]) await expect(page.getByTestId("account-group").filter({ hasText: engine })).toHaveCount(1);
+    await page.goto("/admin/accounts");
+    // Claude has accounts, so it is the default tab.
+    await expect(tabs.getByRole("tab", { name: /^Claude/ })).toHaveAttribute("aria-selected", "true");
+    await expect(rows).toHaveCount(2);
+    await expect(page.getByTestId("account-group")).toHaveCount(1);
+    await expect(page.getByTestId("account-group")).toContainText("Claude");
+    await tabs.getByRole("tab", { name: /^Grok/ }).click();
+    await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: "Subscription 6" })).toContainText("Paused");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expectNoSeriousAxeFindings(page);
   }
   await page.getByRole("button", { name: "Add account", exact: true }).click();
@@ -1613,8 +1626,7 @@ test("accounts lists every provider with an always-visible engine filter", async
   await expect(page.getByRole("dialog").getByRole("radio", { name: "Grok", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   total = 7;
-  await page.reload();
-  await page.getByRole("button", { name: "Grok", exact: true }).click();
+  await page.goto("/admin/accounts?engine=grok");
   await expect(rows).toHaveCount(2);
   await expect(rows.filter({ hasText: "Subscription 3" })).toHaveCount(1);
   total = 0;

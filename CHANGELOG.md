@@ -1,5 +1,8 @@
 # 2026-12-01
 
+- Accounts shows **one tab per engine** instead of every engine with all its charts below each other: each tab holds that engine's accounts, quota pace, active scopes and policy, the tab is kept in the URL (`?engine=claude`), Claude opens first when it has accounts, and a tab whose engine has a broken login carries a dot. The engine filter with its "All" view is gone. Stopped sessions stay above the tabs.
+- Overview, Provider usage: the account **in use** is tinted again and says "Active" (or Cooldown/Draining) beside its login status, as on Accounts.
+- Accounts and Overview name **when the next account of a pool resets**: the engine header reads "Next weekly reset: DLS in 2 d 4 h" (plus the next 5-hour reset where an account still has one) with the full order in its tooltip, and the Overview's Reset in cell names the account under the time.
 - Claude terminal approvals (cxx 0.9.225) stay visible while another thread works. An approval still waiting after two minutes raises one portal notice eligible for companion push. Completing the approval clears its attention state.
 - Codex now removes fleet-managed MCP entries and their credentials when a host loses trust, while preserving personal MCP servers. The Accounts page uses the same login proof for Grok and Kimi as account selection and still reports the actual token expiry.
 - `cxx agent self` reads the current session binding for local tools. Checkout-scoped peer discovery checks the reported Git root and tells the caller how to recover from a removed worktree. A timed-out claim acquisition returns its original request ID for reconciliation.

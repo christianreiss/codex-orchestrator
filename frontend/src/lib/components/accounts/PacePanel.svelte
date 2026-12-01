@@ -28,7 +28,7 @@
   } from "./pace";
 
   type Props = {
-    /** Engines in view: the engine filter, or every fleet-enabled engine for "All". */
+    /** Engines in view: the selected engine tab on Accounts, every paced engine elsewhere. */
     engines: readonly Engine[];
     /** The engine whose distribution policy form is on the page. */
     policyEngine: Engine | null;
@@ -74,7 +74,7 @@
     return typeof failure === "string" ? `${failure.replace(/\.$/, "")}.` : "Could not load the quota chart: no access.";
   }
 
-  /** The policy form follows the engine filter, so a link for another engine switches it. */
+  /** The policy form follows the engine tab, so a link for another engine switches to its tab. */
   function policyHref(engine: Engine): string {
     if (engine === policyEngine) return "#account-policy";
     const params = new URLSearchParams(page.url.searchParams);
