@@ -1,3 +1,14 @@
+# 2026-12-01
+
+- Claude terminal approvals (cxx 0.9.225) stay visible while another thread works. An approval still waiting after two minutes raises one portal notice eligible for companion push. Completing the approval clears its attention state.
+- Codex now removes fleet-managed MCP entries and their credentials when a host loses trust, while preserving personal MCP servers. The Accounts page uses the same login proof for Grok and Kimi as account selection and still reports the actual token expiry.
+- `cxx agent self` reads the current session binding for local tools. Checkout-scoped peer discovery checks the reported Git root and tells the caller how to recover from a removed worktree. A timed-out claim acquisition returns its original request ID for reconciliation.
+- Agent room listings now apply membership before pagination. Unfiltered project board discovery returns counts and the caller’s claims, while named and filtered requests retain card details.
+- The Fleet Advisor reports its first running turn as open and busy after binding. Its image includes Pillow for screenshot inspection, and Slop review citations must match the exact screenshot path in the manifest.
+- Android Companion 1.0.1 displays Markdown pipe tables in conversations with aligned cells and horizontal scrolling.
+- Managed sessions on all four engines can start when their temporary directory is too long for either private broker socket. Cxx uses the configured directory when it fits and cleans up the private fallback on exit.
+- The pfSense Codex pilot installs and repairs Codex 0.171.0 on pfSense CE 2.9.0 from the Orchestrator’s opt-in persistent package store. Deployment verifies each archive by SHA-256, so an upstream mirror can rotate a package without breaking repairs on an installation that already holds it.
+
 # 2026-11-30
 
 - Rooms, "Deliver during the current turn" (operator request): the room composer in the web console (beside **To:**) and in the Android app (in the recipients menu; the chip then reads "To: Everyone · now") can send a question so that busy asked agents see it at their next step instead of after their current turn. It never interrupts or cancels work, only one such update reaches a busy agent at a time, and an agent whose receiver cannot take it (Kimi, older wrappers) gets it after its turn as before. It only applies when you ask someone; a post without requested replies asks nobody. The choice stays for the room until you change it, and a retried or offline-queued send keeps it. API: `chats/send` and `/companion/v1/rooms/send` accept optional `delivery_timing` (`immediate` | `after_turn`; default unchanged), and `/companion/v1/me` advertises `room_send_timing_protocol: 1`, without which the app does not offer the choice. Room delivery details do not yet say which timing a member got.
