@@ -97,6 +97,18 @@ type View struct {
 	Accounts          []Account                    `json:"accounts"`
 	Recommendation    *Recommendation              `json:"recommendation"`
 	Pace              *Pace                        `json:"pace,omitempty"`
+	// Banked is Claude's banked usage-limit resets over the pool; absent on
+	// other engines and older servers.
+	Banked *Banked `json:"banked_resets,omitempty"`
+}
+
+// Banked is `banked_resets` of GET /auth/accounts.
+type Banked struct {
+	Total               int     `json:"total"`
+	AccountsHolding     int     `json:"accounts_holding"`
+	NextExpiryAt        *string `json:"next_expiry_at"`
+	NextExpiryAccountID *int64  `json:"next_expiry_account_id"`
+	Recommendation      *string `json:"recommendation"`
 }
 
 // State is the presentation model shared by card, status and doctor.
@@ -115,6 +127,7 @@ type State struct {
 	Accounts       []Account
 	Recommendation *Recommendation
 	Pace           *Pace
+	Banked         *Banked
 	// Repair is the scope's pending repair (the credentials file has not
 	// followed its binding yet), read from the local flag.
 	Repair *accountpool.RepairInfo
@@ -190,7 +203,57 @@ func FromView(v *View, localBound int64) *State {
 		bound = localBound
 	}
 	return &State{Policy: v.Policy, BoundID: bound, Generation: v.BindingGeneration, Pending: v.AccountSwitch,
-		LiveSwitch: v.LiveSwitch, Accounts: v.Accounts, Recommendation: v.Recommendation, Pace: v.Pace}
+		LiveSwitch: v.LiveSwitch, Accounts: v.Accounts, Recommendation: v.Recommendation, Pace: v.Pace, Banked: v.Banked}
+}
+
+// BankedLine is "Banked resets: 3 on 2 accounts · first expires DLS in 8 d 20 h",
+// plus the pool's recommendation; "" when none is known.
+func (s *State) BankedLine(now time.Time) string {
+	if s == nil || s.Banked == nil || s.Banked.Total <= 0 {
+		return ""
+	}
+	b := s.Banked
+	text := fmt.Sprintf("Banked resets: %d", b.Total)
+	if b.AccountsHolding > 1 {
+		text += fmt.Sprintf(" on %d accounts", b.AccountsHolding)
+	}
+	if b.NextExpiryAt != nil {
+		if at, err := time.Parse(time.RFC3339, *b.NextExpiryAt); err == nil && at.After(now) {
+			who := ""
+			if b.NextExpiryAccountID != nil {
+				who = fmt.Sprintf("#%d ", *b.NextExpiryAccountID)
+				for _, a := range s.Accounts {
+					if a.ID == *b.NextExpiryAccountID && strings.TrimSpace(a.Label) != "" {
+						who = strings.TrimSpace(a.Label) + " "
+					}
+				}
+			}
+			text += fmt.Sprintf(" · first expires: %sin %s", who, spanText(at.Sub(now)))
+		}
+	}
+	if b.Recommendation != nil && strings.TrimSpace(*b.Recommendation) != "" {
+		text += ". " + strings.TrimSpace(*b.Recommendation)
+	}
+	return text
+}
+
+// spanText is "40 min", "9 h" or "2 d 3 h" (the server's spanText).
+func spanText(d time.Duration) string {
+	minutes := int(d.Round(time.Minute) / time.Minute)
+	if minutes < 1 {
+		minutes = 1
+	}
+	if minutes < 90 {
+		return fmt.Sprintf("%d min", minutes)
+	}
+	hours := (minutes + 30) / 60
+	if hours < 48 {
+		return fmt.Sprintf("%d h", hours)
+	}
+	if hours%24 == 0 {
+		return fmt.Sprintf("%d d", hours/24)
+	}
+	return fmt.Sprintf("%d d %d h", hours/24, hours%24)
 }
 
 // text is the server's one-line pace sentence: line, else headline.

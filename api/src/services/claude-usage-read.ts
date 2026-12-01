@@ -14,6 +14,16 @@ import {
 } from './claude-usage.js';
 import { isFleetEngineEnabled } from './engine-switch.js';
 import { createRunnerValidationService, type RunnerValidationService } from './runner-validation.js';
+import {
+  CEDAR_EMBER_FALLBACK_CLI,
+  CEDAR_EMBER_MIN_CLI,
+  claudeCliUserAgent,
+  parseCedarEmber,
+  type BankedResetStatus,
+} from './banked-resets/claude.js';
+import { applyBankedResetReading } from './banked-resets/store.js';
+import { createVersionSnapshotService } from './version-snapshot.js';
+import { versionCompare } from './wrapper-bin-registry.js';
 
 /**
  * Server read of an idle Claude account's usage after a window reset.
@@ -34,6 +44,13 @@ import { createRunnerValidationService, type RunnerValidationService } from './r
  * never marks a login failed; a refusal is recorded only as this read's outcome.
  */
 export const CLAUDE_USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
+/**
+ * The same read with the banked-reset block (`cedar_ember`), as Claude Code
+ * 2.1.333 asks for it; `skip_spend` leaves out the extra-usage spend figures.
+ * Anthropic serves the block only to a Claude Code User-Agent
+ * (`banked-resets/claude.ts`), so the read names the fleet's Claude Code pin.
+ */
+export const CLAUDE_USAGE_READ_URL = `${CLAUDE_USAGE_URL}?cedar_ember=1&skip_spend=1`;
 export const CLAUDE_USAGE_READ_SOURCE = 'server_read';
 /** First backoff after an inconclusive read; doubles per failure up to the cap. */
 export const CLAUDE_USAGE_READ_RETRY_MS = 5 * 60_000;
@@ -143,7 +160,7 @@ export function setClaudeUsageFetch(impl: FetchLike | null): void {
 }
 
 export type ClaudeUsageFetch =
-  | { status: 'ok'; fiveHour: unknown; sevenDay: unknown }
+  | { status: 'ok'; fiveHour: unknown; sevenDay: unknown; cedarEmber: unknown }
   | { status: 'rejected'; reason: string }
   | { status: 'unavailable'; reason: string; retryAfterMs?: number };
 
@@ -161,14 +178,31 @@ export function claudeUsageWindow(raw: unknown): { used_percent: number; resets_
   return { used_percent: utilization, resets_at: typeof reset === 'string' && reset.trim() ? reset.trim() : null };
 }
 
-export async function fetchClaudeUsage(accessToken: string): Promise<ClaudeUsageFetch> {
+/**
+ * The Claude Code version the usage read names: the fleet's Claude target
+ * (pin or resolved latest), or a known release when it is unknown or too old
+ * for the endpoint to serve the banked-reset block.
+ */
+export async function claudeCliVersionForUsage(db: Database): Promise<string> {
+  try {
+    const summary = await createVersionSnapshotService({ db, installationId: null }).summary(ENGINE_CLAUDE);
+    const version = summary.client_version_override ?? summary.client_version;
+    if (version && /^\d+\.\d+\.\d+$/.test(version) && versionCompare(version, CEDAR_EMBER_MIN_CLI) >= 0) return version;
+  } catch {
+    /* fall back below */
+  }
+  return CEDAR_EMBER_FALLBACK_CLI;
+}
+
+export async function fetchClaudeUsage(accessToken: string, cliVersion: string = CEDAR_EMBER_FALLBACK_CLI): Promise<ClaudeUsageFetch> {
   // Test suites use fabricated tokens; they opt in by injecting a transport.
   if (!fetchImpl && process.env.VITEST) return { status: 'unavailable', reason: 'transport_disabled' };
   try {
-    const response = await (fetchImpl ?? fetch)(CLAUDE_USAGE_URL, {
+    const response = await (fetchImpl ?? fetch)(CLAUDE_USAGE_READ_URL, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${accessToken}`,
+        'User-Agent': claudeCliUserAgent(cliVersion),
         'Content-Type': 'application/json',
         'anthropic-beta': 'oauth-2025-04-20',
         'Cache-Control': 'no-cache',
@@ -188,7 +222,7 @@ export async function fetchClaudeUsage(accessToken: string): Promise<ClaudeUsage
     if (!body || typeof body !== 'object' || Array.isArray(body)) return { status: 'unavailable', reason: 'usage_shape' };
     const doc = body as Record<string, unknown>;
     if (!('five_hour' in doc) && !('seven_day' in doc)) return { status: 'unavailable', reason: 'usage_shape' };
-    return { status: 'ok', fiveHour: doc.five_hour, sevenDay: doc.seven_day };
+    return { status: 'ok', fiveHour: doc.five_hour, sevenDay: doc.seven_day, cedarEmber: doc.cedar_ember };
   } catch (error) {
     return {
       status: 'unavailable',
@@ -253,6 +287,8 @@ async function accountRow(db: Database, accountId: number) {
 
 export interface ClaudeUsageReadResult {
   outcome: ClaudeUsageReadOutcome | 'not_due';
+  /** The answer's banked resets changed what the console shows. */
+  bankedChanged?: boolean;
   /** The stored reading, when one was stored. */
   stored?: { id: number; fetchedAt: string; fiveHourResetsAt: string | null; sevenDayResetsAt: string | null } | null;
 }
@@ -306,7 +342,7 @@ export async function readClaudeAccountUsage(deps: ClaudeUsageReaderDeps, accoun
     return { outcome: 'access_expired' };
   }
 
-  const answer = await fetchClaudeUsage(credential.access);
+  const answer = await fetchClaudeUsage(credential.access, await claudeCliVersionForUsage(db));
   if (answer.status === 'rejected') {
     await record('rejected', answer.reason);
     return { outcome: 'rejected' };
@@ -316,6 +352,12 @@ export async function readClaudeAccountUsage(deps: ClaudeUsageReaderDeps, accoun
     return { outcome: 'unavailable' };
   }
   const at = (deps.now ?? Date.now)();
+  // The banked resets come with the same answer; a store failure here must not cost the reading.
+  const banked = parseCedarEmber(answer.cedarEmber);
+  let bankedChanged = false;
+  if (banked) {
+    bankedChanged = await storeBankedResets(db, accountId, banked, at);
+  }
   const fiveHour = reportedClaudeWindow(claudeUsageWindow(answer.fiveHour), CLAUDE_SHORT_WINDOW_MS, at);
   const sevenDay = reportedClaudeWindow(claudeUsageWindow(answer.sevenDay), CLAUDE_WEEKLY_WINDOW_MS, at);
   let stored: Awaited<ReturnType<ClaudeUsageService['store']>>;
@@ -339,11 +381,22 @@ export async function readClaudeAccountUsage(deps: ClaudeUsageReaderDeps, accoun
   }
   if (!stored) {
     await record('no_window', 'the usage answer carried no current window');
-    return { outcome: 'no_window' };
+    return { outcome: 'no_window', bankedChanged };
   }
   await record('read', null);
   return {
     outcome: 'read',
+    bankedChanged,
     stored: { id: stored.id, fetchedAt: stored.fetchedAt, fiveHourResetsAt: stored.fiveHourResetsAt, sevenDayResetsAt: stored.sevenDayResetsAt },
   };
+}
+
+async function storeBankedResets(db: Database, accountId: number, status: BankedResetStatus, at: number): Promise<boolean> {
+  try {
+    const result = await applyBankedResetReading(db, { accountId, engine: ENGINE_CLAUDE, status, source: CLAUDE_USAGE_READ_SOURCE, hostId: null, at });
+    return result.changed;
+  } catch (error) {
+    console.warn('claude usage read: storing banked resets failed', error instanceof Error ? error.message : String(error));
+    return false;
+  }
 }

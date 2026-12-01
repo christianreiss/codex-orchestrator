@@ -1379,6 +1379,37 @@ export const claudeUsageSnapshots = mysqlTable(
   }),
 );
 
+// Banked usage-limit resets per provider account (services/banked-resets/).
+// grant_key is sha256 of the provider's grant id; the raw id is never stored.
+export const providerBankedResets = mysqlTable(
+  'provider_banked_resets',
+  {
+    accountId: bigint('account_id', { mode: 'number', unsigned: true }).notNull(),
+    grantKey: char('grant_key', { length: 64 }).notNull(),
+    engine: varchar('engine', { length: 16 }).notNull(),
+    label: varchar('label', { length: 255 }).notNull().default(''),
+    kind: varchar('kind', { length: 16 }).notNull().$type<'session' | 'weekly' | 'full' | 'fable'>(),
+    clears: json('clears').$type<string[]>().notNull(),
+    percentUsed: json('percent_used').$type<Record<string, number>>().notNull(),
+    resetsTotal: int('resets_total', { unsigned: true }).notNull().default(0),
+    resetsLeft: int('resets_left', { unsigned: true }).notNull().default(0),
+    startsAt: varchar('starts_at', { length: 100 }),
+    endsAt: varchar('ends_at', { length: 100 }),
+    paused: tinyint('paused').notNull().default(0),
+    usableNow: tinyint('usable_now').notNull().default(0),
+    useRequiresLimit: tinyint('use_requires_limit').notNull().default(1),
+    unavailableReason: varchar('unavailable_reason', { length: 64 }),
+    source: varchar('source', { length: 16 }).notNull().$type<'host' | 'server_read'>(),
+    hostId: bigint('host_id', { mode: 'number', unsigned: true }),
+    firstSeenAt: varchar('first_seen_at', { length: 100 }).notNull(),
+    lastSeenAt: varchar('last_seen_at', { length: 100 }).notNull(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.accountId, t.grantKey] }),
+    engineIdx: index('idx_provider_banked_resets_engine').on(t.engine, t.endsAt),
+  }),
+);
+
 // Latest provider reading and poll status, isolated by Grok subscription account.
 export const grokUsageSnapshots = mysqlTable('grok_usage_snapshots', {
   accountId: bigint('account_id', { mode: 'number', unsigned: true }).primaryKey(),

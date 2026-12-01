@@ -12,7 +12,7 @@
  * Pure: no I/O here; the route gathers the rows with the operator's capabilities.
  */
 
-export type NeedsYouId = 'approvals' | 'agents' | 'access' | 'runner' | 'accounts' | 'stops' | 'feedback';
+export type NeedsYouId = 'approvals' | 'agents' | 'access' | 'runner' | 'accounts' | 'resets' | 'stops' | 'feedback';
 export type Source<T> = { status: 'hidden' } | { status: 'error' } | { status: 'ok'; value: T };
 export interface NeedsYouInput {
   approvals: Source<number>;
@@ -20,6 +20,8 @@ export interface NeedsYouInput {
   access: Source<{ windows: number; fleetUntil: string | null }>;
   runner: Source<number>;
   accounts: Source<{ attention: number; nearQuota: number; either: number; renew?: number | null }>;
+  /** Claude banked resets of switched-on engines: expiring within 72 h, and worth using now. Absent: hidden. */
+  resets?: Source<{ expiring: number; useNow: number; early?: number; earlyEngine?: string | null }>;
   stops: Source<number>;
   feedback: Source<number>;
 }
@@ -38,18 +40,22 @@ export interface NeedsYouState {
   calm: boolean;
 }
 
-export const NEEDS_YOU_LIMIT = 7;
-const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'access', 'runner', 'accounts', 'stops', 'feedback'];
+export const NEEDS_YOU_LIMIT = 8;
+const ENGINE_WORDS: Record<string, string> = { codex: 'Codex', claude: 'Claude', grok: 'Grok', kimi: 'Kimi' };
+const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'access', 'runner', 'accounts', 'resets', 'stops', 'feedback'];
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: 'access requests',
   agents: 'waiting agents',
   access: 'temporary access',
   runner: 'verification runner',
   accounts: 'accounts',
+  resets: 'banked resets',
   stops: 'stopped sessions',
   feedback: 'feedback',
 };
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+const HIDDEN: Source<never> = { status: 'hidden' };
+const sourceOf = (input: NeedsYouInput, id: NeedsYouId): Source<unknown> => (id === 'resets' ? (input.resets ?? HIDDEN) : input[id]);
 
 function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
   switch (id) {
@@ -97,6 +103,22 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
         detail: parts.join(' · '),
       };
     }
+    case 'resets': {
+      const s = input.resets ?? HIDDEN;
+      if (s.status !== 'ok') return null;
+      const { expiring, useNow, early = 0, earlyEngine = null } = s.value;
+      if (expiring <= 0 && useNow <= 0 && early <= 0) return null;
+      const soon = expiring > 0 && `${expiring} banked ${plural(expiring, 'reset expires', 'resets expire')} within 3 days`;
+      const now = useNow > 0 && `${useNow} banked ${plural(useNow, 'reset is', 'resets are')} worth using now`;
+      const ahead = early > 0 && `${early} ${earlyEngine ? `${ENGINE_WORDS[earlyEngine] ?? earlyEngine} ` : ''}${plural(early, 'account', 'accounts')} got ${plural(early, 'its', 'their')} quota back before the scheduled reset`;
+      const parts = [soon, now, ahead].filter((p): p is string => !!p);
+      const href = soon || now ? '/accounts?engine=claude' : earlyEngine ? `/accounts?engine=${earlyEngine}` : '/accounts';
+      return {
+        id, count: Math.max(expiring, useNow, early), tone: expiring > 0 ? 'warning' : 'info', href,
+        text: parts[0]!,
+        ...(parts.length > 1 ? { detail: parts.slice(1).join(' · ') } : {}),
+      };
+    }
     case 'stops': {
       const s = input.stops;
       if (s.status !== 'ok' || s.value <= 0) return null;
@@ -114,7 +136,7 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
 
 export function needsYou(input: NeedsYouInput): NeedsYouState {
   const rows = ORDER.map((id) => row(id, input)).filter((r): r is NeedsYouRow => r !== null).slice(0, NEEDS_YOU_LIMIT);
-  const failed = ORDER.filter((id) => input[id].status === 'error').map((id) => ({ id, label: SOURCE_LABEL[id] }));
+  const failed = ORDER.filter((id) => sourceOf(input, id).status === 'error').map((id) => ({ id, label: SOURCE_LABEL[id] }));
   return { rows, failed, calm: rows.length === 0 && failed.length === 0 };
 }
 
@@ -125,7 +147,7 @@ export function needsYou(input: NeedsYouInput): NeedsYouState {
  * greeting instead of claiming a clear list.
  */
 export function startersCalm(state: NeedsYouState, input: NeedsYouInput): boolean {
-  return state.calm && ORDER.some((id) => input[id].status === 'ok');
+  return state.calm && ORDER.some((id) => sourceOf(input, id).status === 'ok');
 }
 
 // ── Accounts (account-state.ts) ─────────────────────────────────────────────
@@ -183,6 +205,33 @@ export function accountsSignal(rows: readonly unknown[], enabledEngines: readonl
   return { attention: accounts.filter((a) => needsAttention(a, now)).length, nearQuota: high.size, either: listed.length, renew };
 }
 
+/** A banked reset this close to its end is listed (frontend account-state.ts `BANKED_EXPIRY_WARN_MS`). */
+export const BANKED_EXPIRY_WARN_MS = 72 * 3_600_000;
+/** An off-schedule reset is listed this long (quota-reset-early.ts `EARLY_RESET_SHOW_MS`; frontend needs-you-signals.ts). */
+export const EARLY_RESET_SHOW_MS = 24 * 3_600_000;
+/** Claude banked resets over `GET /admin/accounts` rows of switched-on engines (needs-you-signals.ts `resetsSignal`). */
+export function resetsSignal(rows: readonly unknown[], enabledEngines: readonly string[], now: number) {
+  let expiring = 0;
+  let useNow = 0;
+  const earlyEngines: string[] = [];
+  for (const a of rows.map(obj).filter((a) => enabledEngines.includes(String(a.engine)))) {
+    const grants = Array.isArray(obj(a.banked_resets).grants) ? (obj(a.banked_resets).grants as unknown[]).map(obj) : [];
+    for (const g of grants) {
+      const left = typeof g.resets_left === 'number' ? g.resets_left : 0;
+      if (left <= 0 || !['usable', 'held', 'pending'].includes(String(g.state))) continue;
+      const end = typeof g.ends_at === 'string' ? Date.parse(g.ends_at) : NaN;
+      if (Number.isFinite(end) && end > now && end - now <= BANKED_EXPIRY_WARN_MS) expiring += left;
+      if (obj(g.advice).state === 'use_now') useNow += 1;
+    }
+    // A reset before the window's schedule (quota-reset-early.ts), shown for a day.
+    const early = obj(a.early_reset);
+    const at = typeof early.detected_at === 'string' ? Date.parse(early.detected_at) : NaN;
+    if (Number.isFinite(at) && now - at <= EARLY_RESET_SHOW_MS) earlyEngines.push(String(a.engine));
+  }
+  const engines = [...new Set(earlyEngines)];
+  return { expiring, useNow, early: earlyEngines.length, earlyEngine: engines.length === 1 ? engines[0]! : null };
+}
+
 // ── Agents (frontend lib/agents/inbox.ts `countNeedsOperator`) ─────────────
 /**
  * Listed agents whose server S5 `needs_operator` is set: live and not
@@ -233,6 +282,7 @@ const PROMPTS: Record<NeedsYouId, string> = {
   access: 'Which temporary access windows are open right now, and should any of them be closed?',
   runner: 'Why does login verification fail, and how do I fix it?',
   accounts: 'Which accounts need attention or are near quota, and what should I do about it?',
+  resets: 'Which Claude accounts hold banked resets, when do they expire, and when should I use them?',
   stops: 'Which sessions stopped at a usage limit, and can they resume?',
   feedback: 'Summarize the unclaimed feedback reports and say which one to pick up first.',
 };

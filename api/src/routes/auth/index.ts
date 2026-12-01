@@ -19,6 +19,7 @@ import { accountProof, proofInput } from '../../services/account-proof.js';
 import { decodeSwitchModes, encodeLeaseModes } from '../../services/account-policy.js';
 import { quotaContinuationPending } from '../../services/watchdog-lifecycle.js';
 import { reconcileQuotaExhaustion } from '../../services/quota-exhaustion.js';
+import { noteEarlyReset } from '../../services/quota-reset-early.js';
 import { AgentMessagingService } from '../../services/agent-messaging.js';
 import { quotaNoticeId } from '../../ops/quota-worker.js';
 import { hostWithCallerWrapper } from '../../services/host-wrapper-capabilities.js';
@@ -73,6 +74,9 @@ import { createWrapperBinRegistry } from '../../services/wrapper-bin-registry.js
 import { projectWrapperVersionSnapshot } from '../../services/wrapper-version-projection.js';
 import { ChatGptUsageService, normalizeChatGptUsageSnapshot } from '../../services/chatgpt-usage.js';
 import { CLAUDE_SHORT_WINDOW_MS, CLAUDE_WEEKLY_WINDOW_MS, ClaudeUsageService, normalizeClaudeUsageSnapshot, reportedClaudeWindow } from '../../services/claude-usage.js';
+import { parseCedarEmber } from '../../services/banked-resets/claude.js';
+import { applyBankedResetReading } from '../../services/banked-resets/store.js';
+import { hostBankedResets } from '../../services/banked-resets/host.js';
 import { grokUsageAuthFields, readGrokUsage } from '../../services/grok-usage.js';
 import { kimiUsageAuthFields, readKimiUsage } from '../../services/kimi-usage.js';
 import { accountPaceCell, hostPaceSummary, readEnginePace, statuslinePace } from '../../services/quota-pace/cache.js';
@@ -614,6 +618,8 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     }
     const view = await switches.poolView(engine, boundAccountId, undefined, boundAt, live, boundReason);
     const pace = readEnginePace(engine);
+    // Claude: banked resets per account and for the pool (agents point them out; spending stays manual).
+    const banked = engine === ENGINE_CLAUDE ? await hostBankedResets(ctx.db, view.accounts.map((a) => a.id), pace) : null;
     return {
       engine,
       policy: view.policy,
@@ -622,10 +628,12 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
       live_switch: live,
       accounts: view.accounts.map(({ last_selected_at: _ignored, ...a }) => {
         const cell = pace ? accountPaceCell(pace, a.id) : undefined;
-        return cell ? { ...a, pace: cell } : a;
+        const resets = banked?.accounts.get(a.id);
+        return { ...a, ...(cell ? { pace: cell } : {}), ...(resets ? { banked_resets: resets } : {}) };
       }),
       recommendation: view.recommendation,
       ...(pace ? { pace: hostPaceSummary(pace) } : {}),
+      ...(banked ? { banked_resets: banked.pool } : {}),
     };
   });
 
@@ -995,7 +1003,7 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     if ('ignored' in target) return { status: 'ignored', reason: target.ignored };
     const accountId = target.accountId;
     const svc = new ClaudeUsageService(ctx.db, accountId);
-    const previous = ownerRuntimeFor(ctx.db) ? await svc.latest() : null;
+    const previous = await svc.latest();
     const row = await svc.store({
       accountId,
       hostId: host.id,
@@ -1018,6 +1026,19 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
           })
         : false;
     if (renewed) void switches.evaluate(ENGINE_CLAUDE).catch((err) => app.log.warn({ err }, 'account policy evaluation failed'));
+    // An off-schedule reset (a spent banked reset, a provider's free reset): the stored
+    // figure fell far while the previous reading's reset was still ahead.
+    if (row && previous && row.id !== previous.id && accountId !== undefined) {
+      const reading = (r: typeof row) => ({
+        at: r.fetchedAt,
+        short: { used: r.fiveHourUsedPercent ?? null, resetsAt: r.fiveHourResetsAt ?? null },
+        long: { used: r.sevenDayUsedPercent ?? null, resetsAt: r.sevenDayResetsAt ?? null },
+      });
+      await noteEarlyReset(ctx.db, ENGINE_CLAUDE, accountId, reading(previous), reading(row)).catch((err) => {
+        app.log.warn({ err }, 'early reset not recorded');
+        return null;
+      });
+    }
     if (row && row.id !== previous?.id) {
       wsPublisher.publish('claude.usage.updated', { fetched_at: row.fetchedAt });
       // A fresh reading may move a scope under the automatic policy.
@@ -1027,6 +1048,43 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     // The pool's pace for the statusline: the cached token, lagging one report at most.
     const pace = readEnginePace(ENGINE_CLAUDE);
     return pace ? { status: 'ok', pace: statuslinePace(pace) } : { status: 'ok' };
+  });
+
+  // POST /claude/banked-resets/report — clx reads Claude's banked usage-limit
+  // resets (the `cedar_ember` block of the OAuth usage answer) with the host's
+  // own login during a session and files them here. The wrapper replaces every
+  // grant id by its sha256 before it sends; the route stores no raw id either
+  // (`banked-resets/claude.ts`). Same gates and attribution as the usage report.
+  app.post('/claude/banked-resets/report', async (req) => {
+    await assertApiNotDisabled(versions);
+    const host = await hostAuth.authenticate(req);
+    assertHostEngineEnabled(host, ENGINE_CLAUDE, await readFleetEngineState(ctx.db));
+    await maybeEnforceInsecure(insecure, host, 'retrieve', req.clientIp, true);
+    const payload = readPayload(req.body);
+    const sessionId = payload.session_id === undefined ? undefined : opaqueId(payload.session_id, 'session_id');
+    let claimed = accountIdFrom(payload.account_id);
+    const status = parseCedarEmber(payload.cedar_ember);
+    if (!status) return { status: 'ignored', reason: 'no_block' };
+    if (claimed !== undefined) claimed = await accounts.canonicalId(claimed, ENGINE_CLAUDE);
+    const now = Date.now();
+    const target = await switches.usageReportAccount(
+      host.id,
+      ENGINE_CLAUDE,
+      { sessionId, accountId: claimed, short_resets_at: null, weekly_resets_at: status.weeklyResetsAt },
+      now,
+    );
+    if ('ignored' in target) return { status: 'ignored', reason: target.ignored };
+    if (target.accountId === undefined) return { status: 'ignored', reason: 'account_required' };
+    const result = await applyBankedResetReading(ctx.db, {
+      accountId: target.accountId,
+      engine: ENGINE_CLAUDE,
+      status,
+      source: 'host',
+      hostId: host.id,
+      at: now,
+    });
+    if (result.changed) wsPublisher.publish('accounts.updated', { engine: ENGINE_CLAUDE, reason: 'banked_resets' });
+    return { status: 'ok', eligible: status.eligible, grants: status.grants.length };
   });
 
   // POST /sync/bootstrap — full first-run sync.

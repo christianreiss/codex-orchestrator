@@ -161,6 +161,9 @@ func Build(ctx context.Context, in Inputs) ui.ScreenInput {
 		if pool.Multi() {
 			quotaAccounts = pool.Rows(warnAt, limit, now)
 			quotaNote = pool.Note(limit)
+			if banked := pool.BankedLine(now); banked != "" {
+				quotaNote = strings.TrimSpace(quotaNote + " " + banked)
+			}
 			quotaPace = pool.PaceNote()
 			// A freshly bound account has no report until its first turn; in a
 			// pool with room that is expected, not a telemetry fault. A stale

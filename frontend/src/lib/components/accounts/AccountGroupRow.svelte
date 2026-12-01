@@ -23,7 +23,7 @@
   import { cn } from "$lib/utils/cn";
   import Info from "@lucide/svelte/icons/info";
   import { InfoTip } from "$lib/components/ui/tooltip";
-  import { displayName, poolDetailText, poolDrainText, poolResetOrderText, poolResets, poolState, poolUsageText, type EnginePool } from "./account-state";
+  import { displayName, poolBankedText, poolDetailText, poolDrainText, poolResetOrderText, poolResets, poolState, poolUsageText, type EnginePool } from "./account-state";
   import { formatDateTime } from "$lib/utils/format";
   import { policySummary } from "./account-policy";
 
@@ -50,6 +50,8 @@
   const nextLong = $derived(resets.find((reset) => reset.window !== "short") ?? null);
   const nextShort = $derived(resets.find((reset) => reset.window === "short") ?? null);
   const resetOrder = $derived(poolResetOrderText(pool));
+  // Claude banked resets over every account of the pool, idle ones included.
+  const banked = $derived(pool.engine === "claude" ? poolBankedText(pool.accounts) : null);
   // The Accounts header's badge already says what is not usable; the Overview row keeps the count.
   const counts = $derived(`${pool.accounts.length} accounts${trailing && pool.usable.length < pool.accounts.length ? `, ${pool.usable.length} usable` : ""}`);
   const sessions = $derived(pool.accounts.reduce((sum, account) => sum + account.sessions.length, 0));
@@ -109,6 +111,11 @@
       {#if nextLong || nextShort}
         <span class="text-body-sm text-muted-foreground" data-testid="pool-next-reset">
           {#if nextLong}Next {nextLong.window === "period" ? "billing period" : "weekly"} reset: <span class="text-foreground">{displayName(nextLong.account)}</span> in {@render resetTime(nextLong.at, nextLong.in)}{/if}{#if nextLong && nextShort}{" · "}{/if}{#if nextShort}{nextLong ? "next" : "Next"} 5-hour reset: <span class="text-foreground">{displayName(nextShort.account)}</span> in {@render resetTime(nextShort.at, nextShort.in)}{/if}
+        </span>
+      {/if}
+      {#if banked}
+        <span class={banked.soon ? "text-body-sm text-warning" : "text-body-sm text-muted-foreground"} data-testid="pool-banked">
+          {#if banked.at && banked.in && banked.account}{banked.head} · first expires: <span class="text-foreground">{displayName(banked.account)}</span> in {@render resetTime(banked.at, banked.in)}{:else}{banked.head}{/if}
         </span>
       {/if}
       {#if detail || policyText || resetOrder}

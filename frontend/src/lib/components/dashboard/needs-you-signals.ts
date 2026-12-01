@@ -11,7 +11,7 @@ import type { ProviderAccount } from "../../api/accounts";
 import type { AgentSessionRow } from "../../api/agentSessions";
 import type { RunnerStatus } from "../../api/runner";
 import type { Engine } from "../../constants/engines";
-import { loginNeedsRenewal, nearQuotaCounted, needsAttention } from "../accounts/account-state";
+import { BANKED_EXPIRY_WARN_MS, liveGrants, loginNeedsRenewal, nearQuotaCounted, needsAttention } from "../accounts/account-state";
 import { countNeedsOperator } from "../../agents/inbox";
 import { isInsecureWindowActive } from "../../api/insecure-window";
 import { failedRunnerEngines } from "./runner-state";
@@ -25,6 +25,29 @@ export function accountsSignal(accounts: readonly ProviderAccount[], isEnabled: 
   // One account whose login needs renewal: the row opens its renewal directly.
   const renew = listed.length === 1 && loginNeedsRenewal(listed[0]!) && canLogin ? listed[0]!.id : null;
   return { attention: rows.filter(needsAttention).length, nearQuota: high.size, either: listed.length, renew };
+}
+
+/** An off-schedule reset is listed this long (server quota-reset-early.ts `EARLY_RESET_SHOW_MS`). */
+export const EARLY_RESET_SHOW_MS = 24 * 3_600_000;
+
+/** Claude banked resets of switched-on engines (and off-schedule resets of any engine): resets expiring within 72 h, and grants the server advises using now. */
+export function resetsSignal(accounts: readonly ProviderAccount[], isEnabled: (engine: Engine) => boolean, now = Date.now()) {
+  let expiring = 0;
+  let useNow = 0;
+  const earlyEngines: string[] = [];
+  for (const account of accounts) {
+    if (!isEnabled(account.engine)) continue;
+    for (const grant of liveGrants(account.banked_resets)) {
+      const end = grant.ends_at ? Date.parse(grant.ends_at) : NaN;
+      if (Number.isFinite(end) && end > now && end - now <= BANKED_EXPIRY_WARN_MS) expiring += grant.resets_left;
+      if (grant.advice?.state === "use_now") useNow += 1;
+    }
+    // A reset before the window's schedule (server quota-reset-early.ts), shown for a day.
+    const at = account.early_reset ? Date.parse(account.early_reset.detected_at) : NaN;
+    if (Number.isFinite(at) && now - at <= EARLY_RESET_SHOW_MS) earlyEngines.push(account.engine);
+  }
+  const engines = [...new Set(earlyEngines)];
+  return { expiring, useNow, early: earlyEngines.length, earlyEngine: engines.length === 1 ? engines[0]! : null };
 }
 
 /** Listed agents (live or sleeping) whose server `needs_operator` is set. */

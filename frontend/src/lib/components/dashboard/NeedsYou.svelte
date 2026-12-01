@@ -23,7 +23,7 @@
   import { accountsQuery } from "$lib/api/accounts";
   import { quotaStopsQuery } from "$lib/api/quota-stops";
   import { createRunnerStateQuery } from "$lib/api/runner";
-  import { accessSignal, accountsSignal, agentsSignal, runnerSignal } from "./needs-you-signals";
+  import { accessSignal, accountsSignal, agentsSignal, resetsSignal, runnerSignal } from "./needs-you-signals";
   import { needsYou, type NeedsYouId, type Source } from "./needs-you";
   import { cn } from "$lib/utils/cn";
 
@@ -66,6 +66,7 @@
       access: read(canReadHosts, $access, (data) => accessSignal(data.hosts ?? [], data.fleet_window)),
       runner: read(auth.can("admin.read"), $runner, (data) => runnerSignal(data.runner, $fleet.enabled)),
       accounts: read(auth.can("auth.read_metadata"), $accounts, (data) => accountsSignal(data.accounts ?? [], $fleet.isEnabled, auth.can("auth.login"))),
+      resets: read(auth.can("auth.read_metadata"), $accounts, (data) => resetsSignal(data.accounts ?? [], $fleet.isEnabled)),
       stops: read(canReadStops, $stops, (data) => data.open_count ?? 0),
       feedback: read(canReadFeedback, $feedback, (data) => data.open ?? 0),
     }),
@@ -80,6 +81,7 @@
       access: () => $access.refetch(),
       runner: () => $runner.refetch(),
       accounts: () => $accounts.refetch(),
+      resets: () => $accounts.refetch(),
       stops: () => $stops.refetch(),
       feedback: () => $feedback.refetch(),
     };

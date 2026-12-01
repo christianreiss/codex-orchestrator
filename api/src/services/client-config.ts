@@ -1604,12 +1604,11 @@ export function renderClaudeSettingsPartialForHost(opts: HostRenderOptions): {
   }
   // Fleet default: Claude Code hands its own computed rate-limit reading
   // (Pro/Max 5-hour + 7-day quota) to whatever statusLine command is
-  // configured, on every render. Capturing and reporting that is the only
-  // way this fleet surfaces Claude usage on the dashboard quota bar -- the
-  // server itself never holds or calls out with a Claude OAuth token, since
-  // Anthropic's Consumer ToS prohibits third-party use of a Free/Pro/Max
-  // subscription's OAuth token. An admin-configured statusLine (rendered
-  // above) always wins over this default.
+  // configured, on every render. Capturing and reporting that is how this
+  // fleet surfaces live Claude usage on the dashboard quota bar (push-first:
+  // the server reads an account itself only after a window reset, with the
+  // canonical access token and never a refresh -- claude-usage-read.ts).
+  // An admin-configured statusLine (rendered above) always wins over this default.
   //
   // Host renders only: every supported cxx (0.7.24 and newer) ships
   // `cxx claude-quota-statusline`.

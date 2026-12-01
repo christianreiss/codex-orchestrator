@@ -18,6 +18,9 @@ import {
 import { forgetClaudeReadingConfirmations } from '../../../src/services/claude-usage.js';
 import { RESET_READ_GRACE_MS } from '../../../src/services/account-selection.js';
 import type { RunnerValidationService } from '../../../src/services/runner-validation.js';
+import { readFileSync } from 'node:fs';
+import { bankedResetReadKey } from '../../../src/services/banked-resets/store.js';
+import { bankedResetViews } from '../../../src/services/banked-resets/view.js';
 
 const HOUR = 3_600_000;
 const queues: DeadlineQueue[] = [];
@@ -117,5 +120,53 @@ describe('Claude usage read on the owner runtime', () => {
     expect(result.outcome).toBe('access_expired');
     expect(request).not.toHaveBeenCalled();
     expect(claudeUsageReadObligations(h.state.snapshot())).toEqual([]);
+  });
+
+  it('stores the banked resets of the same answer, asked with the Claude Code User-Agent', async () => {
+    const h = harness(seed());
+    const week = new Date(at + 7 * 86_400_000 - HOUR).toISOString();
+    const block = JSON.parse(readFileSync(new URL('../../fixtures/banked-resets/claude-cedar-ember-2026-12-01.json', import.meta.url), 'utf8'));
+    const request = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify({ five_hour: null, seven_day: { utilization: 4, resets_at: week }, cedar_ember: block })),
+    );
+    setClaudeUsageFetch(request);
+    const result = await readClaudeAccountUsage({ db: h.db, validation: validation(at + 4 * HOUR) }, 7);
+    expect(result).toMatchObject({ outcome: 'read', bankedChanged: true });
+    const [url, init] = request.mock.calls[0]!;
+    expect(String(url)).toBe('https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1');
+    expect((init!.headers as Record<string, string>)['User-Agent']).toMatch(/^claude-cli\/2\.1\.\d+ \(external, cli\)$/);
+    const rows = [...h.state.snapshot().table('providerBankedResets').by('accountId', 7)];
+    expect(rows).toHaveLength(4);
+    expect(rows.every((r) => r.source === 'server_read' && /^[0-9a-f]{64}$/.test(r.grantKey))).toBe(true);
+    expect(JSON.stringify(rows)).not.toContain('grant-fable');
+    expect(JSON.parse(h.state.snapshot().table('versions').get(bankedResetReadKey(7))!.version)).toMatchObject({
+      eligible: true,
+      source: 'server_read',
+      weekly_resets_at: '2026-12-06T15:00:00.000Z',
+    });
+    const view = (await bankedResetViews(h.db, [7], at)).get(7)!;
+    expect(view).toMatchObject({ available: 1, usable: 1, used: 3, next_expiry_at: '2027-03-09T07:59:00.000Z' });
+    expect(view.grants[0]).toMatchObject({ kind: 'fable', state: 'usable' });
+  });
+
+  it('records a spent reset with the weekly reset before and after', async () => {
+    const h = harness(seed());
+    const { applyBankedResetReading } = await import('../../../src/services/banked-resets/store.js');
+    const grant = { id: 'grant-x', label: 'One full limit reset', resets_total: 1, starts_at: new Date(at - 48 * HOUR).toISOString(), ends_at: new Date(at + 240 * HOUR).toISOString(), clears: ['seven_day'], usable_now: true, use_requires_limit: false };
+    const { parseCedarEmber } = await import('../../../src/services/banked-resets/claude.js');
+    const before = parseCedarEmber({ eligible: true, weekly_resets_at: '2026-12-06T15:00:00Z', grants: [{ ...grant, resets_left: 1 }] })!;
+    const after = parseCedarEmber({ eligible: true, weekly_resets_at: '2026-12-06T15:00:00Z', grants: [{ ...grant, resets_left: 0, usable_now: false }] })!;
+    const first = await applyBankedResetReading(h.db, { accountId: 7, engine: 'claude', status: before, source: 'host', hostId: 1, at });
+    expect(first).toMatchObject({ changed: true, spent: [] });
+    expect(first.added).toHaveLength(1);
+    const again = await applyBankedResetReading(h.db, { accountId: 7, engine: 'claude', status: before, source: 'host', hostId: 1, at: at + HOUR });
+    expect(again).toMatchObject({ changed: false, spent: [], added: [] });
+    const spent = await applyBankedResetReading(h.db, { accountId: 7, engine: 'claude', status: after, source: 'host', hostId: 1, at: at + 2 * HOUR });
+    expect(spent.changed).toBe(true);
+    expect(spent.spent).toEqual([
+      expect.objectContaining({ kind: 'weekly', resets_left_before: 1, resets_left: 0, weekly_resets_at_before: '2026-12-06T15:00:00.000Z', weekly_resets_at: '2026-12-06T15:00:00.000Z' }),
+    ]);
+    const row = [...h.state.snapshot().table('providerBankedResets').by('accountId', 7)][0]!;
+    expect(row).toMatchObject({ resetsLeft: 0, firstSeenAt: new Date(at).toISOString() });
   });
 });

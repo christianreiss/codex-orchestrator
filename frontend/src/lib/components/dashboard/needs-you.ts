@@ -10,7 +10,7 @@
  * Pure and import-free at runtime so `node --test` can load it.
  */
 
-export type NeedsYouId = "approvals" | "agents" | "access" | "runner" | "accounts" | "stops" | "feedback";
+export type NeedsYouId = "approvals" | "agents" | "access" | "runner" | "accounts" | "resets" | "stops" | "feedback";
 
 /**
  * One signal as the page can read it. `hidden`: this operator may not read
@@ -39,6 +39,8 @@ export interface NeedsYouInput {
    * renewal (`/accounts?login=<id>`).
    */
   accounts: Source<{ attention: number; nearQuota: number; either: number; renew?: number | null }>;
+  /** Claude banked resets of switched-on engines: expiring within 72 h, and worth using now. Absent: hidden. */
+  resets?: Source<{ expiring: number; useNow: number; early?: number; earlyEngine?: string | null }>;
   /** Sessions stopped at a usage limit that wait for a resume or "Mark handled" (open quota stops). Absent: hidden. */
   stops?: Source<number>;
   /** Open feedback reports nobody has claimed. */
@@ -69,10 +71,11 @@ export interface NeedsYouState {
   calm: boolean;
 }
 
-export const NEEDS_YOU_LIMIT = 7;
+export const NEEDS_YOU_LIMIT = 8;
 
 /** Rows appear in this order: what expires or blocks someone first. */
-const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "access", "runner", "accounts", "stops", "feedback"];
+const ENGINE_WORDS: Record<string, string> = { codex: "Codex", claude: "Claude", grok: "Grok", kimi: "Kimi" };
+const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "access", "runner", "accounts", "resets", "stops", "feedback"];
 
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: "access requests",
@@ -80,12 +83,13 @@ const SOURCE_LABEL: Record<NeedsYouId, string> = {
   access: "temporary access",
   runner: "verification runner",
   accounts: "accounts",
+  resets: "banked resets",
   stops: "stopped sessions",
   feedback: "feedback",
 };
 
 const HIDDEN: Source<never> = { status: "hidden" };
-const sourceOf = (input: NeedsYouInput, id: NeedsYouId): Source<unknown> => (id === "stops" ? (input.stops ?? HIDDEN) : input[id]);
+const sourceOf = (input: NeedsYouInput, id: NeedsYouId): Source<unknown> => (id === "stops" ? (input.stops ?? HIDDEN) : id === "resets" ? (input.resets ?? HIDDEN) : input[id]);
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
@@ -134,6 +138,22 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
         id, count: either, tone: attention > 0 ? "danger" : "warning", href: single ? `/accounts?login=${renew}` : "/accounts",
         text: `${either} ${plural(either, "account needs", "accounts need")} attention or ${plural(either, "is", "are")} near quota`,
         detail: parts.join(" · "),
+      };
+    }
+    case "resets": {
+      const source = input.resets ?? HIDDEN;
+      if (source.status !== "ok") return null;
+      const { expiring, useNow, early = 0, earlyEngine = null } = source.value;
+      if (expiring <= 0 && useNow <= 0 && early <= 0) return null;
+      const soon = expiring > 0 && `${expiring} banked ${plural(expiring, "reset expires", "resets expire")} within 3 days`;
+      const now = useNow > 0 && `${useNow} banked ${plural(useNow, "reset is", "resets are")} worth using now`;
+      const ahead = early > 0 && `${early} ${earlyEngine ? `${ENGINE_WORDS[earlyEngine] ?? earlyEngine} ` : ""}${plural(early, "account", "accounts")} got ${plural(early, "its", "their")} quota back before the scheduled reset`;
+      const parts = [soon, now, ahead].filter((p): p is string => !!p);
+      const href = soon || now ? "/accounts?engine=claude" : earlyEngine ? `/accounts?engine=${earlyEngine}` : "/accounts";
+      return {
+        id, count: Math.max(expiring, useNow, early), tone: expiring > 0 ? "warning" : "info", href,
+        text: parts[0]!,
+        ...(parts.length > 1 ? { detail: parts.slice(1).join(" · ") } : {}),
       };
     }
     case "stops": {

@@ -17,8 +17,8 @@ export const PACE_EVENT_GRACE_MS = 60_000;
 
 /**
  * Inputs whose change can move the pace: settings (policy, quota limit,
- * exhaustion markers, engine switches), accounts, verification and the four
- * usage tables. Sessions are deliberately not watched (lease churn); the
+ * exhaustion markers, engine switches), accounts, verification, the four
+ * usage tables and Claude's banked resets. Sessions are deliberately not watched (lease churn); the
  * periodic pass picks their count up.
  */
 export const PACE_TABLES = [
@@ -29,6 +29,7 @@ export const PACE_TABLES = [
   'chatgptUsageSnapshots',
   'grokUsageSnapshots',
   'kimiUsageSnapshots',
+  'providerBankedResets',
 ] as const;
 
 /** The next time the pace changes by itself: a reset, a marker end, a dry boundary. */
@@ -56,8 +57,9 @@ interface PaceWorkerDeps {
   publish(payload: { engine: Engine; verdict: EnginePace['verdict'] }): void;
 }
 
-/** Changes that readers would see: the verdict or any rendered text. */
-const rendered = (pace: EnginePace | null) => (pace ? JSON.stringify([pace.verdict, pace.text, pace.accounts.map((a) => [a.account_id, a.cell, a.mark_text])]) : null);
+/** Changes that readers would see: the verdict, any rendered text or the banked-reset advice. */
+const rendered = (pace: EnginePace | null) =>
+  pace ? JSON.stringify([pace.verdict, pace.text, pace.accounts.map((a) => [a.account_id, a.cell, a.mark_text]), pace.banked ?? null]) : null;
 
 export function quotaPaceWorkerOptions(deps: PaceWorkerDeps, onError: (error: unknown) => void): OwnerWorkerOptions {
   return {

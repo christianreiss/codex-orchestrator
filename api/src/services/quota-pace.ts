@@ -11,6 +11,7 @@
  * account weighs 1 (unweighted points): plans of different sizes only lower
  * the confidence (`mixed_plans`), the plan name is never used to infer a size.
  */
+import type { PaceBankedAdvice } from './banked-resets/pace.js';
 import type { Engine } from '../util/engine.js';
 import type { PaceChart } from './quota-pace/chart.js';
 
@@ -290,6 +291,8 @@ export interface EnginePace {
    * with the pace but served only by `GET /admin/accounts/pace/chart`.
    */
   chart?: PaceChart;
+  /** Claude: when to spend the pool's banked resets (`banked-resets/pace.ts`), absent without one. */
+  banked?: PaceBankedAdvice;
 }
 
 // ---------------------------------------------------------------------------
@@ -417,6 +420,11 @@ export interface SimAccount {
   refill: number;
   /** No work lands here before this time (an exhaustion marker). */
   blockedUntil?: number | null;
+  /**
+   * Banked resets spent at these times (ms): the account refills to `refill`
+   * there and keeps its reset schedule (`banked-resets/advice.ts`).
+   */
+  bonuses?: readonly number[];
 }
 
 export interface SimResult {
@@ -442,12 +450,18 @@ const EPS = 1e-9;
  * deterministic: time only advances to the next event.
  */
 export function simulatePool(accounts: readonly SimAccount[], demand: number, now: number, horizon: number): SimResult {
-  const state = accounts.map((a) => ({
-    ...a,
-    blockedUntil: a.blockedUntil ?? null,
-    capacity: Math.max(0, a.capacity),
-    deadline: a.resetAt,
-  }));
+  const state = accounts.map((a) => {
+    const bonuses = (a.bonuses ?? []).filter((at) => at < horizon);
+    // A reset spent now starts the run full.
+    const spentNow = bonuses.some((at) => at <= now + EPS);
+    return {
+      ...a,
+      blockedUntil: a.blockedUntil ?? null,
+      capacity: spentNow ? a.refill : Math.max(0, a.capacity),
+      deadline: a.resetAt,
+      bonuses: bonuses.filter((at) => at > now + EPS).sort((x, y) => x - y),
+    };
+  });
   const perMs = Math.max(0, demand) / HOUR_MS;
   const waste: SimResult['waste'] = [];
   const dry: SimResult['dry'] = [];
@@ -460,6 +474,7 @@ export function simulatePool(accounts: readonly SimAccount[], demand: number, no
     for (const a of state) {
       if (a.deadline > t + EPS) next = Math.min(next, a.deadline);
       if (a.blockedUntil !== null && a.blockedUntil > t + EPS) next = Math.min(next, a.blockedUntil);
+      if (a.bonuses.length && a.bonuses[0]! > t + EPS) next = Math.min(next, a.bonuses[0]!);
     }
     const open = state
       .filter((a) => a.capacity > EPS && (a.blockedUntil === null || a.blockedUntil <= t + EPS))
@@ -484,6 +499,13 @@ export function simulatePool(accounts: readonly SimAccount[], demand: number, no
       t = next;
     }
     for (const a of state) {
+      while (a.bonuses.length && a.bonuses[0]! <= t + EPS) {
+        a.bonuses.shift();
+        const path = trajectories.get(a.id)!;
+        if (path[path.length - 1]!.t < t - EPS) path.push({ t, capacity: a.capacity });
+        a.capacity = a.refill;
+        path.push({ t, capacity: a.capacity });
+      }
       if (a.deadline <= t + EPS && a.deadline <= horizon + EPS) {
         if (a.capacity > EPS) waste.push({ id: a.id, points: a.capacity, at: a.deadline });
         const path = trajectories.get(a.id)!;

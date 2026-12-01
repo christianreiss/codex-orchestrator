@@ -92,4 +92,25 @@ class PushEventTest {
         assertFalse(two.choicesOverflow)
         assertEquals("short", (PushEvent.parse(data("quota", "engine" to "codex", "account_id" to "5", "window" to "short"), device) as PushEvent.Quota).slot)
     }
+
+    @Test fun quotaResetCarriesTheEngineAccountAndDetectionTime() {
+        val event = PushEvent.parse(data("quota_reset", "target_id" to "2", "account_id" to "2", "engine" to "codex", "account_label" to "Work",
+            "detected_at" to "2026-12-01T22:30:00.000Z", "summary" to "Work (Codex): the weekly limit is back at 0 % (was 62 %)."), device) as PushEvent.QuotaReset
+        assertEquals("codex", event.engine)
+        assertEquals("2", event.accountId)
+        assertEquals(java.time.Instant.parse("2026-12-01T22:30:00Z").toEpochMilli(), event.detectedAt)
+        assertTrue(event.summary!!.startsWith("Work (Codex)"))
+        assertTrue(PushEvent.parse(data("quota_reset", "account_id" to "2", "engine" to "other"), device) is PushEvent.Unknown)
+    }
+
+    @Test fun bankedResetCarriesTheOccasionAndItsEnd() {
+        val event = PushEvent.parse(data("banked_reset", "target_id" to "4", "account_id" to "4", "account_label" to "DLS", "occasion" to "expiry48",
+            "ends_at" to "2026-12-10T08:00:00.000Z", "summary" to "DLS: a weekly reset expires in 40 h."), device) as PushEvent.BankedReset
+        assertEquals("4", event.accountId)
+        assertEquals("expiry48", event.occasion)
+        assertEquals(java.time.Instant.parse("2026-12-10T08:00:00Z").toEpochMilli(), event.endsAt)
+        assertEquals("DLS: a weekly reset expires in 40 h.", event.summary)
+        // An occasion this app does not know is not shown.
+        assertTrue(PushEvent.parse(data("banked_reset", "account_id" to "4", "occasion" to "later"), device) is PushEvent.Unknown)
+    }
 }

@@ -47,13 +47,14 @@ describe.skipIf(!config)('baseline recovery on disposable MySQL', () => {
     pool = mysql.createPool({ ...config!, database });
   });
 
+  // Dropping a fully migrated schema (~160 tables) takes ~9 s on a slow disk, past the default 10 s hook timeout.
   afterEach(async () => {
     if (pool) await pool.end();
     if (admin) {
       try { await admin.query(`DROP DATABASE \`${database}\``); } finally { await admin.end(); }
     }
     await rm(root, { recursive: true, force: true });
-  });
+  }, 60_000);
 
   it.each(['before', 'after'] as const)('recovers when the second CREATE disconnects %s commit', async phase => {
     await expect(runMigrations(lostConnection(pool, /^CREATE TABLE `second_record`/, phase), opts))

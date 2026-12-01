@@ -5,6 +5,7 @@ import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtim
 import { ownedAccount, ownedAccountUsable, ownedProviderSession, acquireOwnedProvider, releaseOwnedProvider, drainOwnedProviders, freshBindingGeneration, noteProviderRenewal } from '../control-plane/streams/provider-leases.js';
 import { readQuotaPolicy } from './quota-policy.js';
 import { readQuotaExhaustion } from './quota-exhaustion.js';
+import { readEarlyReset } from './quota-reset-early.js';
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, gt, inArray, isNotNull, lte } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
@@ -29,6 +30,8 @@ import { HOST_LOGIN_REJECTION_REASON, hostLoginRejectionHost, isHostLoginRejecti
 import { loginHealth } from './account-login-health.js';
 import { quotaWindowScore } from './account-selection.js';
 import { readClaudeUsageReadState } from './claude-usage-read.js';
+import { bankedResetViews, withBankedAdvice } from './banked-resets/view.js';
+import { readEnginePace } from './quota-pace/cache.js';
 import { encodeLeaseModes, readAccountPolicy, selectForLaunch, type AcquireOptions } from './account-policy.js';
 import { accountProof, accountUsable, proofInput } from './account-proof.js';
 import { wsPublisher } from '../ws/publisher.js';
@@ -650,6 +653,11 @@ export class ProviderAccountsService {
       .select()
       .from(providerAccountSessions)
       .where(gt(providerAccountSessions.expiresAt, now));
+    // Banked resets are compared across the whole Claude pool (likely_new_grant).
+    const claudePool = accounts.filter((a) => a.engine === 'claude' && a.state !== 'removed' && !a.mergedIntoAccountId).map((a) => a.id);
+    const banked = await bankedResetViews(this.db, claudePool, nowMs);
+    // When to spend them, from the cached Claude pace (never computed here).
+    const bankedAdvice = readEnginePace('claude')?.banked?.advice ?? {};
     return Promise.all(
       accounts
         .filter((a) => a.state !== 'removed')
@@ -734,6 +742,9 @@ export class ProviderAccountsService {
             quota_snapshot: await quotaSnapshot(this.db, a.id, a.engine as Engine),
             quota_policy: (await readQuotaPolicy(this.db, a.engine as Engine, a.id)).effective,
             quota_exhausted: await readQuotaExhaustion(this.db, a.id),
+            // A reset before the window's schedule, detected within the last day (quota-reset-early.ts).
+            early_reset: await readEarlyReset(this.db, a.id),
+            ...(a.engine === 'claude' ? { banked_resets: withBankedAdvice(banked.get(a.id) ?? null, bankedAdvice) } : {}),
             plan,
             sessions: sessions
               .filter((s) => s.accountId === a.id)

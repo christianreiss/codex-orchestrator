@@ -205,6 +205,7 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       companion_api: 2,
       push_protocol: 1,
       resolved_push_protocol: 1,
+      banked_push_protocol: 1,
       accounts_protocol: 1,
       delivery_protocol: 1,
       rooms_live_protocol: 1,
@@ -214,14 +215,14 @@ describe.skipIf(!handle)('Android companion with real MySQL', { timeout: 120_000
       read_sync_protocol: 1,
     });
     expect(me.json()).toHaveProperty('server_version');
-    for (const value of [0, 3, '2', 1.5, null]) {
+    for (const value of [0, 4, '2', 1.5, null]) {
       const refused = await app.inject({ method: 'PATCH', url: '/companion/v1/device', headers, payload: { push_protocol: value } });
       expect(refused.statusCode).toBe(400);
       expect(refused.json().code).toBe('invalid_push_protocol');
     }
-    const ok = await app.inject({ method: 'PATCH', url: '/companion/v1/device', headers, payload: { push_protocol: 2 } });
+    const ok = await app.inject({ method: 'PATCH', url: '/companion/v1/device', headers, payload: { push_protocol: 3 } });
     expect(ok.statusCode).toBe(200);
-    expect((await app.inject({ url: '/companion/v1/me', headers })).json().push_protocol).toBe(2);
+    expect((await app.inject({ url: '/companion/v1/me', headers })).json().push_protocol).toBe(3);
     await app.inject({ method: 'PATCH', url: '/companion/v1/device', headers, payload: { push_protocol: 1 } });
   });
   it('projects only active insecure windows, independently of daemon availability, with domain reopening hints', async () => {

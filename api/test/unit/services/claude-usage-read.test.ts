@@ -94,13 +94,16 @@ describe('Claude server read: the usage answer', () => {
       new Response(JSON.stringify({ five_hour: { utilization: 3, resets_at: null }, seven_day: null })),
     );
     setClaudeUsageFetch(request);
-    await expect(fetchClaudeUsage('sk-ant-oat01-fixture')).resolves.toEqual({
+    await expect(fetchClaudeUsage('sk-ant-oat01-fixture', '2.1.333')).resolves.toEqual({
       status: 'ok',
       fiveHour: { utilization: 3, resets_at: null },
       sevenDay: null,
+      cedarEmber: undefined,
     });
     const [url, init] = request.mock.calls[0]!;
-    expect(url).toBe(CLAUDE_USAGE_URL);
+    // The banked-reset block comes only with the query and a Claude Code User-Agent.
+    expect(url).toBe(`${CLAUDE_USAGE_URL}?cedar_ember=1&skip_spend=1`);
+    expect((init?.headers as Record<string, string>)['User-Agent']).toBe('claude-cli/2.1.333 (external, cli)');
     expect(init?.method).toBe('GET');
     expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer sk-ant-oat01-fixture');
     expect((init?.headers as Record<string, string>)['anthropic-beta']).toBe('oauth-2025-04-20');

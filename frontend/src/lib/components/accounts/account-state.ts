@@ -8,7 +8,7 @@
  * judge an engine with several usable accounts as a pool: its high accounts
  * count only when no usable account has headroom (`nearQuotaCounted`).
  */
-import type { ProviderAccount } from "../../api/accounts";
+import type { BankedResetGrant, BankedResetKind, BankedResets, ProviderAccount } from "../../api/accounts";
 import type { Engine } from "../../constants/engines";
 
 export const NEAR_QUOTA_PERCENT = 80;
@@ -913,4 +913,153 @@ export function matchesSearch(account: ProviderAccount, term: string): boolean {
 /** Distinct real host ids using the account (host 0 is the server-side runner). */
 export function sessionHosts(account: ProviderAccount): number[] {
   return [...new Set(account.sessions.map((session) => session.host_id))].filter((id) => id !== 0);
+}
+
+// ---------------------------------------------------------------------------
+// Claude's banked usage-limit resets, as the Accounts page words them. The server derives every
+// state (usable, expired, …) and every recommendation; this section only phrases them.
+
+const KIND_WORDS: Record<BankedResetKind, string> = {
+  session: "5-hour reset",
+  weekly: "weekly reset",
+  full: "full reset",
+  fable: "Fable reset",
+};
+const KIND_DETAIL: Record<BankedResetKind, string> = {
+  session: "clears the 5-hour limit",
+  weekly: "clears the weekly limit",
+  full: "clears the 5-hour and weekly limits",
+  fable: "gives back what Fable used of the weekly limit",
+};
+const STATE_WORDS: Record<BankedResetGrant["state"], string> = {
+  usable: "Usable now",
+  held: "Not usable right now",
+  pending: "Not started yet",
+  used_up: "Used",
+  expired: "Expired",
+  gone: "No longer listed",
+};
+
+/** A grant this close to its end is worth a warning tone. */
+export const BANKED_EXPIRY_WARN_MS = 72 * 3_600_000;
+
+/** "1 Fable reset", "2 weekly resets". */
+export function kindCount(kind: BankedResetKind, count: number): string {
+  return `${count} ${KIND_WORDS[kind]}${count === 1 ? "" : "s"}`;
+}
+export const kindDetail = (kind: BankedResetKind) => KIND_DETAIL[kind];
+export const stateWords = (state: BankedResetGrant["state"]) => STATE_WORDS[state];
+
+/** Grants with resets left that have not lapsed, soonest end first (the server sorts them). */
+export function liveGrants(banked: BankedResets | null | undefined): BankedResetGrant[] {
+  return (banked?.grants ?? []).filter((g) => (g.state === "usable" || g.state === "held" || g.state === "pending") && g.resets_left > 0);
+}
+
+/** "1 Fable reset", "1 weekly reset, 2 Fable resets". */
+export function heldText(grants: readonly BankedResetGrant[]): string {
+  const byKind = new Map<BankedResetKind, number>();
+  for (const g of grants) byKind.set(g.kind, (byKind.get(g.kind) ?? 0) + g.resets_left);
+  return [...byKind].map(([kind, n]) => kindCount(kind, n)).join(", ");
+}
+
+export interface BankedBadge {
+  label: string;
+  tone: "info" | "warning" | "outline";
+  /** The tooltip: what is held, until when. */
+  detail: string;
+  expiresAt: string | null;
+}
+
+/**
+ * The row badge: what the account holds and how soon the first one lapses ("1 reset · 3 d 4 h"),
+ * warning-toned within 72 h. A never-checked account shows nothing here (its detail row says so);
+ * one that likely holds a new campaign grant shows an outline "Reset not checked".
+ */
+export function bankedBadge(account: Pick<ProviderAccount, "banked_resets">, now = Date.now()): BankedBadge | null {
+  const banked = account.banked_resets;
+  if (!banked) return null;
+  const live = liveGrants(banked);
+  if (live.length) {
+    const count = live.reduce((n, g) => n + g.resets_left, 0);
+    const end = banked.next_expiry_at ? Date.parse(banked.next_expiry_at) : NaN;
+    const soon = Number.isFinite(end) && end - now <= BANKED_EXPIRY_WARN_MS;
+    const label = `${count} ${count === 1 ? "reset" : "resets"}${Number.isFinite(end) ? ` · ${untilPrecise(end, now)}` : ""}`;
+    const detail = `Banked: ${heldText(live)}.${Number.isFinite(end) ? ` The first expires in ${untilPrecise(end, now)}.` : ""} Use it on claude.ai (Settings → Usage) or with /limit-reset in Claude Code.`;
+    return { label, tone: soon ? "warning" : "info", detail, expiresAt: banked.next_expiry_at };
+  }
+  if (banked.likely_new_grant) {
+    return {
+      label: "Reset not checked",
+      tone: "outline",
+      detail: `Another account received "${banked.likely_new_grant.label}" after this one was last checked; it likely has it too. It is checked when a session runs on it.`,
+      expiresAt: null,
+    };
+  }
+  return null;
+}
+
+/** The detail row's summary line for the account. */
+export function bankedSummary(account: Pick<ProviderAccount, "banked_resets">): string {
+  const banked = account.banked_resets;
+  if (!banked || !banked.checked_at) return "Not checked yet: read when a session runs on this account.";
+  if (banked.eligible === false && !banked.eligible_at)
+    return `Not readable yet (${banked.ineligible_reason ?? "unknown reason"}).`;
+  const live = liveGrants(banked);
+  const parts = [live.length ? `Holds ${heldText(live)}` : "No reset to use"];
+  if (banked.used) parts.push(`${banked.used} used`);
+  return `${parts.join("; ")}.`;
+}
+
+/** The pool line over all accounts of an engine: "3 banked resets on 2 accounts · first expires: DLS in 2 d 4 h". */
+export function poolBankedText(
+  accounts: readonly ProviderAccount[],
+  now = Date.now(),
+): { text: string; head: string; soon: boolean; at: string | null; in: string | null; account: ProviderAccount | null } | null {
+  let total = 0;
+  let holders = 0;
+  let first: { at: number; account: ProviderAccount } | null = null;
+  for (const account of accounts) {
+    const live = liveGrants(account.banked_resets);
+    if (!live.length) continue;
+    holders += 1;
+    total += live.reduce((n, g) => n + g.resets_left, 0);
+    const end = account.banked_resets?.next_expiry_at ? Date.parse(account.banked_resets.next_expiry_at) : NaN;
+    if (Number.isFinite(end) && (!first || end < first.at)) first = { at: end, account };
+  }
+  if (!total) return null;
+  const head = `${total} banked ${total === 1 ? "reset" : "resets"}${holders > 1 ? ` on ${holders} accounts` : ""}`;
+  if (!first) return { text: head, head, soon: false, at: null, in: null, account: null };
+  const until = untilPrecise(first.at, now);
+  return {
+    text: `${head} · first expires: ${displayName(first.account)} in ${until}`,
+    head,
+    soon: first.at - now <= BANKED_EXPIRY_WARN_MS,
+    at: new Date(first.at).toISOString(),
+    in: until,
+    account: first.account,
+  };
+}
+
+// ── Off-schedule resets (server quota-reset-early.ts) ────────────────────────
+/** Shown this long after detection (server `EARLY_RESET_SHOW_MS`). */
+export const EARLY_RESET_SHOW_MS = 24 * 3_600_000;
+
+/**
+ * "Reset early" when the provider gave the account its quota back before the
+ * window's scheduled reset (a free reset, a spent banked reset) within the last
+ * day: one line per window in words, and when it was seen.
+ */
+export function earlyResetBadge(account: Pick<ProviderAccount, "early_reset">, now = Date.now()): { lines: string[]; detectedAt: string } | null {
+  const record = account.early_reset;
+  const at = record ? Date.parse(record.detected_at) : NaN;
+  if (!record || !Number.isFinite(at) || now - at > EARLY_RESET_SHOW_MS || !record.resets.length) return null;
+  const observed = Date.parse(record.observed_at);
+  return {
+    detectedAt: record.detected_at,
+    lines: record.resets.map((r) => {
+      const scheduled = Date.parse(r.scheduled_reset_at);
+      const when = Number.isFinite(scheduled) && Number.isFinite(observed) && scheduled > observed ? `, ${untilPrecise(scheduled, observed)} before its scheduled reset` : "";
+      return `${r.window === "short" ? "5-hour" : "Weekly"} limit back at ${r.after} % (was ${r.before} %)${when}.`;
+    }),
+  };
 }

@@ -81,6 +81,13 @@
     <string name="push_quota_used_plain">%1$d%% used</string>
     <string name="push_quota_resets">resets %1$s</string>
 
+    <string name="push_banked_title_expiry">Claude banked reset expires</string>
+    <string name="push_banked_title_use">Use a banked reset</string>
+    <string name="push_banked_public">A banked reset needs a look</string>
+    <string name="push_banked_expires">expires %1$s</string>
+    <string name="push_quota_reset_title">Quota back early</string>
+    <string name="push_quota_reset_public">An account got its quota back before its reset</string>
+
     <string name="push_not_sent_title">Not sent</string>
     <string name="push_not_sent_reply">Your reply to %1$s was not sent: %2$s.</string>
     <string name="push_not_sent_reply_unnamed">Your reply was not sent: %1$s.</string>

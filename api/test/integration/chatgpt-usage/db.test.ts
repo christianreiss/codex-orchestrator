@@ -1,7 +1,10 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { getTestDb } from '../../helpers/test-db.js';
-import { chatgptUsageSnapshots, providerAccounts } from '../../../src/db/schema.js';
+import { chatgptUsageSnapshots, logs, providerAccounts, versions } from '../../../src/db/schema.js';
+import { earlyResetKey, readEarlyReset } from '../../../src/services/quota-reset-early.js';
+import { quotaExhaustedKey } from '../../../src/services/quota-exhaustion.js';
+import { SettingsService } from '../../../src/services/settings.js';
 import { ChatGptUsageService, normalizeChatGptUsageSnapshot } from '../../../src/services/chatgpt-usage.js';
 import type { RunnerValidationService } from '../../../src/services/runner-validation.js';
 
@@ -27,7 +30,43 @@ describe.skipIf(!handle)('ChatGPT quota failure preservation against MySQL', () 
       await handle!.db.delete(chatgptUsageSnapshots).where(inArray(chatgptUsageSnapshots.accountId, accountIds));
       await handle!.db.delete(providerAccounts).where(inArray(providerAccounts.id, accountIds));
     }
+    if (accountIds.length) {
+      await handle!.db.delete(versions).where(inArray(versions.name, accountIds.flatMap((id) => [earlyResetKey(id), quotaExhaustedKey(id)])));
+      await handle!.db.delete(logs).where(eq(logs.action, 'provider_account.quota_reset_early'));
+    }
     await handle!.pool.end();
+  });
+
+  it('notices a free reset between two polls, ends the cooldown and records it for a day', async () => {
+    const now = Date.now();
+    const sec = (ms: number) => Math.floor(ms / 1000);
+    const answer = (short: number, shortReset: number, weekly: number, weeklyReset: number) =>
+      new Response(JSON.stringify({ plan_type: 'plus', rate_limit: { allowed: true, limit_reached: false,
+        primary_window: { used_percent: short, limit_window_seconds: 18000, reset_at: sec(shortReset) },
+        secondary_window: { used_percent: weekly, limit_window_seconds: 604800, reset_at: sec(weeklyReset) } } }), { status: 200 });
+    let next = answer(40, now + 3 * 3_600_000, 62, now + 3 * 86_400_000);
+    const service = new ChatGptUsageService(handle!.db, undefined, { accountId, runnerValidation: validation, fetchImpl: vi.fn(async () => next) });
+    await service.fetchLatest(true);
+    expect(await readEarlyReset(handle!.db, accountId)).toBeNull();
+    // The account hit its limit before; the refusal would hold it until the old weekly reset.
+    const marker = { at: new Date(now).toISOString(), until: new Date(now + 3 * 86_400_000).toISOString(), window: 'long', source: 'provider_reset',
+      short_resets_at: null, long_resets_at: new Date(now + 3 * 86_400_000).toISOString(), host_id: 1, session_id: 's' };
+    await new SettingsService(handle!.db).set(quotaExhaustedKey(accountId), JSON.stringify(marker), { publish: false });
+    // OpenAI's free reset: both windows back at zero, new windows from now.
+    next = answer(0, now + 5 * 3_600_000, 0, now + 7 * 86_400_000);
+    await new Promise((r) => setTimeout(r, 1100));
+    await service.fetchLatest(true);
+    const record = await readEarlyReset(handle!.db, accountId);
+    expect(record).toMatchObject({ engine: 'codex', account_id: accountId });
+    expect(record!.resets.map((r) => [r.window, r.before, r.after])).toEqual([['short', 40, 0], ['long', 62, 0]]);
+    expect(await new SettingsService(handle!.db).getString(quotaExhaustedKey(accountId))).toBeNull();
+    const audit = await handle!.db.select().from(logs).where(eq(logs.action, 'provider_account.quota_reset_early'));
+    expect(audit.some((row) => JSON.parse(row.details ?? '{}').account_id === accountId)).toBe(true);
+    // The next poll of the new window is no reset.
+    next = answer(2, now + 5 * 3_600_000, 1, now + 7 * 86_400_000);
+    await new Promise((r) => setTimeout(r, 1100));
+    await service.fetchLatest(true);
+    expect((await readEarlyReset(handle!.db, accountId))!.detected_at).toBe(record!.detected_at);
   });
 
   it.each(['ok', 'rate_limited'])('preserves %s quota and original age across forced failure, restart and cooldown', async (status) => {

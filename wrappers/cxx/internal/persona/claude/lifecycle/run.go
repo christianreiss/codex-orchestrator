@@ -39,6 +39,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/summary"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/ui"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claudequota"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/quotaadvice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/rtk"
 )
@@ -731,7 +732,14 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 		}
 	}
 	quotaadvice.ArmLaunch(ctx)
+	// Banked resets of the account this session runs on: first read after two
+	// minutes, then hourly (claudequota/banked.go).
+	stopBankedResets := func() {}
+	if !opts.SkipAuthSync && dec.Allowed {
+		stopBankedResets = claudequota.StartBankedResetReader(ctx, client, logger)
+	}
 	exitCode, _, runErr := claude.RunCaptureWithAuthSession(ctx, cfg, launchArgs, authSession)
+	stopBankedResets()
 	stopAccountSwitch()
 	stopAuthWatch()
 	duration := time.Since(started)

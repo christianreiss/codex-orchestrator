@@ -2,6 +2,7 @@
  * Wire types of `GET /admin/accounts/pace`, mirrored from `api/src/services/quota-pace.ts`
  * (`EnginePace`). Types only: the console formats and scales these numbers, it never paces.
  */
+import type { BankedResetAdvice } from "./accounts";
 import type { AuthEngine } from "./auth";
 
 export type PaceVerdict = "room" | "on_course" | "hot" | "unknown";
@@ -74,6 +75,8 @@ export interface EnginePace {
   accounts: PaceAccount[];
   excluded: Array<{ account_id: number; label: string; reason: PaceExclusion }>;
   text: { headline: string; sentence: string; line: string; statusline: string; right_now: string };
+  /** Claude: when to spend the pool's banked resets; absent without one. Advice per grant key. */
+  banked?: { advice: Record<string, BankedResetAdvice>; line: string | null };
 }
 
 /** Engines switched off fleet-wide, or without an account, are omitted. */

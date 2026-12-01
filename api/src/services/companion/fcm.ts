@@ -4,7 +4,7 @@ import { createSign } from 'node:crypto';
 import type { Env } from '../../env.js';
 
 /** Silent bookkeeping pushes; approvals, questions, replies and rooms stay HIGH. */
-const NORMAL_PRIORITY_KINDS = new Set(['read', 'room_read', 'resolved']);
+const NORMAL_PRIORITY_KINDS = new Set(['read', 'room_read', 'resolved', 'banked_reset', 'quota_reset']);
 /** Android delivery options for one data push (priority, and a collapse key for `resolved`). */
 export function fcmAndroidOptions(data: Readonly<Record<string, string>>, ttl: number): Record<string, string> {
   return {

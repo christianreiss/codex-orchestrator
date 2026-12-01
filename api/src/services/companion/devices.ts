@@ -196,7 +196,7 @@ export class CompanionDevices {
       .where(eq(companionDevices.userId, userId));
   }
 
-  async patch(id: string, input: { read_sync_protocol?: 1; push_protocol?: 1 | 2; fcm_token?: string | null; notifications?: boolean; visible_session_id?: string | null }) {
+  async patch(id: string, input: { read_sync_protocol?: 1; push_protocol?: 1 | 2 | 3; fcm_token?: string | null; notifications?: boolean; visible_session_id?: string | null }) {
     const owner = ownerRuntimeFor(this.ctx.db);
     if (!owner) {
       await this.ctx.db.update(companionDevices).set({ lastSeenAt: nowIso(), ...(input.read_sync_protocol !== undefined ? { readSyncProtocol: input.read_sync_protocol } : {}), ...(input.push_protocol !== undefined ? { pushProtocol: input.push_protocol } : {}), ...(input.fcm_token !== undefined ? { fcmTokenEnc: input.fcm_token ? encrypt(input.fcm_token, this.ctx.keyring) : null } : {}), ...(input.notifications !== undefined ? { notifications: Number(input.notifications) } : {}), ...(input.visible_session_id !== undefined ? { visibleSessionId: input.visible_session_id, visibleUntil: input.visible_session_id ? isoOffsetSeconds(45) : null } : {}) }).where(eq(companionDevices.id, id));

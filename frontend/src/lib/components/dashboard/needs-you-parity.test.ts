@@ -12,7 +12,7 @@ import { describe, it } from "node:test";
 registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^\.\.?\//.test(specifier) && !/\.[a-z]+$/.test(specifier) ? `${specifier}.ts` : specifier, context); } });
 const signalsModule: string = "./needs-you-signals.ts";
 const needsYouModule: string = "./needs-you.ts";
-const { accessSignal, accountsSignal, agentsSignal, runnerSignal } = (await import(signalsModule)) as typeof import("./needs-you-signals");
+const { accessSignal, accountsSignal, agentsSignal, resetsSignal, runnerSignal } = (await import(signalsModule)) as typeof import("./needs-you-signals");
 const { needsYou } = (await import(needsYouModule)) as typeof import("./needs-you");
 
 const fixture = JSON.parse(readFileSync(new URL("../../../../../api/test/fixtures/needs-you-parity.json", import.meta.url), "utf8"));
@@ -26,12 +26,13 @@ describe("Needs you parity fixture", () => {
     const access = accessSignal(fixture.access.hosts, fixture.access.fleet_window, now);
     const runner = runnerSignal(fixture.runner, enabled);
     const accounts = accountsSignal(fixture.accounts, (engine: string) => enabled.includes(engine), fixture.can_login);
-    assert.deepEqual({ agents, access, runner, accounts }, {
-      agents: fixture.expected.agents, access: fixture.expected.access, runner: fixture.expected.runner, accounts: fixture.expected.accounts,
+    const resets = resetsSignal(fixture.accounts, (engine: string) => enabled.includes(engine), now);
+    assert.deepEqual({ agents, access, runner, accounts, resets }, {
+      agents: fixture.expected.agents, access: fixture.expected.access, runner: fixture.expected.runner, accounts: fixture.expected.accounts, resets: fixture.expected.resets,
     });
     const state = needsYou({
       approvals: ok(fixture.approvals), agents: ok(agents), access: ok(access), runner: ok(runner),
-      accounts: ok(accounts), stops: ok(fixture.stops), feedback: ok(fixture.feedback),
+      accounts: ok(accounts), resets: ok(resets), stops: ok(fixture.stops), feedback: ok(fixture.feedback),
     });
     assert.deepEqual(state.rows, fixture.expected.rows);
   });

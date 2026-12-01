@@ -88,6 +88,32 @@ sealed interface PushEvent {
         val slot: String get() = if (window == "short") "short" else "long"
     }
 
+    /**
+     * A Claude banked usage-limit reset: it ends within 48 h ([occasion] `expiry48`) or the pace advises
+     * spending it now (`use_now`). [endsAt] epoch ms; [summary] is the server's sentence.
+     */
+    data class BankedReset(
+        override val notificationId: String,
+        val accountId: String,
+        val accountLabel: String?,
+        val occasion: String,
+        val endsAt: Long?,
+        val summary: String?,
+    ) : PushEvent
+
+    /**
+     * A provider gave an account its quota back before the window's scheduled reset (a free reset, a
+     * spent banked reset). [detectedAt] epoch ms; the notification times out a day after it.
+     */
+    data class QuotaReset(
+        override val notificationId: String,
+        val engine: String,
+        val accountId: String,
+        val accountLabel: String?,
+        val detectedAt: Long?,
+        val summary: String?,
+    ) : PushEvent
+
     /** An approval, prompt or notice left pending (S4): its notification goes on every device. */
     data class Resolved(
         override val notificationId: String,
@@ -124,6 +150,8 @@ sealed interface PushEvent {
                 }
                 PushKinds.ROOM_READ -> (data.field("room_id") ?: data.field("target_id"))?.let { RoomRead(id, it, data.field("read_at", 64)) }
                 "quota" -> quota(id, data)
+                "banked_reset" -> banked(id, data)
+                "quota_reset" -> quotaReset(id, data)
                 "resolved" -> resolved(id, data)
                 else -> null
             } ?: Unknown(kind)
@@ -160,6 +188,18 @@ sealed interface PushEvent {
                 epochMillis(data.field("resets_at", 64)),
                 compactSummary(data["summary"]),
             )
+        }
+
+        private fun banked(id: String, data: Map<String, String>): BankedReset? {
+            val account = data.field("account_id") ?: data.field("target_id") ?: return null
+            val occasion = data.field("occasion", 40)?.takeIf { it == "expiry48" || it == "use_now" } ?: return null
+            return BankedReset(id, account, data.field("account_label", 200), occasion, epochMillis(data.field("ends_at", 64)), compactSummary(data["summary"]))
+        }
+
+        private fun quotaReset(id: String, data: Map<String, String>): QuotaReset? {
+            val account = data.field("account_id") ?: data.field("target_id") ?: return null
+            val engine = data.field("engine", 20)?.takeIf { it in setOf("codex", "claude", "grok", "kimi") } ?: return null
+            return QuotaReset(id, engine, account, data.field("account_label", 200), epochMillis(data.field("detected_at", 64)), compactSummary(data["summary"]))
         }
 
         private fun resolved(id: String, data: Map<String, String>): Resolved? {

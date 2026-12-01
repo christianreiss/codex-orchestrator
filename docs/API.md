@@ -27,6 +27,7 @@ Default spec section: [Host-facing](interface-api.md#host-facing); lines with an
 - `POST /auth` — host key: unified retrieve/store
 - `POST /sync/status` — host key: periodic check-in
 - `POST /claude/usage/report` — host key: host reports what Claude Code's own statusLine payload said for the current `rate_limits` reading
+- `POST /claude/banked-resets/report` — host key: host reports Claude's banked usage-limit resets (cedar_ember block, grant ids hashed) for its session's account
 - `POST /sync/bootstrap` — host key: batched startup payload endpoint
 - `POST /host/users` — host key: records `username` and optional `hostname` for the calling host, returning known users with `first_seen`/`last_seen`
 - `GET /host/model-defaults/{engine}` — host key: returns the engine's central fleet model/effort and persistent-effort catalog using the same ([spec](interface-api.md#host-fleet-model-defaults-cxx-09183))

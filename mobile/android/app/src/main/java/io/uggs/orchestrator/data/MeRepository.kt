@@ -102,16 +102,19 @@ class MeRepository(
     suspend fun patchDevice(patch: DevicePatch): ApiResult<JsonObject> = api.patch<DevicePatch, JsonObject>(Endpoints.DEVICE, patch)
 
     /**
-     * Registers [fcmToken] and, once per device, `push_protocol: 2` (S3): only a protocol-2 device gets
-     * `resolved` pushes. Older servers ignore the unknown key; a 400 `invalid_push_protocol` retries without it.
+     * Registers [fcmToken] and, once per device and protocol, `push_protocol: 3`: protocol 2 gets `resolved`
+     * pushes (S3), protocol 3 also `banked_reset` ones. A server without 3 answers 400 `invalid_push_protocol`;
+     * the app then asks for 2, and without that for nothing. The flag is set only once 3 is accepted.
      */
     suspend fun registerPush(deviceId: String, fcmToken: String?): ApiResult<JsonObject> {
-        val key = PUSH_PROTOCOL_FLAG + deviceId
-        val upgrade = !flags.getBoolean(key, false)
-        val result = patchDevice(DevicePatch(fcmToken = fcmToken, pushProtocol = if (upgrade) PUSH_PROTOCOL else null))
-        if (result is ApiResult.Ok && upgrade) flags.edit { putBoolean(key, true) }
-        if (result is ApiResult.Err && upgrade && result.error.errorCode == "invalid_push_protocol") return patchDevice(DevicePatch(fcmToken = fcmToken))
-        return result
+        val key = PUSH_PROTOCOL_FLAG + PUSH_PROTOCOL + ":" + deviceId
+        if (flags.getBoolean(key, false)) return patchDevice(DevicePatch(fcmToken = fcmToken))
+        val refused = { r: ApiResult<JsonObject> -> r is ApiResult.Err && r.error.errorCode == "invalid_push_protocol" }
+        val result = patchDevice(DevicePatch(fcmToken = fcmToken, pushProtocol = PUSH_PROTOCOL))
+        if (result is ApiResult.Ok) flags.edit { putBoolean(key, true) }
+        if (!refused(result)) return result
+        val older = patchDevice(DevicePatch(fcmToken = fcmToken, pushProtocol = 2))
+        return if (refused(older)) patchDevice(DevicePatch(fcmToken = fcmToken)) else older
     }
 
     /** The conversation on screen (its pushes are skipped); null clears it. Sent with an explicit JSON null. */
@@ -123,7 +126,7 @@ class MeRepository(
     fun reset() { resource.reset(); healthState.value = SessionHealth.Unknown; firebaseSeen = false; lastFirebase = null }
 
     companion object {
-        const val PUSH_PROTOCOL = 2
+        const val PUSH_PROTOCOL = 3
         const val PUSH_PROTOCOL_FLAG = "push_protocol_sent:"
     }
 }

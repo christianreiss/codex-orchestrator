@@ -37,6 +37,9 @@ import {
   quotaPushData,
   quotaSourceKey,
 } from './quota-push.js';
+import { BANKED_PUSH_KIND, bankedAlerts, bankedPushData, bankedSourceKey } from './banked-push.js';
+import { EARLY_RESET_PUSH_KIND, earlyResetAlerts, earlyResetPushData, earlyResetSourceKey } from './early-reset-push.js';
+import { earlyResetKey } from '../quota-reset-early.js';
 
 const TABLES = [
   'companionDevices',
@@ -63,8 +66,11 @@ const TABLES = [
   'kimiUsageSnapshots',
 ] as const;
 /** Quota obligations re-run when an account or a usage snapshot changes (not on every setting write). */
-const QUOTA_TABLES = ['providerAccounts', 'chatgptUsageSnapshots', 'claudeUsageSnapshots', 'grokUsageSnapshots', 'kimiUsageSnapshots'] as const;
+const QUOTA_TABLES = ['providerAccounts', 'chatgptUsageSnapshots', 'claudeUsageSnapshots', 'grokUsageSnapshots', 'kimiUsageSnapshots', 'providerBankedResets'] as const;
 type Device = Readonly<StateRow<'companionDevices'>>;
+/** Off-schedule reset records live in `versions`; their detection times wake the quota scan. */
+const earlyRevision = (snapshot: OwnerStateSnapshot) =>
+  snapshot.table('providerAccounts').all().map((a) => snapshot.setting(earlyResetKey(a.id))?.length ?? 0).join('.');
 type Job = Readonly<StateRow<'companionNotifications'>>;
 type Snapshot = OwnerStateSnapshot;
 type ResolvedRef = 'approval' | 'prompt' | 'notice';
@@ -72,6 +78,8 @@ type ResolvedRef = 'approval' | 'prompt' | 'notice';
 const SHOWN_STATES = new Set(['sent', 'uncertain', 'outbox']);
 const RESOLVED_KEY = /^resolved:(approval|prompt|notice):(.+)$/;
 const pushProtocol = (d: Device) => Number(d.pushProtocol ?? 1);
+/** Devices that render `banked_reset` and `quota_reset` pushes announce push protocol 3; older apps never receive them. */
+export const BANKED_PUSH_PROTOCOL = 3;
 
 /** How an item left pending, or null while it is still pending (S4 `resolved`). */
 export function itemResolution(
@@ -163,7 +171,8 @@ export class OwnerCompanionPush {
         : undefined;
     }
     if (job.kind === 'question' && pushProtocol(d) < 2) return;
-    if (job.kind === 'quota') {
+    if ((job.kind === BANKED_PUSH_KIND || job.kind === EARLY_RESET_PUSH_KIND) && pushProtocol(d) < BANKED_PUSH_PROTOCOL) return;
+    if (job.kind === 'quota' || job.kind === BANKED_PUSH_KIND || job.kind === EARLY_RESET_PUSH_KIND) {
       const account = snapshot.table('providerAccounts').get(Number(job.targetId));
       return quotaPushAllowed(user.accessLevel) && account && account.state !== 'removed' &&
         !isTruthyFlagValue(snapshot.setting(`${account.engine}_engine_disabled`))
@@ -257,7 +266,8 @@ export class OwnerCompanionPush {
           }
         }
         if (quotaPushAllowed(user.accessLevel) && hasAccounts)
-          work.push({ key: `quota:${d.id}`, dueAt: 0, revision: dependencyRevision(snapshot, QUOTA_TABLES) });
+          // Hourly as well: a banked reset nears its end, or the pace advises it, without a table change.
+          work.push({ key: `quota:${d.id}`, dueAt: 0, revision: `${dependencyRevision(snapshot, QUOTA_TABLES)}:${Math.floor(Date.now() / 3_600_000)}:${earlyRevision(snapshot)}` });
         if (roleHasCapability(user.accessLevel, 'hosts.activate_insecure'))
           for (const raw of snapshot.table('insecureAuthRequests').all()) {
             const r = pendingWithInterest(this.owner, raw);
@@ -412,6 +422,13 @@ export class OwnerCompanionPush {
             this.enqueue(c, d, quotaSourceKey(alert), 'quota', String(alert.accountId), quotaJobExpiresAt(alert.resetsAt));
             existing.push(quotaSourceKey(alert));
           }
+          // An app that cannot show the kind would spend its once-per-occasion key on nothing.
+          if (pushProtocol(d) >= BANKED_PUSH_PROTOCOL) {
+            for (const alert of await bankedAlerts(this.ctx.db, accounts))
+              this.enqueue(c, d, bankedSourceKey(alert), BANKED_PUSH_KIND, String(alert.accountId), alert.expiresAt);
+            for (const alert of await earlyResetAlerts(this.ctx.db, accounts))
+              this.enqueue(c, d, earlyResetSourceKey(alert), EARLY_RESET_PUSH_KIND, String(alert.accountId), alert.expiresAt);
+          }
           return null;
         }
         if (kind === 'rooms') {
@@ -563,6 +580,20 @@ export class OwnerCompanionPush {
         return { status: 'delivered' };
       }
       Object.assign(data, quota);
+    } else if (job.kind === BANKED_PUSH_KIND) {
+      const banked = await bankedPushData(this.ctx.db, job, snapshot.table('providerAccounts').get(Number(job.targetId)));
+      if (!banked) {
+        await finish('canceled');
+        return { status: 'delivered' };
+      }
+      Object.assign(data, banked);
+    } else if (job.kind === EARLY_RESET_PUSH_KIND) {
+      const early = await earlyResetPushData(this.ctx.db, job, snapshot.table('providerAccounts').get(Number(job.targetId)));
+      if (!early) {
+        await finish('canceled');
+        return { status: 'delivered' };
+      }
+      Object.assign(data, early);
     } else if (job.kind === 'room') {
       const room = await roomJobData(this.ctx.db, this.ctx.keyring, this.rooms, job);
       if (!room) {

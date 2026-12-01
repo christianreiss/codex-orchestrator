@@ -1,5 +1,5 @@
 {
-  "description": "One set of raw response rows and the Needs-you rows both the Overview (frontend needs-you-signals.ts + needs-you.ts) and Chatty's starters (api services/chatty/needs-you.ts) must derive from them. Grok is switched off fleet-wide.",
+  "description": "One set of raw response rows and the Needs-you rows both the Overview (frontend needs-you-signals.ts + needs-you.ts) and Chatty's starters (api services/chatty/needs-you.ts) must derive from them. Grok is switched off fleet-wide. Banked resets: claude accounts 3 and 4 hold two resets ending within 72 h, one advised for now; Grok's is ignored. Off-schedule resets: codex account 2 got its quota back 2 h ago (listed), codex account 1 30 h ago (too old) and grok's is ignored.",
   "now": "2026-11-29T14:00:00.000Z",
   "enabled_engines": ["codex", "claude", "kimi"],
   "can_login": true,
@@ -35,24 +35,26 @@
     "last_result": { "kimi": { "state": "fail" } }
   },
   "accounts": [
-    { "id": 1, "engine": "codex", "state": "enabled", "verification_state": "verified", "login_health": "ok", "usage": { "short_used_percent": 90, "weekly_used_percent": 40 }, "pool": { "usable": true, "score": 90 }, "drain": null, "quota_policy": { "unlimited": false } },
-    { "id": 2, "engine": "codex", "state": "enabled", "verification_state": "verified", "login_health": "ok", "usage": { "short_used_percent": 40, "weekly_used_percent": 20 }, "pool": { "usable": true, "score": 40 }, "drain": null, "quota_policy": { "unlimited": false } },
-    { "id": 3, "engine": "claude", "state": "enabled", "verification_state": "verified", "login_health": "ok", "usage": { "short_used_percent": 85, "weekly_used_percent": 60 }, "pool": { "usable": true, "score": 85 }, "drain": null, "quota_policy": { "unlimited": false } },
-    { "id": 4, "engine": "claude", "state": "enabled", "verification_state": "failed", "login_health": "rejected", "usage": { "short_used_percent": null, "weekly_used_percent": null }, "pool": { "usable": false, "score": null }, "drain": null, "quota_policy": { "unlimited": false } },
+    { "id": 1, "engine": "codex", "state": "enabled", "verification_state": "verified", "login_health": "ok", "usage": { "short_used_percent": 90, "weekly_used_percent": 40 }, "pool": { "usable": true, "score": 90 }, "drain": null, "quota_policy": { "unlimited": false }, "early_reset": { "engine": "codex", "account_id": 1, "detected_at": "2026-11-28T08:00:00.000Z", "observed_at": "2026-11-28T08:00:00.000Z", "resets": [{ "window": "long", "before": 70, "after": 0, "scheduled_reset_at": "2026-12-02T00:00:00.000Z", "new_reset_at": null }] } },
+    { "id": 2, "engine": "codex", "state": "enabled", "verification_state": "verified", "login_health": "ok", "usage": { "short_used_percent": 40, "weekly_used_percent": 20 }, "pool": { "usable": true, "score": 40 }, "drain": null, "quota_policy": { "unlimited": false }, "early_reset": { "engine": "codex", "account_id": 2, "detected_at": "2026-11-29T12:00:00.000Z", "observed_at": "2026-11-29T12:00:00.000Z", "resets": [{ "window": "long", "before": 62, "after": 0, "scheduled_reset_at": "2026-12-03T00:00:00.000Z", "new_reset_at": "2026-12-06T12:00:00.000Z" }] } },
+    { "id": 3, "engine": "claude", "state": "enabled", "verification_state": "verified", "login_health": "ok", "usage": { "short_used_percent": 85, "weekly_used_percent": 60 }, "pool": { "usable": true, "score": 85 }, "drain": null, "quota_policy": { "unlimited": false }, "banked_resets": { "grants": [{ "grant_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "usable", "resets_left": 1, "ends_at": "2026-12-01T10:00:00.000Z", "advice": { "state": "use_now" } }, { "grant_key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "state": "held", "resets_left": 2, "ends_at": "2027-03-09T07:59:00.000Z" }, { "grant_key": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "state": "used_up", "resets_left": 0, "ends_at": "2026-11-30T10:00:00.000Z" }] } },
+    { "id": 4, "engine": "claude", "state": "enabled", "verification_state": "failed", "login_health": "rejected", "usage": { "short_used_percent": null, "weekly_used_percent": null }, "pool": { "usable": false, "score": null }, "drain": null, "quota_policy": { "unlimited": false }, "banked_resets": { "grants": [{ "grant_key": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "state": "pending", "resets_left": 1, "ends_at": "2026-12-02T13:00:00.000Z" }, { "grant_key": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "state": "expired", "resets_left": 1, "ends_at": "2026-11-29T13:00:00.000Z" }] } },
     { "id": 5, "engine": "kimi", "state": "enabled", "verification_state": "failed", "login_health": "failed", "usage": { "short_used_percent": 95, "weekly_used_percent": 95 }, "pool": { "usable": false, "score": 95 }, "drain": { "state": "active" }, "quota_policy": { "unlimited": false } },
-    { "id": 6, "engine": "grok", "state": "enabled", "verification_state": "failed", "login_health": "rejected", "usage": { "short_used_percent": 99, "weekly_used_percent": 99 }, "pool": { "usable": false, "score": 99 }, "drain": null, "quota_policy": { "unlimited": false } }
+    { "id": 6, "engine": "grok", "state": "enabled", "verification_state": "failed", "login_health": "rejected", "usage": { "short_used_percent": 99, "weekly_used_percent": 99 }, "pool": { "usable": false, "score": 99 }, "drain": null, "quota_policy": { "unlimited": false }, "banked_resets": { "grants": [{ "grant_key": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "state": "usable", "resets_left": 1, "ends_at": "2026-11-30T10:00:00.000Z", "advice": { "state": "use_now" } }] }, "early_reset": { "engine": "grok", "account_id": 6, "detected_at": "2026-11-29T13:00:00.000Z", "observed_at": "2026-11-29T13:00:00.000Z", "resets": [{ "window": "long", "before": 99, "after": 0, "scheduled_reset_at": "2026-12-05T00:00:00.000Z", "new_reset_at": null }] } }
   ],
   "expected": {
     "agents": 4,
     "access": { "windows": 1, "fleetUntil": null },
     "runner": 2,
     "accounts": { "attention": 2, "nearQuota": 1, "either": 3, "renew": null },
+    "resets": { "expiring": 2, "useNow": 1, "early": 1, "earlyEngine": "codex" },
     "rows": [
       { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are waiting for temporary access approval" },
       { "id": "agents", "count": 4, "tone": "warning", "href": "/agents", "text": "4 agents are waiting for your answer" },
       { "id": "access", "count": 1, "tone": "warning", "href": "/hosts?insecure=1", "text": "1 temporary access window is open" },
       { "id": "runner", "count": 2, "tone": "danger", "href": "/dashboard?tab=runner", "text": "2 engines fail login verification" },
       { "id": "accounts", "count": 3, "tone": "danger", "href": "/accounts", "text": "3 accounts need attention or are near quota", "detail": "2 need attention · 1 near quota" },
+      { "id": "resets", "count": 2, "tone": "warning", "href": "/accounts?engine=claude", "text": "2 banked resets expire within 3 days", "detail": "1 banked reset is worth using now · 1 Codex account got its quota back before the scheduled reset" },
       { "id": "stops", "count": 1, "tone": "warning", "href": "/accounts#quota-stops", "text": "1 session stopped at a usage limit waits for a resume" },
       { "id": "feedback", "count": 3, "tone": "info", "href": "/reports", "text": "3 unclaimed feedback reports" }
     ]

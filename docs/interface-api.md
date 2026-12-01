@@ -701,7 +701,7 @@ progress. This applies equally to Codex, Claude, Grok and Kimi:
   off at once; the admin API never depends on an engine.
 - Host routes refuse a switched-off engine with `403 engine_disabled` and
   `scope:"fleet", engine` (`POST /auth`, `/auth/sessions`, `/sync/status`,
-  `/sync/bootstrap`, `/claude/usage/report`, `/cron/check`, `/cron/report`,
+  `/sync/bootstrap`, `/claude/usage/report`, `/claude/banked-resets/report`, `/cron/check`, `/cron/report`,
   `/host/lane`, `/mcp`, `/skills`, agent-portal and Agent Messaging
   registration and bridges).
   Host-level removal keeps the same code with `scope:"host"`, and wins when both
@@ -960,6 +960,7 @@ Host resource sync (`/skills`, `/sync/bootstrap`) and cron routes resolve the sa
 
 - `GET /skills` — list registered skills (`slug`, `sha256`, `manifest_sha256`, `display_name`, `description`, `updated_at`, optional `deleted_at`, `managed`, `allow_implicit_invocation`) plus canonical `uri` / `canonical_uri` (`skill://{slug}`) and nullable provenance (`source_type`, `source_repository`, `source_path`, `source_revision`, `source_license`, `bundle_sha256`). For imported skills, `sha256` is the complete bundle digest while `manifest_sha256` remains the raw manifest digest. Auth required. This route remains available for inventory/admin-adjacent clients, but cdx reads Skill content through MCP resources instead of local sync. The code-managed `afk`, `context` and `skill-manager` Skills are always present.
 - `POST /claude/usage/report` — host API key auth. The clx wrapper's fleet-owned statusLine command pushes what Claude Code's own `rate_limits` payload just reported for the account: optional `five_hour`/`seven_day` objects (`used_percent`, `resets_at`), optional `source` (defaults `statusline`). Push is the normal path: a running session's statusline is the reading. The one server-side read is the idle account after a reset ([Claude usage read after a reset](#claude-usage-read-after-a-reset)); it is never triggered by a report. A report carrying neither window is accepted (`200 {status:"ignored"}`) but stored nowhere, so a stale/absent reading never blanks out the last known one. A window is taken only when it can describe the window running now: `used_percent` is a number of at least 0 (above 100 is stored as 100) and `resets_at`, when sent, is a timestamp ahead of the server clock by no more than the window's length (5 h or 7 d, plus 10 min of clock tolerance). Any other window is left out, including one whose reset already passed (an idle session keeps displaying it); a report left with no window answers `200 {status:"ignored", reason:"no_current_window"}`. The account comes from a live lease of the reporting host, never from the number in the report: with `session_id` it is that session's binding (`404` for a session this host does not hold; an `account_id` that differs answers `200 {status:"ignored", reason:"stale_account"}`); with only `account_id` the host must hold a live lease on that account or the account must be the engine's only one, otherwise `200 {status:"ignored", reason:"session_required"}`; with neither the reading stays unattributed. An insecure host needs its open window (`423 insecure_pending` otherwise; the report is treated as unattended and never opens an approval request). Like the heartbeat of the same running session, an admitted report slides the open window. Publishes `claude.usage.updated` on a stored report. A stored report answers `{status:"ok"}` plus, when the pace cache holds one, `pace: {statusline, computed_at}` for the statusline ([Quota pace](#quota-pace)).
+- `POST /claude/banked-resets/report` — host API key auth. The clx wrapper files Claude's banked usage-limit resets (the `cedar_ember` block, grant ids hashed) for the session's account; same gates and attribution as `POST /claude/usage/report`. See [Banked resets](#banked-resets-claude).
 - The `agents` block of `POST /sync/bootstrap` — the served agent document (`AGENTS.md` for Codex, `CLAUDE.md` for Claude). Optional `sha256` supports unchanged responses. Every render replaces a mandatory `cxx:managed-policy` prefix containing Fleet Identity, precedence/safety floor, and Hard Stop Lines, then preserves the canonical base, then replaces the `cxx:managed-features` suffix in fixed Skills, Memory, Projects, BrowserOS, Secrets, API keys in chat, Agent Messaging, Git Director, File Transfer order (a module that is off contributes no block and reports its section absent). Response metadata exposes combined `managed_sha256`, separate `policy_sha256` / nullable `features_sha256`, and mandatory section diagnostics alongside the capability sections. Feature blocks carry triggers, invariants and tool names only; Wake/Cron, Watchdog and Conference procedure lives in the managed `#wake-cron`, `#watchdog` and `#conference` Skills. Static policy modules carry craft only: anything a posture axis grants, asks for or forbids is said once, by the axis. Codex and MCP-enabled Claude Skill guidance makes MCP authoritative for fleet Skill content without overriding higher-level built-in/system Skill requirements; Memory and Secrets retain their safe read/write contracts. The served digest covers all three layers while `base_sha256` remains the canonical body digest. Missing canonical content preserves an existing local document, and per-host overrides still take precedence. When the host has extra instructions (`hosts.agents_extra`, set through `PUT /admin/hosts/{id}/agents-extra`), they are appended after everything else under `## Host-specific instructions (<fqdn>)`, for Codex, Claude, Grok and Kimi alike and independent of the generation mode; the served `sha256`/`size_bytes` cover them, the response gains `host_instructions_sha256` (digest of the trimmed text), and `base_sha256` / `managed_sha256` are unchanged. Without them the response is byte-identical to before and carries no `host_instructions_sha256`. The admin previews (`GET`/`POST /admin/agents/render`) include the same suffix.
 - The `config` block of `POST /sync/bootstrap` — the selected engine's canonical config template, baked into a per-host Codex `config.toml` or Claude JSON config using the authenticated host context. A missing engine-specific template returns `status:missing`; Claude never inherits Codex settings. The Claude `/sync/bootstrap` settings partial remains the preferred native deep-merge path. Optional body fields `username` and `home` allow the server to append a trusted project stanza (`[projects."<home>"] trust_level = "trusted"`) to silence Codex trust warnings for the calling user. Managed MCP uses `cxx communicator mcp <engine>` for supported wrapper releases (0.9.71+), otherwise native HTTP. `X-Wrapper-Version` describes the running caller for this render; it overrides the selected engine's last stored report without persisting it or changing authentication. Missing headers retain stored-version compatibility. The same rule applies to `/sync/bootstrap` config and Claude settings, including the first sync before `/cron/report`. For a Codex host whose reported `client_version` is 0.156.1 or newer (or unreported), profiles are not rendered as `[profiles.*]` tables — that layout makes `codex --profile <name>` fail with "failed to load configuration" — but returned as a `profiles: [{name, sha256, content}]` list beside the body, one `<name>.config.toml` layer each (names limited to `[A-Za-z0-9_-]{1,64}`). The list rides every reply, including `unchanged`, and is repeated under `data`; the key is absent for older Codex builds (which keep the tables) and for Claude. The same object is returned as `config` by `POST /sync/bootstrap`.
   ```toml
@@ -3886,9 +3887,10 @@ Claude readings are otherwise pushed by the statusline of a running session
   gate, so a session that is still working reports the new window first and the server never reads
   it. Deadline-driven owner worker `claude-usage-read` (operation `claude-usage`), off while Claude
   is switched off fleet-wide; any newer reading re-arms it at the new reset.
-- **How.** `GET https://api.anthropic.com/api/oauth/usage` with the account's verified canonical
-  access token and `anthropic-beta: oauth-2025-04-20`: the read-only call Claude Code's `/usage`
-  makes (`services/claude-usage-read.ts`). `five_hour`/`seven_day` `{utilization: 0..100 | null,
+- **How.** `GET https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1` with the account's verified canonical
+  access token, `anthropic-beta: oauth-2025-04-20` and `User-Agent: claude-cli/<version> (external, cli)` (the fleet's Claude
+  Code target, at least 2.1.280, else 2.1.333): the read-only call Claude Code's `/usage`
+  makes (`services/claude-usage-read.ts`). The same answer's banked resets are stored too ([Banked resets](#banked-resets-claude)). `five_hour`/`seven_day` `{utilization: 0..100 | null,
   resets_at: ISO | null}` go through the same window gate as a report (`reportedClaudeWindow`): a
   null or missing window is no reading, never 0 %; `utilization` with `resets_at: null` (a window
   that has not started) is stored as that figure without a reset. The row is stored with
@@ -3916,6 +3918,67 @@ Claude readings are otherwise pushed by the statusline of a running session
 - **Policy note.** This widens the documented exception for server-side Anthropic calls with a
   subscription OAuth token (until 2026-11-29 only the identity lookup, `claude-identity.ts`) to this
   read-only usage GET. Anthropic's Consumer Terms restrict third-party use of such tokens.
+
+#### Banked resets (Claude)
+
+Anthropic grants redeemable usage-limit resets ("Resets" on claude.ai, `/limit-reset` in Claude Code),
+each with its own count and end date; an operator with several accounts needs to see which account holds
+which reset until when. Operator request 2026-12-01. Only Claude so far: Codex has its own reset credits,
+not read yet.
+
+- **Source.** The `cedar_ember` block of Anthropic's OAuth usage answer (`https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1`). Anthropic serves
+  it only to a Claude Code User-Agent `claude-cli/<≥2.1.280> (external, cli)`; any other caller gets
+  `eligible: false` with `ineligible_reason` `surface` or `cli_version`, which says nothing about the
+  account and keeps its last reading. Per grant: `label`, `resets_total`, `resets_left`, `starts_at`,
+  `ends_at`, `clears`, `type`, `gives_back_weekly`, `paused`, `usable_now`, `use_requires_limit`,
+  `percent_used`, `unavailable_reason`. Spent grants stay listed with `resets_left: 0`. The grant `id`
+  spends a reset; it is never stored or sent by a host, only `sha256(id)` (`grant_key`).
+- **Kind** (as Claude Code 2.1.333 derives it): `gives_back_weekly` → `fable` (gives back what Fable used
+  of the weekly limit); else `type`; else from `clears`: only `five_hour` → `session`, no `five_hour` →
+  `weekly`, both → `full`.
+- **Who reads.** The clx wrapper of a running session, with the host's own login, after 2 min and then
+  hourly (at most once an hour per account and host), and the server's read after a reset
+  ([Claude usage read after a reset](#claude-usage-read-after-a-reset)). There is no further server
+  poll and no refresh spend for it: an account nobody works on keeps its last reading, which stays
+  correct because a grant only changes when it is spent, and its expiry is derived from `ends_at`.
+- **`POST /claude/banked-resets/report`** — host API key auth. Body: `cedar_ember` (the block, grant ids
+  replaced by `sha256:<hex>`), optional `account_id`, `session_id`. Same gates and attribution as
+  `POST /claude/usage/report` (`stale_account`, `session_required`); a report naming no account answers
+  `200 {status:"ignored", reason:"account_required"}`, one without a block `reason:"no_block"`. Stores
+  into `provider_banked_resets` and `versions` `banked_resets_read:<account_id>`, publishes
+  `accounts.updated` when anything shown changed, and answers `{status:"ok", eligible, grants}`. A fall in
+  `resets_left` writes the audit line `accounts.banked_reset.used` with `weekly_resets_at` before and after.
+- **Account field.** `GET /admin/accounts` (and every listing built on `ProviderAccountsService.list`)
+  carries `banked_resets` on Claude accounts: `checked_at` (null: never checked, unknown rather than none),
+  `eligible_at`, `source`, `eligible`, `ineligible_reason`, `cooldown_until`, `available` (resets left on
+  grants that have not lapsed), `usable`, `used`, `next_expiry_at`, `likely_new_grant` (another account
+  listed a grant that appeared after this one was last checked: campaigns reach every account at once)
+  and `grants[]` with a derived `state`: `usable`, `held`, `pending`, `used_up`, `expired`, `gone`, and
+  `advice` (below; null for spent grants or without a pace).
+- **Advice** (`api/src/services/banked-resets/advice.ts`, computed by the quota-pace worker with Claude's
+  pace and cached as `EnginePace.banked`: `advice` per `grant_key` and `line`, the pool's one recommendation,
+  shown on the Pace panel). Per grant `{state, from, until, gain_hours, text}`, `state` one of `use_now`,
+  `window`, `hold`, `expires_unused`, `not_usable`, `on_demand`:
+  - `weekly`/`full`: every whole hour from now (or the grant's start or cooldown) to its end is tried in
+    `simulatePool` with the account refilled there (`SimAccount.bonuses`; the reset schedule stays). The gain
+    is the dry hours avoided; the corridor is the contiguous run of hours around the best that gain at least
+    90 % of it, starting no earlier than an hour before the pool first runs dry. With
+    `use_requires_limit` only hours where the account is out of capacity count. Grants are placed soonest end
+    first, each with the earlier ones applied. Without a gain of at least 15 min: `expires_unused`, with the
+    hours where the account gave back the most and its own reset is a day away.
+  - `fable`: `use_now` when `percent_used.seven_day_overage_included` ≥ 50 and the weekly reset is ≥ 48 h away, else `hold`.
+  - `session`: `use_now` when the 5-hour window is ≥ 95 % with more than 90 min to go, else `on_demand`.
+  - Corridor edges move only by more than 2 h (hysteresis); `quota.pace.updated` is published when the advice changes.
+- **Hosts and agents.** `GET /auth/accounts` for Claude adds `accounts[].banked_resets` (`checked_at`,
+  `available`, `next_expiry_at`, `likely_new_grant` label, live `grants[]` with `label`, `kind`, `state`,
+  `resets_left`, `ends_at`, `advice`) and a top-level `banked_resets` (`total`, `accounts_holding`,
+  `next_expiry_at`, `next_expiry_account_id`, `recommendation`, `line`). `account_status` passes it through;
+  `clx status` shows one line. Agents point a reset out; spending one stays manual (claude.ai → Settings →
+  Usage, or `/limit-reset`).
+- **Needs you.** Row `resets` (after `accounts`): banked resets with something left that end within 72 h
+  (warning), and grants advised `use_now` (info), over switched-on engines; links `/accounts?engine=claude`.
+- **Push** (`api/src/services/companion/banked-push.ts`): `kind:"banked_reset"`, NORMAL priority, source key
+  `banked:<account>:<grant_key>:expiry48|use_now`, once per device and occasion; see [Pushes](#pushes).
 
 #### Refresh spend (Claude, Codex)
 
@@ -4231,6 +4294,32 @@ its live switching is on (since 2026-11-29; before, only while `account_live_swi
 Wrappers before cxx 0.9.213 never send `quota_limit`, so no marker is written for them; the account is
 then held back only by its readings, as before.
 
+**Off-schedule resets** (2026-12-01, `api/src/services/quota-reset-early.ts`). A provider can give an
+account its quota back before the stated reset: OpenAI's occasional free reset of every Codex plan, a
+Claude banked reset spent on claude.ai. Within one account and window the used share never falls before
+the reset on record, so the server compares each stored reading with the account's previous one
+(`detectEarlyResets`, pure). A window reset early when:
+
+- the previous reading stated a reset that had not passed when it was taken, and the new reading came
+  more than 5 minutes before that reset;
+- the previous share was at least 10 %, the new one is at least 10 points lower and at most half of it.
+
+Both provider variants count: the reset time moves to a new window, or the old schedule is kept. On
+detection the account's exhaustion marker ends (`provider_account.quota_exhaustion_cleared`, reason
+`early_reset`), which would otherwise hold it back until the old reset; the pool is re-evaluated; the
+audit action `provider_account.quota_reset_early` records the windows with before/after figures and the
+scheduled and new resets; and `versions` `account_quota_reset_early_<id>` keeps the last detection for
+24 h. `GET /admin/accounts` rows carry it as `early_reset` (null otherwise), the Accounts row shows a
+"Reset early" badge, Needs you's `resets` row counts it ("1 Codex account got its quota back before the
+scheduled reset", linking to that engine's tab), and the phone gets one `quota_reset` push per
+detection (see [Pushes](#pushes)).
+
+Where the comparison runs: Codex on every stored `/wham/usage` poll of an account
+(`chatgpt-usage.ts`, server polls on its normal cadence, so a free reset shows within one poll);
+Claude on every stored statusline report (`POST /claude/usage/report`), after the usage merge, so a
+lower figure that the merge still holds back for up to an hour is detected once it is stored. Grok
+(billing period) and Kimi readings are not compared yet.
+
 Kimi (multi-account phase 2) sends `quota_limit: true` from its `StopFailure` hook when kimi-code names
 the failure `APIProviderQuotaExhaustedError` (HTTP 429 `exceeded_current_quota_error`), without
 `retry_not_before`; the marker is written also while `account_live_switch_kimi` is off. A Kimi usage reading does
@@ -4524,27 +4613,30 @@ fields. Clients treat an absent field as "not supported".
 
 #### /me and device
 
-- `GET /companion/v1/me` adds `companion_api: 2`, `server_version` (the build's git commit, null when unknown), `device_expires_at`, `push_protocol` (the device's stored value), `resolved_push_protocol: 1`, and the four view flags `accounts_protocol`, `delivery_protocol`, `rooms_live_protocol`, `hosts_fleet_protocol`, each `1`. All earlier flags stay. App 1.0 requires `companion_api >= 2`; a missing or `0` flag means "not supported".
+- `GET /companion/v1/me` adds `companion_api: 2`, `server_version` (the build's git commit, null when unknown), `device_expires_at`, `push_protocol` (the device's stored value), `resolved_push_protocol: 1`, `banked_push_protocol: 1`, and the four view flags `accounts_protocol`, `delivery_protocol`, `rooms_live_protocol`, `hosts_fleet_protocol`, each `1`. All earlier flags stay. App 1.0 requires `companion_api >= 2`; a missing or `0` flag means "not supported".
 
   | Field | Value | Advertises |
   |---|---|---|
   | `companion_api` | `2` | this contract (Companion API 2) |
-  | `push_protocol` | `1` or `2` | the device's stored push protocol (`PATCH /companion/v1/device`) |
+  | `push_protocol` | `1`, `2` or `3` | the device's stored push protocol (`PATCH /companion/v1/device`) |
   | `resolved_push_protocol` | `1` | `kind:"resolved"` pushes to protocol 2 devices ("Pushes") |
+  | `banked_push_protocol` | `1` | `kind:"banked_reset"` and `kind:"quota_reset"` pushes to protocol 3 devices only ("Pushes") |
   | `accounts_protocol` | `1` | `GET /companion/v1/accounts` ("Accounts") |
   | `delivery_protocol` | `1` | the S5 snapshot fields, per-message `delivery`, `deliveries` and 409 `agent_offline` ("Agent snapshot and delivery") |
   | `rooms_live_protocol` | `1` | `GET /companion/v1/rooms?view=live`, the per-room fields and room delivery fields ("Rooms live view") |
   | `hosts_fleet_protocol` | `1` | `GET /companion/v1/hosts?view=fleet`, start replay, approval fields and daemon `liveness` ("Hosts fleet view, approvals, starts") |
   | `room_send_timing_protocol` | `1` | `delivery_timing` on `POST /companion/v1/rooms/send` (see the shared room `Send` body). Without it the app never sends the field, because the strict body would refuse it |
-- `PATCH /companion/v1/device` accepts `push_protocol` (integer `1` or `2`); any other value is 400 `invalid_push_protocol`. Migration 0165 adds `companion_devices.push_protocol TINYINT NOT NULL DEFAULT 1`; 0.10.x never sends the field and stays at 1.
+- `PATCH /companion/v1/device` accepts `push_protocol` (integer `1`, `2` or `3`; 3 since 2026-12-01 means the app also renders `banked_reset` and `quota_reset` pushes); any other value is 400 `invalid_push_protocol`. An app that gets 400 for 3 retries with 2, then without the field. Migration 0165 adds `companion_devices.push_protocol TINYINT NOT NULL DEFAULT 1`; 0.10.x never sends the field and stays at 1.
 
 #### Pushes
 
 - `kind:"resolved"` (protocol 2 devices only; 0.10.2 would show an unknown kind as "Agent update"): `ref` `approval|prompt|notice`, `target_id` (the conversation id, or the host id for approvals), `item_id` (request, prompt or notice id), `resolution` `approved|denied|expired|answered|withdrawn|handled`, `resolved_at`. Sent once per device and item, and only to a device that was shown the item (its approval, question or notice push reached `sent`, `uncertain` or the outbox), when the host-access request leaves pending, the prompt is answered or expires, or the notice is resolved. Source key `resolved:<ref>:<item_id>`; collapse key `resolved:<item_id>`.
-- Android priority: `read`, `room_read` and `resolved` are NORMAL; approvals, questions, replies, attention, rooms and quota stay HIGH. The server sends no unread-summary push.
+- Android priority: `read`, `room_read`, `resolved`, `banked_reset` and `quota_reset` are NORMAL; approvals, questions, replies, attention, rooms and quota stay HIGH. The server sends no unread-summary push.
 - Approval pushes (all devices) add `fqdn`, `request_ip` (may be empty), `engine`, `requested_at` and `expires_at`.
 - Pushes that carry a pending prompt add `prompt_version` and, for one to three choices, `choices` (a JSON array of labels). Protocol 2 devices get a waiting-input prompt with `answer_mode` as `kind:"question"` whether or not the conversation is followed; protocol 1 devices keep the earlier behaviour.
 - Quota pushes already carry `account_id` and `resets_at`; `pool_code` is not sent yet (open: the quota push path does not run the "Accounts" pool derivation).
+- `kind:"quota_reset"` (an off-schedule reset of any engine, 2026-12-01; only to devices with `push_protocol` 3): `engine`, `account_id`, `account_label`, `windows` (`short`, `long` or both, comma-separated), `detected_at`, `summary` (e.g. "Work (Codex): the weekly limit is back at 0 % (was 62 %), 3 d 8 h before its scheduled reset."), `conversation_key:"quota_reset:<engine>"`. Once per device and detection (source key `early:<account>:<detected_at ms>`, job for 24 h), read fresh at send time and canceled when a newer detection replaced it. Same capabilities as quota pushes. NORMAL priority.
+- `kind:"banked_reset"` (Claude banked usage-limit resets, only to devices with `push_protocol` 3, so an older app never spends an occasion it cannot show): `account_id`, `account_label`, `grant_label`, `reset_kind` (`session|weekly|full|fable`), `occasion` (`expiry48`: a reset with something left ends within 48 h; `use_now`: the pace advises spending it now), `resets_left`, `ends_at`, `summary`, `conversation_key:"banked:claude"`. Sent once per device and occasion (source key `banked:<account>:<grant_key>:<occasion>`, job until `ends_at`), read fresh at send time and canceled when the grant was spent, ended or the advice changed. Same capabilities as quota pushes. NORMAL priority.
 
 #### Agent snapshot and delivery
 

@@ -23,6 +23,7 @@ import type { Keyring } from '../security/keyring.js';
 import { createRunnerValidationService, type RunnerValidationService } from './runner-validation.js';
 import { ENGINE_CODEX } from '../util/engine.js';
 import { isFleetEngineEnabled } from './engine-switch.js';
+import { noteEarlyReset, type UsageReading } from './quota-reset-early.js';
 
 type Logger = {
   info?: (...args: unknown[]) => void;
@@ -691,6 +692,7 @@ export class ChatGptUsageService {
 
     const parsed = parseChatGptUsageJson(response.json as Record<string, unknown>);
     const status: 'ok' | 'rate_limited' = response.error ? 'rate_limited' : 'ok';
+    const previous = this.deps.accountId === undefined ? null : await this.latestAttempt(true);
     const row = await this.insertSnapshot({
       ...parsed,
       status,
@@ -701,6 +703,7 @@ export class ChatGptUsageService {
       createdAt: now,
     });
     this.log?.info?.({ status, fetched_at: row.fetchedAt }, 'chatgpt.usage refreshed');
+    if (this.deps.accountId !== undefined && previous && previous.id !== row.id) await this.noteEarlyReset(previous, row);
     return {
       status,
       snapshot: this.normalizeSnapshot(row),
@@ -800,6 +803,31 @@ export class ChatGptUsageService {
       next_eligible_at: row.nextEligibleAt,
       error: message,
     };
+  }
+
+  /**
+   * An off-schedule reset (OpenAI's free resets): the used share fell far while the
+   * previous reading's reset was still ahead. Ends the exhaustion marker, re-evaluates
+   * the pool and records it for the console and the push (quota-reset-early.ts).
+   * Never fails the refresh.
+   */
+  private async noteEarlyReset(previous: ChatGptSnapshotRow, row: ChatGptSnapshotRow): Promise<void> {
+    const reading = (r: ChatGptSnapshotRow): UsageReading => ({
+      at: r.fetchedAt,
+      short: { used: r.primaryUsedPercent ?? null, resetsAt: r.primaryResetAt ?? null },
+      long: { used: r.secondaryUsedPercent ?? null, resetsAt: r.secondaryResetAt ?? null },
+    });
+    try {
+      const record = await noteEarlyReset(this.db, ENGINE_CODEX, this.deps.accountId!, reading(previous), reading(row));
+      if (!record) return;
+      this.log?.info?.({ account_id: this.deps.accountId, resets: record.resets }, 'chatgpt.usage early reset');
+      if (this.deps.keyring) {
+        const { AccountSwitchService } = await import('./account-switch.js');
+        await new AccountSwitchService(this.db, this.deps.keyring).evaluate(ENGINE_CODEX);
+      }
+    } catch (err) {
+      this.log?.warn?.({ err }, 'chatgpt.usage early reset not recorded');
+    }
   }
 
   private async insertSnapshot(values: ChatGptSnapshotInsert): Promise<ChatGptSnapshotRow> {

@@ -8,6 +8,7 @@ import {
   needsYou,
   needsYouStarters,
   pageStarters,
+  resetsSignal,
   runnerSignal,
   startersCalm,
   type NeedsYouInput,
@@ -22,11 +23,13 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     const access = accessSignal(fixture.access.hosts, fixture.access.fleet_window, now);
     const runner = runnerSignal(fixture.runner, fixture.enabled_engines);
     const accounts = accountsSignal(fixture.accounts, fixture.enabled_engines, fixture.can_login, now);
-    expect({ agents, access, runner, accounts }).toEqual({
+    const resets = resetsSignal(fixture.accounts, fixture.enabled_engines, now);
+    expect({ agents, access, runner, accounts, resets }).toEqual({
       agents: fixture.expected.agents,
       access: fixture.expected.access,
       runner: fixture.expected.runner,
       accounts: fixture.expected.accounts,
+      resets: fixture.expected.resets,
     });
     const state = needsYou({
       approvals: ok(fixture.approvals),
@@ -34,6 +37,7 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
       access: ok(access),
       runner: ok(runner),
       accounts: ok(accounts),
+      resets: ok(resets),
       stops: ok(fixture.stops),
       feedback: ok(fixture.feedback),
     });

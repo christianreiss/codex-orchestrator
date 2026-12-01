@@ -210,6 +210,9 @@
               </div>
             {/if}
             <p class="max-w-prose text-body-sm" data-testid="pace-sentence">{p.text.sentence}</p>
+            {#if p.banked?.line}
+              <p class="max-w-prose text-body-sm" data-testid="pace-banked"><span class="font-medium">Banked reset:</span> {p.banked.line}</p>
+            {/if}
 
             {#if p.confidence === "low" && p.reasons.length}
               <div class="text-body-sm text-muted-foreground" data-testid="pace-confidence">

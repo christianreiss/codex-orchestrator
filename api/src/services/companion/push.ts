@@ -32,6 +32,8 @@ import {
   quotaPushData,
   quotaSourceKey,
 } from './quota-push.js';
+import { BANKED_PUSH_KIND, bankedAlerts, bankedPushData, bankedSourceKey } from './banked-push.js';
+import { EARLY_RESET_PUSH_KIND, earlyResetAlerts, earlyResetPushData, earlyResetSourceKey } from './early-reset-push.js';
 import { roleHasCapability } from '../../security/capabilities.js';
 import { decrypt } from '../../security/secret-box.js';
 import { isoOffsetSeconds, nowIso } from '../../util/timestamp.js';
@@ -266,8 +268,8 @@ export class CompanionPush {
             !!request &&
             request.status === 'pending' &&
             !stalePendingReason(request, Date.now());
-        } else if (job.kind === 'quota') {
-          eligible = quotaPushAllowed(row.user.accessLevel);
+        } else if (job.kind === 'quota' || job.kind === BANKED_PUSH_KIND || job.kind === EARLY_RESET_PUSH_KIND) {
+          eligible = quotaPushAllowed(row.user.accessLevel) && (job.kind === 'quota' || Number(row.device.pushProtocol ?? 1) >= 3);
         } else if (job.kind === 'room' || job.kind === 'room_read') {
           eligible = roomPushAllowed(row.user.accessLevel) && (await bus.isEnabled());
           if (job.kind === 'room_read') {
@@ -344,6 +346,16 @@ export class CompanionPush {
           const quota = await quotaPushData(db, job, account);
           if (!quota) throw new RoomJobGone();
           Object.assign(data, quota);
+        } else if (job.kind === BANKED_PUSH_KIND) {
+          const [account] = await db.select().from(providerAccounts).where(eq(providerAccounts.id, Number(job.targetId)));
+          const banked = await bankedPushData(db, job, account);
+          if (!banked) throw new RoomJobGone();
+          Object.assign(data, banked);
+        } else if (job.kind === EARLY_RESET_PUSH_KIND) {
+          const [account] = await db.select().from(providerAccounts).where(eq(providerAccounts.id, Number(job.targetId)));
+          const early = await earlyResetPushData(db, job, account);
+          if (!early) throw new RoomJobGone();
+          Object.assign(data, early);
         } else if (job.kind === 'room') {
           const room = await roomJobData(db, keyring, rooms, job);
           if (!room) throw new RoomJobGone();
@@ -432,7 +444,7 @@ export class CompanionPush {
       }
     }
   }
-  /** Quota warnings: enqueue once per device and account window (see quota-push.ts). */
+  /** Quota warnings and banked-reset pushes: enqueue once per device and occasion (quota-push.ts, banked-push.ts). */
   async quotaScan() {
     const { db } = this.ctx;
     const accounts = await db
@@ -440,7 +452,9 @@ export class CompanionPush {
       .from(providerAccounts)
       .where(isNull(providerAccounts.mergedIntoAccountId));
     const alerts = await quotaAlerts(db, accounts);
-    if (!alerts.length) return;
+    const banked = await bankedAlerts(db, accounts);
+    const early = await earlyResetAlerts(db, accounts);
+    if (!alerts.length && !banked.length && !early.length) return;
     const devices = await db
       .select({ device: companionDevices, user: adminUsers })
       .from(companionDevices)
@@ -471,6 +485,39 @@ export class CompanionPush {
           })
           .onDuplicateKeyUpdate({ set: { sourceKey } });
         existing.push(sourceKey);
+      }
+      // Only an app that shows the kind (push protocol 3): an older one would spend the occasion on nothing.
+      for (const alert of Number(device.pushProtocol ?? 1) >= 3 ? banked : []) {
+        const sourceKey = bankedSourceKey(alert);
+        await db
+          .insert(companionNotifications)
+          .values({
+            id: randomUUID(),
+            deviceId: device.id,
+            sourceKey,
+            kind: BANKED_PUSH_KIND,
+            targetId: String(alert.accountId),
+            createdAt: nowIso(),
+            nextAttemptAt: nowIso(),
+            expiresAt: alert.expiresAt,
+          })
+          .onDuplicateKeyUpdate({ set: { sourceKey } });
+      }
+      for (const alert of Number(device.pushProtocol ?? 1) >= 3 ? early : []) {
+        const sourceKey = earlyResetSourceKey(alert);
+        await db
+          .insert(companionNotifications)
+          .values({
+            id: randomUUID(),
+            deviceId: device.id,
+            sourceKey,
+            kind: EARLY_RESET_PUSH_KIND,
+            targetId: String(alert.accountId),
+            createdAt: nowIso(),
+            nextAttemptAt: nowIso(),
+            expiresAt: alert.expiresAt,
+          })
+          .onDuplicateKeyUpdate({ set: { sourceKey } });
       }
     }
   }

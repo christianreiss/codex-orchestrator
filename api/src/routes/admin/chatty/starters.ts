@@ -20,6 +20,7 @@ import { withSleepingLiveness } from '../../../services/companion/remote.js';
 import {
   accessSignal,
   accountsSignal,
+  resetsSignal,
   agentsSignal,
   needsYou,
   needsYouStarters,
@@ -61,6 +62,9 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
     const now = Date.now();
     const fleet = await readFleetEngineState(ctx.db);
     const enabled = (Object.keys(fleet) as Array<keyof typeof fleet>).filter((engine) => fleet[engine]);
+    // Accounts and banked resets read the same listing once.
+    let listing: ReturnType<typeof listConsoleAccounts> | null = null;
+    const consoleAccounts = () => (listing ??= listConsoleAccounts(ctx));
     const sources: NeedsYouInput = {
       approvals: await read(can('hosts.read'), async () => (await insecure.listPending()).length),
       agents: await read(can('agent_portal.read'), async () => {
@@ -80,7 +84,8 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
         return accessSignal(open, { open: window.open, until: window.until ? window.until.toISOString() : null }, now);
       }),
       runner: await read(can('admin.read'), async () => runnerSignal(await runner.status(), enabled)),
-      accounts: await read(can('auth.read_metadata'), async () => accountsSignal(await listConsoleAccounts(ctx), enabled, can('auth.login'), now)),
+      accounts: await read(can('auth.read_metadata'), async () => accountsSignal(await consoleAccounts(), enabled, can('auth.login'), now)),
+      resets: await read(can('auth.read_metadata'), async () => resetsSignal(await consoleAccounts(), enabled, now)),
       stops: await read(can('agent_messaging.read'), async () => (await listQuotaStops(ctx.db, { all: false })).open_count),
       feedback: await read(can('feedback.read'), async () => (await feedback.summary({ host_id: null, engine: null, admin_user_id: input.userId })).open),
     };

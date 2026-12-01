@@ -20,6 +20,7 @@ import { policyCeiling, readAccountPolicy } from '../account-policy.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
 import { SettingsService } from '../settings.js';
 import { CHART_SPAN_MS, buildPaceChart } from './chart.js';
+import { paceBankedAdvice } from '../banked-resets/pace.js';
 import {
   buildEnginePace,
   type EnginePace,
@@ -283,5 +284,6 @@ export async function computeEnginePace(
 ): Promise<EnginePace> {
   const input = await collectPaceInput(db, keyring, engine, now);
   const pace = buildEnginePace(input, previous);
-  return { ...pace, chart: buildPaceChart(input, pace) };
+  const banked = engine === 'claude' ? await paceBankedAdvice(db, input, pace, now) : undefined;
+  return { ...pace, chart: buildPaceChart(input, pace), ...(banked ? { banked } : {}) };
 }

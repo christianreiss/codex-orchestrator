@@ -166,7 +166,7 @@ func (c *Context) refreshLocked() {
 }
 
 func (c *Context) Inject(path string, in any) any {
-	if c == nil || (path != "/auth" && path != "/sync/bootstrap" && path != "/claude/usage/report") {
+	if c == nil || (path != "/auth" && path != "/sync/bootstrap" && path != "/claude/usage/report" && path != "/claude/banked-resets/report") {
 		return in
 	}
 	original, ok := in.(map[string]any)

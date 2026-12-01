@@ -13,13 +13,13 @@
 // print a usable statusline, and — throttled — report those percentages to the
 // orchestrator so the dashboard's Claude usage card has a live number.
 //
-// This is deliberately the ONLY way this fleet obtains Claude usage/quota
-// data. The orchestrator server never holds or calls out with a Claude OAuth
-// token: Anthropic's Consumer ToS prohibits third-party use of a
-// Free/Pro/Max subscription's OAuth token, with public enforcement
-// precedent against tools that did. Claude Code itself is the sanctioned
-// client computing this number; this command only relays what it already
-// said.
+// This is the fleet's primary source of Claude usage/quota data (push-first:
+// Anthropic's Consumer Terms restrict third-party use of a subscription's
+// OAuth token). Claude Code itself computes this number; this command only
+// relays what it already said. The server reads an account itself only after
+// a window reset, with the canonical access token and never a refresh
+// (api/src/services/claude-usage-read.ts), and banked.go reads the account's
+// banked resets beside a running session.
 package claudequota
 
 import (

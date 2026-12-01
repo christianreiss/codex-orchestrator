@@ -39,6 +39,16 @@ quota. Keep working; do not switch away. The policy moves the session at the
 target (a switch with reason drain). account_status shows the drain on the
 account.
 
+## Banked resets (Claude)
+
+account_status lists each Claude account's banked usage-limit resets under
+banked_resets (kind session, weekly, full or fable; resets_left; ends_at; and
+the pace's advice with its time corridor), plus one pool summary at the top
+level. Point out a reset that expires soon or that the advice says to use now.
+Never redeem one yourself: the operator spends it on claude.ai (Settings →
+Usage) or with /limit-reset in Claude Code. Switching accounts is no substitute
+for a reset the advice recommends.
+
 ## Switch
 
 Call account_switch with target set to an account id from account_status, or

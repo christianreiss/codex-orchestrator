@@ -81,6 +81,13 @@
     <string name="push_quota_used_plain">%1$d\u00A0%% genutzt</string>
     <string name="push_quota_resets">neu ab %1$s</string>
 
+    <string name="push_banked_title_expiry">Claude-Reset läuft ab</string>
+    <string name="push_banked_title_use">Gespeicherten Reset nutzen</string>
+    <string name="push_banked_public">Ein gespeicherter Reset braucht einen Blick</string>
+    <string name="push_banked_expires">läuft ab %1$s</string>
+    <string name="push_quota_reset_title">Kontingent früher zurück</string>
+    <string name="push_quota_reset_public">Ein Account hat sein Kontingent vor dem Reset zurück</string>
+
     <string name="push_not_sent_title">Nicht gesendet</string>
     <string name="push_not_sent_reply">Deine Antwort an %1$s wurde nicht gesendet: %2$s.</string>
     <string name="push_not_sent_reply_unnamed">Deine Antwort wurde nicht gesendet: %1$s.</string>

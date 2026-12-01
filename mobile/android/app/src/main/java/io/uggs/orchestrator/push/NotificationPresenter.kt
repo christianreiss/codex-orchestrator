@@ -44,6 +44,8 @@ import kotlin.math.roundToInt
 object NotificationPresenter {
     // Extras (0.x keys, so 0.10.2 notifications still on screen are recognised and migrated).
     const val EXTRA_KIND = "io.uggs.orchestrator.kind"
+    /** An off-schedule reset notification lasts this long after detection (server `EARLY_RESET_SHOW_MS`). */
+    const val QUOTA_RESET_SHOW_MS = 24 * 3_600_000L
     const val EXTRA_SCOPE = "io.uggs.orchestrator.scope"
     const val EXTRA_TARGET = "io.uggs.orchestrator.target"
     const val EXTRA_CURSOR = "io.uggs.orchestrator.cursor"
@@ -104,6 +106,8 @@ object NotificationPresenter {
             is PushEvent.Question -> question(env, journal, scope, event)
             is PushEvent.Attention -> attention(env, journal, scope, event)
             is PushEvent.Quota -> quota(env, journal, scope, event)
+            is PushEvent.BankedReset -> banked(env, journal, scope, event)
+            is PushEvent.QuotaReset -> quotaReset(env, journal, scope, event)
             is PushEvent.Resolved -> {
                 journal.resolve(scope, ItemKeys.of(event.ref, event.itemId))
                 reconcile(env)
@@ -169,6 +173,24 @@ object NotificationPresenter {
         if (event.resetsAt != null && event.resetsAt <= System.currentTimeMillis()) return
         if (!canPost(env, NotificationChannels.QUOTA)) return
         postQuota(env, scope, event)
+        reconcile(env)
+    }
+
+    private fun banked(env: Env, journal: PushJournal, scope: String, event: PushEvent.BankedReset) {
+        if (journal.seen(scope, event.notificationId)) return
+        journal.remember(scope, event.notificationId)
+        if (event.endsAt != null && event.endsAt <= System.currentTimeMillis()) return
+        if (!canPost(env, NotificationChannels.QUOTA)) return
+        postBanked(env, scope, event)
+        reconcile(env)
+    }
+
+    private fun quotaReset(env: Env, journal: PushJournal, scope: String, event: PushEvent.QuotaReset) {
+        if (journal.seen(scope, event.notificationId)) return
+        journal.remember(scope, event.notificationId)
+        if (event.detectedAt != null && event.detectedAt + QUOTA_RESET_SHOW_MS <= System.currentTimeMillis()) return
+        if (!canPost(env, NotificationChannels.QUOTA)) return
+        postQuotaReset(env, scope, event)
         reconcile(env)
     }
 
@@ -435,6 +457,50 @@ object NotificationPresenter {
     }
 
     /** One warning per account; it times out at the window's reset and goes when a refetch shows it below the threshold. */
+    private fun postBanked(env: Env, scope: String, event: PushEvent.BankedReset) {
+        val c = env.context
+        val tag = Tags.banked(event.accountId, event.occasion)
+        val title = c.getString(if (event.occasion == "use_now") R.string.push_banked_title_use else R.string.push_banked_title_expiry)
+        val text = event.summary ?: event.endsAt?.let { c.getString(R.string.push_banked_expires, time(c, it)) } ?: c.getString(R.string.push_banked_public)
+        val public = NotificationCompat.Builder(c, NotificationChannels.QUOTA).setSmallIcon(NotificationChannels.icon(NotificationChannels.QUOTA))
+            .setContentTitle(title).setContentText(c.getString(R.string.push_banked_public)).build()
+        val builder = NotificationCompat.Builder(c, NotificationChannels.QUOTA)
+            .setSmallIcon(NotificationChannels.icon(NotificationChannels.QUOTA))
+            .setContentTitle(title).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openIntent(c, DeepLinks.quotas("claude", event.accountId)))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER).setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
+            .addExtras(meta(ShownKind.BANKED, scope, event.accountId, event.notificationId))
+        event.accountLabel?.let { builder.setSubText(it) }
+        event.endsAt?.let { builder.setTimeoutAfter((it - System.currentTimeMillis()).coerceAtLeast(1)) }
+        post(env, tag, NotificationIds.BANKED, builder.build(),
+            Shown(tag, NotificationIds.BANKED, ShownKind.BANKED, scope, event.accountId, event.notificationId))
+    }
+
+    /** Good news, once per detected reset; it times out a day after detection. */
+    private fun postQuotaReset(env: Env, scope: String, event: PushEvent.QuotaReset) {
+        val c = env.context
+        val tag = Tags.quotaReset(event.accountId)
+        val title = c.getString(R.string.push_quota_reset_title)
+        val text = event.summary ?: c.getString(R.string.push_quota_reset_public)
+        val public = NotificationCompat.Builder(c, NotificationChannels.QUOTA).setSmallIcon(NotificationChannels.icon(NotificationChannels.QUOTA))
+            .setContentTitle(title).setContentText(c.getString(R.string.push_quota_reset_public)).build()
+        val builder = NotificationCompat.Builder(c, NotificationChannels.QUOTA)
+            .setSmallIcon(NotificationChannels.icon(NotificationChannels.QUOTA))
+            .setContentTitle(title).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openIntent(c, DeepLinks.quotas(event.engine, event.accountId)))
+            .setCategory(NotificationCompat.CATEGORY_STATUS).setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
+            .addExtras(meta(ShownKind.QUOTA_RESET, scope, event.accountId, event.notificationId))
+        event.accountLabel?.let { builder.setSubText(it) }
+        val until = (event.detectedAt ?: System.currentTimeMillis()) + QUOTA_RESET_SHOW_MS
+        builder.setTimeoutAfter((until - System.currentTimeMillis()).coerceAtLeast(1))
+        post(env, tag, NotificationIds.QUOTA_RESET, builder.build(),
+            Shown(tag, NotificationIds.QUOTA_RESET, ShownKind.QUOTA_RESET, scope, event.accountId, event.notificationId))
+    }
+
     private fun postQuota(env: Env, scope: String, event: PushEvent.Quota) {
         val c = env.context
         val tag = Tags.quota(event.engine, event.accountId)

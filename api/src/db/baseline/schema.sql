@@ -1221,6 +1221,29 @@ CREATE TABLE `provider_accounts` (
 	CONSTRAINT `uq_provider_account_identity` UNIQUE(`engine`,`identity_key`)
 );
 
+CREATE TABLE `provider_banked_resets` (
+	`account_id` bigint unsigned NOT NULL,
+	`grant_key` char(64) NOT NULL,
+	`engine` varchar(16) NOT NULL,
+	`label` varchar(255) NOT NULL DEFAULT '',
+	`kind` varchar(16) NOT NULL,
+	`clears` json NOT NULL,
+	`percent_used` json NOT NULL,
+	`resets_total` int unsigned NOT NULL DEFAULT 0,
+	`resets_left` int unsigned NOT NULL DEFAULT 0,
+	`starts_at` varchar(100),
+	`ends_at` varchar(100),
+	`paused` tinyint NOT NULL DEFAULT 0,
+	`usable_now` tinyint NOT NULL DEFAULT 0,
+	`use_requires_limit` tinyint NOT NULL DEFAULT 1,
+	`unavailable_reason` varchar(64),
+	`source` varchar(16) NOT NULL,
+	`host_id` bigint unsigned,
+	`first_seen_at` varchar(100) NOT NULL,
+	`last_seen_at` varchar(100) NOT NULL,
+	CONSTRAINT `provider_banked_resets_account_id_grant_key_pk` PRIMARY KEY(`account_id`,`grant_key`)
+);
+
 CREATE TABLE `schema_migrations` (
 	`version` varchar(32) NOT NULL,
 	`name` varchar(191) NOT NULL,
@@ -1555,6 +1578,7 @@ CREATE INDEX `idx_openai_keys_admin` ON `openai_api_keys` (`admin_user_id`);
 CREATE INDEX `idx_openai_keys_engine` ON `openai_api_keys` (`engine`);
 CREATE INDEX `idx_account_session_active` ON `provider_account_sessions` (`account_id`,`expires_at`);
 CREATE INDEX `idx_account_session_scope` ON `provider_account_sessions` (`host_id`,`engine`,`scope_id`);
+CREATE INDEX `idx_provider_banked_resets_engine` ON `provider_banked_resets` (`engine`,`ends_at`);
 CREATE INDEX `idx_secrets_updated_at` ON `secrets` (`updated_at`);
 CREATE INDEX `idx_secrets_deleted_at` ON `secrets` (`deleted_at`);
 CREATE INDEX `idx_secrets_source_host` ON `secrets` (`source_host_id`);

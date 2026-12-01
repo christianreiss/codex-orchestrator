@@ -75,6 +75,7 @@ export const TABLE_POLICY = {
   insecureDomainAllows: 'owned',
   chatgptUsageSnapshots: 'owned',
   claudeUsageSnapshots: 'owned',
+  providerBankedResets: 'owned',
   grokUsageSnapshots: 'owned',
   kimiUsageSnapshots: 'owned',
   dashboardGraphQuotaSnapshots: 'cold',

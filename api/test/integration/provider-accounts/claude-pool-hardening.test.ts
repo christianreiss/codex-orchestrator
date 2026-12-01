@@ -5,6 +5,7 @@ import {
   authEntries,
   authPayloads,
   claudeUsageSnapshots,
+  providerBankedResets,
   hosts,
   logs,
   providerAccounts,
@@ -86,6 +87,8 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
     await db.delete(authCanonicalHeads);
     await db.delete(authEntries);
     await db.delete(claudeUsageSnapshots);
+    await db.delete(providerBankedResets);
+    await db.delete(versions).where(like(versions.name, 'banked_resets_read:%'));
     await db.delete(authPayloads);
     await db.delete(providerAccounts);
     await db.delete(agentSessions);
@@ -186,6 +189,39 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
       expect((await snapshots(a)).map((row) => [row.hostId, row.fiveHourUsedPercent, row.sevenDayUsedPercent])).toEqual([[runs.id, 41, null], [runs.id, 41, 12]]);
       // Another host's session id is not a lease of this host.
       expect((await report(stranger.key, { session_id: session, five_hour: window(99) })).status).toBe(404);
+    });
+
+    it('files banked resets like a usage report, by the session lease, and never keeps a raw grant id', async () => {
+      const a = (await put('alice-1')).account_id!;
+      const b = (await put('bob-1')).account_id!;
+      const runs = await host();
+      const session = 'lease-banked-aaaaaaaa';
+      await accounts.acquire(runs.id, 'claude', 'scope-banked-aaaaaaaa', session, 95, a);
+      const send = async (body: Record<string, unknown>) => {
+        const app = await buildHostApiTestApp({ db, env, keyring });
+        try {
+          const r = await app.inject({ method: 'POST', url: '/claude/banked-resets/report', headers: { 'x-api-key': runs.key, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+          return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, unknown> };
+        } finally {
+          await app.close();
+        }
+      };
+      const block = {
+        eligible: true,
+        weekly_resets_at: ahead(3 * 24 * 60),
+        grants: [{ id: 'sha256:' + '3ead84e6f46e49c9e73228fe852731396c36a357b9b0cf6fbf1b23859dec2c7a', label: 'Fable reset', resets_total: 1, resets_left: 1,
+          type: 'full', gives_back_weekly: true, clears: ['seven_day_overage_included'], usable_now: true, ends_at: ahead(90 * 24 * 60) }],
+      };
+      expect(await send({ session_id: session, account_id: b, cedar_ember: block })).toMatchObject({ status: 200, body: { status: 'ignored', reason: 'stale_account' } });
+      expect(await send({ session_id: session })).toMatchObject({ body: { status: 'ignored', reason: 'no_block' } });
+      expect(await send({ session_id: session, cedar_ember: block })).toMatchObject({ status: 200, body: { status: 'ok', eligible: true, grants: 1 } });
+      const rows = await db.select().from(providerBankedResets);
+      expect(rows.map((r) => [r.accountId, r.grantKey, r.kind, r.resetsLeft, r.source, r.hostId])).toEqual([
+        [a, '3ead84e6f46e49c9e73228fe852731396c36a357b9b0cf6fbf1b23859dec2c7a', 'fable', 1, 'host', runs.id],
+      ]);
+      const listed = (await accounts.list('claude')).find((row) => row.id === a) as unknown as { banked_resets: { available: number; checked_at: string } };
+      expect(listed.banked_resets).toMatchObject({ available: 1 });
+      expect(listed.banked_resets.checked_at).not.toBeNull();
     });
 
     it('still takes an account-only report for the only account (wrappers without leases)', async () => {

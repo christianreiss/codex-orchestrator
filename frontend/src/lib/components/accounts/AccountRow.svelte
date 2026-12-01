@@ -23,6 +23,7 @@
   import UsageCell from "./UsageCell.svelte";
   import {
     displayName, proofLine, drainEndedNote, drainUnavailable, isDraining, liveDrain, rowStatus, serverReadNote, sessionsText, usageCells, type StatusTime,
+    bankedBadge, bankedSummary, earlyResetBadge, kindCount, kindDetail, stateWords,
   } from "./account-state";
   import { accountMark } from "./pace";
   import type { LoginAttemptSummary } from "$lib/api/logins";
@@ -83,6 +84,11 @@
       : account.quota_snapshot?.short?.source === "emulated" && account.quota_snapshot.short.status === "stale" ? "Emulated quota stale: work allowed." : null,
   );
   const readNote = $derived(serverReadNote(account));
+  const banked = $derived(account.banked_resets ?? null);
+  const bankedTag = $derived(bankedBadge(account));
+  const earlyTag = $derived(earlyResetBadge(account));
+  // Spent and expired grants stay listed as history; a grant the provider no longer lists is left out.
+  const bankedGrants = $derived((banked?.grants ?? []).filter((grant) => grant.state !== "gone"));
   const otherWindows = $derived(
     account.engine === "kimi" ? (account.usage.windows ?? []).filter((window) => window.kind === "month_total" || window.kind === "month_code") : [],
   );
@@ -166,6 +172,25 @@
           <div class="grid gap-1 whitespace-normal"><p>{status.detail}</p>{@render times(status.times)}</div>
         {/snippet}
       </InfoTip>
+      {#if bankedTag}
+        <InfoTip label={`Banked resets: ${name}`}>
+          <Badge variant={bankedTag.tone} data-testid="account-banked">{bankedTag.label}</Badge>
+          {#snippet content()}
+            <div class="grid gap-1 whitespace-normal"><p>{bankedTag.detail}</p>{#if bankedTag.expiresAt}<p class="text-muted-foreground">Expires <Timestamp value={bankedTag.expiresAt} absolute /></p>{/if}</div>
+          {/snippet}
+        </InfoTip>
+      {/if}
+      {#if earlyTag}
+        <InfoTip label={`Reset early: ${name}`}>
+          <Badge variant="info" data-testid="account-early-reset">Reset early</Badge>
+          {#snippet content()}
+            <div class="grid gap-1 whitespace-normal">
+              {#each earlyTag.lines as line (line)}<p>{line}</p>{/each}
+              <p class="text-muted-foreground">Seen <Timestamp value={earlyTag.detectedAt} absolute /></p>
+            </div>
+          {/snippet}
+        </InfoTip>
+      {/if}
       {#if usageNow}
         <span class="text-body-sm text-muted-foreground" aria-hidden="true">·</span>
         <InfoTip label={`${usageNow.label}: ${name}`}>
@@ -258,6 +283,28 @@
           <dt class="text-muted-foreground">{window.kind === "month_total" ? "Monthly total" : "Monthly code"}</dt>
           <dd>{window.used_percent}%</dd>
         {/each}
+        {#if account.engine === "claude"}
+          <dt class="text-muted-foreground">Banked resets</dt>
+          <dd class="lg:col-span-3" data-testid="account-banked-detail">
+            <p>{bankedSummary(account)}{#if banked?.checked_at}{" "}Checked <Timestamp value={banked.checked_at} />{banked.source === "server_read" ? " by the server" : ""}.{/if}</p>
+            {#if banked?.likely_new_grant}
+              <p class="text-muted-foreground">Another account received “{banked.likely_new_grant.label}” after this one was last checked; it likely has it too.</p>
+            {/if}
+            {#if bankedGrants.length}
+              <ul class="mt-1 grid gap-1">
+                {#each bankedGrants as grant (grant.grant_key)}
+                  <li data-testid="banked-grant" data-state={grant.state}>
+                    <span class={grant.state === "usable" || grant.state === "held" || grant.state === "pending" ? "font-medium" : "text-muted-foreground"}>{kindCount(grant.kind, grant.resets_total)}</span>
+                    <span class="text-muted-foreground">({kindDetail(grant.kind)})</span>:
+                    {stateWords(grant.state)}{#if grant.resets_total > 1}, {grant.resets_left} of {grant.resets_total} left{/if}{#if grant.state === "pending" && grant.starts_at}, starts <Timestamp value={grant.starts_at} />{/if}{#if grant.ends_at && grant.state !== "used_up"}{grant.state === "expired" ? ", expired " : ", expires "}<Timestamp value={grant.ends_at} />{/if}.
+                    {#if grant.advice?.text}<span data-testid="banked-advice" data-advice={grant.advice.state}> {grant.advice.text}{#if grant.advice.from && grant.advice.until}{" "}(<Timestamp value={grant.advice.from} absolute /> to <Timestamp value={grant.advice.until} absolute />){/if}</span>{/if}
+                    <span class="block text-caption text-muted-foreground">{grant.label}</span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </dd>
+        {/if}
         {#if readNote}
           <dt class="text-muted-foreground">Server read</dt>
           <dd data-testid="server-read">{readNote}</dd>

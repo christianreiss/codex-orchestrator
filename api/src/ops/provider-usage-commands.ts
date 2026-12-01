@@ -30,6 +30,7 @@ export function createProviderUsageCommands(db: Database, env: Env, keyring: Key
     if (operation === 'claude-usage') {
       const accountId = Number(obligation.key);
       const result = await readClaudeAccountUsage({ db, keyring }, accountId);
+      if (result.bankedChanged) wsPublisher.publish('accounts.updated', { engine: ENGINE_CLAUDE, reason: 'banked_resets' });
       if (result.stored) {
         // Same follow-ups as a stored statusline report (POST /claude/usage/report).
         wsPublisher.publish('claude.usage.updated', { fetched_at: result.stored.fetchedAt });

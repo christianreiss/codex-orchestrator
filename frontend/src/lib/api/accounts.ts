@@ -6,6 +6,62 @@ export type LoginHealth = "ok" | "unchecked" | "rejected" | "failed" | "pending"
 /** The outcome of a live login check (`live_check.code`). */
 export type LiveCheckCode = "proven" | "rejected" | "login_required" | "unverifiable" | "rotated_elsewhere" | "unavailable" | "account_unusable" | "no_credentials";
 
+export type BankedResetKind = "session" | "weekly" | "full" | "fable";
+export type BankedResetState = "usable" | "held" | "pending" | "used_up" | "expired" | "gone";
+
+/** Advice for one grant, computed by the server from the pool's pace (server text, never console math). */
+export interface BankedResetAdvice {
+  state: "use_now" | "window" | "hold" | "expires_unused" | "not_usable" | "on_demand";
+  from: string | null;
+  until: string | null;
+  gain_hours: number | null;
+  text: string;
+}
+
+export interface BankedResetGrant {
+  grant_key: string;
+  label: string;
+  kind: BankedResetKind;
+  state: BankedResetState;
+  resets_total: number;
+  resets_left: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  clears: string[];
+  percent_used: Record<string, number>;
+  paused: boolean;
+  usable_now: boolean;
+  use_requires_limit: boolean;
+  unavailable_reason: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  advice?: BankedResetAdvice | null;
+}
+
+/** Claude's banked resets of one account; `checked_at` null means never checked (unknown, not none). */
+export interface BankedResets {
+  checked_at: string | null;
+  eligible_at: string | null;
+  source: "host" | "server_read" | null;
+  eligible: boolean | null;
+  ineligible_reason: string | null;
+  cooldown_until: string | null;
+  available: number;
+  usable: number;
+  used: number;
+  next_expiry_at: string | null;
+  likely_new_grant: { label: string; starts_at: string | null; seen_on_account_id: number } | null;
+  grants: BankedResetGrant[];
+}
+
+export interface EarlyReset {
+  engine: string;
+  account_id: number;
+  detected_at: string;
+  observed_at: string;
+  resets: Array<{ window: "short" | "long"; before: number; after: number; scheduled_reset_at: string; new_reset_at: string | null }>;
+}
+
 export interface ProviderAccount {
   quota_snapshot?: {
     emulation: { enabled: boolean; window_hours: 5 | 8; action: string; auto_resume: boolean };
@@ -92,6 +148,10 @@ export interface ProviderAccount {
   pool?: { score: number | null; short?: number | null; weekly?: number | null; usable: boolean; emulation_blocked: boolean };
   /** The provider refused a turn at its usage limit: the account scores 100 until `until`. */
   quota_exhausted?: { at: string; until: string; window: "short" | "long" | null; source: string } | null;
+  /** Claude: banked usage-limit resets (`cedar_ember`); absent on other engines. */
+  banked_resets?: BankedResets | null;
+  /** A reset before the window's schedule, detected within the last 24 h (null: none). */
+  early_reset?: EarlyReset | null;
   /** The account's drain, running or ended within the last day (`POST /admin/accounts/:id/drain`). */
   drain?: AccountDrain | null;
   /** The highest drain target this account's engine allows; null where drains are not available (Grok). */
