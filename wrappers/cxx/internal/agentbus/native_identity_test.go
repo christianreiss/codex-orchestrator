@@ -27,7 +27,7 @@ type nativeIdentityServer struct {
 func serveNativeIdentities(t *testing.T, roots map[string]any) (string, *nativeIdentityServer) {
 	t.Helper()
 	f := &nativeIdentityServer{roots: roots}
-	path := filepath.Join(t.TempDir(), "native.sock")
+	path := filepath.Join(socketFixtureDir(t), "native.sock")
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)

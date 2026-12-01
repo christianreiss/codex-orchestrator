@@ -13,7 +13,7 @@ import (
 )
 
 func TestNativeQueueUsesWebSocketAndExistingThread(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "native.sock")
+	socket := filepath.Join(socketFixtureDir(t), "native.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestNativeQueueRejectsMissingAdmissionReceipt(t *testing.T) {
 	if err := (&nativeQueue{}).send("delivery", "input"); err == nil {
 		t.Fatal("unbound thread accepted a delivery")
 	}
-	socket := filepath.Join(t.TempDir(), "native.sock")
+	socket := filepath.Join(socketFixtureDir(t), "native.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestNativeQueueRejectsMissingAdmissionReceipt(t *testing.T) {
 }
 
 func TestNativeWatchdogClassifiesFreshTurnsAndPreservesResetHints(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "native.sock")
+	socket := filepath.Join(socketFixtureDir(t), "native.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestNativeWatchdogClassifiesFreshTurnsAndPreservesResetHints(t *testing.T) 
 }
 
 func TestNativeQueueDoesNotAbandonNewDeliveryForHistoricalFailure(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "native.sock")
+	socket := filepath.Join(socketFixtureDir(t), "native.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

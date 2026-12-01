@@ -22,7 +22,7 @@ func TestMCPStdioSurvivesSameBindingBrokerReplacement(t *testing.T) {
 	for _, engine := range []string{"codex", "claude", "grok", "kimi"} {
 		t.Run(engine, func(t *testing.T) {
 			t.Setenv("CXX_AGENT_PORTAL_ENGINE", engine)
-			socket := filepath.Join(t.TempDir(), "broker.sock")
+			socket := filepath.Join(socketFixtureDir(t), "broker.sock")
 			start := func() *http.Server {
 				ln, err := net.Listen("unix", socket)
 				if err != nil {

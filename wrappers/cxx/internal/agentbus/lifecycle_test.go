@@ -20,7 +20,7 @@ func TestNativeSessionHookDecodesBothEngineSpellings(t *testing.T) {
 		`{"session_id":"native-session","sessionId":"other-session"}`,
 	} {
 		t.Run(payload, func(t *testing.T) {
-			socket := filepath.Join(t.TempDir(), "broker.sock")
+			socket := filepath.Join(socketFixtureDir(t), "broker.sock")
 			listener, err := net.Listen("unix", socket)
 			if err != nil {
 				t.Fatal(err)
@@ -68,7 +68,7 @@ func TestNativeSessionHookAnchorsAnActiveRoleAfterCompaction(t *testing.T) {
 		{`{"sessionId":"native-session","source":"compact"}`, `{"active":true,"role":{"slug":"design","version":3}}`, false},
 	} {
 		t.Run(tc.payload+tc.role, func(t *testing.T) {
-			socket := filepath.Join(t.TempDir(), "broker.sock")
+			socket := filepath.Join(socketFixtureDir(t), "broker.sock")
 			listener, err := net.Listen("unix", socket)
 			if err != nil {
 				t.Fatal(err)

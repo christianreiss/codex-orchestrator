@@ -520,7 +520,7 @@ func TestReceiverHealthAndReconnectsDoNotDeliverChatProbes(t *testing.T) {
 				t.Setenv("CXX_AGENT_PORTAL_ENGINE", engine)
 				var nativeDeliveries atomic.Int32
 				if engine == "codex" {
-					socket := filepath.Join(t.TempDir(), "native.sock")
+					socket := filepath.Join(socketFixtureDir(t), "native.sock")
 					listener, err := net.Listen("unix", socket)
 					if err != nil {
 						t.Fatal(err)
@@ -565,7 +565,7 @@ func TestReceiverHealthAndReconnectsDoNotDeliverChatProbes(t *testing.T) {
 					t.Setenv("CXX_CODEX_SOCKET", socket)
 				}
 				if engine == "grok" {
-					socket := filepath.Join(t.TempDir(), "grok.sock")
+					socket := filepath.Join(socketFixtureDir(t), "grok.sock")
 					listener, err := net.Listen("unix", socket)
 					if err != nil {
 						t.Fatal(err)

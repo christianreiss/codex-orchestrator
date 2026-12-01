@@ -27,7 +27,7 @@ import (
 func TestClaudeReceiverAutomaticallyRecoversQueuedMessageAcrossOwnerRestart(t *testing.T) {
 	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "claude")
 	t.Setenv(envSocket, "")
-	socket := filepath.Join(t.TempDir(), "state.sock")
+	socket := filepath.Join(socketFixtureDir(t), "state.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

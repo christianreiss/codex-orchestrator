@@ -14,7 +14,7 @@ import (
 
 func commandBroker(t *testing.T, handler http.HandlerFunc) {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "broker.sock")
+	socket := filepath.Join(socketFixtureDir(t), "broker.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

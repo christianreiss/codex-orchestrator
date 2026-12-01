@@ -123,7 +123,7 @@ func TestSeenInTranscriptCountsOnlyDequeuedChannelEntries(t *testing.T) {
 // delivery through the launch's receiver owner, and leave work alone.
 func TestTurnEndReleasesReadInformationalDeliveryButKeepsWork(t *testing.T) {
 	var runs atomic.Int32
-	dir := t.TempDir()
+	dir := socketFixtureDir(t)
 	owner := ownerFixture(t, filepath.Join(dir, ownerSocketName), &runs)
 	var acks []string
 	owner.client.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -177,7 +177,7 @@ func TestTurnEndReleasesReadInformationalDeliveryButKeepsWork(t *testing.T) {
 }
 
 func TestTurnEndWithoutOwnerChangesNothing(t *testing.T) {
-	t.Setenv(envSocket, filepath.Join(t.TempDir(), "portal.sock"))
+	t.Setenv(envSocket, filepath.Join(socketFixtureDir(t), "portal.sock"))
 	t.Setenv(envSessionID, "launch")
 	if end := releaseAtTurnEnd(writeTranscript(t, dequeued("m")), 500*time.Millisecond); end != nil {
 		t.Fatalf("an older or absent owner must leave the hook unchanged, got %+v", end)
@@ -433,7 +433,7 @@ func TestHeldWorkRingSaysHowToReadWithoutFinishingTheWork(t *testing.T) {
 
 func TestTurnEndKnowsWhenOnlyTheReceiverPausesReception(t *testing.T) {
 	var runs atomic.Int32
-	dir := t.TempDir()
+	dir := socketFixtureDir(t)
 	owner := ownerFixture(t, filepath.Join(dir, ownerSocketName), &runs)
 	owner.tracker.receiver.queueDeliveryV1 = true
 	owner.tracker.items["read-work"] = &channelPending{claimID: "claim-work", workKind: "request", sender: "Thekla", cancel: func() {}}

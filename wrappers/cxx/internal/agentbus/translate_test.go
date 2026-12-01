@@ -15,7 +15,7 @@ import (
 )
 
 func TestTranslateManagedCLIAndMCP(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "translate.sock")
+	path := filepath.Join(socketFixtureDir(t), "translate.sock")
 	listener, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)

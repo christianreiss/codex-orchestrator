@@ -22,7 +22,7 @@ import (
 // heartbeat path: source changes arrive only through this Unix state stream.
 func receiverSourceStream(t *testing.T, sources []string) (string, func([]string), <-chan string) {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "state.sock")
+	socket := filepath.Join(socketFixtureDir(t), "state.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
