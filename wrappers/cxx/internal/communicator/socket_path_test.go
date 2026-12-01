@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 )
 
 // sun_path is 108 bytes on Linux (104 on the BSDs). An oversized runtime root
@@ -25,8 +27,8 @@ func TestSocketPathStaysBindableWhenRuntimeRootIsTooLong(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(filepath.Dir(path)) })
-	if len(path) > socketPathLimit() {
-		t.Fatalf("socket path is %d bytes (limit %d): %s", len(path), socketPathLimit(), path)
+	if len(path) > ipc.UnixSocketPathLimit() {
+		t.Fatalf("socket path is %d bytes (limit %d): %s", len(path), ipc.UnixSocketPathLimit(), path)
 	}
 	info, err := os.Stat(filepath.Dir(path))
 	if err != nil || info.Mode().Perm() != 0700 {
@@ -109,8 +111,8 @@ func TestLongScopesFallBackToDistinctSockets(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { os.RemoveAll(filepath.Dir(path)) })
-		if len(path) > socketPathLimit() {
-			t.Fatalf("%d bytes over the %d limit: %s", len(path), socketPathLimit(), path)
+		if len(path) > ipc.UnixSocketPathLimit() {
+			t.Fatalf("%d bytes over the %d limit: %s", len(path), ipc.UnixSocketPathLimit(), path)
 		}
 		return path
 	}
@@ -156,17 +158,17 @@ func TestSocketLimitBoundaryUsesThePlatformLimit(t *testing.T) {
 		}
 		return root
 	}
-	atLimit := rootWithPathLen(socketPathLimit())
+	atLimit := rootWithPathLen(ipc.UnixSocketPathLimit())
 	t.Setenv("XDG_RUNTIME_DIR", atLimit)
 	path, err := socketPath(base)
-	if err != nil || !strings.HasPrefix(path, atLimit+string(filepath.Separator)) || len(path) != socketPathLimit() {
+	if err != nil || !strings.HasPrefix(path, atLimit+string(filepath.Separator)) || len(path) != ipc.UnixSocketPathLimit() {
 		t.Fatalf("a path exactly at the limit keeps its place: %q (%v)", path, err)
 	}
-	over := rootWithPathLen(socketPathLimit() + 1)
+	over := rootWithPathLen(ipc.UnixSocketPathLimit() + 1)
 	t.Setenv("XDG_RUNTIME_DIR", over)
 	fallback, err := socketPath(base)
 	t.Cleanup(func() { os.RemoveAll(filepath.Dir(fallback)) })
-	if err != nil || strings.HasPrefix(fallback, over+string(filepath.Separator)) || len(fallback) > socketPathLimit() {
+	if err != nil || strings.HasPrefix(fallback, over+string(filepath.Separator)) || len(fallback) > ipc.UnixSocketPathLimit() {
 		t.Fatalf("one byte over must fall back: %q (%v)", fallback, err)
 	}
 }

@@ -17,7 +17,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +25,7 @@ import (
 	"unicode"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/posix"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/residency"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
@@ -80,19 +80,6 @@ func runtimeRootSource() (string, string) {
 	return filepath.Join(os.TempDir(), fmt.Sprintf("cxx-%d", os.Getuid())), "tmp"
 }
 
-// sun_path is 108 bytes on Linux and 104 on the BSDs and macOS, terminator included,
-// so a bindable path is at most 107 / 103 bytes. Using each platform's own limit (not a
-// shared conservative one) keeps every path that binds in its preferred place, where an
-// owner of an older build may already be listening.
-func socketPathLimit() int {
-	switch runtime.GOOS {
-	case "linux", "android":
-		return 107
-	default:
-		return 103
-	}
-}
-
 // executable is a seam for tests; production always re-executes itself.
 var executable = os.Executable
 
@@ -115,7 +102,7 @@ func socketPath(base string) (string, error) {
 		// An unsafe or unusable root is a refusal, never a reason to look elsewhere.
 		return "", err
 	}
-	if socketLength(root) <= socketPathLimit() {
+	if socketLength(root) <= ipc.UnixSocketPathLimit() {
 		maybeSweepRuntimeRoot(root)
 		return socketPathIn(root, base, "")
 	}
@@ -123,7 +110,7 @@ func socketPath(base string) (string, error) {
 	if err := checkPrivateDir(short, true); err != nil {
 		return "", err
 	}
-	if socketLength(short) > socketPathLimit() {
+	if socketLength(short) > ipc.UnixSocketPathLimit() {
 		return "", errors.New("communicator socket path is too long for this platform")
 	}
 	maybeSweepRuntimeRoot(short)

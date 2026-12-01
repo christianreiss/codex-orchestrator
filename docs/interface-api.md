@@ -2763,6 +2763,11 @@ The web console's chat (`/admin/agents`) reads the same delivery and attention f
 
 ### Host registration and bridge
 
+The wrapper creates a private directory for each launch under the host's temporary
+directory. If the broker and receiver-owner socket paths cannot both fit within
+the platform's Unix socket address limit there, it uses a private directory under
+`/tmp`. The directory has mode `0700` and the broker removes it at shutdown.
+
 - `GET /host/agent-portal/state` — host-authenticated master-switch probe.
 - `POST /host/agent-sessions` — host-authenticated registration for an eligible interactive or human-started execute session. The wrapper retains the short-lived bridge bearer and gives the engine only a private Unix-socket path/session ID; inherited portal variables are scrubbed.
 - `POST /host/agent-sessions/{id}/heartbeat` — scoped-bearer heartbeat/rolling expiry renewal. Transport presence is volatile owner state: a heartbeat renews it without a per-beat database write, and receiver and relay heartbeats follow the same rule. `relay_action=poll` opens/touches the instruction relay and `relay_action=close` closes it and cancels undelivered session work, except a `close`-kind note the agent has already leased: `cxx portal leave` is how an agent acts on a close, so its own leave must not cancel the instruction it is obeying.

@@ -35,10 +35,12 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/agentportal"
 )
 
 const (
-	ownerSocketName  = "receiver-owner.sock"
+	ownerSocketName  = agentportal.ReceiverOwnerSocketName
 	ownerHeldPath    = "/turn/held"
 	ownerReleasePath = "/turn/release"
 	// A transcript line is one JSON entry; tool results can make one large, so

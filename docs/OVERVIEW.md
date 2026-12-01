@@ -1066,6 +1066,10 @@ status stays available. See [installation](INSTALL.md#instance-management).
 
 ## Agent Messaging
 
+The private broker for each managed launch uses the host's temporary directory.
+When that path is too long to bind the broker or receiver-owner socket, the
+wrapper creates a short, private directory under `/tmp`.
+
 Progress replies for canceled work explain the current message state and the
 coordinator's cancellation reason, and explicitly forbid continuing, reaccepting
 or rerunning the task. Original claim and binding checks still apply; the separate
