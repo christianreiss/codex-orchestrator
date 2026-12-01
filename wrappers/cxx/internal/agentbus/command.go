@@ -22,7 +22,7 @@ func RunCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, versio
 		return 2
 	}
 	switch args[0] {
-	case "translate", "mcp", "poll", "message", "status", "doctor", "activity-event", "watchdog-event", "native-session", "service":
+	case "self", "translate", "mcp", "poll", "message", "status", "doctor", "activity-event", "watchdog-event", "native-session", "service":
 		if clihelp.Requested(args[1:]) {
 			printHelp(stdout)
 			return 0
@@ -30,6 +30,8 @@ func RunCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, versio
 	}
 	var err error
 	switch args[0] {
+	case "self":
+		err = runSelf(args[1:], stdout)
 	case "translate":
 		err = runTranslate(args[1:], stdout, stderr)
 	case "list", "peers":
@@ -343,6 +345,21 @@ func runReply(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	return writeJSON(stdout, out)
 }
 
+func runSelf(args []string, stdout io.Writer) error {
+	if len(args) != 0 {
+		return errorsUsage("cxx agent self", "takes no arguments")
+	}
+	client, err := sessionClientFromEnv(10 * time.Second)
+	if err != nil {
+		return err
+	}
+	var identity map[string]any
+	if err := client.post(context.Background(), "self", map[string]any{}, &identity); err != nil {
+		return err
+	}
+	return writeJSON(stdout, identity)
+}
+
 func runMessage(args []string, stdout io.Writer) error {
 	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
 		return errorsUsage("cxx agent message", "one message UUID is required")
@@ -486,6 +503,7 @@ func emptyToNil(value string) any {
 func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  cxx agent translate <name|uuid> [--json]  German launch name ↔ agent UUID")
 	fmt.Fprintln(w, "Usage:")
+	fmt.Fprintln(w, "  cxx agent self  (current managed session identity as JSON)")
 	fmt.Fprintln(w, "  cxx agent list [--scope fleet|directory|checkout|project] [--engine codex|claude|grok|kimi] [--online] [--limit 50] [--offset 0]")
 	fmt.Fprintln(w, "  cxx agent list --scope host [--engine codex|claude|grok|kimi] [--online]  (default outside a lifecycle; read-only, this host only)")
 	fmt.Fprintln(w, "  cxx agent send --to agent:<id> --stdin [--conversation <id>] [--client-message-id <uuid>]")

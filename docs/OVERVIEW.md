@@ -1478,6 +1478,11 @@ The response contains `identity_version: 1`, `name`, `uuid`, `address`,
 `session_id`, nullable `native_session_id`, `engine`, `binding_generation`,
 `previous_names` for this address and nullable `task_title` for the current binding.
 MCP exposes the same read-only lookup as `agent_self` without arguments.
+Local tools running in the managed process environment can call `cxx agent self`
+for the current binding as JSON. For example, `cxx agent self | jq -r .name` reads
+the current name even after a transcript rebind. `CXX_AGENT_NAME` records the
+launch-time name. The command uses the inherited session broker and exits with an
+error if the current identity cannot be read.
 For managed Codex, cxx 0.9.186 also reports the model of the bound native turn
 or thread as `session_model`. Codex's Model Class Check treats a missing
 observation as unknown. See the [Codex model observation contract](interface-cdx.md#confirmed-launch-identity-cxx-0937).
