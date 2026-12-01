@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +67,32 @@ func TestMCPDiscoveryPassesPageAndName(t *testing.T) {
 				t.Fatal(body, result)
 			}
 		})
+	}
+}
+
+func TestCheckoutScopeRejectsRemovedOrNonRepositoryRoots(t *testing.T) {
+	repo, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", repo, "init", "--quiet").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", out, err)
+	}
+	for _, root := range []string{repo, filepath.Join(t.TempDir(), "removed"), t.TempDir()} {
+		raw, err := json.Marshal(map[string]any{"checkout_root": root, "effective_scope": "checkout", "total": 0, "coverage": map[string]any{"limited": false}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
+		})}}
+		_, err = callMCPTool(context.Background(), client, nil, "agent_list", map[string]any{"scope": "checkout"})
+		if root == repo && err != nil {
+			t.Fatal(err)
+		}
+		if root != repo && (err == nil || !strings.Contains(err.Error(), "agent_context_update")) {
+			t.Fatalf("stale checkout reported as free or lost its remedy: %v", err)
+		}
 	}
 }
 

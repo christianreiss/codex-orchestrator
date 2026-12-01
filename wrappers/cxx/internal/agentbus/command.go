@@ -9,6 +9,8 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountgate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/clihelp"
 	"io"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -22,7 +24,7 @@ func RunCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, versio
 		return 2
 	}
 	switch args[0] {
-	case "translate", "mcp", "poll", "message", "status", "doctor", "activity-event", "watchdog-event", "native-session", "service":
+	case "self", "translate", "mcp", "poll", "message", "status", "doctor", "activity-event", "watchdog-event", "native-session", "service":
 		if clihelp.Requested(args[1:]) {
 			printHelp(stdout)
 			return 0
@@ -30,6 +32,8 @@ func RunCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, versio
 	}
 	var err error
 	switch args[0] {
+	case "self":
+		err = runSelf(args[1:], stdout)
 	case "translate":
 		err = runTranslate(args[1:], stdout, stderr)
 	case "list", "peers":
@@ -127,11 +131,33 @@ func runList(args []string, stdout, stderr io.Writer) error {
 	if len(fqdns) > 0 {
 		body["fqdn"] = []string(fqdns)
 	}
-	var out map[string]any
-	if err := client.post(context.Background(), "list", body, &out); err != nil {
+	out, err := client.listPeers(context.Background(), body)
+	if err != nil {
 		return err
 	}
 	return writeJSON(stdout, out)
+}
+
+func (c *sessionClient) listPeers(ctx context.Context, body map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if err := c.post(ctx, "list", body, &out); err != nil {
+		return nil, err
+	}
+	if body["scope"] == "checkout" && out["effective_scope"] == "checkout" {
+		// The server cannot see when a previously checked-in linked worktree
+		// has been removed. Only present a checkout result for a live root.
+		root := stringArg(out, "checkout_root")
+		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if filepath.IsAbs(root) {
+			got, err := exec.CommandContext(probe, "git", "-C", root, "rev-parse", "--show-toplevel").Output()
+			if err == nil && filepath.Clean(strings.TrimSuffix(string(got), "\n")) == root {
+				return out, nil
+			}
+		}
+		return nil, fmt.Errorf("checkout occupancy unknown: cannot verify the checked-in Git root %q; call agent_context_update with the current workspace and repeat agent_list", root)
+	}
+	return out, nil
 }
 
 // fqdnFlag collects --fqdn values; each may also be a comma-separated list.
@@ -343,6 +369,21 @@ func runReply(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	return writeJSON(stdout, out)
 }
 
+func runSelf(args []string, stdout io.Writer) error {
+	if len(args) != 0 {
+		return errorsUsage("cxx agent self", "takes no arguments")
+	}
+	client, err := sessionClientFromEnv(10 * time.Second)
+	if err != nil {
+		return err
+	}
+	var identity map[string]any
+	if err := client.post(context.Background(), "self", map[string]any{}, &identity); err != nil {
+		return err
+	}
+	return writeJSON(stdout, identity)
+}
+
 func runMessage(args []string, stdout io.Writer) error {
 	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
 		return errorsUsage("cxx agent message", "one message UUID is required")
@@ -486,6 +527,7 @@ func emptyToNil(value string) any {
 func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  cxx agent translate <name|uuid> [--json]  German launch name ↔ agent UUID")
 	fmt.Fprintln(w, "Usage:")
+	fmt.Fprintln(w, "  cxx agent self  (current managed session identity as JSON)")
 	fmt.Fprintln(w, "  cxx agent list [--scope fleet|directory|checkout|project] [--engine codex|claude|grok|kimi] [--online] [--limit 50] [--offset 0]")
 	fmt.Fprintln(w, "  cxx agent list --scope host [--engine codex|claude|grok|kimi] [--online]  (default outside a lifecycle; read-only, this host only)")
 	fmt.Fprintln(w, "  cxx agent send --to agent:<id> --stdin [--conversation <id>] [--client-message-id <uuid>]")

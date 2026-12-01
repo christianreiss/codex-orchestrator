@@ -38,6 +38,11 @@ or sets/clears `project_slug` and answers with a compact acknowledgement: `works
 or by sessions in its non-host (repository/project) rooms, `claims_total` and
 `claims_omitted`. Read `agent_context_get` for every member and all visible claims.
 Changing a subprocess cwd does not change membership.
+For checkout-scoped peer discovery the wrapper verifies that Git still identifies
+the reported directory as a worktree root on this host. A removed worktree or a
+failed probe returns unknown occupancy. Update the session workspace with
+`agent_context_update` after moving and check that `checkout_root` matches the
+intended checkout.
 An authenticated reconnect of the same launch preserves its stored workspace,
 including an explicit linked-worktree binding made with `agent_context_update`.
 Registration fills a missing initial workspace but does not replay the original
@@ -142,7 +147,10 @@ manual groups, conferences, direct requests and task results are unchanged.
 ## Claims
 
 `resource_claim_acquire` requires a stable UUID `client_request_id`, `purpose` and
-1–64 resources. All resources are acquired atomically:
+1–64 resources. The MCP wrapper budgets 25 seconds for acquisition. If it times
+out without a receipt, `claim_outcome_unknown` carries the original
+`client_request_id`. Retry the identical request with that ID, then check
+`resource_claim_status` before using the resource. All resources are acquired atomically:
 
 - `{kind:"path", host_id, path}` reserves a canonical absolute path and descendants.
 - `{kind:"git", host_id, common_dir, branch?}` reserves shared Git metadata or a target branch.

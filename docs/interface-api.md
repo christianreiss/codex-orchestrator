@@ -2344,8 +2344,11 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   `checkout_root` (nullable), falls back to directory matching without caller
   Git-root metadata, and marks coverage limited if the caller has no Git root
   or any eligible local peer has missing/unavailable workspace metadata.
-  Unknown peers on other hosts do not limit checkout coverage. Legacy peers
-  still match exact cwd, with limited coverage. Use `online:true` in MCP or
+  The shared wrapper verifies the returned checkout root with local Git and
+  reports unknown occupancy if that root has disappeared. The HTTP service
+  can only see registered workspace metadata. Unknown peers on other hosts
+  do not limit checkout coverage. Legacy peers still match exact cwd, with
+  limited coverage. Use `online:true` in MCP or
   `include_offline:false` in HTTP to exclude offline sessions; all engines count.
   Project also matches the same common Git directory on that host or the same
   normalized network origin across hosts. Each session is independent, even
@@ -4913,6 +4916,8 @@ The response contains `identity_version: 1`, `name`, `uuid`, `address`,
 `session_id`, nullable `native_session_id`, `engine`, `binding_generation`,
 `previous_names` for this address and nullable `task_title` for the current binding.
 MCP exposes the same read-only lookup as `agent_self` without arguments.
+The shared wrapper command `cxx agent self` reads this endpoint through the
+managed session broker and prints the JSON identity for local tooling.
 Since cxx 0.9.186, the local Codex MCP adapter adds nullable `session_model`
 from the bound native thread. See the [Codex model observation contract](interface-cdx.md#confirmed-launch-identity-cxx-0937).
 Ended, expired, disabled or stale bindings cannot read another launch's identity.
@@ -5877,6 +5882,9 @@ automatic host/project check-in, room APIs, claim lifecycle, engine parity, grou
 agent graph, migration 0078 and rollout/rollback contract. cxx 0.9.103 introduces
 `agent_context_get/update`, `agent_room_list/read/send` (since 2026-11-20 `agent_room_send` is a compatibility alias of `agent_chat_send` and `agent_room_read` returns membership and claim events only), and
 `resource_claim_acquire/status/release` on the session-bound cxx-agent MCP server.
+A wrapper-side acquisition deadline returns `claim_outcome_unknown` and the
+original `client_request_id` when the request lacks a receipt. The caller can
+retry with that ID and check the returned claim's current status.
 The feature starts disabled and never grants permission for the reserved action.
 Remote resource claims retain the `fqdn` field name but accept canonical DNS
 hostnames (including a single label), IPv4 and unbracketed IPv6 addresses. DNS
