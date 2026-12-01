@@ -40,6 +40,8 @@ func TestLaunchCwd(t *testing.T) {
 
 func TestCaptureWorkspace(t *testing.T) {
 	dir := t.TempDir()
+	// The initial fixture must be outside Git discovery even if GOTMPDIR is inside a checkout.
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(canonicalPath(dir)))
 	git := func(args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
