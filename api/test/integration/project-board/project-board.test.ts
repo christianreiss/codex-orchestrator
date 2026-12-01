@@ -259,6 +259,19 @@ describe.skipIf(!handle)('project board against a real database', () => {
     return { addressId, sessionId };
   };
 
+  it('keeps the unfiltered fleet directory compact while a named board lists cards', async () => {
+    const who = agent('chris', '/srv/a');
+    await claim(1, 'code', who);
+    const directory = await board.listBoards({ ...who, engine: 'claude' }, host);
+    const entry = (directory.boards as Array<{ project: string; columns: Array<Record<string, unknown>>; your_claims: unknown[] }>)
+      .find((item) => item.project === SLUG)!;
+    expect(entry.columns.some((column) => column.card_count === 1)).toBe(true);
+    expect(entry.columns.every((column) => !('cards' in column))).toBe(true);
+    expect(entry.your_claims).toEqual([expect.objectContaining({ number: 1 })]);
+    const detailed = await board.listBoards({ slug: SLUG }, host);
+    expect(JSON.stringify(detailed.boards)).toContain('"cards":');
+  });
+
   it.each(['codex', 'claude', 'grok', 'kimi'])('leaves a fresh bound %s session holding its card', async (engine) => {
     await claim(1, 'code', agent('chris', '/srv/a'));
     await bindSession(engine);

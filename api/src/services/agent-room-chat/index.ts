@@ -306,23 +306,31 @@ export class AgentRoomChat {
           .map((r) => r.conferenceId),
       );
       const closed = new Set(ended.filter((c) => !online.has(c.id)).map((c) => c.id));
-      const groups = await tx.select({ id: agentBusGroups.id, createdAt: agentBusGroups.createdAt }).from(agentBusGroups).orderBy(desc(agentBusGroups.updatedAt));
+      const address = session?.agentBusAddressId;
+      const subscriptions = address ? new Set((await tx.select({ topic: agentBusSubscriptions.topic })
+        .from(agentBusSubscriptions).where(eq(agentBusSubscriptions.subscriberAddressId, address))).map((row) => row.topic)) : null;
+      const seats = address ? new Set((await tx.select({ id: agentBusConferenceMembers.conferenceId })
+        .from(agentBusConferenceMembers).where(and(eq(agentBusConferenceMembers.addressId, address), isNull(agentBusConferenceMembers.leftAt)))).map((row) => row.id)) : null;
+      const groups = await tx.select({ id: agentBusGroups.id, slug: agentBusGroups.slug, createdAt: agentBusGroups.createdAt }).from(agentBusGroups);
       const visibleGroups = [];
       for (const group of groups) {
         const managed = await resolveWorkflowRunGroup(tx, group.id);
+        if (session && (managed ? !managed.members.some((m) => m.agentAddressId === address) : !subscriptions?.has(`group:${group.slug}`))) continue;
         if (view === 'all' || (view === 'history' ? managed?.closed : !managed?.closed)) visibleGroups.push(group);
       }
+      const scopeFields = { id: agentScopes.id, createdAt: agentScopes.createdAt };
+      const scopes = view === 'history' ? [] : session
+        ? address ? await tx.select(scopeFields).from(agentScopes)
+          .innerJoin(agentScopeMembers, eq(agentScopeMembers.scopeId, agentScopes.id))
+          .innerJoin(agentSessions, eq(agentScopeMembers.sessionId, agentSessions.id))
+          .where(and(eq(agentSessions.agentBusAddressId, address), eq(agentScopeMembers.state, 'active')))
+          .groupBy(agentScopes.id, agentScopes.createdAt) : []
+        : await tx.select(scopeFields).from(agentScopes);
       const ids = [
         ...visibleGroups,
-        ...conferences.filter(
-          (c) => view === 'all' || (view === 'history' ? closed.has(c.id) : !closed.has(c.id)),
-        ),
-        ...(view === 'history'
-          ? []
-          : await tx
-              .select({ id: agentScopes.id, createdAt: agentScopes.createdAt })
-              .from(agentScopes)
-              .orderBy(desc(agentScopes.createdAt))),
+        ...conferences.filter((c) => (!session || seats?.has(c.id)) &&
+          (view === 'all' || (view === 'history' ? closed.has(c.id) : !closed.has(c.id)))),
+        ...scopes,
       ];
       const rooms: Room[] = [];
       ids.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));

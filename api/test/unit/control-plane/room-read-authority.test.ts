@@ -216,6 +216,7 @@ function roomFixture(engine: string, count = 1, content = 'PRIVATE HISTORY') {
   }) as unknown as typeof f.raw.select;
   return {
     ...f,
+    publish,
     service,
     roomId,
     started,
@@ -225,6 +226,20 @@ function roomFixture(engine: string, count = 1, content = 'PRIVATE HISTORY') {
   };
 }
 describe('private room history authority', () => {
+  it('paginates only rooms the agent can read', async () => {
+    const f = roomFixture('codex');
+    f.publish((draft) => {
+      for (let i = 0; i < 55; i++) {
+        draft.upsert('agentBusGroups', { id: randomUUID(), slug: 'unrelated-' + i, title: 'Unrelated',
+          createdByAddressId: f.address, description: null, createdAt: '2099-01-01', updatedAt: '2099-01-01' });
+      }
+    });
+    const page = await f.service.list(f.actor);
+    expect(page.rooms.map((room) => room.id)).toEqual([f.roomId]);
+    expect(page.has_more).toBe(false);
+    expect(page.next_offset).toBeNull();
+  });
+
   it.each(['codex', 'claude', 'grok', 'kimi'])(
     'rejects %s membership revocation during a cold read',
     async (engine) => {

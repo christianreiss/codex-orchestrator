@@ -1329,6 +1329,7 @@ All four engine config GET/store routes share the revision contract: `revision` 
   need `projects.read`, mutations `projects.manage`. Release notes retain their full
   text in the project event log; row summaries are bounded to 255 characters
   (`claim_release_reason`) and 500 characters (`blocked_reason`).
+  - An unfiltered fleet-wide `project_board_list` returns one compact entry per project with its board slug, column keys and counts, and own claims. Supplying a project slug or card filter returns detailed boards.
   - `GET /admin/project-board/state` — `{enabled, boards, cards, claimed,
     updated_at}` for the `project_board_enabled` switch. It lives outside
     `/admin/projects/…` because that tree routes `/admin/projects/{slug}` and a
