@@ -273,3 +273,114 @@ func TestSupervisorDoesNotKillAnUnconfirmedProcessAfterGrace(t *testing.T) {
 		t.Fatal("supervisor killed the unconfirmed process", err)
 	}
 }
+
+// throttleHarness starts a quiet child under a no-timeout policy so only the
+// progress reporting path is exercised; callers drive progress with Touch.
+func throttleHarness(t *testing.T, every time.Duration, report func(context.Context, time.Time, string) error) (context.Context, *exec.Cmd) {
+	t.Helper()
+	priorPoll, priorEvery := pollInterval, progressReportEvery
+	pollInterval, progressReportEvery = 5*time.Millisecond, every
+	t.Cleanup(func() { pollInterval, progressReportEvery = priorPoll, priorEvery })
+	ctx := WithPolicy(context.Background(), func(context.Context) (Policy, error) { return Policy{}, nil })
+	WithReporter(ctx, report)
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	return ctx, cmd
+}
+
+func TestPlainProgressIsThrottledForActiveChild(t *testing.T) {
+	var plain atomic.Int32
+	ctx, cmd := throttleHarness(t, 100*time.Millisecond, func(_ context.Context, _ time.Time, failure string) error {
+		if failure == "" {
+			plain.Add(1)
+		}
+		return nil
+	})
+	stop := Start(ctx, cmd)
+	began := time.Now()
+	for time.Since(began) < 450*time.Millisecond {
+		Touch(ctx) // progress changes on every iteration
+		time.Sleep(2 * time.Millisecond)
+	}
+	elapsed := time.Since(began)
+	stop()
+	got, max := int(plain.Load()), int(elapsed/(100*time.Millisecond))+1
+	if got < 2 || got > max {
+		t.Fatalf("plain reports = %d over %v, want 2..%d", got, elapsed, max)
+	}
+}
+
+func TestSharedWatchDoesNotDoubleReportAcrossLoops(t *testing.T) {
+	var plain atomic.Int32
+	ctx, cmd := throttleHarness(t, time.Hour, func(_ context.Context, _ time.Time, failure string) error {
+		if failure == "" {
+			plain.Add(1)
+		}
+		return nil
+	})
+	first, second := Start(ctx, cmd), Start(ctx, cmd)
+	Touch(ctx)
+	time.Sleep(100 * time.Millisecond)
+	Touch(ctx)
+	time.Sleep(100 * time.Millisecond)
+	second()
+	first()
+	if got := plain.Load(); got != 1 {
+		t.Fatalf("plain reports from two loops = %d, want 1", got)
+	}
+}
+
+func TestFailureIsReportedImmediatelyAfterPlainReport(t *testing.T) {
+	var plain, failures atomic.Int32
+	ctx, cmd := throttleHarness(t, time.Hour, func(_ context.Context, _ time.Time, failure string) error {
+		if failure == "" {
+			plain.Add(1)
+		} else {
+			failures.Add(1)
+		}
+		return nil
+	})
+	stop := Start(ctx, cmd)
+	defer stop()
+	Touch(ctx)
+	deadline := time.Now().Add(2 * time.Second)
+	for plain.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if plain.Load() != 1 {
+		t.Fatalf("plain reports = %d, want 1", plain.Load())
+	}
+	ReportFailure(ctx, "capacity")
+	if failures.Load() != 1 {
+		t.Fatalf("failure reports = %d, want 1 immediately", failures.Load())
+	}
+	Touch(ctx)
+	time.Sleep(60 * time.Millisecond)
+	if plain.Load() != 1 {
+		t.Fatalf("plain report inside the window after a failure: %d", plain.Load())
+	}
+}
+
+func TestFailedPlainReportIsRetriedNextTick(t *testing.T) {
+	var calls atomic.Int32
+	ctx, cmd := throttleHarness(t, time.Hour, func(_ context.Context, _ time.Time, failure string) error {
+		if failure == "" && calls.Add(1) == 1 {
+			return context.DeadlineExceeded
+		}
+		return nil
+	})
+	stop := Start(ctx, cmd)
+	defer stop()
+	Touch(ctx)
+	deadline := time.Now().Add(2 * time.Second)
+	for calls.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("plain attempts = %d, want 2 (one failed, one retried, then quiet)", got)
+	}
+}

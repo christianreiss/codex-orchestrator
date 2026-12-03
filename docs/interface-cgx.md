@@ -1558,6 +1558,7 @@ or deadline ends future recovery; expiry leaves accepted work running. Active to
 open user questions and fresh authorization fence local termination. Three missed
 keep-alives suspend termination and reconnect. Agent Messaging in Admin controls the
 same records; Portal status is read-only. See `docs/interface-api.md` for the wire contract.
+From cxx 0.9.230 plain progress (`watchdog/activity` without a failure) is reported at most every 30 seconds per session; failure reports are immediate.
 
 Grok observation hooks accept camelCase payloads for `StopFailure`, `StopCancelled`,
 and `SessionEnd`: rate limits/capacity recover, no-progress cancellation is a hang,

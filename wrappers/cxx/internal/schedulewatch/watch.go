@@ -30,6 +30,11 @@ var supervisorStopGrace = 60 * time.Second
 // enforced from the next read on, and absent policy never terminates.
 var idlePolicyEvery = 30 * time.Second
 
+// Plain progress (no failure) is reported at most this often per session. The
+// server keeps it only in RAM and needs it far less often than the 5 s poll;
+// hang detection is wrapper-local and failures are never delayed.
+var progressReportEvery = 30 * time.Second
+
 type PolicyReader func(context.Context) (Policy, error)
 type key struct{}
 type activityKey struct{}
@@ -65,6 +70,10 @@ type Watch struct {
 	read     PolicyReader
 	progress time.Time
 	report   func(context.Context, time.Time, string) error
+	// Throttle state shared by every Start loop of the session: the progress
+	// instant last reported and when it was sent (zero reportedAt = never).
+	reportedProgress time.Time
+	reportedAt       time.Time
 }
 
 func WithPolicy(ctx context.Context, read PolicyReader) context.Context {
@@ -83,8 +92,40 @@ func ReportFailure(ctx context.Context, failure string) {
 		w.mu.Lock()
 		p := w.progress
 		w.mu.Unlock()
-		_ = w.report(request, p, failure)
+		if w.report(request, p, failure) == nil {
+			w.mu.Lock()
+			if p.After(w.reportedProgress) {
+				w.reportedProgress = p
+			}
+			w.reportedAt = time.Now()
+			w.mu.Unlock()
+		}
 	}
+}
+
+// claimProgressReport reserves the single plain-report slot when progress is
+// newer than the last report and the throttle window has passed. The caller
+// must call the returned release func if the send fails.
+func (w *Watch) claimProgressReport() (time.Time, func(), bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	progress := w.progress
+	if !progress.After(w.reportedProgress) {
+		return progress, nil, false
+	}
+	if !w.reportedAt.IsZero() && time.Since(w.reportedAt) < progressReportEvery {
+		return progress, nil, false
+	}
+	prevProgress, prevAt := w.reportedProgress, w.reportedAt
+	w.reportedProgress, w.reportedAt = progress, time.Now()
+	release := func() {
+		w.mu.Lock()
+		if w.reportedProgress.Equal(progress) {
+			w.reportedProgress, w.reportedAt = prevProgress, prevAt
+		}
+		w.mu.Unlock()
+	}
+	return progress, release, true
 }
 func watch(ctx context.Context) *Watch { w, _ := ctx.Value(key{}).(*Watch); return w }
 func Touch(ctx context.Context) {
@@ -186,7 +227,6 @@ func Start(ctx context.Context, cmd *exec.Cmd) func() {
 		generation := 0
 		var known Policy
 		var knownAt time.Time
-		var reportedProgress time.Time
 		for {
 			select {
 			case <-childCtx.Done():
@@ -198,13 +238,10 @@ func Start(ctx context.Context, cmd *exec.Cmd) func() {
 				}
 				baseline = current
 				if w.report != nil {
-					w.mu.Lock()
-					progress := w.progress
-					w.mu.Unlock()
-					if !progress.Equal(reportedProgress) {
+					if progress, release, ok := w.claimProgressReport(); ok {
 						request, c := context.WithTimeout(childCtx, 4*time.Second)
-						if w.report(request, progress, "") == nil {
-							reportedProgress = progress
+						if w.report(request, progress, "") != nil {
+							release()
 						}
 						c()
 					}
