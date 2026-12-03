@@ -228,12 +228,11 @@ export async function claimOwnedDelivery(
   }
   const initial = runtime.state.snapshot();
   const replay = initial.messages
-    .all()
+    .by('claimId', options.claimId)
     .find(
       (row) =>
         options.targetAddressIds.includes(row.targetAddressId) &&
         row.leaseOwner === options.leaseOwner &&
-        row.claimId === options.claimId &&
         ['leased', 'accepted'].includes(row.status),
     );
   if (replay && replay.status === 'accepted') return null; // The executor already owns this work; never present it again.
@@ -277,12 +276,11 @@ export async function claimOwnedDelivery(
         now = new Date().toISOString(),
         instance = authorizeClaim(runtime, snapshot, options);
       const existing = snapshot.messages
-        .all()
+        .by('claimId', options.claimId)
         .find(
           (row) =>
             options.targetAddressIds.includes(row.targetAddressId) &&
             row.leaseOwner === options.leaseOwner &&
-            row.claimId === options.claimId &&
             row.status === 'leased',
         );
       if (existing) {

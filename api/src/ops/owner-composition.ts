@@ -130,6 +130,7 @@ export async function composeOwnerServices(
       revision: () => String(factRevision),
       conferenceHasPendingDeliveries: (id) => conferenceHasOwnedDeliveries(runtime.state.snapshot(), id),
     },
+    subscribeSessionPresence: listener => presence.subscribeSessionMembership(listener),
     subscribeFacts(wake) {
       listeners.add(wake);
       return () => {

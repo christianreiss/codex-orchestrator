@@ -6,9 +6,9 @@ import type { Keyring } from '../security/keyring.js';
 import type { Env } from '../env.js';
 import { agentSessions } from '../db/schema.js';
 import { quotaSnapshot, type QuotaSnapshot, type QuotaWindow } from '../services/quota-observation.js';
-import { startOwnerWorker } from './owner-worker.js';
+import { createQuotaNoticeQueue } from './quota-notice-queue.js';
+import { requireOwnerRuntime } from '../control-plane/state/runtime.js';
 import { requireOwnerMaintenanceCommands } from './owner-maintenance.js';
-import { dependencyRevision } from './schedule-obligations.js';
 import { readFleetEngineState } from '../services/engine-switch.js';
 import { isEngine } from '../util/engine.js';
 import type { PoolRecommendation } from '../services/account-policy.js';
@@ -56,17 +56,7 @@ export function quotaNoticeContent(q: NonNullable<QuotaSnapshot>, w: QuotaWindow
 }
 
 export function startQuotaWorker(app: FastifyInstance, db: Database, _env: Env, _keyring: Keyring) {
-  const commands = requireOwnerMaintenanceCommands(db);
-  const tables = ['versions', 'agentSessions', 'agentBusAddresses', 'providerAccounts', 'chatgptUsageSnapshots', 'claudeUsageSnapshots', 'grokUsageSnapshots', 'kimiUsageSnapshots', 'quotaEmulationStates'] as const;
-  startOwnerWorker(app, db, {
-    name: 'quota-notices', tables,
-    subscribe: wake => commands.subscribeFacts(wake),
-    select(snapshot) {
-      const revision = `${dependencyRevision(snapshot, tables)}:${commands.facts.revision()}`;
-      return snapshot.sessions.by('status', 'active').filter(session => !session.endedAt && session.providerAccountId && session.agentBusAddressId)
-        .map(session => ({ key: session.id, revision, dueAt: 0 }));
-    },
-    run: work => commands.run('quota-notices', work),
-    error: error => app.log.warn({ err: error }, 'owner quota notice failed'),
-  });
+  const worker = createQuotaNoticeQueue(requireOwnerRuntime(db), requireOwnerMaintenanceCommands(db),
+    error => app.log.warn({ err: error }, 'owner quota notice failed'));
+  app.addHook('onClose', () => worker.close());
 }

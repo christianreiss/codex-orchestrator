@@ -6,7 +6,7 @@ import {
 import { ConnectionCredentials } from '../../../src/control-plane/credentials.js';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
+import { EntityView, OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
 import type { StateSeed, StateRow } from '../../../src/control-plane/state/catalog.js';
 import type { OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
@@ -108,9 +108,190 @@ function harness(extra: StateSeed = {}) {
     draft.upsert(table, row as never);
     state.publish(draft.seal({ ...state.revision(), sequence: state.revision().sequence + 1n }));
   };
-  return { state, provider, presence, runtime, execute, id, address, receiver, session, publish };
+  return { state, provider, presence, runtime, execute, id, address, receiver, session, host, publish };
 }
 describe('owner state projections', () => {
+  it.each([5, 20, 100, 200, 500])(
+    'routes a message and a moved message directly across %i receivers',
+    async (n) => {
+      for (const sharedHost of [true, false]) {
+        const h = harness();
+        const draft = h.state.begin();
+        const members = Array.from({ length: n }, (_, i) => {
+          const id = randomUUID(),
+            address = randomUUID(),
+            hostId = sharedHost ? 1 : i + 2;
+          if (!sharedHost) draft.upsert('hosts', { ...h.host, id: hostId });
+          draft.upsert('agentSessions', { ...h.session, id, hostId, agentBusAddressId: address });
+          draft.upsert('agentBusAddresses', {
+            ...h.state.snapshot().addresses.get(h.address)!,
+            id: address,
+            hostId,
+            currentSessionId: id,
+          });
+          return { id, address, hostId };
+        });
+        h.state.publish(draft.seal({ ...h.state.revision(), sequence: 1n }));
+        const notified = new Set<number>();
+        const close: Array<() => void> = [];
+        for (const [i, member] of members.entries()) {
+          const provider = sharedHost
+            ? h.provider
+            : new OwnerStateProvider(
+                h.runtime,
+                new StreamAuthorization(h.runtime, member.hostId, { ...h.host, id: member.hostId }),
+                'socket-' + i,
+                'user',
+              );
+          const view = await provider.open(
+            { topic: 'receiver', session_id: member.id, receiver_generation: h.receiver },
+            { bridge_token: 'bridge' },
+          );
+          const off = view.subscribe(() => notified.add(i));
+          close.push(() => {
+            off();
+            void view.detach();
+          });
+        }
+        const authorize = vi.spyOn(StreamAuthorization.prototype, 'session'),
+          by = vi.spyOn(EntityView.prototype, 'by');
+        try {
+          h.publish('versions', { name: 'unrelated', version: '1' });
+          expect(by).not.toHaveBeenCalled();
+          expect(authorize).not.toHaveBeenCalled();
+          const message = {
+            id: randomUUID(),
+            targetAddressId: members[0]!.address,
+            status: 'queued',
+            updatedAt: new Date().toISOString(),
+          };
+          h.publish('agentBusMessages', message);
+          expect([...notified]).toEqual([0]);
+          expect(authorize).toHaveBeenCalledTimes(1);
+          notified.clear();
+          authorize.mockClear();
+          h.publish('agentBusMessages', { ...message, targetAddressId: members[1]!.address });
+          expect([...notified].sort()).toEqual([0, 1]);
+          expect(authorize).toHaveBeenCalledTimes(2);
+          expect(h.execute).not.toHaveBeenCalled();
+          console.info(
+            JSON.stringify({
+              benchmark: 'receiver projections',
+              streams: n,
+              hosts: sharedHost ? 1 : n,
+              unrelated: 0,
+              targeted: 1,
+              moved: notified.size,
+            }),
+          );
+        } finally {
+          authorize.mockRestore();
+          by.mockRestore();
+          for (const stop of close) stop();
+        }
+      }
+    },
+  );
+
+  it('keeps gate age refresh in RAM and wakes only semantic metadata observers on genuine transitions', async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    const members = vi.fn(),
+      metadata = vi.fn();
+    h.presence.subscribe(members);
+    h.presence.subscribe(metadata, { metadata: true });
+    const receiver = await h.provider.open(
+      { topic: 'receiver', session_id: h.id, receiver_generation: h.receiver },
+      { bridge_token: 'bridge' },
+    );
+    const native = h.presence.session(h.id, 3, 'receiver')[0]!;
+    const update = (state: string, seconds: number) =>
+      receiver.update({ generation: h.receiver, gate: { state, seconds }, capacity: true });
+    await update('thread_active', 10);
+    await vi.advanceTimersByTimeAsync(5000);
+    await update('thread_active', 15);
+    expect(h.presence.details(native.id)).toMatchObject({
+      gate: { state: 'thread_active', seconds: 15 },
+      observed_at: new Date().toISOString(),
+    });
+    expect(members.mock.calls.map(([c]) => c.kind)).toEqual(['attach']);
+    expect(metadata.mock.calls.map(([c]) => c.kind)).toEqual(['attach', 'metadata']);
+    await update('open', 0);
+    await receiver.detach();
+    expect(members.mock.calls.map(([c]) => c.kind)).toEqual(['attach', 'detach']);
+    expect(metadata.mock.calls.map(([c]) => c.kind)).toEqual(['attach', 'metadata', 'metadata', 'detach']);
+    expect(h.execute).not.toHaveBeenCalled();
+  });
+
+  it('bounds empty peer claims and accepted claim replay to the target and claim buckets', async () => {
+    const h = harness(),
+      instance = randomUUID(),
+      replay = randomUUID();
+    const native = h.presence.attach({
+      connectionId: 'native',
+      hostId: 1,
+      username: 'user',
+      scope: { topic: 'session', session_id: h.id, binding_generation: 3, native_instance_id: instance },
+    });
+    const draft = h.state.begin();
+    draft.upsert('agentNativeControls', {
+      sessionId: h.id,
+      instanceId: instance,
+      bindingGeneration: 3,
+      status: 'ready',
+    } as never);
+    for (let i = 0; i < 500; i++)
+      draft.upsert('agentBusMessages', {
+        id: 'foreign-' + i,
+        targetAddressId: 'other',
+        claimId: 'other-' + i,
+        status: 'leased',
+      } as never);
+    draft.upsert('agentBusMessages', {
+      id: 'accepted',
+      targetAddressId: h.address,
+      claimId: replay,
+      leaseOwner: 'session:' + h.id,
+      status: 'accepted',
+      kind: 'message',
+    } as never);
+    h.state.publish(draft.seal({ ...h.state.revision(), sequence: 1n }));
+    const receiver = await h.provider.open(
+      { topic: 'receiver', session_id: h.id, receiver_generation: h.receiver },
+      { bridge_token: 'bridge' },
+    );
+    const all = vi.spyOn(EntityView.prototype, 'all'),
+      by = vi.spyOn(EntityView.prototype, 'by');
+    const claim = (claimId: string) =>
+      claimOwnedDelivery({} as never, h.runtime, {} as never, {
+        claimId,
+        targetAddressIds: [h.address],
+        leaseOwner: 'session:' + h.id,
+        relayGeneration: null,
+        skipReceiveCapable: false,
+        receiverGeneration: h.receiver,
+        informationalOnly: false,
+        smartQueue: true,
+        peerBatch: true,
+      });
+    try {
+      expect(await claim(randomUUID())).toBeNull();
+      expect(by.mock.calls.filter(([field]) => field === 'targetAddressId')).toHaveLength(2);
+      expect(by.mock.calls.filter(([field]) => field === 'claimId')).toHaveLength(1);
+      by.mockClear();
+      expect(await claim(replay)).toBeNull();
+      expect(by.mock.calls.filter(([field]) => field === 'claimId')).toHaveLength(1);
+      expect(by.mock.calls.filter(([field]) => field === 'targetAddressId')).toHaveLength(0);
+      expect(all).not.toHaveBeenCalled();
+      expect(h.execute).not.toHaveBeenCalled();
+    } finally {
+      by.mockRestore();
+      all.mockRestore();
+      native.detach();
+      await receiver.detach();
+    }
+  });
+
   it('does no projection authorization for unrelated publications across 100 streams', async () => {
     const h = harness();
     const authorize = vi.spyOn(h.provider.authorization, 'session');

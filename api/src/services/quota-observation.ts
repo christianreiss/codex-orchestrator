@@ -31,6 +31,11 @@ export interface QuotaWindow {
   budget_weekly_percent?: number;
   consumed_weekly_percent?: number;
 }
+function latestReading<T extends { id: number }>(rows: readonly T[]): T | undefined {
+  let latest: T | undefined;
+  for (const row of rows) if (!latest || row.id > latest.id) latest = row;
+  return latest;
+}
 export type QuotaSnapshot = Awaited<ReturnType<typeof quotaSnapshot>>;
 export async function quotaSnapshot(db: Pick<Database, 'select'>, accountId: number, engine: Engine, now = Date.now()) {
   const owner = ownerRuntimeFor(db);
@@ -49,13 +54,13 @@ export async function quotaSnapshot(db: Pick<Database, 'select'>, accountId: num
   };
   if (engine === 'codex') {
     // Include failed refreshes: an older successful row must not hide an outage.
-    const r = state ? state.table('chatgptUsageSnapshots').all().filter(row => row.accountId === accountId).sort((a, b) => b.id - a.id)[0] : (await db.select().from(chatgptUsageSnapshots).where(eq(chatgptUsageSnapshots.accountId, accountId)).orderBy(desc(chatgptUsageSnapshots.id)).limit(1))[0];
+    const r = state ? latestReading(state.table('chatgptUsageSnapshots').by('accountId', accountId)) : (await db.select().from(chatgptUsageSnapshots).where(eq(chatgptUsageSnapshots.accountId, accountId)).orderBy(desc(chatgptUsageSnapshots.id)).limit(1))[0];
     latest = r;
     for (const [used, reset, seconds] of [[r?.primaryUsedPercent, r?.primaryResetAt, r?.primaryLimitSeconds], [r?.secondaryUsedPercent, r?.secondaryResetAt, r?.secondaryLimitSeconds]] as const) {
       if (typeof seconds === 'number' && seconds > 0) add(seconds < 86400 ? 'short' : 'long', used, reset, seconds, r?.fetchedAt, 'chatgpt_usage', r?.status !== 'ok');
     }
   } else if (engine === 'claude') {
-    const r = state ? state.table('claudeUsageSnapshots').all().filter(row => row.accountId === accountId).sort((a, b) => b.id - a.id)[0] : (await db.select().from(claudeUsageSnapshots).where(eq(claudeUsageSnapshots.accountId, accountId)).orderBy(desc(claudeUsageSnapshots.id)).limit(1))[0];
+    const r = state ? latestReading(state.table('claudeUsageSnapshots').by('accountId', accountId)) : (await db.select().from(claudeUsageSnapshots).where(eq(claudeUsageSnapshots.accountId, accountId)).orderBy(desc(claudeUsageSnapshots.id)).limit(1))[0];
     latest = r;
     // A reading the server took itself after a reset (claude-usage-read.ts) is not a statusline report.
     const source = r?.source === 'server_read' ? 'claude_server_read' : 'claude_statusline';
@@ -67,7 +72,7 @@ export async function quotaSnapshot(db: Pick<Database, 'select'>, accountId: num
     add('short', r?.fiveHourUsedPercent, r?.fiveHourResetsAt, 18000, r?.fetchedAt ?? undefined, 'kimi_usage', !!r?.errorCode);
     add('long', r?.weeklyUsedPercent, r?.weeklyResetsAt, 604800, r?.fetchedAt ?? undefined, 'kimi_usage', !!r?.errorCode);
   } else {
-    const r = state ? state.table('grokUsageSnapshots').all().find(row => row.accountId === accountId) : (await db.select().from(grokUsageSnapshots).where(eq(grokUsageSnapshots.accountId, accountId)).limit(1))[0];
+    const r = state ? state.table('grokUsageSnapshots').get(accountId) : (await db.select().from(grokUsageSnapshots).where(eq(grokUsageSnapshots.accountId, accountId)).limit(1))[0];
     latest = r;
     if (r?.periodType === 'weekly' || r?.periodType === 'monthly') add('long', r.usedPercent, r.periodResetsAt, r.periodType === 'weekly' ? 604800 : null, r.fetchedAt ?? undefined, 'grok_subscription', !!r.errorCode);
   }

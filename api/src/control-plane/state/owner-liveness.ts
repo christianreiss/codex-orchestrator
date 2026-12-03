@@ -89,10 +89,9 @@ export function trackSessionActivity(owner: OwnerRuntime, onPersistenceFailure?:
   };
   for (const attachment of presence.all()) observe(attachment.scope);
   const stopPresence = presence.subscribe(({ attachment }) => observe(attachment.scope));
-  const stopState = owner.state.subscribe((snapshot) => {
-    for (const id of lastAttached.keys()) if (!snapshot.sessions.has(id)) lastAttached.delete(id);
-    const relays = snapshot.table('agentBusRelays');
-    for (const id of lastRelayAttached.keys()) if (!relays.get(id)) lastRelayAttached.delete(id);
+  const stopState = owner.state.subscribe((_snapshot, _persistence, changes) => {
+    changes.forEach('agentSessions', (before, after) => { if (before && !after) lastAttached.delete(before.id); });
+    changes.forEach('agentBusRelays', (before, after) => { if (before && !after) lastRelayAttached.delete(before.id); });
   });
   trackers.set(owner, {
     bootAt: Date.now(),
