@@ -1,5 +1,13 @@
 # 2026-12-03
 
+- Stopped watchdogs no longer stay in the server's working memory forever. A stopped watchdog is kept only while something still refers to it: an unfinished run, a work state, an open quota stop, or a live session on its address. Its schedule is deleted once its runs have ended; before, it was only paused and kept its agent's sessions and conversations from ever being cleaned up. Migration 0169 retires the schedules of already stopped watchdogs and adds two indexes. The startup queries for this history no longer compare with `BINARY` on both sides, which forced nested full table scans.
+
+- The server no longer stores a command receipt for its own internal commands. These were about 99 % of all receipts, and their expiry kept a retention job running once a second that deleted them again. Receipts for client requests (idempotent replay) are unchanged.
+
+- cxx 0.9.230: the wrapper reports plain watchdog progress at most every 30 s per session instead of every 5 s; both interactive Codex loops share the limit. Failure reports stay immediate and hang detection is unchanged.
+
+- Added `docs/reports/db-write-diet.md`: which tables must stay in MySQL, what moves to memory or the communicator, and the read hot spots still open.
+
 - Watchdog progress is no longer written to the database. A plain progress report from a wrapper now only updates the server's memory, like connection presence: no owner command, no MySQL write, and the supervisor no longer copies it into `agent_work_states`. Failure and quota reports are stored as before. After an API restart a live watchdog counts as progressed at boot, so no supervisor reminder comes early. The schedule and watchdog workers also run one global pass per change instead of one per enabled schedule or live watchdog.
 
 - Fixed the API still pinning a CPU core after the watchdog fix. The schedule sweep, which re-runs after every watchdog change, checked each of ~4,700 schedules against all ~5,400 watchdogs; history pruning and the session schedule policy did the same. They now use the existing `scheduleId` index or one membership set per pass. Behaviour is unchanged.
