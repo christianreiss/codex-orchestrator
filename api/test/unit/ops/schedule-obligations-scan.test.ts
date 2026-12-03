@@ -18,6 +18,7 @@ function oracle(snapshot: OwnerStateSnapshot, presenceRevision = ''): OwnerWorkO
     const dueAt = value ? Date.parse(value) + delay : NaN;
     if (Number.isFinite(dueAt)) result.push({ key, dueAt, revision });
   };
+  let input = false;
   for (const schedule of snapshot.table('agentSchedules').all()) {
     if (schedule.deletedAt) continue;
     const runs = snapshot
@@ -25,7 +26,7 @@ function oracle(snapshot: OwnerStateSnapshot, presenceRevision = ''): OwnerWorkO
       .all()
       .filter((run) => run.scheduleId === schedule.id);
     const liveRuns = runs.filter((run) => active.has(run.status));
-    if (schedule.enabled || liveRuns.length) result.push({ key: `input:${schedule.id}`, dueAt: 0, revision });
+    if (schedule.enabled || liveRuns.length) input = true;
     if (schedule.enabled && !liveRuns.length) add(`due:${schedule.id}`, schedule.nextDueAt);
     for (const run of liveRuns) {
       if (['waiting', 'recovering', 'capacity_wait'].includes(run.status))
@@ -60,6 +61,7 @@ function oracle(snapshot: OwnerStateSnapshot, presenceRevision = ''): OwnerWorkO
             : target.lastSeenAt));
     add(`gone:${schedule.id}`, since, grace);
   }
+  if (input) result.unshift({ key: 'input', dueAt: 0, revision });
   return result;
 }
 

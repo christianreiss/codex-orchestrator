@@ -64,11 +64,15 @@ export function scheduleObligations(
     else runsBySchedule.set(run.scheduleId, [run]);
   }
   const watchedSchedules = new Set(snapshot.table('agentWatchdogs').all().map((row) => row.scheduleId));
+  // The schedules handler is one global tick whatever obligation it runs for, so
+  // input changes are a single obligation. One per schedule ran the same global
+  // tick N times after every commit, and each tick's own commit restarted it.
+  let input = false;
   for (const schedule of snapshot.table('agentSchedules').all()) {
     if (schedule.deletedAt) continue;
     const runs = runsBySchedule.get(schedule.id) ?? [];
     const liveRuns = runs.filter((run) => active.has(run.status));
-    if (schedule.enabled || liveRuns.length) result.push({ key: `input:${schedule.id}`, dueAt: 0, revision });
+    if (schedule.enabled || liveRuns.length) input = true;
     if (schedule.enabled && !liveRuns.length) add(`due:${schedule.id}`, schedule.nextDueAt);
     for (const run of liveRuns) {
       if (['waiting', 'recovering', 'capacity_wait'].includes(run.status))
@@ -97,6 +101,7 @@ export function scheduleObligations(
             : target.lastSeenAt));
     add(`gone:${schedule.id}`, since, grace);
   }
+  if (input) result.unshift({ key: 'input', dueAt: 0, revision });
   return result;
 }
 export function watchdogObligations(
@@ -105,16 +110,16 @@ export function watchdogObligations(
   presenceRevision: string,
 ): OwnerWorkObligation[] {
   const revision = `${dependencyRevision(snapshot, SCHEDULE_TABLES)}:${presenceRevision}`;
-  return snapshot
+  const live = snapshot
     .table('agentWatchdogs')
     .all()
-    .filter((row) => ['watching', 'recovering', 'capacity_wait'].includes(row.status))
-    .flatMap((row) => {
-      const result = [
-        { key: `input:${row.id}`, dueAt: 0, revision },
-        { key: `deadline:${row.id}`, dueAt: Date.parse(row.deadlineAt), revision },
-      ];
-      // Socket silence is uncertainty, never proof authorizing another native execution.
-      return result;
-    });
+    .filter((row) => ['watching', 'recovering', 'capacity_wait'].includes(row.status));
+  // Socket silence is uncertainty, never proof authorizing another native execution.
+  // The watchdogs handler is one global tick: a single input obligation, as above.
+  return live.length
+    ? [
+        { key: 'input', dueAt: 0, revision },
+        ...live.map((row) => ({ key: `deadline:${row.id}`, dueAt: Date.parse(row.deadlineAt), revision })),
+      ]
+    : [];
 }

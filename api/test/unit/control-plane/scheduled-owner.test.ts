@@ -159,7 +159,7 @@ describe('owned scheduled recovery', () => {
       expect(f.select).not.toHaveBeenCalled();
       expect(f.update).not.toHaveBeenCalled();
       expect(watchdogObligations(f.state.snapshot(), () => false, 'detached').map((row) => row.key)).toEqual([
-        'input:watchdog',
+        'input',
         'deadline:watchdog',
       ]);
       await tickOwnedSchedules(f.db, testKeyring());
