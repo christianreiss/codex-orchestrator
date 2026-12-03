@@ -1,6 +1,6 @@
 import { wsPublisher } from '../../ws/publisher.js';
-import type { OwnedTableName } from '../../control-plane/state/catalog.js';
-import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
+import type { OwnedTableName, StateRow } from '../../control-plane/state/catalog.js';
+import type { OwnerStateChanges, OwnerStateSnapshot } from '../../control-plane/state/store.js';
 
 export type CompanionScope = 'me' | 'agents' | 'approvals' | 'hosts' | 'rooms' | 'quotas';
 /** What a source change without a scope list wakes (the pre-API-2 behaviour). */
@@ -105,19 +105,36 @@ const PORTAL_EVENT_HEAD = 'owner_portal_event_id';
 const ROOM_CHANGE_HEAD = 'owner_room_change_seq';
 /** Device columns `/me` reports; push cursors, token digests and visibility never wake `me`. */
 const ME_DEVICE_FIELDS = ['userId', 'name', 'notifications', 'pushProtocol', 'readSyncProtocol', 'expiresAt', 'revokedAt'] as const;
+const mappedScopes: Partial<Record<OwnedTableName, readonly CompanionScope[]>> = OWNED_TABLE_SCOPES;
+const observedTables: readonly OwnedTableName[] = [
+  ...(Object.keys(OWNED_TABLE_SCOPES) as OwnedTableName[]),
+  'companionDevices', 'companionFollows', 'companionDaemonFollows', 'versions',
+];
+
+function addSettingScopes(scopes: Set<CompanionScope>, key: string) {
+  if (!key.startsWith('owner_')) scopes.add('me');
+  if (key === PORTAL_EVENT_HEAD) scopes.add('agents');
+  if (key === ROOM_CHANGE_HEAD) scopes.add('rooms');
+  if (QUOTA_SETTING.test(key)) scopes.add('quotas');
+  if (key.startsWith('insecure_')) scopes.add('approvals');
+}
 
 function changedSettings(previous: OwnerStateSnapshot, next: OwnerStateSnapshot): string[] {
   const old = new Map(previous.settings.all().map((row) => [row.name, row.version]));
   const current = new Map(next.settings.all().map((row) => [row.name, row.version]));
   return [...new Set([...old.keys(), ...current.keys()])].filter((key) => old.get(key) !== current.get(key));
 }
+function visibleDeviceChanged(
+  before?: Readonly<StateRow<'companionDevices'>>,
+  after?: Readonly<StateRow<'companionDevices'>>,
+): boolean {
+  if (!before || !after) return before !== after;
+  return ME_DEVICE_FIELDS.some(field => before[field] !== after[field]);
+}
 function devicesChangedForMe(previous: OwnerStateSnapshot, next: OwnerStateSnapshot): boolean {
   const before = previous.table('companionDevices'), after = next.table('companionDevices');
   if (before.size !== after.size) return true;
-  return after.all().some((row) => {
-    const old = before.get(row.id);
-    return !old || ME_DEVICE_FIELDS.some((field) => old[field] !== row[field]);
-  });
+  return after.all().some(row => visibleDeviceChanged(before.get(row.id), row));
 }
 function followKeys(snapshot: OwnerStateSnapshot, table: 'companionFollows' | 'companionDaemonFollows'): string {
   return snapshot
@@ -128,26 +145,41 @@ function followKeys(snapshot: OwnerStateSnapshot, table: 'companionFollows' | 'c
     .join(',');
 }
 /** The scopes an owner state transition invalidates. */
-export function ownedScopeChanges(previous: OwnerStateSnapshot, next: OwnerStateSnapshot): Set<CompanionScope> {
+export function ownedScopeChanges(
+  previous: OwnerStateSnapshot, next: OwnerStateSnapshot, changes?: OwnerStateChanges,
+): Set<CompanionScope> {
   const scopes = new Set<CompanionScope>();
-  for (const [table, mapped] of Object.entries(OWNED_TABLE_SCOPES) as Array<[OwnedTableName, readonly CompanionScope[]]>)
-    if (previous.table(table) !== next.table(table)) for (const scope of mapped) scopes.add(scope);
-  if (previous.table('companionDevices') !== next.table('companionDevices') && devicesChangedForMe(previous, next))
-    scopes.add('me');
-  // `/me.follows`; a re-follow that rewrites the same rows stays quiet.
-  for (const table of ['companionFollows', 'companionDaemonFollows'] as const)
-    if (previous.table(table) !== next.table(table) && followKeys(previous, table) !== followKeys(next, table))
-      scopes.add('me');
-  if (previous.table('versions') !== next.table('versions'))
-    for (const key of changedSettings(previous, next)) {
-      // owner_* heads advance on every event; the portal event head is how the
-      // owned path announces a new transcript event, the room head a room change.
-      if (!key.startsWith('owner_')) scopes.add('me');
-      if (key === PORTAL_EVENT_HEAD) scopes.add('agents');
-      if (key === ROOM_CHANGE_HEAD) scopes.add('rooms');
-      if (QUOTA_SETTING.test(key)) scopes.add('quotas');
-      if (key.startsWith('insecure_')) scopes.add('approvals');
+  for (const table of changes?.tables() ?? observedTables) {
+    if (!changes && previous.table(table) === next.table(table)) continue;
+    const mapped = mappedScopes[table];
+    if (mapped) {
+      for (const scope of mapped) scopes.add(scope);
+      continue;
     }
+    if (table === 'companionDevices') {
+      if (changes) {
+        changes.forEach(table, (before, after) => {
+          if (visibleDeviceChanged(before, after)) scopes.add('me');
+        });
+      } else if (devicesChangedForMe(previous, next)) scopes.add('me');
+    } else if (table === 'companionFollows' || table === 'companionDaemonFollows') {
+      // Both device/target pairs are primary keys, so a re-follow keeps the same membership.
+      if (changes) {
+        changes.forEach(table, (before, after) => {
+          if (Boolean(before) !== Boolean(after)) scopes.add('me');
+        });
+      } else if (followKeys(previous, table) !== followKeys(next, table)) scopes.add('me');
+    } else if (table === 'versions') {
+      if (changes) {
+        changes.forEach(table, (before, after) => {
+          const row = after ?? before;
+          if (row && before?.version !== after?.version) addSettingScopes(scopes, row.name);
+        });
+      } else {
+        for (const key of changedSettings(previous, next)) addSettingScopes(scopes, key);
+      }
+    }
+  }
   return scopes;
 }
 /**
@@ -155,14 +187,31 @@ export function ownedScopeChanges(previous: OwnerStateSnapshot, next: OwnerState
  * stayed, otherwise the sessions whose `portalEventCursor` moved, or `true` when the
  * head moved and no remaining session's cursor did (unattributable, so no hint).
  */
-export function portalEventsAdvanced(previous: OwnerStateSnapshot, next: OwnerStateSnapshot): boolean | string[] {
+export function portalEventsAdvanced(
+  previous: OwnerStateSnapshot, next: OwnerStateSnapshot, changes?: OwnerStateChanges,
+): boolean | string[] {
   if (previous.setting(PORTAL_EVENT_HEAD) === next.setting(PORTAL_EVENT_HEAD)) return false;
+  if (changes) {
+    const ids: string[] = [];
+    changes.forEach('agentSessions', (before, after) => {
+      if (after && before?.portalEventCursor !== after.portalEventCursor) ids.push(after.id);
+    });
+    return ids.length ? ids : true;
+  }
   const before = previous.sessions;
   const ids = next.sessions
     .all()
     .filter((session) => before.get(session.id)?.portalEventCursor !== session.portalEventCursor)
     .map((session) => session.id);
   return ids.length ? ids : true;
+}
+
+export function daemonSessionAliases(snapshot: OwnerStateSnapshot, portalIds: readonly string[]): string[] {
+  const bindings = snapshot.table('hostDaemonPortalBindings');
+  return portalIds.flatMap(id => {
+    const binding = bindings.get(id);
+    return binding ? [binding.daemonSessionId] : [];
+  });
 }
 /** Owner connection presence by attachment topic. */
 export function presenceScopes(topic: string | undefined): CompanionScope[] {

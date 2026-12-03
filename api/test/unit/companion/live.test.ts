@@ -4,6 +4,7 @@ import {
   CompanionLive,
   OWNED_TABLE_SCOPES,
   ScopeRevisions,
+  daemonSessionAliases,
   ownedScopeChanges,
   portalEventsAdvanced,
   presenceScopes,
@@ -12,7 +13,7 @@ import {
   type CompanionLiveSources,
   type CompanionSocket,
 } from '../../../src/services/companion/live.js';
-import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
+import { EntityView, OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { UnauthorizedError } from '../../../src/http/errors.js';
@@ -503,10 +504,15 @@ describe('owner table -> companion scope map (S1.1)', () => {
   function transition(mutate: (draft: ReturnType<OwnerStateStore['begin']>) => void) {
     const state = store();
     const before = state.snapshot();
+    let result: string[] | undefined;
+    state.subscribe((next, _persistence, changes) => {
+      result = [...ownedScopeChanges(before, next, changes)].sort();
+    });
     const draft = state.begin();
     mutate(draft);
     state.publish(draft.seal({ ...state.revision(), sequence: 1n }));
-    return [...ownedScopeChanges(before, state.snapshot())].sort();
+    expect(result).toEqual([...ownedScopeChanges(before, state.snapshot())].sort());
+    return result;
   }
   it('keeps me quiet for push-cursor, token and visibility writes', () => {
     expect(transition((d) => d.upsert('companionDevices', { ...device, eventCursor: 11, roomChangeCursor: 4 } as never))).toEqual([]);
@@ -555,8 +561,8 @@ describe('owner table -> companion scope map (S1.1)', () => {
     try {
       let previous = f.state.snapshot();
       const seen: Array<{ scopes: string[]; sessions: boolean | string[] }> = [];
-      const unsubscribe = f.state.subscribe((next) => {
-        seen.push({ scopes: [...ownedScopeChanges(previous, next)].sort(), sessions: portalEventsAdvanced(previous, next) });
+      const unsubscribe = f.state.subscribe((next, _persistence, changes) => {
+        seen.push({ scopes: [...ownedScopeChanges(previous, next, changes)].sort(), sessions: portalEventsAdvanced(previous, next, changes) });
         previous = next;
       });
       const source = changes.source;
@@ -575,6 +581,69 @@ describe('owner table -> companion scope map (S1.1)', () => {
   it('wakes me for a new follow, not for re-writing the same follow', () => {
     expect(transition((d) => d.upsert('companionFollows', { deviceId: 'device', sessionId: 's1' } as never))).toEqual([]);
     expect(transition((d) => d.upsert('companionFollows', { deviceId: 'device', sessionId: 's2' } as never))).toEqual(['me']);
+  });
+  it('classifies live row changes and reads daemon aliases by key with hundreds of unrelated agents', () => {
+    const ids = Array.from({ length: 600 }, (_, i) => String(i));
+    const setting = (name: string, version: string) => ({ name, version, updatedAt: device.createdAt });
+    const follow = { deviceId: 'target', sessionId: '1' };
+    const remoteFollow = { deviceId: 'target', daemonSessionId: 'd1' };
+    const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, {
+      agentSessions: ids.map(id => ({ id, portalEventCursor: 1 })),
+      companionDevices: ids.map(id => ({ ...device, id })),
+      companionFollows: [follow, ...ids.map(id => ({ deviceId: id, sessionId: id }))],
+      companionDaemonFollows: [remoteFollow, ...ids.map(id => ({ deviceId: id, daemonSessionId: 'd' + id }))],
+      hostDaemonPortalBindings: ids.map(id => ({ portalSessionId: id, daemonSessionId: 'd' + id })),
+      versions: [setting('owner_portal_event_id', '1'), ...ids.map(id => setting('setting_' + id, 'unchanged'))],
+    } as unknown as StateSeed));
+    let previous = state.snapshot();
+    const seen: Array<{ scopes: string[]; sessions: boolean | string[]; scans: number }> = [];
+    state.subscribe((next, _persistence, changes) => {
+      const scans = vi.spyOn(EntityView.prototype, 'all');
+      try {
+        const scopes = [...ownedScopeChanges(previous, next, changes)].sort();
+        const sessions = portalEventsAdvanced(previous, next, changes);
+        seen.push({ scopes, sessions, scans: scans.mock.calls.length });
+      } finally {
+        scans.mockRestore();
+      }
+      previous = next;
+    });
+    const publish = (write: (d: ReturnType<OwnerStateStore['begin']>) => void) => {
+      const draft = state.begin();
+      write(draft);
+      state.publish(draft.seal({ ...state.revision(), sequence: state.revision().sequence + 1n }));
+      return seen.at(-1);
+    };
+    expect(publish(d => {
+      d.removeRow('companionDaemonFollows', remoteFollow);
+      d.upsert('companionDaemonFollows', remoteFollow);
+      d.upsert('companionFollows', follow);
+      d.upsert('companionDevices', { ...d.table('companionDevices').get('1')!, eventCursor: 11 });
+      d.upsert('versions', setting('setting_2', 'unchanged'));
+    })).toEqual({ scopes: [], sessions: false, scans: 0 });
+    expect(publish(d => {
+      d.upsert('agentSessions', { ...d.table('agentSessions').get('1')!, portalEventCursor: 2 });
+      d.upsert('versions', setting('owner_portal_event_id', '2'));
+    })).toEqual({ scopes: ['agents'], sessions: ['1'], scans: 0 });
+    expect(publish(d => {
+      d.remove('agentSessions', '1');
+      d.upsert('versions', setting('owner_portal_event_id', '3'));
+      d.upsert('versions', setting('owner_room_change_seq', '1'));
+      d.upsert('versions', setting('quota_policy_claude', '{}'));
+      d.upsert('versions', setting('insecure_test', '1'));
+    })).toEqual({ scopes: ['agents', 'approvals', 'me', 'quotas', 'rooms'], sessions: true, scans: 0 });
+    expect(publish(d => d.upsert('companionDevices', { ...d.table('companionDevices').get('2')!, revokedAt: device.createdAt })))
+      .toEqual({ scopes: ['me'], sessions: false, scans: 0 });
+    expect(publish(d => d.removeRow('companionDaemonFollows', remoteFollow))).toEqual({ scopes: ['me'], sessions: false, scans: 0 });
+    const scans = vi.spyOn(EntityView.prototype, 'all'), lookups = vi.spyOn(EntityView.prototype, 'get');
+    try {
+      expect(daemonSessionAliases(state.snapshot(), ['500', 'missing', '2'])).toEqual(['d500', 'd2']);
+      expect(scans).not.toHaveBeenCalled();
+      expect(lookups.mock.calls.map(([id]) => id)).toEqual(['500', 'missing', '2']);
+    } finally {
+      scans.mockRestore();
+      lookups.mockRestore();
+    }
   });
   it('routes owner presence by topic', () => {
     expect(presenceScopes('daemon')).toEqual(['agents', 'hosts']);

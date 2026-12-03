@@ -29,7 +29,7 @@ import { companionReadCursors } from '../../services/companion/reads.js';
 import { companionPreviews } from '../../services/companion/summary.js';
 import { withoutTranscript } from '../../services/companion/transcript-redaction.js';
 import { CompanionRemote, companionStartSchema, contactPrompt } from '../../services/companion/remote.js';
-import { CompanionLive, ScopeRevisions, ownedScopeChanges, portalEventsAdvanced, presenceScopes } from '../../services/companion/live.js';
+import { CompanionLive, ScopeRevisions, daemonSessionAliases, ownedScopeChanges, portalEventsAdvanced, presenceScopes } from '../../services/companion/live.js';
 import { buildIdentity } from '../../services/feedback/build-identity.js';
 import { SettingsService } from '../../services/settings.js';
 import { registerWebsocketTransport } from '../../ws/transport.js';
@@ -113,14 +113,21 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     subscribe: listener => {
       const owner = ownerRuntimeFor(ctx.db); if (!owner) return subscribeActivityObservations(ctx.db, () => listener());
       let previous = owner.state.snapshot();
-      const state = owner.state.subscribe(next => { const scopes = ownedScopeChanges(previous, next), unknownSessions = portalEventsAdvanced(previous, next); previous = next; if (scopes.size) { scopeRevisions.bump(scopes); listener([...scopes], { unknownSessions }); } });
+      const state = owner.state.subscribe((next, _persistence, changes) => {
+        const scopes = ownedScopeChanges(previous, next, changes);
+        const unknownSessions = portalEventsAdvanced(previous, next, changes);
+        previous = next;
+        if (scopes.size) {
+          scopeRevisions.bump(scopes);
+          listener([...scopes], { unknownSessions });
+        }
+      });
       const presence = ownerPresence(owner).subscribe(change => listener(presenceScopes(change.attachment.scope.topic)), { metadata: true }); return () => { state(); presence(); };
     },
     // A remote (daemon) conversation is listed under its daemon session id.
     sessionAliases: (ids) => {
-      const owner = ownerRuntimeFor(ctx.db); if (!owner) return [];
-      const bindings = owner.state.snapshot().table('hostDaemonPortalBindings');
-      return ids.flatMap(id => bindings.all().filter(b => b.portalSessionId === id).map(b => b.daemonSessionId));
+      const owner = ownerRuntimeFor(ctx.db);
+      return owner ? daemonSessionAliases(owner.state.snapshot(), ids) : [];
     },
     // Room typing/working indicator: room members whose agent activity is `working`.
     roomActivity: async () => {
