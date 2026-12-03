@@ -1,15 +1,18 @@
 import type { ManagedHost } from '../../../src/control-plane/state/host-registration.js';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { drizzle } from 'drizzle-orm/mysql2';
+import mysql from 'mysql2/promise';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { clientConfigDocuments, hosts, type Host } from '../../../src/db/schema.js';
+import * as schema from '../../../src/db/schema.js';
 import { ClientConfigService } from '../../../src/services/client-config.js';
 import { ModelDefaultsService } from '../../../src/services/model-defaults.js';
 import { HostManagementService } from '../../../src/services/host-management.js';
 import { HostAgentsService } from '../../../src/services/host-agents.js';
 import { makeAdminEventsWriter } from '../../../src/services/admin-events-writer.js';
 import { ENGINE_GROK } from '../../../src/util/engine.js';
-import { getTestDb, type TestDb } from '../../helpers/test-db.js';
+import { getTestDb, readDbConfig, type TestDb } from '../../helpers/test-db.js';
 import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const handle = await getTestDb();
@@ -114,7 +117,35 @@ describe.skipIf(!handle)('Grok fleet defaults during explicit provisioning again
     expect(await db.select().from(clientConfigDocuments).where(eq(clientConfigDocuments.engine, ENGINE_GROK))).toHaveLength(1);
   });
 
-  it('keeps authored policy canonical when its write races a locked empty-fleet initializer', async () => {
+  it.each([
+    'missing head',
+    'deleted head visible to a reader',
+  ] as const)('keeps authored policy canonical when its write races a locked initializer (%s)', async history => {
+    if (history === 'deleted head visible to a reader') {
+      await configs.store({ settings: { model: 'grok-4.7' } }, null, ENGINE_GROK);
+      const reader = await handle!.pool.getConnection();
+      onTestFinished(async () => {
+        try { await reader.rollback(); } finally { reader.release(); }
+      });
+      await reader.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      await reader.query('START TRANSACTION WITH CONSISTENT SNAPSHOT');
+      await db.delete(clientConfigDocuments).where(eq(clientConfigDocuments.engine, ENGINE_GROK));
+      const [oldHead] = await reader.execute('SELECT id FROM client_config_documents WHERE engine = ?', [ENGINE_GROK]);
+      expect(oldHead).toHaveLength(1);
+    }
+
+    async function singleConnectionWriter() {
+      const pool = mysql.createPool({ ...readDbConfig()!, connectionLimit: 1 });
+      onTestFinished(() => pool.end());
+      const connection = await pool.getConnection();
+      const threadId = connection.threadId;
+      connection.release();
+      return { db: drizzle(pool, { schema, mode: 'default' }), threadId };
+    }
+    const initializerConnection = await singleConnectionWriter();
+    const authorConnection = await singleConnectionWriter();
+    const initializer = new ModelDefaultsService(initializerConnection.db);
+    const author = new ClientConfigService(authorConnection.db);
     let releaseDefault!: () => void;
     let signalDefault!: () => void;
     const defaultGate = new Promise<void>(resolve => { releaseDefault = resolve; });
@@ -129,28 +160,37 @@ describe.skipIf(!handle)('Grok fleet defaults during explicit provisioning again
       }
       return originalSet.call(this, engine, input);
     });
-    let authorStoreCalls = 0;
-    const originalStore = ClientConfigService.prototype.store;
-    vi.spyOn(ClientConfigService.prototype, 'store').mockImplementation(function(this: ClientConfigService, payload, sourceHostId, engine) {
-      if (engine === ENGINE_GROK && (payload.settings as { model?: string }).model === 'grok-4.5') {
-        authorStoreCalls += 1;
-      }
-      return originalStore.call(this, payload, sourceHostId, engine);
-    });
-    const initialization = defaults.ensureGrokDefaults();
-    await defaultEntered;
-    const authored = configs.store({ settings: {
+    const initialization = initializer.ensureGrokDefaults();
+    await Promise.race([
+      defaultEntered,
+      initialization.then(() => { throw new Error('initializer skipped its write'); }),
+    ]);
+    const authored = author.store({ settings: {
       model: 'grok-4.5', reasoning_effort: 'low', orchestrator_mcp_enabled: false,
       mcp_servers: [{ name: 'operator-race', command: 'local-policy-mcp' }],
     } }, null, ENGINE_GROK);
+    // Both an insert into an empty range and a locking read of a delete-marked
+    // record can wait here. Observe the actual lock between these two writers.
+    const contention = vi.waitFor(async () => {
+      const [rows] = await db.execute(sql`
+        SELECT 1 FROM performance_schema.data_lock_waits w
+        JOIN performance_schema.data_locks l
+          ON l.ENGINE = w.ENGINE AND l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+        WHERE w.REQUESTING_THREAD_ID = PS_THREAD_ID(${authorConnection.threadId})
+          AND w.BLOCKING_THREAD_ID = PS_THREAD_ID(${initializerConnection.threadId})
+          AND l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME = 'client_config_documents'
+        LIMIT 1`);
+      expect(rows).toHaveLength(1);
+    }, { timeout: 3_000 }).finally(releaseDefault);
     try {
-      // The second store invocation is inside the real database write lock.
-      await vi.waitFor(() => expect(authorStoreCalls).toBeGreaterThanOrEqual(2), { timeout: 3_000 });
+      await Promise.all([contention, initialization, authored]);
     } finally {
+      // Drain both transactions before cleanup even if the contention check fails.
       releaseDefault();
+      await Promise.allSettled([initialization, authored]);
     }
-    await Promise.all([initialization, authored]);
-    expect(await configs.adminFetch(ENGINE_GROK)).toMatchObject({ settings: {
+    const { revision, sha256 } = await authored;
+    expect(await configs.adminFetch(ENGINE_GROK)).toMatchObject({ revision, sha256, settings: {
       model: 'grok-4.5', reasoning_effort: 'low', orchestrator_mcp_enabled: false,
       mcp_servers: [expect.objectContaining({ name: 'operator-race', command: 'local-policy-mcp' })],
     } });
