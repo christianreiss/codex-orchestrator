@@ -2804,28 +2804,29 @@ before any quota setting is written. The object is stored atomically as JSON und
 | `max_age_minutes` | 30 | Integer 1–120 |
 | `remember_day` | true | Boolean |
 
-Auth retrieve/store and `/sync/status` / `/sync/bootstrap` auth responses include
-optional `quota_advice: {settings, codex, claude}`. Each provider contains
-`available` (host engine membership), `status`, original `fetched_at`,
-`limit_reached`, and `windows: [{used_percent, limit_seconds, reset_at}]`.
-Null readings remain null. The optional field is specified in the existing
-auth and sync response schemas. Codex windows refer to the normal lane; retired Spark preferences do not
-select a different window. This field contains no credentials and reads stored snapshots
-only: no provider requests and no renewal of observation timestamps. Availability
-is not an authentication verdict; the chosen provider must pass normal startup.
+Auth retrieve/store and the auth block in `/sync/status` and `/sync/bootstrap`
+include `quota_advice` with settings and a snapshot for each of `codex`,
+`claude`, `grok` and `kimi`. Each snapshot contains host availability, status,
+the original measurement time, the limit flag and the observed windows. Usage
+is a whole percentage. Missing values stay null. Codex uses the active quota
+lane, Claude its five-hour and seven-day windows, Grok its billing period, and
+Kimi its reported five-hour, weekly and monthly windows. A known window length
+enables projection. Monthly readings without a known length use absolute usage.
+Grok and Kimi also return advice with their `POST /auth/sessions` grant, scoped
+to the account actually leased. The comparison reads stored quota data.
 
 For each valid measured window, pressure is the greater of
 `100 * used / high_usage_percent` and `100 * projected / projected_usage_percent`.
 Projection uses the observation time and requires at least five minutes and 1% of
 the window to have elapsed. The provider's worst window determines its pressure;
-a reported provider limit sets a floor of 100. Recommend the alternative only when
+a reported provider limit sets a floor of 100. An alternative qualifies only when
 the current provider reaches 100, the alternative is below 100, and the difference
-meets `min_pressure_gap`. Missing/error/stale timestamps, invalid percentages and
+meets `min_pressure_gap`. The least-pressured eligible engine is recommended.
+Missing, invalid or stale timestamps, invalid percentages and
 passed/inconsistent resets prevent comparison. Unknown reset times permit only
 absolute-usage comparison. Corrupt persisted settings disable advice.
 
-Settings are central; remembered selections are local to an OS user and
-orchestrator URL. `off` and `hint` never apply remembered selections. Advice does
+Settings are central. Remembered selections are local to an OS user, orchestrator URL and invoking alias. `off` and `hint` never apply remembered selections. Advice does
 not relax existing authentication, local credential handling or quota hard-fail.
 
 `/auth` selects alternative quota advice from an enabled verified account of the correct engine. Current-engine telemetry stays bound to its requested account; disabled/unlimited advice skips alternative history reads. No provider refresh or account lease is acquired for advice.
@@ -2845,8 +2846,9 @@ percentage means the account has no reading.
   is admitted.
 - The alternative engine's windows are now read from its `launch_account_id`.
   Previously they came from the most recently selected account.
-- Wrappers ask nothing while the current engine's pool has headroom. They
-  never recommend an engine whose whole pool has no headroom.
+- For a new recommendation, wrappers check the current engine’s pool first.
+  A pool with headroom keeps the launch on that engine. Each alternative pool
+  must also have headroom to qualify.
 - Single-account engines omit `pool`.
 
 ### Quota pace

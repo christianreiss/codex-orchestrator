@@ -61,6 +61,8 @@ var HostSyncAfterUpdate bool
 var requestHostMaintenance = hostmaintenance.Request
 
 type options struct {
+	choice                            *quotaadvice.Session
+	quotaChoiceReset                  bool
 	configPath                        string
 	skipBoot, concurrent, debug, ipv4 bool
 	minimal                           bool
@@ -89,6 +91,8 @@ func parse(args []string) (options, error) {
 			if arg == "--minimal-output" {
 				o.minimal = true
 			}
+		case "--quota-choice-reset":
+			o.quotaChoiceReset = true
 		case "--allow-concurrent-sync":
 			o.concurrent = true
 		case "-4":
@@ -120,11 +124,13 @@ func parse(args []string) (options, error) {
 			o.command = "execute"
 			o.args = args
 			return o, nil
-		case "run":
-			o.args = args
-			return o, nil
-		case "resume":
-			o.args = append([]string{"-S"}, args...)
+		case "run", "resume":
+			var reset bool
+			o.args, reset = quotaadvice.TakeReset("kimi", args)
+			o.quotaChoiceReset = o.quotaChoiceReset || reset
+			if arg == "resume" {
+				o.args = append([]string{"-S"}, o.args...)
+			}
 			return o, nil
 		case "sync", "status", "doctor", "update", "uninstall", "cron", "login", "logout", "auth-sync", "auth-upload-auto", "auth-reconcile", "help", "accounts":
 			o.command = arg
@@ -148,18 +154,22 @@ func parse(args []string) (options, error) {
 			}
 			return o, nil
 		default:
-			o.args = append([]string{arg}, args...)
+			var reset bool
+			o.args, reset = quotaadvice.TakeReset("kimi", append([]string{arg}, args...))
+			o.quotaChoiceReset = o.quotaChoiceReset || reset
 			return o, nil
 		}
 	}
 	return o, nil
 }
 
-func RunWithChoice(args []string, stdout, stderr io.Writer, _ *quotaadvice.Session) int {
-	return Run(args, stdout, stderr)
-}
 func Run(args []string, stdout, stderr io.Writer) int {
+	return RunWithChoice(args, stdout, stderr, nil)
+}
+
+func RunWithChoice(args []string, stdout, stderr io.Writer, choice *quotaadvice.Session) int {
 	o, err := parse(args)
+	o.choice = choice
 	if err != nil {
 		fmt.Fprintln(stderr, "ckx:", err)
 		return 2
@@ -289,6 +299,9 @@ func runOptions(o options, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := nativeprocess.NotifyContext(context.Background())
 	defer cancel()
+	if o.choice != nil {
+		ctx = quotaadvice.WithSession(ctx, o.choice)
+	}
 	if o.command == "run" && len(o.args) > 0 && (nativeAnyFlag(o.args, "--version") || nativeVersionCommand(o.args) || isHelpPassthrough(o.args)) {
 		path, err := native.FindCLI()
 		if err != nil {
@@ -400,6 +413,7 @@ func PrintWrapperHelp(w io.Writer, caps terminalui.Caps) {
 		{Usage: "--config FILE", Description: "Use a signed Kimi host configuration."},
 		{Usage: "--skip-boot", Description: "Suppress the wrapper's banner and footer."},
 		{Usage: "--allow-concurrent-sync", Description: "Continue when another ckx lifecycle holds the content sync lock."},
+		{Usage: "--quota-choice-reset", Description: "Clear today's provider choices for all four aliases before launch."},
 		{Usage: "--execute PROMPT", Description: "Send one prompt and return native stream JSON."},
 		{Usage: "CKX_CONFIG_PATH / CKX_KIMI_BIN", Description: "Override the signed ckx config path or native Kimi binary."},
 		{Usage: "CKX_ALLOW_FQDN_MISMATCH=1", Description: "Explicitly bypass the baked hostname check."},
@@ -663,6 +677,11 @@ func acquireContentLease(ctx context.Context) (*ipc.Lock, error) {
 }
 
 func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o options, stdout, stderr io.Writer) (exitCode int, runErr error) {
+	if o.quotaChoiceReset {
+		if err := quotaadvice.Reset(cfg.Orchestrator.BaseURL); err != nil {
+			return 1, fmt.Errorf("reset daily quota choice: %w", err)
+		}
+	}
 	commStats := communicator.NewLifecycleStats(cfg.Orchestrator.BaseURL)
 	var versionProbe launchVersionProbe
 	if err := versionProbe.requireInstalled(ctx); err != nil {
@@ -816,6 +835,11 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	defer release()
 	if lease == nil {
 		return 1, errors.New("Kimi account lease unavailable")
+	}
+	// The lease supplies the comparison for the selected account. A return
+	// here runs the normal lease and private-home cleanup before dispatch.
+	if stop, code, err := quotaadvice.BeforeStart(ctx, cfg, lease.LaunchAdvice(), o.args, headless, false); stop {
+		return code, err
 	}
 	if err := rt.Initialize(ctx, lease); err != nil {
 		return 1, errors.New("Kimi leased credentials unavailable")
@@ -1005,6 +1029,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 	stopSwitch := accountpool.StartArmedSupervisor(sessionCtx, pool, client, native.UrgentOnly{SwitchPool: pool}, adapter, client.Logger)
 	defer stopSwitch()
 	started = time.Now()
+	quotaadvice.ArmLaunch(activityCtx)
 	code, err := restarts.run(activityCtx, args, func(c context.Context, args []string) int {
 		return execute(c, path, args, env, stdout, stderr, rt, rtkSession)
 	}, func(args []string) error {
@@ -1075,6 +1100,7 @@ func execute(ctx context.Context, path string, args, env []string, stdout, stder
 		fmt.Fprintln(stderr, "ckx: native Kimi failed to start")
 		return 1
 	}
+	quotaadvice.MarkStarted(ctx)
 	supervisor.StartControl()
 	stopWatch := schedulewatch.Start(ctx, cmd)
 	err = cmd.Wait()

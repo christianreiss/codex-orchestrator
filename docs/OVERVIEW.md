@@ -1259,7 +1259,7 @@ accounts cannot deliver queued instructions, and ended sessions remain read-only
 until the configured retention purge. Native health and current receiver generation
 are required for readiness; a browser connection does not prove agent reachability.
 
-Provider quota advice compares fresh saved OpenAI/Claude snapshots before interactive wrapper starts; central settings and the daily local choice are documented in [the API contract](interface-api.md#provider-quota-recommendation).
+All four wrappers compare stored provider quotas at interactive startup. Each alias can remember its own choice until local midnight. See the [API contract](interface-api.md#provider-quota-recommendation).
 
 ## Claude login expiry
 

@@ -172,7 +172,7 @@
       <Switch id="advice-remember" checked={advice.remember_day} onCheckedChange={(v) => (advice.remember_day = v)} />
       <Label for="advice-remember">Allow remembering the provider until local midnight</Label>
     </div>
-    <p class="text-body-sm text-muted-foreground sm:col-span-2">Remembered choices apply to this computer's user across all engines. Use --quota-choice-reset to choose again.</p>
+    <p class="text-body-sm text-muted-foreground sm:col-span-2">Each alias remembers its own choice on this computer. Use --quota-choice-reset to clear today’s choices for all four aliases.</p>
   </div>
 
   <div class="pt-2">

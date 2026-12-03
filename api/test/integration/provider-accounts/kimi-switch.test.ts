@@ -327,6 +327,29 @@ describe.skipIf(!handle)('Kimi account switching over the host routes (MySQL)', 
     }
   });
 
+  it('includes the leased Kimi account in startup advice, independently of other account readings', async () => {
+    const a = await enroll('one');
+    const b = await enroll('two');
+    const runs = await host();
+    const fetchedAt = new Date().toISOString();
+    const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
+    await db.insert(kimiUsageSnapshots).values([a, b].map((id) => ({
+      accountId: id, fiveHourUsedPercent: id === b ? 17 : 91, fiveHourResetsAt: resetsAt, checkedAt: fetchedAt, fetchedAt,
+    })));
+    const leased = await post(runs.key, '/auth/sessions', {
+      engine: 'kimi', scope_id: 'kimi-scope-quota-0001', session_id: 'kimi-lease-quota-0001', account_id: b,
+    });
+    expect(leased.status, leased.raw).toBe(200);
+    expect(leased.body).toMatchObject({
+      account_id: b,
+      usage: { short_used_percent: 17 },
+      quota_advice: {
+        kimi: { status: 'ok', windows: [{ used_percent: 17, reset_at: resetsAt }], pool: { bound_account_id: b } },
+        grok: { available: false },
+      },
+    });
+  });
+
   it('scores Kimi on the 5-hour and weekly windows only, not the monthly totals', async () => {
     const a = await enroll('one');
     const now = new Date().toISOString();

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,9 +33,11 @@ func stateDir() (string, error) {
 	return filepath.Join(home, ".config", "codex-orchestrator", "quota-choices"), nil
 }
 
-// StatePath is one file per orchestrator URL and invoking alias, so cdx and
-// clx never read-modify-write the same file.
+// StatePath is one file per orchestrator URL and invoking alias.
 func StatePath(instance, origin string) (string, error) {
+	if !validEngine(origin) {
+		return "", errors.New("unknown quota choice origin")
+	}
 	dir, err := stateDir()
 	if err != nil {
 		return "", err
@@ -51,7 +54,7 @@ func legacyStatePath(instance string) (string, error) {
 	}
 	return filepath.Join(dir, instanceKey(instance)+".json"), nil
 }
-func validEngine(engine string) bool { return engine == "codex" || engine == "claude" }
+func validEngine(engine string) bool { return providerFor(engine).engine != "" }
 func LoadChoice(path, instance, origin string, now time.Time) *DayChoice {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -67,6 +70,9 @@ func nextMidnight(now time.Time) time.Time {
 	return time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
 }
 func SaveChoice(path, instance, origin, engine string, now time.Time) error {
+	if !validEngine(origin) || !validEngine(engine) {
+		return errors.New("unknown quota choice engine")
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -96,25 +102,24 @@ func ClearChoice(path string) error {
 	return err
 }
 
-// ClearAllChoices removes every daily choice for this orchestrator URL: both
-// aliases' files and the legacy shared file.
-func ClearAllChoices(instance string) error {
-	paths := []string{}
-	for _, origin := range []string{"codex", "claude"} {
-		p, err := StatePath(instance, origin)
-		if err != nil {
-			return err
-		}
-		paths = append(paths, p)
-	}
-	legacy, err := legacyStatePath(instance)
+// ResetOrigin forgets a refused selection without disturbing other aliases.
+func ResetOrigin(instance, origin string) error {
+	path, err := StatePath(instance, origin)
 	if err != nil {
 		return err
 	}
-	for _, p := range append(paths, legacy) {
-		if err := ClearChoice(p); err != nil {
-			return err
-		}
+	return ClearChoice(path)
+}
+
+// ClearAllChoices removes all four alias choices and the legacy shared file.
+func ClearAllChoices(instance string) error {
+	var result error
+	for _, p := range providers {
+		result = errors.Join(result, ResetOrigin(instance, p.engine))
 	}
-	return nil
+	legacy, err := legacyStatePath(instance)
+	if err != nil {
+		return errors.Join(result, err)
+	}
+	return errors.Join(result, ClearChoice(legacy))
 }

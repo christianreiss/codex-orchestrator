@@ -26,3 +26,25 @@ func TestBothLifecyclesArmOnlyTheFinalAgentLaunch(t *testing.T) {
 		})
 	}
 }
+
+func TestGrokAndKimiChooseAfterLeaseAndBeforeIdentity(t *testing.T) {
+	for _, engine := range []string{"grok", "kimi"} {
+		data, err := os.ReadFile("../app/" + engine + "/main.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, code, exists := strings.Cut(string(data), "func run(ctx context.Context")
+		if !exists {
+			t.Fatal("missing " + engine + " run entry")
+		}
+		lease := strings.Index(code, "defer release()")
+		choice := strings.Index(code, "quotaadvice.BeforeStart(ctx, cfg, lease.LaunchAdvice()")
+		identity := strings.Index(code, "agentportal.StartConnection(")
+		arm := strings.Index(code, "quotaadvice.ArmLaunch(activityCtx)")
+		mark := strings.Index(code, "quotaadvice.MarkStarted(ctx)")
+		child := strings.Index(code, "err := cmd.Start()")
+		if lease < 0 || choice < lease || identity < choice || arm < identity || child < arm || mark < child {
+			t.Errorf("%s boundaries: lease=%d choice=%d identity=%d arm=%d child=%d started=%d", engine, lease, choice, identity, arm, child, mark)
+		}
+	}
+}

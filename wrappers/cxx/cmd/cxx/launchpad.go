@@ -100,14 +100,14 @@ func launchSelection(s launchpad.Selection, stdout, stderr io.Writer) int {
 		return claudeapp.RunNativeWithChoice(args, stdout, stderr, choice)
 	case config.EngineGrok:
 		// cgx's own `run` keeps the boot card that the native path skips.
-		return grokapp.Run(append([]string{"run"}, args...), stdout, stderr)
+		return grokapp.RunWithChoice(append([]string{"run"}, args...), stdout, stderr, choice)
 	case config.EngineKimi:
 		if s.Effort != "" {
 			os.Setenv("CKX_LAUNCH_EFFORT", s.Effort)
 			defer os.Unsetenv("CKX_LAUNCH_EFFORT")
 		}
 		// ckx's own `run` keeps the boot card that the native path skips.
-		return kimiapp.Run(append([]string{"run"}, args...), stdout, stderr)
+		return kimiapp.RunWithChoice(append([]string{"run"}, args...), stdout, stderr, choice)
 	}
 	fmt.Fprintf(stderr, "cxx launchpad: unknown engine %q\n", s.Engine)
 	return 2

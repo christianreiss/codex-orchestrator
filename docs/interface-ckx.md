@@ -214,6 +214,15 @@ repair of cxx 0.9.224 with the other personas (`~/.kimi-code`, `~/.ckx` and a
 `KIMI_CODE_HOME` inside `HOME` are among the repaired paths); see
 [interface-cdx.md](interface-cdx.md) beside `cxx native-entry`.
 
+### Quota-aware provider choice
+
+From cxx 0.9.229 an interactive `ckx` start can keep its engine or choose
+another eligible provider when its pool is under quota pressure. “Remember
+today” applies only to later `ckx` starts on this computer, until local
+midnight. A switch opens a fresh session after the source lease is released.
+`ckx run --quota-choice-reset` clears the saved choices of all four aliases.
+See the [selection and quota rules](interface-api.md#provider-quota-recommendation).
+
 ### Usage and quota
 
 Server-side, per account: `GET {base_url}/usages` with

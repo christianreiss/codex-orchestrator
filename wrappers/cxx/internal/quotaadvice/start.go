@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/nativeargs"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
 	"golang.org/x/term"
@@ -42,27 +43,9 @@ func MarkStarted(ctx context.Context) {
 	}
 }
 
-// Reset clears the daily choices of both aliases for this orchestrator URL.
+// Reset clears the daily choices of all aliases for this orchestrator URL.
 func Reset(instance string) error {
 	return ClearAllChoices(instance)
-}
-func Name(engine string) string {
-	if engine == "codex" {
-		return "OpenAI (cdx)"
-	}
-	if engine == "kimi" {
-		return "Kimi Code (ckx)"
-	}
-	if engine == "grok" {
-		return "Grok (cgx)"
-	}
-	return "Claude (clx)"
-}
-func other(engine string) string {
-	if engine == "codex" {
-		return "claude"
-	}
-	return "codex"
 }
 func localConfigured(engine, instance string) bool {
 	path, err := config.DefaultPathForEngine(engine)
@@ -173,71 +156,70 @@ func (u *Chooser) Choose(ctx context.Context, c *Comparison, current string, has
 		}
 	}
 	if selected == "" {
-		pools := []namedPool{
-			{name: Name(current), pool: c.Snapshot(current).Pool},
-			{name: Name(other(current)), pool: c.Snapshot(other(current)).Pool},
-		}
-		// A pool with room handles one high account itself (live switch or
-		// the next launch's selection): another provider is recommended only
-		// when the whole pool is high, and never one whose whole pool is.
-		if pools[0].pool.Multi() && pools[0].pool.Headroom {
+		source := c.Snapshot(current)
+		if source.Pool.Multi() && source.Pool.Headroom {
 			return stay, nil
 		}
-		a := Evaluate(c.Snapshot(current), c.Settings, u.Now)
-		b := Evaluate(c.Snapshot(other(current)), c.Settings, u.Now)
-		if !a.Valid || !b.Valid {
-			say(terminalui.ToneDim, "Quota comparison unavailable",
-				Name(current)+": "+a.Description(u.Now),
-				Name(other(current))+": "+b.Description(u.Now))
+		pressure := Evaluate(source, c.Settings, u.Now)
+		details := []string{Name(current) + ": " + pressure.Description(u.Now)}
+		if !pressure.Valid {
+			say(terminalui.ToneDim, "Quota comparison unavailable", details...)
 			return stay, nil
 		}
-		if !Recommend(a, b, c.Settings) || !u.Available(other(current)) || (pools[1].pool.Multi() && !pools[1].pool.Headroom) {
+		if pressure.Score < 100 {
 			return stay, nil
 		}
-		details := append([]string{
-			Name(current) + ": " + a.Description(u.Now),
-			Name(other(current)) + ": " + b.Description(u.Now),
-		}, poolDetails(pools...)...)
-		if !u.Interactive || c.Settings.Mode != "ask" {
-			say(terminalui.ToneWarn, "Recommend "+Name(other(current)), details...)
-			return stay, nil
-		}
-		// Keys follow the engine, not keep/switch, so the same digit means
-		// the same provider from either alias: 1/3 OpenAI, 2/4 Claude.
-		verb := func(engine string) string {
-			if engine == current {
-				return "Keep " + Name(engine)
+		choices := map[string]bool{current: true}
+		bars := []terminalui.QuotaCompare{pressure.Compare(Name(current), u.Now)}
+		pools := []namedPool{{name: Name(current), pool: source.Pool}}
+		var recommended string
+		var lowest float64
+		var missing []string
+		for _, provider := range providers {
+			engine := provider.engine
+			snapshot := c.Snapshot(engine)
+			if engine == current || !snapshot.Available || !u.Available(engine) {
+				continue
 			}
-			return "Switch to " + Name(engine)
+			alternative := Evaluate(snapshot, c.Settings, u.Now)
+			if !alternative.Valid {
+				missing = append(missing, provider.name+": "+alternative.Description(u.Now))
+				continue
+			}
+			if !Recommend(pressure, alternative, c.Settings) || (snapshot.Pool.Multi() && !snapshot.Pool.Headroom) {
+				continue
+			}
+			if recommended == "" || alternative.Score < lowest {
+				recommended, lowest = engine, alternative.Score
+			}
+			choices[engine] = true
+			details = append(details, provider.name+": "+alternative.Description(u.Now))
+			bars = append(bars, alternative.Compare(provider.name, u.Now))
+			pools = append(pools, namedPool{name: provider.name, pool: snapshot.Pool})
 		}
-		options := []terminalui.Option{{Key: "1", Label: verb("codex")}, {Key: "2", Label: verb("claude")}}
-		if c.Settings.RememberDay {
-			options = append(options,
-				terminalui.Option{Key: "3", Label: verb("codex") + ", remember today"},
-				terminalui.Option{Key: "4", Label: verb("claude") + ", remember today"})
+		if recommended == "" {
+			if len(missing) > 0 {
+				say(terminalui.ToneDim, "Quota comparison unavailable", append(details, missing...)...)
+			}
+			return stay, nil
 		}
-		def := "1"
-		if current == "claude" {
-			def = "2"
+		details = append(details, poolDetails(pools...)...)
+		title := "Recommend " + Name(recommended)
+		if !u.Interactive || c.Settings.Mode != "ask" {
+			say(terminalui.ToneWarn, title, details...)
+			return stay, nil
 		}
 		width := terminalui.PromptBodyWidth(caps, prefix, terminalui.TopicQuota)
-		answer, err := terminalui.Select(ctx, caps, u.Input, u.Output, terminalui.Question{
+		question := terminalui.Question{
 			Prefix: prefix, Topic: terminalui.TopicQuota, Tone: terminalui.ToneWarn,
-			Title:   "Recommend " + Name(other(current)),
-			Details: details,
-			Body: append(terminalui.QuotaCompareLines(caps, []terminalui.QuotaCompare{
-				a.Compare(Name(current), u.Now),
-				b.Compare(Name(other(current)), u.Now),
-			}, width), poolBody(caps, width, pools...)...),
-		}, options, def)
+			Title: title, Details: details,
+			Body: append(terminalui.QuotaCompareLines(caps, bars, width), poolBody(caps, width, pools...)...),
+		}
+		var err error
+		selected, remember, err = u.pickProvider(ctx, caps, question, current, choices, c.Settings.RememberDay)
 		if err != nil {
 			return Choice{Cancel: true}, nil
 		}
-		selected = "codex"
-		if answer == "2" || answer == "4" {
-			selected = "claude"
-		}
-		remember = answer == "3" || answer == "4"
 	}
 	if selected != current && hasArgs {
 		ok, err := confirm("Continue in a new session?", "Switching starts a NEW session here, without the previous conversation, supplied prompt or launch arguments.")
@@ -257,20 +239,13 @@ func (u *Chooser) Choose(ctx context.Context, c *Comparison, current string, has
 	return Choice{Engine: selected}, nil
 }
 
-func personaPrefix(engine string) string {
-	if engine == "codex" {
-		return "cdx"
-	}
-	return "clx"
-}
-
 // RetryOriginal offers one bounded recovery after the chosen provider refuses
 // before launching. Never reinterpret a failure of an actual agent session.
 func RetryOriginal(s *Session, original string, out io.Writer) bool {
 	caps := terminalui.DetectCapsFor(out, "")
 	prefix := personaPrefix(original)
 	if s.Instance != "" {
-		if err := Reset(s.Instance); err != nil {
+		if err := ResetOrigin(s.Instance, original); err != nil {
 			terminalui.PrintNotice(out, caps, terminalui.Notice{Prefix: prefix, Topic: terminalui.TopicQuota, Tone: terminalui.ToneFail, Message: "Could not clear the daily choice", Details: []string{err.Error()}})
 			return false
 		}
@@ -283,7 +258,32 @@ func RetryOriginal(s *Session, original string, out io.Writer) bool {
 	return err == nil && ok
 }
 
+// TakeReset consumes the wrapper flag in run/resume arguments while preserving
+// native option values and everything after the native "--" separator.
+func TakeReset(engine string, args []string) ([]string, bool) {
+	var kept []string
+	reset := false
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--" {
+			kept = append(kept, args[i:]...)
+			break
+		}
+		if args[i] == "--quota-choice-reset" {
+			reset = true
+			continue
+		}
+		end := nativeargs.ValueEnd(engine, args, i)
+		kept = append(kept, args[i:end+1]...)
+		i = end
+	}
+	return kept, reset
+}
+
 func automatedArgs(engine string, args []string) bool {
+	if engine == "grok" || engine == "kimi" {
+		command, _ := nativeargs.Command(engine, args)
+		return command != "" || nativeargs.Has(engine, args, "--output-format", "--input-format", "--print", "--wire", "--prompt", "--prompt-file", "--prompt-json", "--single")
+	}
 	for _, arg := range args {
 		if arg == "--" {
 			break

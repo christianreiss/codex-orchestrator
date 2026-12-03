@@ -1,6 +1,6 @@
 import { ChatGptUsageService } from '../../../src/services/chatgpt-usage.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { claudeUsageSnapshots, providerAccounts, authPayloads, hosts, versions } from '../../../src/db/schema.js';
+import { claudeUsageSnapshots, grokUsageSnapshots, kimiUsageSnapshots, providerAccounts, authPayloads, hosts, versions } from '../../../src/db/schema.js';
 import { Keyring } from '../../../src/security/keyring.js';
 import { ClaudeUsageService } from '../../../src/services/claude-usage.js';
 import { hashApiKey } from '../../../src/util/api-key-helpers.js';
@@ -132,6 +132,12 @@ describe('Claude usage in authentication and startup responses', () => {
         const invalidAuth = url === '/auth' ? invalidAdvice.data : invalidAdvice.data.auth;
         invalidAuth.quota_advice.settings.mode = 'automatic';
         expect(compileContract(schema)(invalidAdvice)).toBe(false);
+        for (const engine of ['grok', 'kimi']) {
+          const malformed = response.json();
+          const inner = url === '/auth' ? malformed.data : malformed.data.auth;
+          inner.quota_advice[engine].windows = [{ used_percent: 101, reset_at: null, limit_seconds: null }];
+          expect(compileContract(schema)(malformed)).toBe(false);
+        }
         for (const invalid of [
           { fetched_at: 'not-a-timestamp' },
           { five_hour_used_percent: 101 },
@@ -222,10 +228,22 @@ describe('Claude usage in authentication and startup responses', () => {
       { id: 2, engine: 'codex', state: 'enabled', payloadId: 11, verificationState: 'verified' },
       { id: 1, engine: 'claude', state: 'enabled', payloadId: 12, verificationState: 'verified' },
       { id: 7, engine: 'grok', state: 'enabled', payloadId: null },
+      { id: 9, engine: 'kimi', state: 'enabled', payloadId: 13, verificationState: 'verified' },
     ]);
     db.tables.set(authPayloads, [
       { id: 11, engine: 'codex', verificationState: 'verified' },
       { id: 12, engine: 'claude', verificationState: 'verified' },
+      { id: 13, engine: 'kimi', verificationState: 'verified' },
+    ]);
+    const fetchedAt = new Date().toISOString();
+    const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
+    db.tables.set(grokUsageSnapshots, [
+      { accountId: 9, usedPercent: 99, fetchedAt },
+      { accountId: 7, usedPercent: 92.5, periodType: 'weekly', periodResetsAt: resetsAt, fetchedAt },
+    ]);
+    db.tables.set(kimiUsageSnapshots, [
+      { accountId: 7, fiveHourUsedPercent: 76, fetchedAt },
+      { accountId: 9, fiveHourUsedPercent: 12.3, fiveHourResetsAt: resetsAt, fetchedAt },
     ]);
     const codexReads: Array<number | undefined> = [], claudeReads: Array<number | undefined> = [];
     vi.spyOn(ChatGptUsageService.prototype, 'latest').mockImplementation(async function (this: ChatGptUsageService) {
@@ -242,6 +260,10 @@ describe('Claude usage in authentication and startup responses', () => {
     try {
       const response = await app.inject({ method: 'POST', url: '/auth', headers: { authorization: `Bearer ${apiKey}` }, payload: { engine: 'grok', account_id: 7, metadata_only: true } });
       expect(response.statusCode, failure?.stack ?? response.body).toBe(200);
+      expect(response.json().quota_advice).toMatchObject({
+        grok: { available: true, status: 'ok', windows: [{ used_percent: 93, limit_seconds: 604800, reset_at: resetsAt }] },
+        kimi: { available: true, status: 'ok', windows: [{ used_percent: 12, limit_seconds: 18000, reset_at: resetsAt }] },
+      });
       expect(codexReads).toEqual([2]);
       expect(claudeReads).toEqual([1]);
     } finally { await app.close(); }

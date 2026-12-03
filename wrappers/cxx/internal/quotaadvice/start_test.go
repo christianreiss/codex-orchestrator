@@ -77,13 +77,13 @@ func TestLegacySharedChoiceIsIgnoredAndReset(t *testing.T) {
 	if err = os.WriteFile(legacy, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, origin := range []string{"codex", "claude"} {
+	for _, origin := range []string{"codex", "claude", "grok", "kimi"} {
 		if LoadChoice(legacy, instance, origin, testNow) != nil {
 			t.Fatalf("legacy choice without origin applied to %s", origin)
 		}
 	}
 	paths := []string{legacy}
-	for _, origin := range []string{"codex", "claude"} {
+	for _, origin := range []string{"codex", "claude", "grok", "kimi"} {
 		p, err := StatePath(instance, origin)
 		if err != nil {
 			t.Fatal(err)
@@ -234,6 +234,10 @@ func TestAutomationArgsDisableInteraction(t *testing.T) {
 		{"claude", []string{"--print"}, true}, {"claude", []string{"-p", "question"}, true},
 		{"codex", []string{"exec", "task"}, true}, {"codex", []string{"--json"}, true},
 		{"claude", []string{"--", "--print"}, false}, {"codex", []string{"resume"}, false},
+		{"grok", []string{"agent", "leader"}, true}, {"grok", []string{"--prompt-file", "request"}, true},
+		{"grok", []string{"--resume", "chat-id"}, false}, {"grok", []string{"--", "--print"}, false},
+		{"kimi", []string{"--print", "-p", "question"}, true}, {"kimi", []string{"--wire"}, true},
+		{"kimi", []string{"-S", "chat-id"}, false}, {"kimi", []string{"--model", "--wire"}, false},
 	} {
 		if got := automatedArgs(tc.engine, tc.args); got != tc.want {
 			t.Fatalf("%v: %v", tc, got)
@@ -282,5 +286,70 @@ func TestRememberOptionsHiddenWhenDisabled(t *testing.T) {
 	got, err := u.Choose(context.Background(), c, "codex", false)
 	if err != nil || !got.Cancel || strings.Contains(out.String(), "[3]") {
 		t.Fatalf("remember option offered: %+v %v %s", got, err, out)
+	}
+}
+
+func TestRememberTodayAcrossAllEnginePairs(t *testing.T) {
+	// These are the public menu keys, independent of order and host membership.
+	engines := []struct{ engine, today string }{{"codex", "3"}, {"claude", "4"}, {"grok", "7"}, {"kimi", "8"}}
+	for _, origin := range engines {
+		for _, target := range engines {
+			t.Run(origin.engine+"_to_"+target.engine, func(t *testing.T) {
+				t.Setenv("HOME", t.TempDir())
+				u, output := chooser(t, target.today+"\n")
+				u.StatePath, _ = StatePath(u.Instance, origin.engine)
+				low := observation(10, 18000, time.Hour)
+				high := observation(95, 18000, time.Hour)
+				c := &Comparison{Settings: defaults(), Codex: low, Claude: low, Grok: low, Kimi: low}
+				switch origin.engine {
+				case "codex":
+					c.Codex = high
+				case "claude":
+					c.Claude = high
+				case "grok":
+					c.Grok = high
+				case "kimi":
+					c.Kimi = high
+				}
+				got, err := u.Choose(context.Background(), c, origin.engine, false)
+				if err != nil || got.Cancel || got.Engine != target.engine {
+					t.Fatalf("choose %s: %+v, %v\n%s", target.engine, got, err, output)
+				}
+				// Even when pressure has cleared, only this alias reuses the decision.
+				c.Codex, c.Claude, c.Grok, c.Kimi = low, low, low, low
+				u.Input = strings.NewReader("")
+				for _, next := range engines {
+					u.StatePath, _ = StatePath(u.Instance, next.engine)
+					output.Reset()
+					got, err = u.Choose(context.Background(), c, next.engine, false)
+					expected := next.engine
+					if next == origin {
+						expected = target.engine
+					}
+					if err != nil || got.Cancel || got.Engine != expected || strings.Contains(output.String(), "today's choice") != (next == origin) {
+						t.Fatalf("later %s: got %+v, want %s: %v\n%s", next.engine, got, expected, err, output)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestRankFreshEligibleAlternativesAndKeepOriginByDefault(t *testing.T) {
+	u, out := chooser(t, "\n")
+	c := comparison()
+	c.Grok = observation(2, 18000, time.Hour)
+	c.Kimi = observation(4, 18000, time.Hour)
+	got, err := u.Choose(context.Background(), c, "codex", false)
+	if err != nil || got.Cancel || got.Engine != "codex" || !strings.Contains(out.String(), "Recommend Grok (cgx)") || !strings.Contains(out.String(), "[8]") {
+		t.Fatalf("ranked menu: %+v %v %s", got, err, out)
+	}
+	c.Grok.Status = "stale"
+	c.Claude.Pool = &Pool{Accounts: make([]PoolAccount, 2)}
+	u.Input = strings.NewReader("6\n")
+	out.Reset()
+	got, err = u.Choose(context.Background(), c, "codex", false)
+	if err != nil || got.Cancel || got.Engine != "kimi" || !strings.Contains(out.String(), "Recommend Kimi Code (ckx)") || strings.Contains(out.String(), "[5]") || strings.Contains(out.String(), "[2]") {
+		t.Fatalf("stale or full alternative offered: %+v %v %s", got, err, out)
 	}
 }

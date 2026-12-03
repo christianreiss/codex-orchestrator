@@ -231,6 +231,12 @@
         },
         "claude": {
           "$ref": "#/$defs/quotaAdviceSnapshot"
+        },
+        "grok": {
+          "$ref": "#/$defs/quotaAdviceSnapshot"
+        },
+        "kimi": {
+          "$ref": "#/$defs/quotaAdviceSnapshot"
         }
       },
       "additionalProperties": true

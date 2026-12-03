@@ -30,9 +30,7 @@ import (
 	grokapp "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/grok"
 	kimiapp "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/app/kimi"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/buildinfo"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claudequota"
-	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/codex"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 	hostcron "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/cron"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/emergency"
@@ -515,29 +513,24 @@ func runPersona(engine string, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "housekeeping" {
 		return housekeeping.Command(args[1:], engine, stdout, stderr)
 	}
-	if engine == "kimi" {
-		return kimiapp.Run(args, stdout, stderr)
-	}
-	if engine == "grok" {
-		return grokapp.Run(args, stdout, stderr)
-	}
 	return dispatchChoice(engine, args, stdout, stderr, func(e string, a []string, s *quotaadvice.Session) int {
-		if e == "codex" {
+		switch e {
+		case config.EngineCodex:
 			return codexapp.RunWithChoice(a, stdout, stderr, s)
+		case config.EngineClaude:
+			return claudeapp.RunWithChoice(a, stdout, stderr, s)
+		case config.EngineGrok:
+			return grokapp.RunWithChoice(a, stdout, stderr, s)
+		case config.EngineKimi:
+			return kimiapp.RunWithChoice(a, stdout, stderr, s)
+		default:
+			fmt.Fprintf(stderr, "cxx: unknown engine %q\n", e)
+			return 2
 		}
-		return claudeapp.RunWithChoice(a, stdout, stderr, s)
 	})
 }
 func dispatchChoice(engine string, args []string, stdout, stderr io.Writer, run func(string, []string, *quotaadvice.Session) int) int {
-	s := &quotaadvice.Session{Available: func(e string) bool {
-		var err error
-		if e == "codex" {
-			_, err = codex.FindCLI()
-		} else {
-			_, err = claude.FindCLI()
-		}
-		return err == nil
-	}}
+	s := &quotaadvice.Session{Available: engineInstalled}
 	for _, arg := range args {
 		if arg != "run" && arg != "--quota-choice-reset" {
 			s.HasLaunchOptions = true
@@ -546,12 +539,8 @@ func dispatchChoice(engine string, args []string, stdout, stderr io.Writer, run 
 	code := run(engine, args, s)
 	if s.Request == "" || code != 0 {
 		if code != 0 && !s.Started && s.DecisionApplied && s.Instance != "" {
-			if err := quotaadvice.Reset(s.Instance); err != nil {
-				prefix := "cdx"
-				if engine == "claude" {
-					prefix = "clx"
-				}
-				terminalui.Say(stderr, prefix, terminalui.ToneFail, terminalui.TopicQuota, "could not clear daily choice: "+err.Error())
+			if err := quotaadvice.ResetOrigin(s.Instance, engine); err != nil {
+				terminalui.Say(stderr, personaPrefix(engine), terminalui.ToneFail, terminalui.TopicQuota, "could not clear daily choice: "+err.Error())
 			}
 		}
 		return code

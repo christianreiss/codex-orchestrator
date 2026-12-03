@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountgate"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/quotaadvice"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/quotaemulation"
 	"net/http"
 	"os"
@@ -318,6 +319,7 @@ func (c *Context) saveLocked() error {
 }
 
 type LeaseResponse struct {
+	QuotaAdvice         *quotaadvice.Comparison  `json:"quota_advice,omitempty"`
 	Usage               json.RawMessage          `json:"usage,omitempty"`
 	KimiUsage           json.RawMessage          `json:"kimi_usage,omitempty"`
 	QuotaSnapshot       *quotaemulation.Snapshot `json:"quota_snapshot,omitempty"`
@@ -342,6 +344,15 @@ type LeaseResponse struct {
 	// ModesRestate: the server has POST /auth/sessions/modes and took
 	// `switch_modes_pending` (server 2026-11-29). Absent on older servers.
 	ModesRestate bool `json:"modes_restate"`
+}
+
+// LaunchAdvice belongs to the account actually leased. Unlimited accounts
+// bypass provider recommendations even when relayed with older settings.
+func (l *LeaseResponse) LaunchAdvice() *quotaadvice.Comparison {
+	if l.QuotaUnlimited != nil && *l.QuotaUnlimited {
+		return nil
+	}
+	return l.QuotaAdvice
 }
 
 // addSwitchModes adds the modes this launch's running supervisor executes

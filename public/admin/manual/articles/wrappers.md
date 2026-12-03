@@ -579,20 +579,28 @@ callers.
 
 ## Quota-aware provider choice
 
-When one subscription is under pressure, an interactive cdx/clx start can suggest
-the other provider. Configure mode, thresholds, maximum measurement age and daily
-remembering in **Engines → Usage limits**. The comparison shows
-reported usage, reset timing and estimated usage at reset; stale readings do not
-justify a recommendation.
+When an interactive `cdx`, `clx`, `cgx` or `ckx` start finds its account pool
+under pressure, the wrapper compares the other engines enabled on that host.
+It recommends the eligible provider with the lowest quota pressure. Enter keeps
+the requested engine. Configure the thresholds and daily choices in
+**Engines → Usage limits**.
 
-Press `1` for OpenAI (cdx) or `2` for Claude (clx) for this start; `3` and `4` pick
-the same provider and remember it for today on this computer (shown only when daily
-remembering is enabled). Enter keeps the provider you invoked.
-Remembered choices apply to both aliases until local midnight; clear them with
-`cdx run --quota-choice-reset` or `clx run --quota-choice-reset`. Switching opens a
-new session in the same directory. Existing conversations, prompts and launch
-options do not transfer, and their loss requires confirmation. Automated starts
-only receive a hint. Authentication and quota enforcement still apply.
+| Provider | This start | Remember today |
+| --- | --- | --- |
+| OpenAI (Codex) | `1` | `3` |
+| Claude | `2` | `4` |
+| Grok | `5` | `7` |
+| Kimi | `6` | `8` |
+
+“Remember today” applies to the alias you started until local midnight. For
+example, choosing Kimi for today in `cgx` affects later `cgx` starts. The other
+three aliases keep their own choices. Run `--quota-choice-reset` with any of
+the four wrappers to clear all choices for this user and orchestrator.
+
+Switching opens a fresh session in the same directory. The wrapper asks for
+confirmation when switching would discard a prompt, arguments or a resume ID.
+Headless starts can show a hint. Each target uses its own authentication and
+quota policy.
 
 ## Resume after a planned host reboot
 

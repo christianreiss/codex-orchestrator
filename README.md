@@ -126,6 +126,12 @@ Use `accounts list` with any wrapper to see the account IDs, then
 the wrapper saves your choice as a preference for the next launch. The Accounts
 page shows which sessions share a login and where a requested move is headed.
 
+If an engine’s whole pool is under quota pressure, an interactive start can
+offer another engine on the same host. For example, choose **Kimi, remember
+today** in `cgx` and later `cgx` starts will open Kimi until local midnight.
+The other three aliases keep their own choices. Switching engines opens a
+fresh conversation. [Quota choices and shortcuts](docs/interface-cdx.md#choosing-a-provider-when-quota-is-under-pressure).
+
 <details>
 <summary><b>See a pending account switch and its distribution policy</b></summary>
 
@@ -365,6 +371,7 @@ see the [rollover matrix](#rollover-by-engine).
 | Automatic interactive reception | App Server queues | MCP Channels¹ | Native ACP receiver | Native hooks at turn boundaries⁴ |
 | Dashboard / Accounts usage | ChatGPT quota snapshots | Host reports plus a server reading after a reset if needed | Server-polled subscription billing | Server-polled 5 h / weekly / monthly windows |
 | Wrapper quota display and enforcement | Both | Both | Subscription meter when available, no enforcement | Short and weekly enforcement, additional monthly display when available |
+| Remember a startup provider choice until local midnight | Per `cdx` | Per `clx` | Per `cgx` | Per `ckx` |
 | Named profiles | ✅ separate `<name>.config.toml` files | — | — | — |
 | Managed subagents, commands and output styles | — | ✅ | — | — |
 | Quota status line | — | `cxx claude-quota-statusline` | — | — |

@@ -40,7 +40,7 @@ import {
 import type { RouteContext } from '../index.js';
 import { ApiError, ValidationError, ServiceUnavailableError } from '../../http/errors.js';
 import { compareRfc3339, nowIso } from '../../util/timestamp.js';
-import { isEngine, type Engine, ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../util/engine.js';
+import { isEngine, type Engine, ENGINES, ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../util/engine.js';
 import { createGrokAuthOwner } from '../../services/grok-auth-owner.js';
 import { createKimiAuthOwner } from '../../services/kimi-auth-owner.js';
 import { resolveProviderAccount } from '../../services/provider-account-reference.js';
@@ -366,6 +366,16 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
             sessionId,
             bootstrapSession: true,
           });
+          const kimiUsage = engine === ENGINE_KIMI ? await readKimiUsage(ctx.db, lease.account.id) : null;
+          // A fallback may have obtained a different account since startup metadata.
+          // Advice about that lease is optional and cannot invalidate its credentials.
+          const comparison = await readAuthQuotaSnapshots(
+            ctx, host, engine, lease.account.id, quota.quota_unlimited,
+            kimiUsage ? kimiUsageAuthFields(kimiUsage) : undefined,
+          ).catch((err) => {
+            req.log.warn({ err, engine }, 'launch quota advice unavailable');
+            return null;
+          });
           return {
             account_id: lease.account.id,
             ...who,
@@ -380,7 +390,8 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
             access_token_digest: snapshot.access_token_digest,
             verification_state: 'verified',
             refresh_state: snapshot.refresh_state,
-            usage: engine === ENGINE_KIMI ? await readKimiUsage(ctx.db, lease.account.id) : { supported: false },
+            ...(comparison && { quota_advice: comparison.quota_advice }),
+            usage: kimiUsage ?? { supported: false },
             adoption_report: true,
             modes_restate: true,
             ...quota,
@@ -1311,8 +1322,7 @@ async function handleRetrieve(
       // needs login. Doctor must never spend a rotating refresh credential.
       const row = await runnerValidation.resolveCanonicalPayload(engine, accountIdFrom(payload.account_id));
       const snapshot = row ? runnerValidation.validateCanonicalPayload(row) : null;
-      const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions);
-      base.grok_usage = await readGrokUsageSnapshot(ctx, row?.accountId ?? accountIdFrom(payload.account_id));
+      const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions, row?.accountId ?? accountIdFrom(payload.account_id));
       return {
         ...base,
         account_pool: true,
@@ -1344,8 +1354,7 @@ async function handleRetrieve(
       refreshIfGeneration: refresh === undefined ? undefined : Number(refresh),
     });
     projectVersions.invalidate();
-    const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions);
-    base.grok_usage = await readGrokUsageSnapshot(ctx, snapshot.row.accountId ?? undefined);
+    const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions, snapshot.row.accountId ?? undefined);
     await touchHostAuthState(ctx.db, host.id, snapshot.row.id, snapshot.digest, engine);
     await touchHostAuthFields(ctx.db, host.id, snapshot.last_refresh, snapshot.digest, engine);
     return {
@@ -1375,8 +1384,7 @@ if (engine === ENGINE_KIMI) {
       // needs login. Doctor must never spend a rotating refresh credential.
       const row = await runnerValidation.resolveCanonicalPayload(engine, accountIdFrom(payload.account_id));
       const snapshot = row ? runnerValidation.validateCanonicalPayload(row) : null;
-      const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions);
-      base.kimi_usage = await readKimiUsageSnapshot(ctx, row?.accountId ?? accountIdFrom(payload.account_id));
+      const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions, row?.accountId ?? accountIdFrom(payload.account_id));
       return {
         ...base,
         account_pool: true,
@@ -1408,8 +1416,7 @@ if (engine === ENGINE_KIMI) {
       refreshIfGeneration: refresh === undefined ? undefined : Number(refresh),
     });
     projectVersions.invalidate();
-    const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions);
-    base.kimi_usage = await readKimiUsageSnapshot(ctx, snapshot.row.accountId ?? undefined);
+    const base = await buildRetrieveBaseResponse(ctx, host, payload, engine, projectVersions, snapshot.row.accountId ?? undefined);
     await touchHostAuthState(ctx.db, host.id, snapshot.row.id, snapshot.digest, engine);
     await touchHostAuthFields(ctx.db, host.id, snapshot.last_refresh, snapshot.digest, engine);
     return {
@@ -1465,22 +1472,9 @@ if (engine === ENGINE_KIMI) {
     cdx_silent: versions.cdx_silent,
     engine,
   };
-  const [chatgpt, claude, advice, pools] = await readAuthQuotaSnapshots(
-    ctx,
-    host,
-    engine,
-    accountId ?? canonicalRow?.accountId ?? undefined,
-    quota.quota_unlimited === true,
-  );
-  if (engine === ENGINE_CODEX) baseResponse.chatgpt = chatgpt;
-  else if (engine === ENGINE_CLAUDE) baseResponse.claude_usage = claude;
-  baseResponse.quota_advice = quotaAdviceSnapshot(
-    quota.quota_unlimited ? { ...advice, mode: 'off' } : advice,
-    activeHostEngines(host.engines, await readFleetEngineState(ctx.db)),
-    chatgpt,
-    claude,
-    pools,
-  );
+  Object.assign(baseResponse, await readAuthQuotaSnapshots(
+    ctx, host, engine, accountId ?? canonicalRow?.accountId ?? undefined, quota.quota_unlimited,
+  ));
 
   if (!canonicalRow || !canonicalDigest) {
     return {
@@ -1580,13 +1574,14 @@ async function buildRetrieveBaseResponse(
   payload: Record<string, unknown>,
   engine: Engine,
   projectVersions: RequestVersionProjector,
+  accountId = accountIdFrom(payload.account_id),
 ): Promise<Record<string, unknown>> {
   // Atomic SQL increment — avoids lost updates from concurrent requests
   // reading the same stale `host.apiCalls` snapshot.
   const apiCalls = await recordAuthCall(ctx.db, host);
 
   const versions = await projectVersions(engine);
-  const quota = await readQuotaControls(ctx, host.vip === 1, engine, accountIdFrom(payload.account_id));
+  const quota = await readQuotaControls(ctx, host.vip === 1, engine, accountId);
   const baseResponse: Record<string, unknown> = {
     host: buildHostPayload(host, await readFleetEngineState(ctx.db)),
     api_calls: apiCalls,
@@ -1595,26 +1590,9 @@ async function buildRetrieveBaseResponse(
     cdx_silent: versions.cdx_silent,
     engine,
   };
-  const [chatgpt, claude, advice, pools] = await readAuthQuotaSnapshots(
-    ctx,
-    host,
-    engine,
-    accountIdFrom(payload.account_id),
-    quota.quota_unlimited === true,
-  );
-  if (engine === ENGINE_CODEX) baseResponse.chatgpt = chatgpt;
-  else if (engine === ENGINE_CLAUDE) baseResponse.claude_usage = claude;
-  else if (engine === ENGINE_GROK)
-    baseResponse.grok_usage = await readGrokUsageSnapshot(ctx, accountIdFrom(payload.account_id));
-if (engine === ENGINE_KIMI)
-    baseResponse.kimi_usage = await readKimiUsageSnapshot(ctx, accountIdFrom(payload.account_id));
-  baseResponse.quota_advice = quotaAdviceSnapshot(
-    quota.quota_unlimited ? { ...advice, mode: 'off' } : advice,
-    activeHostEngines(host.engines, await readFleetEngineState(ctx.db)),
-    chatgpt,
-    claude,
-    pools,
-  );
+  Object.assign(baseResponse, await readAuthQuotaSnapshots(
+    ctx, host, engine, accountId, quota.quota_unlimited,
+  ));
   return baseResponse;
 }
 
@@ -1975,24 +1953,9 @@ async function handleStore(
     cdx_silent: summary.cdx_silent,
     host: buildHostPayload(host, await readFleetEngineState(ctx.db)),
   };
-  const [chatgpt, claude, advice, pools] = await readAuthQuotaSnapshots(
-    ctx,
-    host,
-    engine,
-    stored.account_id,
-    quota.quota_unlimited === true,
-  );
-  if (engine === ENGINE_CODEX) response.chatgpt = chatgpt;
-  else if (engine === ENGINE_CLAUDE) response.claude_usage = claude;
-  else if (engine === ENGINE_GROK) response.grok_usage = await readGrokUsageSnapshot(ctx, stored.account_id);
-if (engine === ENGINE_KIMI) response.kimi_usage = await readKimiUsageSnapshot(ctx, stored.account_id);
-  response.quota_advice = quotaAdviceSnapshot(
-    quota.quota_unlimited ? { ...advice, mode: 'off' } : advice,
-    activeHostEngines(host.engines, await readFleetEngineState(ctx.db)),
-    chatgpt,
-    claude,
-    pools,
-  );
+  Object.assign(response, await readAuthQuotaSnapshots(
+    ctx, host, engine, stored.account_id, quota.quota_unlimited,
+  ));
   return response;
 }
 
@@ -2215,11 +2178,12 @@ async function readAuthQuotaSnapshots(
   engine: Engine,
   accountId: number | undefined,
   unlimited: boolean,
+  currentReading?: Record<string, unknown>,
 ) {
   const advice = await readQuotaAdvice(new SettingsService(ctx.db));
   const enabled = activeHostEngines(host.engines, await readFleetEngineState(ctx.db));
   const alternatives = !unlimited && advice.mode !== 'off';
-  const needed: Engine[] = [ENGINE_CODEX, ENGINE_CLAUDE].filter(
+  const needed: Engine[] = ENGINES.filter(
     (e) => e === engine || (alternatives && enabled.includes(e)),
   );
   const owner = ownerRuntimeFor(ctx.db);
@@ -2256,15 +2220,15 @@ async function readAuthQuotaSnapshots(
             .orderBy(desc(providerAccounts.lastSelectedAt), desc(providerAccounts.id))
         : [];
   // Pools (engines with more than one account) give the picker the whole
-  // pool: the requesting engine relative to its bound account, the other
-  // engine as a new launch would see it. Advisory: a failure omits the pool.
-  const pools: { codex?: AdvicePool; claude?: AdvicePool } = {};
+  // pool: the requesting engine relative to its bound account, alternatives
+  // as a new launch would see them. Advisory: a failure omits the pool.
+  const pools: Partial<Record<Engine, AdvicePool>> = {};
   if (alternatives) {
     const switches = new AccountSwitchService(ctx.db, ctx.keyring);
     for (const target of needed) {
       try {
         const view = await switches.poolView(target, target === engine ? (accountId ?? null) : null);
-        if (view.accounts.length > 1) pools[target as 'codex' | 'claude'] = advicePool(view);
+        if (view.accounts.length > 1) pools[target] = advicePool(view);
       } catch {
         // The single-account comparison stands without pool details.
       }
@@ -2273,15 +2237,28 @@ async function readAuthQuotaSnapshots(
   const idFor = (target: Engine) =>
     target === engine
       ? accountId
-      : (pools[target as 'codex' | 'claude']?.launch_account_id ?? accounts.find((a) => a.engine === target)?.id);
+      : (pools[target]?.launch_account_id ?? accounts.find((a) => a.engine === target)?.id);
+  const readers = {
+    codex: readChatgptSnapshot,
+    claude: readClaudeSnapshot,
+    grok: readGrokUsageSnapshot,
+    kimi: readKimiUsageSnapshot,
+  };
   const read = async (target: Engine) => {
     if (!needed.includes(target)) return { status: 'unavailable' };
+    if (target === engine && currentReading) return currentReading;
     const id = idFor(target);
     if (target !== engine && id === undefined) return { status: 'unavailable' };
-    return target === ENGINE_CODEX ? readChatgptSnapshot(ctx, id) : readClaudeSnapshot(ctx, id);
+    return readers[target](ctx, id);
   };
-  const [chatgpt, claude] = await Promise.all([read(ENGINE_CODEX), read(ENGINE_CLAUDE)]);
-  return [chatgpt, claude, advice, pools] as const;
+  const [codex, claude, grok, kimi] = await Promise.all([
+    read(ENGINE_CODEX), read(ENGINE_CLAUDE), read(ENGINE_GROK), read(ENGINE_KIMI),
+  ]);
+  const readings = { codex, claude, grok, kimi };
+  return {
+    [engine === ENGINE_CODEX ? 'chatgpt' : engine + '_usage']: readings[engine],
+    quota_advice: quotaAdviceSnapshot(unlimited ? { ...advice, mode: 'off' } : advice, enabled, readings, pools),
+  };
 }
 
 async function readChatgptSnapshot(ctx: RouteContext, accountId?: number): Promise<Record<string, unknown>> {

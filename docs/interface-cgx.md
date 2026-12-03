@@ -785,6 +785,15 @@ client-config row exists, activating the managed MCP feature context. Concurrent
 provisioning and config saves serialize before creating a row; an existing
 operator-authored policy is preserved. Reading defaults remains read-only.
 
+## Quota-aware provider choice
+
+From cxx 0.9.229 an interactive `cgx` start can keep its engine or choose
+another eligible provider when its pool is under quota pressure. “Remember
+today” applies only to later `cgx` starts on this computer, until local
+midnight. A switch opens a fresh session after the source lease is released.
+`cgx run --quota-choice-reset` clears the saved choices of all four aliases.
+See the [selection and quota rules](interface-api.md#provider-quota-recommendation).
+
 ## Subscription usage in the dashboard
 
 Dashboard and Accounts show the official Grok Build billing reading per account:

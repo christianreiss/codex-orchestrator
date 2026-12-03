@@ -1,4 +1,4 @@
-// Package quotaadvice compares reported quotas without probing either provider.
+// Package quotaadvice compares reported quotas without probing the providers.
 package quotaadvice
 
 import (
@@ -62,6 +62,8 @@ type Comparison struct {
 	Settings Settings `json:"settings"`
 	Codex    Snapshot `json:"codex"`
 	Claude   Snapshot `json:"claude"`
+	Grok     Snapshot `json:"grok"`
+	Kimi     Snapshot `json:"kimi"`
 }
 type Pressure struct {
 	Valid         bool
@@ -75,13 +77,18 @@ type Pressure struct {
 }
 
 func (c *Comparison) Snapshot(engine string) Snapshot {
-	if engine == "codex" {
+	switch engine {
+	case "codex":
 		return c.Codex
-	}
-	if engine == "claude" {
+	case "claude":
 		return c.Claude
+	case "grok":
+		return c.Grok
+	case "kimi":
+		return c.Kimi
+	default:
+		return Snapshot{Status: "unavailable"}
 	}
-	return Snapshot{Status: "unavailable"}
 }
 func (s Settings) valid() bool {
 	return (s.Mode == "off" || s.Mode == "hint" || s.Mode == "ask") && s.HighUsage >= 1 && s.HighUsage <= 100 && s.ProjectedUsage >= 100 && s.ProjectedUsage <= 500 && s.MinGap >= 1 && s.MinGap <= 100 && s.MaxAgeMinutes >= 1 && s.MaxAgeMinutes <= 120

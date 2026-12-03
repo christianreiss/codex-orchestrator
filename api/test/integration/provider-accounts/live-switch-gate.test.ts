@@ -58,6 +58,7 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
   };
   const cleanup = async () => {
     await db.delete(grokAuthRefreshState);
+    await db.delete(schema.grokUsageSnapshots);
     await db.delete(providerAccountSessions);
     await db.delete(authCanonicalHeads);
     await db.delete(authEntries);
@@ -192,6 +193,12 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
       // A: verified, but its access token has expired and the provider refuses the refresh grant.
       const a = await enroll('dead', -60_000);
       const b = await enroll('alive');
+      const fetchedAt = new Date().toISOString();
+      const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
+      await db.insert(schema.grokUsageSnapshots).values([a, b].map((id) => ({
+        accountId: id, usedPercent: id === a ? 86 : 12, periodType: 'weekly',
+        periodResetsAt: resetsAt, fetchedAt, checkedAt: fetchedAt,
+      })));
       vi.stubGlobal('fetch', vi.fn(async (url: string | URL) => {
         const target = String(url);
         if (target.includes('.well-known')) return new Response(JSON.stringify({ issuer: GROK_OIDC_ISSUER, token_endpoint: `${GROK_OIDC_ISSUER}/oauth2/token` }), { status: 200 });
@@ -202,7 +209,10 @@ describe.skipIf(!handle)('per-engine live-switching gate over the host routes (M
       // The launch prefers A softly (as `accounts use` would); the refusal moves it to B.
       const acquired = await post(runs.key, '/auth/sessions', { engine: 'grok', scope_id: scope, session_id: session, prefer_account_id: a });
       expect(acquired.status).toBe(200);
-      expect(acquired.body).toMatchObject({ account_id: b, adoption_report: true });
+      expect(acquired.body).toMatchObject({
+        account_id: b, adoption_report: true,
+        quota_advice: { grok: { status: 'ok', windows: [{ used_percent: 12, reset_at: resetsAt }], pool: { bound_account_id: b } } },
+      });
       // Additive: the provider e-mail when the server knows one (Grok stores none yet), else null.
       expect(acquired.body).toHaveProperty('account_email');
       const audit = (await db.select().from(logs).where(eq(logs.action, 'provider_account.launch_fallback'))).map((r) => JSON.parse(r.details ?? '{}'));

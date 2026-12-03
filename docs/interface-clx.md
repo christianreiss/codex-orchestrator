@@ -1918,62 +1918,34 @@ an open relay and shows stale connections without claiming work has stopped.
 
 ## Choosing a provider when quota is under pressure
 
-Interactive `run` and `resume` can recommend OpenAI or Claude using the centrally
-configured quota policy (see [API quota recommendation](interface-api.md#provider-quota-recommendation)).
-The terminal shows consumption, estimated usage at reset, reset countdown and
-measurement age. Choose the current provider, the alternative, or cancel; Enter
-keeps the explicitly requested provider. From cxx 0.9.0 the question is asked
-before the boot screen on both engines, so a switch never leaves a stale card of
-the abandoned provider above the new session. A switch starts a new session in the same
-working directory after the original wrapper releases its auth leases. No prompt,
-resume identifier or launch arguments transfer. If the original invocation has
-options or a conversation to resume, confirm their loss on every switch.
+All four aliases participate from cxx 0.9.229. An interactive start reuses
+that alias’s choice for today when daily remembering and ask mode are enabled.
+Without a saved choice, the wrapper checks the current engine’s account pool.
+If it is under pressure, it compares fresh readings for eligible engines on
+the same host. The menu recommends the engine with the lowest pressure and
+offers each alternative that meets the configured gap. Enter keeps the requested
+engine. The bars show usage, projection where possible, reset time and reading
+age. Multi-account pools also show their accounts and available headroom.
 
-**Account pools (cxx 0.9.209).** When an engine has more than one account, the
-recommendation reads the whole pool, not only the account in use. The server
-sends each account's usage and its headroom verdict in
-`quota_advice.<engine>.pool`. The verdict uses the same rule as the pool
-recommendation: another usable account is below the policy ceiling, and an
-account without a reading counts as unused.
+The keys for this launch / “remember today” are OpenAI `1` / `3`, Claude `2` /
+`4`, Grok `5` / `7`, and Kimi `6` / `8`. A remembered choice belongs to the
+alias that asked until local midnight. For example, choosing Kimi in `cgx`
+affects subsequent interactive `cgx` starts. The user’s other aliases keep
+their own choices. Storage is private and atomic, under
+`~/.config/codex-orchestrator/quota-choices/<URL-sha256>-<engine>.json`.
+Existing per-alias files from 0.9.228 still work. Earlier shared files have
+no recorded origin and are ignored.
 
-- If the current engine's pool has headroom, no question or hint appears. The
-  pool policy moves the work: Claude switches live within seconds, also inside
-  a running turn; Codex switches at the next launch, or with live switching on
-  by restarting its app-server at an idle point.
-- If the whole pool is high, the question lists every account under the engine
-  bars: 5h and 7d usage, plus `in use`, `next launch` or `unavailable`.
-  Non-interactive hints add a `<Engine> pool:` line with the same information.
-- An alternative engine whose whole pool is at its limit is never recommended.
-- The alternative engine's numbers are those of the account its next launch
-  would use (`launch_account_id`).
-- A remembered "today" choice of the invoking alias still applies until midnight.
+A switch releases the original lease before starting a fresh session in the
+same directory. Any prompt, launch options or resume ID require confirmation
+before they are dropped. If the chosen engine refuses before its native
+session starts, the wrapper forgets that alias’s choice and offers a retry
+with the original arguments. An explicit `run --quota-choice-reset` on any
+alias clears all four choices and the legacy shared file for this orchestrator.
 
-“Remember this provider for today” answers the question for subsequent interactive
-starts of **the alias that asked** (from cxx 0.9.228), until local midnight
-(including daylight-saving transitions): “cdx: switch to Claude, remember today”
-sends later `cdx` starts to Claude and “cdx: keep OpenAI, remember today” stops
-`cdx` asking, but neither ever redirects a `clx` start, which still gets its own
-question when its provider is under pressure. `cgx` and `ckx` never take part.
-The private, atomically written state is stored per alias under
-`~/.config/codex-orchestrator/quota-choices/<URL-sha256>-<codex|claude>.json`; the
-older shared `<URL-sha256>.json` (cxx 0.9.227 and earlier, applied to both
-aliases) is ignored. It applies only to this OS user and orchestrator URL.
-`cdx run --quota-choice-reset` or `clx run --quota-choice-reset` clears the choices
-of both aliases (and the old shared file) before startup; so does a switch whose
-target refuses before launching. Failed storage means the
-selection applies to this start only. Invalid/expired state is ignored. Disabled
-remembering, hint mode and off mode ignore stored choices.
-
-Only a locally configured, installed provider for the same orchestrator is offered.
-The target runs normal auth and quota checks; if it refuses before session launch,
-the daily choice is cleared and the operator can explicitly retry the originally
-requested provider. There is no automatic fallback or switching loop. A nonzero
-exit from an actual agent session is returned unchanged.
-
-Non-TTY starts and headless `execute` invocations only print advisory text to stderr,
-never prompt or apply a remembered provider. Direct `exec` retains its documented
-startup bypass. Status, sync and auth commands do not offer provider choices.
-Older servers without `quota_advice` retain the previous launch behavior.
+Headless starts and hint mode can display advice. Only interactive ask mode
+applies a stored choice. The target runs its usual auth and quota checks.
+See the [API quota recommendation](interface-api.md#provider-quota-recommendation).
 
 ## Login expiry warning
 
