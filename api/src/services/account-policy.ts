@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Database } from '../db/client.js';
+import type { PersistenceTransaction } from '../control-plane/persistence.js';
 import { ValidationError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
 import { SettingsService } from './settings.js';
@@ -178,7 +179,7 @@ export function liveSwitchEnginesFrom(setting: (key: string) => string | null | 
   return new Set(SWITCHABLE_ENGINES.filter((engine) => liveSwitchOn(engine, setting(liveSwitchKey(engine)))));
 }
 
-export async function readLiveSwitch(db: Database, engine: Engine): Promise<boolean> {
+export async function readLiveSwitch(db: PersistenceTransaction, engine: Engine): Promise<boolean> {
   if (ALWAYS_LIVE_SWITCH_ENGINES.has(engine)) return true;
   return liveSwitchOn(engine, await new SettingsService(db).getString(liveSwitchKey(engine)));
 }
@@ -417,7 +418,7 @@ export function parseStoredPolicy(raw: string | null | undefined): AccountPolicy
   }
 }
 
-export async function readAccountPolicy(db: Database, engine: Engine): Promise<AccountPolicy> {
+export async function readAccountPolicy(db: PersistenceTransaction, engine: Engine): Promise<AccountPolicy> {
   const policy = withDrains(parseStoredPolicy(await new SettingsService(db).getString(accountPolicyKey(engine))), await readStoredDrains(db, engine));
   return { ...policy, auto_drain: await readAutoDrain(db, engine) };
 }
@@ -433,7 +434,7 @@ export const autoDrainKey = (engine: Engine) => `account_auto_drain_${engine}`;
 export const autoDrainEngine = (engine: Engine) => ALWAYS_LIVE_SWITCH_ENGINES.has(engine);
 export const autoDrainOn = (engine: Engine, stored: string | null | undefined) => autoDrainEngine(engine) && stored !== '0';
 
-export async function readAutoDrain(db: Database, engine: Engine): Promise<boolean> {
+export async function readAutoDrain(db: PersistenceTransaction, engine: Engine): Promise<boolean> {
   return autoDrainEngine(engine) && autoDrainOn(engine, await new SettingsService(db).getString(autoDrainKey(engine)));
 }
 

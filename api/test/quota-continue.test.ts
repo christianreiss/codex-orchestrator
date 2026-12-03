@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { supervisorFixture } from './helpers/supervisor.js';
+import { loadTestEnv } from './helpers/test-keyring.js';
+import { AgentMessagingService } from '../src/services/agent-messaging.js';
 import { mutateOwnerState } from '../src/control-plane/state/runtime.js';
 import { stageUpdate } from '../src/control-plane/state/rows.js';
 import type { StateSeed } from '../src/control-plane/state/catalog.js';
@@ -129,6 +131,24 @@ async function idleOnA(f: Fixture, extra: Record<string, unknown> = {}, receiver
       scope: { topic: 'receiver', session_id: a.id, binding_generation: 1, receiver_generation: generation } });
   return a;
 }
+
+async function attachNativeDelivery(f: Fixture, a: Fixture['agents'][number]) {
+  const instance = randomUUID();
+  await mutateOwnerState(f.owner, { kind: 'test.native', payload: {}, prepare(ctx) {
+    ctx.draft.upsert('agentNativeControls', { sessionId: a.id, instanceId: instance, bindingGeneration: 1,
+      status: 'ready', requestId: null, clientMessageId: null, actorId: null, updatedAt: f.now });
+    stageUpdate(ctx, 'agentBusAddresses', a.addressId, { adapterCapabilities: { execution_contract_version: 2, watchdog_protocol_version: 1 } });
+    return null;
+  } });
+  f.presence.attach({ connectionId: randomUUID(), hostId: HOST, username: 'root', scope: { topic: 'session', session_id: a.id, binding_generation: 1, native_instance_id: instance } });
+  const bus = new AgentMessagingService(f.db, loadTestEnv(), f.keyring);
+  const receiver = f.state.snapshot().sessions.get(a.id)!.receiver as { generation: string };
+  return {
+    claim: (claimId: string) => bus.claimForSession(a.id, f.token, claimId, receiver.generation),
+    accept: (id: string, claimId: string) => bus.acknowledgeSessionDelivery(a.id, f.token, id, { claimId, outcome: 'accepted', upstreamSessionId: a.native }),
+  };
+}
+
 const quotaFailure = (f: Fixture, extra: Record<string, unknown> = {}) => ({ last_progress_at: f.now, failure: 'capacity' as const, quota_limit: true, ...extra });
 const watchdogs = (f: Fixture) => f.state.snapshot().table('agentWatchdogs').all();
 const continuation = (f: Fixture) => watchdogs(f).find((w) => quotaSwitchWatchdog(w));
@@ -571,6 +591,53 @@ describe('a recovery that cannot continue at once follows the pool', () => {
     await manualDogs.activity(b.id, manual.token, quotaFailure(manual));
     await tickOwnedWatchdogs(manual.db, soon());
     expect(watchdogs(manual)[0]).toMatchObject({ status: 'blocked', lastError: 'quota_policy_disabled' });
+  });
+
+  async function queuedSupervisorRecovery() {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const f = pool({ a: { short: 20, weekly: 100 } });
+    const a = await idleOnA(f, { providerSessionId: 'lease-a' });
+    await f.service.setEnabled(true, 1);
+    await f.service.report(a.id, f.token, { task_key: 'unfinished-task', state: 'working' });
+    await f.service.tick();
+    const dog = watchdogs(f).find(w => w.targetAddressId === a.addressId)!;
+    expect(dog.createdBy).toBe('supervisor');
+
+    await switchedToB(f, a.id);
+    await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f, { account_id: A, binding_generation: 1 }));
+    expect(f.state.snapshot().table('agentWatchdogs').get(dog.id)).toMatchObject({ quotaAccountId: A, quotaWindow: 'long', status: 'capacity_wait' });
+    vi.setSystemTime(new Date(f.state.snapshot().table('agentSchedules').get(dog.scheduleId)!.nextDueAt!));
+    await tickOwnedSchedules(f.db, f.keyring);
+    const [message] = scheduleMessages(f);
+    expect(message).toMatchObject({ targetAddressId: a.addressId, status: 'queued', attempts: 0 });
+    expect(f.state.snapshot().table('agentWatchdogs').get(dog.id)?.quotaAttempts).toBe(1);
+    return { f, a, dog, messageId: message!.id, receiver: await attachNativeDelivery(f, a) };
+  }
+
+  it('delivers the supervisor recovery once after a mid-turn switch at the weekly limit', async () => {
+    const { f, a, dog, messageId, receiver } = await queuedSupervisorRecovery();
+    const claimId = randomUUID();
+    expect(await receiver.claim(claimId)).toMatchObject({ message_id: messageId, target: { watchdog_native_session_id: a.native } });
+    await receiver.accept(messageId, claimId);
+    expect(f.state.snapshot().messages.get(messageId)).toMatchObject({ status: 'accepted', attempts: 1, deliverySessionId: a.id });
+    await tickOwnedSchedules(f.db, f.keyring);
+    expect(await receiver.claim(randomUUID())).toBeNull();
+    expect(scheduleMessages(f)).toHaveLength(1);
+    expect(f.state.snapshot().table('agentWatchdogs').get(dog.id)?.quotaAttempts).toBe(1);
+  });
+
+  it('rechecks the switched account before claim and again before acceptance', async () => {
+    const { f, messageId, receiver } = await queuedSupervisorRecovery();
+    await patch(f, 'providerAccounts', B, { state: 'paused' });
+    expect(await receiver.claim(randomUUID())).toBeNull();
+    expect(f.state.snapshot().messages.get(messageId)?.attempts).toBe(0);
+    await patch(f, 'providerAccounts', B, { state: 'enabled' });
+    const claimId = randomUUID();
+    expect(await receiver.claim(claimId)).toMatchObject({ message_id: messageId });
+    await patch(f, 'providerAccounts', B, { state: 'paused' });
+    await expect(receiver.accept(messageId, claimId)).rejects.toMatchObject({ code: 'quota_recovery_disabled' });
+    expect(f.state.snapshot().messages.get(messageId)?.status).toBe('leased');
   });
 
   it('applies only to an engine with live switching, the automatic policy and a second usable account', async () => {
@@ -1161,7 +1228,6 @@ describe('the failed turn is fenced by its identity, not by a time window', () =
   });
 
   it('fences the queued continuation again when the receiver claims it', async () => {
-    const { claimOwnedDelivery } = await import('../src/services/agent-messaging/owned-claim.js');
     const run = async (turnAt: number | null) => {
       const f = pool(), a = await idleOnA(f);
       await new WatchdogsService(f.db, f.keyring).activity(a.id, f.token, quotaFailure(f));
@@ -1169,21 +1235,14 @@ describe('the failed turn is fenced by its identity, not by a time window', () =
       await tickOwnedSchedules(f.db, f.keyring, soon());
       expect(scheduleMessages(f)[0]).toMatchObject({ status: 'queued' });
       const armedAt = Date.parse(continuation(f)!.createdAt), session = f.state.snapshot().sessions.get(a.id)!;
-      const activity = session.activity as Record<string, unknown>, receiver = session.receiver as { generation: string };
+      const activity = session.activity as Record<string, unknown>;
       // Queued while the failed turn was the newest; then (or not) the user typed.
       if (turnAt !== null) await patch(f, 'agentSessions', a.id, { activity: { ...activity, sequence: 5, changed_at: new Date(armedAt + turnAt + 3_000).toISOString(), turn_started_at: new Date(armedAt + turnAt).toISOString() } });
       else await patch(f, 'agentSessions', a.id, { activity: { ...activity, turn_started_at: new Date(armedAt - 30_000).toISOString() } });
       // A current wrapper, due now, with the live native control it claims through.
-      await patch(f, 'agentBusAddresses' as 'agentSessions', a.addressId, { adapterCapabilities: { execution_contract_version: 2, watchdog_protocol_version: 1 } });
       for (const m of scheduleMessages(f)) await patch(f, 'agentBusMessages' as 'agentSessions', m.id, { nextAttemptAt: new Date(Date.now() - 1000).toISOString() });
-      const instance = randomUUID();
-      await mutateOwnerState(f.owner, { kind: 'test.native', payload: {}, prepare: (ctx) => {
-        ctx.draft.upsert('agentNativeControls', { sessionId: a.id, instanceId: instance, bindingGeneration: 1, status: 'ready' } as never);
-        return null;
-      } });
-      f.presence.attach({ connectionId: randomUUID(), hostId: HOST, username: 'root', scope: { topic: 'session', session_id: a.id, binding_generation: 1, native_instance_id: instance } });
-      const delivery = await claimOwnedDelivery(f.db, f.owner, f.keyring, { targetAddressIds: [a.addressId], leaseOwner: `session:${a.id}`, claimId: randomUUID(),
-        relayGeneration: null, skipReceiveCapable: false, receiverGeneration: receiver.generation, informationalOnly: false, smartQueue: false, peerBatch: false });
+      const receiver = await attachNativeDelivery(f, a);
+      const delivery = await receiver.claim(randomUUID());
       return { f, delivery };
     };
     // A turn that began at T+8 s, or at T+16 s, after the queueing: unsent, ended.

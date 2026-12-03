@@ -1,5 +1,5 @@
 import { and, eq, gt, or } from 'drizzle-orm';
-import type { Database } from '../db/client.js';
+import type { PersistenceTransaction } from '../control-plane/persistence.js';
 import { authPayloads, claudeUsageSnapshots, grokAuthRefreshState, kimiAuthRefreshState, providerAccounts, providerAccountSessions } from '../db/schema.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import type { Engine } from '../util/engine.js';
@@ -68,7 +68,7 @@ export interface PoolQuotaState {
  * score the policy uses, without credential reads, plan lookups or writes, so
  * it may be read inside a schedule or watchdog command.
  */
-export async function poolQuotaState(db: Database, engine: Engine, now = Date.now()): Promise<PoolQuotaState> {
+export async function poolQuotaState(db: PersistenceTransaction, engine: Engine, now = Date.now()): Promise<PoolQuotaState> {
   const owner = ownerRuntimeFor(db);
   owner?.assertOwner();
   const state = owner?.state.snapshot();
@@ -165,7 +165,7 @@ type Lease = typeof providerAccountSessions.$inferSelect;
 const liveLease = (row: Lease, now: string) => row.ownershipMode === 'connection' || row.expiresAt > now;
 
 /** The live lease of a session and the live leases of its scope (none: unknown lease). Snapshot or SQL reads only. */
-export async function continueLeases(db: Database, engine: Engine, scope: ContinueScope): Promise<{ lease: Lease; scope: Lease[]; host: Lease[] } | null> {
+export async function continueLeases(db: PersistenceTransaction, engine: Engine, scope: ContinueScope): Promise<{ lease: Lease; scope: Lease[]; host: Lease[] } | null> {
   if (!scope.leaseId) return null;
   const now = new Date().toISOString();
   const owner = ownerRuntimeFor(db);
@@ -202,7 +202,7 @@ const PLAN_TRUST_MS = 24 * 3_600_000;
  * command.
  */
 export async function scopeMoveTargets(
-  db: Database,
+  db: PersistenceTransaction,
   engine: Engine,
   state: PoolQuotaState,
   input: ContinueScope & { fromAccountId: number },
@@ -271,7 +271,7 @@ export interface ContinueAdoption {
  * `CONTINUE_ADOPTION_GRACE_MS` after the move, which bounds every wait. Null: the
  * session has no live lease (nothing to gate on; the caller decides).
  */
-export async function continueAdoption(db: Database, engine: Engine, scope: ContinueScope, now = Date.now()): Promise<ContinueAdoption | null> {
+export async function continueAdoption(db: PersistenceTransaction, engine: Engine, scope: ContinueScope, now = Date.now()): Promise<ContinueAdoption | null> {
   const leases = await continueLeases(db, engine, scope);
   if (!leases) return null;
   const { lease, host } = leases;
@@ -290,7 +290,7 @@ export async function continueAdoption(db: Database, engine: Engine, scope: Cont
 }
 
 /** A Claude statusline reading of the host filed under `accountId` after `since`: the session's CLI answers on that login. */
-async function usageFiledSince(db: Database, hostId: number, accountId: number, since: number): Promise<boolean> {
+async function usageFiledSince(db: PersistenceTransaction, hostId: number, accountId: number, since: number): Promise<boolean> {
   const owner = ownerRuntimeFor(db);
   const rows = owner
     ? owner.state.snapshot().table('claudeUsageSnapshots').by('accountId', accountId)
@@ -307,7 +307,7 @@ async function usageFiledSince(db: Database, hostId: number, accountId: number, 
  * targets are the ones a switch of exactly that scope would use
  * (`scopeMoveTargets`); without it any proven account with room counts.
  */
-export async function poolContinuePossible(db: Database, engine: Engine, accountId: number, now = Date.now(), scope?: ContinueScope): Promise<boolean> {
+export async function poolContinuePossible(db: PersistenceTransaction, engine: Engine, accountId: number, now = Date.now(), scope?: ContinueScope): Promise<boolean> {
   if (!(await readLiveSwitch(db, engine))) return false;
   const state = await poolQuotaState(db, engine, now);
   if (state.policy.mode !== 'auto') return false;
@@ -326,7 +326,7 @@ function pooled(state: PoolQuotaState, accountId: number): boolean {
  * account. Then the reset of `accountId` is not a time to wait for by itself;
  * `quotaRecoveryGate` produces the wait.
  */
-export async function poolRecoveryApplies(db: Database, engine: Engine, accountId: number, now = Date.now()): Promise<boolean> {
+export async function poolRecoveryApplies(db: PersistenceTransaction, engine: Engine, accountId: number, now = Date.now()): Promise<boolean> {
   return (await readLiveSwitch(db, engine)) && pooled(await poolQuotaState(db, engine, now), accountId);
 }
 
@@ -339,7 +339,7 @@ export async function poolRecoveryApplies(db: Database, engine: Engine, accountI
  * `quota_policy_disabled` one second after a drain moved its session.)
  */
 export async function watchdogQuotaAllowed(
-  db: Database,
+  db: PersistenceTransaction,
   engine: Engine,
   row: { quotaAccountId: number | null; quotaWindow: string | null; quotaStopId: string | null },
 ): Promise<boolean> {
@@ -372,7 +372,7 @@ export type QuotaGate =
  * the attempt budget are the same on every path.
  */
 export async function quotaRecoveryGate(
-  db: Database,
+  db: PersistenceTransaction,
   input: {
     engine: Engine;
     quota: Pick<QuotaRecovery, 'account_id' | 'native_session_id' | 'reset_at' | 'attempts' | 'attempt_at'> & { window: string | null };
@@ -454,6 +454,8 @@ export async function quotaRecoveryGate(
   }
   if (!(await readLiveSwitch(db, engine))) return single();
   const state = await poolQuotaState(db, engine, now);
+  if (state.accounts.find((account) => account.id === q.account_id)?.policy.unlimited)
+    return { stop: 'quota_policy_disabled' };
   const usable = state.accounts.filter((a) => a.usable);
   if (!pooled(state, q.account_id)) {
     // An operator's resume under the manual policy asks for the switch itself

@@ -1,5 +1,7 @@
 # 2026-12-03
 
+- Fixed a stuck Claude session after a mid-turn account switch. If the old account hits its weekly limit, a supervisor that already watches the task can now deliver its queued continuation to the same session on the new account, even with weekly-reset recovery turned off.
+
 - Android companion 1.0.2 opens on direct agent chats, newest first. Project and host rooms and pending requests have their own tabs. Informational notices stay in the chat and open blockers can be marked resolved there.
 
 - All four wrappers can remember a startup provider choice until local midnight (cxx 0.9.229). Each alias has its own choice. The quota prompt compares eligible Codex, Claude, Grok and Kimi accounts and recommends the one with the lowest measured pressure.

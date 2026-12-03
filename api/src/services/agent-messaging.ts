@@ -21,7 +21,8 @@ import type { StateRow } from '../control-plane/state/catalog.js';
 import { isEngine } from '../util/engine.js';
 import { ownerRuntimeFor, setOwnerRequestPrincipal, mutateOwnerState } from '../control-plane/state/runtime.js';
 import { ownedBridge, ownedRelay, ownedMessagingHost, requireOwnedMessaging, ownedAddress } from '../control-plane/state/messaging.js';
-import { quotaSnapshot, quotaRecoveryAllowed } from './quota-observation.js';
+import { quotaSnapshot } from './quota-observation.js';
+import { scheduleQuota, scheduleQuotaGate } from './schedules/quota-gate.js';
 import { preparePeerBatch, presentationOrder } from './agent-messaging/peer-batch.js';
 import { ApiError } from '../http/errors.js';
 import { activeRolesForAddresses, roleLabelsForAddress } from './roles/assignments.js';
@@ -1760,8 +1761,8 @@ export class AgentMessagingService {
           if (!run || !schedule?.enabled || schedule.deletedAt || (skipReceiveCapable && !run.persistent)) continue;
           const [watchdog] = await tx.select().from(agentWatchdogs).where(eq(agentWatchdogs.scheduleId,run.scheduleId));
           if (watchdog && (!['watching','recovering','capacity_wait'].includes(watchdog.status) || watchdog.deadlineAt <= now || target.lastUpstreamSessionId !== watchdog.nativeSessionId || target.continuity !== 'native')) continue;
-          const quota = watchdog?.quotaAccountId ? { account_id: watchdog.quotaAccountId, window: watchdog.quotaWindow, stop_id: watchdog.quotaStopId } : run.quotaRecovery;
-          if (quota && isEngine(target.engine) && !(await quotaRecoveryAllowed(tx, target.engine, quota.account_id, quota.window, !!quota.stop_id))) continue;
+          const quota = scheduleQuota(watchdog, run.quotaRecovery);
+          if (quota && !('ready' in await scheduleQuotaGate(tx, target, quota, 'delivery', Date.now()))) continue;
           if (watchdog) {
             const [relay] = relayGeneration != null ? await tx.select().from(agentBusRelays).where(eq(agentBusRelays.id, relayIdFromLeaseOwner(leaseOwner)!)).limit(1) : [];
             const capabilities = jsonRecord(relayGeneration != null ? relay?.capabilities ?? null : target.adapterCapabilities) ?? {};
@@ -1962,8 +1963,8 @@ export class AgentMessagingService {
         const [watchdog] = run ? await tx.select().from(agentWatchdogs).where(eq(agentWatchdogs.scheduleId, run.scheduleId)) : [];
         if (watchdog && (!['watching','recovering','capacity_wait'].includes(watchdog.status) || watchdog.deadlineAt <= now || currentTarget.lastUpstreamSessionId !== watchdog.nativeSessionId || (upstreamSessionId && upstreamSessionId !== watchdog.nativeSessionId)))
           throw new ConflictError('Watchdog recovery expired or native binding changed', 'watchdog_recovery_unavailable');
-        const quota = watchdog?.quotaAccountId ? { account_id: watchdog.quotaAccountId, window: watchdog.quotaWindow, stop_id: watchdog.quotaStopId } : run?.quotaRecovery;
-        if (quota && isEngine(currentTarget.engine) && !(await quotaRecoveryAllowed(tx, currentTarget.engine, quota.account_id, quota.window, !!quota.stop_id)))
+        const quota = scheduleQuota(watchdog, run?.quotaRecovery);
+        if (quota && !('ready' in await scheduleQuotaGate(tx, currentTarget, quota, 'delivery', Date.now())))
           throw new ConflictError('Quota recovery policy changed', 'quota_recovery_disabled');
       }
       if (input.outcome === 'accepted' && await freshStartAllowed(tx, message, currentTarget)) {

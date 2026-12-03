@@ -350,7 +350,9 @@ runs at a time (starting one ends the other, `superseded`); stopping a drain han
 sessions back without waiting for the dwell. Claude under the `auto` policy also auto-drains: in the
 24 h before an account's weekly reset the server drains it to 100 % by itself (`started_by: "auto"`,
 `account_auto_drain_claude`, never beside another drain or after an operator's stop in that window). A turn stopped at a
-usage limit is recorded as a quota stop on Accounts. The operator resumes it once there, or gets
+usage limit is recorded as a quota stop on Accounts. If a switch gives the session room to continue,
+its existing watchdog or persistent wake can deliver the queued prompt on the new account.
+For a stop that still needs attention, the operator resumes it once there, or gets
 the command to run on its host. See `docs/interface-api.md` → *Account drain* and *Quota stops*.
 From cxx 0.9.209 the wrappers show any multi-account pool:
 - The launch quota picker and the startup card stay quiet while another account

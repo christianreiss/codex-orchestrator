@@ -1,7 +1,7 @@
 import { ownedCredentialDeadline } from '../control-plane/credentials.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { tickOwnedSchedules, sweepOwnedSchedules, mutateOwnedSchedule, scheduleInputFrom } from './schedules/owner.js';
-import { quotaRecoveryGate, type QuotaGate } from './quota-pool.js';
+import { scheduleQuota, scheduleQuotaGate } from './schedules/quota-gate.js';
 import { stopWatchdogLocked } from './watchdog-lifecycle.js';
 import { assertNoRebootRecovery } from './reboot-handoffs.js';
 import { recoveryDelaySeconds } from './schedules/recovery.js';
@@ -31,7 +31,7 @@ import { ConflictError, NotFoundError, ForbiddenError, ValidationError } from '.
 import { ENGINE_DISABLED_FLAGS, readFleetEngineState } from './engine-switch.js';
 import { isTruthyFlagValue } from './settings.js';
 import { activeHostEngines } from './host-engine-policy.js';
-import { isEngine, type Engine } from '../util/engine.js';
+import { isEngine } from '../util/engine.js';
 import { messagingHostEligible } from './agent-messaging/eligibility.js';
 import { SERVER_ADDRESS_ID } from './agent-messaging/groups.js';
 import { newQueuedMessage } from './agent-messaging/views.js';
@@ -483,17 +483,10 @@ export class SchedulesService {
         .set({ ...v, updatedAt: timestamp })
         .where(eq(agentScheduleRuns.id, run.id));
     const quotaGate = async () => {
-      const q = watchdog?.quotaAccountId ? { account_id: watchdog.quotaAccountId,
-        window: watchdog.quotaWindow, reset_at: watchdog.quotaResetAt,
-        attempts: watchdog.quotaAttempts, attempt_at: watchdog.quotaAttemptAt,
-        native_session_id: watchdog.nativeSessionId } : run.quotaRecovery;
+      const q = scheduleQuota(watchdog, run.quotaRecovery);
       if (!q) return true;
       const [target] = await tx.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, run.targetAddressId));
-      const [session] = target?.currentSessionId ? await tx.select().from(agentSessions).where(eq(agentSessions.id, target.currentSessionId)) : [];
-      // Shared with the owner runtime: the pool decides where a recovery may go on.
-      const gate: QuotaGate = target && !isEngine(target.engine)
-        ? { stop: 'quota_policy_disabled' }
-        : await quotaRecoveryGate(this.db, { engine: (target?.engine ?? 'codex') as Engine, quota: q, target, session: session ?? null, now: now.getTime() });
+      const gate = await scheduleQuotaGate(tx, target, q, 'queue', now.getTime());
       if ('stop' in gate) {
         if (watchdog) await stopWatchdogLocked(tx, watchdog, 'blocked', gate.stop, timestamp);
         await set({ status: 'blocked', lastError: gate.stop });

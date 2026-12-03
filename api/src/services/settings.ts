@@ -46,7 +46,7 @@ export function fleetAutoUpdateEnabled(raw: string | null | undefined): boolean 
 }
 
 export class SettingsService {
-  constructor(private readonly db: Database) {}
+  constructor(private readonly db: Pick<Database, 'select' | 'insert' | 'update' | 'delete'>) {}
 
   async getRaw(key: string): Promise<string | null> {
     const owner = ownerRuntimeFor(this.db);

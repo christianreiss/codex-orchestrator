@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, afterAll, afterEach, describe, it, expect } from 'vitest';
-import { agentBusAddresses, agentBusConversations, agentBusMessages, agentSchedules, agentScheduleRuns, agentWatchdogs, agentSessions, providerAccounts, chatgptUsageSnapshots, claudeUsageSnapshots, grokUsageSnapshots, kimiUsageSnapshots, hosts, versions, hostDaemons } from '../../../src/db/schema.js';
+import { agentBusAddresses, agentBusConversations, agentBusMessages, agentSchedules, agentScheduleRuns, agentWatchdogs, agentSessions, authPayloads, providerAccounts, chatgptUsageSnapshots, claudeUsageSnapshots, grokUsageSnapshots, kimiUsageSnapshots, hosts, versions, hostDaemons } from '../../../src/db/schema.js';
 import { AgentMessagingService } from '../../../src/services/agent-messaging.js';
 import { WatchdogsService } from '../../../src/services/watchdogs.js';
 import { SchedulesService } from '../../../src/services/schedules.js';
@@ -96,6 +96,46 @@ describe.skipIf(!handle)('quota recovery on MySQL', { timeout: 120000 }, () => {
     } finally {
       await db.delete(agentScheduleRuns).where(eq(agentScheduleRuns.scheduleId, id));
       await db.delete(agentSchedules).where(eq(agentSchedules.id, id));
+    }
+  });
+  it('claims and accepts an already queued weekly recovery on the replacement account', async () => {
+    const a = await agent('claude'), b = await agent('claude');
+    const now = new Date().toISOString();
+    const { schedule } = await schedules.create({ name: 'Interrupted task', target: `agent:${a.address.id}`,
+      prompt: 'Continue the interrupted task.', kind: 'once', at: new Date(Date.now() + 1000).toISOString(),
+      persistent: true, progress_timeout_seconds: 600,
+    }, 'test');
+    try {
+      const [payload] = await db.insert(authPayloads).values({
+        engine: 'claude', accountId: b.account.id, sha256: randomBytes(32).toString('hex'), lastRefresh: now, createdAt: now,
+        verificationState: 'verified', verificationCheckedAt: now,
+      }).$returningId();
+      await schedules.tick(new Date(Date.now() + 2000));
+      const [run] = await db.select().from(agentScheduleRuns).where(eq(agentScheduleRuns.scheduleId, schedule.id));
+      const messageId = run!.messageId!;
+      // Durable state left by a server that queued the wake before the receiver could take it.
+      await db.update(claudeUsageSnapshots).set({ fiveHourUsedPercent: 20, sevenDayUsedPercent: 100 }).where(eq(claudeUsageSnapshots.accountId, a.account.id));
+      await db.update(claudeUsageSnapshots).set({ fiveHourUsedPercent: 5 }).where(eq(claudeUsageSnapshots.accountId, b.account.id));
+      await db.update(providerAccounts).set({ payloadId: payload!.id }).where(eq(providerAccounts.id, b.account.id));
+      await db.update(agentSessions).set({ providerAccountId: b.account.id }).where(eq(agentSessions.id, a.id));
+      await db.update(agentScheduleRuns).set({ quotaRecovery: { account_id: a.account.id, window: 'long', native_session_id: a.native,
+        reset_at: new Date(Date.now() + 86400000).toISOString(), attempts: 1, attempt_at: now } }).where(eq(agentScheduleRuns.id, run!.id));
+      await db.update(agentBusMessages).set({ nextAttemptAt: now }).where(eq(agentBusMessages.id, messageId));
+      const policy = eq(versions.name, `quota_policy_account_${a.account.id}`);
+      await db.update(versions).set({ version: JSON.stringify({ ...DEFAULT_QUOTA_POLICY, unlimited: true }) }).where(policy);
+      expect(await bus.claimForSession(a.id, a.token, randomUUID())).toBeNull();
+      await db.update(versions).set({ version: JSON.stringify(DEFAULT_QUOTA_POLICY) }).where(policy);
+
+      const claimId = randomUUID();
+      expect(await bus.claimForSession(a.id, a.token, claimId)).toMatchObject({ message_id: messageId });
+      await bus.acknowledgeSessionDelivery(a.id, a.token, messageId, { claimId, outcome: 'accepted', upstreamSessionId: a.native });
+      const [accepted] = await db.select().from(agentBusMessages).where(eq(agentBusMessages.id, messageId));
+      expect(accepted).toMatchObject({ status: 'accepted', attempts: 1, deliveryUpstreamSessionId: a.native });
+    } finally {
+      await db.delete(agentScheduleRuns).where(eq(agentScheduleRuns.scheduleId, schedule.id));
+      await db.delete(agentSchedules).where(eq(agentSchedules.id, schedule.id));
+      await db.update(providerAccounts).set({ payloadId: null }).where(eq(providerAccounts.id, b.account.id));
+      await db.delete(authPayloads).where(eq(authPayloads.accountId, b.account.id));
     }
   });
   it('deduplicates informational notices transactionally and binds them to the running session', async () => {

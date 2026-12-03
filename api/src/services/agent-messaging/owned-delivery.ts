@@ -9,7 +9,6 @@ import type { Keyring } from '../../security/keyring.js';
 import { encrypt } from '../../security/secret-box.js';
 import { sha256 } from '../../security/hash.js';
 import { nowIso, isoOffsetSeconds } from '../../util/timestamp.js';
-import { isEngine } from '../../util/engine.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import type { Json } from '../../control-plane/commands.js';
 import { ownerPresence } from '../../control-plane/presence.js';
@@ -24,8 +23,7 @@ import { stageUpdate } from '../../control-plane/state/rows.js';
 import { stageQueuedMessage } from '../../control-plane/state/messages.js';
 import { ownedAddress, requireOwnedMessaging } from '../../control-plane/state/messaging.js';
 import { assertOwnedHousekeeping } from '../../control-plane/state/session-lifecycle.js';
-import { quotaRecoveryAllowed } from '../quota-observation.js';
-import { quotaSwitchWatchdog } from '../watchdog-lifecycle.js';
+import { scheduleQuota, scheduleQuotaGate } from '../schedules/quota-gate.js';
 import { daemonAccepting } from '../host-daemon/policy.js';
 import { receiverState } from '../agent-receiver-state.js';
 import { ownedReceiverReady } from '../../control-plane/streams/receiver.js';
@@ -386,16 +384,8 @@ export async function assertOwnedScheduleAcceptance(
       'Watchdog recovery expired or native binding changed',
       'watchdog_recovery_unavailable',
     );
-  const quota = watchdog?.quotaAccountId
-    ? { account_id: watchdog.quotaAccountId, window: watchdog.quotaWindow, stop_id: watchdog.quotaStopId }
-    : run?.quotaRecovery;
-  if (
-    quota &&
-    !(watchdog && quotaSwitchWatchdog(watchdog)) &&
-    target &&
-    isEngine(target.engine) &&
-    !(await quotaRecoveryAllowed(db, target.engine, quota.account_id, quota.window, !!quota.stop_id))
-  )
+  const quota = scheduleQuota(watchdog, run?.quotaRecovery);
+  if (quota && !('ready' in await scheduleQuotaGate(db, target, quota, 'delivery', Date.now())))
     throw new ConflictError('Quota recovery policy changed', 'quota_recovery_disabled');
 }
 

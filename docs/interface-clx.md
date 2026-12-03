@@ -2398,9 +2398,8 @@ exhausted account, and the quota recovery waited for that account's reset even w
 1. **The refusal is fed back.** The `StopFailure` hook reports `quota_limit: true` and the printed reset
    (see *Watchdog*). The server marks the account exhausted until that reset, scores it 100 and requests
    a switch for its scopes at once. New launches skip it.
-2. **The scope switches.** `StopFailure` is a turn boundary, so the switch supervisor commits the pending
-   switch as described above; nothing in the wrapper's switch changes. Mid-turn credential swaps stay
-   out of scope.
+2. **The scope switches.** The switch can commit while a request is in flight (see *Mid-turn switch*).
+   That request can still return a quota refusal on the previous account.
 3. **The turn continues.** After the commit the server delivers one message through the channel
    receiver into the same native session: "The previous turn failed on a provider quota limit and now
    continues on account <label> (#<id>). Continue where you left off; check quota_get before heavy
@@ -2412,6 +2411,12 @@ attached channel receiver (not a `peer_delivery` worker), no watchdog or persist
 running for the agent. It is dropped when a new turn began after the failure (you typed, or a message
 arrived), when you stop the session, or after two hours. A session on a host without a resident daemon
 is served as long as its receiver is attached.
+
+An existing watchdog or persistent wake keeps responsibility for its own recovery. If Claude displays
+“Automatic continue stopped” after a login change, the server can deliver that recovery prompt to the
+same native session on the new account. Its receiver rechecks the account binding and available quota
+when claiming and accepting the prompt. A supervisor watchdog normally makes its first attempt after
+about five minutes.
 
 When no account has room, a recovery waits for the earliest reset in the pool instead of the reset of
 the account the turn failed on. Which setting decides what:

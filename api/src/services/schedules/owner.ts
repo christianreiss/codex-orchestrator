@@ -26,10 +26,10 @@ import { nextOccurrence, scheduleInput, type ScheduleInput } from './timing.js';
 import { SCHEDULE_TARGET_GRACE_SECONDS } from './staleness.js';
 import { recoveryBudget } from '../agent-supervisor/policy.js';
 import { recoveryDelaySeconds } from './recovery.js';
-import { quotaRecoveryGate, QUOTA_SWITCH_POLL_MS, type QuotaGate } from '../quota-pool.js';
+import { QUOTA_SWITCH_POLL_MS } from '../quota-pool.js';
+import { scheduleQuota, scheduleQuotaGate } from './quota-gate.js';
 import { quotaContinueFence, quotaSwitchContinuation, quotaSwitchWatchdog } from '../watchdog-lifecycle.js';
 import { quotaContinueSince, quotaStopRecovery } from '../quota-stops.js';
-import type { Engine } from '../../util/engine.js';
 import { readFleetEngineState } from '../engine-switch.js';
 import { activeHostEngines } from '../host-engine-policy.js';
 import { messagingHostEligible } from '../agent-messaging/eligibility.js';
@@ -126,35 +126,9 @@ async function advance(
   const quotaSwitch = !!watchdog && quotaSwitchWatchdog(watchdog);
   let continuesOn: { id: number | null; label: string | null } = { id: null, label: null };
   const quotaGate = async () => {
-    const q = watchdog?.quotaAccountId
-      ? {
-          account_id: watchdog.quotaAccountId,
-          window: watchdog.quotaWindow,
-          reset_at: watchdog.quotaResetAt,
-          attempts: watchdog.quotaAttempts,
-          attempt_at: watchdog.quotaAttemptAt,
-          native_session_id: watchdog.nativeSessionId,
-        }
-      : run.quotaRecovery;
+    const q = scheduleQuota(watchdog, run.quotaRecovery);
     if (!q) return true;
-    // An operator's resume of a quota stop passes the auto-resume switches.
-    const override = !!watchdog?.quotaStopId || !!run.quotaRecovery?.stop_id;
-    // The account the turn failed on is where the interruption was seen, not
-    // where the recovery has to happen: see `quotaRecoveryGate`.
-    const current = target?.currentSessionId ? draft.table('agentSessions').get(target.currentSessionId) : undefined;
-    const gate: QuotaGate =
-      target && !isEngine(target.engine)
-        ? { stop: 'quota_policy_disabled' }
-        : await quotaRecoveryGate(db, {
-            engine: (target?.engine ?? 'codex') as Engine,
-            quota: q,
-            target,
-            session: current ?? null,
-            switchSince: quotaSwitch ? watchdog!.createdAt : null,
-            scope: current && !current.endedAt ? { hostId: current.hostId, leaseId: current.providerSessionId ?? null } : null,
-            override,
-            now: now.getTime(),
-          });
+    const gate = await scheduleQuotaGate(db, target, q, 'queue', now.getTime());
     if ('stop' in gate) {
       if (watchdog) stageStopWatchdog(context, watchdog, 'blocked', gate.stop, timestamp);
       set({ status: 'blocked', lastError: gate.stop });

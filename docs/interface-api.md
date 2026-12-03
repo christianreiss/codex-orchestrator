@@ -4349,6 +4349,10 @@ queued reads the pool:
   agent's own watchdog whose turn failed on a usage limit, is first checked after the usual 5 minutes
   (with jitter), also when the provider stated a reset or the account's window is full; the gate
   produces whatever wait the pool needs. Elsewhere the first check stays at that reset.
+- The receiver's claim and acceptance recheck the same native session, pool and binding used to
+  queue the prompt. This also applies when the agent's supervisor, its own watchdog or a persistent
+  wake already owns recovery. A move to an account with room can deliver the queued prompt even
+  with weekly-reset recovery off on the failed account. The same delivery consumes one recovery attempt.
 
 Other engines, the `manual` policy and a pool with one usable account keep the gate of the single
 account described under *Account quota warnings and reset recovery*.
