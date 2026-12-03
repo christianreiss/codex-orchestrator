@@ -19,6 +19,7 @@ import { isTruthyFlagValue } from '../settings.js';
 import { policyCeiling, readAccountPolicy } from '../account-policy.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
 import { SettingsService } from '../settings.js';
+import { paceHistory } from './history-cache.js';
 import { CHART_SPAN_MS, buildPaceChart } from './chart.js';
 import { paceBankedAdvice } from '../banked-resets/pace.js';
 import {
@@ -108,30 +109,21 @@ async function claudeHistory(db: Database, accountId: number, since: string): Pr
     sevenDayUsedPercent: claudeUsageSnapshots.sevenDayUsedPercent,
     sevenDayResetsAt: claudeUsageSnapshots.sevenDayResetsAt,
   };
-  const inside = await db
-    .select(columns)
-    .from(claudeUsageSnapshots)
-    .where(and(eq(claudeUsageSnapshots.accountId, accountId), gt(claudeUsageSnapshots.fetchedAt, since)))
-    .orderBy(claudeUsageSnapshots.fetchedAt);
-  // The reading in force at the lookback start: without it an idle account
-  // would look partially covered instead of having gained nothing.
-  const anchor = await db
-    .select(columns)
-    .from(claudeUsageSnapshots)
-    .where(
-      and(
-        eq(claudeUsageSnapshots.accountId, accountId),
-        lte(claudeUsageSnapshots.fetchedAt, since),
-        isNotNull(claudeUsageSnapshots.sevenDayUsedPercent),
-      ),
-    )
-    .orderBy(desc(claudeUsageSnapshots.fetchedAt))
-    .limit(1);
   const owner = ownerRuntimeFor(db);
-  const ram = owner
-    ? [...owner.state.snapshot().table('claudeUsageSnapshots').by('accountId', accountId)].filter((r) => r.fetchedAt > since)
-    : [];
-  return mergeRamRows([...anchor, ...inside] as ClaudeRow[], ram as ClaudeRow[]);
+  const ram = owner?.state.snapshot().table('claudeUsageSnapshots').by('accountId', accountId) ?? [];
+  const maxId = Math.max(0, ...ram.map((r) => r.id));
+  const table = claudeUsageSnapshots;
+  const match = and(eq(table.accountId, accountId), owner ? lte(table.id, maxId) : undefined);
+  const cold = await paceHistory<ClaudeRow>(db, `claude:${accountId}`, since, maxId, (r) => r.sevenDayUsedPercent != null, async (afterId) => {
+    if (afterId !== undefined) return db.select(columns).from(table).where(and(match, gt(table.id, afterId)));
+    const [inside, anchor] = await Promise.all([
+      db.select(columns).from(table).where(and(match, gt(table.fetchedAt, since))),
+      db.select(columns).from(table).where(and(match, lte(table.fetchedAt, since), isNotNull(table.sevenDayUsedPercent)))
+        .orderBy(desc(table.fetchedAt), desc(table.id)).limit(1),
+    ]);
+    return [...anchor, ...inside];
+  });
+  return mergeRamRows(cold, ram.filter((r) => r.fetchedAt > since));
 }
 
 async function codexHistory(db: Database, accountId: number, since: string): Promise<CodexRow[]> {
@@ -146,32 +138,22 @@ async function codexHistory(db: Database, accountId: number, since: string): Pro
     secondaryResetAt: chatgptUsageSnapshots.secondaryResetAt,
     secondaryLimitSeconds: chatgptUsageSnapshots.secondaryLimitSeconds,
   };
-  const usable = inArray(chatgptUsageSnapshots.status, USABLE_CODEX);
-  const inside = await db
-    .select(columns)
-    .from(chatgptUsageSnapshots)
-    .where(and(eq(chatgptUsageSnapshots.accountId, accountId), usable, gt(chatgptUsageSnapshots.fetchedAt, since)))
-    .orderBy(chatgptUsageSnapshots.fetchedAt);
-  const anchor = await db
-    .select(columns)
-    .from(chatgptUsageSnapshots)
-    .where(
-      and(
-        eq(chatgptUsageSnapshots.accountId, accountId),
-        usable,
-        lte(chatgptUsageSnapshots.fetchedAt, since),
-        or(isNotNull(chatgptUsageSnapshots.primaryUsedPercent), isNotNull(chatgptUsageSnapshots.secondaryUsedPercent)),
-      ),
-    )
-    .orderBy(desc(chatgptUsageSnapshots.fetchedAt))
-    .limit(1);
   const owner = ownerRuntimeFor(db);
-  const ram = owner
-    ? [...owner.state.snapshot().table('chatgptUsageSnapshots').by('accountId', accountId)].filter(
-        (r) => r.fetchedAt > since && USABLE_CODEX.includes(r.status),
-      )
-    : [];
-  return mergeRamRows([...anchor, ...inside] as CodexRow[], ram as CodexRow[]);
+  const ram = owner?.state.snapshot().table('chatgptUsageSnapshots').by('accountId', accountId) ?? [];
+  const maxId = Math.max(0, ...ram.map((r) => r.id));
+  const table = chatgptUsageSnapshots;
+  const match = and(eq(table.accountId, accountId), inArray(table.status, USABLE_CODEX), owner ? lte(table.id, maxId) : undefined);
+  const cold = await paceHistory<CodexRow>(db, `codex:${accountId}`, since, maxId,
+    (r) => r.primaryUsedPercent != null || r.secondaryUsedPercent != null, async (afterId) => {
+      if (afterId !== undefined) return db.select(columns).from(table).where(and(match, gt(table.id, afterId)));
+      const [inside, anchor] = await Promise.all([
+        db.select(columns).from(table).where(and(match, gt(table.fetchedAt, since))),
+        db.select(columns).from(table).where(and(match, lte(table.fetchedAt, since), or(isNotNull(table.primaryUsedPercent), isNotNull(table.secondaryUsedPercent))))
+          .orderBy(desc(table.fetchedAt), desc(table.id)).limit(1),
+      ]);
+      return [...anchor, ...inside];
+    });
+  return mergeRamRows(cold, ram.filter((r) => r.fetchedAt > since && USABLE_CODEX.includes(r.status)));
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -229,7 +211,7 @@ async function limitPercent(db: Database): Promise<number> {
 
 export async function collectPaceInput(db: Database, keyring: Keyring, engine: Engine, now: number): Promise<PaceInput> {
   const [listed, policy, limit] = await Promise.all([
-    new ProviderAccountsService(db, keyring).list(engine),
+    new ProviderAccountsService(db, keyring).list(engine, { includeLoginEmail: false }),
     readAccountPolicy(db, engine),
     limitPercent(db),
   ]);

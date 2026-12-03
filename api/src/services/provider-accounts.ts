@@ -1,13 +1,13 @@
 import { quotaSnapshot } from './quota-observation.js';
 import { emulationBlocks, emulationLimitError } from './quota-emulation.js';
 import {persistAuditLog} from './audit-log.js';
-import { ownerRuntimeFor, mutateOwnerState } from '../control-plane/state/runtime.js';
+import { ownerRuntimeFor, mutateOwnerState, type OwnerRuntime } from '../control-plane/state/runtime.js';
 import { ownedAccount, ownedAccountUsable, ownedProviderSession, acquireOwnedProvider, releaseOwnedProvider, drainOwnedProviders, freshBindingGeneration, noteProviderRenewal } from '../control-plane/streams/provider-leases.js';
 import { readQuotaPolicy } from './quota-policy.js';
 import { readQuotaExhaustion } from './quota-exhaustion.js';
 import { readEarlyReset } from './quota-reset-early.js';
 import { createHash } from 'node:crypto';
-import { and, asc, desc, eq, gt, inArray, isNotNull, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gt, inArray, isNotNull, lte } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import {
   authCanonicalHeads,
@@ -95,6 +95,62 @@ async function lookupProviderIdentity(
       : { lookup, value: null, email: null };
   }
   return { lookup: { status: 'skipped' }, value: null, email: null };
+}
+
+interface ListHeadMetadata {
+  plan: string | null;
+  email: string | null;
+  kind: string | null;
+  accessExpiresAt: string | null;
+}
+
+function readListMetadata(body: string | null | undefined, keyring: Keyring, engine: Engine): ListHeadMetadata | null {
+  if (!body) return null;
+  try {
+    const auth = JSON.parse(decrypt(body, keyring)) as Record<string, unknown>;
+    const identity = inspectCredential(auth, engine);
+    return {
+      plan: engine === 'claude' ? claudePlanName(auth) : null,
+      email: engine === 'codex' ? codexEmail(auth) : null,
+      kind: identity?.kind ?? null,
+      accessExpiresAt: identity?.accessExpiresAt ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+interface ListHeadCacheEntry { id: number; generation: number | null; sha256: string; read: Promise<ListHeadMetadata | null> }
+const listMetadata = new WeakMap<object, WeakMap<Keyring, Map<number, ListHeadCacheEntry>>>();
+const { body: _bodyColumn, ...listHeadColumns } = getTableColumns(authPayloads);
+
+// Only derived fields survive a read. Verification timestamps and other unrelated owner
+// publications do not change the body. Concurrent consumers share the head's pending SELECT.
+function listHeadMetadata(
+  owner: OwnerRuntime | null, db: Database, keyring: Keyring, accountId: number, engine: Engine,
+  head: Pick<typeof authPayloads.$inferSelect, 'id' | 'generation' | 'sha256'>,
+) {
+  const scope = owner ?? db;
+  let keyrings = listMetadata.get(scope);
+  if (!keyrings) listMetadata.set(scope, (keyrings = new WeakMap()));
+  let cache = keyrings.get(keyring);
+  if (!cache) keyrings.set(keyring, (cache = new Map()));
+  const prior = cache.get(accountId);
+  if (prior?.id === head.id && prior.generation === head.generation && prior.sha256 === head.sha256) return prior.read;
+  if (!prior && owner && cache.size >= owner.state.snapshot().accounts.size) {
+    const accounts = owner.state.snapshot().accounts;
+    for (const id of cache.keys()) {
+      const account = accounts.get(id);
+      if (!account || account.state === 'removed') cache.delete(id);
+    }
+  }
+  // A standalone SQL caller has no owner catalog to evict retired accounts from.
+  if (!prior && !owner && cache.size >= 1024) cache.delete(cache.keys().next().value!);
+  const read = db.select({ body: authPayloads.body }).from(authPayloads).where(eq(authPayloads.id, head.id))
+    .then(([row]) => readListMetadata(row?.body, keyring, engine));
+  cache.set(accountId, { id: head.id, generation: head.generation, sha256: head.sha256, read });
+  void read.catch(() => { if (cache.get(accountId)?.read === read) cache.delete(accountId); });
+  return read;
 }
 
 export class ProviderAccountsService {
@@ -638,21 +694,30 @@ export class ProviderAccountsService {
    * `login_health: unchecked`, never `ok`. Both default to `true`, which is
    * the console's listing unchanged.
    */
-  async list(engine?: Engine, options: { loginCheckMaxAgeMs?: number; maintenance?: boolean; decryptBodies?: boolean } = {}) {
+  async list(engine?: Engine, options: { loginCheckMaxAgeMs?: number; maintenance?: boolean; decryptBodies?: boolean; includeLoginEmail?: boolean } = {}) {
     const decryptBodies = options.decryptBodies !== false;
+    const columns = listHeadColumns;
     if (options.maintenance !== false) await this.drainRemoved();
     const nowMs = Date.now();
     const owner=ownerRuntimeFor(this.db); owner?.assertOwner();
-    const accounts = owner ? owner.state.snapshot().accounts.all().filter(a=>!engine||a.engine===engine).sort((a,b)=>a.id-b.id) : await this.db
+    const accountTable = owner?.state.snapshot().accounts;
+    const accounts = accountTable ? [...(engine ? accountTable.by('engine', engine) : accountTable.all())].sort((a,b)=>a.id-b.id) : await this.db
       .select()
       .from(providerAccounts)
       .where(engine ? eq(providerAccounts.engine, engine) : undefined)
       .orderBy(asc(providerAccounts.id));
     const now = nowIso();
-    const sessions = owner ? owner.state.snapshot().table('providerAccountSessions').all().filter(r=>r.ownershipMode==='connection'||r.expiresAt>now) : await this.db
+    const sessionTable = owner?.state.snapshot().table('providerAccountSessions');
+    const sessions = sessionTable ? (engine ? sessionTable.by('engine', engine) : sessionTable.all()).filter(r=>r.ownershipMode==='connection'||r.expiresAt>now) : await this.db
       .select()
       .from(providerAccountSessions)
       .where(gt(providerAccountSessions.expiresAt, now));
+    const sessionsByAccount = new Map<number, (typeof sessions)[number][]>();
+    for (const session of sessions) {
+      const group = sessionsByAccount.get(session.accountId);
+      if (group) group.push(session);
+      else sessionsByAccount.set(session.accountId, [session]);
+    }
     // Banked resets are compared across the whole Claude pool (likely_new_grant).
     const claudePool = accounts.filter((a) => a.engine === 'claude' && a.state !== 'removed' && !a.mergedIntoAccountId).map((a) => a.id);
     const banked = await bankedResetViews(this.db, claudePool, nowMs);
@@ -663,10 +728,10 @@ export class ProviderAccountsService {
         .filter((a) => a.state !== 'removed')
         .map(async (a) => {
           const payload = owner ? (a.payloadId ? owner.state.snapshot().table('authPayloads').get(a.payloadId) : [...owner.state.snapshot().table('authPayloads').by('accountId',a.id)].sort((a,b)=>b.id-a.id)[0]) : a.payloadId
-            ? (await this.db.select().from(authPayloads).where(eq(authPayloads.id, a.payloadId)))[0]
+            ? (await this.db.select(columns).from(authPayloads).where(eq(authPayloads.id, a.payloadId)))[0]
             : (
                 await this.db
-                  .select()
+                  .select(columns)
                   .from(authPayloads)
                   .where(eq(authPayloads.accountId, a.id))
                   .orderBy(desc(authPayloads.id))
@@ -679,17 +744,19 @@ export class ProviderAccountsService {
           let accessExpiresAt: string | null = payload?.accessExpiresAt ?? null;
           let credentialKind: string | null = payload?.credentialKind ?? null;
           let codexLoginEmail: string | null = null;
-          const needsBody = decryptBodies && !!payload && ((a.engine === 'claude' && payload.verificationState === 'verified') || a.engine === 'codex' || (!credentialKind && (a.engine === 'claude' || a.engine === 'codex')));
-          const body = needsBody && payload ? owner ? (await this.db.select({body:authPayloads.body}).from(authPayloads).where(eq(authPayloads.id,payload.id)))[0]?.body : ('body' in payload ? payload.body : null) : null;
-          if (typeof body === 'string' && body) {
-            try {
-              const auth = JSON.parse(decrypt(body, this.keyring)) as Record<string, unknown>;
-              const identity = inspectCredential(auth, a.engine as Engine);
-              if (a.engine === 'claude' && payload?.verificationState === 'verified') plan = providerPlan(claudePlanName(auth), 'claude_login', payload.createdAt);
-              accessExpiresAt ??= identity?.accessExpiresAt ?? null;
-              credentialKind ??= identity?.kind ?? null;
-              if (a.engine === 'codex') codexLoginEmail = codexEmail(auth);
-            } catch { /* Unreadable metadata stays unavailable; account listing still works. */ }
+          const needsCredential = (a.engine === 'claude' || a.engine === 'codex') && !credentialKind
+            || a.engine === 'codex' && !accessExpiresAt && credentialKind !== 'api_key';
+          const needsDisplay = a.engine === 'claude' && payload?.verificationState === 'verified'
+            || a.engine === 'codex' && options.includeLoginEmail !== false && !a.providerEmail;
+          const needsBody = decryptBodies && (needsCredential || needsDisplay);
+          if (needsBody && payload) {
+            const meta = await listHeadMetadata(owner ?? null, this.db, this.keyring, a.id, a.engine as Engine, payload);
+            if (meta) {
+              if (a.engine === 'claude' && payload.verificationState === 'verified') plan = providerPlan(meta.plan, 'claude_login', payload.createdAt);
+              accessExpiresAt ??= meta.accessExpiresAt;
+              credentialKind ??= meta.kind;
+              codexLoginEmail = meta.email;
+            }
           }
           // Without the body a Claude/Codex head lacking metadata cannot be told from an API key: judged as OAuth of unknown expiry.
           const unknownHead = !decryptBodies && !!payload && (a.engine === 'claude' || a.engine === 'codex') && (credentialKind === null || accessExpiresAt === null) && credentialKind !== 'api_key';
@@ -746,8 +813,7 @@ export class ProviderAccountsService {
             early_reset: await readEarlyReset(this.db, a.id),
             ...(a.engine === 'claude' ? { banked_resets: withBankedAdvice(banked.get(a.id) ?? null, bankedAdvice) } : {}),
             plan,
-            sessions: sessions
-              .filter((s) => s.accountId === a.id)
+            sessions: (sessionsByAccount.get(a.id) ?? [])
               .map((s) => ({
                 id: s.id,
                 host_id: s.hostId,

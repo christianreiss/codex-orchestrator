@@ -23,6 +23,7 @@ export class ConnectionPresence {
   private readonly attachments = new Map<string, LiveAttachment>();
   private readonly metadata = new Map<string, Json>();
   private readonly sessions = new Map<string, Set<string>>();
+  private readonly hosts = new Map<string, Set<string>>();
   private readonly connections = new Map<string, Set<string>>();
   private readonly roles = new Map<string, Set<string>>();
   private readonly listeners = new Set<(change: PresenceChange) => void>();
@@ -38,6 +39,7 @@ export class ConnectionPresence {
       attachedAt: new Date().toISOString(),
     });
     this.attachments.set(attachment.id, attachment);
+    this.add(this.hosts, String(attachment.hostId), attachment.id);
     this.add(this.connections, attachment.connectionId, attachment.id);
     this.add(this.roles, this.role(attachment.scope), attachment.id);
     if (this.sessionTopic(attachment) && attachment.scope.session_id) this.add(this.sessions, attachment.scope.session_id, attachment.id);
@@ -68,6 +70,9 @@ export class ConnectionPresence {
   }
   all(): readonly LiveAttachment[] {
     return [...this.attachments.values()];
+  }
+  hasHost(hostId: number): boolean {
+    return this.hosts.has(String(hostId));
   }
   hasDaemon(hostId: number, instanceId: string): boolean {
     return this.all().some(
@@ -120,6 +125,7 @@ export class ConnectionPresence {
     if (this.attachments.get(attachment.id) !== attachment) return;
     this.attachments.delete(attachment.id);
     this.metadata.delete(attachment.id);
+    this.remove(this.hosts, String(attachment.hostId), attachment.id);
     this.remove(this.connections, attachment.connectionId, attachment.id);
     this.remove(this.roles, this.role(attachment.scope), attachment.id);
     if (this.sessionTopic(attachment) && attachment.scope.session_id) this.remove(this.sessions, attachment.scope.session_id, attachment.id);

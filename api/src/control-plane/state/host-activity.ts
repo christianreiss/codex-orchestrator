@@ -13,7 +13,10 @@ export function trackHostActivity(owner: OwnerRuntime): void {
   for (const attachment of presence.all()) last.set(attachment.hostId, Date.now());
   const stopPresence = presence.subscribe((change) => last.set(change.attachment.hostId, Date.now()));
   const stopConnections = communicatorRegistry.subscribeLifecycle((hostId) => last.set(hostId, Date.now()));
+  let hosts = owner.state.snapshot().hosts;
   const stopState = owner.state.subscribe((snapshot) => {
+    if (snapshot.hosts === hosts) return;
+    hosts = snapshot.hosts;
     for (const id of last.keys()) if (!snapshot.hosts.has(id)) last.delete(id);
   });
   stops.set(owner, () => {
@@ -32,20 +35,19 @@ export function hostActivity(
   trackHostActivity(owner);
   const legacy = legacyDrainFor(owner)?.hostActivity(hostId);
   const connected =
-    [...communicatorRegistry.views.values()].some((connection) => connection.host_id === hostId) ||
-    ownerPresence(owner)
-      .all()
-      .some((attachment) => attachment.hostId === hostId) ||
+    communicatorRegistry.hasHost(hostId) || ownerPresence(owner).hasHost(hostId) ||
     legacy?.connected === true;
   const lastAt = Math.max(registries.get(owner)!.get(hostId) ?? 0, legacy?.lastAt ?? 0);
   return { connected, lastAt: connected ? Date.now() : lastAt || null };
 }
 
 /** Observation is not a durable domain change and cannot extend authority. */
-export function observeHostActivity(owner: OwnerRuntime, hostId: number, now = Date.now()): void {
+export function observeHostActivity(owner: OwnerRuntime, hostId: number, now = Date.now()): number {
   trackHostActivity(owner);
   const last = registries.get(owner)!;
-  last.set(hostId, Math.max(last.get(hostId) ?? 0, now));
+  const lastAt = Math.max(last.get(hostId) ?? 0, now);
+  last.set(hostId, lastAt);
+  return lastAt;
 }
 
 export function stopHostActivity(owner: OwnerRuntime): void {

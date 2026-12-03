@@ -39,7 +39,7 @@ import {
 } from '../../db/schema.js';
 import type { RouteContext } from '../index.js';
 import { ApiError, ValidationError, ServiceUnavailableError } from '../../http/errors.js';
-import { compareRfc3339, nowIso } from '../../util/timestamp.js';
+import { compareRfc3339, nowIso, parseRfc3339Millis } from '../../util/timestamp.js';
 import { isEngine, type Engine, ENGINES, ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI } from '../../util/engine.js';
 import { createGrokAuthOwner } from '../../services/grok-auth-owner.js';
 import { createKimiAuthOwner } from '../../services/kimi-auth-owner.js';
@@ -1076,8 +1076,15 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     let claimed = accountIdFrom(payload.account_id);
     const status = parseCedarEmber(payload.cedar_ember);
     if (!status) return { status: 'ignored', reason: 'no_block' };
+    if (status.complete === false) return { status: 'ignored', reason: 'incomplete_grants' };
     if (claimed !== undefined) claimed = await accounts.canonicalId(claimed, ENGINE_CLAUDE);
     const now = Date.now();
+    // Legacy wrappers name no observation time. New ones send the start of their
+    // ten-second provider read. Never advance an account's checkpoint into the future.
+    const observed = payload.observed_at === undefined ? now :
+      typeof payload.observed_at === 'string' ? parseRfc3339Millis(payload.observed_at) : null;
+    if (observed === null || observed > now + 5 * 60_000) return { status: 'ignored', reason: 'invalid_observed_at' };
+    if (observed < now - 3_600_000) return { status: 'ignored', reason: 'stale_observation' };
     const target = await switches.usageReportAccount(
       host.id,
       ENGINE_CLAUDE,
@@ -1092,8 +1099,9 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
       status,
       source: 'host',
       hostId: host.id,
-      at: now,
+      at: Math.min(now, observed),
     });
+    if (result.stale) return { status: 'ignored', reason: 'stale_observation' };
     if (result.changed) wsPublisher.publish('accounts.updated', { engine: ENGINE_CLAUDE, reason: 'banked_resets' });
     return { status: 'ok', eligible: status.eligible, grants: status.grants.length };
   });

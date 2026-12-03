@@ -64,7 +64,7 @@ function harness(seed: Record<string, Record<string, unknown>[]>) {
   });
   const runtime: OwnerRuntime = { state, deadlines, assertOwner() {}, execute: (command) => executor.execute(command) };
   bindOwnerRuntime(fake, runtime);
-  return { state, db: fake as unknown as Database };
+  return { state, fake, db: fake as unknown as Database };
 }
 
 /** The canonical head as the validation service hands it over; credentials are fixtures. */
@@ -168,5 +168,41 @@ describe('Claude usage read on the owner runtime', () => {
     ]);
     const row = [...h.state.snapshot().table('providerBankedResets').by('accountId', 7)][0]!;
     expect(row).toMatchObject({ resetsLeft: 0, firstSeenAt: new Date(at).toISOString() });
+  });
+  it('stores only changes and reconstructs last observation and spend across hosts, gaps and delayed reports', async () => {
+    const h = harness(seed());
+    const { applyBankedResetReading, readBankedResets } = await import('../../../src/services/banked-resets/store.js');
+    const { grantKey, parseCedarEmber } = await import('../../../src/services/banked-resets/claude.js');
+    const grants = [{ id: 'a', resets_left: 2 }, { id: 'b', resets_left: 1 }];
+    const report = (offset: number, status: Record<string, unknown>, hostId: number | null = 1) =>
+      applyBankedResetReading(h.db, { accountId: 7, engine: 'claude', source: hostId === null ? 'server_read' : 'host', hostId,
+        at: at + offset, status: parseCedarEmber(status)! });
+    const writes = (table: unknown) => h.fake.inserts.filter((v) => v.table === table).length;
+    const listed = (gs: unknown[]) => ({ eligible: true, grants: gs });
+    await report(0, listed(grants));
+    expect(writes(schema.providerBankedResets)).toBe(2);
+    expect((await report(1, listed(grants), null)).changed).toBe(false);
+    expect(writes(schema.providerBankedResets)).toBe(2);
+    expect(writes(schema.versions)).toBe(2);
+    const current = await readBankedResets(h.db, [7]);
+    expect(current.rows.map((r) => [r.lastSeenAt, r.hostId, r.source])).toEqual(
+      grants.map(() => [new Date(at + 1).toISOString(), null, 'server_read']));
+    await report(2, { eligible: false, ineligible_reason: 'cli_version' }, 2);
+    await report(3, listed([{ id: 'malformed' }]));
+    expect((await readBankedResets(h.db, [7])).reads.get(7)).toMatchObject({
+      checked_at: new Date(at + 2).toISOString(), eligible_at: new Date(at + 1).toISOString(),
+    });
+    expect((await report(4, listed([grants[0]!]), 2)).changed).toBe(true);
+    expect(writes(schema.providerBankedResets)).toBe(3);
+    const gone = (await readBankedResets(h.db, [7])).rows.find((r) => r.grantKey === grantKey('b'));
+    expect(gone).toMatchObject({ firstSeenAt: new Date(at).toISOString(), lastSeenAt: new Date(at + 1).toISOString(), hostId: null, source: 'server_read' });
+    expect((await bankedResetViews(h.db, [7], at + 4)).get(7)!.grants.find((r) => r.grant_key === grantKey('b'))?.state).toBe('gone');
+    expect((await report(3, listed(grants))).changed).toBe(false);
+    expect(writes(schema.providerBankedResets)).toBe(3);
+    const again = await report(5, listed([{ id: 'a', resets_left: 1 }, grants[1]!]), 2);
+    expect(again).toMatchObject({ changed: true, added: [], spent: [{ grant_key: grantKey('a'), resets_left_before: 2, resets_left: 1 }] });
+    await report(5, listed(grants));
+    expect(writes(schema.logs)).toBe(1);
+    expect((await readBankedResets(h.db, [7])).rows.find((r) => r.grantKey === grantKey('a'))?.resetsLeft).toBe(1);
   });
 });

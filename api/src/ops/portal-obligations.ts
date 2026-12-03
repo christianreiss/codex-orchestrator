@@ -2,6 +2,7 @@ import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import type { OwnerWorkObligation } from './owner-worker.js';
 import type { MessagingMaintenanceFacts } from './owner-maintenance.js';
 import { dependencyRevision } from './schedule-obligations.js';
+import { HOST_CHECKPOINTS_SINCE, hostCheckpointInterval, hostPruneDeadlines } from '../services/host-pruning.js';
 import { receiverState, RECEIVER_FRESH_MS } from '../services/agent-receiver-state.js';
 
 export const PORTAL_MAINTENANCE_TABLES = [
@@ -28,7 +29,7 @@ export const PORTAL_MAINTENANCE_TABLES = [
 export function portalObligations(
   snapshot: OwnerStateSnapshot,
   facts: MessagingMaintenanceFacts,
-  _graceUntil: number,
+  graceUntil: number,
   activity: (hostId: number) => { connected: boolean; lastAt: number | null } = () => ({
     connected: false,
     lastAt: null,
@@ -66,34 +67,18 @@ export function portalObligations(
   }
   const rawDays = Number(snapshot.setting('inactivity_window_days') ?? 30);
   const days = Number.isFinite(rawDays) ? Math.max(0, Math.min(60, rawDays)) : 30;
+  const since = snapshot.setting(HOST_CHECKPOINTS_SINCE);
   for (const host of snapshot.hosts.all()) {
     if (host.internalRole) continue;
-    if (host.expiresAt) add(`host:expiry:${host.id}`, Date.parse(host.expiresAt));
     const observed = activity(host.id);
-    const contact = Math.max(Date.parse(host.lastContactAt ?? host.createdAt), observed.lastAt ?? -Infinity);
-    if (!observed.connected && days > 0) add(`host:inactive:${host.id}`, contact + days * 86_400_000 + 1);
-    const provisioned =
-      Number(host.apiCalls ?? 0) > 0 ||
-      [
-        host.clientVersion,
-        host.wrapperVersion,
-        host.authDigest,
-        host.lastRefresh,
-        host.claudeClientVersion,
-        host.claudeWrapperVersion,
-        host.claudeAuthDigest,
-        host.claudeLastRefresh,
-        host.grokClientVersion,
-        host.kimiClientVersion,
-        host.grokWrapperVersion,
-        host.kimiWrapperVersion,
-        host.grokAuthDigest,
-        host.kimiAuthDigest,
-        host.grokLastRefresh,
-        host.kimiLastRefresh,
-      ].some(Boolean);
-    if (!observed.connected && !provisioned)
-      add(`host:provision:${host.id}`, Math.max(Date.parse(host.createdAt), contact) + 1_800_001);
+    const deadlines = hostPruneDeadlines(host, days, observed.lastAt, graceUntil, since);
+    add(`host:expiry:${host.id}`, deadlines.expired);
+    if (!observed.connected) {
+      add(`host:inactive:${host.id}`, deadlines.inactive);
+      add(`host:provision:${host.id}`, deadlines.never_provisioned);
+    } else if (!host.expiresAt && host.status === 'active') {
+      add(`host:checkpoint:${host.id}`, Date.parse(host.lastContactAt ?? host.createdAt) + hostCheckpointInterval(host));
+    }
   }
   for (const file of snapshot.table('agentChatAttachments').all()) {
     if (file.status === 'retired') add(`attachment:${file.id}`, 0);

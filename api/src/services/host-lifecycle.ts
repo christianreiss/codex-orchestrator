@@ -1,4 +1,4 @@
-import { isRescueMediaHost } from './rescue-identity.js';
+import { HOST_CHECKPOINTS_SINCE, hostCheckpointInterval, hostPruneDeadlines, hostPruneGrace } from './host-pruning.js';
 import { persistAuditLog } from './audit-log.js';
 import { hostActivity, observeHostActivity } from '../control-plane/state/host-activity.js';
 import { projectHostDeletion } from '../control-plane/state/deletion.js';
@@ -26,9 +26,12 @@ import { CONTACT_CHECKPOINT_MS } from './host-contact.js';
 
 export const TEMPORARY_HOST_IDLE_SECONDS = 7200;
 
-function contactCheckpointDue(host: Host, now: Date): boolean {
+function contactCheckpointDue(host: Omit<Host, 'apiKey' | 'apiKeyEnc'>, now: Date, owned = false): boolean {
   const age = now.getTime() - Date.parse(host.lastContactAt ?? '');
-  return Boolean(host.expiresAt) || !Number.isFinite(age) || age < 0 || age >= CONTACT_CHECKPOINT_MS;
+  if (age < 0) return false;
+  if (host.expiresAt)
+    return Date.parse(host.expiresAt) !== Date.parse(isoOffsetSeconds(TEMPORARY_HOST_IDLE_SECONDS, now));
+  return !Number.isFinite(age) || age >= (owned ? hostCheckpointInterval(host) : CONTACT_CHECKPOINT_MS);
 }
 
 function validateContact(current: Host | undefined, authenticated: Host, now: Date): asserts current is Host {
@@ -47,42 +50,12 @@ export function assertHostNotExpired(host: Host, now = new Date()): void {
   }
 }
 
-function pruneReason(host: Omit<Host, 'apiKey' | 'apiKeyEnc'>, days: number, now: Date): string | null {
-  // Server-owned hosts (the Fleet Advisor) belong to the stack, not the fleet.
-  if (host.internalRole) return null;
-  if (host.expiresAt && Date.parse(host.expiresAt) <= now.getTime()) return 'expired';
-  // Disaster recovery media can legitimately sit on a shelf for months.
-  if (isRescueMediaHost(host)) return null;
-  if (days > 0 && Date.parse(host.lastContactAt ?? host.createdAt) < now.getTime() - days * 86400_000)
-    return 'inactive';
-  // Pooled accounts may have no per-host digest. Any engine's installed
-  // version/auth metadata or successful auth calls prove provisioning.
-  const provisioned =
-    Number(host.apiCalls ?? 0) > 0 ||
-    [
-      host.clientVersion,
-      host.wrapperVersion,
-      host.authDigest,
-      host.lastRefresh,
-      host.claudeClientVersion,
-      host.claudeWrapperVersion,
-      host.claudeAuthDigest,
-      host.claudeLastRefresh,
-      host.grokClientVersion,
-      host.kimiClientVersion,
-      host.grokWrapperVersion,
-      host.kimiWrapperVersion,
-      host.grokAuthDigest,
-      host.kimiAuthDigest,
-      host.grokLastRefresh,
-      host.kimiLastRefresh,
-    ].some(Boolean);
-  if (
-    !provisioned &&
-    Date.parse(host.createdAt) < now.getTime() - 1800_000 &&
-    Date.parse(host.lastContactAt ?? host.createdAt) < now.getTime() - 1800_000
-  )
-    return 'never_provisioned';
+function pruneReason(
+  host: Omit<Host, 'apiKey' | 'apiKeyEnc'>, days: number, now: Date,
+  lastAt: number | null = null, grace = 0, since: string | null = null,
+): string | null {
+  for (const [reason, at] of Object.entries(hostPruneDeadlines(host, days, lastAt, grace, since)))
+    if (at <= now.getTime()) return reason;
   return null;
 }
 
@@ -99,12 +72,8 @@ export async function pruneHosts(
     let removed = 0;
     for (const candidate of owner.state.snapshot().hosts.all()) {
       const activity = hostActivity(owner, candidate.id);
-      const contact = activity.lastAt
-        ? new Date(
-            Math.max(activity.lastAt, Date.parse(candidate.lastContactAt ?? candidate.createdAt) || 0),
-          ).toISOString()
-        : candidate.lastContactAt;
-      const candidateReason = pruneReason({ ...candidate, lastContactAt: contact }, days, now);
+      const candidateReason = pruneReason(candidate, days, now, activity.lastAt, hostPruneGrace(owner),
+        owner.state.snapshot().setting(HOST_CHECKPOINTS_SINCE));
       if (!candidateReason || (candidateReason !== 'expired' && activity.connected)) continue;
       const result = await mutateOwnerState(owner, {
         kind: 'host.prune',
@@ -117,24 +86,9 @@ export async function pruneHosts(
             Math.min(60, Number(ctx.snapshot.setting('inactivity_window_days') ?? 30)),
           );
           const activity = hostActivity(owner, host.id);
-          const contact = activity.lastAt
-            ? new Date(
-                Math.max(activity.lastAt, Date.parse(host.lastContactAt ?? host.createdAt) || 0),
-              ).toISOString()
-            : host.lastContactAt;
-          const reason = pruneReason(
-            { ...host, lastContactAt: contact },
-            Number.isFinite(currentDays) ? currentDays : 30,
-            now,
-          );
-          if (reason !== 'expired' && activity.connected) return null;
-          if (
-            !reason ||
-            (reason !== 'expired' &&
-              host.registrationAt &&
-              Date.parse(host.registrationAt) > now.getTime() - 1800_000)
-          )
-            return null;
+          const reason = pruneReason(host, Number.isFinite(currentDays) ? currentDays : 30, now,
+            activity.lastAt, hostPruneGrace(owner), ctx.snapshot.setting(HOST_CHECKPOINTS_SINCE));
+          if (!reason || (reason !== 'expired' && activity.connected)) return null;
           suspendOwnedMessaging(ctx, host.id, 'host_inactive', undefined, now.toISOString());
           for (const table of ['installTokens', 'hostAuthDigests', 'hostAuthStates', 'hostUsers'] as const) {
             for (const row of ctx.draft.table(table).by('hostId', host.id)) ctx.draft.removeRow(table, row);
@@ -217,6 +171,10 @@ export async function recordHostContact(
   now = new Date(),
   freshlyAuthenticated = false,
 ): Promise<Host> {
+  // The write queue can outlive a temporary credential. The stored extension is
+  // based on ingress time, but revalidation under the fence includes elapsed time.
+  const started = Date.now();
+  const validateNow = () => new Date(now.getTime() + Math.max(0, Date.now() - started));
   const owner = ownerRuntimeFor(db);
   if (owner) {
     owner.assertOwner();
@@ -229,13 +187,13 @@ export async function recordHostContact(
       if (!row || (!keyless && row.credentialLookupHash !== hashApiKey(host.apiKey)))
         throw new UnauthorizedError('Host key changed', 'invalid_api_key');
       const current = requestHost(row, host.apiKey);
-      validateContact(current, host, now);
+      validateContact(current, host, validateNow());
       return current;
     };
     const current = readCurrent();
-    observeHostActivity(owner, host.id, now.getTime());
-    if (!current.expiresAt) return { ...current, lastContactAt: now.toISOString() };
-    if (!contactCheckpointDue(current, now)) return current;
+    const lastAt = observeHostActivity(owner, host.id, now.getTime());
+    const observed = (row: Host) => ({ ...row, lastContactAt: new Date(Math.max(lastAt, Date.parse(row.lastContactAt ?? '') || 0)).toISOString() });
+    if (!contactCheckpointDue(current, now, true)) return observed(current);
     await mutateOwnerState(owner, {
       kind: 'host.contact.checkpoint',
       principal: `host:${host.id}`,
@@ -245,8 +203,8 @@ export async function recordHostContact(
         if (!row || (!keyless && row.credentialLookupHash !== hashApiKey(host.apiKey)))
           throw new UnauthorizedError('Host key changed', 'invalid_api_key');
         const current = requestHost(row, host.apiKey);
-        validateContact(current, host, now);
-        if (!contactCheckpointDue(current, now)) return null;
+        validateContact(current, host, validateNow());
+        if (!contactCheckpointDue(current, now, true)) return null;
         const patch = {
           updatedAt: now.toISOString(),
           lastContactAt: now.toISOString(),
@@ -257,7 +215,7 @@ export async function recordHostContact(
         return null;
       },
     });
-    return readCurrent();
+    return observed(readCurrent());
   }
   // Legacy fixture path validates its database directly.
   // Only a checkpoint that actually writes needs the contact/prune row lock.
@@ -267,12 +225,12 @@ export async function recordHostContact(
     const current = freshlyAuthenticated
       ? host
       : (await db.select().from(hosts).where(eq(hosts.id, host.id)).limit(1))[0];
-    validateContact(current, host, now);
+    validateContact(current, host, validateNow());
     if (!contactCheckpointDue(current, now)) return { ...current };
   }
   return db.transaction(async (tx) => {
     const [current] = await tx.select().from(hosts).where(eq(hosts.id, host.id)).limit(1).for('update');
-    validateContact(current, host, now);
+    validateContact(current, host, validateNow());
     if (!contactCheckpointDue(current, now)) return { ...current };
     const patch = {
       updatedAt: isoOffsetSeconds(0, now),
@@ -281,5 +239,22 @@ export async function recordHostContact(
     };
     await tx.update(hosts).set(patch).where(eq(hosts.id, host.id));
     return { ...current, ...patch };
+  });
+}
+
+/** A live permanent transport may stay connected for hours without another authenticated HTTP request. */
+export async function checkpointConnectedHost(db: Database, hostId: number, now = new Date()): Promise<void> {
+  const owner = ownerRuntimeFor(db);
+  if (!owner) return;
+  await mutateOwnerState(owner, {
+    kind: 'host.contact.checkpoint', principal: `host:${hostId}`, payload: { hostId, at: now.toISOString() },
+    prepare(ctx) {
+      const row = ctx.snapshot.hosts.get(hostId);
+      if (!row || row.status !== 'active' || row.expiresAt || !hostActivity(owner, hostId).connected || !contactCheckpointDue(row, now, true)) return null;
+      const patch = { updatedAt: now.toISOString(), lastContactAt: now.toISOString() };
+      ctx.draft.upsert('hosts', { ...row, ...patch });
+      ctx.write(async (tx) => tx.update(hosts).set(patch).where(eq(hosts.id, hostId)));
+      return null;
+    },
   });
 }

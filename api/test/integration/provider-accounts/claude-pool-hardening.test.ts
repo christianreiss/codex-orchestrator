@@ -197,10 +197,10 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
       const runs = await host();
       const session = 'lease-banked-aaaaaaaa';
       await accounts.acquire(runs.id, 'claude', 'scope-banked-aaaaaaaa', session, 95, a);
-      const send = async (body: Record<string, unknown>) => {
+      const send = async (body: Record<string, unknown>, key = runs.key) => {
         const app = await buildHostApiTestApp({ db, env, keyring });
         try {
-          const r = await app.inject({ method: 'POST', url: '/claude/banked-resets/report', headers: { 'x-api-key': runs.key, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+          const r = await app.inject({ method: 'POST', url: '/claude/banked-resets/report', headers: { 'x-api-key': key, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
           return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, unknown> };
         } finally {
           await app.close();
@@ -214,14 +214,31 @@ describe.skipIf(!handle)('Claude account pool hardening on MySQL', () => {
       };
       expect(await send({ session_id: session, account_id: b, cedar_ember: block })).toMatchObject({ status: 200, body: { status: 'ignored', reason: 'stale_account' } });
       expect(await send({ session_id: session })).toMatchObject({ body: { status: 'ignored', reason: 'no_block' } });
-      expect(await send({ session_id: session, cedar_ember: block })).toMatchObject({ status: 200, body: { status: 'ok', eligible: true, grants: 1 } });
+      const second = Math.floor(Date.now() / 1000) * 1000 - 10_000;
+      const at = (delta: number) => new Date(second + delta).toISOString();
+      expect(await send({ session_id: session, observed_at: at(1), cedar_ember: block })).toMatchObject({ status: 200, body: { status: 'ok', eligible: true, grants: 1 } });
       const rows = await db.select().from(providerBankedResets);
       expect(rows.map((r) => [r.accountId, r.grantKey, r.kind, r.resetsLeft, r.source, r.hostId])).toEqual([
         [a, '3ead84e6f46e49c9e73228fe852731396c36a357b9b0cf6fbf1b23859dec2c7a', 'fable', 1, 'host', runs.id],
       ]);
       const listed = (await accounts.list('claude')).find((row) => row.id === a) as unknown as { banked_resets: { available: number; checked_at: string } };
       expect(listed.banked_resets).toMatchObject({ available: 1 });
-      expect(listed.banked_resets.checked_at).not.toBeNull();
+      expect(listed.banked_resets.checked_at).toBe(at(1));
+      const other = await host();
+      const session2 = 'lease-banked-bbbbbbbb';
+      await accounts.acquire(other.id, 'claude', 'scope-banked-second', session2, 95, a);
+      const spent = { ...block, grants: [{ ...block.grants[0]!, resets_left: 0 }] };
+      expect(await send({ session_id: session2, observed_at: at(25), cedar_ember: spent }, other.key)).toMatchObject({ body: { status: 'ok' } });
+      for (const observed_at of [at(15), at(25)]) {
+        expect(await send({ session_id: session, observed_at, cedar_ember: block })).toMatchObject({ body: { status: 'ignored', reason: 'stale_observation' } });
+      }
+      expect(await send({ session_id: session, observed_at: 'broken', cedar_ember: block })).toMatchObject({ body: { status: 'ignored', reason: 'invalid_observed_at' } });
+      expect(await send({ session_id: session, observed_at: at(3_600_000), cedar_ember: block })).toMatchObject({ body: { status: 'ignored', reason: 'invalid_observed_at' } });
+      expect(await send({ session_id: session, observed_at: at(-3_600_000), cedar_ember: block })).toMatchObject({ body: { status: 'ignored', reason: 'stale_observation' } });
+      expect(await send({ session_id: session, cedar_ember: { eligible: true } })).toMatchObject({ body: { status: 'ignored', reason: 'incomplete_grants' } });
+      // A new reading by an old wrapper still works, ordered by receipt time.
+      expect(await send({ session_id: session, cedar_ember: spent })).toMatchObject({ body: { status: 'ok' } });
+      expect((await db.select().from(providerBankedResets))[0]).toMatchObject({ resetsLeft: 0 });
     });
 
     it('still takes an account-only report for the only account (wrappers without leases)', async () => {
