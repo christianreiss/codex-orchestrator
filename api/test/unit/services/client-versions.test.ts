@@ -12,6 +12,8 @@ import {
   normalizeVersion,
 } from '../../../src/services/client-versions.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
+import { SettingsService } from '../../../src/services/settings.js';
+import { memoryOwner } from '../../helpers/memory-owner.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -33,6 +35,7 @@ function makeSettings(seed: Record<string, string | Entry> = {}) {
   }
   return {
     store,
+    storageScope: store,
     getString: vi.fn(async (key: string) => store.get(key)?.value ?? null),
     getFlag: vi.fn(async (key: string, defaultValue = false) => {
       const raw = store.get(key)?.value;
@@ -73,6 +76,107 @@ function cachedRelease(name: string, version: string): Entry {
 function okJson(body: unknown) {
   return { ok: true, json: async () => body } as Response;
 }
+
+describe('concurrent client release checks', () => {
+  it('shares one metadata read, provider request and cache write among 200 callers per engine', async () => {
+    const fleet = memoryOwner();
+    const engines = ['codex', 'claude', 'grok', 'kimi'] as const;
+    const reads = vi.spyOn(SettingsService.prototype, 'getWithMeta');
+    const writes = vi.spyOn(SettingsService.prototype, 'set');
+    const inserts = vi.spyOn(fleet.fake, 'insert');
+    const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      String(url).includes('kimi.com') ? new Response('3.4.5') : okJson({ tag_name: '3.4.5', version: '3.4.5' }),
+    );
+    try {
+      const callers = Array.from({ length: 200 }, () => new ClientVersionsService(new SettingsService(fleet.db)));
+      const results = await Promise.all(
+        callers.flatMap((service) => engines.map((engine) => service.availableClientVersion(false, engine))),
+      );
+      expect(results).toHaveLength(800);
+      expect(results.every((release) => release?.version === '3.4.5')).toBe(true);
+      expect({
+        checks: upstream.mock.calls.length, metadataReads: reads.mock.calls.length,
+        cacheWrites: writes.mock.calls.length, inserts: inserts.mock.calls.length,
+      }).toEqual({ checks: 4, metadataReads: 4, cacheWrites: 4, inserts: 4 });
+    } finally {
+      fleet.close();
+    }
+  });
+
+  it('shares a pending force even when the concurrent ordinary read has a fresh cached value', async () => {
+    const settings = makeSettings({ 'github_release_codex-cli': cachedRelease('codex-cli', '1.0.0') });
+    const reader = new ClientVersionsService(settings as never);
+    const checker = new ClientVersionsService(settings as never);
+    const upstream = vi.spyOn(globalThis, 'fetch').mockResolvedValue(okJson({ tag_name: '2.0.0' }));
+    const releases = await Promise.all([reader.availableClientVersion(), checker.availableClientVersion(true)]);
+    expect(releases.map((release) => release?.version)).toEqual(['2.0.0', '2.0.0']);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    upstream.mockResolvedValue(okJson({ tag_name: '3.0.0' }));
+    expect(await checker.availableClientVersion(true)).toMatchObject({ version: '3.0.0' });
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a failed cache unchanged and keeps concurrent checks for separate fleets independent', async () => {
+    const stale = { ...cachedRelease('codex-cli', '1.0.0'), updatedAt: agedIso(CACHE_TTL_SECONDS + 1) };
+    const staleFleet = memoryOwner({
+      versions: [{ name: 'github_release_codex-cli', version: stale.value, updatedAt: stale.updatedAt }],
+    });
+    const emptyFleet = memoryOwner();
+    const upstream = vi.spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(okJson({ tag_name: '2.0.0' }));
+    const writes = vi.spyOn(SettingsService.prototype, 'set');
+    try {
+      const reader = (db: typeof staleFleet.db) => new ClientVersionsService(new SettingsService(db));
+      const results = await Promise.all([
+        reader(staleFleet.db).availableClientVersion(),
+        reader(staleFleet.db).availableClientVersion(true),
+        reader(emptyFleet.db).availableClientVersion(),
+      ]);
+      expect(results.map((release) => [release?.version, release?.cached])).toEqual([
+        ['1.0.0', true], ['1.0.0', true], ['2.0.0', false],
+      ]);
+      expect(staleFleet.state.snapshot().settings.get('github_release_codex-cli')?.updatedAt).toBe(stale.updatedAt);
+      expect(upstream).toHaveBeenCalledTimes(2);
+      expect(writes).toHaveBeenCalledTimes(1);
+      expect(await reader(staleFleet.db).availableClientVersion(true)).toMatchObject({ version: '2.0.0', cached: false });
+      expect(upstream).toHaveBeenCalledTimes(3);
+    } finally {
+      staleFleet.close();
+      emptyFleet.close();
+    }
+  });
+
+  it('joins a pending fetch or write and allows another attempt after a failed cache write', async () => {
+    const settings = makeSettings();
+    const fetching = Promise.withResolvers<void>();
+    const response = Promise.withResolvers<Response>();
+    const writing = Promise.withResolvers<void>();
+    const write = Promise.withResolvers<void>();
+    const upstream = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => {
+      fetching.resolve();
+      return response.promise;
+    }).mockResolvedValue(okJson({ tag_name: '3.0.0' }));
+    settings.set.mockImplementationOnce(() => {
+      writing.resolve();
+      return write.promise;
+    });
+    const check = (force: boolean) => new ClientVersionsService(settings as never).availableClientVersion(force);
+    const reading = check(false);
+    await fetching.promise;
+    const duringFetch = check(true);
+    response.resolve(okJson({ tag_name: '2.0.0' }));
+    await writing.promise;
+    const all = Promise.allSettled([reading, duringFetch, check(true)]);
+    const failed = new Error('test cache write failed');
+    write.reject(failed);
+    expect(await all).toEqual(Array(3).fill({ status: 'rejected', reason: failed }));
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(settings.set).toHaveBeenCalledTimes(1);
+    expect(await check(true)).toMatchObject({ version: '3.0.0' });
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('client-versions helpers', () => {
   it('accepts dotted semantic versions', () => {

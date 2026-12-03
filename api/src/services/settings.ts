@@ -48,6 +48,13 @@ export function fleetAutoUpdateEnabled(raw: string | null | undefined): boolean 
 export class SettingsService {
   constructor(private readonly db: Pick<Database, 'select' | 'insert' | 'update' | 'delete'>) {}
 
+  /** Shared identity for concurrent cache work across services backed by the same settings. */
+  get storageScope(): object {
+    const owner = ownerRuntimeFor(this.db);
+    owner?.assertOwner();
+    return owner ?? this.db;
+  }
+
   async getRaw(key: string): Promise<string | null> {
     const owner = ownerRuntimeFor(this.db);
     if (owner) { owner.assertOwner(); return owner.state.snapshot().setting(key); }
