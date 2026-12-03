@@ -625,7 +625,11 @@ new account leased. See [the explicit recovery contract](communicator.md) and
 insecure cleanup, and the limits of native cross-host refresh coordination.
 
 The admin Overview displays reported engine coverage, provider usage, and
-per-engine verification history. Failed refreshes preserve the last snapshot
+per-engine verification history. Opening the page reads the last stored ChatGPT
+observation for the current canonical account. The usage worker and explicit
+refreshes collect new observations. When the CLI release cache expires, concurrent
+host and dashboard requests share one upstream check and cache write per engine.
+Failed refreshes preserve the last snapshot
 with an explicit stale notice and retry; unavailable data is never presented as
 zero usage or a healthy fleet. Engines provides section links and draft-aware
 model defaults: remote changes update pristine forms, while unsaved edits stay

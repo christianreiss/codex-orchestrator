@@ -1,5 +1,7 @@
 # 2026-12-03
 
+- Opening the admin overview reads the latest stored ChatGPT quota for the current canonical account. Concurrent host and dashboard checks for a CLI release share one upstream request and one cache write per engine.
+
 - Stable Communicator connections no longer write periodic host checkpoints. A permanent host records its first connection and final disconnect. After an interrupted owner, its pruning window survives one restart recovery without changing the displayed contact time. Temporary-host expiration remains exact.
 - cxx 0.9.231 timestamps Claude banked-reset observations. The API writes only changed grants, checkpoints permanent host activity and preserves temporary-host expiry. Account policy and quota notifications reuse owner metadata and select affected sessions. Scope history is paged from MySQL, pending deliveries refill in batches of 500, and receipt cleanup wakes only the affected views.
 
