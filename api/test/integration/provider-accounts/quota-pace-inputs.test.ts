@@ -8,8 +8,8 @@ import { inArray } from 'drizzle-orm';
 import { authPayloads, chatgptUsageSnapshots, claudeUsageSnapshots, providerAccounts } from '../../../src/db/schema.js';
 import { getTestDb } from '../../helpers/test-db.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
-import { collectPaceInput, computeEnginePace } from '../../../src/services/quota-pace/inputs.js';
-import { HOUR_MS } from '../../../src/services/quota-pace.js';
+import { collectPaceInput } from '../../../src/services/quota-pace/inputs.js';
+import { FLAT_24H_RATE, HOUR_MS, buildEnginePace } from '../../../src/services/quota-pace.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)('quota pace inputs on MySQL', () => {
@@ -18,6 +18,9 @@ describe.skipIf(!handle)('quota pace inputs on MySQL', () => {
   const ids: number[] = [];
   const now = Date.now();
   const at = (hours: number) => new Date(now + hours * HOUR_MS).toISOString();
+  // The design's worked examples are the flat 24 h rate; production reads 72 h weighted by default.
+  const flatPace = async (engine: 'claude' | 'codex') =>
+    buildEnginePace({ ...(await collectPaceInput(db, keyring, engine, now)), rate_basis: FLAT_24H_RATE }, null);
 
   const cleanup = async () => {
     if (!ids.length) return;
@@ -65,7 +68,7 @@ describe.skipIf(!handle)('quota pace inputs on MySQL', () => {
     expect(byLabel.Private!.long!.history!.map((r) => r.used)).toEqual([76, 86]);
     expect(input.target_percent).toBe(95);
 
-    const pace = await computeEnginePace(db, keyring, 'claude', null, now);
+    const pace = await flatPace('claude');
     expect(pace.demand).toMatchObject({ basis: 'history_24h' });
     expect(pace.demand.per_hour).toBeCloseTo(16 / 24, 6);
     expect(pace.verdict).toBe('room');
@@ -86,7 +89,7 @@ describe.skipIf(!handle)('quota pace inputs on MySQL', () => {
     await poll(-1, 'ok', 42);
     const input = await collectPaceInput(db, keyring, 'codex', now);
     expect(input.accounts[0]!.long!.history!.map((r) => r.used)).toEqual([30, 42]);
-    const pace = await computeEnginePace(db, keyring, 'codex', null, now);
+    const pace = await flatPace('codex');
     expect(pace.accounts[0]!.long.rate_per_hour).toBeCloseTo(12 / 24, 6);
   });
 });
