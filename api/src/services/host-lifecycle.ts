@@ -257,10 +257,10 @@ export async function reconcileHostTransport(owner: OwnerRuntime, hostId: number
     const activity = hostActivity(owner, hostId);
     const open = activity.transportConnected && needsHostTransportGuard(host);
     if (open === (host.transportPruneGuard === OPEN_HOST_TRANSPORT)) return null;
-    const last = Math.max(Date.parse(host.lastContactAt ?? '') || 0, activity.lastAt ?? 0);
+    const last = Math.max(Date.parse(host.lastContactAt ?? '') || 0, activity.observedAt ?? 0);
     // An administrative status/expiry change can invalidate a connected transport.
     // The remaining recovery bound is operational, never an authenticated contact.
-    const realEdge = needsHostTransportGuard(host) && (open || (!activity.transportConnected && activity.lastAt !== null));
+    const realEdge = needsHostTransportGuard(host) && (open || (!activity.transportConnected && activity.observedAt !== null));
     return {
       transportPruneGuard: open ? OPEN_HOST_TRANSPORT : host.expiresAt ? null :
         new Date(realEdge && last ? last : Date.now()).toISOString(),
@@ -292,8 +292,10 @@ export async function checkpointConnectedHost(db: Database, hostId: number, now 
       const row = ctx.snapshot.hosts.get(hostId);
       if (!row || row.status !== 'active' || row.expiresAt) return null;
       const activity = hostActivity(owner, hostId);
-      if (!activity.connected || activity.transportConnected || !contactCheckpointDue(row, now, true)) return null;
-      const patch = { updatedAt: now.toISOString(), lastContactAt: now.toISOString(), transportPruneGuard: null };
+      if (!activity.connected || activity.transportConnected || activity.observedAt === null) return null;
+      const observedAt = new Date(Math.min(now.getTime(), activity.observedAt));
+      if (!contactCheckpointDue(row, observedAt, true)) return null;
+      const patch = { updatedAt: observedAt.toISOString(), lastContactAt: observedAt.toISOString(), transportPruneGuard: null };
       ctx.draft.upsert('hosts', { ...row, ...patch });
       ctx.write(async (tx) => tx.update(hosts).set(patch).where(eq(hosts.id, hostId)));
       return null;

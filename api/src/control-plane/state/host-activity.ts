@@ -30,13 +30,16 @@ export function trackHostActivity(owner: OwnerRuntime): void {
 export function hostActivity(
   owner: OwnerRuntime,
   hostId: number,
-): { connected: boolean; transportConnected: boolean; lastAt: number | null } {
+): { connected: boolean; transportConnected: boolean; lastAt: number | null; observedAt: number | null } {
   trackHostActivity(owner);
   const legacy = legacyDrainFor(owner)?.hostActivity(hostId);
   const transportConnected = communicatorRegistry.hasHost(hostId) || ownerPresence(owner).hasHost(hostId);
   const connected = transportConnected || legacy?.connected === true;
   const lastAt = Math.max(registries.get(owner)!.get(hostId) ?? 0, legacy?.lastAt ?? 0);
-  return { connected, transportConnected, lastAt: connected ? Date.now() : lastAt || null };
+  // A fresh legacy lease can imply live presence between real observations. Keep
+  // its read-time clock separate from timestamps eligible for durable evidence.
+  const observedAt = lastAt || null;
+  return { connected, transportConnected, observedAt, lastAt: connected ? Date.now() : observedAt };
 }
 
 /** Observation is not a durable domain change and cannot extend authority. */

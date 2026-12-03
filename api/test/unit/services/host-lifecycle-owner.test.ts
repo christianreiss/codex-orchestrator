@@ -231,6 +231,24 @@ describe('authenticated contacts under the owner', () => {
     expect(await pruneHosts(h.db, undefined, new Date(Date.now() + 10 * day))).toBe(0);
   });
 
+  it('persists the observed disconnect when a legacy lease is still fresh at delayed reconciliation', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(t);
+    const h = fixture({ apiCalls: 0 });
+    const legacy = new LegacyDrainRegistry(h.owner, [], { session: 60_000, relay: 60_000 });
+    try {
+      vi.spyOn(legacy, 'hostActivity').mockReturnValue({ connected: true, lastAt: t - 1000 });
+      const socket = h.presence.attach({ hostId: 7, connectionId: 'old', username: 'test', scope: { topic: 'session', session_id: 'old' } });
+      await reconcileHostTransport(h.owner, 7);
+      clock.mockReturnValue(t + 1000);
+      socket.detach();
+      clock.mockReturnValue(t + 20_000);
+      await reconcileHostTransport(h.owner, 7);
+      const host = h.state.snapshot().hosts.get(7)!;
+      expect(host.lastContactAt).toBe(iso(t + 1000));
+      expect(host.transportPruneGuard).toBe(iso(t + 1000));
+    } finally { legacy.close(); clock.mockRestore(); }
+  });
+
   it('resumes coarse crash protection when a legacy lease is the only remaining contact', async () => {
     const h = fixture({ apiCalls: 0, lastContactAt: iso(t), transportPruneGuard: iso(t) });
     const legacy = new LegacyDrainRegistry(h.owner, [], { session: 60_000, relay: 60_000 });
