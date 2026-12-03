@@ -11,8 +11,13 @@ import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { loadBaseline } from '../../../src/db/migrator.js';
-import { afterAll, describe, expect, it, vi } from 'vitest';
-import { getTestDb, readDbConfig } from '../../helpers/test-db.js';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  getTestDb,
+  isolatedDbSetupTimeoutMs,
+  isolatedDbTeardownTimeoutMs,
+  readDbConfig,
+} from '../../helpers/test-db.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 import { resetEnvCache } from '../../../src/env.js';
 import { buildServer } from '../../../src/server.js';
@@ -30,23 +35,40 @@ import { acquireOfflineDatabase } from '../../../src/ops/offline-database.js';
 
 const handle = await getTestDb();
 describe.skipIf(!handle)('complete owner server composition', () => {
-  afterAll(async () => {
-    await handle?.pool.end();
-  });
-  it('boots the actual HTTP server under one owner, serves metadata without SQL, and releases ownership on close', async () => {
-    const config = readDbConfig()!;
-    const root = await mkdtemp(join(tmpdir(), 'orchestrator-owner-test-'));
-    const database = 'owner_server_' + randomUUID().replaceAll('-', '');
-    await handle!.pool.query(`CREATE DATABASE \`${database}\``);
+  const config = readDbConfig()!;
+  const database = 'owner_server_' + randomUUID().replaceAll('-', '');
+  let root: string;
+  let databaseCreated = false;
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), 'orchestrator-owner-test-'));
+    await handle!.pool.query('CREATE DATABASE ??', [database]);
+    databaseCreated = true;
     const bootstrap = await mysql.createConnection({
       ...config,
       database,
     });
     try {
+      // Start with an empty ledger so the timed server boot applies every migration.
       for (const statement of await loadBaseline()) await bootstrap.query(statement);
     } finally {
       await bootstrap.end();
     }
+  }, isolatedDbSetupTimeoutMs);
+
+  afterAll(async () => {
+    try {
+      if (databaseCreated) await handle!.pool.query('DROP DATABASE ??', [database]);
+    } finally {
+      try {
+        if (root) await rm(root, { recursive: true, force: true });
+      } finally {
+        await handle?.pool.end();
+      }
+    }
+  }, isolatedDbTeardownTimeoutMs);
+
+  it('boots the actual HTTP server under one owner, serves metadata without SQL, and releases ownership on close', async () => {
     testKeyring();
     for (const [name, value] of Object.entries({
       DB_HOST: String(config.host),
@@ -250,8 +272,6 @@ describe.skipIf(!handle)('complete owner server composition', () => {
       await app?.close();
       vi.unstubAllEnvs();
       resetEnvCache();
-      await handle!.pool.query(`DROP DATABASE \`${database}\``);
-      await rm(root, { recursive: true, force: true });
     }
   }, 120000);
 });
