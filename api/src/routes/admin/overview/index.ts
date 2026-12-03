@@ -31,7 +31,7 @@ import { InsecureWindowAdminService } from '../../../services/insecure-window-ad
 import { createVersionSnapshotService } from '../../../services/version-snapshot.js';
 import { hostEngineReadiness } from '../../../services/host-engine-readiness.js';
 import { ClientVersionsService, isClientVersionStale } from '../../../services/client-versions.js';
-import { ChatGptUsageService } from '../../../services/chatgpt-usage.js';
+import { ChatGptUsageService, chatGptWindowSummary, normalizeChatGptUsageSnapshot } from '../../../services/chatgpt-usage.js';
 import { DashboardStatsService } from '../../../services/dashboard-stats.js';
 import {
   RunnerProxyService,
@@ -262,8 +262,9 @@ export async function registerAdminOverviewRoutes(
     }
     const avgRefreshAgeDays = countSeconds > 0 ? totalSeconds / countSeconds / 86400 : null;
 
-    const chatgptResult = await chatgpt.fetchLatest(false);
-    const chatgptSummary = await chatgpt.latestWindowSummary();
+    // The worker records the canonical account's quota. Legacy installations use unscoped readings.
+    const codexCanonical = await canonicalMetadata(ENGINE_CODEX);
+    const chatgptObservation = await chatgpt.latest(codexCanonical?.accountId ?? undefined);
 
     const [
       quotaHardFail,
@@ -366,10 +367,10 @@ kimi_version_stale: isClientVersionStale(kimiAvailable?.fetched_at),
         cdx_version_stale: isClientVersionStale(codexAvailable?.fetched_at ?? null),
         claude_version_stale: isClientVersionStale(claudeAvailable?.fetched_at ?? null),
       },
-      chatgpt_usage: chatgptResult.snapshot,
-      chatgpt_usage_summary: chatgptSummary,
-      chatgpt_cached: chatgptResult.cached,
-      chatgpt_next_eligible_at: chatgptResult.next_eligible_at,
+      chatgpt_usage: chatgptObservation ? normalizeChatGptUsageSnapshot(chatgptObservation) : null,
+      chatgpt_usage_summary: chatGptWindowSummary(chatgptObservation),
+      chatgpt_cached: chatgptObservation !== null,
+      chatgpt_next_eligible_at: chatgptObservation?.nextEligibleAt ?? null,
       quota_hard_fail: quotaHardFail,
       quota_limit_percent: quotaLimitPercent,
       quota_week_partition: quotaWeekPartition,

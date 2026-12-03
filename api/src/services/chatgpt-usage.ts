@@ -107,6 +107,16 @@ function windowFrom(
   };
 }
 
+export function chatGptWindowSummary(row: ChatGptSnapshotView | null) {
+  if (!row) return null;
+  return {
+    primary_used_percent: row.primaryUsedPercent ?? null,
+    secondary_used_percent: row.secondaryUsedPercent ?? null,
+    spark_primary_used_percent: row.sparkPrimaryUsedPercent ?? null,
+    spark_secondary_used_percent: row.sparkSecondaryUsedPercent ?? null,
+  };
+}
+
 export function normalizeChatGptUsageSnapshot(row: ChatGptSnapshotView): Record<string, unknown> {
   const primaryWindow = windowFrom(
     row.primaryUsedPercent,
@@ -376,10 +386,10 @@ export class ChatGptUsageService {
       Math.max(1000, Math.round((deps.env?.CHATGPT_USAGE_TIMEOUT ?? 10) * 1000)) || DEFAULT_TIMEOUT_MS;
   }
 
-  async latest(): Promise<ChatGptSnapshotView | null> {
-    const attempt = await this.latestAttempt();
+  async latest(accountId = this.deps.accountId): Promise<ChatGptSnapshotView | null> {
+    const attempt = await this.latestAttempt(false, accountId);
     if (!attempt || attempt.status !== 'error') return attempt;
-    const usable = await this.latestAttempt(true);
+    const usable = await this.latestAttempt(true, accountId);
     if (!usable) return attempt;
     // Preserve the provider observation and its age. A failed attempt is not a
     // new quota reading, but still controls retry timing and remains visible.
@@ -391,22 +401,17 @@ export class ChatGptUsageService {
     };
   }
 
-  private async latestAttempt(usableOnly = false): Promise<ChatGptSnapshotRow | null> {
+  private async latestAttempt(usableOnly = false, accountId = this.deps.accountId): Promise<ChatGptSnapshotRow | null> {
     const owner = ownerRuntimeFor(this.db);
     if (owner) {
       owner.assertOwner();
-      const row = owner.state
-        .snapshot()
+      const snapshot = owner.state.snapshot();
+      const row = snapshot
         .table('chatgptUsageSnapshots')
-        .all()
-        .filter(
-          (r) =>
-            r.accountId === (this.deps.accountId ?? null) &&
-            (!usableOnly || ['ok', 'rate_limited'].includes(r.status)),
-        )
+        .by('accountId', accountId ?? null)
+        .filter((r) => !usableOnly || ['ok', 'rate_limited'].includes(r.status))
         .sort((a, b) => b.fetchedAt.localeCompare(a.fetchedAt) || b.id - a.id)[0];
       if (!row) return null;
-      const snapshot = owner.state.snapshot();
       return {
         ...row,
         raw: snapshot.content('chatgptUsageSnapshots', row.id, 'raw') ?? null,
@@ -418,9 +423,9 @@ export class ChatGptUsageService {
       .from(chatgptUsageSnapshots)
       .where(
         and(
-          this.deps.accountId === undefined
+          accountId === undefined
             ? isNull(chatgptUsageSnapshots.accountId)
-            : eq(chatgptUsageSnapshots.accountId, this.deps.accountId),
+            : eq(chatgptUsageSnapshots.accountId, accountId),
           usableOnly ? inArray(chatgptUsageSnapshots.status, ['ok', 'rate_limited']) : undefined,
         ),
       )
@@ -631,22 +636,6 @@ export class ChatGptUsageService {
     return {
       daily_used_percent: Math.max(0, current - initial),
       daily_baseline_at: baseline.fetchedAt,
-    };
-  }
-
-  async latestWindowSummary(): Promise<{
-    primary_used_percent: number | null;
-    secondary_used_percent: number | null;
-    spark_primary_used_percent: number | null;
-    spark_secondary_used_percent: number | null;
-  } | null> {
-    const row = await this.latest();
-    if (!row) return null;
-    return {
-      primary_used_percent: row.primaryUsedPercent ?? null,
-      secondary_used_percent: row.secondaryUsedPercent ?? null,
-      spark_primary_used_percent: row.sparkPrimaryUsedPercent ?? null,
-      spark_secondary_used_percent: row.sparkSecondaryUsedPercent ?? null,
     };
   }
 
