@@ -6474,8 +6474,13 @@ External/legacy command results become compact fences after 14 days unless an
 open effect/work binding needs them. A repeated matching command returns
 `410 command_result_expired`; it is never prepared or executed again. A different
 payload conflicts with 409, and current authorization is checked first. Explicit
-internal IDs expire after seven days once unreferenced. No retry-window protocol
-change or new client ID generation is introduced.
+internal IDs become eligible for deletion after seven days once unreferenced.
+After the first indexed wake, the automatic worker groups these physical deletions
+at 30-second UTC boundaries when the eligible rows fit in the cached page and
+the one-second batch yield leaves time for the next external result deadline.
+An earlier external deadline, a manual pass or the release of a protected receipt
+can also remove eligible internal rows. Overdue work drains in bounded batches.
+Clients keep their existing request IDs and retry contract.
 
 Receipt retention locates each selected row through its composite primary key
 before byte-exact checks. This avoids full-table scans that stall queued launch

@@ -3,7 +3,7 @@ import { DEFAULT_SERVER_RETENTION, type ServerRetentionPolicy } from './policy.j
 import { sql, type SQL } from 'drizzle-orm';
 import type { PersistenceTransaction } from '../../control-plane/persistence.js';
 import type { OwnerWorkObligation } from '../../ops/owner-worker.js';
-import { SERVER_RETENTION_SECONDS } from './guards.js';
+import { RETENTION_BATCH_YIELD_MS, SERVER_RETENTION_SECONDS } from './guards.js';
 import { CHATTY_HISTORY_MS } from '../chatty/contracts.js';
 
 const DAY = SERVER_RETENTION_SECONDS * 1000;
@@ -212,8 +212,8 @@ export class RetentionDeadlineIndex {
   publishSweep(family: RetentionFamily, value: RetentionClockSnapshot, changed: number): void {
     this.assertReady();
     const clock = this.clocks.get(family)!;
-    if (changed > 0 && !['turns','credentials'].includes(family)) this.nextBatchAt = Date.now() + 1000;
-    this.clocks.set(family, { ...value, dirty: value.past && changed > 0, notBefore: changed > 0 ? Date.now() + 1000 : 0, version: clock.version + 1 });
+    if (changed > 0 && !['turns','credentials'].includes(family)) this.nextBatchAt = Date.now() + RETENTION_BATCH_YIELD_MS;
+    this.clocks.set(family, { ...value, dirty: value.past && changed > 0, notBefore: changed > 0 ? Date.now() + RETENTION_BATCH_YIELD_MS : 0, version: clock.version + 1 });
     this.emit();
   }
   private assertReady() {

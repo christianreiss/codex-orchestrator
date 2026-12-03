@@ -1,5 +1,7 @@
 # 2026-12-03
 
+- The server groups automatic cleanup of old internal command receipts at 30-second boundaries. External result expiry and operator-requested cleanup retain their existing deadlines.
+
 - Opening the admin overview reads the latest stored ChatGPT quota for the current canonical account. Concurrent host and dashboard checks for a CLI release share one upstream request and one cache write per engine.
 
 - Stable Communicator connections no longer write periodic host checkpoints. A permanent host records its first connection and final disconnect. After an interrupted owner, its pruning window survives one restart recovery without changing the displayed contact time. Temporary-host expiration remains exact.

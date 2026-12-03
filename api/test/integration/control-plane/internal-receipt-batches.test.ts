@@ -1,0 +1,188 @@
+import { randomUUID } from 'node:crypto';
+import mysql from 'mysql2/promise';
+import { and, eq, inArray, or } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/mysql2';
+import { expect, it, vi } from 'vitest';
+import * as schema from '../../../src/db/schema.js';
+import { createOwnedControlPlane } from '../../../src/control-plane/bootstrap.js';
+import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
+import { encrypt } from '../../../src/security/secret-box.js';
+import { requestRetentionRun, retentionStatus } from '../../../src/services/server-retention/admin.js';
+import { runOwnerHistoryRetention } from '../../../src/services/server-retention/owner.js';
+import { DEFAULT_SERVER_RETENTION, RETENTION_POLICY_KEY, RETENTION_RUN_KEY } from '../../../src/services/server-retention/policy.js';
+import { readDbConfig } from '../../helpers/test-db.js';
+import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
+
+const config = readDbConfig();
+it.skipIf(!config)('batches staggered internal receipt deadlines while honoring external deadlines, manual runs and late protection', async () => {
+  const pool = mysql.createPool({ ...config!, connectionLimit: 4 });
+  const db = drizzle(pool, { schema, mode: 'default' });
+  const env = { ...loadTestEnv(), DB_DATABASE: String(config!.database) }, keyring = testKeyring();
+  const base = Date.UTC(2001, 0, 1), day = 86_400_000;
+  const principal = 'receipt-batches:' + randomUUID(), epoch = randomUUID(), effectId = randomUUID(), runId = randomUUID();
+  const settings = [RETENTION_POLICY_KEY, RETENTION_RUN_KEY];
+  const previous = await db.select().from(schema.versions).where(inArray(schema.versions.name, settings));
+  const receipts = schema.controlPlaneCommandReceipts;
+  const receipt = (replayClass: string, due: number) => ({
+    principal, requestId: randomUUID(), kind: 'fixture.receipt', replayClass, ownerEpoch: epoch,
+    sequence: 0n, requestDigest: 'a'.repeat(64), resultState: 'available', resultEnc: encrypt('42', keyring),
+    createdAt: new Date(base - (replayClass === 'internal' ? 7 : 14) * day + due).toISOString(),
+  });
+  const internal = Array.from({ length: 89 }, (_, i) => receipt('internal', (i + 1) * 1000));
+  const external = receipt('external', 97_125), legacy = receipt('legacy', 109_625);
+  const manual = receipt('internal', 125_000), stillYoung = receipt('internal', 126_000), protectedId = internal[87]!.requestId;
+  const stateOf = async (id: string) => (await db.select({ state: receipts.resultState }).from(receipts)
+    .where(and(eq(receipts.principal, principal), eq(receipts.requestId, id))))[0]?.state;
+  let plane: Awaited<ReturnType<typeof createOwnedControlPlane>> | undefined;
+  try {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(base);
+    await db.delete(schema.versions).where(inArray(schema.versions.name, settings));
+    await db.insert(schema.versions).values({ name: RETENTION_POLICY_KEY,
+      version: JSON.stringify({ ...DEFAULT_SERVER_RETENTION, armed: true }), updatedAt: new Date().toISOString() });
+    await db.insert(receipts).values([...internal, external, legacy, manual, stillYoung]);
+    plane = await createOwnedControlPlane({ pool, handle: db, env, keyring, error(err) { throw err; } });
+    const owner = plane.runtime, index = plane.retention, connection = plane.ownership.heldConnection();
+    const commit = vi.spyOn(connection, 'commit'), query = vi.spyOn(connection, 'query'), execute = vi.spyOn(connection, 'execute');
+    const next = () => index.obligations().find(item => item.key === 'history:receipts')?.dueAt;
+    const sweep = () => runOwnerHistoryRetention(db, owner, 'receipts', env);
+    const runAtDeadline = async (expected: number, rows: number) => {
+      expect(next()).toBe(base + expected);
+      vi.setSystemTime(base + expected);
+      const before = commit.mock.calls.length;
+      expect(await sweep()).toBe(rows);
+      expect(commit.mock.calls.length - before).toBe(1);
+    };
+
+    await runAtDeadline(1_000, 1); // The indexed boot clock has only the first key.
+    await runAtDeadline(30_000, 29);
+    expect(await stateOf(internal[30]!.requestId)).toBe('available');
+    expect(await stateOf(external.requestId)).toBe('available');
+    await runAtDeadline(60_000, 30);
+
+    // The candidate page is already warm when a new unfinished effect protects one key.
+    vi.setSystemTime(base + 88_500);
+    await mutateOwnerState(owner, { kind: 'fixture.protect', payload: {}, prepare(ctx) {
+      const row = { id: effectId, principal, requestId: protectedId, kind: 'fixture', target: 'fixture',
+        status: 'pending', attempts: 0, availableAt: new Date(base + day).toISOString(),
+        createdAt: new Date().toISOString(), completedAt: null };
+      ctx.draft.upsert('controlPlaneOutbox', row);
+      ctx.write(tx => tx.insert(schema.controlPlaneOutbox).values({ ...row, payloadEnc: encrypt('{}', keyring) }));
+      return null;
+    } });
+    await runAtDeadline(90_000, 28);
+    expect(await stateOf(protectedId)).toBe('available');
+    const deletes = [...query.mock.calls, ...execute.mock.calls].map(([q]) => typeof q === 'string' ? q : q.sql)
+      .filter(q => /DELETE FROM control_plane_command_receipts/i.test(q));
+    expect(deletes).toHaveLength(4); // One cold wake and three warm batches delete 88 rows.
+    // Productive sweeps with a parked key retain their short backlog recheck.
+    await runAtDeadline(91_000, 0);
+    await runAtDeadline(97_125, 1);
+    expect(await stateOf(external.requestId)).toBe('expired');
+    expect(await stateOf(legacy.requestId)).toBe('available');
+    await runAtDeadline(98_125, 0);
+    await runAtDeadline(109_625, 1);
+    expect(await stateOf(legacy.requestId)).toBe('expired');
+    await runAtDeadline(110_625, 0);
+    expect(next()).toBe(base + 150_000);
+
+    vi.setSystemTime(base + 125_000);
+    await requestRetentionRun(db, { client_request_id: runId, expected_revision: retentionStatus(db).revision });
+    expect(next()).toBeLessThanOrEqual(Date.now());
+    expect(await sweep()).toBe(1);
+    expect(await stateOf(manual.requestId)).toBeUndefined();
+    expect(await stateOf(stillYoung.requestId)).toBe('available');
+    expect(retentionStatus(db).run).toMatchObject({ id: runId, counts: { receipts: 1 } });
+
+    vi.setSystemTime(base + 130_000);
+    await mutateOwnerState(owner, { kind: 'fixture.release', payload: {}, prepare(ctx) {
+      ctx.draft.remove('controlPlaneOutbox', effectId);
+      ctx.write(tx => tx.update(schema.controlPlaneOutbox).set({ status: 'done', completedAt: new Date().toISOString() })
+        .where(eq(schema.controlPlaneOutbox.id, effectId)));
+      return null;
+    } });
+    expect(next()).toBeLessThanOrEqual(Date.now());
+    expect(await sweep()).toBe(2);
+    expect(await stateOf(protectedId)).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+    await plane?.close();
+    await db.delete(schema.controlPlaneOutbox).where(eq(schema.controlPlaneOutbox.id, effectId));
+    await db.delete(receipts).where(or(eq(receipts.principal, principal), eq(receipts.requestId, runId)));
+    await db.delete(schema.versions).where(inArray(schema.versions.name, settings));
+    if (previous.length) await db.insert(schema.versions).values(previous);
+    await pool.end();
+  }
+}, 30_000);
+
+it.skipIf(!config).each([
+  { workload: 'a parked guard', externalDue: 30_250, offsets: [1_000, 10_000, 12_000], guard: true, olderResults: 100 },
+  { workload: 'an internal deadline just after the boundary', externalDue: 31_500, offsets: [1_000, 10_000, 30_500], guard: false, olderResults: 100 },
+  { workload: 'two full internal pages', externalDue: 31_500, offsets: Array.from({ length: 200 }, (_, i) => (Math.floor(i / 10) + 1) * 1000), guard: false, olderResults: 100 },
+  { workload: 'five minutes at 1.5 internal rows per second', externalDue: 360_250, offsets: Array.from({ length: 450 }, (_, i) => Math.round((i + 1) * 2000 / 3)), guard: false, olderResults: 0 },
+])('keeps the external deadline at +$externalDue ms with $workload', async ({ externalDue, offsets, guard, olderResults }) => {
+  const pool = mysql.createPool({ ...config!, connectionLimit: 4 });
+  const db = drizzle(pool, { schema, mode: 'default' });
+  const env = { ...loadTestEnv(), DB_DATABASE: String(config!.database) }, keyring = testKeyring();
+  const base = Date.UTC(2001, 0, 1), principal = 'receipt-yield:' + randomUUID(), epoch = randomUUID();
+  const settings = [RETENTION_POLICY_KEY, RETENTION_RUN_KEY];
+  const previous = await db.select().from(schema.versions).where(inArray(schema.versions.name, settings));
+  const receipts = schema.controlPlaneCommandReceipts;
+  const resultEnc = encrypt('42', keyring);
+  const receipt = (replayClass: string, due: number) => ({
+    principal, requestId: randomUUID(), kind: 'fixture.receipt', replayClass, ownerEpoch: epoch, resultEnc,
+    sequence: 0n, requestDigest: 'a'.repeat(64), resultState: 'available',
+    createdAt: new Date(base - (replayClass === 'internal' ? 7 : 14) * 86_400_000 + due).toISOString(),
+  });
+  const internal = offsets.map(due => receipt('internal', due));
+  const targets = [receipt('external', externalDue), receipt('legacy', externalDue)];
+  const protectedId = internal[0]!.requestId, effectId = randomUUID();
+  let plane: Awaited<ReturnType<typeof createOwnedControlPlane>> | undefined;
+  try {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(base);
+    await db.delete(schema.versions).where(inArray(schema.versions.name, settings));
+    await db.insert(schema.versions).values({ name: RETENTION_POLICY_KEY, updatedAt: new Date().toISOString(),
+      version: JSON.stringify({ ...DEFAULT_SERVER_RETENTION, armed: true }) });
+    const older = Array.from({ length: olderResults }, () => receipt('legacy', -60_000));
+    await db.insert(receipts).values([...older, ...targets, ...internal]);
+    if (guard) await db.insert(schema.controlPlaneOutbox).values({
+      id: effectId, principal, requestId: protectedId, kind: 'fixture', target: 'fixture',
+      payloadEnc: resultEnc, availableAt: new Date(base + 86_400_000).toISOString(), createdAt: new Date().toISOString(),
+    });
+    plane = await createOwnedControlPlane({ pool, handle: db, env, keyring, error(err) { throw err; } });
+    const commit = vi.spyOn(plane.ownership.heldConnection(), 'commit');
+    const next = () => plane!.retention.obligations().find(item => item.key === 'history:receipts')?.dueAt;
+    const sweep = () => runOwnerHistoryRetention(db, plane!.runtime, 'receipts', env);
+    const due = base + externalDue;
+    let wakes = 0;
+    while (next() !== undefined && next()! < due) {
+      expect(++wakes).toBeLessThan(500);
+      vi.setSystemTime(Math.max(Date.now(), next()!));
+      expect(await sweep()).toBeLessThanOrEqual(100);
+    }
+    expect(next()).toBe(due);
+    if (olderResults === 0) {
+      expect(commit.mock.calls.length).toBe(wakes);
+      console.info('Five-minute receipt series', { rows: offsets.length, commits: wakes });
+      expect(wakes).toBeLessThan(100); // The former per-deadline schedule made 301 commits.
+    }
+    const targetStates = async () => (await db.select({ state: receipts.resultState }).from(receipts)
+      .where(and(eq(receipts.principal, principal), inArray(receipts.requestId, targets.map(row => row.requestId))))).map(row => row.state);
+    expect(await targetStates()).toEqual(['available', 'available']);
+    vi.setSystemTime(due);
+    expect(await sweep()).toBe(2);
+    expect(await targetStates()).toEqual(['expired', 'expired']);
+    const remaining = await db.select({ id: receipts.requestId }).from(receipts)
+      .where(and(eq(receipts.principal, principal), eq(receipts.replayClass, 'internal')));
+    expect(remaining).toEqual(guard ? [{ id: protectedId }] : []);
+  } finally {
+    vi.useRealTimers();
+    await plane?.close();
+    await db.delete(schema.controlPlaneOutbox).where(eq(schema.controlPlaneOutbox.id, effectId));
+    await db.delete(receipts).where(eq(receipts.principal, principal));
+    await db.delete(schema.versions).where(inArray(schema.versions.name, settings));
+    if (previous.length) await db.insert(schema.versions).values(previous);
+    await pool.end();
+  }
+}, 30_000);

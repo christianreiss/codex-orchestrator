@@ -2,6 +2,7 @@ import { sql, type SQL } from 'drizzle-orm';
 
 export const SERVER_RETENTION_SECONDS = 86400;
 export const RETENTION_BATCH_SIZE = 100;
+export const RETENTION_BATCH_YIELD_MS = 1000;
 
 /** Only an explicit future/paused job or unfinished delivery can pin an identity. */
 export function protectedAddress(id: SQL): SQL {

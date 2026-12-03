@@ -2,7 +2,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import type { PersistenceTransaction } from '../../control-plane/persistence.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { INTERNAL_RECEIPT_DAYS, RECEIPT_RESULT_DAYS } from './policy.js';
-import { RETENTION_BATCH_SIZE } from './guards.js';
+import { RETENTION_BATCH_SIZE, RETENTION_BATCH_YIELD_MS } from './guards.js';
 import type { RetentionClockSnapshot } from './deadlines.js';
 
 type Class = 'internal' | 'external';
@@ -21,10 +21,42 @@ interface Page {
 const fresh = (): Page => ({ keys: [], readAt: 0, parked: new Set<string>() });
 const classes = ['external', 'internal'] as const;
 const days = (kind: Class) => (kind === 'internal' ? INTERNAL_RECEIPT_DAYS : RECEIPT_RESULT_DAYS) * 86400000;
+const INTERNAL_SWEEP_INTERVAL_MS = 30_000;
+/** Keep the original order when delaying a physical delete could consume the
+ * shared batch budget or the one-second yield at an external deadline/refill. */
+function nextReceiptSweepAt(internal: number | null, other: number | null, page: Page): number | null {
+  if (internal === null) return other;
+  const grouped = Math.ceil(internal / INTERNAL_SWEEP_INTERVAL_MS) * INTERNAL_SWEEP_INTERVAL_MS;
+  let through = grouped + RETENTION_BATCH_YIELD_MS;
+  if (other !== null && other <= through) return Math.min(internal, other);
+  if (other !== null && other <= through + page.keys.length * RETENTION_BATCH_YIELD_MS) {
+    // Each occupied following second can make the worker yield once more.
+    // As soon as one is empty, the normal schedule has caught up.
+    const occupied = new Set<number>();
+    for (const key of page.keys) {
+      const due = selectableTimestamp(key.at) + days('internal');
+      if (due > grouped && due < other) occupied.add(Math.ceil((due - grouped) / RETENTION_BATCH_YIELD_MS));
+    }
+    for (let second = 1; occupied.has(second); second++) through += RETENTION_BATCH_YIELD_MS;
+    if (other <= through) return internal;
+  }
+  // An unseen tail at this boundary could turn a single wake into several
+  // back-to-back transactions. Compare whole seconds: the index orders the
+  // accepted fractional and UTC spellings lexically within each second.
+  if (page.readAt !== null && page.after) {
+    const cursor = page.after.at;
+    const cutoff = new Date(through - days('internal')).toISOString();
+    if (!validReceiptTimestamp(cursor) || cursor.slice(0, 19) <= cutoff.slice(0, 19)) return internal;
+  }
+  return grouped;
+}
 export function selectableTimestamp(at: string): number {
   const ms = Date.parse(at);
   if (!Number.isFinite(ms)) return NaN;
   return at === new Date(ms).toISOString() ? ms : Math.floor(ms / 1000) * 1000 + 1000;
+}
+function validReceiptTimestamp(at: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|\+00:00)$/.test(at) && Number.isFinite(Date.parse(at));
 }
 const min = (a: number | null, b: number) => (a === null ? b : Math.min(a, b));
 const category = (kind: Class) =>
@@ -134,12 +166,8 @@ export class ReceiptRetention {
         const keys = rows.slice(0, RETENTION_BATCH_SIZE);
         if (keys.length) page.after = keys.at(-1);
         // Bad historical timestamp values never block valid rows later in the index.
-        page.keys = keys.filter(
-          (key) =>
-            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|\+00:00)$/.test(key.at) &&
-            Number.isFinite(selectableTimestamp(key.at)),
-        );
-        page.readAt = rows.length > RETENTION_BATCH_SIZE ? now + 1000 : null;
+        page.keys = keys.filter((key) => validReceiptTimestamp(key.at));
+        page.readAt = rows.length > RETENTION_BATCH_SIZE ? now + RETENTION_BATCH_YIELD_MS : null;
       }
       const candidates: Key[] = [];
       const cutoff = new Date(now - days(kind)).toISOString();
@@ -171,7 +199,7 @@ export class ReceiptRetention {
       );
       changed += Number((result as unknown as { affectedRows: number }).affectedRows);
     }
-    let next: number | null = null;
+    let internalDue: number | null = null, next: number | null = null;
     let past = false;
     for (const kind of classes) {
       const page = pages[kind];
@@ -180,10 +208,11 @@ export class ReceiptRetention {
       for (const key of page.keys) {
         const due = selectableTimestamp(key.at) + days(kind);
         if (due <= now) past = true;
+        else if (kind === 'internal') internalDue = min(internalDue, due);
         else next = min(next, due);
       }
     }
-    const clock: RetentionClockSnapshot = { past, next };
+    const clock: RetentionClockSnapshot = { past, next: nextReceiptSweepAt(internalDue, next, pages.internal) };
     return {
       changed,
       clock,
