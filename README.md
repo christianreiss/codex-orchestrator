@@ -7,6 +7,7 @@
 
 <p align="center">
   <a href="#get-started">Quickstart</a> ·
+  <a href="#multi-account-pools-and-rollover">Multi-account &amp; rollover</a> ·
   <a href="#the-tour">Tour</a> ·
   <a href="#codex-claude-grok-and-kimi-at-a-glance">Engine matrix</a> ·
   <a href="#day-to-day-cdx-clx-cgx-and-ckx">Commands</a> ·
@@ -33,6 +34,10 @@ auth, config, skills, and agent instructions. A built-in MCP server then gives
 every agent in the fleet shared memory, a project board, merge arbitration,
 peer messaging, secrets, and a file drop. Start agents remotely, schedule work,
 run shared workflows, and answer them from the console or Android companion.
+
+Have two subscriptions for the same engine? Put them in a pool. The orchestrator
+can send the next launch to the account with room and, on supported sessions,
+move work already in progress. [Compare rollover across the four engines.](#rollover-by-engine)
 
 > [!NOTE]
 > **All four engines are first-class.** `cdx`, `clx`, `cgx`, and `ckx` are personas of
@@ -63,6 +68,71 @@ if you set it up anyway.
 
 ## The tour
 
+<a id="provider-accounts-without-the-token-shuffle"></a>
+
+### Multi-account pools and rollover
+
+Each engine has its own pool. Two ChatGPT subscriptions can share Codex work,
+for example, while each keeps its own credentials, usage history and reset
+clock. In **Accounts**, choose a subscription manually or let the fleet assign
+each new launch. **Balanced** spreads usage, **Exhaust** uses one account up to
+the soft limit before moving on, and **Expiring first** prioritizes quota near
+its weekly reset.
+
+![Three Claude subscriptions with their five-hour and weekly usage, reset times, active sessions and a forecast of the pool’s remaining quota](docs/img/accounts.png)
+
+In this example, **Build** has used 95% of its weekly quota and resets in
+18 hours. **Engineering** still has its full weekly allowance. The quota pace
+chart estimates how long the pool will last at its current rate. A *drain*
+directs eligible work to one account to use quota before it expires.
+
+#### Rollover by engine
+
+| What the fleet can do | Codex (`cdx`) | Claude Code (`clx`) | Grok Build (`cgx`) | Kimi Code (`ckx`) |
+|---|---|---|---|---|
+| Add another subscription from a secure host | `cdx accounts add` | `clx accounts add`, or sign in with a new account | `cgx accounts add` | `ckx accounts add` |
+| Sign in from the Accounts page | Device login | Browser login | CLI or seed only | CLI or seed only |
+| Choose an account from measured usage | 5-hour and weekly windows | 5-hour and weekly windows | Current xAI billing period, weekly or monthly | 5-hour and weekly windows. Monthly usage is shown separately |
+| Move a running session | At idle, restart the managed app-server and reattach the thread | In place, even mid-turn. The next model request uses the new login | In place once all sessions on the launch’s private leader are idle | At idle, restart and resume the same session. A matching device ID and endpoints allow an in-place switch |
+| Resume a quota-stopped turn on a spare account | Automatic, once | Automatic, once | Automatic, once | Send the next prompt after the switch |
+| Drain quota before a weekly reset | Manual, up to the lower of the hand-over ceiling and the Codex quota limit | Manual, or automatic in the final 24 hours. Automatic policy allows a target of 100% | Unavailable | Manual, up to the hand-over ceiling |
+| Forecast pool usage | Usage history when available | Usage history when available | Current billing period’s average | Current weekly window’s average |
+| Detect an early quota reset | Yes | Yes | Unavailable | Unavailable |
+| Show banked resets and advise when to spend one | Unavailable | Yes. Redeem in Claude | Unavailable | Unavailable |
+
+All four wrappers report a recognized provider quota refusal against the
+account that received it. To continue the turn automatically, the session must
+be able to switch accounts and receive work while idle. The fleet also needs
+an automatic policy and a proven spare account with quota left. When both Grok
+plans are known and fresh, the target must have an equal or higher plan.
+
+Running switches are enabled by default. Codex needs a wrapper-owned interactive
+app-server. Every Codex session sharing the credential directory must support the
+restart and reach idle. Grok needs a private leader and Kimi a supervised
+interactive session. Other launches pick up account choices on their next start.
+Codex and Kimi reserve restarts for urgent moves, including explicit switch
+requests and drains. Claude sessions sharing a credential directory move together.
+
+Claude’s mid-turn credential reload has been observed with the native CLI
+against a local test provider. For Codex, Grok and Kimi, end-to-end rollover
+with two real subscriptions still awaits verification.
+[Codex switching](docs/interface-cdx.md#live-switching-by-restart-cdx-2026-11-28) ·
+[Claude switching](docs/interface-clx.md#mid-turn-switch-cxx-09222) ·
+[Grok switching](docs/interface-cgx.md#several-grok-subscriptions-and-live-switching-2026-11-28) ·
+[Kimi switching](docs/interface-ckx.md#account-switching-multi-account-phase-2-2026-11-28).
+
+Use `accounts list` with any wrapper to see the account IDs, then
+`accounts use <id>` to request a switch. If the current session cannot switch,
+the wrapper saves your choice as a preference for the next launch. The Accounts
+page shows which sessions share a login and where a requested move is headed.
+
+<details>
+<summary><b>See a pending account switch and its distribution policy</b></summary>
+
+![Active Claude sessions with a pending move from Build to Reviews above the Expiring first policy and hand-over settings](docs/img/account-rollover.png)
+
+</details>
+
 ### Every launch is a health check
 
 <p align="center">
@@ -84,7 +154,7 @@ Type `cdx`, `clx`, `cgx`, or `ckx` and the wrapper converges the host before the
 starts. The wrapper selects an account for the launch and retrieves its credentials.
 The bootstrap sync supplies the content each engine needs.
 
-- **Engine-native config**: `config.toml` for Codex (written wholesale), `settings.json` for Claude (deep-merged, so your own keys survive), and fleet-owned keys of `~/.grok/config.toml` for Grok and `~/.kimi-code/config.toml` for Kimi.
+- **Engine-native config** preserves locally added MCP servers in Codex’s `config.toml`, deep-merges Claude’s `settings.json`, and updates fleet-owned keys in `~/.grok/config.toml` and `~/.kimi-code/config.toml`.
 - **Signed per-host config**: each host gets its own Ed25519-signed config and API key.
 - **Emergency launch**: `cdx emergency`, `clx emergency`, `cgx emergency` or `ckx emergency` start the native CLI directly from a secure host while the orchestrator is down.
 - **Managed native commands**: `codex`, `claude`, `grok` and `kimi` retain their native command grammar through per-user shims into `cxx`.
@@ -107,19 +177,6 @@ lifecycle.
 - **Graduated policy profiles** set a security posture per host (what an agent may do without asking).
 - **Insecure hosts** — machines you don't trust with credentials on disk — get their auth purged after the last wrapper exits, and need an approval to come back.
 - **Engine master switches** suspend an engine across the fleet while retaining its host assignments and accounts.
-
-### Provider accounts without the token shuffle
-
-![Accounts showing five example subscriptions across four engines, usage, active sessions and last verification](docs/img/accounts.png)
-
-Keep multiple accounts per engine, each with its own canonical credentials,
-validation state and usage snapshots. Launch leases assign accounts to new
-sessions while preserving active sessions' account bindings. Inspect account
-health, refresh credentials and control eligibility from **Accounts**.
-
-Accounts shows the windows each provider reports. Grok’s subscription meter is
-informational. Kimi displays short, weekly and available monthly windows.
-Its short and weekly readings also feed launch quota checks.
 
 ### See what every agent is doing
 
@@ -157,10 +214,11 @@ Firebase Cloud Messaging and Google Play services.
 
 ### Start work on an available host
 
-![Agents → Remote sessions with a refund review on harbor.example.net and a field for the next instruction](docs/img/remote-sessions.png)
+![Agents chat with a remote refund review on harbor.example.net and a field for the next instruction](docs/img/remote-sessions.png)
 
-Enable the optional **Linux host daemon** on selected hosts, then start,
-continue or stop remote sessions from **Agents → Remote sessions**, Android or MCP. Each
+Enable the optional **Linux host daemon** on selected hosts. Choose
+**Start agent** on the Agents page, then continue the remote session in its
+chat. Android and MCP can also start, continue and stop sessions. Each
 host exposes its supported engines, readiness, free slots, service user and
 idle timeout. On Android, leave the task blank to establish contact first.
 Subsequent instructions resume the same native transcript.
@@ -198,6 +256,8 @@ Enabled hosts reach the orchestrator's MCP server through the same tool families
 - **Secrets** — encrypted working credentials delivered over MCP on demand, with audited reads and no automatic plaintext file on the host.
 
 ### Workflows, roles and supervision
+
+![Release verification report with a passed check for two artifact hashes, a link to the evidence and a pending evaluation](docs/img/workflow-run.png)
 
 - **Workflows** are versioned instructions with a goal, dependent tasks and acceptance criteria. A run pins one version; agents claim and execute tasks while the server checks ownership, dependencies and completion. It never executes instruction text. [Workflows](docs/workflows.md).
 - **Agent roles** package a specialist responsibility (design review first) as a versioned `ROLE.md`. A role describes how to work; it grants no permission. Off by default. [Agent roles](docs/agent-roles.md).
@@ -286,6 +346,9 @@ The matrix describes this repository's implementation. Features still require
 an assigned, enabled engine and the relevant fleet modules. ✅ supported ·
 🧪 experimental · — unavailable.
 
+For account selection, running switches and recovery after a quota refusal,
+see the [rollover matrix](#rollover-by-engine).
+
 ### Native integration and engine differences
 
 | Capability | Codex (`cdx`) | Claude (`clx`) | Grok (`cgx`) | Kimi (`ckx`) |
@@ -300,7 +363,7 @@ an assigned, enabled engine and the relevant fleet modules. ✅ supported ·
 | Fleet Skills | MCP `skill://` | MCP, or native `~/.claude/skills/` in fallback mode | Native `~/.grok/skills/` | Native `$KIMI_CODE_HOME/skills/` |
 | Fleet instructions | `AGENTS.md` | `CLAUDE.md` | `~/.grok/AGENTS.md` | `$KIMI_CODE_HOME/AGENTS.md` |
 | Automatic interactive reception | App Server queues | MCP Channels¹ | Native ACP receiver | Native hooks at turn boundaries⁴ |
-| Dashboard / Accounts usage | ChatGPT quota snapshots | Host-reported Claude usage | Server-polled subscription billing | Server-polled 5 h / weekly / monthly windows |
+| Dashboard / Accounts usage | ChatGPT quota snapshots | Host reports plus a server reading after a reset if needed | Server-polled subscription billing | Server-polled 5 h / weekly / monthly windows |
 | Wrapper quota display and enforcement | Both | Both | Subscription meter when available, no enforcement | Short and weekly enforcement, additional monthly display when available |
 | Named profiles | ✅ separate `<name>.config.toml` files | — | — | — |
 | Managed subagents, commands and output styles | — | ✅ | — | — |
@@ -349,8 +412,6 @@ Kimi session waits for its next prompt.
 ⁵ `kimi_api_disabled` starts on: Kimi's terms for subscription-backed
 third-party gateways are unclear, so an operator opts in explicitly.
 
-Grok usage is informational: failed refreshes retain a marked last reading,
-and the wrapper does not use it for quota enforcement or account switching.
 The advisor-model setting exposes an experimental Claude feature.
 Scheduled wakes do not implicitly enable recovery; persistent recovery needs
 explicit opt-in, a progress timeout and a persistent host. Watchdog provides separately bounded
@@ -510,7 +571,7 @@ hard-fail. See the [Kimi contract](docs/interface-ckx.md) for the full lifecycle
 
 ## Day-to-day: `cdx`, `clx`, `cgx`, and `ckx`
 
-Once a host is provisioned, `cdx` (or `clx`, or `cgx`) is your daily driver:
+On a provisioned host, use `cdx`, `clx`, `cgx`, or `ckx` for daily work.
 
 ```bash
 cdx                              # sync and launch with fleet defaults
@@ -556,6 +617,7 @@ tool overview; the server provides the actual argument schemas.
 
 | MCP tools | Purpose |
 |---|---|
+| `account_status` / `account_switch` | Inspect the current engine’s pool and request a running switch or next-launch preference. |
 | `shared_memory_search` / `shared_memory_read` | Find and read fleet runbooks. |
 | `project_bootstrap` / `project_card_claim` | Read project context and claim a card role with a lease. |
 | `git_register` / `git_join` / `git_merge_request` / `git_release` | Declare a worktree and task, request merge arbitration, release ownership. |
@@ -773,9 +835,9 @@ Start with the [documentation index](docs/README.md) for current guides, contrac
 
 The console also ships its own operator manual under **Manual**.
 
-**About the screenshots.** The November 22, 2026 captures show this console
-running in Chromium with a fictional four-engine fleet. Account usage, chat
-messages and connection events come from local fixtures. The terminal cards
+**About the screenshots.** The December 3, 2026 captures show the console in
+Chromium with a fictional four-engine fleet. The account forecast, pending
+switch, chat and workflow report use local example data. The terminal cards
 use the Go wrapper renderer and sample inputs.
 
 With frontend dependencies and Playwright Chromium installed, regenerate the

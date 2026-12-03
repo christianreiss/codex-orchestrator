@@ -19,7 +19,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { ownerStream } from "../../e2e/owner-stream.ts";
-import { adminFixture } from "./fixtures.ts";
+import { RUN_ID } from "../../e2e/workflow-fixtures.ts";
+import { adminFixture, DEMO_TIME } from "./fixtures.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FRONTEND = resolve(HERE, "../..");
@@ -55,11 +56,31 @@ const SHOTS: Shot[] = [
   { name: "cgx-launch", title: "~ — cgx", terminal: "cgx" },
   { name: "ckx-launch", title: "~ — ckx", terminal: "ckx" },
   { name: "hosts", title: "Hosts", path: "/hosts" },
-  { name: "active-clients", title: "Agents", path: "/agents?session=33333333-3333-4333-8333-333333333333", viewport: { width: 1440, height: 1050 } },
+  { name: "active-clients", title: "Agents", path: "/agents?session=33333333-3333-4333-8333-333333333333", viewport: { width: 1440, height: 1050 }, prepare: async (page) => {
+    await page.locator("#client-33333333-3333-4333-8333-333333333333").waitFor();
+  } },
   { name: "agent-graph", title: "Agents · Connections", path: "/agents?view=graph", viewport: { width: 1440, height: 1050 } },
-  { name: "accounts", title: "Accounts", path: "/accounts", viewport: { width: 1440, height: 1080 } },
+  { name: "accounts", title: "Accounts · Claude", path: "/accounts?engine=claude", viewport: { width: 1440, height: 1240 }, prepare: async (page) => {
+    await page.getByTestId("pace-chart-plot").waitFor();
+  } },
+  { name: "account-rollover", title: "Accounts · Running sessions and distribution policy", path: "/accounts?engine=claude", prepare: async (page) => {
+    await page.getByRole("button", { name: "Change policy" }).click();
+    await page.getByText("To Reviews", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Active Claude scopes" }).evaluate((heading) => {
+      window.scrollTo(0, 0);
+      const main = heading.closest("main")!;
+      main.scrollTop += heading.getBoundingClientRect().top - main.getBoundingClientRect().top - 16;
+    });
+  } },
+  { name: "workflow-run", title: "Workflows · Release verification", path: `/workflows/runs/${RUN_ID}`, prepare: async (page) => {
+    await page.getByRole("heading", { name: "Release 42 verification" }).waitFor();
+    await page.getByText("Run details", { exact: true }).click();
+    await page.getByText("Passed checks (1)", { exact: true }).click();
+  } },
   { name: "wake-cron", title: "Wake-ups", path: "/schedules" },
-  { name: "remote-sessions", title: "Remote sessions", path: "/agents?remote=bbbbbbb1-1111-4111-8111-111111111111" },
+  { name: "remote-sessions", title: "Agents · Remote session", path: "/agents?remote=bbbbbbb1-1111-4111-8111-111111111111", prepare: async (page) => {
+    await page.locator("#client-44444444-4444-4444-8444-444444444444").waitFor();
+  } },
   { name: "memory-atlas", title: "Memories · Checkout v2", path: "/library?type=memories&view=map&project=checkout-v2&layers=tags", scheme: "dark", viewport: { width: 1440, height: 1160 }, prepare: focusAtlas },
   { name: "project-board", title: "Projects / checkout-v2", path: "/projects/checkout-v2/board", viewport: { width: 1680, height: 900 } },
   { name: "git-director", title: "Git merges · Worktrees", path: "/git-director?view=worktrees" },
@@ -107,6 +128,7 @@ async function capturePage(browser: Browser, shot: Shot, origin: string): Promis
   const viewport = shot.viewport ?? { width: 1440, height: 900 };
   const context = await browser.newContext({ viewport, deviceScaleFactor: SCALE, colorScheme: shot.scheme ?? "light", reducedMotion: "reduce", locale: "en-GB", timezoneId: "Europe/Berlin" });
   const page = await context.newPage();
+  await page.clock.setFixedTime(new Date(DEMO_TIME));
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const unmocked = new Set<string>();

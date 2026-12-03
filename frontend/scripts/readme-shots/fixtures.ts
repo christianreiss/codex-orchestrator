@@ -9,9 +9,19 @@
  */
 
 import { readFileSync } from "node:fs";
+import { withServerFields } from "../../e2e/agent-server-fields.ts";
+import { RUN_ID, run as workflowRun } from "../../e2e/workflow-fixtures.ts";
+import type { EnginePace, PaceChart } from "../../src/lib/api/accounts-pace.ts";
 import { CAPABILITIES } from "../../src/lib/auth/capabilities.ts";
 
-const NOW = Date.now();
+// The API's chart example contains matching measured usage, forecasts and reset
+// times. Give its three accounts public demo names, including in the forecast text.
+const paceExamples = readFileSync(new URL("../../e2e/quota-pace-chart-examples.json", import.meta.url), "utf8");
+const { normal: claudePool } = JSON.parse(
+  paceExamples.replaceAll("Private", "Engineering").replaceAll("ICS", "Build").replaceAll("DLS", "Reviews"),
+) as { normal: { pace: EnginePace; chart: PaceChart } };
+export const DEMO_TIME = claudePool.pace.computed_at;
+const NOW = Date.parse(DEMO_TIME);
 const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
 const ahead = (seconds: number) => new Date(NOW + seconds * 1000).toISOString();
 
@@ -130,6 +140,7 @@ const SESSIONS = [
   {
     id: "44444444-4444-4444-8444-444444444444", engine: "grok", host: "harbor.example.net", host_id: 4,
     username: "grace", cwd: "/srv/checkout", presence: "listening", started: 1300, turn: null,
+    upstream: "90909090-9090-4090-8090-909090909090",
     work: { task: "Review the refunds PR and leave notes on the board", branch: null, target_branch: null, address_alias: "calm-otter" },
   },
   {
@@ -145,7 +156,7 @@ function session(s: (typeof SESSIONS)[number]) {
     id: s.id, engine: s.engine, host: s.host, host_id: s.host_id, username: s.username, cwd: s.cwd,
     launch_name: names[SESSIONS.indexOf(s)], session_name: s.work.task, task_title: s.work.task,
     invocation_kind: (s as { invocation?: string }).invocation ?? "interactive",
-    upstream_session_id: null, status: "active", presence: s.presence, relay_ready: true, relay_enabled: true, relay_heartbeat_at: ago(4),
+    upstream_session_id: s.upstream ?? null, status: "active", presence: s.presence, relay_ready: true, relay_enabled: true, relay_heartbeat_at: ago(4),
     active_turn_id: s.turn ? `turn-${s.id.slice(0, 4)}` : null,
     active_turn_started_at: s.turn ? ago(s.turn) : null,
     started_at: ago(s.started), heartbeat_at: ago(5), last_event_at: ago(12),
@@ -437,18 +448,24 @@ function agentVersions() {
 
 /* ---------- router ---------- */
 
+const claudeHosts: Record<string, number[]> = { Engineering: [], Build: [1, 5], Reviews: [4] };
 const ACCOUNTS = [
-  { id: 1, engine: "codex", label: "ChatGPT · Engineering", short: 28, weekly: 61, hosts: [2, 3] },
-  { id: 2, engine: "claude", label: "Claude · Engineering", short: 34, weekly: 47, hosts: [1, 5] },
-  { id: 3, engine: "grok", label: "Grok · Reviews", short: null, weekly: null, hosts: [4] },
-  { id: 4, engine: "kimi", label: "Kimi Code · Coding", short: 24, weekly: 31, hosts: [1, 2] },
-  { id: 5, engine: "codex", label: "ChatGPT · Build pool", short: 9, weekly: 23, hosts: [] },
+  { id: 4, engine: "codex", label: "ChatGPT · Engineering", short: 28, shortReset: ahead(9120), weekly: 61, weeklyReset: ahead(3600 * 61), hosts: [2, 3] },
+  { id: 5, engine: "codex", label: "ChatGPT · Build pool", short: 9, shortReset: ahead(7200), weekly: 23, weeklyReset: ahead(86400 * 4), hosts: [] },
+  ...claudePool.pace.accounts.map((a) => ({
+    id: a.account_id, engine: "claude", label: a.label,
+    short: a.short?.used_percent ?? null, shortReset: a.short?.resets_at, weekly: a.long.used_percent, weeklyReset: a.long.resets_at,
+    hosts: claudeHosts[a.label],
+  })),
+  { id: 6, engine: "grok", label: "Grok · Reviews", short: null, shortReset: null, weekly: null, weeklyReset: null, hosts: [4] },
+  { id: 7, engine: "kimi", label: "Kimi Code · Coding", short: 24, shortReset: ahead(7200), weekly: 31, weeklyReset: ahead(86400 * 3), hosts: [1, 2] },
 ].map((account) => ({
   id: account.id, engine: account.engine, label: account.label, state: "enabled",
   verification_state: "verified", verification_reason: null, verification_checked_at: ago(900), generation: 4, refresh_state: "idle",
+  proven: true, login_health: "ok", access_expires_at: ahead(3600 * 6),
   usage: { supported: true, fetched_at: ago(180), checked_at: ago(180), stale: false,
-    short_used_percent: account.short, short_resets_at: account.short === null ? null : ahead(9120),
-    weekly_used_percent: account.weekly, weekly_resets_at: account.weekly === null ? null : ahead(3600 * 61),
+    short_used_percent: account.short, short_resets_at: account.shortReset,
+    weekly_used_percent: account.weekly, weekly_resets_at: account.weeklyReset,
     windows: account.engine === "kimi" ? [{ kind: "five_hour", used_percent: 24, resets_at: ahead(7200) }, { kind: "weekly", used_percent: 31, resets_at: ahead(86400 * 3) }, { kind: "month_total", used_percent: 18, resets_at: ahead(86400 * 20) }, { kind: "month_code", used_percent: 16, resets_at: ahead(86400 * 20) }] : undefined,
     current_window: account.engine === "grok" ? { used_percent: 38, period: "monthly", starts_at: ago(86400 * 10), resets_at: ahead(86400 * 20), shared: true } : null,
   },
@@ -497,6 +514,36 @@ export function adminFixture(pathname: string, search: URLSearchParams): unknown
       return { level: 2, levels: [{ level: 1, label: "Concise" }, { level: 2, label: "Balanced" }, { level: 3, label: "Detailed" }] };
     case "/admin/accounts":
       return { accounts: ACCOUNTS };
+    case "/admin/accounts/pace":
+      return { computed_at: DEMO_TIME, engines: { claude: claudePool.pace } };
+    case "/admin/accounts/pace/chart":
+      return { computed_at: DEMO_TIME, engines: { claude: claudePool.chart } };
+    case "/admin/accounts/policy/claude":
+      return { mode: "auto", strategy: "reset_aware", spread: "normal", spread_points: 20, soft_ceiling: 90, hard_ceiling: 100,
+        min_dwell_minutes: 15, pause: "off", pause_after_seconds: 120, pause_hold_seconds: 30, auto_drain: false };
+    case "/admin/accounts/live-switch/claude":
+      return { engine: "claude", live_switch: true, always: true };
+    case "/admin/accounts/scopes":
+      return ACCOUNTS.filter((a) => a.engine === search.get("engine")).flatMap((a) => a.sessions.map((session) => ({
+        host_id: session.host_id, host_fqdn: HOSTS.find((h) => h.id === session.host_id)!.fqdn, scope_id: session.id,
+        sessions: 1, account_id: a.id, account_label: a.label, binding_generation: 4, bound_at: ago(1800),
+        account_switch: session.host_id === 5 ? { account_id: 3, account_label: "Reviews", binding_generation: 4, reason: "policy", requested_at: ago(15) } : null,
+      })));
+    case "/admin/accounts/logins":
+      return { service: { configured: true, reachable: true }, engines: {
+        codex: { available: true, reason: null, cli_version: CODEX }, claude: { available: true, reason: null, cli_version: CLAUDE },
+        grok: { available: false, reason: "not_available_yet", cli_version: null }, kimi: { available: false, reason: "not_available_yet", cli_version: null },
+      }, limits: { max_open_attempts: 4 }, attempts: [] };
+    case "/admin/quota-stops":
+      return { stops: [], open_count: 0 };
+    case "/admin/workflow-definitions/state":
+      return { enabled: true };
+    case `/admin/workflow-runs/${RUN_ID}`:
+    case `/admin/workflow-runs/${RUN_ID}/report`:
+      return { ...workflowRun, server_time: DEMO_TIME, created_at: ago(600), started_at: ago(420), updated_at: ago(120), finished_at: ago(120) };
+    case `/admin/workflow-runs/${RUN_ID}/events`:
+      return { items: [{ id: "event-1", sequence: 1, type: "run.finished", actor: { name: workflowRun.members[0].name },
+        detail: { outcome: workflowRun.outcome }, created_at: ago(120) }], next_cursor: null };
     case "/admin/schedules":
       return { schedules: SCHEDULES, next_cursor: null };
     case "/admin/agent-messaging/addresses":
@@ -504,9 +551,9 @@ export function adminFixture(pathname: string, search: URLSearchParams): unknown
     case "/admin/agent-portal/state":
       return { enabled: true };
     case "/admin/host-daemons":
-      return { hosts: [{ host_id: 4, fqdn: "harbor.example.net", enabled: true, username: "grace", default_cwd: "/srv/checkout", max_parallel: 4, idle_minutes: 60, question_minutes: 1440,
+      return { hosts: [{ host_id: 4, fqdn: "harbor.example.net", enabled: true, engines: ["claude", "grok"], username: "grace", default_cwd: "/srv/checkout", max_parallel: 4, idle_minutes: 60, question_minutes: 1440,
         access: { allowed: true, reason: null, secure: true, enabled_until: null },
-        health: { state: "green", reasons: [], heartbeat_at: new Date().toISOString(), evaluated_at: new Date().toISOString(), used_slots: 1, max_slots: 4 }, sessions: [REMOTE_SESSION] }] };
+        health: { state: "green", reasons: [], heartbeat_at: DEMO_TIME, evaluated_at: DEMO_TIME, used_slots: 1, max_slots: 4 }, sessions: [REMOTE_SESSION] }] };
     case `/admin/daemon-sessions/${REMOTE_SESSION.id}`:
       return REMOTE_SESSION;
     case "/admin/feedback/summary":
@@ -578,7 +625,7 @@ export function adminFixture(pathname: string, search: URLSearchParams): unknown
     case "/admin/hosts":
       return { hosts: HOSTS.map(hostRow) };
     case "/admin/agent-sessions":
-      return { enabled: true, generated_at: ago(0), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60, working_fresh_seconds: 3600, retention_hours: 24 }, sessions: SESSIONS.map(session) };
+      return { enabled: true, generated_at: ago(0), timings: { heartbeat_fresh_seconds: 45, relay_fresh_seconds: 60, working_fresh_seconds: 3600, retention_hours: 24 }, sessions: withServerFields(SESSIONS.map(session)) };
     case `/admin/agent-sessions/${FORGE_ID}/events`:
       return { events: timeline(), next_cursor: 5 };
     case "/admin/memories/graph":
