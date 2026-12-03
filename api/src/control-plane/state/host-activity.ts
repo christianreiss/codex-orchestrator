@@ -30,14 +30,13 @@ export function trackHostActivity(owner: OwnerRuntime): void {
 export function hostActivity(
   owner: OwnerRuntime,
   hostId: number,
-): { connected: boolean; lastAt: number | null } {
+): { connected: boolean; transportConnected: boolean; lastAt: number | null } {
   trackHostActivity(owner);
   const legacy = legacyDrainFor(owner)?.hostActivity(hostId);
-  const connected =
-    communicatorRegistry.hasHost(hostId) || ownerPresence(owner).hasHost(hostId) ||
-    legacy?.connected === true;
+  const transportConnected = communicatorRegistry.hasHost(hostId) || ownerPresence(owner).hasHost(hostId);
+  const connected = transportConnected || legacy?.connected === true;
   const lastAt = Math.max(registries.get(owner)!.get(hostId) ?? 0, legacy?.lastAt ?? 0);
-  return { connected, lastAt: connected ? Date.now() : lastAt || null };
+  return { connected, transportConnected, lastAt: connected ? Date.now() : lastAt || null };
 }
 
 /** Observation is not a durable domain change and cannot extend authority. */

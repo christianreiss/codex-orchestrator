@@ -1,3 +1,4 @@
+import { reconcileHostTransport } from '../services/host-lifecycle.js';
 import { wireUtcDateTime } from '../util/wire-datetime.js';
 import { recordOwnedNativeReceipt } from '../control-plane/streams/native-control.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
@@ -10,7 +11,7 @@ import { OwnerStateProvider } from '../control-plane/streams/provider.js';
 import { StreamAuthorization } from '../control-plane/streams/authorization.js';
 import { ownerPresence } from '../control-plane/presence.js';
 import { McpSessionService } from '../services/mcp-session.js';
-import { parseBearer } from '../util/api-key-helpers.js';
+import { hashApiKey, parseBearer } from '../util/api-key-helpers.js';
 import { EventEmitter } from 'node:events';
 import { attachHostDaemonSocket, type DaemonSocket } from './host-daemon.js';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +20,7 @@ import { z } from 'zod';
 import { createHostAuthService } from '../services/host-auth.js';
 import { registerWebsocketTransport } from '../ws/transport.js';
 import { wsPublisher } from '../ws/publisher.js';
-import { ApiError, ForbiddenError } from '../http/errors.js';
+import { ApiError, ForbiddenError, UnauthorizedError } from '../http/errors.js';
 import {
   communicatorRegistry,
   connections,
@@ -268,6 +269,7 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
       };
       let closed = false,
         inFlight = 0,
+        greeting = false,
         greeted = false,
         hostId = 0;
       const sendText = (text: string) => {
@@ -464,14 +466,19 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
               })
               .strict()
               .parse(parsed);
-            if (greeted) throw new Error('Duplicate communicator handshake');
+            if (greeting || greeted) throw new Error('Duplicate communicator handshake');
+            greeting = true;
             const host = await authorize(req);
-            // Read with the other awaits: nothing may yield between registration,
-            // `greeted` and `ready`.
             const apiLevels = await readCommunicatorApiLevels(apiSettings);
+            if (closed) return;
             hostId = host.id;
             if (owner) {
+              // Admission and API-level negotiation await I/O. A key rotation there
+              // must not bind this old request to the replacement fingerprint.
+              if (owner.state.snapshot().hosts.get(host.id)?.credentialLookupHash !== hashApiKey(host.apiKey))
+                throw new UnauthorizedError('Communicator authorization changed', 'state_host_revoked');
               stateAuthorization = new StreamAuthorization(owner, host.id, host);
+              stateAuthorization.transport();
               stateStreams = new ControlStateStreams(
                 new OwnerStateProvider(owner, stateAuthorization, connectionID, hello.username),
                 {
@@ -504,6 +511,10 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
                 remoteAddress: req.clientIp || req.socket.remoteAddress || null,
               },
             );
+            // The first lasting transport for a permanent host is restart-safe before ready.
+            if (owner) await reconcileHostTransport(owner, host.id);
+            if (closed) return;
+            stateAuthorization?.transport();
             wsPublisher.publish('communicator.updated', { host_id: host.id });
             greeted = true;
             scheduleInvalidation();

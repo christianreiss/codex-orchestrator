@@ -6229,9 +6229,15 @@ push subscription is introduced.
 `GET /admin/hosts` and `GET /admin/hosts/{id}/detail` add `presence` (`online|offline`),
 `presence_heartbeat_at`, `presence_observed_at`, `presence_fresh_seconds` (45), and
 `last_contact_at`. Online requires a fresh bound agent heartbeat or connected communicator.
-The owner checkpoints confirmed contact on permanent hosts every six hours after provisioning
-and every five minutes during provisioning. Live connectivity and observed activity are available
-immediately. The SQL-only path retains a 30-second checkpoint. Every contact checks the current
+A permanent host’s first authenticated Communicator connection persists its open transport before
+the server returns `ready`. Overlapping connections share one open record. The final disconnect
+persists the observed end time. Continuous connections have no periodic checkpoint, including
+after six hours. At owner startup, an interrupted open record gets one fixed recovery bound used
+only for pruning. Repeated restarts leave it unchanged. The bound never appears as a contact or
+extends insecure access. A clean disconnect starts the 30-minute provisioning window or the
+configured inactivity window at its actual time. The first subsequent HTTP contact resumes coarse
+checkpoints, every five minutes during provisioning and every six hours for provisioned hosts.
+The SQL-only path retains a 30-second checkpoint. Every contact checks the current
 credentials, status and expiry. A valid contact that changes a temporary host’s sliding expiry
 commits that change under the host lock before the response.
 Optional contact bookkeeping reuses the same request's fresh authenticated host

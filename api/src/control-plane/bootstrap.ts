@@ -1,3 +1,4 @@
+import { OPEN_HOST_TRANSPORT } from '../services/host-pruning.js';
 import { startWatchdogProgress } from './progress.js';
 import { publishOwnerStateChanges } from '../ws/publisher.js';
 import { trackBoardOwnership } from './state/board-ownership.js';
@@ -88,6 +89,12 @@ export async function createOwnedControlPlane(options: {
     await options.prepare?.(drizzle(connection, { schema, mode: 'default' }));
     const hydrated = await ownership.hydrate(async (held, epoch) => {
       const db = drizzle(held, { schema, mode: 'default' });
+      // A previous owner's open socket could have lasted until its loss. Consume this
+      // evidence once under the ownership lock, before hydration or new attachments.
+      await db.update(schema.hosts).set({
+        transportPruneGuard: new Date().toISOString(),
+      }).where(eq(schema.hosts.transportPruneGuard, OPEN_HOST_TRANSPORT));
+
       // Host zero belongs only to in-process inference tasks. Normal startup
       // already holds the shared-store lock, proving the previous API drained
       // or exited. Remote native tasks and legacy timed grants retain their

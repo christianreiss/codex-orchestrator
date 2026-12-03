@@ -12,6 +12,20 @@ const facts = {
   conferenceHasPendingDeliveries: () => false,
 };
 describe('connected host retention deadlines', () => {
+  it('schedules only real open/close transitions, including revoked and replacement hosts', () => {
+    const jobs = (status: string, guard: string | null, transportConnected: boolean) => {
+      const row = { id: 7, status, apiCalls: 0, createdAt: '2026-01-01T00:00:00Z', transportPruneGuard: guard };
+      const snapshot = new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, { hosts: [row] } as unknown as StateSeed);
+      return portalObligations(snapshot, facts, 0, () => ({ connected: transportConnected, transportConnected, lastAt: 0 }))
+        .filter((job) => job.key.startsWith('host:')).map((job) => job.key);
+    };
+    expect(jobs('active', null, true)).toEqual(['host:transport:7']);
+    expect(jobs('active', 'open', true)).toEqual([]);
+    expect(jobs('active', 'open', false)).toEqual(['host:transport:7']);
+    expect(jobs('disabled', 'open', true)).toEqual(['host:transport:7']);
+    expect(jobs('active', '2026-01-01T00:00:00Z', true)).toEqual(['host:transport:7']);
+  });
+
   it('does not age a connected idle host into inactivity while preserving its actual expiry', () => {
     const snapshot = new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, {
       hosts: [

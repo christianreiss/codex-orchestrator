@@ -1,9 +1,9 @@
-import { HOST_CHECKPOINTS_SINCE, hostCheckpointInterval, hostPruneDeadlines, hostPruneGrace } from './host-pruning.js';
+import { HOST_CHECKPOINTS_SINCE, OPEN_HOST_TRANSPORT, needsHostTransportGuard, hostCheckpointInterval, hostPruneDeadlines, hostPruneGrace } from './host-pruning.js';
 import { persistAuditLog } from './audit-log.js';
 import { hostActivity, observeHostActivity } from '../control-plane/state/host-activity.js';
 import { projectHostDeletion } from '../control-plane/state/deletion.js';
 import { suspendOwnedMessaging } from '../control-plane/state/suspension.js';
-import { mutateOwnerState, ownerRuntimeFor } from '../control-plane/state/runtime.js';
+import { mutateOwnerState, ownerRuntimeFor, type OwnerRuntime } from '../control-plane/state/runtime.js';
 import { requestHost } from '../control-plane/state/admission.js';
 import { hashApiKey } from '../util/api-key-helpers.js';
 import { and, eq, gt, inArray } from 'drizzle-orm';
@@ -29,6 +29,13 @@ export const TEMPORARY_HOST_IDLE_SECONDS = 7200;
 function contactCheckpointDue(host: Omit<Host, 'apiKey' | 'apiKeyEnc'>, now: Date, owned = false): boolean {
   const age = now.getTime() - Date.parse(host.lastContactAt ?? '');
   if (age < 0) return false;
+  if (owned && !host.expiresAt && host.transportPruneGuard) {
+    // The first HTTP contact after close/recovery switches back to coarse HTTP
+    // checkpointing. Future-dated evidence cannot be shortened by an older request.
+    if (host.transportPruneGuard === OPEN_HOST_TRANSPORT) return false;
+    const bound = Date.parse(host.transportPruneGuard);
+    if (Number.isFinite(bound)) return bound <= now.getTime();
+  }
   if (host.expiresAt)
     return Date.parse(host.expiresAt) !== Date.parse(isoOffsetSeconds(TEMPORARY_HOST_IDLE_SECONDS, now));
   return !Number.isFinite(age) || age >= (owned ? hostCheckpointInterval(host) : CONTACT_CHECKPOINT_MS);
@@ -208,6 +215,7 @@ export async function recordHostContact(
         const patch = {
           updatedAt: now.toISOString(),
           lastContactAt: now.toISOString(),
+          ...(!current.expiresAt && current.transportPruneGuard ? { transportPruneGuard: null } : {}),
           ...(current.expiresAt ? { expiresAt: isoOffsetSeconds(TEMPORARY_HOST_IDLE_SECONDS, now) } : {}),
         };
         ctx.draft.upsert('hosts', { ...row, ...patch });
@@ -242,7 +250,39 @@ export async function recordHostContact(
   });
 }
 
-/** A live permanent transport may stay connected for hours without another authenticated HTTP request. */
+/** Persist the first open / last close only. Re-evaluate the combined transport state under the writer fence. */
+export async function reconcileHostTransport(owner: OwnerRuntime, hostId: number): Promise<void> {
+  const change = (host: Omit<Host, 'apiKey' | 'apiKeyEnc'> | undefined) => {
+    if (!host) return null;
+    const activity = hostActivity(owner, hostId);
+    const open = activity.transportConnected && needsHostTransportGuard(host);
+    if (open === (host.transportPruneGuard === OPEN_HOST_TRANSPORT)) return null;
+    const last = Math.max(Date.parse(host.lastContactAt ?? '') || 0, activity.lastAt ?? 0);
+    // An administrative status/expiry change can invalidate a connected transport.
+    // The remaining recovery bound is operational, never an authenticated contact.
+    const realEdge = needsHostTransportGuard(host) && (open || (!activity.transportConnected && activity.lastAt !== null));
+    return {
+      transportPruneGuard: open ? OPEN_HOST_TRANSPORT : host.expiresAt ? null :
+        new Date(realEdge && last ? last : Date.now()).toISOString(),
+      ...(realEdge && last ? { lastContactAt: new Date(last).toISOString() } : {}),
+    };
+  };
+  // Always join the same write queue as a previous close, including when the published
+  // snapshot still shows 'open'. A replacement connection must not ACK before that close.
+  await mutateOwnerState(owner, {
+    kind: 'host.transport.checkpoint', principal: `host:${hostId}`, payload: { hostId },
+    prepare(ctx) {
+      const row = ctx.snapshot.hosts.get(hostId);
+      const patch = change(row);
+      if (!row || !patch) return null;
+      ctx.draft.upsert('hosts', { ...row, ...patch });
+      ctx.write(async (tx) => tx.update(hosts).set(patch).where(eq(hosts.id, hostId)));
+      return null;
+    },
+  });
+}
+
+/** Legacy drain liveness is time-limited and has no durable open/close transition. */
 export async function checkpointConnectedHost(db: Database, hostId: number, now = new Date()): Promise<void> {
   const owner = ownerRuntimeFor(db);
   if (!owner) return;
@@ -250,8 +290,10 @@ export async function checkpointConnectedHost(db: Database, hostId: number, now 
     kind: 'host.contact.checkpoint', principal: `host:${hostId}`, payload: { hostId, at: now.toISOString() },
     prepare(ctx) {
       const row = ctx.snapshot.hosts.get(hostId);
-      if (!row || row.status !== 'active' || row.expiresAt || !hostActivity(owner, hostId).connected || !contactCheckpointDue(row, now, true)) return null;
-      const patch = { updatedAt: now.toISOString(), lastContactAt: now.toISOString() };
+      if (!row || row.status !== 'active' || row.expiresAt) return null;
+      const activity = hostActivity(owner, hostId);
+      if (!activity.connected || activity.transportConnected || !contactCheckpointDue(row, now, true)) return null;
+      const patch = { updatedAt: now.toISOString(), lastContactAt: now.toISOString(), transportPruneGuard: null };
       ctx.draft.upsert('hosts', { ...row, ...patch });
       ctx.write(async (tx) => tx.update(hosts).set(patch).where(eq(hosts.id, hostId)));
       return null;
