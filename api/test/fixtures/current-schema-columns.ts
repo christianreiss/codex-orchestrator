@@ -238,5 +238,9 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!receiptColumns.every((column) => receipts.includes(`ALTER TABLE agent_messages ADD COLUMN ${column}`)))
     throw new Error('Migration 0166 agent message receipt inventory changed; cannot project the bootstrap schema');
   for (const column of receiptColumns) tables.get('agent_messages')!.add(column.split(' ')[0]!);
+  const memorySearch = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0172_shared_memory_search_materialization.sql'), 'utf8');
+  const pendingColumn = /ALTER TABLE shared_memories ADD COLUMN (chunk_index_pending) TINYINT UNSIGNED NOT NULL DEFAULT 0/.exec(memorySearch);
+  if (!pendingColumn) throw new Error('shared memory chunk index migration does not add its pending flag');
+  tables.get('shared_memories')!.add(pendingColumn[1]!);
   return tables;
 }

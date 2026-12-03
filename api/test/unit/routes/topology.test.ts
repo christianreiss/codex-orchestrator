@@ -49,7 +49,7 @@ const portal = vi.hoisted(() => ({ sessions: [] as Array<Record<string, unknown>
 vi.mock('../../../src/services/agent-portal.js', () => ({
   createAgentPortalService: () => ({
     isEnabled: async () => portal.enabled,
-    listAgentsSnapshot: async () => ({ generated_at: new Date().toISOString(), sessions: portal.sessions }),
+    listLiveConnections: async () => portal.sessions.filter(session => !session.ended_at),
   }),
 }));
 

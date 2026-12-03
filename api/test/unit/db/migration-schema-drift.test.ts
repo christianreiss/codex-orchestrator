@@ -474,6 +474,7 @@ describe('migrations against the test baseline', () => {
       'agent_messages.processing_at',
       'agent_messages.replied_at',
       'agent_messages.terminal_reason',
+      'shared_memories.chunk_index_pending',
     ]);
   });
 

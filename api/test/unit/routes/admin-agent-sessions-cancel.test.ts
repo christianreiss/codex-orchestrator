@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerAdminAgentSessionsRoutes } from '../../../src/routes/admin/agent-sessions/index.js';
 import type { RouteContext } from '../../../src/routes/index.js';
+import { AdminAuthService } from '../../../src/services/admin-auth.js';
 import { AdminEventsService } from '../../../src/services/admin-events.js';
 import { AgentPortalService } from '../../../src/services/agent-portal.js';
 import * as sessionWork from '../../../src/services/agent-session-work.js';
@@ -90,6 +91,7 @@ describe('GET /admin/agent-sessions without agent_portal.reveal_transcript', () 
     needs_operator: { kind: 'question', since: 't', summary: 'Drop the table?', choices: ['yes'], prompt_id: 'p' },
   };
   const stub = () => {
+    vi.spyOn(AdminAuthService.prototype, 'resolveSession').mockResolvedValue({ session: {}, user: { id: 7, accessLevel: 'viewer' } } as never);
     vi.spyOn(AgentPortalService.prototype, 'isEnabled').mockResolvedValue(true);
     vi.spyOn(AgentPortalService.prototype, 'listAgentsSnapshot').mockResolvedValue({ generated_at: 't', sessions: [session] } as never);
     vi.spyOn(AgentPortalService.prototype, 'timings').mockReturnValue({} as never);
