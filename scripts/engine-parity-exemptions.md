@@ -172,6 +172,7 @@ python3 scripts/check-engine-parity.py
 | `wrappers/cxx/internal/app/grok/native_version.go` | Grok-only implementation of native version; Kimi has its own provider path. |
 | `wrappers/cxx/internal/app/grok/native_version_test.go` | Grok-only test/fixture for native version test; Kimi has its own provider path. |
 | `wrappers/cxx/internal/app/grok/parity_test.go` | Grok-only test/fixture for parity test; Kimi has its own provider path. |
+| `wrappers/cxx/internal/app/grok/quota_choice_test.go` | Grok-only test/fixture for quota choice test; Kimi has its own identical-contract test in `kimi/quota_choice_test.go` (resume flag differs per provider). |
 | `wrappers/cxx/internal/app/grok/reaper_main_test.go` | Grok-only test/fixture for reaper main test; Kimi has its own provider path. |
 | `wrappers/cxx/internal/app/grok/runtime_preferences_test.go` | Grok-only test/fixture for runtime preferences test; Kimi has its own provider path. |
 | `wrappers/cxx/internal/app/grok/signal_test.go` | Grok-only test/fixture for signal test; Kimi has its own provider path. |
