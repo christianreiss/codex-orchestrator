@@ -164,7 +164,7 @@ it.skipIf(!config).each([
     expect(next()).toBe(due);
     if (olderResults === 0) {
       expect(commit.mock.calls.length).toBe(wakes);
-      console.info('Five-minute receipt series', { rows: offsets.length, commits: wakes });
+      process.stdout.write(`${JSON.stringify({ rows: offsets.length, commits: wakes })}\n`);
       expect(wakes).toBeLessThan(100); // The former per-deadline schedule made 301 commits.
     }
     const targetStates = async () => (await db.select({ state: receipts.resultState }).from(receipts)
