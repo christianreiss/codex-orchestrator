@@ -13,11 +13,10 @@ export function trackHostActivity(owner: OwnerRuntime): void {
   for (const attachment of presence.all()) last.set(attachment.hostId, Date.now());
   const stopPresence = presence.subscribe((change) => last.set(change.attachment.hostId, Date.now()));
   const stopConnections = communicatorRegistry.subscribeLifecycle((hostId) => last.set(hostId, Date.now()));
-  let hosts = owner.state.snapshot().hosts;
-  const stopState = owner.state.subscribe((snapshot) => {
-    if (snapshot.hosts === hosts) return;
-    hosts = snapshot.hosts;
-    for (const id of last.keys()) if (!snapshot.hosts.has(id)) last.delete(id);
+  const stopState = owner.state.subscribe((_snapshot, _persistence, changes) => {
+    changes.forEach('hosts', (before, after) => {
+      if (before && !after) last.delete(before.id);
+    });
   });
   stops.set(owner, () => {
     stopPresence();

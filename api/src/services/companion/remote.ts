@@ -1,4 +1,4 @@
-import { ownerRuntimeFor, mutateOwnerState } from '../../control-plane/state/runtime.js';
+import { addOwnerResponseProof, ownerRuntimeFor, mutateOwnerState } from '../../control-plane/state/runtime.js';
 import { stageDelete } from '../../control-plane/state/rows.js';
 import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
 import { z } from 'zod';
@@ -24,7 +24,8 @@ import { hostPresenceViews } from '../host-presence.js';
 import { insecureWindowActive } from '../insecure-window.js';
 import { readFleetWindow } from '../insecure-fleet-window.js';
 import { SettingsService } from '../settings.js';
-import { ForbiddenError } from '../../http/errors.js';
+import { ForbiddenError, ServiceUnavailableError } from '../../http/errors.js';
+import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { decrypt } from '../../security/secret-box.js';
 import { DAEMON_PERMISSION_MODES, permissionModesFor } from '../host-daemon/permission-mode.js';
 
@@ -340,7 +341,7 @@ export class CompanionRemote {
       .where(eq(hostDaemonSessions.owner, `admin:${userId}`));
     const hosts = await this.hosts();
     const bindings = rows.length
-      ? state ? state.table('hostDaemonPortalBindings').all().filter(binding => rows.some(row => row.id === binding.daemonSessionId)) : await this.ctx.db
+      ? state ? rows.flatMap(row => state.table('hostDaemonPortalBindings').by('daemonSessionId', row.id)) : await this.ctx.db
           .select()
           .from(hostDaemonPortalBindings)
           .where(
@@ -352,10 +353,18 @@ export class CompanionRemote {
       : [];
     const byId = new Map(sessions.map((s) => [String(s.id), s]));
     const aliases = new Map(bindings.map((b) => [b.portalSessionId, b.daemonSessionId]));
+    const sessionsByDaemon = new Map<string, Array<Record<string, unknown>>>();
+    for (const binding of bindings) {
+      const session = byId.get(binding.portalSessionId);
+      if (!session) continue;
+      const group = sessionsByDaemon.get(binding.daemonSessionId);
+      if (group) group.push(session);
+      else sessionsByDaemon.set(binding.daemonSessionId, [session]);
+    }
     const projected: Array<Record<string, unknown>> = sessions.filter((s) => !aliases.has(String(s.id)));
     for (const row of rows) {
       // Established launches follow Portal's visibility/retention rules.
-      const related = bindings.filter(b => b.daemonSessionId === row.id).map(b => byId.get(b.portalSessionId)).filter((s): s is Record<string, unknown> => !!s);
+      const related = sessionsByDaemon.get(row.id) ?? [];
       const notices = related.flatMap(s => (s.notices ?? []) as Array<Record<string, unknown>>);
       const rank: Record<string,number> = {important:1,critical:2,blocker:3};
       notices.sort((a,b) => (rank[String(b.severity)] ?? 0) - (rank[String(a.severity)] ?? 0));
@@ -420,6 +429,26 @@ export class CompanionRemote {
             }
           : {}),
       });
+    }
+    if (owner && state) {
+      const verify = (current: OwnerStateSnapshot) => {
+        if (state.table('hostDaemonSessions') === current.table('hostDaemonSessions') &&
+            state.table('hostDaemonPortalBindings') === current.table('hostDaemonPortalBindings')) return;
+        for (const row of rows) {
+          const now = current.table('hostDaemonSessions').get(row.id);
+          if (!now || now.owner !== row.owner || now.sessionId !== row.sessionId ||
+              current.table('hostDaemonPortalBindings').by('daemonSessionId', row.id)
+                .some(binding => aliases.get(binding.portalSessionId) !== row.id))
+            throw new ServiceUnavailableError('Remote conversation changed. Retry the snapshot.', 'companion_snapshot_changed');
+        }
+        for (const binding of bindings) {
+          if (current.table('hostDaemonPortalBindings').get(binding.portalSessionId)?.daemonSessionId !== binding.daemonSessionId)
+            throw new ServiceUnavailableError('Remote binding changed. Retry the snapshot.', 'companion_snapshot_changed');
+        }
+      };
+      owner.assertOwner();
+      verify(owner.state.snapshot());
+      addOwnerResponseProof('companion-remote-bindings', verify);
     }
     return { sessions: projected, aliases };
   }

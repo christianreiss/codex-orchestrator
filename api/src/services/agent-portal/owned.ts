@@ -4,14 +4,13 @@ import { acceptOwnedClaudeTurnProof } from '../../control-plane/state/receiver-t
 import { historyRetentionHours } from '../server-retention/policy.js';
 import { recordMessagingRowChange } from '../../control-plane/state/messaging-totals.js';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import {
   agentSessions,
   agentEvents,
   agentMessages,
   agentPrompts,
-  agentChatNotices,
   versions,
   type Host,
   type AgentSession,
@@ -94,6 +93,7 @@ import {
   type ClaimedMessage,
 } from '../agent-portal.js';
 import { deliveryTerminal, deliveryView, type TerminalReason } from './delivery-view.js';
+import { readPortalEventBodies, readPortalNoticeBodies, readPortalPromptBodies } from './cold-content.js';
 
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 const lost = () =>
@@ -1478,75 +1478,113 @@ export class OwnedPortal {
       admin,
     );
   }
-  async list(at?: number): Promise<{ generated_at: string; sessions: Array<Record<string, unknown>> }> {
-    const snapshot = this.snapshot(),
-      now = new Date(at ?? Date.now()).toISOString();
-    const allNotices = snapshot
-      .table('agentChatNotices')
-      .all()
-      .filter((n) => !n.resolvedAt);
-    const sessions = snapshot.sessions
-      .all()
-      .filter(
-        (s) =>
-          snapshot.hosts.has(s.hostId) &&
-          !snapshot.hosts.get(s.hostId)?.internalRole &&
-          (!s.endedAt ||
-            (!!s.expiresAt && s.expiresAt > now) ||
-            allNotices.some((n) => n.sessionId === s.id)),
-      )
+  private connection(snapshot: OwnerStateSnapshot, session: Readonly<StateRow<'agentSessions'>>) {
+    let hostLive = false;
+    try {
+      ownedMessagingHost(snapshot, session.hostId);
+      hostLive = true;
+    } catch {
+      /* Revoked hosts remain visible as offline. */
+    }
+    const connected = hostLive && !session.endedAt && (
+      ownerPresence(this.runtime).hasSession(session.id, session.bindingGeneration) ||
+      !!legacyDrainFor(this.runtime)?.session(session.id, session.bindingGeneration)
+    );
+    const listening = connected && (receiverState(session.receiver)
+      ? ownedReceiverReady(this.runtime, session, 'portal') : session.relayEnabled === 1);
+    const presence = session.endedAt ? 'ended' : !connected ? 'offline' :
+      session.activeTurnId ? 'working' : listening ? 'listening' : 'idle';
+    const close = snapshot.table('agentMessages').by('sessionId', session.id)
+      .filter(message => message.kind === 'close').reduce<Readonly<StateRow<'agentMessages'>> | undefined>(
+        (latest, message) => !latest || message.id > latest.id ? message : latest, undefined);
+    const taskTitle = session.taskTitleNativeId === session.upstreamSessionId ? session.taskTitle : null;
+    return {
+      id: session.id, engine: session.engine, host_id: session.hostId, host: snapshot.hosts.get(session.hostId)!.fqdn,
+      username: session.username, cwd: session.cwd, launch_name: session.launchName, task_title: taskTitle,
+      session_name: namedSessionTitle(session.launchName, taskTitle), invocation_kind: session.invocationKind,
+      status: !session.endedAt && !connected ? 'offline' : session.status,
+      presence, relay_ready: listening, started_at: session.startedAt, heartbeat_at: session.heartbeatAt,
+      ended_at: session.endedAt,
+      close: close ? { requested_at: session.closeRequestedAt ?? close.createdAt, state: closeState(close.status) } : null,
+    };
+  }
+
+  liveConnections() {
+    const snapshot = this.snapshot();
+    return snapshot.sessions.all()
+      .filter(s => !s.endedAt && snapshot.hosts.has(s.hostId) && !snapshot.hosts.get(s.hostId)!.internalRole)
+      .map(s => this.connection(snapshot, s));
+  }
+
+  workingSessions(at = Date.now()): Set<string> {
+    const snapshot = this.snapshot();
+    const ids = new Set<string>();
+    for (const session of snapshot.sessions.all()) {
+      if (session.endedAt || !session.activity || !snapshot.hosts.has(session.hostId) ||
+          snapshot.hosts.get(session.hostId)!.internalRole) continue;
+      // An open question changes idle/unknown to waiting, never to or from working.
+      if (activityView(session, at, false, this.activityConnected(session)).state === 'working') ids.add(session.id);
+    }
+    return ids;
+  }
+
+  private listInputs(snapshot: OwnerStateSnapshot, now: string, transcript: boolean) {
+    const allNotices = snapshot.table('agentChatNotices').all().filter(n => !n.resolvedAt);
+    const withNotices = new Set(allNotices.map(n => n.sessionId));
+    const sessions = snapshot.sessions.all()
+      .filter(s => snapshot.hosts.has(s.hostId) && !snapshot.hosts.get(s.hostId)!.internalRole &&
+        (!s.endedAt || (!!s.expiresAt && s.expiresAt > now) || withNotices.has(s.id)))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-    const ids = new Set(sessions.map((s) => s.id));
-    const open = snapshot
-      .table('agentPrompts')
-      .all()
-      .filter((p) => ids.has(p.sessionId) && p.status === 'open' && (!p.expiresAt || p.expiresAt > now));
-    const notices = allNotices.filter((n) => ids.has(n.sessionId));
-    // Requested cold content never serves as the change detector.
-    const prompts = open.length
-      ? await this.db
-          .select()
-          .from(agentPrompts)
-          .where(
-            inArray(
-              agentPrompts.id,
-              open.map((p) => p.id),
-            ),
-          )
-      : [];
-    const noticeBodies = notices.length
-      ? await this.db
-          .select({ id: agentChatNotices.id, payloadEnc: agentChatNotices.payloadEnc })
-          .from(agentChatNotices)
-          .where(
-            inArray(
-              agentChatNotices.id,
-              notices.map((n) => n.id),
-            ),
-          )
-      : [];
-    const detailIds = [
-      ...new Set([
-        ...open.flatMap((p) => (p.eventId ? [p.eventId] : [])),
-        ...sessions.flatMap((s) =>
-          !s.endedAt && s.portalAttentionCursor > s.portalAttentionClearedCursor
-            ? [s.portalAttentionCursor]
-            : [],
-        ),
-      ]),
-    ];
-    const events = detailIds.length
-      ? await this.db
-          .select({
-            id: agentEvents.id,
-            createdAt: agentEvents.createdAt,
-            payloadEnc: agentEvents.payloadEnc,
-          })
-          .from(agentEvents)
-          .where(inArray(agentEvents.id, detailIds))
-      : [];
-    // Render only against unchanged authorization and prompt metadata.
-    if (this.snapshot() !== snapshot) return this.list(at);
+    const ids = new Set(sessions.map(s => s.id));
+    const open = snapshot.table('agentPrompts').all()
+      .filter(p => ids.has(p.sessionId) && p.status === 'open' && (!p.expiresAt || p.expiresAt > now));
+    const notices = allNotices.filter(n => ids.has(n.sessionId));
+    const events = new Set([
+      ...(transcript ? open.flatMap(p => p.eventId ? [p.eventId] : []) : []),
+      ...sessions.flatMap(s => !s.endedAt && s.portalAttentionCursor > s.portalAttentionClearedCursor ? [s.portalAttentionCursor] : []),
+    ]);
+    return { sessions, open, notices, events };
+  }
+
+  async list(at?: number, transcript = true, attempt = 0): Promise<{ generated_at: string; sessions: Array<Record<string, unknown>> }> {
+    const before = this.snapshot(), now = new Date(at ?? Date.now()).toISOString();
+    const plan = this.listInputs(before, now, transcript);
+    const [promptBodies, noticeBodies, events] = await Promise.all([
+      readPortalPromptBodies(this.db, before, transcript ? plan.open.map(p => p.id) : []),
+      readPortalNoticeBodies(this.db, before, transcript ? plan.notices.map(n => n.id) : []),
+      readPortalEventBodies(this.db, before, plan.events),
+    ]);
+    const snapshot = this.snapshot();
+    const current = before.sessions === snapshot.sessions && before.hosts === snapshot.hosts &&
+      before.table('agentChatNotices') === snapshot.table('agentChatNotices') &&
+      before.table('agentPrompts') === snapshot.table('agentPrompts') ? plan : this.listInputs(snapshot, now, transcript);
+    if (current !== plan) {
+      const loadedPrompts = new Map(plan.open.map(p => [p.id, p]));
+      const loadedNotices = new Set(plan.notices.map(n => n.id));
+      const needsLoad = current.open.some(p => {
+        const loaded = loadedPrompts.get(p.id);
+        return !loaded || loaded.version !== p.version || loaded.sessionId !== p.sessionId;
+      }) || current.notices.some(n => !loadedNotices.has(n.id)) || [...current.events].some(id => !plan.events.has(id));
+      if (needsLoad) {
+        if (attempt < 2) return this.list(at, transcript, attempt + 1);
+        throw new ServiceUnavailableError('Portal content changed during this read. Retry the snapshot.', 'portal_snapshot_changed');
+      }
+    }
+    const { sessions, open, notices } = current;
+    const promptBySession = new Map<string, (typeof open)[number]>();
+    for (const p of open) if (!promptBySession.has(p.sessionId)) promptBySession.set(p.sessionId, p);
+    const promptById = new Map(promptBodies.map(p => [p.id, p]));
+    const noticesBySession = new Map<string, typeof notices>();
+    for (const notice of notices) {
+      const entries = noticesBySession.get(notice.sessionId);
+      if (entries) entries.push(notice);
+      else noticesBySession.set(notice.sessionId, [notice]);
+    }
+    const reboots = new Map<string, Readonly<StateRow<'agentRebootHandoffs'>>>();
+    for (const reboot of snapshot.table('agentRebootHandoffs').all()) {
+      if (!reboots.has(reboot.oldSessionId)) reboots.set(reboot.oldSessionId, reboot);
+      if (reboot.newSessionId && !reboots.has(reboot.newSessionId)) reboots.set(reboot.newSessionId, reboot);
+    }
     const eventMap = new Map(
         events.map((e) => [e.id, { ...e, payload: this.decode<Record<string, unknown>>(e.payloadEnc, {}) }]),
       ),
@@ -1554,29 +1592,12 @@ export class OwnedPortal {
         noticeBodies.map((n) => [n.id, this.decode<Record<string, unknown>>(n.payloadEnc, {})]),
       );
     const values = sessions.map((session) => {
-      const host = snapshot.hosts.get(session.hostId)!,
-        receiver = receiverState(session.receiver);
-      let hostLive = false;
-      try {
-        ownedMessagingHost(snapshot, session.hostId);
-        hostLive = true;
-      } catch {
-        /* Revoked hosts remain visible as offline. */
-      }
-      const connected =
-        hostLive &&
-        !session.endedAt &&
-        (ownerPresence(this.runtime).hasSession(session.id, session.bindingGeneration) ||
-          !!legacyDrainFor(this.runtime)?.session(session.id, session.bindingGeneration));
-      const listening =
-          connected &&
-          (receiver ? ownedReceiverReady(this.runtime, session, 'portal') : session.relayEnabled === 1),
-        working = connected && !!session.activeTurnId;
-      const prompt = prompts.find((p) => p.sessionId === session.id),
-        attention = eventMap.get(session.portalAttentionCursor),
+      const connection = this.connection(snapshot, session);
+      const prompt = promptBySession.get(session.id);
+      const body = prompt && promptById.get(prompt.id);
+      const attention = eventMap.get(session.portalAttentionCursor),
         rank: Record<string, number> = { important: 1, critical: 2, blocker: 3 };
-      const sessionNotices = notices
-        .filter((n) => n.sessionId === session.id)
+      const sessionNotices = (noticesBySession.get(session.id) ?? [])
         .sort((a, b) => (rank[b.severity] ?? 0) - (rank[a.severity] ?? 0))
         .map((n) => ({
           id: n.id,
@@ -1584,24 +1605,15 @@ export class OwnedPortal {
           since: n.createdAt,
           summary: noticeMap.get(n.id)?.summary ?? null,
         }));
-      const close = snapshot
-        .table('agentMessages')
-        .by('sessionId', session.id)
-        .filter((m) => m.kind === 'close')
-        .sort((a, b) => b.id - a.id)[0];
-      const reboot = snapshot
-        .table('agentRebootHandoffs')
-        .all()
-        .find((r) => r.oldSessionId === session.id || r.newSessionId === session.id);
-      const taskTitle = session.taskTitleNativeId === session.upstreamSessionId ? session.taskTitle : null;
-      const pendingPrompt = prompt
+      const reboot = reboots.get(session.id);
+      const pendingPrompt = prompt && (body || !transcript)
         ? {
             id: prompt.id,
-            question: decrypt(prompt.questionEnc, this.keyring),
-            options: this.decode<string[]>(prompt.optionsEnc, []),
-            attachments: prompt.eventId ? (eventMap.get(prompt.eventId)?.payload.attachments ?? []) : [],
+            question: body ? decrypt(body.questionEnc, this.keyring) : '',
+            options: this.decode<string[]>(body?.optionsEnc ?? null, []),
+            attachments: transcript && prompt.eventId ? (eventMap.get(prompt.eventId)?.payload.attachments ?? []) : [],
             answer_mode: prompt.answerMode ?? 'both',
-            choices: this.decode<Array<{ label: string; value: string }>>(prompt.choicesEnc, []),
+            choices: this.decode<Array<{ label: string; value: string }>>(body?.choicesEnc ?? null, []),
             version: prompt.version,
             created_at: prompt.createdAt,
           }
@@ -1625,7 +1637,7 @@ export class OwnedPortal {
         : undefined;
       const lastOperator = messages[0];
       return {
-        id: session.id,
+        ...connection,
         reboot: reboot
           ? {
               request_id: reboot.id,
@@ -1634,49 +1646,23 @@ export class OwnedPortal {
               new_session_id: reboot.newSessionId,
             }
           : null,
-        engine: session.engine,
-        host: host.fqdn,
-        host_id: host.id,
-        username: session.username,
-        cwd: session.cwd,
-        launch_name: session.launchName,
-        task_title: taskTitle,
-        session_name: namedSessionTitle(session.launchName, taskTitle),
-        invocation_kind: session.invocationKind,
         upstream_session_id: session.upstreamSessionId,
-        status: !session.endedAt && !connected ? 'offline' : session.status,
-        presence: session.endedAt
-          ? 'ended'
-          : !connected
-            ? 'offline'
-            : working
-              ? 'working'
-              : listening
-                ? 'listening'
-                : 'idle',
         presence_source: 'connection',
         activity,
-        relay_ready: listening,
         receiver: ownedReceiverView(this.runtime, session),
         relay_enabled: session.relayEnabled === 1,
         relay_heartbeat_at: session.relayHeartbeatAt,
         active_turn_id: session.activeTurnId,
         active_turn_started_at: turn?.acceptedAt ?? null,
-        started_at: session.startedAt,
-        heartbeat_at: session.heartbeatAt,
         last_event_at: session.portalLastEventAt,
         notices: sessionNotices,
         attention: attentionView,
-        ended_at: session.endedAt,
         expires_at: session.expiresAt,
         close_requested_at: session.closeRequestedAt,
-        close: close
-          ? { requested_at: session.closeRequestedAt ?? close.createdAt, state: closeState(close.status) }
-          : null,
         read_only: !!session.endedAt,
         pending_prompt: pendingPrompt,
         // A daemon conversation's `sleeping` is set by the remote projection merge.
-        liveness: session.endedAt ? 'ended' : connected ? 'live' : 'offline',
+        liveness: session.endedAt ? 'ended' : connection.presence === 'offline' ? 'offline' : 'live',
         needs_operator: needsOperator(pendingPrompt, sessionNotices, cursorAttention),
         last_operator_message: lastOperator
           ? {
@@ -1687,6 +1673,16 @@ export class OwnedPortal {
             }
           : null,
       };
+    });
+    addOwnerResponseProof('portal-list-bindings', current => {
+      if (current.sessions === snapshot.sessions && current.hosts === snapshot.hosts) return;
+      for (const session of sessions) {
+        const bound = current.sessions.get(session.id);
+        const host = current.hosts.get(session.hostId);
+        if (!bound || !host || host.internalRole || bound.hostId !== session.hostId ||
+            bound.upstreamSessionId !== session.upstreamSessionId || bound.bindingGeneration !== session.bindingGeneration)
+          throw new ServiceUnavailableError('Conversation binding changed. Retry the snapshot.', 'portal_snapshot_changed');
+      }
     });
     return { generated_at: new Date(at ?? Date.now()).toISOString(), sessions: values };
   }

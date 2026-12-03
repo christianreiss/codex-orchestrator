@@ -86,8 +86,7 @@ export class TopologyService {
   private async build(): Promise<TopologySnapshot> {
     const { db, env } = this.ctx;
     const portalEnabled = await this.portal.isEnabled();
-    const projection = portalEnabled ? await this.portal.listAgentsSnapshot() : { sessions: [] };
-    const sessions = projection.sessions.map(narrowSession).filter((session) => !session.ended_at);
+    const sessions = portalEnabled ? (await this.portal.listLiveConnections()).map(narrowSession) : [];
     // Observe after the projection: a heartbeat that landed while it ran is
     // contact, not a timestamp from the future.
     const now = Date.now();
@@ -96,15 +95,16 @@ export class TopologyService {
     const sessionIds = sessions.map((session) => session.id);
     const hostIds = [...new Set([...communicators.map((c) => c.view.host_id), ...this.registry.tombstones(now).map((t) => t.host_id), ...sessions.map((s) => s.host_id)])];
 
+    const wantedHosts = new Set(hostIds), wantedSessions = new Set(sessionIds);
     const owner = ownerRuntimeFor(db);
     owner?.assertOwner();
     const state = owner?.state.snapshot();
 
     const [hostRows, addressRows, daemonRows] = await Promise.all([
-      state ? state.hosts.all().filter(row => hostIds.includes(row.id) && row.internalRole === null) : hostIds.length
+      state ? state.hosts.all().filter(row => wantedHosts.has(row.id) && row.internalRole === null) : hostIds.length
         ? db.select({ id: hosts.id, fqdn: hosts.fqdn }).from(hosts).where(and(inArray(hosts.id, hostIds), visibleHost))
         : Promise.resolve([]),
-      state ? state.addresses.all().filter(row => row.currentSessionId && sessionIds.includes(row.currentSessionId))
+      state ? state.addresses.all().filter(row => row.currentSessionId && wantedSessions.has(row.currentSessionId))
         .map(row => ({ sessionId: row.currentSessionId, address: row.address, alias: row.displayAlias, generation: row.bindingGeneration })) : sessionIds.length
         ? db
             .select({
@@ -117,7 +117,7 @@ export class TopologyService {
             .where(inArray(agentBusAddresses.currentSessionId, sessionIds))
         : Promise.resolve([]),
       state ? state.table('hostDaemonPortalBindings').all().flatMap(row => {
-        if (!sessionIds.includes(row.portalSessionId)) return [];
+        if (!wantedSessions.has(row.portalSessionId)) return [];
         const daemon = state.table('hostDaemonSessions').get(row.daemonSessionId);
         return daemon ? [{ portalSessionId: row.portalSessionId, daemonSessionId: daemon.id, status: daemon.status }] : [];
       }) : sessionIds.length
@@ -151,7 +151,7 @@ export class TopologyService {
       /* An unparsable base URL keeps the generic label. */
     }
 
-    const nativeControls = state ? state.table('agentNativeControls').all().filter(row => sessionIds.includes(row.sessionId)) : sessionIds.length ? await db.select().from(agentNativeControls).where(inArray(agentNativeControls.sessionId, sessionIds)) : [];
+    const nativeControls = state ? state.table('agentNativeControls').all().filter(row => wantedSessions.has(row.sessionId)) : sessionIds.length ? await db.select().from(agentNativeControls).where(inArray(agentNativeControls.sessionId, sessionIds)) : [];
     const value = buildTopology({
       now,
       serverLabel: label,

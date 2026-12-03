@@ -469,7 +469,7 @@ describe('POST /seed/auth/:token', () => {
     expect(['ok', 'updated']).toContain(body.status);
     expect(body.canonical_digest).toMatch(/^[a-f0-9]{64}$/);
     expect(db.tables.get(authPayloads)!.length).toBe(1);
-    expect(db.tables.get(authEntries)!.length).toBe(1);
+    expect(db.tables.get(authEntries)!.length).toBe(0);
     expect(db.tables.get(authSeedTokens)![0]!.usedAt).toBeTruthy();
     await app.close();
   });

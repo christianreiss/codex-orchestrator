@@ -1,3 +1,4 @@
+import { ALL_ROWS, PRIMARY_KEY, observeRowRead, OwnerReadSubscriptions } from './read-subscriptions.js';
 import { emptyCompanionEventIndex } from './companion-index.js';
 import { CORE_CONTENT_FIELDS, coreContentKey, type CoreContents } from './core-content.js';
 import {
@@ -412,22 +413,28 @@ export class EntityView<K extends OwnedTableName> {
     return { rows, rowBytes, indexes };
   }
   get size(): number {
+    observeRowRead(this.name, ALL_ROWS, '');
     return this.#rows.size;
   }
   keyFor(row: Readonly<StateRow<K>>): string {
     return rowKey(this.name, row as RecordRow);
   }
   get(key: Key): Readonly<StateRow<K>> | undefined {
-    const value = this.#rows.get(keyOf(key));
+    const encoded = keyOf(key);
+    observeRowRead(this.name, PRIMARY_KEY, encoded);
+    const value = this.#rows.get(encoded);
     return value === undefined ? undefined : readRow(value);
   }
   has(key: Key): boolean {
-    return this.#rows.has(keyOf(key));
+    const encoded = keyOf(key);
+    observeRowRead(this.name, PRIMARY_KEY, encoded);
+    return this.#rows.has(encoded);
   }
   /** Views are immutable. When every row is a shared immutable read row, the frozen result is
    * itself shareable, so owner workers that scan a table per event pay for it once per view. */
   #allCache: readonly Readonly<StateRow<K>>[] | undefined;
   all(): readonly Readonly<StateRow<K>>[] {
+    observeRowRead(this.name, ALL_ROWS, '');
     if (this.#allCache) return this.#allCache;
     const rows = [...this.#rows.values()];
     const read = rows.map(readRow);
@@ -442,7 +449,9 @@ export class EntityView<K extends OwnedTableName> {
   ): readonly Readonly<StateRow<K>>[] {
     const index = this.#indexes.get(field);
     if (!index) throw new Error(`No owner index ${this.name}.${field}`);
-    return Object.freeze((index.get(scalarKey(value)) ?? []).map((key) => readRow(this.#rows.get(key)!)));
+    const encoded = scalarKey(value);
+    observeRowRead(this.name, field, encoded);
+    return Object.freeze((index.get(encoded) ?? []).map((key) => readRow(this.#rows.get(key)!)));
   }
 }
 
@@ -531,7 +540,9 @@ export class OwnerStateSnapshot {
   }
   /** Only explicit domain readers expose a body, after their existing authority checks. */
   content(name: OwnedTableName, key: Key, field: string): string | null | undefined {
-    return this.#contents.get(coreContentKey(name, keyOf(key), field));
+    const encoded = keyOf(key);
+    observeRowRead(name, PRIMARY_KEY, encoded);
+    return this.#contents.get(coreContentKey(name, encoded, field));
   }
   /** Copy-on-write input for composed owner commands; never a wire field. */
   copyContents(): Map<string, string | null> {
@@ -569,17 +580,41 @@ export class OwnerStateSnapshot {
   }
 }
 
+/** Published with the new snapshot after commit. Entries are final row changes per key; a
+ * staged update later rolled back never enters this index. The old row preserves moved bindings. */
+export class OwnerStateChanges {
+  readonly #base: OwnerStateSnapshot;
+  readonly #deltas: ReadonlyMap<OwnedTableName, DraftDelta<OwnedTableName>>;
+  constructor(base: OwnerStateSnapshot, deltas: ReadonlyMap<OwnedTableName, DraftDelta<OwnedTableName>>) {
+    this.#base = base;
+    this.#deltas = deltas;
+  }
+  tables(): Iterable<OwnedTableName> { return this.#deltas.keys(); }
+  forEach<K extends OwnedTableName>(
+    name: K, visit: (before: Readonly<StateRow<K>> | undefined, after: Readonly<StateRow<K>> | undefined, key: string) => void,
+  ): void {
+    const changes = this.#deltas.get(name);
+    if (!changes) return;
+    const previous = entityRows.get(this.#base.table(name))!;
+    for (const [key, updated] of changes) {
+      const old = previous.get(key);
+      visit(old ? readRow(old as StateRow<K>) : undefined,
+        updated === DELETED ? undefined : readRow(updated as StateRow<K>), key);
+    }
+  }
+}
+
 const preparedSnapshots = new WeakMap<
   PreparedOwnerState,
-  { base: OwnerStateSnapshot; snapshot: OwnerStateSnapshot }
+  { base: OwnerStateSnapshot; snapshot: OwnerStateSnapshot; changes: OwnerStateChanges }
 >();
 export class PreparedOwnerState {
   private constructor(readonly revision: StateRevision) {
     Object.freeze(this);
   }
-  static fromDraft(base: OwnerStateSnapshot, snapshot: OwnerStateSnapshot): PreparedOwnerState {
+  static fromDraft(base: OwnerStateSnapshot, snapshot: OwnerStateSnapshot, changes: OwnerStateChanges): PreparedOwnerState {
     const result = new PreparedOwnerState(snapshot.revision);
-    preparedSnapshots.set(result, { base, snapshot });
+    preparedSnapshots.set(result, { base, snapshot, changes });
     return result;
   }
 }
@@ -718,14 +753,15 @@ export class OwnerStateDraft {
       this.#contents ?? privateContents.get(this.base)!,
     );
     this.#sealed = true;
-    return PreparedOwnerState.fromDraft(this.base, snapshot);
+    return PreparedOwnerState.fromDraft(this.base, snapshot, new OwnerStateChanges(this.base, this.#deltas));
   }
 }
 
 export class OwnerStateStore {
   #current: OwnerStateSnapshot;
+  readonly #reads = new OwnerReadSubscriptions();
   readonly #listeners = new Set<
-    (snapshot: OwnerStateSnapshot, persistence: 'volatile' | 'durable') => void
+    (snapshot: OwnerStateSnapshot, persistence: 'volatile' | 'durable', changes: OwnerStateChanges) => void
   >();
   readonly limits: OwnerStateLimits;
   constructor(initial: OwnerStateSnapshot, overrides: Partial<OwnerStateLimits> = {}) {
@@ -751,13 +787,14 @@ export class OwnerStateStore {
     return this.#current.revision;
   }
   subscribe(
-    listener: (snapshot: OwnerStateSnapshot, persistence: 'volatile' | 'durable') => void,
+    listener: (snapshot: OwnerStateSnapshot, persistence: 'volatile' | 'durable', changes: OwnerStateChanges) => void,
   ): () => void {
     this.#listeners.add(listener);
     return () => {
       this.#listeners.delete(listener);
     };
   }
+  subscribeReads(listener: () => void) { return this.#reads.subscribe(listener); }
   begin(expected = this.#current.revision): OwnerStateDraft {
     if (!sameStateRevision(expected, this.#current.revision))
       throw new Error('Owner state revision conflict');
@@ -773,15 +810,20 @@ export class OwnerStateStore {
   }
   publish(prepared: PreparedOwnerState, persistence: 'volatile' | 'durable' = 'durable'): void {
     this.validate(prepared);
-    this.#current = preparedSnapshots.get(prepared)!.snapshot;
+    const { snapshot, changes } = preparedSnapshots.get(prepared)!;
+    const affected = this.#reads.affected(changes, scalarKey);
+    this.#current = snapshot;
     preparedSnapshots.delete(prepared);
     const errors: unknown[] = [];
     for (const listener of this.#listeners) {
       try {
-        listener(this.#current, persistence);
+        listener(this.#current, persistence, changes);
       } catch (error) {
         errors.push(error);
       }
+    }
+    for (const listener of affected) {
+      try { listener(); } catch (error) { errors.push(error); }
     }
     if (errors.length) throw new AggregateError(errors, 'Owner state subscriber failed; fence owner');
   }

@@ -235,6 +235,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   "accounts.login.updated": [["accounts", "logins"]],
   "quota.pace.updated": [["accounts", "pace"]],
   "host.spawn.state_changed": [["settings", "host-spawn"], ["hosts"]],
+  "server_retention.changed": [["settings", "server-retention"]],
   "settings.changed": [["provider-keys"], ["settings", "speech-input"],["projects", "changelog-state"],["supervisor"], ["settings"], ["runner"], ["claude-settings"], ["hosts"], ["skills", "source"], ["keys", "openai", "state"], ["keys", "claude", "state"], ["keys", "grok", "state"], ["keys", "kimi", "state"]],
   // Fleet engine master switch. Settings covers the switch rows and the
   // exposed API surfaces; hosts, overview, accounts, setup, messaging and the

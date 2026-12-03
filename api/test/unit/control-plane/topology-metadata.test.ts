@@ -27,7 +27,14 @@ describe('owned topology and session work metadata', () => {
     } as unknown as Database;
     const state = new OwnerStateStore(
       new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, {
-        hosts: [{ id: 1, fqdn: 'before.example', internalRole: null }],
+        hosts: [{ id: 1, fqdn: 'before.example', internalRole: null, status: 'active', secure: 1 }],
+        agentSessions: [{
+          id: session, engine: 'codex', hostId: 1, username: 'user', cwd: '/work/api', invocationKind: 'native',
+          bindingGeneration: 1, relayEnabled: 1, status: 'active', endedAt: null, startedAt: '2026-01-01T00:00:00Z',
+          portalAttentionCursor: 13, portalAttentionClearedCursor: 10,
+        }],
+        agentPrompts: [{ id: randomUUID(), sessionId: session, eventId: 14, status: 'open', version: 1 }],
+        agentChatNotices: [{ id: randomUUID(), sessionId: session, severity: 'blocker', resolvedAt: null }],
         agentBusAddresses: [
           {
             id: address,
@@ -85,24 +92,6 @@ describe('owned topology and session work metadata', () => {
       scope: { topic: 'session', session_id: session, native_instance_id: instance, binding_generation: 1 },
     });
     vi.spyOn(AgentPortalService.prototype, 'isEnabled').mockResolvedValue(true);
-    vi.spyOn(AgentPortalService.prototype, 'listAgentsSnapshot').mockResolvedValue({
-      generated_at: new Date().toISOString(),
-      sessions: [
-        {
-          id: session,
-          engine: 'codex',
-          host_id: 1,
-          host: 'before.example',
-          username: 'user',
-          cwd: '/work/api',
-          presence: 'listening',
-          status: 'running',
-          relay_ready: true,
-          started_at: new Date().toISOString(),
-          ended_at: null,
-        },
-      ],
-    } as Awaited<ReturnType<AgentPortalService['listAgentsSnapshot']>>);
     const registry = new CommunicatorRegistry();
     registry.register(
       {
@@ -120,6 +109,8 @@ describe('owned topology and session work metadata', () => {
     const topology = new TopologyService({ db, env: loadTestEnv(), keyring: testKeyring() }, registry);
     const inputs = [{ id: session, host_id: 1, cwd: '/work/api' }];
     try {
+      const portal = new AgentPortalService(db, loadTestEnv(), testKeyring());
+      expect(await portal.workingSessions()).toEqual(new Set());
       const before = await topology.snapshot();
       expect(before.communicators[0]?.host).toBe('before.example');
       expect(before.agents[0]?.native_control?.available).toBe(true);

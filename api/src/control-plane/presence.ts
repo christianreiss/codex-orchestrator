@@ -16,17 +16,20 @@ export interface LiveAttachment extends AttachmentIdentity {
 export interface PresenceChange {
   readonly attachment: LiveAttachment;
   readonly connected: boolean;
+  readonly kind: 'attach' | 'detach' | 'metadata';
 }
 
 /** Proven transport attachments only. No hydrated timestamp can populate this store. */
 export class ConnectionPresence {
   private readonly attachments = new Map<string, LiveAttachment>();
   private readonly metadata = new Map<string, Json>();
+  private readonly semantics = new Map<string, string>();
   private readonly sessions = new Map<string, Set<string>>();
   private readonly hosts = new Map<string, Set<string>>();
   private readonly connections = new Map<string, Set<string>>();
   private readonly roles = new Map<string, Set<string>>();
   private readonly listeners = new Set<(change: PresenceChange) => void>();
+  private readonly metadataListeners = new Set<(change: PresenceChange) => void>();
   private closed = false;
   constructor(private readonly error: (error: unknown) => void) {}
 
@@ -43,7 +46,7 @@ export class ConnectionPresence {
     this.add(this.connections, attachment.connectionId, attachment.id);
     this.add(this.roles, this.role(attachment.scope), attachment.id);
     if (this.sessionTopic(attachment) && attachment.scope.session_id) this.add(this.sessions, attachment.scope.session_id, attachment.id);
-    this.emit({ attachment, connected: true });
+    this.emit({ attachment, connected: true, kind: 'attach' });
     return { attachment, detach: () => this.detach(attachment) };
   }
   session(sessionId: string, generation: number, topic?: StateScope['topic']): readonly LiveAttachment[] {
@@ -52,6 +55,14 @@ export class ConnectionPresence {
       return value && value.scope.binding_generation === generation && (!topic || value.scope.topic === topic)
         ? [value]
         : [];
+    });
+  }
+  subscribeSessionMembership(listener: (id: string, generation: number) => void): () => void {
+    return this.subscribe(({ attachment: { scope }, connected }) => {
+      const { session_id: id, binding_generation: generation } = scope;
+      if (scope.topic !== 'session' || !id || generation === undefined) return;
+      const count = this.session(id, generation, 'session').length;
+      if (count === (connected ? 1 : 0)) listener(id, generation);
     });
   }
   hasSession(sessionId: string, generation: number): boolean {
@@ -83,12 +94,14 @@ export class ConnectionPresence {
     const value = this.metadata.get(id);
     return value === undefined ? undefined : structuredClone(value);
   }
-  update(id: string, value: Json): void {
+  update(id: string, value: Json, semantic: Json = value): void {
     const attachment = this.attachments.get(id);
     if (!attachment) throw new Error('Attachment ended');
-    if (canonicalCommand(this.metadata.get(id) ?? null) === canonicalCommand(value)) return;
+    const fingerprint = canonicalCommand(semantic);
     this.metadata.set(id, structuredClone(value));
-    this.emit({ attachment, connected: true });
+    if (this.semantics.get(id) === fingerprint) return;
+    this.semantics.set(id, fingerprint);
+    this.emit({ attachment, connected: true, kind: 'metadata' });
   }
   forConnection(connectionId: string): readonly LiveAttachment[] {
     return [...(this.connections.get(connectionId) ?? [])].flatMap((id) => {
@@ -99,14 +112,16 @@ export class ConnectionPresence {
   disconnect(connectionId: string): void {
     for (const attachment of this.forConnection(connectionId)) this.detach(attachment);
   }
-  subscribe(listener: (change: PresenceChange) => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+  subscribe(listener: (change: PresenceChange) => void, options: { metadata?: boolean } = {}): () => void {
+    const listeners = options.metadata ? this.metadataListeners : this.listeners;
+    listeners.add(listener);
+    return () => listeners.delete(listener);
   }
   close(): void {
     this.closed = true;
     for (const attachment of this.attachments.values()) this.detach(attachment);
     this.listeners.clear();
+    this.metadataListeners.clear();
   }
   size(): number {
     return this.attachments.size;
@@ -126,13 +141,15 @@ export class ConnectionPresence {
     this.attachments.delete(attachment.id);
     this.metadata.delete(attachment.id);
     this.remove(this.hosts, String(attachment.hostId), attachment.id);
+    this.semantics.delete(attachment.id);
     this.remove(this.connections, attachment.connectionId, attachment.id);
     this.remove(this.roles, this.role(attachment.scope), attachment.id);
     if (this.sessionTopic(attachment) && attachment.scope.session_id) this.remove(this.sessions, attachment.scope.session_id, attachment.id);
-    this.emit({ attachment, connected: false });
+    this.emit({ attachment, connected: false, kind: 'detach' });
   }
   private emit(change: PresenceChange): void {
-    for (const listener of this.listeners) {
+    const groups = change.kind === 'metadata' ? [this.metadataListeners] : [this.listeners, this.metadataListeners];
+    for (const listeners of groups) for (const listener of listeners) {
       try {
         listener(change);
       } catch (error) {

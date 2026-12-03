@@ -40,6 +40,7 @@ export async function ownerWorkerFixture(seed: StateSeed = {}) {
       revision: () => '1',
       conferenceHasPendingDeliveries: () => false,
     },
+    subscribeSessionPresence: listener => presence.subscribeSessionMembership(listener),
     subscribeFacts: () => () => {},
   };
   bindOwnerMaintenanceCommands(db, commands);
@@ -56,6 +57,7 @@ export async function ownerWorkerFixture(seed: StateSeed = {}) {
     app,
     runtime,
     retention,
+    presence,
     run,
     error,
     close: async () => {

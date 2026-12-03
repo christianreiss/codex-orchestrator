@@ -812,7 +812,7 @@ describe('POST /sync/bootstrap inlines agents + config', () => {
     expect(body.reasons).toContain('auth_stored');
     expect(body.auth.auth.claudeAiOauth.accessToken).toBe('sk-ant-oat01-bootstrap');
     expect(db.tables.get(authPayloads)!).toHaveLength(1);
-    expect(db.tables.get(authEntries)!).toHaveLength(1);
+    expect(db.tables.get(authEntries)!).toHaveLength(0);
     await app.close();
     vi.unstubAllGlobals();
   });

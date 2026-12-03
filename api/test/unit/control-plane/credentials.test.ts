@@ -4,7 +4,7 @@ import { ConnectionCredentials, ownedCredentialDeadline } from '../../../src/con
 import { ConnectionPresence } from '../../../src/control-plane/presence.js';
 import { DeadlineQueue } from '../../../src/control-plane/deadlines.js';
 import { CommandExecutor } from '../../../src/control-plane/commands.js';
-import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
+import { EntityView, OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
 import { ownedBridge, ownedRelay } from '../../../src/control-plane/state/messaging.js';
 import { heartbeatOwnedRelay } from '../../../src/control-plane/streams/relay.js';
 import type { OwnerRuntime } from '../../../src/control-plane/state/runtime.js';
@@ -124,7 +124,7 @@ describe('connection-derived credential validity', () => {
     const f = harness();
     try {
       f.attach();
-      const revalidate = vi.spyOn(f.credentials as unknown as { revalidate(snapshot: OwnerStateSnapshot): void }, 'revalidate');
+      const get = vi.spyOn(EntityView.prototype, 'get');
       const publish = (revoked: boolean) => {
         const draft = f.state.begin();
         if (revoked) draft.upsert('hosts', { ...draft.table('hosts').get(1)!, status: 'disabled' });
@@ -132,9 +132,10 @@ describe('connection-derived credential validity', () => {
         f.state.publish(draft.seal({ ...f.state.revision(), sequence: f.state.revision().sequence + 1n }));
       };
       publish(false);
-      expect(revalidate.mock.calls.length).toBe(0);
+      expect(get).not.toHaveBeenCalled();
       publish(true);
-      expect(revalidate).toHaveBeenCalledOnce();
+      expect(get.mock.calls.some(([id]) => id === f.id)).toBe(true);
+      get.mockRestore();
       expect(() => ownedBridge(f.state.snapshot(), f.id, f.token)).toThrow();
     } finally { f.close(); }
   });

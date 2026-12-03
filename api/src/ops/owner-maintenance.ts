@@ -42,6 +42,7 @@ export interface OwnerMaintenanceCommands {
   run(operation: OwnerMaintenanceOperation, obligation: OwnerWorkObligation): Promise<OwnerWorkResult>;
   retention: RetentionDeadlineIndex;
   facts: MessagingMaintenanceFacts;
+  subscribeSessionPresence(listener: (sessionId: string, generation: number) => void): () => void;
   subscribeFacts(listener: () => void): () => void;
 }
 const bindings = new WeakMap<object, OwnerMaintenanceCommands>();
