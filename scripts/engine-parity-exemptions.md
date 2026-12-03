@@ -270,7 +270,6 @@ python3 scripts/check-engine-parity.py
 | `api/test/unit/services/auth-generation-retention.test.ts` | Backfills historical Grok OAuth credentials with Grok-specific fingerprint rules. |
 | `api/test/unit/services/auth-traffic-verification.test.ts` | Grok access-only traffic snapshot is a provider-specific verification scenario. |
 | `api/test/unit/services/claude-native-settings.test.ts` | Negative Grok cross-engine fixture proves Claude settings do not leak to another engine. |
-| `api/test/unit/services/client-versions.test.ts` | Grok npm cache, minimum version and lock scenarios; Kimi binary versions are covered by kimi-version suites. |
 | `api/test/unit/services/codex-model-support.test.ts` | Grok null-version comparison is a negative control for Codex version filtering. |
 | `api/test/unit/services/codex-native-settings.test.ts` | Grok cross-engine fixture proves Codex schema validation is scoped to Codex. |
 | `api/test/unit/services/communicator-cache.test.ts` | Chosen Grok RPC response tests generic cache normalization, not an engine catalog. |

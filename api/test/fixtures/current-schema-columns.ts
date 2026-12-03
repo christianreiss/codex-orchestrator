@@ -242,5 +242,9 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   const pendingColumn = /ALTER TABLE shared_memories ADD COLUMN (chunk_index_pending) TINYINT UNSIGNED NOT NULL DEFAULT 0/.exec(memorySearch);
   if (!pendingColumn) throw new Error('shared memory chunk index migration does not add its pending flag');
   tables.get('shared_memories')!.add(pendingColumn[1]!);
+  const hostRecovery = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0173_host_transport_recovery.sql'), 'utf8');
+  const guardColumn = /ALTER TABLE hosts ADD COLUMN (transport_prune_guard) VARCHAR\(100\) NULL/.exec(hostRecovery);
+  if (!guardColumn) throw new Error('Migration 0173 must add the nullable host transport recovery guard');
+  tables.get('hosts')!.add(guardColumn[1]!);
   return tables;
 }

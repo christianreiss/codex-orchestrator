@@ -50,7 +50,7 @@ const schemaTables = (): Map<string, string[]> => {
 };
 
 describe('schema.ts against the test baseline', () => {
-  it('declares no table or column absent from bootstrap plus migrations 0105–0111', () => {
+  it('declares only tables and columns present after bootstrap and the shipped migrations', () => {
     const baseline = currentSchemaColumns();
     const missing: string[] = [];
 
