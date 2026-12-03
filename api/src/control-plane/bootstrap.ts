@@ -1,3 +1,4 @@
+import { startWatchdogProgress } from './progress.js';
 import { publishOwnerStateChanges } from '../ws/publisher.js';
 import { trackBoardOwnership } from './state/board-ownership.js';
 import { reconcileWorkflowOwnership } from './state/workflow-ownership.js';
@@ -203,6 +204,7 @@ export async function createOwnedControlPlane(options: {
     trackHostActivity(runtime);
     // Before any attachment: the reconnect and boot graces are measured from here.
     trackSessionActivity(runtime, (error) => ownership.lose(error));
+    startWatchdogProgress(runtime);
     stopBoard = trackBoardOwnership(runtime);
     stopStateEvents = publishOwnerStateChanges(runtime);
     return {

@@ -16,6 +16,22 @@ import { ownerPresence } from '../control-plane/presence.js';
 import { activityView } from './agent-activity.js';
 import { WatchdogsService, WATCHDOG_LIVE } from './watchdogs.js';
 import { stageSupervisorDependencies } from './agent-supervisor/dependencies.js';
+import { watchdogProgressAt } from '../control-plane/progress.js';
+
+/** Newest of ISO timestamps, compared as instants (formats with and without milliseconds mix). */
+function latest(...values: Array<string | null | undefined>): string | undefined {
+  let best: string | undefined;
+  for (const value of values) if (value && (best === undefined || Date.parse(value) > Date.parse(best))) best = value;
+  return best;
+}
+function workProgressAt(
+  owner: Parameters<typeof watchdogProgressAt>[0],
+  ctx: OwnerMutationContext,
+  work: { lastProgressAt: string; watchdogId: string | null },
+): string {
+  const dog = work.watchdogId ? ctx.draft.table('agentWatchdogs').get(work.watchdogId) : undefined;
+  return latest(work.lastProgressAt, dog && watchdogProgressAt(owner, dog))!;
+}
 import { resolveSettledSupervisorNotices, stageSupervisorAttention } from './agent-supervisor/notices.js';
 import { stageSupervisorArm } from './agent-supervisor/arm.js';
 import {
@@ -245,7 +261,7 @@ export class AgentSupervisor {
           sameTask &&
           old.sessionId === sessionId &&
           Object.entries(patch).every(([k, v]) => old[k as keyof Work] === v) &&
-          !supervisorReminderOpen(ctx, target.id, old.lastProgressAt)
+          !supervisorReminderOpen(ctx, target.id, workProgressAt(owner, ctx, old))
         )
           return null;
         if (input.version !== undefined && old?.version !== input.version)
@@ -459,14 +475,11 @@ export class AgentSupervisor {
       prepare: (ctx) => {
         if (!supervisorEnabled(ctx.draft.view())) return null;
         const reminders = supervisorReminders(ctx, this.keyring, now);
-        stageSupervisorDependencies(ctx, this.keyring, now, reminders.remind);
+        stageSupervisorDependencies(ctx, this.keyring, now, reminders.remind, (dog) => watchdogProgressAt(owner, dog));
         const progressOf = (addressId: string | null) => {
           const row = addressId ? ctx.draft.table('agentWorkStates').get(addressId) : undefined;
           const rowDog = row?.watchdogId ? ctx.draft.table('agentWatchdogs').get(row.watchdogId) : undefined;
-          return [row?.lastProgressAt, rowDog?.lastProgressAt]
-            .filter((v): v is string => !!v)
-            .sort()
-            .at(-1);
+          return latest(row?.lastProgressAt, rowDog && watchdogProgressAt(owner, rowDog));
         };
         for (const work of ctx.draft.table('agentWorkStates').all()) {
           if (!WORK_LIVE.includes(work.state) || work.paused || work.escalation) continue;
@@ -607,13 +620,10 @@ export class AgentSupervisor {
               continue;
             }
           }
-          const progress =
-            dog && dog.lastProgressAt > work.lastProgressAt ? dog.lastProgressAt : work.lastProgressAt;
-          if (progress !== work.lastProgressAt)
-            stageUpdate(ctx, 'agentWorkStates', work.addressId, {
-              lastProgressAt: progress,
-              ...(work.reminderAt && progress > work.reminderAt ? { reminderAt: null } : {}),
-            });
+          // Watchdog progress is RAM-only; it is read here, never copied into the work row.
+          const progress = latest(work.lastProgressAt, dog && watchdogProgressAt(owner, dog))!;
+          if (work.reminderAt && Date.parse(progress) > Date.parse(work.reminderAt))
+            stageUpdate(ctx, 'agentWorkStates', work.addressId, { reminderAt: null });
           // A handoff is not chased while the awaited agent itself shows progress.
           const awaited = work.state === 'waiting_agent' ? progressOf(work.waitingForAddressId) : undefined;
           const quietSince = awaited && awaited > progress ? awaited : progress;

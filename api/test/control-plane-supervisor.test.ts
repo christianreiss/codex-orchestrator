@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { supervisorFixture } from './helpers/supervisor.js';
 import { mutateOwnerState } from '../src/control-plane/state/runtime.js';
 import { stageUpdate } from '../src/control-plane/state/rows.js';
 import { watchdogPolicy } from '../src/control-plane/streams/policies.js';
 import { WatchdogsService } from '../src/services/watchdogs.js';
+import { watchdogProgressAt } from '../src/control-plane/progress.js';
 import { tickOwnedSchedules } from '../src/services/schedules/owner.js';
 import { recoveryBudget } from '../src/services/agent-supervisor/policy.js';
 import { OwnerStateSnapshot } from '../src/control-plane/state/store.js';
@@ -442,24 +443,52 @@ describe('external fleet task supervisor', () => {
     await dogs.activity(a.id, f.token, { last_progress_at: f.now, failure: 'capacity' });
     expect(f.service.list(`agent:${a.addressId}`).states[0]!.deadlineAt).toBe(work.deadlineAt);
   });
-  it('coalesces plain progress reports closer than 30 s and always applies failures', async () => {
+  it('keeps plain watchdog progress in RAM: no owner command, applied failures', async () => {
     const f = fixture(),
       a = f.agents[0]!,
       dogs = new WatchdogsService(f.db, f.keyring);
     await dogs.activity(a.id, f.token, { last_progress_at: f.now, failure: 'capacity' });
     const id = f.service.list(`agent:${a.addressId}`).states[0]!.watchdogId!;
-    const base = Date.now() - 120_000,
-      at = (ms: number) => new Date(base + ms).toISOString(),
-      progress = () => f.state.snapshot().table('agentWatchdogs').get(id)!.lastProgressAt;
-    await patch(f, 'agentWatchdogs', id, { status: 'watching', lastError: null, lastProgressAt: at(0) });
+    await patch(f, 'agentWatchdogs', id, { status: 'watching', lastError: null, lastProgressAt: f.now });
     const revision = f.state.snapshot().revision.sequence;
-    await dogs.activity(a.id, f.token, { last_progress_at: at(29_999) });
-    expect(progress()).toBe(at(0));
+    const later = new Date(Date.now() + 5_000).toISOString();
+    await dogs.activity(a.id, f.token, { last_progress_at: later });
     expect(f.state.snapshot().revision.sequence).toBe(revision);
-    await dogs.activity(a.id, f.token, { last_progress_at: at(30_000) });
-    expect(progress()).toBe(at(30_000));
-    await dogs.activity(a.id, f.token, { last_progress_at: at(30_001), failure: 'crash' });
+    const row = f.state.snapshot().table('agentWatchdogs').get(id)!;
+    expect(row.lastProgressAt).toBe(f.now);
+    expect(Date.parse(watchdogProgressAt(f.owner, row))).toBeGreaterThanOrEqual(Date.parse(f.now));
+    expect((await dogs.get(id)).last_progress_at).toBe(watchdogProgressAt(f.owner, row));
+    await dogs.activity(a.id, f.token, { last_progress_at: later, failure: 'crash' });
     expect(f.state.snapshot().table('agentWatchdogs').get(id)!.status).toBe('recovering');
+  });
+  it('sends no reminder while RAM-only watchdog progress continues, and one after it stops', async () => {
+    const f = fixture(),
+      a = f.agents[0]!,
+      dogs = new WatchdogsService(f.db, f.keyring);
+    await f.service.tick();
+    const work = f.service.list(`agent:${a.addressId}`).states[0]!;
+    const id = work.watchdogId!;
+    const toA = () => f.state.snapshot().messages.all().filter((m) => m.targetAddressId === a.addressId).length;
+    const before = toA();
+    const quiet = new Date(Date.parse(f.now) + 900_000);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // Progress 50 s before the scan, reported only to RAM.
+      vi.setSystemTime(new Date(quiet.getTime() - 50_000));
+      await dogs.activity(a.id, f.token, { last_progress_at: new Date().toISOString() });
+      vi.setSystemTime(quiet);
+      await f.service.tick(quiet);
+      expect(toA()).toBe(before);
+      // Neither the watchdog nor the work row was written for it.
+      expect(f.state.snapshot().table('agentWorkStates').get(work.addressId)!.lastProgressAt).toBe(work.lastProgressAt);
+      expect(Date.parse(f.state.snapshot().table('agentWatchdogs').get(id)!.lastProgressAt)).toBeLessThan(quiet.getTime() - 50_000);
+      const silent = new Date(quiet.getTime() + 601_000);
+      vi.setSystemTime(silent);
+      await f.service.tick(silent);
+      expect(toA()).toBeGreaterThan(before);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('retains budget after a snapshot restart and pauses at the deadline without canceling admitted work', async () => {
     const f = fixture();

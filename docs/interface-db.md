@@ -315,7 +315,8 @@ optional accepted `message_id`, and a unique internal `schedule_id` to one bound
 in `agent_schedules.prompt_enc`. `status` is watching/recovering/capacity_wait or terminal
 completed/disabled/expired/blocked. `deadline_at`, `progress_timeout_seconds`,
 `last_progress_at`, `last_error`, optimistic `version`, `created_by`, `created_at`,
-`updated_at` provide policy and audit metadata. Unique target/native/task key and schedule
+`updated_at` provide policy and audit metadata. `last_progress_at` is the progress of the
+last failure report or state transition; plain progress lives in owner RAM only (2026-12-03). Unique target/native/task key and schedule
 ID prevent duplicate activation; status/deadline index supports expiry scans. Internal
 schedule/run/message history remains after stop. All normal table timestamps are UTC
 RFC3339 strings. Migration is idempotent and the baseline/Drizzle mirror match it.

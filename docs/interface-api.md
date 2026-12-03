@@ -5154,7 +5154,12 @@ closes the stream rather than buffering unbounded frames; Fastify shutdown drain
 
 Activity reports real output/CPU/tools and classified failure only; heartbeat is not
 progress. Failure is `capacity|crash|hang|user_stop|blocked|auth`, with optional native ID
-and provider `retry_not_before`.
+and provider `retry_not_before`. A report without failure (and without a quota marker) is
+plain progress: the owner keeps it in RAM only (`api/src/control-plane/progress.ts`) and
+answers with the current snapshot, without an owner command or SQL write (2026-12-03).
+`last_progress_at` in watchdog views is the newest of that RAM value and the stored one;
+after an API restart a live watchdog counts as progressed at boot until it reports again.
+The stored `last_progress_at` changes only with failure reports and state transitions.
 
 **Login rejections and stamped failures (2026-11-29).** `failure` adds `auth`: the provider rejected
 the login of the account the turn ran on ("Login expired", 401). The server reports it to the account

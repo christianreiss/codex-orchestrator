@@ -28,6 +28,11 @@ Use the existing explicit result tools and original work IDs for completion. Avo
 secrets in task names and wait reasons. Membership, heartbeats and a shared checkout
 never establish task dependencies or progress.
 
+Observed progress is the newest of the work state's own report and its watchdog's
+progress, which the server keeps in RAM only (2026-12-03): it is read at each scan and
+never copied into `agent_work_states.last_progress_at`. After an API restart a live
+watchdog counts as progressed at boot, so no reminder comes early.
+
 After ten minutes without observed progress, the supervisor asks once for status
 or a handoff. Three things can make an agent due: its own `working` task shows no
 progress, another agent reported `waiting_agent` on it, or it holds accepted work

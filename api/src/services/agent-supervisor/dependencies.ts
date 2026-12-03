@@ -13,6 +13,7 @@ export function stageSupervisorDependencies(
   keyring: Keyring,
   now: Date,
   remind: SupervisorRemind,
+  progressAt: (dog: { id: string; lastProgressAt: string; status: string }) => string = (dog) => dog.lastProgressAt,
 ) {
   const timestamp = now.toISOString();
   // Accepted work creates a durable edge even when an agent forgets to register its wait.
@@ -131,9 +132,9 @@ export function stageSupervisorDependencies(
     const dog = workerState?.watchdogId
       ? ctx.draft.table('agentWatchdogs').get(workerState.watchdogId)
       : undefined;
-    const progress = [edge.createdAt, workerState?.lastProgressAt, dog?.lastProgressAt]
+    const progress = [edge.createdAt, workerState?.lastProgressAt, dog && progressAt(dog)]
       .filter((v): v is string => !!v)
-      .sort()
+      .sort((a, b) => Date.parse(a) - Date.parse(b))
       .at(-1)!;
     if (
       !edge.reminderAt &&

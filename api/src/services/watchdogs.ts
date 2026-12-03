@@ -71,13 +71,9 @@ export interface AuthFailureOutcome {
 }
 /** Quota stops whose manual-only notice went out (no idle delivery), so a repeated report says it once. */
 const noticedManualStops = new Set<string>();
-/** Plain progress closer than this to the stored value is not written. Wrappers
- * report every tool call; each write rebuilds the owner's watchdog table, and the
- * server reads progress only against minute-scale thresholds (supervisor reminder
- * 600 s, hang 900 s). Failures and quota reports always pass. */
-export const WATCHDOG_PROGRESS_COALESCE_MS = 30_000;
 type Watchdog = typeof agentWatchdogs.$inferSelect;
 export { WATCHDOG_LIVE, watchdogRetryTime } from './watchdog-lifecycle.js';
+import { noteWatchdogProgress, watchdogProgressAt } from '../control-plane/progress.js';
 export const watchdogEnableInput = z
   .object({
     target: z.string().regex(/^agent:[0-9a-f-]{36}$/i),
@@ -189,7 +185,7 @@ export class WatchdogsService {
       version: row.version,
       deadline_at: row.deadlineAt,
       progress_timeout_seconds: row.progressTimeoutSeconds,
-      last_progress_at: row.lastProgressAt,
+      last_progress_at: watchdogProgressAt(ownerRuntimeFor(this.db), row),
       last_error: WATCHDOG_LIVE.includes(row.status)
         ? (run?.lastError ?? row.lastError ?? null)
         : row.lastError,
@@ -827,7 +823,11 @@ export class WatchdogsService {
     const now = new Date().toISOString(), progress = new Date(Math.min(Date.parse(v.last_progress_at), Date.parse(now))).toISOString();
     const current = owner.state.snapshot().table('agentWatchdogs').by('targetAddressId', session.agentBusAddressId!).find(row => row.nativeSessionId === session.upstreamSessionId && WATCHDOG_LIVE.includes(row.status));
     let authStopped = false;
-    if (!quota && !v.failure && (!current || Date.parse(progress) - Date.parse(current.lastProgressAt) < WATCHDOG_PROGRESS_COALESCE_MS)) return this.snapshot(sessionId, token);
+    // Plain progress is RAM-only (control-plane/progress.ts): no owner command, no SQL.
+    if (!quota && !v.failure) {
+      if (current) noteWatchdogProgress(owner, current.id, progress, id => WATCHDOG_LIVE.includes(owner.state.snapshot().table('agentWatchdogs').get(id)?.status ?? ''));
+      return this.snapshot(sessionId, token);
+    }
     await mutateOwnerState(owner, { kind: 'watchdog.activity', payload: { sessionId, progress, failure: v.failure ?? null }, prepare: async context => {
       const live = await this.bridge(sessionId, token);
       if(v.failure && ['capacity','crash','hang'].includes(v.failure))stageSupervisorArm(context,context.draft.table('agentSessions').get(sessionId)!,this.keyring,now);
