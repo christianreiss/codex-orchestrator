@@ -725,7 +725,7 @@ export class AgentMessagingGroups {
           }
         }
         if (noticeId) {
-          const known=this.snapshot()?.messages.all().find(m=>m.senderAddressId===sender.id&&m.targetAddressId===target.id&&m.clientMessageId===noticeId);
+          const known=this.snapshot()?.messages.by('clientMessageId',noticeId).find(m=>m.senderAddressId===sender.id&&m.targetAddressId===target.id);
           const [existing] = known?[known]:await tx.select({ id: agentBusMessages.id }).from(agentBusMessages).where(and(
             eq(agentBusMessages.senderAddressId, sender.id), eq(agentBusMessages.targetAddressId, target.id),
             eq(agentBusMessages.clientMessageId, noticeId),

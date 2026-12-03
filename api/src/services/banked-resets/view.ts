@@ -67,7 +67,7 @@ export interface BankedResetsView {
 const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) : NaN);
 
 export function bankedGrantState(row: BankedResetRow, read: BankedResetReadState | null, now: number): BankedResetGrantState {
-  if (read?.eligible_at && row.lastSeenAt < read.eligible_at) return 'gone';
+  if (read?.eligible_grants ? !read.eligible_grants.includes(row.grantKey) : read?.eligible_at && row.lastSeenAt < read.eligible_at) return 'gone';
   if (ms(row.endsAt) <= now) return 'expired';
   if (row.resetsLeft <= 0) return 'used_up';
   if (ms(row.startsAt) > now) return 'pending';

@@ -93,6 +93,18 @@ export interface SwitchDirective {
   mode?: SwitchMode;
 }
 
+interface PolicyScope {
+  host_id: number;
+  scope_id: string;
+  account_id: number;
+  binding_generation: number;
+  bound_at: string | null;
+  bound_reason: string | null;
+  previous_account_id: number | null;
+  switch_modes: SwitchMode[];
+  account_switch: Pick<SwitchDirective, 'account_id' | 'reason' | 'requested_at'> | null;
+}
+
 export interface PoolAccount {
   id: number;
   label: string;
@@ -396,7 +408,7 @@ export class AccountSwitchService {
       return owner.state
         .snapshot()
         .table('providerAccountSessions')
-        .all()
+        .by(filter.hostId === undefined ? 'engine' : 'hostId', filter.hostId ?? filter.engine)
         .filter(
           (r) =>
             r.engine === filter.engine &&
@@ -420,8 +432,8 @@ export class AccountSwitchService {
   }
 
   /** Every account of the engine with its quota position (no credential reads). */
-  async pool(engine: Engine): Promise<PoolAccount[]> {
-    const listed = await this.accounts.list(engine);
+  async pool(engine: Engine, includeLoginEmail = true): Promise<PoolAccount[]> {
+    const listed = await this.accounts.list(engine, { includeLoginEmail });
     const now = Date.now();
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
     const str = (v: unknown) => (typeof v === 'string' ? v : null);
@@ -1347,47 +1359,74 @@ export class AccountSwitchService {
     return { kind: 'no_proven_target', at: new Date(at).toISOString(), bound_proof_gap: blockedGaps.get(key) ?? null };
   }
 
+  private async leaseGroups(engine: Engine) {
+    const groups = new Map<string, Lease[]>();
+    for (const row of await this.leases({ engine })) {
+      if (row.hostId <= 0) continue;
+      const key = `${row.hostId}\u0000${row.scopeId}`;
+      const group = groups.get(key);
+      if (group) group.push(row);
+      else groups.set(key, [row]);
+    }
+    return [...groups.values()];
+  }
+
+  private scopeBinding(engine: Engine, group: Lease[], live: boolean) {
+    const first = group[0]!;
+    return {
+      host_id: first.hostId,
+      scope_id: first.scopeId,
+      account_id: first.accountId,
+      binding_generation: generationOf(first),
+      bound_at: first.boundAt ?? first.createdAt,
+      bound_reason: first.boundReason ?? null,
+      previous_account_id: first.previousAccountId ?? null,
+      switch_modes: live ? scopeSwitchModes(engine, group) : [],
+    };
+  }
+
+  /** Policy only consumes local binding fields, never host labels or display directives. */
+  private async policyScopes(engine: Engine) {
+    const groups = await this.leaseGroups(engine);
+    return groups.map((group) => {
+      const first = group[0]!;
+      const pending = first.desiredAccountId && first.desiredAccountId !== first.accountId
+        ? { account_id: first.desiredAccountId, reason: (first.desiredReason as SwitchReason | null) ?? 'admin', requested_at: first.desiredAt ?? null }
+        : null;
+      return { ...this.scopeBinding(engine, group, true), account_switch: pending };
+    });
+  }
+
   /** Live scopes of an engine with their binding (admin view). */
   async scopes(engine: Engine, known?: PoolAccount[]) {
-    const rows = await this.leases({ engine });
-    const pool = known ?? (rows.some((r) => r.desiredAccountId) ? await this.pool(engine) : undefined);
-    const groups = new Map<string, Lease[]>();
-    for (const row of rows.filter((r) => r.hostId > 0)) {
-      const key = `${row.hostId}\u0000${row.scopeId}`;
-      groups.set(key, [...(groups.get(key) ?? []), row]);
+    const groups = await this.leaseGroups(engine);
+    if (!groups.length) return [];
+    const pool = known ?? (groups.some(([first]) => first?.desiredAccountId) ? await this.pool(engine) : undefined);
+    const live = await readLiveSwitch(this.db, engine);
+    const hostIds = [...new Set(groups.map(([first]) => first!.hostId))];
+    const owner = ownerRuntimeFor(this.db);
+    const hostsView = owner?.state.snapshot().hosts;
+    const fqdns = hostsView
+      ? new Map(hostIds.map((id) => [id, hostsView.get(id)?.fqdn]))
+      : new Map((await this.db.select({ id: hosts.id, fqdn: hosts.fqdn }).from(hosts).where(inArray(hosts.id, hostIds))).map((h) => [h.id, h.fqdn]));
+    const labels = new Map<number, Promise<string>>();
+    for (const [first] of groups) {
+      if (first && !labels.has(first.accountId)) labels.set(first.accountId, this.label(engine, first.accountId));
     }
-    const fqdns = new Map<number, string>();
-    for (const hostId of new Set(rows.map((r) => r.hostId).filter((id) => id > 0))) {
-      const host = (await this.db.select({ fqdn: hosts.fqdn }).from(hosts).where(eq(hosts.id, hostId)))[0];
-      fqdns.set(hostId, host?.fqdn ?? `#${hostId}`);
-    }
-    return Promise.all(
-      [...groups.values()].map(async (group) => {
-        const first = group[0]!;
-        const modes = await this.scopeModes(engine, group);
-        return {
-          host_id: first.hostId,
-          host_fqdn: fqdns.get(first.hostId) ?? `#${first.hostId}`,
-          scope_id: first.scopeId,
-          account_id: first.accountId,
-          account_label: await this.label(engine, first.accountId),
-          binding_generation: generationOf(first),
-          sessions: group.length,
-          bound_at: first.boundAt ?? first.createdAt,
-          bound_reason: first.boundReason ?? null,
-          account_switch: await this.directiveFor(first, pool, modes),
-          pause: this.pauses.view(group) as PauseScopeView | null,
-          /** What every launch of the scope can do on a switch (empty: launch-time selection only). */
-          switch_modes: modes,
-          /** The account the scope ran on before its last switch (null: bound at launch). */
-          previous_account_id: first.previousAccountId ?? null,
-          /** The bound account cannot carry on and no proven account can take the scope (raised by the policy pass). */
-          attention: this.attentionOf(engine, first),
-          /** The scope's most recent withdrawn switch request within the last 6 hours. */
-          last_withdrawal: recentOf(engine, first),
-        };
-      }),
-    );
+    return Promise.all(groups.map(async (group) => {
+      const first = group[0]!;
+      const binding = this.scopeBinding(engine, group, live);
+      return {
+        ...binding,
+        host_fqdn: fqdns.get(first.hostId) ?? `#${first.hostId}`,
+        account_label: await labels.get(first.accountId)!,
+        sessions: group.length,
+        account_switch: await this.directiveFor(first, pool, binding.switch_modes),
+        pause: this.pauses.view(group) as PauseScopeView | null,
+        attention: this.attentionOf(engine, first),
+        last_withdrawal: recentOf(engine, first),
+      };
+    }));
   }
 
   /**
@@ -1464,8 +1503,9 @@ export class AccountSwitchService {
    * the strategy asks for nothing, so its pending requests are withdrawn
    * (`manual`) instead of being carried out by the wrapper.
    */
-  private async expireRequests(engine: Engine, pool: PoolAccount[], policy: AccountPolicy, now = Date.now()): Promise<void> {
-    for (const scope of await this.scopes(engine, pool)) {
+  private async expireRequests(engine: Engine, pool: PoolAccount[], policy: AccountPolicy, scopes: PolicyScope[], now = Date.now()): Promise<boolean> {
+    let changed = false;
+    for (const scope of scopes) {
       const pending = scope.account_switch;
       if (!pending) continue;
       const asked = pending.requested_at ? Date.parse(pending.requested_at) : NaN;
@@ -1479,10 +1519,12 @@ export class AccountSwitchService {
       if (!withdrawn) continue;
       try {
         await this.requestSwitch({ hostId: scope.host_id, engine, scopeId: scope.scope_id, target: scope.account_id, reason: 'policy', withdrawn });
+        changed = true;
       } catch {
         // A scope that changed meanwhile is looked at again on the next pass.
       }
     }
+    return changed;
   }
 
   /**
@@ -1496,23 +1538,29 @@ export class AccountSwitchService {
     // steer launches only, but end on their readings all the same.
     let pool: PoolAccount[] | undefined;
     if ((await readStoredDrains(this.db, engine)).length) {
-      pool = await this.pool(engine);
+      pool = await this.pool(engine, false);
       await settleDrains(this.db, engine, pool, Date.now(), drainMaxTarget(engine, await readAccountPolicy(this.db, engine), await this.limitPercent()));
     }
     // Auto-drain (Claude under auto): an account whose weekly reset is under 24 h away is drained to 100 %.
     const before = await readAccountPolicy(this.db, engine);
     if (before.auto_drain && before.mode === 'auto' && (await isFleetEngineEnabled(this.db, engine))) {
-      pool ??= await this.pool(engine);
+      pool ??= await this.pool(engine, false);
       await startAutoDrain(this.db, { engine, pool, policy: before, limitPercent: await this.limitPercent() });
     }
     // Claude always; another engine only once its live switching is on.
     if (!(await readLiveSwitch(this.db, engine))) return 0;
     const policy: AccountPolicy = await readAccountPolicy(this.db, engine);
-    pool ??= await this.pool(engine);
+    pool ??= await this.pool(engine, false);
     // Also under the manual policy: a request nobody can carry out must not
     // wait on its scope for ever.
-    await this.expireRequests(engine, pool, policy);
-    const requested = await this.rebalance(engine, policy, pool);
+    const owner = ownerRuntimeFor(this.db);
+    const leasesBefore = owner?.state.snapshot().table('providerAccountSessions');
+    let scopes = await this.policyScopes(engine);
+    const expired = await this.expireRequests(engine, pool, policy, scopes);
+    if (expired || !owner || leasesBefore !== owner.state.snapshot().table('providerAccountSessions')) {
+      scopes = await this.policyScopes(engine);
+    }
+    const requested = await this.rebalance(engine, policy, pool, scopes);
     // After the requests are settled: a scope whose switch has waited long
     // enough, or cannot wait, is paused for it. Operator and agent requests
     // count as well, so this runs under the manual policy too.
@@ -1537,7 +1585,7 @@ export class AccountSwitchService {
   }
 
   /** Changes the reason of a pending derived request to the same target, keeping its request time. */
-  private async relabel(engine: Engine, scope: { host_id: number; scope_id: string; account_id: number; binding_generation: number; account_switch: SwitchDirective | null }, reason: SwitchReason): Promise<void> {
+  private async relabel(engine: Engine, scope: { host_id: number; scope_id: string; account_id: number; binding_generation: number; account_switch: PolicyScope['account_switch'] }, reason: SwitchReason): Promise<void> {
     const pending = scope.account_switch!;
     await this.updateScope(
       scope.host_id,
@@ -1559,14 +1607,14 @@ export class AccountSwitchService {
    * moves off it under ANY mode, at once (no dwell), onto a proven account
    * only; with none, it stays and the operator gets one attention event.
    */
-  private async rebalance(engine: Engine, policy: AccountPolicy, pool: PoolAccount[]): Promise<number> {
+  private async rebalance(engine: Engine, policy: AccountPolicy, pool: PoolAccount[], scopes: PolicyScope[]): Promise<number> {
     const limitPercent = await this.limitPercent();
     // Under the manual policy only drains (and their hand-backs) and dead bound
     // accounts move scopes: starting a drain is the operator's explicit
     // instruction, and an account that cannot carry on leaves nothing to keep.
     const automatic = policy.mode === 'auto' || !!policy.drains?.length || !!policy.hand_backs?.length;
     let requested = 0;
-    for (const scope of await this.scopes(engine, pool)) {
+    for (const scope of scopes) {
       const boundUsable = this.usable(pool, scope.account_id);
       const pending = scope.account_switch;
       // A request of any reason that no launch of the scope can execute any

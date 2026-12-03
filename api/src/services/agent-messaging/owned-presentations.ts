@@ -106,9 +106,8 @@ export async function prepareOwnedPresentations(
 ): Promise<void> {
   runtime.assertOwner();
   const initial = runtime.state.snapshot(),
-    now = new Date().toISOString(),
-    targets = new Set(targetIds);
-  const possible = initial.messages.all().filter((row) => targets.has(row.targetAddressId));
+    now = new Date().toISOString();
+  const possible = [...new Set(targetIds)].flatMap((id) => initial.messages.by('targetAddressId', id));
   const routine = possible.some(
     (row) =>
       row.senderAddressId === SERVER_ADDRESS_ID &&

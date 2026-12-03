@@ -243,7 +243,7 @@ const key = (kind: LegacyDrainRecord['kind'], id: string) => `${kind}:${id}`;
 /** Temporary explicit drain proof. It never enters the WebSocket presence registry. */
 export class LegacyDrainRegistry {
   private readonly records = new Map<string, LegacyDrainRecord>();
-  private readonly unlisten: () => void;
+  private readonly guards = new Map<string, { close(): void; deadline: number }>();
   private readonly listeners = new Set<() => void>();
   subscribe(listener: () => void) {
     this.listeners.add(listener);
@@ -253,16 +253,20 @@ export class LegacyDrainRegistry {
   }
   private changed(record?: LegacyDrainRecord) {
     if (record) {
+      const id = key(record.kind, record.id), guard = this.guards.get(id);
+      if (!guard || this.records.get(id) !== record) return;
+      if (guard.deadline <= Date.now()) { this.finish(record.kind, record.id); return; }
       const deadlines = [
+        guard.deadline,
         record.nativeObservedAt + 45000,
         record.receiverObservedAt + 45000,
         record.credentialDeadline,
         record.protectedSecurityDeadline,
       ].filter((at) => Number.isFinite(at) && at > Date.now());
-      const id = 'legacy-presence:' + key(record.kind, record.id);
-      this.runtime.deadlines.cancel(id);
+      const timer = 'legacy-presence:' + id;
+      this.runtime.deadlines.cancel(timer);
       if (deadlines.length)
-        this.runtime.deadlines.schedule(id, Math.min(...deadlines), () => this.changed(record));
+        this.runtime.deadlines.schedule(timer, Math.min(...deadlines), () => this.changed(record));
     }
     for (const listener of this.listeners) listener();
   }
@@ -272,28 +276,31 @@ export class LegacyDrainRegistry {
     private readonly ttl: { session: number; relay: number },
   ) {
     if (runtimes.has(runtime)) throw new Error('Legacy drain registry already bound');
-    for (const record of manifest) {
-      const copy = structuredClone(record);
-      this.records.set(key(record.kind, record.id), copy);
-      this.changed(copy);
-    }
     runtimes.set(runtime, this);
     snapshots.set(ownerSnapshotScope(runtime.state.snapshot()), this);
-    this.unlisten = runtime.state.subscribe((snapshot) => {
-      snapshots.set(ownerSnapshotScope(snapshot), this);
-      for (const [id, record] of this.records) {
+    for (const entry of manifest) {
+      const record = structuredClone(entry), id = key(record.kind, record.id);
+      this.guards.get(id)?.close();
+      this.records.set(id, record);
+      const watch = runtime.state.subscribeReads(() => validate());
+      const guard = { close: watch.close, deadline: Infinity };
+      this.guards.set(id, guard);
+      const validate = () => {
         try {
-          this.proof(snapshot, record);
-        } catch {
-          this.records.delete(id);
-          this.runtime.deadlines.cancel('legacy-presence:' + id);
-          this.changed();
-        }
-      }
-    });
+          // Boot installs these index subscriptions before the owner can serve credentials.
+          const deadline = watch.read(() => this.securityDeadline(runtime.state.snapshot(), record));
+          if (guard.deadline !== deadline) { guard.deadline = deadline; this.changed(record); }
+        } catch { this.finish(record.kind, record.id); }
+      };
+      validate();
+      this.changed(record);
+    }
   }
   private proof(snapshot: OwnerStateSnapshot, record: LegacyDrainRecord): number {
     this.runtime.assertOwner();
+    return this.securityDeadline(snapshot, record);
+  }
+  private securityDeadline(snapshot: OwnerStateSnapshot, record: LegacyDrainRecord): number {
     if (snapshot.setting('api_disabled') === '1') throw new UnauthorizedError('API disabled');
     const host = ownedMessagingHost(snapshot, record.hostId);
     if (
@@ -535,8 +542,11 @@ export class LegacyDrainRegistry {
     );
   }
   finish(kind: LegacyDrainRecord['kind'], id: string): void {
-    this.records.delete(key(kind, id));
-    this.runtime.deadlines.cancel('legacy-presence:' + key(kind, id));
+    const identity = key(kind, id);
+    this.guards.get(identity)?.close();
+    this.guards.delete(identity);
+    this.records.delete(identity);
+    this.runtime.deadlines.cancel('legacy-presence:' + identity);
     this.changed();
   }
   counts() {
@@ -575,7 +585,8 @@ export class LegacyDrainRegistry {
     }));
   }
   close() {
-    this.unlisten();
+    for (const guard of this.guards.values()) guard.close();
+    this.guards.clear();
     for (const id of this.records.keys()) this.runtime.deadlines.cancel('legacy-presence:' + id);
     this.records.clear();
     this.listeners.clear();

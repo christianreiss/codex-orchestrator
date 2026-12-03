@@ -1,6 +1,6 @@
 import { eq, inArray } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { providerBankedResets, versions } from '../../db/schema.js';
+import { providerAccounts, providerBankedResets, versions } from '../../db/schema.js';
 import { mutateOwnerState, ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { persistAuditLog } from '../audit-log.js';
 import type { BankedResetGrant, BankedResetKind, BankedResetStatus } from './claude.js';
@@ -18,6 +18,10 @@ export interface BankedResetReadState {
   checked_at: string;
   eligible_at: string | null;
   source: BankedResetSource;
+  /** Present on new records. Older installations materialized every grant individually. */
+  eligible_grants?: string[];
+  eligible_source?: BankedResetSource;
+  eligible_host_id?: number | null;
   eligible: boolean;
   ineligible_reason: string | null;
   at_limit: boolean;
@@ -35,6 +39,11 @@ export function parseBankedResetReadState(raw: string | null | undefined): Banke
   } catch {
     return null;
   }
+}
+
+function observedGrant(row: BankedResetRow, state: BankedResetReadState | undefined): BankedResetRow {
+  if (!state?.eligible_at || !state.eligible_grants?.includes(row.grantKey)) return row;
+  return { ...row, lastSeenAt: state.eligible_at, source: state.eligible_source ?? row.source, hostId: state.eligible_host_id === undefined ? row.hostId : state.eligible_host_id };
 }
 
 /** Every stored grant and read record, for the given accounts (all when omitted). */
@@ -55,7 +64,7 @@ export async function readBankedResets(
       const state = parseBankedResetReadState(versionsTable.get(bankedResetReadKey(id))?.version);
       if (state) reads.set(id, state);
     }
-    return { rows: rows as BankedResetRow[], reads };
+    return { rows: rows.map((r) => observedGrant(r as BankedResetRow, reads.get(r.accountId))), reads };
   }
   const rows = await reader
     .select()
@@ -72,7 +81,7 @@ export async function readBankedResets(
       if (state) reads.set(Number(row.name.slice('banked_resets_read:'.length)), state);
     }
   }
-  return { rows, reads };
+  return { rows: rows.map((r) => observedGrant(r, reads.get(r.accountId))), reads };
 }
 
 export interface BankedResetSpend {
@@ -90,6 +99,7 @@ export interface ApplyBankedResetsResult {
   spent: BankedResetSpend[];
   /** Grants listed for the first time. */
   added: string[];
+  stale?: true;
   /** Anything the console shows changed. */
   changed: boolean;
 }
@@ -128,6 +138,11 @@ function grantRow(
   };
 }
 
+function samePercents(a: BankedResetRow['percentUsed'], b: BankedResetRow['percentUsed']): boolean {
+  const x = a ?? {}, y = b ?? {};
+  return Object.keys(x).length === Object.keys(y).length && Object.keys(x).every((key) => x[key] === y[key]);
+}
+
 /** What the console shows of a grant; a reading that changes none of it is not news. */
 const shown = (row: BankedResetRow | undefined) =>
   row
@@ -136,7 +151,7 @@ const shown = (row: BankedResetRow | undefined) =>
 
 /**
  * Stores one banked-reset answer for an account. An ineligible answer only
- * updates the read record; an eligible one upserts every listed grant. A grant
+ * updates the read record; an eligible one stores changed grants and its membership. A grant
  * the provider stopped listing keeps its row (its `last_seen_at` then trails
  * the read record's `eligible_at`). A fall in `resets_left` is a spent reset and
  * leaves an `accounts.banked_reset.used` audit line, with the weekly reset
@@ -156,11 +171,20 @@ export async function applyBankedResetReading(
   const at = new Date(input.at ?? Date.now()).toISOString();
   const { accountId, engine, status, source, hostId } = input;
 
+  const unchanged = { spent: [], added: [], changed: false };
+  const stale = { ...unchanged, stale: true as const };
+  if (status.complete === false) return unchanged;
   const plan = (priorRows: readonly BankedResetRow[], priorState: BankedResetReadState | null) => {
+    if (priorState && Date.parse(priorState.checked_at) >= Date.parse(at)) return null;
     const byKey = new Map(priorRows.map((r) => [r.grantKey, r]));
+    const listed = new Set(status.grants.map((g) => g.grantKey));
+    const previous = new Set(priorState?.eligible_grants ??
+      priorRows.filter((r) => priorState?.eligible_at && r.lastSeenAt >= priorState.eligible_at).map((r) => r.grantKey));
     const state: BankedResetReadState = {
+      ...priorState,
       checked_at: at,
       eligible_at: status.eligible ? at : (priorState?.eligible_at ?? null),
+      ...(status.eligible ? { eligible_grants: [...listed].sort(), eligible_source: source, eligible_host_id: hostId } : {}),
       source,
       eligible: status.eligible,
       ineligible_reason: status.ineligibleReason,
@@ -168,31 +192,39 @@ export async function applyBankedResetReading(
       cooldown_until: status.cooldownUntil,
       weekly_resets_at: status.weeklyResetsAt ?? priorState?.weekly_resets_at ?? null,
     };
-    const rows = status.eligible
-      ? status.grants.map((g) => grantRow(accountId, engine, g, source, hostId, at, byKey.get(g.grantKey)))
-      : [];
+    const rows: BankedResetRow[] = [];
     const spent: BankedResetSpend[] = [];
     const added: string[] = [];
     let changed = !priorState || priorState.eligible !== state.eligible;
-    for (const row of rows) {
-      const prior = byKey.get(row.grantKey);
-      if (!prior) added.push(row.grantKey);
-      else if (row.resetsLeft < prior.resetsLeft)
-        spent.push({
-          grant_key: row.grantKey,
-          label: row.label,
-          kind: row.kind,
-          resets_left_before: prior.resetsLeft,
-          resets_left: row.resetsLeft,
-          weekly_resets_at_before: priorState?.weekly_resets_at ?? null,
-          weekly_resets_at: status.weeklyResetsAt,
-        });
-      if (shown(prior) !== shown(row)) changed = true;
-    }
     if (status.eligible) {
-      const listed = new Set(rows.map((r) => r.grantKey));
-      if (priorRows.some((r) => !listed.has(r.grantKey) && priorState?.eligible_at && r.lastSeenAt >= priorState.eligible_at))
+      for (const grant of status.grants) {
+        const prior = byKey.get(grant.grantKey);
+        const row = grantRow(accountId, engine, grant, source, hostId, at, prior);
+        if (!prior) added.push(row.grantKey);
+        else if (row.resetsLeft < prior.resetsLeft)
+          spent.push({
+            grant_key: row.grantKey, label: row.label, kind: row.kind,
+            resets_left_before: prior.resetsLeft, resets_left: row.resetsLeft,
+            weekly_resets_at_before: priorState?.weekly_resets_at ?? null,
+            weekly_resets_at: status.weeklyResetsAt,
+          });
+        if (!prior || !previous.has(row.grantKey) || shown(prior) !== shown(row) ||
+          prior.useRequiresLimit !== row.useRequiresLimit ||
+          JSON.stringify(prior.clears) !== JSON.stringify(row.clears) ||
+          !samePercents(prior.percentUsed, row.percentUsed)) {
+          changed = true;
+          rows.push(row);
+        }
+      }
+      for (const key of previous) {
+        if (listed.has(key)) continue;
         changed = true;
+        const prior = byKey.get(key);
+        if (prior && priorState) {
+          const last = observedGrant(prior, priorState);
+          if (last.lastSeenAt !== prior.lastSeenAt || last.source !== prior.source || last.hostId !== prior.hostId) rows.push(last);
+        }
+      }
     }
     return { state, rows, spent, added, changed };
   };
@@ -210,9 +242,20 @@ export async function applyBankedResetReading(
       createdAt: at,
     }));
 
+  type Plan = NonNullable<ReturnType<typeof plan>>;
+  async function persist(tx: Pick<Database, 'insert'>, next: Plan) {
+    const versionRow = stateRow(next.state);
+    await tx.insert(versions).values(versionRow)
+      .onDuplicateKeyUpdate({ set: { version: versionRow.version, updatedAt: versionRow.updatedAt } });
+    for (const row of next.rows) {
+      const { accountId: _a, grantKey: _g, firstSeenAt: _f, ...set } = row;
+      await tx.insert(providerBankedResets).values(row).onDuplicateKeyUpdate({ set });
+    }
+    for (const line of auditRows(next.spent)) await persistAuditLog(tx, line);
+  }
   const owner = ownerRuntimeFor(db);
   if (owner) {
-    let result: ApplyBankedResetsResult = { spent: [], added: [], changed: false };
+    let result: ApplyBankedResetsResult = unchanged;
     await mutateOwnerState(owner, {
       kind: 'usage.banked_resets',
       payload: { account_id: accountId, engine, source, eligible: status.eligible, grants: status.grants.length },
@@ -220,41 +263,24 @@ export async function applyBankedResetReading(
         const priorRows = [...ctx.snapshot.table('providerBankedResets').by('accountId', accountId)] as BankedResetRow[];
         const priorState = parseBankedResetReadState(ctx.snapshot.table('versions').get(bankedResetReadKey(accountId))?.version);
         const next = plan(priorRows, priorState);
+        if (!next) { result = stale; return null; }
         result = { spent: next.spent, added: next.added, changed: next.changed };
-        const versionRow = stateRow(next.state);
-        ctx.draft.upsert('versions', versionRow);
+        ctx.draft.upsert('versions', stateRow(next.state));
         for (const row of next.rows) ctx.draft.upsert('providerBankedResets', row);
-        ctx.write(async (tx) => {
-          await tx
-            .insert(versions)
-            .values(versionRow)
-            .onDuplicateKeyUpdate({ set: { version: versionRow.version, updatedAt: versionRow.updatedAt } });
-          for (const row of next.rows) {
-            const { accountId: _a, grantKey: _g, firstSeenAt: _f, ...set } = row;
-            await tx.insert(providerBankedResets).values(row).onDuplicateKeyUpdate({ set });
-          }
-          for (const line of auditRows(next.spent)) await persistAuditLog(tx, line);
-        });
+        ctx.write((tx) => persist(tx, next));
         return null;
       },
     });
     return result;
   }
 
-  const prior = await db.select().from(providerBankedResets).where(eq(providerBankedResets.accountId, accountId));
-  const priorRaw = (
-    await db.select({ version: versions.version }).from(versions).where(eq(versions.name, bankedResetReadKey(accountId)))
-  )[0]?.version;
-  const next = plan(prior, parseBankedResetReadState(priorRaw));
-  const versionRow = stateRow(next.state);
-  await db
-    .insert(versions)
-    .values(versionRow)
-    .onDuplicateKeyUpdate({ set: { version: versionRow.version, updatedAt: versionRow.updatedAt } });
-  for (const row of next.rows) {
-    const { accountId: _a, grantKey: _g, firstSeenAt: _f, ...set } = row;
-    await db.insert(providerBankedResets).values(row).onDuplicateKeyUpdate({ set });
-  }
-  for (const line of auditRows(next.spent)) await persistAuditLog(db, line);
-  return { spent: next.spent, added: next.added, changed: next.changed };
+  return db.transaction(async (tx) => {
+    await tx.select({ id: providerAccounts.id }).from(providerAccounts).where(eq(providerAccounts.id, accountId)).for('update');
+    const prior = await tx.select().from(providerBankedResets).where(eq(providerBankedResets.accountId, accountId));
+    const [priorRaw] = await tx.select({ version: versions.version }).from(versions).where(eq(versions.name, bankedResetReadKey(accountId)));
+    const next = plan(prior, parseBankedResetReadState(priorRaw?.version));
+    if (!next) return stale;
+    await persist(tx, next);
+    return { spent: next.spent, added: next.added, changed: next.changed };
+  });
 }

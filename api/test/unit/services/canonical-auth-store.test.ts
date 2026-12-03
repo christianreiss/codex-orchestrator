@@ -135,8 +135,7 @@ describe('CanonicalAuthStoreService', () => {
     expect(stored.auth?.auths).toEqual({
       'api.openai.com': { token: nativeToken, token_type: 'bearer' },
     });
-    expect(db.tables.get(authEntries)).toMatchObject([{ target: 'api.openai.com' }]);
-    expect(db.tables.get(authEntries)).toHaveLength(1);
+    expect(db.tables.get(authEntries)).toHaveLength(0);
     expect(live.calls()).toBe(1);
   });
 

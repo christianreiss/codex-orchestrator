@@ -1,3 +1,5 @@
+import { ServiceUnavailableError } from '../../http/errors.js';
+import { readPortalEventBodies } from '../agent-portal/cold-content.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
 import { companionUnread, COMPANION_EVENT_TYPES } from '../../control-plane/state/companion-index.js';
 import { namedSessionTitle } from '../agent-messaging/names.js';
@@ -141,25 +143,42 @@ export async function companionPreviews(
           .where(inArray(agentPrompts.id, promptIds))
     : [];
   const promptEvents = new Map(prompts.map((p) => [p.id, p.eventId]));
-  const ids = [
-    ...new Set([
-      ...latest.map((r) => Number(r.id)),
-      ...prompts.flatMap((p) => (p.eventId ? [p.eventId] : [])),
-    ]),
-  ];
-  const rows = ids.length ? await ctx.db.select().from(agentEvents).where(inArray(agentEvents.id, ids)) : [];
-  owner?.assertOwner();
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  const bySession = new Map<string, Map<string, (typeof rows)[number]>>();
-  for (const row of rows) {
-    const id = aliases.get(row.sessionId) ?? row.sessionId;
-    if (!bySession.has(id)) bySession.set(id, new Map());
-    const events = bySession.get(id)!;
-    if (row.id > (events.get(row.eventType)?.id ?? 0)) events.set(row.eventType, row);
+  const heads = new Map<string, Map<string, number>>();
+  for (const row of latest) {
+    const types = heads.get(row.sessionId) ?? new Map<string, number>();
+    types.set(row.type, Number(row.id));
+    heads.set(row.sessionId, types);
   }
-  return sessions.map((session) => {
-    const events = bySession.get(String(session.id));
-    const named = events?.get('session_named');
+  const cards = sessions.map(session => {
+    const types = heads.get(String(session.id));
+    const prompt = session.pending_prompt as { id: string } | null;
+    const type = prompt ? 'waiting_input' : session.attention ? 'attention' : 'assistant_message';
+    return {
+      session, prompt, type, namedId: types?.get('session_named'), replyCursor: types?.get('assistant_message') ?? 0,
+      previewId: (prompt && promptEvents.get(prompt.id)) || types?.get(type),
+    };
+  });
+  const ids = cards.flatMap(({ namedId, previewId }) => [namedId, previewId].filter((id): id is number => !!id));
+  const rows = await readPortalEventBodies(ctx.db, snapshot, ids);
+  owner?.assertOwner();
+  const current = owner?.state.snapshot();
+  if (current && snapshot && current !== snapshot) {
+    for (const id of physicalIds) {
+      const was = snapshot.sessions.get(id), now = current.sessions.get(id);
+      if (was?.bindingGeneration !== now?.bindingGeneration || was?.upstreamSessionId !== now?.upstreamSessionId ||
+          was?.hostId !== now?.hostId || was && !now ||
+          snapshot.table('hostDaemonPortalBindings').get(id)?.daemonSessionId !== current.table('hostDaemonPortalBindings').get(id)?.daemonSessionId)
+        throw new ServiceUnavailableError('Conversation binding changed. Retry the snapshot.', 'companion_snapshot_changed');
+    }
+    for (const id of promptIds) {
+      const before = snapshot.table('agentPrompts').get(id), after = current.table('agentPrompts').get(id);
+      if (before?.status !== after?.status || before?.version !== after?.version)
+        throw new ServiceUnavailableError('Question changed. Retry the snapshot.', 'companion_snapshot_changed');
+    }
+  }
+  const byId = new Map(rows.map(row => [row.id, row]));
+  return cards.map(({ session, prompt, type, namedId, replyCursor, previewId }) => {
+    const named = namedId && byId.get(namedId);
     const naming = named ? decodeSummaryPayload(named.payloadEnc, ctx) : null;
     const sessionName =
       naming && naming.native_session_id === (session.upstream_session_id ?? null)
@@ -172,12 +191,8 @@ export async function companionPreviews(
     };
     // Preview priority can select an older prompt/attention event. Unread
     // replies need their own monotonic cursor, including retained ended chats.
-    const replyCursor = Number(events?.get('assistant_message')?.id ?? 0);
     const unreadReplyCount = unreadBySession.get(String(session.id)) ?? 0;
-    const prompt = session.pending_prompt as { id: string } | null;
-    const type = prompt ? 'waiting_input' : session.attention ? 'attention' : 'assistant_message';
-    const row =
-      prompt && promptEvents.get(prompt.id) ? byId.get(promptEvents.get(prompt.id)!) : events?.get(type);
+    const row = previewId && byId.get(previewId);
     if (!row)
       return { ...card, preview: null, reply_cursor: replyCursor, unread_reply_count: unreadReplyCount };
     const payload = decodeSummaryPayload(row.payloadEnc, ctx);

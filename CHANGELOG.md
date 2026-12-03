@@ -1,5 +1,7 @@
 # 2026-12-03
 
+- Topology and Companion room activity read connection and activity metadata directly. Portal and Companion previews fetch the visible encrypted content once across concurrent requests. Shared memory edits derive their search segments on the owner and preserve standalone FULLTEXT search and chunk ranges. Modern account credentials store their canonical encrypted token once.
+
 - The server's in-memory state applies a single-row change without rebuilding the whole table and its indexes. On a 5,000-row table one update fell from about 26 ms to under 1 ms of CPU, so busy agent traffic no longer saturates the API.
 
 - Stopped watchdogs no longer stay in the server's working memory forever. A stopped watchdog is kept only while something still refers to it: an unfinished run, a work state, an open quota stop, or a live session on its address. Its schedule is deleted once its runs have ended; before, it was only paused and kept its agent's sessions and conversations from ever being cleaned up. Migration 0169 retires the schedules of already stopped watchdogs and adds two indexes. The startup queries for this history no longer compare with `BINARY` on both sides, which forced nested full table scans.

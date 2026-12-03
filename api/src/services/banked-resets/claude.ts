@@ -38,6 +38,8 @@ export interface BankedResetGrant {
 }
 
 export interface BankedResetStatus {
+  /** A missing, truncated or malformed list cannot establish grant membership. */
+  complete?: false;
   eligible: boolean;
   ineligibleReason: string | null;
   atLimit: boolean;
@@ -128,9 +130,11 @@ export function parseCedarEmber(raw: unknown): BankedResetStatus | null {
   if (!isObject(raw) || typeof raw.eligible !== 'boolean') return null;
   const grants: BankedResetGrant[] = [];
   const seen = new Set<string>();
+  let complete = !raw.eligible || (raw.grants_complete !== false && Array.isArray(raw.grants) && raw.grants.length <= 64);
   if (raw.eligible && Array.isArray(raw.grants)) {
     for (const item of raw.grants.slice(0, 64)) {
       const grant = parseBankedResetGrant(item);
+      if (!grant || seen.has(grant.grantKey)) complete = false;
       if (grant && !seen.has(grant.grantKey)) {
         seen.add(grant.grantKey);
         grants.push(grant);
@@ -138,6 +142,7 @@ export function parseCedarEmber(raw: unknown): BankedResetStatus | null {
     }
   }
   return {
+    ...(complete ? {} : { complete: false as const }),
     eligible: raw.eligible,
     ineligibleReason: raw.eligible ? null : (str(raw.ineligible_reason)?.slice(0, 64) ?? 'unknown'),
     atLimit: raw.at_limit === true,

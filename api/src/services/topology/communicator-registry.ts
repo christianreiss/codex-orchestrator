@@ -251,7 +251,17 @@ export class CommunicatorRegistry {
   /** The admin-visible views. Mutated in place by the route (heartbeats, counters). */
   readonly views = new Map<string, CommunicatorView>();
   private readonly entries = new Map<string, Entry>();
+  private readonly hostConnections = new Map<number, number>();
   private readonly lifecycle = new Set<(hostId: number) => void>();
+
+  hasHost(hostId: number): boolean {
+    return this.hostConnections.has(hostId);
+  }
+  private removeHostConnection(hostId: number): void {
+    const count = this.hostConnections.get(hostId) ?? 0;
+    if (count > 1) this.hostConnections.set(hostId, count - 1);
+    else this.hostConnections.delete(hostId);
+  }
 
   subscribeLifecycle(listener: (hostId: number) => void): () => void {
     this.lifecycle.add(listener);
@@ -267,6 +277,9 @@ export class CommunicatorRegistry {
   private tombstoneList: ConnectionTombstone[] = [];
 
   register(view: CommunicatorView, handle: CommunicatorHandle, now = Date.now()): void {
+    const previous = this.entries.get(view.id);
+    if (previous) this.removeHostConnection(previous.view.host_id);
+    this.hostConnections.set(view.host_id, (this.hostConnections.get(view.host_id) ?? 0) + 1);
     this.views.set(view.id, view);
     this.entries.set(view.id, {
       view,
@@ -435,6 +448,7 @@ export class CommunicatorRegistry {
   /** The route's socket 'close' handler. Idempotent. */
   unregister(id: string, now = Date.now()): ConnectionTombstone | null {
     const entry = this.entries.get(id);
+    if (entry) this.removeHostConnection(entry.view.host_id);
     this.views.delete(id);
     this.entries.delete(id);
     let tombstone: ConnectionTombstone | null = null;
@@ -614,6 +628,7 @@ export class CommunicatorRegistry {
 
   /** Test seam: the registry is a singleton because the route table is. */
   reset(): void {
+    this.hostConnections.clear();
     this.views.clear();
     this.entries.clear();
     this.closed.clear();

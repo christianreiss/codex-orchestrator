@@ -49,7 +49,7 @@ func TestSanitizeCedarEmberHashesIDsAndDropsUnknownFields(t *testing.T) {
 	if len(grants) != 1 || grants[0].(map[string]any)["id"] != GrantKey("grant-a") || grants[0].(map[string]any)["label"] != "One full limit reset" {
 		t.Fatalf("grants = %#v", grants)
 	}
-	if out["weekly_resets_at"] != "2026-12-06T15:00:00Z" || out["eligible"] != true {
+	if out["grants_complete"] != false || out["weekly_resets_at"] != "2026-12-06T15:00:00Z" || out["eligible"] != true {
 		t.Fatalf("top fields = %#v", out)
 	}
 }
@@ -99,7 +99,7 @@ func TestReadBankedOnceThrottlesPerAccountAndSkipsExpiredTokens(t *testing.T) {
 	if read, err := readBankedOnce(context.Background(), deps); !read || err != nil {
 		t.Fatalf("first read = %v, %v", read, err)
 	}
-	if body["account_id"] != int64(7) || body["source"] != "session" {
+	if body["account_id"] != int64(7) || body["source"] != "session" || body["observed_at"] != now.UTC().Format(time.RFC3339Nano) {
 		t.Fatalf("body = %#v", body)
 	}
 	now = now.Add(30 * time.Minute)
@@ -123,6 +123,28 @@ func TestReadBankedOnceThrottlesPerAccountAndSkipsExpiredTokens(t *testing.T) {
 	}
 	if fetches.Load() != 2 || reports.Load() != 2 {
 		t.Fatalf("fetches=%d reports=%d", fetches.Load(), reports.Load())
+	}
+}
+
+func TestIncompleteBankedAnswerIsNeverSentAsEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "claim.json")
+	fetches := 0
+	now := time.Now().UTC()
+	deps := bankedDeps{
+		account: func() int64 { return 7 }, token: func() string { return "fixture" },
+		version: func(context.Context) string { return "2.1.340" }, statePath: func(int64) (string, error) { return path, nil },
+		now: func() time.Time { return now }, interval: time.Hour,
+		fetch: func(context.Context, string, string) (map[string]any, error) {
+			fetches++
+			return map[string]any{"eligible": true}, nil
+		},
+		report: func(context.Context, map[string]any) error { t.Fatal("partial membership submitted"); return nil },
+	}
+	if read, err := readBankedOnce(context.Background(), deps); !read || err != nil {
+		t.Fatalf("first: %t %v", read, err)
+	}
+	if read, err := readBankedOnce(context.Background(), deps); read || err != nil || fetches != 1 {
+		t.Fatalf("second: %t %v (%d fetches)", read, err, fetches)
 	}
 }
 

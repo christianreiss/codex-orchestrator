@@ -27,6 +27,7 @@ interface Grant {
   hash: string;
   deadline: number;
   attachments: Set<string>;
+  stopWatching(): void;
 }
 const snapshots = new WeakMap<object, ConnectionCredentials>();
 const runtimes = new WeakMap<OwnerRuntime, ConnectionCredentials>();
@@ -132,7 +133,8 @@ function proof(snapshot: OwnerStateSnapshot, kind: Kind, id: string): Proof {
 export class ConnectionCredentials {
   private readonly grants = new Map<string, Grant>();
   private readonly listeners = new Map<string, Set<() => void>>();
-  private readonly detach: Array<() => void>;
+  private readonly attachmentGrants = new Map<string, string>();
+  private readonly detach: () => void;
   constructor(
     private readonly runtime: OwnerRuntime,
     private readonly presence: ConnectionPresence,
@@ -142,35 +144,10 @@ export class ConnectionCredentials {
     if (runtimes.has(runtime)) throw new Error('Connection credentials already bound');
     runtimes.set(runtime, this);
     snapshots.set(ownerSnapshotScope(runtime.state.snapshot()), this);
-    const inputs = (snapshot: OwnerStateSnapshot): unknown[] => [
-      snapshot.table('hosts'),
-      snapshot.table('agentSessions'),
-      snapshot.table('agentBusAddresses'),
-      snapshot.table('agentBusRelays'),
-      ...[
-        'api_disabled',
-        'agent_messaging_enabled',
-        'agent_portal_enabled',
-        'codex_engine_disabled',
-        'claude_engine_disabled',
-        'grok_engine_disabled',
-        'kimi_engine_disabled',
-      ].map((key) => snapshot.setting(key)),
-    ];
-    let previous = inputs(runtime.state.snapshot());
-    this.detach = [
-      runtime.state.subscribe((snapshot) => {
-        snapshots.set(ownerSnapshotScope(snapshot), this);
-        const next = inputs(snapshot);
-        if (next.every((value, index) => value === previous[index])) return;
-        previous = next;
-        this.revalidate(snapshot);
-      }),
-      presence.subscribe((change) => {
-        if (change.connected) this.attach(change.attachment);
-        else this.remove(change.attachment.id);
-      }),
-    ];
+    this.detach = presence.subscribe((change) => {
+      if (change.connected) this.attach(change.attachment);
+      else this.remove(change.attachment.id);
+    });
     for (const attachment of presence.all()) this.attach(attachment);
   }
   subscribe(kind: Kind, id: string, listener: () => void): () => void {
@@ -242,9 +219,13 @@ export class ConnectionCredentials {
     });
   }
   close(): void {
-    for (const cancel of this.detach) cancel();
-    for (const id of this.grants.keys()) this.runtime.deadlines.cancel(`credentials:${id}`);
+    this.detach();
+    for (const [id, grant] of this.grants) {
+      this.runtime.deadlines.cancel(`credentials:${id}`);
+      grant.stopWatching();
+    }
     this.grants.clear();
+    this.attachmentGrants.clear();
     this.listeners.clear();
     runtimes.delete(this.runtime);
   }
@@ -281,7 +262,17 @@ export class ConnectionCredentials {
       // Presence is registered only after token authentication, but a stale
       // persisted token still cannot mint a fresh grant through this hook.
       if (this.effective(snapshot, kind, id) <= Date.now()) return;
+      const watch = this.runtime.state.subscribeReads(() => {
+        try {
+          const latest = watch.read(() => proof(this.runtime.state.snapshot(), kind, id));
+          if (latest.identity === current.identity) return;
+        } catch { /* Missing proof immediately revokes the grant. */ }
+        this.drop(mapKey);
+      });
+      // Record the same proof (including absent keys) that admits renewal.
+      watch.read(() => proof(snapshot, kind, id));
       grant = {
+        stopWatching: watch.close,
         kind,
         id,
         identity: current.identity,
@@ -292,6 +283,7 @@ export class ConnectionCredentials {
       this.grants.set(mapKey, grant);
     }
     grant.attachments.add(attachment.id);
+    this.attachmentGrants.set(attachment.id, mapKey);
     this.renew(grant, current);
   }
   private renew(grant: Grant, current: Proof): void {
@@ -315,23 +307,20 @@ export class ConnectionCredentials {
     for (const listener of this.listeners.get(key(grant.kind, grant.id)) ?? []) listener();
   }
   private remove(attachmentId: string): void {
-    for (const [id, grant] of this.grants) {
-      if (grant.attachments.delete(attachmentId) && !grant.attachments.size) this.drop(id);
-    }
+    const id = this.attachmentGrants.get(attachmentId);
+    if (!id) return;
+    this.attachmentGrants.delete(attachmentId);
+    const grant = this.grants.get(id);
+    if (grant?.attachments.delete(attachmentId) && !grant.attachments.size) this.drop(id);
   }
   private drop(id: string): void {
+    const grant = this.grants.get(id);
+    if (!grant) return;
     this.runtime.deadlines.cancel(`credentials:${id}`);
-    if (!this.grants.delete(id)) return;
+    grant.stopWatching();
+    for (const attachment of grant.attachments) this.attachmentGrants.delete(attachment);
+    this.grants.delete(id);
     for (const listener of this.listeners.get(id) ?? []) listener();
-  }
-  private revalidate(snapshot: OwnerStateSnapshot): void {
-    for (const [id, grant] of this.grants) {
-      try {
-        if (proof(snapshot, grant.kind, grant.id).identity !== grant.identity) this.drop(id);
-      } catch {
-        this.drop(id);
-      }
-    }
   }
 }
 

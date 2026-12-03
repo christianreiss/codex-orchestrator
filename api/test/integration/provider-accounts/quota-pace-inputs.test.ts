@@ -4,10 +4,15 @@
  * worked example of the design (section 2.5) end to end.
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { authPayloads, chatgptUsageSnapshots, claudeUsageSnapshots, providerAccounts } from '../../../src/db/schema.js';
-import { getTestDb } from '../../helpers/test-db.js';
-import { testKeyring } from '../../helpers/test-keyring.js';
+import { drizzle } from 'drizzle-orm/mysql2';
+import * as schema from '../../../src/db/schema.js';
+import { createOwnedControlPlane } from '../../../src/control-plane/bootstrap.js';
+import { ClaudeUsageService } from '../../../src/services/claude-usage.js';
+import { invalidatePaceHistory } from '../../../src/services/quota-pace/history-cache.js';
+import { getTestDb, readDbConfig } from '../../helpers/test-db.js';
+import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import { collectPaceInput } from '../../../src/services/quota-pace/inputs.js';
 import { FLAT_24H_RATE, HOUR_MS, buildEnginePace } from '../../../src/services/quota-pace.js';
 
@@ -91,5 +96,38 @@ describe.skipIf(!handle)('quota pace inputs on MySQL', () => {
     expect(input.accounts[0]!.long!.history!.map((r) => r.used)).toEqual([30, 42]);
     const pace = await flatPace('codex');
     expect(pace.accounts[0]!.long.rate_per_hour).toBeCloseTo(12 / 24, 6);
+  });
+  it('uses two initial SQL queries, none for a warm window, and one bounded read per new committed id', async () => {
+    const id = await enroll('claude', 'owner-pace');
+    const [old] = await claude(id, -180, 10, 48);
+    await claude(id, -2, 20, 48);
+    const queries: string[] = [];
+    const ownedDb = drizzle(handle!.pool, { schema, mode: 'default', logger: {
+      logQuery(query, params) {
+        if (query.includes('from `claude_usage_snapshots`') && params[0] === id) queries.push(query);
+      },
+    } });
+    const owner = await createOwnedControlPlane({ pool: handle!.pool, handle: ownedDb,
+      env: { ...loadTestEnv(), DB_DATABASE: String(readDbConfig()!.database) }, keyring, error(e) { throw e; } });
+    try {
+      const history = async (delta: number) => (await collectPaceInput(ownedDb, keyring, 'claude', now + delta)).accounts.find((a) => a.id === id)!.long!.history!.map((p) => p.used);
+      queries.length = 0;
+      expect(await history(0)).toEqual([10, 20]);
+      expect(queries).toHaveLength(2);
+      expect(await history(1000)).toEqual([10, 20]);
+      expect(queries).toHaveLength(2);
+      const usage = new ClaudeUsageService(ownedDb, id);
+      await usage.store({ sevenDayUsedPercent: 30, sevenDayResetsAt: at(48) }, now + 2000);
+      expect(await history(2000)).toEqual([10, 20, 30]);
+      expect(queries).toHaveLength(3);
+      expect(queries[2]).toMatch(/`id` > \?/);
+      await usage.store({ sevenDayUsedPercent: 30, sevenDayResetsAt: at(48) }, now + 4000);
+      expect(await history(4000)).toEqual([10, 20, 30, 30]);
+      expect(queries).toHaveLength(3);
+      await db.delete(claudeUsageSnapshots).where(eq(claudeUsageSnapshots.id, Number(old.insertId)));
+      invalidatePaceHistory(ownedDb);
+      expect(await history(5000)).toEqual([20, 30, 30]);
+      expect(queries).toHaveLength(5);
+    } finally { await owner.close(); }
   });
 });

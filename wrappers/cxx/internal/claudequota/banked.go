@@ -78,15 +78,21 @@ func SanitizeCedarEmber(block map[string]any) map[string]any {
 			out[key] = v
 		}
 	}
-	raw, _ := block["grants"].([]any)
+	raw, supplied := block["grants"].([]any)
+	complete := supplied && len(raw) <= 64
+	if len(raw) > 64 {
+		raw = raw[:64]
+	}
 	grants := make([]any, 0, len(raw))
 	for _, item := range raw {
 		g, ok := item.(map[string]any)
 		if !ok {
+			complete = false
 			continue
 		}
 		id, _ := g["id"].(string)
 		if strings.TrimSpace(id) == "" {
+			complete = false
 			continue
 		}
 		clean := map[string]any{"id": GrantKey(id)}
@@ -98,6 +104,9 @@ func SanitizeCedarEmber(block map[string]any) map[string]any {
 		grants = append(grants, clean)
 	}
 	out["grants"] = grants
+	if eligible, _ := block["eligible"].(bool); eligible && !complete {
+		out["grants_complete"] = false
+	}
 	return out
 }
 
@@ -236,9 +245,17 @@ func readBankedOnce(ctx context.Context, d bankedDeps) (bool, error) {
 	}
 	rctx, cancel := context.WithTimeout(ctx, bankedTimeout)
 	defer cancel()
-	block, err := d.fetch(rctx, token, ClaudeCLIUserAgent(d.version(rctx)))
+	ua := ClaudeCLIUserAgent(d.version(rctx))
+	observed := d.now().UTC()
+	block, err := d.fetch(rctx, token, ua)
 	if err == nil && block != nil {
-		body := map[string]any{"source": "session", "cedar_ember": SanitizeCedarEmber(block)}
+		clean := SanitizeCedarEmber(block)
+		if clean["grants_complete"] == false {
+			// The provider did not name the complete membership. Even an older server
+			// must not mistake the sanitized remainder for an authoritative empty set.
+			return true, nil
+		}
+		body := map[string]any{"source": "session", "observed_at": observed.Format(time.RFC3339Nano), "cedar_ember": clean}
 		if account > 0 {
 			body["account_id"] = account
 		}

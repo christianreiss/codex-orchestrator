@@ -1056,6 +1056,7 @@ export const sharedMemories = mysqlTable(
     content: longtext('content').notNull(),
     contentSha256: char('content_sha256', { length: 64 }).notNull(),
     contentLength: int('content_length', { unsigned: true }).notNull().default(0),
+    chunkIndexPending: tinyint('chunk_index_pending', { unsigned: true }).notNull().default(0),
     chunkCount: int('chunk_count', { unsigned: true }).notNull().default(0),
     revision: int('revision', { unsigned: true }).notNull().default(1),
     metadata: json('metadata'),
@@ -1068,6 +1069,7 @@ export const sharedMemories = mysqlTable(
     deletedAt: varchar('deleted_at', { length: 100 }),
   },
   (t) => ({
+    chunkPendingIdx: index('idx_shared_memory_chunk_pending').on(t.chunkIndexPending, t.id),
     slugUnique: uniqueIndex('uniq_shared_memories_slug').on(t.slug),
     updatedAtIdx: index('idx_shared_memories_updated_at').on(t.updatedAt),
     deletedAtIdx: index('idx_shared_memories_deleted_at').on(t.deletedAt),

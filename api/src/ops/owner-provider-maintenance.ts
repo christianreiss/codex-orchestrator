@@ -1,12 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import type { RouteContext } from '../routes/index.js';
-import { requireOwnerRuntime } from '../control-plane/state/runtime.js';
+import { addOwnerResponseProof, requireOwnerRuntime } from '../control-plane/state/runtime.js';
 import { ownerPresence } from '../control-plane/presence.js';
 import { createRunnerValidationService } from '../services/runner-validation.js';
 import { createCanonicalAuthStoreService } from '../services/canonical-auth-store.js';
 import { createRunnerClient } from '../services/runner-client.js';
 import { writeRunnerTelemetry } from '../services/runner-telemetry.js';
 import { quotaSnapshot } from '../services/quota-observation.js';
+import { SERVER_ADDRESS_ID } from '../services/agent-messaging/groups.js';
 import { AgentMessagingService } from '../services/agent-messaging.js';
 import { isEngine, type Engine } from '../util/engine.js';
 import { isTruthyFlagValue } from '../services/settings.js';
@@ -39,6 +40,8 @@ export function createOwnerProviderMaintenance(
   });
   const memory = new Map<string, AuthProbeScheduleMemory>();
   const bus = new AgentMessagingService(ctx.db, ctx.env, ctx.keyring);
+  // Positive-only hints are safe to evict: after eviction or owner restart the durable id wins.
+  const delivered = new Set<string>();
   const switches = new AccountSwitchService(ctx.db, ctx.keyring);
   const ttlSeconds = Math.max(1, Number(ctx.env.AUTH_RUNNER_VERIFY_TTL_SECONDS ?? 900));
   const maxIntervalSeconds = Math.max(
@@ -94,6 +97,7 @@ export function createOwnerProviderMaintenance(
       if (
         !isTruthyFlagValue(snapshot.setting('agent_messaging_enabled')) ||
         !session ||
+        session.status !== 'active' ||
         session.endedAt ||
         !session.providerAccountId ||
         !session.agentBusAddressId ||
@@ -101,7 +105,9 @@ export function createOwnerProviderMaintenance(
         isTruthyFlagValue(snapshot.setting(`${session.engine}_engine_disabled`))
       )
         return { observed: true };
-      if (!ownerPresence(runtime).hasSession(session.id, session.bindingGeneration))
+      const address = snapshot.addresses.get(session.agentBusAddressId);
+      if (!address?.enabled || address.archivedAt || address.currentSessionId !== session.id ||
+        address.bindingGeneration !== session.bindingGeneration || !ownerPresence(runtime).hasSession(session.id, session.bindingGeneration))
         return { observed: true };
       const q = await quotaSnapshot(ctx.db, session.providerAccountId, session.engine);
       if (!q || q.unlimited || !['enabled', 'paused'].includes(q.account_state)) return { observed: true };
@@ -126,9 +132,21 @@ export function createOwnerProviderMaintenance(
         const id = quotaNoticeId(
           [session.agentBusAddressId, q.account_id, window.kind, window.resets_at, level, ...(window.source === 'emulated' ? [window.action] : [])].join(':'),
         );
-        if (runtime.state.snapshot().messages.by('clientMessageId', id).length) continue;
-        const content = quotaNoticeContent(q, window, await poolFor(threshold));
-        await bus.noticeAddresses([session.agentBusAddressId], content, id);
+        if (delivered.has(id)) continue;
+        const known = runtime.state.snapshot().messages.by('clientMessageId', id)
+          .some(row => row.senderAddressId === SERVER_ADDRESS_ID && row.targetAddressId === address.id);
+        if (!known) {
+          const content = quotaNoticeContent(q, window, await poolFor(threshold));
+          const expires = Math.min(Date.parse(window.resets_at), Date.parse(window.observed_at) + 600_000);
+          if (expires <= Date.now()) continue;
+          addOwnerResponseProof('quota-window', () => {
+            if (expires <= Date.now()) throw new Error('Quota notice window expired');
+          });
+          const receipt = await bus.noticeAddresses([address.id], content, id);
+          if (!receipt.deliveries.some(row => row.address_id === address.id)) continue;
+        }
+        delivered.add(id);
+        if (delivered.size > 4096) delivered.delete(delivered.values().next().value!);
       }
       return { observed: true };
     },

@@ -177,7 +177,9 @@ export function registerCoordinationRoutes(
       const changed=relevant.some(table=>observed.table(table)!==snapshot.table(table)); observed=snapshot;
       if(changed)schedule();
     });
-    const unsubscribePresence=ownerPresence(owner).subscribe(schedule);
+    const unsubscribePresence=ownerPresence(owner).subscribe(change => {
+      if (change.kind !== 'metadata' || change.attachment.scope.topic === 'session') schedule();
+    }, { metadata: true });
     schedule();
     app.addHook('onClose',async()=>{closed=true;unsubscribeState();unsubscribePresence();owner.deadlines.cancel(key);owner.deadlines.cancel(pendingKey);owner.deadlines.cancel(gitKey);owner.deadlines.cancel(livenessKey);await running;});
     return;
