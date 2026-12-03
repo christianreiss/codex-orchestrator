@@ -95,6 +95,21 @@ it('includes compact client summaries only for transcript-authorized operators',
   expect(enrich).toHaveBeenCalledTimes(1);
 });
 
+it('withholds a prepared preview if the admin loses transcript access during the read', async () => {
+  const f = await fixture();
+  vi.spyOn(sessionWork, 'loadSessionWork').mockResolvedValue(new Map());
+  vi.spyOn(AgentPortalService.prototype, 'listAgentsSnapshot').mockResolvedValue({
+    generated_at: '2026-01-01T00:00:00Z', sessions: [],
+  });
+  vi.spyOn(previews, 'companionPreviews').mockImplementation(async () => {
+    f.demote();
+    return [{ id: SESSION_ID, preview: { summary: 'Private reply' } }];
+  });
+  const result = await f.app.inject({ method: 'GET', url: '/admin/agent-sessions' });
+  expect(result.statusCode).toBe(401);
+  expect(result.payload).not.toContain('Private reply');
+});
+
 describe.each(['/admin/agent-sessions/events'])('real HTTP stream %s', (path) => {
   it('flushes headers, stays connected after request completion, and stops reading on disconnect', async () => {
     const f = await fixture();

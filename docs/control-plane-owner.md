@@ -179,7 +179,7 @@ Companion retains per-session event heads, total assistant replies and the lates
 256 assistant event IDs, including retained ended sessions. Aliases combine these
 physical-session indexes. Current/recent unread cursors are exact in RAM; an older
 partial cursor performs an explicitly requested historical count. Requested preview
-text remains encrypted cold content and is never put in shared public artifacts.
+text remains encrypted cold content. Portal lists request visible questions, notices and attention content. A restricted list reads the event needed to decide whether an approval is still active, and derives the question and blocker indicators from metadata. Topology and room activity read current owner metadata directly. Concurrent requests for the same immutable event share the read. The owner caches at most 1,024 encrypted rows and 4 MiB per body category, with prompt bodies keyed by revision and notices by their immutable ID. A binding change during a Companion preview requires a fresh snapshot.
 
 Legacy auth rows without an explicit canonical head receive a body-validation
 proof during bounded boot reads, using the original credential validator. The

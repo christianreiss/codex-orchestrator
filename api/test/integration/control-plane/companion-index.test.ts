@@ -129,13 +129,13 @@ describe.skipIf(!config)('owned companion summaries on MySQL', () => {
           )
         )[0]!.unread_reply_count,
       ).toBe(0);
-      expect(select).toHaveBeenCalledTimes(1);
+      expect(select).not.toHaveBeenCalled();
       select.mockClear();
       expect(
         (await companionPreviews(ctx, [{ id: logical }], { [logical]: firstEvents[0]!.id }, aliases))[0]!
           .unread_reply_count,
       ).toBe(300);
-      expect(select).toHaveBeenCalledTimes(2);
+      expect(select).toHaveBeenCalledTimes(1); // The historical unread count still needs SQL.
       select.mockRestore();
       await mutateOwnerState(owner.runtime, {
         kind: 'test.companion.reply',

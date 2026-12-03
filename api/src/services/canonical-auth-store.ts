@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { appendAuditLog, persistAuditLog } from './audit-log.js';
 import {
   HOST_LOGIN_REJECTION_REASON,
@@ -244,25 +245,20 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
   // token, the rest reuse the now-dead one and get a false "refresh token
   // already used" → spurious `failed` verdicts and a fleet re-login storm. The
   // API runs single-instance, so collapsing concurrent probes here is enough.
-  async function persistEntries(
-    txDb: DbLike,
-    payloadId: number,
-    entries: NormalizedAuthEntry[],
-    now: string,
+  async function persistLegacyEntries(
+    txDb: DbLike, payloadId: number, entries: NormalizedAuthEntry[],
+    canonical: Record<string, unknown>, engine: Engine, now: string,
   ): Promise<void> {
-    for (const e of entries) {
-      await txDb.insert(authEntries).values({
-        payloadId,
-        target: e.target,
-        token: encrypt(e.token, keyring),
-        tokenType: e.tokenType ?? undefined,
-        organization: e.organization ?? undefined,
-        project: e.project ?? undefined,
-        apiBase: e.apiBase ?? undefined,
-        meta: e.meta ?? undefined,
-        createdAt: now,
-      });
-    }
+    // Older layouts may carry information that normalizing the stored body cannot reproduce.
+    // Keep only those entries. The encrypted canonical and its audit are committed in full.
+    const decoded = runnerValidation.normalizeAuthEntries(canonical, engine);
+    const byTarget = new Map(decoded.map(entry => [entry.target, entry]));
+    const legacy = entries.filter(entry => !isDeepStrictEqual(entry, byTarget.get(entry.target)));
+    if (legacy.length) await txDb.insert(authEntries).values(legacy.map(e => ({
+      payloadId, target: e.target, token: encrypt(e.token, keyring), tokenType: e.tokenType ?? undefined,
+      organization: e.organization ?? undefined, project: e.project ?? undefined,
+      apiBase: e.apiBase ?? undefined, meta: e.meta ?? undefined, createdAt: now,
+    })));
   }
 
   async function storeCandidate(input: StoreAuthCandidateInput): Promise<StoreAuthCandidateResult> {
@@ -767,7 +763,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
         await writeHead(tx,engine, accountId, payloadId, nextGeneration, now);
       }
 
-      await persistEntries(tx, payloadId, entriesToStore, now);
+      await persistLegacyEntries(tx, payloadId, entriesToStore, canonicalToStore, engine, now);
       if (promotesCanonical && input.sourceHostId !== null) {
         await recordHostCanonical(
           tx,
@@ -913,12 +909,21 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
     engine: Engine,
     now: string,
   ): Promise<void> {
-    const c=canonicalContext();
-    if(c){
-      const previous=c.draft.table('hostAuthDigests').all().find(row=>row.hostId===hostId&&row.engine===engine&&row.digest===digest);
-      if(previous){await tx.update(hostAuthDigests).set({lastSeen:now}).where(eq(hostAuthDigests.id,previous.id));c.draft.upsert('hostAuthDigests',{...previous,lastSeen:now});}
-      else{const value={hostId,engine,digest,lastSeen:now,createdAt:now};const result=await tx.insert(hostAuthDigests).values(value);const id=Number((result[0] as {insertId:number}).insertId);c.draft.upsert('hostAuthDigests',{...value,id});}
-      await touchHostAuthState(tx,hostId,payloadId,digest,engine);await touchHostAuthFields(tx,hostId,lastRefresh,digest,engine);return;
+    const c = canonicalContext();
+    if (c) {
+      const previous = c.draft.table('hostAuthDigests').by('hostId', hostId)
+        .find(row => row.engine === engine && row.digest === digest);
+      if (!previous) {
+        const value = { hostId, engine, digest, lastSeen: now, createdAt: now };
+        const [result] = await tx.insert(hostAuthDigests).values(value);
+        c.draft.upsert('hostAuthDigests', { ...value, id: Number(result.insertId) });
+      } else if (previous.lastSeen < now) {
+        await tx.update(hostAuthDigests).set({ lastSeen: now }).where(eq(hostAuthDigests.id, previous.id));
+        c.draft.upsert('hostAuthDigests', { ...previous, lastSeen: now });
+      }
+      await touchHostAuthState(tx, hostId, payloadId, digest, engine);
+      await touchHostAuthFields(tx, hostId, lastRefresh, digest, engine);
+      return;
     }
     await tx
       .insert(hostAuthDigests)
@@ -1475,7 +1480,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
       const history = canonicalState(db)?.table('authPayloads').all().filter(row=>row.accountId===base.accountId) ?? await tx.select().from(authPayloads).where(eq(authPayloads.accountId, base.accountId!));
       const generation = Math.max(base.generation ?? 0, ...history.map(row => row.generation ?? 0)) + 1;
       payloadId = await insertCanonicalPayload(tx, { accountId: base.accountId, engine: ENGINE_GROK, lastRefresh: String(canonical.last_refresh), sha256: runnerValidation.calculateDigest(encoded), body: encrypt(encoded, keyring), sourceHostId: null, createdAt: now, generation, parentPayloadId: base.id, sourceKind: 'grok_refresh', verificationState: 'pending', ...credentialMetadata(identity, keyring.active()) }, keyring);
-      await persistEntries(tx, payloadId, entries, now);
+      await persistLegacyEntries(tx, payloadId, entries, canonical, ENGINE_GROK, now);
       await persistAuditLog(tx, { action: 'grok.auth.refresh.candidate', engine: ENGINE_GROK, details: JSON.stringify({ account_id: base.accountId, payload_id: payloadId, base_generation: base.generation, generation }), createdAt: now });
     });
     return (await db.select().from(authPayloads).where(eq(authPayloads.id, payloadId)))[0]!;
@@ -1501,7 +1506,7 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
       const history = canonicalState(db)?.table('authPayloads').all().filter(row=>row.accountId===base.accountId) ?? await tx.select().from(authPayloads).where(eq(authPayloads.accountId, base.accountId!));
       const generation = Math.max(base.generation ?? 0, ...history.map(row => row.generation ?? 0)) + 1;
       payloadId = await insertCanonicalPayload(tx, { accountId: base.accountId, engine: ENGINE_KIMI, lastRefresh: String(canonical.last_refresh), sha256: runnerValidation.calculateDigest(encoded), body: encrypt(encoded, keyring), sourceHostId: null, createdAt: now, generation, parentPayloadId: base.id, sourceKind: 'kimi_refresh', verificationState: 'pending', ...credentialMetadata(identity, keyring.active()) }, keyring);
-      await persistEntries(tx, payloadId, entries, now);
+      await persistLegacyEntries(tx, payloadId, entries, canonical, ENGINE_KIMI, now);
       await persistAuditLog(tx, { action: 'kimi.auth.refresh.candidate', engine: ENGINE_KIMI, details: JSON.stringify({ account_id: base.accountId, payload_id: payloadId, base_generation: base.generation, generation }), createdAt: now });
     });
     return (await db.select().from(authPayloads).where(eq(authPayloads.id, payloadId)))[0]!;
