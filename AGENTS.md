@@ -80,7 +80,7 @@ Conversely, some features are **Claude-only** (`clx`) because Codex has no on-di
 - Do not run `git pull` in a dirty worktree. When upstream freshness matters, prefer `git fetch --prune` for discovery; integrate remote changes only when necessary and safe.
 - Re-read a target file immediately before editing when concurrent work is possible.
 - Stage only task-owned paths. Use `git add -A` or `git add .` only after a full-tree audit when the user explicitly requests committing everything.
-- Commit only when requested or when the task has an explicit delivery contract.
+- Commits are allowed without asking (operator decision 2026-12-03): commit verified, task-owned changes and merge them back to the target branch under the Git Director contract. An explicit restriction in the request (for example "no commits") still wins.
 - Push only when explicitly requested. Use `origin` unless the user names another remote; a remote named `github` is never implicit.
 - Never create or switch Git branches unless explicitly instructed; the Git Director's task branch and linked worktree for an occupied checkout are the standing exception.
 

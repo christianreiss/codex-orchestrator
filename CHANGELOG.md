@@ -1,3 +1,7 @@
+# 2026-12-03
+
+- cdx/clx quota question (cxx 0.9.228): "remember today" now applies only to the alias that asked (operator report). Before, the remembered provider was used for every interactive start of both `cdx` and `clx`, so "keep OpenAI, remember today" from a `cdx` whose plan was nearly used up turned every later `clx` start into Codex as well, although Claude was never short. Now `cdx`'s answer governs only `cdx` starts and `clx` asks its own question when its plan is under pressure. `cgx` and `ckx` were never affected. A choice stored by 0.9.227 or earlier is ignored (it cannot say which alias it belongs to), so the question may come once more today; `--quota-choice-reset` clears both aliases.
+
 # 2026-12-01
 
 - Claude banked resets reach the server from every host again (cxx 0.9.227): a host whose communicator still ran an older release refused the new report locally, so no reading arrived until that process retired (found in the live check on biest). The report now goes over direct HTTPS in exactly that case, and a failed attempt is retried after 10 minutes instead of an hour.
