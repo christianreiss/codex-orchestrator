@@ -1,3 +1,4 @@
+import { hostPruneDeadlines } from '../../../src/services/host-pruning.js';
 import { createHash, randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
@@ -19,6 +20,38 @@ import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 
 const config = readDbConfig();
 describe.skipIf(!config)('retention policy on MySQL', () => {
+  it('consumes an open host transport once on restart without inventing a host contact', async () => {
+    const pool = mysql.createPool({ ...config!, connectionLimit: 4 });
+    const db = drizzle(pool, { schema, mode: 'default' });
+    const env = { ...loadTestEnv(), DB_DATABASE: String(config!.database) };
+    const contact = new Date(Date.now() - 90 * 86_400_000).toISOString();
+    const [insert] = await db.insert(schema.hosts).values({
+      fqdn: `transport-${randomUUID()}.fixture.test`, apiKey: randomUUID(), engines: 'codex',
+      createdAt: contact, updatedAt: contact, lastContactAt: contact, transportPruneGuard: 'open',
+    });
+    let plane: Awaited<ReturnType<typeof createOwnedControlPlane>> | undefined;
+    const boot = () => createOwnedControlPlane({ pool, handle: drizzle(pool, { schema, mode: 'default' }), env, keyring: testKeyring(), error(err) { throw err; } });
+    try {
+      const oldest = Date.now();
+      plane = await boot();
+      const host = plane.runtime.state.snapshot().hosts.get(insert.insertId)!;
+      const bound = Date.parse(host.transportPruneGuard!);
+      expect(bound).toBeGreaterThanOrEqual(oldest);
+      expect(bound).toBeLessThanOrEqual(Date.now());
+      expect(host.lastContactAt).toBe(contact);
+      expect(hostPruneDeadlines(host, 30, null, 0, null).never_provisioned).toBe(bound + 1_800_001);
+      expect(hostPruneDeadlines({ ...host, apiCalls: 1 }, 7, null, 0, null).inactive).toBe(bound + 7 * 86_400_000 + 1);
+      await plane.close();
+      plane = await boot();
+      const [reloaded] = await db.select().from(schema.hosts).where(eq(schema.hosts.id, insert.insertId));
+      expect(reloaded).toMatchObject({ transportPruneGuard: host.transportPruneGuard, lastContactAt: contact });
+    } finally {
+      await plane?.close();
+      await db.delete(schema.hosts).where(eq(schema.hosts.id, insert.insertId));
+      await pool.end();
+    }
+  });
+
   it('deletes optional quota history while preserving latest provider readings and usable baselines', async () => {
     const pool=mysql.createPool({...config!,connectionLimit:4}),db=drizzle(pool,{schema,mode:'default'}),keyring=testKeyring();
     const old=new Date(946684800000+Math.floor(Math.random()*86400000)).toISOString(),later='2001-01-01T00:00:00.000Z',now=new Date().toISOString();

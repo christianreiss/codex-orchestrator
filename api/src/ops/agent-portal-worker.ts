@@ -1,7 +1,7 @@
 import { communicatorRegistry } from '../services/topology/communicator-registry.js';
 import { requireOwnerRuntime } from '../control-plane/state/runtime.js';
 import { awaitHostReconnects, hostListenerReady, hostPruneGrace } from '../services/host-pruning.js';
-import { checkpointConnectedHost } from '../services/host-lifecycle.js';
+import { checkpointConnectedHost, reconcileHostTransport } from '../services/host-lifecycle.js';
 import { hostActivity } from '../control-plane/state/host-activity.js';
 import type { FastifyInstance } from 'fastify';
 import type { Database } from '../db/client.js';
@@ -48,9 +48,14 @@ export function startAgentPortalWorker(
         retention();
       };
     },
-    run: (work) => work.key.startsWith('host:checkpoint:')
-      ? checkpointConnectedHost(db, Number(work.key.slice('host:checkpoint:'.length))).then(() => ({ observed: true as const }))
-      : commands.run('portal-retention', work),
+    run: async (work) => {
+      if (work.key.startsWith('host:transport:')) {
+        await reconcileHostTransport(owner, Number(work.key.slice('host:transport:'.length)));
+      } else if (work.key.startsWith('host:checkpoint:')) {
+        await checkpointConnectedHost(db, Number(work.key.slice('host:checkpoint:'.length)));
+      } else return commands.run('portal-retention', work);
+      return { observed: true };
+    },
     error: (error) => app.log.error({ err: error }, 'owner portal/history retention failed'),
   });
 }

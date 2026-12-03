@@ -63,6 +63,7 @@ export const hosts = mysqlTable(
     allowRoamingIps: tinyint('allow_roaming_ips').notNull().default(0),
     reverseDnsMode: tinyint('reverse_dns_mode'),
     lastContactAt: varchar('last_contact_at', { length: 100 }),
+    transportPruneGuard: varchar('transport_prune_guard', { length: 100 }),
     lastRefresh: varchar('last_refresh', { length: 100 }),
     authDigest: varchar('auth_digest', { length: 128 }),
     ip4: varchar('ip4', { length: 64 }),

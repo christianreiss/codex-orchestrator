@@ -255,10 +255,13 @@ Daemon starts and resumptions wake the connected transport after their queue
 transaction commits. Idle offer checks use a small queue peek every 15 seconds;
 actual offers retain fresh authentication and locked admission.
 
-The owner checks host admission on every contact. It checkpoints confirmed activity on
-permanent hosts every six hours after provisioning and every five minutes during provisioning.
-Temporary hosts persist each changed sliding expiry before the request succeeds. The legacy
-SQL path keeps its 30-second contact checkpoint. Daemon cleanup batches eligible old
+The owner checks host admission on every contact. On permanent hosts, the first authenticated
+Communicator connection and the final disconnect persist transport evidence. Overlapping connections
+share it. An uninterrupted connection needs no timed database write. If the owner restarts with a
+connection still recorded as open, it preserves one fixed pruning bound without changing the last
+actual contact. Disconnected HTTP-only traffic checkpoints every six hours after provisioning and
+every five minutes during provisioning. Temporary hosts persist each changed sliding expiry before
+the request succeeds. The legacy SQL path keeps its 30-second contact checkpoint. Daemon cleanup batches eligible old
 operation content and preserves retry/outcome tombstones. Retired rows do not
 trigger repeated cleanup writes.
 

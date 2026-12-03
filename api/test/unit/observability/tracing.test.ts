@@ -66,6 +66,7 @@ function fakeHost(overrides: Partial<Host> = {}): Host {
     allowRoamingIps: 0,
     reverseDnsMode: null,
     lastContactAt: null,
+    transportPruneGuard: null,
     lastRefresh: null,
     authDigest: null,
     ip4: null,

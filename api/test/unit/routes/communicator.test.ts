@@ -1,3 +1,4 @@
+import { hashApiKey } from '../../../src/util/api-key-helpers.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { OwnerStateSnapshot, OwnerStateStore } from '../../../src/control-plane/state/store.js';
@@ -28,12 +29,12 @@ vi.mock('../../../src/services/host-auth.js', () => ({
   createHostAuthService: () => ({
     authenticate: async (req: {
       headers: Record<string, string>;
-      authHost?: { id: number; secure: number };
+      authHost?: { id: number; secure: number; apiKey: string };
     }, policy?: unknown) => {
       auth.policies.push(policy);
       const key = req.headers['x-api-key'];
       if (!auth.allowed || (key !== 'host-one' && key !== 'host-two')) throw new Error('denied');
-      req.authHost = { id: key === 'host-two' ? 2 : 1, secure: 1 };
+      req.authHost = { id: key === 'host-two' ? 2 : 1, secure: 1, apiKey: key };
       return req.authHost;
     },
   }),
@@ -44,14 +45,14 @@ afterEach(async () => {
   auth.policies.length = 0;
   await app?.close();
 });
-async function setup(enabled = true, update = false, owned = false) {
+async function setup(enabled = true, update = false, owned = false, ownerHost: Record<string, unknown> = {}) {
   app = await buildRouteApp();
   app.decorateRequest('clientIp', '192.0.2.1');
   const { db } = createMockDb();
   if (owned) {
     const deadlines = new DeadlineQueue(() => {});
     app.addHook('onClose', async () => deadlines.close());
-    bindOwnerRuntime(db, { state: new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, { hosts: [{ id: 1, status: 'active', secure: 1, apiKeyHash: 'test' } as never] })), deadlines, assertOwner() {}, async execute() { return null; } });
+    bindOwnerRuntime(db, { state: new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, { hosts: [{ id: 1, status: 'active', secure: 1, apiKeyHash: hashApiKey('host-one'), ...ownerHost } as never] })), deadlines, assertOwner() {}, async execute() { return null; } });
   }
   await registerCommunicatorRoutes(app, {
     db,
@@ -99,6 +100,20 @@ async function open(realSocket = false, control = ['terminate', 'owner_identity'
   return ws;
 }
 describe('communicator transport', () => {
+  it('keeps an insecure host transport open past its data access window', async () => {
+    await setup(true, false, true, { secure: 0, insecureEnabledUntil: '2000-01-01T00:00:00Z' });
+    const ws = await open(false, ['terminate', 'owner_identity', 'resident_runtime', 'control_state_v1', 'communicator_state_liveness_v1']);
+    ws.close();
+  });
+
+  it('refuses a stale hello before opening a transport for a rotated credential', async () => {
+    await setup(true, false, true, { apiKeyHash: hashApiKey('replacement') });
+    const ws = await app.injectWS('/host/communicator/connect', { headers: { 'x-api-key': 'host-one' } });
+    const gone = new Promise<number>(resolve => ws.once('close', resolve));
+    ws.send(JSON.stringify({ type: 'hello', protocol: 1, username: 'test', version: 'test' }));
+    expect(await gone).toBe(1008);
+  });
+
   it('delegates local state liveness only after authenticated capability acceptance', async () => {
     await setup(true, false, true);
     const delegated = vi.spyOn(ControlStateStreams.prototype, 'delegateTransportLiveness');

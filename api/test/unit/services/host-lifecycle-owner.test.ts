@@ -1,3 +1,4 @@
+import { LegacyDrainRegistry } from '../../../src/control-plane/legacy-drain.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { memoryOwner, persisted, type MemoryOwner } from '../../helpers/memory-owner.js';
@@ -8,11 +9,13 @@ import { requestHost } from '../../../src/control-plane/state/admission.js';
 import { stopHostActivity } from '../../../src/control-plane/state/host-activity.js';
 import {
   checkpointConnectedHost,
+  reconcileHostTransport,
   pruneHosts,
   recordHostContact,
 } from '../../../src/services/host-lifecycle.js';
 import {
   hostPruneGrace,
+  hostPruneDeadlines,
   hostListenerReady,
   awaitHostReconnects,
   HOST_CHECKPOINTS_SINCE,
@@ -162,21 +165,166 @@ describe('authenticated contacts under the owner', () => {
     expect(await pruneHosts(temp.db, undefined, new Date(t))).toBe(1);
   });
 
-  it('checkpoints an idle but connected permanent transport only on its bounded cadence', async () => {
-    const h = fixture();
-    const connected = h.presence.attach({
-      hostId: 7,
-      connectionId: 'live',
-      username: 'test',
-      scope: { topic: 'session', session_id: 'a' },
+  it.each([0, 1])('stores only first open and last close for overlapping permanent transports (api_calls=%s)', async (apiCalls) => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(t);
+    try {
+      const h = fixture({ apiCalls });
+      const attach = (key: string) => h.presence.attach({
+        hostId: 7, connectionId: key, username: 'test', scope: { topic: 'session', session_id: key },
+      });
+      const first = attach('first');
+      await reconcileHostTransport(h.owner, 7);
+      const second = attach('second');
+      await reconcileHostTransport(h.owner, 7);
+      expect(h.state.snapshot().hosts.get(7)?.transportPruneGuard).toBe('open');
+      clock.mockReturnValue(t + 8 * 3_600_000);
+      await checkpointConnectedHost(h.db, 7, new Date(Date.now()));
+      await recordHostContact(h.db, h.authenticated(), new Date(Date.now()));
+      first.detach();
+      await reconcileHostTransport(h.owner, 7);
+      expect(h.fake.updates).toHaveLength(1);
+      expect(await pruneHosts(h.db, undefined, new Date(Date.now()))).toBe(0);
+      second.detach();
+      await reconcileHostTransport(h.owner, 7);
+      await reconcileHostTransport(h.owner, 7);
+      expect(h.fake.updates).toHaveLength(2);
+      expect(h.state.snapshot().hosts.get(7)).toMatchObject({
+        transportPruneGuard: iso(Date.now()), lastContactAt: iso(Date.now()),
+      });
+      const detached = h.state.snapshot().hosts.get(7)!;
+      const due = hostPruneDeadlines(detached, 7, null, 0, iso(t - 10 * day));
+      expect(apiCalls ? due.inactive : due.never_provisioned).toBe(Date.now() + (apiCalls ? 7 * day : 1_800_000) + 1);
+      // First later HTTP contact replaces the precise close bound with the normal coarse window.
+      clock.mockReturnValue(Date.now() + 1000);
+      await recordHostContact(h.db, h.authenticated(), new Date(Date.now()));
+      expect(h.state.snapshot().hosts.get(7)?.transportPruneGuard).toBeNull();
+      expect(h.fake.updates).toHaveLength(3);
+    } finally { clock.mockRestore(); }
+  });
+
+  it('rechecks a queued last-close and a competing prune against a replacement transport', async () => {
+    const h = fixture({ apiCalls: 0 });
+    const attach = (id: string) => h.presence.attach({
+      hostId: 7, connectionId: id, username: 'test', scope: { topic: 'session', session_id: id },
     });
-    await checkpointConnectedHost(h.db, 7, new Date(t));
-    await checkpointConnectedHost(h.db, 7, new Date(t + 1));
+    const initial = attach('initial');
+    await reconcileHostTransport(h.owner, 7);
+    initial.detach();
+    const run = h.owner.execute.bind(h.owner);
+    let replacement: ReturnType<typeof attach> | undefined;
+    vi.spyOn(h.owner, 'execute').mockImplementationOnce((command) => {
+      replacement = attach('replacement');
+      return run(command);
+    });
+    await reconcileHostTransport(h.owner, 7);
+    await reconcileHostTransport(h.owner, 7);
     expect(h.fake.updates).toHaveLength(1);
-    await checkpointConnectedHost(h.db, 7, new Date(t + 6 * 3_600_000));
-    expect(h.fake.updates).toHaveLength(2);
-    connected.detach();
-    await checkpointConnectedHost(h.db, 7, new Date(t + day));
-    expect(h.fake.updates).toHaveLength(2);
+    expect(h.state.snapshot().hosts.get(7)?.transportPruneGuard).toBe('open');
+    expect(await pruneHosts(h.db, undefined, new Date(Date.now() + 10 * day))).toBe(0);
+    replacement!.detach();
+    await reconcileHostTransport(h.owner, 7);
+    // Prune selected a stale row. Its fenced recheck sees the new authenticated connection.
+    vi.spyOn(h.owner, 'execute').mockImplementationOnce((command) => {
+      attach('in-prune-queue');
+      return run(command);
+    });
+    expect(await pruneHosts(h.db, undefined, new Date(Date.now() + 10 * day))).toBe(0);
+  });
+
+  it('persists the observed disconnect when a legacy lease is still fresh at delayed reconciliation', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(t);
+    const h = fixture({ apiCalls: 0 });
+    const legacy = new LegacyDrainRegistry(h.owner, [], { session: 60_000, relay: 60_000 });
+    try {
+      vi.spyOn(legacy, 'hostActivity').mockReturnValue({ connected: true, lastAt: t - 1000 });
+      const socket = h.presence.attach({ hostId: 7, connectionId: 'old', username: 'test', scope: { topic: 'session', session_id: 'old' } });
+      await reconcileHostTransport(h.owner, 7);
+      clock.mockReturnValue(t + 1000);
+      socket.detach();
+      clock.mockReturnValue(t + 20_000);
+      await reconcileHostTransport(h.owner, 7);
+      const host = h.state.snapshot().hosts.get(7)!;
+      expect(host.lastContactAt).toBe(iso(t + 1000));
+      expect(host.transportPruneGuard).toBe(iso(t + 1000));
+    } finally { legacy.close(); clock.mockRestore(); }
+  });
+
+  it('resumes coarse crash protection when a legacy lease is the only remaining contact', async () => {
+    const h = fixture({ apiCalls: 0, lastContactAt: iso(t), transportPruneGuard: iso(t) });
+    const legacy = new LegacyDrainRegistry(h.owner, [], { session: 60_000, relay: 60_000 });
+    try {
+      vi.spyOn(legacy, 'hostActivity').mockReturnValue({ connected: true, lastAt: t + 300_000 });
+      await checkpointConnectedHost(h.db, 7, new Date(t + 300_000));
+      const host = h.state.snapshot().hosts.get(7)!;
+      expect(host.transportPruneGuard).toBeNull();
+      expect(host.lastContactAt).toBe(iso(t + 300_000));
+      const reboot = hostPruneDeadlines(host, 0, null, 0, iso(t - day));
+      expect(reboot.never_provisioned).toBe(t + 300_000 + 300_000 + 1_800_001);
+    } finally { legacy.close(); }
+  });
+
+  it('holds a new connection ACK behind a prepared old close until the replacement open is durable', async () => {
+    const h = fixture({ apiCalls: 0 });
+    const attach = (id: string) => h.presence.attach({
+      hostId: 7, connectionId: id, username: 'test', scope: { topic: 'session', session_id: id },
+    });
+    const first = attach('first');
+    await reconcileHostTransport(h.owner, 7);
+    first.detach();
+    let entered!: () => void, release!: () => void;
+    const running = new Promise<void>((resolve) => { entered = resolve; });
+    const fence = new Promise<void>((resolve) => { release = resolve; });
+    const run = h.owner.execute.bind(h.owner);
+    vi.spyOn(h.owner, 'execute').mockImplementationOnce((command) => run({
+      ...command,
+      async prepare(snapshot, revision) {
+        const prepared = await command.prepare(snapshot, revision);
+        return { ...prepared, async persist(tx) {
+          const state = await prepared.persist(tx);
+          entered();
+          await fence;
+          return state;
+        } };
+      },
+    }));
+    const close = reconcileHostTransport(h.owner, 7);
+    await running;
+    attach('replacement');
+    let acknowledged = false;
+    const reopen = reconcileHostTransport(h.owner, 7).then(() => { acknowledged = true; });
+    try {
+      await Promise.resolve();
+      expect(acknowledged).toBe(false);
+      expect(h.state.snapshot().hosts.get(7)?.transportPruneGuard).toBe('open');
+    } finally { release(); }
+    await Promise.all([close, reopen]);
+    expect(acknowledged).toBe(true);
+    expect(h.fake.updates).toHaveLength(3);
+    expect(persisted(h.fake, hosts)[0]?.transportPruneGuard).toBe('open');
+  });
+
+  it('clears an open guard after suspension without manufacturing a fresh contact', async () => {
+    const h = fixture({ apiCalls: 0 });
+    const old = h.presence.attach({ hostId: 7, connectionId: 'old', username: 'test', scope: { topic: 'session', session_id: 'old' } });
+    await reconcileHostTransport(h.owner, 7);
+    const last = h.state.snapshot().hosts.get(7)?.lastContactAt;
+    await mutateOwnerState(h.owner, { kind: 'test.suspend', payload: {}, prepare(ctx) {
+      ctx.draft.upsert('hosts', { ...ctx.snapshot.hosts.get(7)!, status: 'disabled' });
+      return null;
+    } });
+    await reconcileHostTransport(h.owner, 7);
+    const host = h.state.snapshot().hosts.get(7)!;
+    expect(Number.isFinite(Date.parse(host.transportPruneGuard!))).toBe(true);
+    expect(host.lastContactAt).toBe(last);
+    old.detach();
+    await expect(recordHostContact(h.db, h.authenticated())).rejects.toMatchObject({ code: 'host_disabled' });
+  });
+
+  it('never promotes temporary authority or extends its expiry through a transport or a recovery bound', async () => {
+    const h = fixture({ apiCalls: 0, expiresAt: iso(t + 60_000), transportPruneGuard: iso(t + day) });
+    h.presence.attach({ hostId: 7, connectionId: 'tmp', username: 'test', scope: { topic: 'session', session_id: 'tmp' } });
+    await reconcileHostTransport(h.owner, 7);
+    expect(h.fake.updates).toHaveLength(0);
+    expect(await pruneHosts(h.db, undefined, new Date(t + 60_000))).toBe(1);
   });
 });

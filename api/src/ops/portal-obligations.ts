@@ -2,7 +2,7 @@ import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
 import type { OwnerWorkObligation } from './owner-worker.js';
 import type { MessagingMaintenanceFacts } from './owner-maintenance.js';
 import { dependencyRevision } from './schedule-obligations.js';
-import { HOST_CHECKPOINTS_SINCE, hostCheckpointInterval, hostPruneDeadlines } from '../services/host-pruning.js';
+import { HOST_CHECKPOINTS_SINCE, hostCheckpointInterval, needsHostTransportGuard, OPEN_HOST_TRANSPORT, hostPruneDeadlines } from '../services/host-pruning.js';
 import { receiverState, RECEIVER_FRESH_MS } from '../services/agent-receiver-state.js';
 
 export const PORTAL_MAINTENANCE_TABLES = [
@@ -30,7 +30,7 @@ export function portalObligations(
   snapshot: OwnerStateSnapshot,
   facts: MessagingMaintenanceFacts,
   graceUntil: number,
-  activity: (hostId: number) => { connected: boolean; lastAt: number | null } = () => ({
+  activity: (hostId: number) => { connected: boolean; transportConnected?: boolean; lastAt: number | null } = () => ({
     connected: false,
     lastAt: null,
   }),
@@ -73,10 +73,13 @@ export function portalObligations(
     const observed = activity(host.id);
     const deadlines = hostPruneDeadlines(host, days, observed.lastAt, graceUntil, since);
     add(`host:expiry:${host.id}`, deadlines.expired);
+    const marked = host.transportPruneGuard === OPEN_HOST_TRANSPORT;
+    const wantsMarker = !!observed.transportConnected && needsHostTransportGuard(host);
+    if (marked !== wantsMarker) add(`host:transport:${host.id}`, 0);
     if (!observed.connected) {
       add(`host:inactive:${host.id}`, deadlines.inactive);
       add(`host:provision:${host.id}`, deadlines.never_provisioned);
-    } else if (!host.expiresAt && host.status === 'active') {
+    } else if (!wantsMarker && !host.expiresAt && host.status === 'active') {
       add(`host:checkpoint:${host.id}`, Date.parse(host.lastContactAt ?? host.createdAt) + hostCheckpointInterval(host));
     }
   }

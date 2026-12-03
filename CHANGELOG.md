@@ -1,5 +1,6 @@
 # 2026-12-03
 
+- Stable Communicator connections no longer write periodic host checkpoints. A permanent host records its first connection and final disconnect. After an interrupted owner, its pruning window survives one restart recovery without changing the displayed contact time. Temporary-host expiration remains exact.
 - cxx 0.9.231 timestamps Claude banked-reset observations. The API writes only changed grants, checkpoints permanent host activity and preserves temporary-host expiry. Account policy and quota notifications reuse owner metadata and select affected sessions. Scope history is paged from MySQL, pending deliveries refill in batches of 500, and receipt cleanup wakes only the affected views.
 
 - Topology and Companion room activity read connection and activity metadata directly. Portal and Companion previews fetch the visible encrypted content once across concurrent requests. Shared memory edits derive their search segments on the owner and preserve standalone FULLTEXT search and chunk ranges. Modern account credentials store their canonical encrypted token once.

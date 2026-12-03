@@ -295,6 +295,7 @@ export class CommunicatorRegistry {
       terminateRequest: null,
       stopping: null,
     });
+    if (previous && previous.view.host_id !== view.host_id) this.changed(previous.view.host_id);
     this.changed(view.host_id);
     // Same host and OS user soon after a disconnect is a hint, not a fact: one user
     // can run several owners in separate runtime roots. Record it as a candidate
