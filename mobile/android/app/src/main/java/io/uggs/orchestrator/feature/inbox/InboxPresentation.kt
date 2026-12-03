@@ -71,6 +71,8 @@ data class InboxSources(
 /** A scope whose last read failed; older data may still be on screen ([asOf]). */
 enum class InboxScope { Agents, Rooms, Approvals }
 
+enum class InboxTab { Agents, Rooms, Open }
+
 data class ScopeError(val scope: InboxScope, val error: AppError, val asOf: Long?)
 
 /** The operator's own newest message of a conversation, as the row's "You: …" line shows it. */
@@ -88,14 +90,12 @@ sealed interface RowLine {
 
 data class InboxUiState(
     val model: InboxModel = InboxModel(),
-    /** Nothing to show yet and at least one permitted scope is still loading: skeleton rows. */
-    val loading: Boolean = true,
+    val loadingTabs: Set<InboxTab> = InboxTab.entries.toSet(),
     val errors: List<ScopeError> = emptyList(),
     /** The agent portal is switched off on the server (503 `agent_portal_disabled`). */
     val portalDisabled: Boolean = false,
     /** May answer questions and send (`agent_portal.manage`). */
     val canAnswer: Boolean = false,
-    val canReadRooms: Boolean = false,
     /** Room push modes can be changed here (`room_notifications_protocol` 1). */
     val roomModes: Boolean = false,
     /** Agents whose open question has an answer waiting in the outbox (chips locked). */
@@ -118,9 +118,11 @@ data class InboxUiState(
     val now: Long = 0,
 ) {
     val needsYouCount: Int get() = model.needsYouCount
-    val hasRows: Boolean get() = model.working.isNotEmpty() || model.ready.isNotEmpty()
-    /** Any listed agent, including one that is asking in Needs you: "no agent is online" is said only without one. */
-    val hasListedAgents: Boolean get() = hasRows || model.needsYou.any { it is NeedsYouItem.Agent }
+    val tabs: List<InboxTab> get() = buildList {
+        if (Capability.PORTAL_READ in capabilities) add(InboxTab.Agents)
+        if (Capability.MESSAGING_READ in capabilities) add(InboxTab.Rooms)
+        add(InboxTab.Open)
+    }
     /** Any pending start (in flight or with an unknown outcome): the FAB opens its card instead. */
     val startPending: Boolean get() = starting.isNotEmpty() || model.needsYou.any { it is NeedsYouItem.UnknownStart }
 
@@ -145,16 +147,17 @@ fun conversationKey(item: NeedsYouItem): String? = when (item) {
 fun buildInboxUi(sources: InboxSources): InboxUiState {
     val me = sources.me
     val caps = me?.capabilities?.toSet().orEmpty()
-    val agents = if (sources.portalDisabled) emptyList() else sources.agents.data?.agents.orEmpty()
+    val agents = if (sources.portalDisabled || Capability.PORTAL_READ !in caps) emptyList() else sources.agents.data?.agents.orEmpty()
     val directory = sources.rooms.data
     // A History directory (another screen switched it) says nothing about who is online.
-    val rooms = directory?.takeIf { it.view != RoomView.History }?.rooms.orEmpty()
+    val rooms = directory?.takeIf { it.view != RoomView.History && Capability.MESSAGING_READ in caps }?.rooms.orEmpty()
     val starts = sources.starts
+    val own = ownLines(sources.outbox, sources.inFlight, sources.linkLive)
     val input = InboxInput(
         agents = agents,
         rooms = rooms,
         roomsAreLive = directory?.serverFiltered == true,
-        approvals = sources.approvals.data?.requests.orEmpty(),
+        approvals = if (Capability.HOSTS_ACCESS in caps) sources.approvals.data?.requests.orEmpty() else emptyList(),
         failedSends = sources.outbox.entries.filter { it.failed && it.op in OutboxRepository.CONVERSATION_OPS && it.id !in sources.discarding }
             .map { FailedSendInfo(it.id, it.conversation, it.error, epochMillis(it.createdAt)) },
         unknownStarts = starts.filterNot { it.sending }.map { it.info() },
@@ -162,30 +165,30 @@ fun buildInboxUi(sources: InboxSources): InboxUiState {
         unreadAgents = if (Capability.PORTAL_TRANSCRIPT in caps) sources.unread.counts else emptyMap(),
         unreadRooms = rooms.associate { it.id to (it.unread ?: 0) },
         roomActivity = sources.roomWorking,
+        sentAt = own.mapValues { it.value.at },
         now = sources.now,
     )
     val model = buildInbox(input)
     val errors = buildList {
-        scopeError(InboxScope.Agents, sources.agents)?.let(::add)
+        if (Capability.PORTAL_READ in caps) scopeError(InboxScope.Agents, sources.agents)?.let(::add)
         if (Capability.MESSAGING_READ in caps) scopeError(InboxScope.Rooms, sources.rooms)?.let(::add)
         if (Capability.HOSTS_ACCESS in caps) scopeError(InboxScope.Approvals, sources.approvals)?.let(::add)
     }
-    val permitted = buildList {
-        if (Capability.PORTAL_READ in caps) add(sources.agents)
-        if (Capability.MESSAGING_READ in caps) add(sources.rooms)
-        if (Capability.HOSTS_ACCESS in caps) add(sources.approvals)
-    }
-    val waiting = me == null || permitted.any { it.data == null && it.error == null }
+    val agentsPending = !sources.portalDisabled && Capability.PORTAL_READ in caps && sources.agents.data == null && sources.agents.error == null
+    val approvalsPending = Capability.HOSTS_ACCESS in caps && sources.approvals.data == null && sources.approvals.error == null
     return InboxUiState(
         model = model,
-        loading = waiting && model.isEmpty && errors.isEmpty(),
+        loadingTabs = if (me == null) InboxTab.entries.toSet() else buildSet {
+            if (agentsPending) add(InboxTab.Agents)
+            if (sources.rooms.data == null && sources.rooms.error == null) add(InboxTab.Rooms)
+            if (agentsPending || approvalsPending) add(InboxTab.Open)
+        },
         errors = errors,
         portalDisabled = sources.portalDisabled,
         canAnswer = Capability.PORTAL_MANAGE in caps,
-        canReadRooms = Capability.MESSAGING_READ in caps,
         roomModes = (me?.roomNotificationsProtocol ?: 0) >= 1,
         answering = pendingAnswers(agents, sources.outbox),
-        ownLines = ownLines(sources.outbox, sources.inFlight, sources.linkLive),
+        ownLines = own,
         follows = me?.follows?.toSet().orEmpty(),
         starting = starts.filter { it.sending }.map { it.info() },
         remoteStop = (me?.remoteStopProtocol ?: 0) >= 1,

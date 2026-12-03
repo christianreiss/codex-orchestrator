@@ -37,7 +37,7 @@ enum class Presence(override val wire: String) : WireEnum {
 }
 object PresenceSerializer : WireEnumSerializer<Presence>("Presence", Presence.entries, Presence.Unknown)
 
-/** One conversation card. Fields the server may omit are nullable; JSON null decodes as absent. */
+/** One direct conversation in the agent snapshot. */
 @Immutable
 @Serializable
 data class AgentSession(
@@ -80,7 +80,8 @@ data class AgentSession(
     @SerialName("permission_mode") val permissionMode: String? = null,
     // Companion API 2 (S5).
     val liveness: LivenessCode? = null,
-    @SerialName("needs_operator") val needsOperator: NeedsOperator? = null,
+    // Missing on legacy servers (derive from the old fields). An explicit JSON null means nothing is open.
+    @SerialName("needs_operator") val needsOperator: NeedsOperator? = NeedsOperator(),
     @SerialName("last_operator_message") val lastOperatorMessage: OperatorMessage? = null,
 )
 

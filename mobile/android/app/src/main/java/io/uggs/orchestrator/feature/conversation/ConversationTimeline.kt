@@ -59,10 +59,12 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -276,6 +278,15 @@ private fun BubbleRow(row: ConversationRow.Bubble, ui: ConversationUi, vm: Conve
                             Text(severity, style = MaterialTheme.typography.labelLarge)
                         }
                         MessageBody(message, ui)
+                        val noticeId = message.noticeId
+                        if (noticeId != null && noticeId in ui.openNoticeIds) {
+                            ui.noticeErrors[noticeId]?.let { problem ->
+                                Text(stringResource(problemRes(problem)), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                            TextButton(onClick = { vm.resolveNotice(noticeId) }, modifier = Modifier.testTag("resolve-notice:$noticeId"),
+                                enabled = noticeId !in ui.resolvingNotices) { Text(stringResource(R.string.chat_resolve_notice)) }
+                        }
                     }
                 }
             } else Column(press.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s2)) {

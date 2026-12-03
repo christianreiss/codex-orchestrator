@@ -46,9 +46,7 @@ class InboxPresentationTest {
 
     @Test fun offlineAgentsStayHiddenEvenWithAnOpenQuestion() {
         val ui = buildInboxUi(sources())
-        val listed = ui.model.needsYou.filterIsInstance<NeedsYouItem.Agent>().map { it.agent.id } +
-            (ui.model.working + ui.model.ready).filterIsInstance<InboxEntry.AgentRow>().map { it.agent.id }
-        assertEquals(setOf("ask", "ready"), listed.toSet())
+        assertEquals(setOf("ask", "ready"), ui.model.agents.map { it.agent.id }.toSet())
         assertEquals(1, ui.needsYouCount)
     }
 
@@ -67,6 +65,18 @@ class InboxPresentationTest {
         assertEquals(emptySet<String>(), buildInboxUi(sources(outbox = OutboxSnapshot(listOf(answer.copy(failed = true))))).answering)
     }
 
+    @Test fun theFirstAvailableTabFollowsTheDeviceReadPermissions() {
+        val standard = buildInboxUi(sources())
+        assertEquals(listOf(InboxTab.Agents, InboxTab.Rooms, InboxTab.Open), standard.tabs)
+        val roomsOnly = buildInboxUi(sources(me("""["agent_messaging.read"]""")))
+        assertEquals(listOf(InboxTab.Rooms, InboxTab.Open), roomsOnly.tabs)
+        assertTrue(roomsOnly.model.agents.isEmpty())
+        assertEquals(0, roomsOnly.needsYouCount)
+        val approvalsOnly = buildInboxUi(sources(me("""["hosts.activate_insecure"]""")))
+        assertEquals(listOf(InboxTab.Open), approvalsOnly.tabs)
+        assertTrue(approvalsOnly.model.agents.isEmpty())
+    }
+
     @Test fun unreadCountsNeedTheTranscriptRight() {
         assertEquals(mapOf("ready" to 2), buildInboxUi(sources(unread = mapOf("ready" to 2, "x" to 0))).unreadAgents)
         assertTrue(buildInboxUi(sources(me("""["agent_portal.read"]"""), unread = mapOf("ready" to 2))).unreadAgents.isEmpty())
@@ -80,10 +90,10 @@ class InboxPresentationTest {
     }
 
     @Test fun loadingOnlyUntilTheFirstAnswerAndErrorsPerScope() {
-        assertTrue(buildInboxUi(InboxSources(me = null, now = now)).loading)
+        assertTrue(InboxTab.Agents in buildInboxUi(InboxSources(me = null, now = now)).loadingTabs)
         val failed = InboxSources(me = me(), agents = Resource(status = LoadStatus.Failed(AppError.Offline)), now = now)
         val ui = buildInboxUi(failed)
-        assertFalse(ui.loading)
+        assertFalse(InboxTab.Agents in ui.loadingTabs)
         assertEquals(listOf(InboxScope.Agents), ui.errors.map { it.scope })
         val local = InboxSources(me = me(), agents = Resource(status = LoadStatus.Failed(AppError.Local(IllegalStateException()))), now = now)
         assertTrue("a local error is not a failed read", buildInboxUi(local).errors.isEmpty())

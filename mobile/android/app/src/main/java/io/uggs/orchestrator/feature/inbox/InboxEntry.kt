@@ -1,7 +1,5 @@
 package io.uggs.orchestrator.feature.inbox
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,18 +11,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +49,6 @@ import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.core.model.Capability
 import io.uggs.orchestrator.data.UnreadSnapshot
 import io.uggs.orchestrator.data.outbox.ConversationKeys
-import io.uggs.orchestrator.domain.DeliveryKind
 import io.uggs.orchestrator.domain.InboxEntry as InboxRowEntry
 import io.uggs.orchestrator.domain.NeedsYouItem
 import io.uggs.orchestrator.domain.PendingStartInfo
@@ -61,11 +60,10 @@ import io.uggs.orchestrator.ui.components.ConfirmDialog
 import io.uggs.orchestrator.ui.components.EmptyState
 import io.uggs.orchestrator.ui.components.InlineError
 import io.uggs.orchestrator.ui.components.Layout
-import io.uggs.orchestrator.ui.components.SectionHeader
 import io.uggs.orchestrator.ui.components.SkeletonList
 import io.uggs.orchestrator.ui.components.StateAction
 import io.uggs.orchestrator.ui.components.StatusTone
-import io.uggs.orchestrator.ui.components.colors
+import io.uggs.orchestrator.ui.components.cappedSp
 import io.uggs.orchestrator.ui.components.contentWidth
 import io.uggs.orchestrator.ui.theme.AppShape
 import io.uggs.orchestrator.ui.theme.MaxWidth
@@ -76,13 +74,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
 /**
- * The Inbox list (PLAN §1.4 Inbox): Needs you, Working, Ready. [selectedKey] is the conversation open in
+ * Agent chats, rooms and open items. [selectedKey] is the conversation open in
  * the detail pane of a two-pane window (null on phones and when none is open); the list highlights it.
  * [canStart] shows "Start agent": the FAB, or an app bar action at large text.
  */
@@ -99,7 +96,22 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
     val haptics = rememberHaptics()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    val listState = rememberLazyListState()
+    val tabs = state.tabs
+    var requestedTab by rememberSaveable(session.connection.owner) { mutableStateOf(InboxTab.Agents) }
+    val tab = requestedTab.takeIf { it in tabs } ?: tabs.first()
+    val agentsList = rememberLazyListState()
+    val roomsList = rememberLazyListState()
+    val openList = rememberLazyListState()
+    val listState = when (tab) {
+        InboxTab.Agents -> agentsList
+        InboxTab.Rooms -> roomsList
+        InboxTab.Open -> openList
+    }
+    // A room or agent opened from a notification or search also selects its list on a tablet.
+    LaunchedEffect(selectedKey) {
+        if (selectedKey != null && requestedTab != InboxTab.Open)
+            requestedTab = if (ConversationKeys.isRoom(selectedKey)) InboxTab.Rooms else InboxTab.Agents
+    }
     val scope = rememberCoroutineScope()
     val currentNav by rememberUpdatedState(nav)
     val problems = problemTexts()
@@ -126,22 +138,30 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
         }
     }
 
-    // The empty state carries its own "Start agent" button; a second one would repeat it.
-    val showStart = canStart && (state.loading || items(state).isNotEmpty())
+    val list = items(state, tab)
+    val loading = tab in state.loadingTabs && list.isEmpty()
+    val showStart = canStart && tab == InboxTab.Agents && (loading || list.isNotEmpty())
     val startPending = state.startPending
     val startLabel = stringResource(if (startPending) R.string.inbox_start_pending else R.string.inbox_start_agent)
-    // While a start is pending, Start leads to its card instead of a second start.
-    val onStart: () -> Unit = { if (startPending) scope.launch { listState.animateScrollToItem(startCardIndex(state)) } else nav.startAgent() }
+    val onStart: () -> Unit = {
+        if (startPending) {
+            requestedTab = InboxTab.Open
+            val index = items(state, InboxTab.Open).indexOfFirst { it is Item.Starting || (it is Item.Needs && it.item is NeedsYouItem.UnknownStart) }
+            if (index >= 0) scope.launch { openList.scrollToItem(index) }
+        } else nav.startAgent()
+    }
     // At large text a floating button covers row text and row actions wherever the list stands: Start moves into the
     // app bar there, and the list needs no room for it.
     val startInBar = Layout.largeText
     AppScaffold(
-        stringResource(R.string.nav_inbox), modifier.testTag("screen-inbox"),
+        stringResource(if (tabs.size == 1) tab.label else R.string.nav_inbox), modifier.testTag("screen-inbox"),
         actions = {
             if (showStart && startInBar) {
                 IconButton(onStart, Modifier.testTag("start-agent")) { Icon(if (startPending) AppIcons.Clock else AppIcons.Add, startLabel) }
             }
-            IconButton({ nav.openSearch() }, Modifier.testTag("inbox-search")) { Icon(AppIcons.Search, stringResource(R.string.nav_search)) }
+            if (InboxTab.Agents in tabs || InboxTab.Rooms in tabs) {
+                IconButton({ nav.openSearch() }, Modifier.testTag("inbox-search")) { Icon(AppIcons.Search, stringResource(R.string.nav_search)) }
+            }
         },
         floatingActionButton = {
             if (showStart && !startInBar) {
@@ -155,10 +175,19 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
+        if (tabs.size > 1) PrimaryTabRow(selectedTabIndex = tabs.indexOf(tab), modifier = Modifier.contentWidth(MaxWidth.List)) {
+            tabs.forEach { page ->
+                val label = if (page == InboxTab.Open && state.needsYouCount > 0) stringResource(R.string.inbox_open_count, state.needsYouCount)
+                    else stringResource(page.label)
+                Tab(selected = page == tab, onClick = { requestedTab = page }, modifier = Modifier.testTag("inbox-tab-${page.name.lowercase()}"),
+                    selectedContentColor = MaterialTheme.colorScheme.primary, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = { Text(label, fontSize = cappedSp(14f), maxLines = 1) })
+            }
+        }
         PullToRefreshBox(refreshing, vm::refresh, Modifier.fillMaxSize().testTag("inbox-refresh")) {
             InboxContent(
-                state = state, actions = actions, modes = modes, selectedKey = selectedKey, listState = listState,
-                bottom = padding, fabClearance = showStart && !startInBar, canStart = canStart, nav = nav, vm = vm,
+                state = state, tab = tab, list = list, loading = loading, actions = actions, selectedKey = selectedKey, listState = listState,
+                bottom = padding, fabClearance = showStart && !startInBar, canStart = canStart, startLabel = startLabel, onStart = onStart, nav = nav, vm = vm,
                 onLongPress = { quickKey = it },
                 onAnswer = { agent, choice -> haptics.confirm(); vm.answer(agent, choice) },
             )
@@ -188,7 +217,7 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
     } ?: run { if (quickKey != null) LaunchedEffect(quickKey) { quickKey = null } }
 
     // The confirmation reads the agent from the current state: an agent that went away closes it.
-    stopKey?.let { id -> allAgents(state).firstOrNull { it.id == id && state.canStop(it) } }?.let { agent ->
+    stopKey?.let { id -> state.model.agents.firstOrNull { it.agent.id == id && state.canStop(it.agent) }?.agent }?.let { agent ->
         val host = io.uggs.orchestrator.domain.hostShortName(io.uggs.orchestrator.domain.agentHost(agent)) ?: stringResource(R.string.inbox_a_host)
         ConfirmDialog(
             title = stringResource(R.string.inbox_stop_title),
@@ -211,119 +240,101 @@ private fun quickKey(target: QuickTarget): String = when (target) {
     is QuickTarget.RoomTarget -> ConversationKeys.room(target.room.id)
 }
 
-private fun allAgents(state: InboxUiState) =
-    state.model.needsYou.filterIsInstance<NeedsYouItem.Agent>().map { it.agent } +
-        (state.model.working + state.model.ready).filterIsInstance<InboxRowEntry.AgentRow>().map { it.agent }
-
 /** The long-press target for [key] in the current state; null when the conversation is no longer listed. */
 private fun quickTarget(state: InboxUiState, modes: Map<String, io.uggs.orchestrator.core.model.RoomPushMode>, follows: Map<String, Boolean>, key: String): QuickTarget? {
     if (ConversationKeys.isRoom(key)) {
-        val row = (state.model.working + state.model.ready).filterIsInstance<InboxRowEntry.RoomRow>().firstOrNull { ConversationKeys.room(it.room.id) == key } ?: return null
+        val row = state.model.rooms.firstOrNull { ConversationKeys.room(it.room.id) == key } ?: return null
         return QuickTarget.RoomTarget(row.room, row.unread, modes[row.room.id] ?: roomMode(row.room), state.roomModes)
     }
-    val agent = allAgents(state).firstOrNull { it.id == key } ?: return null
+    val agent = state.model.agents.firstOrNull { it.agent.id == key }?.agent ?: return null
     val unread = state.unreadAgents[key] ?: 0
     return QuickTarget.Agent(agent, unread, follows[key] ?: (key in state.follows), state.canStop(agent))
 }
 
-/** The flat list the LazyColumn shows (headers are sticky). */
+private val InboxTab.label: Int get() = when (this) {
+    InboxTab.Agents -> R.string.inbox_tab_agents
+    InboxTab.Rooms -> R.string.inbox_tab_rooms
+    InboxTab.Open -> R.string.inbox_tab_open
+}
+
 private sealed interface Item {
     val key: String
-    data class Header(val name: String, val title: Int, val count: Int, val tone: StatusTone) : Item { override val key get() = "section-$name" }
     data class Error(val error: ScopeError) : Item { override val key get() = "error:${error.scope}" }
     data object PortalOff : Item { override val key get() = "portal-off" }
-    data object NothingNeedsYou : Item { override val key get() = "nothing-needs-you" }
-    data object NoAgents : Item { override val key get() = "no-agents" }
     data class Needs(val item: NeedsYouItem) : Item { override val key get() = item.key }
     data class Starting(val start: PendingStartInfo) : Item { override val key get() = "starting:${start.clientMessageId}" }
     data class Row(val entry: InboxRowEntry) : Item { override val key get() = entry.key }
 }
 
-private fun items(state: InboxUiState): List<Item> = buildList {
-    state.errors.forEach { add(Item.Error(it)) }
-    if (state.portalDisabled) add(Item.PortalOff)
-    val model = state.model
-    if (model.needsYou.isNotEmpty()) {
-        add(Item.Header("needs-you", R.string.inbox_section_needs_you, model.needsYou.size, StatusTone.Attention))
-        model.needsYou.forEach { add(Item.Needs(it)) }
-    } else if (state.hasRows && state.errors.isEmpty() && state.linkLive && state.ownLines.values.none { it.delivery.kind in UNSENT }) {
-        // An all-clear only from a current read: after a failed read or without the live link it would vouch for stale
-        // data, and while an own message has not gone out it would contradict that row.
-        add(Item.NothingNeedsYou)
+private fun items(state: InboxUiState, tab: InboxTab): List<Item> = buildList {
+    state.errors.filter { when (tab) {
+        InboxTab.Agents -> it.scope == InboxScope.Agents
+        InboxTab.Rooms -> it.scope == InboxScope.Rooms
+        InboxTab.Open -> it.scope != InboxScope.Rooms
+    } }.forEach { add(Item.Error(it)) }
+    when (tab) {
+        InboxTab.Agents -> {
+            if (state.portalDisabled) add(Item.PortalOff)
+            state.model.agents.forEach { add(Item.Row(it)) }
+        }
+        InboxTab.Rooms -> state.model.rooms.forEach { add(Item.Row(it)) }
+        InboxTab.Open -> {
+            state.starting.forEach { add(Item.Starting(it)) }
+            state.model.needsYou.forEach { add(Item.Needs(it)) }
+        }
     }
-    if (model.working.isNotEmpty() || state.starting.isNotEmpty()) {
-        add(Item.Header("working", R.string.inbox_section_working, model.working.size + state.starting.size, StatusTone.Neutral))
-        state.starting.forEach { add(Item.Starting(it)) }
-        model.working.forEach { add(Item.Row(it)) }
-    }
-    if (model.ready.isNotEmpty()) {
-        add(Item.Header("ready", R.string.inbox_section_ready, model.ready.size, StatusTone.Neutral))
-        model.ready.forEach { add(Item.Row(it)) }
-    }
-    if (!state.hasListedAgents && state.starting.isEmpty() && model.needsYou.isNotEmpty()) add(Item.NoAgents)
 }
 
-private val UNSENT = setOf(DeliveryKind.NotSentRetrying, DeliveryKind.NotSent, DeliveryKind.Offline)
-
-/** Where the FAB scrolls while a start is pending: its card in Needs you, or the "Starting…" row. */
-private fun startCardIndex(state: InboxUiState): Int =
-    items(state).indexOfFirst { it is Item.Starting || (it is Item.Needs && it.item is NeedsYouItem.UnknownStart) }.coerceAtLeast(0)
-
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun InboxContent(
     state: InboxUiState,
     actions: Map<String, ActionState>,
-    modes: Map<String, io.uggs.orchestrator.core.model.RoomPushMode>,
+    tab: InboxTab,
+    list: List<Item>,
+    loading: Boolean,
     selectedKey: String?,
     listState: LazyListState,
     bottom: PaddingValues,
     fabClearance: Boolean,
     canStart: Boolean,
+    startLabel: String,
+    onStart: () -> Unit,
     nav: AppNavigator,
     vm: InboxViewModel,
     onLongPress: (String) -> Unit,
     onAnswer: (io.uggs.orchestrator.core.model.AgentSession, io.uggs.orchestrator.domain.InlineChoice) -> Unit,
 ) {
-    if (state.loading) {
+    if (loading) {
         SkeletonList(Modifier.contentWidth(MaxWidth.List).padding(top = Space.s2).testTag("inbox-loading"))
         return
     }
-    val list = items(state)
     if (list.isEmpty()) {
-        EmptyState(
-            stringResource(R.string.inbox_no_agents_title), Modifier.testTag("inbox-empty"), icon = AppIcons.Inbox,
-            body = stringResource(R.string.inbox_no_agents_body),
-            primary = if (canStart) StateAction(stringResource(R.string.inbox_start_agent)) { nav.startAgent() } else null,
-            secondary = StateAction(stringResource(if (Capability.ADMIN_READ in state.capabilities) R.string.inbox_open_hosts else R.string.inbox_open_recent)) {
-                if (Capability.ADMIN_READ in state.capabilities) nav.openHosts() else nav.openSearch()
-            },
-        )
+        when (tab) {
+            InboxTab.Agents -> EmptyState(
+                stringResource(R.string.inbox_no_agents_title), Modifier.testTag("inbox-empty"), icon = AppIcons.Inbox,
+                body = stringResource(R.string.inbox_no_agents_body),
+                primary = if (canStart) StateAction(startLabel, onStart) else null,
+                secondary = StateAction(stringResource(R.string.inbox_open_recent)) { nav.openSearch() },
+            )
+            InboxTab.Rooms -> EmptyState(stringResource(R.string.inbox_no_rooms), Modifier.testTag("inbox-empty-rooms"), icon = AppIcons.Room)
+            InboxTab.Open -> EmptyState(
+                stringResource(if (state.linkLive) R.string.inbox_nothing_needs_you else R.string.inbox_no_cached_items),
+                Modifier.testTag("inbox-nothing-needs-you"), icon = AppIcons.Ok, tone = StatusTone.Neutral,
+            )
+        }
         return
     }
     val inset = (Layout.gutter - Space.s3).coerceAtLeast(0.dp)
-    val headerInset = (Layout.gutter - Space.s4).coerceAtLeast(0.dp)
     LazyColumn(
         Modifier.contentWidth(MaxWidth.List).fillMaxSize().testTag("inbox-list"),
         state = listState,
         // Room for the FAB under the last row.
         contentPadding = PaddingValues(bottom = bottom.calculateBottomPadding() + if (fabClearance) Size.FabClearance else Space.s4),
     ) {
-        list.forEach { item ->
-            when (item) {
-                is Item.Header -> stickyHeader(item.key) {
-                    // Opaque space under the pinned header, so rows scrolling beneath it never touch its text.
-                    Box(Modifier.background(MaterialTheme.colorScheme.surface).padding(bottom = Space.s1)) {
-                        SectionHeader(stringResource(item.title), Modifier.padding(horizontal = headerInset).testTag(item.key), count = item.count, tone = item.tone)
-                    }
-                }
-                else -> item(item.key) {
-                    // Rows carry their own inner padding; filled cards (error, all-clear) sit on the page gutter.
-                    val card = item is Item.Error || item is Item.PortalOff || item is Item.NothingNeedsYou || item is Item.NoAgents
-                    Box(Modifier.padding(horizontal = if (card) Layout.gutter else inset, vertical = Space.half).animateItem()) {
-                        ItemContent(item, state, actions, selectedKey, nav, vm, onLongPress, onAnswer)
-                    }
-                }
+        items(list, key = { it.key }) { item ->
+            val card = item is Item.Error || item is Item.PortalOff
+            Box(Modifier.padding(horizontal = if (card) Layout.gutter else inset, vertical = Space.half).animateItem()) {
+                ItemContent(item, state, actions, selectedKey, nav, vm, onLongPress, onAnswer)
             }
         }
     }
@@ -351,11 +362,7 @@ private fun ItemContent(
             val asOf = item.error.asOf?.let { stringResource(R.string.inbox_as_of, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))) }
             InlineError(message, Modifier.padding(vertical = Space.s1).testTag("inbox-error:${item.error.scope.name.lowercase()}"), asOf = asOf, onRetry = vm::refresh)
         }
-        Item.PortalOff -> InfoLine(stringResource(R.string.inbox_portal_disabled), "inbox-portal-off")
-        Item.NothingNeedsYou -> InfoLine(stringResource(R.string.inbox_nothing_needs_you), "inbox-nothing-needs-you", tone = StatusTone.Ok)
-        Item.NoAgents -> InfoLine(stringResource(R.string.inbox_no_agents_inline), "inbox-no-agents") {
-            if (Capability.ADMIN_READ in state.capabilities) TextButton(nav::openHosts, Modifier.heightIn(min = Size.TouchMin)) { Text(stringResource(R.string.inbox_open_hosts)) }
-        }
+        Item.PortalOff -> PortalDisabled()
         is Item.Starting -> StartingRow(item.start.hostName, item.start.engine, Modifier.testTag(item.key))
         is Item.Row -> when (val entry = item.entry) {
             is InboxRowEntry.AgentRow -> AgentInboxRow(
@@ -389,20 +396,17 @@ private fun ItemContent(
             )
             is NeedsYouItem.SignIn -> SignInRow(needs, onOpen = { nav.openQuotas(needs.account.engine, needs.account.accountId.toString()) })
         }
-        is Item.Header -> Unit
     }
 }
 
-/** A quiet one-line state inside the list ("Nothing needs you"). */
+/** The portal is disabled on the server. */
 @Composable
-private fun InfoLine(text: String, tag: String, tone: StatusTone = StatusTone.Neutral, action: (@Composable () -> Unit)? = null) {
-    val colors = tone.colors()
-    Surface(Modifier.fillMaxWidth().padding(vertical = Space.s1).testTag(tag), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+private fun PortalDisabled() {
+    Surface(Modifier.fillMaxWidth().padding(vertical = Space.s1).testTag("inbox-portal-off"), shape = AppShape.Card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.heightIn(min = Size.TouchMin).padding(horizontal = Space.s3), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-            val icon = if (tone == StatusTone.Ok) AppIcons.Ok else AppIcons.Attention
-            Icon(icon, null, Modifier.size(Size.IconSmall), tint = if (tone == StatusTone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else colors.foreground)
-            Text(text, Modifier.weight(1f).padding(vertical = Space.s2), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            action?.invoke()
+            Icon(AppIcons.Attention, null, Modifier.size(Size.IconSmall), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.inbox_portal_disabled), Modifier.weight(1f).padding(vertical = Space.s2),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

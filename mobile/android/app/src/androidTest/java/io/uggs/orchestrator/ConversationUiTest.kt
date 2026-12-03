@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -200,6 +201,47 @@ class ConversationUiTest {
     private fun pair() {
         server.seedPairing()
         server.graph.session.value!!.transcripts.clear()
+    }
+
+    @Test fun markingOneBlockerResolvedClearsItAndKeepsTheChatAndFutureNotices() {
+        val path = "/agents/${chat.session}/notices/resolve"
+        val id = "e0805a40-a765-463f-8202-66c4e05ba575"
+        val nextId = "9fa32d7b-d6f6-4d82-b61d-57b586724b79"
+        val first = JSONObject().put("id", id).put("severity", "blocker").put("summary", "Disk full").put("since", ChatFixture.iso(100))
+        val next = JSONObject().put("id", nextId).put("severity", "critical").put("summary", "Stop the job").put("since", ChatFixture.iso(0))
+        chat.events.clear()
+        chat.add("attention", JSONObject().put("notice_id", id).put("severity", "blocker").put("summary", "Disk full"), agoSeconds = 100)
+        chat.agent.put("notices", JSONArray().put(first))
+        server.respond("POST", path) { CompanionTestServer.error(502, "bad_gateway") }
+        open()
+        val button = "resolve-notice:$id"
+        compose.waitForRow(button)
+        compose.onNodeWithTag(button).performClick()
+        waitForText(string(R.string.chat_problem_resolve))
+        val original = JSONObject(chat.lastBody("POST", path))
+        Assert.assertEquals(id, original.getString("notice_id"))
+        Assert.assertTrue(original.getString("client_event_id").isNotBlank())
+        server.on("POST", path) {
+            chat.agent.put("notices", JSONArray())
+            chat.add("attention_resolved", JSONObject().put("notice_id", id))
+            "{}"
+        }
+        compose.onNodeWithTag(button).assertIsEnabled().performScrollTo().performClick()
+        compose.waitUntil(10_000) { !compose.hasTag(button) && server.requests("POST", path).size == 2 }
+        Assert.assertEquals(original.getString("client_event_id"), JSONObject(chat.lastBody("POST", path)).getString("client_event_id"))
+        waitForText("Disk full")
+        chat.agent.put("notices", JSONArray().put(next))
+        chat.changed()
+        compose.waitForRow("resolve-notice:$nextId")
+        Assert.assertFalse(compose.hasTag(button))
+    }
+
+    @Test fun transcriptReaderCanSeeAnOpenNoticeWithoutResolvingIt() {
+        server.me = ChatFixture.operator { put("capabilities", JSONArray(listOf("agent_portal.read", "agent_portal.reveal_transcript"))) }
+        chat.agent.put("notices", JSONArray().put(JSONObject().put("id", "n1").put("severity", "important").put("summary", "Earlier result")))
+        open(history = false)
+        waitForText("Earlier result")
+        Assert.assertFalse(compose.hasTag("resolve-notice:n1"))
     }
 
     private fun bubble(cursor: Long) = "message:$cursor"

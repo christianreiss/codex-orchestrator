@@ -1,9 +1,9 @@
 # Android companion
 
 The current contract of the native Android app (`mobile/android`, package `io.uggs.orchestrator`) from
-**app 1.0.1** (`versionCode` 101). The app is a supervisor's companion. It shows who needs you, which agents
-are working and how much quota is left. You can talk to an agent, answer it, approve host access and start
-agents. The visual standard is [`android-design.md`](android-design.md). The server routes are in
+**app 1.0.2** (`versionCode` 102). The app opens on direct agent chats. You can message an agent, answer
+a question and resolve a blocker in its chat. Rooms, access requests, host controls and quotas have their
+own views. The visual standard is [`android-design.md`](android-design.md). The server routes are in
 [`interface-api.md` → Companion API 2](interface-api.md#companion-api-2-app-10).
 
 ## Requirements and upgrade
@@ -27,7 +27,7 @@ only when the device has its capability:
 
 | Destination | Job | Capability | Badge |
 |---|---|---|---|
-| **Inbox** | who needs me, who is working, talk | `agent_portal.read`, `agent_messaging.read` or `hosts.access` | number of "Needs you" items |
+| **Chats** | direct agent chats, rooms and pending requests | `agent_portal.read`, `agent_messaging.read` or `hosts.activate_insecure` | number of items in Pending |
 | **Quotas** | multi-account usage per engine | `admin.read` + `auth.read_metadata` | dot: "!" (error) when a login needs a sign-in or failed, or an engine has no usable account; small amber dot when a pool is near quota or its pace is too hot |
 | **Hosts** | fleet health, open access, start agents | `admin.read` | number of hosts that are offline or have a problem |
 
@@ -35,9 +35,9 @@ only when the device has its capability:
   "Not available for this device", never another screen.
 - Every top-level app bar ends with the **Settings** avatar (the user's initial). A red dot on it means
   Settings needs attention (notifications blocked).
-- **Search** is an icon in the Inbox app bar. **Start agent** is an extended FAB on the Inbox (only with
+- **Search** is an icon in the Chats app bar. **Start agent** is available on the Agents tab (only with
   the start capability) and "Start here" on a host.
-- At ≥ 840 dp the Inbox list sits beside the open conversation, and the Hosts list beside the host detail.
+- At ≥ 840 dp the chat list sits beside the open conversation, and the Hosts list beside the host detail.
 - **Deep links** (`orchestrator://`): `chat/<key>`, `approval/<id>`, `quotas[/<engine>[/<account>]]`,
   `hosts[/<id>]`, `inbox`, `settings`, `search?q=`, `start?host=`. Notifications use the same links.
 
@@ -79,29 +79,27 @@ At large text, Retry sits under the sentence.
 - Rooms come only from `GET /rooms?view=live` (open, at least one online non-operator member). The app
   hides a room whose last online member left.
 
-## Inbox
+## Chats
 
-- **Needs you:** approvals, questions (with up to three inline choice chips, and the plan-approval variant
-  for plan sessions), blockers and urgent notices, definitively failed sends ("Not sent to X" with the
-  text, Edit and Discard, then Undo), starts with an unknown outcome (Check again / Discard), and accounts
-  that need a sign-in. Sorted by severity, then oldest first. Unread replies are not "needs you".
-- **Working:** agents in a turn and rooms with a working member. **Ready:** every other listed agent or
-  room, including "Busy · messages wait" and sleeping sessions. Within both, unread rows come first, then
-  the newest activity.
-- **Row:** a 40 dp avatar with the engine logo and presence mark (Working = pulsing ring, Ready = green
-  dot, Busy = amber outline, Sleeping = hollow dot; rooms: group glyph with "online/total"). Then the title,
-  host chip, time, unread badge, and one second line: the question, "Working 2m 10s · summary",
-  "You: <text>" with its delivery glyph and word, or the last message.
-- **Long-press:** Open, Mark read, Notifications (direct: on/off; room: All messages / When I'm asked or
-  mentioned / Off), Open host, Stop (daemon sessions).
-- **States:** skeleton rows while loading; "No agent is online" with Start agent and a Hosts link; per-scope
-  errors ("Couldn't load rooms · Retry") never hide the other scopes. Pull-to-refresh waits for the real
-  reads.
+- **Agents** opens by default and lists each live or sleeping direct chat once, newest conversation activity
+  first. The row shows the agent’s initial and presence mark, name and task, time, unread count and a
+  preview. A current question or blocker appears in the preview. Tapping the row opens the chat.
+- **Rooms** lists active project, host and group rooms by recent activity. Each row shows the room name,
+  the online member count and the latest event.
+- **Pending** lists approvals, questions, blockers, explicit attention requests, failed sends, starts with
+  unknown outcomes and accounts that require sign-in. Items are ordered by severity and then oldest first.
+  Questions with up to three choices can be answered here. The tab and the Chats navigation badge show
+  the same outstanding count. An informational notice stays in its conversation. Reading a reply clears
+  its unread count. Resolving a blocker clears the pending item once the server confirms it.
+- A long press opens actions for that conversation, including Mark read, Notifications, Open host and
+  Stop where supported. The agent and room tabs follow the device’s read permissions.
+- An empty agent list offers Start agent and Recent chats. Each tab keeps its scroll position and shows
+  loading and retry states for the data it uses. Pull to refresh updates the underlying snapshots.
 
 ## Search
 
-The Inbox search icon opens a full-screen search. With an empty query it shows **Recent**: offline, ended and
-sleeping chats and inactive rooms, newest first, which is the history the Inbox no longer lists. Typing
+The Chats search icon opens a full-screen search. With an empty query it shows **Recent**: offline, ended and
+sleeping chats and inactive rooms, newest first, which is history outside the active chat lists. Typing
 matches conversations locally (title, project, host, summary) and, with `search_protocol`, also message
 text through `GET /search` (snippets, load more). A conversation opened from Recent is read-only when its
 agent cannot take messages. There are no scope chips.
@@ -119,6 +117,10 @@ One screen for direct chats and rooms.
   lines collapse), own messages are bubbles, with day separators, a first-unread divider and a "New
   messages" pill. Status runs collapse into one line ("Worked 3m · 12 steps"). While the agent works, the
   last line reads "<name> is working · 1m 20s".
+- Open structured notices offer **Mark as resolved** when the device can manage chats and read the
+  transcript. A failed attempt shows an error on the notice and lets you retry there.
+  The action resolves that notice on the server. Its retained message remains in history,
+  and a new notice from the same agent is handled independently.
 - **Decision bar:** while a question is pending, a bar above the composer shows it with its choices
   (48 dp) and "Type answer". Plan sessions show "Approve plan" there.
 - **Composer:** `+` (Photos via the Photo Picker, Camera, File), the text field (up to 6 lines), and mic or
@@ -215,7 +217,7 @@ and the app translates them (EN and DE).
   - Start agent here and Open in console.
   - On phones it is a sheet; at ≥ 840 dp it is the right pane, with "Select a host" until one is chosen.
 - **Hosts badge:** the number of hosts in Needs attention (`hostsWithProblems`). Waiting access requests
-  count in the Inbox, not here.
+  appear in Chats › Pending.
 - **Start sheet** (`feature/start`):
   - Host: startable hosts only, with their free slots. With none: "No host can start an agent right now"
     and Open Hosts.
@@ -228,11 +230,11 @@ and the app translates them (EN and DE).
   - Plan first, when the host and engine offer it. It needs a task.
   - Errors stay in the sheet with the inputs.
   - Any 4xx except 408 and 429 is final.
-  - A 5xx, a timeout or a lost answer becomes "No answer yet". It shows in the sheet and in Needs you, with
+  - A 5xx, a timeout or a lost answer becomes "No answer yet". It shows in the sheet and in Chats › Pending, with
     Check again (same `client_message_id`, which the server answers with the original operation) and
     Discard.
   - After a 202 the conversation opens.
-- **Approval sheet** (from the Inbox, a host row, the host detail or the notification):
+- **Approval sheet** (from Chats › Pending, a host row, the host detail or the notification):
   - Host, address, engine, when it asked, and how long the host keeps waiting.
   - Duration chips 15 min / 1 h / 8 h, with 1 h selected.
   - "Allow for 1 hour" (the chosen duration spelled out) and Deny.
@@ -252,7 +254,7 @@ Sign out (local first; the server revoke is queued and best-effort).
 
 Full screens, no dialogs: Welcome (Scan QR, Enter code, "Where do I get this?"), Scan, Confirm (server
 host, editable device name; `pairing_invalid` reads "This code expired or was used"), the notification
-permission (rationale; "Not now" allowed), then the Inbox. Pairing codes come from the console:
+permission (rationale; "Not now" allowed), then Chats. Pairing codes come from the console:
 Account → Companion devices → Pair companion device. The QR is valid for five minutes.
 
 ## Notifications
@@ -322,7 +324,7 @@ unknown ones.
   (`state`, `reason`, `attempts`, `max_attempts`, `retry_at`), `pending_prompt`, `remote_status`,
   `daemon_session`, `read_only`, `unread_reply_count`.
 - `POST /agents/:id/messages` answers with the message's `delivery`; `agent_offline` is a final refusal.
-  `…/messages/:id/cancel` withdraws, `…/prompts/:id/answer` answers.
+  `…/messages/:id/cancel` withdraws, `…/prompts/:id/answer` answers and `…/notices/resolve` marks a notice resolved.
 - `GET /rooms?view=live` (online, member and working counts) and `view=all` for Recent; `/rooms/read`,
   `/rooms/seen`, `/rooms/send`, `/rooms/changes`, `/rooms/:id/notifications`.
 - `GET /accounts` (engine blocks with pool, pace and account codes), `GET /hosts?view=fleet`,
@@ -456,6 +458,7 @@ configuration and restart the API. The companion tables are additive, so an olde
 
 ## History
 
+- 1.0.2 (2026-12-03) opens on direct agent chats, adds Rooms and Pending and lets you resolve notices in the chat.
 - 1.0.1 (2026-12-01) displays Markdown tables in conversations with aligned, horizontally scrollable columns.
 
 - 1.0.0 (2026-11-30): rebuild on Companion API 2 (Inbox, Quotas, Hosts; live-only lists; server delivery

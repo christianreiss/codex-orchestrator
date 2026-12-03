@@ -52,15 +52,14 @@ class QueueRulesTest {
         assertEquals("a malformed flag is not support", 0, AppJson.decodeFromString(Me.serializer(), """{"portal_queue_protocol":null}""").portalQueueProtocol)
     }
 
-    @Test fun rowStateNamesActivityAndNeedsYouTakesPrecedence() {
+    @Test fun rowStateAndOpenAttentionAreBothRetained() {
         val now = System.currentTimeMillis()
         assertEquals(AgentState.Ready, agentState(agent("listening", true), now))
         assertEquals(AgentState.Busy, agentState(agent("idle", false), now))
         assertEquals(AgentState.Working, agentState(agent("working", false), now))
         assertEquals(AgentState.Offline, agentState(agent("listening", true, ",\"liveness\":\"offline\""), now))
-        // Attention moves the agent out of its section into Needs you (0.x: the Attention role won).
         val model = buildInbox(InboxInput(agents = listOf(agent("listening", true, ",\"attention\":{\"summary\":\"Check build\"}")), now = now))
         assertEquals(listOf(NeedsYouKind.Attention), model.needsYou.map { it.kind })
-        assertTrue(model.ready.isEmpty())
+        assertEquals(model.needsYou.single(), model.agents.single().need)
     }
 }

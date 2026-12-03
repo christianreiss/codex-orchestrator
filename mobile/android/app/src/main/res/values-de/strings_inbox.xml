@@ -1,12 +1,13 @@
 <resources>
-    <string name="inbox_section_needs_you">Braucht dich</string>
-    <string name="inbox_section_working">Arbeitet</string>
-    <string name="inbox_section_ready">Bereit</string>
-    <string name="inbox_nothing_needs_you">Nichts braucht dich gerade</string>
+    <string name="inbox_tab_agents">Agenten</string>
+    <string name="inbox_tab_rooms">Räume</string>
+    <string name="inbox_tab_open">Offen</string>
+    <string name="inbox_open_count">Offen (%1$d)</string>
+    <string name="inbox_nothing_needs_you">Alles erledigt</string>
+    <string name="inbox_no_cached_items">Keine offenen Einträge gespeichert</string>
+    <string name="inbox_no_rooms">Keine Räume mit Agenten online</string>
     <string name="inbox_no_agents_title">Kein Agent ist online</string>
-    <string name="inbox_no_agents_body">Agenten und Räume erscheinen hier, solange sie verbunden sind. Beendete und offline Chats findest du unter Suche › Zuletzt.</string>
-    <string name="inbox_no_agents_inline">Gerade ist kein Agent online.</string>
-    <string name="inbox_open_hosts">Hosts prüfen</string>
+    <string name="inbox_no_agents_body">Frühere Chats findest du unter Suche › Zuletzt.</string>
     <string name="inbox_open_recent">Letzte Chats</string>
     <string name="inbox_start_agent">Agent starten</string>
     <string name="inbox_start_pending">Offenen Start anzeigen</string>
@@ -25,7 +26,6 @@
     <string name="inbox_kind_question">Frage</string>
     <string name="inbox_kind_plan">Plan wartet auf Freigabe</string>
     <string name="inbox_kind_blocker">Blockiert</string>
-    <string name="inbox_kind_notice">Hinweis</string>
     <string name="inbox_kind_attention">Braucht Aufmerksamkeit</string>
     <string name="inbox_answer_sending">Antwort wird gesendet…</string>
     <string name="inbox_failed_title">Nicht gesendet an %1$s</string>

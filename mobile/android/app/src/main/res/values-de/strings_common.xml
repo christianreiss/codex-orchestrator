@@ -7,7 +7,7 @@
     <string name="action_continue">Weiter</string>
     <string name="action_retry">Erneut versuchen</string>
 
-    <string name="nav_inbox">Eingang</string>
+    <string name="nav_inbox">Chats</string>
     <string name="nav_quotas">Kontingente</string>
     <string name="nav_hosts">Hosts</string>
     <string name="nav_search">Suche</string>

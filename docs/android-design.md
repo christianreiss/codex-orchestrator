@@ -11,10 +11,10 @@ no longer apply anywhere.
 
 ## Principles
 
-1. **Inbox first.** Who needs me, who is working, talk to it. Quotas and Hosts are one tap away, never in
-   front of a conversation.
-2. **Only what can act is listed.** Offline and ended agents are not in the Inbox. Their history stays
-   reachable through Search › Recent, notifications and `orchestrator://chat/{key}`, read-only.
+1. **Agent chats first.** Open on a contact list of agents ordered by recent conversation activity.
+   Rooms and pending requests have their own tabs. Each tab keeps its position when the user returns.
+2. **Live contacts.** List live and sleeping agents. Earlier conversations remain reachable through
+   Search › Recent, notifications and `orchestrator://chat/{key}`.
 3. **Words, not infrastructure.** No user-visible text names receivers, relays, daemons, slots, the fleet,
    `cxx`, JSON or raw server states, and no raw IDs. A missing value gets a neutral word.
 4. **Every status is glyph + word + colour.** Never colour alone. Text reaches 4.5:1 on its background in
@@ -27,7 +27,9 @@ One word per thing, in every user-visible string of both locales. German uses th
 | English | German | Means |
 | --- | --- | --- |
 | agent, agents | Agent, Agenten | one running agent session |
-| Inbox | Eingang | the first tab |
+| Chats | Chats | the first destination, opening on Agents (Agenten) |
+| Rooms | Räume | active group, project and host rooms |
+| Pending | Offen | outstanding requests and actions |
 | chat, chats | der Chat, die Chats | one conversation with an agent or in a room |
 | room; Close room; This room is closed; Closed | Raum; Raum schließen; Dieser Raum ist geschlossen; Geschlossen | a multi-agent room and its end |
 | turn; Deliver during the current turn; · now | Turn; Noch im laufenden Turn zustellen; · sofort | one agent turn, and a room question shown to a busy agent at its next step instead of after that turn (`chat_deliver_now`, recipients menu, only with `room_send_timing_protocol`) |
@@ -156,12 +158,12 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
 ## Row anatomy
 
 ```
-[avatar 40dp + presence mark]  Title (2 lines max)   [host chip]  time  (unread)
+[avatar 40dp + presence mark]  Title (2 lines max)   time  (unread)
                                second line: question · working · "You: …" + delivery · last message
 ```
 
-- Agents and rooms share the anatomy. Rooms: group glyph with "online/total" in the badge; second line
-  "3 of 4 online · 1 working" and the last event.
+- Direct chat rows use the agent’s initial with a presence mark. An unnamed agent uses its engine icon.
+  The host is shown in chat details. Room rows use a group glyph, member counts and the last event.
 - At font scale ≥ 1.3 (`Layout.largeText`) the avatar is top-aligned, the title may take three lines, the
   time moves to its own line and side-by-side layouts stack.
 - Text on fixed-size chrome (navigation labels and badges, the room avatar badge) grows only up to 1.3×
@@ -173,17 +175,16 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
 |---|---|---|
 | Compact (< 600 dp) | bottom bar | single pane; detail screens cover the bar |
 | Medium (600–839 dp) | rail | single pane, content max-width centred |
-| Expanded (≥ 840 dp) | rail | Inbox list (a third of the width, 340–420 dp) + conversation; Hosts list + detail; Quotas 2-column grid |
+| Expanded (≥ 840 dp) | rail | Chat list (a third of the width, 340–420 dp) + conversation; Hosts list + detail; Quotas 2-column grid |
 
-- Destinations in order: **Inbox · Quotas · Hosts**, each only with its capability; none when only one
+- Destinations in order: **Chats · Quotas · Hosts**, each only with its capability; none when only one
   is left. Each pane has its own top bar.
-- **Badges:** Inbox = count of "Needs you" items (attention tone). Quotas = a dot: a larger error badge
+- **Badges:** Chats shows the outstanding count from Pending (attention tone). Quotas = a dot: a larger error badge
   with "!" for a sign-in, a failed login or an engine without a usable account; a small amber dot for
   near quota or a hot pace. Hosts = count of hosts in Needs attention (Offline, or Problem: blocked,
   messaging off, wrong user, host service error, no engine ready; `hostsWithProblems`), as PLAN §1.2
-  decides. Waiting approvals are counted in the Inbox, not on Hosts.
-- The Settings avatar ends every top-level app bar; Search sits in the Inbox app bar; "Start agent" is the
-  extended FAB on the Inbox.
+  decides. Waiting approvals count towards Pending.
+- The Settings avatar ends every top-level app bar; Search sits in the Chats app bar. Agents provides the extended Start agent button.
 
 ## Motion (`Motion.kt`)
 
@@ -195,7 +196,7 @@ sentence case, never all-caps (`SectionHeader`, `Typography.sectionHeader`).
 
 ## Icons (`AppIcons`)
 
-Inbox = Forum, Quotas = Speed, Hosts = Dns, Settings = the user's avatar, Room = Groups, Search = Search.
+Chats = Forum, Quotas = Speed, Hosts = Dns, Settings = the user's avatar, Room = Groups, Search = Search.
 Delivery: Schedule (clock), CloudOff, ErrorOutline, Check, Send (arrow), DoneAll (double check), Reply,
 Undo, Close. Conversation: AttachFile, PhotoLibrary, PhotoCamera, InsertDriveFile, StopCircle, Warning
 (filled, inline), KeyboardArrowDown/Up (inline disclosure). Engine logos are `res/drawable/ic_engine_*.xml`

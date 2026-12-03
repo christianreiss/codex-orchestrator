@@ -51,7 +51,7 @@ class InboxBuilderTest {
                 val row = """{"id":"a","engine":"$engine","presence":"$presence","relay_ready":false,"status":"active"}"""
                 val listed = presence in listOf("listening", "working", "idle")
                 assertEquals("$engine/$presence", listed, isListed(agent(row)))
-                assertEquals("$engine/$presence", if (listed) 1 else 0, inbox(row).let { it.working.size + it.ready.size })
+                assertEquals("$engine/$presence", if (listed) 1 else 0, inbox(row).agents.size)
             }
         }
         assertFalse(isListed(agent("""{"id":"a","presence":"listening","read_only":true}""")))
@@ -137,14 +137,11 @@ class InboxBuilderTest {
             """{"id":"readonly","relay_ready":true,"presence":"listening","read_only":true}""",
             """{"id":"missing","status":"active"}""",
         )
-        assertEquals(listOf("agent:working"), ids(model.working))
-        assertEquals(setOf("agent:ready", "agent:idle"), ids(model.ready).toSet())
-        val states = (model.working + model.ready).filterIsInstance<InboxEntry.AgentRow>().associate { it.agent.id to it.state }
+        val states = model.agents.associate { it.agent.id to it.state }
         assertEquals(mapOf("working" to AgentState.Working, "ready" to AgentState.Ready, "idle" to AgentState.Busy), states)
     }
 
     @Test fun questionsAndAttentionNeedTheOperatorBeforeRoutineConversations() {
-        // 0.x sorted questions first within "ready"; 1.0 moves them to Needs you (only listed agents).
         val model = inbox(
             """{"id":"ready","relay_ready":true,"presence":"listening"}""",
             """{"id":"attention","relay_ready":true,"presence":"listening","attention":{"summary":"Check build","since":"${at(now - 1000)}"}}""",
@@ -153,8 +150,7 @@ class InboxBuilderTest {
         )
         assertEquals(listOf("agent:question", "agent:attention"), needIds(model))
         assertEquals(listOf(NeedsYouKind.Question, NeedsYouKind.Attention), model.needsYou.map { it.kind })
-        assertEquals(listOf("agent:ready"), ids(model.ready))
-        assertTrue(model.working.isEmpty())
+        assertEquals(listOf("agent:attention", "agent:question", "agent:ready"), ids(model.agents))
     }
 
     @Test fun rejectsExpiredOrMalformedApprovalsEvenBeforeTheNextPoll() {
@@ -185,7 +181,7 @@ class InboxBuilderTest {
             assertEquals(3, item.needs.promptVersion)
             assertEquals(now - 60_000, item.since)
             assertEquals(mode, if (mode == "text") emptyList() else listOf(InlineChoice("Yes", "yes"), InlineChoice("No", "no")), item.choices)
-            assertTrue(model.ready.isEmpty())
+            assertEquals(item, model.agents.single().need)
         }
     }
 
@@ -201,8 +197,35 @@ class InboxBuilderTest {
         val options = inbox("""{"id":"a","presence":"listening","pending_prompt":{"id":"p","options":["Go","Stop"]}}""").needsYou.single() as NeedsYouItem.Agent
         assertEquals(listOf(InlineChoice("Go", "Go"), InlineChoice("Stop", "Stop")), options.choices)
         // A future kind code falls back to the client derivation.
-        val future = inbox("""{"id":"a","presence":"listening","needs_operator":{"kind":"vote"},"notices":[{"severity":"important","summary":"FYI"}]}""")
-        assertEquals(NeedsYouKind.Notice, future.needsYou.single().kind)
+        val future = inbox("""{"id":"a","presence":"listening","needs_operator":{"kind":"vote"},"notices":[{"severity":"blocker","summary":"Disk full"}]}""")
+        assertEquals(NeedsYouKind.Blocker, future.needsYou.single().kind)
+    }
+
+    @Test fun aReadImportantNoticeDoesNotKeepALiveAgentInNeedsYouAfterRefresh() {
+        val model = inbox("""{"id":"a","presence":"listening","read_cursor":17,"reply_cursor":17,
+            "unread_reply_count":0,"needs_operator":null,"notices":[{"id":"n","severity":"important","summary":"FYI"}],
+            "attention":{"id":"n","severity":"important","summary":"FYI"}}""")
+        assertEquals(emptyList<String>(), needIds(model))
+        assertEquals(listOf("agent:a"), ids(model.agents))
+    }
+
+    @Test fun explicitClearIsAuthoritativeAndLegacyImportantNoticesCannotPinAChat() {
+        for (fields in listOf(
+            """"needs_operator":null,"attention":{"summary":"Old request"}""",
+            """"needs_operator":{"kind":"notice","severity":"important"},"attention":{"severity":"important","summary":"FYI"}""",
+            """"notices":[{"severity":"important","summary":"FYI"}]""",
+        )) assertTrue(inbox("""{"id":"a","presence":"listening",$fields}""").needsYou.isEmpty())
+        val next = inbox("""{"id":"a","presence":"listening","needs_operator":{"kind":"blocker","summary":"New problem"}}""")
+        assertEquals("New problem", next.agents.single().need?.needs?.summary)
+    }
+
+    @Test fun newestDirectMessageWinsAcrossStatesIncludingAnUnconfirmedSend() {
+        val model = inbox(
+            """{"id":"a","presence":"working","preview":{"summary":"older","created_at":"${at(now - 9_000)}"},"last_event_at":"${at(now)}"}""",
+            """{"id":"b","presence":"listening","last_operator_message":{"created_at":"${at(now - 1_000)}"}}""",
+            """{"id":"c","presence":"idle"}""",
+        ) { copy(sentAt = mapOf("c" to now)) }
+        assertEquals(listOf("agent:c", "agent:b", "agent:a"), ids(model.agents))
     }
 
     @Test fun noticesRankBlockingSeveritiesAboveOthers() {
@@ -215,10 +238,10 @@ class InboxBuilderTest {
         val byId = model.needsYou.filterIsInstance<NeedsYouItem.Agent>().associate { it.agent.id to it }
         assertEquals(NeedsYouKind.Blocker, byId.getValue("n").kind)
         assertEquals("Disk full", byId.getValue("n").needs.summary)
-        assertEquals(NeedsYouKind.Notice, byId.getValue("i").kind)
+        assertFalse("informational notices stay in the chat", "i" in byId)
         assertEquals(NeedsYouKind.Blocker, byId.getValue("att").kind)
         assertFalse("an unknown severity is no notice", "x" in byId)
-        assertEquals(listOf("agent:x"), ids(model.ready))
+        assertEquals(setOf("agent:x", "agent:att", "agent:n", "agent:i"), ids(model.agents).toSet())
     }
 
     @Test fun offlineAgentsAreHiddenEvenWithAnOpenQuestion() {
@@ -228,7 +251,6 @@ class InboxBuilderTest {
             """{"id":"ended","presence":"ended","attention":{"summary":"Done"}}""",
         )
         assertTrue(model.isEmpty)
-        assertTrue(model.nothingListed)
     }
 
     @Test fun sleepingDaemonSessionStaysListed() {
@@ -236,15 +258,15 @@ class InboxBuilderTest {
             """{"id":"sleepy","daemon_session":true,"remote_status":"idle","presence":"listening","relay_ready":true,"liveness":"ended","ended_at":"${at(now - 3_600_000)}"}""",
             """{"id":"sv3","daemon_session":true,"remote_status":"waiting","presence":"listening","relay_ready":true,"liveness":"sleeping"}""",
         )
-        assertEquals(setOf("agent:sleepy", "agent:sv3"), ids(model.ready).toSet())
-        assertTrue(model.ready.all { (it as InboxEntry.AgentRow).state == AgentState.Sleeping })
-        assertFalse(model.nothingListed)
+        assertEquals(setOf("agent:sleepy", "agent:sv3"), ids(model.agents).toSet())
+        assertTrue(model.agents.all { it.state == AgentState.Sleeping })
     }
 
     @Test fun liveAgentShowsWorkingWithConnectionPresence() {
         val model = inbox("""{"id":"w","presence":"working","presence_source":"connection","relay_ready":false,"liveness":"live",
             "activity":{"state":"working","expires_at":null},"receiver":{"failure":null,"heartbeat_at":"${at(now - 600_000)}"}}""")
-        assertEquals(listOf("agent:w"), ids(model.working))
+        assertEquals(listOf("agent:w"), ids(model.agents))
+        assertEquals(AgentState.Working, model.agents.single().state)
     }
 
     @Test fun roomWithoutOnlineMemberIsHidden() {
@@ -259,27 +281,27 @@ class InboxBuilderTest {
             """{"id":"no-status","members":[{"id":"m1","engine":"kimi","reachable":true}]}""",
             """{"status":"open","members":[{"id":"m1","engine":"kimi","reachable":true}]}""",
         ))
-        assertEquals(setOf("room:live", "room:adjourning", "room:no-status"), ids(model.ready).toSet())
-        val live = model.ready.first { it.key == "room:live" } as InboxEntry.RoomRow
+        assertEquals(setOf("room:live", "room:adjourning", "room:no-status"), ids(model.rooms).toSet())
+        val live = model.rooms.single { it.room.id == "live" }
         assertEquals("the operator never counts", 1, live.online)
         assertEquals(2, live.members)
     }
 
-    @Test fun liveRoomViewIsTrustedAndActivityDecidesTheSection() {
+    @Test fun liveRoomViewIsTrustedAndActivityUpdatesItsRow() {
         val model = inbox(rooms = listOf(
             """{"id":"busy","status":"closed","online_count":2,"member_count":3,"working_count":1}""",
             """{"id":"quiet","online_count":1,"member_count":1,"working_count":0,"unread":4}""",
             """{"id":"emptied","online_count":0,"member_count":2}""",
             """{"id":"framed","online_count":1,"working_count":0}""",
         ), live = true) { copy(roomActivity = mapOf("framed" to 2, "busy" to 0), unreadRooms = mapOf("quiet" to 1)) }
-        assertEquals("a live room_activity frame wins over the snapshot", listOf("room:framed"), ids(model.working))
-        assertEquals(setOf("room:busy", "room:quiet"), ids(model.ready).toSet())
-        val busy = model.ready.first { it.key == "room:busy" } as InboxEntry.RoomRow
+        assertEquals(setOf("room:busy", "room:quiet", "room:framed"), ids(model.rooms).toSet())
+        assertEquals("a live room_activity frame wins over the snapshot", 2, model.rooms.single { it.room.id == "framed" }.working)
+        val busy = model.rooms.single { it.room.id == "busy" }
         assertEquals(2, busy.online); assertEquals(3, busy.members); assertEquals(0, busy.working)
-        assertEquals(1, (model.ready.first { it.key == "room:quiet" } as InboxEntry.RoomRow).unread)
+        assertEquals(1, model.rooms.single { it.room.id == "quiet" }.unread)
     }
 
-    @Test fun needsYouOrdersByKindThenAgeAndRowsByUnreadThenNewest() {
+    @Test fun openItemsOrderByKindThenAgeAndChatsByNewestActivity() {
         val model = buildInbox(InboxInput(
             agents = listOf(
                 agent("""{"id":"q-new","presence":"listening","pending_prompt":{"id":"p1","created_at":"${at(now - 1_000)}"}}"""),
@@ -298,8 +320,8 @@ class InboxBuilderTest {
             now = now,
         ))
         assertEquals(listOf("approval:7", "agent:blocked", "agent:q-old", "agent:q-new", "send:s1", "start:c1", "account:claude:9", "agent:att"), needIds(model))
-        assertEquals(listOf("agent:unread", "agent:new", "agent:old"), ids(model.ready))
-        assertEquals(2, model.ready.first().unread)
+        assertEquals(listOf("agent:blocked", "agent:q-new", "agent:q-old", "agent:new", "agent:old", "agent:unread", "agent:att"), ids(model.agents))
+        assertEquals(2, model.agents.single { it.agent.id == "unread" }.unread)
         assertEquals(8, model.needsYouCount)
     }
 }

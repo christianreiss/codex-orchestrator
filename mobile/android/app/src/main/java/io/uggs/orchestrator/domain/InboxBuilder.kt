@@ -2,7 +2,6 @@ package io.uggs.orchestrator.domain
 
 import io.uggs.orchestrator.core.model.AccessRequest
 import io.uggs.orchestrator.core.model.AgentSession
-import io.uggs.orchestrator.core.model.NOTICE_SEVERITIES
 import io.uggs.orchestrator.core.model.NeedsKind
 import io.uggs.orchestrator.core.model.NeedsOperator
 import io.uggs.orchestrator.core.model.Room
@@ -10,14 +9,14 @@ import io.uggs.orchestrator.core.model.RoomMember
 import io.uggs.orchestrator.core.time.epochMillis
 
 /*
- * The inbox: "who needs me, who is working" (PLAN §1.4 Inbox). Pure; the feature renders it.
+ * The three chat lists: direct agents, rooms and pending requests.
  * Replaces 0.x MobileOverview.kt list rules. Operator rule (PLAN §1.1): only live agents and sleeping
  * daemon sessions are listed, and only rooms with an online non-operator member; an offline agent with
  * an open question is not listed either (its push still arrives; Search › Recent opens it).
  */
 
 /** Severity order of "Needs you": time-critical decisions first. */
-enum class NeedsYouKind { Approval, Blocker, Question, FailedSend, UnknownStart, SignIn, Notice, Attention }
+enum class NeedsYouKind { Approval, Blocker, Question, FailedSend, UnknownStart, SignIn, Attention }
 
 /** One answer the inbox row offers inline (≤ 3 choices, PLAN §1.3 #11). */
 data class InlineChoice(val label: String, val value: String)
@@ -35,7 +34,7 @@ sealed interface NeedsYouItem {
         override val key get() = "approval:${request.id}"
     }
 
-    /** A question, blocker, notice or attention of a listed agent. [plan]: the plan-approval variant. */
+    /** A question, blocker or attention request. [plan] selects the plan-approval variant. */
     data class Agent(
         val agent: AgentSession,
         val needs: NeedsOperator,
@@ -77,14 +76,20 @@ data class AccountAttention(val engine: String, val accountId: Long, val name: S
 /** A failed send the outbox holds (from `OutboxRepository`). */
 data class FailedSendInfo(val sendId: String, val conversation: String, val errorCode: String?, val createdAt: Long?)
 
-/** A listed conversation row in Working or Ready. */
+/** A listed conversation, with its newest chat activity. */
 sealed interface InboxEntry {
     val key: String
     val unread: Int
     /** Wall-clock ms of the last activity, for newest-first ordering. */
     val lastActivity: Long?
 
-    data class AgentRow(val agent: AgentSession, val state: AgentState, override val unread: Int, override val lastActivity: Long?) : InboxEntry {
+    data class AgentRow(
+        val agent: AgentSession,
+        val state: AgentState,
+        override val unread: Int,
+        override val lastActivity: Long?,
+        val need: NeedsYouItem.Agent? = null,
+    ) : InboxEntry {
         override val key get() = "agent:${agent.id}"
     }
 
@@ -95,13 +100,11 @@ sealed interface InboxEntry {
 
 data class InboxModel(
     val needsYou: List<NeedsYouItem> = emptyList(),
-    val working: List<InboxEntry> = emptyList(),
-    val ready: List<InboxEntry> = emptyList(),
+    val agents: List<InboxEntry.AgentRow> = emptyList(),
+    val rooms: List<InboxEntry.RoomRow> = emptyList(),
 ) {
     val needsYouCount: Int get() = needsYou.size
-    val isEmpty: Boolean get() = needsYou.isEmpty() && working.isEmpty() && ready.isEmpty()
-    /** "No agent is online": nothing is listed at all (approvals and failures may still need the operator). */
-    val nothingListed: Boolean get() = working.isEmpty() && ready.isEmpty() && needsYou.none { it is NeedsYouItem.Agent }
+    val isEmpty: Boolean get() = needsYou.isEmpty() && agents.isEmpty() && rooms.isEmpty()
 }
 
 data class InboxInput(
@@ -119,6 +122,8 @@ data class InboxInput(
     val unreadRooms: Map<String, Int> = emptyMap(),
     /** Working members per room id from live `room_activity` frames (they win over the snapshot's `working_count`). */
     val roomActivity: Map<String, Int> = emptyMap(),
+    /** Newest pending outgoing message per conversation, before it appears in the server preview. */
+    val sentAt: Map<String, Long?> = emptyMap(),
     val now: Long,
 )
 
@@ -141,19 +146,20 @@ fun isLiveRoom(room: Room, now: Long): Boolean {
  * a question (the 0.x bug skipped prompts with `answer_mode`).
  */
 fun needsOperator(agent: AgentSession): NeedsOperator? {
-    agent.needsOperator?.takeIf { it.kind != NeedsKind.Unknown }?.let { return it }
+    val reported = agent.needsOperator ?: return null
+    // Older servers also promoted informational "important" notices. They belong in the transcript.
+    if (reported.kind != NeedsKind.Unknown && reported.kind != NeedsKind.Notice) return reported
     agent.pendingPrompt?.let { p ->
         return NeedsOperator(NeedsKind.Question, p.createdAt, compactSummary(p.question, 200), p.id, p.version, p.answerMode,
             p.choices.map { it.label }.ifEmpty { p.options })
     }
-    val notices = agent.notices.filter { it.severity in NOTICE_SEVERITIES }
-    val blocking = notices.firstOrNull { it.severity == "blocker" || it.severity == "critical" }
-    (blocking ?: notices.firstOrNull())?.let { n ->
-        return NeedsOperator(if (n === blocking) NeedsKind.Blocker else NeedsKind.Notice, n.since, compactSummary(n.summary, 200), severity = n.severity)
+    agent.notices.firstOrNull { it.severity == "blocker" || it.severity == "critical" }?.let { n ->
+        return NeedsOperator(NeedsKind.Blocker, n.since, compactSummary(n.summary, 200), severity = n.severity)
     }
     agent.attention?.let { a ->
-        if (a.isNotice) return NeedsOperator(if (a.severity == "important") NeedsKind.Notice else NeedsKind.Blocker, a.since, compactSummary(a.summary, 200), severity = a.severity)
-        return NeedsOperator(NeedsKind.Attention, a.since, compactSummary(a.summary, 200))
+        if (a.severity == "blocker" || a.severity == "critical")
+            return NeedsOperator(NeedsKind.Blocker, a.since, compactSummary(a.summary, 200), severity = a.severity)
+        if (a.severity.isNullOrBlank()) return NeedsOperator(NeedsKind.Attention, a.since, compactSummary(a.summary, 200))
     }
     return null
 }
@@ -171,30 +177,31 @@ fun inlineChoices(agent: AgentSession, needs: NeedsOperator): List<InlineChoice>
     return if (choices.size in 1..3) choices else emptyList()
 }
 
-private fun NeedsOperator.inboxKind(): NeedsYouKind = when (kind) {
-    NeedsKind.Question -> NeedsYouKind.Question
-    NeedsKind.Blocker -> NeedsYouKind.Blocker
-    NeedsKind.Notice -> NeedsYouKind.Notice
-    NeedsKind.Attention, NeedsKind.Unknown -> NeedsYouKind.Attention
+private fun NeedsOperator.toPendingItem(agent: AgentSession): NeedsYouItem.Agent? {
+    val itemKind = when (kind) {
+        NeedsKind.Question -> NeedsYouKind.Question
+        NeedsKind.Blocker -> NeedsYouKind.Blocker
+        NeedsKind.Attention -> NeedsYouKind.Attention
+        NeedsKind.Unknown, NeedsKind.Notice -> return null
+    }
+    return NeedsYouItem.Agent(agent, this, inlineChoices(agent, this), isPlanSession(agent), itemKind, epochMillis(since))
 }
 
 fun buildInbox(input: InboxInput): InboxModel {
     val needs = mutableListOf<NeedsYouItem>()
-    val working = mutableListOf<InboxEntry>()
-    val ready = mutableListOf<InboxEntry>()
+    val chats = mutableListOf<InboxEntry.AgentRow>()
+    val rooms = mutableListOf<InboxEntry.RoomRow>()
 
     input.approvals.filter { liveApproval(it, input.now) }.forEach { needs += NeedsYouItem.Approval(it) }
 
     for (agent in input.agents) {
         if (agent.id.isBlank() || !isListed(agent)) continue
-        val need = needsOperator(agent)
-        if (need != null) {
-            needs += NeedsYouItem.Agent(agent, need, inlineChoices(agent, need), isPlanSession(agent), need.inboxKind(), epochMillis(need.since))
-            continue
-        }
-        val state = agentState(agent, input.now)
-        val row = InboxEntry.AgentRow(agent, state, input.unreadAgents[agent.id] ?: 0, epochMillis(agent.lastEventAt))
-        if (state == AgentState.Working) working += row else ready += row
+        val need = needsOperator(agent)?.toPendingItem(agent)
+        if (need != null) needs += need
+        val lastActivity = listOfNotNull(need?.since, epochMillis(agent.preview?.createdAt),
+            epochMillis(agent.lastOperatorMessage?.createdAt), input.sentAt[agent.id]).maxOrNull()
+            ?: epochMillis(agent.lastEventAt) ?: epochMillis(agent.startedAt)
+        chats += InboxEntry.AgentRow(agent, agentState(agent, input.now), input.unreadAgents[agent.id] ?: 0, lastActivity, need)
     }
 
     for (room in input.rooms) {
@@ -206,9 +213,9 @@ fun buildInbox(input: InboxInput): InboxModel {
         // A live view that lost its last online member is hidden too (the server filters on its read).
         if (online <= 0) continue
         val busy = input.roomActivity[room.id] ?: room.workingCount ?: 0
-        val row = InboxEntry.RoomRow(room, online, total, busy, input.unreadRooms[room.id] ?: room.unread ?: 0,
-            epochMillis(room.lastEvent?.at) ?: epochMillis(room.lastActivityAt))
-        if (busy > 0) working += row else ready += row
+        val lastActivity = listOfNotNull(epochMillis(room.lastEvent?.at) ?: epochMillis(room.lastActivityAt),
+            input.sentAt["room:${room.id}"]).maxOrNull()
+        rooms += InboxEntry.RoomRow(room, online, total, busy, input.unreadRooms[room.id] ?: room.unread ?: 0, lastActivity)
     }
 
     input.failedSends.forEach { needs += NeedsYouItem.FailedSend(it.sendId, it.conversation, it.errorCode, it.createdAt) }
@@ -216,7 +223,6 @@ fun buildInbox(input: InboxInput): InboxModel {
     input.signIns.forEach { needs += NeedsYouItem.SignIn(it) }
 
     val needsOrder = compareBy<NeedsYouItem>({ it.kind.ordinal }, { it.since ?: Long.MAX_VALUE }, { it.key })
-    // Unread first, then newest activity first (PLAN §1.4).
-    val rowOrder = compareByDescending<InboxEntry> { it.unread > 0 }.thenByDescending { it.lastActivity ?: Long.MIN_VALUE }.thenBy { it.key }
-    return InboxModel(needs.sortedWith(needsOrder), working.sortedWith(rowOrder), ready.sortedWith(rowOrder))
+    val newestFirst = compareByDescending<InboxEntry> { it.lastActivity }.thenBy { it.key }
+    return InboxModel(needs.sortedWith(needsOrder), chats.sortedWith(newestFirst), rooms.sortedWith(newestFirst))
 }

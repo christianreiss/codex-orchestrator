@@ -52,6 +52,9 @@ data class ConversationUi(
     val firstUnreadKey: String? = null,
     /** The newest row from the other side (a reply); reading it marks the conversation read. */
     val newestReplyKey: String? = null,
+    val openNoticeIds: Set<String> = emptySet(),
+    val resolvingNotices: Set<String> = emptySet(),
+    val noticeErrors: Map<String, ConversationProblem> = emptyMap(),
 )
 
 
@@ -204,4 +207,4 @@ sealed interface ConversationEffect {
     data object CameraPermission : ConversationEffect
 }
 
-enum class ConversationProblem { Offline, Follow, PushMode, Withdraw, Answer, Plan, Attach, Dictation, Generic }
+enum class ConversationProblem { Offline, Follow, PushMode, Withdraw, Answer, ResolveNotice, Plan, Attach, Dictation, Generic }

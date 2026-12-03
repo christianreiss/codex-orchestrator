@@ -230,11 +230,12 @@ private fun errorBodyRes(error: io.uggs.orchestrator.core.network.AppError): Int
     else -> R.string.chat_error_body_server
 }
 
-private fun problemRes(problem: ConversationProblem): Int = when (problem) {
+internal fun problemRes(problem: ConversationProblem): Int = when (problem) {
     ConversationProblem.Offline -> R.string.chat_problem_offline
     ConversationProblem.Follow, ConversationProblem.PushMode -> R.string.chat_problem_follow
     ConversationProblem.Withdraw -> R.string.chat_problem_withdraw
     ConversationProblem.Answer -> R.string.chat_problem_answer
+    ConversationProblem.ResolveNotice -> R.string.chat_problem_resolve
     ConversationProblem.Plan -> R.string.chat_problem_plan
     ConversationProblem.Attach -> R.string.chat_attach_unreadable
     ConversationProblem.Dictation -> R.string.chat_dictation_failed

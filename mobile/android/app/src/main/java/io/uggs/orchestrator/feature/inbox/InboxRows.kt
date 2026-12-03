@@ -49,6 +49,7 @@ import io.uggs.orchestrator.ui.components.AppIcons
 import io.uggs.orchestrator.ui.components.DeliveryLabel
 import io.uggs.orchestrator.ui.components.Engine
 import io.uggs.orchestrator.ui.components.InboxRow
+import io.uggs.orchestrator.ui.components.InitialsAvatar
 import io.uggs.orchestrator.ui.components.Layout
 import io.uggs.orchestrator.ui.components.PresenceAvatar
 import io.uggs.orchestrator.ui.components.RoomAvatar
@@ -76,7 +77,7 @@ private fun workingTimer(since: Long?): String {
     return stringResource(R.string.inbox_state_working_for, durationText(now - since))
 }
 
-/** A listed agent (Working or Ready). */
+/** A direct chat: one row per agent, including agents with an open question. */
 @Composable
 fun AgentInboxRow(row: InboxEntry.AgentRow, own: OwnLine?, selected: Boolean, now: Long, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     val agent = row.agent
@@ -84,20 +85,22 @@ fun AgentInboxRow(row: InboxEntry.AgentRow, own: OwnLine?, selected: Boolean, no
     val line = agentLine(row, own)
     // The state word goes into the state description only when the visible line does not already say it
     // (Ready with a preview, or the own-message line); otherwise TalkBack would hear it twice.
-    val stateVisible = when (line) {
+    val stateVisible = row.need == null && when (line) {
         is RowLine.Working -> true
         is RowLine.Own -> false
         is RowLine.Status -> !(line.state == AgentState.Ready && line.preview != null)
     }
     val description = joinLine(stateWord(row.state).takeUnless { stateVisible }, row.unread.takeIf { it > 0 }?.let { unreadReplies(it) })
-    val host = hostShortName(agentHost(agent))
+    val lead = agentTitleLead(agent)
+    val initial = (lead ?: agent.launchName)?.firstOrNull(Char::isLetterOrDigit)?.uppercase()
     InboxRow(
         title = agentTitleText(agent),
-        titleLead = agentTitleLead(agent),
-        // The avatar names the engine only: the state is said once, in the state description.
-        avatar = { PresenceAvatar(engine, presenceOf(row.state), contentDescription = engine.label.ifBlank { null }) },
+        titleLead = lead,
+        avatar = {
+            if (initial == null) PresenceAvatar(engine, presenceOf(row.state), contentDescription = engine.label)
+            else InitialsAvatar(initial, agent.id, presence = presenceOf(row.state), contentDescription = engine.label)
+        },
         modifier = modifier.testTag("agent:${agent.id}"),
-        host = host,
         time = rowTime(row.lastActivity, now),
         unread = row.unread,
         selected = selected,
@@ -105,7 +108,10 @@ fun AgentInboxRow(row: InboxEntry.AgentRow, own: OwnLine?, selected: Boolean, no
         onClick = onClick,
         onLongClick = onLongClick,
         onLongClickLabel = stringResource(R.string.inbox_more_actions),
-        supporting = { AgentLine(line, Modifier.testTag("agent-line:${agent.id}")) },
+        supporting = {
+            if (row.need == null) AgentLine(line, Modifier.testTag("agent-line:${agent.id}"))
+            else RowSupportingText(joinLine(kindWord(row.need), row.need.needs.summary), maxLines = 2)
+        },
     )
 }
 
@@ -232,14 +238,13 @@ private fun kindWord(item: NeedsYouItem.Agent): String = stringResource(when {
     item.kind == NeedsYouKind.Question && item.plan -> R.string.inbox_kind_plan
     item.kind == NeedsYouKind.Question -> R.string.inbox_kind_question
     item.kind == NeedsYouKind.Blocker -> R.string.inbox_kind_blocker
-    item.kind == NeedsYouKind.Notice -> R.string.inbox_kind_notice
     else -> R.string.inbox_kind_attention
 })
 
 private fun kindTone(item: NeedsYouItem.Agent): StatusTone = if (item.kind == NeedsYouKind.Blocker) StatusTone.Error else StatusTone.Attention
 
 /**
- * An agent blocked on the operator: the question (or blocker, notice, attention) text and, for ≤ 3 choices,
+ * An agent waiting on the operator: the question, blocker or attention request and, for ≤ 3 choices,
  * the answer buttons. [answering] locks the buttons while an answer is in the outbox.
  */
 @OptIn(ExperimentalLayoutApi::class)

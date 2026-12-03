@@ -10,6 +10,7 @@ import io.uggs.orchestrator.core.model.Capability
 import io.uggs.orchestrator.core.model.Me
 import io.uggs.orchestrator.data.AccountsData
 import io.uggs.orchestrator.data.Resource
+import io.uggs.orchestrator.domain.needsOperator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -64,7 +65,7 @@ object NotificationSync {
                 Known(data.agents.flatMap { a -> a.notices.mapNotNull { it.id } + listOfNotNull(a.attention?.noticeId) }.toSet(), at)
             },
             attention = agents?.let { (data, at) ->
-                Known(data.agents.filter { it.needsOperator != null || it.attention != null || it.pendingPrompt != null }.map { it.id }.toSet(), at)
+                Known(data.agents.filter { needsOperator(it) != null }.map { it.id }.toSet(), at)
             },
             quotas = quotas,
         )

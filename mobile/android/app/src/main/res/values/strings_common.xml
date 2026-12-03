@@ -9,7 +9,7 @@
     <string name="action_continue">Continue</string>
     <string name="action_retry">Retry</string>
 
-    <string name="nav_inbox">Inbox</string>
+    <string name="nav_inbox">Chats</string>
     <string name="nav_quotas">Quotas</string>
     <string name="nav_hosts">Hosts</string>
     <string name="nav_search">Search</string>

@@ -80,6 +80,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import java.io.File
+import java.util.UUID
 
 /** What the operator changed locally and the server has not reflected yet, plus running actions. */
 private data class LocalState(
@@ -92,6 +93,8 @@ private data class LocalState(
     /** Prompts answered here; the bar hides them until the snapshot drops them. */
     val answered: Set<String> = emptySet(),
     val answerBusy: Boolean = false,
+    val resolvingNotices: Set<String> = emptySet(),
+    val noticeErrors: Map<String, ConversationProblem> = emptyMap(),
     val planBusy: Boolean = false,
     val followOverride: Boolean? = null,
     val withdrawing: Set<String> = emptySet(),
@@ -230,7 +233,8 @@ class ConversationViewModel(
 
     private fun buildDirect(id: String, s: Sources, l: LocalState): ConversationUi {
         val caps = capabilities(s)
-        val agent = s.agents.data?.agents?.firstOrNull { it.id == id } ?: session.transcripts.cachedAgents().firstOrNull { it.id == id }
+        val liveAgent = s.agents.data?.agents?.firstOrNull { it.id == id }
+        val agent = liveAgent ?: session.transcripts.cachedAgents().firstOrNull { it.id == id }
         val fresh = s.agents.data != null && s.agents.status !is LoadStatus.Failed
         val now = clock.now()
         val transcript = s.transcript.data
@@ -326,7 +330,9 @@ class ConversationViewModel(
         )
         val newestKey = withDivider.lastOrNull { it is ConversationRow.Bubble && !it.own }?.key
         return ConversationUi(target, header, withDivider, body, transcript?.fromCache == true, error.takeIf { transcript != null },
-            decision, composer, firstUnreadKey = dividerKey, newestReplyKey = newestKey)
+            decision, composer, firstUnreadKey = dividerKey, newestReplyKey = newestKey,
+            openNoticeIds = if (fresh && canWrite && !hidden) liveAgent?.notices.orEmpty().mapNotNull { it.id }.toSet() else emptySet(),
+            resolvingNotices = l.resolvingNotices, noticeErrors = l.noticeErrors)
     }
 
     private fun planState(banner: PlanBanner, l: LocalState) = when {
@@ -574,6 +580,30 @@ class ConversationViewModel(
             val result = session.transcripts.answer(id, prompt, choice.label, if (prompt.choices.isNotEmpty()) choice.value else null)
             local.update { it.copy(answerBusy = false, answered = if (result != null) it.answered + prompt.id else it.answered) }
             if (result == null) effects.trySend(ConversationEffect.Problem(ConversationProblem.Answer))
+        }
+    }
+
+    fun resolveNotice(noticeId: String) {
+        val id = (target as? ConversationTarget.Direct)?.sessionId ?: return
+        if (noticeId !in ui.value.openNoticeIds || noticeId in local.value.resolvingNotices) return
+        // A notice can be resolved once. Reopening the chat after a lost response must retry the same event.
+        val key = UUID.nameUUIDFromBytes("resolve-notice:$noticeId".toByteArray(Charsets.UTF_8)).toString()
+        local.update { it.copy(resolvingNotices = it.resolvingNotices + noticeId, noticeErrors = it.noticeErrors - noticeId) }
+        viewModelScope.launch {
+            try {
+                when (val result = session.agents.resolveNotice(id, noticeId, key)) {
+                    is ApiResult.Ok -> {
+                        session.agents.refresh(RefreshReason.Action)
+                        session.transcripts.refresh(id, RefreshReason.Action)
+                    }
+                    is ApiResult.Err -> {
+                        val problem = problemOf(result.error, ConversationProblem.ResolveNotice)
+                        local.update { it.copy(noticeErrors = it.noticeErrors + (noticeId to problem)) }
+                    }
+                }
+            } finally {
+                local.update { it.copy(resolvingNotices = it.resolvingNotices - noticeId) }
+            }
         }
     }
 

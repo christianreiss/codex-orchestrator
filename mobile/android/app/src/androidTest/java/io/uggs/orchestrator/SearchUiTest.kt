@@ -154,6 +154,8 @@ class SearchUiTest {
         compose.onNodeWithTag("search-field").performTextReplacement("")
         waitFor("search-recent")
         back()
+        waitFor("inbox-tab-open")
+        compose.onNodeWithTag("inbox-tab-open").performClick()
         waitFor("choice:$session:staging")
         Assert.assertEquals("search does not acknowledge", ledger, unread())
         Assert.assertEquals(0, transcriptReads())

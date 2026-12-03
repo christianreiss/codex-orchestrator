@@ -1,13 +1,14 @@
 <resources>
     <!-- Owned by AN1 (feature/inbox). PLAN §1.4 Inbox. -->
-    <string name="inbox_section_needs_you">Needs you</string>
-    <string name="inbox_section_working">Working</string>
-    <string name="inbox_section_ready">Ready</string>
-    <string name="inbox_nothing_needs_you">Nothing needs you</string>
+    <string name="inbox_tab_agents">Agents</string>
+    <string name="inbox_tab_rooms">Rooms</string>
+    <string name="inbox_tab_open">Pending</string>
+    <string name="inbox_open_count">Pending (%1$d)</string>
+    <string name="inbox_nothing_needs_you">Nothing pending</string>
+    <string name="inbox_no_cached_items">No saved pending items</string>
+    <string name="inbox_no_rooms">No rooms with an agent online</string>
     <string name="inbox_no_agents_title">No agent is online</string>
-    <string name="inbox_no_agents_body">Agents and rooms appear here while they are connected. Ended and offline chats are in Search › Recent.</string>
-    <string name="inbox_no_agents_inline">No agent is online right now.</string>
-    <string name="inbox_open_hosts">Check hosts</string>
+    <string name="inbox_no_agents_body">Find earlier chats in Search › Recent.</string>
     <string name="inbox_open_recent">Recent chats</string>
     <string name="inbox_start_agent">Start agent</string>
     <string name="inbox_start_pending">Show pending start</string>
@@ -27,7 +28,6 @@
     <string name="inbox_kind_question">Question</string>
     <string name="inbox_kind_plan">Plan waiting for approval</string>
     <string name="inbox_kind_blocker">Blocked</string>
-    <string name="inbox_kind_notice">Notice</string>
     <string name="inbox_kind_attention">Needs attention</string>
     <string name="inbox_answer_sending">Sending answer…</string>
     <string name="inbox_failed_title">Not sent to %1$s</string>

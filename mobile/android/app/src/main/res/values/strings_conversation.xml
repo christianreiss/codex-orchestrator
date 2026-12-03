@@ -50,7 +50,9 @@
     <string name="chat_error_body_server">The server didn\'t answer. Try again.</string>
     <string name="chat_unavailable_title">This chat is no longer available</string>
     <string name="chat_unavailable_body">It ended, was removed, or this device may no longer read it.</string>
-    <string name="chat_back_to_inbox">Back to Inbox</string>
+    <string name="chat_back_to_inbox">Back to chats</string>
+    <string name="chat_resolve_notice">Mark as resolved</string>
+    <string name="chat_problem_resolve">Couldn\'t resolve this notice. Try again.</string>
     <string name="chat_hidden_title">Messages are hidden on this device</string>
     <string name="chat_hidden_body">This device may see the chat, but not its messages. You can change this in the console.</string>
     <string name="chat_cached">Showing saved messages · updating…</string>
