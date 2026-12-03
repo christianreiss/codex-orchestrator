@@ -533,13 +533,16 @@ Generic MCP access telemetry was removed by migration `0092_remove_mcp_access_lo
 ## Control-plane ownership and durable execution (0093–0101)
 
 - **control_plane_owner** — `id` TINYINT UNSIGNED PRIMARY KEY (singleton 1), `epoch` CHAR(36) NOT NULL, `sequence` BIGINT UNSIGNED NOT NULL DEFAULT 0, `started_at` VARCHAR(100) NOT NULL. The database-specific MySQL named lock on the owner's dedicated connection provides exclusivity; this row records the epoch and committed sequence and cannot prove a process is alive.
-The owner caches a bounded deadline page for each receipt class. It rechecks current protection
-and age in each deletion or expiry transaction. The first indexed wake uses the actual deadline.
-On a warm page the worker may group internal deletions at a 30-second UTC boundary.
-An external or legacy deadline, a pending page refill or an unverified page boundary
-keeps the original timing when grouping could consume another batch or its one-second yield.
-Manual sweeps, protection releases and the short continuation for overdue pages
-use the ordinary seven-day eligibility cutoff for internal rows. A lost commit acknowledgment for internal work
+The owner caches one bounded deadline page per receipt class and rechecks protection in every write transaction.
+The first indexed wake uses the actual deadline. The automatic worker deletes internal rows aged seven days
+at 30-second UTC boundaries. Requests to run cleanup and newly released internal guards use the current time.
+A parked key wakes its class when its protection ends. Scanning later pages and draining due work use the
+one-second batch interval. Each transaction changes at most 100 receipts across both classes.
+External and legacy results keep their individual deadlines. A nearby expiry can share an internal batch
+within the oldest internal row’s 30-second allowance. An external expiry inside the yield after a
+grouped internal commit may run at its deadline. Internal page work waits out the yield. External results have
+priority. When they consume most of a full batch, competing internal rows may use half of the following batch.
+A lost commit acknowledgment for internal work
 recovers its durable outbox from the command transaction even without an external replay receipt.
 
 - **control_plane_command_receipts** — `principal` VARCHAR(191) NOT NULL, `request_id` VARCHAR(64) NOT NULL, `kind` VARCHAR(191) NOT NULL, `request_digest` CHAR(64) NOT NULL, `owner_epoch` CHAR(36) NOT NULL, `sequence` BIGINT UNSIGNED NOT NULL, `result_enc` LONGTEXT NULL, `replay_class` VARCHAR(16) NOT NULL DEFAULT `legacy`, `result_state` VARCHAR(16) NOT NULL DEFAULT `available`, `created_at` VARCHAR(100) NOT NULL. Migration `0103` adds the created-at index and compatible result compaction metadata. Migration `0123` adds `command_receipts_class_age (replay_class, created_at)` so internal receipt clocks and cleanup seek directly to their seven-day boundary without scanning older external/legacy receipts; the existing age index remains for other retention branches. Migration `0131` adds the covering `command_receipts_state_age (result_state, created_at, replay_class)` index so external/legacy receipt clocks seek available results directly and skip expired bodies without blocking the owner queue. Receipt clock and cleanup selects use `FORCE INDEX` for these class/age and state/age seeks because MySQL can otherwise prefer a full age-index scan for `ORDER BY created_at LIMIT`. The binary-collated `(principal, request_id)` primary key remains after external result expiry. Matching expired retries return 410; differing payloads conflict. Only explicitly generated internal IDs may be deleted after seven days, with open-effect protection.

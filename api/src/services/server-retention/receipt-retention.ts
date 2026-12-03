@@ -22,34 +22,6 @@ const fresh = (): Page => ({ keys: [], readAt: 0, parked: new Set<string>() });
 const classes = ['external', 'internal'] as const;
 const days = (kind: Class) => (kind === 'internal' ? INTERNAL_RECEIPT_DAYS : RECEIPT_RESULT_DAYS) * 86400000;
 const INTERNAL_SWEEP_INTERVAL_MS = 30_000;
-/** Keep the original order when delaying a physical delete could consume the
- * shared batch budget or the one-second yield at an external deadline/refill. */
-function nextReceiptSweepAt(internal: number | null, other: number | null, page: Page): number | null {
-  if (internal === null) return other;
-  const grouped = Math.ceil(internal / INTERNAL_SWEEP_INTERVAL_MS) * INTERNAL_SWEEP_INTERVAL_MS;
-  let through = grouped + RETENTION_BATCH_YIELD_MS;
-  if (other !== null && other <= through) return Math.min(internal, other);
-  if (other !== null && other <= through + page.keys.length * RETENTION_BATCH_YIELD_MS) {
-    // Each occupied following second can make the worker yield once more.
-    // As soon as one is empty, the normal schedule has caught up.
-    const occupied = new Set<number>();
-    for (const key of page.keys) {
-      const due = selectableTimestamp(key.at) + days('internal');
-      if (due > grouped && due < other) occupied.add(Math.ceil((due - grouped) / RETENTION_BATCH_YIELD_MS));
-    }
-    for (let second = 1; occupied.has(second); second++) through += RETENTION_BATCH_YIELD_MS;
-    if (other <= through) return internal;
-  }
-  // An unseen tail at this boundary could turn a single wake into several
-  // back-to-back transactions. Compare whole seconds: the index orders the
-  // accepted fractional and UTC spellings lexically within each second.
-  if (page.readAt !== null && page.after) {
-    const cursor = page.after.at;
-    const cutoff = new Date(through - days('internal')).toISOString();
-    if (!validReceiptTimestamp(cursor) || cursor.slice(0, 19) <= cutoff.slice(0, 19)) return internal;
-  }
-  return grouped;
-}
 export function selectableTimestamp(at: string): number {
   const ms = Date.parse(at);
   if (!Number.isFinite(ms)) return NaN;
@@ -101,7 +73,9 @@ function blockingKey(pins: Set<string>, key: Key) {
 export class ReceiptRetention {
   private pages: Record<Class, Page> = { internal: fresh(), external: fresh() };
   private generation = 0;
-  private first: Class = 'external';
+  // A forced cutoff stays valid while later pages are fetched.
+  private internalCutoff: number | null = null;
+  private yieldToInternal = false;
   private guards?: { views: WeakRef<object>[]; keys: Set<string> };
 
   private pins(state: OwnerStateSnapshot): Set<string> {
@@ -137,6 +111,7 @@ export class ReceiptRetention {
     for (const kind of classes)
       if ([...this.pages[kind].parked].some((key) => !pins.has(key))) {
         this.pages[kind] = fresh();
+        if (kind === 'internal') this.internalCutoff = null;
         changed = true;
       }
     if (changed) this.generation++;
@@ -144,16 +119,26 @@ export class ReceiptRetention {
   }
 
   reset() {
+    this.internalCutoff = null;
+    this.yieldToInternal = false;
     this.pages = { internal: fresh(), external: fresh() };
     this.generation++;
   }
 
-  async sweep(tx: PersistenceTransaction, state: OwnerStateSnapshot, now: number) {
+  async sweep(tx: PersistenceTransaction, state: OwnerStateSnapshot, now: number, immediate = false, internalNotBefore: number | null = null) {
     const generation = this.generation;
     const pages = structuredClone(this.pages);
     const pins = this.pins(state);
-    let changed = 0;
-    for (const kind of [this.first, this.first === 'external' ? 'internal' : 'external'] as const) {
+    const internalCutoff = immediate || this.internalCutoff === null ? now
+      : Math.min(now, Math.max(this.internalCutoff, Math.floor(now / INTERNAL_SWEEP_INTERVAL_MS) * INTERNAL_SWEEP_INTERVAL_MS));
+    const resumeInternalAt = !immediate && internalNotBefore !== null && now < internalNotBefore
+      ? internalNotBefore : null;
+    // External results go first. If they took most of a full batch, give a
+    // competing internal backlog up to half of the next one.
+    const order: readonly Class[] = this.yieldToInternal ? ['internal', 'external'] : classes;
+    let changed = 0, externalChanged = 0;
+    for (const kind of order) {
+      if (kind === 'internal' && resumeInternalAt !== null) continue;
       const page = pages[kind];
       if (!page.keys.length && page.readAt !== null && page.readAt <= now) {
         const index = kind === 'internal' ? 'command_receipts_class_age' : 'command_receipts_state_age';
@@ -170,12 +155,14 @@ export class ReceiptRetention {
         page.readAt = rows.length > RETENTION_BATCH_SIZE ? now + RETENTION_BATCH_YIELD_MS : null;
       }
       const candidates: Key[] = [];
-      const cutoff = new Date(now - days(kind)).toISOString();
+      const eligibleAt = kind === 'internal' ? internalCutoff : now;
+      const cutoff = new Date(eligibleAt - days(kind)).toISOString();
+      const limit = this.yieldToInternal && kind === 'internal' ? Math.floor(RETENTION_BATCH_SIZE / 2) : RETENTION_BATCH_SIZE;
       page.keys = page.keys.filter((key) => {
         if (
           key.at > cutoff ||
-          Date.parse(key.at) + days(kind) > now ||
-          candidates.length + changed >= RETENTION_BATCH_SIZE
+          Date.parse(key.at) + days(kind) > eligibleAt ||
+          candidates.length + changed >= limit
         )
           return true;
         const pin = blockingKey(pins, key);
@@ -197,32 +184,49 @@ export class ReceiptRetention {
           ? sql`DELETE FROM control_plane_command_receipts ${where}`
           : sql`UPDATE control_plane_command_receipts SET result_state='expired', result_enc=NULL ${where}`,
       );
-      changed += Number((result as unknown as { affectedRows: number }).affectedRows);
+      const affected = Number((result as unknown as { affectedRows: number }).affectedRows);
+      if (kind === 'external') externalChanged = affected;
+      changed += affected;
     }
-    let internalDue: number | null = null, next: number | null = null;
+    let next: number | null = null, externalDeadline: number | null = null, firstInternalDue: number | null = null;
     let past = false;
     for (const kind of classes) {
       const page = pages[kind];
-      past ||= page.parked.size > 0;
-      if (!page.keys.length && page.readAt !== null) next = min(next, page.readAt);
+      let dueAt = !page.keys.length ? page.readAt : null;
       for (const key of page.keys) {
         const due = selectableTimestamp(key.at) + days(kind);
-        if (due <= now) past = true;
-        else if (kind === 'internal') internalDue = min(internalDue, due);
-        else next = min(next, due);
+        if (due <= (kind === 'internal' ? internalCutoff : now)) {
+          if (kind === 'internal' && resumeInternalAt !== null) dueAt = min(dueAt, resumeInternalAt);
+          else past = true;
+        } else if (kind === 'internal') {
+          firstInternalDue = min(firstInternalDue, Date.parse(key.at) + days('internal'));
+          dueAt = min(dueAt, Math.ceil(due / INTERNAL_SWEEP_INTERVAL_MS) * INTERNAL_SWEEP_INTERVAL_MS);
+        } else dueAt = min(dueAt, due);
       }
+      if (kind === 'internal' && resumeInternalAt !== null && dueAt !== null) dueAt = Math.max(dueAt, resumeInternalAt);
+      if (dueAt !== null) next = min(next, dueAt);
+      if (kind === 'external') externalDeadline = dueAt;
     }
-    const clock: RetentionClockSnapshot = { past, next: nextReceiptSweepAt(internalDue, next, pages.internal) };
+    // Combine adjacent known deadlines when the first internal row stays
+    // within its 30-second allowance. An unexpectedly slow COMMIT is handled
+    // separately by the deadline index using the actual completion time.
+    if (!past && next !== null && firstInternalDue !== null && externalDeadline !== null &&
+        externalDeadline > next && externalDeadline < next + RETENTION_BATCH_YIELD_MS &&
+        externalDeadline <= firstInternalDue + INTERNAL_SWEEP_INTERVAL_MS) next = externalDeadline;
+    // Parked IDs have their own guard-release wake. Only runnable remaining
+    // work should request another transaction at the one-second backlog cadence.
+    const clock: RetentionClockSnapshot = { past, next };
     return {
-      changed,
-      clock,
+      changed, clock,
+      externalDeadline: !immediate && changed > 0 && !externalChanged ? externalDeadline : null,
       publish: () => {
         if (this.generation !== generation) {
           this.reset();
           return false;
         }
         this.pages = pages;
-        if (changed) this.first = this.first === 'external' ? 'internal' : 'external';
+        this.internalCutoff = internalCutoff;
+        this.yieldToInternal = changed === RETENTION_BATCH_SIZE && externalChanged > RETENTION_BATCH_SIZE / 2;
         this.generation++;
         return true;
       },

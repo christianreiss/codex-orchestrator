@@ -143,6 +143,7 @@ export class RetentionDeadlineIndex {
   private readonly listeners = new Set<() => void>();
   private ready = false;
   private nextBatchAt = 0;
+  private externalReceiptWake: number | null = null;
   async hydrate(read: RetentionClockReader, now = Date.now()): Promise<void> {
     if (this.ready) throw new Error('Retention index already hydrated');
     const values: Array<[RetentionFamily, RetentionClockSnapshot]> = [];
@@ -162,12 +163,19 @@ export class RetentionDeadlineIndex {
       this.listeners.delete(listener);
     };
   }
+  /** A known external expiry may interrupt a grouped internal write's yield.
+   * The same exception may never admit another page of internal deletes. */
+  internalReceiptNotBefore(now: number): number | null {
+    return this.externalReceiptWake !== null && this.externalReceiptWake <= now && now < this.nextBatchAt ? this.nextBatchAt : null;
+  }
   obligations(): OwnerWorkObligation[] {
     this.assertReady();
     return [...this.clocks].flatMap(([family, clock]) => {
       const candidate = clock.dirty ? (clock.notBefore ?? 0) : clock.next;
       const dueAt = candidate === null ? null : Math.max(candidate, family === 'turns' || family === 'credentials' ? 0 : this.nextBatchAt);
-      return dueAt === null ? [] : [{ key: `history:${family}`, dueAt, revision: String(clock.version) }];
+      if (dueAt === null) return [];
+      const wake = family === 'receipts' && this.externalReceiptWake !== null ? Math.min(dueAt, this.externalReceiptWake) : dueAt;
+      return [{ key: `history:${family}`, dueAt: wake, revision: String(clock.version) }];
     });
   }
   stage(family: RetentionFamily, dueAt: number, now = Date.now()): void {
@@ -209,10 +217,17 @@ export class RetentionDeadlineIndex {
   /** Read in the same legitimate retention transaction, then publish after its
    * commit. deleted/changed>0 drains another bounded batch; zero parks protected
    * past candidates while retaining the independent next future deadline. */
-  publishSweep(family: RetentionFamily, value: RetentionClockSnapshot, changed: number): void {
+  publishSweep(family: RetentionFamily, value: RetentionClockSnapshot, changed: number, externalReceiptDeadline: number | null = null): void {
     this.assertReady();
     const clock = this.clocks.get(family)!;
-    if (changed > 0 && !['turns','credentials'].includes(family)) this.nextBatchAt = Date.now() + RETENTION_BATCH_YIELD_MS;
+    if (family === 'receipts') this.externalReceiptWake = null;
+    if (changed > 0 && !['turns','credentials'].includes(family)) {
+      this.nextBatchAt = Date.now() + RETENTION_BATCH_YIELD_MS;
+      // A grouped physical DELETE cannot impose a new post-COMMIT wait on an
+      // external replay deadline. Every other family retains the shared yield.
+      this.externalReceiptWake = family === 'receipts' && externalReceiptDeadline !== null && externalReceiptDeadline < this.nextBatchAt
+        ? externalReceiptDeadline : null;
+    }
     this.clocks.set(family, { ...value, dirty: value.past && changed > 0, notBefore: changed > 0 ? Date.now() + RETENTION_BATCH_YIELD_MS : 0, version: clock.version + 1 });
     this.emit();
   }

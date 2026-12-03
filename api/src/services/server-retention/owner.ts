@@ -308,6 +308,7 @@ export async function runOwnerHistoryRetention(
   runtime: OwnerRuntime,
   family: RetentionFamily,
   env: Env,
+  trigger: 'worker' | 'immediate' = 'immediate',
 ): Promise<number> {
   if (['turns', 'portal', 'attachments'].includes(family))
     throw new Error('Use portal maintenance for this retention family');
@@ -315,6 +316,7 @@ export async function runOwnerHistoryRetention(
   let changed = 0,
     next: RetentionClockSnapshot | undefined,
     publishReceipts: (() => boolean) | undefined;
+  let externalReceiptDeadline: number | null = null;
   let dashboardExhausted = false, conferenceChanged = false;
   const prunedScopes = new Set<string>();
   let scopeCutoff: string;
@@ -355,7 +357,9 @@ export async function runOwnerHistoryRetention(
       }
       context.write(async (tx) => {
         if (family === 'receipts' && policy.armed) {
-          const sweep = await receiptPages.get(index)!.sweep(tx, context.snapshot, now.getTime());
+          const immediate = trigger === 'immediate' || JSON.parse(context.snapshot.setting(RETENTION_RUN_KEY) ?? '{}').status === 'running';
+          const sweep = await receiptPages.get(index)!.sweep(tx, context.snapshot, now.getTime(), immediate, index.internalReceiptNotBefore(now.getTime()));
+          externalReceiptDeadline = sweep.externalDeadline;
           changed = sweep.changed;
           next = sweep.clock;
           publishReceipts = sweep.publish;
@@ -399,7 +403,7 @@ export async function runOwnerHistoryRetention(
   if (!next) throw new Error('Retention command returned without committed clock');
   if (family === 'quota' && changed) invalidatePaceHistory(db);
   if (dashboardExhausted) exhaustedDashboardHistory.add(index);
-  index.publishSweep(family, next, changed);
+  index.publishSweep(family, next, changed, externalReceiptDeadline);
   if (publishReceipts && !publishReceipts()) index.force(['receipts']);
   if (changed) {
     const topics: Partial<Record<RetentionFamily, string[]>> = {

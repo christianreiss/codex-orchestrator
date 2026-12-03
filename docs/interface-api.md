@@ -6475,11 +6475,12 @@ open effect/work binding needs them. A repeated matching command returns
 `410 command_result_expired`; it is never prepared or executed again. A different
 payload conflicts with 409, and current authorization is checked first. Explicit
 internal IDs become eligible for deletion after seven days once unreferenced.
-After the first indexed wake, the automatic worker groups these physical deletions
-at 30-second UTC boundaries when the eligible rows fit in the cached page and
-the one-second batch yield leaves time for the next external result deadline.
-An earlier external deadline, a manual pass or the release of a protected receipt
-can also remove eligible internal rows. Overdue work drains in bounded batches.
+After the first indexed wake, the automatic worker collects internal deletions at
+30-second UTC boundaries. External and legacy results keep their own deadlines.
+The worker can combine nearby deadlines when the oldest internal row waits at most
+30 additional seconds. An expiry falling inside the yield after an internal commit
+can proceed separately. An operator-requested pass or release of an internal guard
+uses the current seven-day cutoff. Overdue work drains in batches of up to 100.
 Clients keep their existing request IDs and retry contract.
 
 Receipt retention locates each selected row through its composite primary key

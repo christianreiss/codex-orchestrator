@@ -1,6 +1,6 @@
 # 2026-12-03
 
-- The server groups automatic cleanup of old internal command receipts at 30-second boundaries. External result expiry and operator-requested cleanup retain their existing deadlines.
+- The server groups automatic cleanup of old internal command receipts at 30-second boundaries, including while messages or outbox effects protect older receipts. External results keep their own expiry times, and operators can still run cleanup immediately.
 
 - Opening the admin overview reads the latest stored ChatGPT quota for the current canonical account. Concurrent host and dashboard checks for a CLI release share one upstream request and one cache write per engine.
 

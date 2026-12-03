@@ -276,7 +276,7 @@ export async function runOwnerPortalRetention(
   const family = retentionFamily(work.key);
   if (family === 'portal' || family === 'turns') await purgePortalFamily(runtime, env, family);
   else if (family === 'attachments') await purgeAttachments(runtime, env);
-  else await runOwnerHistoryRetention(db, runtime, family, env);
+  else await runOwnerHistoryRetention(db, runtime, family, env, 'worker');
   await finishRetentionRun(runtime);
 }
 
