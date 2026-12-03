@@ -85,6 +85,11 @@ export class OwnerPersistence implements CommandPersistence<PersistenceTransacti
 
   async reserve(_tx: PersistenceTransaction, receipt: CommandReceipt): Promise<void> {
     if (!this.activeConnection) throw new Error('Receipt reservation requires its owner transaction');
+    // Internal commands carry a fresh server-generated ID that nothing can replay
+    // (commands.ts never reads their receipt), so they store none. They were ~99 %
+    // of all receipts and kept a 1 Hz retention loop deleting their own history.
+    // The owner fence (control_plane_owner.sequence) and outbox rows still commit.
+    if (receipt.replayClass === 'internal') return;
     try {
       await this.activeConnection.execute(
         'INSERT INTO control_plane_command_receipts (principal, request_id, kind, request_digest, owner_epoch, sequence, result_enc, created_at, replay_class, result_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -116,7 +121,9 @@ export class OwnerPersistence implements CommandPersistence<PersistenceTransacti
     const connection = this.activeConnection;
     if (!connection) throw new Error('Receipt must be recorded inside its owner transaction');
     const now = new Date().toISOString();
-    if (this.reserved)
+    if (receipt.replayClass === 'internal') {
+      // No receipt (see reserve); outbox and fence below.
+    } else if (this.reserved)
       await connection.execute(
         'UPDATE control_plane_command_receipts SET result_enc = ? WHERE principal = ? AND request_id = ? AND owner_epoch = ?',
         [
