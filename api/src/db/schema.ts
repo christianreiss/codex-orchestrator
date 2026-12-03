@@ -1928,6 +1928,7 @@ export const agentBusConferenceMembers = mysqlTable(
     memberUnique: uniqueIndex('uq_agent_bus_conference_members').on(t.conferenceId, t.addressId),
     addressIdx: index('idx_agent_bus_conference_members_address').on(t.addressId, t.state),
     dispatchIdx: index('idx_agent_bus_conference_members_dispatch').on(t.state, t.dispatchDeadlineAt),
+    dispatchMessageIdx: index('idx_conference_member_dispatch_message').on(t.dispatchMessageId),
     conversationIdx: index('idx_agent_bus_conference_members_conversation').on(t.conversationId),
   }),
 );

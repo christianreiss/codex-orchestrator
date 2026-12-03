@@ -6264,7 +6264,9 @@ Persistent group/project/scope definitions remain. Native transcript housekeepin
 Explicit schedules (including paused), active watchdogs/reboot handoffs and unfinished work
 protect their required targets. Legacy timed stale delivery leases become unknown/ambiguous, never success
 or replay. Connection-owned uncertain grants are not purged merely for elapsed time. Historical data and reads alone do not protect identities. Old unresolved notices
-cannot retain an expired session indefinitely. Cleanup is bounded and transactional; large
+cannot retain an expired session indefinitely. When messages expire, cleanup locates affected
+conference members by their dispatch message ID and clears those references in the same transaction.
+Cleanup is bounded and transactional; large
 threads drain over multiple ticks. Attachment files are retired transactionally and removed
 with retry-safe filesystem cleanup. Chatty purging advances the private conversation generation.
 

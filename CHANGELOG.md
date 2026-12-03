@@ -1,5 +1,7 @@
 # 2026-12-03
 
+- Expiring a peer conversation looks up conference members by the retired message IDs. This avoids scanning the entire roster for each conversation.
+
 - The server groups automatic cleanup of old internal command receipts at 30-second boundaries, including while messages or outbox effects protect older receipts. External results keep their own expiry times, and operators can still run cleanup immediately.
 
 - Opening the admin overview reads the latest stored ChatGPT quota for the current canonical account. Concurrent host and dashboard checks for a CLI release share one upstream request and one cache write per engine.
