@@ -21,16 +21,11 @@ export function schedulePolicy(s: OwnerStateSnapshot, session: StateRow<'agentSe
     s.setting('agent_messaging_enabled') !== '1'
   )
     return { progress_timeout_seconds: null };
-  const watchdogSchedules = new Set(
-    s
-      .table('agentWatchdogs')
-      .all()
-      .map((w) => w.scheduleId),
-  );
+  const watchdogs = s.table('agentWatchdogs');
   const schedules = s
     .table('agentSchedules')
     .by('targetAddressId', address.id)
-    .filter((v) => v.enabled === 1 && v.persistent === 1 && !v.deletedAt && !watchdogSchedules.has(v.id));
+    .filter((v) => v.enabled === 1 && v.persistent === 1 && !v.deletedAt && watchdogs.by('scheduleId', v.id).length === 0);
   const enabled = new Set(schedules.map((v) => v.id));
   const runs = s
     .table('agentScheduleRuns')

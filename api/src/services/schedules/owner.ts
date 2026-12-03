@@ -84,10 +84,7 @@ async function advance(
 ) {
   const timestamp = now.toISOString(),
     draft = context.draft;
-  const watchdog = draft
-    .table('agentWatchdogs')
-    .all()
-    .find((row) => row.scheduleId === run.scheduleId);
+  const watchdog = draft.table('agentWatchdogs').by('scheduleId', run.scheduleId)[0];
   const target = draft.table('agentBusAddresses').get(run.targetAddressId);
   const message = run.messageId ? draft.table('agentBusMessages').get(run.messageId) : undefined;
   const set = (patch: Partial<Run>) => {
@@ -454,10 +451,8 @@ export async function sweepOwnedSchedules(db: Database, now = new Date(), actor 
   const decision = (state: OwnerMutationContext['draft'], schedule: Schedule) => {
     if (
       schedule.deletedAt ||
-      state
-        .table('agentWatchdogs')
-        .all()
-        .some((row) => row.scheduleId === schedule.id)
+      // Indexed: a full scan here was O(schedules x watchdogs) per sweep.
+      state.table('agentWatchdogs').by('scheduleId', schedule.id).length > 0
     )
       return null;
     const target = state.table('agentBusAddresses').get(schedule.targetAddressId);

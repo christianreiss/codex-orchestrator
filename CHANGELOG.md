@@ -1,5 +1,7 @@
 # 2026-12-03
 
+- Fixed the API still pinning a CPU core after the watchdog fix. The schedule sweep, which re-runs after every watchdog change, checked each of ~4,700 schedules against all ~5,400 watchdogs; history pruning and the session schedule policy did the same. They now use the existing `scheduleId` index or one membership set per pass. Behaviour is unchanged.
+
 - Fixed the API pinning a CPU core under heavy agent use. Every tool call of a supervised session wrote its watchdog progress, and each write rebuilt the owner's in-memory watchdog table (about 3.4 writes a second today). Plain progress now advances the stored value only in steps of 30 s or more; failure and quota reports still apply at once. Supervisor reminders (600 s) can come at most 30 s early.
 
 - Fixed a stuck Claude session after a mid-turn account switch. If the old account hits its weekly limit, a supervisor that already watches the task can now deliver its queued continuation to the same session on the new account, even with weekly-reset recovery turned off.

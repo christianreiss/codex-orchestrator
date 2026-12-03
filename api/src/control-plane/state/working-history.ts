@@ -75,14 +75,22 @@ export function pruneDomainHistory(draft: OwnerStateDraft, force = false): void 
     if (!old || row.createdAt > old.createdAt || (row.createdAt === old.createdAt && row.id > old.id))
       latestWatchdogs.set(row.targetAddressId, row);
   }
+  // Membership sets over the same pre-removal rows the per-row scans used to
+  // read: the scans made every commit O(schedules x (watchdogs + runs)).
+  const watchedSchedules = new Set(watchdogs.map((w) => w.scheduleId)),
+    latestWatchedSchedules = new Set([...latestWatchdogs.values()].map((w) => w.scheduleId)),
+    liveWatchedSchedules = new Set(
+      watchdogs.filter((w) => LIVE_WATCHDOGS.has(w.status)).map((w) => w.scheduleId),
+    ),
+    openRunSchedules = new Set(
+      runs.filter((run) => !TERMINAL_RUNS.has(run.status)).map((run) => run.scheduleId),
+    );
   const retainedSchedules = new Set<string>();
   for (const row of draft.table('agentSchedules').all()) {
     if (
-      (!row.deletedAt &&
-        (!watchdogs.some((w) => w.scheduleId === row.id) ||
-          [...latestWatchdogs.values()].some((w) => w.scheduleId === row.id))) ||
-      runs.some((run) => run.scheduleId === row.id && !TERMINAL_RUNS.has(run.status)) ||
-      watchdogs.some((w) => w.scheduleId === row.id && LIVE_WATCHDOGS.has(w.status))
+      (!row.deletedAt && (!watchedSchedules.has(row.id) || latestWatchedSchedules.has(row.id))) ||
+      openRunSchedules.has(row.id) ||
+      liveWatchedSchedules.has(row.id)
     )
       retainedSchedules.add(row.id);
     else draft.remove('agentSchedules', row.id);
@@ -97,7 +105,7 @@ export function pruneDomainHistory(draft: OwnerStateDraft, force = false): void 
     if (
       !LIVE_WATCHDOGS.has(row.status) &&
       latestWatchdogs.get(row.targetAddressId)?.id !== row.id &&
-      !runs.some((run) => run.scheduleId === row.scheduleId && !TERMINAL_RUNS.has(run.status))
+      !openRunSchedules.has(row.scheduleId)
     )
       draft.remove('agentWatchdogs', row.id);
 }
