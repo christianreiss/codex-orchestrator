@@ -1,5 +1,7 @@
 # 2026-12-03
 
+- Fixed the API pinning a CPU core under heavy agent use. Every tool call of a supervised session wrote its watchdog progress, and each write rebuilt the owner's in-memory watchdog table (about 3.4 writes a second today). Plain progress now advances the stored value only in steps of 30 s or more; failure and quota reports still apply at once. Supervisor reminders (600 s) can come at most 30 s early.
+
 - Fixed a stuck Claude session after a mid-turn account switch. If the old account hits its weekly limit, a supervisor that already watches the task can now deliver its queued continuation to the same session on the new account, even with weekly-reset recovery turned off.
 
 - Android companion 1.0.2 opens on direct agent chats, newest first. Project and host rooms and pending requests have their own tabs. Informational notices stay in the chat and open blockers can be marked resolved there.

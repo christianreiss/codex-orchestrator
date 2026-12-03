@@ -442,6 +442,25 @@ describe('external fleet task supervisor', () => {
     await dogs.activity(a.id, f.token, { last_progress_at: f.now, failure: 'capacity' });
     expect(f.service.list(`agent:${a.addressId}`).states[0]!.deadlineAt).toBe(work.deadlineAt);
   });
+  it('coalesces plain progress reports closer than 30 s and always applies failures', async () => {
+    const f = fixture(),
+      a = f.agents[0]!,
+      dogs = new WatchdogsService(f.db, f.keyring);
+    await dogs.activity(a.id, f.token, { last_progress_at: f.now, failure: 'capacity' });
+    const id = f.service.list(`agent:${a.addressId}`).states[0]!.watchdogId!;
+    const base = Date.now() - 120_000,
+      at = (ms: number) => new Date(base + ms).toISOString(),
+      progress = () => f.state.snapshot().table('agentWatchdogs').get(id)!.lastProgressAt;
+    await patch(f, 'agentWatchdogs', id, { status: 'watching', lastError: null, lastProgressAt: at(0) });
+    const revision = f.state.snapshot().revision.sequence;
+    await dogs.activity(a.id, f.token, { last_progress_at: at(29_999) });
+    expect(progress()).toBe(at(0));
+    expect(f.state.snapshot().revision.sequence).toBe(revision);
+    await dogs.activity(a.id, f.token, { last_progress_at: at(30_000) });
+    expect(progress()).toBe(at(30_000));
+    await dogs.activity(a.id, f.token, { last_progress_at: at(30_001), failure: 'crash' });
+    expect(f.state.snapshot().table('agentWatchdogs').get(id)!.status).toBe('recovering');
+  });
   it('retains budget after a snapshot restart and pauses at the deadline without canceling admitted work', async () => {
     const f = fixture();
     await f.service.tick();
