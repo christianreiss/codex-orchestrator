@@ -61,13 +61,12 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
   for (const member of state.table('agentScopeMembers').all()) {
     const session = state.sessions.get(member.sessionId);
     if (
-      session &&
+      protectedSessions.has(member.sessionId) || (session &&
       (!session.endedAt ||
-        protectedSessions.has(session.id) ||
         session.heartbeatAt > cutoff ||
         (session.agentBusAddressId &&
           (activeAddresses.has(session.agentBusAddressId) ||
-            protectedAddresses.has(session.agentBusAddressId))))
+            protectedAddresses.has(session.agentBusAddressId)))))
     )
       protectedScopes.add(member.scopeId);
   }
@@ -103,17 +102,9 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
   };
 }
 
-export function scopeHistoryCandidates(
-  state: OwnerStateSnapshot,
-  cutoff: string,
-  presence?: ConnectionPresence,
-) {
-  const blocked = retentionFacts(state, cutoff, presence).protectedScopes;
-  return state
-    .table('agentScopeEvents')
-    .all()
-    .filter((row) => row.dispatched === 1 && row.createdAt <= cutoff && !blocked.has(row.scopeId))
-    .slice(0, 100);
+export function eligibleHistoryScopes(state: OwnerStateSnapshot, cutoff: string, protectedScopes: ReadonlySet<string>) {
+  return state.table('agentScopes').all().filter(scope =>
+    scope.oldestDispatchedAt && scope.oldestDispatchedAt <= cutoff && !protectedScopes.has(scope.id));
 }
 
 export function ownerHistoryCandidates(
@@ -291,7 +282,7 @@ export function hasOwnerHistoryWork(
         .table('agentRoomEvents')
         .all()
         .some((e) => e.createdAt <= cutoff && !candidates.facts.protectedRooms.has(e.roomId)) ||
-      scopeHistoryCandidates(state, cutoff, presence).length > 0 ||
+      eligibleHistoryScopes(state, cutoff, candidates.facts.protectedScopes).length > 0 ||
       state
         .table('agentRoomOperations')
         .all()
@@ -349,6 +340,14 @@ export function readOwnerRetentionClock(
       if (!Number.isFinite(due)) continue;
       if (due <= now) past = true;
       else next = next === null ? due : Math.min(next, due);
+    }
+  }
+  if (family === 'rooms') {
+    for (const scope of state.table('agentScopes').all()) {
+      if (!scope.oldestDispatchedAt) continue;
+      const due = Date.parse(scope.oldestDispatchedAt) + hours * 3600000;
+      if (due <= now) past = true;
+      else if (Number.isFinite(due)) next = next === null ? due : Math.min(next, due);
     }
   }
   if (past) {

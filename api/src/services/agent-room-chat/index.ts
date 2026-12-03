@@ -804,17 +804,19 @@ export class AgentRoomChat {
         .limit(body.limit + 1);
       const events = rows.map((r) => this.decode(r));
       if (room.kind === 'project' || room.kind === 'host') {
-        const old = await tx
-          .select()
-          .from(agentScopeEvents)
-          .where(
-            and(
-              eq(agentScopeEvents.scopeId, room.id),
-              before(agentScopeEvents.createdAt, agentScopeEvents.id),
-            ),
-          )
+        // Two bounded index ranges in one snapshot, including events a worker
+        // could move from pending to delivered while a history page is read.
+        const scopePage = (dispatched: number) => tx.select().from(agentScopeEvents)
+          .where(and(
+            eq(agentScopeEvents.scopeId, room.id),
+            eq(agentScopeEvents.dispatched, dispatched),
+            before(agentScopeEvents.createdAt, agentScopeEvents.id),
+          ))
           .orderBy(desc(agentScopeEvents.createdAt), desc(agentScopeEvents.id))
           .limit(body.limit + 1);
+        const old = (await scopePage(1).unionAll(scopePage(0)))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+          .slice(0, body.limit + 1);
         events.push(
           ...old.map((e) => {
             const b = JSON.parse(decrypt(e.bodyEnc, this.keyring));

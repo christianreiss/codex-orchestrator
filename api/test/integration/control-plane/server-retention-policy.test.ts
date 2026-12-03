@@ -1,13 +1,15 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
-import { eq } from 'drizzle-orm';
-import { describe, it, expect } from 'vitest';
+import { eq, inArray } from 'drizzle-orm';
+import { describe, it, expect, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
 import { createOwnedControlPlane } from '../../../src/control-plane/bootstrap.js';
 import { mutateOwnerState } from '../../../src/control-plane/state/runtime.js';
 import { purgeCold, coldPreview, coldClock } from '../../../src/services/server-retention/cold.js';
-import { DEFAULT_SERVER_RETENTION } from '../../../src/services/server-retention/policy.js';
+import { canonicalCommand } from '../../../src/control-plane/commands.js';
+import { wsPublisher } from '../../../src/ws/publisher.js';
+import { DEFAULT_SERVER_RETENTION, RETENTION_POLICY_KEY, RETENTION_RUN_KEY } from '../../../src/services/server-retention/policy.js';
 import { retentionStatus, saveRetentionPolicy, requestRetentionRun, MANUAL_RETENTION_FAMILIES } from '../../../src/services/server-retention/admin.js';
 import { runOwnerPortalRetention } from '../../../src/services/server-retention/portal-owner.js';
 import { runOwnerHistoryRetention } from '../../../src/services/server-retention/owner.js';
@@ -42,6 +44,44 @@ describe.skipIf(!config)('retention policy on MySQL', () => {
       await pool.end();
     }
   });
+  it('drains legacy dashboard quota history once per owner and keeps a fresh owner able to discover imports', async () => {
+    const pool = mysql.createPool({ ...config!, connectionLimit: 4 });
+    let db = drizzle(pool, { schema, mode: 'default' });
+    const keyring = testKeyring(), env = { ...loadTestEnv(), DB_DATABASE: String(config!.database) };
+    const [previous] = await db.select().from(schema.versions).where(eq(schema.versions.name, RETENTION_POLICY_KEY));
+    const at = new Date(946684800000 + Math.floor(Math.random() * 86400000)).toISOString();
+    let plane: Awaited<ReturnType<typeof createOwnedControlPlane>> | undefined;
+    try {
+      const row = { name: RETENTION_POLICY_KEY, version: JSON.stringify({ ...DEFAULT_SERVER_RETENTION, armed: true }), updatedAt: at };
+      await db.insert(schema.versions).values(row).onDuplicateKeyUpdate({ set: row });
+      const boot = () => createOwnedControlPlane({ pool, handle: db, env, keyring, error(error) { throw error; } });
+      plane = await boot();
+      const tracked = (conn: ReturnType<NonNullable<typeof plane>['ownership']['heldConnection']>) => {
+        const query = vi.spyOn(conn, 'query'), execute = vi.spyOn(conn, 'execute');
+        const firstQuery = query.mock.calls.length, firstExecute = execute.mock.calls.length;
+        return () => [...query.mock.calls.slice(firstQuery), ...execute.mock.calls.slice(firstExecute)].some(([q]) =>
+          /dashboard_graph_quota_snapshots/i.test(typeof q === 'string' ? q : q.sql));
+      };
+      const emptyCalls = tracked(plane.ownership.heldConnection());
+      await runOwnerHistoryRetention(db, plane.runtime, 'quota', env);
+      expect(emptyCalls()).toBe(false);
+      await plane.close();
+      db = drizzle(pool, { schema, mode: 'default' });
+      await db.insert(schema.dashboardGraphQuotaSnapshots).values({ fetchedAt: at, createdAt: at, updatedAt: at });
+      plane = await boot();
+      expect(await runOwnerHistoryRetention(db, plane.runtime, 'quota', env)).toBeGreaterThan(0);
+      expect(await db.select().from(schema.dashboardGraphQuotaSnapshots).where(eq(schema.dashboardGraphQuotaSnapshots.fetchedAt, at))).toHaveLength(0);
+      const drainedCalls = tracked(plane.ownership.heldConnection());
+      await runOwnerHistoryRetention(db, plane.runtime, 'quota', env);
+      expect(drainedCalls()).toBe(false);
+    } finally {
+      await plane?.close();
+      await db.delete(schema.dashboardGraphQuotaSnapshots).where(eq(schema.dashboardGraphQuotaSnapshots.fetchedAt, at));
+      await db.delete(schema.versions).where(eq(schema.versions.name, RETENTION_POLICY_KEY));
+      if (previous) await db.insert(schema.versions).values(previous);
+      await pool.end();
+    }
+  });
   it('resumes a recorded run after restart and refuses to replay an overwritten status slot', async () => {
     const pool=mysql.createPool({...config!,connectionLimit:4}),keyring=testKeyring();
     let db=drizzle(pool,{schema,mode:'default'});
@@ -61,7 +101,16 @@ describe.skipIf(!config)('retention policy on MySQL', () => {
       db=drizzle(pool,{schema,mode:'default'});
       plane=await createOwnedControlPlane({pool,handle:db,env,keyring,error(error){throw error;}});
       expect(MANUAL_RETENTION_FAMILIES.every(f=>plane!.retention.obligations().some(o=>o.key===`history:${f}`&&o.dueAt===0))).toBe(true);
-      for(const family of MANUAL_RETENTION_FAMILIES) await runOwnerPortalRetention(db,plane.runtime,env,{key:`history:${family}`,dueAt:0,revision:'test'});
+      const progress: string[] = [];
+      for (const family of MANUAL_RETENTION_FAMILIES) {
+        const stop = family === 'receipts' ? wsPublisher.subscribe(event => progress.push(event.type)) : undefined;
+        try {
+          await runOwnerPortalRetention(db,plane.runtime,env,{key:`history:${family}`,dueAt:0,revision:'test'});
+        } finally {
+          stop?.();
+        }
+      }
+      expect(new Set(progress)).toEqual(new Set(['server_retention.changed']));
       for(let i=0;i<30&&retentionStatus(db).run?.status==='running';i++) {
         const next=plane.retention.obligations().filter(o=>MANUAL_RETENTION_FAMILIES.some(f=>o.key===`history:${f}`)).sort((a,b)=>a.dueAt-b.dueAt)[0];
         if(!next||next.dueAt>Date.now()+2000) break;
@@ -152,6 +201,177 @@ describe.skipIf(!config)('retention policy on MySQL', () => {
       await pool.end();
     }
   });
+  it('uses warm receipt pages, preserves protected work, and only notifies the retention view', async () => {
+    const pool = mysql.createPool({ ...config!, connectionLimit: 4 }), db = drizzle(pool, { schema, mode: 'default' });
+    const keyring = testKeyring(), env = { ...loadTestEnv(), DB_DATABASE: String(config!.database) };
+    const principal = 'receipt-test:' + randomUUID(), other = principal + '-other';
+    const protectedId = randomUUID(), effect = randomUUID(), expired = randomUUID(), fresh = randomUUID(), invalid = randomUUID();
+    const settings = [RETENTION_POLICY_KEY, RETENTION_RUN_KEY];
+    const previous = await db.select().from(schema.versions).where(inArray(schema.versions.name, settings));
+    const base = Date.now(), day = 86400000, old = '2000-01-01T00:00:00.000Z', payload = { count: 1 };
+    const digest = createHash('sha256').update(canonicalCommand({ kind: 'fixture.receipt', payload })).digest('hex');
+    const receipt = (id: string, replayClass: string, at: string, who = principal) => ({
+      principal: who, requestId: id, kind: 'fixture.receipt', requestDigest: digest, ownerEpoch: randomUUID(),
+      sequence: 0n, resultEnc: encrypt('42', keyring), createdAt: at, replayClass, resultState: 'available',
+    });
+    let plane: Awaited<ReturnType<typeof createOwnedControlPlane>> | undefined;
+    let unsubscribe: (() => void) | undefined;
+    try {
+      await db.delete(schema.versions).where(inArray(schema.versions.name, settings));
+      await db.insert(schema.versions).values({ name: RETENTION_POLICY_KEY, version: JSON.stringify({ ...DEFAULT_SERVER_RETENTION, armed: true }), updatedAt: old });
+      const legacy = Array.from({ length: 155 }, () => receipt(randomUUID(), 'internal', old));
+      const future = Array.from({ length: 6 }, (_, index) => receipt(randomUUID(), 'internal',
+        new Date(base - 7 * day + (index + 10) * 1000).toISOString()));
+      await db.insert(schema.controlPlaneCommandReceipts).values([...legacy, ...future, receipt(protectedId, 'external', old),
+        receipt(protectedId, 'external', old, other), receipt(expired, 'legacy', '2000-01-01T00:00:00+00:00'),
+        receipt(fresh, 'external', new Date(base).toISOString()), receipt(invalid, 'internal', 'not-a-date')]);
+      await db.insert(schema.controlPlaneOutbox).values({ id: effect, principal, requestId: protectedId, kind: 'fixture',
+        target: 'fixture', payloadEnc: encrypt('{}', keyring), availableAt: new Date(base + day).toISOString(), createdAt: old });
+      plane = await createOwnedControlPlane({ pool, handle: db, env, keyring, error(error) { throw error; } });
+      const owner = plane.runtime, connection = plane.ownership.heldConnection();
+      const query = vi.spyOn(connection, 'query'), execute = vi.spyOn(connection, 'execute');
+      const sql = () => [...query.mock.calls, ...execute.mock.calls].map(([q]) => typeof q === 'string' ? q : q.sql);
+      const selects = () => sql().filter(q => /select.+from control_plane_command_receipts force index/is.test(q)).length;
+      const events: string[] = [];
+      unsubscribe = wsPublisher.subscribe(event => events.push(event.type));
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const sweep = () => runOwnerHistoryRetention(db, owner, 'receipts', env);
+      vi.setSystemTime(base);
+      expect(await sweep()).toBe(100);
+      vi.setSystemTime(base + 2000);
+      // The other class's older page may finish first. The global budget holds.
+      const following = [await sweep()];
+      vi.setSystemTime(base + 4000);
+      following.push(await sweep());
+      expect(following.reduce((a,b) => a+b, 0)).toBe(57);
+      const warmSelects = selects();
+      expect(warmSelects).toBeGreaterThan(0);
+      for (let second = 10; second < 16; second++) {
+        vi.setSystemTime(base + second * 1000);
+        expect(await sweep()).toBe(1);
+      }
+      expect(selects()).toBe(warmSelects);
+      expect(sql().some(q => /(?:insert into|update) .?versions/i.test(q))).toBe(false);
+      expect(new Set(events)).toEqual(new Set(['server_retention.changed']));
+      const command = (id: string, who = principal) => ({ principal: who, id, kind: 'fixture.receipt',
+        payload, authorize() {}, prepare() { throw new Error('Already executed'); } });
+      expect(await owner.execute(command(fresh))).toBe(42);
+      expect(await owner.execute(command(protectedId))).toBe(42);
+      await expect(owner.execute(command(protectedId, other))).rejects.toMatchObject({ code: 'command_result_expired' });
+      await expect(owner.execute(command(expired))).rejects.toMatchObject({ code: 'command_result_expired' });
+      await expect(owner.execute({ ...command(fresh), payload: { count: 2 } })).rejects.toThrow(/different payload/);
+      await expect(owner.execute({ ...command(fresh), authorize() { throw new Error('revoked'); } })).rejects.toThrow('revoked');
+      // Release a parked key after its clock went quiet; no unrelated request ID authorizes another principal.
+      await mutateOwnerState(owner, { kind: 'fixture.outbox.complete', payload: {}, prepare(ctx) {
+        ctx.draft.remove('controlPlaneOutbox', effect);
+        ctx.write(tx => tx.update(schema.controlPlaneOutbox).set({ status: 'done', completedAt: new Date().toISOString() }).where(eq(schema.controlPlaneOutbox.id, effect)));
+        return null;
+      } });
+      expect(await sweep()).toBe(1);
+      await expect(owner.execute(command(protectedId))).rejects.toMatchObject({ code: 'command_result_expired' });
+      const remaining = await db.select().from(schema.controlPlaneCommandReceipts).where(eq(schema.controlPlaneCommandReceipts.principal, principal));
+      expect(remaining.filter(row => row.replayClass === 'internal').map(row => row.requestId)).toEqual([invalid]);
+      const appendedId = randomUUID(), appendedAt = Date.now();
+      await mutateOwnerState(owner, { kind:'fixture.append',payload:{},principal,id:appendedId,prepare() { return 73; } });
+      expect(plane.retention.obligations().find(item => item.key === 'history:receipts')?.dueAt).toBeLessThanOrEqual(appendedAt + 14 * day);
+      vi.setSystemTime(appendedAt + 14 * day + 1000);
+      await sweep();
+      // One bounded refill may follow an older queued preview when timestamps cross.
+      vi.setSystemTime(appendedAt + 14 * day + 2500);
+      await sweep();
+      await expect(mutateOwnerState(owner, { kind:'fixture.append',payload:{},principal,id:appendedId,prepare() { return 73; } }))
+        .rejects.toMatchObject({ code: 'command_result_expired' });
+    } finally {
+      vi.useRealTimers();
+      unsubscribe?.();
+      await plane?.close();
+      await db.delete(schema.controlPlaneOutbox).where(eq(schema.controlPlaneOutbox.id, effect));
+      await db.delete(schema.controlPlaneCommandReceipts).where(inArray(schema.controlPlaneCommandReceipts.principal, [principal, other]));
+      await db.delete(schema.versions).where(inArray(schema.versions.name, settings));
+      if (previous.length) await db.insert(schema.versions).values(previous);
+      await pool.end();
+    }
+  });
+  it.each(['rolled_back','committed'] as const)('recovers the receipt cursor and manual progress after an ambiguous %s sweep', async outcome => {
+    const pool = mysql.createPool({ ...config!, connectionLimit: 4 });
+    let db = drizzle(pool, { schema, mode: 'default' });
+    const keyring = testKeyring(), env = { ...loadTestEnv(), DB_DATABASE: String(config!.database) };
+    const principal = 'receipt-fault:' + randomUUID(), id = randomUUID(), runId = randomUUID(), at = '2000-01-01T00:00:00.000Z';
+    const settings = [RETENTION_POLICY_KEY, RETENTION_RUN_KEY];
+    const previous = await db.select().from(schema.versions).where(inArray(schema.versions.name, settings));
+    let plane: Awaited<ReturnType<typeof createOwnedControlPlane>> | undefined;
+    try {
+      await db.delete(schema.versions).where(inArray(schema.versions.name, settings));
+      await db.insert(schema.versions).values([
+        { name: RETENTION_POLICY_KEY, version: JSON.stringify({ ...DEFAULT_SERVER_RETENTION, armed: true }), updatedAt: at },
+        { name: RETENTION_RUN_KEY, version: JSON.stringify({ id: runId, status: 'running', started_at: at, families: {}, counts: {} }), updatedAt: at },
+      ]);
+      await db.insert(schema.controlPlaneCommandReceipts).values({ principal,requestId:id,kind:'fixture',requestDigest:'0'.repeat(64),
+        ownerEpoch:randomUUID(),sequence:0n,resultEnc:encrypt('42',keyring),createdAt:at,replayClass:'external',resultState:'available' });
+      const boot = () => createOwnedControlPlane({ pool, handle: db, env, keyring, error(error) { throw error; } });
+      plane = await boot();
+      const connection = plane.ownership.heldConnection(), commit = connection.commit.bind(connection);
+      vi.spyOn(connection, 'commit').mockImplementationOnce(async () => {
+        if (outcome === 'committed') await commit(); else await connection.rollback();
+        throw new Error('test: no COMMIT acknowledgement');
+      });
+      await expect(runOwnerHistoryRetention(db, plane.runtime, 'receipts', env)).rejects.toThrow();
+      expect(plane.ownership.status()).toBe('lost');
+      await plane.close();
+      db = drizzle(pool, { schema, mode: 'default' });
+      plane = await boot();
+      const before = await db.select().from(schema.controlPlaneCommandReceipts).where(eq(schema.controlPlaneCommandReceipts.principal, principal));
+      expect(before[0]?.resultState).toBe(outcome === 'committed' ? 'expired' : 'available');
+      await runOwnerHistoryRetention(db, plane.runtime, 'receipts', env);
+      const [after] = await db.select().from(schema.controlPlaneCommandReceipts).where(eq(schema.controlPlaneCommandReceipts.principal, principal));
+      expect(after).toMatchObject({ resultEnc: null, resultState: 'expired' });
+      expect(retentionStatus(db).run).toMatchObject({ id: runId, counts: { receipts: 1 } });
+    } finally {
+      await plane?.close();
+      await db.delete(schema.controlPlaneCommandReceipts).where(eq(schema.controlPlaneCommandReceipts.principal, principal));
+      await db.delete(schema.versions).where(inArray(schema.versions.name, settings));
+      if (previous.length) await db.insert(schema.versions).values(previous);
+      await pool.end();
+    }
+  });
+  it.skipIf(process.env.TEST_RECEIPT_BENCH !== '1')('measures operator queue latency during a real receipt backlog', async () => {
+    const pool = mysql.createPool({ ...config!, connectionLimit: 4 }), db = drizzle(pool, { schema, mode: 'default' });
+    const keyring = testKeyring(), env = { ...loadTestEnv(), DB_DATABASE: String(config!.database) };
+    const principal = 'receipt-benchmark:' + randomUUID(), at = '2000-01-01T00:00:00.000Z';
+    const [previous] = await db.select().from(schema.versions).where(eq(schema.versions.name, RETENTION_POLICY_KEY));
+    let plane: Awaited<ReturnType<typeof createOwnedControlPlane>> | undefined;
+    try {
+      const row = { name: RETENTION_POLICY_KEY, version: JSON.stringify({ ...DEFAULT_SERVER_RETENTION, armed: true }), updatedAt: at };
+      await db.insert(schema.versions).values(row).onDuplicateKeyUpdate({ set: row });
+      const enc = encrypt('null', keyring), epoch = randomUUID();
+      for (let batch = 0; batch < 4; batch++) await db.insert(schema.controlPlaneCommandReceipts).values(
+        Array.from({ length: 500 }, () => ({ principal,requestId:randomUUID(),kind:'fixture',requestDigest:'0'.repeat(64),
+          ownerEpoch:epoch,sequence:0n,resultEnc:enc,createdAt:at,replayClass:'internal',resultState:'available' })));
+      plane = await createOwnedControlPlane({ pool, handle: db, env, keyring, error(error) { throw error; } });
+      const latency: number[] = [];
+      let removed = 0;
+      for (let round = 0; round < 20; round++) {
+        const start = performance.now();
+        const sweep = runOwnerHistoryRetention(db, plane.runtime, 'receipts', env);
+        await mutateOwnerState(plane.runtime, { kind:'fixture.operator.read',payload:{},prepare(ctx) { return ctx.snapshot.revision.epoch; } });
+        latency.push(performance.now()-start);
+        const changed = await sweep;
+        expect(changed).toBeLessThanOrEqual(100);
+        removed += changed;
+        // The worker yields for one second between real backlog batches.
+        if (round !== 19) await new Promise(resolve => setTimeout(resolve, 1010));
+      }
+      expect(removed).toBe(2000);
+      latency.sort((a,b) => a-b);
+      console.info('Receipt benchmark', { batches: latency.length, rows: removed, p95OperatorWaitMs: latency[18], maxOperatorWaitMs: latency.at(-1) });
+    } finally {
+      await plane?.close();
+      await db.delete(schema.controlPlaneCommandReceipts).where(eq(schema.controlPlaneCommandReceipts.principal, principal));
+      await db.delete(schema.versions).where(eq(schema.versions.name, RETENTION_POLICY_KEY));
+      if (previous) await db.insert(schema.versions).values(previous);
+      await pool.end();
+    }
+  }, 60000);
   it('applies a shorter history policy to ended sessions while preserving live and pending sessions', async () => {
     const pool=mysql.createPool({...config!,connectionLimit:4}),db=drizzle(pool,{schema,mode:'default'}),keyring=testKeyring();
     const ids=[randomUUID(),randomUUID(),randomUUID()],old=new Date(Date.now()-3*3600000).toISOString(),future=new Date(Date.now()+86400000).toISOString(),now=new Date().toISOString();

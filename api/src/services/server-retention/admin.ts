@@ -1,7 +1,7 @@
 import { ownerPresence } from '../../control-plane/presence.js';
 import { ownerHistoryCandidates } from './ram.js';
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { agentSessions, versions } from '../../db/schema.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
 import { requireOwnerRuntime, mutateOwnerState } from '../../control-plane/state/runtime.js';
@@ -179,8 +179,10 @@ export async function requestRetentionRun(db: Database, input: unknown) {
       'This bounded status slot no longer contains the requested run',
       'retention_run_not_found',
     );
-  if (created && run && run.id === body.client_request_id && run.status === 'running')
+  if (created && run && run.id === body.client_request_id && run.status === 'running') {
     ownerRetention(runtime).force(MANUAL_RETENTION_FAMILIES);
+    wsPublisher.publish('server_retention.changed', { run_id: run.id, status: run.status });
+  }
   return run;
 }
 export function retentionRun(db: Database, id: string) {

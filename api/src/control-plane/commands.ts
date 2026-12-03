@@ -15,6 +15,7 @@ export interface CommandReceipt {
   result: Json;
   replayClass?: 'internal' | 'external' | 'legacy';
   resultState?: 'available' | 'expired';
+  createdAt?: string;
 }
 export interface OutboxIntent {
   id: string;
@@ -260,6 +261,7 @@ export class CommandExecutor<Snapshot, Tx, Prepared> {
       result: null,
       replayClass: command.replayClass ?? 'external',
       resultState: 'available',
+      createdAt: new Date().toISOString(),
     };
     let outbox: readonly OutboxIntent[] = [];
     try {

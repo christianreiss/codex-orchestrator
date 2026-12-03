@@ -1,3 +1,4 @@
+import { selectableTimestamp } from './receipt-retention.js';
 import { sql, type SQL } from 'drizzle-orm';
 import type { PersistenceTransaction } from '../../control-plane/persistence.js';
 import type { OwnerMutationContext } from '../../control-plane/state/runtime.js';
@@ -26,7 +27,7 @@ const seekTable = (task: ColdTask) => task.seekIndex
 const DAY = 86_400_000;
 const validStamp = (column: string) =>
   sql`${sql.identifier(column)} REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+]00:00)$'`;
-export function coldTasks(family: ColdFamily, p: ServerRetentionPolicy): ColdTask[] {
+export function coldTasks(family: ColdFamily, p: ServerRetentionPolicy, includeDashboardHistory = true): ColdTask[] {
   if (!p.armed) return [];
   if (family === 'auditlogs' || family === 'adminaudit')
     return [
@@ -46,12 +47,12 @@ export function coldTasks(family: ColdFamily, p: ServerRetentionPolicy): ColdTas
         delay: p.quota_days * DAY,
         guard: sql`NOT (${workingSetPredicate(name)!})`,
       })),
-      {
+      ...(includeDashboardHistory ? [{
         table: 'dashboard_graph_quota_snapshots',
         column: 'fetched_at',
         delay: p.quota_days * DAY,
         guard: sql`1=1`,
-      },
+      }] : []),
     ];
   const free = sql`NOT EXISTS (SELECT 1 FROM control_plane_outbox o WHERE BINARY o.principal=BINARY control_plane_command_receipts.principal AND BINARY o.request_id=BINARY control_plane_command_receipts.request_id AND o.completed_at IS NULL)
     AND NOT EXISTS (SELECT 1 FROM chatty_actions a WHERE BINARY a.id=BINARY control_plane_command_receipts.request_id AND a.status IN ('executing','unknown'))
@@ -82,16 +83,19 @@ export async function coldClock(
   family: ColdFamily,
   now: number,
   policy: ServerRetentionPolicy,
+  includeDashboardHistory = true,
+  dashboardExhausted?: () => void,
 ) {
   let past = false,
     next: number | null = null;
-  for (const task of coldTasks(family, policy)) {
+  for (const task of coldTasks(family, policy, includeDashboardHistory)) {
     const cutoff = new Date(now - task.delay).toISOString();
     const base = sql`(${task.clockGuard ?? sql`1=1`}) AND (${validStamp(task.column)})`;
     const [old] = await tx.execute(
       sql`SELECT ${sql.identifier(task.column)} AS at FROM ${seekTable(task)} WHERE ${base} AND ${sql.identifier(task.column)}<=${cutoff} ORDER BY ${sql.identifier(task.column)} LIMIT 1`,
     );
-    past ||= (old as unknown as unknown[]).length > 0;
+    const hasOld = (old as unknown as unknown[]).length > 0;
+    past ||= hasOld;
     // Keep the ordinary indexed minimum cheap. Only malformed legacy values
     // require additional bounded pages; a timestamp cursor also skips duplicate
     // invalid values without offset scans or normalizing the indexed column.
@@ -106,6 +110,8 @@ export async function coldClock(
       cursor = rows.at(-1)!.at;
       limit = 64;
     }
+    if (task.table === 'dashboard_graph_quota_snapshots' && !hasOld && !at)
+      dashboardExhausted?.();
     if (at) {
       const parsed = Date.parse(at);
       if (!Number.isFinite(parsed)) continue;
@@ -114,8 +120,7 @@ export async function coldClock(
       // millisecond ISO instant under MySQL's timestamp column collation.
       // The next second is selectable for every form, at most 1s later. Exact
       // canonical ...mmmZ deadlines keep their existing precision.
-      const selectable =
-        at !== new Date(parsed).toISOString() ? Math.floor(parsed / 1000) * 1000 + 1000 : parsed;
+      const selectable = selectableTimestamp(at);
       const deadline = selectable + task.delay;
       // A SQL-future observation must name a future obligation, including a
       // conservative rearm if another accepted text form crosses this boundary.
@@ -152,8 +157,9 @@ export async function purgeCold(
   family: ColdFamily,
   p: ServerRetentionPolicy,
   now = Date.now(),
+  includeDashboardHistory = true,
 ): Promise<number> {
-  for (const task of coldTasks(family, p)) {
+  for (const task of coldTasks(family, p, includeDashboardHistory)) {
     const receipt = task.table === 'control_plane_command_receipts';
     const cutoff = new Date(now - task.delay).toISOString();
     // Current guards belong to the owner. Cold SQL only locates aged history.

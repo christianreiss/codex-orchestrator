@@ -1,3 +1,5 @@
+import { inArray } from 'drizzle-orm';
+import { includeDispatchedScopeEvent, SCOPE_DISPATCH_PAGE } from './scope-history.js';
 import { randomUUID } from 'node:crypto';
 import { agentScopes, agentScopeEvents, agentScopeMembers } from '../../db/schema.js';
 import type { Keyring } from '../../security/keyring.js';
@@ -140,7 +142,8 @@ export function stageScopeEvent(
     dispatched: kind === 'chat' ? 0 : 1,
     createdAt: new Date().toISOString(),
   };
-  if (!event.dispatched) ctx.draft.upsert('agentScopeEvents', event);
+  if (event.dispatched) includeDispatchedScopeEvent(ctx.draft, scopeId, event.createdAt);
+  else if (ctx.draft.table('agentScopeEvents').size < SCOPE_DISPATCH_PAGE) ctx.draft.upsert('agentScopeEvents', event);
   ctx.write(async (tx) => tx.insert(agentScopeEvents).values(event));
   return { ...event, body };
 }
@@ -183,8 +186,11 @@ export function stageScopeDispatch(
     );
   }
   for (const event of events) {
-    stageUpdate(ctx, 'agentScopeEvents', event.id, { dispatched: 1 });
+    includeDispatchedScopeEvent(ctx.draft, scopeId, event.createdAt);
+    ctx.draft.remove('agentScopeEvents', event.id);
   }
+  ctx.write(tx => tx.update(agentScopeEvents).set({ dispatched: 1 })
+    .where(inArray(agentScopeEvents.id, events.map(event => event.id))));
 }
 export function stageScopeReconciliation(
   ctx: OwnerMutationContext,

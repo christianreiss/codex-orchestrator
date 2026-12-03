@@ -17,6 +17,7 @@ import {
   ownerRetention,
   retentionFamily,
   runOwnerHistoryRetention,
+  publishRetentionProgress,
   recordRetentionSweep,
   stageRetentionSweep,
   finishRetentionRun,
@@ -190,6 +191,7 @@ async function purgePortalFamily(runtime: OwnerRuntime, env: Env, family: 'porta
   if (!clock) throw new Error('Portal retention command did not publish its clock');
   ownerRetention(runtime).publishSweep(family, clock, changed);
   if (changed) wsPublisher.publish('agent_portal.sessions.changed', { retention: family, changed });
+  publishRetentionProgress(runtime, family, changed);
 }
 
 async function expireReceiver(runtime: OwnerRuntime, id: string): Promise<OwnerWorkResult> {
@@ -275,8 +277,6 @@ export async function runOwnerPortalRetention(
   if (family === 'portal' || family === 'turns') await purgePortalFamily(runtime, env, family);
   else if (family === 'attachments') await purgeAttachments(runtime, env);
   else await runOwnerHistoryRetention(db, runtime, family, env);
-  if (JSON.parse(runtime.state.snapshot().setting('server_retention_run_v1') ?? '{}').status === 'running')
-    wsPublisher.publish('settings.changed', { key: 'server_retention_run_v1' });
   await finishRetentionRun(runtime);
 }
 
@@ -366,4 +366,5 @@ export async function purgeAttachments(runtime: OwnerRuntime, env: Env): Promise
   if (!clock) throw new Error('Attachment retention did not commit its clock');
   ownerRetention(runtime).publishSweep('attachments', clock, retired.length);
   if (retired.length) wsPublisher.publish('agent_chat.attachment.changed', { purged: retired.length });
+  publishRetentionProgress(runtime, 'attachments', retired.length);
 }

@@ -111,6 +111,7 @@ function projectionColumns(name: OwnedTableName): ReadonlySet<string> {
   if (cached) return cached;
   const columns = new Set(Object.keys(stateColumns(name)));
   if (['agentBusGroups', 'agentBusConferences', 'agentScopes'].includes(name)) columns.add('roomHead');
+  if (name === 'agentScopes') columns.add('oldestDispatchedAt');
   if (name === 'agentRoomReads') columns.add('unreadCount');
   if (name === 'coordProjects') columns.add('recentEvents');
   if (name === 'authPayloads') columns.add('canonicalBodyProof');

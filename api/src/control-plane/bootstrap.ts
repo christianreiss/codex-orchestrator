@@ -23,7 +23,7 @@ import { LegacyDrainRegistry, captureLegacyDrainManifest } from './legacy-drain.
 import { readLegacyCutoverManifest, filterLegacyCutoverManifest } from './legacy-cutover.js';
 import { join } from 'node:path';
 import { AGENT_MESSAGING_RELAY_TOKEN_SECONDS } from '../services/agent-messaging/constants.js';
-import { hydrateRetentionIndex, bindOwnerRetention } from '../services/server-retention/owner.js';
+import { hydrateRetentionIndex, bindOwnerRetention, noteExternalReceipt } from '../services/server-retention/owner.js';
 
 /** Borrowing for the migrator must not return the ownership connection to its pool. */
 function migrationConnection(connection: PoolConnection): PoolConnection {
@@ -158,7 +158,11 @@ export async function createOwnedControlPlane(options: {
       persistence,
       assertOwner: () => ownership.assertReady(),
       loseOwner: (error) => ownership.lose(error),
-      committed: (receipt, effects) => options.committed?.(receipt, effects),
+      committed: (receipt, effects) => {
+        if (receipt.replayClass !== 'internal' && receipt.createdAt)
+          noteExternalReceipt(hydrated.retention, receipt.createdAt, hydrated.store.snapshot());
+        options.committed?.(receipt, effects);
+      },
       notificationError: options.error,
     });
     const runtime: OwnerRuntime = {
@@ -169,7 +173,7 @@ export async function createOwnedControlPlane(options: {
     };
     const presence = new ConnectionPresence((error) => ownership.lose(error));
     bindOwnerPresence(runtime, presence);
-    bindOwnerRetention(runtime, hydrated.retention, options.env.AGENT_PORTAL_RELAY_FRESH_SECONDS * 10000);
+    bindOwnerRetention(runtime, hydrated.retention, options.env.AGENT_PORTAL_RELAY_FRESH_SECONDS * 10000, presence);
     const credentials = new ConnectionCredentials(runtime, presence, {
       session: options.env.AGENT_PORTAL_BRIDGE_TTL_SECONDS * 1000,
       relay: AGENT_MESSAGING_RELAY_TOKEN_SECONDS * 1000,

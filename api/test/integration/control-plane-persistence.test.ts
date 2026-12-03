@@ -14,6 +14,8 @@ import { ControlPlaneOwnership } from '../../src/control-plane/owner.js';
 import { OwnerPersistence, type PersistenceTransaction } from '../../src/control-plane/persistence.js';
 import { CommandExecutor, type Revision } from '../../src/control-plane/commands.js';
 import { OwnerStateStore, OwnerStateSnapshot } from '../../src/control-plane/state/store.js';
+import { mutateOwnerState, type OwnerRuntime } from '../../src/control-plane/state/runtime.js';
+import { DeadlineQueue } from '../../src/control-plane/deadlines.js';
 import { hydrateOwnerState } from '../../src/control-plane/state/hydrate.js';
 
 const testOwnerDatabase = 'owner_refactor_test';
@@ -244,6 +246,55 @@ describe.skipIf(!handle)('owner persistence against real MySQL', () => {
     } finally {
       await f.commands.drain();
       await f.owner.close();
+      await cleanupFault(principal, name);
+    }
+  });
+  it('recovers a committed internal command and its late outbox effect after an unacknowledged COMMIT', async () => {
+    const principal = 'test:' + randomUUID(), effect = randomUUID(), name = 'internal-ack-' + randomUUID();
+    const keyring = testKeyring(), first = await freshOwner(keyring);
+    const deadlines = new DeadlineQueue(error => { throw error; });
+    const runtime: OwnerRuntime = { state: first.store, deadlines, assertOwner: () => first.owner.assertReady(),
+      execute: command => first.commands.execute(command) };
+    let replacement: Awaited<ReturnType<typeof freshOwner>> | undefined;
+    try {
+      const connection = first.owner.heldConnection();
+      const commit = connection.commit.bind(connection);
+      vi.spyOn(connection, 'commit').mockImplementationOnce(async () => { await commit(); throw new Error('lost COMMIT ACK'); });
+      const statements = vi.spyOn(connection, 'execute');
+      await expect(mutateOwnerState(runtime, {
+        kind: 'fixture.internal', principal, payload: {},
+        prepare(ctx) {
+          ctx.write(async tx => {
+            const row = { name, version: 'once', updatedAt: new Date().toISOString() };
+            await tx.insert(schema.versions).values(row);
+            ctx.draft.upsert('versions', row);
+            ctx.effect({ id: effect, kind: 'fixture.effect', target: 'fixture', payload: { name }, availableAt: row.updatedAt });
+          });
+          return { value: 'once' };
+        },
+      })).rejects.toThrow();
+      expect(first.owner.status()).toBe('lost');
+      expect(first.store.snapshot().setting(name)).toBeNull();
+      expect(statements.mock.calls.flatMap(call => typeof call[0] === 'string' ? [call[0]] : [])
+        .some(statement => /(?:INSERT INTO|UPDATE) control_plane_command_receipts/i.test(statement))).toBe(false);
+      await first.commands.drain();
+      await first.owner.close();
+      await vi.waitFor(async () => {
+        const ownerLock = 'orchestrator.owner.' + createHash('sha256').update(testOwnerDatabase).digest('hex').slice(0, 40);
+        const [[lock]] = await handle!.pool.query<RowDataPacket[]>('SELECT IS_FREE_LOCK(?) AS released', [ownerLock]);
+        expect(lock?.released).toBe(1);
+      }, { interval: 10, timeout: 5000 });
+      replacement = await freshOwner(keyring);
+      expect(replacement.store.snapshot().setting(name)).toBe('once');
+      expect(replacement.store.snapshot().table('controlPlaneOutbox').get(effect)?.status).toBe('pending');
+      const [receipts] = await handle!.pool.query<RowDataPacket[]>('SELECT request_id FROM control_plane_command_receipts WHERE principal=?', [principal]);
+      expect(receipts).toHaveLength(0);
+      const [effects] = await handle!.pool.query<RowDataPacket[]>('SELECT id FROM control_plane_outbox WHERE principal=?', [principal]);
+      expect(effects.map(row => row.id)).toEqual([effect]);
+    } finally {
+      deadlines.close();
+      await first.owner.close();
+      await replacement?.owner.close();
       await cleanupFault(principal, name);
     }
   });

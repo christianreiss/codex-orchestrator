@@ -1,3 +1,6 @@
+import { invalidatePaceHistory } from '../quota-pace/history-cache.js';
+import { ReceiptRetention } from './receipt-retention.js';
+import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import { eq } from 'drizzle-orm';
 import { versions } from '../../db/schema.js';
 import {
@@ -13,7 +16,7 @@ import type { Database } from '../../db/client.js';
 import type { Env } from '../../env.js';
 import type { PersistenceTransaction } from '../../control-plane/persistence.js';
 import { mutateOwnerState, type OwnerRuntime } from '../../control-plane/state/runtime.js';
-import { ownerPresence } from '../../control-plane/presence.js';
+import { ownerPresence, type ConnectionPresence } from '../../control-plane/presence.js';
 import {
   RetentionDeadlineIndex,
   RETENTION_FAMILIES,
@@ -26,10 +29,18 @@ import { ServerRetentionService } from './index.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import { SERVER_RETENTION_SECONDS } from './guards.js';
 import type { EntityView } from '../../control-plane/state/store.js';
-import { hasOwnerHistoryWork, readOwnerRetentionClock } from './ram.js';
+import { hasOwnerHistoryWork, readOwnerRetentionClock, retentionFacts } from './ram.js';
 import { CHATTY_HISTORY_MS } from '../chatty/contracts.js';
 
 const bindings = new WeakMap<OwnerRuntime, RetentionDeadlineIndex>();
+// Only offline/legacy deployments can seed this table. A new owner checks again.
+const exhaustedDashboardHistory = new WeakSet<RetentionDeadlineIndex>();
+const receiptPages = new WeakMap<RetentionDeadlineIndex, ReceiptRetention>();
+export function noteExternalReceipt(index: RetentionDeadlineIndex, at: string, snapshot: OwnerStateSnapshot) {
+  if (!serverRetentionPolicy(snapshot).armed) return;
+  const pages = receiptPages.get(index);
+  if (pages) index.stage('receipts', pages.append(at));
+}
 export async function hydrateRetentionIndex(
   tx: PersistenceTransaction,
   env: Env,
@@ -48,7 +59,7 @@ export async function hydrateRetentionIndex(
         updatedAt: new Date().toISOString(),
       });
   await index.hydrate((family, now) =>
-    readRetentionClock(tx, family, now, env.AGENT_PORTAL_RELAY_FRESH_SECONDS * 10_000, policy),
+    readRetentionClock(tx, family, now, env.AGENT_PORTAL_RELAY_FRESH_SECONDS * 10_000, policy, true, () => exhaustedDashboardHistory.add(index)),
   );
   return index;
 }
@@ -56,10 +67,16 @@ export function bindOwnerRetention(
   runtime: OwnerRuntime,
   index: RetentionDeadlineIndex,
   workingTurnMs = 600000,
+  presence?: ConnectionPresence,
 ): void {
   if (bindings.has(runtime)) throw new Error('Owner retention already bound');
   index.obligations();
   bindings.set(runtime, index);
+  const receipts = new ReceiptRetention();
+  receiptPages.set(index, receipts);
+  presence?.subscribe(({ connected, attachment }) => {
+    if (!connected && attachment.scope.session_id) index.invalidate(['rooms','addresses','conversations','daemons','portal']);
+  });
   const pendingRun = JSON.parse(runtime.state.snapshot().setting(RETENTION_RUN_KEY) ?? '{}') as {
     status?: string;
   };
@@ -102,7 +119,7 @@ export function bindOwnerRetention(
   // Only fields used by retention eligibility can unpark protected history.
   // Receiver/heartbeat/activity updates do not release durable protection.
   const fields: { [K in OwnedTableName]?: readonly (keyof StateRow<K> & string)[] } = {
-    controlPlaneOutbox: ['status', 'completedAt'],
+    controlPlaneOutbox: ['principal', 'requestId', 'status', 'completedAt'],
     agentSessions: ['agentBusAddressId', 'endedAt', 'status', 'activeTurnId', 'bindingGeneration'],
     agentBusAddresses: ['hostId', 'currentSessionId', 'archivedAt', 'enabled'],
     agentSchedules: ['targetAddressId', 'deletedAt'],
@@ -117,14 +134,14 @@ export function bindOwnerRetention(
       'conversationId',
       'status',
       'taskResultStatus',
-      'leaseOwner',
+      'leaseOwner', 'clientMessageId', 'claimId',
     ],
     agentBusSubscriptions: ['subscriberAddressId', 'topic'],
     agentBusConferenceMembers: ['conferenceId', 'addressId', 'conversationId'],
     agentBusConferences: ['ownerAddressId', 'status'],
     agentScopeMembers: ['scopeId', 'sessionId'],
     agentResourceClaims: ['sessionId', 'state'],
-    agentMessages: ['sessionId', 'status'],
+    agentMessages: ['sessionId', 'clientMessageId', 'status'],
     hostDaemonOperations: ['sessionId', 'status'],
     hostDaemonSessions: ['addressId', 'sessionId', 'status'],
     advisorSessions: ['conversationId', 'status'],
@@ -174,7 +191,7 @@ export function bindOwnerRetention(
     chattyConversations: [{ field: 'updatedAt', family: 'chatty', delay: CHATTY_HISTORY_MS }],
     agentBusConversations: [{ field: 'lastActivityAt', family: 'conversations', delay: day }],
     agentRoomEvents: [{ field: 'createdAt', family: 'rooms', delay: day }],
-    agentScopeEvents: [{ field: 'createdAt', family: 'rooms', delay: day }],
+    agentScopes: [{ field: 'oldestDispatchedAt', family: 'rooms', delay: day }],
     agentChatAttachments: [
       { field: 'updatedAt', family: 'rooms', delay: day },
       { field: 'updatedAt', family: 'attachments', delay: day + 1 },
@@ -216,10 +233,10 @@ export function bindOwnerRetention(
     const nextPolicy = snapshot.setting(RETENTION_POLICY_KEY);
     if (nextPolicy !== policyRaw) {
       policyRaw = nextPolicy;
+      receipts.reset();
       index.force(RETENTION_FAMILIES.filter((f) => !['turns', 'credentials'].includes(f)));
     }
     if (policy.armed) {
-      index.stage('receipts', Date.now() + 7 * 86400000);
       const audit = snapshot.setting('owner_latest_log_at'),
         admin = snapshot.setting('owner_admin_event_id');
       if (audit !== auditHead && audit)
@@ -256,8 +273,8 @@ export function bindOwnerRetention(
         [...after].some(([key, value]) => before.get(key)?.guard !== value.guard)
       ) {
         index.invalidate(families);
-        if (['controlPlaneOutbox', 'agentBusMessages', 'agentMessages', 'chattyActions'].includes(table))
-          index.invalidate(['receipts']);
+        if (['controlPlaneOutbox', 'agentBusMessages', 'agentMessages', 'chattyActions'].includes(table)
+          && receipts.releaseGuards(snapshot)) index.force(['receipts']);
       }
       for (const [key, value] of after) {
         const previous = before.get(key);
@@ -266,7 +283,7 @@ export function bindOwnerRetention(
           const clock = clocks[table]![position]!;
           if (clock.family) index.stage(clock.family, dueAt);
           else if (dueAt > Date.now()) index.stageGuard(dueAt);
-          else index.invalidate(); // A contact correction can remove age protection.
+          else index.invalidate(RETENTION_FAMILIES.filter(f => !isColdFamily(f))); // Contact age protects owner history.
         });
       }
       projections[i] = after;
@@ -296,13 +313,27 @@ export async function runOwnerHistoryRetention(
     throw new Error('Use portal maintenance for this retention family');
   const index = ownerRetention(runtime);
   let changed = 0,
-    next: RetentionClockSnapshot | undefined;
+    next: RetentionClockSnapshot | undefined,
+    publishReceipts: (() => boolean) | undefined;
+  let dashboardExhausted = false, conferenceChanged = false;
+  const prunedScopes = new Set<string>();
+  let scopeCutoff: string;
   await mutateOwnerState(runtime, {
     kind: 'retention.history',
     payload: { family },
+    authorize(snapshot) {
+      // Attachments can appear while SQL is in flight. Check the owner again
+      // at its COMMIT boundary before publishing a destructive scope sweep.
+      if (prunedScopes.size) {
+        const protectedScopes = retentionFacts(snapshot, scopeCutoff, ownerPresence(runtime)).protectedScopes;
+        if ([...prunedScopes].some(id => protectedScopes.has(id)))
+          throw new Error('Scope acquired retention protection during cleanup');
+      }
+    },
     prepare(context) {
       const now = new Date();
       const policy = serverRetentionPolicy(context.snapshot);
+      scopeCutoff = new Date(now.getTime() - policy.history_hours * 3600000).toISOString();
       if (
         !isColdFamily(family) &&
         !hasOwnerHistoryWork(
@@ -323,16 +354,27 @@ export async function runOwnerHistoryRetention(
         return { changed: 0 };
       }
       context.write(async (tx) => {
+        if (family === 'receipts' && policy.armed) {
+          const sweep = await receiptPages.get(index)!.sweep(tx, context.snapshot, now.getTime());
+          changed = sweep.changed;
+          next = sweep.clock;
+          publishReceipts = sweep.publish;
+          await recordRetentionSweep(context, tx, family, changed);
+          return;
+        }
         const service = new ServerRetentionService(
           db,
           new RetentionProjection(context.draft),
           tx as unknown as Parameters<Parameters<Database['transaction']>[0]>[0],
           ownerPresence(runtime),
           policy,
+          scopeId => prunedScopes.add(scopeId),
         );
         changed = isColdFamily(family)
-          ? await purgeCold(context, tx, family, policy, now.getTime())
+          ? await purgeCold(context, tx, family, policy, now.getTime(), !exhaustedDashboardHistory.has(index))
           : await service.purgeFamily(family, now);
+        if (family === 'rooms' && changed)
+          conferenceChanged = context.snapshot.table('agentBusConferences') !== context.draft.table('agentBusConferences');
         next = isColdFamily(family)
           ? await readRetentionClock(
               tx,
@@ -340,6 +382,8 @@ export async function runOwnerHistoryRetention(
               now.getTime(),
               env.AGENT_PORTAL_RELAY_FRESH_SECONDS * 10_000,
               policy,
+              !exhaustedDashboardHistory.has(index),
+              () => { dashboardExhausted = true; },
             )
           : readOwnerRetentionClock(
               context.draft.view(),
@@ -353,16 +397,29 @@ export async function runOwnerHistoryRetention(
     },
   });
   if (!next) throw new Error('Retention command returned without committed clock');
+  if (family === 'quota' && changed) invalidatePaceHistory(db);
+  if (dashboardExhausted) exhaustedDashboardHistory.add(index);
   index.publishSweep(family, next, changed);
+  if (publishReceipts && !publishReceipts()) index.force(['receipts']);
   if (changed) {
-    wsPublisher.publish('agent_messaging.queue.changed', { retention: family, changed });
-    wsPublisher.publish('agent_portal.sessions.changed', { retention: family });
-    wsPublisher.publish('agent_room_chat.changed', { retention: family });
-    wsPublisher.publish('agent_messaging.conference.changed', { retention: family });
-    wsPublisher.publish('host.daemon.changed', { retention: family });
-    wsPublisher.publish('chatty.changed', { retention: family });
+    const topics: Partial<Record<RetentionFamily, string[]>> = {
+      relays: ['agent_messaging.relay.changed'],
+      conversations: ['agent_messaging.queue.changed'],
+      daemons: ['host.daemon.changed'],
+      rooms: ['agent_room_chat.changed', ...(conferenceChanged ? ['agent_messaging.conference.changed'] : [])],
+      addresses: ['agent_messaging.queue.changed', 'agent_portal.sessions.changed'],
+      chatty: ['chatty.changed'],
+      quota: ['quota.pace.updated'],
+    };
+    for (const topic of topics[family] ?? []) wsPublisher.publish(topic, { retention: family, changed });
   }
+  publishRetentionProgress(runtime, family, changed);
   return changed;
+}
+
+export function publishRetentionProgress(runtime: OwnerRuntime, family: RetentionFamily, changed: number): void {
+  if (changed || JSON.parse(runtime.state.snapshot().setting(RETENTION_RUN_KEY) ?? '{}').status === 'running')
+    wsPublisher.publish('server_retention.changed', { family, changed });
 }
 
 /** One bounded status record; no history-of-cleanup log or autonomous timer. */
@@ -379,11 +436,11 @@ export function stageRetentionSweep(
     counts?: Record<string, number>;
     families?: Record<string, { at: string; changed: number }>;
   };
-  if (changed === 0 && previous.status !== 'running') return null;
+  if (previous.status !== 'running') return null;
   const at = new Date().toISOString();
   const families = { ...previous.families, [family]: { at, changed } };
   const counts = { ...previous.counts };
-  if (previous.status === 'running') counts[family] = (counts[family] ?? 0) + changed;
+  counts[family] = (counts[family] ?? 0) + changed;
   const status = { ...previous, families, counts };
   const row = { name: RETENTION_RUN_KEY, version: JSON.stringify(status), updatedAt: at };
   context.draft.upsert('versions', row);
@@ -441,5 +498,5 @@ export async function finishRetentionRun(runtime: OwnerRuntime): Promise<void> {
       return null;
     },
   });
-  wsPublisher.publish('settings.changed', { key: RETENTION_RUN_KEY });
+  wsPublisher.publish('server_retention.changed', { run_id: current.id, status: 'completed' });
 }

@@ -38,7 +38,6 @@ export const RETENTION_CLOCKS = {
     { table: 'agent_bus_conferences', column: 'adjourned_at', delay: DAY },
     { table: 'agent_bus_conferences', column: 'created_at', delay: DAY },
     { table: 'agent_chat_attachments', column: 'updated_at', delay: DAY },
-    { table: 'agent_scope_events', column: 'created_at', delay: DAY },
     { table: 'agent_room_reads', column: 'read_at', delay: DAY },
     { table: 'agent_room_operations', column: 'created_at', delay: DAY },
   ],
@@ -68,8 +67,10 @@ export async function readRetentionClock(
   now: number,
   workingTurnMs = 900_000,
   policy: ServerRetentionPolicy = { ...DEFAULT_SERVER_RETENTION },
+  includeDashboardHistory = true,
+  dashboardExhausted?: () => void,
 ): Promise<RetentionClockSnapshot> {
-  if (isColdFamily(family)) return coldClock(tx, family, now, policy);
+  if (isColdFamily(family)) return coldClock(tx, family, now, policy, includeDashboardHistory, dashboardExhausted);
   if (family === 'turns') {
     const cutoff = new Date(now - workingTurnMs).toISOString();
     const [rows] =
@@ -100,6 +101,14 @@ export async function readRetentionClock(
       ${clock.delay} AS delay_ms, ${clock.guard ? 1 : 0} AS is_guard FROM ${table}
       ${clock.table === 'provider_account_sessions' ? sql`WHERE ownership_mode = 'timed'` : sql``}`;
   });
+  if (family === 'rooms') {
+    const delay = policy.history_hours * 3600000;
+    const cutoff = new Date(now - delay).toISOString();
+    queries.push(sql`SELECT EXISTS (SELECT 1 FROM agent_scope_events WHERE dispatched=1 AND created_at<=${cutoff}) AS has_past,
+      CONVERT((SELECT created_at FROM agent_scope_events WHERE dispatched=1 AND created_at>${cutoff}
+        ORDER BY created_at,id LIMIT 1) USING utf8mb4) COLLATE utf8mb4_bin AS next_stamp,
+      ${delay} AS delay_ms, 0 AS is_guard`);
+  }
   const [rows] = await tx.execute(sql.join(queries, sql` UNION ALL `));
   let past = false,
     next: number | null = null,
@@ -182,7 +191,7 @@ export class RetentionDeadlineIndex {
     this.assertReady();
     if (!Number.isFinite(dueAt) || dueAt <= now) throw new Error('Invalid future retention guard');
     for (const [family, clock] of this.clocks)
-      if (family !== 'turns' && clock.past) this.stage(family, dueAt, now);
+      if (family !== 'turns' && !isColdFamily(family) && clock.past) this.stage(family, dueAt, now);
   }
   invalidate(families: readonly RetentionFamily[] = RETENTION_FAMILIES): void {
     this.assertReady();

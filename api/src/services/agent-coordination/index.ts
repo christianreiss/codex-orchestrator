@@ -2,6 +2,7 @@ import { stageUpdate, stageDelete } from '../../control-plane/state/rows.js';
 import { adminAudit } from '../../control-plane/state/admin.js';
 import type { Json } from '../../control-plane/commands.js';
 import { mutateOwnerState, ownerRuntimeFor, type OwnerMutationContext } from '../../control-plane/state/runtime.js';
+import { pendingScopeEvents, SCOPE_DISPATCH_PAGE } from '../../control-plane/state/scope-history.js';
 import { coordinationSession, stageScopeReconciliation, scopeSnapshot, scopeMembers, scopeMemberView, requireScopeMembership, stageScopeDispatch } from '../../control-plane/state/coordination.js';
 import { claimReconciliationNeeded, stageClaimReconciliation, ownedClaimView } from '../../control-plane/state/resource-claims.js';
 import { livenessReconciliationNeeded, stageOwnerLiveness } from '../../control-plane/state/session-abandonment.js';
@@ -546,7 +547,8 @@ export class AgentCoordination {
       const events = await this.db.select().from(agentScopeEvents).where(and(eq(agentScopeEvents.scopeId,body.scope_id),ne(agentScopeEvents.kind,'chat'),body.after!==undefined?gt(agentScopeEvents.sequence,body.after):undefined,body.before!==undefined?lt(agentScopeEvents.sequence,body.before):undefined)).orderBy(body.after!==undefined?asc(agentScopeEvents.sequence):desc(agentScopeEvents.sequence)).limit(body.limit+1);
       const snapshot = owner.state.snapshot(), session = coordinationSession(owner,snapshot,id,token), scope = requireScopeMembership(owner,snapshot,body.scope_id,session), members = scopeMembers(owner,snapshot,scope.id);
       const more = events.length>body.limit, selected = events.slice(0,body.limit).sort((a,b)=>a.sequence-b.sequence);
-      return {scope,cursor:scope.sequence,resync_required:body.after!==undefined&&body.after>scope.sequence,events:selected.map(event=>({id:event.id,sequence:event.sequence,kind:event.kind,actor:event.actor,body:this.decode(event),created_at:event.createdAt})),has_more:more,next_after:body.after!==undefined&&more?selected.at(-1)?.sequence:null,next_before:body.after===undefined&&more?selected[0]?.sequence:null,members:members.slice(body.member_offset,body.member_offset+50).map(row=>scopeMemberView(row,session??undefined)),member_count:members.length,next_member_offset:members.length>body.member_offset+50?body.member_offset+50:null};
+      const { oldestDispatchedAt: _retentionHead, ...publicScope } = scope;
+      return {scope:publicScope,cursor:scope.sequence,resync_required:body.after!==undefined&&body.after>scope.sequence,events:selected.map(event=>({id:event.id,sequence:event.sequence,kind:event.kind,actor:event.actor,body:this.decode(event),created_at:event.createdAt})),has_more:more,next_after:body.after!==undefined&&more?selected.at(-1)?.sequence:null,next_before:body.after===undefined&&more?selected[0]?.sequence:null,members:members.slice(body.member_offset,body.member_offset+50).map(row=>scopeMemberView(row,session??undefined)),member_count:members.length,next_member_offset:members.length>body.member_offset+50?body.member_offset+50:null};
     }
     return this.run(id, token, async (tx, session) => {
       const scope = await this.membership(tx, body.scope_id, session);
@@ -655,13 +657,20 @@ export class AgentCoordination {
     if(owner){
       await this.reconcileOwned();
       if(owner.state.snapshot().setting('agent_coordination_enabled')!=='1'||owner.state.snapshot().setting('agent_messaging_enabled')!=='1')return;
-      const pending=owner.state.snapshot().table('agentScopeEvents').all().filter(event=>event.dispatched===0&&Date.parse(event.createdAt)<=Date.now()-2000).sort((a,b)=>a.sequence-b.sequence).slice(0,500);
+      const pending=owner.state.snapshot().table('agentScopeEvents').all().filter(event=>event.dispatched===0&&Date.parse(event.createdAt)<=Date.now()-2000).sort((a,b)=>a.sequence-b.sequence).slice(0,SCOPE_DISPATCH_PAGE);
       if(!pending.length)return;
       const rows=await this.db.select().from(agentScopeEvents).where(inArray(agentScopeEvents.id,pending.map(row=>row.id)));
       const contents=new Map(rows.map(row=>[row.id,{...row,body:this.decode(row)}]));
       await mutateOwnerState(owner,{kind:'coordination.events.dispatch',payload:{ids:pending.map(row=>row.id)},prepare:ctx=>{
         const current=pending.flatMap(row=>{const event=ctx.draft.table('agentScopeEvents').get(row.id),body=contents.get(row.id);return event?.dispatched===0&&body?[body]:[];});
         for(const scopeId of new Set(current.map(row=>row.scopeId)))stageScopeDispatch(ctx,owner,this.keyring,current.filter(row=>row.scopeId===scopeId));
+        if(current.length) ctx.write(async tx => {
+          const page = await pendingScopeEvents(tx, owner.state.limits.rowsPerTable);
+          const retained = new Set(page.map(event => event.id));
+          for (const event of ctx.draft.table('agentScopeEvents').all())
+            if (!retained.has(event.id)) ctx.draft.remove('agentScopeEvents', event.id);
+          for (const event of page) ctx.draft.upsert('agentScopeEvents', event);
+        });
         return null;
       }});
       wsPublisher.publish('agent_coordination.changed',{});return;

@@ -2,6 +2,7 @@ import { OWNED_TABLE_NAMES } from '../control-plane/state/catalog.js';
 import type { OwnerRuntime } from '../control-plane/state/runtime.js';
 import { randomUUID } from 'node:crypto';
 import type { WsEvent, WsEventType } from './events.js';
+import { RETENTION_RUN_KEY } from '../services/server-retention/policy.js';
 import { AUTHORIZATION_MODE_FLAG } from '../security/authorization-mode.js';
 import { nowIso } from '../util/timestamp.js';
 
@@ -71,7 +72,7 @@ export function publishOwnerStateChanges(runtime: OwnerRuntime): () => void {
       const old = new Map(before.settings.all().map((row) => [row.name, row.version]));
       const current = new Map(snapshot.settings.all().map((row) => [row.name, row.version]));
       return [...new Set([...old.keys(), ...current.keys()])].some(
-        (key) => !key.startsWith('owner_') && old.get(key) !== current.get(key),
+        (key) => !key.startsWith('owner_') && key !== RETENTION_RUN_KEY && old.get(key) !== current.get(key),
       );
     });
     if (tables.length) {

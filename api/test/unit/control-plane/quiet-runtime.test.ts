@@ -32,7 +32,7 @@ import { RetentionDeadlineIndex } from '../../../src/services/server-retention/d
 import {
   readOwnerRetentionClock,
   retentionFacts,
-  scopeHistoryCandidates,
+  eligibleHistoryScopes,
 } from '../../../src/services/server-retention/ram.js';
 import { searchOwnedKnowledge, searchOwnedMemories } from '../../../src/services/runtime-knowledge.js';
 import { scopedDatabase, protectOwnerReadHandle, authoritativeSnapshot } from '../../../src/db/fresh-read.js';
@@ -327,12 +327,7 @@ describe('quiet owner runtime', () => {
       agentSessions: [{ id: 'native', agentBusAddressId: 'a', endedAt: null, heartbeatAt: old }],
       agentBusAddresses: [{ id: 'a', lastSeenAt: old }],
       agentScopeMembers: [{ id: 1, scopeId: 'scope', sessionId: 'native' }],
-      agentScopeEvents: Array.from({ length: 200 }, (_, i) => ({
-        id: 'e' + i,
-        scopeId: 'scope',
-        createdAt: old,
-        dispatched: 1,
-      })),
+      agentScopes: [{ id: 'scope', oldestDispatchedAt: old }],
       agentSchedules: [{ id: 'paused', targetAddressId: 'b', enabled: 0, deletedAt: null }],
       agentBusMessages: [
         {
@@ -348,25 +343,21 @@ describe('quiet owner runtime', () => {
       facts = retentionFacts(f.owner.state.snapshot(), now);
     expect([...facts.protectedAddresses]).toEqual(expect.arrayContaining(['b', 'c', 'd']));
     expect(facts.protectedScopes.has('scope')).toBe(true);
-    expect(scopeHistoryCandidates(f.owner.state.snapshot(), now)).toEqual([]);
+    expect(eligibleHistoryScopes(f.owner.state.snapshot(), now, facts.protectedScopes)).toEqual([]);
     const index = new RetentionDeadlineIndex();
     await index.hydrate(async () => ({ past: true, next: null }));
     bindOwnerRetention(f.owner, index);
     expect(await runOwnerHistoryRetention({} as Database, f.owner, 'rooms', {} as Env)).toBe(0);
     expect(f.persistence.transaction).not.toHaveBeenCalled();
-    expect(
-      scopeHistoryCandidates(
-        state({
-          ...seed,
-          agentSessions: [{ ...seed.agentSessions[0], endedAt: old }],
-          agentSchedules: [],
-          agentBusMessages: [],
-        }),
-        now,
-      ),
-    ).toHaveLength(100);
+    const released = state({
+      ...seed,
+      agentSessions: [{ ...seed.agentSessions[0], endedAt: old }],
+      agentSchedules: [],
+      agentBusMessages: [],
+    });
+    expect(eligibleHistoryScopes(released, now, retentionFacts(released, now).protectedScopes)).toHaveLength(1);
     const clock = readOwnerRetentionClock(
-      state({ agentScopeEvents: seed.agentScopeEvents, agentSessions: [{ id: 'future', heartbeatAt: now }] }),
+      state({ agentScopes: seed.agentScopes, agentSessions: [{ id: 'future', heartbeatAt: now }] }),
       'rooms',
       Date.now(),
       24,

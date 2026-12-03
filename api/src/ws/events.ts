@@ -10,6 +10,7 @@
 export const WS_EVENT_TYPES = [
   'connector.changed',
   'control_state.changed',
+  'server_retention.changed',
   'agent_chat.attachment.changed',
   'communicator.updated',
   'communicator.disconnected',

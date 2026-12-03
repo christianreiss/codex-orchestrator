@@ -7,8 +7,8 @@ import type { ConnectionPresence } from '../../control-plane/presence.js';
 import type { RetentionFamily } from './deadlines.js';
 import type { Database } from '../../db/client.js';
 import { wsPublisher } from '../../ws/publisher.js';
-import { protectedAddress, RETENTION_BATCH_SIZE } from './guards.js';
-import { retentionFacts, scopeHistoryCandidates, ownerHistoryCandidates } from './ram.js';
+import { protectedAddress, protectedSession, RETENTION_BATCH_SIZE } from './guards.js';
+import { retentionFacts, eligibleHistoryScopes, ownerHistoryCandidates } from './ram.js';
 import { CHATTY_HISTORY_MS } from '../chatty/contracts.js';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -48,6 +48,7 @@ export class ServerRetentionService {
     private readonly ownerTx?: Tx,
     private readonly presence?: ConnectionPresence,
     private readonly policy: ServerRetentionPolicy = { ...DEFAULT_SERVER_RETENTION },
+    private readonly prunedScope?: (scopeId: string) => void,
   ) {}
   private activeAddress(id: SQL, cutoff: string): SQL {
     const addresses =
@@ -642,29 +643,36 @@ export class ServerRetentionService {
         const ids = new Set(attachments.map((row) => row.id));
         this.projection?.patchWhere('agentChatAttachments', (row) => ids.has(row.id), { status: 'retired' });
       }
-      const scopeCandidates = state
-        ? scopeHistoryCandidates(state, cutoff, this.presence).slice(
-            0,
-            Math.max(0, 100 - events.length - purgedConferences - attachments.length),
-          )
-        : await rows(
-            tx,
-            sql`SELECT id FROM agent_scope_events WHERE created_at <= ${cutoff} AND dispatched = 1
-        AND NOT EXISTS (SELECT 1 FROM agent_scope_members m JOIN agent_sessions s ON s.id = BINARY m.session_id
-          WHERE m.scope_id = BINARY agent_scope_events.scope_id AND (${this.activeAddress(sql`s.agent_bus_address_id`, cutoff)} OR s.heartbeat_at > ${cutoff} OR ${protectedAddress(sql`s.agent_bus_address_id`)}))
-        LIMIT ${RETENTION_BATCH_SIZE} FOR UPDATE`,
-          );
-      if (scopeCandidates.length) {
-        await tx.execute(
-          sql`DELETE FROM agent_scope_events WHERE id IN (${sql.join(
-            scopeCandidates.map((row) => sql`${row.id}`),
-            sql`,`,
-          )})`,
-        );
-        const ids = new Set(scopeCandidates.map((row) => String(row.id)));
-        this.projection?.removeWhere('agentScopeEvents', (row) => ids.has(String(row.id)));
+      const scopeBudget = RETENTION_BATCH_SIZE - events.length - purgedConferences - attachments.length;
+      let scopeEvents = 0;
+      if (scopeBudget > 0 && state && facts && this.projection) {
+        const ids: string[] = [];
+        for (const scope of eligibleHistoryScopes(state, cutoff, facts.protectedScopes)) {
+          const remaining = scopeBudget - ids.length;
+          // One indexed range per eligible scope. The extra row is its next
+          // retention deadline, even when thousands of events share a timestamp.
+          const page = await rows<Row & { at: string }>(tx, sql`SELECT id, created_at AS at
+            FROM agent_scope_events WHERE scope_id=${scope.id} AND dispatched=1
+            ORDER BY created_at,id LIMIT ${remaining + 1} FOR UPDATE`);
+          const aged = page.slice(0, remaining).filter(event => event.at <= cutoff);
+          ids.push(...aged.map(event => event.id));
+          if (aged.length) this.prunedScope?.(scope.id);
+          this.projection.draft.upsert('agentScopes', { ...this.projection.draft.table('agentScopes').get(scope.id)!,
+            oldestDispatchedAt: page[aged.length]?.at ?? null });
+          if (ids.length === scopeBudget) break;
+        }
+        if (ids.length) scopeEvents = await remove(tx, sql`DELETE FROM agent_scope_events
+          WHERE id IN (${sql.join(ids.map(id => sql`${id}`), sql`,`)}) AND dispatched=1 AND created_at<=${cutoff}`);
+      } else if (scopeBudget > 0 && !state) {
+        const candidates = await rows(tx, sql`SELECT e.id FROM agent_scope_events e
+          WHERE e.created_at <= ${cutoff} AND e.dispatched = 1
+          AND NOT EXISTS (SELECT 1 FROM agent_scope_members m JOIN agent_sessions s ON s.id = BINARY m.session_id
+            WHERE m.scope_id = BINARY e.scope_id AND (s.ended_at IS NULL OR ${this.activeAddress(sql`s.agent_bus_address_id`, cutoff)}
+              OR s.heartbeat_at > ${cutoff} OR ${protectedSession(sql`s.id`, sql`s.agent_bus_address_id`)}))
+          ORDER BY e.created_at,e.id LIMIT ${scopeBudget} FOR UPDATE`);
+        if (candidates.length) scopeEvents = await remove(tx, sql`DELETE FROM agent_scope_events WHERE id IN
+          (${sql.join(candidates.map(row => sql`${row.id}`), sql`,`)})`);
       }
-      const scopeEvents = scopeCandidates.length;
       const reads = state
         ? state
             .table('agentRoomReads')

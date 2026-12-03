@@ -2882,7 +2882,7 @@ export const agentScopeEvents = mysqlTable('agent_scope_events', {
   bodyEnc: longtext('body_enc').notNull(),
   dispatched: tinyint('dispatched').notNull().default(0),
   createdAt: varchar('created_at', { length: 100 }).notNull(),
-}, t => ({ sequenceUnique: uniqueIndex('uq_scope_event_seq').on(t.scopeId, t.sequence), requestUnique: uniqueIndex('uq_scope_event_request').on(t.scopeId, t.actor, t.requestId), pendingIdx: index('idx_scope_event_pending').on(t.dispatched, t.createdAt) }));
+}, t => ({ sequenceUnique: uniqueIndex('uq_scope_event_seq').on(t.scopeId, t.sequence), requestUnique: uniqueIndex('uq_scope_event_request').on(t.scopeId, t.actor, t.requestId), pendingIdx: index('idx_scope_event_pending').on(t.dispatched, t.createdAt), historyIdx: index('idx_scope_event_history').on(t.scopeId, t.dispatched, t.createdAt, t.id) }));
 
 export const agentResourceClaims = mysqlTable('agent_resource_claims', {
   nativeInstanceId: char('native_instance_id', { length: 36 }),

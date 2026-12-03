@@ -1,3 +1,4 @@
+import { pendingScopeEvents } from './scope-history.js';
 import { deriveCanonicalBodyProof } from './canonical-metadata.js';
 import {
   emptyCompanionEventIndex,
@@ -96,7 +97,10 @@ export async function hydrateOwnerState(
     if (name === 'agentRoleVersions') columns.manifest = schema.agentRoleVersions.manifest;
     if (name === 'adminUsers')
       columns.credentialDigest = sql<string>`SHA2(${schema.adminUsers.passwordHash}, 256)`;
-    const rows = await transaction
+    if (name === 'agentScopes')
+      columns.oldestDispatchedAt = sql<string | null>`(SELECT e.created_at FROM agent_scope_events e
+        WHERE e.scope_id = agent_scopes.id AND e.dispatched = 1 ORDER BY e.created_at, e.id LIMIT 1)`;
+    const rows: Record<string, unknown>[] = name === 'agentScopeEvents' ? await pendingScopeEvents(transaction, limits.rowsPerTable) : await transaction
       .select(columns)
       .from(schema[name])
       .where(workingSetPredicate(name))

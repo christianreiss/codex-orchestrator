@@ -195,7 +195,9 @@ type ColdField =
 export type StateRow<K extends OwnedTableName> = Omit<Row<K>, Extract<keyof Row<K>, ColdField>> &
   (K extends 'authPayloads'
     ? { canonicalBodyProof: CanonicalBodyProof | null }
-    : K extends 'agentBusGroups' | 'agentBusConferences' | 'agentScopes'
+    : K extends 'agentScopes'
+      ? { roomHead: RoomHead; oldestDispatchedAt?: string | null }
+    : K extends 'agentBusGroups' | 'agentBusConferences'
       ? { roomHead: RoomHead }
       : K extends 'agentRoomReads'
         ? { unreadCount: number }
@@ -431,7 +433,7 @@ export function workingSetPredicate(name: OwnedTableName): SQL | undefined {
     case 'controlPlaneOutbox':
       return isNull(schema.controlPlaneOutbox.completedAt);
     case 'agentScopeEvents':
-      return undefined;
+      return eq(schema.agentScopeEvents.dispatched, 0);
     case 'gitMergeRequests':
       return or(
         isNull(schema.gitMergeRequests.completedAt),

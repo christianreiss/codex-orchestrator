@@ -394,7 +394,7 @@ describe('connection-owned coordination claims', () => {
     try {
       const worker = new AgentCoordination(h.db, loadTestEnv(), testKeyring(), {} as AgentMessagingService);
       await worker.tick();
-      expect(h.state.snapshot().table('agentScopeEvents').get(event.id)?.dispatched).toBe(1);
+      expect(h.state.snapshot().table('agentScopeEvents').get(event.id)).toBeUndefined();
       expect(h.fake.tables.get(schema.agentScopeEvents)?.find((row) => row.id === event.id)?.dispatched).toBe(1);
       expect(h.state.snapshot().table('agentBusMessages').all().some((row) => row.targetSessionId === h.peers[0]!.id)).toBe(true);
     } finally {
