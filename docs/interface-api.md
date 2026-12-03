@@ -1746,6 +1746,9 @@ All four engine config GET/store routes share the revision contract: `revision` 
     heartbeats fail closed. Listening additionally needs a fresh enabled relay;
     working needs a recent accepted turn. The same eligibility gates protect
     queued instruction delivery, so a revoked bridge cannot appear writable.
+  - Active-session and Companion previews fetch the visible encrypted fields after selecting the current binding.
+    If a changing binding or prompt prevents a consistent answer, the caller can retry HTTP 503
+    `portal_snapshot_changed`. A permission change is checked again before the response is sent.
   - `GET /admin/agent-sessions/{id}/events` — one session's timeline, paged with
     `after` / `limit` / `tail`. Carries `user_message` and `assistant_message`
     bodies, so it needs `agent_portal.reveal_transcript` rather than
@@ -3944,7 +3947,11 @@ not read yet.
   poll and no refresh spend for it: an account nobody works on keeps its last reading, which stays
   correct because a grant only changes when it is spent, and its expiry is derived from `ends_at`.
 - **`POST /claude/banked-resets/report`** — host API key auth. Body: `cedar_ember` (the block, grant ids
-  replaced by `sha256:<hex>`), optional `account_id`, `session_id`. Same gates and attribution as
+  replaced by `sha256:<hex>`), optional `account_id`, `session_id` and `observed_at` (RFC 3339).
+  cxx 0.9.231 sends the start of the provider observation. Older clients use arrival time.
+  The server clamps small future clock offsets to arrival time and ignores observations more
+  than an hour old or more than five minutes ahead. Equal or older readings cannot replace a
+  newer account observation. An identical grant set only updates the account checkpoint. Same gates and attribution as
   `POST /claude/usage/report` (`stale_account`, `session_required`); a report naming no account answers
   `200 {status:"ignored", reason:"account_required"}`, one without a block `reason:"no_block"`. Stores
   into `provider_banked_resets` and `versions` `banked_resets_read:<account_id>`, publishes
@@ -6222,10 +6229,11 @@ push subscription is introduced.
 `GET /admin/hosts` and `GET /admin/hosts/{id}/detail` add `presence` (`online|offline`),
 `presence_heartbeat_at`, `presence_observed_at`, `presence_fresh_seconds` (45), and
 `last_contact_at`. Online requires a fresh bound agent heartbeat or connected communicator.
-Permanent-host authentication checkpoints `last_contact_at` at 30-second intervals;
-it is approximate contact history, not a per-request ledger. Current credentials,
-status and expiry are checked on every contact. Temporary-host sliding expiry still
-renews on every valid contact under the host lock.
+The owner checkpoints confirmed contact on permanent hosts every six hours after provisioning
+and every five minutes during provisioning. Live connectivity and observed activity are available
+immediately. The SQL-only path retains a 30-second checkpoint. Every contact checks the current
+credentials, status and expiry. A valid contact that changes a temporary host’s sliding expiry
+commits that change under the host lock before the response.
 Optional contact bookkeeping reuses the same request's fresh authenticated host
 snapshot; checkpoints that write still revalidate the current row under lock.
 Owner-mode empty peer/portal claims use the current RAM snapshot for admission,
@@ -6235,6 +6243,8 @@ query results. Nonempty claims use serialized durable owner commands. The legacy
 path uses a fresh SQL snapshot and caches only compiled SQL.
 It is independent of provider authentication readiness. Administrative edits and provider
 refreshes never update `last_contact_at`; legacy timestamps remain for compatibility.
+After an owner restart, the reconnection grace starts when the listener is ready. Migration 0171
+records a one-time lower bound for inactivity pruning of older hosts. It does not record a contact.
 Host inactivity pruning uses genuine contact, falling back to creation when unknown. An
 explicit key rotation grants 30 minutes for provisioning; ordinary edits grant no extension.
 
@@ -6450,8 +6460,8 @@ previews are observations, not promises of deletion. No response contains bodies
 `{client_request_id:UUID,expected_revision}` and an armed policy; returns 202 with
 the bounded run status. The stable request ID makes retries idempotent. A second
 concurrent run returns 409. `GET /admin/server-retention/runs/:id` returns the
-current retained run or 404 if its status slot was replaced. Progress is published
-through existing settings/owner state events. Completion means the guarded pass
+current retained run or 404 if its status slot was replaced. Run and sweep status is published through `server_retention.changed`. Only affected domain views
+receive the corresponding domain events. Completion means the guarded pass
 finished, not that protected data was removed.
 
 External/legacy command results become compact fences after 14 days unless an

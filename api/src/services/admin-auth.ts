@@ -529,6 +529,13 @@ export class AdminAuthService {
     await this.db.delete(adminSessions).where(sql`${adminSessions.expiresAt} <= ${now}`);
   }
 
+  /** Recheck a long-running SQL read against the same authenticated user and role before returning private data. */
+  async assertSameSessionUser(token: string | null | undefined, expected: Pick<AdminUser, 'id' | 'accessLevel'>): Promise<void> {
+    const current = await this.resolveSession(token);
+    if (!current || current.user.id !== expected.id || current.user.accessLevel !== expected.accessLevel)
+      throw new UnauthorizedError('Admin authority changed', 'admin_required');
+  }
+
   // ---------- session resolution (for routes that bypass requireAdmin) ----------
 
   async resolveSession(

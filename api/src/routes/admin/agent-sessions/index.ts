@@ -137,11 +137,7 @@ export async function registerAdminAgentSessionsRoutes(
     const work = await loadSessionWork(ctx.db, inputs);
     const runtime = ownerRuntimeFor(ctx.db);
     if (runtime) ownerReadResponseGuard(runtime)();
-    else {
-      const current = await auth.resolveSession(req.cookies?.[ctx.env.ADMIN_SESSION_COOKIE]);
-      if (!current || current.user.id !== req.admin!.user.id || current.user.accessLevel !== req.admin!.user.accessLevel)
-        throw new UnauthorizedError('Admin authority changed', 'admin_required');
-    }
+    else await auth.assertSameSessionUser(req.cookies?.[ctx.env.ADMIN_SESSION_COOKIE], req.admin!.user);
     return {
       enabled,
       generated_at: snapshot.generated_at,

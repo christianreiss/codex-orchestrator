@@ -255,8 +255,10 @@ Daemon starts and resumptions wake the connected transport after their queue
 transaction commits. Idle offer checks use a small queue peek every 15 seconds;
 actual offers retain fresh authentication and locked admission.
 
-Permanent-host contact timestamps are checkpointed every 30 seconds, with fresh
-database admission checks on every contact. Daemon cleanup batches eligible old
+The owner checks host admission on every contact. It checkpoints confirmed activity on
+permanent hosts every six hours after provisioning and every five minutes during provisioning.
+Temporary hosts persist each changed sliding expiry before the request succeeds. The legacy
+SQL path keeps its 30-second contact checkpoint. Daemon cleanup batches eligible old
 operation content and preserves retry/outcome tombstones. Retired rows do not
 trigger repeated cleanup writes.
 
@@ -1883,6 +1885,9 @@ Account release hands its obligation to the fsynced local communicator journal,
 which retries until server acknowledgment. Missing or failed journaling keeps the
 synchronous fallback. Receipt retention uses indexed composite-key lookups with
 byte-exact checks to avoid blocking the shared command queue on table scans.
+The owner remembers bounded pages of receipt deadlines and rechecks protection under the write lock.
+Automatic receipt cleanup publishes its own retention event. Scope history and room replies use
+indexed SQL pages. The startup delivery queue reads at most 500 pending scope events per page.
 A receipt-class/date index also bounds internal age probes and batch selection
 when older external receipts precede the internal retention boundary.
 
