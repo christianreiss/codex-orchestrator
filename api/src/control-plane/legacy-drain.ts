@@ -287,7 +287,8 @@ export class LegacyDrainRegistry {
       this.guards.set(id, guard);
       const validate = () => {
         try {
-          const deadline = watch.read(() => this.proof(runtime.state.snapshot(), record));
+          // Boot installs these index subscriptions before the owner can serve credentials.
+          const deadline = watch.read(() => this.securityDeadline(runtime.state.snapshot(), record));
           if (guard.deadline !== deadline) { guard.deadline = deadline; this.changed(record); }
         } catch { this.finish(record.kind, record.id); }
       };
@@ -297,6 +298,9 @@ export class LegacyDrainRegistry {
   }
   private proof(snapshot: OwnerStateSnapshot, record: LegacyDrainRecord): number {
     this.runtime.assertOwner();
+    return this.securityDeadline(snapshot, record);
+  }
+  private securityDeadline(snapshot: OwnerStateSnapshot, record: LegacyDrainRecord): number {
     if (snapshot.setting('api_disabled') === '1') throw new UnauthorizedError('API disabled');
     const host = ownedMessagingHost(snapshot, record.hostId);
     if (

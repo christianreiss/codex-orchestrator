@@ -95,7 +95,6 @@ describe.skipIf(!handle)('captured legacy resource grants on real MySQL', () => 
             );
           return hydrateOwnerState(db, { epoch, sequence: 0n }, { keyring: testKeyring() });
         });
-        ownership.ready();
         const executor = new CommandExecutor({
           state: hydrated.store,
           persistence: new OwnerPersistence(ownership, testKeyring()),
@@ -121,6 +120,9 @@ describe.skipIf(!handle)('captured legacy resource grants on real MySQL', () => 
         });
         bindOwnerPresence(runtime, presence);
         const registry = new LegacyDrainRegistry(runtime, manifest!, { session: 600000, relay: 600000 });
+        // Production builds the drain index from hydrated state before opening the owner to requests.
+        expect(registry.deadline(hydrated.store.snapshot(), 'session', ids[0]!)).toBeUndefined();
+        ownership.ready();
         const service = new AgentCoordination(db, loadTestEnv(), testKeyring(), {} as AgentMessagingService);
         return {
           runtime,
