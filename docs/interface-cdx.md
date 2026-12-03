@@ -1716,14 +1716,21 @@ account without a reading counts as unused.
 - An alternative engine whose whole pool is at its limit is never recommended.
 - The alternative engine's numbers are those of the account its next launch
   would use (`launch_account_id`).
-- A remembered "today" choice still applies until midnight.
+- A remembered "today" choice of the invoking alias still applies until midnight.
 
-“Remember this provider for today” applies the selection to subsequent interactive
-starts of both `cdx` and `clx`, until local midnight (including daylight-saving
-transitions). The private, atomically written state is stored under
-`~/.config/codex-orchestrator/quota-choices/<URL-sha256>.json`. It applies only to
-this OS user and orchestrator URL. `cdx run --quota-choice-reset` or
-`clx run --quota-choice-reset` clears it before startup. Failed storage means the
+“Remember this provider for today” answers the question for subsequent interactive
+starts of **the alias that asked** (from cxx 0.9.228), until local midnight
+(including daylight-saving transitions): “cdx: switch to Claude, remember today”
+sends later `cdx` starts to Claude and “cdx: keep OpenAI, remember today” stops
+`cdx` asking, but neither ever redirects a `clx` start, which still gets its own
+question when its provider is under pressure. `cgx` and `ckx` never take part.
+The private, atomically written state is stored per alias under
+`~/.config/codex-orchestrator/quota-choices/<URL-sha256>-<codex|claude>.json`; the
+older shared `<URL-sha256>.json` (cxx 0.9.227 and earlier, applied to both
+aliases) is ignored. It applies only to this OS user and orchestrator URL.
+`cdx run --quota-choice-reset` or `clx run --quota-choice-reset` clears the choices
+of both aliases (and the old shared file) before startup; so does a switch whose
+target refuses before launching. Failed storage means the
 selection applies to this start only. Invalid/expired state is ignored. Disabled
 remembering, hint mode and off mode ignore stored choices.
 

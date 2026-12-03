@@ -15,32 +15,94 @@ func chooser(t *testing.T, input string) (Chooser, *bytes.Buffer) {
 	out := new(bytes.Buffer)
 	return Chooser{Input: strings.NewReader(input), Output: out, Now: testNow, Interactive: true, Available: func(string) bool { return true }, StatePath: filepath.Join(t.TempDir(), "choices", "day.json"), Instance: "https://example.test"}, out
 }
-func TestChooseAndRememberAcrossAliases(t *testing.T) {
-	u, _ := chooser(t, "4\n")
+func TestRememberedChoiceAppliesOnlyToTheAliasThatAsked(t *testing.T) {
+	u, out := chooser(t, "4\n")
 	c := comparison()
 	got, err := u.Choose(context.Background(), c, "codex", false)
 	if err != nil || got.Engine != "claude" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	for _, current := range []string{"codex", "claude"} {
-		u.Input = strings.NewReader("")
-		got, err = u.Choose(context.Background(), c, current, false)
-		if err != nil || got.Engine != "claude" || got.Cancel {
-			t.Fatalf("remember across aliases: %+v %v", got, err)
-		}
+	u.Input = strings.NewReader("")
+	out.Reset()
+	got, err = u.Choose(context.Background(), c, "codex", false)
+	if err != nil || got.Engine != "claude" || got.Cancel || !strings.Contains(out.String(), "today's choice for cdx") {
+		t.Fatalf("cdx did not reuse its choice: %+v %v %s", got, err, out)
 	}
 	st, err := os.Stat(u.StatePath)
 	if err != nil || st.Mode().Perm() != 0600 {
 		t.Fatal("state not private")
 	}
-	if LoadChoice(u.StatePath, "https://other.test", testNow) != nil {
+	if LoadChoice(u.StatePath, "https://other.test", "codex", testNow) != nil {
 		t.Fatal("cross-instance choice")
+	}
+	if LoadChoice(u.StatePath, u.Instance, "claude", testNow) != nil {
+		t.Fatal("cdx's choice readable as clx's")
 	}
 	if err = ClearChoice(u.StatePath); err != nil {
 		t.Fatal(err)
 	}
-	if LoadChoice(u.StatePath, u.Instance, testNow) != nil {
+	if LoadChoice(u.StatePath, u.Instance, "codex", testNow) != nil {
 		t.Fatal("choice not cleared")
+	}
+}
+
+// "Keep Codex, remember today" from cdx must never turn a later clx start
+// into Codex: clx was not the provider under pressure and was never asked.
+func TestKeepRememberedOnCdxDoesNotRedirectClx(t *testing.T) {
+	u, out := chooser(t, "3\n")
+	c := comparison()
+	got, err := u.Choose(context.Background(), c, "codex", false)
+	if err != nil || got.Engine != "codex" || LoadChoice(u.StatePath, u.Instance, "codex", testNow) == nil {
+		t.Fatalf("keep+remember: %+v %v", got, err)
+	}
+	// clx reads the same file here (worst case); origin still keeps it out.
+	u.Input = strings.NewReader("2\n")
+	out.Reset()
+	got, err = u.Choose(context.Background(), c, "claude", false)
+	if err != nil || got.Cancel || got.Engine != "claude" || strings.Contains(out.String(), "today's choice") {
+		t.Fatalf("clx hijacked by cdx's daily choice: %+v %v %s", got, err, out)
+	}
+}
+func TestLegacySharedChoiceIsIgnoredAndReset(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const instance = "https://example.test"
+	legacy, err := legacyStatePath(instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(filepath.Dir(legacy), 0700); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"engine":"codex","instance":"` + instanceKey(instance) + `","expires_at":"` + nextMidnight(testNow).Format(time.RFC3339Nano) + `"}`
+	if err = os.WriteFile(legacy, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, origin := range []string{"codex", "claude"} {
+		if LoadChoice(legacy, instance, origin, testNow) != nil {
+			t.Fatalf("legacy choice without origin applied to %s", origin)
+		}
+	}
+	paths := []string{legacy}
+	for _, origin := range []string{"codex", "claude"} {
+		p, err := StatePath(instance, origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p == legacy {
+			t.Fatal("per-alias path equals the legacy path")
+		}
+		if err = SaveChoice(p, instance, origin, "claude", testNow); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+	if err = Reset(instance); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("%s survived reset", p)
+		}
 	}
 }
 func TestNoInteractiveBehaviorInOffHintOrHeadless(t *testing.T) {
@@ -54,7 +116,7 @@ func TestNoInteractiveBehaviorInOffHintOrHeadless(t *testing.T) {
 				u.Interactive = interactive
 				c := comparison()
 				c.Settings.Mode = mode
-				if err := SaveChoice(u.StatePath, u.Instance, "claude", testNow); err != nil {
+				if err := SaveChoice(u.StatePath, u.Instance, "codex", "claude", testNow); err != nil {
 					t.Fatal(err)
 				}
 				got, err := u.Choose(context.Background(), c, "codex", false)
@@ -77,7 +139,7 @@ func boolInt(b bool) int {
 func TestResumeRequiresConfirmationEvenWhenRemembered(t *testing.T) {
 	u, out := chooser(t, "n\n")
 	c := comparison()
-	if err := SaveChoice(u.StatePath, u.Instance, "claude", testNow); err != nil {
+	if err := SaveChoice(u.StatePath, u.Instance, "codex", "claude", testNow); err != nil {
 		t.Fatal(err)
 	}
 	got, err := u.Choose(context.Background(), c, "codex", true)
@@ -102,11 +164,11 @@ func TestCancelAndEOF(t *testing.T) {
 func TestUnavailableTargetAndStaleComparison(t *testing.T) {
 	u, out := chooser(t, "y\nn\n")
 	u.Available = func(engine string) bool { return engine == "codex" }
-	if err := SaveChoice(u.StatePath, u.Instance, "claude", testNow); err != nil {
+	if err := SaveChoice(u.StatePath, u.Instance, "codex", "claude", testNow); err != nil {
 		t.Fatal(err)
 	}
 	got, err := u.Choose(context.Background(), comparison(), "codex", false)
-	if err != nil || got.Engine != "codex" || LoadChoice(u.StatePath, u.Instance, testNow) != nil {
+	if err != nil || got.Engine != "codex" || LoadChoice(u.StatePath, u.Instance, "codex", testNow) != nil {
 		t.Fatal("unavailable target retained")
 	}
 	u.Available = func(string) bool { return true }
@@ -132,16 +194,16 @@ func TestMidnightAndDamagedState(t *testing.T) {
 	}
 	for _, now := range []time.Time{time.Date(2026, 3, 29, 0, 30, 0, 0, loc), time.Date(2026, 10, 25, 0, 30, 0, 0, loc)} {
 		u, _ := chooser(t, "")
-		if err = SaveChoice(u.StatePath, u.Instance, "claude", now); err != nil {
+		if err = SaveChoice(u.StatePath, u.Instance, "codex", "claude", now); err != nil {
 			t.Fatal(err)
 		}
-		if LoadChoice(u.StatePath, u.Instance, nextMidnight(now).Add(-time.Second)) == nil || LoadChoice(u.StatePath, u.Instance, nextMidnight(now)) != nil {
+		if LoadChoice(u.StatePath, u.Instance, "codex", nextMidnight(now).Add(-time.Second)) == nil || LoadChoice(u.StatePath, u.Instance, "codex", nextMidnight(now)) != nil {
 			t.Fatal("DST/midnight expiry")
 		}
 		if err = os.WriteFile(u.StatePath, []byte("broken"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if LoadChoice(u.StatePath, u.Instance, now) != nil {
+		if LoadChoice(u.StatePath, u.Instance, "codex", now) != nil {
 			t.Fatal("corrupt state accepted")
 		}
 	}
@@ -182,7 +244,7 @@ func TestAutomationArgsDisableInteraction(t *testing.T) {
 func TestMissingRememberedProviderNeverFallsBackWithoutConsent(t *testing.T) {
 	u, _ := chooser(t, "n\n")
 	u.Available = func(e string) bool { return e == "codex" }
-	if err := SaveChoice(u.StatePath, u.Instance, "claude", testNow); err != nil {
+	if err := SaveChoice(u.StatePath, u.Instance, "codex", "claude", testNow); err != nil {
 		t.Fatal(err)
 	}
 	got, err := u.Choose(context.Background(), comparison(), "codex", false)
@@ -205,7 +267,7 @@ func TestHotkeysFollowEngineAndRemember(t *testing.T) {
 		if err != nil || got.Cancel || got.Engine != tc.want {
 			t.Fatalf("%+v: %+v %v", tc, got, err)
 		}
-		if saved := LoadChoice(u.StatePath, u.Instance, testNow) != nil; saved != tc.remember {
+		if saved := LoadChoice(u.StatePath, u.Instance, "codex", testNow) != nil; saved != tc.remember {
 			t.Fatalf("%+v: remembered=%v", tc, saved)
 		}
 		if strings.Contains(out.String(), "Remember") {

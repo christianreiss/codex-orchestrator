@@ -41,12 +41,10 @@ func MarkStarted(ctx context.Context) {
 		s.Started = true
 	}
 }
+
+// Reset clears the daily choices of both aliases for this orchestrator URL.
 func Reset(instance string) error {
-	p, err := StatePath(instance)
-	if err != nil {
-		return err
-	}
-	return ClearChoice(p)
+	return ClearAllChoices(instance)
 }
 func Name(engine string) string {
 	if engine == "codex" {
@@ -103,7 +101,7 @@ func BeforeStart(ctx context.Context, cfg *config.Config, c *Comparison, args []
 		}
 		return c.Snapshot(engine).Available && localConfigured(engine, instance) && (s == nil || s.Available == nil || s.Available(engine))
 	}
-	path, pathErr := StatePath(instance)
+	path, pathErr := StatePath(instance, cfg.Engine)
 	chooser := Chooser{Input: os.Stdin, Output: os.Stderr, Now: time.Now(), Interactive: interactive, Available: available, StatePath: path, Instance: instance}
 	result, err := chooser.Choose(ctx, c, cfg.Engine, len(args) > 0 || (s != nil && s.HasLaunchOptions))
 	if err != nil {
@@ -156,10 +154,10 @@ func (u *Chooser) Choose(ctx context.Context, c *Comparison, current string, has
 	selected := ""
 	remember := false
 	if u.Interactive && c.Settings.Mode == "ask" && c.Settings.RememberDay {
-		if day := LoadChoice(u.StatePath, u.Instance, u.Now); day != nil {
+		if day := LoadChoice(u.StatePath, u.Instance, current, u.Now); day != nil {
 			if u.Available(day.Engine) {
 				selected = day.Engine
-				say(terminalui.ToneDim, "Using today's choice: "+Name(selected), "until local midnight; undo with --quota-choice-reset")
+				say(terminalui.ToneDim, "Using today's choice for "+personaPrefix(current)+": "+Name(selected), "until local midnight; undo with --quota-choice-reset")
 			} else {
 				if err := ClearChoice(u.StatePath); err != nil {
 					say(terminalui.ToneWarn, "Daily choice could not be cleared; ignoring the unavailable provider")
@@ -251,7 +249,7 @@ func (u *Chooser) Choose(ctx context.Context, c *Comparison, current string, has
 		}
 	}
 	if remember {
-		if err := SaveChoice(u.StatePath, u.Instance, selected, u.Now); err != nil {
+		if err := SaveChoice(u.StatePath, u.Instance, current, selected, u.Now); err != nil {
 			say(terminalui.ToneWarn, "Could not save the daily choice; this selection applies to this start only")
 		}
 	}
