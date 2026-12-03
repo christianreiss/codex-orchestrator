@@ -96,7 +96,7 @@ describe('Chatty product knowledge', () => {
     expect(install).toContain('rollback');
     expect(install).toContain('standalone quota writer are retired');
     expect(searchKnowledge(bundle, 'database storage rollback bundle', 8).some((source) => source.path === 'docs/INSTALL.md')).toBe(true);
-    expect(searchKnowledge(bundle, 'Grok subscription billing usage weekly monthly', 8).some((source) => source.path === 'wrappers/README.md')).toBe(true);
+    expect(searchKnowledge(bundle, 'Grok startup doctor billing usage display quota hard-fail', 8).some((source) => source.path === 'wrappers/README.md')).toBe(true);
   });
   it('retrieves supporting evidence in the top five for at least 90% of 42 DE/EN questions', () => {
     const missed = CASES.flatMap(([de, en, evidence]) =>
