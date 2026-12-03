@@ -114,7 +114,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
       const owner = ownerRuntimeFor(ctx.db); if (!owner) return subscribeActivityObservations(ctx.db, () => listener());
       let previous = owner.state.snapshot();
       const state = owner.state.subscribe(next => { const scopes = ownedScopeChanges(previous, next), unknownSessions = portalEventsAdvanced(previous, next); previous = next; if (scopes.size) { scopeRevisions.bump(scopes); listener([...scopes], { unknownSessions }); } });
-      const presence = ownerPresence(owner).subscribe(change => listener(presenceScopes(change.attachment.scope.topic))); return () => { state(); presence(); };
+      const presence = ownerPresence(owner).subscribe(change => listener(presenceScopes(change.attachment.scope.topic)), { metadata: true }); return () => { state(); presence(); };
     },
     // A remote (daemon) conversation is listed under its daemon session id.
     sessionAliases: (ids) => {
