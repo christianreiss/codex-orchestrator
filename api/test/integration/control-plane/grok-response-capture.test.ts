@@ -192,8 +192,10 @@ describe.skipIf(!config)('Grok owned response capture on real MySQL', () => {
       expect((await ledger(auditAccount))!.responseEnc).toBe(cipher);
       expect(await persistence.receipt(principal, requestId)).toBeDefined();
 
+      // The last statement of every durable command is the owner fence (internal
+      // commands store no receipt), so a failure there fails the commit late.
       await pool.query(
-        "CREATE TRIGGER capture_receipt_failure BEFORE UPDATE ON control_plane_command_receipts FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture capture persistence failure'",
+        "CREATE TRIGGER capture_receipt_failure BEFORE UPDATE ON control_plane_owner FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture capture persistence failure'",
       );
       before = runtime.state.snapshot();
       published.mockClear();

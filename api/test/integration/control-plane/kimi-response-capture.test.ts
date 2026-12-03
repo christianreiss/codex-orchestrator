@@ -191,7 +191,7 @@ describe.skipIf(!config)('Kimi owned response capture on real MySQL', () => {
       expect(await persistence.receipt(principal, requestId)).toBeDefined();
 
       await pool.query(
-        "CREATE TRIGGER capture_receipt_failure BEFORE UPDATE ON control_plane_command_receipts FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture capture persistence failure'",
+        "CREATE TRIGGER capture_receipt_failure BEFORE UPDATE ON control_plane_owner FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture capture persistence failure'",
       );
       before = runtime.state.snapshot();
       published.mockClear();
