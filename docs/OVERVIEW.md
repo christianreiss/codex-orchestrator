@@ -954,6 +954,8 @@ housekeeping remains independent.
 
 ## Data retention & pruning
 
+The active control-plane owner derives connection topology, room activity and shared-memory search segments at runtime. MySQL retains the canonical document, its revision ledger, encrypted credentials and the observations that identify when a host actually used a credential. A standalone knowledge search can materialize its SQL search index from a committed document revision.
+
 - Canonical auth lives in an engine-scoped generation ledger: `auth_payloads`
   keeps encrypted payloads plus keyed credential fingerprints and native
   freshness metadata, while `auth_canonical_heads` points at the current Codex

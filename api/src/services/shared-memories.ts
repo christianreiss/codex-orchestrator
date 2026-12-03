@@ -32,7 +32,7 @@ import type { Json } from '../control-plane/commands.js';
  * apply here either: that reservation exists to push shared state out of
  * host-scoped storage, and this IS shared storage.
  */
-import { and, desc, eq, isNull, like, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, like, lte, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { sharedMemories, sharedMemoryChunks, sharedMemoryRevisions } from '../db/schema.js';
 import type { Host } from '../db/schema.js';
@@ -299,6 +299,7 @@ export class SharedMemoriesService {
         matches,
       };
     }
+    await this.materializeStandaloneSearch();
     let degraded = false;
     // Documents mode needs several chunks per document to pick a winner, so it
     // pulls a wider net before folding.
@@ -1127,6 +1128,7 @@ export class SharedMemoriesService {
         content,
         contentSha256: digest,
         contentLength: content.length,
+        chunkIndexPending: 1,
         chunkCount: chunks.length,
         revision,
         metadata,
@@ -1158,25 +1160,9 @@ export class SharedMemoriesService {
           });
         });
       ctx.write(async (tx) => {
-        await tx.delete(sharedMemoryChunks).where(eq(sharedMemoryChunks.memoryId, memoryId));
-        for (let offset = 0; offset < chunks.length; offset += 100)
-          await tx
-            .insert(sharedMemoryChunks)
-            .values(
-              chunks
-                .slice(offset, offset + 100)
-                .map((chunk) => ({
-                  memoryId,
-                  revision,
-                  ordinal: chunk.ordinal,
-                  heading: chunk.heading,
-                  content: chunk.content,
-                  charStart: chunk.charStart,
-                  charEnd: chunk.charEnd,
-                  tagsText,
-                  createdAt: now,
-                })),
-            );
+        // A pre-owner or standalone SQL index can hold old text. Discard it once on transition.
+        if (prior && !prior.chunkIndexPending)
+          await tx.delete(sharedMemoryChunks).where(eq(sharedMemoryChunks.memoryId, memoryId));
         await tx
           .insert(sharedMemoryRevisions)
           .values({
@@ -1256,6 +1242,7 @@ export class SharedMemoriesService {
           contentSha256: digest,
           contentLength: content.length,
           chunkCount: chunks.length,
+          chunkIndexPending: 0,
           revision,
           metadata,
           tags: tags.length > 0 ? tags : null,
@@ -1277,6 +1264,7 @@ export class SharedMemoriesService {
         contentSha256: digest,
         contentLength: content.length,
         chunkCount: chunks.length,
+          chunkIndexPending: 0,
         revision,
         metadata,
         tags: tags.length > 0 ? tags : null,
@@ -1365,6 +1353,34 @@ export class SharedMemoriesService {
     return highest;
   }
 
+  /** Standalone FULLTEXT readers materialize only owner-written revisions, from the canonical
+   * document. One row lock serializes competing searches/writes. Directory scans carry IDs only. */
+  private async materializeStandaloneSearch(): Promise<void> {
+    let afterId = 0;
+    for (;;) {
+      const page = await this.db.select({ id: sharedMemories.id }).from(sharedMemories)
+        .where(and(eq(sharedMemories.chunkIndexPending, 1), isNull(sharedMemories.deletedAt), gt(sharedMemories.id, afterId)))
+        .orderBy(asc(sharedMemories.id)).limit(32);
+      if (!page.length) return;
+      for (const { id } of page) {
+        await this.db.transaction(async tx => {
+          const [doc] = await tx.select({
+            revision: sharedMemories.revision, content: sharedMemories.content, tagsText: sharedMemories.tagsText,
+            updatedAt: sharedMemories.updatedAt,
+          }).from(sharedMemories).where(and(eq(sharedMemories.id, id),
+            eq(sharedMemories.chunkIndexPending, 1), isNull(sharedMemories.deletedAt))).limit(1).for('update');
+          if (!doc) return;
+          const scoped = new SharedMemoriesService(tx as unknown as Database);
+          await tx.delete(sharedMemoryChunks).where(eq(sharedMemoryChunks.memoryId, id));
+          await scoped.writeChunks(id, doc.revision, chunkContent(doc.content), doc.tagsText, doc.updatedAt);
+          await tx.update(sharedMemories).set({ chunkIndexPending: 0 }).where(eq(sharedMemories.id, id));
+        });
+      }
+      if (page.length < 32) return;
+      afterId = page.at(-1)!.id;
+    }
+  }
+
   private async writeChunks(
     memoryId: number,
     revision: number,
@@ -1440,27 +1456,8 @@ export class SharedMemoriesService {
     to: number,
   ): Promise<{ start: number; end: number } | null> {
     if (from > to) return null;
-    if (ownerRuntimeFor(this.db)) {
-      const chunks = chunkContent(doc.content).filter(
-        (chunk) => chunk.ordinal >= from && chunk.ordinal <= to,
-      );
-      return chunks.length ? { start: chunks[0]!.charStart, end: chunks.at(-1)!.charEnd } : null;
-    }
-    // No orderBy/limit: the chunk set for one revision is small and bounded by
-    // MAX_CHUNKS, and sorting here keeps the query to plain equality predicates.
-    const rows = await this.db
-      .select({
-        ordinal: sharedMemoryChunks.ordinal,
-        charStart: sharedMemoryChunks.charStart,
-        charEnd: sharedMemoryChunks.charEnd,
-      })
-      .from(sharedMemoryChunks)
-      .where(and(eq(sharedMemoryChunks.memoryId, doc.id), eq(sharedMemoryChunks.revision, doc.revision)));
-    const inRange = rows.filter((r) => r.ordinal >= from && r.ordinal <= to);
-    if (inRange.length === 0) return null;
-    const start = Math.min(...inRange.map((r) => r.charStart));
-    const end = Math.max(...inRange.map((r) => r.charEnd));
-    return { start, end };
+    const chunks = chunkContent(doc.content).filter(chunk => chunk.ordinal >= from && chunk.ordinal <= to);
+    return chunks.length ? { start: chunks[0]!.charStart, end: chunks.at(-1)!.charEnd } : null;
   }
 
   /**

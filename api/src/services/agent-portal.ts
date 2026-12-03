@@ -575,8 +575,20 @@ export class AgentPortalService {
     return (await this.listAgentsSnapshot(snapshotTime)).sessions;
   }
 
-  async listAgentsSnapshot(at?: number): Promise<{ generated_at: string; sessions: Array<Record<string, unknown>> }> {
-    const owner = this.owned(); if (owner) { return await owner.list(at); }
+  async listLiveConnections(): Promise<Array<Record<string, unknown>>> {
+    const owned = this.owned();
+    return owned ? owned.liveConnections() : (await this.listAgents()).filter(session => !session.ended_at);
+  }
+
+  async workingSessions(): Promise<Set<string>> {
+    const owned = this.owned();
+    if (owned) return owned.workingSessions();
+    const rows = await this.listAgents();
+    return new Set(rows.filter(s => (s.activity as { state?: string } | null)?.state === 'working').map(s => String(s.id)));
+  }
+
+  async listAgentsSnapshot(at?: number, transcript = true): Promise<{ generated_at: string; sessions: Array<Record<string, unknown>> }> {
+    const owner = this.owned(); if (owner) { return await owner.list(at, transcript); }
     const now = new Date(at ?? Date.now()).toISOString();
     const rows = await this.db
       .select({ session: agentSessions, host: hosts })

@@ -110,10 +110,11 @@ export async function registerAdminAgentSessionsRoutes(
     // different meanings: nobody is running, or the module is off and
     // `registerAgent` has been discarding every registration. The page cannot
     // tell those apart from the rows alone, and the second one reads as a bug.
-    const [enabled, snapshot] = await Promise.all([portal.isEnabled(), portal.listAgentsSnapshot()]);
+    const reveal = roleHasCapability(req.admin!.user.accessLevel, 'agent_portal.reveal_transcript');
+    const [enabled, snapshot] = await Promise.all([portal.isEnabled(), portal.listAgentsSnapshot(undefined, reveal)]);
     // Sleeping daemon conversations are listed like the Agents list lists them.
     const listed = await withSleepingLiveness(ctx, snapshot.sessions);
-    const sessions = roleHasCapability(req.admin!.user.accessLevel, 'agent_portal.reveal_transcript')
+    const sessions = reveal
       ? await companionPreviews(ctx, listed)
       // Without the transcript grant the question text and the attention/notice
       // summaries are withheld, as on the companion route. Names stay: the list
@@ -134,6 +135,13 @@ export async function registerAdminAgentSessionsRoutes(
       cwd: String(session.cwd ?? ''),
     })) satisfies SessionWorkInput[];
     const work = await loadSessionWork(ctx.db, inputs);
+    const runtime = ownerRuntimeFor(ctx.db);
+    if (runtime) ownerReadResponseGuard(runtime)();
+    else {
+      const current = await auth.resolveSession(req.cookies?.[ctx.env.ADMIN_SESSION_COOKIE]);
+      if (!current || current.user.id !== req.admin!.user.id || current.user.accessLevel !== req.admin!.user.accessLevel)
+        throw new UnauthorizedError('Admin authority changed', 'admin_required');
+    }
     return {
       enabled,
       generated_at: snapshot.generated_at,

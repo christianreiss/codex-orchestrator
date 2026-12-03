@@ -125,12 +125,7 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
     // Room typing/working indicator: room members whose agent activity is `working`.
     roomActivity: async () => {
       if (!(await portal.isEnabled())) return [];
-      const working = new Set(
-        (await portal.listAgentsSnapshot()).sessions
-          .filter((s) => (s.activity as { state?: string } | null)?.state === 'working')
-          .map((s) => String(s.id)),
-      );
-      return rooms.activity(working);
+      return rooms.activity(await portal.workingSessions());
     },
     revisions: async () => {
       const owner = ownerRuntimeFor(ctx.db);
@@ -321,8 +316,8 @@ export async function registerCompanionRoutes(app: FastifyInstance, ctx: RouteCo
       readCursors?: Record<string, number>,
       syncReads = false,
     ) => {
-      const snapshot = await portal.listAgentsSnapshot();
       const reveal = capabilitiesForRole(user.accessLevel).includes('agent_portal.reveal_transcript');
+      const snapshot = await portal.listAgentsSnapshot(undefined, reveal);
       const projection = await remote.project(user.id, snapshot.sessions);
       const sharedReads = reveal ? await companionReadCursors(ctx, user.id, projection.sessions, projection.aliases, syncReads ? readCursors : undefined, deviceId) : {};
       const effectiveReads: Record<string, number> = syncReads ? {} : { ...readCursors };

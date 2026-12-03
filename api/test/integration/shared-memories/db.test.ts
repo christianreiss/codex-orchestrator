@@ -1,3 +1,7 @@
+import { drizzle } from 'drizzle-orm/mysql2';
+import * as schema from '../../../src/db/schema.js';
+import { createOwnedControlPlane } from '../../../src/control-plane/bootstrap.js';
+import { loadTestEnv, testKeyring } from '../../helpers/test-keyring.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -82,6 +86,33 @@ describe.skipIf(!handle)('shared memories against a real database', () => {
   afterAll(async () => {
     await cleanup();
     await handle?.pool.end();
+  });
+
+  it('derives owner chunks, then rebuilds one committed FULLTEXT revision on concurrent standalone reads', async () => {
+    const slug = 'ztest-owner-lazy-index';
+    await svc.write({ slug, content: 'Legacy searchable tokens.' }, hostA);
+    const ownedDb = drizzle(handle!.pool, { schema, mode: 'default' });
+    const owner = await createOwnedControlPlane({
+      pool: handle!.pool, handle: ownedDb, env: loadTestEnv(), keyring: testKeyring(), error: error => { throw error; },
+    });
+    try {
+      const owned = new SharedMemoriesService(ownedDb);
+      const prior = await owned.read({ slug });
+      const digest = (prior.memory as { sha256: string }).sha256;
+      await owned.write({ slug, expected_sha256: digest, content: '# Repair\n\nquartzfreighter operations' }, hostA);
+      const report = await owned.search({ query: 'quartzfreighter' }, hostA);
+      expect(report.matches).toMatchObject([{ slug }]);
+      const row = rowsOf(await exec(`SELECT id, revision, chunk_index_pending FROM shared_memories WHERE slug='${slug}'`))[0]!;
+      expect(row.chunk_index_pending).toBe(1);
+      expect(rowsOf(await exec(`SELECT id FROM shared_memory_chunks WHERE memory_id=${Number(row.id)}`))).toHaveLength(0);
+    } finally { await owner.close(); }
+    const slice = await svc.read({ slug, chunk: 0 });
+    expect(slice.content).toContain('quartzfreighter');
+    const searches = await Promise.all([svc.search({ query: 'quartzfreighter' }), svc.search({ query: 'quartzfreighter' })]);
+    for (const result of searches) expect(result.matches).toMatchObject([{ slug }]);
+    const rows = rowsOf(await exec(`SELECT m.chunk_index_pending, m.revision, m.chunk_count, c.revision AS indexed_revision FROM shared_memories m JOIN shared_memory_chunks c ON c.memory_id=m.id WHERE m.slug='${slug}'`));
+    expect(rows.length).toBe(Number(rows[0]!.chunk_count));
+    expect(rows.every(row => row.chunk_index_pending === 0 && row.revision === row.indexed_revision)).toBe(true);
   });
 
   describe('migration', () => {
