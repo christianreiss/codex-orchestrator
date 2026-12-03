@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import {
@@ -187,6 +187,17 @@ export async function stopWatchdogLocked(
       .set({ status: 'canceled', updatedAt: now })
       .where(eq(agentScheduleRuns.id, run.id));
   }
+  // Same rule as the owner path (stageRetireStoppedWatchdogSchedule).
+  await tx
+    .update(agentSchedules)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(agentSchedules.id, row.scheduleId),
+        isNull(agentSchedules.deletedAt),
+        sql`NOT EXISTS (SELECT 1 FROM agent_schedule_runs r WHERE BINARY r.schedule_id = BINARY ${row.scheduleId} AND r.status IN ('waiting','queued','leased','accepted','recovering','capacity_wait'))`,
+      ),
+    );
 }
 
 /** Finalize the bound watchdog before the session loses its current binding. */

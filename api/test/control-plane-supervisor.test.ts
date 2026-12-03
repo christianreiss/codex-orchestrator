@@ -490,6 +490,19 @@ describe('external fleet task supervisor', () => {
       vi.useRealTimers();
     }
   });
+  it('retires a stopped watchdog schedule unless a run is still in flight', async () => {
+    const f = fixture(),
+      a = f.agents[0]!,
+      dogs = new WatchdogsService(f.db, f.keyring);
+    await dogs.activity(a.id, f.token, { last_progress_at: f.now, failure: 'capacity' });
+    const id = f.service.list(`agent:${a.addressId}`).states[0]!.watchdogId!;
+    const scheduleId = f.state.snapshot().table('agentWatchdogs').get(id)!.scheduleId;
+    await dogs.activity(a.id, f.token, { last_progress_at: f.now, failure: 'user_stop' });
+    expect(f.state.snapshot().table('agentWatchdogs').get(id)?.status ?? 'evicted').not.toMatch(/watching|recovering|capacity_wait/);
+    const schedule = f.state.snapshot().table('agentSchedules').get(scheduleId);
+    // Retired, or already evicted from memory together with its terminal watchdog.
+    expect(schedule === undefined || schedule.deletedAt !== null).toBe(true);
+  });
   it('retains budget after a snapshot restart and pauses at the deadline without canceling admitted work', async () => {
     const f = fixture();
     await f.service.tick();

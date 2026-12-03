@@ -223,10 +223,9 @@ describe('supervisor reminders reach one agent once per interval', () => {
       },
     });
     await f.service.tick();
-    expect(work(f, 1)).toMatchObject({
-      lastProgressAt: new Date(BASE + 630000).toISOString(),
-      reminderAt: null,
-    });
+    // Watchdog progress is read at each scan, never copied into the work row.
+    expect(work(f, 1).reminderAt).toBeNull();
+    expect(work(f, 1).lastProgressAt).not.toBe(new Date(BASE + 630000).toISOString());
     expect(notices(f, 1).map((n) => n.status)).toEqual(['queued']);
     at(640);
     await f.service.report(b.id, f.token, body);

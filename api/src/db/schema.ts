@@ -2504,7 +2504,7 @@ export const agentWorkStates = mysqlTable('agent_work_states', {
   watchdogId: char('watchdog_id', { length: 36 }),
   version: int('version').notNull().default(1),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
-}, t => ({ sessionIdx: index('idx_agent_work_session').on(t.sessionId), waitIdx: index('idx_agent_work_wait').on(t.waitingForAddressId) }));
+}, t => ({ sessionIdx: index('idx_agent_work_session').on(t.sessionId), waitIdx: index('idx_agent_work_wait').on(t.waitingForAddressId), watchdogIdx: index('idx_agent_work_watchdog').on(t.watchdogId) }));
 
 export const agentWatchdogs = mysqlTable('agent_watchdogs', {
   quotaAccountId: bigint('quota_account_id', { mode: 'number', unsigned: true }),
@@ -2562,7 +2562,7 @@ export const agentQuotaStops = mysqlTable('agent_quota_stops', {
   lastError: varchar('last_error', { length: 100 }),
   createdAt: varchar('created_at', { length: 100 }).notNull(),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
-}, t => ({ open: uniqueIndex('uq_agent_quota_stop_open').on(t.openKey), address: index('idx_agent_quota_stop_address').on(t.addressId), state: index('idx_agent_quota_stop_state').on(t.state, t.stoppedAt) }));
+}, t => ({ open: uniqueIndex('uq_agent_quota_stop_open').on(t.openKey), address: index('idx_agent_quota_stop_address').on(t.addressId), watchdog: index('idx_agent_quota_stop_watchdog').on(t.watchdogId), state: index('idx_agent_quota_stop_state').on(t.state, t.stoppedAt) }));
 
 // Optional outbound host daemon and its durable remote-session operations.
 export const hostDaemons = mysqlTable('host_daemons', {

@@ -205,17 +205,21 @@ export class WatchdogsService {
     const owner = ownerRuntimeFor(this.db); owner?.assertOwner();
     const session = owner ? owner.state.snapshot().sessions.get(id) : (await this.db.select().from(agentSessions).where(eq(agentSessions.id, id)))[0];
     if (!session?.agentBusAddressId || !session.upstreamSessionId) return null;
-    const [row] = owner ? owner.state.snapshot().table('agentWatchdogs').by('targetAddressId', session.agentBusAddressId).filter(row => row.nativeSessionId === session.upstreamSessionId).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).slice(0,1) : await this.db
+    // Terminal history leaves owner memory (working-history.ts); SQL keeps it.
+    const addressId = session.agentBusAddressId, nativeId = session.upstreamSessionId;
+    const latest = () => this.db
       .select()
       .from(agentWatchdogs)
       .where(
         and(
-          eq(agentWatchdogs.targetAddressId, session.agentBusAddressId),
-          eq(agentWatchdogs.nativeSessionId, session.upstreamSessionId),
+          eq(agentWatchdogs.targetAddressId, addressId),
+          eq(agentWatchdogs.nativeSessionId, nativeId),
         ),
       )
       .orderBy(desc(agentWatchdogs.createdAt))
       .limit(1);
+    const [ram] = owner ? owner.state.snapshot().table('agentWatchdogs').by('targetAddressId', session.agentBusAddressId).filter(row => row.nativeSessionId === session.upstreamSessionId).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).slice(0,1) : [];
+    const [row] = ram ? [ram] : await latest();
     return row ? this.get(row.id) : null;
   }
   async list(target?: string) {

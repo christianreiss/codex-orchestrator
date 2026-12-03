@@ -428,8 +428,8 @@ describe('a quota-failed Claude turn continues on the next pool account', () => 
     expect(continuation(f)!.status).toBe('capacity_wait');
     const own = await dogs.enable({ target: `agent:${a.addressId}`, task_key: 'my-task', continuation: 'Continue my task.', duration_seconds: 3600, progress_timeout_seconds: 600 }, `agent:${a.addressId}`, a.id);
     expect(own.status).toBe('watching');
-    // The stopped row leaves working memory once a newer watchdog exists; its stop is persisted.
-    expect(watchdogs(f).map((w) => w.taskKey)).toEqual(['my-task']);
+    // The stopped row stays readable while the session lives (forSession), but only the agent's own one is live; its stop is persisted.
+    expect(watchdogs(f).filter((w) => ['watching', 'recovering', 'capacity_wait'].includes(w.status)).map((w) => w.taskKey)).toEqual(['my-task']);
     expect(f.fake.updates.some((x) => x.set.status === 'disabled' && x.set.lastError === 'quota_continue_superseded')).toBe(true);
     await tickOwnedSchedules(f.db, f.keyring, new Date(Date.now() + 60_000));
     expect(scheduleMessages(f)).toHaveLength(0);
@@ -1193,8 +1193,10 @@ describe('a continuation elsewhere only where this scope can really switch', () 
     const dog = continuation(f)!;
     await leasePatch(f, { switchModes: null, desiredAccountId: null });
     await tickOwnedSchedules(f.db, f.keyring, soon());
-    const run = f.state.snapshot().table('agentScheduleRuns').by('scheduleId', dog.scheduleId)[0]!;
-    expect(run.lastError).not.toBe('quota_switch_wait');
+    // Either the run still shows why it stopped waiting, or it ended and left working memory with its retired schedule.
+    const run = f.state.snapshot().table('agentScheduleRuns').by('scheduleId', dog.scheduleId)[0];
+    if (run) expect(run.lastError).not.toBe('quota_switch_wait');
+    else expect(f.state.snapshot().table('agentSchedules').get(dog.scheduleId)?.enabled ?? 0).toBe(0);
   });
 
   it('continues a Claude session registered with its lease', async () => {

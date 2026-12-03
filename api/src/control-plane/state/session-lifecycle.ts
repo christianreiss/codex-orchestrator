@@ -166,6 +166,25 @@ export function stageStopWatchdog(
       });
     stageUpdate(context, 'agentScheduleRuns', run.id, { status: 'canceled', updatedAt: now });
   }
+  stageRetireStoppedWatchdogSchedule(context, row.scheduleId, now);
+}
+
+const UNFINISHED_RUNS = ['waiting', 'queued', 'leased', 'accepted', 'recovering', 'capacity_wait'];
+/** A stopped watchdog's schedule is deleted once no run on it is unfinished: a kept,
+ * merely paused schedule pinned its address (and the address's sessions and
+ * conversations) against history retention forever. While a run is still in flight
+ * it stays; the watchdog worker retires it after that run ends. */
+export function stageRetireStoppedWatchdogSchedule(
+  context: OwnerMutationContext,
+  scheduleId: string,
+  now: string,
+): boolean {
+  const schedule = context.draft.table('agentSchedules').get(scheduleId);
+  if (!schedule || schedule.deletedAt) return false;
+  if (context.draft.table('agentScheduleRuns').by('scheduleId', scheduleId).some((run) => UNFINISHED_RUNS.includes(run.status)))
+    return false;
+  stageUpdate(context, 'agentSchedules', scheduleId, { deletedAt: now, updatedAt: now });
+  return true;
 }
 
 export function stageSessionWatchdogs(

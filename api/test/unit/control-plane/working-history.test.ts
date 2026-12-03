@@ -28,53 +28,57 @@ describe('bounded owner history projections', () => {
     ).toEqual(['open', 'retry', 'uncertain']);
     expect(draft.table('feedbackPipeline').has('settled')).toBe(false);
   });
-  it('keeps one latest history row per working schedule/address and never discards accepted uncertainty', () => {
-    const rows = Array.from({ length: 100 }, (_, n) => ({
+  it('keeps terminal watchdog history only while something reads it, and never discards accepted uncertainty', () => {
+    const done = Array.from({ length: 100 }, (_, n) => ({
       id: String(n).padStart(3, '0'),
       createdAt: '2026-10-24',
       status: 'completed',
     }));
+    const extra = ['work', 'stop', 'live-session', 'pending-retire', 'accepted'];
     const snapshot = new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, {
-      agentSchedules: rows
-        .map((row) => ({ id: row.id, deletedAt: null }))
-        .concat([{ id: 'accepted', deletedAt: null }]),
-      agentWatchdogs: rows
-        .map((row) => ({ ...row, targetAddressId: 'address', scheduleId: row.id }))
-        .concat([
-          {
-            id: 'accepted',
+      // Retired (deleted) schedules for the bulk; `pending-retire` was kept for a run that just ended.
+      agentSchedules: done
+        .map((row): { id: string; deletedAt: string | null } => ({ id: row.id, deletedAt: '2026-10-24' }))
+        .concat(extra.map((id) => ({ id, deletedAt: id === 'pending-retire' ? null : '2026-10-24' }))),
+      agentWatchdogs: done
+        .map((row) => ({ ...row, targetAddressId: 'gone', scheduleId: row.id }))
+        .concat(
+          extra.map((id) => ({
+            id,
             createdAt: '2026-10-23',
             status: 'completed',
-            targetAddressId: 'address',
-            scheduleId: 'accepted',
-          },
-        ]),
-      agentScheduleRuns: rows
+            targetAddressId: id === 'live-session' ? 'live' : 'gone',
+            scheduleId: id,
+          })),
+        ),
+      agentScheduleRuns: done
         .map((row) => ({ ...row, scheduleId: row.id }))
         .concat([{ id: 'accepted', createdAt: '2026-10-23', status: 'accepted', scheduleId: 'accepted' }]),
+      agentWorkStates: [{ addressId: 'worker', watchdogId: 'work' }],
+      agentQuotaStops: [
+        { id: 'q1', state: 'recovering', watchdogId: 'stop' },
+        { id: 'q2', state: 'resumed', watchdogId: '000' },
+      ],
+      agentBusAddresses: [
+        { id: 'live', currentSessionId: 'session-live' },
+        { id: 'gone', currentSessionId: 'session-ended' },
+      ],
+      agentSessions: [
+        { id: 'session-live', endedAt: null },
+        { id: 'session-ended', endedAt: '2026-10-24' },
+      ],
     } as unknown as StateSeed);
     const draft = new OwnerStateDraft(snapshot);
     pruneDomainHistory(draft, true);
-    expect(
+    const ids = (name: 'agentWatchdogs' | 'agentSchedules' | 'agentScheduleRuns') =>
       draft
-        .table('agentWatchdogs')
+        .table(name)
         .all()
         .map((row) => row.id)
-        .sort(),
-    ).toEqual(['099', 'accepted']);
-    expect(
-      draft
-        .table('agentSchedules')
-        .all()
-        .map((row) => row.id)
-        .sort(),
-    ).toEqual(['099', 'accepted']);
-    expect(
-      draft
-        .table('agentScheduleRuns')
-        .all()
-        .map((row) => row.id)
-        .sort(),
-    ).toEqual(['099', 'accepted']);
+        .sort();
+    expect(ids('agentWatchdogs')).toEqual(['accepted', 'live-session', 'pending-retire', 'stop', 'work']);
+    // A watched schedule is in memory only together with its watchdog (never mistaken for a user schedule).
+    expect(ids('agentSchedules')).toEqual(['accepted', 'pending-retire']);
+    expect(ids('agentScheduleRuns')).toEqual(['accepted']);
   });
 });

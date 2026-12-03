@@ -1,10 +1,10 @@
 import type { Database } from '../../db/client.js';
 import { requireOwnerRuntime, mutateOwnerState } from '../../control-plane/state/runtime.js';
-import { stageStopWatchdog } from '../../control-plane/state/session-lifecycle.js';
+import { stageRetireStoppedWatchdogSchedule, stageStopWatchdog } from '../../control-plane/state/session-lifecycle.js';
 import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import type { StateRow } from '../../control-plane/state/catalog.js';
 import { watchdogQuotaAllowed } from '../quota-pool.js';
-import { quotaSwitchWatchdog } from '../watchdog-lifecycle.js';
+import { WATCHDOG_LIVE, quotaSwitchWatchdog } from '../watchdog-lifecycle.js';
 import { messagingHostEligible } from '../agent-messaging/eligibility.js';
 import { activeHostEngines } from '../host-engine-policy.js';
 import { readFleetEngineState } from '../engine-switch.js';
@@ -81,6 +81,30 @@ export async function tickOwnedWatchdogs(db: Database, now = new Date()) {
       },
     });
   }
+  // A schedule kept at stop for an in-flight run is retired once that run ended.
+  const snapshot = owner.state.snapshot();
+  const retire = snapshot
+    .table('agentWatchdogs')
+    .all()
+    .filter(
+      (row) =>
+        !WATCHDOG_LIVE.includes(row.status) &&
+        snapshot.table('agentSchedules').get(row.scheduleId)?.deletedAt === null &&
+        !snapshot
+          .table('agentScheduleRuns')
+          .by('scheduleId', row.scheduleId)
+          .some((run) => !['completed', 'blocked', 'dead', 'canceled'].includes(run.status)),
+    )
+    .map((row) => row.scheduleId);
+  if (retire.length)
+    await mutateOwnerState(owner, {
+      kind: 'watchdog.schedule.retire',
+      payload: { ids: retire },
+      prepare(context) {
+        for (const id of retire) if (stageRetireStoppedWatchdogSchedule(context, id, timestamp)) changed = true;
+        return null;
+      },
+    });
   if (changed) wsPublisher.publish('watchdogs.changed', {});
   // A stop follows the recovery that runs for it (and the session it stopped).
   await reconcileQuotaStops(db, now.getTime());
