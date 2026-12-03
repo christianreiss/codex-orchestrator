@@ -270,13 +270,34 @@ export function assertSchemaCoverage(): void {
   }
 }
 
+// The schema is static, so these lookups are memoized per table: owner state calls them on
+// every row projection and view build.
+const stateColumnCache = new Map<OwnedTableName, Readonly<Record<string, AnyMySqlColumn>>>();
+const stateKeyFieldCache = new Map<OwnedTableName, readonly string[]>();
+const stateIndexFieldCache = new Map<OwnedTableName, readonly string[]>();
+
 export function stateColumns<K extends OwnedTableName>(name: K): Record<string, AnyMySqlColumn> {
-  return Object.fromEntries(
-    Object.entries(getTableColumns(schema[name])).filter(([key]) => !isColdField(key)),
-  );
+  let columns = stateColumnCache.get(name);
+  if (!columns) {
+    columns = Object.freeze(
+      Object.fromEntries(Object.entries(getTableColumns(schema[name])).filter(([key]) => !isColdField(key))),
+    );
+    stateColumnCache.set(name, columns);
+  }
+  // Hydration extends its copy with body and SQL columns; the cached selection stays untouched.
+  return { ...columns };
 }
 
 export function stateKeyFields(name: OwnedTableName): readonly string[] {
+  let fields = stateKeyFieldCache.get(name);
+  if (!fields) {
+    fields = Object.freeze(resolveStateKeyFields(name));
+    stateKeyFieldCache.set(name, fields);
+  }
+  return fields;
+}
+
+function resolveStateKeyFields(name: OwnedTableName): string[] {
   const table = schema[name];
   const config = getTableConfig(table);
   const columns = getTableColumns(table);
@@ -453,9 +474,14 @@ export const STATE_INDEX_FIELDS = new Set([
   'memoryKey',
 ]);
 export function stateIndexFields(name: OwnedTableName): readonly string[] {
-  return [
-    ...Object.keys(stateColumns(name)).filter((key) => key.endsWith('Id') || STATE_INDEX_FIELDS.has(key)),
-    ...(name === 'hosts' ? ['credentialLookupHash'] : []),
-    ...(name === 'mcpSessionTokens' ? ['token'] : []),
-  ];
+  let fields = stateIndexFieldCache.get(name);
+  if (!fields) {
+    fields = Object.freeze([
+      ...Object.keys(stateColumns(name)).filter((key) => key.endsWith('Id') || STATE_INDEX_FIELDS.has(key)),
+      ...(name === 'hosts' ? ['credentialLookupHash'] : []),
+      ...(name === 'mcpSessionTokens' ? ['token'] : []),
+    ]);
+    stateIndexFieldCache.set(name, fields);
+  }
+  return fields;
 }

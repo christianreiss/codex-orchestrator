@@ -20,7 +20,8 @@ export function stageUpdate<K extends OwnedTableName>(
   key: RowKey,
   patch: Partial<Row<K>>,
 ): Readonly<StateRow<K>> {
-  const previous = context.draft.table(name).get(key);
+  // Point reads: composing the whole table here would make every staged write cost O(table).
+  const previous = context.draft.get(name, key);
   if (!previous) throw new Error(`Cannot update missing owned row ${name}`);
   for (const field of stateKeyFields(name))
     if (
@@ -36,14 +37,14 @@ export function stageUpdate<K extends OwnedTableName>(
       { ...previous, ...patch } as unknown as { status: string },
     );
   context.draft.upsert(name, { ...previous, ...patch } as StateRow<K>);
-  if (context.persistence === 'volatile') return context.draft.table(name).get(key)!;
+  if (context.persistence === 'volatile') return context.draft.get(name, key)!;
   context.write(async (tx) => {
     await tx
       .update(schema[name] as AnyMySqlTable)
       .set(patch)
       .where(identity(name, previous));
   });
-  return context.draft.table(name).get(key)!;
+  return context.draft.get(name, key)!;
 }
 
 /** Caller also stages every affected FK cascade or SET NULL projection. */
@@ -52,7 +53,7 @@ export function stageDelete<K extends OwnedTableName>(
   name: K,
   key: RowKey,
 ): boolean {
-  const previous = context.draft.table(name).get(key);
+  const previous = context.draft.get(name, key);
   if (!previous) return false;
   if (name === 'agentBusMessages' || name === 'agentMessages')
     recordMessagingRowChange(context.draft, name, previous as unknown as { status: string }, null);

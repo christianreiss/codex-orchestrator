@@ -38,10 +38,17 @@ function metadataSize(value: unknown): number {
     JSON.stringify(value, (_, item: unknown) => (typeof item === 'bigint' ? item.toString() : item)),
   );
 }
-const projectedRows = Symbol('internal projected immutable rows');
-const projectedSeeds = new WeakSet<object>();
+/** A draft's composed table views, handed to its snapshot so they are not rebuilt from rows. */
+const derivedSeedViews = new WeakMap<object, ReadonlyMap<OwnedTableName, EntityView<OwnedTableName>>>();
 const entityRows = new WeakMap<object, ReadonlyMap<string, RecordRow>>();
 const rowSizes = new WeakMap<object, number>();
+/** Row order. A projected row gets the next ordinal when it enters a table (built in seed order,
+ * or appended by a draft) and keeps its predecessor's when it replaces a row in place, so in every
+ * view ascending ordinals are row-map order and an index bucket can be patched in that order. */
+const rowOrdinals = new WeakMap<object, number>();
+let nextRowOrdinal = 0;
+const DELETED: unique symbol = Symbol('deleted owner row');
+type DraftDelta<K extends OwnedTableName> = Map<string, StateRow<K> | typeof DELETED>;
 
 export interface StateRevision {
   readonly epoch: string;
@@ -97,204 +104,318 @@ function scalarKey(value: unknown): string {
   throw new Error('State index requires a scalar value');
 }
 
+const projectionColumnCache = new Map<OwnedTableName, ReadonlySet<string>>();
+/** Stored state columns plus the derived metadata fields a table keeps in owner state. */
+function projectionColumns(name: OwnedTableName): ReadonlySet<string> {
+  const cached = projectionColumnCache.get(name);
+  if (cached) return cached;
+  const columns = new Set(Object.keys(stateColumns(name)));
+  if (['agentBusGroups', 'agentBusConferences', 'agentScopes'].includes(name)) columns.add('roomHead');
+  if (name === 'agentRoomReads') columns.add('unreadCount');
+  if (name === 'coordProjects') columns.add('recentEvents');
+  if (name === 'authPayloads') columns.add('canonicalBodyProof');
+  if (name === 'agentRoleVersions') columns.add('roleLabel');
+  if (name === 'adminUsers') columns.add('credentialDigest');
+  if (name === 'coordProjectNotes' || name === 'coordProjectChangelog') {
+    columns.add('bodyPreview');
+    columns.add('bodyLength');
+  }
+  if (name === 'coordProjectMemories') {
+    columns.add('contentPreview');
+    columns.add('contentLength');
+  }
+  if (name === 'coordProjectFiles') {
+    columns.add('sizeBytes');
+    columns.add('contentTail');
+  }
+  if (name === 'companionDevices') columns.add('pushTokenDigest');
+  if (name === 'chattySessions') columns.add('eventCursor');
+  if (name === 'sharedMemories') {
+    columns.add('contentPreview');
+    columns.add('highestRevision');
+  }
+  if (name === 'agentBusConversations') {
+    columns.add('lastToASequence');
+    columns.add('lastToBSequence');
+  }
+  if (name === 'agentSessions') {
+    columns.add('companionEvents');
+    columns.add('taskTitle');
+    columns.add('taskTitleNativeId');
+    columns.add('taskTitleEventId');
+    for (const field of [
+      'portalEventCursor',
+      'portalAttentionCursor',
+      'portalAttentionClearedCursor',
+      'portalLastEventType',
+      'portalLastEventAt',
+      'portalAcceptedAt',
+    ])
+      columns.add(field);
+  }
+  if (name === 'hosts') {
+    columns.add('credentialLookupHash');
+    columns.add('authFingerprint');
+    columns.add('registrationAt');
+  }
+  projectionColumnCache.set(name, columns);
+  return columns;
+}
+
+/** Projects one source row into its frozen owner-state shape. */
+function projectRow<K extends OwnedTableName>(name: K, record: RecordRow): StateRow<K> {
+  const projected: RecordRow = {};
+  for (const field of projectionColumns(name))
+    if (Object.hasOwn(record, field)) projected[field] = record[field];
+  if (name === 'agentRoleVersions') projected.roleLabel ??= null;
+  if (['agentBusGroups', 'agentBusConferences', 'agentScopes'].includes(name))
+    projected.roomHead ??= { eventCount: 0, lastAt: null, actorCounts: {} };
+  if (name === 'agentRoomReads') projected.unreadCount = Number(projected.unreadCount ?? 0);
+  if (name === 'coordProjects') projected.recentEvents ??= [];
+  if (name === 'coordProjectNotes' || name === 'coordProjectChangelog') {
+    if (typeof record.body === 'string') {
+      projected.bodyPreview = record.body.slice(0, 280);
+      projected.bodyLength = record.body.length;
+    } else {
+      projected.bodyPreview = String(projected.bodyPreview ?? '').slice(0, 280);
+      projected.bodyLength = Number(projected.bodyLength ?? 0);
+    }
+  }
+  if (name === 'coordProjectMemories') {
+    if (typeof record.content === 'string') {
+      projected.contentPreview = record.content.slice(0, 280);
+      projected.contentLength = record.content.length;
+    } else {
+      projected.contentPreview = String(projected.contentPreview ?? '').slice(0, 280);
+      projected.contentLength = Number(projected.contentLength ?? 0);
+    }
+  }
+  if (name === 'coordProjectFiles') {
+    if (typeof record.content === 'string') {
+      projected.sizeBytes = Buffer.byteLength(record.content, 'utf8');
+      projected.contentTail = record.content.slice(-2);
+    } else {
+      projected.sizeBytes = Number(projected.sizeBytes ?? 0);
+      projected.contentTail ??= '';
+    }
+  }
+  if (name === 'agentBusConversations') {
+    projected.lastToASequence ??= 0;
+    projected.lastToBSequence ??= 0;
+  }
+  if (name === 'authPayloads') {
+    const proof = record.canonicalBodyProof as
+      | { sha256: string; lastRefresh: string; engine: string; bodyDigest: string }
+      | null
+      | undefined;
+    projected.canonicalBodyProof =
+      proof &&
+      proof.sha256 === record.sha256 &&
+      proof.lastRefresh === record.lastRefresh &&
+      proof.engine === record.engine &&
+      (!Object.hasOwn(record, 'body') ||
+        (typeof record.body === 'string' &&
+          createHash('sha256').update(record.body).digest('hex') === proof.bodyDigest))
+        ? proof
+        : null;
+  }
+  if (name === 'chattySessions') projected.eventCursor ??= 0;
+  if (name === 'agentSessions') {
+    projected.companionEvents ??= emptyCompanionEventIndex();
+    projected.taskTitle ??= null;
+    projected.taskTitleNativeId ??= null;
+    projected.taskTitleEventId ??= null;
+    projected.portalEventCursor ??= 0;
+    projected.portalAttentionCursor ??= 0;
+    projected.portalAttentionClearedCursor ??= 0;
+    projected.portalLastEventType ??= null;
+    projected.portalLastEventAt ??= null;
+    projected.portalAcceptedAt ??= null;
+  }
+  // Legacy credentials are reduced to a hash before entering owner state.
+  if (name === 'hosts') {
+    projected.registrationAt ??= null;
+    const hash = typeof record.apiKeyHash === 'string' && record.apiKeyHash ? record.apiKeyHash : null;
+    const key = typeof record.apiKey === 'string' ? record.apiKey : null;
+    if (hash || key !== null) {
+      projected.credentialLookupHash = hash ?? createHash('sha256').update(key!).digest('hex');
+      projected.authFingerprint = createHash('sha256')
+        .update(hash || key!)
+        .digest('hex');
+    }
+  }
+  if (name === 'sharedMemories') {
+    if (typeof record.content === 'string') projected.contentPreview = record.content.slice(0, 400);
+    else projected.contentPreview ??= '';
+    projected.highestRevision ??= record.revision ?? 0;
+  }
+  if (name === 'companionDevices') {
+    if (Object.hasOwn(record, 'fcmTokenEnc'))
+      projected.pushTokenDigest =
+        typeof record.fcmTokenEnc === 'string'
+          ? createHash('sha256').update(record.fcmTokenEnc).digest('hex')
+          : null;
+    else projected.pushTokenDigest ??= null;
+  }
+  if (name === 'adminUsers' && typeof record.passwordHash === 'string')
+    projected.credentialDigest = createHash('sha256').update(record.passwordHash).digest('hex');
+  return copy(projected) as StateRow<K>;
+}
+
+function rowKey(name: OwnedTableName, row: RecordRow): string {
+  const values = stateKeyFields(name).map((field) => row[field]);
+  if (values.some((value) => !['string', 'number', 'bigint'].includes(typeof value)))
+    throw new Error(`Missing stable state key in ${name}`);
+  return keyOf(values as (string | number | bigint)[]);
+}
+
+/** Internal EntityView input: a base view plus a draft's changed keys. */
+class Derivation<K extends OwnedTableName> {
+  constructor(
+    readonly base: EntityView<K>,
+    readonly delta: ReadonlyMap<string, StateRow<K> | typeof DELETED>,
+  ) {}
+}
+type RowChange<K extends OwnedTableName> = readonly [
+  key: string,
+  old: StateRow<K> | undefined,
+  row: StateRow<K> | undefined,
+];
+interface ViewState<K extends OwnedTableName> {
+  readonly rows: ReadonlyMap<string, StateRow<K>>;
+  readonly rowBytes: number;
+  readonly indexes: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
+}
+
 /** A typed row collection, not a SQL query interpreter. Every lookup is owned RAM. */
 export class EntityView<K extends OwnedTableName> {
   readonly metadataBytes: number;
   readonly #rows: ReadonlyMap<string, StateRow<K>>;
+  /** Sum of the measured row sizes; metadataBytes adds the JSON array framing. */
+  readonly #rowBytes: number;
+  /** field → scalar value → keys, each bucket in row order. */
   readonly #indexes: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
-  readonly #keys: readonly string[];
   constructor(
     readonly name: K,
     rows: Iterable<StateRow<K> | Row<K>>,
-    internalProjection?: symbol,
+    internal?: unknown,
   ) {
-    this.#keys = stateKeyFields(name);
+    const state =
+      internal instanceof Derivation ? EntityView.#derive(internal as Derivation<K>) : this.#build(rows);
+    this.#rows = state.rows;
+    this.#rowBytes = state.rowBytes;
+    this.#indexes = state.indexes;
+    entityRows.set(this, state.rows as ReadonlyMap<string, RecordRow>);
+    this.metadataBytes = 2 + Math.max(0, state.rows.size - 1) + state.rowBytes;
+    Object.freeze(this);
+  }
+  #build(input: Iterable<StateRow<K> | Row<K>>): ViewState<K> {
     const stored = new Map<string, StateRow<K>>();
-    const columns = new Set(Object.keys(stateColumns(name)));
-    if (['agentBusGroups', 'agentBusConferences', 'agentScopes'].includes(name)) columns.add('roomHead');
-    if (name === 'agentRoomReads') columns.add('unreadCount');
-    if (name === 'coordProjects') columns.add('recentEvents');
-    if (name === 'authPayloads') columns.add('canonicalBodyProof');
-    if (name === 'agentRoleVersions') columns.add('roleLabel');
-    if (name === 'adminUsers') columns.add('credentialDigest');
-    if (name === 'coordProjectNotes' || name === 'coordProjectChangelog') {
-      columns.add('bodyPreview');
-      columns.add('bodyLength');
-    }
-    if (name === 'coordProjectMemories') {
-      columns.add('contentPreview');
-      columns.add('contentLength');
-    }
-    if (name === 'coordProjectFiles') {
-      columns.add('sizeBytes');
-      columns.add('contentTail');
-    }
-    if (name === 'companionDevices') columns.add('pushTokenDigest');
-    if (name === 'chattySessions') columns.add('eventCursor');
-    if (name === 'sharedMemories') {
-      columns.add('contentPreview');
-      columns.add('highestRevision');
-    }
-    if (name === 'agentBusConversations') {
-      columns.add('lastToASequence');
-      columns.add('lastToBSequence');
-    }
-    if (name === 'agentSessions') {
-      columns.add('companionEvents');
-      columns.add('taskTitle');
-      columns.add('taskTitleNativeId');
-      columns.add('taskTitleEventId');
-      for (const field of [
-        'portalEventCursor',
-        'portalAttentionCursor',
-        'portalAttentionClearedCursor',
-        'portalLastEventType',
-        'portalLastEventAt',
-        'portalAcceptedAt',
-      ])
-        columns.add(field);
-    }
-    if (name === 'hosts') {
-      columns.add('credentialLookupHash');
-      columns.add('authFingerprint');
-      columns.add('registrationAt');
-    }
-    for (const input of rows) {
-      if (internalProjection === projectedRows) {
-        const row = input as StateRow<K>,
-          key = this.keyFor(row);
-        if (stored.has(key)) throw new Error(`Duplicate owner state key in ${name}`);
-        stored.set(key, row);
-        continue;
-      }
-      const record = input as RecordRow;
-      const projected: RecordRow = {};
-      for (const field of columns) if (Object.hasOwn(record, field)) projected[field] = record[field];
-      if (name === 'agentRoleVersions') projected.roleLabel ??= null;
-      if (['agentBusGroups', 'agentBusConferences', 'agentScopes'].includes(name))
-        projected.roomHead ??= { eventCount: 0, lastAt: null, actorCounts: {} };
-      if (name === 'agentRoomReads') projected.unreadCount = Number(projected.unreadCount ?? 0);
-      if (name === 'coordProjects') projected.recentEvents ??= [];
-      if (name === 'coordProjectNotes' || name === 'coordProjectChangelog') {
-        if (typeof record.body === 'string') {
-          projected.bodyPreview = record.body.slice(0, 280);
-          projected.bodyLength = record.body.length;
-        } else {
-          projected.bodyPreview = String(projected.bodyPreview ?? '').slice(0, 280);
-          projected.bodyLength = Number(projected.bodyLength ?? 0);
-        }
-      }
-      if (name === 'coordProjectMemories') {
-        if (typeof record.content === 'string') {
-          projected.contentPreview = record.content.slice(0, 280);
-          projected.contentLength = record.content.length;
-        } else {
-          projected.contentPreview = String(projected.contentPreview ?? '').slice(0, 280);
-          projected.contentLength = Number(projected.contentLength ?? 0);
-        }
-      }
-      if (name === 'coordProjectFiles') {
-        if (typeof record.content === 'string') {
-          projected.sizeBytes = Buffer.byteLength(record.content, 'utf8');
-          projected.contentTail = record.content.slice(-2);
-        } else {
-          projected.sizeBytes = Number(projected.sizeBytes ?? 0);
-          projected.contentTail ??= '';
-        }
-      }
-      if (name === 'agentBusConversations') {
-        projected.lastToASequence ??= 0;
-        projected.lastToBSequence ??= 0;
-      }
-      if (name === 'authPayloads') {
-        const proof = record.canonicalBodyProof as
-          | { sha256: string; lastRefresh: string; engine: string; bodyDigest: string }
-          | null
-          | undefined;
-        projected.canonicalBodyProof =
-          proof &&
-          proof.sha256 === record.sha256 &&
-          proof.lastRefresh === record.lastRefresh &&
-          proof.engine === record.engine &&
-          (!Object.hasOwn(record, 'body') ||
-            (typeof record.body === 'string' &&
-              createHash('sha256').update(record.body).digest('hex') === proof.bodyDigest))
-            ? proof
-            : null;
-      }
-      if (name === 'chattySessions') projected.eventCursor ??= 0;
-      if (name === 'agentSessions') {
-        projected.companionEvents ??= emptyCompanionEventIndex();
-        projected.taskTitle ??= null;
-        projected.taskTitleNativeId ??= null;
-        projected.taskTitleEventId ??= null;
-        projected.portalEventCursor ??= 0;
-        projected.portalAttentionCursor ??= 0;
-        projected.portalAttentionClearedCursor ??= 0;
-        projected.portalLastEventType ??= null;
-        projected.portalLastEventAt ??= null;
-        projected.portalAcceptedAt ??= null;
-      }
-      // Legacy credentials are reduced to a hash before entering owner state.
-      if (name === 'hosts') {
-        projected.registrationAt ??= null;
-        const hash = typeof record.apiKeyHash === 'string' && record.apiKeyHash ? record.apiKeyHash : null;
-        const key = typeof record.apiKey === 'string' ? record.apiKey : null;
-        if (hash || key !== null) {
-          projected.credentialLookupHash = hash ?? createHash('sha256').update(key!).digest('hex');
-          projected.authFingerprint = createHash('sha256')
-            .update(hash || key!)
-            .digest('hex');
-        }
-      }
-      if (name === 'sharedMemories') {
-        if (typeof record.content === 'string') projected.contentPreview = record.content.slice(0, 400);
-        else projected.contentPreview ??= '';
-        projected.highestRevision ??= record.revision ?? 0;
-      }
-      if (name === 'companionDevices') {
-        if (Object.hasOwn(record, 'fcmTokenEnc'))
-          projected.pushTokenDigest =
-            typeof record.fcmTokenEnc === 'string'
-              ? createHash('sha256').update(record.fcmTokenEnc).digest('hex')
-              : null;
-        else projected.pushTokenDigest ??= null;
-      }
-      if (name === 'adminUsers' && typeof record.passwordHash === 'string')
-        projected.credentialDigest = createHash('sha256').update(record.passwordHash).digest('hex');
-      const row = copy(projected) as StateRow<K>;
+    let rowBytes = 0;
+    for (const record of input) {
+      const row = projectRow(this.name, record as RecordRow);
       const key = this.keyFor(row);
-      if (stored.has(key)) throw new Error(`Duplicate owner state key in ${name}`);
-      rowSizes.set(row, metadataSize(row));
+      if (stored.has(key)) throw new Error(`Duplicate owner state key in ${this.name}`);
+      const size = metadataSize(row);
+      rowSizes.set(row, size);
+      rowOrdinals.set(row, nextRowOrdinal++);
+      rowBytes += size;
       stored.set(key, row);
     }
-    this.#rows = stored;
-    entityRows.set(this, stored as ReadonlyMap<string, RecordRow>);
-    // Only newly projected rows are serialized; unchanged draft rows reuse their measured size.
-    this.metadataBytes = 2 + Math.max(0, stored.size - 1);
-    for (const row of stored.values()) this.metadataBytes += rowSizes.get(row)!;
     const indexes = new Map<string, ReadonlyMap<string, readonly string[]>>();
-    for (const field of stateIndexFields(name)) {
+    for (const field of stateIndexFields(this.name)) {
       const index = new Map<string, string[]>();
       for (const [key, row] of stored) {
         const value = scalarKey((row as RecordRow)[field]);
-        const keys = index.get(value) ?? [];
-        keys.push(key);
-        index.set(value, keys);
+        const keys = index.get(value);
+        if (keys) keys.push(key);
+        else index.set(value, [key]);
       }
       indexes.set(field, index);
     }
-    this.#indexes = indexes;
-    Object.freeze(this);
+    return { rows: stored, rowBytes, indexes };
+  }
+  /** The base table after a draft's writes, without revisiting unchanged rows: the row map is
+   * copied by reference, changed keys are applied, and only the index buckets they leave or
+   * join are rebuilt. Buckets are copied on write, so the base and earlier views never change. */
+  static #derive<K extends OwnedTableName>({ base, delta }: Derivation<K>): ViewState<K> {
+    const before = base.#rows;
+    const rows = new Map(before);
+    let rowBytes = base.#rowBytes;
+    const changes: RowChange<K>[] = [];
+    const appended: (readonly [key: string, row: StateRow<K>])[] = [];
+    for (const [key, value] of delta) {
+      const old = before.get(key);
+      if (value === DELETED) {
+        if (old === undefined) continue;
+        rows.delete(key);
+        rowBytes -= rowSizes.get(old)!;
+        changes.push([key, old, undefined]);
+        continue;
+      }
+      if (old !== undefined) rowBytes -= rowSizes.get(old)!;
+      rowBytes += rowSizes.get(value)!;
+      changes.push([key, old, value]);
+      // An in-place replacement keeps its predecessor's ordinal and position. A row inserted
+      // while its key was absent (new, or removed earlier in the draft) goes after every row.
+      if (old !== undefined && rowOrdinals.get(old) === rowOrdinals.get(value)) rows.set(key, value);
+      else {
+        rows.delete(key);
+        appended.push([key, value]);
+      }
+    }
+    appended.sort((a, b) => rowOrdinals.get(a[1])! - rowOrdinals.get(b[1])!);
+    for (const [key, row] of appended) rows.set(key, row);
+    if (!changes.length) return { rows, rowBytes, indexes: base.#indexes };
+    const ordinal = (key: string) => rowOrdinals.get(rows.get(key)!)!;
+    const indexes = new Map(base.#indexes);
+    for (const [field, source] of base.#indexes) {
+      const leaving = new Map<string, Set<string>>();
+      const joining = new Map<string, string[]>();
+      for (const [key, old, row] of changes) {
+        const from = old === undefined ? undefined : scalarKey((old as RecordRow)[field]);
+        const to = row === undefined ? undefined : scalarKey((row as RecordRow)[field]);
+        if (from === to && rowOrdinals.get(old!) === rowOrdinals.get(row!)) continue;
+        if (from !== undefined) {
+          const keys = leaving.get(from);
+          if (keys) keys.add(key);
+          else leaving.set(from, new Set([key]));
+        }
+        if (to !== undefined) {
+          const keys = joining.get(to);
+          if (keys) keys.push(key);
+          else joining.set(to, [key]);
+        }
+      }
+      if (!leaving.size && !joining.size) continue;
+      const index = new Map(source);
+      for (const value of new Set([...leaving.keys(), ...joining.keys()])) {
+        const gone = leaving.get(value);
+        const current = source.get(value) ?? [];
+        const bucket = gone ? current.filter((key) => !gone.has(key)) : current.slice();
+        for (const key of joining.get(value) ?? []) {
+          const at = ordinal(key);
+          let low = 0;
+          let high = bucket.length;
+          while (low < high) {
+            const mid = (low + high) >>> 1;
+            if (ordinal(bucket[mid]!) < at) low = mid + 1;
+            else high = mid;
+          }
+          bucket.splice(low, 0, key);
+        }
+        if (bucket.length) index.set(value, bucket);
+        else index.delete(value);
+      }
+      indexes.set(field, index);
+    }
+    return { rows, rowBytes, indexes };
   }
   get size(): number {
     return this.#rows.size;
   }
   keyFor(row: Readonly<StateRow<K>>): string {
-    const values = this.#keys.map((field) => (row as RecordRow)[field]);
-    if (values.some((value) => !['string', 'number', 'bigint'].includes(typeof value)))
-      throw new Error(`Missing stable state key in ${this.name}`);
-    return keyOf(values as (string | number | bigint)[]);
+    return rowKey(this.name, row as RecordRow);
   }
   get(key: Key): Readonly<StateRow<K>> | undefined {
     const value = this.#rows.get(keyOf(key));
@@ -354,12 +475,13 @@ export class OwnerStateSnapshot {
     this.messagingTotals = totals
       ? copy(totals)
       : (previous?.messagingTotals ?? copy(messagingTotalsFromSeed(seed)));
+    const derived = derivedSeedViews.get(seed);
     this.#views = Object.fromEntries(
       OWNED_TABLE_NAMES.map((name) => [
         name,
         previous && !changed?.has(name)
           ? previous.table(name)
-          : new EntityView(name, seed[name] ?? [], projectedSeeds.has(seed) ? projectedRows : undefined),
+          : (derived?.get(name) ?? new EntityView(name, seed[name] ?? [])),
       ]),
     ) as Views;
     if (contents) this.#contents = contents;
@@ -465,10 +587,13 @@ export class PreparedOwnerState {
 export class OwnerStateDraft {
   #contents: Map<string, string | null> | undefined;
   #contentsPublished = false;
-  readonly #changed = new Map<OwnedTableName, Map<string, RecordRow>>();
+  /** Only the keys this draft wrote, per touched table: a row, or DELETED. The base table is
+   * never copied, so a write costs O(1) whatever the table's size. */
+  readonly #deltas = new Map<OwnedTableName, DraftDelta<OwnedTableName>>();
   /** Reads between two writes see identical state. Reconciliation commands call view()/table()
    * once per row inside loops that mostly stage nothing; rebuilding every touched table each
-   * time made one command block the event loop for seconds. Any mutation drops these. */
+   * time made one command block the event loop for seconds. A write drops only its own table's
+   * view, and view() and seal() hand these views to the snapshot instead of rebuilding them. */
   readonly #tableViews = new Map<OwnedTableName, EntityView<OwnedTableName>>();
   #viewCache: OwnerStateSnapshot | undefined;
   #sealed = false;
@@ -480,51 +605,78 @@ export class OwnerStateDraft {
   }
   constructor(readonly base: OwnerStateSnapshot) {}
   hasChanges(): boolean {
-    return this.#changed.size > 0 || this.#messagingTotals !== undefined;
+    return this.#deltas.size > 0 || this.#messagingTotals !== undefined;
   }
   #assertOpen(): void {
     if (this.#sealed) throw new Error('Owner state draft is sealed');
   }
-  #rows<K extends OwnedTableName>(name: K): Map<string, RecordRow> {
+  /** Touching a table marks it changed, even for a no-op write: its next view is a new identity. */
+  #delta<K extends OwnedTableName>(name: K): DraftDelta<K> {
     this.#assertOpen();
     this.#viewCache = undefined;
     this.#tableViews.delete(name);
-    let rows = this.#changed.get(name);
-    if (!rows) {
-      const view = this.base.table(name);
-      rows = new Map(entityRows.get(view)!);
-      this.#changed.set(name, rows);
+    let delta = this.#deltas.get(name);
+    if (!delta) {
+      delta = new Map();
+      this.#deltas.set(name, delta);
     }
-    return rows;
+    return delta as DraftDelta<K>;
+  }
+  #current<K extends OwnedTableName>(name: K, key: string): StateRow<K> | undefined {
+    const staged = this.#deltas.get(name)?.get(key);
+    if (staged === DELETED) return undefined;
+    return (staged ?? entityRows.get(this.base.table(name))!.get(key)) as StateRow<K> | undefined;
+  }
+  /** One row as table(name).get(key) would return it, without composing the table. */
+  get<K extends OwnedTableName>(name: K, key: Key): Readonly<StateRow<K>> | undefined {
+    const row = this.#current(name, keyOf(key));
+    return row === undefined ? undefined : readRow(row);
   }
   table<K extends OwnedTableName>(name: K): EntityView<K> {
-    const rows = this.#changed.get(name);
-    if (!rows) return this.base.table(name);
+    const delta = this.#deltas.get(name);
+    if (!delta) return this.base.table(name);
     let view = this.#tableViews.get(name) as EntityView<K> | undefined;
     if (!view) {
-      view = new EntityView(name, rows.values() as Iterable<StateRow<K>>, projectedRows);
+      view = new EntityView(name, [], new Derivation(this.base.table(name), delta as DraftDelta<K>));
       this.#tableViews.set(name, view as unknown as EntityView<OwnedTableName>);
     }
     return view;
   }
   upsert<K extends OwnedTableName>(name: K, row: StateRow<K> | Row<K>): void {
-    const view = new EntityView(name, [row]);
-    const projected = entityRows.get(view)!.values().next().value! as StateRow<K>;
-    this.#rows(name).set(view.keyFor(projected), projected as RecordRow);
+    const projected = projectRow(name, row as RecordRow);
+    const key = rowKey(name, projected as RecordRow);
+    for (const field of stateIndexFields(name)) scalarKey((projected as RecordRow)[field]);
+    rowSizes.set(projected, metadataSize(projected));
+    const delta = this.#delta(name);
+    const previous = this.#current(name, key);
+    // A replacement keeps its row's place; a row inserted while its key is absent (new, or
+    // removed earlier in this draft) goes after every existing row, as Map#set orders a new key.
+    rowOrdinals.set(projected, previous === undefined ? nextRowOrdinal++ : rowOrdinals.get(previous)!);
+    delta.set(key, projected);
     for (const field of CORE_CONTENT_FIELDS[name] ?? []) {
       const value = (row as RecordRow)[field];
       if (typeof value === 'string' || value === null) {
-        this.#writableContents().set(coreContentKey(name, view.keyFor(projected), field), value);
+        this.#writableContents().set(coreContentKey(name, key, field), value);
       }
     }
   }
   remove(name: OwnedTableName, key: Key): void {
-    this.#rows(name).delete(keyOf(key));
+    this.#delta(name).set(keyOf(key), DELETED);
     this.#dropContents(name, keyOf(key));
   }
   removeRow<K extends OwnedTableName>(name: K, row: Readonly<StateRow<K>>): void {
-    this.#rows(name).delete(this.base.table(name).keyFor(row));
-    this.#dropContents(name, this.base.table(name).keyFor(row));
+    const delta = this.#delta(name);
+    const key = rowKey(name, row as RecordRow);
+    delta.set(key, DELETED);
+    this.#dropContents(name, key);
+  }
+  /** The snapshot input for view() and seal(): every touched table's composed view, reused. */
+  #derivedSeed(): StateSeed {
+    const views = new Map<OwnedTableName, EntityView<OwnedTableName>>();
+    for (const name of this.#deltas.keys()) views.set(name, this.table(name));
+    const seed: StateSeed = {};
+    derivedSeedViews.set(seed, views);
+    return seed;
   }
   #dropContents(name: OwnedTableName, key: string): void {
     const fields = CORE_CONTENT_FIELDS[name];
@@ -544,15 +696,11 @@ export class OwnerStateDraft {
     this.#assertOpen();
     if (this.#viewCache) return this.#viewCache;
     this.#contentsPublished = true;
-    const seed = Object.fromEntries(
-      [...this.#changed].map(([name, rows]) => [name, [...rows.values()]]),
-    ) as StateSeed;
-    projectedSeeds.add(seed);
     return (this.#viewCache = new OwnerStateSnapshot(
       this.base.revision,
-      seed,
+      this.#derivedSeed(),
       this.base,
-      new Set(this.#changed.keys()),
+      new Set(this.#deltas.keys()),
       this.#messagingTotals,
       this.#contents ?? privateContents.get(this.base)!,
     ));
@@ -561,15 +709,11 @@ export class OwnerStateDraft {
     this.#assertOpen();
     if (next.epoch !== this.base.revision.epoch || next.sequence !== this.base.revision.sequence + 1n)
       throw new Error('Owner state revision must advance exactly once');
-    const seed = Object.fromEntries(
-      [...this.#changed].map(([name, rows]) => [name, [...rows.values()]]),
-    ) as StateSeed;
-    projectedSeeds.add(seed);
     const snapshot = new OwnerStateSnapshot(
       next,
-      seed,
+      this.#derivedSeed(),
       this.base,
-      new Set(this.#changed.keys()),
+      new Set(this.#deltas.keys()),
       this.#messagingTotals,
       this.#contents ?? privateContents.get(this.base)!,
     );
