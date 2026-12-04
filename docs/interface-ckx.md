@@ -362,7 +362,21 @@ deliveries prints the continuation text on stderr and exits 2 (block);
 nothing pending, or any error, is an empty exit 0 (Kimi hooks fail open).
 A blocking `Stop` reports no turn activity (the turn goes on, and its
 continuation starts with `TurnStarted`); only a `Stop` that lets the turn end
-reports idle. `UserPromptSubmit` also carries the credential notice (for
+reports idle.
+
+A blocking `Stop` starts one continuation turn. Kimi 2.8.1 and older never
+call `Stop` at the end of that turn, so no idle report followed it and the
+session showed as working until its next prompt. Kimi 2.9.0 calls `Stop` there
+with `stop_hook_active: true` and ignores any block. The `kimi` dialect treats
+that `Stop` (boolean `true` only) as a turn end: it prints nothing, exits 0,
+reports idle and leaves pending mail unrung, so its once-per-message ring and
+Stop chain step stay available for the next prompt or `Stop`. Verified on
+2026-12-04 with the official 2.9.0 binary in an interactive PTY and a loopback
+provider: the block reached the provider as a continuation turn, and the next
+`Stop` carried `stop_hook_active: true`. In `-p` mode, 2.9.0 exited before the
+continuation in 20 of 20 canary runs (see the 2.9.0 baseline below).
+
+`UserPromptSubmit` also carries the credential notice (for
 example "now runs on account …" after an account switch) when the mailbox is
 empty.
 
