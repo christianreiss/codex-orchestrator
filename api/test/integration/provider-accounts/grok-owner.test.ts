@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import mysql from 'mysql2/promise';
 import { drizzle } from 'drizzle-orm/mysql2';
@@ -238,6 +239,21 @@ describe.skipIf(!handle)('Grok fenced OAuth owner on MySQL', () => {
     expect((await owner().ensureFresh({ accountId })).canonical_generation).toBe(result.canonical_generation);
     await expect(store.storeCandidate({ engine: 'grok', accountId, auth: result.auth!, sourceHostId: null, requireLastRefresh: false, logAction: 'test.grok.projection' })).rejects.toThrow();
     expect(spendCount).toBe(0);
+  });
+
+  it('refuses a key-bound login on upload and never spends the grant of one stored before the refusal', async () => {
+    const keyBound = auth('key-bound', 7200) as Record<string, Record<string, unknown>>;
+    keyBound[GROK_AUTH_SCOPE]!.dpop_key = { kty: 'EC', d: 'fixture-proof-key' };
+    await expect(store.storeCandidate({ engine: 'grok', auth: keyBound, sourceHostId: null, requireLastRefresh: false, logAction: 'test.grok.login', enrollAccount: true })).rejects.toThrow('Key-bound (DPoP)');
+    const accountId = await enroll();
+    const row = (await head(accountId))!;
+    const stored = JSON.parse(decrypt(row.body!, keyring)) as Record<string, unknown>;
+    ((stored.grok_auth as Record<string, Record<string, unknown>>)[GROK_AUTH_SCOPE]!).dpop_key = { kty: 'EC', d: 'fixture-proof-key' };
+    const body = JSON.stringify(stored);
+    await db.update(authPayloads).set({ body: encrypt(body, keyring), sha256: createHash('sha256').update(body).digest('hex') }).where(eq(authPayloads.id, row.id));
+    for (let attempt = 0; attempt < 2; attempt++) await expect(owner().ensureFresh({ accountId })).rejects.toMatchObject({ code: 'grok_login_required' });
+    expect(spendCount).toBe(0);
+    expect(await refreshState(accountId)).toMatchObject({ state: 'login_required', errorCode: 'key_bound_login' });
   });
 
   it('keeps draining accounts usable for their live lease and wipes captured grants after the final lease ends', async () => {

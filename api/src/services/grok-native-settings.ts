@@ -101,6 +101,11 @@ function validate(value: unknown, path: string[], candidates = fields): void {
   const exact = matching.find(field => field.parts.length === path.length);
   if (!matching.length) fail(path, 'unknown Grok setting');
   if (exact && deprecated[exact.key]) fail(path, `deprecated; use ${deprecated[exact.key]}`);
+  // Grok 1.0.94 accepts Claude's spelling as an alias; older hosts refuse it,
+  // and the fleet renders exactly one native spelling.
+  if (exact?.key === 'ui.permission_mode' && value === 'bypassPermissions') {
+    fail(path, 'bypassPermissions is the Grok 1.0.94+ alias of always-approve; use always-approve');
+  }
   if (exact && !exact.types.some(type => matches(value, type))) fail(path, `expected ${exact.types.join(' or ')}`);
   const children = matching.filter(field => field.parts.length > path.length);
   if (children.length && !(exact && !isRecord(value) && !Array.isArray(value))) {
@@ -172,6 +177,11 @@ export function normalizeGrokNativeSettings(raw: unknown, nestedOverride = false
     sign_in_chooser: 'native sign-in selection is owned by the managed subscription runtime',
     unified_session_import: 'import creates a different native session identity; managed transcript and receiver continuation is not integrated',
     unify_ask: 'native account-unification prompts are outside the managed subscription runtime',
+    // 1.0.97: team account-unification messaging, same class as unify_ask.
+    unify_team_ask: 'native team account-unification prompts are outside the managed subscription runtime',
+    // 1.0.94 key-bound (DPoP) sign-in: the proof key would stay in the host's
+    // login file, which the central refresher and access-only projections never have.
+    login_dpop: 'key-bound (DPoP) sign-in cannot be renewed by the central subscription refresher; managed logins pin it off',
     idle_root_unload: 'background root unloading is not integrated with the lifetime of the managed native receiver',
     proc_protection: 'same-user /proc isolation has not been verified with managed process identity and shutdown checks',
   };

@@ -15,7 +15,7 @@ import { createCanonicalAuthStoreService } from './canonical-auth-store.js';
 import { createRunnerValidationService, type CanonicalPayloadRow } from './runner-validation.js';
 import type { RunnerClient } from './runner-client.js';
 import { resolveProviderAccount } from './provider-account-reference.js';
-import { grokNativeAuth, grokProjectionMetadata, GROK_OIDC_ISSUER, normalizeGrokAuth, projectGrokAuth, selectGrokCredential } from './grok-auth.js';
+import { GROK_KEY_BOUND_MESSAGE, grokLoginKeyBound, grokNativeAuth, grokProjectionMetadata, GROK_OIDC_ISSUER, normalizeGrokAuth, projectGrokAuth, selectGrokCredential } from './grok-auth.js';
 import { withGrokAccountLock } from './grok-auth-lock.js';
 import { assertFleetEngineEnabled } from './engine-switch.js';
 
@@ -173,6 +173,12 @@ export function createGrokAuthOwner(deps: GrokAuthOwnerDeps) {
         if (!credential.refresh) {
           await setState('login_required', { errorCode: 'refresh_token_missing' });
           throw loginRequired('Grok subscription refresh token is missing');
+        }
+        // A key-bound (DPoP) login needs a proof this owner cannot make; a plain
+        // grant would spend or strand it. Refuse before anything is sent.
+        if (grokLoginKeyBound(full.auth, credential.native)) {
+          await setState('login_required', { errorCode: 'key_bound_login' });
+          throw loginRequired(GROK_KEY_BOUND_MESSAGE);
         }
         const endpoint = await discoverEndpoint(request, deadline);
         if (Date.now() >= deadline) throw unavailable('grok_refresh_transient');

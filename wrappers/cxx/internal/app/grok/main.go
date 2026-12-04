@@ -230,15 +230,16 @@ func nativeOptions(args []string) (options, error) {
 }
 
 const (
-	installRefusal = "Grok installation is fleet-managed; use cgx update"
-	setupRefusal   = "grok setup fetches and installs organization managed configuration into the native home; that configuration is host-owned and a managed session's private home is discarded at exit, so it is not supported here; native --help remains available"
-	authRefusal    = "%s requests a native Grok sign-in, but managed sessions use the fleet-owned subscription login; use cgx login; native --help remains available"
+	installRefusal  = "Grok installation is fleet-managed; use cgx update"
+	setupRefusal    = "grok setup fetches and installs organization managed configuration into the native home; that configuration is host-owned and a managed session's private home is discarded at exit, so it is not supported here; native --help remains available"
+	authRefusal     = "%s requests a native Grok sign-in, but managed sessions use the fleet-owned subscription login; use cgx login; native --help remains available"
+	mcpLoginRefusal = "grok mcp login stores the MCP server's browser sign-in in mcp_credentials.json inside the managed session's private home, which is discarded at exit and never carried, so it is not supported here; authenticate that MCP server with headers or headers_helper instead; native --help remains available"
 )
 
 // managedNativeRefusal names native argv a managed run must not execute:
 // install/update/upgrade (whatever their options, e.g. `update --version V`),
-// `setup` (its output would land in the discarded private home) and native
-// sign-in requests. Help and a root version request (--version before any
+// `setup` and `mcp login` (their output would land in the discarded private
+// home) and native sign-in requests. Help and a root version request (--version before any
 // subcommand, which native answers before parsing the rest, or `version`)
 // still pass through; option values spelled like these stay values.
 func managedNativeRefusal(args []string) string {
@@ -258,11 +259,36 @@ func managedNativeRefusal(args []string) string {
 		return installRefusal
 	case "setup":
 		return setupRefusal
+	case "mcp":
+		if grokSubcommand(args, at) == "login" {
+			return mcpLoginRefusal
+		}
 	}
 	for _, flag := range []string{"--force-login", "--oauth", "--reauth"} {
 		if nativeFlag(args, flag) {
 			return fmt.Sprintf(authRefusal, flag)
 		}
+	}
+	return ""
+}
+
+// grokSubcommand is the first positional word after the native command at
+// `at`; option values (`mcp add --env login`) are skipped as values.
+func grokSubcommand(args []string, at int) string {
+	if at < 0 {
+		return ""
+	}
+	for i := at + 1; i < len(args); i++ {
+		raw := args[i]
+		if raw == "--" {
+			return ""
+		}
+		if raw != "-" && strings.HasPrefix(raw, "-") {
+			_, _, end := nativeargs.Option("grok", args, i)
+			i = end
+			continue
+		}
+		return raw
 	}
 	return ""
 }

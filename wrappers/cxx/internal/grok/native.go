@@ -71,7 +71,16 @@ func ProbeVersion(ctx context.Context, path string) (string, error) {
 	return nativeStore.ProbeVersion(ctx, path)
 }
 
+// NativeEnv pins what every managed native process (login, runtime, help and
+// version passthrough) must not decide by itself. Key-bound (DPoP) sign-in,
+// Grok 1.0.94+ `features.login_dpop`, is otherwise decided by a remote gate
+// when unset; it ties the login to a key in the local login file that the
+// central refresher cannot prove, so it stays off (the native docs use `=0`
+// for feature cells). GROK_LOGIN_DPOP_UPGRADE is the undocumented 1.0.96+
+// upgrade of an existing login and is pinned off for the same reason.
 func NativeEnv(env []string) []string {
+	env = SetEnv(env, "GROK_LOGIN_DPOP", "0")
+	env = SetEnv(env, "GROK_LOGIN_DPOP_UPGRADE", "0")
 	return SetEnv(env, "GROK_DISABLE_AUTOUPDATER", "1")
 }
 func SetEnv(env []string, key, value string) []string { return nativeengine.SetEnv(env, key, value) }

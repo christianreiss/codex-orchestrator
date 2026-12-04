@@ -19,7 +19,8 @@ type spec struct {
 }
 
 // Sources: Codex rust-v0.171.0 SharedCliOptions/TuiCli/exec cli.rs (help snapshot testdata/codex-0.171-value-options.json) and Grok Build 1.0.70
-// help/PagerArgs (worker options re-checked against 1.0.77). Comma-delimited vectors take one argv value unless num_args
+// help/PagerArgs (worker options re-checked against 1.0.77; the complete help tree against 1.0.100,
+// testdata/grok-1.0.100-help.json). Comma-delimited vectors take one argv value unless num_args
 // explicitly says otherwise. An attached/equal value ends a variadic occurrence.
 var codex = map[string]spec{}
 var grok = map[string]spec{}
@@ -76,7 +77,11 @@ func init() {
 		{"--model", "-m"},
 		{"--system-prompt-file"}, // 1.0.91+ <PATH>
 		{"--rules", "--append-system-prompt"},
-		{"--system-prompt-override", "--system-prompt"},
+		// 1.0.97 split `--system-prompt <PROMPT_OR_PATH>` (file text or the
+		// value itself) from `--system-prompt-override <PROMPT>`; both require
+		// one value, so the arity of older hosts is unchanged.
+		{"--system-prompt-override"},
+		{"--system-prompt"},
 		{"--reasoning-effort", "--effort"},
 		{"--allow", "--allowedTools", "--allowed-tools"},
 		{"--deny", "--disallowedTools"},

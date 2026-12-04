@@ -54,6 +54,7 @@ func TestRuntimeCarriesNativeHomeFilesAsSnapshots(t *testing.T) {
 		"sandbox.toml":              "[profiles.probe]\nextends = \"workspace\"\n",
 		"sandbox_grants.toml":       "# grants\n",
 		"pager.toml":                "[scrollback.blocks.edit]\nexpanded_by_default = false\n",
+		"keybindings.toml":          "[keys]\nsubmit = \"ctrl+j\"\n",
 		"lsp.json":                  `{"servers":{}}`,
 		"hooks-paths":               "/opt/team-hooks\n",
 		"disabled-hooks":            "user:example\n",

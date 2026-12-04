@@ -78,11 +78,14 @@ func TestPendingLoginSecureRetryAndInsecureCleanup(t *testing.T) {
 			}
 			_ = json.Unmarshal(auth, &envelope)
 			cli := filepath.Join(t.TempDir(), "grok")
-			script := "#!/bin/sh\n[ \"$1\" = login ] || exit 9\n[ \"$2\" = --device-auth ] || exit 10\ncat >\"$GROK_AUTH_PATH\" <<'CGX_FIXTURE'\n" + string(envelope.Native) + "\nCGX_FIXTURE\n"
+			script := "#!/bin/sh\n[ \"$1\" = login ] || exit 9\n[ \"$2\" = --device-auth ] || exit 10\n[ \"$GROK_LOGIN_DPOP\" = 0 ] || exit 11\n[ \"$GROK_LOGIN_DPOP_UPGRADE\" = 0 ] || exit 12\ncat >\"$GROK_AUTH_PATH\" <<'CGX_FIXTURE'\n" + string(envelope.Native) + "\nCGX_FIXTURE\n"
 			if err := os.WriteFile(cli, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("CGX_GROK_BIN", cli)
+			// An inherited opt-in never reaches the managed login.
+			t.Setenv("GROK_LOGIN_DPOP", "1")
+			t.Setenv("GROK_LOGIN_DPOP_UPGRADE", "1")
 			fail := true
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var body map[string]any
@@ -158,5 +161,37 @@ func TestPendingLoginExpiresAndRuntimeProjectionCannotBeRetried(t *testing.T) {
 	raw, _ = json.Marshal(doc)
 	if validateLogin(raw) == nil {
 		t.Fatal("access-only projection accepted as fresh login")
+	}
+}
+
+func TestValidateLoginRefusesKeyBoundLogin(t *testing.T) {
+	if err := validateLogin(loginFixture(t)); err != nil {
+		t.Fatalf("plain OAuth login refused: %v", err)
+	}
+	mutations := map[string]func(cred map[string]any){
+		"dpop_key":         func(cred map[string]any) { cred["dpop_key"] = map[string]any{"kty": "EC", "d": "fixture-private"} },
+		"nested DPoP name": func(cred map[string]any) { cred["binding"] = map[string]any{"DPoP_JKT": "fixture-thumbprint"} },
+		"DPoP token type":  func(cred map[string]any) { cred["token_type"] = "DPoP" },
+	}
+	for name, placeholder := range map[string]any{"null": nil, "empty string": "", "false": false, "empty object": map[string]any{}, "empty array": []any{}} {
+		var doc map[string]any
+		_ = json.Unmarshal(loginFixture(t), &doc)
+		doc["grok_auth"].(map[string]any)[native.OfficialScope].(map[string]any)["dpop_key"] = placeholder
+		raw, _ := json.Marshal(doc)
+		if err := validateLogin(raw); err != nil {
+			t.Fatalf("plain login with %s dpop placeholder refused: %v", name, err)
+		}
+	}
+	for name, mutate := range mutations {
+		t.Run(name, func(t *testing.T) {
+			var doc map[string]any
+			_ = json.Unmarshal(loginFixture(t), &doc)
+			mutate(doc["grok_auth"].(map[string]any)[native.OfficialScope].(map[string]any))
+			raw, _ := json.Marshal(doc)
+			err := validateLogin(raw)
+			if err == nil || !strings.Contains(err.Error(), "key-bound (DPoP)") {
+				t.Fatalf("key-bound login accepted: %v", err)
+			}
+		})
 	}
 }

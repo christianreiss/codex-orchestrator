@@ -7,9 +7,13 @@ import (
 )
 
 // Grok reuses short names, and even a long option's arity can change below a
-// subcommand. These overrides describe native 1.0.70 (unchanged in 1.0.77),
-// never wrapper grammar.
+// subcommand. These overrides describe native 1.0.70 (unchanged in 1.0.77,
+// extended through 1.0.100), never wrapper grammar.
 var grokScopedOptions = map[string]map[string]spec{
+	// 1.0.97 `plugin marketplace add --git-ref <ref>`, 1.0.98
+	// `plugin marketplace list --format <format>`.
+	"plugin marketplace add":  {"--git-ref": {"--git-ref", required}},
+	"plugin marketplace list": {"--format": {"--format", required}},
 	"mcp add": {
 		"--scope": {"--scope", required}, "-s": {"--scope", required},
 	},
@@ -23,6 +27,8 @@ var grokScopedOptions = map[string]map[string]spec{
 	"export":                   {"--clipboard": {"--clipboard", 0}, "-c": {"--clipboard", 0}},
 }
 
+// grokChildren is the native 1.0.100 subcommand tree (help corpus
+// testdata/grok-1.0.100-help.json); `mcp list-tools` and `mcp login` are 1.0.94+.
 var grokChildren = map[string]string{
 	"agent":              "stdio serve leader headless",
 	"worker":             "start status stop controller",
@@ -30,10 +36,13 @@ var grokChildren = map[string]string{
 	"leader worker":      "start status stop controller",
 	"worktree":           "create list rm gc redirect show detach salvage clean-artifacts db",
 	"worktree redirect":  "add del list fixup unmount",
-	"mcp":                "add remove get list",
+	"worktree db":        "rebuild stats path",
+	"mcp":                "add remove list enable disable doctor list-tools login",
 	"sessions":           "list search delete",
-	"plugin":             "install uninstall list marketplace",
-	"plugin marketplace": "add remove list",
+	"plugin":             "install uninstall list update enable disable details validate tag marketplace",
+	"plugin marketplace": "add remove list update",
+	"doctor":             "fix",
+	"memory":             "clear",
 }
 
 func grokTable(path string) map[string]spec {

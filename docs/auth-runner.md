@@ -4,7 +4,7 @@ The auth runner is a FastAPI sidecar (`auth-runner` in `docker-compose.yml`) tha
 
 The runner also pins Claude Code 2.1.336 (npm `latest`, verified on
 2026-12-04) and Grok Build
-1.0.92 (npm `latest` and the `x.ai/cli/stable` pointer, verified on 2026-11-21) and Kimi Code 2.8.1. These image pins do not change host minimum-version policy.
+1.0.100 (npm `latest` and the `x.ai/cli/stable` pointer, verified on 2026-12-04) and Kimi Code 2.8.1. These image pins do not change host minimum-version policy.
 
 The bundled Codex CLI is pinned to 0.172.0 (verified 2026-11-28; `codex exec --json` events unchanged from 0.171.0 against a mock provider), matching the fleet catalog. Older
 0.154.0 runners reject `gpt-6.1-sol` with ChatGPT credentials even while

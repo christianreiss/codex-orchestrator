@@ -357,6 +357,23 @@ still passes through. `usage [SESSION_ID]` became optional (no option change);
 root options are unchanged. The `NATIVE_GROK_ORACLE` run of the 84 pinned
 command paths passes against 1.0.77.
 
+Grok Build 1.0.100 (verified 2026-12-04; help tree pinned as the 86-path
+`testdata/grok-1.0.100-help.json`, beside the 84-path 1.0.70 corpus):
+`--system-prompt <PROMPT_OR_PATH>` is its own option since 1.0.97 (a file's text,
+or the value itself) and no longer an alias of `--system-prompt-override
+<PROMPT>`; both require one opaque value. `plugin marketplace add --git-ref
+<ref>` (1.0.97) and `plugin marketplace list --format <format>` (1.0.98) require
+values only below those subcommands. The subcommand tree now knows `mcp
+enable|disable|doctor|list-tools|login`, `plugin update|enable|disable|details|validate|tag`,
+`plugin marketplace update`, `worktree db rebuild|stats|path`, `doctor fix`
+and `memory clear`; the nonexistent `mcp get` was dropped. Native login/logout
+grammar accepts root `--system-prompt <VALUE>` and the hidden root booleans
+`--show-thinking` and `--stream-partial-output`. The `NATIVE_GROK_ORACLE` run
+picks the newest pinned corpus not newer than the binary and passes against
+1.0.92 (84 paths) and 1.0.100 (86 paths). Hidden Cursor-compatibility root
+options that native accepts and ignores (`--min-version <VERSION>`,
+`--statsig-overrides <…>`) are not modelled (open point).
+
 Before central auth routing removes root session options, native login/logout
 checks structural option names/value boundaries and the command's trailing
 arguments. Unknown leading flags and unsupported logout arguments are refused,
@@ -392,6 +409,17 @@ From the 2026-10-28 maintenance run (Grok Build 1.0.70) the same boundary covers
   session's private home, which is discarded at exit. Organization managed
   configuration is host-owned (see [native config scopes](NATIVE_CONFIG_SCOPES.md));
   install it with vendor tooling outside managed sessions.
+- `mcp login <NAME>` (Grok 1.0.94+) is refused for the same reason: it stores
+  the MCP server's browser sign-in in `mcp_credentials.json`, which lives in the
+  discarded private home and is never carried into or out of a managed session.
+  The refusal runs before signed config or leasing for native entry and `cgx
+  run`/`cgx mcp …`; `mcp login --help`, `mcp list-tools`, `mcp doctor` and an
+  option value spelled `login` (`mcp add --env login …`) are unchanged. MCP
+  OAuth started inside a session (`/mcps`) has the same pre-existing
+  limitation, and the TUI hint "Please run: grok mcp login <name>" leads here;
+  authenticate such servers with `headers` or `headers_helper`. Carrying
+  `mcp_credentials.json` would need a credential-store ownership review
+  (operator decision, not implemented).
 - Native sign-in requests are refused with `cgx login` guidance: hidden root
   `--force-login` ("show the login screen even when credentials are already
   available"), root `--oauth` (it only selects the native login method) and
@@ -519,7 +547,7 @@ so switching the default model prunes only the unchanged, previously managed
 window; user-authored sibling fields and subsequent local edits are preserved.
 The default applies to new sessions after the next sync; `/context-window`
 continues to select a session-local size. The native field is documented in
-[xAI's settings reference](https://docs.x.ai/build/settings/reference#modelid);
+[xAI's settings reference](https://docs.grok.com/build/settings/reference#modelid);
 Grok Build 1.0.46's bundled model guide confirms that a `context_window` override
 selects the default from `context_windows`.
 
@@ -541,14 +569,15 @@ subagents, plugins, goals, memory, native command/HTTP hooks, notification hooks
 and built-in or command status lines. Features are configured only when an
 operator supplies them; support does not turn experimental features on.
 
-The field/type registry was checked on 2026-11-21 against the published Grok
-Build **1.0.92**. The verified Linux x64 artifact prints
-`grok 1.0.92 (b06756fd6256)` in an isolated home. Version-specific additions,
+The field/type registry was checked on 2026-12-04 against the published Grok
+Build **1.0.100**. The verified Linux x64 artifact prints
+`grok 1.0.100 (a43f92cc35ed)` in an isolated home. Version-specific additions,
 the reference digest and compatibility decisions are recorded in the
+[stable 1.0.100 section](#grok-10100-stable-2026-12-04) and the earlier
 [stable 1.0.92 section](#grok-1092-stable-2026-11-21).
 The older [public source reference](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md)
 is supplemented by the matching bundled configuration, hooks and status-line guides and
-[current settings reference](https://docs.x.ai/build/settings/reference).
+[current settings reference](https://docs.grok.com/build/settings/reference).
 The existing native floor remains Grok Build 1.0.50, including the
 `ui.timestamps` setting. `pager.toml`, custom
 `sandbox.toml` profiles and enterprise `requirements.toml` are separate files;
@@ -580,7 +609,7 @@ No permission defaults or modes are enabled automatically.
 Verified on 2026-11-10 against Grok Build 1.0.77 `inspect --json`'s actual
 permission loaded/skipped diagnostics, supplemented by the
 [permission value types](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config-types/src/permission.rs)
-and [permissions guide](https://docs.x.ai/build/features/permissions).
+and [permissions guide](https://docs.grok.com/build/features/permissions).
 
 The 2026-11-10 nested-structure audit also validates the following fixed user
 tables, including applicable version layers. Map names remain literal, including
@@ -1047,6 +1076,43 @@ whichever refreshes second receives `invalid_grant`, and if that is the server
 the account enters `login_required` fleet-wide. Only upload a login nothing else
 will use.
 
+### Key-bound (DPoP) sign-in stays off (2026-12-04)
+
+Grok Build 1.0.94 added key-bound sign-in (`features.login_dpop`,
+`GROK_LOGIN_DPOP`): the login file keeps a proof key and "a login already tied
+to a key keeps it". When the cell is unset, `grok login` asks the remote gate
+`grok_build_login_dpop_sign_in`, so a provider-side flip could change the login
+without a CLI update. The central owner refreshes with a plain refresh grant and
+hosts receive access-only projections, so a key-bound login can be neither
+renewed nor projected. Therefore:
+
+- Every managed native process gets `GROK_LOGIN_DPOP=0` and
+  `GROK_LOGIN_DPOP_UPGRADE=0` (the latter is the undocumented 1.0.96+ upgrade of
+  an existing login) through the wrapper's native environment: `cgx login`,
+  `cgx login retry`, `cgx accounts add`, managed runs, and help/version
+  passthrough. An inherited value is overwritten. The admin seed script sets
+  both for its dedicated login. The `=0` form follows the bundled docs
+  (`GROK_ASK_LOCAL_READS=0`); no attended key-bound login has been observed.
+- `cgx login` refuses a fresh login in which any field whose name contains
+  `dpop` (any depth, any scope) has a non-empty value, or which has
+  `token_type: "DPoP"`, before upload: "key-bound (DPoP) Grok logins are not
+  supported by central refresh; run cgx login again". An empty placeholder
+  (`null`, `""`, `false`, `{}`, `[]`) is not binding and stays accepted. The
+  seed path with `GROK_SEED_AUTH_PATH` cannot be pinned by environment; there
+  the server refusal is the guard.
+- Every server write of a Grok canonical (host, admin and seed upload,
+  enrolment, refresh successor) refuses the same marker in the selected scope
+  or as a root entry of the scope map with `422` and that message.
+- `projectGrokAuth` removes every `dpop`-named field at any depth, root entries
+  included, so even a canonical stored before this refusal never sends
+  proof-key material to a host or runner.
+- The owner refuses to refresh a stored key-bound canonical before anything is
+  sent: the account moves to `login_required` with error code
+  `key_bound_login`, and a new `cgx login` replaces it.
+
+`GROK_SIGN_IN_CHOOSER` is deliberately not pinned: off opens Cursor's link, and
+its interplay with `--device-auth` is unverified.
+
 The standalone seed script requires Python 3 before starting login. A detached
 cleanup helper is ready before private credentials are created and waits until
 login/upload users exit, including after the launching process is killed. The
@@ -1150,7 +1216,7 @@ against the Grok Build 1.0.50 and 1.0.70 home contract:
 | --- | --- | --- |
 | Linked | `sessions worktrees memory memory-v2 rules skills commands personas roles agents plugins installed-plugins plugin-data marketplace-cache workflows` | User content or native state that must persist. No native sandbox profile refuses these links. |
 | Linked, copied under a sandbox | `bundled bundles` (built-in bundle caches) | Linked so bundle updates persist. Grok 1.0.70 refuses every write-denying sandbox profile (`workspace`, `read-only`, `strict` and custom profiles) on a linked cache ("symlink component"). When `--sandbox`, `GROK_SANDBOX`, the merged `[sandbox] profile` or a requirements/managed layer selects anything but `off`, the launch uses a private copy instead. |
-| Read-only snapshot | `config.toml AGENTS.md CLAUDE.md Claude.md claude.md GROK.md pager.toml lsp.json requirements.toml managed_config.toml managed_config.sig.json managed_identity.sig.json sandbox.toml sandbox_grants.toml trusted_folders.toml trusted-plugins trusted-hook-projects hooks-paths disabled-hooks`, plus `hooks/*.json` | Native replaces these files by atomic rename, so a link would not persist a change. Sandbox profiles also refuse linked protected files. The signature sidecars keep a synced `requirements.toml` signed. |
+| Read-only snapshot | `config.toml AGENTS.md CLAUDE.md Claude.md claude.md GROK.md pager.toml keybindings.toml lsp.json requirements.toml managed_config.toml managed_config.sig.json managed_identity.sig.json sandbox.toml sandbox_grants.toml trusted_folders.toml trusted-plugins trusted-hook-projects hooks-paths disabled-hooks`, plus `hooks/*.json` | Native replaces these files by atomic rename, so a link would not persist a change. Sandbox profiles also refuse linked protected files. The signature sidecars keep a synced `requirements.toml` signed. |
 | Never carried | `auth.json`, auth locks, `mcp_credentials.json`, `settings_cache.json`, `models_cache.json`, `managed_config_cache.json`, `managed_config_refresh.json`, `experiments_remote_opt_out`, `agent_id`, `version.json`, `channel-switch.json`, `bin/`, `downloads/`, `logs/`, `grove/`, `worktrees.db`, `extensions` and lock files | Credentials, or caches and sync state bound to the operator's own account. The leased account rebuilds them; `experiments_remote_opt_out` is rewritten by every settings fetch of that account (1.0.77). `channel-switch.json` is native custom-channel updater state for `bin/`, which the fleet version policy owns. Grove's daemon lifetime is unverified. |
 
 Folder trust is the operator's own. The private home sees the original
@@ -2085,7 +2151,7 @@ and the [official npm package](https://registry.npmjs.org/@xai-official%2fgrok).
 The bundled config reference has SHA-256
 `ff38e8d0ba54e357f58e211a873e57235a8c170829465ccbf872db43eb854387`.
 Host capabilities depend on the observed CLI version; the installation minimum
-remains 1.0.50. The [public field reference](https://docs.x.ai/build/settings/reference)
+remains 1.0.50. The [public field reference](https://docs.grok.com/build/settings/reference)
 and bundled `26-config-reference.md` describe the following controls.
 
 - From 1.0.90, the native editor accepts `auto_mode.classifier_model`,
@@ -2109,6 +2175,40 @@ and bundled `26-config-reference.md` describe the following controls.
   on both 1.0.89 and 1.0.92 reports the entire `dashboard` table as unknown,
   including the documented `enabled` field. The 1.0.89 dashboard guide
   documents `grouping`; its interactive visual effect remains unverified.
+
+## Grok 1.0.100 stable (2026-12-04)
+
+npm `latest` and [xAI's stable channel](https://x.ai/cli/stable) publish 1.0.100;
+the runner pins it (both Linux sha512 integrities in `runner/install-grok.mjs`).
+The bundled config reference (identical in 1.0.98–1.0.103) has SHA-256
+`6219d0a3ab4c1ba0090b12d015050309f49eae439c01ab556854271b81e5be51`; the
+[public field reference](https://docs.grok.com/build/settings/reference) moved from
+docs.x.ai to docs.grok.com. Every 1.0.92 field still round-trips. New user fields,
+each gated on the observed CLI version (false and conditional layers included;
+floors proven with each release's offline `inspect --json`):
+
+- From 1.0.93: `features.keybindings` (Boolean; daemon route only, reads
+  `$GROK_HOME/keybindings.toml`, which managed launches copy into the private
+  home) and `telemetry.otel_headers_helper` (string shell command printing a JSON
+  object of collector headers). Validation, preview and render never run the
+  helper; the native client runs it at startup, every 20 minutes and after an
+  export's 401/403.
+- From 1.0.94: `features.cursor_hook_entries` (Boolean; runs Cursor `preToolUse`
+  entries from `~/.cursor/hooks.json`, default off) and
+  `features.hide_unanswerable_always_allow` (Boolean; approval-prompt row only).
+
+Specific refusals, including conditional layers:
+
+- `features.login_dpop` (1.0.94 key-bound sign-in): the central refresher cannot
+  prove a key kept in the host's login file; managed logins pin it off (see
+  *Key-bound (DPoP) sign-in stays off*).
+- `features.unify_team_ask` (1.0.97 team account-unification messaging), like
+  `unify_ask`.
+- `ui.permission_mode = "bypassPermissions"`: 1.0.94 accepts it as an alias of
+  `always-approve`; older hosts refuse it, so the message asks for
+  `always-approve`.
+- The undocumented `features.login_dpop_upgrade` (1.0.96+) and
+  `features.daemon_sandbox` stay unknown settings.
 
 ## Configuration scope and client compatibility
 
