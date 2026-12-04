@@ -683,4 +683,13 @@ describe('quota reserve', () => {
     expect(r.message).toContain('20% reserved for the operator');
     expect(r.message).not.toContain('98%');
   });
+
+  it('advises a pause when every account is at its reserve, naming the raw use', () => {
+    const view = (id: number, used: number, reserve: number) => ({ id, label: `acct${id}`, score: Math.min(100, used + reserve), used, reserve_percent: reserve, usable: true });
+    const accounts = [view(1, 80, 20), view(2, 76, 20)];
+    const r = poolRecommendation(policy(), accounts[0]!, accounts, 85, 95, true, null);
+    expect(r.action).toBe('pause');
+    expect(r.message).toContain('80%');
+    expect(r.message).not.toContain('100%');
+  });
 });

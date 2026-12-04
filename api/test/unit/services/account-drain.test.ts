@@ -152,6 +152,8 @@ describe('starting and stopping an account drain', () => {
     await expect(start(pool({ mode: 'manual', reserveB: 20 }), { target_percent: 76 })).rejects.toMatchObject({ status: 422, extra: { max: 75 } });
     // Without a reserve nothing changes.
     expect(await start(pool({ reserveB: 0 }))).toMatchObject({ target_percent: 95 });
+    // Manual with the largest reserve: 95 - 50 = 45 leaves no drain worth starting.
+    await expect(start(pool({ mode: 'manual', reserveB: 50 }))).rejects.toMatchObject({ status: 409, code: 'account_drain_reserve' });
   });
 
   it('stops a drain and hands its scopes back, idempotently', async () => {

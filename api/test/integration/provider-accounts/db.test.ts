@@ -16,6 +16,7 @@ import { splitSqlStatements } from '../../../src/db/migration-sql.js';
 import { createRunnerValidationService } from '../../../src/services/runner-validation.js';
 import { createPooledAuthStoreService } from '../../../src/services/pooled-auth-store.js';
 import { ProviderAccountsService } from '../../../src/services/provider-accounts.js';
+import { AccountSwitchService } from '../../../src/services/account-switch.js';
 import { ClaudeUsageService } from '../../../src/services/claude-usage.js';
 import { pruneSupersededAuth } from '../../../src/services/auth-generation-retention.js';
 import { withAccountTask } from '../../../src/services/account-task.js';
@@ -332,6 +333,23 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     await expect(accounts.acquire(1, 'codex', 'scope-0', 'codex-session', 95)).rejects.toThrow(
       'No verified ChatGPT',
     );
+  });
+
+  it('launches past an account at its quota reserve, and honours a soft preference only below it (SQL acquire)', async () => {
+    const [a, b] = [await enroll('claude', 'reserve-a'), await enroll('claude', 'reserve-b')];
+    const reset = new Date(Date.now() + 3600_000).toISOString();
+    // a at 70 %, b at 80 %: without a reserve a is the less used account.
+    for (const [id, used] of [[a, 70], [b, 80]] as const)
+      await new ClaudeUsageService(db, id).store({ hostId: null, accountId: id, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: used, sevenDayResetsAt: reset });
+    expect((await accounts.acquire(1, 'claude', 'plain', 'plain-session', 85)).account.id).toBe(a);
+    await accounts.release(1, 'claude', 'plain-session');
+    // 20 reserved: a scores 90, over the 85 % limit; b (80) takes the launch.
+    await accounts.update(a, { reserve_percent: 20 });
+    expect((await new AccountSwitchService(db, keyring).pool('claude')).find((row) => row.id === a)).toMatchObject({ score: 90, used: 70, reserve_percent: 20 });
+    expect((await accounts.acquire(1, 'claude', 'reserved', 'reserved-session', 85)).account.id).toBe(b);
+    // A soft preference for a is ignored at its reserve and kept below it.
+    expect((await accounts.acquire(1, 'claude', 'prefer-tight', 'prefer-tight-session', 85, undefined, 'connection', { prefer: a })).account.id).toBe(b);
+    expect((await accounts.acquire(1, 'claude', 'prefer-wide', 'prefer-wide-session', 95, undefined, 'connection', { prefer: a })).account.id).toBe(a);
   });
 
   it('drains removal after sessions and rejects expired or foreign heartbeats and credential resurrection', async () => {

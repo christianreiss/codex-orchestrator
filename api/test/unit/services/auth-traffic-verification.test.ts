@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAuthTrafficVerifier } from '../../../src/services/auth-traffic-verification.js';
+import { quotaReserveError } from '../../../src/services/account-reserve.js';
 import type { Database } from '../../../src/db/client.js';
 import type {
   CanonicalPayloadRow,
@@ -70,6 +71,24 @@ async function settle(): Promise<void> {
 }
 
 describe('createAuthTrafficVerifier', () => {
+  it('refuses the served account at its quota reserve before any work, and serves it otherwise', async () => {
+    const { db, updates } = recordingDb();
+    const guard = vi.fn(async (accountId: number | null | undefined) => {
+      if (accountId === 3)
+        throw quotaReserveError({ account_id: 3, label: 'Private', reserve_percent: 20, used: 76, ceiling: 95, available_at: null });
+    });
+    const served = (accountId: number) => createAuthTrafficVerifier({
+      db,
+      runnerValidation: validation(() => ({ ...row(7), accountId }) as CanonicalPayloadRow),
+      engine: 'claude',
+      reserveGuard: guard,
+    });
+    await expect(served(3).getAuthSnapshot()).rejects.toMatchObject({ status: 429, code: 'quota_reserve', type: 'rate_limit_error', extra: { account_id: 3, reserve_percent: 20 } });
+    expect(guard).toHaveBeenCalledWith(3);
+    expect(updates).toEqual([]);
+    expect(await served(4).getAuthSnapshot()).toEqual(AUTH);
+  });
+
   it('touches the served row and writes telemetry after a successful exec', async () => {
     const { db, updates, executes } = recordingDb();
     const verifier = createAuthTrafficVerifier({

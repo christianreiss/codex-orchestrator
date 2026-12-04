@@ -3359,7 +3359,7 @@ Claude and ChatGPT share one subscription quota between the provider's web chat 
 | Emulated gateways and server runner work | A request whose account is at its reserve is refused 429 `quota_reserve` (`rate_limit_error` in each surface's envelope; `extra: {account_id, reserve_percent, resets_at?}`, `Retry-After` when the reset is known) by `assertQuotaReserve` (`account-reserve.ts`), checked in `getAuthSnapshot` and `account-task.ts`. Upstream sources forward with provider keys and are unaffected. |
 | Agent and console text | Usage is always the raw figure (`pool.used`), followed by "fleet limit N% (R% reserved for the operator)" in pool recommendations. The console reads the neutral row word **Reserve** (not Cooldown) when only the reserve puts an account at its ceiling and marks `100 - reserve` on the usage meters. A reserve never creates an Overview Needs-you row. |
 
-Engine parity: the field and the scoring apply to Codex, Claude, Grok and Kimi alike. Deltas: only Codex hard-stops on the lowered `/auth` limit; the lowered limit never goes below the `quota_limit_percent` floor of 50. The Go wrapper's pool view (`cxx accounts`, quota advice) still shows `score`, which with a reserve includes it.
+Engine parity: the field and the scoring apply to Codex, Claude, Grok and Kimi alike. Deltas: only Codex hard-stops on the lowered `/auth` limit; the lowered limit never goes below the `quota_limit_percent` floor of 50. The Go wrapper's pool view (`cxx accounts`, doctor, quota advice) still shows `score`, which with a reserve includes it, and its doctor compares that score with the per-account lowered `quota_limit_percent`, counting the reserve twice in that one warning (display only; open).
 
 ### Console provider sign-in
 

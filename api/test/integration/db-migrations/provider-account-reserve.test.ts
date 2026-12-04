@@ -11,6 +11,10 @@ describe.skipIf(!handle)('migration 0178: provider account quota reserve', () =>
     try {
       const migration = (await loadMigrations()).find((m) => m.version === '0178')!;
       expect(migration).toBeDefined();
+      // Start from the schema before 0178; the migration puts the column back.
+      const [present] = await connection.query<RowDataPacket[]>(`SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'provider_accounts' AND COLUMN_NAME = 'reserve_percent'`);
+      if (present.length) await connection.query('ALTER TABLE provider_accounts DROP COLUMN reserve_percent');
       for (let run = 0; run < 2; run++) {
         for (const statement of migration.statements) await connection.query(statement);
         const [columns] = await connection.query<RowDataPacket[]>(`SELECT COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT FROM information_schema.COLUMNS

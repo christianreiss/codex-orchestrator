@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import { describe, it, expect } from 'vitest';
 import { buildTestApp } from '../helpers/build-app.js';
 import { ApiError } from '../../src/http/errors.js';
+import { quotaReserveError } from '../../src/services/account-reserve.js';
 
 describe('envelope plugin integration', () => {
   it('preserves JSON response streams and byte ranges', async () => {
@@ -97,6 +98,30 @@ describe('envelope plugin integration', () => {
       error: { type: 'authentication_error', message: 'auth failed', code: 'invalid_api_key' },
     });
     await app.close();
+  });
+
+  it('answers a quota reserve refusal as a rate-limit error in each surface\'s shape, with Retry-After', async () => {
+    const app = await buildTestApp();
+    const refusal = { account_id: 3, label: 'Private', reserve_percent: 20, used: 76, ceiling: 95, available_at: new Date(Date.now() + 3_600_000).toISOString() };
+    for (const url of ['/v1/chat/completions', '/anthropic/v1/messages', '/grok/v1/chat/completions', '/kimi/v1/chat/completions'])
+      app.post(url, async () => { throw quotaReserveError(refusal); });
+    try {
+      const openai = await app.inject({ method: 'POST', url: '/v1/chat/completions' });
+      expect(openai.statusCode).toBe(429);
+      expect(Number(openai.headers['retry-after'])).toBeGreaterThan(3500);
+      expect(JSON.parse(openai.payload).error).toMatchObject({ type: 'rate_limit_error', code: 'quota_reserve' });
+      expect(JSON.parse(openai.payload).error.message).toContain('20% reserved for the operator');
+      const anthropic = await app.inject({ method: 'POST', url: '/anthropic/v1/messages' });
+      expect(anthropic.statusCode).toBe(429);
+      expect(JSON.parse(anthropic.payload)).toMatchObject({ type: 'error', error: { type: 'rate_limit_error', code: 'quota_reserve' } });
+      for (const url of ['/grok/v1/chat/completions', '/kimi/v1/chat/completions']) {
+        const r = await app.inject({ method: 'POST', url });
+        expect(r.statusCode, url).toBe(429);
+        expect(JSON.parse(r.payload).error, url).toMatchObject({ type: 'rate_limit_error', code: 'quota_reserve' });
+      }
+    } finally {
+      await app.close();
+    }
   });
 
   it('passes raw bodies (binary, sse) through unchanged when envelopeRaw is set', async () => {

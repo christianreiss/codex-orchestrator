@@ -108,6 +108,25 @@ describe('admin provider account routes', () => {
     expect(audits).toHaveLength(1);
     expect(JSON.parse((audits[0] as { details: string }).details)).toMatchObject({ engine: 'claude', account_id: 1, from: 'enabled', to: 'paused' });
   });
+  it('sets a quota reserve within 0-50, audits a real change once and lists it with raw use and score', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ status: 'ok', reachable: true }), { status: 200 })));
+    const { app, db } = await build('owner');
+    await app.inject({ method: 'POST', url: '/admin/accounts', payload: { engine: 'claude', label: 'Private', payload: 'sk-ant-api03-private-provider-account-reserve' } });
+    expect((await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { reserve_percent: 51 } })).statusCode).toBe(422);
+    expect((await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { reserve_percent: 2.5 } })).statusCode).toBe(422);
+    const set = await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { reserve_percent: 20 } });
+    expect(set.statusCode).toBe(200);
+    expect(set.json()).toMatchObject({ reserve_percent: 20, reserve_changed: true, state_changed: false });
+    expect((db.tables.get(providerAccounts) ?? [])[0]).toMatchObject({ reservePercent: 20 });
+    const again = await app.inject({ method: 'PATCH', url: '/admin/accounts/1', payload: { reserve_percent: 20 } });
+    expect(again.json()).toMatchObject({ reserve_percent: 20, reserve_changed: false });
+    const audits = (db.tables.get(logs) ?? []).filter((r) => (r as { action: string }).action === 'provider_account.reserve_changed');
+    expect(audits).toHaveLength(1);
+    expect(JSON.parse((audits[0] as { details: string }).details)).toMatchObject({ engine: 'claude', account_id: 1, from: 0, to: 20 });
+    const listing = (await app.inject({ method: 'GET', url: '/admin/accounts', headers: { accept: 'application/json' } })).json();
+    expect(listing.accounts[0]).toMatchObject({ reserve_percent: 20, pool: { reserve_percent: 20 } });
+    expect(listing.accounts[0].pool).toHaveProperty('used');
+  });
   it('Verify runs a live check and reports its outcome, also for a paused account (#20)', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ status: 'ok', reachable: true }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
