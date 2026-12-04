@@ -231,7 +231,7 @@ Process environment for every managed start: `KIMI_CODE_HOME=<private home>`,
 `cdn.kimi.com`), verify sha256, install to `~/.cxx/engines/kimi/<version>/kimi`,
 probe `kimi --version`, prune with `enginestore`. Latest pointer:
 `https://code.kimi.com/kimi-code/latest` (plain text); it returned `2.7.2` on
-2026-11-20 and `2.8.1` on 2026-11-28. Unlocked hosts (`client_version_kimi=latest`) resolve the target
+2026-11-20, `2.8.1` on 2026-11-28 and `2.9.0` on 2026-12-04. Unlocked hosts (`client_version_kimi=latest`) resolve the target
 through that pointer (`client-versions.ts`), so they install the current stable
 release on the next `ckx update`. The `2.5.3` constants (`PinnedVersion` in the
 wrapper, `KIMI_MIN_CLIENT_VERSION` in `kimi-auth.ts`) are only the first-launch
@@ -987,6 +987,53 @@ both flag tables (including a dotted literal flag name), `startup_wait_ms = 0`
 and a provider `display_name`; 2.8.1 rejects the same file on the two tables
 only. Privacy defaults are unchanged (`auto_session_title`,
 `disable_feedback_survey` and the doctor warning as described above).
+
+Other 2.9.0 changes, source-inspected unless stated:
+
+- Hooks: `Stop` now carries `response_text`, `transcript_path` and
+  `stop_hook_active` (see Receiver); `UserPromptSubmit` still appends plain
+  stdout and also accepts structured `hookSpecificOutput.additionalContext`;
+  `SessionStart` injects structured `additionalContext` (not plain stdout) and
+  is awaited before the session settles, so `agent native-session` latency
+  adds to startup; `PreToolUse` / `PostToolUse` gained `updatedInput` /
+  `updatedToolOutput`, which the fleet's silent activity hooks never emit. The
+  fleet keeps its plain-text ring and the per-launch identity in `AGENTS.md`.
+- Print-mode `Stop` (measured): `TestKimiNativeHooksCanary` with
+  `CXX_KIMI_CANARY_BIN` set to the official 2.9.0 binary failed 20 of 20 runs.
+  2.9.0 runs the `Stop` hook in `-p` mode, but the process exits before the
+  continuation turn (one provider request; the hook saw `stop_hook_active:
+  false`). The same test passed 20 of 20 on 2.8.1 in the same session
+  (earlier 2.8.1 batches: 20/20 and 8/20). A blocking `Stop` in a
+  headless run therefore spends that message's Stop ring without the model
+  seeing it; the message stays queued in the mailbox for a later prompt or
+  `agent_listen`. The interactive TUI runs the continuation (see Receiver).
+- MCP: tool baseline frozen after `[mcp] startup_wait_ms` (see Host files);
+  `[mcp] default_deferred` now defaults to true.
+- Home: new `worktrees/` (linked, see Host files) and an
+  `experimental-migrations.json` marker on the legacy Tower migration path
+  (harmless in the private home). Session buckets `wd_<slug>_<sha12>` are now
+  derived from the project root, so worktrees share the main checkout's
+  bucket; transcript checks glob `sessions/*/<id>/` and are unaffected, and
+  `projects.json` keeps `schema_version = 2`.
+- CLI: `--help` of all 34 snapshot scopes is byte-identical to 2.8.1; the only
+  new hidden options are `-w`/`--worktree` and `--worktree-base`. `-S` now
+  resumes a session of the same project from another directory and switches
+  cwd. New env (`KIMI_CODE_SWARM`, `KIMI_CODE_TUI_FULL_SCREEN`,
+  `KIMI_CODE_EXPERIMENTAL_*`, `OSC7577_TOKEN`) passes through unchanged;
+  `tui.toml` (fullscreen default) stays native-owned.
+- Unchanged: stream-json meta events, `-p` with `--auto` refused, the
+  StopFailure error class names (now in `provider-catalog/errors.ts`), the
+  scoped OAuth slot derivation, and the access-only projection contract
+  (`oauth-manager.ts` reloads storage per call; an empty refresh token fails
+  before the tombstone path).
+- Models: the official table (2026-12-04) lists the same six ids with no
+  deprecation, so the catalog and tiers are unchanged. Still open for the
+  operator: fleet default efforts versus the provider defaults (K3.x `high`,
+  `kimi-for-coding` `max`); `kimi-for-coding` context 1,048,576 upstream versus
+  262,144 in the fleet; the managed OAuth catalog refresh replacing top-level
+  model fields; and whether rendered capabilities should declare
+  `dynamically_loaded_tools`, which needs the live catalog's
+  `tools.dynamic_load` per model.
 
 Business workspaces (2.9.0). The new `/workspace` command switches between a
 personal and a business workspace through a token grant

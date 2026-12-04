@@ -19,6 +19,15 @@ Upstream applies model `overrides` in `provider-catalog/catalog.ts`
 (`applyModelOverrides`); that file is not fixtured, so the test carries a small
 adapter that folds `overrides` into `spec` with the same precedence.
 
+Re-checked 2026-12-04 against 2.9.0 (commit
+`914549ff404ade6c8ff5d55ad23c8d9c4fbf3e58`): `thinking.ts` is byte-identical.
+`catalog-runtime.ts` (identical in 2.8.1) moved to
+`packages/agent-core-v2/src/provider-catalog/model/catalog-runtime.ts`
+(SHA256 `71de0b949d025bb93a75b02f17554f8ef9977428e6d80185597b030295b6a8ba`);
+the provider-catalog service class was removed, and every top-level function
+the test executes is textually identical. The fixture stays valid and only
+records the older path.
+
 The test verifies the digests, extracts function declarations with the
 TypeScript parser, transpiles them and executes the actual pure consumer
 functions without the application's DI graph. No network, account, auth refresh
