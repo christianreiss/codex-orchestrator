@@ -1,6 +1,7 @@
 import { ALL_ROWS, PRIMARY_KEY, observeRowRead, OwnerReadSubscriptions } from './read-subscriptions.js';
 import { emptyCompanionEventIndex } from './companion-index.js';
 import { CORE_CONTENT_FIELDS, coreContentKey, type CoreContents } from './core-content.js';
+import { OBSERVATION_FIELDS, OBSERVATION_SUBFIELDS } from './observation-fields.js';
 import {
   messagingTotalsFromSeed,
   updateMessagingTotals,
@@ -70,6 +71,10 @@ function revision(value: StateRevision): StateRevision {
 type RecordRow = Record<string, unknown>;
 type Key = string | number | bigint | readonly (string | number | bigint)[];
 function keyOf(value: Key): string {
+  // Fast paths produce exactly what the general form produces for a scalar key;
+  // every get() encodes its key, so the replacer call per lookup added up.
+  if (typeof value === 'string') return `[${JSON.stringify(value)}]`;
+  if (typeof value === 'number' && Number.isFinite(value)) return `[${JSON.stringify(value)}]`;
   return JSON.stringify(Array.isArray(value) ? value : [value], (_, x: unknown) =>
     typeof x === 'bigint' ? { bigint: x.toString() } : x,
   );
@@ -605,6 +610,69 @@ export class OwnerStateChanges {
   }
 }
 
+/** Per snapshot, the tables whose semantic token is an older view than their current one. */
+const semanticTokens = new WeakMap<OwnerStateSnapshot, ReadonlyMap<OwnedTableName, object>>();
+/**
+ * Identity that changes when a table changes in a way a reconciler can act on.
+ * It equals the table view, except that a write moving only observation fields
+ * (`OBSERVATION_FIELDS`) from one non-null value to another keeps the previous
+ * token. Compare it where a full rescan follows a change; compare the view itself
+ * where the timestamps are shown.
+ */
+export function semanticTableToken(snapshot: OwnerStateSnapshot, name: OwnedTableName): object {
+  return semanticTokens.get(snapshot)?.get(name) ?? snapshot.table(name);
+}
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  return JSON.stringify(a, bigintSafe) === JSON.stringify(b, bigintSafe);
+}
+const bigintSafe = (_: string, x: unknown) => (typeof x === 'bigint' ? { bigint: x.toString() } : x);
+const asObject = (value: unknown): Record<string, unknown> | null => {
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { return null; }
+  }
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+};
+/** Two JSON objects differ only in `keys`, each present on both sides. */
+function observedKeysOnly(before: unknown, after: unknown, keys: readonly string[]): boolean {
+  const a = asObject(before), b = asObject(after);
+  if (!a || !b) return false;
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (sameValue(a[key], b[key])) continue;
+    if (!keys.includes(key) || a[key] == null || b[key] == null) return false;
+  }
+  return true;
+}
+/** True when every staged row only moved observation fields between non-null values. */
+function observationOnly(
+  name: OwnedTableName,
+  delta: DraftDelta<OwnedTableName>,
+  base: OwnerStateSnapshot,
+): boolean {
+  const fields = (OBSERVATION_FIELDS[name] ?? []) as readonly string[];
+  const subfields = (OBSERVATION_SUBFIELDS[name] ?? {}) as Readonly<Record<string, readonly string[]>>;
+  if ((!fields.length && !Object.keys(subfields).length) || !delta.size) return false;
+  const previous = entityRows.get(base.table(name))!;
+  for (const [key, staged] of delta) {
+    if (staged === DELETED) return false;
+    const before = previous.get(key) as RecordRow | undefined;
+    if (!before) return false;
+    const after = staged as RecordRow;
+    let observed = false;
+    for (const field of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (sameValue(before[field], after[field])) continue;
+      if (before[field] == null || after[field] == null) return false;
+      if (subfields[field]) {
+        if (!observedKeysOnly(before[field], after[field], subfields[field])) return false;
+      } else if (!fields.includes(field)) return false;
+      observed = true;
+    }
+    // A no-op write keeps its old meaning: touching a table is a change.
+    if (!observed) return false;
+  }
+  return true;
+}
 const preparedSnapshots = new WeakMap<
   PreparedOwnerState,
   { base: OwnerStateSnapshot; snapshot: OwnerStateSnapshot; changes: OwnerStateChanges }
@@ -754,6 +822,12 @@ export class OwnerStateDraft {
       this.#contents ?? privateContents.get(this.base)!,
     );
     this.#sealed = true;
+    const tokens = new Map(semanticTokens.get(this.base) ?? []);
+    for (const [name, delta] of this.#deltas) {
+      if (observationOnly(name, delta, this.base)) tokens.set(name, semanticTableToken(this.base, name));
+      else tokens.delete(name);
+    }
+    if (tokens.size) semanticTokens.set(snapshot, tokens);
     return PreparedOwnerState.fromDraft(this.base, snapshot, new OwnerStateChanges(this.base, this.#deltas));
   }
 }

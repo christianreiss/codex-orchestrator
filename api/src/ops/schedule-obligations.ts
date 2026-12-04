@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { EntityView, OwnerStateSnapshot } from '../control-plane/state/store.js';
+import { semanticTableToken, type OwnerStateSnapshot } from '../control-plane/state/store.js';
 import type { OwnedTableName, StateRow } from '../control-plane/state/catalog.js';
 import type { OwnerWorkObligation } from './owner-worker.js';
 import { SCHEDULE_TARGET_GRACE_SECONDS } from '../services/schedules/staleness.js';
@@ -23,7 +23,7 @@ export const SCHEDULE_TABLES = [
   'quotaEmulationStates',
 ] as const satisfies readonly OwnedTableName[];
 const active = new Set(['waiting', 'queued', 'leased', 'accepted', 'recovering', 'capacity_wait']);
-const dependencyViewTokens = new WeakMap<EntityView<OwnedTableName>, string>();
+const dependencyViewTokens = new WeakMap<object, string>();
 let nextDependencyViewToken = 0n;
 /** Views are immutable and reused across commits until their table changes.
  * These process-local tokens are invalidation hints, not content digests. Include
@@ -32,7 +32,9 @@ let nextDependencyViewToken = 0n;
  * work again; unrelated table commits do not change its dependency revision. */
 export function dependencyRevision(snapshot: OwnerStateSnapshot, tables: readonly OwnedTableName[]): string {
   const tokens = tables.map((table) => {
-    const view = snapshot.table(table);
+    // Observation-only writes (heartbeats, contact times) keep the token: they
+    // must not re-run every scan that depends on these tables.
+    const view = semanticTableToken(snapshot, table);
     let token = dependencyViewTokens.get(view);
     if (token === undefined) {
       token = (++nextDependencyViewToken).toString(10);

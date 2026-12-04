@@ -28,7 +28,6 @@ import { RetentionProjection } from './projection.js';
 import { ServerRetentionService } from './index.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import { SERVER_RETENTION_SECONDS } from './guards.js';
-import type { EntityView } from '../../control-plane/state/store.js';
 import { hasOwnerHistoryWork, readOwnerRetentionClock, retentionFacts } from './ram.js';
 import { CHATTY_HISTORY_MS } from '../chatty/contracts.js';
 
@@ -198,29 +197,20 @@ export function bindOwnerRetention(
     ],
   };
   const selected = [...dependencies, 'chattySessions'] as const;
-  const project = (view: EntityView<OwnedTableName>) =>
-    new Map(
-      view.all().map((row) => {
-        const value = row as unknown as Record<string, unknown>;
-        return [
-          view.keyFor(row),
-          {
-            guard: JSON.stringify((fields[view.name] ?? []).map((field) => value[field])),
-            clocks: (clocks[view.name] ?? []).map((clock) =>
-              typeof value[clock.field] === 'string'
-                ? Date.parse(value[clock.field] as string) +
-                  (clock.delay === day || clock.delay === day + 1
-                    ? serverRetentionPolicy(runtime.state.snapshot()).history_hours * 3600000 +
-                      (clock.delay - day)
-                    : clock.delay)
-                : NaN,
-            ),
-          },
-        ];
-      }),
-    );
-  let views = selected.map((table) => runtime.state.snapshot().table(table));
-  const projections = views.map(project);
+  /** Guard and clock projection of one row. Only rows a commit touched are projected. */
+  const project = (table: OwnedTableName, row: unknown, historyHours: number) => {
+    const value = row as Record<string, unknown>;
+    return {
+      guard: JSON.stringify((fields[table] ?? []).map((field) => value[field])),
+      clocks: (clocks[table] ?? []).map((clock) =>
+        typeof value[clock.field] === 'string'
+          ? Date.parse(value[clock.field] as string) +
+            (clock.delay === day || clock.delay === day + 1 ? historyHours * 3600000 + (clock.delay - day) : clock.delay)
+          : NaN,
+      ),
+    };
+  };
+  const selectedTables = new Set<OwnedTableName>(selected);
   let quotaViews = [
     runtime.state.snapshot().table('chatgptUsageSnapshots'),
     runtime.state.snapshot().table('claudeUsageSnapshots'),
@@ -228,7 +218,7 @@ export function bindOwnerRetention(
   let policyRaw = runtime.state.snapshot().setting(RETENTION_POLICY_KEY);
   let auditHead = runtime.state.snapshot().setting('owner_latest_log_at');
   let adminHead = runtime.state.snapshot().setting('owner_admin_event_id');
-  runtime.state.subscribe((snapshot, persistence) => {
+  runtime.state.subscribe((snapshot, persistence, changes) => {
     const policy = serverRetentionPolicy(snapshot);
     const nextPolicy = snapshot.setting(RETENTION_POLICY_KEY);
     if (nextPolicy !== policyRaw) {
@@ -251,44 +241,39 @@ export function bindOwnerRetention(
       auditHead = audit;
       adminHead = admin;
     }
-    const next = selected.map((table) => snapshot.table(table));
-    for (let i = 0; i < selected.length; i++) {
-      if (next[i] === views[i]) continue;
-      const table = selected[i]!,
-        before = projections[i]!,
-        after = project(next[i]!);
+    const historyHours = policy.history_hours;
+    for (const table of changes.tables()) {
+      if (!selectedTables.has(table)) continue;
       if (
         table === 'agentSessions' &&
-        next[i]!.all().some((row) => {
-          const session = row as StateRow<'agentSessions'>;
-          return !session.endedAt && session.activeTurnId && !session.portalAcceptedAt;
-        })
+        snapshot.sessions.all().some((session) => !session.endedAt && session.activeTurnId && !session.portalAcceptedAt)
       )
         index.force(['turns']);
       const families = ['chattySessions', 'chattyRuns', 'chattyActions', 'chattyConversations'].includes(table)
         ? (['chatty'] as const)
         : RETENTION_FAMILIES.filter((family) => !isColdFamily(family));
-      if (
-        before.size !== after.size ||
-        [...after].some(([key, value]) => before.get(key)?.guard !== value.guard)
-      ) {
+      let guardChanged = false;
+      const staged: Array<[OwnedTableName, number, number]> = [];
+      changes.forEach(table, (beforeRow, afterRow) => {
+        const before = beforeRow ? project(table, beforeRow, historyHours) : undefined;
+        const after = afterRow ? project(table, afterRow, historyHours) : undefined;
+        if (!before || !after || before.guard !== after.guard) guardChanged = true;
+        after?.clocks.forEach((dueAt, position) => {
+          if (Number.isFinite(dueAt) && dueAt !== before?.clocks[position]) staged.push([table, position, dueAt]);
+        });
+      });
+      if (guardChanged) {
         index.invalidate(families);
         if (['controlPlaneOutbox', 'agentBusMessages', 'agentMessages', 'chattyActions'].includes(table)
           && receipts.releaseGuards(snapshot)) index.force(['receipts']);
       }
-      for (const [key, value] of after) {
-        const previous = before.get(key);
-        value.clocks.forEach((dueAt, position) => {
-          if (!Number.isFinite(dueAt) || dueAt === previous?.clocks[position]) return;
-          const clock = clocks[table]![position]!;
-          if (clock.family) index.stage(clock.family, dueAt);
-          else if (dueAt > Date.now()) index.stageGuard(dueAt);
-          else index.invalidate(RETENTION_FAMILIES.filter(f => !isColdFamily(f))); // Contact age protects owner history.
-        });
+      for (const [name, position, dueAt] of staged) {
+        const clock = clocks[name]![position]!;
+        if (clock.family) index.stage(clock.family, dueAt);
+        else if (dueAt > Date.now()) index.stageGuard(dueAt);
+        else index.invalidate(RETENTION_FAMILIES.filter(f => !isColdFamily(f))); // Contact age protects owner history.
       }
-      projections[i] = after;
     }
-    views = next;
   });
 }
 export function ownerRetention(runtime: OwnerRuntime): RetentionDeadlineIndex {

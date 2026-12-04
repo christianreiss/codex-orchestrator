@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Database } from '../db/client.js';
 import { requireOwnerRuntime, type OwnerRuntime } from '../control-plane/state/runtime.js';
-import type { OwnerStateSnapshot } from '../control-plane/state/store.js';
+import { semanticTableToken, type OwnerStateSnapshot } from '../control-plane/state/store.js';
 import type { OwnedTableName } from '../control-plane/state/catalog.js';
 
 export interface OwnerWorkObligation {
@@ -39,7 +39,10 @@ export function createOwnerWorker(runtime: OwnerRuntime, options: OwnerWorkerOpt
     if (stopped) return;
     runtime.assertOwner();
     const snapshot = runtime.state.snapshot();
-    const nextViews = options.tables.map((table) => snapshot.table(table));
+    // Observation-only writes (heartbeats, contact times) keep the semantic
+    // token, so they do not rerun a selection over whole tables. A deadline the
+    // selection derived from such a field only moves later; the run rescans.
+    const nextViews = options.tables.map((table) => semanticTableToken(snapshot, table));
     if (!force && nextViews.every((view, i) => view === views[i])) return;
     views = nextViews;
     selected = options.select(snapshot, Date.now());

@@ -1,5 +1,6 @@
 import { withNativePrincipal } from '../../control-plane/state/native-principal.js';
 import { ownerRuntimeFor } from '../../control-plane/state/runtime.js';
+import { semanticTableToken } from '../../control-plane/state/store.js';
 import { ownerPresence } from '../../control-plane/presence.js';
 import { livenessDueAt } from '../../control-plane/state/owner-liveness.js';
 import { GitDirectorNotifications } from '../../services/git-director/notifications.js';
@@ -174,7 +175,7 @@ export function registerCoordinationRoutes(
     let observed = owner.state.snapshot();
     const unsubscribeState=owner.state.subscribe(snapshot=>{
       const relevant=['agentSessions','hosts','versions','agentScopeBindings','agentResourceClaims','agentScopeEvents','gitWorktrees','gitMergeRequests'] as const;
-      const changed=relevant.some(table=>observed.table(table)!==snapshot.table(table)); observed=snapshot;
+      const changed=relevant.some(table=>semanticTableToken(observed,table)!==semanticTableToken(snapshot,table)); observed=snapshot;
       if(changed)schedule();
     });
     const unsubscribePresence=ownerPresence(owner).subscribe(change => {

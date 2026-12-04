@@ -64,7 +64,7 @@ describe('owner history candidates', () => {
     const all = vi.spyOn(EntityView.prototype, 'all');
     try {
       expect(hasOwnerHistoryWork(state, 'addresses', cutoff, now)).toBe(false);
-      const conversationReads = all.mock.contexts.filter((view) => (view as EntityView).name === 'agentBusConversations').length;
+      const conversationReads = all.mock.contexts.filter((view) => (view as EntityView<'agentBusConversations'>).name === 'agentBusConversations').length;
       expect(conversationReads).toBe(1);
     } finally {
       all.mockRestore();
