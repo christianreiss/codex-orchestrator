@@ -767,7 +767,8 @@ install or activate its remote environment or credential.
 | `max_ralph_iterations`, `compaction_trigger_ratio`, `compaction_max_attempts` | Integer ≥ −1; number 0.5–0.99; integer ≥ 1 respectively |
 | `task` / legacy `background` | Nonnegative integer timeouts/grace periods; positive `print_wait_ceiling_s` / `print_max_turns`; `print_background_mode = exit|drain|steer` |
 | Subagent/swarm timeouts | Nonnegative integer milliseconds, including zero |
-| MCP timeout/reconnect fields | Integer milliseconds 1–2,147,483,647 |
+| MCP timeout/reconnect fields | Integer milliseconds 1–2,147,483,647; `startup_wait_ms` (2.9.0) 0–2,147,483,647 |
+| `experimental` | Flat flags are booleans; `cli` / `desktop` (2.9.0) are only flag tables of booleans |
 | Model context/input/output and read/image limits | Positive integers, including model `overrides`; identity/routing fields are rejected in model overrides |
 | Permission rules | `allow|deny|ask`, nonempty native pattern, persistent `user|project` scope; transient turn/session scopes are ignored by the user consumer and rejected here |
 | Hooks | Native event enum, nonempty command, optional string matcher, integer timeout 1–600 seconds; unsupported hook fields rejected |
@@ -932,6 +933,50 @@ Open points (unchanged, no code change):
 - Provider names behind the aliases (official model table, 2026-11-28):
   `kimi-for-coding` is K2.8 Preview and `kimi-for-coding-highspeed` is K2.7 Code
   Highspeed. Fleet labels stay alias-neutral because the alias target moves.
+
+### Reviewed baseline moved to 2.9.0 (2026-12-04)
+
+Stable 2.9.0 (tag `@moonshot-ai/kimi-code@2.9.0`, commit
+`914549ff404ade6c8ff5d55ad23c8d9c4fbf3e58`, published 2026-12-03T12:15Z) is
+what `/latest` serves, so unlocked hosts install it on their next update.
+CDN manifest SHA-256 `934e7a7899e465d1bf908127b227768facd1722b7c8f6ff92cb840847d9ee2b6`;
+linux-x64 `1ff0f4d4f4b335de88739e0c5e83ea139f4da813cc76e784f7d764dad350b39f`,
+linux-arm64 `756d39a48277665f0aa2ec09e424eab5147168624f6850ac839bfb298a4e3f70`.
+
+Configuration delta against 2.8.1 (`config-manifest.toml`, configSection
+sources, and native `doctor config` on the official 2.5.3, 2.8.1 and 2.9.0
+binaries):
+
+- `[experimental]` is now a strict object of two flag tables, `cli` and
+  `desktop` (`beta = true` inside one is the Beta master switch). Flat booleans
+  are still read and copied into both tables (`notify_user` into `cli` only).
+  2.5.3 and 2.8.1 reject a config with either table (`experimental.cli:
+  expected boolean, received object`), so `kimiNativeMinimum` returns
+  **2.9.0** for any table value and delivery to an older or unreported host
+  fails with the `ckx update` instruction. 2.9.0 rejects a flat boolean named
+  `cli` or `desktop` (`expected record, received boolean`); central validation
+  rejects it too, with its own reason. 2.5.3 to 2.8.1 registered no flag with
+  either name (their flags are `tower`, `notify_user`, `prompt_prediction` and
+  `wait_for`), so such a value never had an effect. Stored settings are
+  validated again when they are rendered: a stored flat `experimental.cli` or
+  `experimental.desktop` now fails that host's render with the same reason
+  instead of reaching a 2.9.0 host that would reject it. Remove it in the
+  editor.
+- `[mcp] startup_wait_ms` (integer 0–2,147,483,647, default 2000, env
+  `KIMI_MCP_STARTUP_WAIT_MS`) and `providers.<name>.display_name` (string) are
+  accepted without a version gate: 2.5.3 and 2.8.1 accept and ignore both
+  (doctor OK), and the wrapper writes `startup_wait_ms` into every launch's
+  private config itself (see Host files above).
+- `[mcp] default_deferred` keeps its type, but its default flipped from false
+  to true. `[auto_review]` (removed in the release notes) existed only in 2.9.0
+  canaries, so there is nothing to migrate.
+- Hook schema and the 20-event enum are unchanged.
+
+Native `doctor config` on 2.9.0 accepts a rendered config with flat flags,
+both flag tables (including a dotted literal flag name), `startup_wait_ms = 0`
+and a provider `display_name`; 2.8.1 rejects the same file on the two tables
+only. Privacy defaults are unchanged (`auto_session_title`,
+`disable_feedback_survey` and the doctor warning as described above).
 
 ### Native hook acceptance (2026-11-21)
 
