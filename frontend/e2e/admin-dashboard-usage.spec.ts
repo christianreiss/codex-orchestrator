@@ -294,3 +294,12 @@ test("all engines disabled has one management path and no operational rows", asy
   await section.screenshot({ path: info.outputPath("all-disabled.png") });
   await info.attach("all-disabled-accessibility", { body: await section.ariaSnapshot(), contentType: "text/plain" });
 });
+
+test("links from the former tabs land on their section", async ({ page }) => {
+  await fixtures(page, providers());
+  for (const [tab, id] of [["runner", "runner"], ["engines", "engines"], ["provider", "usage"]] as const) {
+    await page.goto(`/admin/dashboard?tab=${tab}`);
+    await expect(page).toHaveURL(new RegExp(`/admin/dashboard#${id}$`));
+    await expect(page.locator(`section#${id}`)).toBeInViewport();
+  }
+});

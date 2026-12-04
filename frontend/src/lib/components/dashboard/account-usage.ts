@@ -65,10 +65,14 @@ export function poolQuotaRows(
   const windows = new Map<string, { label: string; values: number[]; elapsed: number[]; resets: number[] }>();
   for (const account of accounts) {
     if (account.usage.supported === false) continue;
-    // Grok reports one current period (its rows draw it through GrokUsage, with these labels).
+    // Grok reports one current period, plus the emulated short window when a budget emulates one.
     const grok = account.engine === "grok" ? account.usage.current_window : null;
+    const emulated = account.engine === "grok" && account.quota_snapshot?.short?.source === "emulated" ? account.quota_snapshot.short : null;
     const rows = account.engine === "grok"
-      ? grok ? [{ key: "current", label: grok.period === "weekly" ? "Weekly usage" : grok.period === "monthly" ? "Monthly usage" : "Current period", value: grok.used_percent, reset: grok.resets_at, seconds: undefined as number | undefined, starts: grok.starts_at }] : []
+      ? [
+        ...(emulated ? [{ key: "short", label: `Emulated ${Math.round((emulated.limit_seconds ?? 18000) / 3600)}-hour window`, value: emulated.used_percent, reset: emulated.resets_at, seconds: (emulated.limit_seconds ?? 18000) as number | undefined, starts: null as string | null }] : []),
+        ...(grok ? [{ key: "current", label: grok.period === "weekly" ? "Weekly usage" : grok.period === "monthly" ? "Monthly usage" : "Current period", value: grok.used_percent, reset: grok.resets_at, seconds: undefined as number | undefined, starts: grok.starts_at }] : []),
+      ]
       : accountQuotaRows(account).map((row) => ({ ...row, starts: null as string | null }));
     for (const row of rows) {
       if (typeof row.value !== "number" || !Number.isFinite(row.value)) continue;

@@ -110,7 +110,7 @@
   {/if}
 {/snippet}
 
-<ul class="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none max-lg:[&>li:last-child:nth-child(odd)]:col-span-2" aria-label="Fleet at a glance" data-testid="fleet-health">
+<ul class="grid grid-cols-1 gap-px overflow-hidden rounded-lg border bg-border min-[360px]:grid-cols-2 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none min-[360px]:max-lg:[&>li:last-child:nth-child(odd)]:col-span-2" aria-label="Fleet at a glance" data-testid="fleet-health">
   {#if canHosts}
     <li class="flex min-w-0 flex-col gap-1 bg-card px-3 py-3 sm:px-4" data-testid="health-hosts">
       {@render heading("Hosts", `${base}/hosts`, "Hosts")}
@@ -177,13 +177,14 @@
 
   {#if canRunner}
     <li class="flex min-w-0 flex-col gap-1 bg-card px-3 py-3 sm:px-4" data-testid="health-runner">
-      {@render heading("Login verification", "#runner", "Login verification details")}
+      <!-- With every engine off the page has no verification section: the heading goes to Engines. -->
+      {@render heading("Login verification", $fleet.known && !$fleet.enabled.length ? `${base}/engines` : "#runner", "Login verification details")}
       {#if runnerCell.status === "pending"}{@render placeholder()}
       {:else if runnerCell.status === "error"}{@render failed("the verification runner", runnerCell.retry)}
       {:else}
         {@const r = runnerCell.value}
         {#if r.state !== "ready"}
-          <p class="text-2xl font-semibold leading-tight text-destructive">{RUNNER_WORD[r.state]}</p>
+          <p class="break-words text-2xl font-semibold leading-tight text-destructive">{RUNNER_WORD[r.state]}</p>
           <p class="text-body-sm text-muted-foreground">Logins cannot be verified</p>
         {:else if r.of === 0}
           {@render figure("—", "no engine switched on")}

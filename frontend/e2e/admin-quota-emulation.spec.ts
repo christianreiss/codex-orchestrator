@@ -112,6 +112,6 @@ test('Accounts and Overview identify emulated readings, including stale usage ab
   await expect(page.getByText('Emulated quota stale — work allowed', { exact: true })).toBeVisible();
   // Overview names the emulated window on the engine's bar; its stale status is told on Accounts.
   await page.goto('/admin/dashboard');
-  await expect(page.locator(`tr[data-engine="${engine}"]`).getByText('Emulated 8-hour', { exact: true })).toBeVisible();
+  await expect(page.locator(`tr[data-engine="${engine}"]`).getByTestId('engine-short')).toContainText('Emulated 8-hour');
   }
 });

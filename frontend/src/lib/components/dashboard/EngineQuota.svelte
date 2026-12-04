@@ -94,7 +94,7 @@
   {#snippet emptyAction()}<Button variant="outline" href={`${base}/accounts`}>Go to Accounts</Button>{/snippet}
   {#snippet head()}
     <Table.Head>Engine</Table.Head>
-    <Table.Head class="w-28">Logins</Table.Head>
+    <Table.Head>Logins</Table.Head>
     <Table.Head class="w-56">5-hour</Table.Head>
     <Table.Head class="w-56">Weekly</Table.Head>
     <Table.Head>Next reset</Table.Head>
@@ -159,12 +159,12 @@
         {@const logins = engineLogins(pool)}
         <span class="text-caption text-muted-foreground sm:hidden">Logins: </span>
         {#if logins.problem}
-          <Badge variant={logins.tone === "danger" ? "danger" : "warning"}>{logins.text}</Badge>
+          <Badge variant={logins.tone === "danger" ? "danger" : "warning"} class="whitespace-nowrap">{logins.text}</Badge>
         {:else}
           <span class="text-body">{logins.text}</span>
         {/if}
       {:else}
-        <a href={`${base}/accounts?engine=${entry.engine}`} class="text-body-sm text-primary underline-offset-2 hover:underline">Add an account<span class="sr-only"> for {meta.label}</span></a>
+        <a href={`${base}/accounts?engine=${entry.engine}`} class="whitespace-nowrap text-body-sm text-primary underline-offset-2 hover:underline">Add an account<span class="sr-only"> for {meta.label}</span></a>
       {/if}
     </Table.Cell>
     {#if pool}
@@ -191,13 +191,13 @@
           <Timestamp value={reset.at} compact class="text-body" />
           <p class="mt-0.5 text-caption text-muted-foreground" data-testid="reset-account">{[reset.window === "5-hour" ? "5-hour window" : "", reset.account ?? ""].filter(Boolean).join(": ") || `${reset.window} window`}</p>
         {:else}
-          <span class="text-body-sm text-muted-foreground" aria-label="No reset time known">—</span>
+          <span class="text-body-sm text-muted-foreground max-sm:hidden" aria-label="No reset time known">—</span>
         {/if}
       </Table.Cell>
     {:else}
-      <Table.Cell class="max-sm:hidden"><span class="text-muted-foreground" aria-label="No reading">—</span></Table.Cell>
-      <Table.Cell class="max-sm:hidden"><span class="text-muted-foreground" aria-label="No reading">—</span></Table.Cell>
-      <Table.Cell class="max-sm:hidden"><span class="text-muted-foreground" aria-label="No reset time known">—</span></Table.Cell>
+      <Table.Cell class="align-top max-sm:hidden"><span class="text-muted-foreground" aria-label="No reading">—</span></Table.Cell>
+      <Table.Cell class="align-top max-sm:hidden"><span class="text-muted-foreground" aria-label="No reading">—</span></Table.Cell>
+      <Table.Cell class="align-top max-sm:hidden"><span class="text-muted-foreground" aria-label="No reset time known">—</span></Table.Cell>
     {/if}
     <Table.Cell class="align-top max-sm:col-span-2" data-testid="engine-pace">
       {#if p}

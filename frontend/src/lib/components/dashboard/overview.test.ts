@@ -62,6 +62,15 @@ describe("engine windows", () => {
     assert.deepEqual(overview.engineNextReset(pool([grok]), windows, NOW), { at: at(480), window: "Billing period", account: "grok-7" });
   });
 
+  it("shows Grok's emulated short window in the 5-hour column", () => {
+    const grok = account(7, "grok", { current_window: { used_percent: 24, period: "weekly", starts_at: null, resets_at: at(100), shared: true } },
+      { quota_snapshot: { short: { source: "emulated", used_percent: 109, limit_seconds: 28800, resets_at: at(1), status: "stale" } } } as Partial<ProviderAccount>);
+    const windows = overview.engineWindows(pool([grok]), noElapsed, NOW);
+    assert.equal(windows.short?.short, "Emulated 8-hour");
+    assert.equal(windows.short?.value, 109);
+    assert.equal(windows.long?.short, "Weekly");
+  });
+
   it("never turns an unmeasured account into 0 %", () => {
     const windows = overview.engineWindows(pool([
       account(1, "codex", { weekly_used_percent: 40, weekly_limit_seconds: 604800 }),
