@@ -194,7 +194,7 @@ test("a sign-in service that is down leaves Upload and the one-time command work
   await page.goto("/admin/accounts");
   const row = rowOf(page, /ops@example\.test/);
   await row.getByRole("button", { name: "Actions for ops@example.test" }).click();
-  await page.getByRole("menuitem", { name: "Renew login…", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Sign in…", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("alert").filter({ hasText: "The sign-in service is not available" })).toContainText("Upload and the one-time command still work");
   await expect(dialog.getByRole("button", { name: "Sign in to Claude" })).toHaveCount(0);
@@ -294,7 +294,7 @@ test("another admin's sign-in is shown and can be cancelled, not continued", asy
   await expect(row.getByTestId("account-login")).toHaveText("Sign-in in progress by another admin · Cancel");
   await expect(row.getByRole("button", { name: "Continue sign-in for ops@example.test" })).toHaveCount(0);
   await row.getByRole("button", { name: "Actions for ops@example.test" }).click();
-  await page.getByRole("menuitem", { name: "Renew login…", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Sign in…", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("alert").filter({ hasText: "Another admin is signing in" })).toContainText("Only they can continue it");
   await dialog.getByRole("button", { name: "Cancel their sign-in" }).click();

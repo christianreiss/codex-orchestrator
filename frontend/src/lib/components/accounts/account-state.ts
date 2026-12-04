@@ -525,7 +525,8 @@ export const proofGapText = (gap: string | null | undefined): string =>
 export function proofLine(account: ProviderAccount): { proven: boolean; text: string; at: string | null } | null {
   if (account.proven === undefined) return null;
   if (account.proven) return { proven: true, text: "Proven to work, checked", at: account.login_checked_at ?? account.verification_checked_at ?? null };
-  return { proven: false, text: `Not proven: ${proofGapText(account.proof_gap)}. Nothing is moved onto it until a check proves it.`, at: null };
+  const why = account.proof_gap ? `Not proven: ${proofGapText(account.proof_gap)}.` : "Not proven.";
+  return { proven: false, text: `${why} Nothing is moved onto it until a check proves it.`, at: null };
 }
 
 /** A live check's outcome (`live_check.code`) as it reads inside "could not be proven (…)". */
@@ -670,7 +671,7 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
     const why = account.login_rejected_host
       ? `Claude Code on ${account.login_rejected_host} could not refresh this login: the provider rejected it.`
       : loginRejectedOnHost(account) && account.verification_reason
-        ? `${account.verification_reason.replace(/\.$/, "")}.`
+        ? sentence(account.verification_reason)
         : refreshExpired
           ? "Its refresh token has expired."
           : "The provider no longer accepts this login.";
@@ -682,16 +683,17 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
     return { tone: "danger", label: "Sign-in needed", detail: `${why} Sign in again as ${who}; nothing is moved onto it until then.`, times, signIn: true };
   }
   if (health === "failed") {
-    const reason = account.verification_reason ? `${account.verification_reason.replace(/\.$/, "")}.` : "The last check of this login failed.";
+    const reason = account.verification_reason ? sentence(account.verification_reason) : "The last check of this login failed.";
     return { tone: "danger", label: "Login failed", detail: `${reason} Sign in again as ${who}, or replace the credentials.`, times: checkedTime(account, "Checked"), signIn: true };
   }
   if (account.state === "paused")
     return { tone: "neutral", label: "Paused", detail: `Not used for new sessions; running sessions move to another account whose login is proven.${health === "ok" ? "" : " Its login is not proven right now."}`, times: checkedTime(account), signIn: false };
   if (!engineOn) return { tone: "neutral", label: "Engine off", detail: "Disabled fleet-wide; the account is kept but not used.", times: [], signIn: false };
   if (health === "pending")
-    return { tone: "warning", label: "Not verified yet", detail: account.verification_reason ?? "Waiting for the first check of this login.", times: [], signIn: false };
+    return { tone: "warning", label: "Not verified yet", detail: account.verification_reason ? sentence(account.verification_reason) : "Waiting for the first check of this login.", times: [], signIn: false };
   const notes: string[] = [];
-  if (isNearQuota(account)) notes.push(poolCovered ? "Near quota; other accounts of this engine have headroom." : "Near quota.");
+  // On a row the usage part says it (Now); only the one-part status carries it here.
+  if (withUsage && isNearQuota(account)) notes.push(poolCovered ? "Near quota; other accounts of this engine have headroom." : "Near quota.");
   if (account.refresh_state && !["idle", "login_required"].includes(account.refresh_state)) notes.push(`Credential refresh: ${account.refresh_state.replaceAll("_", " ")}.`);
   const tail = notes.length ? ` ${notes.join(" ")}` : "";
   const exhausted = withUsage ? quotaExhausted(account, now) : null;
@@ -715,12 +717,18 @@ export function accountStatus(account: ProviderAccount, engineOn: boolean, poolC
     };
   return {
     tone: "success", label: "Login OK",
-    detail: (account.proven ? "Checked recently and working." : "Verified, and its access token is still valid.") + tail,
+    detail: (account.proven ? "Proven to work; running sessions may move here." : "Verified, and its access token is still valid.") + tail,
     times: [...checkedTime(account), ...accessTime(account, now)], signIn: false,
   };
 }
 
 /** The "Draining" / "Drain done" badge beside the status, or null. An ended drain is only a detail-row line. */
+/** A server or provider reason as a sentence: capitalised, one closing period. */
+export function sentence(text: string): string {
+  const trimmed = text.trim().replace(/\.+$/, "");
+  return trimmed ? `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}.` : "";
+}
+
 /** A reading's age, compact for a caption: "12 min ago", "43 h ago", "4 days ago"; "" when unknown. */
 export function readingAge(at: string | null | undefined, now = Date.now()): string {
   const time = at ? Date.parse(at) : NaN;
@@ -777,8 +785,8 @@ export function usageState(account: ProviderAccount, hostNames: ReadonlyMap<numb
   if (exhausted)
     return {
       kind: "cooldown", label: "Cooldown",
-      detail: `The provider refused a turn at its usage limit; new sessions use other accounts until it is back.${tail}`,
-      times: [{ label: "Back", at: exhausted.until }],
+      detail: `The provider refused a turn at its usage limit; new sessions use other accounts until its limit resets.${tail}`,
+      times: [{ label: "Resets", at: exhausted.until }],
     };
   const drain = drainBadge(account, now);
   if (drain) return { kind: "draining", label: drain.label, detail: `${drain.detail}${tail}`, times: drain.times };
@@ -998,6 +1006,28 @@ export function bankedBadge(account: Pick<ProviderAccount, "banked_resets">, now
   return null;
 }
 
+/** Beyond this the Banked column leaves out when the first reset lapses: it is not news yet. */
+export const BANKED_EXPIRY_SHOW_MS = 30 * 86_400_000;
+
+/**
+ * The Banked column of a Claude row: "4 resets" with "first expires in 6 d 12 h" when that is within
+ * 30 days (warning within 72 h), "Not checked" (muted) when a campaign likely reached the account
+ * after its last check, nothing otherwise.
+ */
+export function bankedCell(
+  account: Pick<ProviderAccount, "banked_resets">,
+  now = Date.now(),
+): { text: string; caption: string; tone: "default" | "warning" | "muted"; detail: string; expiresAt: string | null } | null {
+  const badge = bankedBadge(account, now);
+  if (!badge) return null;
+  if (badge.tone === "outline") return { text: "Not checked", caption: "", tone: "muted", detail: badge.detail, expiresAt: null };
+  const live = liveGrants(account.banked_resets);
+  const count = live.reduce((n, g) => n + g.resets_left, 0);
+  const end = badge.expiresAt ? Date.parse(badge.expiresAt) : NaN;
+  const caption = Number.isFinite(end) && end - now <= BANKED_EXPIRY_SHOW_MS ? `first expires in ${untilPrecise(end, now)}` : "";
+  return { text: `${count} ${count === 1 ? "reset" : "resets"}`, caption, tone: badge.tone === "warning" ? "warning" : "default", detail: badge.detail, expiresAt: badge.expiresAt };
+}
+
 /** The detail row's summary line for the account. */
 export function bankedSummary(account: Pick<ProviderAccount, "banked_resets">): string {
   const banked = account.banked_resets;
@@ -1051,6 +1081,11 @@ export const EARLY_RESET_SHOW_MS = 24 * 3_600_000;
  * window's scheduled reset (a free reset, a spent banked reset) within the last
  * day: one line per window in words, and when it was seen.
  */
+/** The windows an off-schedule reset gave back within the last day, for the usage cells' caption. */
+export function earlyResetWindows(account: Pick<ProviderAccount, "early_reset">, now = Date.now()): Set<"short" | "long"> {
+  return earlyResetBadge(account, now) ? new Set(account.early_reset!.resets.map((r) => r.window)) : new Set();
+}
+
 export function earlyResetBadge(account: Pick<ProviderAccount, "early_reset">, now = Date.now()): { lines: string[]; detectedAt: string } | null {
   const record = account.early_reset;
   const at = record ? Date.parse(record.detected_at) : NaN;

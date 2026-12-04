@@ -64,4 +64,12 @@ export function quotaStopResumePlan(stop: Pick<QuotaStop, "resume" | "engine">):
   return { remote: false, text: `${(resume.reason && MANUAL_REASON[resume.reason]) || "This session cannot be resumed from here."} Run the command on the host as its user, in its directory.` };
 }
 
+/** Whether the stopped session still runs or ended, and who continues it: the row's second line. */
+export function quotaStopSessionText(stop: Pick<QuotaStop, "state" | "resume">): string {
+  if (stop.state !== "open" || !stop.resume) return "";
+  if (stop.resume.mode === "continue") return "Session still open. Resume continues it on an account with room.";
+  if (stop.resume.mode === "resume") return "Session ended. Resume restarts it on its host, on an account with room.";
+  return "";
+}
+
 export const isOpenStop = (stop: Pick<QuotaStop, "state">): boolean => stop.state === "open";

@@ -47,7 +47,11 @@
   });
 </script>
 
-<Section title={`Active ${label} scopes`} description="Which account each host and user runs on now. A switch moves all sessions of that user on that host, because they share one credential file.">
+<Section title={`Where ${label} sessions run`} description={$query.data && $query.data.length === 0 ? undefined : "Which account each host and user runs on now. A switch moves all sessions of that user on that host, because they share one credential file."}>
+  {#if $query.data && $query.data.length === 0}
+    <!-- Nothing to switch: one line, not an empty table. -->
+    <p class="text-body-sm text-muted-foreground" data-testid="scopes-empty">No {label} session holds an account right now.</p>
+  {:else}
   <DataTable
     reflow
     items={$query.data}
@@ -57,7 +61,7 @@
     key={rowKey}
     emptyTitle="No active scopes"
     emptyDescription={`A scope appears while a ${label} session holds an account on a host.`}
-    caption={`Active ${label} scopes`}
+    caption={`Where ${label} sessions run`}
   >
     {#snippet head()}
       <Table.Head>Host</Table.Head>
@@ -115,6 +119,7 @@
       </Table.Row>
     {/snippet}
   </DataTable>
+  {/if}
 </Section>
 
 <Dialog.Root open={target !== null} onOpenChange={(open) => { if (!open) target = null; }}>

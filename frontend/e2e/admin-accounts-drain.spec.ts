@@ -56,9 +56,8 @@ const rowOf = (page: Page, name: string | RegExp) => page.getByRole("row", { nam
 test("a draining account reads as draining, not near quota, and another can be drained", async ({ page }) => {
   const writes = await fixtures(page);
   await page.goto("/admin/accounts?open=claude");
-  const group = page.getByTestId("account-group");
-  await expect(group).toContainText("Draining: Claude Alpha");
-  await expect(group).not.toContainText("Near quota");
+  await expect(page.getByTestId("summary-drain")).toContainText("Claude Alpha");
+  await expect(page.getByTestId("account-summary")).not.toContainText("Near quota");
   const alpha = rowOf(page, /^Claude Alpha/);
   await expect(alpha).toContainText("Draining");
   await alpha.getByRole("button", { name: "Draining: Claude Alpha" }).focus();
@@ -167,31 +166,30 @@ test("stopped sessions offer a remote resume or the command to run by hand", asy
   await page.goto("/admin/accounts");
   const section = page.locator("#quota-stops");
   await expect(section.getByRole("heading", { name: "Sessions stopped at a usage limit" })).toBeVisible();
-  await expect(section.getByText("2 waiting", { exact: true })).toBeVisible();
   await expect(section).toContainText("Weekly limit, refused by the provider");
+  // The engine is named, since the list covers every engine whatever the tab.
+  await expect(section).toContainText("Claude ·");
 
-  await section.getByRole("button", { name: "Actions for Manual agent" }).click();
-  await page.getByRole("menuitem", { name: "Show resume command…", exact: true }).click();
+  await section.getByRole("button", { name: "Resume Manual agent" }).click();
   let dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("no resident daemon");
   await expect(dialog).toContainText("clx resume native-s1");
   await expect(dialog.getByRole("button", { name: "Resume session" })).toBeDisabled();
   await page.keyboard.press("Escape");
 
-  await section.getByRole("button", { name: "Actions for Live agent" }).click();
-  await page.getByRole("menuitem", { name: "Resume…", exact: true }).click();
+  await section.getByRole("button", { name: "Resume Live agent" }).click();
   dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Resume session" }).click();
   await expect.poll(() => writes.find((w) => w.path === "/admin/quota-stops/s2/resume")?.body).toMatchObject({ expected_version: 3, client_request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
   await expect(section).toContainText("Continuing after the switch or reset");
 });
 
-test("no stopped sessions is one line, not an empty table", async ({ page }) => {
+test("no stopped session to act on shows no section at all", async ({ page }) => {
   await fixtures(page, "claude", null, 95, 95, activeDrain, true);
   await page.goto("/admin/accounts");
-  const section = page.locator("#quota-stops");
-  await expect(section.getByTestId("quota-stops-empty")).toHaveText("None right now. A session appears here when a turn fails at a provider usage limit.");
-  await expect(section.getByRole("table")).toHaveCount(0);
+  await expect(rowOf(page, /^Claude Alpha/)).toBeVisible();
+  await expect(page.locator("#quota-stops")).toHaveCount(0);
+  await expect(page.getByText("Sessions stopped at a usage limit")).toHaveCount(0);
 });
 
 test("a drain onto a login that cannot be proven says so in the dialog and keeps it open", async ({ page }) => {

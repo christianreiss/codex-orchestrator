@@ -66,25 +66,31 @@ for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await fixtures(page);
     await page.goto("/admin/accounts?engine=claude");
-    // The pool line counts live resets over every account and names the first to lapse, amber within 72 h.
-    const pool = page.getByTestId("pool-banked");
-    await expect(pool).toContainText("2 banked resets on 2 accounts · first expires: Beta in 1 d 6 h");
-    await expect(pool).toHaveClass(/text-warning/);
-    // Badges: info far out, warning within 72 h, outline for a likely new grant, none for unknown or empty.
-    await expect(rowOf(page, "Alpha").getByTestId("account-banked")).toHaveText(/^1 reset · 100 d/);
-    await expect(rowOf(page, "Beta").getByTestId("account-banked")).toHaveText("1 reset · 1 d 6 h");
-    await expect(rowOf(page, "Delta").getByTestId("account-banked")).toHaveText("Reset not checked");
+    // Banked resets live in their own column only; the summary does not repeat them.
+    await expect(page.getByTestId("pool-banked")).toHaveCount(0);
+    // The Banked column is plain text: an expiry within 30 days as a caption, amber within 72 h; no badge.
+    await expect(rowOf(page, "Alpha").getByTestId("account-banked")).toHaveText(/^(Banked:\s*)?1 reset\s*$/);
+    await expect(rowOf(page, "Beta").getByTestId("account-banked")).toContainText("first expires in 1 d 6 h");
+    await expect(rowOf(page, "Beta").getByTestId("account-banked").locator(".text-warning").first()).toBeVisible();
+    await expect(rowOf(page, "Delta").getByTestId("account-banked")).toContainText("Not checked");
     await expect(rowOf(page, "Gamma").getByTestId("account-banked")).toHaveCount(0);
     await expect(rowOf(page, "Epsilon").getByTestId("account-banked")).toHaveCount(0);
-    // An off-schedule reset of the last day: its own badge, words in the tooltip.
-    await expect(rowOf(page, "Epsilon").getByTestId("account-early-reset")).toHaveText("Reset early");
-    await expect(rowOf(page, "Alpha").getByTestId("account-early-reset")).toHaveCount(0);
+    await expect(page.locator("tbody .min-h-5.rounded-md.border")).toHaveCount(0);
+    // An off-schedule reset of the last day: a caption on the window it reset, the words in the detail row.
+    await expect(rowOf(page, "Epsilon").getByTestId("usage-cell").nth(1)).toContainText("reset early");
+    await expect(rowOf(page, "Alpha").getByText("reset early")).toHaveCount(0);
+    await page.getByRole("button", { name: "Details for Epsilon" }).click();
+    await expect(page.getByTestId("account-early-reset")).toBeVisible();
+    await page.getByRole("button", { name: "Details for Epsilon" }).click();
     // Details: states in words, spent grants listed, advice with its corridor.
     await page.getByRole("button", { name: "Details for Alpha" }).click();
     const alpha = page.getByTestId("account-banked-detail");
-    await expect(alpha).toContainText("Holds 1 Fable reset; 1 used.");
-    await expect(alpha.getByTestId("banked-grant")).toHaveCount(2);
-    await expect(alpha.locator("[data-state=used_up]")).toContainText("Used");
+    // Only grants that can still do something are listed; a spent one is a count, not a line.
+    await expect(alpha.getByTestId("banked-grant")).toHaveCount(1);
+    await expect(alpha.locator("[data-state=used_up]")).toHaveCount(0);
+    await expect(alpha).toContainText("1 Fable reset (gives back what Fable used of the weekly limit): usable now");
+    await expect(alpha).toContainText("1 used · checked");
+    await expect(alpha).toContainText("/limit-reset");
     // Layout: every label sits on its value's line (from 640 px) and on one of at most two label columns.
     const geometry = await page.getByTestId("account-detail").locator("dl > div").evaluateAll((pairs) =>
       pairs.map((p) => {
@@ -93,7 +99,7 @@ for (const width of [1280, 320]) {
         return { dtLeft: Math.round(dt.left), dtTop: Math.round(dt.top), ddTop: Math.round(dd.top), ddLeft: Math.round(dd.left) };
       }),
     );
-    expect(geometry.length).toBeGreaterThan(8);
+    expect(geometry.length).toBeGreaterThanOrEqual(5);
     if (width >= 640) for (const g of geometry) expect(Math.abs(g.dtTop - g.ddTop)).toBeLessThanOrEqual(2);
     expect(new Set(geometry.map((g) => g.dtLeft)).size).toBeLessThanOrEqual(2);
     if (process.env.SHOT_DIR) await page.getByTestId("account-detail").screenshot({ path: `${process.env.SHOT_DIR}/detail-${width}.png` });

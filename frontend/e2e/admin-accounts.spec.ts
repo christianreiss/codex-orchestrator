@@ -57,14 +57,13 @@ async function choose(page: Page, row: ReturnType<typeof rowOf>, label: string, 
 test("manages a Claude-only pool and shows each quota separately", async ({ page }) => {
   const writes = await fixtures(page);
   await page.goto("/admin/accounts");
-  // Claude opens on its own tab; its three accounts form one group, always open, the header judges the pool.
+  // Claude opens on its own tab; the summary above the table judges the pool, every account is a plain row.
   await expect(page.getByRole("tab", { name: /^Claude/ })).toHaveAttribute("aria-selected", "true");
-  const group = page.getByTestId("account-group");
-  await expect(group).toContainText("Claude 3 accounts");
-  await expect(group).toContainText("OK");
-  await expect(group).toContainText("Weekly 40% avg · Least used Claude Alpha 20%");
-  await expect(group.getByRole("button", { name: /^Claude 3 accounts/ })).toHaveAttribute("aria-expanded", "true");
-  await expect(group.getByRole("button", { name: /^Claude 3 accounts/ })).toBeDisabled();
+  await expect(page.getByTestId("summary-logins")).toContainText("3 of 3 OK");
+  await expect(page.getByTestId("summary-usage")).toContainText("Weekly 40% avg");
+  await expect(page.getByTestId("summary-usage")).toContainText("least used Claude Alpha 20%");
+  await expect(page.getByTestId("account-group")).toHaveCount(0);
+  await expect(page.getByRole("columnheader")).toHaveText(["Account", "Login", "Now", "5-hour", "Weekly", "Banked", "Actions"]);
   await expect(rowOf(page, /Claude Alpha/)).toBeVisible();
   await expect(rowOf(page, /Claude Beta/)).toBeVisible();
   await expect(rowOf(page, /Claude Gamma/)).toBeVisible();
@@ -116,16 +115,23 @@ test("an account in use is tinted and its status says Active; sessions and hosts
   await expect(alpha.getByTestId("account-usage-state")).toHaveCount(0);
 });
 
-test("a stale reading keeps its level colour and says how old it is", async ({ page }) => {
+test("a stale reading says how old it is; a full account is red only when no other account has room", async ({ page }) => {
   const old = new Date(Date.now() - 43 * 3_600_000).toISOString();
   const idle = account(4, "claude", "Claude Delta", 96);
   const stale = { ...idle, usage: { ...idle.usage, stale: true, fetched_at: old } } as unknown as ReturnType<typeof account>;
-  await fixtures(page, true, [stale]);
-  await page.goto("/admin/accounts?open=claude");
+  const lone = account(5, "codex", "ChatGPT Solo", 96);
+  await fixtures(page, true, [stale, lone]);
+  await page.goto("/admin/accounts?engine=claude");
   const row = rowOf(page, /^Claude Delta/);
-  await expect(row.getByTestId("usage-stale").first()).toHaveText("last known · 43 h ago");
-  await expect(row.locator(".bg-destructive").first()).toBeVisible();
+  await expect(row.getByTestId("usage-stale").first()).toHaveText("read 43 h ago");
+  // Alpha and Gamma have room: Delta being full is the pool working, not a warning.
+  await expect(row.locator(".bg-primary").first()).toBeVisible();
+  await expect(row.locator(".bg-destructive")).toHaveCount(0);
   await expect(row.locator(".bg-muted-foreground\\/50")).toHaveCount(0);
+  // The only Codex account at 96 %: nothing covers it.
+  await page.getByRole("tab", { name: /^Codex/ }).click();
+  await expect(rowOf(page, /^ChatGPT Solo/).locator(".bg-destructive").first()).toBeVisible();
+  await expect(page.getByTestId("summary-usage")).toContainText("No account has room");
 });
 
 test("read-only operators can inspect quotas without management actions", async ({ page }) => {
@@ -144,7 +150,8 @@ test("one tab per engine scopes the list, the pace and the policy, and keeps eng
   await page.goto("/admin/accounts");
   const tabs = page.getByRole("tablist", { name: "Engines" });
   // Fleet engine order; Claude is still the default tab because it has accounts.
-  await expect(tabs.getByRole("tab")).toHaveText([/^Codex\s*0\s*$/, /^Claude\s*3\s*$/, /^Grok\s*1/, /^Kimi Code\s*0\s*$/]);
+  // An engine without accounts shows no count.
+  await expect(tabs.getByRole("tab")).toHaveText([/^Codex\s*$/, /^Claude\s*3\s*$/, /^Grok\s*1/, /^Kimi Code\s*$/]);
   // A tab whose engine has a broken login says so beyond the dot.
   await expect(tabs.getByRole("tab", { name: /Grok/ })).toContainText("1 needs attention");
   await expect(rowOf(page, /Claude Alpha/)).toBeVisible();
@@ -160,6 +167,14 @@ test("one tab per engine scopes the list, the pace and the policy, and keeps eng
   await expect(tabs.getByRole("tab", { name: /^Grok/ })).toHaveAttribute("aria-selected", "true");
   await page.goto("/admin/accounts?engine=all");
   await expect(tabs.getByRole("tab", { name: /^Claude/ })).toHaveAttribute("aria-selected", "true");
+  // Three accounts are read at a glance: no search field.
+  await expect(page.getByRole("textbox", { name: "Search accounts" })).toHaveCount(0);
+});
+
+test("a long account list gets a search, scoped to its tab", async ({ page }) => {
+  const more = [4, 5, 6, 7, 8, 9].map((id) => account(id, "claude", `Claude Extra ${id}`, 10));
+  await fixtures(page, false, more);
+  await page.goto("/admin/accounts?engine=claude");
   await page.getByRole("textbox", { name: "Search accounts" }).fill("beta");
   await expect(rowOf(page, /Claude Beta/)).toBeVisible();
   await expect(rowOf(page, /Claude Alpha/)).toHaveCount(0);
@@ -167,7 +182,7 @@ test("one tab per engine scopes the list, the pace and the policy, and keeps eng
   await expect(page.getByText("No matches", { exact: true })).toBeVisible();
 });
 
-test("a login enrolled after load appears without a reload and joins its engine group", async ({ page }) => {
+test("a login enrolled after load appears without a reload and joins its engine's summary", async ({ page }) => {
   // The page once froze after its first render (the policy form's effect looped), so a second
   // Claude account enrolled later never appeared and the first kept its default label.
   const errors: string[] = [];
@@ -180,14 +195,13 @@ test("a login enrolled after load appears without a reload and joins its engine 
   await page.goto("/admin/accounts");
   // A default label never reads like the provider itself.
   await expect(rowOf(page, /Claude account #1/)).toBeVisible();
-  await expect(page.getByTestId("account-group")).toHaveCount(0);
+  await expect(page.getByTestId("summary-logins")).toContainText("OK");
   listed = [account(1, "claude", "Claude", 87), account(8, "claude", "ops@example.test", 5)];
   await emit("accounts.updated");
-  const group = page.getByTestId("account-group");
-  await expect(group).toContainText("Claude 2 accounts");
-  await expect(group).toContainText("OK");
-  await expect(group).toContainText("Least used ops@example.test 5%");
-  await expect(page.locator("main dl dd").first()).toHaveText("2");
+  await expect(rowOf(page, /ops@example\.test/)).toBeVisible();
+  await expect(page.getByTestId("summary-logins")).toContainText("2 of 2 OK");
+  await expect(page.getByTestId("summary-usage")).toContainText("least used ops@example.test 5%");
+  await expect(page.getByRole("tab", { name: /^Claude/ })).toContainText("2");
   expect(errors).toEqual([]);
 });
 
@@ -200,9 +214,10 @@ test("accounts that need attention are counted, marked on their engine tab and l
   await codex.click();
   await expect(rowOf(page, /ChatGPT Plus/)).toBeVisible();
   await expect(rowOf(page, /ChatGPT Team/)).toContainText("Sign-in needed");
-  await expect(page.getByRole("row").nth(2)).toContainText("ChatGPT Team");
+  await expect(page.getByRole("row").nth(1)).toContainText("ChatGPT Team");
   await expect(rowOf(page, /ChatGPT Team/).getByRole("button", { name: "Sign in for ChatGPT Team" })).toBeVisible();
-  await expect(page.getByText("need attention")).toBeVisible();
+  await expect(page.getByTestId("summary-logins")).toContainText("1 needs you");
+  await expect(page.getByTestId("summary-logins")).toContainText("ChatGPT Team");
 });
 
 test("Grok subscription accounts show unavailable quota and upload full OIDC credentials", async ({ page }) => {

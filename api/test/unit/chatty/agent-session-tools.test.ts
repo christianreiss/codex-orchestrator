@@ -9,7 +9,7 @@ vi.mock('../../../src/services/agent-portal.js', () => ({
   }),
 }));
 vi.mock('../../../src/services/quota-stops.js', () => ({
-  listQuotaStops: async () => ({ stops: state.stops, open_count: state.stops.length, recovering_count: 0, server_time: '' }),
+  listQuotaStops: async () => ({ stops: state.stops, open_count: state.stops.length, actionable_count: state.stops.length, recovering_count: 0, server_time: '' }),
 }));
 vi.mock('../../../src/services/native-stop.js', () => ({
   NativeStopService: class {

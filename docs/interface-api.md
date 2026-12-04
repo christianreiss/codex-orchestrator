@@ -4306,8 +4306,11 @@ reconciles live stops: a completed recovery is `resumed`, a continuation a later
 began after the stop, `resumed` when a later launch registered with the same native session (a resume by
 hand), `expired` after 7 days or when the address is archived. WS `quota.stops.changed {quota_stop_id}`.
 
-- `GET /admin/quota-stops[?all=1]` lists live stops and those closed in the last 24 hours (`all=1`: every
-  one on record, newest 200). Answer `{stops, open_count, recovering_count, server_time}`; each stop is
+- `GET /admin/quota-stops[?all=1]` lists the stops an operator can act on: `recovering` ones and `open` ones
+  whose `resume.mode` is `continue` or `resume` (a stop whose agent is gone, or that only a command on the
+  host could resume, is left out; closed stops too). `all=1` lists every one on record, newest 200. Answer
+  `{stops, open_count, actionable_count, recovering_count, server_time}`: `open_count` counts every open
+  stop, `actionable_count` the open ones listed by default (Needs you counts these); each stop is
   `{id, state, version, engine, host: {id, fqdn}, agent: {address, launch_name}, session_id,
   native_session_id, username, cwd, account: {id, label}|null, window, reset_at, proof, stopped_at,
   watchdog_id, schedule_id, resume_mode, resolved_at, resolved_by, last_error, resume}`. `resume` (open

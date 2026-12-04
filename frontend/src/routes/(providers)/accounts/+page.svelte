@@ -4,7 +4,7 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { toast } from "svelte-sonner";
-  import { PageShell, StatStrip, Toolbar, DataTable, StateBlock } from "$lib/components/page";
+  import { PageShell, Toolbar, DataTable, StateBlock } from "$lib/components/page";
   import * as Tabs from "$lib/components/ui/tabs";
   import * as Table from "$lib/components/ui/table";
   import { Button } from "$lib/components/ui/button";
@@ -14,15 +14,14 @@
   import { ENGINE_META, isEngine, type Engine } from "$lib/constants/engines";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
   import AccountRow from "$lib/components/accounts/AccountRow.svelte";
-  import AccountGroupRow from "$lib/components/accounts/AccountGroupRow.svelte";
+  import AccountSummary from "$lib/components/accounts/AccountSummary.svelte";
   import AccountDialogs, { type AccountDialog } from "$lib/components/accounts/AccountDialogs.svelte";
   import AccountPolicy from "$lib/components/accounts/AccountPolicy.svelte";
   import AccountScopes from "$lib/components/accounts/AccountScopes.svelte";
   import PacePanel from "$lib/components/accounts/PacePanel.svelte";
   import QuotaStops from "$lib/components/accounts/QuotaStops.svelte";
   import {
-    accountEntries, displayName, entryKey, matchesSearch, nearQuotaCounted, needsAttention, poolCoveredIds, signInName,
-    unprovenMoveMessage, verifyOutcome, NEAR_QUOTA_PERCENT, type AccountEntry,
+    displayName, enginePools, matchesSearch, needsAttention, poolCoveredIds, signInName, sortAccounts, unprovenMoveMessage, verifyOutcome,
   } from "$lib/components/accounts/account-state";
   import { UrlFilters } from "$lib/utils/url-filters.svelte";
   import { loginKeys, loginsApi } from "$lib/api/logins";
@@ -64,29 +63,20 @@
   const selectTab = (next: string) => { if (isEngine(next)) filterState.values.engine = next; };
   const engineAccounts = (engine: Engine) => accounts.filter((a) => a.engine === engine);
   const tabAccounts = $derived(tab ? engineAccounts(tab) : []);
-  // An engine with several accounts is one group: the header judges the whole engine, its rows follow the search.
-  const entries = $derived(accountEntries(tabAccounts));
-  const shown = $derived(
-    entries
-      .map((entry): AccountEntry => (entry.kind === "group" ? { ...entry, rows: entry.rows.filter((a) => matchesSearch(a, search)) } : entry))
-      .filter((entry) => (entry.kind === "group" ? entry.rows.length > 0 : matchesSearch(entry.account, search))),
-  );
-  const visibleCount = $derived(shown.reduce((sum, entry) => sum + (entry.kind === "group" ? entry.rows.length : 1), 0));
-  const filtersOn = $derived(search.trim() !== "");
+  // The tab's engine judged as one pool: the summary above the table, and whether another account has room.
+  const pool = $derived(enginePools(tabAccounts)[0] ?? null);
+  // A search only pays off on a long list; below that it is one more control to read past.
+  const SEARCH_FROM = 9;
+  const searchable = $derived(tabAccounts.length >= SEARCH_FROM);
+  const filtersOn = $derived(searchable && search.trim() !== "");
+  const shown = $derived(sortAccounts(tabAccounts.filter((a) => !filtersOn || matchesSearch(a, search))));
   const clearFilters = () => { filterState.values.q = ""; };
-  const attention = $derived(accounts.filter(needsAttention).length);
-  // An engine with several usable accounts counts as near quota only when none of them has headroom.
-  const nearQuota = $derived(nearQuotaCounted(accounts).length);
   const covered = $derived(poolCoveredIds(accounts));
-  const stats = $derived([
-    { label: accounts.length === 1 ? "account" : "accounts", value: accounts.length },
-    { label: "need attention", value: attention, tone: attention ? ("danger" as const) : ("default" as const), hint: "Sign-in needed or the login failed" },
-    { label: "near quota", value: nearQuota, tone: nearQuota ? ("warning" as const) : ("default" as const), hint: `Either usage window at ${NEAR_QUOTA_PERCENT}% or more. With several usable accounts of an engine, counted only when none has headroom.` },
-  ]);
-
+  // A full account is the pool working while another account of the engine still has room.
+  const calmFor = (account: ProviderAccount) => (pool?.headroom ?? []).some((other) => other.id !== account.id);
 
   const addDisabled = $derived($fleet.enabled.length === 0);
-  const countLabel = $derived($query.data && filtersOn ? `${visibleCount} of ${tabAccounts.length}` : "");
+  const countLabel = $derived($query.data && filtersOn ? `${shown.length} of ${tabAccounts.length}` : "");
 
   // Changes run per account: a slow live check (Verify) of one account must not grey out the
   // actions of every other row. `pending` holds the accounts with a change in flight.
@@ -179,12 +169,6 @@
   {#snippet actions()}
     {#if canManage}<Button disabled={addDisabled} title={addDisabled ? "Enable an engine under Engines before adding an account." : undefined} onclick={() => (dialog = { kind: "add" })}>Add account</Button>{/if}
   {/snippet}
-  {#snippet subheader()}
-    {#if $query.data}
-      <StatStrip items={stats} />
-      {#if $query.isError}<p class="text-body-sm text-warning" role="status">Account counts reflect the last successful load.</p>{/if}
-    {/if}
-  {/snippet}
 
   {#if adds.length > 0}
     <ul class="space-y-1 text-body-sm text-muted-foreground" aria-label="Sign-ins adding an account">
@@ -198,15 +182,6 @@
     </ul>
   {/if}
 
-  {#if hidden > 0}
-    <p class="text-body-sm text-muted-foreground" role="status">
-      {hidden} stored {hidden === 1 ? "account belongs" : "accounts belong"} to engines switched off fleet-wide and {hidden === 1 ? "is" : "are"} hidden. {hidden === 1 ? "It returns" : "They return"} when the engine is switched back on under <a class="text-primary underline-offset-2 hover:underline" href={`${base}/engines`}>Engines</a>.
-    </p>
-  {/if}
-
-  <!-- Stopped sessions need a hand first, whatever the engine. -->
-  <QuotaStops />
-
   {#if tab}
     <Tabs.Root value={tab} onValueChange={selectTab} class="flex flex-col gap-4">
       <!-- At 320 px the tabs scroll inside this strip, never the page. -->
@@ -217,14 +192,17 @@
             {@const broken = mine.filter(needsAttention).length}
             <Tabs.Trigger value={engine} class="shrink-0 gap-1.5">
               {ENGINE_META[engine].label}
-              <span class="tabular-nums text-muted-foreground">{mine.length}</span>
+              {#if mine.length}<span class="tabular-nums text-muted-foreground">{mine.length}</span>{/if}
               {#if broken}<span class="h-1.5 w-1.5 rounded-full bg-destructive" aria-hidden="true"></span><span class="sr-only">, {broken} {broken === 1 ? "needs" : "need"} attention</span>{/if}
             </Tabs.Trigger>
           {/each}
         </Tabs.List>
       </div>
+      <!-- Stopped sessions a resume can continue, whatever the engine; nothing when none waits. -->
+      <QuotaStops />
       {#each $fleet.enabled as engine (engine)}
-        <Tabs.Content value={engine} class="flex flex-col gap-6">{#if engine === tab}{@render panel(engine)}{/if}</Tabs.Content>
+        <!-- The layout sits inside: a display class on the content itself would show the hidden tabs as empty gaps. -->
+        <Tabs.Content value={engine} class="mt-0">{#if engine === tab}<div class="flex flex-col gap-6">{@render panel(engine)}</div>{/if}</Tabs.Content>
       {/each}
     </Tabs.Root>
   {:else if $query.data}
@@ -232,19 +210,30 @@
       {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
     </StateBlock>
   {/if}
+
+  {#if hidden > 0}
+    <p class="text-body-sm text-muted-foreground" role="status">
+      {hidden} stored {hidden === 1 ? "account belongs" : "accounts belong"} to engines switched off fleet-wide and {hidden === 1 ? "is" : "are"} hidden. {hidden === 1 ? "It returns" : "They return"} when the engine is switched back on under <a class="text-primary underline-offset-2 hover:underline" href={`${base}/engines`}>Engines</a>.
+    </p>
+  {/if}
 </PageShell>
 
 {#snippet panel(engine: Engine)}
-  <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search accounts" count={countLabel} filtersActive={filtersOn} onClearFilters={clearFilters} />
+  {#if pool && $query.data}<AccountSummary {pool} />{/if}
+  {#if $query.isError && $query.data}<p class="text-body-sm text-warning" role="status">Showing the last successful load.</p>{/if}
+  {#if searchable}
+    <Toolbar bind:search={filterState.values.q} searchPlaceholder="Search accounts" count={countLabel} filtersActive={filtersOn} onClearFilters={clearFilters} />
+  {/if}
 
   <DataTable
     reflow
+    sticky={false}
     items={shown}
     loading={$query.isPending}
     error={$query.error ?? null}
     onRetry={() => $query.refetch()}
-    key={entryKey}
-    filtered={filtersOn && entries.length > 0}
+    key={(account) => account.id}
+    filtered={filtersOn && tabAccounts.length > 0}
     onClearFilters={clearFilters}
     emptyTitle={`No ${ENGINE_META[engine].label} accounts`}
     emptyDescription={`Add credentials here, or log in through ${ENGINE_META[engine].command} on a registered host.`}
@@ -255,20 +244,14 @@
     {/snippet}
     {#snippet head()}
       <Table.Head>Account</Table.Head>
-      <Table.Head>Status</Table.Head>
+      <Table.Head>Login</Table.Head>
+      <Table.Head>Now</Table.Head>
       <Table.Head>5-hour</Table.Head>
       <Table.Head>Weekly</Table.Head>
+      {#if engine === "claude"}<Table.Head>Banked</Table.Head>{/if}
       <Table.Head class="w-px"><span class="sr-only">Actions</span></Table.Head>
     {/snippet}
-    {#snippet row(entry)}
-      {#if entry.kind === "group"}
-        <!-- The tab already narrows to one engine: its group is always open. -->
-        <AccountGroupRow pool={entry.pool} columns={5} open forced onToggle={() => {}} />
-        {#each entry.rows as account (account.id)}{@render accountRow(account, true)}{/each}
-      {:else}
-        {@render accountRow(entry.account, false)}
-      {/if}
-    {/snippet}
+    {#snippet row(account)}{@render accountRow(account, engine === "claude")}{/snippet}
   </DataTable>
 
   <PacePanel engines={[engine]} policyEngine={engine} />
@@ -279,10 +262,12 @@
   {#key engine}<AccountPolicy {engine} {canManage} />{/key}
 {/snippet}
 
-{#snippet accountRow(account: ProviderAccount, nested: boolean)}
+{#snippet accountRow(account: ProviderAccount, bankedColumn: boolean)}
   <AccountRow
     {account}
-    {nested}
+    nested
+    calm={calmFor(account)}
+    {bankedColumn}
     engineOn={$fleet.isEnabled(account.engine)}
     {canManage}
     {hostNames}

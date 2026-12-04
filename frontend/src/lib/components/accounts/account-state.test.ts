@@ -30,7 +30,7 @@ describe("account status", () => {
     assert.match(accountStatus(login, true).detail, /Sign in again as Account 1/);
     const failed = accountStatus(account({ id: 2, verification_state: "failed", verification_reason: "bad token" }), true);
     assert.deepEqual([failed.label, failed.tone, failed.signIn], ["Login failed", "danger", true]);
-    assert.match(failed.detail, /^bad token\. Sign in again as Account 2/);
+    assert.match(failed.detail, /^Bad token\. Sign in again as Account 2/);
     assert.equal(accountStatus(account({ id: 3, state: "paused" }), true).label, "Paused");
     assert.equal(accountStatus(account({ id: 3, state: "paused" }), true).tone, "neutral");
     assert.equal(accountStatus(account({ id: 4 }), false).label, "Engine off");
@@ -453,7 +453,7 @@ describe("two-part row status", () => {
     assert.equal(usageState({ ...hot, drain_ceiling_percent: null }, hosts, now), null);
     const refused = account({ id: 4, ...proven, quota_exhausted: { at: "2026-11-29T07:00:00Z", until: later, window: "short", source: "provider_reset" } });
     const row = rowStatus(refused, true, hosts, false, now);
-    assert.deepEqual([row.login.label, row.usage?.label, row.usage?.times], ["OK", "Cooldown", [{ label: "Back", at: later }]]);
+    assert.deepEqual([row.login.label, row.usage?.label, row.usage?.times], ["OK", "Cooldown", [{ label: "Resets", at: later }]]);
     // The one-part status keeps its own word for the refusal (Overview).
     assert.equal(accountStatus(refused, true, false, now).label, "Usage limit reached");
     // Unlimited accounts never cool down on a reading.

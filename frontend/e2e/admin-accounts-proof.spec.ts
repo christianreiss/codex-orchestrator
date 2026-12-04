@@ -107,16 +107,18 @@ test("only a proven login is green, and the detail row names the proof or its ga
   await fixtures(page);
   await page.goto("/admin/accounts?open=claude");
   // Two-part status: the login badge reads "OK" (named "Login OK" for assistive tech); an idle account has no usage part.
-  await expect(rowOf(page, /^Claude Alpha/).getByTestId("account-status").getByRole("button", { name: "Login OK: Claude Alpha" })).toHaveText("OK");
+  await expect(rowOf(page, /^Claude Alpha/).getByTestId("account-status").getByRole("button", { name: "Login OK: Claude Alpha" })).toHaveText(/^(Login\s*)?OK$/);
   const gamma = rowOf(page, /^Claude Gamma/);
   await expect(gamma.getByTestId("account-status")).toContainText("Login not recently checked");
   await expect(gamma.getByTestId("account-status").getByRole("button", { name: /^Login OK/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Details for Claude Gamma", exact: true }).click();
   await expect(page.getByTestId("account-proof")).toHaveText("Not proven: its last check is older than 30 minutes. Nothing is moved onto it until a check proves it.");
   await page.getByRole("button", { name: "Details for Claude Alpha", exact: true }).click();
-  await expect(page.getByTestId("account-proof").filter({ hasText: "Proven to work, checked" })).toContainText("running sessions may move here");
-  // The engine header counts it as not checked, like the row.
-  await expect(page.getByTestId("account-group")).toContainText("1 login not checked");
+  // A proven login says so in its Login line; the Switch target line is only there for a gap.
+  await expect(page.getByTestId("account-login-detail").filter({ hasText: "Proven to work" })).toContainText("running sessions may move here");
+  await expect(page.getByTestId("account-proof")).toHaveCount(1);
+  // The summary counts it as not checked, like the row.
+  await expect(page.getByTestId("summary-logins")).toContainText("1 not checked");
 });
 
 test("an unchecked login with sessions on it reads Login in use, neutral, and the header stays OK", async ({ page }) => {
@@ -132,9 +134,9 @@ test("an unchecked login with sessions on it reads Login in use, neutral, and th
   await page.goto("/admin/accounts?open=claude");
   const status = rowOf(page, /^Private/).getByTestId("account-status");
   await expect(status).toContainText("Login in use");
-  await expect(status).toContainText("Active");
+  await expect(rowOf(page, /^Private/).getByTestId("account-usage-state")).toHaveText("Active");
   await expect(status).not.toContainText("Login not checked");
-  await expect(page.getByTestId("account-group")).not.toContainText("not checked");
+  await expect(page.getByTestId("summary-logins")).not.toContainText("not checked");
   await page.getByRole("button", { name: "Details for Private", exact: true }).click();
   await expect(page.getByTestId("account-detail")).toContainText(/Login in use\. Its access token expires in \d+ min; the host using it renews it and uploads the new one\./);
   await expect(page.getByTestId("account-proof")).toContainText("Not proven: its access token has expired or expires within 15 minutes.");

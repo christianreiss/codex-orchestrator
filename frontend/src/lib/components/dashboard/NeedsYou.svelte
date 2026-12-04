@@ -67,7 +67,7 @@
       runner: read(auth.can("admin.read"), $runner, (data) => runnerSignal(data.runner, $fleet.enabled)),
       accounts: read(auth.can("auth.read_metadata"), $accounts, (data) => accountsSignal(data.accounts ?? [], $fleet.isEnabled, auth.can("auth.login"))),
       resets: read(auth.can("auth.read_metadata"), $accounts, (data) => resetsSignal(data.accounts ?? [], $fleet.isEnabled)),
-      stops: read(canReadStops, $stops, (data) => data.open_count ?? 0),
+      stops: read(canReadStops, $stops, (data) => data.actionable_count ?? data.open_count ?? 0),
       feedback: read(canReadFeedback, $feedback, (data) => data.open ?? 0),
     }),
   );

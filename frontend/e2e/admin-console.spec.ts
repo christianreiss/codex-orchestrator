@@ -1604,8 +1604,8 @@ test("accounts shows one tab per provider", async ({ page }) => {
         short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null },
     })),
   } : undefined);
-  // Account rows only: each engine here has two accounts, so its tab shows one open group.
-  const rows = page.getByRole("row", { name: /Subscription/ }).and(page.locator(":not([data-testid=account-group])"));
+  // Each engine here has two accounts: its tab lists them as plain rows under the summary.
+  const rows = page.getByRole("row", { name: /Subscription/ });
   const tabs = page.getByRole("tablist", { name: "Engines" });
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -1613,8 +1613,8 @@ test("accounts shows one tab per provider", async ({ page }) => {
     // Claude has accounts, so it is the default tab.
     await expect(tabs.getByRole("tab", { name: /^Claude/ })).toHaveAttribute("aria-selected", "true");
     await expect(rows).toHaveCount(2);
-    await expect(page.getByTestId("account-group")).toHaveCount(1);
-    await expect(page.getByTestId("account-group")).toContainText("Claude");
+    await expect(page.getByTestId("account-group")).toHaveCount(0);
+    await expect(page.getByTestId("account-summary")).toBeVisible();
     await tabs.getByRole("tab", { name: /^Grok/ }).click();
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: "Subscription 6" })).toContainText("Paused");

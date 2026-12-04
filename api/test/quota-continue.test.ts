@@ -794,7 +794,9 @@ describe('sessions stopped at a usage limit', () => {
     expect(watchdogs(live)).toHaveLength(0);
     expect(stops(live)).toEqual([expect.objectContaining({ state: 'open', engine: 'kimi', proof: 'quota_limit', accountId: A, nativeSessionId: a.native, resetAt: retry })]);
     // A live Kimi session has no idle push for a continuation: the list shows the command.
-    expect((await listQuotaStops(live.db)).stops[0]!.resume).toMatchObject({ mode: 'manual', reason: 'live_session_engine', command: `ckx resume ${a.native}` });
+    // Only a command on the host resumes it: on record (`all`), but not asked of the operator.
+    expect((await listQuotaStops(live.db, { all: true })).stops[0]!.resume).toMatchObject({ mode: 'manual', reason: 'live_session_engine', command: `ckx resume ${a.native}` });
+    expect(await listQuotaStops(live.db)).toMatchObject({ stops: [], open_count: 1, actionable_count: 0 });
     // Without a stated reset and without readings no default guess is shown as the reset.
     const unstated = pool({ engine: 'kimi', noDaemon: true }), u = await idleOnA(unstated);
     await new WatchdogsService(unstated.db, unstated.keyring).activity(u.id, unstated.token, quotaFailure(unstated));
@@ -838,7 +840,7 @@ describe('sessions stopped at a usage limit', () => {
     // Kimi rings only at prompt and Stop boundaries; a live session of its stays manual.
     const kimi = pool({ engine: 'kimi', mode: 'manual', noDaemon: true }), c = await idleOnA(kimi);
     await new WatchdogsService(kimi.db, kimi.keyring).activity(c.id, kimi.token, quotaFailure(kimi));
-    expect((await listQuotaStops(kimi.db)).stops[0]!.resume).toMatchObject({ mode: 'manual', reason: 'live_session_engine' });
+    expect((await listQuotaStops(kimi.db, { all: true })).stops[0]!.resume).toMatchObject({ mode: 'manual', reason: 'live_session_engine' });
   });
 
   it('records a Grok credit exhaustion as a stop the operator continues in the live session', async () => {
@@ -935,7 +937,7 @@ describe('sessions stopped at a usage limit', () => {
     const home = await stopped({ noDaemon: false, quotaPolicy: { short_auto_resume: false } });
     await patch(home.f, 'agentSessions', home.a.id, { endedAt: home.f.now });
     const listed = await listQuotaStops(home.f.db);
-    expect(listed.open_count).toBe(1);
+    expect(listed).toMatchObject({ open_count: 1, actionable_count: 1 });
     expect(listed.stops[0]!.resume).toMatchObject({ mode: 'resume', command: `clx resume ${home.a.native}` });
     const result = await resumeQuotaStop(home.f.db, home.f.keyring, resumeDeps(home.f), home.stop().id, { expected_version: 1, client_request_id: randomUUID() }, 'admin:1');
     const schedule = home.f.state.snapshot().table('agentSchedules').get(result.stop.schedule_id!)!;
@@ -948,6 +950,11 @@ describe('sessions stopped at a usage limit', () => {
     await expect(resumeQuotaStop(away.f.db, away.f.keyring, resumeDeps(away.f), away.stop().id, { expected_version: 1, client_request_id: randomUUID() }, 'admin:1'))
       .rejects.toMatchObject({ code: 'quota_stop_manual_resume', extra: expect.objectContaining({ command: `clx resume ${away.a.native}` }) });
     expect(away.f.state.snapshot().table('agentSchedules').all()).toHaveLength(0);
+    // The agent is gone and nothing here can bring it back: not listed, not counted (Needs you).
+    expect(await listQuotaStops(away.f.db)).toMatchObject({ stops: [], open_count: 1, actionable_count: 0 });
+    expect((await listQuotaStops(away.f.db, { all: true })).stops).toEqual([expect.objectContaining({ state: 'open', resume: expect.objectContaining({ mode: 'manual', reason: 'host_not_persistent' }) })]);
+    // The resume started above keeps the stop listed while it runs.
+    expect((await listQuotaStops(home.f.db)).stops.map((stop) => stop.state)).toEqual(['recovering']);
   });
 
   it('leaves a headless run without a receiver a resumable stop instead of a continuation', async () => {

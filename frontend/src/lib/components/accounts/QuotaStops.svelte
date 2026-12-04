@@ -1,9 +1,10 @@
 <script lang="ts">
   /**
-   * Sessions stopped at a provider usage limit (`GET /admin/quota-stops`): what the automatic
-   * recovery (account policy, quota policy auto-resume) left to the operator. Each open stop can
-   * be resumed once, from here when the server can (a live Claude session, or a resident daemon
-   * for an ended one), otherwise by the command shown for its host. "Mark handled" closes it.
+   * Sessions stopped at a provider usage limit (`GET /admin/quota-stops`) that the operator can act
+   * on from here: the server lists only stops a resume can continue (a live session with its
+   * receiver, or an ended one a resident daemon brings back) and resumes already running. A stop
+   * whose agent is gone, or that only a command on the host could resume, is not listed. Nothing
+   * listed: no section at all. "Mark handled" closes a stop.
    */
   import { base } from "$app/paths";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
@@ -11,12 +12,13 @@
   import { quotaStopsApi, quotaStopsKeys, quotaStopsQuery, type QuotaStop } from "$lib/api/quota-stops";
   import { authStore } from "$lib/stores/auth";
   import * as Table from "$lib/components/ui/table";
-  import { Badge } from "$lib/components/ui/badge";
+  import { Button } from "$lib/components/ui/button";
+  import { ENGINE_META } from "$lib/constants/engines";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
   import { CopyButton } from "$lib/components/ui/copy-button";
   import RowActions, { type RowAction } from "$lib/components/data-table/RowActions.svelte";
   import { Section, DataTable, Timestamp } from "$lib/components/page";
-  import { isOpenStop, quotaStopResumePlan, quotaStopStateText, quotaStopWindowText } from "./quota-stops";
+  import { isOpenStop, quotaStopResumePlan, quotaStopSessionText, quotaStopStateText, quotaStopWindowText } from "./quota-stops";
 
   const canRead = $derived($authStore.can("agent_messaging.read"));
   const canManage = $derived($authStore.can("agent_messaging.manage"));
@@ -48,33 +50,27 @@
   });
 
   const stops = $derived($query.data?.stops ?? []);
-  const openCount = $derived(stops.filter(isOpenStop).length);
   const plan = $derived(resuming ? quotaStopResumePlan(resuming) : null);
   const agentName = (stop: QuotaStop) => stop.agent.launch_name ?? stop.native_session_id.slice(0, 8);
+  const openResume = (stop: QuotaStop) => { error = null; requestId = crypto.randomUUID(); resuming = stop; };
+  // The row's one action is a visible button (like "Sign in…" on an account); the menu keeps the rest.
   function stopActions(stop: QuotaStop): RowAction[] {
     const live = stop.state === "open" || stop.state === "recovering";
-    return [
-      ...(isOpenStop(stop) ? [{ label: stop.resume?.mode === "manual" ? "Show resume command…" : "Resume…", onClick: () => { error = null; requestId = crypto.randomUUID(); resuming = stop; } }] : []),
-      ...(live ? [{ label: "Mark handled", onClick: () => { error = null; dismissing = stop; } }] : []),
-    ];
+    return live ? [{ label: "Mark handled", onClick: () => { error = null; dismissing = stop; } }] : [];
   }
+  const engineName = (stop: QuotaStop) => (stop.engine in ENGINE_META ? ENGINE_META[stop.engine as keyof typeof ENGINE_META].label : stop.engine);
 </script>
 
-{#if canRead}
+<!-- Only something to act on is shown; a load failure still says so. -->
+{#if canRead && (stops.length > 0 || $query.isError)}
   <Section
     id="quota-stops"
     title="Sessions stopped at a usage limit"
-    description="Turns the provider ended at a usage limit. The account policy and automatic resume handle most; a stop they leave waits here."
+    description="The account policy and automatic resume did not continue these. Resume them here, or mark them handled."
   >
-    {#snippet actions()}
-      {#if openCount > 0}<Badge variant="warning">{openCount} waiting</Badge>{/if}
-    {/snippet}
-    {#if $query.data && stops.length === 0}
-      <!-- Nothing to act on: one line, not an empty table. -->
-      <p class="text-body-sm text-muted-foreground" data-testid="quota-stops-empty">None right now. A session appears here when a turn fails at a provider usage limit.</p>
-    {:else}
     <DataTable
       reflow
+      sticky={false}
       items={stops}
       loading={$query.isPending}
       error={$query.error ?? null}
@@ -89,7 +85,7 @@
         <Table.Head>Limit</Table.Head>
         <Table.Head>Stopped</Table.Head>
         <Table.Head>State</Table.Head>
-        <Table.Head class="w-10"><span class="sr-only">Actions</span></Table.Head>
+        <Table.Head class="w-px"><span class="sr-only">Actions</span></Table.Head>
       {/snippet}
       {#snippet row(stop)}
         <Table.Row>
@@ -103,21 +99,28 @@
           <Table.Cell class="text-body-sm">
             <div>{quotaStopWindowText(stop)}</div>
             <div class="text-caption text-muted-foreground">
-              {stop.account?.label ?? "No account recorded"}{#if stop.reset_at}{" · resets "}<Timestamp value={stop.reset_at} />{/if}
+              {engineName(stop)} · {stop.account?.label ?? "no account recorded"}{#if stop.reset_at}{" · resets "}<Timestamp value={stop.reset_at} />{/if}
             </div>
           </Table.Cell>
           <Table.Cell class="whitespace-nowrap text-body-sm text-muted-foreground"><span class="sm:hidden">Stopped:&nbsp;</span><Timestamp value={stop.stopped_at} /></Table.Cell>
           <Table.Cell class="text-body-sm">
-            {quotaStopStateText(stop)}
+            {quotaStopSessionText(stop) || quotaStopStateText(stop)}
+            {#if stop.state === "open" && stop.last_error}<div class="text-caption text-warning">{quotaStopStateText(stop)}</div>{/if}
             {#if stop.resolved_at && !isOpenStop(stop) && stop.state !== "recovering"}<div class="text-caption text-muted-foreground"><Timestamp value={stop.resolved_at} /></div>{/if}
           </Table.Cell>
-          <Table.Cell class="w-10 text-right max-sm:absolute max-sm:right-1 max-sm:top-1 max-sm:w-auto">
-            {#if canManage && stopActions(stop).length}<RowActions actions={stopActions(stop)} label={`Actions for ${agentName(stop)}`} />{/if}
+          <Table.Cell class="w-px whitespace-nowrap text-right max-sm:absolute max-sm:right-1 max-sm:top-1 max-sm:w-auto">
+            {#if canManage}
+              <div class="flex items-center justify-end gap-1">
+                {#if isOpenStop(stop)}
+                  <Button size="sm" variant="outline" class="h-8" aria-label={`Resume ${agentName(stop)}`} onclick={() => openResume(stop)}>Resume…</Button>
+                {/if}
+                {#if stopActions(stop).length}<RowActions actions={stopActions(stop)} label={`Actions for ${agentName(stop)}`} />{/if}
+              </div>
+            {/if}
           </Table.Cell>
         </Table.Row>
       {/snippet}
     </DataTable>
-    {/if}
   </Section>
 {/if}
 

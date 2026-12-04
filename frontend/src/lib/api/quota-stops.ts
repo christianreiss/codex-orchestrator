@@ -39,6 +39,8 @@ export interface QuotaStop {
 export interface QuotaStopsResponse {
   stops: QuotaStop[];
   open_count: number;
+  /** Open stops a resume from here can continue (Needs you); older servers send none. */
+  actionable_count?: number;
   recovering_count: number;
   server_time: string;
 }

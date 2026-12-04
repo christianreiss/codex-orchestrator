@@ -1,15 +1,16 @@
 <script lang="ts">
   /**
    * One fixed-width usage cell of an account row (5-hour or Weekly): a bar, the percent right-aligned
-   * and the reset as a caption. No reading is "—", never 0%. The bar keeps its level colour (ok,
-   * warning, danger by percent) also for a stale reading: greying it read as "broken". Staleness is
-   * only a muted "last known · 43 h ago" caption; the reading's time, the server's pace mark (weekly)
+   * and one caption line ("resets 2 d · read 27 h ago"). No reading is "—", never 0%. The bar is
+   * coloured by consequence, not by percent alone: a full account whose engine still has another
+   * account with room is the pool working (`calm`, primary); warning from 80 % and danger from 95 %
+   * only when nothing covers it. A stale reading keeps that colour (greying it read as "broken");
+   * its age is in the caption. The reading's time, the pace mark (weekly), an off-schedule reset
    * and any emulation note sit in the cell's tooltip, and the detail row repeats them.
    */
-  import { readingAge, type UsageCell } from "./account-state";
+  import { readingAge, untilPrecise, type UsageCell } from "./account-state";
   import { InfoTip } from "$lib/components/ui/tooltip";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
-  import { resetsIn } from "$lib/utils/format";
   import { cn } from "$lib/utils/cn";
 
   type Props = {
@@ -24,20 +25,26 @@
     stale?: boolean;
     /** Further lines for the tooltip (pace mark, emulation note). */
     notes?: string[];
+    /** Another account of the engine has room: a high reading is not a warning. */
+    calm?: boolean;
+    /** The window came back before its scheduled reset within the last day. */
+    early?: boolean;
   };
-  let { cell, column, short, accountName, staleSince = null, stale = false, notes = [] }: Props = $props();
+  let { cell, column, short, accountName, staleSince = null, stale = false, notes = [], calm = false, early = false }: Props = $props();
 
   const used = $derived(cell && typeof cell.used === "number" && Number.isFinite(cell.used) ? cell.used : null);
   const clamped = $derived(used === null ? 0 : Math.min(100, Math.max(0, used)));
-  const tone = $derived(used !== null && used >= 95 ? "bg-destructive" : used !== null && used >= 80 ? "bg-warning" : "bg-primary");
+  const tone = $derived(calm || used === null ? "bg-primary" : used >= 95 ? "bg-destructive" : used >= 80 ? "bg-warning" : "bg-primary");
   const reset = $derived.by(() => {
-    const when = resetsIn(cell?.reset ?? null);
     if (cell && cell.used !== null && !cell.reset) return "reset time unavailable";
-    return when === "passed" ? "reset passed" : when ? `resets ${when}` : "";
+    const at = cell?.reset ? Date.parse(cell.reset) : NaN;
+    if (!Number.isFinite(at)) return "";
+    // The same compact words as the summary ("2 d 5 h"), so one reset reads the same everywhere.
+    return at <= Date.now() ? "reset passed" : `resets in ${untilPrecise(at)}`;
   });
   const age = $derived(stale && used !== null ? readingAge(staleSince) : "");
-  const caption = $derived([cell?.label, reset].filter(Boolean).join(" · "));
-  const staleCaption = $derived(stale && used !== null ? (age ? `last known · ${age}` : "last known") : "");
+  const caption = $derived([cell?.label, early ? "reset early" : "", reset].filter(Boolean).join(" · "));
+  const staleCaption = $derived(stale && used !== null ? (age ? `read ${age}` : "last known") : "");
   const tip = $derived(stale || notes.length > 0);
   const name = $derived(`${column}${cell?.label ? ` (${cell.label})` : ""} usage of ${accountName}: ${used === null ? "no reading" : `${Math.round(used)}%`}${reset ? `, ${reset}` : ""}${stale ? ", last known reading" : ""}`);
 </script>
@@ -55,12 +62,13 @@
         <span class="w-10 shrink-0 text-right text-body-sm font-medium tabular-nums">{Math.round(used)}%</span>
       {/if}
     </span>
-    {#if caption}<span class="text-caption text-muted-foreground sm:truncate max-sm:pl-8">{caption}</span>{/if}
-    {#if staleCaption}<span class="text-caption text-muted-foreground sm:truncate max-sm:pl-8" data-testid="usage-stale">{staleCaption}</span>{/if}
+    {#if caption || staleCaption}
+      <span class="text-caption text-muted-foreground max-sm:pl-8">{caption}{#if caption && staleCaption}{" · "}{/if}{#if staleCaption}<span data-testid="usage-stale">{staleCaption}</span>{/if}</span>
+    {/if}
   </span>
 {/snippet}
 
-<div class="w-full sm:w-32" data-testid="usage-cell">
+<div class="w-full sm:w-44" data-testid="usage-cell">
   {#if tip}
     <InfoTip label={name} class="w-full">
       {@render body()}

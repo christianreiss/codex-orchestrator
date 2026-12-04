@@ -53,8 +53,6 @@ const RUN_PENDING: readonly string[] = ['waiting', 'queued', 'leased', 'accepted
 const RUN_TERMINAL: readonly string[] = ['completed', 'blocked', 'dead', 'canceled'];
 /** An open stop nobody resumed is no longer listed as needing the operator after this. */
 export const QUOTA_STOP_OPEN_MS = 7 * 86_400_000;
-/** Closed stops stay in the default listing this long. */
-export const QUOTA_STOP_CLOSED_LIST_MS = 86_400_000;
 /** A closed stop (resumed, dismissed, superseded, expired) is deleted this long after it closed. */
 export const QUOTA_STOP_RETENTION_MS = 30 * 86_400_000;
 export const QUOTA_STOP_OPERATOR = 'An operator asked to resume this session. ';
@@ -383,19 +381,35 @@ function view(state: OwnerStateSnapshot | null, stop: QuotaStop, attached: Attac
   };
 }
 
-/** `GET /admin/quota-stops`: live stops, and closed ones of the last day (`all`: every one on record). */
+/**
+ * Whether the operator can act on a stop from the admin UI: an open stop the server can resume
+ * (a live session with its receiver, or an ended one a resident daemon brings back), or a resume
+ * already running. An open stop whose agent is gone, whose session changed or that only a command
+ * on the host can resume is not: it stays on record (`all`) but asks nobody for anything.
+ */
+export const quotaStopActionable = (stop: Pick<QuotaStopView, 'state' | 'resume'>): boolean =>
+  stop.state === 'recovering' || (stop.state === 'open' && (stop.resume?.mode === 'continue' || stop.resume?.mode === 'resume'));
+
+/**
+ * `GET /admin/quota-stops`: the actionable stops (`quotaStopActionable`); `all` lists every one on
+ * record, closed and unactionable included. `actionable_count` counts open stops a resume from
+ * here can continue (Needs you); `open_count` keeps counting every open stop.
+ */
 export async function listQuotaStops(db: Database, input: { all?: boolean } = {}, now = Date.now()) {
   const owner = ownerRuntimeFor(db);
   owner?.assertOwner();
   const state = owner?.state.snapshot() ?? null;
   const rows = state ? [...state.table('agentQuotaStops').all()] : ((await db.select().from(agentQuotaStops).orderBy(desc(agentQuotaStops.stoppedAt)).limit(500)) as QuotaStop[]);
-  const listed = rows
-    .filter((row) => input.all || LIVE_STATES.includes(row.state) || now - Date.parse(row.resolvedAt ?? row.updatedAt) <= QUOTA_STOP_CLOSED_LIST_MS)
-    .sort((a, b) => b.stoppedAt.localeCompare(a.stoppedAt))
+  const attached = owner ? attachedTo(owner) : undefined;
+  const views = rows.filter((row) => input.all || LIVE_STATES.includes(row.state)).map((row) => view(state, row, attached));
+  const listed = views
+    .filter((stop) => input.all || quotaStopActionable(stop))
+    .sort((a, b) => b.stopped_at.localeCompare(a.stopped_at))
     .slice(0, 200);
   return {
-    stops: listed.map((row) => view(state, row, owner ? attachedTo(owner) : undefined)),
+    stops: listed,
     open_count: rows.filter((row) => row.state === 'open').length,
+    actionable_count: views.filter((stop) => stop.state === 'open' && quotaStopActionable(stop)).length,
     recovering_count: rows.filter((row) => row.state === 'recovering').length,
     server_time: new Date(now).toISOString(),
   };
