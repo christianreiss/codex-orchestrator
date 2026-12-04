@@ -1570,49 +1570,21 @@ export const providerApiKeys = mysqlTable(
     createdByAdminUserId: bigint('created_by_admin_user_id', { mode: 'number', unsigned: true }),
     createdAt: varchar('created_at', { length: 100 }).notNull(),
     updatedAt: varchar('updated_at', { length: 100 }).notNull(),
+    // Monthly API credit of this key (`0177_provider_key_credit.sql`): US cents
+    // per cycle (NULL = none) and the cycle's reset day (1-31, 00:00 UTC).
+    creditCents: bigint('credit_cents', { mode: 'number', unsigned: true }),
+    creditResetDay: tinyint('credit_reset_day', { unsigned: true }),
+    // The metered current cycle; a period_start that is not the current cycle reads as a fresh one.
+    creditPeriodStart: varchar('credit_period_start', { length: 100 }),
+    creditSpentMicros: bigint('credit_spent_micros', { mode: 'number', unsigned: true }).notNull().default(0),
+    creditUnmetered: int('credit_unmetered', { unsigned: true }).notNull().default(0),
+    creditUnpricedModel: varchar('credit_unpriced_model', { length: 128 }),
+    creditExhaustedAt: varchar('credit_exhausted_at', { length: 100 }),
+    creditAdjustedAt: varchar('credit_adjusted_at', { length: 100 }),
   },
   (t) => ({
     hashUnique: uniqueIndex('uq_provider_api_keys_hash').on(t.provider, t.keyHash),
     orderIdx: index('idx_provider_api_keys_order').on(t.provider, t.sortOrder),
-  }),
-);
-
-/**
- * Provider billing orgs (`0175_provider_billing_orgs.sql`): an OpenAI or
- * Anthropic organisation whose spend is read through the provider's Admin API
- * and compared with a manually entered monthly credit budget. The admin key is
- * a secretbox envelope (`admin_key_enc`), never an inference candidate, never
- * leased or revealed; `admin_key_hint` is all the admin API shows. The row
- * also keeps the last reading of the current cycle; `error_reason` and
- * `verification_reason` are a fixed vocabulary, never a provider body.
- */
-export const providerBillingOrgs = mysqlTable(
-  'provider_billing_orgs',
-  {
-    id: bigint('id', { mode: 'number', unsigned: true }).primaryKey().autoincrement(),
-    provider: varchar('provider', { length: 16 }).notNull(),
-    label: varchar('label', { length: 255 }).notNull(),
-    adminKeyEnc: longtext('admin_key_enc'),
-    adminKeyHash: char('admin_key_hash', { length: 64 }),
-    adminKeyHint: varchar('admin_key_hint', { length: 32 }),
-    budgetCents: bigint('budget_cents', { mode: 'number', unsigned: true }),
-    cycleDay: int('cycle_day').notNull().default(1),
-    verificationState: varchar('verification_state', { length: 16 }).notNull().default('unverified'),
-    verificationCheckedAt: varchar('verification_checked_at', { length: 100 }),
-    verificationReason: varchar('verification_reason', { length: 48 }),
-    periodStart: varchar('period_start', { length: 100 }),
-    periodEnd: varchar('period_end', { length: 100 }),
-    spentMicros: bigint('spent_micros', { mode: 'number', unsigned: true }),
-    dailyJson: text('daily_json'),
-    checkedAt: varchar('checked_at', { length: 100 }),
-    nextDueAt: varchar('next_due_at', { length: 100 }),
-    errorReason: varchar('error_reason', { length: 48 }),
-    createdByAdminUserId: bigint('created_by_admin_user_id', { mode: 'number', unsigned: true }),
-    createdAt: varchar('created_at', { length: 100 }).notNull(),
-    updatedAt: varchar('updated_at', { length: 100 }).notNull(),
-  },
-  (t) => ({
-    hashUnique: uniqueIndex('uq_provider_billing_orgs_hash').on(t.provider, t.adminKeyHash),
   }),
 );
 
@@ -2377,7 +2349,6 @@ export type SharedMemoryChunk = typeof sharedMemoryChunks.$inferSelect;
 export type SharedMemoryRevision = typeof sharedMemoryRevisions.$inferSelect;
 export type OpenaiApiKey = typeof openaiApiKeys.$inferSelect;
 export type ProviderApiKey = typeof providerApiKeys.$inferSelect;
-export type ProviderBillingOrg = typeof providerBillingOrgs.$inferSelect;
 export type Secret =typeof secrets.$inferSelect;
 export type Log = typeof logs.$inferSelect;
 export type Version = typeof versions.$inferSelect;

@@ -84,7 +84,6 @@ export const TABLE_POLICY = {
   versions: 'owned',
   openaiApiKeys: 'owned',
   providerApiKeys: 'owned',
-  providerBillingOrgs: 'owned',
   wrapperSigningKeys: 'owned',
   agentNamePool: 'owned',
   agentNameLeases: 'owned',

@@ -11,10 +11,12 @@
  *     reason `provider_engine_disabled`). An owner response proof re-checks it,
  *     the surface kill switch and the surface default source on every chunk,
  *     so flipping any of them cuts an open stream.
- *  2. Candidates are the provider's `active`, not-`invalid` keys in failover
- *     order rotated to start at the provider's current key (sticky round
- *     robin), cooling keys last (503 `upstream_unconfigured` when none). The
- *     key whose answer is committed becomes the current key.
+ *  2. Candidates are the provider's `active`, not-`invalid` keys in request
+ *     order (`requestOrder` in `failover.ts`): keys with monthly credit left,
+ *     soonest reset first; then keys without a credit, rotated to start at the
+ *     provider's current key (sticky round robin); then keys whose credit is
+ *     used up; cooling keys last (503 `upstream_unconfigured` when none). A
+ *     key without a credit whose answer is committed becomes the current key.
  *  3. Failover only before the first byte reaches the client, see
  *     `failover.ts`. A buffered body is replayed; a streamed upload gets one
  *     attempt. A header timeout is 504 `upstream_timeout`; a connection lost
@@ -23,7 +25,9 @@
  *     `upstream_unreachable`.
  *  4. The committed answer streams through unchanged (status, allowed headers,
  *     body bytes; no decompression, no redirects followed). An upstream error
- *     after the headers were sent destroys the client socket.
+ *     after the headers were sent destroys the client socket. For a key with
+ *     a monthly credit a pass-through tap (`meter.ts`) reads the usage from a
+ *     side copy and adds its estimated price to the key's cycle.
  *  5. Every exit before a provider acted on the request throws an
  *     `UpstreamNotSentError` (`not-sent.ts`) with the status, code and envelope
  *     it always had. A route with a fallback source forwards `exhaustible`:
@@ -33,10 +37,11 @@
  *     response proof is registered only when an answer is committed, so a
  *     request that falls back never carries it.
  *
- * Nothing records tokens or request bodies; key telemetry is `last_used_at` and
- * the `last_error_*` columns only.
+ * Nothing records request or answer bodies; key telemetry is `last_used_at`,
+ * the `last_error_*` columns and, for keys with a credit, the cycle's spend.
  */
 import { pipeline } from 'node:stream/promises';
+import type { Readable, Transform } from 'node:stream';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { request, type Dispatcher } from 'undici';
 import { addOwnerResponseProof } from '../../control-plane/state/runtime.js';
@@ -55,14 +60,20 @@ import { createUpstreamAgent, upstreamConfigFromEnv, type UpstreamConfig } from 
 import {
   KeyCooldowns,
   UNAUTHORIZED_COOLDOWN_S,
+  CREDIT_EXHAUSTED_COOLDOWN_S,
   classifyStatus,
+  mayBeCreditRefusal,
   orderCandidates,
   retryAfterSeconds,
   type StatusClass,
 } from './failover.js';
 import { clientResponseHeaders, upstreamRequestHeaders } from './headers.js';
 import { PROVIDERS } from './providers.js';
-import { reasonForStatus, recordProviderKeyError, recordProviderKeyUse } from './telemetry.js';
+import { reasonForStatus, recordProviderKeyError, recordProviderKeySpend, recordProviderKeyUse } from './telemetry.js';
+import { meterTap, peekErrorBody } from './meter.js';
+import { isCreditProvider } from '../provider-credit/pricing.js';
+import { isCreditExhaustedBody } from '../provider-credit/state.js';
+import { isMeteredPath } from '../provider-credit/usage.js';
 import { reasonForError, verifyProviderKey } from './verify.js';
 import { UpstreamNotSentError } from './not-sent.js';
 import { gatewayKeyPins } from '../gateway-route.js';
@@ -172,6 +183,12 @@ export function createGatewayUpstream(
 
   /** Side effects of a key-specific answer, whether it fails over or is the last word. */
   function noteKeyFailure(candidate: ProviderKeyCandidate, cls: Exclude<StatusClass, 'commit'>, response: Dispatcher.ResponseData): void {
+    if (cls === 'credit_exhausted') {
+      recordProviderKeyError(ctx.db, candidate.id, 'credit_exhausted', response.statusCode);
+      cooldowns.set(candidate.id, CREDIT_EXHAUSTED_COOLDOWN_S);
+      recordProviderKeySpend(ctx.db, candidate.id, { micros: 0, exhausted: true });
+      return;
+    }
     recordProviderKeyError(ctx.db, candidate.id, reasonForStatus(response.statusCode), response.statusCode);
     if (cls === 'rate_limited') cooldowns.set(candidate.id, retryAfterSeconds(response.headers));
     if (cls === 'unauthorized') {
@@ -180,7 +197,12 @@ export function createGatewayUpstream(
     }
   }
 
-  async function commit(req: FastifyRequest, reply: FastifyReply, response: Dispatcher.ResponseData): Promise<void> {
+  async function commit(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    response: Pick<Dispatcher.ResponseData, 'statusCode' | 'headers'> & { body: Readable },
+    tap: Transform | null = null,
+  ): Promise<void> {
     const ours = reply.getHeaders();
     const gatewayRequestId = String(ours['x-request-id'] ?? req.id);
     const headers = clientResponseHeaders(response.headers, ours, gatewayRequestId);
@@ -189,11 +211,13 @@ export function createGatewayUpstream(
     try {
       raw.writeHead(response.statusCode, headers);
       if (req.method === 'HEAD' || response.statusCode === 204 || response.statusCode === 304) {
-        await response.body.dump().catch(() => undefined);
+        if ('dump' in response.body && typeof response.body.dump === 'function') await response.body.dump().catch(() => undefined);
+        else response.body.resume();
         raw.end();
         return;
       }
-      await pipeline(response.body, raw);
+      if (tap) await pipeline(response.body, tap, raw);
+      else await pipeline(response.body, raw);
     } catch {
       // Headers are out: the only honest signal left is a cut connection.
       response.body.destroy();
@@ -284,11 +308,19 @@ export function createGatewayUpstream(
         timedOut ||= reasonForError(err) === 'timeout';
         continue;
       }
-      const cls = classifyStatus(response.statusCode);
+      let cls = classifyStatus(response.statusCode);
+      // The answer's body for the client: the original, or a replay of a peeked error body.
+      let answerBody: Readable = response.body;
+      if (cls === 'commit' && mayBeCreditRefusal(provider.id, response.statusCode)) {
+        const peeked = await peekErrorBody(response.body, response.headers);
+        answerBody = peeked.stream;
+        if (peeked.text !== null && isCreditExhaustedBody(peeked.text)) cls = 'credit_exhausted';
+      }
       if (cls !== 'commit') {
         noteKeyFailure(candidate, cls, response);
         if (!last || options.exhaustible) {
-          await response.body.dump().catch(() => undefined);
+          if (answerBody === response.body) await response.body.dump().catch(() => undefined);
+          else answerBody.destroy();
           if (!last) continue;
           // Every key refused: the fallback answers, the refusal is not passed through.
           signal.throwIfAborted();
@@ -303,14 +335,21 @@ export function createGatewayUpstream(
       if (cls === 'commit') {
         if (response.statusCode >= 500) recordProviderKeyError(ctx.db, candidate.id, 'upstream_error', response.statusCode);
         else recordProviderKeyUse(ctx.db, candidate.id);
-        // This key answered: it becomes the current key (sticky round robin).
-        if (candidate.id !== currentId) stick(candidate.id, currentId);
+        // This key answered: among keys without a credit it becomes the current
+        // key (sticky round robin); keys with a credit are ordered by reset.
+        if (!candidate.credit && candidate.id !== currentId) stick(candidate.id, currentId);
       }
       if (signal.aborted) {
-        response.body.destroy();
+        answerBody.destroy();
         throw signal.reason;
       }
-      await commit(req, reply, response);
+      const tap =
+        candidate.credit && isCreditProvider(provider.id)
+          ? meterTap(provider.id, response, isMeteredPath(provider.id, req.method, path), (observed) =>
+              recordProviderKeySpend(ctx.db, candidate.id, observed),
+            )
+          : null;
+      await commit(req, reply, { statusCode: response.statusCode, headers: response.headers, body: answerBody }, tap);
       return;
     }
     throw new UpstreamNotSentError('upstream_unreachable', `${provider.label} could not be reached with any configured key`, {

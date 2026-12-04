@@ -276,15 +276,10 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'POST /admin/provider-keys/:id/state': cap('keys.manage'),
   'POST /admin/provider-keys/:id/verify': cap('keys.manage'),
   'POST /admin/provider-keys/order': cap('keys.manage'),
+  'POST /admin/provider-keys/:id/credit': cap('keys.manage'),
   'POST /admin/provider-keys/:id/current': cap('keys.manage'),
   'DELETE /admin/provider-keys/:id': cap('keys.manage'),
   'POST /admin/api/surfaces/:surface/source': cap('keys.manage'),
-  // Provider billing orgs: Admin API spend against a monthly credit budget.
-  'GET /admin/provider-billing': cap('auth.read_metadata'),
-  'POST /admin/provider-billing': cap('keys.manage'),
-  'PATCH /admin/provider-billing/:id': cap('keys.manage'),
-  'POST /admin/provider-billing/:id/refresh': cap('keys.manage'),
-  'DELETE /admin/provider-billing/:id': cap('keys.manage'),
 
   // ── Global settings ──────────────────────────────────────────────────────
   'GET /admin/api/state': cap('settings.read'),

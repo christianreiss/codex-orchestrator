@@ -1,5 +1,5 @@
 /**
- * The billing cycle a provider credit budget applies to. A cycle starts at
+ * The cycle a provider key's monthly API credit applies to. A cycle starts at
  * 00:00 UTC on `cycleDay` of a month and ends where the next one starts. A day
  * past a month's end (29–31) is clamped to that month's last day, so a cycle
  * day of 31 starts on 28/29 February and on 30 April.

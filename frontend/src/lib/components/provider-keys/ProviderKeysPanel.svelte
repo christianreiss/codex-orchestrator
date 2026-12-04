@@ -1,10 +1,11 @@
 <script lang="ts">
   /**
-   * The Provider keys tab of API keys: the real provider API keys a gateway API
-   * spends while it is answered by a provider API key. Not the gateway client
-   * keys of the Gateway keys tab. Built from `GET /admin/provider-keys` alone,
-   * which carries each provider's surface, source, fallback and counts, so a
-   * viewer without `settings.read` sees it too.
+   * One provider's tab of API keys (OpenAI keys, Anthropic keys, …): the real
+   * provider API keys a gateway API spends while it is answered by a provider
+   * API key. Not the gateway client keys of the Gateway keys tab, and never two
+   * providers in one table. Built from `GET /admin/provider-keys` alone, which
+   * carries each provider's surface, source, fallback, key order and counts, so
+   * a viewer without `settings.read` sees it too.
    */
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
@@ -13,11 +14,10 @@
   import { StateBlock } from "$lib/components/page";
   import { Button } from "$lib/components/ui/button";
   import ConfirmDialog from "$lib/components/ui/confirm-dialog.svelte";
-  import HiddenEngineNote from "$lib/components/engines/HiddenEngineNote.svelte";
   import ProviderKeyTable from "./ProviderKeyTable.svelte";
   import ProviderKeyDialog from "./ProviderKeyDialog.svelte";
-  import ProviderBillingSection from "./ProviderBillingSection.svelte";
-  import { failoverOrder, isUsable, keyErrorText, moveIds, removalConsequence, VERIFICATION } from "./provider-key-model";
+  import CreditCorrectionDialog from "./CreditCorrectionDialog.svelte";
+  import { displayOrder, failoverOrder, isUsable, keyErrorText, moveAmong, removalConsequence, VERIFICATION } from "./provider-key-model";
   import { providerKeysApi, providerKeysQuery, providerKeysQueryKey } from "$lib/api/provider-keys";
   import { apiSurfacesQueryKey } from "$lib/api/settings";
   import { ApiError } from "$lib/api/client";
@@ -27,18 +27,23 @@
   import { useFleetEngines } from "$lib/engines/fleet-engines";
   import { engineLabel } from "$lib/constants/engines";
 
+  type Props = { provider: ProviderId };
+  let { provider: providerId }: Props = $props();
+
   const qc = useQueryClient();
   const query = providerKeysQuery();
   const fleet = useFleetEngines();
   const canManage = $derived($authStore.can("keys.manage"));
 
   const data = $derived($query.data);
+  const row = $derived(data?.providers.find((p) => p.provider === providerId) ?? null);
   // A switched-off engine is not part of the fleet (INT-1): its provider's keys are kept
-  // server-side and only counted, like accounts.
-  const providers = $derived((data?.providers ?? []).filter((p) => $fleet.isEnabled(p.engine)));
-  const hidden = $derived((data?.keys ?? []).filter((k) => !providers.some((p) => p.provider === k.provider)).length);
+  // server-side, and its tab says so instead of listing them.
+  const engineOn = $derived(!row || $fleet.isEnabled(row.engine));
+  const providers = $derived(row && engineOn ? [row] : []);
   const keysOf = (provider: ProviderId) => failoverOrder((data?.keys ?? []).filter((k) => k.provider === provider));
   const providerOf = (provider: string) => data?.providers.find((p) => p.provider === provider) ?? null;
+  const storedHere = $derived(keysOf(providerId).length);
 
   let dialogOpen = $state(false);
   let editing = $state<ProviderKey | null>(null);
@@ -47,6 +52,9 @@
   let busyProvider = $state<string | null>(null);
   let actionErrors = $state<Record<string, string | null>>({});
   let announcement = $state("");
+
+  let creditTarget = $state<ProviderKey | null>(null);
+  let creditOpen = $state(false);
 
   let deleteTarget = $state<ProviderKey | null>(null);
   let deleteOpen = $state(false);
@@ -66,6 +74,7 @@
       source: provider?.source ?? "emulated",
       fallback: provider?.fallback ?? null,
       current_key_id: provider?.current_key_id ?? null,
+      key_order: provider?.key_order,
     });
   }
 
@@ -163,9 +172,10 @@
       busyProvider = provider;
       actionErrors = { ...actionErrors, [provider]: null };
     },
-    onSuccess: (result, { key, ids }) => {
+    onSuccess: (result, { key }) => {
       replace(result.keys);
-      announcement = `${key.label} moved to position ${ids.indexOf(key.id) + 1}`;
+      const plain = displayOrder(result.keys).filter((k) => !k.credit);
+      announcement = `${key.label} moved to position ${plain.findIndex((k) => k.id === key.id) + 1} of the keys without a credit`;
     },
     onError: (err, { provider }) => {
       actionErrors = { ...actionErrors, [provider]: `Could not change the order. ${describe(err, providerOf(provider))}` };
@@ -177,8 +187,9 @@
   });
 
   function move(key: ProviderKey, delta: -1 | 1): void {
-    const ids = keysOf(key.provider).map((k) => k.id);
-    const next = moveIds(ids, ids.indexOf(key.id), delta);
+    const all = keysOf(key.provider);
+    const plain = displayOrder(all).filter((k) => !k.credit).map((k) => k.id);
+    const next = moveAmong(all.map((k) => k.id), plain, key.id, delta);
     if (next) $orderMutation.mutate({ provider: key.provider, ids: next, key });
   }
 
@@ -190,12 +201,6 @@
       actionErrors = { ...actionErrors, [key.provider]: null };
     },
     onSuccess: (result, key) => {
-      qc.setQueryData<ProviderKeysValue>(providerKeysQueryKey, (current) =>
-        current && {
-          ...current,
-          providers: current.providers.map((p) => (p.provider === result.provider ? { ...p, current_key_id: result.current_key_id } : p)),
-        },
-      );
       announcement = `${key.label} is now the key in use`;
       toast.success(`${key.label} is now in use`);
     },
@@ -233,9 +238,10 @@
 <div class="space-y-6">
   <div class="flex flex-wrap items-start justify-between gap-3">
     <p class="max-w-prose text-body-sm text-muted-foreground">
-      API keys of your OpenAI, Anthropic, xAI and Moonshot AI accounts. A gateway API spends them only while it is answered by a provider API key; they never leave this server.
+      API keys of your {row?.label ?? "provider"} account. A gateway API spends them only while it is answered by a provider API key; they never leave this server.
+      {#if row?.credit_supported}A key can carry the monthly API credit your plan includes; the bar shows what is left by this server's estimate.{/if}
     </p>
-    {#if canManage && providers.length > 0}<Button onclick={() => openCreate()}><Plus class="h-4 w-4" />Add key</Button>{/if}
+    {#if canManage && providers.length > 0}<Button onclick={() => openCreate(providerId)}><Plus class="h-4 w-4" />Add key</Button>{/if}
   </div>
 
   {#if !canManage}
@@ -251,34 +257,40 @@
     {#if $query.isError}
       <StateBlock state="error" cause={$query.error} message={`Refresh failed. Showing previously loaded keys. ${errorText($query.error)}`} onRetry={() => void $query.refetch()} />
     {/if}
-    <HiddenEngineNote count={hidden} />
-    {#if providers.length === 0}
-      <StateBlock state="empty" message="No provider available" description="Every engine is switched off fleet-wide, so no provider key can be used. Stored keys are kept.">
+    {#if !row}
+      <StateBlock state="empty" message="Unknown provider" description="This server does not list this provider." />
+    {:else if !engineOn}
+      <StateBlock
+        state="empty"
+        message={`${engineLabel(row.engine)} is switched off`}
+        description={`${row.label} keys belong to the ${engineLabel(row.engine)} engine, which is switched off fleet-wide, so none of them can be used.${storedHere ? ` ${storedHere} stored ${storedHere === 1 ? "key is" : "keys are"} kept.` : ""}`}
+      >
         {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Open Engines</Button>{/snippet}
       </StateBlock>
-    {/if}
-    {#each providers as provider (provider.provider)}
+    {:else}
       <ProviderKeyTable
-        {provider}
-        keys={keysOf(provider.provider)}
+        provider={row}
+        keys={keysOf(row.provider)}
         {canManage}
         {verifying}
-        busy={busyProvider === provider.provider}
-        error={actionErrors[provider.provider] ?? null}
-        onAdd={() => openCreate(provider.provider)}
+        busy={busyProvider === row.provider}
+        error={actionErrors[row.provider] ?? null}
+        onAdd={() => openCreate(row.provider)}
         onEdit={openEdit}
         onVerify={(key) => void verify(key)}
         onToggle={toggle}
         onDelete={(key) => { deleteError = null; deleteTarget = key; deleteOpen = true; }}
         onMove={move}
         onUse={(key) => $useMutation.mutate(key)}
+        onCorrectCredit={(key) => { creditTarget = key; creditOpen = true; }}
       />
-    {/each}
-    <!-- After the keys load: one loading state for the tab, and the same read capability. -->
-    <ProviderBillingSection {canManage} />
+    {/if}
   {/if}
 </div>
 
+{#if canManage}
+  <CreditCorrectionDialog bind:open={creditOpen} target={creditTarget} providerLabel={row?.label ?? "provider"} />
+{/if}
 {#if canManage}
   <ProviderKeyDialog bind:open={dialogOpen} {providers} {editing} defaultProvider={dialogProvider} />
 {/if}

@@ -1,13 +1,14 @@
 /**
- * Pure rules for the Provider keys tab and the source switch: the key in use
- * and the order after it (sticky round robin), the failover consequence of
- * removing a key, reordering and error wording. The "Answered by" labels live
+ * Pure rules for the provider key tabs and the source switch: the order the
+ * next request tries keys in (credit left by soonest reset, then sticky round
+ * robin, then used-up credits), a key's monthly credit bar, the failover
+ * consequence of removing a key, reordering and error wording. The "Answered by" labels live
  * in `api-keys/gateway-model.ts`.
  *
  * Import-free at runtime (type imports are erased) so `node --test` loads it
  * without the `$lib` alias or svelte-query.
  */
-import type { ProviderKey, ProviderKeyProvider, ProviderKeyVerificationState } from "../../api/types";
+import type { ProviderKey, ProviderKeyCredit, ProviderKeyProvider, ProviderKeyVerificationState } from "../../api/types";
 
 export type BadgeTone = "success" | "secondary" | "danger" | "warning" | "outline";
 
@@ -26,6 +27,44 @@ export function isUsable(key: Pick<ProviderKey, "state" | "verification_state">)
 /** One provider's keys in failover order (sort order, then id), as the server tries them. */
 export function failoverOrder<K extends Pick<ProviderKey, "sort_order" | "id">>(keys: readonly K[]): K[] {
   return [...keys].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+}
+
+/**
+ * The table order: keys with credit left by soonest reset, then keys without
+ * a credit in their manual order, then used-up credits. It mirrors the server's
+ * tiers but keeps every key (paused and rejected ones too) and does not rotate
+ * to the key in use, so Move up/down moves a row where it is shown.
+ */
+export function displayOrder<K extends Pick<ProviderKey, "sort_order" | "id" | "credit">>(keys: readonly K[]): K[] {
+  const manual = failoverOrder(keys);
+  const left = manual
+    .filter((key) => key.credit && !key.credit.exhausted)
+    .sort((a, b) => Date.parse(a.credit!.next_reset_at) - Date.parse(b.credit!.next_reset_at));
+  return [...left, ...manual.filter((key) => !key.credit), ...manual.filter((key) => key.credit?.exhausted)];
+}
+
+/**
+ * The provider's complete manual order after moving `id` past its neighbour
+ * among `subset` (the keys without a credit), or null when it cannot move. The
+ * other keys keep their places; the server needs every id once.
+ */
+export function moveAmong(allIds: readonly number[], subset: readonly number[], id: number, delta: -1 | 1): number[] | null {
+  const index = subset.indexOf(id);
+  const neighbour = subset[index + delta];
+  if (index < 0 || neighbour === undefined) return null;
+  const next = [...allIds];
+  const a = next.indexOf(id);
+  const b = next.indexOf(neighbour);
+  if (a < 0 || b < 0) return null;
+  [next[a], next[b]] = [next[b]!, next[a]!];
+  return next;
+}
+
+/** 1 → "1st", 2 → "2nd", 11 → "11th". */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : n % 10 === 1 ? "st" : n % 10 === 2 ? "nd" : n % 10 === 3 ? "rd" : "th";
+  return `${n}${suffix}`;
 }
 
 /** `ids` with the entry at `index` moved by `delta`, or null when it cannot move. */
@@ -51,6 +90,73 @@ export function rotationFrom<K extends Pick<ProviderKey, "sort_order" | "id" | "
 }
 
 /**
+ * The usable keys in the order the next request tries them: the server's
+ * `key_order` when it sent one (credit tiers included), else the sticky
+ * round robin from the key in use.
+ */
+export function tryOrder<K extends Pick<ProviderKey, "sort_order" | "id" | "state" | "verification_state">>(
+  keys: readonly K[],
+  provider: { key_order?: readonly number[]; current_key_id?: number | null },
+): K[] {
+  if (!provider.key_order) return rotationFrom(keys, provider.current_key_id ?? null);
+  const byId = new Map(keys.map((key) => [key.id, key]));
+  return provider.key_order.flatMap((id) => {
+    const key = byId.get(id);
+    return key && isUsable(key) ? [key] : [];
+  });
+}
+
+/** Whole dollars from $10 up, cents below: "$143", "$9.50", "$0". */
+export function formatCents(cents: number): string {
+  const value = Math.max(0, cents) / 100;
+  if (value >= 10 || Number.isInteger(value)) return `$${Math.floor(value).toLocaleString("en-US")}`;
+  return `$${value.toFixed(2)}`;
+}
+
+/** The UTC calendar day of a reset, "12 Dec": the credit renews at 00:00 UTC. */
+export function resetDay(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  return at.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+export type CreditTone = "primary" | "warning" | "destructive";
+
+/**
+ * A key's monthly credit as a bar: full when nothing is spent, empty when it
+ * is used up. `text` is the visible line ("$143 of $200 left · resets 12 Dec"),
+ * `label` the accessible value text. Under a tenth left is a warning; used up,
+ * by the estimate or because the provider refused, is destructive and said in
+ * words (VIS-4).
+ */
+export function creditBar(credit: ProviderKeyCredit): { percentLeft: number; tone: CreditTone; text: string; label: string; state: string } {
+  const amount = Math.max(1, credit.amount_cents);
+  const left = credit.exhausted ? 0 : Math.max(0, Math.min(credit.remaining_cents, amount));
+  const percentLeft = Math.round((left / amount) * 100);
+  const reset = resetDay(credit.next_reset_at);
+  const resets = reset ? ` · resets ${reset}` : "";
+  const state = credit.provider_refused_at ? "Used up (refused by provider)" : credit.exhausted ? "Used up" : "";
+  const tone: CreditTone = credit.exhausted ? "destructive" : left < amount / 10 ? "warning" : "primary";
+  const amountText = formatCents(credit.amount_cents);
+  const text = `${formatCents(left)} of ${amountText} left${resets}`;
+  return {
+    percentLeft,
+    tone,
+    text,
+    label: `${state ? `${state}: ` : ""}${formatCents(left)} of ${amountText} left, an estimate by this server${reset ? `; resets ${reset} (00:00 UTC)` : ""}`,
+    state,
+  };
+}
+
+/** Dollars typed in a form ("200", "199.50", "$200") as whole cents, or null when it is not an amount. */
+export function parseDollars(value: string): number | null {
+  const text = value.trim().replace(/^\$/, "").replace(/,/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null;
+  const cents = Math.round(Number(text) * 100);
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
+/**
  * What changes for traffic when `key` stops being a candidate (deleted or
  * paused). "The next key takes over" is only true while another usable key
  * exists; for the last one the answer depends on how the API is answered: a
@@ -59,19 +165,19 @@ export function rotationFrom<K extends Pick<ProviderKey, "sort_order" | "id" | "
 export function removalConsequence(
   key: ProviderKey,
   siblings: readonly ProviderKey[],
-  provider: Pick<ProviderKeyProvider, "label" | "base_path" | "source"> & { fallback?: string | null; current_key_id?: number | null },
+  provider: Pick<ProviderKeyProvider, "label" | "base_path" | "source"> & { fallback?: string | null; current_key_id?: number | null; key_order?: readonly number[] },
 ): { text: string; lastUsable: boolean } {
   const api = provider.base_path ?? "the API";
   if (!isUsable(key)) {
     return { text: "It is not in the failover order now, so no request is answered differently.", lastUsable: false };
   }
-  const rotation = rotationFrom(siblings, provider.current_key_id ?? null);
+  const rotation = tryOrder(siblings, provider);
   const others = rotation.filter((entry) => entry.id !== key.id);
   if (others.length > 0) {
     const inUse = rotation[0]?.id === key.id;
     return {
       text: inUse
-        ? `It is the key in use. The next key, ${others[0]!.label}, takes over and stays in use.`
+        ? `It is the key in use. The next key, ${others[0]!.label}, takes over.`
         : `It is not the key in use, so requests still go to ${others[0]!.label}; it only leaves the failover order.`,
       lastUsable: false,
     };
@@ -98,15 +204,18 @@ export function removalConsequence(
 /** The subset of `ApiError` the wording needs; duck-typed to stay import-free. */
 export type KeyError = { message?: string; code?: string; status?: number } | null | undefined;
 
-export type KeyField = "label" | "key" | "base_url";
+export type KeyField = "label" | "key" | "base_url" | "credit_cents" | "credit_reset_day";
 
 /** The form field a server rejection belongs to, so it can be shown beside it (INT-2). */
 export function errorField(error: KeyError): KeyField | null {
   if (!error) return null;
   if (error.code === "gateway_key_not_allowed" || error.code === "provider_key_duplicate") return "key";
   if (error.code === "invalid_base_url") return "base_url";
+  if (error.code === "credit_not_supported") return "credit_cents";
   if (error.code === "invalid_request") {
     const message = error.message ?? "";
+    if (/^credit_reset_day\b/i.test(message)) return "credit_reset_day";
+    if (/^credit_cents\b/i.test(message)) return "credit_cents";
     if (/^label\b/i.test(message)) return "label";
     if (/^key\b/i.test(message)) return "key";
     if (/^base_url\b|base url/i.test(message)) return "base_url";
@@ -128,12 +237,18 @@ export function keyErrorText(error: KeyError, providerLabel = "provider", engine
       return "This key no longer exists; it was probably deleted elsewhere. The list has been refreshed.";
     case "provider_key_not_usable":
       return "Only an active key the provider has not rejected can be the key in use. Resume or verify it first.";
+    case "provider_key_credit_ordered":
+      return "A key with a monthly credit is used in reset order, soonest reset first. Only a key without a credit can be chosen as the key in use.";
+    case "provider_key_no_credit":
+      return "This key has no monthly credit. Edit the key to enter one first.";
+    case "credit_not_supported":
+      return `A monthly credit can be tracked for OpenAI and Anthropic keys only; there is no price table for ${providerLabel}.`;
     case "provider_key_order_mismatch":
       return "The keys changed while you were reordering. The list has been refreshed; move the key again.";
     case "engine_disabled":
       return `${engineLabel} is switched off fleet-wide. Turn it back on under Engines to add, rotate or verify ${providerLabel} keys.`;
     case "provider_key_missing":
-      return `No usable ${providerLabel} key is stored. Add one under Provider keys before answering with a provider API key.`;
+      return `No usable ${providerLabel} key is stored. Add one under ${providerLabel} keys before answering with a provider API key.`;
     default:
       return error.message || "The request failed.";
   }

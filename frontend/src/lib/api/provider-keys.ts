@@ -18,6 +18,7 @@ import type {
   CreateProviderKeyPayload,
   ProviderId,
   ProviderKey,
+  ProviderKeyCreditCorrection,
   ProviderKeyState,
   ProviderKeysValue,
   UpdateProviderKeyPayload,
@@ -51,7 +52,14 @@ export const providerKeysApi = {
   reorder: (provider: ProviderId, ids: number[]) =>
     api.post<{ keys: ProviderKey[] }>("/admin/provider-keys/order", { provider, ids }),
 
-  /** Make this key its provider's key in use; 409 `provider_key_not_usable` when paused or rejected. */
+  /** Replace this cycle's spend estimate of a key with a monthly credit; audited on the server. */
+  correctCredit: (id: number, correction: ProviderKeyCreditCorrection) =>
+    api.post<ProviderKey>(`/admin/provider-keys/${id}/credit`, correction),
+
+  /**
+   * Make this key without a credit its provider's key in use; 409 `provider_key_not_usable`
+   * when paused or rejected, `provider_key_credit_ordered` for a key with a credit.
+   */
   setCurrent: (id: number) =>
     api.post<{ provider: ProviderId; current_key_id: number }>(`/admin/provider-keys/${id}/current`, {}),
 

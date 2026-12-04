@@ -179,17 +179,17 @@ export const CHATTY_RICH_EVENTS = [
 /** `GET /admin/provider-keys`: one verified OpenAI key, every other provider empty. */
 export const PROVIDER_KEYS_FIXTURE = {
   providers: [
-    { provider: "openai", label: "OpenAI", engine: "codex", engine_enabled: true, default_base_url: "https://api.openai.com/v1", surface: "openai", base_path: "/v1", source: "emulated", fallback: null, counts: { total: 1, active: 1, usable: 1 }, current_key_id: 1 },
-    { provider: "anthropic", label: "Anthropic", engine: "claude", engine_enabled: true, default_base_url: "https://api.anthropic.com/v1", surface: "anthropic", base_path: "/anthropic/v1", source: "emulated", fallback: null, counts: { total: 0, active: 0, usable: 0 }, current_key_id: null },
-    { provider: "xai", label: "xAI", engine: "grok", engine_enabled: true, default_base_url: "https://api.x.ai/v1", surface: "grok", base_path: "/grok/v1", source: "emulated", fallback: null, counts: { total: 0, active: 0, usable: 0 }, current_key_id: null },
-    { provider: "moonshot", label: "Moonshot AI", engine: "kimi", engine_enabled: true, default_base_url: "https://api.moonshot.ai/v1", surface: "kimi", base_path: "/kimi/v1", source: "emulated", fallback: null, counts: { total: 0, active: 0, usable: 0 }, current_key_id: null },
+    { provider: "openai", label: "OpenAI", engine: "codex", engine_enabled: true, default_base_url: "https://api.openai.com/v1", surface: "openai", base_path: "/v1", source: "emulated", fallback: null, counts: { total: 1, active: 1, usable: 1 }, credit_supported: true, key_order: [1], current_key_id: 1 },
+    { provider: "anthropic", label: "Anthropic", engine: "claude", engine_enabled: true, default_base_url: "https://api.anthropic.com/v1", surface: "anthropic", base_path: "/anthropic/v1", source: "emulated", fallback: null, counts: { total: 0, active: 0, usable: 0 }, credit_supported: true, key_order: [], current_key_id: null },
+    { provider: "xai", label: "xAI", engine: "grok", engine_enabled: true, default_base_url: "https://api.x.ai/v1", surface: "grok", base_path: "/grok/v1", source: "emulated", fallback: null, counts: { total: 0, active: 0, usable: 0 }, credit_supported: false, key_order: [], current_key_id: null },
+    { provider: "moonshot", label: "Moonshot AI", engine: "kimi", engine_enabled: true, default_base_url: "https://api.moonshot.ai/v1", surface: "kimi", base_path: "/kimi/v1", source: "emulated", fallback: null, counts: { total: 0, active: 0, usable: 0 }, credit_supported: false, key_order: [], current_key_id: null },
   ],
   keys: [
     {
       id: 1, provider: "openai", label: "Production OpenAI account with a deliberately long readable name", key_hint: "sk-proj-…a1b2", base_url: null,
       effective_base_url: "https://api.openai.com/v1", sort_order: 0, state: "active", verification_state: "valid", verification_reason: null,
       verification_checked_at: "2026-11-26T08:00:00Z", last_used_at: "2026-11-26T09:00:00Z", last_error_at: null, last_error_status: null,
-      last_error_reason: null, created_by_admin_user_id: 1, created_at: "2026-11-25T08:00:00Z", updated_at: "2026-11-26T08:00:00Z",
+      last_error_reason: null, credit_supported: true, credit: null, created_by_admin_user_id: 1, created_at: "2026-11-25T08:00:00Z", updated_at: "2026-11-26T08:00:00Z",
     },
   ],
 };
@@ -255,7 +255,6 @@ export function fixture(pathname: string): Record<string, unknown> {
       backends: [{ engine: "codex", label: "Codex" }, { engine: "claude", label: "Claude" }, { engine: "grok", label: "Grok" }, { engine: "kimi", label: "Kimi Code" }],
     };
     case "/admin/provider-keys": return PROVIDER_KEYS_FIXTURE;
-    case "/admin/provider-billing": return { orgs: [] };
     case "/admin/auth/status":
       return { authenticated: true, enforced: true, user, roles: ["owner"], capabilities: [...CAPABILITIES] };
     case "/admin/setup/status":

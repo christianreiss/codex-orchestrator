@@ -587,14 +587,14 @@ Each surface also has a **source**. `emulated` (the default) is the above: a sub
 answers through the runner. `upstream` forwards every request 1:1 (path, query, body bytes,
 streaming, status and errors) to the surface's fixed provider: OpenAI for `/v1`, Anthropic for
 `/anthropic/v1`, xAI for `/grok/v1`, Moonshot for `/kimi/v1`. It uses provider API keys stored only on
-the server (`provider_api_keys`, managed on the Provider keys tab of **Access → API keys** or `/admin/provider-keys`),
+the server (`provider_api_keys`, managed on the per-provider tabs of **Access → API keys** or `/admin/provider-keys`),
 with several keys per provider failing over before the first response byte. The surface default is
 `versions.api_surface_source_*` (`POST /admin/api/surfaces/:surface/source`); a gateway key can pin
 either source (`openai_api_keys.source`). An `upstream` route may carry the fallback `emulated`
 (`api_surface_fallback_*`, `openai_api_keys.fallback`; the console calls it "Provider API key, then
 subscription"): when no provider key could take the request, the subscription backend answers and
 spends subscription quota. It never falls back once the provider answered; see
-[the upstream source](interface-api.md). The upstream mode records no token usage. Provider keys are never leased to hosts and never leave the server. Spend against a plan's monthly API credit is read separately through the OpenAI or Anthropic Admin API per billing org ([Provider billing](interface-api.md#provider-billing-api-credit)); it covers the whole organisation, not only this traffic.
+[the upstream source](interface-api.md). The upstream mode records no request or answer bodies. Provider keys are never leased to hosts and never leave the server. An OpenAI or Anthropic key can carry the plan's monthly API credit (amount and reset day): the forward then reads the usage of each answer, prices it with a dated price table and keeps the estimate per key and cycle; keys with credit left are tried first, soonest reset first, and a used-up credit stays a last-resort fallback ([Monthly API credit](interface-api.md#monthly-api-credit)). The estimate sees only this gateway's traffic; an admin can correct it.
 See [Upstream source](interface-api.md#upstream-source-provider-api-keys).
 The emulated `/anthropic/v1` path refuses client tools, with one exception: a request whose only
 tool is Anthropic's `web_search` server tool runs on the Claude backend as a CLI WebSearch turn

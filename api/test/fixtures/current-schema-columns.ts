@@ -265,5 +265,16 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (forwardColumns.join() !== 'forwarded_message_id,forwarded_enc')
     throw new Error('Migration 0176 forward inventory changed; cannot project the bootstrap schema');
   for (const column of forwardColumns) tables.get('agent_bus_messages')!.add(column);
+  // Migration 0177 gives each provider key its monthly credit and drops the 0175 billing orgs.
+  const credit = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0177_provider_key_credit.sql'), 'utf8');
+  const creditColumns = [...credit.matchAll(/'ALTER TABLE provider_api_keys ADD COLUMN ([a-z_]+) /g)].map((m) => m[1]!);
+  if (
+    creditColumns.join() !==
+      'credit_cents,credit_reset_day,credit_period_start,credit_spent_micros,credit_unmetered,credit_unpriced_model,credit_exhausted_at,credit_adjusted_at' ||
+    !/^DROP TABLE IF EXISTS provider_billing_orgs;/m.test(credit)
+  )
+    throw new Error('Migration 0177 provider key credit inventory changed; cannot project the bootstrap schema');
+  for (const column of creditColumns) tables.get('provider_api_keys')!.add(column);
+  tables.delete('provider_billing_orgs');
   return tables;
 }

@@ -85,6 +85,8 @@ describe('/admin/provider-keys', () => {
       last_error_at: null,
       last_error_status: null,
       last_error_reason: null,
+      credit_supported: true,
+      credit: null,
       created_by_admin_user_id: null,
       created_at: expect.any(String),
       updated_at: expect.any(String),
@@ -95,9 +97,9 @@ describe('/admin/provider-keys', () => {
     const body = list.json().data;
     expect(body.keys).toEqual([record]);
     expect(body.providers).toEqual([
-      expect.objectContaining({ provider: 'openai', label: 'OpenAI', engine: 'codex', engine_enabled: true, surface: 'openai', base_path: '/v1', source: 'emulated', default_base_url: 'https://api.openai.com/v1', counts: { total: 1, active: 1, usable: 1 } }),
+      expect.objectContaining({ provider: 'openai', label: 'OpenAI', engine: 'codex', engine_enabled: true, surface: 'openai', base_path: '/v1', source: 'emulated', default_base_url: 'https://api.openai.com/v1', counts: { total: 1, active: 1, usable: 1 }, credit_supported: true, key_order: [record.id], current_key_id: record.id }),
       expect.objectContaining({ provider: 'anthropic', engine: 'claude', surface: 'anthropic', counts: { total: 0, active: 0, usable: 0 } }),
-      expect.objectContaining({ provider: 'xai', engine: 'grok', surface: 'grok' }),
+      expect.objectContaining({ provider: 'xai', engine: 'grok', surface: 'grok', credit_supported: false }),
       expect.objectContaining({ provider: 'moonshot', engine: 'kimi', surface: 'kimi' }),
     ]);
     expect(h.published).toEqual([{ type: 'provider_key.changed', payload: { id: record.id, provider: 'openai', action: 'created' } }]);
@@ -310,5 +312,105 @@ describe('/admin/provider-keys', () => {
       { surface: 'openai', source: 'emulated', previous: 'upstream', fallback: null, previous_fallback: 'emulated' },
       { surface: 'openai', source: 'upstream', previous: 'emulated', fallback: null, previous_fallback: null },
     ]);
+  });
+
+  describe('monthly credit', () => {
+    const KEY_3 = 'sk-proj-QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ';
+    afterEach(() => vi.useRealTimers());
+
+    it('sets a credit on a key, orders keys by reset and refuses the pointer for a credit key', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
+      const h = await harness();
+      const create = async (key: string, extra: Record<string, unknown> = {}) =>
+        (await h.app.inject({ method: 'POST', url: '/admin/provider-keys', payload: { provider: 'openai', label: 'k', key, ...extra } })).json()
+          .data;
+      const plain = await create(KEY);
+      const late = await create(KEY_2, { credit_cents: 20_000, credit_reset_day: 20 });
+      const soon = await create(KEY_3);
+      expect(late.credit).toEqual({
+        amount_cents: 20_000,
+        reset_day: 20,
+        period_start: '2026-11-20T00:00:00.000Z',
+        next_reset_at: '2026-12-20T00:00:00.000Z',
+        spent_cents: 0,
+        remaining_cents: 20_000,
+        exhausted: false,
+        provider_refused_at: null,
+        unmetered_requests: 0,
+        unpriced_model: null,
+        adjusted_at: null,
+      });
+
+      const patched = await h.app.inject({
+        method: 'PATCH',
+        url: `/admin/provider-keys/${soon.id}`,
+        payload: { credit_cents: 20_000, credit_reset_day: 12 },
+      });
+      expect(patched.statusCode, patched.body).toBe(200);
+      expect(patched.json().data.credit).toMatchObject({ amount_cents: 20_000, reset_day: 12, next_reset_at: '2026-12-12T00:00:00.000Z' });
+      const audit = persisted(h.fake, schema.adminEvents).filter((e) => e.type === 'provider_key.updated');
+      expect(JSON.stringify(audit)).toContain('"credit_cents":20000');
+
+      const providers = (await h.app.inject('/admin/provider-keys')).json().data.providers;
+      // Soonest reset first, then the later reset, then the key without a credit.
+      expect(providers[0]).toMatchObject({ provider: 'openai', key_order: [soon.id, late.id, plain.id], current_key_id: soon.id });
+
+      const refused = await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${late.id}/current` });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().code).toBe('provider_key_credit_ordered');
+
+      // Removing the credit puts the key back among the plain keys.
+      const cleared = await h.app.inject({ method: 'PATCH', url: `/admin/provider-keys/${soon.id}`, payload: { credit_cents: null } });
+      expect(cleared.json().data.credit).toBeNull();
+      expect((await h.app.inject('/admin/provider-keys')).json().data.providers[0].key_order).toEqual([late.id, plain.id, soon.id]);
+    });
+
+    it('validates credit fields and refuses providers without a price table', async () => {
+      const h = await harness();
+      const post = (payload: Record<string, unknown>) => h.app.inject({ method: 'POST', url: '/admin/provider-keys', payload });
+      const noDay = await post({ provider: 'openai', label: 'k', key: KEY, credit_cents: 20_000 });
+      expect(noDay.statusCode).toBe(400);
+      expect(noDay.body).toContain('credit_reset_day');
+      const badDay = await post({ provider: 'openai', label: 'k', key: KEY, credit_cents: 20_000, credit_reset_day: 32 });
+      expect(badDay.statusCode).toBe(400);
+      const badCents = await post({ provider: 'openai', label: 'k', key: KEY, credit_cents: 12.5, credit_reset_day: 1 });
+      expect(badCents.statusCode).toBe(400);
+      expect(badCents.body).toContain('credit_cents');
+      const xai = await post({ provider: 'xai', label: 'x', key: 'xai-ABCDEFGHIJKLMNOPQRSTUVWXYZ', credit_cents: 20_000, credit_reset_day: 1 });
+      expect(xai.statusCode).toBe(400);
+      expect(xai.json().code).toBe('credit_not_supported');
+      expect(persisted(h.fake, schema.providerApiKeys)).toHaveLength(0);
+    });
+
+    it('corrects the spend of this cycle and audits it', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
+      const h = await harness();
+      const key = (
+        await h.app.inject({
+          method: 'POST',
+          url: '/admin/provider-keys',
+          payload: { provider: 'anthropic', label: 'a', key: 'sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ', credit_cents: 20_000, credit_reset_day: 12 },
+        })
+      ).json().data;
+      const spent = await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${key.id}/credit`, payload: { spent_cents: 5_700 } });
+      expect(spent.statusCode, spent.body).toBe(200);
+      expect(spent.json().data.credit).toMatchObject({ spent_cents: 5_700, remaining_cents: 14_300, exhausted: false });
+
+      const remaining = await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${key.id}/credit`, payload: { remaining_cents: 0 } });
+      expect(remaining.json().data.credit).toMatchObject({ spent_cents: 20_000, remaining_cents: 0, exhausted: true });
+
+      const both = await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${key.id}/credit`, payload: { spent_cents: 1, remaining_cents: 1 } });
+      expect(both.statusCode).toBe(400);
+      const events = persisted(h.fake, schema.adminEvents).filter((e) => e.type === 'provider_key.credit_adjusted');
+      expect(events).toHaveLength(2);
+      expect(h.published.at(-1)).toEqual({ type: 'provider_key.changed', payload: { id: key.id, provider: 'anthropic', action: 'credit' } });
+
+      const plain = (await h.app.inject({ method: 'POST', url: '/admin/provider-keys', payload: { provider: 'openai', label: 'k', key: KEY } })).json().data;
+      const none = await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${plain.id}/credit`, payload: { spent_cents: 1 } });
+      expect(none.statusCode).toBe(409);
+      expect(none.json().code).toBe('provider_key_no_credit');
+    });
   });
 });

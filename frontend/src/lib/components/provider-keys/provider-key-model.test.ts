@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { ProviderKey } from "../../api/types";
 
 const mod: string = "./provider-key-model.ts";
-const { errorField, failoverOrder, isUsable, keyErrorText, moveIds, removalConsequence, rotationFrom, validateKeyValue, VERIFICATION } =
+const { creditBar, displayOrder, errorField, failoverOrder, formatCents, isUsable, keyErrorText, moveAmong, moveIds, ordinal, parseDollars, removalConsequence, rotationFrom, tryOrder, validateKeyValue, VERIFICATION } =
   (await import(mod)) as typeof import("./provider-key-model");
 
 const key = (id: number, sort_order: number, patch: Partial<ProviderKey> = {}): ProviderKey => ({
@@ -79,12 +79,14 @@ describe("provider key model", () => {
     assert.equal(errorField({ code: "invalid_base_url" }), "base_url");
     assert.equal(errorField({ code: "invalid_request", message: "label is required" }), "label");
     assert.equal(errorField({ code: "invalid_request", message: "key must be 16-1024 characters" }), "key");
+    assert.equal(errorField({ code: "invalid_request", message: "credit_reset_day is required with a credit" }), "credit_reset_day");
+    assert.equal(errorField({ code: "credit_not_supported" }), "credit_cents");
     assert.equal(errorField({ code: "engine_disabled" }), null);
     assert.equal(errorField(null), null);
   });
 
   it("explains every documented failure with a next step", () => {
-    for (const code of ["gateway_key_not_allowed", "provider_key_duplicate", "invalid_base_url", "provider_key_not_found", "provider_key_order_mismatch", "provider_key_not_usable", "engine_disabled", "provider_key_missing"]) {
+    for (const code of ["gateway_key_not_allowed", "provider_key_duplicate", "invalid_base_url", "provider_key_not_found", "provider_key_order_mismatch", "provider_key_not_usable", "engine_disabled", "provider_key_missing", "provider_key_credit_ordered", "provider_key_no_credit", "credit_not_supported"]) {
       const text = keyErrorText({ code, message: "server text" }, "OpenAI", "Codex");
       assert.ok(text.length > 20, code);
       assert.doesNotMatch(text, /^server text$/, code);
@@ -99,5 +101,66 @@ describe("provider key model", () => {
     assert.match(validateKeyValue("short") ?? "", /16 to 1,024/);
     assert.match(validateKeyValue("sk-proj-0123456789 abcdef") ?? "", /spaces/);
     assert.equal(validateKeyValue("  sk-proj-0123456789abcdef  "), null);
+  });
+
+  it("follows the server's key order and falls back to the rotation without one", () => {
+    const keys = [key(1, 0), key(2, 1), key(3, 2, { state: "paused" })];
+    assert.deepEqual(tryOrder(keys, { key_order: [2, 1] }).map((k) => k.id), [2, 1]);
+    assert.deepEqual(tryOrder(keys, { current_key_id: 2 }).map((k) => k.id), [2, 1]);
+    // The removal consequence names the next key in that order.
+    assert.match(removalConsequence(keys[1]!, keys, { ...openai, key_order: [2, 1] }).text, /The next key, Key 1, takes over/);
+  });
+
+  it("shows keys with credit left by reset, then plain keys, then used-up credits", () => {
+    const credit = (next: string, exhausted = false) => ({
+      amount_cents: 20_000, reset_day: 1, period_start: "2026-11-01T00:00:00.000Z", next_reset_at: next, spent_cents: 0,
+      remaining_cents: exhausted ? 0 : 20_000, exhausted, provider_refused_at: null, unmetered_requests: 0, unpriced_model: null, adjusted_at: null,
+    });
+    const keys = [
+      key(1, 0),
+      key(2, 1, { credit: credit("2026-12-20T00:00:00.000Z") }),
+      key(3, 2, { credit: credit("2026-12-05T00:00:00.000Z", true) }),
+      key(4, 3, { credit: credit("2026-12-12T00:00:00.000Z") }),
+      key(5, 4),
+    ];
+    assert.deepEqual(displayOrder(keys).map((k) => k.id), [4, 2, 1, 5, 3]);
+    // Moving key 5 up among the keys without a credit swaps it with key 1 only.
+    assert.deepEqual(moveAmong([1, 2, 3, 4, 5], [1, 5], 5, -1), [5, 2, 3, 4, 1]);
+    assert.equal(moveAmong([1, 2, 3, 4, 5], [1, 5], 1, -1), null);
+  });
+
+  it("draws the credit bar from what is left and says used up in words", () => {
+    const base = {
+      amount_cents: 20_000, reset_day: 12, period_start: "2026-11-12T00:00:00.000Z", next_reset_at: "2026-12-12T00:00:00.000Z",
+      spent_cents: 5_700, remaining_cents: 14_300, exhausted: false, provider_refused_at: null, unmetered_requests: 0, unpriced_model: null, adjusted_at: null,
+    };
+    const bar = creditBar(base);
+    assert.equal(bar.text, "$143 of $200 left · resets 12 Dec");
+    assert.equal(bar.percentLeft, 72);
+    assert.equal(bar.tone, "primary");
+    assert.equal(bar.state, "");
+    assert.match(bar.label, /estimate by this server/);
+    assert.equal(creditBar({ ...base, spent_cents: 19_000, remaining_cents: 1_000 }).tone, "warning");
+    const refused = creditBar({ ...base, exhausted: true, provider_refused_at: "2026-12-01T00:00:00Z" });
+    assert.equal(refused.percentLeft, 0);
+    assert.equal(refused.tone, "destructive");
+    assert.equal(refused.state, "Used up (refused by provider)");
+    assert.equal(refused.text, "$0 of $200 left · resets 12 Dec");
+  });
+
+  it("formats and parses dollar amounts", () => {
+    assert.equal(formatCents(14_399), "$143");
+    assert.equal(formatCents(950), "$9.50");
+    assert.equal(formatCents(0), "$0");
+    assert.equal(formatCents(2_000_000), "$20,000");
+    assert.equal(parseDollars("200"), 20_000);
+    assert.equal(parseDollars("$199.5"), 19_950);
+    assert.equal(parseDollars("1,000.25"), 100_025);
+    assert.equal(parseDollars("abc"), null);
+    assert.equal(parseDollars("1.234"), null);
+    assert.equal(ordinal(1), "1st");
+    assert.equal(ordinal(2), "2nd");
+    assert.equal(ordinal(13), "13th");
+    assert.equal(ordinal(23), "23rd");
   });
 });
