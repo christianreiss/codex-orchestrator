@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
    * The engine tab's summary above its account table (replaces the group header row on Accounts):
-   * logins, usage, the next resets and drains, as one inline strip of label/value pairs (VIS-5: no
-   * tiles, no card); banked resets are in the table's own column. Each value is one short phrase;
-   * its second line names the account. Colour is spent only on what needs the operator: a login
+   * logins, usage, the next resets and drains, as label/value pairs on one status line (VIS-5: no
+   * tiles, no card, no rules); banked resets are in the table's own column. Each value is one short
+   * phrase; a grey aside in brackets names the account. Colour is spent only on what needs the operator: a login
    * that needs attention (danger), a login nothing proves or no account with room left (warning).
    * The pool's finer print (coverage, the full reset order, who least-used leaves out) sits in the
    * Usage label's tooltip. An unmeasured account is never counted as 0 % (INT-6).
@@ -56,14 +56,15 @@
   <time class="tabular-nums" datetime={at} title={formatDateTime(at)}>{text}</time>
 {/snippet}
 
-<dl class="grid grid-cols-2 gap-x-6 gap-y-3 border-y px-3 py-2.5 sm:flex sm:flex-wrap sm:items-start sm:gap-x-8" data-testid="account-summary" aria-label="Summary">
-  <div class="grid gap-0.5" data-testid="summary-logins">
-    <dt class="text-caption text-muted-foreground">Logins</dt>
-    <dd class={cn("text-body font-medium", tones[login.tone])}>{login.value}</dd>
-    {#if login.sub}<dd class="text-caption text-muted-foreground">{login.sub}</dd>{/if}
+<!-- One status line, not a grid of boxes: grey label, the value, its grey aside; no rules around it. -->
+<dl class="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-body-sm" data-testid="account-summary" aria-label="Summary">
+  <div class="flex flex-wrap items-baseline gap-x-1.5" data-testid="summary-logins">
+    <dt class="text-muted-foreground">Logins</dt>
+    <dd class={cn("font-medium", tones[login.tone])}>{login.value}</dd>
+    {#if login.sub}<dd class="text-muted-foreground">({login.sub})</dd>{/if}
   </div>
-  <div class="grid gap-0.5" data-testid="summary-usage">
-    <dt class="text-caption text-muted-foreground">
+  <div class="flex flex-wrap items-baseline gap-x-1.5" data-testid="summary-usage">
+    <dt class="text-muted-foreground">
       {#if detail}
         <InfoTip label="How usage is counted" class="min-h-0 underline decoration-dotted underline-offset-2 hover:text-foreground">
           Usage
@@ -71,24 +72,24 @@
         </InfoTip>
       {:else}Usage{/if}
     </dt>
-    <dd class={cn("text-body font-medium tabular-nums", tones[usage.tone])}>{usage.value}</dd>
-    {#if usage.sub}<dd class="text-caption text-muted-foreground">{usage.sub}</dd>{/if}
+    <dd class={cn("font-medium tabular-nums", tones[usage.tone])}>{usage.value}</dd>
+    {#if usage.sub}<dd class="text-muted-foreground">({usage.sub})</dd>{/if}
   </div>
   {#if nextLong || nextShort}
-    <div class="grid gap-0.5" data-testid="pool-next-reset">
-      <dt class="text-caption text-muted-foreground">Next {nextLong ? (nextLong.window === "period" ? "billing period" : "weekly reset") : "5-hour reset"}</dt>
+    <div class="flex flex-wrap items-baseline gap-x-1.5" data-testid="pool-next-reset">
+      <dt class="text-muted-foreground">Next {nextLong ? (nextLong.window === "period" ? "billing period" : "weekly reset") : "5-hour reset"}</dt>
       {#if nextLong}
-        <dd class="text-body font-medium">{displayName(nextLong.account)} in {@render when(nextLong.at, nextLong.in)}</dd>
-        {#if nextShort}<dd class="text-caption text-muted-foreground">5-hour: {displayName(nextShort.account)} in {@render when(nextShort.at, nextShort.in)}</dd>{/if}
+        <dd class="font-medium">{displayName(nextLong.account)} in {@render when(nextLong.at, nextLong.in)}</dd>
+        {#if nextShort}<dd class="text-muted-foreground">(5-hour: {displayName(nextShort.account)} in {@render when(nextShort.at, nextShort.in)})</dd>{/if}
       {:else if nextShort}
-        <dd class="text-body font-medium">{displayName(nextShort.account)} in {@render when(nextShort.at, nextShort.in)}</dd>
+        <dd class="font-medium">{displayName(nextShort.account)} in {@render when(nextShort.at, nextShort.in)}</dd>
       {/if}
     </div>
   {/if}
   {#if pool.draining.length}
-    <div class="grid gap-0.5" data-testid="summary-drain">
-      <dt class="text-caption text-muted-foreground">Draining</dt>
-      <dd class="text-body font-medium">{pool.draining.map(displayName).join(", ")}</dd>
+    <div class="flex flex-wrap items-baseline gap-x-1.5" data-testid="summary-drain">
+      <dt class="text-muted-foreground">Draining</dt>
+      <dd class="font-medium">{pool.draining.map(displayName).join(", ")}</dd>
     </div>
   {/if}
 </dl>

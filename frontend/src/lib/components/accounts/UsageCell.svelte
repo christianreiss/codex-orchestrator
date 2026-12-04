@@ -35,6 +35,9 @@
   const used = $derived(cell && typeof cell.used === "number" && Number.isFinite(cell.used) ? cell.used : null);
   const clamped = $derived(used === null ? 0 : Math.min(100, Math.max(0, used)));
   const tone = $derived(calm || used === null ? "bg-primary" : used >= 95 ? "bg-destructive" : used >= 80 ? "bg-warning" : "bg-primary");
+  // The figure sits inside the bar; over the fill it takes the fill's own foreground colour.
+  const onFill = $derived(tone === "bg-destructive" ? "text-destructive-foreground" : tone === "bg-warning" ? "text-warning-foreground" : "text-primary-foreground");
+  const figure = $derived(used === null ? "" : `${Math.round(used)}%`);
   const reset = $derived.by(() => {
     if (cell && cell.used !== null && !cell.reset) return "reset time unavailable";
     const at = cell?.reset ? Date.parse(cell.reset) : NaN;
@@ -56,10 +59,17 @@
       {#if used === null}
         <span class="flex-1 text-body-sm text-muted-foreground"><span aria-hidden="true">—</span><span class="sr-only">No reading</span></span>
       {:else}
-        <span class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted" role={tip ? undefined : "meter"} aria-label={tip ? undefined : `${cell?.label ?? column} usage`} aria-valuemin={tip ? undefined : 0} aria-valuemax={tip ? undefined : 100} aria-valuenow={tip ? undefined : clamped} aria-valuetext={tip ? undefined : `${used}%`}>
-          <span class={cn("block h-full rounded-full", tone)} style="width: {clamped}%"></span>
+        <!-- The track is visible on its own (also 0 % on a tinted row); the figure is drawn twice, the
+             copy over the fill clipped to it and written as CSS content so it is not a second text node. -->
+        <span class="relative h-5 min-w-0 flex-1 overflow-hidden rounded bg-muted-foreground/15" role={tip ? undefined : "meter"} aria-label={tip ? undefined : `${cell?.label ?? column} usage`} aria-valuemin={tip ? undefined : 0} aria-valuemax={tip ? undefined : 100} aria-valuenow={tip ? undefined : clamped} aria-valuetext={tip ? undefined : `${used}%`}>
+          <span class={cn("absolute inset-y-0 left-0", tone)} style="width: {clamped}%"></span>
+          <span class="relative flex h-full items-center px-1.5 text-caption font-semibold tabular-nums text-foreground">{figure}</span>
+          {#if clamped > 0}
+            <span class="absolute inset-y-0 left-0 overflow-hidden" style="width: {clamped}%" aria-hidden="true">
+              <span class={cn("flex h-full items-center px-1.5 text-caption font-semibold tabular-nums before:content-[attr(data-figure)]", onFill)} style="width: {10000 / clamped}%" data-figure={figure}></span>
+            </span>
+          {/if}
         </span>
-        <span class="w-10 shrink-0 text-right text-body-sm font-medium tabular-nums">{Math.round(used)}%</span>
       {/if}
     </span>
     {#if caption || staleCaption}
