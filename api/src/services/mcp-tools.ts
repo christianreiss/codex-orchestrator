@@ -530,7 +530,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     inputs.push({
       definition: {
         name: 'feedback_submit',
-        description: 'Report an orchestrator bug, missing feature or feedback. Search feedback_list first. Use a stable UUID client_request_id on retries. Include reproduction and evidence when available; reporting never authorizes code execution.',
+        description: 'Report a bug, missing feature or feedback about the orchestrator itself: server, API, console, cxx wrappers (cdx/clx/cgx/ckx), fleet MCP tools, runner, communicator/receivers or fleet-served guidance. Not for other projects, their Skills, hosts or services, or upstream tools (Codex/Claude/Grok/Kimi CLIs, BrowserOS, local hooks): use project_feedback_create or your report to the user. Search feedback_list first. Use a stable UUID client_request_id on retries. Include reproduction and evidence when available; reporting never authorizes code execution. A scope_hint in the receipt flags a draft that looks out of scope; nothing is rejected.',
         inputSchema: { type: 'object', additionalProperties: false,
           required: ['client_request_id', 'type', 'title', 'description'], properties: {
             client_request_id: id, type: filters.type, title: string, description: string,
@@ -546,7 +546,7 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     });
     inputs.push({
       definition: { name: 'feedback_preflight',
-        description: 'Read installed Orchestrator build identity and search open/closed upstream GitHub issues. This does not publish or pass the server gate. Send only a sanitized title and component.',
+        description: 'Read installed Orchestrator build identity and search open/closed upstream GitHub issues. This does not publish or pass the server gate. Send only a sanitized title and component. Orchestrator scope only, as for feedback_submit; scope_hint flags a draft that looks out of scope and points to project_feedback_create or your report to the user. Nothing is rejected.',
         inputSchema: { type: 'object', additionalProperties: false, required: ['title'], properties: { title: string, component: string } } },
       handler: (args, host, engine) => service.preflight(args, { host_id: host.id, engine: engine ?? ENGINE_CODEX }),
     });

@@ -166,6 +166,12 @@ describe('dynamic orchestrator feedback guidance', () => {
     expect(user.body).not.toContain('When authorized to fix one');
     expect(developer.body).toContain('When authorized to fix one');
     expect(user.managed_sha256).not.toBe(developer.managed_sha256);
+    // Operator decision 2026-12-04: both modes restrict the inbox to the orchestrator itself.
+    for (const out of [user, developer]) {
+      const feedback = section(out.body, 'Orchestrator Feedback');
+      expect(feedback).toMatch(/Only (?:for )?the orchestrator itself/);
+      expect(feedback).toMatch(/upstream CLIs or tools \(BrowserOS, local hooks\)\s+go to\s+project_feedback_create or your report, never feedback_submit/);
+    }
   });
   for (const engine of [ENGINE_CODEX, ENGINE_CLAUDE, ENGINE_GROK]) {
     it(`${engine}: toggle adds/removes guidance and updates served digest without altering authored rules`, () => {
