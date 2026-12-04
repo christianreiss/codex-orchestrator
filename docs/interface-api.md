@@ -6418,6 +6418,14 @@ rather than causing separate continuation turns. Advisor answers
 are coordination and participate with every answer/turn intact. `advisor_status`,
 `agent_wait` and message reads remain read-only.
 
+Each inline entry also carries `newer_queued`: `null`, or `{count, highest_sequence}` when
+the same conversation already holds newer queued, unexpired messages to this receiver that
+are not part of the presentation (work requests, structured results, replies to work,
+attempted or fresh immediate deliveries keep individual delivery). Read those (`agent_wait`
+on the conversation or `agent_message_get`) before acting on the older entry. The field is
+advisory and a snapshot taken when the presentation was built; it changes no acceptance or
+completion semantics, and originals read later through `agent_digest_get` pages do not carry it.
+
 At an ordinary drain boundary, receivers that also negotiate `delivery_timing_v1`
 include untouched `immediate` information only after it has waited at least 60 seconds.
 This closes the separate-turn backlog left behind a long native turn. The presentation

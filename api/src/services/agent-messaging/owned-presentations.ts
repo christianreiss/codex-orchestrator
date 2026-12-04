@@ -17,7 +17,7 @@ import { newQueuedMessage } from './views.js';
 import { SERVER_ADDRESS_ID } from './groups.js';
 import { routineNoticeKind } from './routine-notices.js';
 import { DIGEST_MAX_BYTES, DIGEST_MAX_ENTRIES } from './smart-queue.js';
-import { PEER_BATCH_MAX_BYTES, PEER_BATCH_MAX_ENTRIES, peerBatchTimingEligible } from './peer-batch.js';
+import { PEER_BATCH_MAX_BYTES, PEER_BATCH_MAX_ENTRIES, newerQueued, peerBatchTimingEligible } from './peer-batch.js';
 import type { OwnedMessage } from './owned-delivery.js';
 
 function unpresented(row: OwnedMessage): boolean {
@@ -364,6 +364,13 @@ export async function prepareOwnedPresentations(
             db,
             pending.slice(0, limit).map((row) => row.id),
           );
+        const memberIds = new Set(pending.map((row) => row.id)),
+          outside = options.peer
+            ? ctx.draft
+                .table('agentBusMessages')
+                .by('targetAddressId', targetId)
+                .filter((row) => row.status === 'queued' && row.expiresAt > now && !memberIds.has(row.id))
+            : [];
         const entries: Array<Record<string, unknown>> = [],
           selected: OwnedMessage[] = [];
         for (const row of pending.slice(0, limit)) {
@@ -387,6 +394,7 @@ export async function prepareOwnedPresentations(
                 delivery_timing: row.deliveryTiming,
                 related_work_id: row.relatedWorkId,
                 event_count: row.eventCount,
+                newer_queued: newerQueued(row, outside),
                 content,
               }
             : {

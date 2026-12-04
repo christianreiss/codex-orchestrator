@@ -621,3 +621,67 @@ describe.each(['codex', 'claude', 'grok', 'kimi'])('%s owned immediate admission
     }
   });
 });
+
+describe.each(['codex', 'claude', 'grok', 'kimi'])('%s peer batch newer_queued signpost', (engine) => {
+  it('marks entries whose conversation has newer queued messages outside the presentation', async () => {
+    const f = fixture(engine, 10);
+    try {
+      const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
+      const layout: Array<Record<string, unknown>> = [
+        { conversationId: a, sequence: 1, kind: 'request', workKind: 'request' }, // older work: never "newer"
+        { conversationId: a, sequence: 2 }, // member
+        { conversationId: a, sequence: 3, kind: 'reply', taskResultStatus: 'succeeded' }, // newer, outside
+        { conversationId: a, sequence: 4 }, // member
+        { conversationId: a, sequence: 5, expiresAt: '2020-01-01T00:00:00Z' }, // expired: not counted
+        { conversationId: a, sequence: 6, status: 'leased' }, // no longer queued: not counted
+        { conversationId: a, sequence: 7, attempts: 1 }, // newer, outside
+        { conversationId: b, sequence: 1 }, // member
+        { conversationId: b, sequence: 2 }, // member
+        { conversationId: c, sequence: 9, attempts: 1 }, // other conversation
+      ];
+      const draft = f.state.begin();
+      for (const [i, row] of f.messages.entries()) draft.upsert('agentBusMessages', {
+        ...draft.table('agentBusMessages').get(row.id)!, createdAt: '2026-01-01T00:00:00Z', deliveryTiming: 'after_turn',
+        ...layout[i],
+      });
+      f.state.publish(draft.seal({ ...f.state.revision(), sequence: f.state.revision().sequence + 1n }));
+      await prepareOwnedPresentations(f.db as never, f.runtime, f.keyring,
+        [f.messages[0]!.targetAddressId], { smart: true, peer: true, relay: false, includeStaleImmediate: true });
+      const root = f.db.inserts.find(row => row.table === schema.agentBusMessages)!.values as schema.AgentBusMessage;
+      const body = JSON.parse(decrypt(root.contentEnc, f.keyring));
+      expect(body.presentation).toBe('peer_batch_v1');
+      expect(body.total).toBe(4);
+      expect(body.entries.map((entry: { message_id: string; newer_queued: unknown }) => [entry.message_id, entry.newer_queued]))
+        .toEqual([
+          [f.messages[1]!.id, { count: 2, highest_sequence: 7 }],
+          [f.messages[3]!.id, { count: 1, highest_sequence: 7 }],
+          [f.messages[7]!.id, null],
+          [f.messages[8]!.id, null],
+        ]);
+      for (const i of [0, 2, 6, 9]) {
+        const row = f.state.snapshot().messages.get(f.messages[i]!.id)!;
+        expect(row.status).toBe('queued');
+        expect(row.digestId).toBeFalsy();
+      }
+    } finally { await f.close(); }
+  });
+
+  it('keeps newer_queued null when every later message joins the presentation', async () => {
+    const f = fixture(engine, 3);
+    try {
+      const conversationId = randomUUID();
+      const draft = f.state.begin();
+      for (const [i, row] of f.messages.entries()) draft.upsert('agentBusMessages', {
+        ...draft.table('agentBusMessages').get(row.id)!, createdAt: '2026-01-01T00:00:00Z', deliveryTiming: 'after_turn',
+        conversationId, sequence: i + 1,
+      });
+      f.state.publish(draft.seal({ ...f.state.revision(), sequence: f.state.revision().sequence + 1n }));
+      await prepareOwnedPresentations(f.db as never, f.runtime, f.keyring,
+        [f.messages[0]!.targetAddressId], { smart: true, peer: true, relay: false, includeStaleImmediate: true });
+      const root = f.db.inserts.find(row => row.table === schema.agentBusMessages)!.values as schema.AgentBusMessage;
+      const body = JSON.parse(decrypt(root.contentEnc, f.keyring));
+      expect(body.entries).toHaveLength(3);
+      expect(body.entries.every((entry: { newer_queued: unknown }) => entry.newer_queued === null)).toBe(true);
+    } finally { await f.close(); }
+  });
+});

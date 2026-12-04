@@ -1940,7 +1940,9 @@ non-work mail, including Advisor answers and coordination questions, to reduce r
 continuation turns. All originals remain addressable; work/results keep individual
 delivery. At an ordinary drain boundary, peers also negotiating delivery timing include
 untouched immediate information once it is 60 seconds old; fresh and active immediate
-delivery stays individual. Original content and timing remain intact. See
+delivery stays individual. Original content and timing remain intact. An inline entry
+carries an advisory `newer_queued` count and highest sequence when newer individually
+delivered messages already wait in its conversation. See
 `docs/interface-api.md` (Peer backlog presentations) for limits and rollback.
 
 Native acceptance: `python3 wrappers/scripts/receiver-canary.py --engine codex --cxx /absolute/path/to/cxx --native-cli /absolute/path/to/native/codex --peer-batch` verifies 31 originals, one continuation, a paginated actionable question, one presentation completion, and a quiet interval. It uses an isolated native home with access-only credentials and a temporary broker.

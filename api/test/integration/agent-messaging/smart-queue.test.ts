@@ -408,6 +408,35 @@ describe.skipIf(!config)('smart queue delivery on real MySQL', { timeout: 30_000
     await ack(target, batch, 'accepted'); await ack(target, batch, 'completed');
   });
 
+  it('signposts newer queued coordination outside the presentation on the batched entry', async () => {
+    env.CXX_QUEUE_DELIVERY_V1_ENABLED = false;
+    const source = await peer(), target = await peer('codex', true, true);
+    const queue = { delivery_class: 'coordination' as const };
+    const assignment = await send(source, target, 'Please change X.', { queue });
+    const [opening] = await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.id, assignment.message.id));
+    const other = await send(source, target, 'Unrelated status.');
+    const takeBack = await send(source, target, 'I took X back and integrated it.', { queue, conversationId: opening!.conversationId });
+    // A previously attempted original keeps individual delivery, so it stays outside the batch.
+    await db.update(schema.agentBusMessages).set({ attempts: 1 }).where(eq(schema.agentBusMessages.id, takeBack.message.id));
+    await db.update(schema.agentBusMessages).set({ createdAt: '2026-01-01T00:00:00Z' }).where(eq(schema.agentBusMessages.targetAddressId, target.addressId));
+    const [later] = await db.select().from(schema.agentBusMessages).where(eq(schema.agentBusMessages.id, takeBack.message.id));
+    expect(later!.conversationId).toBe(opening!.conversationId);
+    expect(later!.sequence).toBeGreaterThan(opening!.sequence);
+    let d = (await claim(target))!;
+    for (let n = 0; d.kind !== 'digest' && n < 3; n++) {
+      await ack(target, d, 'accepted'); await ack(target, d, 'completed');
+      d = (await claim(target))!;
+    }
+    expect(d.kind).toBe('digest');
+    const body = JSON.parse(d.content);
+    expect(body.presentation).toBe('peer_batch_v1');
+    expect(body.entries.map((e: { message_id: string; newer_queued: unknown }) => [e.message_id, e.newer_queued])).toEqual([
+      [assignment.message.id, { count: 1, highest_sequence: later!.sequence }],
+      [other.message.id, null],
+    ]);
+    await ack(target, d, 'accepted'); await ack(target, d, 'completed');
+  });
+
   it('paginates oversized entries without truncation and restores unpresented batches on rollback', async () => {
     env.CXX_QUEUE_DELIVERY_V1_ENABLED = false;
     const source = await peer(), target = await peer('codex', true, true);
