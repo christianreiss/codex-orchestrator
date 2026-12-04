@@ -1,7 +1,7 @@
 """The auth-login sidecar against recorded CLI transcripts.
 
 `fixtures/login/` holds the genuine pre-authentication output of the pinned
-CLIs (`claude` 2.1.332, `codex` 0.172.0), recorded up to the point where each
+CLIs (`claude` 2.1.336, `codex` 0.172.0), recorded up to the point where each
 waits for the operator and then killed; no login was completed. Files named
 `*.synth.*` are post-authentication lines taken from strings in the same
 binaries, because recording them would have meant finishing a real login.
@@ -44,42 +44,42 @@ class ClaudeTranscriptTests(unittest.TestCase):
     adapter = ADAPTERS["claude"]
 
     def test_recorded_prompt_yields_the_allowlisted_link_and_asks_for_a_code(self):
-        sign_in = self.adapter.recognise(fixture("claude-2.1.332-auth-login.stdout"), "")
+        sign_in = self.adapter.recognise(fixture("claude-2.1.336-auth-login.stdout"), "")
         self.assertEqual(sign_in.url, CLAUDE_URL)
         self.assertTrue(sign_in.needs_code)
         self.assertIsNone(sign_in.user_code)
 
     def test_login_hint_rides_on_the_recorded_link(self):
-        sign_in = self.adapter.recognise(fixture("claude-2.1.332-auth-login-email.stdout"), "")
+        sign_in = self.adapter.recognise(fixture("claude-2.1.336-auth-login-email.stdout"), "")
         self.assertEqual(sign_in.url, CLAUDE_URL + "&login_hint=user%40example.invalid")
 
     def test_partial_output_is_not_yet_a_prompt(self):
-        text = fixture("claude-2.1.332-auth-login.stdout")
+        text = fixture("claude-2.1.336-auth-login.stdout")
         for cut in (10, text.index("https"), text.index("Paste")):
             self.assertIsNone(self.adapter.recognise(text[:cut], ""))
 
     def test_a_link_off_the_allowlist_fails_closed(self):
-        text = fixture("claude-2.1.332-auth-login.stdout").replace("https://claude.ai/", "https://claude.ai.evil.example/")
+        text = fixture("claude-2.1.336-auth-login.stdout").replace("https://claude.ai/", "https://claude.ai.evil.example/")
         with self.assertRaises(UnrecognizedPrompt):
             self.adapter.recognise(text, "")
 
     def test_two_links_fail_closed(self):
-        text = fixture("claude-2.1.332-auth-login.stdout").replace(CLAUDE_URL, CLAUDE_URL + "\n" + CLAUDE_URL)
+        text = fixture("claude-2.1.336-auth-login.stdout").replace(CLAUDE_URL, CLAUDE_URL + "\n" + CLAUDE_URL)
         with self.assertRaises(UnrecognizedPrompt):
             self.adapter.recognise(text, "")
 
     def test_a_malformed_paste_is_a_problem_the_cli_keeps_waiting_through(self):
-        problem = self.adapter.input_problem(fixture("claude-2.1.332-code-shape.synth.stderr"))
+        problem = self.adapter.input_problem(fixture("claude-2.1.336-code-shape.synth.stderr"))
         self.assertTrue(problem.startswith("That doesn't look like the full code"))
         self.assertIsNone(self.adapter.input_problem("some unrelated warning\n"))
 
     def test_a_refused_code_ends_the_attempt_as_code_rejected(self):
         with tempfile.TemporaryDirectory() as home:
-            outcome = self.adapter.classify_exit(1, "", fixture("claude-2.1.332-code-refused.synth.stderr"), home)
+            outcome = self.adapter.classify_exit(1, "", fixture("claude-2.1.336-code-refused.synth.stderr"), home)
         self.assertEqual((outcome.state, outcome.code), ("failed", "code_rejected"))
 
     def test_a_login_the_cli_could_not_save_is_save_failed_not_code_rejected(self):
-        stderr = fixture("claude-2.1.332-save-failed.synth.stderr")
+        stderr = fixture("claude-2.1.336-save-failed.synth.stderr")
         with tempfile.TemporaryDirectory() as home:
             outcome = self.adapter.classify_exit(1, "\n", stderr, home)
         self.assertEqual((outcome.state, outcome.code), ("failed", "save_failed"))
@@ -89,7 +89,7 @@ class ClaudeTranscriptTests(unittest.TestCase):
     def test_the_could_not_confirm_heading_is_save_failed_too_and_the_home_is_redacted(self):
         # 2.1.332 uses this heading when the file write is unconfirmed, and
         # names the sidecar's home in most reasons.
-        stderr = fixture("claude-2.1.332-save-failed.synth.stderr").replace(
+        stderr = fixture("claude-2.1.336-save-failed.synth.stderr").replace(
             "Couldn't save your login. Make sure Claude Code can write to its config directory (~/.claude by default) and its credential store",
             "Couldn't confirm that your login was saved. Claude Code can't write to /logins/login-0123456789abcdef0123456789abcdef/.credentials.json (EACCES)",
         )
@@ -103,19 +103,19 @@ class ClaudeTranscriptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             with open(os.path.join(home, ".credentials.json"), "w") as fh:
                 json.dump({"claudeAiOauth": {"accessToken": "a", "refreshToken": "r"}}, fh)
-            outcome = self.adapter.classify_exit(1, "", fixture("claude-2.1.332-save-failed.synth.stderr"), home)
+            outcome = self.adapter.classify_exit(1, "", fixture("claude-2.1.336-save-failed.synth.stderr"), home)
         self.assertEqual((outcome.state, outcome.code), ("failed", "save_failed"))
 
     def test_an_unrelated_failure_stays_provider_error(self):
         with tempfile.TemporaryDirectory() as home:
             outcome = self.adapter.classify_exit(1, "", "Couldn't log in: Request failed with status code 500\n", home)
-            refused = self.adapter.classify_exit(1, "", fixture("claude-2.1.332-code-refused.synth.stderr"), home)
+            refused = self.adapter.classify_exit(1, "", fixture("claude-2.1.336-code-refused.synth.stderr"), home)
         self.assertEqual((outcome.state, outcome.code), ("failed", "provider_error"))
         self.assertEqual(refused.code, "code_rejected")
 
     def test_exit_zero_without_a_credential_file_is_not_ready(self):
         with tempfile.TemporaryDirectory() as home:
-            outcome = self.adapter.classify_exit(0, fixture("claude-2.1.332-success.synth.stdout"), "", home)
+            outcome = self.adapter.classify_exit(0, fixture("claude-2.1.336-success.synth.stdout"), "", home)
         self.assertEqual((outcome.state, outcome.code), ("failed", "credential_missing"))
 
     def test_collect_builds_the_clx_enroll_envelope(self):
@@ -255,10 +255,10 @@ class AllowlistAndSanitizerTests(unittest.TestCase):
         self.assertNotIn("\x1b", joined)
 
     def test_recorded_claude_transcript_survives_sanitizing_with_its_link(self):
-        lines = sanitize_lines(fixture("claude-2.1.332-auth-login.stdout"), (CLAUDE_URL,))
+        lines = sanitize_lines(fixture("claude-2.1.336-auth-login.stdout"), (CLAUDE_URL,))
         self.assertIn(CLAUDE_URL, lines)
         # Without the keep-list the same link is not passed through.
-        self.assertNotIn(CLAUDE_URL, "\n".join(sanitize_lines(fixture("claude-2.1.332-auth-login.stdout"), ())))
+        self.assertNotIn(CLAUDE_URL, "\n".join(sanitize_lines(fixture("claude-2.1.336-auth-login.stdout"), ())))
 
 
 FAKE_CLAUDE = """
@@ -318,9 +318,9 @@ class SidecarTests(unittest.TestCase):
             mock.patch.object(login_app, "LOGIN_HOME_PARENT", self.parent),
             mock.patch.dict(os.environ, {"LOGIN_SHARED_SECRET": SECRET}),
             mock.patch.object(ADAPTERS["claude"], "binary", self.fake("claude", FAKE_CLAUDE.format(
-                fixture=os.path.join(FIXTURES, "claude-2.1.332-auth-login.stdout"),
-                refused=fixture("claude-2.1.332-code-refused.synth.stderr"),
-                unsaved=fixture("claude-2.1.332-save-failed.synth.stderr"),
+                fixture=os.path.join(FIXTURES, "claude-2.1.336-auth-login.stdout"),
+                refused=fixture("claude-2.1.336-code-refused.synth.stderr"),
+                unsaved=fixture("claude-2.1.336-save-failed.synth.stderr"),
             )), create=True),
             mock.patch.object(ADAPTERS["codex"], "binary", self.fake("codex", FAKE_CODEX.format(
                 fixture=os.path.join(FIXTURES, "codex-0.172.0-device-auth.stdout"), delay=0.3,
