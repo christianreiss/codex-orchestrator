@@ -133,6 +133,7 @@ export function bindOwnerRetention(
       'conversationId',
       'status',
       'taskResultStatus',
+      'deliverySessionId',
       'leaseOwner', 'clientMessageId', 'claimId',
     ],
     agentBusSubscriptions: ['subscriberAddressId', 'topic'],

@@ -568,6 +568,14 @@ The deadline index is refreshed on policy changes; no background polling discove
 old rows. Audit/admin-event deletion preserves engine actors and the admin-event
 high-water mark in versions. Operational guards retain pending, ambiguous and
 unknown outcomes, native lifecycles, claims, paused wakes and referenced data.
+A settled-uncertain bus message (`ambiguous`, or task result `unknown`) keeps
+itself, its conversation (results, fresh-start grants) and both addresses, and in
+owner mode the session in its `delivery_session_id`; it does not keep the other
+ended sessions of those addresses. Only live bus work (`queued`, `leased`,
+`accepted`, `reboot_hold`, `batched`) and the other live holds (wakes, watchdogs,
+work states, dependencies, reboot handoffs, open role proposals) keep every session
+of an address. The legacy SQL path has no index on `delivery_session_id` and does
+not keep the delivery session.
 Grok quota storage is one current snapshot per account and is not historical data.
 Quota pace (`api/src/services/quota-pace.ts`, 2026-11-28) adds no table and no
 column: it reads the cold `claude_usage_snapshots` and `chatgpt_usage_snapshots`

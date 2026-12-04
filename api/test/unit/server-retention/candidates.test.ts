@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { sql } from 'drizzle-orm';
+import { MySqlDialect } from 'drizzle-orm/mysql-core';
 import { EntityView, OwnerStateSnapshot } from '../../../src/control-plane/state/store.js';
 import type { StateSeed } from '../../../src/control-plane/state/catalog.js';
 import { hasOwnerHistoryWork, ownerHistoryCandidates } from '../../../src/services/server-retention/ram.js';
+import { protectedAddress, protectedSession } from '../../../src/services/server-retention/guards.js';
 
 const old = '2026-01-01T00:00:00.000Z',
   cutoff = '2026-06-01T00:00:00.000Z',
@@ -89,5 +92,76 @@ describe('owner history candidates', () => {
     expect(ownerHistoryCandidates(state, cutoff, now).claims().map((c) => c.id)).toEqual([due.id]);
     expect(hasOwnerHistoryWork(state, 'portal', cutoff, now)).toBe(true);
   });
-});
 
+  describe('settled-uncertain bus messages', () => {
+    const session = (id: string, addressId: string) => ({
+      id,
+      endedAt: old,
+      expiresAt: old,
+      heartbeatAt: old,
+      agentBusAddressId: addressId,
+      bindingGeneration: 1,
+    });
+    const fixture = (message: { status: string; taskResultStatus: string | null }) => {
+      const [sender, target, conversation, unrelated, delivery, senderSession, scope] = [
+        randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(),
+      ];
+      const state = snapshot({
+        hosts: [{ id: 1, internalRole: null }],
+        agentBusAddresses: [address(sender), address(target)],
+        agentBusConversations: [{ id: conversation, addressAId: sender, addressBId: target, lastActivityAt: old }],
+        agentBusMessages: [
+          {
+            id: randomUUID(),
+            ...message,
+            senderAddressId: sender,
+            targetAddressId: target,
+            conversationId: conversation,
+            deliverySessionId: delivery,
+            createdAt: old,
+          },
+        ],
+        agentSessions: [session(unrelated, target), session(delivery, target), session(senderSession, sender)],
+        agentScopes: [{ id: scope, oldestDispatchedAt: old }],
+        agentScopeMembers: [{ id: randomUUID(), scopeId: scope, sessionId: unrelated }],
+      });
+      return { state, conversation, unrelated, delivery, senderSession, scope };
+    };
+
+    it.each([
+      ['an ambiguous delivery', { status: 'ambiguous', taskResultStatus: null }],
+      ['a completed task whose result is unknown', { status: 'completed', taskResultStatus: 'unknown' }],
+    ])('keeps %s and its delivery session, not every ended session of its addresses', (_, message) => {
+      const { state, conversation, unrelated, delivery, senderSession, scope } = fixture(message);
+      const candidates = ownerHistoryCandidates(state, cutoff, now, undefined, false);
+      expect(candidates.portal().map((s) => s.id).sort()).toEqual([unrelated, senderSession].sort());
+      expect(candidates.facts.protectedSessions.has(delivery)).toBe(true);
+      // The message stays: its conversation and both addresses are still held.
+      expect(candidates.conversations().map((c) => c.id)).not.toContain(conversation);
+      expect(candidates.addresses()).toEqual([]);
+      expect(candidates.facts.protectedScopes.has(scope)).toBe(false);
+      expect(hasOwnerHistoryWork(state, 'portal', cutoff, now)).toBe(true);
+    });
+
+    it.each(['queued', 'accepted'])('still pins every session of the addresses while the message is %s', (status) => {
+      const { state, conversation, scope } = fixture({ status, taskResultStatus: null });
+      const candidates = ownerHistoryCandidates(state, cutoff, now, undefined, false);
+      expect(candidates.portal()).toEqual([]);
+      expect(candidates.conversations().map((c) => c.id)).not.toContain(conversation);
+      expect(candidates.facts.protectedScopes.has(scope)).toBe(true);
+    });
+
+    it('splits the legacy SQL guard the same way', () => {
+      const dialect = new MySqlDialect();
+      const busClause = (statement: ReturnType<typeof sql>) =>
+        dialect.sqlToQuery(statement).sql.match(/FROM agent_bus_messages m WHERE[^\n]*/)![0];
+      const address = busClause(protectedAddress(sql`a.id`));
+      const sessionGuard = busClause(protectedSession(sql`s.id`, sql`s.agent_bus_address_id`));
+      expect(address).toContain("'ambiguous'");
+      expect(address).toContain("task_result_status='unknown'");
+      expect(sessionGuard).toContain("'accepted'");
+      expect(sessionGuard).not.toContain("'ambiguous'");
+      expect(sessionGuard).not.toContain('task_result_status');
+    });
+  });
+});

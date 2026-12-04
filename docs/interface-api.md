@@ -6349,7 +6349,9 @@ MCP/admin credentials and legacy timed provider-account reservations at their ex
 remote/daemon/Advisor history, Chatty, shared room history, unused agent addresses and expired dormant relays.
 Persistent group/project/scope definitions remain. Native transcript housekeeping is separate.
 Explicit schedules (including paused), active watchdogs/reboot handoffs and unfinished work
-protect their required targets. Legacy timed stale delivery leases become unknown/ambiguous, never success
+protect their required targets. An `ambiguous` message or an `unknown` task result keeps its
+conversation and addresses (and, in owner mode, its delivery session), but no longer keeps
+every other ended session of those addresses. Legacy timed stale delivery leases become unknown/ambiguous, never success
 or replay. Connection-owned uncertain grants are not purged merely for elapsed time. Historical data and reads alone do not protect identities. Old unresolved notices
 cannot retain an expired session indefinitely. When messages expire, cleanup locates affected
 conference members by their dispatch message ID and clears those references in the same transaction.
