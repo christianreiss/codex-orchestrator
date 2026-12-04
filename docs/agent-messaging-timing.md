@@ -90,8 +90,10 @@ accepted work and Portal instructions keep their explicit-result contract.
 Subagent hooks (`agent_id` in the hook input) never count as root turn activity.
 From cxx 0.9.164 an ordinary claim from a Claude receiver whose turn the owner
 still sees as running takes immediate information instead of returning nothing,
-and every open receiver re-claims at least every 30 seconds even without a new
-owner state revision, because admission can open by time alone.
+and every open receiver re-claims at least every 30 seconds (60 seconds from
+cxx 0.9.232) even without a new owner state revision, because admission can open
+by time alone. New work wakes a receiver at once through its state revision; the
+floor only bounds the time-opened case.
 
 ## Capability and receipts
 

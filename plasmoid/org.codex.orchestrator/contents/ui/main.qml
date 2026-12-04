@@ -242,6 +242,13 @@ PlasmoidItem {
             fleet = d.fleet_window || { open: false, enabled_until: null }
             notifyNew()
         })
+        // Approvals drive notifications and the badge. Quotas, rooms and an open
+        // room's history are only shown in the popup: read them while it is
+        // open (and once when it opens), not on every tick in the panel.
+        if (root.expanded) pollView()
+    }
+    function pollView() {
+        if (!paired) return
         request("GET", "/companion/v1/quotas", null, (ok, d) => { if (ok) engines = d.engines || [] })
         request("GET", "/companion/v1/rooms", null, (ok, d) => {
             if (!ok) return
@@ -250,6 +257,7 @@ PlasmoidItem {
         })
         if (roomId) loadRoom(roomId)
     }
+    onExpandedChanged: if (expanded) pollView()
 
     Timer {
         interval: Math.max(5, Plasmoid.configuration.pollSeconds) * 1000

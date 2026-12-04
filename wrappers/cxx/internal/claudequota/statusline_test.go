@@ -335,3 +335,28 @@ func TestStateRoundTripKeepsPaceAndOldStateLoads(t *testing.T) {
 		t.Fatalf("old-shaped state grew pace keys: %s", raw)
 	}
 }
+
+func TestShouldReportIgnoresOlderReadingOfSameWindow(t *testing.T) {
+	now := time.Now()
+	state := &reportState{ReportedAt: now.UTC().Format(time.RFC3339), FiveHourPercent: intPtr(42), FiveHourResetsAt: "2026-12-04T10:00:00Z"}
+	if shouldReport(state, &reportWindow{UsedPercent: 41, ResetsAt: "2026-12-04T10:00:00Z"}, nil, now) {
+		t.Fatal("a lower reading of the same window is a stale session, not news")
+	}
+	if !shouldReport(state, &reportWindow{UsedPercent: 3, ResetsAt: "2026-12-04T15:00:00Z"}, nil, now) {
+		t.Fatal("a later window must report at once, even with a lower percentage")
+	}
+	if shouldReport(state, &reportWindow{UsedPercent: 90, ResetsAt: "2026-12-04T05:00:00Z"}, nil, now) {
+		t.Fatal("an earlier window is an older reading")
+	}
+}
+
+func TestShouldReportBacksOffAfterFailure(t *testing.T) {
+	now := time.Now()
+	state := &reportState{ReportedAt: now.Add(-time.Hour).UTC().Format(time.RFC3339), FiveHourPercent: intPtr(5), FailedAt: now.Add(-10 * time.Second).UTC().Format(time.RFC3339)}
+	if shouldReport(state, &reportWindow{UsedPercent: 9}, nil, now) {
+		t.Fatal("a render shortly after a failed report must not ask again")
+	}
+	if !shouldReport(state, &reportWindow{UsedPercent: 9}, nil, now.Add(failureBackoff)) {
+		t.Fatal("the report must be retried once the backoff passed")
+	}
+}

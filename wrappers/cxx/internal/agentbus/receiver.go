@@ -760,8 +760,11 @@ func (r *autoReceiver) connection(parent context.Context) error {
 }
 
 // receiverClaimFloor bounds how long an open receiver goes without asking the
-// owner for work when no state revision arrives.
-const receiverClaimFloor = 30 * time.Second
+// owner for work when no state revision arrives. New work arrives with a
+// revision at once; the floor only covers admission that opens by time alone
+// (an elapsed backoff, a stale busy proof). At 30 s it was the largest share
+// of idle-session requests.
+const receiverClaimFloor = time.Minute
 
 func (r *autoReceiver) pingChannel(ctx context.Context) error {
 	sent := time.Now()

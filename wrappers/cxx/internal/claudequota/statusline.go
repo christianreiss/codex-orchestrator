@@ -38,6 +38,7 @@ import (
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/signing"
 )
@@ -50,6 +51,10 @@ import (
 // matching its order of magnitude is what keeps steady-state row volume
 // comparable instead of a per-render insert flood.
 const minReportInterval = 5 * time.Minute
+
+// failureBackoff keeps an unreachable server from being asked on every render
+// (Claude Code re-renders the statusline as often as every second).
+const failureBackoff = time.Minute
 
 // Small and deliberately so: this runs inside Claude Code's statusline
 // render, and this fleet has no confirmed number for how long Claude Code
@@ -257,6 +262,14 @@ type reportState struct {
 	ReportedAt      string `json:"reported_at"`
 	FiveHourPercent *int   `json:"five_hour_percent,omitempty"`
 	SevenDayPercent *int   `json:"seven_day_percent,omitempty"`
+	// The window each reported percentage belongs to. A lower reading of the
+	// same window comes from a session whose cached reading is older; it is
+	// not news and waits for the interval.
+	FiveHourResetsAt string `json:"five_hour_resets_at,omitempty"`
+	SevenDayResetsAt string `json:"seven_day_resets_at,omitempty"`
+	// FailedAt is the last report that did not reach the server. Renders
+	// within failureBackoff of it do not try again.
+	FailedAt string `json:"failed_at,omitempty"`
 	// Pace is the server's pool pace token ("pool room +0.4/h") and PaceAt
 	// its server computed_at; both come from the last report's answer.
 	Pace   string `json:"pace,omitempty"`
@@ -288,19 +301,37 @@ func shouldReport(prev *reportState, fiveHour, sevenDay *reportWindow, now time.
 	if prev == nil {
 		return true
 	}
-	if percentChanged(prev.FiveHourPercent, fiveHour) || percentChanged(prev.SevenDayPercent, sevenDay) {
+	if failed, err := time.Parse(time.RFC3339, prev.FailedAt); err == nil && now.Sub(failed) < failureBackoff && !now.Before(failed) {
+		return false
+	}
+	if percentChanged(prev.FiveHourPercent, prev.FiveHourResetsAt, fiveHour) || percentChanged(prev.SevenDayPercent, prev.SevenDayResetsAt, sevenDay) {
 		return true
 	}
 	reportedAt, err := time.Parse(time.RFC3339, prev.ReportedAt)
 	return err != nil || now.Sub(reportedAt) >= minReportInterval
 }
 
-func percentChanged(prev *int, w *reportWindow) bool {
+// percentChanged is news about a window: a later window, or a higher reading
+// of the same one. Several sessions on one account render with readings of
+// different age; reporting every difference made two of them alternate.
+func percentChanged(prev *int, prevResetsAt string, w *reportWindow) bool {
 	if w == nil {
 		return false
 	}
 	rounded := roundPercent(w.UsedPercent)
-	return prev == nil || *prev != rounded
+	if prev == nil {
+		return true
+	}
+	if w.ResetsAt != "" && prevResetsAt != "" && w.ResetsAt != prevResetsAt {
+		return laterInstant(w.ResetsAt, prevResetsAt)
+	}
+	return rounded > *prev
+}
+
+func laterInstant(a, b string) bool {
+	x, errA := time.Parse(time.RFC3339Nano, a)
+	y, errB := time.Parse(time.RFC3339Nano, b)
+	return errA == nil && errB == nil && x.After(y)
 }
 
 // newState records a successful report. The pace token comes from the answer;
@@ -315,11 +346,11 @@ func newState(fiveHour, sevenDay *reportWindow, now time.Time, pace *reportRespo
 	}
 	if fiveHour != nil {
 		v := roundPercent(fiveHour.UsedPercent)
-		st.FiveHourPercent = &v
+		st.FiveHourPercent, st.FiveHourResetsAt = &v, fiveHour.ResetsAt
 	}
 	if sevenDay != nil {
 		v := roundPercent(sevenDay.UsedPercent)
-		st.SevenDayPercent = &v
+		st.SevenDayPercent, st.SevenDayResetsAt = &v, sevenDay.ResetsAt
 	}
 	return st
 }
@@ -462,8 +493,25 @@ func RunCommand(stdin io.Reader, stdout, _ io.Writer) int {
 	if !shouldReport(prev, fiveHour, sevenDay, now) {
 		return 0
 	}
+	// Every session on the account renders its own statusline: one of them
+	// reports, the others see its state on their next render.
+	lock, err := ipc.TryAcquireExclusivePath(statePath + ".lock")
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = lock.Release() }()
+	if prev = readState(statePath); !shouldReport(prev, fiveHour, sevenDay, now) {
+		return 0
+	}
 	if resp, ok := attemptReport(cfg, account, fiveHour, sevenDay); ok {
 		writeState(statePath, newState(fiveHour, sevenDay, now, resp, prev))
+	} else {
+		failed := reportState{ReportedAt: now.Format(time.RFC3339)}
+		if prev != nil {
+			failed = *prev
+		}
+		failed.FailedAt = now.Format(time.RFC3339)
+		writeState(statePath, failed)
 	}
 	return 0
 }

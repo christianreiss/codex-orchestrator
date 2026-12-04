@@ -2199,7 +2199,7 @@ Quota gating reads the selected account; with more than one account, advice and 
 Since cxx 0.9.231, clx also sends `observed_at`, the UTC time when it started the provider read. The server orders reports from different hosts by this timestamp at millisecond precision. The first accepted report wins a tie. Older wrappers use server receipt time. The server ignores a malformed timestamp, a report older than one hour, or a clock more than five minutes ahead. A smaller positive skew is clamped to receipt time. An incomplete list cannot remove stored grants. The hourly read cadence is unchanged.
 
 
-Claude statusline reports inherit `CXX_PROVIDER_ACCOUNT_ID` and `CXX_PROVIDER_SESSION_ID` from their native child, and take the account from the scope's binding file when one exists. Usage snapshots and the report throttle are account-scoped. The server files a report by the reporting host's live lease, not by the number it carries (`docs/interface-api.md` → `POST /claude/usage/report`): a report for an account the session no longer holds, or from a host without a lease on that account, is answered `200 {status:"ignored"}` and stored nowhere.
+Claude statusline reports inherit `CXX_PROVIDER_ACCOUNT_ID` and `CXX_PROVIDER_SESSION_ID` from their native child, and take the account from the scope's binding file when one exists. Usage snapshots and the report throttle are account-scoped. From cxx 0.9.232 the report is news only for a later window or a higher reading of the same window: sessions on one account render readings of different age, and a lower reading of the same window waits for the five-minute interval instead of reporting at once. One session per account reports at a time (a non-blocking lock beside the state file), and a report that does not reach the server is not retried for a minute. The server files a report by the reporting host's live lease, not by the number it carries (`docs/interface-api.md` → `POST /claude/usage/report`): a report for an account the session no longer holds, or from a host without a lease on that account, is answered `200 {status:"ignored"}` and stored nowhere.
 
 
 ### Console sign-in (server-side, no wrapper change)
@@ -2991,7 +2991,7 @@ or deadline ends future recovery; expiry leaves accepted work running. Active to
 open user questions and fresh authorization fence local termination. Three missed
 keep-alives suspend termination and reconnect. Agent Messaging in Admin controls the
 same records; Portal status is read-only. See `docs/interface-api.md` for the wire contract.
-From cxx 0.9.230 plain progress (`watchdog/activity` without a failure) is reported at most every 30 seconds per session; failure reports are immediate.
+From cxx 0.9.230 plain progress (`watchdog/activity` without a failure) is reported at most every 30 seconds per session; failure reports are immediate. From cxx 0.9.232 a plain report the server refused or did not answer waits for the next 30-second window instead of being resent on every 5-second poll.
 
 Claude native observation hooks forward root `StopFailure` and explicit `SessionEnd`
 through the private bridge. Capacity/overload is retriable; permanent provider errors

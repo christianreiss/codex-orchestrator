@@ -104,8 +104,9 @@ func ReportFailure(ctx context.Context, failure string) {
 }
 
 // claimProgressReport reserves the single plain-report slot when progress is
-// newer than the last report and the throttle window has passed. The caller
-// must call the returned release func if the send fails.
+// newer than the last report and the throttle window has passed since the
+// last attempt. The caller must call the returned release func if the send
+// fails; the progress is then sent again after the next window.
 func (w *Watch) claimProgressReport() (time.Time, func(), bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -116,12 +117,16 @@ func (w *Watch) claimProgressReport() (time.Time, func(), bool) {
 	if !w.reportedAt.IsZero() && time.Since(w.reportedAt) < progressReportEvery {
 		return progress, nil, false
 	}
-	prevProgress, prevAt := w.reportedProgress, w.reportedAt
+	prevProgress := w.reportedProgress
 	w.reportedProgress, w.reportedAt = progress, time.Now()
+	// A failed send makes the progress pending again but keeps the send time:
+	// the retry waits a full progressReportEvery like any other report. It used
+	// to free the slot at once, so a session the server kept refusing sent it
+	// on every 5 s poll.
 	release := func() {
 		w.mu.Lock()
 		if w.reportedProgress.Equal(progress) {
-			w.reportedProgress, w.reportedAt = prevProgress, prevAt
+			w.reportedProgress = prevProgress
 		}
 		w.mu.Unlock()
 	}

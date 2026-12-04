@@ -364,9 +364,9 @@ func TestFailureIsReportedImmediatelyAfterPlainReport(t *testing.T) {
 	}
 }
 
-func TestFailedPlainReportIsRetriedNextTick(t *testing.T) {
+func TestFailedPlainReportIsRetriedAfterTheWindow(t *testing.T) {
 	var calls atomic.Int32
-	ctx, cmd := throttleHarness(t, time.Hour, func(_ context.Context, _ time.Time, failure string) error {
+	ctx, cmd := throttleHarness(t, 200*time.Millisecond, func(_ context.Context, _ time.Time, failure string) error {
 		if failure == "" && calls.Add(1) == 1 {
 			return context.DeadlineExceeded
 		}
@@ -376,10 +376,22 @@ func TestFailedPlainReportIsRetriedNextTick(t *testing.T) {
 	defer stop()
 	Touch(ctx)
 	deadline := time.Now().Add(2 * time.Second)
+	for calls.Load() < 1 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	failedAt := time.Now()
+	// Polls run every 5 ms: a refused report is not resent on each of them.
+	time.Sleep(100 * time.Millisecond)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("plain attempts inside the window after a failure = %d, want 1", got)
+	}
 	for calls.Load() < 2 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	time.Sleep(60 * time.Millisecond)
+	if calls.Load() != 2 || time.Since(failedAt) < 150*time.Millisecond {
+		t.Fatalf("plain attempts = %d after %v, want the retry after the window", calls.Load(), time.Since(failedAt))
+	}
+	time.Sleep(300 * time.Millisecond)
 	if got := calls.Load(); got != 2 {
 		t.Fatalf("plain attempts = %d, want 2 (one failed, one retried, then quiet)", got)
 	}
