@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -560,5 +561,40 @@ func TestEnsureEngineCurrentReportsOperatorCLIOverrideWithoutInstalling(t *testi
 	res, err := EnsureEngineCurrent(context.Background(), minimalCfg(server.URL), nil)
 	if err != nil || res.CodexAction != "skipped_override" || res.Reported {
 		t.Fatalf("EnsureEngineCurrent override: result=%+v err=%v", res, err)
+	}
+}
+
+// A platform without an upstream Claude Code build (FreeBSD, pfSense) skips the
+// install every tick instead of failing it, and still reports the CLI found.
+func TestTickAndEngineCheckSkipPlatformsWithoutAClaudeBuild(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLX_CLAUDE_BIN", "")
+	t.Setenv("CXX_CRON_COORDINATED", "1")
+	stubManagedSync(t)
+	old := ensureClaudeCLI
+	ensureClaudeCLI = func(context.Context, string, bool, *slog.Logger) error {
+		return fmt.Errorf("%w (freebsd/amd64)", claude.ErrClaudeExternallyManaged)
+	}
+	t.Cleanup(func() { ensureClaudeCLI = old })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/cron/check":
+			_, _ = w.Write([]byte(`{"action":"update","target_version":"2.1.336"}`))
+		case "/cron/report":
+			_, _ = w.Write([]byte(`{"recorded":true}`))
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	res, err := TickWithOptions(context.Background(), minimalCfg(server.URL), false)
+	if err != nil || res.CodexAction != "skipped_external" || !res.Reported {
+		t.Fatalf("tick result=%+v err=%v", res, err)
+	}
+	res, err = EnsureEngineCurrent(context.Background(), minimalCfg(server.URL), nil)
+	if err != nil || res.CodexAction != "skipped_external" {
+		t.Fatalf("engine check result=%+v err=%v", res, err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/operatorerror"
@@ -182,15 +183,20 @@ func (j *engineUpdateJob) install(deps hostUpdateDeps) {
 		j.row.Observe(updateprogress.Event{Phase: "installing"})
 		j.err = deps.install(j.ctx, j.e.cfg, j.target, j.e.check.EnforceExact)
 		j.version = deps.version(j.ctx, j.e.name)
-		if j.err == nil && (j.version == "" || (j.e.check.EnforceExact && j.version != j.target)) {
+		if errors.Is(j.err, claude.ErrClaudeExternallyManaged) {
+			// No upstream build to install: keep whatever CLI the operator provides.
+			j.err, j.target = nil, ""
+			j.status, j.tone = "skipped: no Claude Code build for this platform; operator-provided CLI only", ui.ToneWarn
+		}
+		if j.err == nil && j.target != "" && (j.version == "" || (j.e.check.EnforceExact && j.version != j.target)) {
 			j.err = fmt.Errorf("installed version %q does not match target %s", j.version, j.target)
 		}
-		if j.err == nil && j.version != j.before {
+		if j.err == nil && j.target != "" && j.version != j.before {
 			j.status = "updated"
 			if j.before == "" {
 				j.status = "installed"
 			}
-		} else if j.err == nil && j.version != j.target {
+		} else if j.err == nil && j.target != "" && j.version != j.target {
 			j.status, j.tone = "kept newer installed version", ui.ToneWarn
 		}
 	}

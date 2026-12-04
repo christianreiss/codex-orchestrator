@@ -1023,7 +1023,7 @@ func ensureCLIForLaunch(ctx context.Context, cfg *config.Config, f flags, logger
 		return 0
 	}
 	progress.Clear()
-	details := []string{"run `clx cron run` to install or repair it, or set CLX_CLAUDE_BIN to an existing executable"}
+	details := []string{claude.MissingCLIHint()}
 	switch {
 	case installErr != nil:
 		terminalui.Failure(stderr, "clx", "update", operatorerror.InStep("Automatic Claude installation", installErr))
@@ -1752,6 +1752,8 @@ func formatCronResult(r enginecron.Result, minimal bool) string {
 		return fmt.Sprintf("cron: claude updated %s %s %s (wrapper %s, reported=%t)%s", r.CodexBefore, arrow, r.CodexVersion, r.WrapperVersion, r.Reported, suffix)
 	case r.CodexAction == "skipped_override":
 		return fmt.Sprintf("cron: Claude update skipped (CLX_CLAUDE_BIN override, reported=%t)%s", r.Reported, suffix)
+	case r.CodexAction == "skipped_external":
+		return fmt.Sprintf("cron: Claude update skipped (no Claude Code build for this platform; operator-provided CLI, claude %s, reported=%t)%s", r.CodexVersion, r.Reported, suffix)
 	default:
 		return fmt.Sprintf("cron: ok (wrapper %s, claude %s, no updates, reported=%t)%s", r.WrapperVersion, r.CodexVersion, r.Reported, suffix)
 	}

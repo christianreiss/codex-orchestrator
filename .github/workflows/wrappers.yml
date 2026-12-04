@@ -46,6 +46,11 @@ jobs:
       - name: windows cross-build and vet
         working-directory: wrappers
         run: make windows-check
+      # darwin is released, but the test jobs run on Linux: vet its
+      # darwin-only files (tests included) for both Mac architectures.
+      - name: darwin cross-build and vet
+        working-directory: wrappers
+        run: make darwin-check
       - name: wrapper and release-metadata tests
         working-directory: wrappers
         run: make test

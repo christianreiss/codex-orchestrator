@@ -27,6 +27,9 @@ const cronPATHEnv = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbi
 // via ldflags.
 var WrapperVersion = "dev"
 
+// ensureClaudeCLI installs or updates the managed Claude CLI. Indirected for tests.
+var ensureClaudeCLI = claude.EnsureClaudeBackground
+
 // syncManagedContent converges fleet-managed CLAUDE.md, settings, MCP servers,
 // collections and native skills without launching Claude, and without
 // exchanging credentials: the one credential concern a tick has — an unsent
@@ -179,9 +182,12 @@ func TickWithOptions(ctx context.Context, cfg *config.Config, minimal bool) (Res
 		}
 		logger.Info("cron: Claude update", "from", claudeVer, "to", targetClient, "enforce_exact", check.EnforceExact)
 		res.CodexTarget = targetClient
-		if err := claude.EnsureClaudeBackground(ctx, targetClient, check.EnforceExact, logger); errors.Is(err, claude.ErrClaudeCLIOverride) {
+		if err := ensureClaudeCLI(ctx, targetClient, check.EnforceExact, logger); errors.Is(err, claude.ErrClaudeCLIOverride) {
 			res.CodexAction = "skipped_override"
 			logger.Info("cron: Claude update skipped for CLX_CLAUDE_BIN override")
+		} else if errors.Is(err, claude.ErrClaudeExternallyManaged) {
+			res.CodexAction = "skipped_external"
+			logger.Info("cron: Claude update skipped", "reason", err.Error())
 		} else if err != nil {
 			res.CodexAction = "failed"
 			return res, fmt.Errorf("cron: claude update: %w", err)
@@ -313,9 +319,13 @@ func EnsureEngineCurrent(ctx context.Context, cfg *config.Config, logger *slog.L
 	}
 	logger.Info("engine check: Claude update", "from", claudeVer, "to", targetClient, "enforce_exact", check.EnforceExact)
 	res.CodexTarget = targetClient
-	if err := claude.EnsureClaudeBackground(ctx, targetClient, check.EnforceExact, logger); errors.Is(err, claude.ErrClaudeCLIOverride) {
+	if err := ensureClaudeCLI(ctx, targetClient, check.EnforceExact, logger); errors.Is(err, claude.ErrClaudeCLIOverride) {
 		res.CodexAction = "skipped_override"
 		logger.Info("engine check: Claude update skipped for CLX_CLAUDE_BIN override")
+		return res, nil
+	} else if errors.Is(err, claude.ErrClaudeExternallyManaged) {
+		res.CodexAction = "skipped_external"
+		logger.Info("engine check: Claude update skipped", "reason", err.Error())
 		return res, nil
 	} else if err != nil {
 		res.CodexAction = "failed"

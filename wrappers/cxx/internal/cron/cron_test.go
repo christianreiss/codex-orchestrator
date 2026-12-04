@@ -1613,3 +1613,55 @@ func TestAuthoritativeEngineChangeConvergesPathPersonaLinks(t *testing.T) {
 		t.Fatalf("artifact clx target=%q err=%v", target, err)
 	}
 }
+
+// macOS cron reads no /etc/cron.d: a root-owned cxx (the default BIN_DIR is
+// installed through sudo) still gets its nightly line in the caller's crontab.
+func TestDarwinScheduleUsesCallerCrontabForRootOwnedBinary(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("needs a binary the caller cannot write")
+	}
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			dir := t.TempDir()
+			store := filepath.Join(dir, "crontab.txt")
+			isolateSystemCronPaths(t)
+			t.Setenv("HOME", filepath.Join(dir, "home"))
+			t.Setenv("PATH", dir) // fake crontab only, no sudo: never the real spool
+			t.Setenv("SUDO_USER", "")
+			t.Setenv("TMPDIR", dir)
+			script := "#!/bin/sh\nfor last; do :; done\nif [ \"$last\" = -l ]; then\n  [ -f '" + store + "' ] || { echo 'no crontab for test' >&2; exit 1; }\n  while IFS= read -r line; do printf '%s\\n' \"$line\"; done < '" + store + "'\n  exit 0\nfi\n: > '" + store + "'\nwhile IFS= read -r line; do printf '%s\\n' \"$line\" >> '" + store + "'; done\n"
+			if err := os.WriteFile(filepath.Join(dir, "crontab"), []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			binDir := filepath.Join(dir, "root-owned")
+			if err := os.MkdirAll(binDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			canonical := filepath.Join(binDir, "cxx")
+			if err := os.WriteFile(canonical, []byte("#!/bin/sh\n"), 0o555); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(binDir, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(binDir, 0o755) })
+			oldGOOS, oldInstall := cronGOOS, installSystemSchedule
+			systemCalls := 0
+			cronGOOS = goos
+			installSystemSchedule = func(string, int, int) error { systemCalls++; return errors.New("no /etc/cron.d") }
+			t.Cleanup(func() { cronGOOS, installSystemSchedule = oldGOOS, oldInstall })
+
+			err := reconcileSchedule(context.Background(), canonical, true)
+			crontab, _ := os.ReadFile(store)
+			if goos == "linux" {
+				if err == nil || systemCalls != 1 || len(crontab) != 0 {
+					t.Fatalf("linux root-owned binary: err=%v system=%d crontab=%q", err, systemCalls, crontab)
+				}
+				return
+			}
+			if err != nil || systemCalls != 0 || !strings.Contains(string(crontab), shellEscape(canonical)+" cron run --due") || !strings.Contains(string(crontab), Marker) {
+				t.Fatalf("darwin: err=%v system=%d crontab=%q", err, systemCalls, crontab)
+			}
+		})
+	}
+}

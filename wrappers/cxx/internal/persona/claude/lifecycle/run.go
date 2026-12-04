@@ -199,7 +199,7 @@ func Run(ctx context.Context, opts Options) (exitCode int, retErr error) {
 
 	if !opts.SyncOnly {
 		if _, err := claude.FindCLI(); err != nil {
-			return 127, fmt.Errorf("Claude CLI unavailable: %w; run `clx cron run` to install or repair it, or set CLX_CLAUDE_BIN to an existing executable", err)
+			return 127, fmt.Errorf("Claude CLI unavailable: %w; %s", err, claude.MissingCLIHint())
 		}
 	}
 

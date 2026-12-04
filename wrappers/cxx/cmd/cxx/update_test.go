@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"sort"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/ipc"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/codex/orchestrator"
@@ -427,5 +429,32 @@ func TestHostUpdateAppliesRuntimePolicyAfterEngines(t *testing.T) {
 	}
 	if calls != 1 || !strings.Contains(out.String(), "host runtime policy: crontab unavailable") {
 		t.Fatalf("calls=%d output=%s", calls, &out)
+	}
+}
+
+func TestHostUpdateSkipsClaudeOnPlatformWithoutUpstreamBuild(t *testing.T) {
+	f := newUpdateFixture(t, "codex", "claude")
+	check := f.deps.check
+	f.deps.check = func(ctx context.Context, cfg *config.Config, v string) (*orchestrator.CronCheckResponse, error) {
+		r, err := check(ctx, cfg, v)
+		r.Action, r.TargetVersion, r.EnforceExact = "update", "2.1.336", true
+		return r, err
+	}
+	install := f.deps.install
+	f.deps.install = func(ctx context.Context, cfg *config.Config, target string, exact bool) error {
+		if cfg.Engine == "claude" {
+			return fmt.Errorf("%w (freebsd/amd64)", claude.ErrClaudeExternallyManaged)
+		}
+		return install(ctx, cfg, target, exact)
+	}
+	var out bytes.Buffer
+	if code := updateHost(context.Background(), nil, &out, ui.Caps{}, f.deps, false); code != 0 {
+		t.Fatalf("code=%d: %s", code, &out)
+	}
+	if !strings.Contains(out.String(), "skipped: no Claude Code build for this platform") || strings.Contains(out.String(), "does not match target") {
+		t.Fatalf("output=%s", &out)
+	}
+	if strings.Join(f.syncs, ",") != "codex,claude" || len(f.reports) != 2 {
+		t.Fatalf("syncs=%v reports=%v", f.syncs, f.reports)
 	}
 }

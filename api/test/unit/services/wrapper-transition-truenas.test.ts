@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -37,7 +37,17 @@ function shim(name: string, body: string): void {
 }
 
 interface Options {
-  os?: 'Linux' | 'FreeBSD';
+  os?: 'Linux' | 'FreeBSD' | 'Darwin';
+  /** `uname -m`, default x86_64. */
+  arch?: string;
+  /** `sysctl -n sysctl.proc_translated`; undefined = unknown key (Intel Mac). */
+  translated?: string;
+  /** python3 shim: 'ok' (default) or 'broken' (exits 1). It leaves a marker when run. */
+  python?: 'ok' | 'broken';
+  /** Whether `xcode-select -p` finds the Command Line Tools (default true). */
+  clt?: boolean;
+  /** Treat the python3 shim as the macOS /usr/bin/python3 stub location. */
+  stubPython?: boolean;
   manifest?: string | null; // file content, null = no manifest
   etcVersion?: string; // /etc/version for the FreeBSD shim
   productName?: string; // /etc/product_name for the FreeBSD shim
@@ -49,13 +59,17 @@ interface Options {
   simulateNoexec?: boolean;
   /** Define a ui_warn like the full installer does. */
   withWarn?: boolean;
+  /** Engine variable lines as a generated launcher emits them. */
+  engineVars?: string;
+  /** `sysctl -n kern.osreldate` for the FreeBSD shim. */
+  osreldate?: string;
 }
 
-function run(options: Options): { status: number | null; out: string; failed: string } {
+function run(options: Options): { status: number | null; out: string; failed: string; platform: string; pythonRan: boolean } {
   const dir = mkdtempSync(join(root, 'case-'));
   const manifestPath = join(dir, 'manifest.json');
   if (options.manifest != null) writeFileSync(manifestPath, options.manifest, 'utf8');
-  shim('uname', `case "$1" in -s) echo ${options.os ?? 'Linux'} ;; -m) echo x86_64 ;; *) echo ${options.os ?? 'Linux'} ;; esac`);
+  shim('uname', `case "$1" in -s) echo ${options.os ?? 'Linux'} ;; -m) echo ${options.arch ?? 'x86_64'} ;; *) echo ${options.os ?? 'Linux'} ;; esac`);
   shim('sudo', 'exit 1');
   shim(
     'cat',
@@ -68,20 +82,28 @@ function run(options: Options): { status: number | null; out: string; failed: st
     ].join('\n'),
   );
   shim('chmod', options.simulateNoexec ? 'case "$2" in *.cxx-probe.*) exit 0 ;; esac\nexec /bin/chmod "$@"' : 'exec /bin/chmod "$@"');
-  shim('sysctl', 'echo 1');
-  for (const tool of ['python3', 'curl']) shim(tool, 'exit 0');
+  shim(
+    'sysctl',
+    `case "$2" in kern.osreldate) echo ${options.osreldate ?? 1} ;; sysctl.proc_translated) ${options.translated != null ? `echo ${options.translated}` : 'echo "unknown oid" >&2; exit 1'} ;; *) echo 1 ;; esac`,
+  );
+  const pythonMarker = join(dir, 'python-ran');
+  shim('python3', `: > "${pythonMarker}"\nexit ${options.python === 'broken' ? 1 : 0}`);
+  shim('xcode-select', options.clt === false ? 'echo "xcode-select: error: unable to get active developer directory" >&2; exit 2' : 'echo /Library/Developer/CommandLineTools');
+  shim('curl', 'exit 0');
   const script = join(dir, 'harness.sh');
   writeFileSync(
     script,
     [
       'set -eu',
-      "NAME=cdx; PFSENSE_CODEX_ONLY=1; INSTALL_WITH_SUDO=0; BIN_ROOT=$BIN_DIR",
+      'NAME=cdx; INSTALL_WITH_SUDO=0; BIN_ROOT=$BIN_DIR',
+      options.engineVars ?? 'PFSENSE_CODEX_ONLY=1',
       'ui_fail() { printf "FAIL %s %s | %s | %s\\n" "$1" "$2" "$3" "$4"; }',
       options.withWarn ? 'ui_warn() { printf "WARN %s %s | %s | %s\\n" "$1" "$2" "$3" "$4"; }' : ':',
       'TRUENAS_MANIFEST=${TRUENAS_MANIFEST:-}',
       preflightSource,
       'preflight_checks',
       'echo "PREFLIGHT_FAILED=$PREFLIGHT_FAILED"',
+      'echo "WRAPPER_PLATFORM=${WRAPPER_PLATFORM:-}"',
     ].join('\n'),
     'utf8',
   );
@@ -91,12 +113,19 @@ function run(options: Options): { status: number | null; out: string; failed: st
     BIN_DIR: options.binDir,
     TRUENAS_MANIFEST: manifestPath,
     TERM: 'dumb',
+    ...(options.stubPython ? { MACOS_STUB_PYTHON: join(shims, 'python3') } : {}),
   };
   const result = options.mounts
     ? spawnSync('unshare', ['-Urm', 'sh', '-c', `${options.mounts}\nexec sh "$0"`, script], { encoding: 'utf8', env })
     : spawnSync('sh', [script], { encoding: 'utf8', env });
   const out = (result.stdout ?? '') + (result.stderr ?? '');
-  return { status: result.status, out, failed: /PREFLIGHT_FAILED=(\d)/.exec(out)?.[1] ?? '?' };
+  return {
+    status: result.status,
+    out,
+    failed: /PREFLIGHT_FAILED=(\d)/.exec(out)?.[1] ?? '?',
+    platform: /WRAPPER_PLATFORM=(\S*)/.exec(out)?.[1] ?? '?',
+    pythonRan: existsSync(pythonMarker),
+  };
 }
 
 function freshDirs(): { bin: string; home: string } {
@@ -276,6 +305,107 @@ describe('TrueNAS installer preflight', () => {
       const { bin, home } = freshDirs();
       const result = run({ os: 'FreeBSD', productName: 'pfSense', etcVersion: 'TrueNAS-13.0', binDir: bin, home });
       expect(result.out).not.toContain('TrueNAS CORE');
+    });
+  });
+
+  describe('Claude on FreeBSD and pfSense', () => {
+    // The engine variables come from real launcher output, so these cases also
+    // prove what the builder emits for a direct and a peer Claude assignment.
+    function launcherEngineVars(engine: 'codex' | 'claude' | 'grok', enginesList?: Array<'codex' | 'claude' | 'grok'>): string {
+      const script = buildInstallerLauncherScript({ fqdn: 'h.example', engine, enginesList, installUrl: 'https://o.example/install/v2/tok' });
+      return script
+        .split('\n')
+        .filter((line) => /^(PFSENSE_CODEX_ONLY|HAS_CLAUDE)=/.test(line))
+        .join('\n');
+    }
+    const pfsense = (etcVersion: string, engineVars: string) => {
+      const { bin, home } = freshDirs();
+      return run({ os: 'FreeBSD', productName: 'pfSense', etcVersion, osreldate: '1600018', engineVars, binDir: bin, home });
+    };
+
+    it('emits HAS_CLAUDE for a direct or peer Claude assignment only', () => {
+      expect(launcherEngineVars('claude')).toContain('HAS_CLAUDE=1');
+      expect(launcherEngineVars('codex', ['codex', 'claude'])).toContain('HAS_CLAUDE=1');
+      expect(launcherEngineVars('codex', ['codex'])).toContain('HAS_CLAUDE=0');
+      expect(launcherEngineVars('grok', ['grok'])).toContain('HAS_CLAUDE=0');
+    });
+
+    it('refuses Claude on every pfSense release with the Claude-specific reason', () => {
+      const cases: Array<[string, string]> = [
+        ['2.9.0-RELEASE', launcherEngineVars('claude')],
+        ['2.9.2-RELEASE', launcherEngineVars('codex', ['codex', 'claude'])],
+      ];
+      for (const [etcVersion, vars] of cases) {
+        const result = pfsense(etcVersion, vars);
+        expect(result.failed).toBe('1');
+        expect(result.out).toContain('FAIL cxx preflight | Anthropic publishes no FreeBSD build and pfSense ships no Linux emulation.');
+        expect(result.out).toContain('manage this firewall over SSH');
+        expect(result.out).toContain('| Claude Code is not available on pfSense');
+        expect(result.out).not.toContain('Unsupported FreeBSD appliance');
+        expect(result.out.match(/^FAIL /gm)).toHaveLength(1);
+      }
+    });
+
+    it('keeps the Codex-only pilot passing and the generic engine message for other engines', () => {
+      const codex = pfsense('2.9.0-RELEASE', launcherEngineVars('codex', ['codex']));
+      expect(codex.out).not.toMatch(/^FAIL /m);
+      expect(codex.failed).toBe('0');
+      const grok = pfsense('2.9.0-RELEASE', launcherEngineVars('grok', ['grok']));
+      expect(grok.failed).toBe('1');
+      expect(grok.out).toContain('Unsupported engine assignment on pfSense');
+      expect(grok.out).not.toContain('Claude Code');
+    });
+
+    it('refuses Claude on generic FreeBSD without the pfSense wording', () => {
+      const { bin, home } = freshDirs();
+      const result = run({ os: 'FreeBSD', etcVersion: '14.1-RELEASE', engineVars: launcherEngineVars('claude'), binDir: bin, home });
+      expect(result.failed).toBe('1');
+      expect(result.out).toContain('| Claude Code is not available on FreeBSD');
+      expect(result.out).not.toContain('Linux emulation');
+      expect(result.out).not.toContain('Unsupported FreeBSD appliance');
+    });
+  });
+
+  describe('macOS', () => {
+    const mac = (options: Partial<Options>) => {
+      const { bin, home } = freshDirs();
+      return run({ os: 'Darwin', binDir: bin, home, ...options });
+    };
+
+    it('installs the arm64 build from a Rosetta shell on Apple Silicon', () => {
+      expect(mac({ arch: 'x86_64', translated: '1' }).platform).toBe('darwin-arm64');
+      expect(mac({ arch: 'x86_64', translated: '0' }).platform).toBe('darwin-amd64');
+      expect(mac({ arch: 'x86_64' }).platform).toBe('darwin-amd64'); // Intel: no such sysctl
+      expect(mac({ arch: 'arm64' }).platform).toBe('darwin-arm64');
+    });
+
+    it('recognises the Command Line Tools python3 stub without running it', () => {
+      const result = mac({ stubPython: true, clt: false });
+      expect(result.failed).toBe('1');
+      expect(result.out).toContain('FAIL cxx preflight | install the Command Line Tools: xcode-select --install (or brew install python3) | python3 is only the Xcode Command Line Tools stub');
+      expect(result.pythonRan).toBe(false);
+    });
+
+    it('accepts the system python3 once the Command Line Tools are installed', () => {
+      const result = mac({ stubPython: true, clt: true });
+      expect(result.out).not.toMatch(/^FAIL /m);
+      expect(result.failed).toBe('0');
+      expect(result.pythonRan).toBe(true);
+    });
+
+    it('reports a python3 that does not run', () => {
+      const result = mac({ python: 'broken' });
+      expect(result.failed).toBe('1');
+      expect(result.out).toContain('| python3 does not run');
+      expect(result.out).not.toContain('Command Line Tools stub');
+    });
+
+    it('leaves Linux python3 handling unchanged', () => {
+      const { bin, home } = freshDirs();
+      const result = run({ python: 'broken', clt: false, binDir: bin, home });
+      expect(result.failed).toBe('0');
+      expect(result.pythonRan).toBe(false);
+      expect(result.platform).toBe('linux-amd64');
     });
   });
 });

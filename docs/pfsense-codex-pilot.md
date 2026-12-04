@@ -2,6 +2,10 @@
 
 CXX 0.9.188 adds an installer for one appliance image, pfSense CE 2.9.0-RELEASE on amd64 with `kern.osreldate=1600018`. The managed native client is the FreeBSD Codex port 0.171.0. The server, database, runner and release builder stay on the existing Orchestrator infrastructure.
 
+## Claude on pfSense: not available
+
+Claude Code cannot run on pfSense. Anthropic publishes no FreeBSD build, and the pfSense kernel ships no Linux ABI modules (`linux64.ko`) to run the Linux build. The installer therefore refuses a Claude assignment, alone or beside Codex, on every pfSense release before it claims the token: "Claude Code is not available on pfSense". Run `clx` on a Linux host or VM and manage the firewall over SSH. Should a cxx with a Claude config run here anyway, its maintenance skips the Claude install instead of failing (`skipped_external`). pfSense Plus is not covered by this pilot either: the installer accepts only CE 2.9.0-RELEASE.
+
 ## Installing the pilot
 
 1. Enable the pilot bakery on the control plane as described below, then register the firewall under its actual hostname, assign Codex alone and enable managed updates. Set its agent policy profile to allow `sandbox_mode = "danger-full-access"`. This grants the agent the filesystem and network rights of the invoking account. An installation as root grants access to the firewall configuration and credentials.
