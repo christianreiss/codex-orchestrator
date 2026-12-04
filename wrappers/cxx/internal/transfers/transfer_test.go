@@ -25,6 +25,7 @@ type transportFunc func(*http.Request) (*http.Response, error)
 func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func fixture(t *testing.T) (*Client, *[]byte) {
 	t.Helper()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "state"))
 	var m upload
 	data := []byte{}
 	sealed := false
@@ -384,7 +385,7 @@ func TestCommunicatorOutcomeUnknownNamesTransferAndResumes(t *testing.T) {
 		}
 		return resp, err
 	})
-	journalPath := path + ".cxx-upload.json"
+	journalPath := defaultJournalPath(t, path)
 	_, err := c.Put(context.Background(), path, 7200, false)
 	var put *PutError
 	if !errors.As(err, &put) || !strings.Contains(err.Error(), "outcome unknown") {
@@ -394,7 +395,7 @@ func TestCommunicatorOutcomeUnknownNamesTransferAndResumes(t *testing.T) {
 	if jerr != nil || put.ID != j.Upload.ID || put.Journal != journalPath {
 		t.Fatalf("error does not name the journaled transfer: %+v %v", put, jerr)
 	}
-	if !strings.Contains(put.Guidance(), put.ID) || !strings.Contains(put.ResumeCommand(), " --resume --engine codex") {
+	if !strings.Contains(put.Guidance(), put.ID) || !strings.HasSuffix(put.ResumeCommand(), " --resume --engine codex") {
 		t.Fatalf("missing recovery guidance: %s", put.Guidance())
 	}
 	var stdout, stderr bytes.Buffer
@@ -486,5 +487,99 @@ func TestUploadFromReadOnlyDirectoryWithExternalJournal(t *testing.T) {
 	}
 	if _, err = os.Stat(put.Journal); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("external journal kept after success: %v", err)
+	}
+}
+
+func defaultJournalPath(t *testing.T, source string) string {
+	t.Helper()
+	dir, err := defaultJournalDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(source))
+	return filepath.Join(dir, hex.EncodeToString(sum[:])+uploadJournalSuffix)
+}
+
+func TestDefaultJournalDirFollowsXDGThenHome(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "/xdg/state")
+	if dir, err := defaultJournalDir(); err != nil || dir != filepath.Join("/xdg/state", "cxx", "transfers") {
+		t.Fatalf("xdg dir %q %v", dir, err)
+	}
+	home := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if dir, err := defaultJournalDir(); err != nil || dir != filepath.Join(home, ".local", "state", "cxx", "transfers") {
+		t.Fatalf("home dir %q %v", dir, err)
+	}
+}
+
+func TestDefaultUploadJournalStaysOutOfTheSourceDirectory(t *testing.T) {
+	c, _ := fixture(t)
+	path := source(t)
+	real := c.HTTP.Transport
+	if real == nil {
+		real = http.DefaultTransport
+	}
+	c.HTTP.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method == "PUT" {
+			return nil, errors.New("lost chunk acknowledgement")
+		}
+		return real.RoundTrip(r)
+	})
+	_, err := c.Put(context.Background(), path, 3600, false)
+	var put *PutError
+	if !errors.As(err, &put) || put.Journal != defaultJournalPath(t, path) {
+		t.Fatalf("journal not in the state directory: %v", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
+		t.Fatalf("source directory gained files: %v", entries)
+	}
+	if info, e := os.Stat(filepath.Dir(put.Journal)); e != nil || info.Mode().Perm() != 0700 && runtime.GOOS != "windows" {
+		t.Fatalf("state directory: %v %v", info, e)
+	}
+	if strings.Contains(put.ResumeCommand(), "--journal-dir") {
+		t.Fatalf("default state directory needs no flag: %s", put.ResumeCommand())
+	}
+}
+
+func TestUploadRefusesWhenStateDirectoryCannotBeCreated(t *testing.T) {
+	c, _ := fixture(t)
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_STATE_HOME", blocker)
+	path := source(t)
+	_, err := c.Put(context.Background(), path, 3600, false)
+	if err == nil || !strings.Contains(err.Error(), "--journal-dir") {
+		t.Fatalf("want an error naming --journal-dir, got %v", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
+		t.Fatalf("fell back to the source directory: %v", entries)
+	}
+}
+
+func TestLegacyAdjacentJournalStillResumesAndBlocksPlainPut(t *testing.T) {
+	c, data := fixture(t)
+	path := source(t)
+	raw, _ := os.ReadFile(path)
+	sum := sha256.Sum256(raw)
+	id := "11111111-2222-4333-8444-555555555555"
+	legacyPath := path + ".cxx-upload.json"
+	err := writeJournal(legacyPath, journal{Version: 1, Server: c.BaseURL, Engine: c.Engine, Path: path,
+		Upload: upload{ID: id, Name: "source.bin", Size: int64(len(raw)), SHA256: hex.EncodeToString(sum[:]), TTL: 3600}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Put(context.Background(), path, 3600, false); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("plain put must be refused while a legacy sidecar exists: %v", err)
+	}
+	tr, err := c.Put(context.Background(), path, 3600, true)
+	if err != nil || tr.ID != id || !bytes.Equal(*data, raw) {
+		t.Fatalf("legacy resume: %v %+v", err, tr)
+	}
+	if _, err = os.Stat(legacyPath); !os.IsNotExist(err) {
+		t.Fatal("legacy sidecar kept after success")
 	}
 }

@@ -629,8 +629,8 @@ every upload carries a required `ttl_seconds`, nobody is notified of an upload,
 and a received file is untrusted input. Both are byte-identical across engines
 and are rendered last, in that order.
 
-For uploads from a read-only source directory, pass `cxx transfer put FILE
---journal-dir DIR` with a writable directory, then use the same directory
+Upload journals live in `~/.local/state/cxx/transfers` (`$XDG_STATE_HOME/cxx/transfers`), not next to the source;
+pass `cxx transfer put FILE --journal-dir DIR` to choose another writable directory, then use the same directory
 if the upload needs to resume. See [file transfers](file-transfers.md).
 
 

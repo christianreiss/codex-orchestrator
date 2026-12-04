@@ -59,6 +59,21 @@ func readJournal(path string) (journal, error) {
 	}
 	return j, err
 }
+
+// defaultJournalDir is where upload journals live without --journal-dir:
+// $XDG_STATE_HOME/cxx/transfers, else ~/.local/state/cxx/transfers. The source
+// directory is never written, so a read-only release tree stays untouched.
+func defaultJournalDir() (string, error) {
+	base := os.Getenv("XDG_STATE_HOME")
+	if !filepath.IsAbs(base) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("cannot locate the upload journal directory: %w; pass --journal-dir DIR with a writable directory", err)
+		}
+		base = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(base, "cxx", "transfers"), nil
+}
 func writeJournal(path string, j journal) error {
 	raw, err := json.Marshal(j)
 	if err != nil {
@@ -99,7 +114,7 @@ func (e *PutError) Unwrap() error { return e.Err }
 // ResumeCommand is the exact command that continues this upload.
 func (e *PutError) ResumeCommand() string {
 	command := "cxx transfer put " + shellQuote(e.Path) + " --resume --engine " + e.Engine
-	if e.Journal != e.Path+uploadJournalSuffix {
+	if dir, err := defaultJournalDir(); e.Journal != e.Path+uploadJournalSuffix && (err != nil || filepath.Dir(e.Journal) != dir) {
 		command += " --journal-dir " + shellQuote(filepath.Dir(e.Journal))
 	}
 	return command
@@ -186,15 +201,43 @@ func (c *Client) Put(ctx context.Context, path string, ttl int64, resume bool) (
 		return Transfer{}, err
 	}
 	j := journal{Version: 1, Server: c.BaseURL, Engine: c.Engine, Path: absolute, Upload: upload{ID: uuid.NewString(), Name: filepath.Base(path), Size: info.Size(), SHA256: hash, TTL: ttl}}
-	statePath := absolute + uploadJournalSuffix
+	// Keep files with identical names in different release directories distinct.
+	sourceKey := sha256.Sum256([]byte(absolute))
+	journalName := hex.EncodeToString(sourceKey[:]) + uploadJournalSuffix
+	var dir string
 	if c.UploadJournalDir != "" {
-		dir, err := filepath.Abs(c.UploadJournalDir)
-		if err != nil {
+		if dir, err = filepath.Abs(c.UploadJournalDir); err != nil {
 			return Transfer{}, err
 		}
-		// Keep files with identical names in different release directories distinct.
-		sourceKey := sha256.Sum256([]byte(absolute))
-		statePath = filepath.Join(dir, hex.EncodeToString(sourceKey[:])+uploadJournalSuffix)
+	} else if dir, err = defaultJournalDir(); err != nil {
+		return Transfer{}, err
+	}
+	statePath := filepath.Join(dir, journalName)
+	// Before the state directory existed, the default journal sat next to the
+	// source. An upload begun by an older cxx stays resumable and blocks a
+	// duplicate plain put; success removes it like any journal.
+	legacyPath := absolute + uploadJournalSuffix
+	legacy := false
+	if c.UploadJournalDir == "" {
+		if _, e := os.Lstat(legacyPath); e == nil {
+			legacy = true
+		}
+	}
+	if legacy && !resume {
+		return Transfer{}, fmt.Errorf("resume journal already exists or cannot be created: %w: %s", os.ErrExist, legacyPath)
+	}
+	if resume && legacy {
+		if _, e := os.Lstat(statePath); errors.Is(e, os.ErrNotExist) {
+			statePath = legacyPath
+		}
+	}
+	if !resume {
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			if c.UploadJournalDir != "" {
+				return Transfer{}, err
+			}
+			return Transfer{}, fmt.Errorf("cannot create the upload journal directory %s: %w; pass --journal-dir DIR with a writable directory", dir, err)
+		}
 	}
 	if resume {
 		old, e := readJournal(statePath)
