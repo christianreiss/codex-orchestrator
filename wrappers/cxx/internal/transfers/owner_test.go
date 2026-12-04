@@ -73,6 +73,7 @@ func sparseFile(t *testing.T, size int64) string {
 // "transfer HTTP 413: " after the record and journal already existed.
 func TestStaleOwnerRefusesLargeUploadBeforeAnyRecord(t *testing.T) {
 	var requests atomic.Int32
+	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "state"))
 	c := countingClient(&requests)
 	c.Owner = ownerStub(t, `{"protocol":1,"version":"0.9.83","pid":4242,"mode":"resident","connected":true}`)
 	path := sparseFile(t, ownerBodyLimit+1)
@@ -91,6 +92,9 @@ func TestStaleOwnerRefusesLargeUploadBeforeAnyRecord(t *testing.T) {
 	}
 	if _, e := os.Stat(path + ".cxx-upload.json"); !os.IsNotExist(e) {
 		t.Fatal("refused upload wrote a journal")
+	}
+	if _, e := os.Stat(defaultJournalPath(t, path)); !os.IsNotExist(e) {
+		t.Fatal("refused upload wrote a state journal")
 	}
 	var stdout, stderr bytes.Buffer
 	reportFailure(err, true, &stdout, &stderr)
@@ -136,6 +140,7 @@ func TestOwnerPreflightProceedsUnlessRefusalIsKnown(t *testing.T) {
 		{"small file on old owner", `{"version":"0.9.83","pid":1,"mode":"resident"}`, ownerBodyLimit},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			var requests atomic.Int32
 			client := countingClient(&requests)
 			client.Owner = ownerStub(t, c.status)
@@ -147,6 +152,7 @@ func TestOwnerPreflightProceedsUnlessRefusalIsKnown(t *testing.T) {
 			}
 		})
 	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	var requests atomic.Int32
 	direct := countingClient(&requests)
 	if _, err := direct.Put(context.Background(), sparseFile(t, large), 600, false); requests.Load() == 0 {
@@ -167,6 +173,7 @@ func TestErrorBodyFallsBackToPlainText(t *testing.T) {
 		{"long body", "text/html", strings.Repeat("x", 500), "transfer HTTP 413: " + strings.Repeat("x", 200)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", c.contentType)
 				w.WriteHeader(413)

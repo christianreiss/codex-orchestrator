@@ -28,10 +28,16 @@ creation request always supplies it explicitly. The server reports the granted
 expiry after clamping. A two-minute request inactivity timer cancels stalls;
 there is no total file-duration timeout.
 
-By default, upload state lives next to the source in `<source>.cxx-upload.json`.
-Pass `--journal-dir DIR` to put it in an existing writable directory. In this mode,
-the journal name is keyed by the absolute source path. Use the same journal
-directory on every attempt, including `--resume`. cxx creates journals with mode
+By default, upload state lives in `$XDG_STATE_HOME/cxx/transfers` (else
+`~/.local/state/cxx/transfers`, created with mode 0700), never next to the source.
+The journal name is `sha256(absolute source path).cxx-upload.json`. If that
+directory cannot be created, the upload stops with an error pointing to
+`--journal-dir`; cxx does not fall back to the source directory. Pass
+`--journal-dir DIR` to use another existing writable directory instead, with the
+same naming; use the same journal directory on every attempt, including `--resume`.
+An upload begun by an older cxx may still have `<source>.cxx-upload.json` next to
+the source: `--resume` without `--journal-dir` continues from it (and removes it
+on success), and a plain `put` is refused while it exists. cxx creates journals with mode
 0600 before the first request. It contains the stable UUID, source fingerprint,
 engine, path and server URL, without credentials. `--resume` rechecks the source
 hash, repeats idempotent creation, and continues at the server's confirmed offset.
@@ -42,7 +48,7 @@ transfer through `transfer_delete` or let its TTL expire.
 Any upload failure after the journal exists, including the communicator's
 `Local communicator disconnected; request outcome unknown` (HTTP 409), may leave
 an `uploading` server record. The error then names the transfer ID, the journal,
-the exact resume command (including `--journal-dir` if used), and the
+the exact resume command (including `--journal-dir` if a non-default directory was used), and the
 abandon steps (`transfer_delete ID`, then remove the journal). With `--json`,
 stdout also receives one object `{error, id, outcome: "unknown", journal,
 resume_command, abandon}` and the exit status stays 1. A plain repeat of the same
