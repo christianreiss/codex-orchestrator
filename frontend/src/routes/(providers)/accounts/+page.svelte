@@ -202,7 +202,8 @@
       <QuotaStops />
       {#each $fleet.enabled as engine (engine)}
         <!-- The layout sits inside: a display class on the content itself would show the hidden tabs as empty gaps. -->
-        <Tabs.Content value={engine} class="mt-0">{#if engine === tab}<div class="flex flex-col gap-6">{@render panel(engine)}</div>{/if}</Tabs.Content>
+        <!-- It is also the size container an open account detail measures itself by (100cqw in AccountRow). -->
+        <Tabs.Content value={engine} class="mt-0">{#if engine === tab}<div class="flex flex-col gap-6 [container-type:inline-size]">{@render panel(engine)}</div>{/if}</Tabs.Content>
       {/each}
     </Tabs.Root>
   {:else if $query.data}

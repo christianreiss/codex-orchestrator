@@ -9,7 +9,7 @@ const {
   loginHealthOf, drainBadge, usageCells, sessionSummary, signInName, poolDetailText,
   runningDrainElsewhere, loginOkUnproven, loginUnchecked, proofLine, proofGapText, unprovenMoveMessage, verifyOutcome,
   rowStatus, usageState, sessionsText, readingAge, serverReadNote, loginInUse,
-  poolResets, poolNextResetText, poolResetOrderText, untilPrecise,
+  poolResets, poolNextResetText, poolResetOrderText, untilPrecise, drainFacts,
 } = (await import(mod)) as typeof import("./account-state");
 
 function account(patch: Partial<ProviderAccount> & { id: number }): ProviderAccount {
@@ -306,6 +306,28 @@ describe("account drains and usage-limit refusals", () => {
     assert.deepEqual(drainEndedNote(ended), { text: "Drain ended: stopped", at: "2026-11-28T12:00:00Z" });
     assert.equal(drainBadge(ended), null);
     assert.equal(accountStatus(ended, true).label, "Login OK");
+  });
+
+  it("gives a drain as short facts for the detail row, with one note where no figure says it", () => {
+    const facts = (patch: Partial<NonNullable<ProviderAccount["drain"]>>) => drainFacts(account({ id: 1, drain: drain(patch) }));
+    assert.deepEqual(facts({}), { facts: [{ key: "weekly", label: "Weekly", value: "71% → 95%" }, { key: "ends", label: "Ends", at: "2026-11-30T00:00:00Z" }], note: null });
+    assert.equal(facts({ weekly_percent: null })!.facts[0]!.value, "no reading → 95%");
+    assert.equal(facts({ pull_room: false })!.note, "No room left to move running sessions here.");
+    // An auto-drain ends at the weekly reset: the same instant under its own word.
+    assert.equal(facts({ started_by: "auto" })!.facts[1]!.label, "Resets");
+    assert.deepEqual(facts({ phase: "waiting", waiting_reason: "ceiling", waiting_until: "2026-11-28T15:00:00Z" }), {
+      facts: [{ key: "target", label: "Target", value: "95% weekly" }, { key: "waiting", label: "", value: "Waiting: at the pool's hand-over ceiling" }, { key: "back", label: "Back", at: "2026-11-28T15:00:00Z" }],
+      note: null,
+    });
+    assert.deepEqual(facts({ phase: "waiting" })!.facts.map((f) => f.value ?? f.label), ["95% weekly", "Waiting for the 5-hour window"]);
+    assert.deepEqual(facts({ phase: "queued" }), { facts: [{ key: "target", label: "Target", value: "95% weekly" }], note: "Another drain of this engine goes first." });
+    assert.deepEqual(facts({ state: "returning", phase: "returning", ended_reason: "target_reached", ended_at: "2026-11-28T12:00:00Z" }), {
+      facts: [{ key: "reason", label: "", value: "Target reached" }, { key: "done", label: "Done", at: "2026-11-28T12:00:00Z" }],
+      note: "Sessions go back to the pool.",
+    });
+    // An ended drain is the Drain line (`drainEndedNote`), not a state of Now.
+    assert.equal(facts({ state: "ended", phase: "ended", ended_reason: "stopped", ended_at: "2026-11-28T12:00:00Z" }), null);
+    assert.equal(drainFacts(account({ id: 2 })), null);
   });
 
   it("reads an auto-drain as Draining (auto) with the time to the weekly reset", () => {

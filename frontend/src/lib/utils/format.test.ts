@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 // import needs the ".ts" extension that TypeScript rejects on a static import;
 // hiding it behind a variable keeps both happy. Types come from the cast.
 const formatModule: string = "./format.ts";
-const { relativeTime, resetsIn, periodElapsedPercent, formatBytes, formatDateTime, formatTime, toDate } = (await import(formatModule)) as typeof import("./format");
+const { relativeTime, resetsIn, periodElapsedPercent, formatBytes, formatDateTime, formatTime, formatRange, toDate } = (await import(formatModule)) as typeof import("./format");
 
 /** The clock every relativeTime expectation below is measured against. */
 const NOW = Date.UTC(2026, 6, 29, 12, 0, 0);
@@ -132,6 +132,13 @@ describe("formatDateTime / formatTime", () => {
 
   it("adds seconds on request", () => {
     assert.equal(formatDateTime(AT, { locale: "en-GB", timeZone: "UTC", seconds: true }), "5 Nov 2026, 20:18:04 UTC");
+  });
+
+  it("writes a span with the zone named once, or twice across a clock change", () => {
+    const berlin = { locale: "en-GB", timeZone: "Europe/Berlin" };
+    assert.equal(formatRange("2026-12-06T07:00:00Z", "2026-12-10T04:00:00Z", berlin), "6 Dec, 08:00 – 10 Dec, 05:00 CET");
+    assert.equal(formatRange("2026-10-24T10:00:00Z", "2026-10-26T10:00:00Z", berlin), "24 Oct, 12:00 CEST – 26 Oct, 11:00 CET");
+    assert.equal(formatRange(null, "2026-12-10T04:00:00Z", berlin), "");
   });
 
   it("formats a time of day with its zone", () => {

@@ -28,15 +28,11 @@ export function accountsSignal(accounts: readonly ProviderAccount[], isEnabled: 
   return { attention: listed.length, renew };
 }
 
-/** An off-schedule reset is listed this long (server quota-reset-early.ts `EARLY_RESET_SHOW_MS`). */
-export const EARLY_RESET_SHOW_MS = 24 * 3_600_000;
-
-/** Claude banked resets of switched-on engines (and off-schedule resets of any engine): resets expiring within 10 days (and the soonest of those ends), and grants the server advises using now. */
+/** Claude banked resets of switched-on engines: resets expiring within 10 days (and the soonest of those ends), and grants the server advises using now. */
 export function resetsSignal(accounts: readonly ProviderAccount[], isEnabled: (engine: Engine) => boolean, now = Date.now()) {
   let expiring = 0;
   let useNow = 0;
   let first = Infinity;
-  const earlyEngines: string[] = [];
   for (const account of accounts) {
     if (!isEnabled(account.engine)) continue;
     for (const grant of liveGrants(account.banked_resets)) {
@@ -47,12 +43,8 @@ export function resetsSignal(accounts: readonly ProviderAccount[], isEnabled: (e
       }
       if (grant.advice?.state === "use_now") useNow += 1;
     }
-    // A reset before the window's schedule (server quota-reset-early.ts), shown for a day.
-    const at = account.early_reset ? Date.parse(account.early_reset.detected_at) : NaN;
-    if (Number.isFinite(at) && now - at <= EARLY_RESET_SHOW_MS) earlyEngines.push(account.engine);
   }
-  const engines = [...new Set(earlyEngines)];
-  return { expiring, useNow, early: earlyEngines.length, earlyEngine: engines.length === 1 ? engines[0]! : null, firstExpiry: Number.isFinite(first) ? new Date(first).toISOString() : null };
+  return { expiring, useNow, firstExpiry: Number.isFinite(first) ? new Date(first).toISOString() : null };
 }
 
 /** Listed agents (live or sleeping) whose server `needs_operator` is set. */
