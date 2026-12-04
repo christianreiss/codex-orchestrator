@@ -20,7 +20,7 @@ import { receiverState } from '../agent-receiver-state.js';
 import { ownedReceiverReady } from '../../control-plane/streams/receiver.js';
 import { daemonAccepting } from '../host-daemon/policy.js';
 import { jsonRecord, normalizeUuid } from './normalize.js';
-import { deliveryView } from './views.js';
+import { deliveryView, forwardedView } from './views.js';
 import type { MessageDelivery } from './types.js';
 import {
   assertOwnedDelivery,
@@ -455,7 +455,7 @@ export async function claimOwnedDelivery(
         }
       if (!selected) return null;
       const [body] = await db
-        .select({ contentEnc: agentBusMessages.contentEnc })
+        .select({ contentEnc: agentBusMessages.contentEnc, forwardedEnc: agentBusMessages.forwardedEnc })
         .from(agentBusMessages)
         .where(eq(agentBusMessages.id, selected.id))
         .limit(1);
@@ -467,7 +467,7 @@ export async function claimOwnedDelivery(
         JSON.stringify(
           decorate(
             snapshot,
-            deliveryView(selected, decrypt(body.contentEnc, keyring), sender, target),
+            { ...deliveryView(selected, decrypt(body.contentEnc, keyring), sender, target), ...forwardedView(body, keyring) },
             selected,
           ),
         ),

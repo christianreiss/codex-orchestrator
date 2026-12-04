@@ -141,6 +141,7 @@ import {
 import {
   conversationMetadata,
   deliveryView,
+  forwardedView,
   messageForParticipant,
   messageMetadata,
 } from './agent-messaging/views.js';
@@ -488,11 +489,15 @@ export class AgentMessagingService {
       ttlSeconds?: number | null;
       kind?: 'message' | 'request';
       queue?: QueuePolicy;
+      forwardMessageId?: string | null;
     },
   ): Promise<Record<string, unknown>> {
     input = { ...input, queue: captureQueuePolicy(input.queue) };
     const owner = ownerRuntimeFor(this.db);
     if (owner) return sendOwnedMessage(this.db, owner, this.keyring, sessionId, bridgeToken, input);
+    // Forwarding snapshots the original inside the owner's send command only.
+    if (input.forwardMessageId)
+      throw new ConflictError('Forwarding needs the owner runtime', 'agent_messaging_forward_unavailable');
     const authenticated = await this.authenticateBridge(sessionId, bridgeToken);
     if (!authenticated.session.agentBusAddressId) {
       throw new ConflictError('Agent session has no messaging address', 'agent_messaging_address_missing');
@@ -785,7 +790,7 @@ export class AgentMessagingService {
     });
     const addresses = await this.addressMap(rows.flatMap((row) => [row.senderAddressId, row.targetAddressId]));
     const metadata = conversationMetadata(conversation);
-    const page = readMessagePage(rows, row => messageForParticipant(row, this.decodeContent(row), addresses.get(row.senderAddressId)!, addresses.get(row.targetAddressId)!),
+    const page = readMessagePage(rows, row => ({ ...messageForParticipant(row, this.decodeContent(row), addresses.get(row.senderAddressId)!, addresses.get(row.targetAddressId)!), ...forwardedView(row, this.keyring) }),
       { conversation: metadata, has_more: false, next_sequence: Math.max(0, Math.trunc(afterSequence)) });
     return {
       conversation: metadata,
@@ -815,7 +820,7 @@ export class AgentMessagingService {
     });
     const addresses = await this.addressMap([message.senderAddressId, message.targetAddressId]);
     const reports = await this.db.select().from(agentTaskResults).where(eq(agentTaskResults.messageId, message.id)).orderBy(desc(agentTaskResults.createdAt)).limit(100);
-    return { message: { ...messageForParticipant(message, this.decodeContent(message), addresses.get(message.senderAddressId)!, addresses.get(message.targetAddressId)!), task_results: reports.map(r => ({ claim_id: r.claimId, created_at: r.createdAt, task_result: taskResultSchema.parse(JSON.parse(decrypt(r.bodyEnc, this.keyring))) })) } };
+    return { message: { ...messageForParticipant(message, this.decodeContent(message), addresses.get(message.senderAddressId)!, addresses.get(message.targetAddressId)!), ...forwardedView(message, this.keyring), task_results: reports.map(r => ({ claim_id: r.claimId, created_at: r.createdAt, task_result: taskResultSchema.parse(JSON.parse(decrypt(r.bodyEnc, this.keyring))) })) } };
   }
 
   async getDigest(sessionId: string, token: string, digestId: string, after = 0, limit = 20): Promise<Record<string, unknown>> {
@@ -827,7 +832,7 @@ export class AgentMessagingService {
     const members = await this.db.select().from(agentBusMessages).where(and(or(eq(agentBusMessages.digestId, id), sql`${agentBusMessages.supersededById} IN (SELECT member.id FROM agent_bus_messages member WHERE member.digest_id = ${id})`), eq(agentBusMessages.targetAddressId, auth.session.agentBusAddressId!), gt(agentBusMessages.dispatchOrder, after))).orderBy(asc(agentBusMessages.dispatchOrder)).limit(limit + 1);
     const page = members.slice(0, limit);
     const addresses = await this.addressMap(page.flatMap(m => [m.senderAddressId, m.targetAddressId]));
-    const bounded = readMessagePage(page, m => messageForParticipant(m, this.decodeContent(m), addresses.get(m.senderAddressId)!, addresses.get(m.targetAddressId)!), { digest_id: id, next_after: after });
+    const bounded = readMessagePage(page, m => ({ ...messageForParticipant(m, this.decodeContent(m), addresses.get(m.senderAddressId)!, addresses.get(m.targetAddressId)!), ...forwardedView(m, this.keyring) }), { digest_id: id, next_after: after });
     return { digest_id: id, messages: bounded.messages, next_after: members.length > bounded.count ? page[bounded.count - 1]!.dispatchOrder : null };
   }
 
@@ -1838,7 +1843,7 @@ export class AgentMessagingService {
       return null;
     });
     if (!result) return null;
-    const delivery = deliveryView(result.message, this.decodeContent(result.message), result.sender, result.target);
+    const delivery = { ...deliveryView(result.message, this.decodeContent(result.message), result.sender, result.target), ...forwardedView(result.message, this.keyring) };
     const [remote] = await this.db.select().from(hostDaemonSessions).where(eq(hostDaemonSessions.addressId, result.target.id));
     if (remote) delivery.target.daemon_session_id = remote.id;
     // A pinned model (Fleet Advisor) must survive peer-delivered turns too.

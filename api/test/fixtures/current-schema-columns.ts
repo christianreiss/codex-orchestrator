@@ -259,5 +259,11 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   )
     throw new Error('Migration 0175 provider billing inventory changed; cannot project the bootstrap schema');
   tables.set('provider_billing_orgs', new Set(billingColumns));
+  // Migration 0176 adds the forwarded-message snapshot columns.
+  const forward = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0176_agent_message_forward.sql'), 'utf8');
+  const forwardColumns = [...forward.matchAll(/ALTER TABLE agent_bus_messages ADD COLUMN ([a-z_]+) /g)].map((m) => m[1]!);
+  if (forwardColumns.join() !== 'forwarded_message_id,forwarded_enc')
+    throw new Error('Migration 0176 forward inventory changed; cannot project the bootstrap schema');
+  for (const column of forwardColumns) tables.get('agent_bus_messages')!.add(column);
   return tables;
 }

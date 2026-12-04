@@ -272,6 +272,7 @@ export async function registerAgentMessagingRoutes(
         conversation_id: z.guid().nullable().optional(),
         ttl_seconds: z.number().int().nullable().optional(),
         kind: z.enum(['message', 'request']).optional(),
+        forward_message_id: z.guid().optional(),
         ...queuePolicySchema.shape,
       })
       .strict()
@@ -283,6 +284,7 @@ export async function registerAgentMessagingRoutes(
       conversationId: body.conversation_id,
       ttlSeconds: body.ttl_seconds,
       kind: body.kind,
+      forwardMessageId: body.forward_message_id,
       queue: body.delivery_timing || body.delivery_class || body.coalesce_key || body.related_work_id ? { delivery_timing: body.delivery_timing, delivery_class: body.delivery_class, coalesce_key: body.coalesce_key, related_work_id: body.related_work_id } : undefined,
     });
   });

@@ -1997,6 +1997,8 @@ export const agentBusMessages = mysqlTable(
     deliveryTiming: varchar('delivery_timing', { length: 16 }).notNull().default('after_turn'),
     coalesceKey: varchar('coalesce_key', { length: 128 }),
     relatedWorkId: char('related_work_id', { length: 36 }),
+    forwardedMessageId: char('forwarded_message_id', { length: 36 }),
+    forwardedEnc: longtext('forwarded_enc'),
     connectorGrantId: char('connector_grant_id', {length:36}),
     eventCount: int('event_count', { unsigned: true }).notNull().default(1),
     eventFirstAt: varchar('event_first_at', { length: 100 }),

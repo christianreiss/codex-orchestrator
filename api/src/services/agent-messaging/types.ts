@@ -39,6 +39,21 @@ export interface RegisterMessagingSessionInput {
   fixedName?: string | null;
 }
 
+/**
+ * Server-attested copy of a message a participant forwarded (feedback 8625abd9).
+ * Taken at send time; quoted context only, it carries no authority of the
+ * original sender and grants the recipient no read right on the original.
+ */
+export interface ForwardedSnapshot {
+  message_id: string;
+  sender: { address: string; name: string | null; engine: string };
+  target: { address: string; name: string | null; engine: string };
+  kind: string;
+  created_at: string;
+  content: string;
+  forwarded_by: { address: string; name: string | null };
+}
+
 export interface MessageDelivery {
   execution_contract_version: number;
   work_kind: string | null;
@@ -59,6 +74,9 @@ export interface MessageDelivery {
   digest_id?: string | null;
   superseded_by_id?: string | null;
   presented_at?: string | null;
+  /** Set only on a forward; the full snapshot is `forwarded`. */
+  forwarded_message_id?: string;
+  forwarded?: ForwardedSnapshot;
   content: string;
   content_bytes: number;
   sender: Record<string, unknown>;

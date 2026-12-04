@@ -2487,6 +2487,22 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
 - `POST /host/agent-sessions/{id}/agent-messaging/send` — enqueue a new message
   or request. Body includes `to`, UTF-8 `content`, UUID `client_message_id`, and
   optional `conversation_id`, `ttl_seconds`, and `kind` (`message|request`).
+  Optional `forward_message_id` (owner mode, `kind: message` only, no
+  `coalesce_key`) forwards a message the caller took part in, as sender or target,
+  to the named recipient (feedback 8625abd9). The server copies the original at
+  send time into the new message; a stranger's or unknown id answers the same 404
+  `agent_messaging_message_not_found` as a read, and `digest`, `presence_notice`,
+  `schedule`, `publication` and connector-originated messages answer 422. The
+  content plus the original's body must fit the 32 KiB body limit. The caller stays
+  the sender; the recipient gets no read right on the original. Every view of the
+  new message carries `forwarded_message_id`; the receipt, `message` read, `wait`
+  and digest pages and the claimed delivery also carry
+  `forwarded: {message_id, sender, target, kind, created_at, content, forwarded_by}`
+  (`sender`/`target`: `{address, name, engine}`; `forwarded_by`: `{address, name}`).
+  It is quoted context and carries no authority of the original sender. The forward
+  id is part of the idempotency check: the same `client_message_id` with another
+  forward conflicts (409 `agent_messaging_idempotency_conflict`). Without the owner
+  runtime the field answers 409 `agent_messaging_forward_unavailable`.
   Send and reply receipts add `recipient_presence` (`listening|online|resumable|offline|disabled`),
   `observed_at` (RFC3339), and human-readable `delivery_hint` at the response root.
   Presence is a fresh snapshot, including on idempotent retries; `resumable` means

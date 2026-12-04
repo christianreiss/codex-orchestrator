@@ -10,7 +10,7 @@ import type { OwnerRuntime } from '../../control-plane/state/runtime.js';
 import { setOwnerRequestPrincipal, bindOwnerResponseRuntime } from '../../control-plane/state/runtime.js';
 import { ownedBridge, ownedAddress } from '../../control-plane/state/messaging.js';
 import { normalizeUuid } from './normalize.js';
-import { conversationMetadata, messageForParticipant } from './views.js';
+import { conversationMetadata, forwardedView, messageForParticipant } from './views.js';
 import { taskResultSchema } from './task-execution.js';
 import { readMessagePage } from './read-page.js';
 import {
@@ -105,12 +105,15 @@ export async function waitOwnedMessages(
       const sender = current.snapshot.addresses.get(row.senderAddressId),
         target = current.snapshot.addresses.get(row.targetAddressId);
       if (!sender || !target) throw new Error('Message participant absent');
-      return messageForParticipant(
-        current.snapshot.messages.get(row.id) ?? row,
-        decrypt(row.contentEnc, keyring),
-        sender,
-        target,
-      );
+      return {
+        ...messageForParticipant(
+          current.snapshot.messages.get(row.id) ?? row,
+          decrypt(row.contentEnc, keyring),
+          sender,
+          target,
+        ),
+        ...forwardedView(row, keyring),
+      };
     },
     response,
   );
@@ -155,6 +158,7 @@ export async function getOwnedMessage(
         sender,
         target,
       ),
+      ...forwardedView(body, keyring),
       task_results: results.map((result) => ({
         claim_id: result.claimId,
         created_at: result.createdAt,
