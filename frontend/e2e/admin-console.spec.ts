@@ -1867,7 +1867,7 @@ test("Claude login expiry remains visible with successful verification and clear
     const card = page.getByRole("list", { name: "Verification by engine" }).getByRole("listitem").filter({ hasText: "Claude" });
     await expect(card).toContainText("Claude login expires in 3 days");
     await expect(card.getByText("OK", { exact: true })).toBeVisible();
-    await expect(card).toContainText("2026-09-18T12:00:00.000Z");
+    await expect(card.locator('time[datetime="2026-09-18T12:00:00.000Z"]')).toBeVisible();
     await expect(card).toContainText("Run /login in Claude launched through clx.");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expectNoSeriousAxeFindings(page);

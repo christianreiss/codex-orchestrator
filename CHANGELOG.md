@@ -9,6 +9,11 @@
     - Colour marks a consequence (too hot, no account has room, failures), not a state. An unconfigured runner reads as setup, not failure.
   - **Needs you:** no longer lists unclaimed feedback reports, accounts near quota or accounts that got their quota back early (Accounts keeps its "reset early" caption). Near quota stays visible in Quota by engine and on Accounts.
   - **Banked resets:** Claude banked resets are listed in Needs you from 10 days before they expire (was 72 hours), with the time of the first expiry. The Accounts warning uses the same window.
+- Accounts: the expanded account row is redesigned:
+  - **Short facts instead of sentences:** Login, Now, Plan and Tokens each read as a state word plus short facts.
+  - **Banked resets:** grants are grouped per kind ("3 × Fable reset"). Each group shows its expiry, the server's advice as one word (Use now, Use, Keep …) and the recommended hours, drawn on a small line from now to expiry.
+  - **Explanations:** for normal states they moved into tooltips; problems stay visible.
+  - **Layout:** the open detail no longer runs off to the right on a wide table.
 - Feedback sweep and engine maintenance (cxx 0.9.234). Messaging and coordination:
   - Communicator: requests refused because a connection is busy (HTTP 429) or before they were sent are now reported as retryable, with a retry delay; MCP errors name the HTTP status and code; `agent_list` and `resource_claim_acquire` outage errors say "not sent", with the outage details and the request ID to retry. Served guidance tells agents to retry such a call once before treating checkout occupancy as unknown.
   - `agent_listen` waits up to 20 seconds for a receiver that is reconnecting (for example after an API restart) and says why reception is down and for how long. It sends the model to manual `cxx agent listen` only for longer outages, and that command now explains a `receiver_owned` refusal.
