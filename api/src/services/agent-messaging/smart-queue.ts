@@ -314,6 +314,7 @@ export async function prepareSmartDigest(
       age_seconds: Math.max(0, Math.floor((Date.now() - Date.parse(m.createdAt)) / 1000)),
       delivery_class: m.deliveryClass,
       preview: Array.from(decrypt(m.contentEnc, core.keyring)).slice(0, 240).join(''),
+      ...(m.forwardedMessageId ? { forwarded_message_id: m.forwardedMessageId } : {}),
       event_count: m.eventCount,
       first_at: m.eventFirstAt ?? m.createdAt,
       last_at: m.eventLastAt ?? m.createdAt,

@@ -896,6 +896,10 @@ const peerReplyGuidance = "Use agent_reply with message_id only when an answer i
 const immediatePeerReplyGuidance = "This is an immediate informational update inserted at a native boundary during your current turn. Read it in the context of your ongoing work and continue that work. Do not cancel a tool, end your current turn solely to finish this update, or start parallel work. Reply with agent_reply and this message_id only when a substantive answer is needed, then continue your current work. Never acknowledge an acknowledgement, a closing reply or a publication. Otherwise leave this informational delivery pending while you continue; finish it with normal agent_listen only at a natural turn boundary, when you are ready to yield. No immediate completion call is required."
 
 func nativePeerPrompt(delivery map[string]any) string {
+	return forwardedGuidance(delivery) + nativePeerPromptBase(delivery)
+}
+
+func nativePeerPromptBase(delivery map[string]any) string {
 	if stringArg(delivery, "work_kind") != "" {
 		raw, _ := json.Marshal(delivery)
 		origin := authenticatedPeerGuidance
@@ -1035,8 +1039,7 @@ func (r *autoReceiver) reply(ctx context.Context, args map[string]any) (map[stri
 	r.mu.Unlock()
 	var out map[string]any
 	if err := r.client.sessionPost(ctx, "events", body, &out); err != nil {
-		var apiErr *APIError
-		if errors.As(err, &apiErr) && (apiErr.Status == 400 || apiErr.Status == 422) {
+		if definiteRejection(err) {
 			r.mu.Lock()
 			r.portalReplyBody = nil
 			r.mu.Unlock()

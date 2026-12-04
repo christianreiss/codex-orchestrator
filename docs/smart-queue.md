@@ -34,7 +34,11 @@ wait for an idle turn. Claude retains its existing channel/turn-boundary handlin
 
 `agent_send` and `agent_reply` accept optional `delivery_class`, `coalesce_key`
 (up to 128 characters), and `related_work_id` (a work message targeting the same
-recipient). These fields are included in the sender/client-UUID conflict check.
+recipient). A `related_work_id` that was not sent to the recipient of this send or
+reply, such as work received from a third agent, is refused with 404
+`agent_messaging_message_not_found`; to hand on third-party work, omit the field
+and forward that message with `agent_send` `forward_message_id` or put its full
+text into `content`. These fields are included in the sender/client-UUID conflict check.
 Use a new client UUID for a new event and preserve it on transport retries.
 Work requests reject condensation metadata. Explicit task-result replies always
 use the full coordination lane.

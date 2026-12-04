@@ -510,6 +510,161 @@ func TestAgentReplyCompletesAListenedDelivery(t *testing.T) {
 	}
 }
 
+// A definite refusal of a held reply (here the server's 404 for a
+// related_work_id that does not belong to the recipient) stores nothing, so
+// the caller may correct the payload under the same client_message_id.
+// Ambiguous failures (409, transport) keep the original body pinned (feedback
+// d04f918b, 2026-12-04).
+func TestAgentReplyCorrectsAfterDefiniteRejection(t *testing.T) {
+	const messageID = "11111111-1111-4111-8111-111111111111"
+	const conversationID = "22222222-2222-4222-8222-222222222222"
+	const relatedWork = "44444444-4444-4444-8444-444444444444"
+	for _, tc := range []struct {
+		name        string
+		status      int
+		code        string
+		transport   bool
+		correctable bool
+	}{
+		{name: "not found", status: http.StatusNotFound, code: "agent_messaging_message_not_found", correctable: true},
+		{name: "validation", status: http.StatusUnprocessableEntity, code: "validation_error", correctable: true},
+		{name: "conflict", status: http.StatusConflict, code: "agent_messaging_idempotency_conflict"},
+		{name: "server error", status: http.StatusBadGateway, code: "bad_gateway"},
+		{name: "transport", transport: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := []recordedRequest{}
+			replies := 0
+			client := &sessionClient{id: "33333333-3333-4333-8333-333333333333"}
+			client.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				raw, _ := io.ReadAll(req.Body)
+				var body map[string]any
+				_ = json.Unmarshal(raw, &body)
+				requests = append(requests, recordedRequest{path: req.URL.Path, body: body})
+				payload := map[string]any{}
+				if strings.HasSuffix(req.URL.Path, "/reply") {
+					replies++
+					if replies == 1 {
+						if tc.transport {
+							return nil, errors.New("connection reset")
+						}
+						encoded, _ := json.Marshal(map[string]any{"error": map[string]any{"code": tc.code, "message": "refused"}})
+						return &http.Response{StatusCode: tc.status, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(encoded))}, nil
+					}
+				}
+				if strings.HasSuffix(req.URL.Path, "/ack") {
+					payload["message"] = map[string]any{"status": body["outcome"]}
+				}
+				if strings.HasSuffix(req.URL.Path, "/deliveries/claim") {
+					payload["delivery"] = map[string]any{
+						"message_id": messageID, "conversation_id": conversationID,
+						"content": "hello",
+						"sender":  map[string]any{"address": "agent:sender"},
+					}
+				}
+				encoded, _ := json.Marshal(payload)
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(encoded))}, nil
+			})}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			state := newChannelTracker(client)
+			if _, err := callMCPTool(ctx, client, state, "agent_listen", map[string]any{"wait_seconds": 0}); err != nil {
+				t.Fatalf("agent_listen: %v", err)
+			}
+			if _, err := callMCPTool(ctx, client, state, "agent_reply", map[string]any{
+				"message_id": messageID, "content": "partial package", "related_work_id": relatedWork,
+			}); err == nil {
+				t.Fatal("first reply unexpectedly succeeded")
+			}
+			_, err := callMCPTool(ctx, client, state, "agent_reply", map[string]any{
+				"message_id": messageID, "content": "partial package",
+			})
+			if !tc.correctable {
+				if err == nil || !strings.Contains(err.Error(), "reply receipt is still pending") {
+					t.Fatalf("changed body after ambiguous failure: err = %v", err)
+				}
+				if replies != 1 {
+					t.Fatalf("changed body reached the server after ambiguous failure: %d replies", replies)
+				}
+				if got := ackOutcomes(requests); len(got) != 0 {
+					t.Fatalf("outcomes after ambiguous failure = %v", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("corrected reply: %v", err)
+			}
+			var ids []string
+			var last map[string]any
+			for _, req := range requests {
+				if strings.HasSuffix(req.path, "/reply") {
+					id, _ := req.body["client_message_id"].(string)
+					ids = append(ids, id)
+					last = req.body
+				}
+			}
+			if len(ids) != 2 || ids[0] == "" || ids[0] != ids[1] {
+				t.Fatalf("corrected reply client_message_ids = %v, want one stable id", ids)
+			}
+			if _, ok := last["related_work_id"]; ok {
+				t.Fatalf("corrected reply still carries related_work_id: %v", last)
+			}
+			if got := ackOutcomes(requests); len(got) != 1 || got[0] != "completed" {
+				t.Fatalf("outcomes after corrected reply = %v", got)
+			}
+		})
+	}
+}
+
+// A 404 on a task-result ack names a lost claim, not a correctable payload:
+// the result stays pinned so agent_listen still reports the rejection.
+func TestAgentTaskResultStaysPinnedAfterAck404(t *testing.T) {
+	const messageID = "11111111-1111-4111-8111-111111111111"
+	requests := []recordedRequest{}
+	client := &sessionClient{id: "33333333-3333-4333-8333-333333333333"}
+	client.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		raw, _ := io.ReadAll(req.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		requests = append(requests, recordedRequest{path: req.URL.Path, body: body})
+		if strings.HasSuffix(req.URL.Path, "/ack") && body["outcome"] == "completed" {
+			encoded, _ := json.Marshal(map[string]any{"error": map[string]any{"code": "agent_messaging_delivery_not_found", "message": "gone"}})
+			return &http.Response{StatusCode: http.StatusNotFound, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(encoded))}, nil
+		}
+		payload := map[string]any{}
+		if strings.HasSuffix(req.URL.Path, "/ack") {
+			payload["message"] = map[string]any{"status": body["outcome"]}
+		}
+		if strings.HasSuffix(req.URL.Path, "/deliveries/claim") {
+			payload["delivery"] = map[string]any{
+				"message_id": messageID, "conversation_id": "22222222-2222-4222-8222-222222222222",
+				"content": "do it", "kind": "request", "work_kind": "request",
+				"sender": map[string]any{"address": "agent:sender"},
+			}
+		}
+		encoded, _ := json.Marshal(payload)
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(encoded))}, nil
+	})}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	state := newChannelTracker(client)
+	if _, err := callMCPTool(ctx, client, state, "agent_listen", map[string]any{"wait_seconds": 0}); err != nil {
+		t.Fatalf("agent_listen: %v", err)
+	}
+	if state.get(messageID) == nil {
+		t.Skip("listened request is not tracked in this lane")
+	}
+	result := func(summary string) map[string]any {
+		return map[string]any{"message_id": messageID, "task_result": map[string]any{"status": "succeeded", "summary": summary}}
+	}
+	if _, err := callMCPTool(ctx, client, state, "agent_task_result", result("first")); err == nil {
+		t.Fatal("ack 404 was ignored")
+	}
+	if _, err := callMCPTool(ctx, client, state, "agent_task_result", result("changed")); err == nil || !strings.Contains(err.Error(), "result receipt is still pending") {
+		t.Fatalf("changed result after ack 404: err = %v", err)
+	}
+}
+
 func TestClaudeChannelAcceptsThenCompletesOnlyAfterCorrelatedReply(t *testing.T) {
 	const messageID = "11111111-1111-4111-8111-111111111111"
 	const conversationID = "22222222-2222-4222-8222-222222222222"

@@ -32,7 +32,10 @@ import {
   type QueuePolicy,
 } from './smart-queue.js';
 import { normalizeMessageBody, normalizeMessageTtl, normalizeUuid } from './normalize.js';
-import { messageForParticipant, newQueuedMessage } from './views.js';
+import { forwardedView, messageForParticipant, newQueuedMessage } from './views.js';
+import { AGENT_MESSAGING_MAX_BODY_BYTES } from './constants.js';
+import { SERVER_ADDRESS_ID } from './groups.js';
+import type { ForwardedSnapshot } from './types.js';
 
 export interface OwnedSendInput {
   to: string;
@@ -44,7 +47,11 @@ export interface OwnedSendInput {
   /** Server-only OAuth origin, never accepted from bridge request bodies. */
   connector?: ConnectorWork;
   queue?: QueuePolicy;
+  /** A message the sender took part in, copied to the recipient as quoted context. */
+  forwardMessageId?: string | null;
 }
+/** Kinds a participant may forward; server-originated rows (by kind or by the server sender) never leave their recipient. */
+const FORWARDABLE_KINDS = ['message', 'request', 'reply', 'task'];
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 export function resolveOwnedRecipient(
   snapshot: OwnerStateSnapshot,
@@ -80,7 +87,12 @@ export async function sendOwnedMessage(
     throw new ConflictError('Agent session has no messaging address', 'agent_messaging_address_missing');
   const content = normalizeMessageBody(input.content),
     clientMessageId = normalizeUuid(input.clientMessageId, 'client_message_id'),
-    ttlSeconds = normalizeMessageTtl(input.ttlSeconds);
+    ttlSeconds = normalizeMessageTtl(input.ttlSeconds),
+    forwardId = input.forwardMessageId ? normalizeUuid(input.forwardMessageId, 'forward_message_id') : null;
+  if (forwardId && (input.kind ?? 'message') !== 'message')
+    throw new ValidationError('forward_message_id is accepted only on agent_send', { param: 'forward_message_id' });
+  if (forwardId && input.queue?.coalesce_key)
+    throw new ValidationError('A forward cannot be coalesced', { param: 'coalesce_key' });
   const requested = input.to.trim().toLowerCase();
   let created = false,
     authorizedTarget: string | undefined;
@@ -96,6 +108,9 @@ export async function sendOwnedMessage(
       ttlSeconds,
       kind: input.kind ?? 'message',
       queue: input.queue ?? null,
+      // Only when set: the payload digest of every ordinary send stays as it
+      // was, so a retry across the deploy still matches its stored receipt.
+      ...(forwardId ? { forwardMessageId: forwardId } : {}),
     }),
     authorize(snapshot) {
       if(input.connector && !connectorWorkAllowed(snapshot,input.connector)) throw new ValidationError('Connector work authority changed');
@@ -148,13 +163,16 @@ export async function sendOwnedMessage(
           (input.conversationId && legacy.conversationId !== input.conversationId) ||
           legacy.replyToMessageId !== null ||
           legacy.kind !== (input.kind ?? 'message') ||
+          (legacy.forwardedMessageId ?? null) !== forwardId ||
           decrypt(legacy.contentEnc, keyring) !== content
         )
           throw new ConflictError(
             'Client message ID was already used with different content',
             'agent_messaging_idempotency_conflict',
           );
-        return json({ message: messageForParticipant(legacy, content, sender, target) });
+        return json({
+          message: { ...messageForParticipant(legacy, content, sender, target), ...forwardedView(legacy, keyring) },
+        });
       }
       ownedAddress(snapshot, target.id);
       authorizedTarget = target.id;
@@ -178,6 +196,45 @@ export async function sendOwnedMessage(
             'Related work does not belong to this recipient',
             'agent_messaging_message_not_found',
           );
+      }
+      let forwarded: ForwardedSnapshot | null = null;
+      if (forwardId) {
+        // Only a participant may forward, and the answer for a stranger is the
+        // same existence-neutral 404 that agent_message_get gives.
+        const [original] = await db
+          .select()
+          .from(agentBusMessages)
+          .where(eq(agentBusMessages.id, forwardId))
+          .limit(1);
+        if (!original || ![original.senderAddressId, original.targetAddressId].includes(sender.id))
+          throw new NotFoundError('Message not found', 'agent_messaging_message_not_found');
+        if (
+          !FORWARDABLE_KINDS.includes(original.kind) ||
+          original.connectorGrantId ||
+          original.senderAddressId === SERVER_ADDRESS_ID
+        )
+          throw new ValidationError('This message cannot be forwarded', { param: 'forward_message_id' });
+        // The original's own body only; a nested forward is never copied on.
+        const quoted = decrypt(original.contentEnc, keyring);
+        if (Buffer.byteLength(content, 'utf8') + Buffer.byteLength(quoted, 'utf8') > AGENT_MESSAGING_MAX_BODY_BYTES)
+          throw new ValidationError(
+            `content plus the forwarded message exceeds ${AGENT_MESSAGING_MAX_BODY_BYTES} bytes`,
+            { param: 'forward_message_id' },
+          );
+        const party = (id: string, name: string | null, engine: string) => ({
+          address: snapshot.addresses.get(id)?.address ?? `agent:${id}`,
+          name,
+          engine,
+        });
+        forwarded = {
+          message_id: original.id,
+          sender: party(original.senderAddressId, original.senderName, original.sourceEngine),
+          target: party(original.targetAddressId, original.targetName, original.targetEngine),
+          kind: original.kind,
+          created_at: original.createdAt,
+          content: quoted,
+          forwarded_by: { address: sender.address, name: sender.launchName ?? null },
+        };
       }
       const now = nowIso();
       let conversation: AgentBusConversation;
@@ -274,6 +331,8 @@ export async function sendOwnedMessage(
           now,
         }),
         connectorGrantId: input.connector?.grantId ?? null,
+        forwardedMessageId: forwarded?.message_id ?? null,
+        forwardedEnc: forwarded ? encrypt(JSON.stringify(forwarded), keyring) : null,
         ...policy,
         ...(replaced.length ? coalescedEventStats(replaced, now) : {}),
         requestedTarget: requested,
@@ -286,7 +345,10 @@ export async function sendOwnedMessage(
       });
       if(input.connector) new ConnectorStore(db).put(context, `work:${id}`, 'work', input.connector, 31*86400);
       created = true;
-      return () => json({ message: messageForParticipant(message(), content, sender, target) });
+      return () =>
+        json({
+          message: { ...messageForParticipant(message(), content, sender, target), ...(forwarded ? { forwarded } : {}) },
+        });
     },
   });
   const result = response as { message: Record<string, unknown> };
@@ -295,7 +357,12 @@ export async function sendOwnedMessage(
   const sender = current.addresses.get(first.agentBusAddressId),
     target = current.addresses.get(String((result.message.target as { id?: string })?.id));
   const presence = target ? ownedAddressPresence(runtime, current, target) : 'offline';
-  if (message && sender && target) result.message = messageForParticipant(message, content, sender, target);
+  const forwardedBlock = result.message.forwarded;
+  if (message && sender && target)
+    result.message = {
+      ...messageForParticipant(message, content, sender, target),
+      ...(forwardedBlock ? { forwarded: forwardedBlock } : {}),
+    };
   if (created)
     wsPublisher.publish('agent_messaging.message.changed', {
       message_id: result.message.id,

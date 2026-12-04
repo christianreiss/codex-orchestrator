@@ -15,7 +15,9 @@ import {
 import { type AgentAddressPresence } from '../agent-presence.js';
 import { AGENT_MESSAGING_CONFERENCE_MEMBER_MESSAGE_CAP } from './constants.js';
 import { jsonRecord } from './normalize.js';
-import type { MessageDelivery } from './types.js';
+import type { ForwardedSnapshot, MessageDelivery } from './types.js';
+import type { Keyring } from '../../security/keyring.js';
+import { decrypt } from '../../security/secret-box.js';
 
 /**
  * One queued message row, with every column that has no per-call meaning set to
@@ -158,7 +160,7 @@ export function publicAddress(address: AgentBusAddress, fqdn?: string, presence?
   };
 }
 
-export type MessageViewRow = Omit<AgentBusMessage, 'contentEnc' | 'lastErrorEnc'>;
+export type MessageViewRow = Omit<AgentBusMessage, 'contentEnc' | 'lastErrorEnc' | 'forwardedEnc'>;
 export function messageMetadata(message: MessageViewRow, sender?: AgentBusAddress, target?: AgentBusAddress): Record<string, unknown> {
   return {
     id: message.id,
@@ -173,6 +175,7 @@ export function messageMetadata(message: MessageViewRow, sender?: AgentBusAddres
     delivery_timing: message.deliveryTiming ?? 'after_turn',
     coalesce_key: message.coalesceKey,
     related_work_id: message.relatedWorkId,
+    ...(message.forwardedMessageId ? { forwarded_message_id: message.forwardedMessageId } : {}),
     event_count: message.eventCount ?? 1,
     event_first_at: message.eventFirstAt,
     event_last_at: message.eventLastAt,
@@ -220,6 +223,7 @@ export function deliveryView(message: MessageViewRow, content: string, sender: A
     delivery_timing: message.deliveryTiming ?? 'after_turn',
     coalesce_key: message.coalesceKey,
     related_work_id: message.relatedWorkId,
+    ...(message.forwardedMessageId ? { forwarded_message_id: message.forwardedMessageId } : {}),
     event_count: message.eventCount ?? 1,
     event_first_at: message.eventFirstAt,
     event_last_at: message.eventLastAt,
@@ -244,6 +248,17 @@ export function deliveryView(message: MessageViewRow, content: string, sender: A
     ownership_mode: message.ownershipMode,
     expires_at: message.expiresAt,
   };
+}
+
+/**
+ * The forwarded snapshot of a cold row, for the views that return a message's
+ * full body to a participant. Hot views carry only `forwarded_message_id`.
+ */
+export function forwardedView(
+  row: { forwardedEnc?: string | null },
+  keyring: Keyring,
+): { forwarded?: ForwardedSnapshot } {
+  return row.forwardedEnc ? { forwarded: JSON.parse(decrypt(row.forwardedEnc, keyring)) as ForwardedSnapshot } : {};
 }
 
 export function conversationMetadata(conversation: AgentBusConversation): Record<string, unknown> {

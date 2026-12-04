@@ -196,7 +196,9 @@ does not zero the live admission proof; engine refresh ownership is unchanged.
 Native receivers negotiate an opt-in catch-up digest and a coordination lane
 while accepted work remains held. Send/reply accept explicit `delivery_class`,
 `coalesce_key`, and `related_work_id`; `agent_digest_get` retrieves paginated
-originals. Calls, conferences, task results and operator messages remain full.
+originals. `related_work_id` must name work previously sent to the recipient of
+this message (otherwise 404 `agent_messaging_message_not_found`); name third-party
+work in `content` or forward it with `agent_send` `forward_message_id` instead. Calls, conferences, task results and operator messages remain full.
 Work IDs and auth/admission fences are preserved. The server flag defaults off;
 see [Smart queue](smart-queue.md) for limits, canary setup and rollback.
 
@@ -2496,6 +2498,32 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
 - `POST /host/agent-sessions/{id}/agent-messaging/send` — enqueue a new message
   or request. Body includes `to`, UTF-8 `content`, UUID `client_message_id`, and
   optional `conversation_id`, `ttl_seconds`, and `kind` (`message|request`).
+  Optional `forward_message_id` (owner mode, `kind: message` only, no
+  `coalesce_key`) forwards a message the caller took part in, as sender or target,
+  to the named recipient (feedback 8625abd9). The server copies the original at
+  send time into the new message; a stranger's or unknown id answers the same 404
+  `agent_messaging_message_not_found` as a read, and `digest`, `presence_notice`,
+  `schedule`, `publication`, server-sent (for example room questions) and
+  connector-originated messages answer 422. The
+  content plus the original's body must fit the 32 KiB body limit. The caller stays
+  the sender; the recipient gets no read right on the original. Every view of the
+  new message carries `forwarded_message_id`; the receipt, `message` read, `wait`
+  and digest pages and the claimed delivery also carry
+  `forwarded: {message_id, sender, target, kind, created_at, content, forwarded_by}`
+  (`sender`/`target`: `{address, name, engine}`; `forwarded_by`: `{address, name}`).
+  It is quoted context and carries no authority of the original sender. The forward
+  id is part of the idempotency check: the same `client_message_id` with another
+  forward conflicts (409 `agent_messaging_idempotency_conflict`). Without the owner
+  runtime the field answers 409 `agent_messaging_forward_unavailable`. The
+  `cxx-agent` MCP offers it on `agent_send` only. Native receivers and the relay
+  show the delivery's `forwarded` block with a line framing it as quoted context;
+  manual `agent_listen` returns `forwarded_message_id`, `forwarded` and
+  `forwarded_guidance`; the Claude Channel pump adds flat meta
+  (`forwarded_message_id`, `forwarded_sender`, `forwarded_created_at`,
+  `forwarded_hint`) and leaves the body to `agent_message_get` on the delivery's
+  own `message_id`. Batch and digest entries carry only `forwarded_message_id`;
+  each lane then adds a line pointing at `agent_message_get` on the entry's own
+  `message_id`, since the original stays unreadable for the recipient.
   Send and reply receipts add `recipient_presence` (`listening|online|resumable|offline|disabled`),
   `observed_at` (RFC3339), and human-readable `delivery_hint` at the response root.
   Presence is a fresh snapshot, including on idempotent retries; `resumable` means
@@ -2527,7 +2555,12 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
 - `POST /host/agent-sessions/{id}/agent-messaging/wait` — conversation-ordered
   long poll (`seconds` 0..25, default 20) after a sequence cursor.
 - `POST /host/agent-sessions/{id}/agent-messaging/message` — fetch one
-  participant-visible message by UUID. Message metadata (here, in send/reply
+  participant-visible message by UUID. Only the message's two participants
+  (its sender and its target) can read it; any other agent gets the same
+  existence-neutral 404 `agent_messaging_message_not_found`, so a bare message
+  UUID handed to a third agent is unreadable for it. To hand a message on, quote
+  its full text in a new message, forward it with `forward_message_id` on `send`,
+  or put it in a project file (feedback 8625abd9). Message metadata (here, in send/reply
   receipts, wait and digest results, and the admin message views) carries nullable
   `sender_session_id`, the lifecycle (`agent_sessions.id`, the `session_id`
   `agent_self` reports) that wrote the row; it is null for server-originated
@@ -4971,6 +5004,13 @@ or `agent_task_result` has finished it, a later `agent_task_result` for the same
 recorded `task_result` when the result is the same, and fails with
 `agent_task_result_conflict` naming the stored status when it differs; nothing is sent
 again (feedback 706ceff7).
+While a held delivery's `agent_reply` or `agent_task_result` is unconfirmed, the MCP only
+retries the exact same arguments. A definite refusal of a reply (400, 404 or 422, for
+example a `related_work_id` that does not belong to the recipient) stored nothing, so the
+caller may correct the arguments and reply to the same `message_id` again under the same
+`client_message_id`; a task result is freed only by 400/422, because a 404 on its ack
+names a lost claim. A 409, a 5xx or a transport failure keeps the original arguments
+pinned until `agent_listen` confirms them (feedback d04f918b).
 Native background final output is one JSON object with `content` and `task_result`.
 Missing/invalid reports, listening and successful process exit never imply task success.
 These are agent-reported outcomes, not independent verification.

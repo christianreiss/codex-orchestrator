@@ -30,6 +30,8 @@ export function stageQueuedMessage(
     deliveryTiming: 'after_turn',
     coalesceKey: null,
     relatedWorkId: null,
+    forwardedMessageId: null,
+    forwardedEnc: null,
     eventCount: 1,
     eventFirstAt: null,
     eventLastAt: null,

@@ -143,6 +143,9 @@ export async function preparePeerBatch(tx: AgentMessagingDb, target: AgentBusAdd
       delivery_class: m.deliveryClass,
       delivery_timing: m.deliveryTiming,
       related_work_id: m.relatedWorkId,
+      // Size-budgeted: a forward names its original; agent_message_get on this
+      // message_id returns the full forwarded block.
+      ...(m.forwardedMessageId ? { forwarded_message_id: m.forwardedMessageId } : {}),
       event_count: m.eventCount,
       newer_queued: newerQueued(m, outside),
       content: decrypt(m.contentEnc, core.keyring),
