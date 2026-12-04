@@ -32,7 +32,7 @@ import type { HostProjectsService } from './host-projects.js';
 import type { HostSkillsService } from './host-skills.js';
 import type { McpFsTools } from './mcp-fs.js';
 import type { McpResourcesService } from './mcp-resources.js';
-import type { SecretsService } from './secrets.js';
+import type { SecretListing, SecretsService } from './secrets.js';
 import type { GitDirectorService } from './git-director.js';
 import type { AgentTransfersService } from './agent-transfers.js';
 import type { ProjectBoardService } from './project-board.js';
@@ -394,6 +394,30 @@ function normalizeArgs(toolName: string, args: unknown): Record<string, unknown>
 const COMPACT_SKILL_FIELDS = ['slug', 'display_name', 'sha256', 'allow_implicit_invocation', 'uri'] as const;
 
 /**
+ * Optional `limit` / `offset` of a listing tool. Returns null when neither is
+ * given, so the caller keeps its unpaged answer byte for byte.
+ */
+function readPageArgs(args: Record<string, unknown>): { limit: number | null; offset: number } | null {
+  const rawLimit = args['limit'];
+  const rawOffset = args['offset'];
+  if (rawLimit === undefined && rawOffset === undefined) return null;
+  if (rawLimit !== undefined && rawLimit !== null && (!Number.isSafeInteger(rawLimit) || (rawLimit as number) < 1)) {
+    throw new ValidationError("'limit' must be a positive integer", { param: 'limit' });
+  }
+  if (rawOffset !== undefined && rawOffset !== null && (!Number.isSafeInteger(rawOffset) || (rawOffset as number) < 0)) {
+    throw new ValidationError("'offset' must be a non-negative integer", { param: 'offset' });
+  }
+  const limit = typeof rawLimit === 'number' ? rawLimit : null;
+  const offset = typeof rawOffset === 'number' ? rawOffset : 0;
+  return { limit, offset };
+}
+
+function pageOf<T>(items: T[], page: { limit: number | null; offset: number }): { items: T[]; total: number; next_offset: number | null } {
+  const end = page.limit === null ? items.length : page.offset + page.limit;
+  return { items: items.slice(page.offset, end), total: items.length, next_offset: end < items.length ? end : null };
+}
+
+/**
  * `skill_list` narrowing, applied to the whole listing (stored and managed
  * Skills alike) so both are filtered the same way. With neither argument the
  * listing is returned untouched, byte for byte.
@@ -412,7 +436,8 @@ function narrowSkillListing<T extends { skills: Record<string, unknown>[] }>(
   }
   const query = typeof rawQuery === 'string' ? rawQuery.trim().toLowerCase() : '';
   const compact = rawCompact === true;
-  if (!query && !compact) return listing;
+  const page = readPageArgs(args);
+  if (!query && !compact && !page) return listing;
   let skills = listing.skills;
   if (query) {
     skills = skills.filter((skill) =>
@@ -426,6 +451,10 @@ function narrowSkillListing<T extends { skills: Record<string, unknown>[] }>(
     skills = skills.map((skill) =>
       Object.fromEntries(COMPACT_SKILL_FIELDS.filter((field) => field in skill).map((field) => [field, skill[field]])),
     );
+  }
+  if (page) {
+    const paged = pageOf(skills, page);
+    return { ...listing, skills: paged.items, total: paged.total, next_offset: paged.next_offset };
   }
   return { ...listing, skills };
 }
@@ -823,28 +852,58 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
       definition: {
         name: 'secret_list',
         description:
-          'THE fleet credential store and its read-only capability probe. Call this FIRST whenever a task needs a credential OR asks whether the store is available or can save secrets. Never infer absence from a partial or deferred client tool list. Takes no arguments. Returns live status, capabilities, and metadata for visible secrets — never values. status=available means secret_store can create a new slug and rotate only credentials owned by this host; secret_delete has the same ownership limit. status=disabled means those operations are unavailable. Pick a matching slug, then call secret_get. Values are never written to this machine.',
+          'THE fleet credential store and its read-only capability probe. Call this FIRST whenever a task needs a credential OR asks whether the store is available or can save secrets. Never infer absence from a partial or deferred client tool list. Returns live status, capabilities, and metadata for visible secrets — never values. Optional `query` (every word must match slug, name, description or tags), `limit` and `offset` page the secrets and add `total` and `next_offset` (null on the last page); `compact: true` returns only slug, name and owned_by_you per secret. Status and capabilities are always returned. No arguments returns everything. status=available means secret_store can create a new slug and rotate only credentials owned by this host; secret_delete has the same ownership limit. status=disabled means those operations are unavailable. Pick a matching slug, then call secret_get. Values are never written to this machine.',
         inputSchema: {
           type: 'object',
           properties: {
-            limit: { type: 'integer' },
+            query: { type: 'string' },
+            limit: { type: 'integer', minimum: 1 },
+            offset: { type: 'integer', minimum: 0 },
+            compact: { type: 'boolean' },
           },
         },
       },
-      handler: async (_args, host) => {
+      handler: async (args, host) => {
+        const rawQuery = args['query'];
+        const rawCompact = args['compact'];
+        if (rawQuery !== undefined && rawQuery !== null && typeof rawQuery !== 'string') {
+          throw new ValidationError("'query' must be a string", { param: 'query' });
+        }
+        if (rawCompact !== undefined && rawCompact !== null && typeof rawCompact !== 'boolean') {
+          throw new ValidationError("'compact' must be a boolean", { param: 'compact' });
+        }
+        const page = readPageArgs(args);
+        const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
         const enabled = await store.getEnabled();
-        return {
+        let secrets: SecretListing[] = [];
+        if (enabled) {
+          secrets = query
+            ? await store.searchForHost(query, host.id, Number.MAX_SAFE_INTEGER)
+            : await store.listForHost(host.id);
+        }
+        const out: Record<string, unknown> = {
           status: enabled ? 'available' : 'disabled',
           capabilities: secretCapabilities(enabled),
-          secrets: enabled ? await store.listForHost(host.id) : [],
         };
+        let shown: SecretListing[] = secrets;
+        if (page) {
+          const paged = pageOf(secrets, page);
+          shown = paged.items;
+          out['total'] = paged.total;
+          out['next_offset'] = paged.next_offset;
+        }
+        out['secrets'] =
+          rawCompact === true
+            ? shown.map((row) => ({ slug: row.slug, name: row.name, owned_by_you: row.owned_by_you }))
+            : shown;
+        return out;
       },
     });
     inputs.push({
       definition: {
         name: 'secret_search',
         description:
-          'Find a fleet credential by what it is for, when you do not already know its slug — "github", "bookstack token", "production database", "checkmk". Each query word must match somewhere in slug, name, description or tags. Returns the same metadata as secret_list and NEVER a value, ranked by matching field count then slug. Omit query to list by slug instead. Optional limit is a positive safe integer (default 50), applied after matching and ranking. Use this rather than guessing a slug, and follow up with secret_get on the one you picked. If it finds nothing, call secret_list to see everything the fleet holds before concluding the credential does not exist.',
+          'Find a fleet credential by what it is for, when you do not already know its slug — "github", "bookstack token", "production database", "checkmk". Each query word must match somewhere in slug, name, description or tags. Returns the same metadata as secret_list and NEVER a value, ranked by matching field count then slug. Omit query to list by slug instead. Optional limit is a positive safe integer (default 50), applied after matching and ranking. Use this rather than guessing a slug, and follow up with secret_get on the one you picked. If it finds nothing, retry with fewer or broader words (every word must match), or call secret_list (query/limit/offset/compact page it) to see everything the fleet holds before concluding the credential does not exist.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -1629,12 +1688,14 @@ function buildEntries(deps: ToolDeps): Map<string, ToolEntry> {
     definition: {
       name: 'skill_list',
       description:
-        'Authoritative first step for any Skill-related request: list fleet Skills available to this host before consulting local Skill files. Optional `query` keeps only Skills whose slug, display name or description contains the text (case-insensitive); `compact: true` returns only slug, display_name, sha256, allow_implicit_invocation and uri per Skill. No arguments returns the full listing.',
+        'Authoritative first step for any Skill-related request: list fleet Skills available to this host before consulting local Skill files. Optional `query` keeps only Skills whose slug, display name or description contains the text (case-insensitive); `compact: true` returns only slug, display_name, sha256, allow_implicit_invocation and uri per Skill. Optional `limit` (positive integer) and `offset` page the result and add `total` and `next_offset` (null on the last page). No arguments returns the full listing.',
       inputSchema: {
         type: 'object',
         properties: {
           query: { type: 'string' },
           compact: { type: 'boolean' },
+          limit: { type: 'integer', minimum: 1 },
+          offset: { type: 'integer', minimum: 0 },
         },
       },
     },

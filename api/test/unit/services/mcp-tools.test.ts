@@ -257,6 +257,8 @@ describe('McpToolsRegistry', () => {
     expect(definition?.inputSchema['properties']).toEqual({
       query: { type: 'string' },
       compact: { type: 'boolean' },
+      limit: { type: 'integer', minimum: 1 },
+      offset: { type: 'integer', minimum: 0 },
     });
     expect(definition?.description).toMatch(/authoritative first step/i);
     expect(definition?.description).toMatch(/before consulting local Skill files/i);
@@ -293,6 +295,16 @@ describe('McpToolsRegistry', () => {
       expect(await slugs('production')).toEqual(['deploy-crane']);
       expect(await slugs('role m')).toEqual(['roles']);
       expect(await slugs('nothing-matches')).toEqual([]);
+    });
+
+    it('pages with limit/offset and reports total and next_offset', async () => {
+      const first = JSON.parse((await call({ limit: 2, compact: true })).text);
+      expect(first.skills.map((s: { slug: string }) => s.slug)).toEqual(['fleet-reflect', 'deploy-crane']);
+      expect(first).toMatchObject({ total: 3, next_offset: 2 });
+      const last = JSON.parse((await call({ limit: 2, offset: 2 })).text);
+      expect(last.skills.map((s: { slug: string }) => s.slug)).toEqual(['roles']);
+      expect(last).toMatchObject({ total: 3, next_offset: null });
+      expect((await call({ limit: 0 })).isError).toBe(true);
     });
 
     it('compact keeps only the five identifying fields', async () => {
@@ -832,11 +844,15 @@ describe('secret_* tools', () => {
     getEnabled: async () => secretsEnabled,
     listForHost: async () => {
       secretCalls.push({ method: 'list', arg: '', engine: null });
-      return [{ slug: 'gh-pat' }];
+      return [
+        { slug: 'gh-pat', name: 'GitHub', description: 'd', tags: [], owned_by_you: true },
+        { slug: 'pdns', name: 'PowerDNS', description: 'd', tags: [], owned_by_you: false },
+        { slug: 'wiki', name: 'Wiki', description: 'd', tags: [], owned_by_you: false },
+      ];
     },
     searchForHost: async (query: string, _hostId: number, limit?: number) => {
       secretCalls.push({ method: 'search', arg: query, engine: null, limit });
-      return [];
+      return [{ slug: 'pdns', name: 'PowerDNS', description: 'd', tags: [], owned_by_you: false }];
     },
     getForHost: async (slug: string, _host: Host, engine: string | null) => {
       secretCalls.push({ method: 'get', arg: slug, engine });
@@ -905,6 +921,33 @@ describe('secret_* tools', () => {
       content: [{ text: expect.stringContaining('"create":true') }],
     });
     expect(secretCalls.at(-1)).toMatchObject({ method: 'list' });
+  });
+
+  it('pages secret_list with limit/offset and keeps status and capabilities', async () => {
+    const first = JSON.parse(((await reg.dispatch('secret_list', { limit: 2 }, host)) as any).content[0].text);
+    expect(first).toMatchObject({ status: 'available', total: 3, next_offset: 2 });
+    expect(first.capabilities).toBeTruthy();
+    expect(first.secrets.map((s: { slug: string }) => s.slug)).toEqual(['gh-pat', 'pdns']);
+    const last = JSON.parse(((await reg.dispatch('secret_list', { limit: 2, offset: 2 }, host)) as any).content[0].text);
+    expect(last).toMatchObject({ total: 3, next_offset: null });
+    expect(last.secrets.map((s: { slug: string }) => s.slug)).toEqual(['wiki']);
+  });
+
+  it('secret_list compact keeps only slug, name and owned_by_you; unpaged output has no total', async () => {
+    const out = JSON.parse(((await reg.dispatch('secret_list', { compact: true }, host)) as any).content[0].text);
+    expect(out).not.toHaveProperty('total');
+    expect(out.secrets[0]).toEqual({ slug: 'gh-pat', name: 'GitHub', owned_by_you: true });
+    const plain = JSON.parse(((await reg.dispatch('secret_list', {}, host)) as any).content[0].text);
+    expect(Object.keys(plain).sort()).toEqual(['capabilities', 'secrets', 'status']);
+    expect(Object.keys(plain.secrets[0])).toContain('description');
+  });
+
+  it('secret_list query goes through the search path and rejects bad paging', async () => {
+    const out = JSON.parse(((await reg.dispatch('secret_list', { query: 'dns', limit: 5 }, host)) as any).content[0].text);
+    expect(out.secrets.map((s: { slug: string }) => s.slug)).toEqual(['pdns']);
+    expect(secretCalls.at(-1)).toMatchObject({ method: 'search', arg: 'dns' });
+    expect(await reg.dispatch('secret_list', { limit: 0 }, host)).toMatchObject({ isError: true });
+    expect(await reg.dispatch('secret_list', { offset: -1 }, host)).toMatchObject({ isError: true });
   });
 
   it('reports disabled capability state without pretending an empty store is available', async () => {
