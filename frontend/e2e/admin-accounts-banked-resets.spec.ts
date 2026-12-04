@@ -127,6 +127,18 @@ for (const width of [1280, 320]) {
       return box.left >= region.left - 1 && box.right <= region.right + 1;
     });
     expect(inView).toBe(true);
+    if (width === 1280) {
+      // Also where the columns need more room than the region has (the table scrolls sideways, the detail does not).
+      await page.setViewportSize({ width: 800, height: 900 });
+      const narrow = await page.getByTestId("account-detail").locator("dl").evaluate((dl) => {
+        const region = dl.closest("[role=region]")!;
+        const edge = region.getBoundingClientRect();
+        const box = dl.getBoundingClientRect();
+        return { scrolls: region.scrollWidth > region.clientWidth + 1, inView: box.left >= edge.left - 1 && box.right <= edge.right + 1 };
+      });
+      expect(narrow).toEqual({ scrolls: true, inView: true });
+      await page.setViewportSize({ width, height: 900 });
+    }
     if (process.env.SHOT_DIR) await page.getByTestId("account-detail").screenshot({ path: `${process.env.SHOT_DIR}/detail-${width}.png` });
     await page.getByRole("button", { name: "Details for Alpha" }).click();
     // A corridor: the hours as a zoned span with both exact ends, when it opens, the gain, and the line it is drawn on.
@@ -134,7 +146,9 @@ for (const width of [1280, 320]) {
     const advice = page.getByTestId("banked-advice");
     await expect(page.getByTestId("banked-group")).toHaveAttribute("data-advice", "window");
     await expect(advice).toContainText(/^Use\s/);
-    await expect(advice.locator("time").first()).toHaveAttribute("datetime", `${iso(5)}/${iso(9)}`);
+    await expect(advice.getByTestId("banked-span")).toHaveAttribute("data-from", iso(5));
+    await expect(advice.getByTestId("banked-span")).toHaveAttribute("data-until", iso(9));
+    await expect(advice.getByTestId("banked-span")).toHaveAttribute("title", / to /);
     await expect(advice).toContainText(/opens in (5 h|4 h 5\d min)/);
     await expect(advice).toContainText("saves about 12 h without capacity");
     const bar = await advice.getByTestId("banked-track").locator("span > span").evaluate((el) => ({ left: parseFloat((el as HTMLElement).style.left), width: parseFloat((el as HTMLElement).style.width) }));

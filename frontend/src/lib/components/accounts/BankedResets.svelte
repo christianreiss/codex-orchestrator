@@ -41,7 +41,8 @@
 </script>
 
 {#snippet span(range: { from: string; until: string })}
-  <time datetime={`${range.from}/${range.until}`} title={`${formatDateTime(range.from)} to ${formatDateTime(range.until)}`} class="tabular-nums">{formatRange(range.from, range.until)}</time>
+  <!-- A span of hours, not one moment: HTML's <time> has no value for it, so both exact ends are the title. -->
+  <span class="tabular-nums" title={`${formatDateTime(range.from)} to ${formatDateTime(range.until)}`} data-testid="banked-span" data-from={range.from} data-until={range.until}>{formatRange(range.from, range.until)}</span>
 {/snippet}
 
 <div class="banked grid gap-2" data-testid="account-banked-detail">
