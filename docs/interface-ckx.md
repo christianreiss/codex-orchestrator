@@ -269,7 +269,7 @@ Server-side, per account: `GET {base_url}/usages` with
 window and the 7 d window the long one, so Kimi takes part in quota
 observation, `quota_get`, warnings and hard-fail like Codex and Claude.
 
-### Native argument boundaries (verified against 2.7.2 and 2.8.1)
+### Native argument boundaries (verified against 2.7.2, 2.8.1 and 2.9.0)
 
 The wrapper keeps values opaque at the scope where the native parser reads them,
 including `provider catalog list --filter/--url` and `provider catalog add
@@ -299,10 +299,20 @@ Ordinary native `upgrade`/`update` remains owned by `ckx update`. Kimi Code 2.5.
 and 2.7.2 report bare `setup` and `install` as unknown commands. The wrapper
 passes those words through, including when they are values for `--prompt`.
 
-The checked-in help snapshot records actual 2.8.1 output (binary SHA-256
-`88a9a7788fa4a6d6959b253de118446ec55ce9f106093a318a61bd369d242ad4`, source
-commit `62402f173c5a838a1c1f8fa263b637a22486fa39`; refreshed 2026-11-28 from
-2.7.2, whose help text was byte-identical) plus separately labeled hidden option
+Kimi 2.9.0 added two hidden root options: `-w`/`--worktree [name]` (optional
+value; creates or enters a managed git worktree, see Host files) and
+`--worktree-base <ref>` (required value). Both are tabled, so `kimi -w server`
+names a worktree `server` and `kimi --worktree-base rc -w` uses `rc` as the base
+ref; neither is refused as the `server`/`rc` service, as the official 2.9.0
+binary confirmed. A following flag is not the optional `-w` value
+(`kimi -w -p server`). Native refuses `-w` with `-S`/`-c`/`--environment` and
+`--worktree-base` without `-w`.
+
+The checked-in help snapshot records actual 2.9.0 output (binary SHA-256
+`1ff0f4d4f4b335de88739e0c5e83ea139f4da813cc76e784f7d764dad350b39f`, source
+commit `914549ff404ade6c8ff5d55ad23c8d9c4fbf3e58`; restamped 2026-12-04 from
+2.8.1, whose help text for all 34 scopes is byte-identical, and before that
+from 2.7.2) plus separately labeled hidden option
 and command evidence (`hidden_source_options`, `hidden_source_commands`).
 The hidden `--socket`/`--managed-by` options of `web`/`server`/`rc` are
 deliberately not tabled: those commands are refused by name before any option

@@ -5,10 +5,11 @@ import (
 	"strings"
 )
 
-// Generated from the checked-in Kimi Code 2.8.1 help snapshot and versioned commands.ts. Scope matters:
+// Generated from the checked-in Kimi Code 2.9.0 help snapshot and versioned commands.ts. Scope matters:
 // -y is --yolo at the root and --yes under export/fork/update; --host is
 // optional for web/server/remote but required for vis. `server` and
-// `install-app` are hidden commands (absent from root help) in 2.7.x.
+// `install-app` are hidden commands (absent from root help) in 2.7.x. 2.9.0
+// added the hidden root options -w/--worktree [name] and --worktree-base <ref>.
 var kimiCommands = strings.Fields("export fork provider session acp web server rc remote login doctor vis install-desktop install-app app migrate import-sessions upgrade update help exec-server __plugin_run_node __update_download")
 var kimiScopedOptions = map[string]map[string]spec{
 	"": {
@@ -38,6 +39,9 @@ var kimiScopedOptions = map[string]map[string]spec{
 		"--plan":            {"--plan", 0},
 		"--environment":     {"--environment", required},
 		"--environment-cwd": {"--environment-cwd", required},
+		"-w":                {"--worktree", optional},
+		"--worktree":        {"--worktree", optional},
+		"--worktree-base":   {"--worktree-base", required},
 		"-h":                {"--help", 0},
 		"--help":            {"--help", 0},
 	},
