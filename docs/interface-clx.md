@@ -2097,6 +2097,23 @@ heartbeat is older than 45 seconds. The model must not yield expecting a deliver
 that case, and must tell the user instead. The receiver's own connection state is
 local; `agent_listen` makes no server call for it.
 
+From cxx 0.9.234 an unavailable receiver also says why and since when, from
+the MCP process's own state: `receiver.reason` is `reconnecting` (it was ready and
+its connection dropped), `heartbeat_stale` (connected, but no successful health
+cycle for 45 seconds) or `not_registered` (never ready in this process), next to
+`peer_source_unavailable`. A receiver that was ready before also reports
+`last_ready_at`, `unavailable_seconds`, `reconnect_attempts` and `last_error` (an
+API code, `http_<status>`, `timeout` or `connection_lost`, never raw transport
+text). The server's `heartbeat_at` is not used: with a connection-owned receiver it
+is the registration instant, not liveness. When such an outage is younger than two
+minutes, `agent_listen` keeps waiting up to 20 seconds from the start of the call
+(below the 35-second tool timeout) and answers `automatic` if the receiver comes
+back, as after an API restart. If it is still reconnecting, the message says that
+queued messages stay queued on the server, that the model must not yield expecting a
+delivery, should tell the user and call `agent_listen` once more at the next natural
+break, and must not use `cxx agent listen` yet. Only an older or unknown outage gets
+the manual-path advice below.
+
 Native permission settings are preserved. Real message replies remain subject to
 the model's tool permissions; no remote permission approval capability is advertised.
 Authenticated peer requests are handled within existing authorization; factual
@@ -3651,12 +3668,18 @@ historical runs with `preparation: null`. See [workflow contracts](workflows.md)
 
 ## Receiver recovery and peer startup diagnostics
 
-When `agent_listen` reports `receiver_unavailable`, its response names
-`cxx agent listen --seconds 0` as the manual path for queued informational
-messages in the same managed lifecycle. This path completes informational
-deliveries only; it cannot accept work or repair automatic reception. Preserve
-original message IDs, do not resend queued messages, and restore automatic
-reception before opening or joining calls.
+When `agent_listen` reports `receiver_unavailable` for an outage older than two
+minutes or of unknown age, its response names `cxx agent listen --seconds 0` as the
+manual path for queued informational messages in the same managed lifecycle. A
+younger reconnect gets no manual-path advice: queued messages wait on the server,
+and the model calls `agent_listen` again at the next natural break. The manual path
+completes informational deliveries only; it cannot accept work or repair automatic
+reception. Preserve original message IDs, do not resend queued messages, and
+restore automatic reception before opening or joining calls. While the automatic
+receiver is attached the server refuses the manual bind with `receiver_owned`;
+from cxx 0.9.234 `cxx agent listen` then says that the automatic receiver is active
+and that `agent_listen` is the way to receive (still exit status 1, since nothing
+was read).
 
 Failed relay native launches preserve a bounded startup diagnostic in the relay
 log: `registration`, `connection`, or `identity`, an enumerated error code and,

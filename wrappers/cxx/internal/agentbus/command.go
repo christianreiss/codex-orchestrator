@@ -438,6 +438,13 @@ func runListen(args []string, stdout, stderr io.Writer) error {
 	if err := client.post(ctx, "bind", map[string]any{
 		"receive_capable": true, "adapter_protocol": "cxx-agent-listen-v1", "adapter_capabilities": map[string]any{"listen": true, "scope_protocol_version": 1, "shared_room_chat_version": 1, "workflow_protocol_version": 2, "execution_contract_version": 2, "watchdog_protocol_version": 1, "reboot_protocol_version": 1, "suspend_recovery_version": 1},
 	}, &ignored); err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Code == "receiver_owned" {
+			// The manual path is the fallback for a dead automatic receiver. This
+			// refusal means that receiver is attached again: say so plainly, so a
+			// model that followed the receiver_unavailable advice goes back.
+			return errors.New("automatic receiver is active for this session (receiver_owned); nothing to read manually. Use agent_listen in the model session: queued messages arrive through the automatic receiver")
+		}
 		return err
 	}
 	defer func() {
