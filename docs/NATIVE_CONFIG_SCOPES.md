@@ -228,7 +228,10 @@ present, including `false`. It is supported in native user/managed settings and
 approval prompt; false does not override another scope's true. It remains unset
 unless authored, and removal withdraws only that owned permission leaf.
 `native_settings.attributionProject` requires 2.1.305 whenever present, or
-2.1.318 when its value starts with `chan_` (the newer Project IDs).
+2.1.318 when its value starts with `chan_` (the newer Project IDs). The hook
+event `native_settings.hooks.PreSkillShellCommand` requires 2.1.332 and
+`native_settings.hooks.Interrupt` 2.1.335 whenever named, an empty array
+included.
 Claude Desktop 3.6556.0+ owns `sshHostCommands`; CLI defaults reject it with a scope explanation.
 `disableRemotePreviewScripts` belongs exclusively to Desktop managed settings on
 the Desktop machine, not to CLI user settings or the connected SSH/WSL target.

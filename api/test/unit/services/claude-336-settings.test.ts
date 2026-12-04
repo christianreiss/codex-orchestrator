@@ -59,3 +59,49 @@ describe('Claude 2.1.336 settings catalog', () => {
       .toThrow(/disableLocalMcpServers.*unknown Claude Code setting/);
   });
 });
+
+const interruptHook = (handler: Record<string, unknown>, group: Record<string, unknown> = {}) => ({
+  hooks: { Interrupt: [{ matcher: 'user', ...group, hooks: [handler] }] },
+});
+
+describe('Claude 2.1.335 Interrupt hook', () => {
+  it.each([
+    { type: 'command', command: 'on-interrupt.sh' },
+    { type: 'command', command: 'on-interrupt.sh', async: true, timeout: 5 },
+    { type: 'http', url: 'https://example.com/hook' },
+    { type: 'mcp_tool', server: 'policy.server', tool: 'note' },
+  ])('keeps a $type handler through normalization', handler => {
+    const native = interruptHook(handler);
+    expect(normalizeClaudeNativeSettings(native)).toEqual(native);
+    expect(normalize(native).native_settings).toEqual(native);
+  });
+
+  it.each([
+    { type: 'prompt', prompt: 'x' },
+    { type: 'agent', prompt: 'x' },
+  ])('rejects $type handlers at the exact path', handler => {
+    expect(() => normalizeClaudeNativeSettings(interruptHook(handler)))
+      .toThrow(`hooks.Interrupt.0.hooks.0.type: hook type ${handler.type} is not supported on Interrupt`);
+  });
+
+  it('rejects if, which only tool events evaluate', () => {
+    expect(() => normalizeClaudeNativeSettings(interruptHook({ type: 'command', command: 'x', if: 'Bash(*)' })))
+      .toThrow(/hooks\.Interrupt\.0\.hooks\.0\.if: if is only evaluated on tool events/);
+  });
+
+  it.each([null, '2.1.334', '2.1.332'])('gates the event on observed CLI 2.1.335 (observed %s)', version => {
+    expect(() => forHost(version, interruptHook({ type: 'command', command: 'x' }))).toThrow(/require CLI 2\.1\.335 or newer.*observed/);
+  });
+
+  it('gates an empty event array too', () => {
+    expect(() => forHost('2.1.334', { hooks: { Interrupt: [] } })).toThrow(/2\.1\.335.*observed 2\.1\.334.*clx update/);
+  });
+
+  it('renders at 2.1.335 and newer with an owned hooks path', () => {
+    const native = interruptHook({ type: 'command', command: 'x' });
+    const rendered = forHost('2.1.335', native);
+    expect(rendered.partial).toMatchObject(native);
+    expect(rendered.owned_paths).toContain('hooks.Interrupt');
+    expect(forHost('2.1.336 (Claude Code)', native).partial).toMatchObject(native);
+  });
+});

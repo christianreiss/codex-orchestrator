@@ -1446,7 +1446,26 @@ before the shell commands a skill or command injects) is accepted with `command`
 every matching command. Naming the event, even with an empty array, requires an
 observed CLI of 2.1.332: older CLIs open an "Unknown hook event" start-up dialog in
 every interactive session, so the host render fails with the usual
-`settings.native_settings` version error instead. `downloadsMirrorUrl`,
+`settings.native_settings` version error instead.
+Since 2026-12-04 the hook event `Interrupt` (Claude Code 2.1.335; "when the main
+conversation's turn is interrupted") is accepted the same way, gated at an observed
+2.1.335 for any `hooks.Interrupt` key, an empty array included. Read from the 2.1.336
+package source, not measured live: its stdin carries `source` (`user`, `session` or
+`system`, also the `matcher` value), `reason` (`stop` for Esc/Ctrl+C/an interrupt
+request, `permission_denied`, `rewind` or `other`) and, where known, `via`
+(`terminal` or `client`); hook output and exit codes are ignored. It fires only for
+the main conversation, never for a subagent, not when settings turn hooks off, not
+for shutdown/background aborts, and only while the upstream flag
+`tengu_jolly_tulip` (default on) is on. Its dispatch at turn end is not awaited, so
+its order against the next turn's hooks is not guaranteed. `command`, `http` and
+`mcp_tool` handlers are accepted: native runs them through the common hook executor,
+skips `http` only on `SessionStart`/`Setup`, and lists `Interrupt` beside
+`StopFailure` among the events whose `mcp_tool` hooks do not hold a server open.
+`prompt`/`agent` handlers and `if` are refused (not a model or tool event).
+The wrapper's receiver, account gate and sibling-turn marker do **not** use
+`Interrupt` yet: an unawaited, flag-gated event cannot replace the existing
+staleness fallbacks, and its ordering against a following `UserPromptSubmit` needs
+a live measurement first (engine maintenance 2026-12-04, CLX-06, open). `downloadsMirrorUrl`,
 `modelCatalogUrl` and `modelCatalogPublicKey` stay unknown (managed-only or internal,
 not in the settings reference). Validation rejects unknown
 root keys and fields in fixed nested objects, invalid types/enums, malformed
@@ -2502,7 +2521,7 @@ the model a token it could not have seen earlier:
 | Does an explicit `timeout` above 30 hold `UserPromptSubmit`? | Yes (35 s held with `timeout: 60`). |
 | How does a turn continue after a Stop hook answers `block`? | With another model request and no `UserPromptSubmit`. A held `Stop` delays it. |
 | Does a finished background task start its turn through `UserPromptSubmit`? | Yes. |
-| Does Esc fire a hook? | No. The transcript gets a user entry `[Request interrupted by user]`. |
+| Does Esc fire a hook? | No (2.1.332). The transcript gets a user entry `[Request interrupted by user]`. From 2.1.335 the binary carries a native `Interrupt` event (read from the 2.1.336 package source, not measured; see below); the wrapper does not register it and every fallback here is unchanged. |
 | Does a rewritten `.credentials.json` reach the next request of a running turn? (cxx 0.9.222) | Yes. See *Mid-turn switch* below. |
 | Not measured | `PreCompact` before compaction, a channel-delivered peer message arriving in an idle session, a scheduled wakeup. |
 
