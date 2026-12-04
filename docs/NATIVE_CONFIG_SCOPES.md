@@ -14,8 +14,8 @@ The Engines page authors fleet **user defaults**: Codex `config.toml` and named
 profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `config.toml`. The generic
 editors complement the existing model, effort, posture, MCP and authentication
 controls. This is not a claim that every native file or enterprise policy plane
-can be authored centrally. Coverage was reviewed against Codex 0.172.0
-(2026-11-28), Claude Code 2.1.332 (2026-11-28), Grok Build 1.0.92 (2026-11-28) and Kimi Code 2.8.1 (2026-11-28).
+can be authored centrally. Coverage was reviewed against Codex 0.174.0
+(2026-12-04), Claude Code 2.1.332 (2026-11-28), Grok Build 1.0.92 (2026-11-28) and Kimi Code 2.8.1 (2026-11-28).
 
 | Engine | Centrally authored | Remains native-owned | Decision and reason |
 | --- | --- | --- | --- |
@@ -328,4 +328,21 @@ are checked at save and render: each Guardian V3 instruction text must fit withi
 `max_instruction_tokens` (UTF-8 bytes after trimming, divided by 4 and rounded
 up), even while Guardian V3 is disabled, and `credentials` must be an empty
 table.
-See [current Codex maintenance](interface-cdx.md#native-configuration-maintenance-codex-01720).
+See [Codex 0.172 maintenance](interface-cdx.md#native-configuration-maintenance-codex-01720).
+
+### Codex 0.173 and 0.174 scope update (2026-12-04)
+
+Shared user defaults now cover the 0.174 schema. `onFailure` on a hook handler
+(0.173) requires an observed 0.173.0 host, because 0.172 loads the key, ignores
+it and fails open. Everything new in 0.174 requires 0.174.0, in root settings
+and profile sidecars, even when false or empty: six feature switches, the table
+form of `send_message_to_user_async` (the boolean form keeps its floor), Guardian
+V3 `shadow_enabled`, `shadow_board_limit_mib` and `housekeeper.batch_limit`,
+`multi_agent_v2.expose_spawn_agent_service_tier` and
+`mcp_servers.<name>.http_headers_helper_env_vars`. Three inputs are refused with
+their reason instead of a gate: `features.daemon_updates` (Codex reads it only
+from `requirements.toml`/MDM), `features.guardian_native_action_framing`
+(removed in the release that introduced it) and `tui.default_cloud_environments`
+(a host-local Cloud choice the TUI writes; Cloud chats are not supported under
+`cdx`).
+See [current Codex maintenance](interface-cdx.md#native-configuration-maintenance-codex-01740).

@@ -2744,6 +2744,74 @@ This is agent-executed guidance shared by all four engines, adopted on the next
 sync/launch, not wrapper-enforced automation. See
 [Automatic repository delivery](interface-api.md#automatic-repository-delivery).
 
+## Native configuration maintenance (Codex 0.174.0)
+
+### Codex 0.173 and 0.174 scope update (2026-12-04)
+
+The Engines native-settings editor now validates the published 0.174.0 schema
+(`rust-v0.174.0`, commit `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`, SHA-256
+`f12be375858cf1f3ec0681e6a3ef3bb651c85169aeafabf4a465f5515e768016`) plus three
+definitions upstream dropped: `realtime.voice` (removed in 0.174),
+`tools.client_search_provider` and `features.hosted_search_policy` (both removed
+in 0.173). Hosts on older releases still honour them, so stored values stay
+valid; unlike earlier removals, upstream did not keep them in its schema. The
+bundled file is therefore no longer byte-identical to upstream (SHA-256
+`378f1f9e5040fb18da22e25d777a5c04edf316767e4d9c80d9a5557656866797`). How the
+render treats these keys for newer hosts is described in the per-host omission
+section below.
+
+New fields require an **observed** host version, in root settings and in every
+profile sidecar, even when false or empty. An older host or one that reports no
+version is refused at render/sync time with the existing error.
+
+- 0.173.0: `onFailure` (`continue` or `block`) on any hook handler,
+  `hooks.<Event>[].hooks[].onFailure`. 0.172's handler config has no
+  `deny_unknown_fields`, so it would load the key, ignore it and fail open.
+- 0.174.0: the feature switches `code_mode_all_tools_schema`,
+  `code_mode_mcp_result_dedup`, `compact_filesystem_context`,
+  `defer_image_generation`, `statsig_gates` and `web_search_indexed_default`; the
+  table form of `features.send_message_to_user_async` (`direct_only`,
+  `root_agent`, `subagents`; the boolean form keeps its floor); Guardian V3
+  `shadow_enabled`, `shadow_board_limit_mib` and `housekeeper.batch_limit`
+  (`{ limit, mode = "tokens" | "messages" }`);
+  `features.multi_agent_v2.expose_spawn_agent_service_tier`; and
+  `mcp_servers.<name>.http_headers_helper_env_vars`.
+
+One native load rule is checked at save and render: a nonempty
+`http_headers_helper_env_vars` needs `url` and an absolute `http_headers_helper`
+in the same entry, and every name must be nonempty without `=` or NUL
+(`validate_http_headers_helper_grants`, `codex-rs/config/src/mcp_header_helper.rs`).
+An empty list only clears an inherited grant and is always accepted.
+
+Refused with a concrete reason in every scope (native root, native profile,
+structured root and profile features), never gated:
+
+- `features.daemon_updates` (0.173, stable, default on). `FeaturesToml::entries()`
+  discards it from user `config.toml`; only admin-managed `requirements.toml` or
+  MDM sets the app-server daemon's self-update policy, and that file stays
+  native-owned.
+- `features.guardian_native_action_framing`. It first appears in the 0.174 schema
+  already at stage *removed* ("native MAv2 reviews frame the pending call
+  automatically"), so no release honoured it. It joins the dropped feature keys.
+- `tui.default_cloud_environments`. Like `tui.default_hosts`, it is keyed by
+  project and local user and written by the TUI itself when a Codex Cloud
+  environment is picked, and `--cloud` is refused under `cdx`.
+
+Native write-back: when a Cloud environment is picked, the TUI writes
+`tui.default_cloud_environments` into `config.toml`. Sync keeps only the user's
+own `[mcp_servers.*]` tables, so the next sync drops it, like
+`[projects] trust_level`. (Where 0.174's `/config` reasoning-summary choice is
+persisted was not verified.) Defaults that changed upstream without a fleet action:
+`mcp_connection_sharing` is on from 0.173; `concurrent_reasoning_summaries`,
+`gateway_setup_wizard`, `gcp_setup_wizard` and `mcp_shared_repl_cwd` are on from
+0.174; and `tui.collapse_turn_details` now defaults to `true`.
+
+Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/config.schema.json),
+[feature registry](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/features/src/lib.rs),
+audited 2026-12-04. The opt-in oracle in `codex-native-174.test.ts`
+(`CODEX_NATIVE_TEST_BIN`) loads the rendered root and profile, the helper-grant
+cases and the retained keys through the real 0.174 loader.
+
 ## Native configuration maintenance (Codex 0.172.0)
 
 ### Codex 0.172 scope update (2026-11-28)
