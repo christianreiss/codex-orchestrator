@@ -3298,7 +3298,7 @@ always-enforced list (`api/src/security/authorization-mode.ts`), so
   "engines": {
     "codex":  { "available": true,  "reason": null, "cli_version": "0.172.0" },
     "claude": { "available": true,  "reason": null, "cli_version": "2.1.332" },
-    "grok":   { "available": false, "reason": "not_available_yet", "cli_version": "1.0.92" },
+    "grok":   { "available": false, "reason": "not_available_yet", "cli_version": "1.0.100" },
     "kimi":   { "available": false, "reason": "not_available_yet", "cli_version": "2.8.1" }
   },
   "limits": { "max_open_attempts": 4 },

@@ -46,7 +46,7 @@ function stubSidecar(options: { ready?: () => Record<string, unknown> } = {}) {
         engines: {
           claude: { available: true, version: '2.1.332' },
           codex: { available: true, version: '0.172.0' },
-          grok: { available: false, version: '1.0.92', reason: 'not_available_yet' },
+          grok: { available: false, version: '1.0.100', reason: 'not_available_yet' },
           kimi: { available: false, version: '2.8.1', reason: 'not_available_yet' },
         },
         max_attempts: 4,

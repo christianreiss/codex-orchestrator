@@ -2168,7 +2168,8 @@ and bundled `26-config-reference.md` describe the following controls.
 
 ## Grok 1.0.100 stable (2026-12-04)
 
-npm `latest` and [xAI's stable channel](https://x.ai/cli/stable) publish 1.0.100.
+npm `latest` and [xAI's stable channel](https://x.ai/cli/stable) publish 1.0.100;
+the runner pins it (both Linux sha512 integrities in `runner/install-grok.mjs`).
 The bundled config reference (identical in 1.0.98–1.0.103) has SHA-256
 `6219d0a3ab4c1ba0090b12d015050309f49eae439c01ab556854271b81e5be51`; the
 [public field reference](https://docs.grok.com/build/settings/reference) moved from
