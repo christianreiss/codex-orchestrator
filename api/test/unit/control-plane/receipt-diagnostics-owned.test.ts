@@ -252,4 +252,104 @@ describe('owned send receipt diagnostics', () => {
     });
     expect(typeof listed.connection_attached_at).toBe('string');
   });
+
+  it.each(['work_active', 'thread_other'] as const)(
+    'says a new request queues behind held work under a %s gate (feedback 9af50590)',
+    async (gateState) => {
+      const id = randomUUID(),
+        target = randomUUID(),
+        peer = randomUUID(),
+        stranger = randomUUID(),
+        generation = randomUUID(),
+        token = 'fixture-bridge';
+      const h = harness({
+        agentSessions: [
+          {
+            id,
+            hostId: 1,
+            hostAuthFingerprint: createHash('sha256').update('test').digest('hex'),
+            bridgeTokenHash: createHash('sha256').update(token).digest('hex'),
+            bridgeExpiresAt: new Date(Date.now() + 600000).toISOString(),
+            engine: 'claude',
+            username: 'user',
+            agentBusAddressId: target,
+            bindingGeneration: 1,
+            endedAt: null,
+            receiver: null,
+          },
+        ],
+        agentBusAddresses: [
+          address(target, { engine: 'claude', currentSessionId: id, lastUpstreamSessionId: null }),
+          address(peer),
+          address(stranger),
+        ],
+      });
+      h.presence.attach({
+        connectionId: 'session',
+        hostId: 1,
+        username: 'user',
+        scope: { topic: 'session', session_id: id, binding_generation: 1 },
+      });
+      await registerOwnedReceiver(h.runtime, h.env, id, token, {
+        generation,
+        protocol: 'claude-channel-v1',
+        native_session_id: randomUUID(),
+        capabilities: { claim_gate_v1: true },
+      });
+      h.presence.attach({
+        connectionId: 'receiver',
+        hostId: 1,
+        username: 'user',
+        scope: { topic: 'receiver', session_id: id, binding_generation: 1, receiver_generation: generation },
+      });
+      await updateOwnedReceiver(h.runtime, id, token, generation, 'heartbeat', {
+        claim_gate: { state: gateState, seconds: 900 },
+      });
+      const held = randomUUID(),
+        message = (sender: string, changes: Record<string, unknown> = {}) => ({
+          id: randomUUID(),
+          targetAddressId: target,
+          senderAddressId: sender,
+          kind: 'request',
+          workKind: 'request',
+          status: 'queued',
+          updatedAt: new Date().toISOString(),
+          ...changes,
+        });
+      const rows = {
+        held: message(peer, { id: held, status: 'accepted', acceptedAt: new Date(Date.now() - 600_000).toISOString() }),
+        same: message(peer),
+        other: message(stranger),
+        information: message(peer, { kind: 'message', workKind: null }),
+      };
+      await mutateOwnerState(h.runtime, {
+        kind: 'fixture.held-work',
+        payload: {},
+        prepare(c) {
+          for (const row of Object.values(rows)) c.draft.upsert('agentBusMessages', row as never);
+          return null;
+        },
+      });
+      const receipt = (key: keyof typeof rows) => {
+        const snapshot = h.state.snapshot(),
+          address = snapshot.addresses.get(target)!;
+        expect(ownedAddressPresence(h.runtime, snapshot, address)).toBe('listening');
+        return deliveryReceiptFields('listening', ownedDeliveryHintContext(h.runtime, snapshot, address, 'listening',
+          snapshot.messages.get(rows[key].id)));
+      };
+      const same = receipt('same');
+      expect(same.recipient_held_work).toMatchObject({ same_sender: true, message_id: held });
+      expect(same.recipient_held_work!.held_seconds).toBeGreaterThanOrEqual(600);
+      expect(same.delivery_hint).toContain(`holds work from you (${held})`);
+      const other = receipt('other');
+      expect(other.recipient_held_work).not.toHaveProperty('message_id');
+      expect(other.recipient_held_work).toMatchObject({ same_sender: false });
+      expect(other.delivery_hint).not.toContain(held);
+      // Information is delivered beside held work: the receipt keeps its gate-based hint.
+      const information = receipt('information');
+      expect(information).not.toHaveProperty('recipient_held_work');
+      expect(information.delivery_hint).toBe(deliveryReceiptFields('listening', h.context(target)).delivery_hint);
+      expect(information.delivery_hint).toContain(gateState === 'work_active' ? 'ready to receive' : 'thread_other for');
+    },
+  );
 });

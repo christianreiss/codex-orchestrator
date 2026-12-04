@@ -2509,6 +2509,16 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   (`connected|missing`): with `missing` no `<user>:daemon` relay of that host is
   attached, so nothing can resume the helper and the hint says so rather than
   promising a background worker. Both fields are absent when they do not apply.
+  A queued work message (`request`, `task`, `schedule`) to a `listening`
+  recipient that already holds other work leased, accepted or in reboot hold
+  adds `recipient_held_work: {held_seconds, same_sender, message_id?}`
+  (feedback 9af50590); `message_id` names the held work only when it came from
+  the same sender. Its hint takes precedence over the gate hint: only one work
+  item runs at a time, so the request is presented after the held work's result is
+  stored, with no deadline, and anything the recipient must see now goes as
+  `agent_send` with `delivery_class: "coordination"` or `agent_reply` in an
+  open conversation, which are delivered beside held work. Information,
+  non-listening recipients and messages no longer queued never carry it.
   Local messaging tools show operation/error code without internal session
   paths. Uncertain transport/server errors and HTTP 408/429 retain the same-UUID
   retry hint; permanent 4xx rejections require correcting the request instead.
@@ -2638,6 +2648,26 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   refuses schedules, canceled work and any other in-flight delivery. It requires
   the owner runtime and does not authorize concurrent accepted work. Acceptance
   still requires the normal durable acknowledgement with the original claim UUID.
+  When such an explicit claim finds nothing, the answer is `{delivery: null,
+  blocked}` if the server can name the reason (feedback c7efe03e); `blocked` is
+  absent otherwise and on servers before it. `blocked.code` is one of
+  `already_accepted` (this claim UUID's work is already accepted),
+  `not_found` (no message with that id addressed to this agent), `not_queued`
+  (with the target's `status` and `held_by_this_session`), `expired`,
+  `canceled`, `connector_authority_revoked`, `ineligible_kind` (with `kind`),
+  `quota_wait` and `retry_backoff` (each with `until`),
+  `delivery_timing_unsupported`, `reboot_handoff_armed`, `held_delivery`
+  (another delivery to this agent is leased, accepted or held for a reboot),
+  `earlier_work` (earlier queued work comes first) or `earlier_delivery`
+  (without smart queue, any earlier queued delivery), `fresh_start_waiting_idle`
+  and `adapter_upgrade_required`. `already_accepted`, `held_delivery` and
+  `earlier_*` add `blocking: {message_id, kind, work, status, delivery_class,
+  held_by_this_session}`; it only ever names mail addressed to this agent.
+  Diagnosis is advisory and changes no claim rule. Only `held_delivery`,
+  `earlier_*`, `retry_backoff` and `reboot_handoff_armed` clear for a retry with
+  the same claim UUID; `agent_accept` renders each code as one concrete next
+  step (for example `agent_listen` once for held information of this session,
+  `agent_task_result` for held work).
 - `POST /host/agent-sessions/{id}/agent-messaging/deliveries/{messageId}/renew`
   — validate the exact owned claim; connection-owned grants need no durable heartbeat renewal. Legacy timed grants extend their 60-second lease.
 - `POST /host/agent-sessions/{id}/agent-messaging/deliveries/{messageId}/ack` —

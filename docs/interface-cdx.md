@@ -3630,6 +3630,14 @@ peer request/task through the current native receiver during an operator turn.
 Keep the claim UUID unchanged on retry. It preserves FIFO and all admission
 checks, refuses schedules and other in-flight deliveries, and never launches a
 second executor. Adoption is not completion: finish with an explicit task result.
+When the target is not claimable, the tool names the blocker the server reports
+(`deliveries/claim` → `blocked`) and the step that clears it: a held
+informational delivery of this session needs `agent_listen` once, held work
+needs its `agent_task_result`, earlier queued work comes first; only those,
+retry backoff and an armed reboot handoff are retried with the same
+`message_id` and `claim_id`. Terminal reasons (expired, canceled, wrong kind,
+already accepted) say so instead. An older server sends no reason and the
+generic "not currently claimable" text stays.
 The same contract applies to Claude and Grok.
 
 See [Fleet task supervisor](agent-supervisor.md) for the disabled-by-default fleet

@@ -2,7 +2,8 @@ import { deliveryTimingReceipt } from './smart-queue.js';
 import { receiverState, receiverView } from '../agent-receiver-state.js';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import { agentBusAddresses, agentBusConversations, agentBusMessages, agentSessions, type AgentBusAddress } from '../../db/schema.js';
+import { agentBusAddresses, agentBusConversations, agentBusMessages, agentSessions, type AgentBusAddress, type AgentBusMessage } from '../../db/schema.js';
+import { heldWorkEvidence, isWorkMessage, type HeldWorkEvidence } from './held-work.js';
 import type { Env } from '../../env.js';
 import { ApiError } from '../../http/errors.js';
 import type { Keyring } from '../../security/keyring.js';
@@ -22,6 +23,8 @@ export interface DeliveryHintContext {
   claimGate?: { state: string; seconds: number } | null;
   /** Set only for a host-daemon helper address: whether its host has a connected daemon relay. */
   daemonRelay?: 'connected' | 'missing';
+  /** Set only when the new message is work and the recipient already holds other work in flight. */
+  heldWork?: HeldWorkEvidence;
 }
 
 export function stuckClaimGate(gate: DeliveryHintContext['claimGate']): { state: string; seconds: number } | null {
@@ -29,6 +32,9 @@ export function stuckClaimGate(gate: DeliveryHintContext['claimGate']): { state:
 }
 
 export function deliveryHint(presence: AgentAddressPresence, context: DeliveryHintContext = {}): string {
+  // One work item per recipient is in flight; a new request waits for its result (docs/smart-queue.md).
+  const held = presence === 'listening' ? context.heldWork : undefined;
+  if (held) return `Stored by the server; recipient is online but already holds work${held.messageId ? ` from you (${held.messageId})` : ''} for ${held.seconds}s, and only one work item runs at a time, so this request is presented only after that work's result is stored, with no deadline. For something the recipient must see now, use agent_send with delivery_class coordination, or agent_reply in an open conversation. Not yet proof of acceptance or reading.`;
   const stuck = presence === 'listening' ? stuckClaimGate(context.claimGate) : null;
   if (stuck) return `Stored by the server; recipient is online, but its local claim gate has been ${stuck.state} for ${stuck.seconds}s, so delivery waits until that gate opens. Not yet proof of acceptance or reading.`;
   if (presence === 'listening') return 'Stored by the server; recipient is online and ready to receive. Not yet proof of acceptance or reading.';
@@ -42,22 +48,30 @@ export function deliveryHint(presence: AgentAddressPresence, context: DeliveryHi
 export function deliveryReceiptFields(presence: AgentAddressPresence, context: DeliveryHintContext = {}) {
   const stuck = presence === 'listening' ? stuckClaimGate(context.claimGate) : null;
   const daemonRelay = presence === 'offline' || presence === 'resumable' ? context.daemonRelay : undefined;
+  const held = presence === 'listening' ? context.heldWork : undefined;
   return {
     recipient_presence: presence,
     ...(stuck ? { recipient_claim_gate: stuck.state, recipient_claim_gate_seconds: stuck.seconds } : {}),
+    ...(held ? { recipient_held_work: { held_seconds: held.seconds, same_sender: held.sameSender,
+      ...(held.messageId ? { message_id: held.messageId } : {}) } } : {}),
     ...(daemonRelay ? { recipient_daemon_relay: daemonRelay } : {}),
     delivery_hint: deliveryHint(presence, context),
   };
 }
 
-export async function recipientSnapshot(tx: AgentMessagingDb, address: AgentBusAddress, env: Env, now = new Date(), requestedTiming?: string) {
+/** `message` is the stored message the receipt is for; work in it is checked against work already held. */
+export async function recipientSnapshot(tx: AgentMessagingDb, address: AgentBusAddress, env: Env, now = new Date(), requestedTiming?: string, message?: AgentBusMessage) {
   const [session] = address.currentSessionId
     ? await tx.select().from(agentSessions).where(eq(agentSessions.id, address.currentSessionId)).limit(1)
     : [];
   const presence = deriveAddressPresence(address, session, new Date(now.getTime() - env.AGENT_PORTAL_HEARTBEAT_FRESH_SECONDS * 1000).toISOString(), now.getTime());
   const view = presence === 'listening' ? receiverView(session?.receiver, now.getTime()) : null;
   const claimGate = view?.claim_gate ? { state: view.claim_gate, seconds: view.claim_gate_seconds ?? 0 } : null;
-  const { delivery_hint, ...fields } = deliveryReceiptFields(presence, { claimGate });
+  const heldWork = presence === 'listening' && message?.status === 'queued' && isWorkMessage(message)
+    ? heldWorkEvidence(await tx.select().from(agentBusMessages).where(and(eq(agentBusMessages.targetAddressId, address.id),
+      inArray(agentBusMessages.status, ['leased', 'accepted', 'reboot_hold']))), message, now.getTime())
+    : undefined;
+  const { delivery_hint, ...fields } = deliveryReceiptFields(presence, { claimGate, ...(heldWork ? { heldWork } : {}) });
   return { ...(requestedTiming === undefined ? {} : deliveryTimingReceipt(requestedTiming, receiverState(session?.receiver)?.delivery_timing_v1 === true)), ...fields, observed_at: now.toISOString(), delivery_hint };
 }
 

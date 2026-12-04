@@ -126,3 +126,41 @@ func TestExplicitAcceptCannotReplaceTrackedDelivery(t *testing.T) {
 		t.Fatal("lost original tracked delivery")
 	}
 }
+
+func TestExplicitAcceptNamesServerBlocker(t *testing.T) {
+	for _, tc := range []struct{ name, body, want, absent string }{
+		{"old server", `{"delivery":null}`, notClaimable, ""},
+		{"unknown code", `{"delivery":null,"blocked":{"code":"future_reason"}}`, notClaimable, ""},
+		{"held information", `{"delivery":null,"blocked":{"code":"held_delivery","blocking":{"message_id":"digest-1","kind":"digest","work":false,"status":"leased","delivery_class":"information","held_by_this_session":true}}}`,
+			"delivery digest-1 (digest, information) is still held by this receiver; call agent_listen once to release it, then retry the same message_id and claim_id", ""},
+		{"held work", `{"delivery":null,"blocked":{"code":"held_delivery","blocking":{"message_id":"work-1","kind":"request","work":true,"status":"accepted","delivery_class":"information","held_by_this_session":true}}}`,
+			"work work-1 (request, accepted) is still held by this session and only one work item runs at a time; finish it with agent_task_result", "agent_listen"},
+		{"held elsewhere", `{"delivery":null,"blocked":{"code":"held_delivery","blocking":{"message_id":"x","kind":"message","work":false,"status":"leased","delivery_class":"information","held_by_this_session":false}}}`,
+			"held by another session of this agent", "agent_listen"},
+		{"fifo", `{"delivery":null,"blocked":{"code":"earlier_work","blocking":{"message_id":"work-0","kind":"request","work":true,"status":"queued","delivery_class":"information","held_by_this_session":false}}}`,
+			"earlier queued work work-0 (request) comes first", ""},
+		{"backoff", `{"delivery":null,"blocked":{"code":"retry_backoff","until":"2026-12-04T14:00:00Z"}}`, "backoff until 2026-12-04T14:00:00Z; retry the same message_id and claim_id", ""},
+		{"quota", `{"delivery":null,"blocked":{"code":"quota_wait","until":"2026-12-04T15:00:00Z"}}`, "holds this work until 2026-12-04T15:00:00Z; it then resumes as the quota policy allows", "retry the same"},
+		{"accepted", `{"delivery":null,"blocked":{"code":"already_accepted"}}`, "already accepted by this session", "retry"},
+		{"expired", `{"delivery":null,"blocked":{"code":"expired"}}`, "expired before acceptance", "retry"},
+		{"fresh start", `{"delivery":null,"blocked":{"code":"fresh_start_waiting_idle"}}`, "cannot be adopted by a running session", "retry"},
+		{"kind", `{"delivery":null,"blocked":{"code":"ineligible_kind","kind":"schedule"}}`, "this is schedule", "retry"},
+		{"server envelope", `{"status":"ok","data":{"delivery":null,"blocked":{"code":"retry_backoff","until":"T1"}},"delivery":null,"blocked":{"code":"retry_backoff","until":"T1"}}`, "backoff until T1", ""},
+		{"adapter", `{"delivery":null,"blocked":{"code":"adapter_upgrade_required"}}`, "update cxx and restart this session", "retry"},
+		{"incomplete blocker", `{"delivery":null,"blocked":{"code":"held_delivery"}}`, notClaimable, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, state, ctx := explicitFixture(t, func(req *http.Request) (*http.Response, error) { return explicitResponse(tc.body) })
+			out, err := agentAccept(ctx, client, state, explicitArgs())
+			if err == nil || out != nil {
+				t.Fatalf("unexpected acceptance %v", out)
+			}
+			if !strings.Contains(err.Error(), tc.want) || (tc.absent != "" && strings.Contains(err.Error(), tc.absent)) {
+				t.Fatalf("message %q, want %q without %q", err, tc.want, tc.absent)
+			}
+			if state.get(explicitMessage) != nil {
+				t.Fatal("a refused claim was tracked")
+			}
+		})
+	}
+}
