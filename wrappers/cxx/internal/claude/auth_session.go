@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claudekeychain"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/posix"
 )
 
@@ -327,7 +328,23 @@ func purgeAuthLocked(paths authFileSet) error {
 			return err
 		}
 	}
-	return nil
+	// On macOS a login can also sit in the Keychain (written before the
+	// Keychain stand-in existed, or by a Claude started outside clx). The files
+	// are gone at this point; a failure here names the residue loudly once.
+	return removeKeychainLogin(context.Background())
+}
+
+// removeKeychainLogin deletes Claude Code's macOS Keychain credential items; a
+// no-op elsewhere. Tests replace it.
+var removeKeychainLogin = claudekeychain.RemoveCredentialItems
+
+// forgetKeychainLoginIf removes the Keychain items once a logout was recorded.
+// The logout itself stays recorded when that fails; the error names the residue.
+func forgetKeychainLoginIf(ctx context.Context, marked bool, err error) (bool, error) {
+	if err != nil || !marked {
+		return marked, err
+	}
+	return true, removeKeychainLogin(ctx)
 }
 
 // AuthMaintenance is an exclusive lease used by uninstall. The lease file is
@@ -420,7 +437,8 @@ func MarkLogoutIfCurrentContext(ctx context.Context, before AuthGeneration) (boo
 	if current == before {
 		return false, nil
 	}
-	return recordLogoutIntentLocked(paths, before, false)
+	marked, err := recordLogoutIntentLocked(paths, before, false)
+	return forgetKeychainLoginIf(ctx, marked, err)
 }
 
 // RecordExplicitLogout persists a successful user-requested logout even when
@@ -500,7 +518,8 @@ func RecordDeferredExplicitLogout(before AuthGeneration) (bool, error) {
 			return false, nil
 		}
 	}
-	return recordLogoutIntentLocked(paths, markerGeneration, current.Exists)
+	marked, err := recordLogoutIntentLocked(paths, markerGeneration, current.Exists)
+	return forgetKeychainLoginIf(context.Background(), marked, err)
 }
 
 // beginExplicitLogout journals wrapper-owned logout before starting the

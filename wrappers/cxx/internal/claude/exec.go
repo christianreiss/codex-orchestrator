@@ -168,12 +168,16 @@ func RunCaptureWithAuthSession(ctx context.Context, cfg *config.Config, args []s
 func RunExplicitLogout(ctx context.Context, cfg *config.Config, args []string, before AuthGeneration, session *AuthSession) (exit int, marked, deferred bool, retErr error) {
 	guard, deferred, marked, err := beginExplicitLogout(before)
 	if err != nil || guard == nil {
+		marked, err = forgetKeychainLoginIf(ctx, marked, err)
 		return 0, marked, deferred, err
 	}
 	exit, _, runErr := runCaptureWithHeldAuthLease(ctx, cfg, args, guard.writer, session)
 	marked, finishErr := guard.finish(runErr == nil && exit == 0)
 	if runErr != nil {
 		return exit, marked, false, errors.Join(runErr, finishErr)
+	}
+	if exit == 0 {
+		marked, finishErr = forgetKeychainLoginIf(ctx, marked, finishErr)
 	}
 	return exit, marked, false, finishErr
 }
@@ -244,8 +248,13 @@ func runCaptureWithHeldAuthLeaseUsing(
 	if replacedBare {
 		fmt.Fprintln(os.Stderr, "clx: --bare ignores subscription OAuth; using --safe-mode so verified Claude login remains active.")
 	}
-	env := buildEnv(cfg, args)
-	env = managedClaudeEnv(cli, env)
+	env, err := managedClaudeChildEnv(cli, buildEnv(cfg, args))
+	if err != nil {
+		if closeChildLease {
+			_ = childLease.Close()
+		}
+		return 1, nil, err
+	}
 	if !stdoutIsTTY || !stdinIsTTY {
 		env = append(env, "PROMPT_TOOLKIT_NO_CPR=1")
 	}

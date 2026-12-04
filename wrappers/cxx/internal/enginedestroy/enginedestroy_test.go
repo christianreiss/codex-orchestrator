@@ -32,6 +32,10 @@ func testOpts(home string, calls *[]string) Options {
 		RemoveAlias:  func(_ context.Context, e string) error { *calls = append(*calls, "alias:"+e); return nil },
 		RemoveShim:   func(e string) error { *calls = append(*calls, "shim:"+e); return nil },
 		NPMUninstall: func(_ context.Context, p string) error { *calls = append(*calls, "npm:"+p); return nil },
+		RemoveClaudeKeychain: func(context.Context) error {
+			*calls = append(*calls, "keychain:claude")
+			return nil
+		},
 	}
 }
 
@@ -92,6 +96,7 @@ func TestDestroyClaudeKeepsUserMCPServers(t *testing.T) {
 	write(t, filepath.Join(home, ".claude.json"), `{"theme":"dark","mcpServers":{"fleet":{"a":1},"mine":{"b":2}}}`)
 	write(t, filepath.Join(home, ".clx", "state", "managed-mcp.json"), `{"version":1,"names":["fleet"]}`)
 	write(t, filepath.Join(home, ".claude", "projects", "p"), "x")
+	write(t, filepath.Join(home, ".cxx", "claude-keychain", "security"), "#!/bin/sh\n")
 	var calls []string
 	res, err := Run(context.Background(), "claude", testOpts(home, &calls))
 	if err != nil || !res.Complete() {
@@ -101,11 +106,33 @@ func TestDestroyClaudeKeepsUserMCPServers(t *testing.T) {
 	if !strings.Contains(string(b), `"mine"`) || strings.Contains(string(b), `"fleet"`) || !strings.Contains(string(b), `"theme"`) {
 		t.Errorf(".claude.json = %s", b)
 	}
-	if exists(filepath.Join(home, ".claude")) || exists(filepath.Join(home, ".clx")) {
+	if exists(filepath.Join(home, ".claude")) || exists(filepath.Join(home, ".clx")) || exists(filepath.Join(home, ".cxx", "claude-keychain")) {
 		t.Error("claude homes survived")
 	}
-	if got := strings.Join(calls, ","); got != "shim:claude,alias:claude,npm:@anthropic-ai/claude-code" {
+	if got := strings.Join(calls, ","); got != "shim:claude,alias:claude,keychain:claude,npm:@anthropic-ai/claude-code" {
 		t.Errorf("calls = %s", got)
+	}
+}
+
+func TestDestroyClaudeReportsKeychainResidue(t *testing.T) {
+	home := t.TempDir()
+	var calls []string
+	opts := testOpts(home, &calls)
+	opts.RemoveClaudeKeychain = func(context.Context) error {
+		return errors.New(`"Claude Code-credentials": security exit 36`)
+	}
+	res, err := Run(context.Background(), "claude", opts)
+	if err != nil || res.Complete() || !strings.Contains(strings.Join(res.Residue, "\n"), "macOS keychain") {
+		t.Fatalf("err=%v residue=%v", err, res.Residue)
+	}
+	for _, engine := range []string{"codex", "grok", "kimi"} {
+		calls = nil
+		if _, err := Run(context.Background(), engine, testOpts(t.TempDir(), &calls)); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.Join(calls, ","), "keychain") {
+			t.Fatalf("%s destroy touched the Claude keychain: %v", engine, calls)
+		}
 	}
 }
 

@@ -293,6 +293,11 @@ skip at the commit boundary; a skip is safe only for a genuinely changed usable
 generation, not an unchanged file blocked by an active child.
 This protection cannot cover a separately invoked raw `codex`, `claude`, or
 `grok` process, so use `cdx`/`clx`/`cgx`/`ckx` consistently on fleet-managed auth homes.
+On macOS this matters twice. A raw `claude` with an unlocked login Keychain
+moves the login into the Keychain, where clx cannot see it. clx-started Claude
+runs behind a private `security` stand-in that keeps the login in
+`~/.claude/.credentials.json`. Purge, logout and uninstall delete leftover
+Keychain items. See [macOS credential store](interface-clx.md#macos-credential-store-keychain-stand-in).
 
 Grok differs here: `cgx login` runs a dedicated `grok login --device-auth` in a throwaway `GROK_HOME` and uploads that one login, then the server owns refresh. xAI rotates the refresh token on every refresh, so never upload a live `~/.grok/auth.json` that anything else still uses. Each native session receives an access-only credential in an isolated runtime home with an external-auth broker; canonical refresh tokens stay on the server. Owned Grok children inherit the original home's shared session guard, so an orphaned leader or TUI still blocks uninstall until it exits. See [the cgx contract](interface-cgx.md).
 

@@ -33,6 +33,7 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/ui"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claude"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claudekeychain"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/persona/claude/orchestrator"
 	shareduninstall "github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/uninstall"
@@ -244,11 +245,22 @@ func removeLocalState(home string, stdout, stderr io.Writer) error {
 	for _, dir := range []string{
 		filepath.Join(home, ".clx"),
 		filepath.Join(home, ".cxx", "engines", "claude"),
+		claudekeychain.Dir(home),
 	} {
 		cleanupErr = errors.Join(cleanupErr, removeTreeReport(stdout, stderr, dir))
 	}
+	// macOS: a login written to the Keychain before the stand-in existed, or
+	// by a Claude started outside clx, must not survive the uninstall.
+	if err := removeKeychainLogin(context.Background()); err != nil {
+		ui.Say(stderr, "clx", ui.ToneFail, "uninstall", err.Error())
+		cleanupErr = errors.Join(cleanupErr, err)
+	}
 	return cleanupErr
 }
+
+// removeKeychainLogin deletes Claude Code's macOS Keychain credential items
+// (a no-op off darwin). Tests replace it.
+var removeKeychainLogin = claudekeychain.RemoveCredentialItems
 
 // removeTreeReport deletes a managed directory and reports what it did, in the
 // same shape as removeReport does for single files.

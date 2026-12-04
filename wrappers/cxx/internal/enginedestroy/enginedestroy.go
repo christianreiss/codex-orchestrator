@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claudekeychain"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/grok"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/kimi"
@@ -44,6 +45,9 @@ type Options struct {
 	// NPMUninstall removes an npm-global package; it must treat "not
 	// installed" as success. Nil uses the real npm when it is on PATH.
 	NPMUninstall func(ctx context.Context, pkg string) error
+	// RemoveClaudeKeychain deletes Claude Code's macOS Keychain credential
+	// items (a no-op off darwin). Nil uses claudekeychain.RemoveCredentialItems.
+	RemoveClaudeKeychain func(ctx context.Context) error
 }
 
 // Result lists what was removed and what could not be.
@@ -80,6 +84,9 @@ func Run(ctx context.Context, engine string, opt Options) (Result, error) {
 	}
 	if opt.ConfigPath == nil {
 		opt.ConfigPath = config.DefaultPathForEngine
+	}
+	if opt.RemoveClaudeKeychain == nil {
+		opt.RemoveClaudeKeychain = claudekeychain.RemoveCredentialItems
 	}
 	r := &run{opt: opt, res: res}
 	r.destroy(ctx, engine)
@@ -193,6 +200,10 @@ func (r *run) destroy(ctx context.Context, engine string) {
 		r.stripManagedMCP(filepath.Join(home, ".claude.json"), filepath.Join(home, ".clx", "state", "managed-mcp.json"))
 		r.tree(filepath.Join(home, ".claude"))
 		r.tree(filepath.Join(home, ".clx"))
+		r.tree(claudekeychain.Dir(home))
+		if err := r.opt.RemoveClaudeKeychain(ctx); err != nil {
+			r.residue("macOS keychain", err)
+		}
 		r.npm(ctx, "@anthropic-ai/claude-code")
 	case config.EngineCodex:
 		codexHome := r.opt.Getenv("CODEX_HOME")

@@ -893,6 +893,8 @@ file or resurrect logout; a stale copy (refresh token included) is unlinked on
 the next credential commit, logout or purge. Wrapper-owned
 `~/.clx/auth/generation.json` binds a stable RFC3339 `last_refresh` to the
 native content digest without injecting wrapper fields into Claude's file.
+On macOS that holds only because every clx-started Claude runs behind the
+Keychain stand-in; see *macOS credential store (Keychain stand-in)*.
 Concurrent readers of identical native bytes therefore upload the same
 generation. Version 1 of the sidecar is a monotonic logical clock: a trusted
 deployed unversioned canonical binding migrates on read, accepted X survives a
@@ -3656,6 +3658,30 @@ runs on every outcome.
 ### macOS background worker domain (cxx 0.9.102)
 
 The shared cxx worker installs new LaunchAgents in `user/<uid>` with `LimitLoadToSessionType` including `Background` and `Aqua`. This permits SSH-only operation without a GUI login. An existing loaded GUI job is retained for upgrades, status and removal; an existing user-domain job takes precedence. Routine ensures do not kill an unchanged running job. Changed deployments wait up to 15 seconds for bootout to deregister the previous job before bootstrap.
+
+### macOS credential store (Keychain stand-in)
+
+Verified against Claude Code 2.1.336 (`claudekeychain.VerifiedClaudeVersion`), darwin-arm64 and darwin-x64 bundles, 2026-12-04. The run was live on macOS 15.7.3 x86_64 with a throwaway `HOME` and dummy credentials. Claude resolved `security` through `PATH`. Its credential lookups got the stand-in's 44. Its token-clearing write after a refused refresh went `security -i` → exit 1 → `.credentials.json` (0600), and no Keychain item was created. The unlocked-Keychain case follows from the code, because the stand-in answers before any keychain is consulted; it was not observed in a GUI session.
+
+On macOS Claude Code keeps its OAuth login in the login Keychain and uses `~/.claude/.credentials.json` only as a fallback. Reads try the Keychain first. The first successful Keychain write deletes the file. clx syncs, refreshes, switches, reports rejected refreshes for, and purges only the file. With an unlocked Keychain (any GUI login, or `security unlock-keychain`), one token refresh would therefore move the host's login out of the fleet model. The host would then refresh privately, and refresh-token rotation would kill the canonical for every other host.
+
+Claude Code reaches the Keychain only by spawning the bare command `security`, resolved on `PATH` (`find-generic-password`, `add-generic-password`, `delete-generic-password`, `security -i` with commands on stdin, `show-keychain-info`). It never uses an absolute path. Since cxx 0.9.235, every Claude process clx starts has `~/.cxx/claude-keychain` first on `PATH`. That covers interactive runs, `--execute`, `cxx native claude`, receiver and worker sessions, help passthrough, `clx login`/`logout`, `accounts add` enrolment and the version probe. The directory is mode 0700. Its `security` is a `/bin/sh` stand-in (0700), rewritten atomically before each launch when its content or mode differs. It never prints its arguments or input.
+
+- **Lookups and deletions** (`find-generic-password`, `delete-generic-password`) of a service that starts with `Claude Code` and contains `-credentials` exit 44, which means "no such item". That covers the default and `-custom-oauth` items, the `CLAUDE_CONFIG_DIR` hash suffix and the `-overflow-a`/`-b` slots. The `Claude Code-write-check` probe is treated the same way.
+- **Writes** to those items exit 1, whether through argv or `security -i`. Claude Code treats a non-36 write failure as permanent: it writes `.credentials.json` (0600) and removes no Keychain copy, because its read found none. This is Claude Code's documented fallback for a Keychain that rejects writes.
+- **Everything else** runs `/usr/bin/security` unchanged, including `show-keychain-info` (exit 36 still means locked). In `-i` mode the input is replayed byte for byte, except NUL bytes. The bare `Claude Code` Console API-key item and `Claude Code-device-keys` pass through, because Claude Code has no file fallback for them and would fail instead. Agents' own Bash-tool `security` calls inherit the stand-in and behave identically, except for these Claude Code credential items.
+- **Fail closed.** If the stand-in cannot be written (for example `~/.cxx` is read-only, or `~/.cxx/claude-keychain` is not a directory owned by the user), clx refuses to start Claude rather than let the lookup reach the Keychain. The version probe then reports `unknown`.
+- Linux, FreeBSD and Windows are unaffected: the stand-in is neither written nor put on `PATH`.
+
+**Items from before the stand-in** stay in the Keychain, but clx-started Claude can no longer see them: the stand-in answers "not found". They come from an older cxx, from a Claude started outside clx, or from an older enrolment's hashed item. On darwin, an insecure-host purge, a recorded logout (`clx logout`, deferred logout, or an interactive `/logout` that removed the login) and `clx --uninstall` or the fleet "destroy engine" each delete them. Each runs `/usr/bin/security delete-generic-password -s <service>` (by absolute path, without `-a`, until exit 44) for `Claude Code-credentials` and `Claude Code-custom-oauth-credentials`, both with their `-overflow-a`/`-b` slots, and for `Claude Code-write-check`. Values are never read. An absent item is success. An item that cannot be deleted (exit 36/51 on a locked Keychain over SSH) is reported by service name once the files are gone: as a failed purge or logout, as an uninstall error, or as destroy residue `macOS keychain`. Hashed items of old enrolments cannot be enumerated (their random login directories are gone), so they are not covered. Uninstall and destroy also remove `~/.cxx/claude-keychain`.
+
+**Pin maintenance.** `TestClaudeKeychainProtocolCanary` (`internal/claude`, opt-in `CLX_KEYCHAIN_CANARY=1`) downloads both darwin builds of the verified version, checks their sha512 integrity, never executes them, and asserts the protocol needles. Those are the PATH-resolved `security` calls, the service-name constructor and suffixes, exit codes 44, 36 and {37,50}, and the absence of an absolute `/usr/bin/security` spawn. Re-run it whenever the fleet's Claude Code pin moves, then update `VerifiedClaudeVersion` and this section. `CLX_KEYCHAIN_CANARY_BINARY=<path>` scans an already extracted binary.
+
+**Rejected alternatives.**
+- *Reading or writing the Keychain item from clx* would mean depending on Claude Code's undocumented, versioned overflow and sealing format, and it would fail where Claude itself falls back (locked Keychain). Reading the item would also put secret values in clx's hands.
+- *`CLAUDE_SECURESTORAGE_CONFIG_DIR`* only moves the plaintext path and the service suffix; it does not disable the Keychain.
+- *`CLAUDE_CODE_OAUTH_TOKEN` / setup tokens* have no refresh and sit outside the canonical model.
+- Claude Code 2.1.336 has no setting or environment variable that turns the Keychain off.
 
 ## Session scope coordination (protocol 1)
 

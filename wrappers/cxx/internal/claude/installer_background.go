@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/claudekeychain"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/enginestore"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/installspace"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/libcselect"
@@ -64,6 +65,18 @@ func managedClaudeEnv(cli string, env []string) []string {
 	}
 	return env
 }
+
+// managedClaudeChildEnv is managedClaudeEnv plus, on macOS, the private
+// Keychain stand-in first on PATH (internal/claudekeychain). Every Claude
+// process clx starts takes its environment from here or from EnrollmentEnv. An
+// error means the stand-in is not in place and Claude must not start: it would
+// otherwise move the login into the Keychain, where clx cannot see it.
+func managedClaudeChildEnv(cli string, env []string) ([]string, error) {
+	return keychainEnv(managedClaudeEnv(cli, env))
+}
+
+// keychainEnv applies the macOS Keychain stand-in; tests replace it.
+var keychainEnv = claudekeychain.Env
 
 // EnsureClaudeBackground installs only inside a fresh private npm prefix (or,
 // on a host without npm, a private stage holding the registry's native CLI). It

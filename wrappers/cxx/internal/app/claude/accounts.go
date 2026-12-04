@@ -265,8 +265,13 @@ func accountsAdd(ctx context.Context, cfg *config.Config, args []string, stdout,
 		return 1
 	}
 	ui.Say(stdout, "clx", ui.ToneOK, "accounts", "isolated Claude login; ~/.claude and running sessions stay untouched")
+	env, err := claude.EnrollmentEnv(dir)
+	if err != nil {
+		ui.Say(stderr, "clx", ui.ToneFail, "accounts", err.Error())
+		return 1
+	}
 	cmd := exec.CommandContext(ctx, cli, append([]string{"auth", "login"}, args...)...)
-	cmd.Env = claude.EnrollmentEnv(dir)
+	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
 	if err := cmd.Run(); err != nil {
 		var exitErr *exec.ExitError
