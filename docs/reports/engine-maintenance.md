@@ -1,570 +1,421 @@
-# Engine maintenance — 2026-11-28
+# Engine maintenance — 2026-12-04
 
-Run ID: `engine-maint-ec72d2c8` (2026-11-28). Full four-engine maintenance run
-(Codex, Claude Code, Grok Build, Kimi Code), commissioned by the operator as one
-of several parallel workstreams. Coordinator: native child of the coordinating
-session (shared fleet identity `ec72d2c8-9ecc-4297-9e1f-4127a6618788`). Delivery
-change from the coordinating session: integrate into this run's own integration
-branch only. No merge into `main`, no push and no deploy; the coordinating
-session merges, pushes and deploys together with the other workstreams. It also
-assigns the wrapper `VERSION`. Research and implementation used separate native
-subagents; every fix ran in its own branch and git worktree beside the repository.
+Run ID: `engine-maint-c087b4d4` (2026-12-04). Full four-engine maintenance run
+(Codex, Claude Code, Grok Build, Kimi Code) plus a platform study of Claude Code on
+macOS, FreeBSD and pfSense. Coordinator: Nelly (`claude-opus-5-5`, agent
+`c087b4d4-66a2-4050-81fb-f24fe529c5ba`) on biest. Research and implementation used
+separate subagents: one research and one implementation subagent per engine, three
+platform research agents (macOS, FreeBSD, pfSense) and two platform implementation
+agents. Every fix ran in its own branch and git worktree. The integration branch
+`feedback-sweep-c087b4d4` also carries the feedback sweep of the same session. It
+ships as cxx 0.9.234 together with the nebula boot card (`7cf57cea5`, main at the time
+of the last merge). The coordinating agent reruns the full checks, merges, pushes and
+deploys; this report records what the branch contains and what was verified.
 
 ## Baseline
 
-- Integration worktree `/home/chris/Documents/Projects/AI/codex-orchestrator-wt-engine-maint-ec72d2c8`,
-  branch `task/engine-maint-ec72d2c8-9ecc-4297-9e1f-4127a6618788`, base `origin/main`
-  `0b40c83af1b6b5bbf7bc4e2806c2acd3fa411174` (clean), remote
-  `ssh://git@git.alpha-labs.net:2222/eulotorium/codex-orchestrator.git`. The original
-  checkout was occupied by the coordinating session and was not touched.
-- Git Director: `git_register` and `git_join` for the integration worktree worked.
-  Resource claims covered the integration worktree, every issue worktree and every
-  task branch.
+- Integration worktree `/tmp/agents/c087b4d4-66a2-4050-81fb-f24fe529c5ba/integration`,
+  branch `feedback-sweep-c087b4d4`, base `cfdd43eae` (main). Main `7cf57cea5` (nebula
+  boot card) was merged in at `0e1ddac80`.
 - Engines in the repository (`api/src/util/engine.ts`): codex, claude, grok, kimi.
+- Research ran read-only against throwaway homes; no live login, refresh or
+  inference was performed. Upstream sources were retrieved on 2026-12-04.
 
-| Engine | Managed install / launch target on biest | Runner pin at base | Upstream stable (2026-11-28) |
-| --- | --- | --- | --- |
-| Codex | 0.172.0 (`~/.cxx/engines/codex/0.172.0-76380842`, via the `~/.cxx/native-bin/codex` shim → `cxx native codex`) | 0.171.0 | 0.172.0 (`rust-v0.172.0`, `3d86e43b075adeba2193ec5c22ac92f55afd82e6`, 2026-11-24); npm alpha 0.174.0-alpha.9 |
-| Claude Code | 2.1.332 (`~/.clx/state/claude-bin` → `~/.cxx/engines/claude/2.1.332-3623733947`); a 2.1.330 prefix is still on disk | 2.1.330 | npm latest = next = 2.1.332 (2026-11-24); `stable` tag 2.1.326 |
-| Grok Build | no managed install | 1.0.92 | 1.0.92 (npm latest and `x.ai/cli/stable`); alpha 1.0.94 |
-| Kimi Code | no managed install | 2.7.2 | 2.8.1 (`code.kimi.com/kimi-code/latest`, tag `62402f173c5a838a1c1f8fa263b637a22486fa39`, 2026-11-26) |
+| Engine | Runner pin at base | Pin after this run | Upstream stable (2026-12-04) | Managed install on biest |
+| --- | --- | --- | --- | --- |
+| Codex | 0.172.0 | **0.174.0** (0.173.0 recorded as fallback in `runner/README.md`) | 0.174.0 (`rust-v0.174.0`, commit `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`, 2026-12-04T02:05Z, under a day old at audit time); alpha 0.176.0 | 0.174.0 |
+| Claude Code | 2.1.332 | **2.1.336** | npm `latest` = `next` = 2.1.336 (2026-12-03); `stable` tag 2.1.332 | 2.1.336 |
+| Grok Build | 1.0.92 | **1.0.100** | `latest` / `x.ai/cli/stable` 1.0.100 (2026-12-02); alpha 1.0.103 | none |
+| Kimi Code | 2.8.1 | **2.9.0** | 2.9.0 (`/latest` since 2026-12-03T12:15Z); canary 2.9.1 | none |
 
-Unmanaged binaries that are not launch targets: `/usr/local/bin/codex` 0.153.4 and
-`~/.npm-global/bin/claude` 2.1.263. Hosts with `latest` follow the version feeds
-(`client-versions.ts`), so they already resolve to the upstream column.
-
-Baseline checks at `0b40c83af`, before any change:
-
-| Check | Result |
-| --- | --- |
-| API `npx tsc --noEmit` | passed |
-| API `npm run lint` (final tree) | 0 errors, 227 warnings; the only warning in a task-changed file (`openai-keys.test.ts:44`, unused `Op`) predates this run |
-| API units `npx vitest run` (`TEST_USE_DB` unset) | 611 files passed, 1 failed, 156 skipped; 9,455 tests passed, 1 failed, 1,402 skipped. The failure is pre-existing: `engine-parity.test.ts` "accounts for every residual parity-gate path with a reviewed exemption", because `gateway-route.test.ts` and `wrappers/cxx/internal/grok/native_winpkg_test.go` are untriaged |
-| Frontend `npm run check` | svelte-check 0 errors, 1 existing warning (`CommunicatorApiSection` a11y); 1,107 tests passed; slop-grep clean |
-| Go `go build ./...`, `go vet ./...`, `go test ./...` | passed; 84 packages ok |
-| Runner `ruff check .` / `pytest -q` | clean / 285 passed, 2 skipped |
-
-Environment notes:
-- The system Go is 1.26.10 with `GOTOOLCHAIN=local`, while `wrappers/go.work`
-  needs 1.26.11. All Go checks ran with `GOTOOLCHAIN=go1.26.11` from the module
-  cache.
-- `npx vitest run --maxWorkers=4` (the previous report's command) now fails with a
-  tinypool `minThreads`/`maxThreads` conflict, so the suite ran with the configured
-  pool.
-- System `pytest` loads a user-site Home Assistant plugin that blocks sockets
-  (185 errors). The runner checks ran in a clean venv,
-  `~/.cache/em-engine-maint-20261128/venv`, with `runner/requirements*.txt`.
-
-Disposable MySQL for this run: rootless Podman `cxo-test-mysql-em1128`, ID
-`6043c6432e009d8d3974e5eb703908cb4890b71c2b0b7d2b9a1eeb34e0cc4831`, image
-`docker.io/library/mysql:8.4` (8.4.13) digest
-`sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00`,
-`127.0.0.1:33068`, database `codex_test`, data in container storage on disk, not
-tmpfs. Schema from `npm run test:db:setup` (358 statements) plus `npm run migrate`
-(139 migrations).
+Hosts that follow `latest` already resolve to the upstream column (Codex 0.174.0,
+Claude 2.1.336, Grok 1.0.100, Kimi 2.9.0 on the next `ckx update`), so for Codex,
+Claude and Kimi the runner and the wrapper config were behind what the fleet runs.
+The server version locks (`client_version_lock_*`) and the production tier overrides
+(`versions.model_tier_overrides`) were not readable in this run.
 
 ## Assignment
 
-| Engine | Research subagent | Implementation subagents |
+| Engine | Research | Implementation |
 | --- | --- | --- |
-| Codex | research_codex (read-only, plus two follow-up probes) | CDX-SCHEMA-172; CDX-RETIRE-GRPC-172; MODELS-DEPRECATE (shared); RUNNER-PINS (shared) |
-| Claude Code | research_claude (read-only, plus one follow-up) | CLX-SETTINGS-332; CLX-CLOUD-FLAGS; MODELS-DEPRECATE (shared); RUNNER-PINS (shared) |
-| Grok Build | research_grok (read-only) | none: audit closed without changes (below) |
-| Kimi Code | research_kimi (read-only) | CKX-AUDIT-281; RUNNER-PINS (shared) |
+| Codex | research (read-only) | Codex implementation subagent: CODEX-01..06 |
+| Claude Code | research (read-only) | Claude implementation subagent: CLX-01..05, CLX-07 |
+| Grok Build | research (read-only) | Grok implementation subagent: GROK-01..06 |
+| Kimi Code | research (read-only) | Kimi implementation subagent: CKX-*-290 |
+| macOS, FreeBSD, pfSense | three platform research agents (read-only) | two platform implementation agents (Keychain shim MAC-01..03; platform hardening for the rest) |
 
-MODELS-DEPRECATE and RUNNER-PINS are cross-engine. Each went to exactly one
-subagent, with acceptance criteria for every affected engine. MODELS-DEPRECATE was
-also the single owner of `model-registry/data.ts`. CDX-SCHEMA-172 owned the
-four-engine version stamps. The coordinator alone edited `CHANGELOG.md`, this
-report and `public/admin`.
+Shared hotspots (`native-config-support.ts`, `runner/Dockerfile`, `runner/README.md`,
+`docs/auth-runner.md`, `docs/NATIVE_CONFIG_SCOPES.md`, `NativeSettingsEditor.svelte`,
+`nativeargs/args.go`) were serialized by merge order. The merges conflicted only in
+those files and were resolved by keeping both sides. The coordinator alone edited
+`CHANGELOG.md` and this report.
 
 ## Issue ledger
 
-| ID | Engine | Finding | Result | Fix commit(s) |
-| --- | --- | --- | --- | --- |
-| CDX-SCHEMA-172 | Codex | Official 0.172.0 schema adds paths the editor did not accept | Fixed: 0.172 schema adopted, per-host 0.172.0 gate for every new path, Guardian V3 instruction cap and empty-only `permissions.<p>.credentials` checked at save and render; linear-time trim follow-up | `79dcc903d`, `cac93a337` |
-| CDX-STAMPS-1128 | all | Coverage stamps in `NATIVE_CONFIG_SCOPES.md` and the editor | Fixed | `905c0f3af` |
-| CDX-RETIRE-GRPC-172 | Codex | `features.code_mode_host_grpc` removed upstream | First version-blind (`6a499d97e`, migration 0157); per operator decision 2026-11-29 replaced by a per-host render gate (omitted for observed Codex ≥ 0.172.0), migration 0157 removed before release | `6a499d97e`, `75a09b963` |
-| CDX-SOL-FLOOR | Codex | `gpt-6.2-sol` had no client floor; heals were host-blind | Fixed per operator decision 2026-11-29: `minCliVersion` 0.166.0; upgrades whose successor's floor is above the host's observed Codex are skipped at per-host render | `ca0aa17a5` |
-| LOGIN-FIXTURES-1129 | Codex, Claude | Runner pins moved; web-login fixtures (from main) recorded at the old pins | Fixed: real pre-auth re-recordings at Claude 2.1.332 / Codex 0.172.0, new `save_failed` code end to end, two Codex adapter bugs fixed | `28c4e3c54`, `eb37fc824` |
-| CDX-MODEL-56-RETIRE | Codex | GPT-5.6 Sol/Terra deprecated with named successors (retire 2026-12-23) | Fixed: removed, heal to `gpt-6.2-sol` / `gpt-6.1-terra`; e2e/fixture follow-up | `b1f142d28`, `af82d8b31` |
-| CLX-MODEL-OPUS45 | Claude | Opus 4.5 deprecated 2026-11-23 (retire 2027-01-22) | Fixed: removed, heals to `claude-opus-5-5` (Sonnet 4.5 precedent) | `b1f142d28` |
-| CDX-RUNNER-PIN-172 | Codex | Runner pin 0.171.0 behind stable | Fixed: 0.172.0 | `66b8c443f` |
-| CLX-RUNNER-332 | Claude | Runner pin 2.1.330 behind latest | Fixed: 2.1.332 | `9a79555d4` |
-| CKX-RUNNER-281 | Kimi | Runner pin 2.7.2 behind latest | Fixed: 2.8.1 | `496dcce68` |
-| CLX-SETTINGS-332 | Claude | New `PreSkillShellCommand` hook event; `disableDirectMcpSkills` not classified | Fixed: accepted with a 2.1.332 gate, prompt/agent handlers rejected; managed-only | `574e80362` |
-| CLX-CLOUD-FLAGS | Claude | `--cloud`/`--remote`/`--environment` start ungoverned cloud sessions | Fixed: refused in managed launches (production Go) | `53367a6b9` |
-| CKX-AUDIT-281 | Kimi | Baseline 2.7.2 → 2.8.1, help snapshot incomplete | Fixed: stamp, snapshot incl. `import-sessions`/`install-desktop`, docs; review follow-up | `956fbeb77`, `2c8c23312` |
-| CDX-MCP-LAZY-172 | Codex | `mcp_lazy_stdio_startup` stable/on | No impact shown offline; real-auth check open | none |
-| CDX-ARGS-STAMP-172 | Codex | CLI grammar | 74 help scopes identical, oracle passes, no restamp | none |
-| CLX-NATIVEARGS-332 | Claude | `auth logout --json`, `self-hosted-runner --log-file-no-follow` | Boolean / refused command, no table change | none |
-| CKX-ARGS-283 | Kimi | Hidden `--socket`/`--managed-by` | Not tabled: commands refused by name | none |
-| CKX-CONFIG-284 | Kimi | Managed OAuth refresh can replace top-level model fields | Documented open point (operator decision) | `2c8c23312` (docs) |
-| CKX-MODEL-285 | Kimi | Default efforts, context, alias labels | Documented open operator decisions | `2c8c23312` (docs) |
-| CGX-AUDIT-1092 | Grok | 1.0.92 audit | Clean, no change | none |
+Engine issues. "Skipped" and "documented" mean no code change.
 
-Merge commits into the integration branch: `81a24ec7c`, `c1b8241ad`, `878822647`,
-`5e5251bf2`, `ca4e658f7`, `eb3e60390`, `946fb0f67` (conflict in the shared
-`minimum` chain of `native-config-support.ts`, resolved by keeping both new gates),
-`087891e8c`, `8fe9380ed`.
+| ID | Engine | Finding | Result | Commit(s) |
+| --- | --- | --- | --- | --- |
+| CODEX-01 | Codex | Runner pin 0.172.0 behind the fleet's 0.174.0; 0.174 `exec` no longer forces `approval_policy = never` | Fixed: pin 0.174.0 with musl digests (both hashed from real downloads), `-c approval_policy="never"` after `exec`, login fixtures re-recorded at 0.174.0 | `a90af9825` |
+| CODEX-02 | Codex | 0.173/0.174 config paths could not be authored | Fixed: schema is upstream 0.174 plus the three definitions upstream dropped (`realtime.voice`, `tools.client_search_provider`, `features.hosted_search_policy`); per-host gates `needsCodex173` (`hooks.*.onFailure`) and `needsCodex174` (new features, Guardian V3 shadow/batch, `send_message_to_user_async` object form, `http_headers_helper_env_vars`, `tui.default_cloud_environments`); `features.daemon_updates` refused with a reason | `9be67f945` |
+| CODEX-03 | Codex | Dead keys kept rendering to hosts that ignore them (breaks `--strict-config`) | Fixed per the 2026-11-29 `code_mode_host_grpc` precedent: keys stay authorable, per-host render omits `hosted_search_policy` and `client_search_provider` (>= 0.173.0) and `skill_search`, `command_sessions_world_state`, `realtime.voice` (>= 0.174.0); `omitCodexRemovedFeatures` became `omitCodexRemovedPaths`; no migration | `9da9627f4` |
+| CODEX-04 | Codex | 0.174 `exec` runs with the fleet posture (`on-request`) and rejects every approval | Fixed: wrapper `--execute` (new `lifecycle.Options.ExecuteOneShot`) adds `-c approval_policy="never"` unless the caller chose a policy or the reviewer is `auto_review`. Native probes showed the reported MCP regression is narrower than reported (see Codex) | `4f01b0b6d` |
+| CODEX-05 | Codex | `--cloud` / `--env` (Codex Cloud chats) pass the wrapper, then fail natively after lease and auth work | Fixed: refused before config, lease and auth work; option values and `--help` stay data; `--env` alone is not a key (collides with `mcp add --env`); help snapshot restamped | `f5a893d95` |
+| CODEX-06 | Codex | Registry evidence comments stale (GPT-5.6 retirement "one account only") | Fixed: comments and `docs/model-registry.md` only, no catalog change | `6ee5528b3` |
+| CLX-01 | Claude | Runner pin 2.1.332 (vendor `stable`) behind `latest` 2.1.336 | Fixed: pin 2.1.336, login fixtures re-recorded and renamed (byte-identical to 2.1.332 after the compact-link edit), refresh shape re-derived and unchanged | `099225407` |
+| CLX-02 | Claude | `--launch-model-request`, `--instruction-dirs` missing from the root value table | Fixed: both required values, opaque | `3903980f6` |
+| CLX-03 | Claude | `--routine`, `--desktop`, hidden `remote-control-only-plugins` and `self-hosted-agent-proxy` leave the managed lifecycle | Fixed: refused like `--bg`; `docs/USAGE.md` updated | `f7d9049b8`, `b51794430` |
+| CLX-04 | Claude | `attributionProject` rejected as unknown; three managed keys unclassified | Fixed: `attributionProject` user-scope string with 2.1.305 gate (2.1.318 for `chan_` ids); `attributionProjectPolicy`, `disableWindowsBashCommandSplit`, `allowedAdminConsoleOrgUUIDs` managed-only; `disableLocalMcpServers` stays unknown | `36de0c854` |
+| CLX-05 | Claude | `Interrupt` hook event (2.1.335) refused by the strict hooks schema | Fixed: accepted with a 2.1.335 gate (empty array included); command/http/mcp_tool handlers, prompt/agent refused | `cd1fbf979`, `009c8037d` |
+| CLX-06 | Claude | Use `Interrupt` in the receiver, account gate and sibling-turn marker | **Skipped**: native dispatches the event without awaiting it, behind a GrowthBook flag, and skips it for shutdown/background aborts, so its order against the next turn's hooks cannot be proven from source; needs a live session. Payload and limits documented; wrapper fallbacks unchanged | docs in `cd1fbf979` |
+| CLX-07 | Claude | Runner installs Claude Code by version only (open since 2026-11-28) | Fixed: `CLAUDE_CODE_SHA256_AMD64/ARM64` checked after `npm install -g`; build fails on mismatch or unsupported arch; test mutation-checked | `1645648ed` |
+| GROK-01 | Grok | Runner pin 1.0.92 behind 1.0.100 | Fixed: pin and sha512 integrities for linux-x64/arm64 (installer run for both) | `0bbe1d85a` |
+| GROK-02 | Grok | 1.0.93-1.0.97 user fields unknown | Fixed: `features.keybindings`, `telemetry.otel_headers_helper` (1.0.93), `features.cursor_hook_entries`, `hide_unanswerable_always_allow` (1.0.94) accepted with floors checked by each release's offline inspector; `login_dpop`, `unify_team_ask` and `ui.permission_mode = bypassPermissions` refused with reasons; registry stamp 1.0.100 | `24aa26752` |
+| GROK-03 | Grok | `keybindings.toml` not in the private `GROK_HOME` | Fixed: copied as a read-only regular-file snapshot. Whether the managed TUI is on the "daemon route" the feature needs is unverified, so it may be accepted but inert | `387b47acd` |
+| GROK-04 | Grok | Key-bound (DPoP) sign-in is remote-gated when unset and cannot be renewed centrally | Fixed: `GROK_LOGIN_DPOP=0` and `GROK_LOGIN_DPOP_UPGRADE=0` pinned for managed runs and the seed script; login upload and every canonical write refuse a `dpop`-named field; projections strip it; the owner refuses to refresh a key-bound canonical. The `=0` form follows the bundled 1.0.100 docs; no key-bound login was observed | `95fe83d36`, `71d265036` |
+| GROK-05 | Grok | `grok mcp login` writes `mcp_credentials.json` into the discarded private home | Fixed: refused up front like `setup`; credential carrying deliberately not added | `9cf73df0f` |
+| GROK-06 | Grok | `NATIVE_GROK_ORACLE` failed on 1.0.100 (`--system-prompt` split from `--system-prompt-override`, `plugin marketplace add --git-ref`, `list --format`) | Fixed: grammar and 86-path help corpus refreshed to 1.0.100 | `9b781864e` |
+| CKX-WORKTREE-290 | Kimi | 2.9.0 `kimi -w` worktrees live under `$KIMI_CODE_HOME`, which is the reaped private home (data loss) | Fixed: `worktrees` linked into the base home; verified with the official binary (checkout and an uncommitted file survived removal of the private home) | `0613af9b9` |
+| CKX-STOP-290 | Kimi | 2.9.0 calls Stop again on a continuation turn with `stop_hook_active: true` and discards the block, so the receiver burned the message's Stop ring and kept reporting "working" | Fixed: a Stop with `stop_hook_active == true` reports idle, exits 0 and leaves mail pending. The headless Stop regression of 2.9.0 is **documented, not fixed** (see Kimi) | `41ce230df` |
+| CKX-MCP-290 | Kimi | 2.9.0 freezes the tool baseline 2 s after start; fleet MCP tools can be missing for the whole session | Fixed: the launch's private config gets `[mcp] startup_wait_ms = 5000` unless authored or `KIMI_MCP_STARTUP_WAIT_MS` is set | `9fb4059e1` |
+| CKX-CONFIG-290 | Kimi | `[experimental.cli/desktop]`, `[mcp] startup_wait_ms`, `providers.<name>.display_name` rejected | Fixed: accepted; flat boolean `experimental.cli/desktop` refused; any experimental table needs 2.9.0 | `dc676e5f2` |
+| CKX-ARGS-290 | Kimi | Hidden `-w/--worktree [name]` and `--worktree-base <ref>` not tabled; `kimi -w server` was refused as the service | Fixed: tabled at root scope, help snapshot restamped to 2.9.0; account-switch resume drops both options because 2.9.0 refuses `-w` with `-S` | `84e53ad40`, `c65b05df6` |
+| CKX-RUNNER-290 | Kimi | Runner pin 2.8.1 | Fixed: 2.9.0, installer verifies against the CDN manifest | `0aef9d6fc` |
+| CKX-SCOPES-290 | Kimi | Organization-managed policy scope (`/etc/kimi/code`) can silently disable fleet hooks and MCP | Fixed: `ckx doctor` reports an "Org policy" row and warns when a fleet hook event or `ckx`/`cxx-agent` is excluded; scope documented as native, OS-admin owned | `07a20d37f` |
+| CKX-AUTH-290 | Kimi | `/workspace` business workspaces and revoked business membership | **Documented**: needs a refresh token the managed access-only projection does not hold; refresher classification of `REASON_BUSINESS_MEMBER_*` left unchanged, no provider payload captured | `7e59417ea` |
+| CKX-AUDIT-290 | Kimi | Reviewed baseline moved to 2.9.0 | Fixed (docs, comments): baseline, print-mode hook sequence, two corrections | `b6f0cc316`, `9343d8502`, `65c760568` |
+| CKX-MODEL-290 | Kimi | Model catalog and tiering | No change; open operator decisions carried forward | none |
+
+Platform issues (Claude Code via `clx`). "Open" means no commit in this run; none is
+verified on real hardware.
+
+| ID | Platform | Finding | Result | Commit(s) |
+| --- | --- | --- | --- | --- |
+| MAC-01 | macOS | Claude Code stores its login in the login Keychain first and deletes `~/.claude/.credentials.json` on the first Keychain write, bypassing the clx canonical model | Fixed with a shim: every Claude process clx starts gets `~/.cxx/claude-keychain` first on `PATH`; its `security` stand-in refuses reads/writes of `Claude Code*-credentials*` and `Claude Code-write-check` items and execs `/usr/bin/security` for everything else. Follow-up pins `PATH` in the per-run `--settings` overlay, because a settings `env.PATH` would route past the shim (measured). `cxx emergency claude`, a raw `claude` and managed policy settings are not covered | `f28263a00`, `bde5eca32`, `e6eb1a84f` |
+| MAC-02 | macOS | Enrolment failed and leaked a hashed Keychain item | Fixed with MAC-01 (`EnrollmentEnv`) | `f28263a00` |
+| MAC-03 | macOS | Purge, logout and uninstall leave Keychain credentials | Fixed with MAC-01 (see the commit for the cleanup scope) | `f28263a00` |
+| MAC-04 | macOS | LaunchAgent worker does not start after reboot without a GUI login | Open: LaunchDaemon / `@reboot` design needs a real host | none |
+| MAC-05 | macOS | MDM plist silently overrides the channel-approval drop-in | Open | none |
+| MAC-06 | macOS | Root-owned `cxx` gets no nightly schedule (`/etc/cron.d` does not exist) | Fixed: darwin keeps the schedule in the caller's crontab like FreeBSD | `87b1e0415` |
+| MAC-07 | macOS | Installer: Rosetta shells pick the x64 build (needs AVX), CLT `python3` stub passes `command -v` | Fixed | `a6f98d3a6` |
+| MAC-08 | macOS | CI never vets darwin | Fixed: `make darwin-check` in the wrappers workflow | `a47e2d242` |
+| MAC-09 | macOS | Hosts need the fleet PKI root in the System keychain (VM `osx.eulie.de` fails TLS verification) | Open: no installer or docs change | none |
+| FBSD-01 | FreeBSD | Installer route for an operator-provided Claude CLI | Open: operator decision between the `misc/claude-code` port and the Linuxulator | none |
+| FBSD-02 | FreeBSD | Every clx cron tick ran npm and recorded `failed` | Fixed: `ErrClaudeExternallyManaged`; cron and `cxx update` record `skipped_external`; an operator-provided `claude` still launches. Covers PFS-03 | `0e0295372` |
+| FBSD-03 | FreeBSD | Server version policy for Claude on FreeBSD | Open | none |
+| FBSD-04 | FreeBSD, pfSense, macOS | `nativeBusy` used a `ps` format BSD `ps` misreads, so the housekeeping guard never saw a live session | Fixed: one `-o` per keyword plus `-ww`; output that does not parse fails the run instead of reading as idle | `5f7e22145` |
+| FBSD-05..07 | FreeBSD | Background worker (05), skill fallback without managed MCP (06), `freebsd/arm64` publishing (07) | Open | none |
+| FBSD-08 | FreeBSD | Linuxulator-managed mode | Deferred until a real-host trial | none |
+| FBSD-09 | FreeBSD | csh/tcsh native-entry coverage | Open | none |
+| PFS-01 | pfSense | Claude request got an unrelated preflight message | Fixed: the installer refuses Claude on pfSense and generic FreeBSD with the real reason before the token is claimed | `2e3d09849` |
+| PFS-02 | pfSense | No server-side refusal of Claude for FreeBSD wrappers | Open | none |
+| PFS-03 | pfSense | "No Claude build for this OS" was a plain error | Fixed by the FBSD-02 commit | `0e0295372` |
+| PFS-04, PFS-05 | pfSense | Pilot gate pinned to 2.9.0 (2.9.1/2.9.2 published); crontab lost with "Use RAM Disks" | Open (Codex pilot context, needs a lab host) | none |
+| PFS-06 | pfSense | Documentation drift (upstream issue states, Linuxulator) | Fixed: `docs/pfsense-codex-pilot.md` gains "Claude on pfSense: not available"; feasibility report corrected | `038615dbf` |
+| PFS-07, PFS-08 | pfSense | `misc/claude-code` on a staged node24; Linuxulator on stock pfSense | Rejected / record only: reverse-engineered client, GPLv3 shim and curl User-Agent spoof, version lag below 2.1.332, no Linux ABI modules in the pfSense kernels | none |
+| PFS-09, PFS-10 | pfSense | Prerequisites if Anthropic ships a FreeBSD build; Plus and arm64 not assessed | Tracking items, blocked upstream | none |
+
+Merge commits into the integration branch: engines `b312a6eab` (Claude), `973c6d81e`
+(Grok), `2acb84f99` (Kimi), `b1b825dc5` (Codex); main `0e1ddac80`; platforms
+`bc6cee6c4` (hardening; conflict in `docs/interface-cdx.md`) and `1c314df5e`
+(Keychain support). The engine merges conflicted in shared files
+(`native-config-support.ts`, `NativeSettingsEditor.svelte`,
+`docs/NATIVE_CONFIG_SCOPES.md`, `docs/auth-runner.md`, `runner/README.md`,
+`runner/oauth_refresh.py`, `nativeargs/args.go` and similar); both sides were kept each
+time.
 
 ## Per-engine results
 
 ### Codex
 
-Sources (fetched 2026-11-28):
-- [rust-v0.172.0](https://github.com/openai/codex/releases/tag/rust-v0.172.0): commit
-  `3d86e43b075adeba2193ec5c22ac92f55afd82e6`, tag object `fc3036db…`, published
-  2026-11-24T00:03:55Z. rust-v0.171.0: `ccf9be8cc458bd6b8336fe84d68d8893f2691a5e`.
-- `codex-rs/core/config.schema.json` SHA-256: 0.171
-  `025625b51c9c7f51f87d89c5b5ec8a47acb6e4fe90737b95880fc1b3f9e52fdd` (equal to the repo
-  copy at base), 0.172 `52fb96b1ff79a51bf9ce31695a4a22d4e80f57591d91bad5747b657f4e612bac`.
-- `models-manager/models.json` is identical in 0.171 and 0.172:
-  `d50b6749506d97e5f334dbabcb666eb1689f423cf3e88cfabdcf3c536b873068`.
-- Managed binary 0.172.0 (amd64 musl):
-  `ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d`.
-- Runner musl tarballs 0.172.0, hashed from real downloads and equal to the release
-  asset digests: amd64 `a2342a8f7f68f088be30620ccfe9cb84162c93a6b56177855961cda3ed6be392`,
-  arm64 `0b99526c185a4425fe96a2214fb7b6a6a7f7c1471883b7afbebe97e15e83e79e`.
-- Host account catalog `~/.codex/models_cache.json`, read only: fetched
-  2026-11-27T21:38Z by codex-cli 0.172.0.
+Sources (retrieved 2026-12-04):
+- `rust-v0.174.0`: tag object `1aa9d8b4d3737552402b954ea6cd8a83e8307605`, commit
+  `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`. `rust-v0.173.0`: commit
+  `fcff6f6317b59220fa4a928b10c8f75cc706960d` (2026-12-02).
+- `config.schema.json` SHA-256: 0.172 `52fb96b1…2bac`, 0.173 `707f6e03…ee7a`, 0.174
+  `f12be375…8016`. Bundled `models.json` is identical in 0.172, 0.173 and 0.174
+  (`d50b6749…3068`).
+- 0.174.0 musl tarballs: amd64 `f724403204e9c42ce4d4f7d4a3de15b1d7aadb267cd0dd86e1f8d6e6da54aca1`,
+  arm64 `0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f`. Binary
+  (amd64) `3ad531ae35b6619a9a6545d8d337aefb6efe9a63c7595da813a2c1e837944c1f`.
+- Account catalog `~/.codex/models_cache.json` (read only): codex-cli 0.173.0, fetched
+  2026-12-04T06:11Z.
 
-Configuration: the 0.171 → 0.172 schema diff only adds paths. Every new 0.172 path is accepted only for hosts that reported 0.172.0
-(root settings and profile sidecars, even when false or empty):
-`apps.<id>.tools.<tool>.approvals_reviewer`,
-`features.connector_tool_result_passthrough`, `features.realtime_frames_local`,
-`features.guardianv3.{housekeeper.*, reviewer.retrieval_instructions,
-max_instruction_tokens, message_board_in_memory}`,
-`tui.keymap.agents.{next_group, previous_group}` and
-`permissions.<p>.credentials`. Two native load rules are enforced at save and
-render, including on the merged document: Guardian V3 instruction text may not
-exceed `max_instruction_tokens` (ceil of trimmed UTF-8 bytes / 4, Rust trim, only
-when the cap is set, regardless of `enabled`), and `permissions.<p>.credentials`
-must be an empty table. A native oracle (`codex-native-172.test.ts`,
-`CODEX_NATIVE_TEST_BIN`) loads the cap table, the credentials cases and the
-rendered documents through the real 0.172 binary and agreed on every case. A
-follow-up replaced a quadratic trim regex (about 29 s on a 200,000-space input)
-with a linear scan.
+Configuration: 0.173 adds `hooks.*.hooks[].onFailure` (an older host loads it and
+fails open, so it is gated) and `features.daemon_updates` (no effect in user config,
+refused). 0.173 removes `features.hosted_search_policy` and `tools.client_search_provider`;
+0.174 removes `realtime.voice` and moves `skill_search` and
+`command_sessions_world_state` to Removed. 0.174 adds six feature switches, Guardian V3
+`shadow_*` and `housekeeper.batch_limit`, the object form of
+`send_message_to_user_async`, `mcp_servers.*.http_headers_helper_env_vars` and
+`tui.default_cloud_environments`. Removed keys keep validating because hosts on 0.172
+and 0.173 still honour them; only the per-host render omits them. `tui.default_cloud_environments`
+and the `/config` reasoning-summary choice are native write-backs that sync drops
+(the same class as `[projects] trust_level`); documented, not implemented.
 
-`code_mode_host_grpc` moved to `removed` in 0.172. Native 0.172 loads any value
-silently and ignores it, while 0.171 still honours it (default `true`, an
-explicit `false` turns it off). The first fix (`6a499d97e`) followed the 0.166
-precedent and retired it version-blind, with migration 0157. Per the operator
-decision of 2026-11-29 that was replaced (`75a09b963`): the key stays authorable
-and stored (it is an ordinary 0.163-gated feature again) and the per-host render
-omits it from root features, `native_settings.features` and every profile layer
-only for hosts that reported Codex 0.172.0 or newer. Hosts on 0.163–0.171 keep
-their explicit value; an unreported host is still refused by the 0.163 gate.
-Migration 0157 was removed before release: it existed only on this branch and was
-applied only to this run's destroyed test database (the migrator sorts whatever
-files ship, so the number gap is harmless). It could not stay, because fleet
-documents are shared by all hosts and the migration would have deleted the
-opt-out the older hosts keep.
+CLI: all option sets are unchanged except `--cloud` and `--env <ENV_ID>` on root,
+`resume`, `fork` and `agents`, `--startup-oauth` on `app-server`, and a changed
+`exec --remote` help text. `login` help and the device-code source are byte-identical.
 
-`mcp_lazy_stdio_startup` is now stable and on. A fixture probe on 0.171 and 0.172
-started every stdio server at session start in 12 cold and warm runs, so the lazy
-path never triggered offline (it needs a cached tool catalog from an authenticated
-session). The managed `cxx communicator mcp codex` and `cxx agent mcp` servers do
-no registration, claim or binding work at process start: binding happens on
-`agent_listen`, and claim presence belongs to the communicator/receiver connection.
-`required = true` fails closed when the server cannot start, so it is no
-mitigation. Result: no impact shown, no change. Open point: one real-auth managed
-launch, then the first `agent_*` call. Only if that fails, render
-`features.mcp_lazy_stdio_startup = false` for managed 0.172+ hosts.
+Approval semantics (CODEX-04). Probed with the real 0.172.0 and 0.174.0 musl binaries
+against a mock Responses server and a stub stdio MCP server, no credentials:
+- 0.172 `exec` forced `approval_policy = never`; 0.174 uses the configured policy
+  (fleet posture levels 0-3 = `on-request`) and rejects every approval request
+  immediately, with a stderr WARNING.
+- With `-c approval_policy="never"`, 0.174 behaves like 0.172 for escalations and for
+  unannotated MCP tools. Read-only tools run everywhere.
+- The reported "MCP regression" is therefore narrower than reported: unannotated MCP
+  calls were already refused on 0.172; what changed is the policy, the messages, the
+  warning and the policy saved with the thread.
+- With `approvals_reviewer = auto_review`, both versions route to Guardian, and forcing
+  `never` would skip it, so the override is not applied then.
 
-CLI: all 74 `--help` scopes are byte-identical between 0.171 and 0.172, `login` and
-`logout` included. The `NATIVE_CODEX_ORACLE` nativeargs test passes on 0.172, so the
-0.171 value-option snapshot was not restamped. The new internal first-argument
-entry `--codex-run-as-sandbox-launcher` is the CLI re-executing itself and needs
-no grammar entry. The exec-server Noise inbound falls under the existing
-`exec-server` refusal.
+Pending finding (not fixed, see Limits): the fleet MCP servers mark no tool read-only,
+so headless `exec` at security levels 0-3 refuses them on 0.172 and 0.174 alike. The
+comment in the broker (`agentportal/broker.go`) that its granular override makes MCP
+approvals unattended is wrong: the override changes nothing for MCP on 0.174.
 
-Models/effort:
-- GPT-5.6 Sol and GPT-5.6 Terra: the account catalog now carries an upgrade block
-  with `retirement_at: 2026-12-23T20:00:00Z` and named successors `gpt-6.2-sol` and
-  `gpt-6.1-terra`. That is an official deprecation, and a future retirement date
-  does not suspend it. Both left the catalog and now heal to their successors with
-  their efforts kept (all six efforts on both sides). Precedent: Sonnet 4.5
-  (`4f5cfe6d8`). Provenance caveat: one account's catalog; the public models page
-  does not show it yet.
-- GPT-5.6 Luna has no upgrade block and stays.
-- `gpt-6.1-luna` is still absent from the bundled catalog, the account cache and
-  the models page, so it stays `liveCatalogRequired`.
-- GPT-6.2 Sol: per the operator decision of 2026-11-29 it now has
-  `minCliVersion` 0.166.0 (the bundled catalog's `minimal_client_version`,
-  verified in the 0.172.0 binary). Heals are skipped per host when the
-  successor's floor is above the host's observed Codex (unreported counts as
-  below), so a 0.162–0.165 host keeps a stored GPT-5.6 Sol and its effort. GPT-6.2
-  Astra got the same 0.166.0 floor in a second decision (`30bfd4eba`); nothing
-  heals onto it today, and the fleet default `gpt-6-astra` has no floor.
-- **Tiering unchanged.** The Astra default tier 5 is the registry default; the
-  operator placements of 2026-11-26 (`versions.model_tier_overrides`) were not
-  touched. A stored override for a removed id is ignored; a test covers that.
+Models and effort: no add, remove or migration. The public models page now confirms
+the GPT-5.6 Sol/Terra retirement (picker removal 2026-12-02, automatic switch from
+2026-12-23), which removes last run's single-account caveat. GPT-6.1 Luna is still
+absent from the bundled catalog, the account catalog and the public page and stays
+`liveCatalogRequired`. The registry matches the catalogs in every effort and default.
+**Tiering unchanged.**
 
 ### Claude Code
 
-Sources (fetched 2026-11-28):
-- npm `@anthropic-ai/claude-code`: 2.1.330 (2026-11-20 19:16Z), 2.1.331 (11-23),
-  2.1.332 (11-24 22:06Z). 2.1.332 main package integrity
-  `sha512-tvSh6bLvEbd97APD31AnojOrRC3AmcRj5R8sF8QIQitu3x2ucOb1kKmTkGDw41kjva+CGJfpkt+wYouk6yv56Q==`.
-- Managed binary 2.1.332: `a2df1f41bb00250992926420d0063f89b127cb81abdd284dbefb80c50ff1d026`.
-  2.1.330: `f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb`.
-- `anthropics/claude-code` main `0853251b4f1d68b64bd4d532775742194dc81f06`, CHANGELOG
-  blob `df2a2fe3c9c021afb798cc06d9f2b27b9ac0f515`.
-- code.claude.com docs: settings-reference `6d3573a6…`, hooks `85f4ba9f…`,
-  model-config `1623662c…`, cli-reference `da4c034c…`.
-- platform.claude.com model-deprecations `a52e76b0…`.
+Sources (retrieved 2026-12-04): npm `@anthropic-ai/claude-code` 2.1.336
+(2026-12-03), integrity
+`sha512-Rx+r3Y1yiSDoJsmskktMZux6jWI6rSpCMfy1XF6090EgGFJAR/hREG7bA3nxgxjKiWhlxrLGZ1G7/SQgjrT+6Q==`;
+`linux-x64` platform binary SHA-256
+`5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da` (identical to the
+managed install on biest); `anthropics/claude-code` main
+`310ef75bcc816862fb61543c309ac7a5ebdb15eb`; settings reference SHA-256
+`3656b3e7…2354`. The binary digests are now pinned in the runner image build (CLX-07).
 
-Configuration:
-- The binary schema diff 2.1.330 → 2.1.332 adds three managed-only settings and
-  removes none. `downloadsMirrorUrl`, `modelCatalogUrl` and `modelCatalogPublicKey`
-  are internal and undocumented, so they stay unknown.
-- All 251 settings-reference keys are covered. The one gap was
-  `disableDirectMcpSkills`, which is now on the managed-only list.
-- Hook events: 2.1.332 adds `PreSkillShellCommand`. It is now accepted as a tool
-  event (`matcher`, `if`) with `command`, `http` and `mcp_tool` handlers. `prompt` and
-  `agent` handlers are rejected, because Claude Code would block every matching
-  command. The event is gated at 2.1.332 even with an empty array, because older
-  CLIs show an "Unknown hook event" dialog in every interactive session.
-- Hook handler fields, permission modes, effort enums and `modelSettings` are
-  unchanged.
-- `CLAUDE_CODE_OAUTH_TOKEN` may now start with `oat02-`. The repo checks only the
-  `sk-ant-oat` prefix of stored credentials, so nothing is affected.
+Configuration: `attributionProject` is newly documented (the binary has had it since
+before 2.1.332); `allowedAdminConsoleOrgUUIDs` (2.1.336) and
+`disableLocalMcpServers` are new internal keys; the second stays unknown, as do
+`modelCatalogUrl`, `modelCatalogPublicKey` and `downloadsMirrorUrl`. Scope and enum
+checks against the 254 documented keys found no drift. `Interrupt` is the new hook
+event (2.1.335; not yet in `hooks.md`; fires only for the main conversation).
 
-Models/effort: the bundled native catalog is byte-identical between 2.1.330 and
-2.1.332 and matches the registry in defaults, efforts, advisor ranks and aliases.
-- Opus 4.5 (`claude-opus-4-5-20251101`, alias `claude-opus-4-5`) was deprecated on
-  2026-11-23 (retirement 2027-01-22) with the recommended replacement
-  `claude-opus-5-5`. It left the catalog and heals to Opus 5.5. It had no effort
-  control, so Opus 5.5 defaults apply. This is a Claude API notice.
-- Sonnet 4.5 already heals (it retires 2026-11-30).
-- Haiku 4.5 has no deprecation notice yet.
-- **Tiering unchanged.**
+CLI: the new hidden root options and services are handled as in the ledger.
+`--teleport`, `--remote-control` and `--rc` stay allowed (local, process-owned
+sessions). 2.1.333 stream-json `keep_alive` lines are tolerated by
+`runner/websearch.py`; the runner uses `--output-format json`.
 
-CLI:
-- Root and subcommand helps are identical except `auth`: a new hidden
-  `auth logout --json`, which is a boolean, so no table entry is needed.
-  `self-hosted-runner --log-file-no-follow` belongs to an already refused command.
-- The Claude oracles (auth/nested-resume help, background services, profile
-  selectors) pass on 2.1.332.
-- The root flags `--cloud`, its deprecated alias `--remote`, and `--environment`
-  create Anthropic-hosted cloud sessions, which the managed settings overlay,
-  account lease and session identity cannot govern. No fleet launch path uses them.
-  They are now refused like `--bg`, in a separately revertable commit. Root
-  arguments are scanned only up to a real subcommand, so `plugin tag --remote` stays
-  allowed; option values and everything after `--` stay opaque.
-- `--teleport`, `--remote-control` and `--rc` stay allowed: they are local,
-  process-owned sessions. Remote Control restarts with the overlay and lease were
-  not verified with a live login.
-
-Watch items:
-- Skills over MCP (2.1.331+, beta) needs MCP protocol 2026-07-28 and the
-  `io.modelcontextprotocol/skills` extension. The fleet MCP serves `2025-03-26`
-  without that extension, so fleet Skills do not become native skills. A future
-  protocol upgrade must keep that extension off.
-- 2.1.332 `claude auth login` now exits 1 with a reason when a claude.ai login
-  cannot be saved. 2.1.331 shortened the Console sign-in link. No repo code parses
-  either; this was reported to the web-login workstream.
+Models and effort: the bundled native catalog differs between 2.1.332 and 2.1.336 by
+one capability flag (`artifact_design_cards`); ids, default efforts, advisor ranks and
+aliases are identical, and the registry matches. No deprecation since Opus 4.5
+(2026-11-23); Sonnet 4.5 retired 2026-11-30 and already heals; Haiku 4.5 has no
+notice. **Tiering unchanged.**
 
 ### Grok Build
 
-Sources (fetched 2026-11-28):
-- npm `@xai-official/grok`: latest 1.0.92 (2026-11-20), 1.0.93, alpha 1.0.94
-  (2026-11-25). `x.ai/cli/stable` 1.0.92 and `x.ai/cli/alpha` 1.0.94.
-- 1.0.92 tarballs: linux-x64 `e1bffe06ede232bf995617662ec7050ef90371bd974d1a631954b9636f8f6098`
-  and linux-arm64 `8e3147773c561e4a26a29e566e18e11c7941df9709d3c3e4b2ecf0087da07513`.
-  Their sha512 equals the pins in `runner/install-grok.mjs`.
-- Decoded binary 1.0.92 (produced by the repo's `install-grok.mjs`):
-  `add4d201dbf2c0bd6077a36feb55a76939de30bae48dbb06f16b2307d38ceacb`, build `b06756fd6256`.
-- Bundled config reference 1.0.92:
-  `ff38e8d0ba54e357f58e211a873e57235a8c170829465ccbf872db43eb854387`.
-- docs.x.ai settings pages render only with JavaScript. The changelog URL is still 404.
+Sources (retrieved 2026-12-04): npm `@xai-official/grok` 1.0.100 (2026-12-02); tarball
+linux-x64 SHA-256 `9d2f27a4a5a4cfcd9f940ba9b126b29334b17738ae2391ffb2fab0eb832d2ce3`,
+integrity
+`sha512-ClTd5WhtpmPVEaLebxKGWZ+ChvEWYtrxerZcS0BoD2KYiZl2MWv6guseUMP4dd/KeJD8yuZZZc8hbjxrJp++bw==`;
+decoded binary `0d124621fd4e6fa9267fb9983779c037d9df0a4b47b0acc23724c9cae5924cba`
+(`grok 1.0.100 (a43f92cc35ed)`); bundled config reference 1.0.98 through 1.0.103
+`6219d0a3ab4c1ba0090b12d015050309f49eae439c01ab556854271b81e5be51`. The help tree has
+86 paths (84 in 1.0.92). `docs.x.ai` now redirects to `docs.grok.com`; links were moved.
 
-Audit result: no change needed. The 1.0.92 adoption of 2026-11-21 (`61e5a2475`) is
-complete:
-- The deferred 1.0.90–1.0.92 fields are gated and tested.
-- `shared_daemon_keep_alive` is refused.
-- `dashboard.grouping` and `features.workspace_dashboard` are accepted only for
-  ≤1.0.89 layers and fail with "removed in Grok Build 1.0.90" on newer hosts.
-- The variadic `[PROMPT]...` and optional `-p` are modelled in `grok_context.go`.
-- The six Grok settings suites (279 tests) pass with `GROK_NATIVE_TEST_BIN` set to
-  1.0.92 and to 1.0.94.
-- The Grok nativeargs oracle passes on 1.0.92, 1.0.93 and 1.0.94.
-- The help tree has 84 paths. 1.0.94 alpha adds `mcp list-tools` and `mcp login`.
+Verification during research: the nine Grok settings suites passed with
+`GROK_NATIVE_TEST_BIN` at 1.0.100 (355 passed) and the native-binary suites at 1.0.103
+(153 passed). `TestGrokValueOptionHelpOracle` failed on 1.0.100 and 1.0.103
+(GROK-06) and passes after the fix. Not adopted (alpha, 1.0.101-1.0.103) and
+undocumented keys `login_dpop_upgrade` and `daemon_sandbox` stay unknown.
 
-Not adopted (alpha):
-- 1.0.93: `features.keybindings`, `telemetry.otel_headers_helper`.
-- 1.0.94: `features.login_dpop`, `cursor_hook_entries`,
-  `hide_unanswerable_always_allow`, `ui.permission_mode = bypassPermissions`
-  (an alias of `always-approve`) and `--sandbox disabled`.
-
-`grok inspect` reports `folder_trust` and `privacy` as unrecognized. These are
-inspector limits: `folder_trust` is documented in the bundled hooks guide, and
-`privacy` is pager-only. Models: the offline fallback list is not a catalog, and no
-authenticated catalog was used, so the "1.0.46, 2026-10-03" provenance stays.
-**Tiering unchanged.** Login note for the web-login workstream:
-`features.sign_in_chooser` and `features.login_dpop` are remote-gated when unset.
-The repo does not set `GROK_SIGN_IN_CHOOSER` or `GROK_LOGIN_DPOP`, so a login
-transcript can change without a version bump.
+Models and effort: the model strings in 1.0.92, 1.0.100 and 1.0.103 are identical; no
+authenticated subscription catalog was read, so the registry has no live counter-evidence
+or confirmation. **Tiering unchanged.**
 
 ### Kimi Code
 
-Sources (fetched 2026-11-28):
-- `github.com/MoonshotAI/kimi-code` tags: 2.8.1 `62402f173c5a838a1c1f8fa263b637a22486fa39`,
-  2.8.0 `46d9085f37c1b145ccfc82a24387e26aa940e94f`, 2.7.3
-  `a8f643ad2e7f197d6ec4409b7cdad8a544afad86`, 2.7.2 `56145f849caa305d42acd09b67fb65d11146f887`.
-- CDN manifest 2.8.1: `eab30efe5e66657ff402bfa3c09af2c2676c50e562a48d8652224f4a7d71c31d`.
-  linux-x64 `88a9a7788fa4a6d6959b253de118446ec55ce9f106093a318a61bd369d242ad4`,
-  linux-arm64 `7a467c3d7c765eda2d3277f7d156ca801fe35c0d44ea07b1f7d0e6f576145f16`.
-- Official [model table](https://www.kimi.com/code/docs/en/kimi-code/models.html):
-  HTML `d57b320b…bc6fa89`.
+Sources (retrieved 2026-12-04): tag `@moonshot-ai/kimi-code@2.9.0`, commit
+`914549ff404ade6c8ff5d55ad23c8d9c4fbf3e58`; CDN manifest 2.9.0 SHA-256
+`934e7a7899e465d1bf908127b227768facd1722b7c8f6ff92cb840847d9ee2b6`, linux-x64
+`1ff0f4d4f4b335de88739e0c5e83ea139f4da813cc76e784f7d764dad350b39f` (downloaded and
+verified), linux-arm64 `756d39a48277665f0aa2ec09e424eab5147168624f6850ac839bfb298a4e3f70`.
+All 34 `--help` bodies are byte-identical to 2.8.1; the changes are the hidden
+worktree options, `[experimental]` per-client tables, `[mcp] startup_wait_ms`, the
+organization-managed policy scope and the Stop/MCP/worktree behaviour above.
 
-Configuration:
-- 2.7.2 → 2.8.1 adds, removes and renames no config key or provider type.
-  `kimi doctor config` gives identical verdicts for a fleet-shaped `config.toml`.
-- Two experimental env flags are gone; the repo never used them.
-- No gate and no migration are needed. The 2.5.3 floor stays.
+Exposure: hosts with `client_version_kimi=latest` and no lock resolve 2.9.0 on their
+next `ckx update` or cron run, so CKX-WORKTREE-290, CKX-STOP-290 and CKX-MCP-290
+affected unlocked hosts before the pin moved; they are fixed in the wrapper and server
+that ship with this release.
 
-CLI and lifecycle:
-- `--help` for 34 command paths is byte-identical, and `apps/kimi-code/src/cli` has
-  no diff.
-- `login.ts` and `oauth.ts` are unchanged, so a 2.7.2 login fixture stays valid.
-- The help snapshot is restamped to 2.8.1, with the missing `import-sessions` and
-  `install-desktop` bodies added.
-- The hidden `--socket`/`--managed-by` options of `web`/`server`/`rc` are
-  deliberately not tabled, because those commands are refused by name before
-  options are read.
-- Print-mode exit code 4 (session held by another process) needs no handling: the
-  receiver resumes with `-S`, and any non-zero exit already counts as a failed run.
-  This was not tested against a live concurrent session.
-- Stop hook: the hermetic canary (`TestKimiNativeHooksCanary`) passes on 2.5.3,
-  2.6.3, 2.7.2 and 2.8.1. Repeated runs are flaky: 2.8.1 passed 20/20 and 8/20,
-  2.7.2 passed 6/20 and 13/20. `-p` mode can run the Stop continuation but does not
-  do it deterministically; `interface-ckx.md` says so.
+**Headless Stop regression in 2.9.0 (documented, not fixed).** In `-p` mode 2.9.0
+calls Stop and then exits before running the continuation turn. `TestKimiNativeHooksCanary`
+with `CXX_KIMI_CANARY_BIN`: 2.9.0 passed 0/20, 2.8.1 passed 20/20 (same session, same
+loopback provider). Six further `-p` runs with SessionStart, TurnStarted, Stop,
+Interrupt and SessionEnd hooks: Stop ran in three (with `stop_hook_active` false),
+SessionEnd in none, and no run executed a continuation turn. An interactive PTY run of
+2.9.0 did deliver the blocking Stop as a continuation turn, and the next Stop carried
+`stop_hook_active: true`, which CKX-STOP-290 handles. No cxx code is involved in the
+`-p` behaviour; it is recorded in `docs/interface-ckx.md` as a 2.9.0 print-mode
+limitation. Last run's canary on 2.8.1 was flaky (20/20 and 8/20), so the 20/20 is one
+sample.
 
-Models/effort: the six ids, efforts and capabilities are unchanged. **Tiering
-unchanged.** Open operator decisions, reported again with new evidence:
-- Default effort: the provider default is `high` for the K3.x models and `max` for
-  `kimi-for-coding`; the registry has the inverse. The fleet always writes
-  `[thinking].effort` from the registry default. A mock-provider run on 2.7.2 and
-  2.8.1 showed that this value wins over the model's `default_effort`, so this is
-  purely a fleet cost/quality policy.
-- Context: the table lists 1,048,576 for `kimi-for-coding`, which the fleet caps
-  at 262,144.
-- Labels: `kimi-for-coding` is currently K2.8 Preview and `kimi-for-coding-highspeed`
-  is K2.7 Code Highspeed. The labels stay alias-neutral because the alias moves.
+**Recommendation to the operator (decision pending):** set
+`client_version_lock_kimi=2.8.1` until upstream fixes the headless Stop behaviour. A
+lock contains the headless regression and the three exposure issues for unlocked
+hosts; it also withholds the 2.9.0 fixes the fleet has no use for. The runner pin is
+2.9.0 and is unaffected (it only probes `-p` output and uses `--agent-file`, which
+emits the same event sequence on 2.8.1 and 2.9.0).
 
-Open design point, not changed: Kimi's managed OAuth catalog refresh
-(`packages/oauth/src/model-alias-merge.ts`) replaces the remote-owned model fields.
-Only `[models.X.overrides]` survives, and the fleet renders those fields at top
-level, so a refresh can replace them until the next sync. This is unchanged since
-2.7.2 and was not verified without OAuth.
+Models and effort: the six ids are unchanged, no deprecation. Open operator decisions,
+unchanged: the fleet default effort is the inverse of the provider default for the K3.x
+models and `kimi-for-coding`; `kimi-for-coding` context 262,144 in the fleet vs
+1,048,576 upstream; managed OAuth catalog refresh replacing top-level model fields;
+new: whether `dynamically_loaded_tools` belongs in the rendered capabilities.
+**Tiering unchanged.**
+
+## Platforms: Claude Code on macOS, FreeBSD and pfSense
+
+Verdicts of the three research reports:
+- **macOS: partly supported.** darwin builds, ships and runs. The one structural
+  defect was the Keychain-first credential store (MAC-01..03), which the shim removes.
+  The shim was not exercised against a real Claude binary on a Mac: the real-host list
+  below is open.
+- **FreeBSD: partly supported, Claude blocked upstream.** `cxx` is FreeBSD-ready, but
+  Anthropic publishes no FreeBSD build and the npm package has been a launcher stub
+  since 2.1.113. The only open routes are the third-party `misc/claude-code` port and
+  the Linuxulator, both operator decisions (FBSD-01, FBSD-08). This run only made the
+  failure clear and quiet (FBSD-02, PFS-01).
+- **pfSense: blocked upstream, not recommended.** No FreeBSD build, and the pfSense CE
+  kernel packages 2.8.1, 2.9.0 and 2.9.2 contain no `linux.ko`/`linux64.ko`, so the
+  Linuxulator route is impossible on stock pfSense. Netgate's repositories carry no
+  node, npm or bun. Upstream state checked with `gh` on 2026-12-04:
+  `anthropics/claude-code#30640` closed COMPLETED 2026-04-10, `#51698` closed
+  NOT_PLANNED 2026-06-30, `#81704` (FreeBSD native binary) and `#99331` (Linuxulator
+  hang) open. Codex stays the only supported engine on the pfSense pilot.
+
+Open items that need real hardware (from the platform reports):
+- macOS: unlocked-Keychain migration with and without the shim; whether an SSH session
+  of a GUI-logged-in user sees the unlocked Keychain; the shim against the real Bun
+  binary (`security -i` stdin parsing, the write probe, `/login` in a shimmed session);
+  hashed Keychain items on `osx.eulie.de`; MAC-04 LaunchDaemon and `@reboot`; arm64
+  self-update and the Rosetta mapping; TCC (Full Disk Access for cron/launchd).
+  `osx.eulie.de` runs cxx 0.9.174 and cannot update until MAC-09 (fleet PKI root in the
+  System keychain) is resolved.
+- FreeBSD: `misc/claude-code` under `clx` (launch, statusline, hooks, MCP receiver,
+  `/login` round trip, account switch); the Linuxulator route on 14.4 outside a jail;
+  `daemon(8)` worker restart; csh shims; the FBSD-04 fix on real BSD `ps`; arm64.
+- pfSense: lab boot of `pfsense-ce`/`pfsense-plus` (archived on the NAS) for PFS-04
+  (2.9.1/2.9.2 gate), PFS-05 (crontab with "Use RAM Disks") and the installer refusal
+  on a real appliance.
 
 ## Runner pins (RUNNER-PINS)
 
-**The runner CLI pins changed.** Codex 0.171.0 → 0.172.0, Claude Code 2.1.330 →
-2.1.332, Kimi 2.7.2 → 2.8.1; Grok stays 1.0.92. That is one commit per engine.
-- `codex exec --json` event streams of 0.171 and 0.172 are identical against a mock
-  Responses server, so `runner/app.py` needs no change.
-- Kimi 2.8.1 still refuses `-p` with `--auto`.
-- Real amd64 `podman build` passed with the Dockerfile's version assertions.
-  In-image probes (non-root, `--network none`, read-only) printed `codex-cli
-  0.172.0`, `2.1.332 (Claude Code)`, `grok 1.0.92 (b06756fd6256)` and `2.8.1`. The
-  test image and the `python:3.12-slim` base it pulled were removed.
-- Claude Code is still installed with `npm install -g` plus a version check, without
-  an integrity pin. The 2.1.332 integrity string is recorded in `runner/README.md`
-  for reference.
+**All four runner CLI pins changed**, one commit per engine: Codex 0.172.0 → 0.174.0
+(`a90af9825`), Claude Code 2.1.332 → 2.1.336 (`099225407`, plus the digest check
+`1645648ed`), Grok Build 1.0.92 → 1.0.100 (`0bbe1d85a`), Kimi Code 2.8.1 → 2.9.0
+(`0aef9d6fc`).
+- Codex login fixtures were re-recorded at exactly 0.174.0 (pre-auth, killed once the
+  device code printed, no login completed; only the banner version differs from 0.172.0;
+  the adapter is unchanged). 0.173.0 is recorded as the fallback pin with its digests.
+- Claude login fixtures were re-recorded with the official 2.1.336 binary and are
+  byte-identical to the 2.1.332 ones after the documented compact-link edit. The
+  refresh request was re-derived from 2.1.336 and is unchanged;
+  `CLAUDE_REFRESH_SHAPE_VERSION` moved with the pin. Web-search fixtures stay
+  2.1.332 recordings.
+- Grok and Kimi have no login fixtures (`UnavailableAdapter`).
+- The runner image was not built in this run (see Not run). The version assertions in
+  the Dockerfile and the installer checks (Grok: both arches, Kimi: CDN manifest) were
+  exercised outside the image.
 
 ## Verification (integrated tree)
 
-Checks ran on the integration branch after all issue merges (`946fb0f67`). The
-later commits (Kimi docs fix, e2e/fixture fix, CHANGELOG, this report and the
-`public/admin` build) change no file under `api/src`, `api/test`, `frontend/src`,
-`wrappers`, `runner` or `scripts`; the API lint, the full API suite and the
-frontend check were repeated on the final tree with identical results.
+Interim run on the integration branch on 2026-12-04, before the last merges
+(`bc6cee6c4`, `1c314df5e` and the CHANGELOG commit). The coordinating agent reruns
+everything before landing; the final result belongs in the deploy notes.
 
 | Check | Result |
 | --- | --- |
-| API `npx tsc --noEmit` | passed |
-| API units `env -u TEST_USE_DB npx vitest run` | 614 files passed, 1 failed, 157 skipped; 9,536 tests passed, 1 failed, 1,406 skipped. The failure is the pre-existing `engine-parity.test.ts` residual-path check (same two untriaged files as at base) |
-| Native-binary API suites (`codex-native-*`, `grok-*`, `claude-332`, `codex-172`; `CODEX_NATIVE_TEST_BIN` 0.172.0, `GROK_NATIVE_TEST_BIN` 1.0.92) | 22 files, 944 passed |
-| `model-tiers`, `managed-agents-features`, `wrapper-cli-surface` (at `8fe9380ed`) | 163 passed |
-| `scripts/check-engine-parity.py` | 206 residual files, 204 exemptions, 2 untriaged (pre-existing), 0 stale |
-| Go `go build ./...`, `go vet ./...`, gofmt on changed files | passed, gofmt clean |
-| Go `go test -count=1 ./...` with `NATIVE_{CODEX,CLAUDE,GROK,KIMI}_ORACLE` set to 0.172.0 / 2.1.332 / 1.0.92 / 2.8.1 | all packages ok. A first run with a long `TMPDIR` failed five packages with `bind: invalid argument` (Unix socket path length, environment only); those five passed on rerun with the default `TMPDIR`. All native help oracles passed |
-| Frontend `npm run check` | 0 errors, 1 pre-existing warning (`CommunicatorApiSection` a11y), 1,107 tests passed, slop-grep clean |
-| Frontend `npm run build` | passed; `public/admin` rebuilt in this branch |
-| Playwright (`admin-native-settings`, `admin-model-tiers`, `admin-codex-terra`, `admin-console`, `admin-settings-refresh`) | at `946fb0f67`: 111 passed, 2 failed (`admin-codex-terra` still asserted the removed GPT-5.6 Terra radio; task-caused). Fixed in `af82d8b31`: 113 passed, run by the implementer in its worktree at `af82d8b31` (integration tree plus that commit; the integration tree was not rerun after the merge) |
-| Runner `ruff check .` / `pytest -q` (clean venv) | clean / 285 passed, 2 skipped |
-| Runner image `podman build` + in-image version probes | passed (see Runner pins) |
-| MySQL tier (disposable 8.4.13; `admin-settings`, `admin-engines`, `engines`, `db-migrations`, `gateway-upstream`, `v1`, `anthropic-v1`, `wrapper-v2`, `host-api`, Codex/Claude/Kimi/Grok migration tests) | 81 files, 570 of 587 tests passed as the unprivileged `codex` user; all 17 failures were environment: `CREATE DATABASE` denied and `SUPER`/binlog for triggers. Rerun of those 8 files as root: 18 of 21 passed, 3 timeouts (`baseline-recovery` ×2, `kimi-engine`). With `--testTimeout`/`--hookTimeout` raised: `kimi-engine` and 9 of 10 `baseline-recovery` tests passed. The remaining one, "recovers the distributed baseline then applies every shipped migration", has a hard-coded 120 s timeout and took 151 s; it also times out at base `0b40c83af` (130 s, same container), so it is pre-existing and environment-bound (slow container I/O), not caused by this run |
+| API `npx tsc --noEmit` and `npm run lint` | green |
+| API `npx vitest run` | 10606 passed, 1 failed: `docs-env-var-truth` (GROK-04 documents `GROK_LOGIN_DPOP`/`GROK_LOGIN_DPOP_UPGRADE`); fixed in `71d265036` by adding both to the non-API allowlist |
+| Go gofmt, `go vet` for linux, darwin and freebsd | green |
+| Go `make test` and `make test-traced` | green |
+| Runner `ruff check .` and `pytest` | clean / 373 passed (isolated venv, `PYTHONNOUSERSITE=1`) |
+| Frontend `npm run check` | green |
+| Targeted MySQL suites run by the implementers | `grok-owner` 19/19 (before the final placeholder/root-entry refinement), room chat 33, git-director and smart-queue |
 
-Not run: the full Playwright suite and the cross-browser config (only the
-affected specs), the Agents preview "Model Class Check" in a browser (the
-registry tiers are unchanged and `managed-agents-features.test.ts` passes), and
-any real-auth managed launch. The MySQL tier above ran before the 2026-11-29
-follow-up and was not repeated; the follow-up removed migration 0157 and changed
-no SQL.
+Per-issue verification is in the commit bodies (native-binary probes, oracle runs with
+`NATIVE_*_ORACLE`, mutation checks).
 
-## Follow-up 2026-11-29: operator decisions and merge of main
-
-The coordinating session accepted the run and decided the open points:
-
-1. GPT-6.2 Sol gets `minCliVersion` 0.166.0 so 0.162–0.165 hosts are not healed
-   onto it: `ca0aa17a5`. `codexModelUpgradesForHost` skips any upgrade whose
-   successor's floor is above the host's observed Codex (unreported counts as
-   below) in root, profiles, sidecars, native model keys, host overrides and
-   the Model Class Check; host-less fleet normalization is unchanged.
-2. The gRPC retirement applies only to hosts on Codex 0.172.0 or newer:
-   `75a09b963` (see Codex above; migration 0157 removed).
-3. The early heals (GPT-5.6 → 6.x, Opus 4.5 → 5.5) stay as they are.
-4. The cloud-flag subcommand blind spot and CDX-MCP-LAZY-172 stay open (listed
-   under Limits).
-5. No `VERSION` bump: the release ships as cxx 0.9.220, which main carries.
-
-Main `8f659871d` (quota pace, feedback sweep, web login, account drain and quota
-stops with migrations 0154/0158) was merged with a normal merge (`8f0bc5a38`).
-Conflicts: `CHANGELOG.md` (both lists kept) and `docs/auth-runner.md` (Kimi pin
-paragraph plus the new Auth-login sidecar section). `public/admin` took neither
-side and was rebuilt; the merge first also dropped the hand-maintained
-`error.css`, `error-logo.svg` and `manual/articles/*.md`, which `e84ca0a90`
-restored from main. `models.generated.ts`, `docs/model-tiers.md` and the wrapper
-golden fixtures were regenerated from the merged sources.
-
-Web-login fixtures (`28c4e3c54`, `eb37fc824`): real pre-auth recordings in
-throwaway homes with the pinned binaries (Claude 2.1.332 `auth login --claudeai`
-with and without `--email`, byte-identical to 2.1.330 apart from the hint; Codex
-0.172.0 `login --device-auth`, only the banner version changed; device code
-requested and left to expire, values redacted). No sign-in was completed and no
-real account was used. `.synth` fixtures carry provenance in
-`runner/fixtures/login/README.md`. New: `claude-2.1.332-save-failed.synth.stderr`
-with the exact 2.1.332 string ("Couldn't log in: Couldn't save your login. …"),
-located in the binary's `auth login` module (telemetry `Login not saved`). The
-adapter reports it as `save_failed` (not retryable), and the API and console pass
-it through ("The sign-in could not be saved"). Two existing Codex adapter bugs
-were fixed: the "device code login is not enabled" match was case-sensitive and
-never matched the real lower-case line, and a device-auth timeout now maps to
-`expired`. A test now fails when a fixture name does not carry the Dockerfile pin.
-
-Checks on `18d59a7b4` (superseded by the second follow-up below):
-
-| Check | Result |
-| --- | --- |
-| API `npx tsc --noEmit` | passed |
-| API `npm run lint` | 1 error, 229 warnings. The error is `no-control-regex` in `api/src/services/provider-login.ts:42` (`CODE_FORBIDDEN`), unchanged from main's web-login commit `a99bfcb4c`; pre-existing on main |
-| API `env -u TEST_USE_DB npx vitest run` (under the shared lock) | 624 files passed, 1 failed, 157 skipped; 9,672 tests passed, 1 failed, 1,409 skipped. Only the pre-existing `engine-parity.test.ts` residual-path check fails |
-| `scripts/check-engine-parity.py` | 205 residual files, 203 exemptions, 2 untriaged (pre-existing), 0 stale |
-| `make test` in `wrappers/` (`GOTOOLCHAIN=auto`, default `TMPDIR`) | passed: 84 packages ok, merge-manifest and publish-release preflight regressions passed |
-| Go `go build ./...`, `go vet ./...` | passed |
-| Frontend `npm run check` | 0 errors, 1 pre-existing warning, 1,136 tests passed, slop clean |
-| Frontend `npm run build` | passed; `public/admin` rebuilt |
-| Playwright (`admin-native-settings`, `admin-model-tiers`, `admin-codex-terra`, `admin-console`, `admin-settings-refresh`, `admin-accounts-login`) | 127 passed (the webServer rebuild reproduced the committed `public/admin` byte for byte) |
-| Runner `python3 -m unittest test_login_adapters` | 49 tests OK |
-| Runner `pytest -q` (venv) / `ruff check .` | 334 passed, 2 skipped / clean |
-
-### Second follow-up 2026-11-29: GPT-6.2 Astra floor and main 84cc0d8c6
-
-The coordinating session accepted the removal of 0157 and the generic floor skip
-with both caveats, and decided that GPT-6.2 Astra gets the same 0.166.0 floor
-(`30bfd4eba`: one registry line, two tests, regenerated constants and golden
-fixtures, docs). Main `84cc0d8c6` (multi-account phase 1, Codex phase 2) was
-merged with a normal merge (`c67fddf16`). Only `public/admin` build output
-conflicted; its conflicted chunks were dropped and the SPA rebuilt
-(`0dd042e40`), keeping `error.css`, `error-logo.svg` and `manual/articles`
-(identical to main). Main then moved to `f49dd0560` (Kimi phase 2, migration
-0161), merged on top (`a60f3fc38`); only `CHANGELOG.md` conflicted and both
-sides were kept. The generated model constants, `docs/model-tiers.md` and the
-golden fixtures were regenerated from the merged sources (already current before
-the Astra line). The `provider-login.ts:42` lint error stays for the coordinating
-session's cleanup pass. The full API suite found one task-caused expectation,
-the Luna launch-catalog test pinning `min_cli_versions`, fixed in `734036c7f`.
-
-Checks on the final tree (`a60f3fc38`; the commit after it changes only this report):
-
-| Check | Result |
-| --- | --- |
-| API `npx tsc --noEmit` | passed |
-| API `npm run lint` | 1 error, 232 warnings; the error is the pre-existing `no-control-regex` at `provider-login.ts:42`, left for the cleanup pass |
-| API `env -u TEST_USE_DB npx vitest run` (under the shared lock) | 627 files passed, 1 failed, 161 skipped; 9,694 tests passed, 1 failed, 1,434 skipped. The failure is the known `engine-parity.test.ts` residual-exemption check (2 untriaged files from main) |
-| `scripts/check-engine-parity.py` | 210 residual files, 208 exemptions, 2 untriaged (`gateway-route.test.ts`, `grok/native_winpkg_test.go`, both from main), 0 stale |
-| `make test` in `wrappers/` (`GOTOOLCHAIN=auto`, default `TMPDIR`) | passed: 85 packages ok |
-| Go `go build ./...`, `go vet ./...` | passed |
-| Frontend `npm run check` | 0 errors, 1 pre-existing warning, 1,137 tests passed |
-| Frontend `npm run build` | passed; `public/admin` unchanged after the Playwright build |
-| Playwright (same six specs, `--workers=1 --retries=0`) | 126 passed, 1 failed: `admin-console` "appearance menu … persists across reload" (`toBeFocused` timeout under load). Same frontend passed all 127 one run earlier; rerun alone with `--repeat-each=3` it passed 6/6, so a focus-timing flake |
-| Runner `python3 -m unittest test_login_adapters` | 49 tests OK |
-| Runner `pytest -q` (venv) / `ruff check .` | 334 passed, 2 skipped / clean |
-
+Not run: the runner image build (`podman build`) and in-image version probes for any
+engine, the MySQL integration suites beyond the ones named above, the full Playwright
+suite, any real-auth managed launch, any attended login, and the real-host items listed
+under Platforms. The final full-suite rerun after the last merges is the coordinating
+agent's.
 
 ## Limits and open points
 
-- **Early heals:** GPT-5.6 Sol/Terra heal about 25 days before their 2026-12-23
-  retirement and Opus 4.5 about two months before 2027-01-22. The GPT-5.6
-  evidence is one account's catalog; the Opus notice is a Claude API notice.
-  Upstream (provider-key) gateway forwards are not rewritten (tested).
-- **GPT-6.2 Sol floor and fleet saves:** a host below 0.166.0 keeps a stored
-  GPT-5.6 Sol only while the stored document still names it. Any fleet save
-  (even of an unrelated field) heals the stored document to an explicit
-  `gpt-6.2-sol`, and an explicit floored model fails strict delivery for a host
-  below its floor ("run cdx update"), the documented Terra contract. Un-healed
-  hosts keep a model the provider retires on 2026-12-23T20:00Z, so they must
-  update Codex before then.
-- **CDX-MCP-LAZY-172 (left open by operator decision):** one real-auth managed launch plus a first `agent_*` call
-  is still open. Mitigation if it fails: `features.mcp_lazy_stdio_startup = false`
-  for managed 0.172+ hosts.
-- **Guardian V3 cap across files:** a cap in root settings with the text in a
-  profile sidecar (or the reverse) is not checked across files; whether native
-  Codex combines them is unverified.
-- **Claude cloud-flag guard (left open by operator decision):** `-p plugin --cloud x` can still pass, because a
-  subcommand-looking prompt word ends the root scan (the same pre-existing blind
-  spot as `NativeSubcommandIndex`). No test covers a variadic option before the
-  flag (`--tools Bash --cloud`). Remote Control/teleport with the overlay and
-  lease were not verified with a live login.
-- **Claude value-option tables:** no oracle compares them with native `--help`;
-  they were checked by script for 2.1.332 only.
-- **Claude runner:** still no npm integrity pin; only the exact version is checked.
-- **Claude skills-over-MCP:** keep the `io.modelcontextprotocol/skills` extension
-  off if the fleet MCP protocol is ever upgraded.
-- **Kimi:** Stop-hook delivery in `-p` mode is non-deterministic; exit code 4
-  against a live interactive session is untested; managed OAuth refresh vs.
-  top-level model fields and the effort/context defaults are open operator
-  decisions.
-- **Grok:** 1.0.93/1.0.94 alpha features not adopted; login gates
-  `sign_in_chooser`/`login_dpop` are remote-controlled.
-- **Host observations (not changed):** about 13 leaked Codex 0.171
-  `app-server --managed-daemon` process pairs under `/tmp/cxx-codex-native-check-*`
-  since 2026-11-23 (origin unknown); a Claude 2.1.330 prefix survives pruning;
-  `~/.cxx/cron.log` reports "installed binary differs".
-- **Quota-stop workstream:** Codex 0.172 changed spend-limit error texts; any
-  string matching there should be rechecked.
+- **Fleet MCP vs headless Codex `exec` (new, not fixed):** the fleet MCP servers mark no
+  tool read-only. Headless `exec` at security levels 0-3 therefore refuses them on
+  0.172 and 0.174 alike, and the broker's granular override does not change that. The
+  comment in `wrappers/cxx/internal/agentportal/broker.go` about its unattended
+  approval override is wrong. Fix options: annotate the fleet tools read-only where true,
+  or decide the level policy for headless runs.
+- **CDX-MCP-LAZY-172 / V1:** one real-auth managed launch on 0.174 plus a first `agent_*`
+  call is still open, now combined with 0.173's `mcp_connection_sharing` default.
+  Mitigation if it fails: render `features.mcp_connection_sharing = false` and/or
+  `features.mcp_lazy_stdio_startup = false` for managed hosts.
+- **Guardian V3 cap across root and profile files:** still unchecked across files.
+- **Codex 0.174.0 age:** under a day old on 2026-12-04 and pinned in the runner; 0.173.0
+  is the documented fallback. A 0.174.x point release is plausible. arm64 digest was
+  hashed from a real download for the runner pin.
+- **GPT-5.6 Sol/Terra:** hosts below the 0.166.0 floor lose them at 2026-12-23T20:00Z.
+- **CLX-06 skipped:** `Interrupt` is not used by the receiver, account gate or
+  sibling-turn marker. It needs a live session to measure the order against the next
+  turn's hooks; the 10/15-minute staleness fallbacks stay.
+- **Claude `CLAUDE_DEFAULT_MODEL`:** the fallback is `claude-sonnet-5`, while the native
+  `sonnet` alias resolves to Sonnet 5.5. Operator question: is Sonnet 5 intended?
+- **Claude cloud-flag guard (carried):** a subcommand-looking word can still end the
+  root scan (the pre-existing `NativeSubcommandIndex` blind spot).
+- **Claude skills over MCP (carried):** keep the `io.modelcontextprotocol/skills`
+  extension off if the fleet MCP protocol is ever upgraded.
+- **Kimi:** the headless Stop regression above; `client_version_lock_kimi=2.8.1` is the
+  recommendation, the decision is the operator's. Business-workspace membership
+  revocation is classified by the refresher as uncertain unless the body says
+  `invalid_grant`/`invalid_client`; no provider payload has been captured. Fleet MCP
+  readiness time on a cold managed start was not measured; 5 s is chosen with headroom.
+- **Grok:** GROK-03's `keybindings` may be inert if the managed TUI is not on the daemon
+  route; the DPoP `=0` opt-out follows the bundled docs and no key-bound login was
+  observed; alpha features of 1.0.101-1.0.103 are not adopted.
+- **macOS shim limits:** `cxx emergency claude`, a raw `claude` and managed policy
+  settings (which outrank the overlay `PATH`) are not covered. MAC-04, MAC-05 and MAC-09
+  are open.
+- **FreeBSD and pfSense:** see the ledger; every open item needs the operator's route
+  decision or a real host.
+- **Operator tier overrides, version locks and authenticated account catalogs** were not
+  read for any engine (production database or live auth).
+- **Quota-stop workstream:** Codex 0.172 to 0.174 spend-limit and usage-limit texts are
+  unchanged.
 
 ## Delivery and cleanup
 
-- Integration branch `task/engine-maint-ec72d2c8-9ecc-4297-9e1f-4127a6618788`,
-  base `0b40c83af`, with main merged in three times (`8f659871d` in `8f0bc5a38`, `84cc0d8c6` in `c67fddf16`, `f49dd0560` in `a60f3fc38`). Not merged into `main`, not pushed, not deployed; the
-  coordinating session does that.
-- **Production Go changed:** yes (`wrappers/cxx/internal/claude/runtime_auth.go`,
-  `wrappers/cxx/internal/app/claude/main.go`, CLX-CLOUD-FLAGS). `wrappers/Makefile`
-  `VERSION` was not bumped: per the coordinating session the release ships
-  everything as cxx 0.9.220, which main already carries, and nothing has been
-  deployed since 0.9.218.
-- **Runner pins changed:** yes, Codex 0.172.0, Claude Code 2.1.332, Kimi 2.8.1;
-  Grok unchanged. No repo code parses login output and this branch changes no
-  login grammar, but the Claude pin brings two upstream transcript changes: the
-  2.1.331 shorter Console sign-in link and 2.1.332 `auth login` exiting 1 with a
-  reason when a claude.ai login cannot be saved. After merging main (which brought
-  the web-login sidecar) the login fixtures were re-recorded at the new pins and
-  the save failure is reported as `save_failed` (see the 2026-11-29 follow-up).
-- **Migrations:** none. `0157_codex_172_retired_grpc.sql` was added and then removed before release (operator decision 2026-11-29); main's 0154 and 0158 are untouched.
+- Integration branch `feedback-sweep-c087b4d4`, base `cfdd43eae`, merged with main
+  `7cf57cea5` (nebula boot card). Ships as cxx 0.9.234 (`wrappers/Makefile`
+  `VERSION ?= 0.9.234`, shared with the feedback sweep and the boot card). Not pushed
+  and not deployed by this report; that is the coordinating agent's step.
+- **Production Go changed:** yes (Codex `--execute` and `--cloud`, Claude refusals and
+  macOS shim, Grok runtime and refusals, Kimi runtime, receiver and doctor, cron,
+  housekeeping and installer paths). The wrapper `VERSION` is therefore part of the
+  release.
+- **Runner pins changed:** yes, all four engines (see Runner pins). Deploy rebuilds the
+  runner image; nothing was built in this run.
+- **Migrations:** none from engine maintenance.
 - **Tiering unchanged** for all four engines.
 - Likely conflict hotspots with parallel workstreams: `native-config-support.ts`,
-  `codex-native-settings.ts`, `config-normalizer.ts`, `model-registry/data.ts`
-  and its generated outputs (`frontend/src/lib/constants/models.generated.ts`,
-  `wrappers/testdata/host-*.json(.sig)`), `docs/interface-{cdx,clx,ckx}.md`,
-  `docs/NATIVE_CONFIG_SCOPES.md`, `CHANGELOG.md`, `runner/Dockerfile` and
-  `runner/README.md`, `docs/auth-runner.md`, and `public/admin` (rebuild after
-  the multi-stream merge).
-- Cleanup: every issue worktree and task branch was removed after integration,
-  and their claims were released. The integration worktree and its claim stay
-  until the coordinating session confirms the merge. The disposable MySQL
-  container is removed at the end of the run.
+  `codex-native-settings.ts`, `client-config.ts`, `model-registry/data.ts` and its
+  generated outputs, `docs/interface-{cdx,clx,cgx,ckx}.md`,
+  `docs/NATIVE_CONFIG_SCOPES.md`, `CHANGELOG.md`, `runner/Dockerfile`,
+  `runner/README.md`, `docs/auth-runner.md`, `nativeargs/args.go`, and `public/admin`
+  (rebuild after any multi-stream merge).
+- Cleanup of the run's worktrees, branches and scratch data is recorded in the
+  coordinating agent's session ledger, not in this repository.
