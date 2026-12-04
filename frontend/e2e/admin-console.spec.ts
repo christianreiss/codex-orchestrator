@@ -500,11 +500,14 @@ test("Overview counts hosts and stored accounts", async ({ page }) => {
     ? { accounts: [account(1, "codex", "enabled"), account(2, "claude", "enabled"), account(3, "claude", "paused")] }
     : undefined);
   await page.goto("/admin/dashboard");
-  await expect(page.getByRole("link", { name: "2", exact: true })).toHaveAttribute("href", "/admin/hosts");
-  await expect(page.getByText("hosts", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "3", exact: true }).first()).toHaveAttribute("href", "/admin/accounts");
-  await expect(page.getByText("accounts for enabled engines", { exact: true })).toBeVisible();
-  await expect(page.getByText("paused or being removed", { exact: true })).toBeVisible();
+  const hosts = page.getByTestId("health-hosts");
+  await expect(hosts.getByRole("link", { name: "Hosts", exact: true })).toHaveAttribute("href", "/admin/hosts");
+  // The Hosts page's own list, not the overview snapshot's total.
+  await expect(hosts.getByTestId("figure")).toHaveText(String((fixture("/admin/hosts") as { hosts: unknown[] }).hosts.length));
+  const accounts = page.getByTestId("health-accounts");
+  await expect(accounts.getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute("href", "/admin/accounts");
+  await expect(accounts.getByTestId("figure")).toHaveText("3");
+  await expect(accounts).toContainText("2 usable · 1 paused or being removed");
 });
 
 test("Overview says calmly when nothing needs you", async ({ page }) => {
@@ -512,12 +515,13 @@ test("Overview says calmly when nothing needs you", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Needs you", level: 2 })).toBeVisible();
   await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
   await expect(page.getByRole("list", { name: "Waiting on you" })).toHaveCount(0);
-  // It comes first: above the count tiles, which sit above the tabs.
+  // It comes first: above the fleet band, which sits above the quota table. No tabs.
   const needsYou = await page.getByRole("heading", { name: "Needs you", level: 2 }).boundingBox();
-  const tiles = await page.getByText("accounts for enabled engines", { exact: true }).boundingBox();
-  const tabs = await page.getByRole("tablist").boundingBox();
-  expect(needsYou!.y).toBeLessThan(tiles!.y);
-  expect(tiles!.y).toBeLessThan(tabs!.y);
+  const fleet = await page.getByRole("list", { name: "Fleet at a glance" }).boundingBox();
+  const quota = await page.getByRole("heading", { name: "Quota by engine", level: 2 }).boundingBox();
+  expect(needsYou!.y).toBeLessThan(fleet!.y);
+  expect(fleet!.y).toBeLessThan(quota!.y);
+  await expect(page.getByRole("tablist")).toHaveCount(0);
 });
 
 test("Overview lists what needs you, counted like the owning pages and linked to them", async ({ page }) => {
@@ -577,59 +581,44 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await expect(tabs.getByTestId("agents-tab-badge")).toHaveText("1");
   await expect(tabs.getByRole("link", { name: /^Agents \(1 agent needs you\)$/ })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
-  // Provider usage groups the two Claude accounts under one pool header, collapsed by default.
-  const group = page.getByTestId("account-group");
-  await expect(group).toHaveCount(1);
-  await expect(group).toContainText("2 accounts");
-  await expect(group).toContainText("OK");
-  // Collapsed, the pool is drawn like an account row: one meter per window, the mean of its accounts.
-  await expect(group.getByRole("meter", { name: "5-hour window" })).toHaveAttribute("aria-valuenow", "51");
-  await expect(group.getByRole("meter", { name: "Weekly window" })).toHaveAttribute("aria-valuenow", "25");
-  // Both accounts report both windows: no coverage note, and the details wait for the expanded rows.
-  await expect(group.getByTestId("pool-coverage")).toHaveCount(0);
-  // The average hides who is about to lose quota: the server's waste at the current pace names it.
-  await expect(group.getByTestId("pool-expiring")).toHaveText(/^\s*Expires at the next reset at the current pace:\s*4 points of claude-2 in .+, 48 points of claude-3 in .+$/);
-  await expect(group.getByTestId("pool-expiring").locator("time")).toHaveCount(2);
+  // The fleet band counts the same waiting agent; the quota table judges Claude as one pool.
+  await expect(page.getByTestId("health-agents")).toContainText("1 waiting for you");
+  const claude = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="claude"]');
+  await expect(claude.getByTestId("engine-accounts")).toHaveText("2 accounts · 1 session");
+  await expect(claude.getByTestId("engine-logins")).toContainText("2 of 2 OK");
+  // The pool is drawn as one meter per window, the mean of its accounts, with its coverage.
+  await expect(claude.getByRole("meter", { name: "Claude 5-hour" })).toHaveAttribute("aria-valuenow", "51");
+  await expect(claude.getByRole("meter", { name: "Claude Weekly" })).toHaveAttribute("aria-valuenow", "25");
+  await expect(claude.getByTestId("engine-long")).toContainText("avg of 2");
+  // claude-2 is at 92 %, but claude-3 has headroom: the bars stay calm and nothing says near quota.
+  await expect(claude).not.toContainText("Near quota");
+  await expect(claude).not.toContainText("No account has room");
   // The next reset names the account that gets capacity back first, in precise relative time.
-  await expect(group.getByTestId("reset-in")).toContainText(/in (19 h \d+ min|20 h)/);
-  await expect(group.getByTestId("reset-account")).toHaveText("claude-2");
-  const accountRow = (name: RegExp) => page.getByRole("row", { name }).and(page.locator(":not([data-testid=account-group])"));
-  await expect(accountRow(/claude-2/)).toHaveCount(0);
+  await expect(claude.getByTestId("engine-reset")).toContainText(/in (19 h \d+ min|20 h)/);
+  await expect(claude.getByTestId("reset-account")).toHaveText("claude-2");
+  // The server's verdict in words, with what follows it in its headline; the waste per account lives on Accounts.
+  await expect(claude.getByTestId("engine-pace")).toContainText("Room to spare");
+  await expect(claude.getByTestId("engine-pace")).toContainText("52 points expire unused");
+  await expect(claude.getByTestId("engine-pace").getByRole("link")).toHaveAttribute("href", "/admin/accounts?engine=claude#pace-claude");
+  // The broken Codex login is the row's one badge.
+  const codex = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="codex"]');
+  await expect(codex.getByTestId("engine-logins")).toContainText("1 login needs attention");
+  await expect(page.getByTestId("health-accounts")).toContainText("1 login needs attention");
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
   // A waiting request opens its own triage box; dismissed, the row still leads to the access panel.
   await expect(page.getByRole("dialog", { name: "build-01.example.test is asking for access" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  const toggle = group.getByRole("button", { name: /^Claude 2 accounts/ });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(page).toHaveURL(/[?&]open=claude/);
-  await expect(accountRow(/claude-2/)).toBeVisible();
-  // The account in use is tinted and says Active, as on Accounts; the idle one does not.
-  await expect(accountRow(/claude-3/)).toHaveAttribute("data-in-use", "true");
-  await expect(accountRow(/claude-3/).getByTestId("usage-state")).toHaveText("Active");
-  await expect(accountRow(/claude-2/)).not.toHaveAttribute("data-in-use", "true");
-  await expect(accountRow(/claude-2/).getByTestId("usage-state")).toHaveCount(0);
-  await expect(page.getByRole("row", { name: /codex-1/ })).toBeVisible();
-  // The expanded groups survive a tab switch and come back with the Provider tab.
-  await page.getByRole("tab", { name: "Engines" }).click();
-  await expect(page).toHaveURL(/[?&]tab=engines/);
-  await expect(page).toHaveURL(/[?&]open=claude/);
-  await page.getByRole("tab", { name: "Provider" }).click();
-  await expect(page).not.toHaveURL(/[?&]tab=/);
-  await expect(page).toHaveURL(/[?&]open=claude/);
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await list.getByRole("link", { name: /waiting for temporary access approval/ }).click();
   await expect(page.getByRole("dialog", { name: "Insecure access" })).toBeVisible();
 });
 
-test("Overview summarises quota pace per engine, links to Accounts and stays out of Needs you", async ({ page }, info) => {
+test("Overview shows each engine's quota pace, links to Accounts and keeps it out of Needs you", async ({ page }, info) => {
   test.setTimeout(90_000);
   const engines = {
     codex: paceExample("hot", { engine: "codex" }),
     claude: paceExample("room"),
-    // Counted accounts but no rate yet: the sentence names what is missing.
+    // Counted accounts but no rate yet: the verdict says usage is unavailable.
     grok: { ...paceExample("on_course", { engine: "grok" }), verdict: "unknown", raw_verdict: "unknown", band: null, demand: { per_hour: null, basis: null, recent_per_hour: null, active_sessions: 0, per_agent_per_hour: null },
       text: { headline: "Usage unavailable", sentence: "Usage unavailable: no usage rate yet.", line: "Usage unavailable: no usage rate yet", statusline: "pool ?", right_now: "5 h: no counted account." } },
     kimi: paceExample("on_course", { engine: "kimi" }),
@@ -637,29 +626,22 @@ test("Overview summarises quota pace per engine, links to Accounts and stays out
   await installFixtures(page, (path) => path === "/admin/accounts/pace" ? { computed_at: "2026-11-28T12:00:00.000Z", engines } : undefined);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const pace = (engine: string) => page.getByRole("table", { name: "Quota by engine" }).locator(`tr[data-engine="${engine}"]`).getByTestId("engine-pace");
   for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"], [320, "light"]] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/admin/dashboard");
-    const section = page.locator("section#pace");
-    await expect(section.getByRole("heading", { name: "Quota pace", level: 2 })).toBeVisible({ timeout: 15_000 });
-    const rows = section.getByRole("list", { name: "Quota pace by engine" }).getByRole("listitem");
-    await expect(rows).toHaveCount(4);
-    // Fleet order, the engine's name, the verdict in words and the server's sentence.
-    await expect(rows.nth(0)).toContainText("Codex");
-    await expect(rows.nth(0)).toContainText("Too hot");
-    await expect(rows.nth(0)).toContainText("Too hot: at 3.5 points/h the pool runs dry in 2 d 17 h");
-    await expect(rows.nth(1)).toContainText("Claude");
-    await expect(rows.nth(1)).toContainText("Room to spare");
-    await expect(rows.nth(2)).toContainText("Grok");
-    await expect(rows.nth(2)).toContainText("Usage unavailable: no usage rate yet.");
-    await expect(rows.nth(3)).toContainText("Kimi Code");
-    await expect(rows.nth(3)).toContainText("On course");
-    await expect(rows.nth(1).locator("time")).toHaveAttribute("datetime", "2026-11-28T12:00:00.000Z");
-    await expect(rows.nth(1).getByRole("link", { name: "Details in Accounts for Claude" })).toHaveAttribute("href", "/admin/accounts?engine=claude#pace-claude");
-    // Above Provider usage, no tiles, and a hot pool is not something that "needs you".
-    const order = await page.evaluate(() => [...document.querySelectorAll("section h2")].map((h) => h.textContent?.trim()));
-    expect(order.indexOf("Quota pace")).toBeLessThan(order.indexOf("Provider usage"));
+    const section = page.locator("section#usage");
+    await expect(section.getByRole("heading", { name: "Quota by engine", level: 2 })).toBeVisible({ timeout: 15_000 });
+    // The verdict in words (VIS-4) and what the server's headline adds to it.
+    await expect(pace("codex")).toContainText("Too hot");
+    await expect(pace("codex")).toContainText("dry in 2 d 17 h");
+    await expect(pace("claude")).toContainText("Room to spare");
+    await expect(pace("grok")).toContainText("Usage unavailable");
+    await expect(pace("kimi")).toContainText("On course");
+    await expect(pace("claude").getByRole("link")).toHaveAttribute("href", "/admin/accounts?engine=claude#pace-claude");
+    await expect(section.getByTestId("quota-scope").locator("time")).toHaveAttribute("datetime", "2026-11-28T12:00:00.000Z");
+    // A hot pool is not something that "needs you", and nothing is drawn as a tile.
     await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
     await expect.poll(() => page.evaluate(() => {
       const main = document.querySelector("main")!;
@@ -670,7 +652,7 @@ test("Overview summarises quota pace per engine, links to Accounts and stays out
     await page.screenshot({ path: info.outputPath(`dashboard-pace-${width}-${scheme}.png`), fullPage: true });
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.locator("section#pace").getByRole("link", { name: "Details in Accounts for Claude" }).click();
+  await pace("claude").getByRole("link").click();
   await expect(page).toHaveURL(/\/admin\/accounts\?engine=claude#pace-claude$/);
   await expect(page.getByRole("heading", { name: "Claude quota pace", level: 2 })).toBeVisible();
   expect(errors).toEqual([]);
@@ -682,11 +664,13 @@ test("Overview quota pace says it could not load and recovers on Retry", async (
     ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", message: "Pace cache unavailable" }) })
     : route.fulfill({ contentType: "application/json", body: JSON.stringify({ computed_at: "2026-11-28T12:00:00.000Z", engines: { claude: paceExample("room") } }) }));
   await page.goto("/admin/dashboard");
-  const section = page.locator("section#pace");
+  const section = page.locator("section#usage");
   await expect(section.getByRole("alert")).toContainText("Could not load quota pace: Pace cache unavailable", { timeout: 10_000 });
+  // Usage stays: a pace failure never blanks the bars.
+  await expect(section.getByRole("table", { name: "Quota by engine" })).toBeVisible();
   fail = false;
   await section.getByRole("button", { name: "Retry" }).click();
-  await expect(section.getByRole("listitem")).toContainText(["Room to spare"]);
+  await expect(section.locator('tr[data-engine="claude"]').getByTestId("engine-pace")).toContainText("Room to spare");
   await expect(section.getByRole("alert")).toHaveCount(0);
 });
 
@@ -695,8 +679,11 @@ test("Overview names a signal it could not read instead of calling the fleet cal
   await page.goto("/admin/dashboard");
   await expect(page.getByRole("alert").filter({ hasText: "Could not check verification runner" })).toBeVisible();
   await expect(page.getByText("Nothing needs you right now.")).toHaveCount(0);
+  // The fleet band and the verification section name the same failure, each with its own Retry.
+  await expect(page.getByTestId("health-runner")).toContainText("Could not load the verification runner.");
   await page.unroute("**/admin/runner");
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  const needsYou = page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) });
+  await needsYou.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.getByText("Nothing needs you right now.", { exact: true })).toBeVisible();
 });
 
@@ -1494,16 +1481,18 @@ test("control dashboard is accessible with both engines at desktop and mobile si
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/admin/dashboard");
     await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole("tab")).toHaveText(["Provider", "Engines", "Runner"]);
-    await expect(page.getByRole("heading", { name: "Provider usage", level: 2 })).toBeVisible();
-    await expect(page.getByRole("table", { name: "Provider accounts and their quota usage" }).getByRole("meter")).toHaveCount(3);
-    await page.getByRole("tab", { name: "Engines" }).click();
+    // One page, no tabs: Needs you, Fleet, Quota by engine, then login verification and engine installs.
+    await expect(page.getByRole("tab")).toHaveCount(0);
+    expect(await page.evaluate(() => [...document.querySelectorAll("main section")].map((section) => section.querySelector(":scope > div > div > h2")?.textContent?.trim()).filter(Boolean)))
+      .toEqual(["Needs you", "Fleet", "Quota by engine", "Login verification", "Engine installs"]);
+    await expect(page.getByRole("table", { name: "Quota by engine" }).getByRole("meter")).toHaveCount(3);
     const engines = page.getByRole("table", { name: "Engine installs and latest versions" });
     await expect(engines.getByRole("row", { name: /Codex/ })).toContainText("9 of 12");
     await expect(engines.getByRole("row", { name: /Claude/ })).toContainText("8 of 12");
     await expect(engines.getByRole("row", { name: /Grok/ })).toContainText("No data");
     await expect(page.getByText("No CLI version reported by 1 host.", { exact: false })).toBeVisible();
-    await page.getByRole("tab", { name: "Runner" }).click();
+    // The fleet band says one of the switched-on engines fails, and links to the section that says why.
+    await expect(page.getByTestId("health-runner")).toContainText("1 engine fails");
     const claudeRunner = page.getByRole("list", { name: "Verification by engine" }).getByRole("listitem").filter({ hasText: "Claude" });
     await expect(claudeRunner).toContainText("Canonical credentials need verification");
     await expect(page.getByRole("link", { name: "Add host" })).toBeVisible();
@@ -1538,36 +1527,36 @@ test("Grok account usage shows real periods and follows live updates without inv
     }] };
     return controlFixture(path);
   });
+  const row = page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="grok"]');
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/admin/dashboard");
-    const group = page.getByRole("group", { name: "Personal Grok usage" });
-    await expect(group.getByRole("meter", { name: "Weekly usage" })).toHaveAttribute("aria-valuenow", "5");
-    await expect(group).not.toContainText("Shared across");
-    // The reset time has its own "Reset in" column next to the bars, not inside the usage group.
-    await expect(page.getByRole("row", { name: /Personal/ }).locator("time").first()).toHaveAttribute("datetime", resetsAt);
-    await expect(group).not.toContainText("Short window");
+    await expect(row.getByRole("meter", { name: "Grok Weekly" })).toHaveAttribute("aria-valuenow", "5");
+    await expect(row).not.toContainText("Shared across");
+    // The reset has its own column next to the bars and names the account.
+    await expect(row.getByTestId("engine-reset").locator("time")).toHaveAttribute("datetime", resetsAt);
+    await expect(row.getByTestId("reset-account")).toHaveText("Personal");
+    await expect(row).not.toContainText("Short window");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expectNoSeriousAxeFindings(page);
   }
-  const group = page.getByRole("group", { name: "Personal Grok usage" });
   await expect.poll(() => Boolean(emit)).toBe(true);
   const update = () => emit!(JSON.stringify({ type: "accounts.updated", payload: { account_id: 7 }, ts: new Date().toISOString() }));
   used = 0;
   update();
-  await expect(group.getByRole("meter")).toHaveAttribute("aria-valuenow", "0");
-  await expect(group).toContainText("0% used");
+  await expect(row.getByRole("meter")).toHaveAttribute("aria-valuenow", "0");
+  await expect(row.getByTestId("engine-long")).toContainText("0%");
   period = "monthly";
   update();
-  await expect(group.getByRole("meter", { name: "Monthly usage" })).toBeVisible();
+  // A monthly period is still the long column; its word names it.
+  await expect(row.getByRole("meter", { name: "Grok Monthly" })).toBeVisible();
   stale = true;
   update();
-  await expect(page.getByRole("row", { name: /Personal/ }).getByTitle("Last reported usage. Refresh to check for a newer reading.")).toBeVisible();
-  await expect(group).toContainText("Update unavailable; showing the last reading.");
+  await expect(row.getByTestId("engine-stale")).toContainText("Last known, read");
   available = false;
   update();
-  await expect(group).toContainText("Usage unavailable");
-  await expect(group.getByRole("meter")).toHaveCount(0);
+  await expect(row.getByTestId("engine-short")).toHaveText("No quota windows reported");
+  await expect(row.getByRole("meter")).toHaveCount(0);
 });
 
 test("Grok usage on Accounts retains unknown state and supports dark mode", async ({ page }) => {
@@ -1678,7 +1667,6 @@ test("engine table reports independent counts, zeroes, and unavailable snapshots
   const coverage = page.locator("section#engines");
   const rows = coverage.getByRole("row");
   await page.goto("/admin/dashboard");
-  await page.getByRole("tab", { name: "Engines" }).click();
   await expect(rows.nth(1)).toContainText("121 of 130 (93%)");
   await expect(rows.nth(2)).toContainText("30 of 130 (23%)");
   await expect(rows.nth(3)).toContainText("2 of 130 (2%)");
@@ -1718,11 +1706,10 @@ test("control overview distinguishes unavailable, stale, and recovered snapshots
   }));
   await page.goto("/admin/dashboard");
   await expect(page.getByText("Could not load fleet overview", { exact: false })).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("tab", { name: "Engines" }).click();
-  await expect(page.locator("section#engines")).toContainText("unavailable");
-  failed = false;
-  await page.getByRole("alert").getByRole("button", { name: "Retry", exact: true }).click();
   const engines = page.locator("section#engines");
+  await expect(engines).toContainText("unavailable");
+  failed = false;
+  await engines.getByRole("alert").getByRole("button", { name: "Retry", exact: true }).click();
   await expect(engines.getByRole("row", { name: /Codex/ })).toContainText("9 of 12 (75%)");
   await expect(engines.getByRole("row", { name: /Claude/ })).toContainText("8 of 12 (67%)");
   failed = true;
@@ -1730,7 +1717,7 @@ test("control overview distinguishes unavailable, stale, and recovered snapshots
   await expect(page.getByText("Overview could not refresh", { exact: false })).toBeVisible();
   await expect(engines.getByRole("row", { name: /Codex/ })).toContainText("9 of 12 (75%)");
   failed = false;
-  await page.getByRole("alert").getByRole("button", { name: "Retry", exact: true }).click();
+  await engines.getByRole("alert").getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.getByText("Overview could not refresh", { exact: false })).toHaveCount(0);
   await expect(engines.getByRole("row", { name: /Codex/ })).toContainText("9 of 12 (75%)");
 });
@@ -1744,8 +1731,8 @@ test("control usage preserves missing windows and bounds over-limit meter semant
     return controlFixture(path);
   });
   await page.goto("/admin/dashboard");
-  const usage = page.getByRole("table", { name: "Provider accounts and their quota usage" });
-  await expect(usage.getByRole("row", { name: /ChatGPT/ })).toContainText("No quota windows reported");
+  const usage = page.getByRole("table", { name: "Quota by engine" });
+  await expect(usage.locator('tr[data-engine="codex"]').getByTestId("engine-short")).toHaveText("No quota windows reported");
   await expect(usage.getByRole("meter")).toHaveCount(1);
   await expect(usage.getByRole("meter")).toHaveAttribute("aria-valuenow", "100");
   await expect(usage.getByRole("meter")).toHaveAttribute("aria-valuetext", "108% used");
@@ -1765,7 +1752,6 @@ for (const engine of ["codex", "claude", "grok", "kimi"] as const) {
       await route.fulfill({ contentType: "application/json", body: JSON.stringify({ status: "fail", engine, reason: `${label} credential rejected` }) });
     });
     await page.goto("/admin/dashboard");
-    await page.getByRole("tab", { name: "Runner" }).click();
     await page.getByRole("button", { name: `Run ${label} runner verification` }).click();
     await expect(page.getByRole("list", { name: "Verification by engine" }).getByRole("listitem").filter({ hasText: label })).toContainText("Verifying…");
     await expect(page.getByRole("button", { name: `Run ${other} runner verification` })).toBeDisabled();
@@ -1861,7 +1847,6 @@ test("Claude login expiry remains visible with successful verification and clear
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/admin/dashboard");
-    await page.getByRole("tab", { name: "Runner" }).click();
     const card = page.getByRole("list", { name: "Verification by engine" }).getByRole("listitem").filter({ hasText: "Claude" });
     await expect(card).toContainText("Claude login expires in 3 days");
     await expect(card.getByText("OK", { exact: true })).toBeVisible();

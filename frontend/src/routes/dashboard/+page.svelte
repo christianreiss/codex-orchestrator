@@ -1,23 +1,26 @@
 <script lang="ts">
   /**
-   * Overview. First what is waiting on the operator (Needs you), then three
-   * tabs, one question each: how much quota is left (Provider), what is
-   * installed (Engines), and whether logins still verify (Runner).
+   * Overview: an operator's five-second read. First what is waiting on the operator (Needs you),
+   * then the fleet at a glance (hosts, agents, accounts, login verification), then each engine's
+   * quota pool and pace. Login verification and engine installs follow as reference; every part
+   * links to the page that owns it.
    */
+  import { tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { base } from "$app/paths";
   import { page } from "$app/state";
-  import { PageShell, Section, StateBlock, StatStrip, Timestamp, type Stat } from "$lib/components/page";
-  import { ENGINE_META } from "$lib/constants/engines";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { PageShell, Section, StateBlock, Timestamp } from "$lib/components/page";
   import { Button } from "$lib/components/ui/button";
-  import * as Tabs from "$lib/components/ui/tabs";
-  import { accountsQuery } from "$lib/api/accounts";
+  import { accountsKeys, accountsQuery } from "$lib/api/accounts";
   import { createRunnerStateQuery } from "$lib/api/runner";
   import { overviewQuery } from "$lib/api/overview";
+  import { hostsKeys } from "$lib/api/hosts";
+  import { agentSessionKeys } from "$lib/api/agentSessions";
   import OnboardingNotice from "$lib/components/dashboard/OnboardingNotice.svelte";
   import NeedsYou from "$lib/components/dashboard/NeedsYou.svelte";
-  import UsageTable from "$lib/components/dashboard/UsageTable.svelte";
-  import PaceSummary from "$lib/components/dashboard/PaceSummary.svelte";
+  import FleetHealth from "$lib/components/dashboard/FleetHealth.svelte";
+  import EngineQuota from "$lib/components/dashboard/EngineQuota.svelte";
   import EngineTable from "$lib/components/dashboard/EngineTable.svelte";
   import RunnerStatus from "$lib/components/dashboard/RunnerStatus.svelte";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
@@ -26,24 +29,12 @@
   import { engineActiveQuery } from "$lib/api/settings";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
 
-  const fleet = useFleetEngines();
+  const qc = useQueryClient();
   // Same key as the fleet store, so Refresh re-reads which engines belong to the fleet.
   const engineState = engineActiveQuery();
   const overview = overviewQuery();
   const accounts = accountsQuery();
   const runner = createRunnerStateQuery();
-
-  // The tab lives in the URL so a reload or a shared link lands on the same one.
-  const TABS = ["provider", "engines", "runner"];
-  const tab = $derived(TABS.find((id) => id === page.url.searchParams.get("tab")) ?? "provider");
-  function selectTab(id: string) {
-    // Other view state in the address (the expanded account groups) survives a tab switch.
-    const params = new URLSearchParams(page.url.searchParams);
-    if (id === "provider") params.delete("tab");
-    else params.set("tab", id);
-    const query = params.toString();
-    void goto(query ? `?${query}` : page.url.pathname, { replaceState: true, noScroll: true, keepFocus: true });
-  }
 
   // Only the operator's own Refresh says "Refreshing…". Live events (host heartbeats, account
   // updates) refetch in the background about every second on a busy fleet; showing each one
@@ -56,42 +47,43 @@
   async function refresh() {
     refreshing = true;
     try {
-      await Promise.all([$overview.refetch(), $accounts.refetch(), $runner.refetch(), $engineState.refetch()]);
+      await Promise.all([
+        $overview.refetch(), $accounts.refetch(), $runner.refetch(), $engineState.refetch(),
+        // The fleet tier and the pace read these; refetch them only where they are mounted.
+        qc.refetchQueries({ queryKey: hostsKeys.list(), exact: true, type: "active" }),
+        qc.refetchQueries({ queryKey: agentSessionKeys.list, exact: true, type: "active" }),
+        qc.refetchQueries({ queryKey: accountsKeys.pace(), exact: true, type: "active" }),
+      ]);
     } finally {
       refreshing = false;
     }
   }
 
-  const accountRows = $derived($accounts.data?.accounts);
-
-  // Unavailable is not zero: a number appears only once its query has answered.
-  const stats = $derived.by<Stat[]>(() => {
-    const hostCount = $overview.data?.totals?.hosts;
-    const rows = accountRows?.filter((account) => $fleet.isEnabled(account.engine));
-    const paused = rows?.filter((account) => account.state !== "enabled").length ?? 0;
-    const perEngine = rows
-      ? $fleet.enabled.map((engine) => ({ engine, count: rows.filter((account) => account.engine === engine).length }))
-          .filter((entry) => entry.count > 0)
-          .map((entry) => `${ENGINE_META[entry.engine].label} ${entry.count}`)
-          .join(" · ")
-      : "";
-    const items: Stat[] = [
-      { label: hostCount === 1 ? "host" : "hosts", value: hostCount ?? "–", href: `${base}/hosts` },
-      {
-        label: $fleet.known
-          ? rows?.length === 1 ? "account for enabled engines" : "accounts for enabled engines"
-          : rows?.length === 1 ? "stored account" : "stored accounts",
-        value: rows?.length ?? "–",
-        href: `${base}/accounts`,
-        hint: perEngine || undefined,
-      },
-    ];
-    if (paused > 0) items.push({ label: "paused or being removed", value: paused, tone: "warning", href: `${base}/accounts` });
-    return items;
+  // The Overview had Provider/Engines/Runner tabs. Their links (`?tab=runner` from Needs you and
+  // Chatty, `?tab=engines#engines` from Engines) still land on the matching section.
+  const LEGACY_TABS: Record<string, string> = { runner: "runner", engines: "engines", provider: "usage" };
+  $effect(() => {
+    const target = LEGACY_TABS[page.url.searchParams.get("tab") ?? ""];
+    if (!target) return;
+    untrack(() => {
+      const params = new URLSearchParams(page.url.searchParams);
+      params.delete("tab");
+      const query = params.toString();
+      void goto(`${query ? `?${query}` : page.url.pathname}#${target}`, { replaceState: true, noScroll: true, keepFocus: true }).then(async () => {
+        await tick();
+        // Sections above the target load after the first paint and push it down: scroll again once settled.
+        for (const delay of [0, 250, 700]) setTimeout(() => document.getElementById(target)?.scrollIntoView({ block: "start" }), delay);
+      });
+    });
   });
+
+  const accountRows = $derived($accounts.data?.accounts);
+  const fleet = useFleetEngines();
+  // Every engine suspended: one recovery path instead of an empty quota table, runner and install list.
+  const allDisabled = $derived($fleet.known && $fleet.enabled.length === 0);
 </script>
 
-<PageShell title="Overview" description="What needs you, then provider usage, engines and login verification.">
+<PageShell title="Overview" description="What needs you, how the fleet is doing and how much quota each engine has left.">
   {#snippet actions()}
     {#if updatedAt}
       <span class="text-body-sm text-muted-foreground">{#if refreshing}Refreshing…{:else}Updated <Timestamp value={updatedAt} live />{/if}</span>
@@ -102,60 +94,52 @@
     <Button href={`${base}/hosts?dialog=new-host`}><Plus class="h-4 w-4" /> Add host</Button>
   {/snippet}
 
-  <div class="flex flex-col gap-6">
-    {#if $overview.isError}
-      <StateBlock
-        state="error"
-        cause={$overview.error}
-        message={`${$overview.data ? "Overview could not refresh; showing the last snapshot" : "Could not load fleet overview"}: ${$overview.error?.message || "the server returned no reason"}`}
-        onRetry={() => $overview.refetch()}
-      />
-    {/if}
-
+  <div class="flex flex-col gap-8">
     <NeedsYou />
 
     <OnboardingNotice />
 
-    <StatStrip items={stats} variant="tiles" />
-
-    <Tabs.Root value={tab} onValueChange={selectTab} class="flex flex-col gap-4">
-      <Tabs.List class="w-fit">
-        <Tabs.Trigger value="provider">Provider</Tabs.Trigger>
-        <Tabs.Trigger value="engines">Engines</Tabs.Trigger>
-        <Tabs.Trigger value="runner">Runner</Tabs.Trigger>
-      </Tabs.List>
-
-      <Tabs.Content value="provider">
-    <PaceSummary class="mb-6" />
-    <Section id="usage" title="Provider usage" description="Quota windows for enabled engines. An engine with several accounts is one group, judged as a pool; expand it for each account. Retained accounts remain available in Accounts.">
-      {#snippet actions()}<Button size="sm" variant="outline" href={`${base}/accounts`}>Manage accounts</Button>{/snippet}
-      <UsageTable
-        accounts={accountRows}
-        loading={$accounts.isPending}
-        error={$accounts.isError && !accountRows ? loadFailure($accounts.error, "Could not load provider accounts") : null}
-        onRetry={() => $accounts.refetch()}
-      />
-      {#if $accounts.isError && accountRows}
-        <p class="mt-2 text-body-sm text-warning" role="alert">
-          Could not refresh accounts, showing the last result.
-          <Button size="sm" variant="outline" class="ml-1" onclick={() => $accounts.refetch()} disabled={$accounts.isFetching}>Retry accounts</Button>
-        </p>
-      {/if}
+    <Section id="fleet" title="Fleet">
+      <FleetHealth />
     </Section>
-      </Tabs.Content>
 
-      <Tabs.Content value="engines">
-    <Section id="engines" title="Engines" description="Installed CLI versions and upstream releases for enabled engines. All engine switches remain under Configure engines.">
-      {#snippet actions()}<Button size="sm" variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
-      <EngineTable overview={$overview.data} loading={$overview.isPending} />
-    </Section>
-      </Tabs.Content>
+    {#if allDisabled}
+      <Section id="usage" title="Engines">
+        <StateBlock state="empty" message="All engines are disabled fleet-wide" description="Quota, login verification and engine installs appear for switched-on engines. Retained accounts remain available in Accounts.">
+          {#snippet action()}<Button variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
+        </StateBlock>
+      </Section>
+    {:else}
+      <Section id="usage" title="Quota by engine" description="Each engine's accounts judged as one pool, its next reset and whether the current pace fits. Every account is listed in Accounts.">
+        {#snippet actions()}<Button size="sm" variant="outline" href={`${base}/accounts`}>Open Accounts</Button>{/snippet}
+        <EngineQuota
+          accounts={accountRows}
+          loading={$accounts.isPending}
+          error={$accounts.isError ? loadFailure($accounts.error, accountRows ? "Could not refresh accounts" : "Could not load provider accounts") : null}
+          onRetry={() => $accounts.refetch()}
+        />
+      </Section>
 
-      <Tabs.Content value="runner">
-    <Section id="runner" title="Verification runner" description="Login verification for enabled engines before credentials are stored.">
-      <RunnerStatus />
-    </Section>
-      </Tabs.Content>
-    </Tabs.Root>
+      <div class="grid gap-8 xl:grid-cols-2">
+        <Section id="runner" title="Login verification" description="The runner checks each engine's login before credentials are stored.">
+          <RunnerStatus />
+        </Section>
+
+        <Section id="engines" title="Engine installs" description="Hosts that report each engine's CLI, and the latest upstream release.">
+          {#snippet actions()}<Button size="sm" variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
+          {#if $overview.isError}
+            <div class="mb-2">
+              <StateBlock
+                state="error"
+                cause={$overview.error}
+                message={`${$overview.data ? "Overview could not refresh; showing the last snapshot" : "Could not load fleet overview"}: ${$overview.error?.message || "the server returned no reason"}`}
+                onRetry={() => $overview.refetch()}
+              />
+            </div>
+          {/if}
+          <EngineTable overview={$overview.data} loading={$overview.isPending} />
+        </Section>
+      </div>
+    {/if}
   </div>
 </PageShell>

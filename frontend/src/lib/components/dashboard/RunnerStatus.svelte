@@ -10,7 +10,7 @@
   import { toast } from "svelte-sonner";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
-  import { StateBlock } from "$lib/components/page";
+  import { StateBlock, Timestamp } from "$lib/components/page";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import PlayCircle from "@lucide/svelte/icons/circle-play";
   import {
@@ -25,7 +25,6 @@
   } from "$lib/api/runner";
   import { ENGINE_META, type Engine } from "$lib/constants/engines";
   import { runnerEngineStatus, runnerToken } from "./runner-state";
-  import { relativeTime } from "$lib/utils/format";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
   import { cn } from "$lib/utils/cn";
 
@@ -98,7 +97,7 @@
 {:else}
   <div class="rounded-md border">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2">
-      <Badge variant={overall.variant}>{overall.label}</Badge>
+      {#if overall.variant === "success"}<span class="text-body font-medium">{overall.label}</span>{:else}<Badge variant={overall.variant}>{overall.label}</Badge>{/if}
       {#if $state.isError}
         <Badge variant="warning" title={$state.error?.message ?? "Runner status may be stale"}>Stale</Badge>
       {/if}
@@ -109,7 +108,7 @@
         <Button size="sm" variant="outline" onclick={() => $state.refetch()} disabled={$state.isFetching}>Retry runner state</Button>
       {/if}
     </div>
-    <ul class="divide-y" aria-label="Verification by engine">
+    <ul class="divide-y text-body" aria-label="Verification by engine">
       {#each $fleet.enabled as engine (engine)}
         {@const status = statusOf(engine)}
         {@const token = tokenFor(engine)}
@@ -119,14 +118,17 @@
           <span class="flex min-w-24 shrink-0 items-center gap-2 font-medium">
             <span class="h-2 w-2 rounded-full {ENGINE_META[engine].color}" aria-hidden="true"></span>{ENGINE_META[engine].label}
           </span>
-          <Badge variant={view.variant}>
-            {#if token === "running"}<Loader2 class="mr-1 h-3 w-3 animate-spin" />{/if}{view.label}
-          </Badge>
-          <span class="min-w-0 flex-1 text-body-sm text-muted-foreground">
-            Last check
-            <span title={status?.last_check ?? status?.last_run ?? undefined}>{status?.last_check || status?.last_run ? relativeTime(status.last_check ?? status.last_run) : "none recorded"}</span>
-            · last success
-            <span title={status?.last_ok ?? undefined}>{status?.last_ok ? relativeTime(status.last_ok) : "none recorded"}</span>
+          <!-- Healthy is plain text; only a problem or a running check gets a badge (one per row). -->
+          {#if view.variant === "success"}
+            <span class="min-w-16 text-body">{view.label}</span>
+          {:else}
+            <Badge variant={view.variant}>
+              {#if token === "running"}<Loader2 class="mr-1 h-3 w-3 animate-spin" />{/if}{view.label}
+            </Badge>
+          {/if}
+          <span class="min-w-0 flex-1 text-body-sm text-muted-foreground max-sm:basis-full max-sm:order-last">
+            Checked {#if status?.last_check || status?.last_run}<Timestamp value={status.last_check ?? status.last_run} compact />{:else}never{/if}
+            · last success {#if status?.last_ok}<Timestamp value={status.last_ok} compact />{:else}none recorded{/if}
           </span>
           <Button
             size="sm"

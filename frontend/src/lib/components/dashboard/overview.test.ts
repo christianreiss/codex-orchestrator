@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { describe, it } from "node:test";
+import type { ProviderAccount } from "../../api/accounts";
+import type { AgentSessionRow } from "../../api/agentSessions";
+
+// Console modules import each other without extensions (Vite resolves them); node needs the `.ts`.
+registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(/^\.\.?\//.test(specifier) && !/\.[a-z]+$/.test(specifier) ? `${specifier}.ts` : specifier, context); } });
+const overviewModule: string = "./overview.ts";
+const stateModule: string = "../accounts/account-state.ts";
+const overview = (await import(overviewModule)) as typeof import("./overview");
+const { enginePools } = (await import(stateModule)) as typeof import("../accounts/account-state");
+
+const NOW = Date.parse("2026-12-04T12:00:00Z");
+const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
+const noElapsed = () => null;
+
+function account(id: number, engine: ProviderAccount["engine"], usage: Partial<ProviderAccount["usage"]> = {}, patch: Partial<ProviderAccount> = {}): ProviderAccount {
+  return {
+    id, engine, label: `${engine}-${id}`, state: "enabled", verification_state: "verified", verification_reason: null,
+    verification_checked_at: null, generation: 1, sessions: [], login_health: "ok",
+    usage: { supported: true, stale: false, fetched_at: at(-1), short_used_percent: null, short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null, ...usage },
+    ...patch,
+  } as ProviderAccount;
+}
+const pool = (accounts: ProviderAccount[]) => enginePools(accounts)[0]!;
+
+describe("engine windows", () => {
+  it("puts Codex and Claude windows into the two columns as the pool mean", () => {
+    const windows = overview.engineWindows(pool([
+      account(1, "claude", { short_used_percent: 10, short_limit_seconds: 18000, weekly_used_percent: 40, weekly_limit_seconds: 604800, weekly_resets_at: at(20) }),
+      account(2, "claude", { short_used_percent: 30, short_limit_seconds: 18000, weekly_used_percent: 60, weekly_limit_seconds: 604800, weekly_resets_at: at(70) }),
+    ]), noElapsed, NOW);
+    assert.equal(windows.short?.short, "5-hour");
+    assert.equal(windows.short?.value, 20);
+    assert.equal(windows.long?.short, "Weekly");
+    assert.equal(windows.long?.value, 50);
+    assert.equal(windows.long?.reset, at(20));
+    assert.deepEqual(windows.extra, []);
+    assert.equal(overview.coverageText(windows.long!), "avg of 2");
+  });
+
+  it("keeps Kimi's monthly windows out of the columns, in one caption", () => {
+    const kimi = account(8, "kimi", { windows: [
+      { kind: "five_hour", used_percent: 0, resets_at: at(2) }, { kind: "weekly", used_percent: 12, resets_at: at(50) },
+      { kind: "month_total", used_percent: 24, resets_at: at(400) }, { kind: "month_code", used_percent: 18, resets_at: at(400) },
+    ] });
+    const windows = overview.engineWindows(pool([kimi]), noElapsed, NOW);
+    assert.equal(windows.short?.value, 0);
+    assert.equal(windows.long?.short, "Weekly");
+    assert.equal(overview.extraWindowsText(windows.extra), "Monthly: total 24% · code 18%");
+    assert.equal(overview.coverageText(windows.long!), "");
+    // poolResets does not read Kimi's window list: the pool's own weekly window gives the reset, unnamed.
+    assert.deepEqual(overview.engineNextReset(pool([kimi]), windows, NOW), { at: at(50), window: "Weekly", account: null });
+  });
+
+  it("draws Grok's one billing period in the long column and names its word", () => {
+    const grok = account(7, "grok", { current_window: { used_percent: 38, period: "monthly", starts_at: null, resets_at: at(480), shared: true } });
+    const windows = overview.engineWindows(pool([grok]), noElapsed, NOW);
+    assert.equal(windows.short, null);
+    assert.equal(windows.long?.short, "Monthly");
+    assert.deepEqual(overview.engineNextReset(pool([grok]), windows, NOW), { at: at(480), window: "Billing period", account: "grok-7" });
+  });
+
+  it("never turns an unmeasured account into 0 %", () => {
+    const windows = overview.engineWindows(pool([
+      account(1, "codex", { weekly_used_percent: 40, weekly_limit_seconds: 604800 }),
+      account(2, "codex", {}),
+    ]), noElapsed, NOW);
+    assert.equal(windows.long?.value, 40);
+    assert.equal(overview.coverageText(windows.long!), "avg of 1 of 2");
+    assert.equal(windows.short, null);
+    assert.equal(overview.noUsageText(pool([account(3, "codex", { supported: false })])), "Quota not reported");
+    assert.equal(overview.noUsageText(pool([account(4, "codex")])), "No quota windows reported");
+    assert.equal(overview.noUsageText(pool([account(5, "codex", { fetched_at: null })])), "No reading yet");
+    assert.equal(overview.noUsageText(pool([account(6, "codex", { weekly_used_percent: 40, weekly_resets_at: at(-1) })])), "Not read since its reset");
+  });
+
+  it("names the account that resets first, also one waiting for a sign-in", () => {
+    const accounts = [
+      account(1, "claude", { weekly_used_percent: 40, weekly_resets_at: at(70) }),
+      account(2, "claude", { weekly_used_percent: 60, weekly_resets_at: at(20) }, { refresh_state: "login_required", login_health: "rejected" }),
+    ];
+    const windows = overview.engineWindows(pool(accounts), noElapsed, NOW);
+    assert.deepEqual(overview.engineNextReset(pool(accounts), windows, NOW), { at: at(20), window: "Weekly", account: "claude-2" });
+  });
+});
+
+describe("engine logins", () => {
+  it("reports problems first and healthy logins as plain words", () => {
+    assert.deepEqual(overview.engineLogins(pool([account(1, "codex"), account(2, "codex")])), { text: "2 of 2 OK", tone: "default", problem: false });
+    assert.deepEqual(overview.engineLogins(pool([account(1, "codex")])), { text: "OK", tone: "default", problem: false });
+    const broken = pool([account(1, "codex", {}, { refresh_state: "login_required", login_health: "rejected" }), account(2, "codex")]);
+    assert.deepEqual(overview.engineLogins(broken), { text: "1 login needs attention", tone: "danger", problem: true });
+    const none = pool([account(1, "codex", {}, { state: "paused" })]);
+    assert.deepEqual(overview.engineLogins(none), { text: "No usable account", tone: "warning", problem: true });
+  });
+});
+
+describe("pace headline", () => {
+  it("keeps what follows the verdict word", () => {
+    assert.equal(overview.paceDetail({ text: { headline: "Too hot: dry in 2 d 17 h" } } as never, "Too hot"), "dry in 2 d 17 h");
+    assert.equal(overview.paceDetail({ text: { headline: "On course" } } as never, "On course"), "");
+    assert.equal(overview.paceDetail({ text: { headline: "Room to spare: 52 points expire unused" } } as never, "Room to spare"), "52 points expire unused");
+  });
+});
+
+describe("fleet tier", () => {
+  it("counts live agents and working turns as the Agents list does", () => {
+    const row = (liveness: string, extra: Partial<AgentSessionRow> = {}) => ({ id: liveness, liveness, read_only: false, ...extra }) as AgentSessionRow;
+    const counts = overview.agentCounts([
+      row("live", { presence: "working" } as Partial<AgentSessionRow>), row("live"), row("live", { read_only: true }), row("sleeping"), row("ended"),
+    ], NOW);
+    assert.deepEqual(counts, { live: 2, working: 1 });
+  });
+
+  it("summarises the runner over the switched-on engines only", () => {
+    const runner = { configured: true, ready: true, url: null, detail: "", engines: {
+      codex: { state: "ok", last_check: at(-2) }, claude: { state: "fail", last_check: at(-1) }, grok: { state: "ok", last_check: at(-0.5) },
+    } };
+    assert.deepEqual(overview.runnerSummary(runner, ["codex", "claude"]), { state: "ready", ok: 1, failed: 1, of: 2, checkedAt: at(-1) });
+    assert.equal(overview.runnerSummary({ ...runner, configured: false }, ["codex"]).state, "unconfigured");
+    assert.equal(overview.runnerSummary(null, ["codex"]).state, "unconfigured");
+  });
+
+  it("counts accounts, usable ones, login problems and paused ones", () => {
+    const pools = enginePools([
+      account(1, "codex"), account(2, "claude", {}, { state: "paused" }), account(3, "claude", {}, { refresh_state: "login_required", login_health: "rejected" }),
+    ]);
+    assert.deepEqual(overview.accountCounts(pools), { total: 3, usable: 2, attention: 1, paused: 1 });
+  });
+});

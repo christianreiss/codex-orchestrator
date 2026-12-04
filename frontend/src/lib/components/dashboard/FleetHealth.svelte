@@ -1,0 +1,204 @@
+<script lang="ts">
+  /**
+   * The Overview's fleet tier: one bounded band with a cell per fleet question (EX-1). Hosts: how
+   * many, how many online now, how many need attention by the Hosts page's own rule. Agents: how
+   * many are live and working, by the Agents list's liveness. Accounts: how many can take work and
+   * how many logins need attention, for switched-on engines (Accounts' pools). Login verification:
+   * the runner's state and its engines. Each cell links to its owner; a signal this operator may
+   * not read is left out, a pending one shows a placeholder and a failed one says so: never 0.
+   *
+   * Every query here is one the owning page or Needs you already runs, under the same key.
+   */
+  import { base } from "$app/paths";
+  import { createQuery } from "@tanstack/svelte-query";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import { Button } from "$lib/components/ui/button";
+  import { Skeleton } from "$lib/components/ui/skeleton";
+  import { Timestamp } from "$lib/components/page";
+  import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
+  import { authStore } from "$lib/stores/auth";
+  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import { hostsListQuery, hostStatusKind } from "$lib/api/hosts";
+  import { insecureApprovalsPendingQuery } from "$lib/api/overview";
+  import { agentSessionsQueryOptions, type AgentSessionsResponse } from "$lib/api/agentSessions";
+  import { accountsQuery } from "$lib/api/accounts";
+  import { createRunnerStateQuery } from "$lib/api/runner";
+  import { attentionCount, hostAttention } from "$lib/components/hosts/hostAttention";
+  import { enginePools } from "$lib/components/accounts/account-state";
+  import { countNeedsOperator } from "$lib/agents/inbox";
+  import { accountCounts, agentCounts, runnerSummary } from "./overview";
+
+  const auth = $derived($authStore);
+  const fleet = useFleetEngines();
+  const canHosts = $derived(auth.can("hosts.read"));
+  const canAgents = $derived(auth.can("agent_portal.read"));
+  const canAccounts = $derived(auth.can("auth.read_metadata"));
+  const canRunner = $derived(auth.can("admin.read"));
+
+  const hosts = hostsListQuery();
+  const approvals = insecureApprovalsPendingQuery();
+  const accounts = accountsQuery();
+  const runner = createRunnerStateQuery();
+  const sessions = createQuery<AgentSessionsResponse>(
+    reactiveOptions(() => ({ ...agentSessionsQueryOptions(), enabled: canAgents })),
+  );
+
+  // Offline and an expiring access window are judged against the clock, as on Hosts.
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => { now = Date.now(); }, 30_000);
+    return () => clearInterval(timer);
+  });
+
+  type Cell<T> = { status: "pending" } | { status: "error"; retry: () => unknown } | { status: "ok"; value: T; stale: boolean; retry: () => unknown };
+  type Readable<D> = { isPending: boolean; isError: boolean; data: D | undefined; refetch: () => unknown };
+  function cell<D, T>(query: Readable<D>, pick: (data: D) => T): Cell<T> {
+    if (query.data !== undefined) return { status: "ok", value: pick(query.data), stale: query.isError, retry: query.refetch };
+    return query.isError ? { status: "error", retry: query.refetch } : { status: "pending" };
+  }
+
+  // A request counts while it is pending, unexpired and its host still polls (the Hosts page's rule).
+  const waiting = $derived(new Set(
+    (($approvals.data?.requests ?? []) as Array<{ host_id: number; status: string; live?: boolean; expires_at?: string | null }>)
+      .filter((r) => r.status === "pending" && r.live !== false && (!r.expires_at || Date.parse(r.expires_at) > now))
+      .map((r) => r.host_id),
+  ));
+  const hostCell = $derived(cell($hosts, (data) => {
+    const list = data.hosts ?? [];
+    return {
+      total: list.length,
+      online: list.filter((host) => hostStatusKind(host, now) === "online").length,
+      attention: list.filter((host) => attentionCount(hostAttention(host, { pendingApproval: waiting.has(host.id), disabledEngines: $fleet.disabled, now })) > 0).length,
+    };
+  }));
+  const agentCell = $derived(cell($sessions, (data) => ({
+    off: data.enabled === false,
+    ...agentCounts(data.sessions ?? [], now),
+    waiting: countNeedsOperator(data.sessions ?? []),
+  })));
+  const accountCell = $derived(cell($accounts, (data) => accountCounts(enginePools((data.accounts ?? []).filter((account) => $fleet.isEnabled(account.engine))))));
+  const runnerCell = $derived(cell($runner, (data) => runnerSummary(data.runner ?? null, $fleet.enabled)));
+
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const RUNNER_WORD = { ready: "Ready", failed: "Unavailable", unconfigured: "Not configured" } as const;
+</script>
+
+{#snippet heading(title: string, href: string, label: string)}
+  <h3 class="text-body">
+    <a {href} class="group inline-flex min-h-6 items-center gap-1 rounded font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label={label}>
+      {title}<ChevronRight class="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+    </a>
+  </h3>
+{/snippet}
+
+{#snippet figure(value: string | number, unit: string)}
+  <p class="flex flex-wrap items-baseline gap-x-1.5"><span class="text-2xl font-semibold leading-tight tabular-nums" data-testid="figure">{value}</span><span class="text-body-sm text-muted-foreground">{unit}</span></p>
+{/snippet}
+
+{#snippet placeholder()}
+  <div class="space-y-1.5" role="status" aria-label="Loading"><Skeleton class="h-7 w-16" /><Skeleton class="h-4 w-32" /></div>
+{/snippet}
+
+{#snippet failed(what: string, retry: () => unknown)}
+  <p class="text-body-sm text-warning" role="alert">Could not load {what}.</p>
+  <Button size="sm" variant="outline" class="w-fit" onclick={() => retry()}>Retry</Button>
+{/snippet}
+
+{#snippet staleNote(stale: boolean, what: string, retry: () => unknown)}
+  {#if stale}
+    <p class="text-caption text-warning">Last known; {what} did not refresh. <button type="button" class="underline underline-offset-2 hover:text-foreground" onclick={() => retry()}>Retry</button></p>
+  {/if}
+{/snippet}
+
+<ul class="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none max-lg:[&>li:last-child:nth-child(odd)]:col-span-2" aria-label="Fleet at a glance" data-testid="fleet-health">
+  {#if canHosts}
+    <li class="flex min-w-0 flex-col gap-1 bg-card px-3 py-3 sm:px-4" data-testid="health-hosts">
+      {@render heading("Hosts", `${base}/hosts`, "Hosts")}
+      {#if hostCell.status === "pending"}{@render placeholder()}
+      {:else if hostCell.status === "error"}{@render failed("hosts", hostCell.retry)}
+      {:else}
+        {@const h = hostCell.value}
+        {@render figure(h.total, h.total === 1 ? "host" : "hosts")}
+        {#if h.total === 0}
+          <p class="text-body-sm text-muted-foreground">No hosts registered</p>
+        {:else}
+          <p class="text-body-sm">{h.online} online{#if h.total - h.online > 0}<span class="text-muted-foreground">{" · "}{h.total - h.online} offline</span>{/if}</p>
+          {#if h.attention > 0}
+            <a href={`${base}/hosts?status=attention`} class="w-fit text-body-sm font-medium text-warning underline-offset-2 hover:underline">{plural(h.attention, "needs", "need")} attention</a>
+          {:else}
+            <p class="text-body-sm text-muted-foreground">None need attention</p>
+          {/if}
+        {/if}
+        {@render staleNote(hostCell.stale, "hosts", hostCell.retry)}
+      {/if}
+    </li>
+  {/if}
+
+  {#if canAgents}
+    <li class="flex min-w-0 flex-col gap-1 bg-card px-3 py-3 sm:px-4" data-testid="health-agents">
+      {@render heading("Agents", `${base}/agents`, "Agents")}
+      {#if agentCell.status === "pending"}{@render placeholder()}
+      {:else if agentCell.status === "error"}{@render failed("agent sessions", agentCell.retry)}
+      {:else if agentCell.value.off}
+        <p class="text-body-sm text-muted-foreground">Agent sessions are off</p>
+        <a href={`${base}/settings#agent-sessions`} class="w-fit text-body-sm text-primary underline-offset-2 hover:underline">Agent session settings</a>
+      {:else}
+        {@const a = agentCell.value}
+        {@render figure(a.live, "live")}
+        <p class="text-body-sm">{a.working} working<span class="text-muted-foreground">{" · "}{a.live - a.working} idle</span></p>
+        {#if a.waiting > 0}
+          <p class="text-body-sm font-medium text-warning">{a.waiting} waiting for you</p>
+        {:else}
+          <p class="text-body-sm text-muted-foreground">None waiting for you</p>
+        {/if}
+        {@render staleNote(agentCell.stale, "agent sessions", agentCell.retry)}
+      {/if}
+    </li>
+  {/if}
+
+  {#if canAccounts}
+    <li class="flex min-w-0 flex-col gap-1 bg-card px-3 py-3 sm:px-4" data-testid="health-accounts">
+      {@render heading("Accounts", `${base}/accounts`, "Accounts")}
+      {#if accountCell.status === "pending"}{@render placeholder()}
+      {:else if accountCell.status === "error"}{@render failed("accounts", accountCell.retry)}
+      {:else}
+        {@const c = accountCell.value}
+        {@render figure(c.total, $fleet.known ? (c.total === 1 ? "account" : "accounts") : (c.total === 1 ? "stored account" : "stored accounts"))}
+        <p class="text-body-sm">{c.usable} usable{#if c.paused > 0}<span class="text-muted-foreground">{" · "}{c.paused} paused or being removed</span>{/if}</p>
+        {#if c.attention > 0}
+          <p class="text-body-sm font-medium text-destructive">{plural(c.attention, "login needs", "logins need")} attention</p>
+        {:else}
+          <p class="text-body-sm text-muted-foreground">{c.total ? "No login problems" : "No accounts for switched-on engines"}</p>
+        {/if}
+        {@render staleNote(accountCell.stale, "accounts", accountCell.retry)}
+      {/if}
+    </li>
+  {/if}
+
+  {#if canRunner}
+    <li class="flex min-w-0 flex-col gap-1 bg-card px-3 py-3 sm:px-4" data-testid="health-runner">
+      {@render heading("Login verification", "#runner", "Login verification details")}
+      {#if runnerCell.status === "pending"}{@render placeholder()}
+      {:else if runnerCell.status === "error"}{@render failed("the verification runner", runnerCell.retry)}
+      {:else}
+        {@const r = runnerCell.value}
+        {#if r.state !== "ready"}
+          <p class="text-2xl font-semibold leading-tight text-destructive">{RUNNER_WORD[r.state]}</p>
+          <p class="text-body-sm text-muted-foreground">Logins cannot be verified</p>
+        {:else if r.of === 0}
+          {@render figure("—", "no engine switched on")}
+          <p class="text-body-sm text-muted-foreground">Nothing to verify</p>
+        {:else}
+          {@render figure(`${r.ok} of ${r.of}`, "engines verified")}
+          {#if r.failed > 0}
+            <a href="#runner" class="w-fit text-body-sm font-medium text-destructive underline-offset-2 hover:underline">{plural(r.failed, "engine fails", "engines fail")}</a>
+          {:else}
+            <p class="text-body-sm text-muted-foreground">No failures</p>
+          {/if}
+        {/if}
+        <p class="text-body-sm text-muted-foreground">{#if r.checkedAt}Checked <Timestamp value={r.checkedAt} compact />{:else}No check recorded{/if}</p>
+        {@render staleNote(runnerCell.stale, "runner state", runnerCell.retry)}
+      {/if}
+    </li>
+  {/if}
+</ul>

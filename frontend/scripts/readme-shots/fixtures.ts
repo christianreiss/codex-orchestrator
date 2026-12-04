@@ -21,6 +21,9 @@ const { normal: claudePool } = JSON.parse(
   paceExamples.replaceAll("Private", "Engineering").replaceAll("ICS", "Build").replaceAll("DLS", "Reviews"),
 ) as { normal: { pace: EnginePace; chart: PaceChart } };
 export const DEMO_TIME = claudePool.pace.computed_at;
+// The Overview shows every engine's pace verdict: the API's worked examples for the other three.
+const paceVerdicts = JSON.parse(readFileSync(new URL("../../e2e/quota-pace-examples.json", import.meta.url), "utf8")) as Record<string, EnginePace>;
+const otherPace = (example: string, engine: string): EnginePace => ({ ...paceVerdicts[example]!, engine, computed_at: DEMO_TIME } as EnginePace);
 const NOW = Date.parse(DEMO_TIME);
 const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
 const ahead = (seconds: number) => new Date(NOW + seconds * 1000).toISOString();
@@ -464,8 +467,8 @@ const ACCOUNTS = [
   verification_state: "verified", verification_reason: null, verification_checked_at: ago(900), generation: 4, refresh_state: "idle",
   proven: true, login_health: "ok", access_expires_at: ahead(3600 * 6),
   usage: { supported: true, fetched_at: ago(180), checked_at: ago(180), stale: false,
-    short_used_percent: account.short, short_resets_at: account.shortReset,
-    weekly_used_percent: account.weekly, weekly_resets_at: account.weeklyReset,
+    short_used_percent: account.short, short_resets_at: account.shortReset, short_limit_seconds: 18000,
+    weekly_used_percent: account.weekly, weekly_resets_at: account.weeklyReset, weekly_limit_seconds: 604800,
     windows: account.engine === "kimi" ? [{ kind: "five_hour", used_percent: 24, resets_at: ahead(7200) }, { kind: "weekly", used_percent: 31, resets_at: ahead(86400 * 3) }, { kind: "month_total", used_percent: 18, resets_at: ahead(86400 * 20) }, { kind: "month_code", used_percent: 16, resets_at: ahead(86400 * 20) }] : undefined,
     current_window: account.engine === "grok" ? { used_percent: 38, period: "monthly", starts_at: ago(86400 * 10), resets_at: ahead(86400 * 20), shared: true } : null,
   },
@@ -515,7 +518,7 @@ export function adminFixture(pathname: string, search: URLSearchParams): unknown
     case "/admin/accounts":
       return { accounts: ACCOUNTS };
     case "/admin/accounts/pace":
-      return { computed_at: DEMO_TIME, engines: { claude: claudePool.pace } };
+      return { computed_at: DEMO_TIME, engines: { codex: otherPace("on_course", "codex"), claude: claudePool.pace, grok: otherPace("on_course", "grok"), kimi: otherPace("room", "kimi") } };
     case "/admin/accounts/pace/chart":
       return { computed_at: DEMO_TIME, engines: { claude: claudePool.chart } };
     case "/admin/accounts/policy/claude":

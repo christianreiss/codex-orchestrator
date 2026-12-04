@@ -1,5 +1,5 @@
 /**
- * Per-engine state of the verification runner, as the Overview's Runner tab
+ * Per-engine state of the verification runner, as the Overview's Login verification section
  * shows it. Pure (type imports only) so `node --test` can load it, and shared
  * with "Needs you" so both count a failed engine the same way.
  */

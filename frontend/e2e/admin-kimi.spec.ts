@@ -42,10 +42,12 @@ test('Kimi usage retains zero and all four independent windows', async ({ page }
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto('/admin/dashboard');
-    const usage = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Kimi subscription' }) });
-    await expect(usage.getByRole('meter')).toHaveCount(4);
-    await expect(usage.getByRole('meter', { name: '5-hour window' })).toHaveAttribute('aria-valuenow', '0');
-    await expect(usage.getByTestId('reset-in').locator('p').filter({ hasText: 'Monthly code:' })).toContainText('Unknown');
+    // Four windows in one engine row: the two bars plus the monthly ones as a caption (per-window resets live on Accounts).
+    const usage = page.getByRole('table', { name: 'Quota by engine' }).locator('tr[data-engine="kimi"]');
+    await expect(usage.getByRole('meter')).toHaveCount(2);
+    await expect(usage.getByRole('meter', { name: 'Kimi Code 5-hour' })).toHaveAttribute('aria-valuenow', '0');
+    await expect(usage.getByRole('meter', { name: 'Kimi Code Weekly' })).toHaveAttribute('aria-valuenow', '25');
+    await expect(usage.getByTestId('extra-windows')).toHaveText('Monthly: total 40% · code 18%');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.locator('#usage').screenshot({ path: info.outputPath(`kimi-${width}-${scheme}.png`) });
   }

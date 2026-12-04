@@ -493,7 +493,8 @@ for (const entry of codexVersionCases) {
     if (entry.exact) await expect(section.getByLabel("Version", { exact: true })).toHaveValue(entry.resolved);
     await section.screenshot({ path: info.outputPath("codex-version-state.png") });
     await reports.click();
-    await expect(page.getByRole("tab", { name: "Engines" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("table", { name: "Engine installs and latest versions" })).toBeVisible();
+    // The Overview has no tabs any more: the legacy link lands on its Engine installs section.
+    await expect(page).toHaveURL(/\/admin\/dashboard#engines$/);
+    await expect(page.getByRole("table", { name: "Engine installs and latest versions" })).toBeInViewport();
   });
 }

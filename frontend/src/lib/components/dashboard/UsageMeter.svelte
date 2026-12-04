@@ -11,15 +11,24 @@
     /** Optional portion of `usedPercent` that came from cached data. */
     cachedPercent?: number | null;
     label?: string;
+    /** Accessible name when the meter has no visible label (a table column names it). */
+    ariaLabel?: string;
+    /** Spoken value when the visible `valueLabel` is terse ("19%" shown, "19% used" read). */
+    ariaValueText?: string;
     /** Trailing label rendered to the right of the bar (e.g. "47%"). */
     valueLabel?: string;
     inline?: boolean;
     /** How far "now" is through the quota period (0-100); draws a marker so usage can be read against time. */
     elapsedPercent?: number | null;
+    /**
+     * `level` (default) tints the bar by how full it is. `calm` keeps it `primary`: the caller knows
+     * the reading has no consequence yet (another account of the pool still has room).
+     */
+    tone?: "level" | "calm";
     class?: string;
   };
 
-  let { usedPercent, cachedPercent = null, label, valueLabel, inline = false, elapsedPercent = null, class: className }: Props = $props();
+  let { usedPercent, cachedPercent = null, label, ariaLabel, ariaValueText, valueLabel, inline = false, elapsedPercent = null, tone = "level", class: className }: Props = $props();
 
   const clamped = $derived(Math.max(0, Math.min(110, Number.isFinite(usedPercent) ? usedPercent : 0)));
   const cached = $derived(
@@ -29,7 +38,7 @@
   const overLimit = $derived(clamped > 100);
   const elapsed = $derived(elapsedPercent !== null && Number.isFinite(elapsedPercent) ? Math.max(0, Math.min(100, elapsedPercent)) : null);
   const elapsedText = $derived(elapsed === null ? null : `${Math.round(elapsed)}% of the period elapsed`);
-  const meterTone = $derived(overLimit || clamped >= 90 ? "bg-destructive" : clamped >= 70 ? "bg-warning" : "bg-primary");
+  const meterTone = $derived(tone === "calm" ? "bg-primary" : overLimit || clamped >= 90 ? "bg-destructive" : clamped >= 70 ? "bg-warning" : "bg-primary");
 </script>
 
 {#snippet bar()}
@@ -38,10 +47,10 @@
     class={cn("relative w-full overflow-hidden rounded-full bg-muted", inline ? "h-1.5" : "h-2")}
     role="meter"
     aria-valuenow={Math.round(Math.min(100, clamped))}
-    aria-valuetext={elapsedText ? `${valueLabel ?? `${Math.round(clamped)}% used`}, ${elapsedText}` : (valueLabel ?? `${Math.round(clamped)}% used`)}
+    aria-valuetext={elapsedText ? `${ariaValueText ?? valueLabel ?? `${Math.round(clamped)}% used`}, ${elapsedText}` : (ariaValueText ?? valueLabel ?? `${Math.round(clamped)}% used`)}
     aria-valuemin={0}
     aria-valuemax={100}
-    aria-label={label ?? "usage"}
+    aria-label={ariaLabel ?? label ?? "usage"}
   >
     {#if cached > 0}
       <div class="absolute inset-y-0 left-0 bg-muted-foreground/40" style="width: {Math.min(100, cached)}%" title="Cached"></div>

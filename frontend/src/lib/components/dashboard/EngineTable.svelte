@@ -1,7 +1,6 @@
 <script lang="ts">
-  /** Per engine: how many hosts report it, the latest upstream version, and whether it is switched on. */
+  /** Per switched-on engine: how many hosts report its CLI and the latest upstream release. Switches live on Engines. */
   import * as Table from "$lib/components/ui/table";
-  import { Badge } from "$lib/components/ui/badge";
   import { ENGINE_META, type Engine } from "$lib/constants/engines";
   import { engineInstallCounts, type OverviewResponse } from "$lib/api/overview";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
@@ -49,7 +48,6 @@
           <Table.Head>Engine</Table.Head>
           <Table.Head>Hosts with it installed</Table.Head>
           <Table.Head>Latest version</Table.Head>
-          <Table.Head>Status</Table.Head>
         </Table.Row>
       </Table.Header>
       <Table.Body>
@@ -71,9 +69,6 @@
             <Table.Cell>
               <span class="font-mono">{release.version ?? "—"}</span>
               {#if release.checked}<span class="ml-2 text-body-sm text-muted-foreground">{release.checked}</span>{/if}
-            </Table.Cell>
-            <Table.Cell>
-              <Badge variant="success">On</Badge>
             </Table.Cell>
           </Table.Row>
         {/each}
