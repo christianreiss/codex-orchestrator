@@ -1357,7 +1357,9 @@ All four engine config GET/store routes share the revision contract: `revision` 
   third-party service keys). Distinct from engine-boot auth under `/auth`, which
   has its own runner-verified lifecycle; the two are never merged. Delivery to
   hosts is MCP-only (`secret_list`, `secret_search`, `secret_get`,
-  `secret_store`, `secret_delete`) and no value
+  `secret_store`, `secret_delete`; `secret_list` accepts `query`, `limit`, `offset`,
+  `compact` and then adds `total`/`next_offset`, `skill_list` accepts `limit`/`offset`
+  likewise) and no value
   is ever written to a host filesystem, so a soft delete takes effect on the
   next read. All four mutations and the reveal require the owner or admin role.
   - MCP `secret_search` requires every whitespace-separated query word to match
