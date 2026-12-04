@@ -166,6 +166,9 @@ func TestConfigureKimiContractAndOwnedConfig(t *testing.T) {
 	if got := tree.GetPath([]string{"providers", "managed:kimi-code", "oauth", "key"}); got != "oauth/kimi-code" {
 		t.Fatal(got)
 	}
+	if got := tree.Get("mcp.startup_wait_ms"); got != managedMCPStartupWaitMS {
+		t.Fatalf("managed MCP startup wait %v", got)
+	}
 	raw, _ := os.ReadFile(filepath.Join(home, "config.toml"))
 	for _, event := range []string{"UserPromptSubmit", "Stop"} {
 		if !strings.Contains(string(raw), "agent poll --hook "+event+" --dialect kimi") {
@@ -188,6 +191,39 @@ func TestConfigureKimiContractAndOwnedConfig(t *testing.T) {
 	}
 	if strings.Contains(joined, "foreign") {
 		t.Fatal("ambient provider credential retained")
+	}
+}
+
+// The managed MCP startup wait fills only a missing key of this private copy:
+// authored values, zero included, and other [mcp] keys stay as written.
+func TestConfigureKeepsAuthoredMCPStartupWait(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, tc := range []struct {
+		body string
+		want any
+	}{
+		{"[mcp]\nstartup_wait_ms = 0\n", int64(0)},
+		{"[mcp]\nstartup_wait_ms = 30000\n", int64(30000)},
+		{"[mcp]\ntool_timeout_ms = 1234\n", managedMCPStartupWaitMS},
+	} {
+		home := t.TempDir()
+		if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(tc.body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		r := &Runtime{Home: home, BaseHome: home}
+		if err := r.Configure("/usr/bin/cxx", &config.Config{}, true); err != nil {
+			t.Fatal(err)
+		}
+		tree, err := toml.LoadFile(filepath.Join(home, "config.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tree.Get("mcp.startup_wait_ms"); got != tc.want {
+			t.Fatalf("%q: startup_wait_ms=%v want %v", tc.body, got, tc.want)
+		}
+		if strings.Contains(tc.body, "tool_timeout_ms") && tree.Get("mcp.tool_timeout_ms") != int64(1234) {
+			t.Fatal("authored [mcp] key lost")
+		}
 	}
 }
 

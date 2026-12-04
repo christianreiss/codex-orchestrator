@@ -99,6 +99,14 @@ type Runtime struct {
 // after the session. They must outlive the reaped private home; Kimi realpaths
 // the parent before `git worktree add`, so git records the durable path.
 var runtimeLinkedAssets = []string{"sessions", "skills", "agents", "store", "blobs", "cache", "worktrees"}
+
+// managedMCPStartupWaitMS bounds how long Kimi 2.9.0+ waits for the initial
+// MCP servers before it fixes the session's tool list. cxx-agent answered
+// tools/list 8-15 ms after spawn and the fleet communicator MCP 82-103 ms
+// (biest, 2026-12-04); 5 s leaves room for slow hosts and networks, while a
+// dead user server delays a start by at most 5 s instead of its 30 s timeout.
+const managedMCPStartupWaitMS = int64(5000)
+
 var runtimeCopiedAssets = []string{"AGENTS.md", "SYSTEM.md", "config.toml", "tui.toml", "mcp.json", "projects.json"}
 
 var deviceIDPattern = regexp.MustCompile(`(?i)^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$`)
@@ -584,6 +592,19 @@ func (r *Runtime) Configure(executable string, cfg *config.Config, portal bool, 
 	prefs.Effort, _ = thinking["effort"].(string)
 	overlay, _ := json.Marshal(prefs)
 	r.overlay = string(overlay)
+	// Kimi 2.9.0 freezes a new session's top-level tools after waiting at
+	// most [mcp] startup_wait_ms (default 2000) for the initial MCP servers.
+	// A model without dynamically_loaded_tools cannot call a server that
+	// connects later for the whole session, resumes included. Give the fleet
+	// MCP and cxx-agent headroom in this private copy only; an authored value
+	// (zero included) or KIMI_MCP_STARTUP_WAIT_MS wins. 2.5.3-2.8.1 ignore it.
+	if raw, present := m["mcp"]; !present {
+		m["mcp"] = map[string]any{"startup_wait_ms": managedMCPStartupWaitMS}
+	} else if section, ok := raw.(map[string]any); ok {
+		if _, set := section["startup_wait_ms"]; !set {
+			section["startup_wait_ms"] = managedMCPStartupWaitMS
+		}
+	}
 	// The sync table transports MCP only; Kimi reads servers from mcp.json.
 	nativeServers, _ := m["mcp_servers"].(map[string]any)
 	delete(m, "mcp_servers")

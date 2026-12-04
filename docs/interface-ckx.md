@@ -165,7 +165,7 @@ digests and license are recorded in `api/test/fixtures/kimi-native-2.6/`.
 
 | File | Owner | Content |
 |---|---|---|
-| `config.toml` | fleet-owned paths, user keys preserved | `default_model`, `default_permission_mode` (`manual`/`yolo`/`auto`), `telemetry=false`, `auto_session_title=false`, `disable_feedback_survey=true`, `[providers."managed:kimi-code"]` (`type="kimi"`, `base_url`, `oauth={storage="file",key="oauth/kimi-code"}`), `[models."kimi-code/<id>"]`, `[thinking] effort`, `[[hooks]]` for the receiver |
+| `config.toml` | fleet-owned paths, user keys preserved | `default_model`, `default_permission_mode` (`manual`/`yolo`/`auto`), `telemetry=false`, `auto_session_title=false`, `disable_feedback_survey=true`, `[providers."managed:kimi-code"]` (`type="kimi"`, `base_url`, `oauth={storage="file",key="oauth/kimi-code"}`), `[models."kimi-code/<id>"]`, `[thinking] effort`, `[[hooks]]` for the receiver, `[mcp] startup_wait_ms = 5000` when unset (see below) |
 | `credentials/kimi-code.json` (0600) | wrapper | access-only projection above |
 | `device_id` (0600) | wrapper | canonical `device_id` |
 | `AGENTS.md` | wrapper | private per-launch copy of fleet instructions plus the current launch identity (digest in `~/.ckx/state`, the Kimi state dir mirroring Grok's `~/.cgx/state`) |
@@ -185,6 +185,29 @@ uncommitted file survived removal of the private home, and `git worktree list
 --porcelain` showed the base-home path, not prunable. cxx 0.9.233 and older kept the
 directory inside the private home, so such worktrees and their uncommitted
 changes were deleted with it.
+
+Kimi 2.9.0 waits at most `[mcp] startup_wait_ms` (default 2000) for the
+initial MCP servers and then fixes a new session's top-level tool list; a
+resumed session restores that list. A model without the
+`dynamically_loaded_tools` capability cannot call the tools of a server that
+connected later for the rest of the session, which would leave a session
+without the fleet MCP or `cxx-agent` (`agent_listen`, `agent_task_result`, ...).
+The fleet renders explicit model capabilities without that capability. The
+wrapper therefore writes `startup_wait_ms = 5000` into the private
+`config.toml` of each launch when the merged config has no such key. An
+authored value, zero included, is kept, and `KIMI_MCP_STARTUP_WAIT_MS` outranks
+both natively. The base-home `config.toml` is not changed. Measured on one
+fast host (biest, 2026-12-04): `cxx agent mcp --auto` answered `tools/list`
+8-15 ms after spawn, the fleet communicator MCP 82-103 ms. A dead user MCP
+server now delays a start by at most 5 s, against its 30 s startup timeout in
+2.8.1. With the official 2.9.0 binary and a loopback model without that
+capability, a stdio MCP server that answers after 3 s was only announced in a
+reminder with the default wait, and was a top-level tool with 5000. Native
+`doctor config` on 2.5.3, 2.8.1 and 2.9.0 accepts the rendered config; the
+older clients ignore the key. Per-server `deferred = false` is not rendered:
+it changes how a model with dynamic tool loading discloses a tool that is
+already in the baseline (`select_tools`), not whether a late server joins it.
+Sessions created before this change keep their restored tool list.
 
 Process environment for every managed start: `KIMI_CODE_HOME=<private home>`,
 `KIMI_DISABLE_TELEMETRY=1`, `KIMI_CODE_NO_AUTO_UPDATE=1`.
