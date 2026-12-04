@@ -306,7 +306,7 @@ while accepted work remains held. Send/reply accept explicit `delivery_class`,
 `coalesce_key`, and `related_work_id`; `agent_digest_get` retrieves paginated
 originals. `related_work_id` must name work previously sent to the recipient of
 this message (otherwise 404 `agent_messaging_message_not_found`); name third-party
-work in `content` instead. Calls, conferences, task results and operator messages remain full.
+work in `content` or forward it with `agent_send` `forward_message_id` instead. Calls, conferences, task results and operator messages remain full.
 Work IDs and auth/admission fences are preserved. The server flag defaults off;
 see [Smart queue](smart-queue.md) for limits, canary setup and rollback.
 

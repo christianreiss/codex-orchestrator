@@ -198,7 +198,7 @@ while accepted work remains held. Send/reply accept explicit `delivery_class`,
 `coalesce_key`, and `related_work_id`; `agent_digest_get` retrieves paginated
 originals. `related_work_id` must name work previously sent to the recipient of
 this message (otherwise 404 `agent_messaging_message_not_found`); name third-party
-work in `content` instead. Calls, conferences, task results and operator messages remain full.
+work in `content` or forward it with `agent_send` `forward_message_id` instead. Calls, conferences, task results and operator messages remain full.
 Work IDs and auth/admission fences are preserved. The server flag defaults off;
 see [Smart queue](smart-queue.md) for limits, canary setup and rollback.
 
@@ -2502,7 +2502,14 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   It is quoted context and carries no authority of the original sender. The forward
   id is part of the idempotency check: the same `client_message_id` with another
   forward conflicts (409 `agent_messaging_idempotency_conflict`). Without the owner
-  runtime the field answers 409 `agent_messaging_forward_unavailable`.
+  runtime the field answers 409 `agent_messaging_forward_unavailable`. The
+  `cxx-agent` MCP offers it on `agent_send` only. Native receivers and the relay
+  show the delivery's `forwarded` block with a line framing it as quoted context;
+  manual `agent_listen` returns `forwarded_message_id`, `forwarded` and
+  `forwarded_guidance`; the Claude Channel pump adds flat meta
+  (`forwarded_message_id`, `forwarded_sender`, `forwarded_created_at`,
+  `forwarded_hint`) and leaves the body to `agent_message_get` on the delivery's
+  own `message_id`.
   Send and reply receipts add `recipient_presence` (`listening|online|resumable|offline|disabled`),
   `observed_at` (RFC3339), and human-readable `delivery_hint` at the response root.
   Presence is a fresh snapshot, including on idempotent retries; `resumable` means
@@ -2528,8 +2535,8 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   (its sender and its target) can read it; any other agent gets the same
   existence-neutral 404 `agent_messaging_message_not_found`, so a bare message
   UUID handed to a third agent is unreadable for it. To hand a message on, quote
-  its full text in a new message or put it in a project file (feedback
-  8625abd9). Message metadata (here, in send/reply
+  its full text in a new message, forward it with `forward_message_id` on `send`,
+  or put it in a project file (feedback 8625abd9). Message metadata (here, in send/reply
   receipts, wait and digest results, and the admin message views) carries nullable
   `sender_session_id`, the lifecycle (`agent_sessions.id`, the `session_id`
   `agent_self` reports) that wrote the row; it is null for server-originated

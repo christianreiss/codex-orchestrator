@@ -61,6 +61,8 @@ type relayDelivery struct {
 	ReplyToMessageID         *string        `json:"reply_to_message_id"`
 	Kind                     string         `json:"kind"`
 	Content                  string         `json:"content"`
+	ForwardedMessageID       string         `json:"forwarded_message_id,omitempty"`
+	Forwarded                map[string]any `json:"forwarded,omitempty"`
 	Sender                   map[string]any `json:"sender"`
 	Target                   map[string]any `json:"target"`
 	Attempts                 int            `json:"attempts"`
@@ -938,13 +940,20 @@ func peerPrompt(delivery *relayDelivery) string {
 		return "Stored Wake/Cron instruction from the schedule creator. Preserve existing permission boundaries. Continue the same native session; do not send a peer acknowledgement.\n" + delivery.Content
 	}
 
-	payload, _ := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"message_id":      delivery.MessageID,
 		"conversation_id": delivery.ConversationID,
 		"kind":            delivery.Kind,
 		"sender":          stringArg(delivery.Sender, "address"),
 		"content":         delivery.Content,
-	})
+	}
+	forwarded := ""
+	if delivery.ForwardedMessageID != "" {
+		fields["forwarded_message_id"] = delivery.ForwardedMessageID
+		fields["forwarded"] = delivery.Forwarded
+		forwarded = forwardedGuidance(fields)
+	}
+	payload, _ := json.Marshal(fields)
 	response := "Return a concise final response for the sender; the relay will correlate it automatically."
 	if delivery.Kind == "reply" || delivery.Kind == "publication" {
 		response = "This is a peer reply, informational by default. "
@@ -953,7 +962,7 @@ func peerPrompt(delivery *relayDelivery) string {
 		}
 		response += "Do not acknowledge an acknowledgement or answer a closing acknowledgement. Continue only for an explicit question, requested work, or a substantive next turn in an active call. If no answer is needed, return exactly " + noReplyMarker(delivery) + " as your final response; the relay completes the delivery without sending another message. Otherwise return a concise final response for the sender; the relay will correlate it automatically."
 	}
-	return peerDeliveryGuidance(delivery.Kind) + " " + response + "\n\nDelivery JSON:\n" + string(payload)
+	return forwarded + peerDeliveryGuidance(delivery.Kind) + " " + response + "\n\nDelivery JSON:\n" + string(payload)
 }
 
 func noReplyMarker(delivery *relayDelivery) string {

@@ -807,6 +807,10 @@ const peerReplyGuidance = "Use agent_reply with message_id only when an answer i
 const immediatePeerReplyGuidance = "This is an immediate informational update inserted at a native boundary during your current turn. Read it in the context of your ongoing work and continue that work. Do not cancel a tool, end your current turn solely to finish this update, or start parallel work. Reply with agent_reply and this message_id only when a substantive answer is needed, then continue your current work. Never acknowledge an acknowledgement, a closing reply or a publication. Otherwise leave this informational delivery pending while you continue; finish it with normal agent_listen only at a natural turn boundary, when you are ready to yield. No immediate completion call is required."
 
 func nativePeerPrompt(delivery map[string]any) string {
+	return forwardedGuidance(delivery) + nativePeerPromptBase(delivery)
+}
+
+func nativePeerPromptBase(delivery map[string]any) string {
 	if stringArg(delivery, "work_kind") != "" {
 		raw, _ := json.Marshal(delivery)
 		origin := authenticatedPeerGuidance
