@@ -62,6 +62,13 @@ type autoReceiver struct {
 	lastBeatOK time.Time
 	gate       string
 	gateSince  time.Time
+	// disconnectedSince, reconnectAttempts and lastConnectError describe the
+	// current outage of a receiver that was ready before, from this process's own
+	// view. The server's heartbeat_at is no substitute: with a connection-owned
+	// receiver it is the registration instant, not liveness.
+	disconnectedSince time.Time
+	reconnectAttempts int
+	lastConnectError  string
 	// turnBusyAt and turnIdleSince follow a Codex/Grok thread through the turn
 	// that consumes a native delivery (see releaseAfterNativeTurn). Only the
 	// connection goroutine touches them.
@@ -87,14 +94,50 @@ const receiverStaleAfter = 45 * time.Second
 // register before reporting it unavailable. A variable so tests need not wait.
 var receiverReadyWait = 5 * time.Second
 
+// receiverRecoveryWait bounds how long agent_listen, counted from the start of
+// the call, waits for a receiver that was ready shortly before to come back.
+// It stays well below the native tool timeout (35 s). receiverTransientOutage
+// is the outage age up to which a reconnect counts as a transient gap rather
+// than a failure that needs the manual path. Variables so tests need not wait.
+var (
+	receiverRecoveryWait    = 20 * time.Second
+	receiverTransientOutage = 2 * time.Minute
+)
+
 func (r *autoReceiver) setConnected(up bool) {
 	r.mu.Lock()
-	r.connected = up
 	if up {
 		r.lastBeatOK = time.Now()
+		r.disconnectedSince, r.reconnectAttempts, r.lastConnectError = time.Time{}, 0, ""
 	} else {
+		if r.connected {
+			// Only a real ready->down transition starts an outage. The deferred
+			// call of an attempt that never got ready changes nothing.
+			r.disconnectedSince = time.Now()
+		}
 		r.gate, r.gateSince = "", time.Time{}
 	}
+	r.connected = up
+	r.mu.Unlock()
+}
+
+// noteConnectFailure records a failed or ended connection attempt. The error
+// is reduced to an API code, an HTTP status or a fixed class: raw transport
+// errors carry socket paths and URLs that do not belong in model output.
+func (r *autoReceiver) noteConnectFailure(err error) {
+	class := "connection_lost"
+	var apiErr *APIError
+	switch {
+	case errors.As(err, &apiErr) && apiErr.Code != "":
+		class = apiErr.Code
+	case errors.As(err, &apiErr):
+		class = fmt.Sprintf("http_%d", apiErr.Status)
+	case errors.Is(err, context.DeadlineExceeded):
+		class = "timeout"
+	}
+	r.mu.Lock()
+	r.reconnectAttempts++
+	r.lastConnectError = class
 	r.mu.Unlock()
 }
 
@@ -189,6 +232,9 @@ func (r *autoReceiver) health() map[string]any {
 		state = "unavailable"
 	}
 	out := map[string]any{"state": state, "sources": slices.Clone(r.sources)}
+	if state == "unavailable" {
+		r.describeOutage(out)
+	}
 	out["delivery_timing_v1"] = r.deliveryTimingV1 && !r.immediateUnsupported
 	// Transport readiness does not promise another mid-turn insertion. The
 	// busy-spell budget survives listening/reconnects, even with accepted work.
@@ -232,6 +278,47 @@ func (r *autoReceiver) health() map[string]any {
 	return out
 }
 
+// describeOutage says why the transport is down and since when, from local
+// state only. `reconnecting` and `heartbeat_stale` apply to a receiver that was
+// ready before; one that never got ready is `not_registered`, whose outage age
+// is unknown. Callers hold r.mu.
+func (r *autoReceiver) describeOutage(out map[string]any) {
+	var since time.Time
+	switch {
+	case r.lastBeatOK.IsZero():
+		out["reason"] = "not_registered"
+	case !r.connected:
+		out["reason"] = "reconnecting"
+		since = r.disconnectedSince
+	default:
+		out["reason"] = "heartbeat_stale"
+		since = r.lastBeatOK.Add(receiverStaleAfter)
+	}
+	if !r.lastBeatOK.IsZero() {
+		out["last_ready_at"] = r.lastBeatOK.UTC().Format(time.RFC3339)
+	}
+	if !since.IsZero() {
+		out["unavailable_seconds"] = max(0, int(time.Since(since).Seconds()))
+	}
+	if r.reconnectAttempts > 0 {
+		out["reconnect_attempts"] = r.reconnectAttempts
+	}
+	if r.lastConnectError != "" {
+		out["last_error"] = r.lastConnectError
+	}
+}
+
+// transientReceiverOutage reports whether health describes a receiver that was
+// ready shortly before and is reconnecting: the normal gap after an API restart
+// or a broker hiccup, which heals by itself while queued mail waits server-side.
+func transientReceiverOutage(health map[string]any) bool {
+	if reason := health["reason"]; reason != "reconnecting" && reason != "heartbeat_stale" {
+		return false
+	}
+	seconds, ok := health["unavailable_seconds"].(int)
+	return ok && time.Duration(seconds)*time.Second < receiverTransientOutage
+}
+
 // awaitReady gives a receiver that is still starting up a moment to register
 // before agent_listen calls it dead. A session's first tool call can beat the
 // receiver's registration, and a false "unavailable" would send the model to the
@@ -270,6 +357,7 @@ func (r *autoReceiver) run(ctx context.Context, stderr io.Writer) {
 		if ctx.Err() != nil {
 			return
 		}
+		r.noteConnectFailure(err)
 		fmt.Fprintln(stderr, "cxx receiver: unavailable; reconnecting:", sanitizedError(err))
 		select {
 		case <-ctx.Done():

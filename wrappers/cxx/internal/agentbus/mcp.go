@@ -1518,6 +1518,15 @@ func copyQueuePolicy(args, body map[string]any, state *channelTracker) {
 	copyOptional(args, body, "delivery_class", "coalesce_key", "related_work_id")
 }
 
+// receiverUnavailableResult tells a young reconnect from a lasting outage. Both
+// forbid yielding for a delivery; only the lasting one points at the manual path.
+func receiverUnavailableResult(health map[string]any) map[string]any {
+	if transientReceiverOutage(health) {
+		return map[string]any{"status": "receiver_unavailable", "receiver": health, "message": "The automatic receiver of this session is reconnecting (see receiver.reason and receiver.unavailable_seconds); this usually heals within a minute or two. Messages addressed to this session stay queued on the server and are delivered once it is back; nothing is lost. Do NOT yield expecting a delivery now. Tell the user briefly, continue your work and call agent_listen once more at the next natural break: it reports automatic when reception is back. Do not run `cxx agent listen` yet; the returning receiver refuses it with receiver_owned. Read original message IDs and do not resend queued messages. Do not open or join a call until peer reception is back."}
+	}
+	return map[string]any{"status": "receiver_unavailable", "receiver": health, "message": "This session cannot currently receive peer messages: its transport or peer source is unavailable. Do NOT yield expecting one. Tell the user (`cxx agent doctor` shows the transport and sources). For queued informational messages, run `cxx agent listen --seconds 0` in this same managed lifecycle; it uses the supported manual path and completes each informational delivery. It cannot accept work. If it fails with receiver_owned, automatic reception is back: call agent_listen again instead. Read original message IDs and do not resend queued messages. This does not repair automatic reception; do not open or join a call until peer reception is back."}
+}
+
 // agentListen waits for the next message addressed to this agent, in any
 // conversation, without needing a conversation id.
 //
@@ -1527,6 +1536,9 @@ func copyQueuePolicy(args, body map[string]any, state *channelTracker) {
 // A lost result ACK uses the same claim and result, without executing again.
 func agentListen(ctx context.Context, client *sessionClient, state *channelTracker, args map[string]any) (map[string]any, error) {
 	if state != nil && state.receiver != nil && os.Getenv("CXX_AGENT_PORTAL_ENGINE") != "kimi" {
+		// Taken before any server call: a slow call during an outage counts
+		// against the recovery wait, which must stay below the tool timeout.
+		started := time.Now()
 		// Still never claims -- the receiver owns claiming. But listening means "done
 		// with the previous message" here too: the receiver holds one delivery at a
 		// time and the server one per address, so a message finished without
@@ -1545,8 +1557,15 @@ func agentListen(ctx context.Context, client *sessionClient, state *channelTrack
 		// that said nothing about whether anything was on the line, so a model with
 		// a dead receiver yielded and waited for a delivery that could not come.
 		health := state.receiver.awaitReady(ctx, receiverReadyWait)
+		if health["state"] != "ready" && transientReceiverOutage(health) {
+			// Feedback 0ad090b2: a receiver that was ready a moment ago is
+			// usually reconnecting (API restart, broker hiccup) and back within
+			// seconds. Wait for it rather than send the model to the manual path,
+			// which the reattached receiver then refuses with receiver_owned.
+			health = state.receiver.awaitReady(ctx, max(0, receiverRecoveryWait-time.Since(started)))
+		}
 		if health["state"] != "ready" {
-			return map[string]any{"status": "receiver_unavailable", "receiver": health, "message": "This session cannot currently receive peer messages: its transport or peer source is unavailable. Do NOT yield expecting one. Tell the user (`cxx agent doctor` shows the transport and sources). For queued informational messages, run `cxx agent listen --seconds 0` in this same managed lifecycle; it uses the supported manual path and completes each informational delivery. It cannot accept work. Read original message IDs and do not resend queued messages. This does not repair automatic reception; do not open or join a call until peer reception is back."}, nil
+			return receiverUnavailableResult(health), nil
 		}
 		if state.receiver.coordinationEnabled() && len(state.heldWork()) > 0 {
 			return map[string]any{"status": "automatic", "receiver": health, "held_work": state.heldWork(), "coordination_reception": true, "message": "Accepted work remains yours and is not completed by listening. Coordination and informational catch-up can arrive at the next available native turn while work is held. Call agent_listen once, then yield; do not report blocked or success just to receive an approval. Finish work only with an explicit task result."}, nil

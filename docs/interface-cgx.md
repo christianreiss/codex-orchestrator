@@ -1324,6 +1324,10 @@ From cxx 0.9.27, conference join/say release only that room's informational
 delivery, preserving held tasks and other rooms' messages. A progress update is
 not a task outcome. Automatic listen requires the peer source; healthy Portal
 transport alone returns `receiver_unavailable` with `peer_source_unavailable`.
+From cxx 0.9.234 an unavailable receiver reports `reason` (`reconnecting`,
+`heartbeat_stale`, `not_registered`), and a young reconnect makes `agent_listen`
+wait up to 20 seconds for recovery before it advises anything; see
+[the Codex listen contract](interface-cdx.md), which Grok shares.
 Explicit unmanaged `--no-leader` or custom socket launches report receiver
 unavailability honestly. The receiver never answers native permission requests.
 
@@ -2299,12 +2303,18 @@ historical runs with `preparation: null`. See [workflow contracts](workflows.md)
 
 ## Receiver recovery and peer startup diagnostics
 
-When `agent_listen` reports `receiver_unavailable`, its response names
-`cxx agent listen --seconds 0` as the manual path for queued informational
-messages in the same managed lifecycle. This path completes informational
-deliveries only; it cannot accept work or repair automatic reception. Preserve
-original message IDs, do not resend queued messages, and restore automatic
-reception before opening or joining calls.
+When `agent_listen` reports `receiver_unavailable` for an outage older than two
+minutes or of unknown age, its response names `cxx agent listen --seconds 0` as the
+manual path for queued informational messages in the same managed lifecycle. A
+younger reconnect gets no manual-path advice: queued messages wait on the server,
+and the model calls `agent_listen` again at the next natural break. The manual path
+completes informational deliveries only; it cannot accept work or repair automatic
+reception. Preserve original message IDs, do not resend queued messages, and
+restore automatic reception before opening or joining calls. While the automatic
+receiver is attached the server refuses the manual bind with `receiver_owned`;
+from cxx 0.9.234 `cxx agent listen` then says that the automatic receiver is active
+and that `agent_listen` is the way to receive (still exit status 1, since nothing
+was read).
 
 Failed relay native launches preserve a bounded startup diagnostic in the relay
 log: `registration`, `connection`, or `identity`, an enumerated error code and,
