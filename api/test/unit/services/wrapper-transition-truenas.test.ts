@@ -311,7 +311,7 @@ describe('TrueNAS installer preflight', () => {
   describe('Claude on FreeBSD and pfSense', () => {
     // The engine variables come from real launcher output, so these cases also
     // prove what the builder emits for a direct and a peer Claude assignment.
-    function launcherEngineVars(engine: 'codex' | 'claude' | 'grok', enginesList?: Array<'codex' | 'claude' | 'grok'>): string {
+    function launcherEngineVars(engine: 'codex' | 'claude' | 'grok' | 'kimi', enginesList?: Array<'codex' | 'claude' | 'grok' | 'kimi'>): string {
       const script = buildInstallerLauncherScript({ fqdn: 'h.example', engine, enginesList, installUrl: 'https://o.example/install/v2/tok' });
       return script
         .split('\n')
@@ -328,6 +328,7 @@ describe('TrueNAS installer preflight', () => {
       expect(launcherEngineVars('codex', ['codex', 'claude'])).toContain('HAS_CLAUDE=1');
       expect(launcherEngineVars('codex', ['codex'])).toContain('HAS_CLAUDE=0');
       expect(launcherEngineVars('grok', ['grok'])).toContain('HAS_CLAUDE=0');
+      expect(launcherEngineVars('kimi', ['kimi'])).toContain('HAS_CLAUDE=0');
     });
 
     it('refuses Claude on every pfSense release with the Claude-specific reason', () => {
@@ -354,6 +355,10 @@ describe('TrueNAS installer preflight', () => {
       expect(grok.failed).toBe('1');
       expect(grok.out).toContain('Unsupported engine assignment on pfSense');
       expect(grok.out).not.toContain('Claude Code');
+      const kimi = pfsense('2.9.0-RELEASE', launcherEngineVars('kimi', ['kimi']));
+      expect(kimi.failed).toBe('1');
+      expect(kimi.out).toContain('Unsupported engine assignment on pfSense');
+      expect(kimi.out).not.toContain('Claude Code');
     });
 
     it('refuses Claude on generic FreeBSD without the pfSense wording', () => {
