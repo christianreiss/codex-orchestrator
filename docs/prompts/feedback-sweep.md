@@ -110,3 +110,20 @@ Report result first: per item verdict and SHA, commit and target SHAs, what was 
 - Edits to the served guidance renderer (`managed-agents-features.ts`) trip size budgets and byte-invariance digests in its tests; budget for that.
 - Tool descriptions that live in the Go wrapper reach hosts only with the next wrapper release.
 - Shared files (`CHANGELOG.md`, `wrappers/Makefile`, the renderer, `mcp-tools.ts`) are where parallel work collides; keep them with the parent or with one agent.
+
+### Report quality (seen in the 2026-12-04 sweep)
+
+Most reports describe a real defect and carry good evidence (timestamps, versions, exact error text). Their weak spots are predictable; check each of them during triage:
+
+- **The suspected cause is a guess.** Reporters name whatever happened nearby: an API restart, an account switch, a deploy. Rebuild the timeline from the code and the evidence, and do not fix the narrative. In one case the real cause was a receiver reconnect gap, and neither the restart nor the switch played a part.
+- **The proposed fix can break intended design.** Before building "let X through" or "allow Y while Z is held", look up the documented behaviour (`docs/interface-*.md`, `docs/smart-queue.md`) and the tests that assert it. Often the blocking is intended, and the real defect is an error text or receipt that hides the blocker. Fix that part.
+- **No reproduction.** "Untested as minimal repro" is common. The fix agent reproduces first, preferably as a failing test, before it changes code.
+- **Partly or fully fixed already.** Some reports were filed after a fix shipped or deployed, sometimes with the reporter's own note saying so. Others are half covered by an earlier change, for example a list tool that already had `query` but no paging. Close or narrow these with the SHA as evidence.
+- **Out of scope.** The queue is for the orchestrator only: server, console, cxx wrappers, fleet MCP tools, runner, communicator and receivers, served guidance. Reports about other projects, their Skills, hosts or services, about local tools (hooks on one host) or about upstream CLIs and servers are `dismissed` with that reason. A valid finding moves to the owning project with `project_feedback_create`, and the dismissal names the new entry.
+- **Same area, different root cause.** Neighbouring reports (for example several communicator error reports) often share files but not causes. Group them for one fix agent and give each its own verdict. Mark `duplicate` only when the root cause is identical.
+
+### Running the sweep
+
+- Split analysis and fixing: one read-only analysis agent per report, then a fix agent per confirmed group. Analysis agents close dismissed, duplicate and blocked items themselves, and the parent decides what gets built.
+- Some sub-agents cannot reach the `feedback_*` tools. Check every fix report for "claimed / note appended". Where a report lacks it, the parent appends the note when closing.
+- Throwaway MySQL containers for integration tests fail on a loaded host. Check `ressourcinator status` first. A failed transient unit (`rsn-*`) needs `systemctl reset-failed`, so list it in the cleanup.
