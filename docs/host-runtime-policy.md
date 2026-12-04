@@ -55,6 +55,10 @@ Status: authoritative operator decision (Chris, 2026-10-14). Applies from cxx
   recovery, and only here can sessions be started remotely.
 - Remote wake and remote start are a security-relevant capability. They must
   never be reachable on a host without this flag.
+- The worker never restarts itself. Its headless native children run without
+  launch-triggered maintenance, and an install from inside `cxx-agent.service`
+  only starts it; a new binary or unit is picked up by the next install from
+  outside the worker (an interactive launch, `cxx update`, the nightly cron line).
 
 ## Enforcement
 

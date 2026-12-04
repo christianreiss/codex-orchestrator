@@ -1234,7 +1234,8 @@ the outcome it recorded there; the per-engine `cron: ok (...)` lines describe on
 that engine's update tick. Detached output goes to private
 `~/.cxx/cron.log`; launch-triggered work rotates a log of at least 4 MiB to `.1`.
 Set `CXX_BACKGROUND_MAINTENANCE=0` to disable only launch-triggered jobs; scheduled
-and explicit maintenance remain available. Explicit `--config` and inherited
+and explicit maintenance remain available. The background worker sets it on every
+native child it starts for a relay delivery. Explicit `--config` and inherited
 engine config/home overrides propagate to the detached child. `status`, `doctor`,
 help, internal auth hooks, and maintenance commands do not enqueue another job.
 
@@ -1658,7 +1659,19 @@ conversations; re-enable starts a clean boundary with no automatic replay.
 The worker has no listener and persists only opaque instance/deployment ids in
 `~/.cxx/agent`. Linux uses a systemd user unit and macOS a LaunchAgent. Routine
 cron reconciliation is idempotent and does not restart an unchanged active
-worker; a changed binary/unit is restarted deliberately. A confirmed last-engine
+worker; a changed binary/unit is restarted deliberately. An install that runs
+inside the worker's own service (its cgroup ends in `cxx-agent.service`; on macOS
+`XPC_SERVICE_NAME` names the LaunchAgent) never restarts or boots out that service:
+it only starts it, leaves `~/.cxx/agent/service-deployment` unrecorded (and drops a
+recorded one when it rewrote the unit), and prints a note, so the next install from
+outside the worker (an interactive launch's maintenance, `cxx update`, the nightly
+cron line) performs the restart. Before this, a delivery's own maintenance restarted
+the unit, systemd killed the whole cgroup and the installer with it before the
+marker was written, and every later delivery repeated the kill (feedback 4ecdca3a).
+The worker therefore starts its native children with `CXX_BACKGROUND_MAINTENANCE=0`
+(all four engines), and sends a delivery's terminal ack even after SIGTERM has
+cancelled its context (bounded to 5 s), so a stopped worker no longer leaves the
+message `accepted` for its successor to wait out. A confirmed last-engine
 uninstall removes the shared service, while partial or unconfirmed uninstall
 leaves it intact. `CDX_CONFIG_PATH` and `CLX_CONFIG_PATH` are copied into the
 managed service definition when set so non-default signed config paths survive

@@ -530,14 +530,14 @@ func (c *relayClient) processDelivery(ctx context.Context, configs map[string]*c
 				code = "schedule_capacity"
 			}
 		}
-		_ = c.ack(ctx, delivery, outcome, code, &result)
+		_ = c.settleAck(ctx, delivery, outcome, code, &result)
 		if result.Err != nil {
 			return result.Err
 		}
 		return errors.New("native agent returned no final response")
 	}
 	if (delivery.Kind == "reply" || delivery.Kind == "publication") && strings.TrimSpace(result.Reply) == noReplyMarker(delivery) {
-		return c.ack(ctx, delivery, "completed", "", &result)
+		return c.settleAck(ctx, delivery, "completed", "", &result)
 	}
 	var report *taskResult
 	if delivery.WorkKind != "" {
@@ -556,10 +556,25 @@ func (c *relayClient) processDelivery(ctx context.Context, configs map[string]*c
 		replyBody["task_result"] = report
 	}
 	if err := c.storeCompletion(ctx, delivery, "/deliveries/"+url.PathEscape(delivery.MessageID)+"/reply", replyBody, &replyOut); err != nil {
-		_ = c.ack(ctx, delivery, "ambiguous", "reply_store_ambiguous", &result)
+		_ = c.settleAck(ctx, delivery, "ambiguous", "reply_store_ambiguous", &result)
 		return err
 	}
-	return c.ack(ctx, delivery, "completed", "", &result)
+	return c.settleAck(ctx, delivery, "completed", "", &result)
+}
+
+// terminalAckGrace bounds a terminal ack once the worker is shutting down.
+const terminalAckGrace = 5 * time.Second
+
+// settleAck sends the terminal ack of a delivery whose native run is over. It
+// outlives the worker's context, the way stop() does: SIGTERM must not leave
+// the message accepted under a vanished relay, where its successor waits out
+// the owner grace on agent_messaging_relay_uncertain (feedback 4ecdca3a).
+func (c *relayClient) settleAck(ctx context.Context, delivery *relayDelivery, outcome, code string, result *nativeResult) error {
+	ackCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(terminalAckGrace, cancel) })
+	defer stop()
+	return c.ack(ackCtx, delivery, outcome, code, result)
 }
 
 func (c *relayClient) runNative(ctx context.Context, cfg *config.Config, delivery *relayDelivery, upstream string, alreadyAccepted bool) nativeResult {
@@ -661,6 +676,10 @@ func (c *relayClient) runNative(ctx context.Context, cfg *config.Config, deliver
 		"CXX_AGENT_MESSAGING_UPSTREAM_SESSION_ID="+upstream,
 		"CXX_AGENT_MESSAGING_MESSAGE_ID="+delivery.MessageID,
 		"CXX_AGENT_MESSAGING_CLAIM_ID="+delivery.ClaimID,
+		// A headless child must not start host upkeep: it would run inside the
+		// worker's own service, whose reinstall restarts that service and kills
+		// this delivery with it (feedback 4ecdca3a).
+		"CXX_BACKGROUND_MAINTENANCE=0",
 	)
 	if !alreadyAccepted {
 		if err := c.ack(ctx, delivery, "accepted", "", nil); err != nil {
@@ -670,7 +689,7 @@ func (c *relayClient) runNative(ctx context.Context, cfg *config.Config, deliver
 	}
 	if err := startNativeCommand(cmd); err != nil {
 		result.Err = err
-		_ = c.ack(ctx, delivery, "dead", "native_start_failed_after_accept", nil)
+		_ = c.settleAck(ctx, delivery, "dead", "native_start_failed_after_accept", nil)
 		return result
 	}
 	result.Started = true
