@@ -170,7 +170,7 @@ private fun UsageSection(engine: EngineAccounts, account: Account, now: Long) {
         val label = when (usage.code) {
             UsageCode.Draining -> R.string.quotas_time_ends
             UsageCode.DrainDone -> R.string.quotas_time_done
-            UsageCode.CooldownCeiling -> R.string.quotas_time_resets
+            UsageCode.CooldownRefused, UsageCode.CooldownCeiling -> R.string.quotas_time_resets
             else -> R.string.quotas_time_back
         }
         Muted(stringResource(label, timeWithRelative(until, now)), Modifier.testTag("usage-until"))
