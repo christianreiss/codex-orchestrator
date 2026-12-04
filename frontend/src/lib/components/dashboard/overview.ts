@@ -159,9 +159,14 @@ export function agentCounts(sessions: readonly AgentSessionRow[], now = Date.now
   return { live: live.length, working: live.filter((session) => isWorking(session, null, now)).length };
 }
 
-/** Login verification over the switched-on engines. `state` is the shared runner's own. */
+/**
+ * Login verification over the switched-on engines. `state` is the shared runner's own: `none` while
+ * the server reported no runner status (unknown, never "not configured"), `unconfigured` without a
+ * runner URL (a setup state: existing logins keep serving, new ones cannot be stored), `unavailable`
+ * for a configured runner that cannot run (its shared secret is missing).
+ */
 export interface RunnerSummary {
-  state: "ready" | "failed" | "unconfigured";
+  state: "ready" | "unavailable" | "unconfigured" | "none";
   ok: number;
   failed: number;
   of: number;
@@ -175,7 +180,7 @@ export function runnerSummary(runner: RunnerStatus | null, engines: readonly Eng
     .map((engine) => { const status = runnerEngineStatus(runner, engine); return status?.last_check ?? status?.last_run ?? null; })
     .filter((at): at is string => Boolean(at) && Number.isFinite(Date.parse(at!)))
     .sort();
-  const state = !runner?.configured ? "unconfigured" : runner.ready ? "ready" : "failed";
+  const state = !runner ? "none" : !runner.configured ? "unconfigured" : runner.ready ? "ready" : "unavailable";
   return {
     state,
     ok: tokens.filter((token) => token === "ok").length,

@@ -5,7 +5,13 @@
    * many are live and working, by the Agents list's liveness. Accounts: how many can take work and
    * how many logins need attention, for switched-on engines (Accounts' pools). Login verification:
    * the runner's state and its engines. Each cell links to its owner; a signal this operator may
-   * not read is left out, a pending one shows a placeholder and a failed one says so: never 0.
+   * not read is left out (and not requested), a pending one shows a placeholder and a failed one
+   * says so: never 0.
+   *
+   * One grammar per cell: heading, figure, one plain line, one consequence line. Figures are always
+   * ink; only the consequence line takes `warning`/`destructive`, and it is a link only where it
+   * leads somewhere narrower than the heading (the Hosts attention filter). A state that is a word,
+   * not a number ("Not configured"), is set at heading size, never as a figure.
    *
    * Every query here is one the owning page or Needs you already runs, under the same key.
    */
@@ -18,7 +24,8 @@
   import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { authStore } from "$lib/stores/auth";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
-  import { hostsListQuery, hostStatusKind } from "$lib/api/hosts";
+  import { hostsListQueryOptions, hostStatusKind } from "$lib/api/hosts";
+  import type { HostsListResponse } from "$lib/api/types";
   import { insecureApprovalsPendingQuery } from "$lib/api/overview";
   import { agentSessionsQueryOptions, type AgentSessionsResponse } from "$lib/api/agentSessions";
   import { accountsQuery } from "$lib/api/accounts";
@@ -35,7 +42,8 @@
   const canAccounts = $derived(auth.can("auth.read_metadata"));
   const canRunner = $derived(auth.can("admin.read"));
 
-  const hosts = hostsListQuery();
+  // Without `hosts.read` the cell is not shown, so the list is not requested either (it would answer 403).
+  const hosts = createQuery<HostsListResponse>(reactiveOptions(() => ({ ...hostsListQueryOptions(), enabled: canHosts })));
   const approvals = insecureApprovalsPendingQuery();
   const accounts = accountsQuery();
   const runner = createRunnerStateQuery();
@@ -80,7 +88,13 @@
   const runnerCell = $derived(cell($runner, (data) => runnerSummary(data.runner ?? null, $fleet.enabled)));
 
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  const RUNNER_WORD = { ready: "Ready", failed: "Unavailable", unconfigured: "Not configured" } as const;
+  // The runner cannot verify. Without a runner URL that is how the installation is set up (existing
+  // logins keep serving), so it warns; a configured runner that cannot run is a failure. Both block
+  // every new login, which is the consequence the cell names.
+  const RUNNER_DOWN = {
+    unconfigured: { word: "Not configured", tone: "text-warning" },
+    unavailable: { word: "Unavailable", tone: "text-destructive" },
+  } as const;
 </script>
 
 {#snippet heading(title: string, href: string, label: string)}
@@ -92,7 +106,12 @@
 {/snippet}
 
 {#snippet figure(value: string | number, unit: string)}
-  <p class="flex flex-wrap items-baseline gap-x-1.5"><span class="text-2xl font-semibold leading-tight tabular-nums" data-testid="figure">{value}</span><span class="text-body-sm text-muted-foreground">{unit}</span></p>
+  <p class="flex min-h-8 flex-wrap items-baseline gap-x-1.5"><span class="text-2xl font-semibold leading-tight tabular-nums" data-testid="figure">{value}</span><span class="text-body-sm text-muted-foreground">{unit}</span></p>
+{/snippet}
+
+<!-- A state in words takes the figure's line, at heading size: a word is not a measurement. -->
+{#snippet word(text: string)}
+  <p class="flex min-h-8 items-center text-h2" data-testid="state-word">{text}</p>
 {/snippet}
 
 {#snippet placeholder()}
@@ -124,7 +143,7 @@
         {:else}
           <p class="text-body-sm">{h.online} online{#if h.total - h.online > 0}<span class="text-muted-foreground">{" · "}{h.total - h.online} offline</span>{/if}</p>
           {#if h.attention > 0}
-            <a href={`${base}/hosts?status=attention`} class="w-fit text-body-sm font-medium text-warning underline-offset-2 hover:underline">{plural(h.attention, "needs", "need")} attention</a>
+            <a href={`${base}/hosts?status=attention`} class="w-fit rounded text-body-sm font-medium text-warning underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" data-testid="health-attention">{plural(h.attention, "needs", "need")} attention</a>
           {:else}
             <p class="text-body-sm text-muted-foreground">None need attention</p>
           {/if}
@@ -147,7 +166,7 @@
         {@render figure(a.live, "live")}
         <p class="text-body-sm">{a.working} working<span class="text-muted-foreground">{" · "}{a.live - a.working} idle</span></p>
         {#if a.waiting > 0}
-          <p class="text-body-sm font-medium text-warning">{a.waiting} waiting for you</p>
+          <p class="text-body-sm font-medium text-warning" data-testid="health-attention">{a.waiting} waiting for you</p>
         {:else}
           <p class="text-body-sm text-muted-foreground">None waiting for you</p>
         {/if}
@@ -166,7 +185,7 @@
         {@render figure(c.total, $fleet.known ? (c.total === 1 ? "account" : "accounts") : (c.total === 1 ? "stored account" : "stored accounts"))}
         <p class="text-body-sm">{c.usable} usable{#if c.paused > 0}<span class="text-muted-foreground">{" · "}{c.paused} paused or being removed</span>{/if}</p>
         {#if c.attention > 0}
-          <p class="text-body-sm font-medium text-destructive">{plural(c.attention, "login needs", "logins need")} attention</p>
+          <p class="text-body-sm font-medium text-destructive" data-testid="health-attention">{plural(c.attention, "login needs", "logins need")} attention</p>
         {:else}
           <p class="text-body-sm text-muted-foreground">{c.total ? "No login problems" : "No accounts for switched-on engines"}</p>
         {/if}
@@ -183,21 +202,25 @@
       {:else if runnerCell.status === "error"}{@render failed("the verification runner", runnerCell.retry)}
       {:else}
         {@const r = runnerCell.value}
-        {#if r.state !== "ready"}
-          <p class="break-words text-2xl font-semibold leading-tight text-destructive">{RUNNER_WORD[r.state]}</p>
-          <p class="text-body-sm text-muted-foreground">Logins cannot be verified</p>
+        {#if r.state === "none"}
+          <!-- No status from the server is unknown: neither verified nor "not configured". -->
+          {@render word("No status reported")}
+          <p class="text-body-sm text-muted-foreground">The runner has not reported its state</p>
+        {:else if r.state !== "ready"}
+          {@render word(RUNNER_DOWN[r.state].word)}
+          <p class="text-body-sm font-medium {RUNNER_DOWN[r.state].tone}" data-testid="health-attention">New logins cannot be stored</p>
         {:else if r.of === 0}
           {@render figure("—", "no engine switched on")}
           <p class="text-body-sm text-muted-foreground">Nothing to verify</p>
         {:else}
-          {@render figure(`${r.ok} of ${r.of}`, "engines verified")}
+          {@render figure(`${r.ok} of ${r.of}`, r.of === 1 ? "engine verified" : "engines verified")}
           {#if r.failed > 0}
-            <a href="#runner" class="w-fit text-body-sm font-medium text-destructive underline-offset-2 hover:underline">{plural(r.failed, "engine fails", "engines fail")}</a>
+            <p class="text-body-sm font-medium text-destructive" data-testid="health-attention">{plural(r.failed, "engine fails", "engines fail")}</p>
           {:else}
             <p class="text-body-sm text-muted-foreground">No failures</p>
           {/if}
         {/if}
-        <p class="text-body-sm text-muted-foreground">{#if r.checkedAt}Checked <Timestamp value={r.checkedAt} compact />{:else}No check recorded{/if}</p>
+        {#if r.state !== "none"}<p class="text-body-sm text-muted-foreground">{#if r.checkedAt}Checked <Timestamp value={r.checkedAt} compact />{:else}No check recorded{/if}</p>{/if}
         {@render staleNote(runnerCell.stale, "runner state", runnerCell.retry)}
       {/if}
     </li>

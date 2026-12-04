@@ -121,11 +121,11 @@
       </Section>
 
       <div class="grid gap-8 xl:grid-cols-2">
-        <Section id="runner" title="Login verification" description="The runner checks each engine's login before credentials are stored.">
+        <Section id="runner" title="Login verification" description="The runner checks a login before it is stored.">
           <RunnerStatus />
         </Section>
 
-        <Section id="engines" title="Engine installs" description="Hosts that report each engine's CLI, and the latest upstream release.">
+        <Section id="engines" title="Engine installs" description="Hosts reporting each CLI, and the latest release.">
           {#snippet actions()}<Button size="sm" variant="outline" href={`${base}/engines`}>Configure engines</Button>{/snippet}
           {#if $overview.isError}
             <div class="mb-2">

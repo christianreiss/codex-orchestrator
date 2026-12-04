@@ -129,7 +129,9 @@ describe("fleet tier", () => {
     } };
     assert.deepEqual(overview.runnerSummary(runner, ["codex", "claude"]), { state: "ready", ok: 1, failed: 1, of: 2, checkedAt: at(-1) });
     assert.equal(overview.runnerSummary({ ...runner, configured: false }, ["codex"]).state, "unconfigured");
-    assert.equal(overview.runnerSummary(null, ["codex"]).state, "unconfigured");
+    assert.equal(overview.runnerSummary({ ...runner, ready: false }, ["codex"]).state, "unavailable");
+    // No runner status at all is unknown, not "not configured".
+    assert.equal(overview.runnerSummary(null, ["codex"]).state, "none");
   });
 
   it("counts accounts, usable ones, login problems and paused ones", () => {

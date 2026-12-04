@@ -26,7 +26,7 @@ function providers() {
   accounts[3].plan = { name: 'Kimi subscription', source: 'kimi_userinfo', observed_at: now, stale: false };
   return accounts;
 }
-async function fixtures(page: Page, accounts: ProviderAccount[], options: { wait?: Promise<void>; fail?: boolean; disabled?: Engine[]; engineWait?: Promise<void>; unknownState?: boolean; engineFail?: boolean; updates?: boolean } = {}) {
+async function fixtures(page: Page, accounts: ProviderAccount[], options: { wait?: Promise<void>; fail?: boolean; disabled?: Engine[]; engineWait?: Promise<void>; unknownState?: boolean; engineFail?: boolean; updates?: boolean; capabilities?: string[]; runner?: unknown; seen?: string[] } = {}) {
   let emit: ((data: string) => void) | undefined;
   if (options.updates) await page.routeWebSocket("**/dashboard-usage-ws", socket => {
     ownerStream(socket);
@@ -36,13 +36,14 @@ async function fixtures(page: Page, accounts: ProviderAccount[], options: { wait
     if (!["fetch", "xhr"].includes(route.request().resourceType())) return route.continue();
     const path = new URL(route.request().url()).pathname.replace(/\/admin\/engines\/active$/, "/admin/engines/state");
     let data: unknown = {};
-    if (path === "/admin/auth/status") data = { authenticated: true, enforced: true, user: { id: 1, name: "Operator", username: "operator", access_level: "owner" }, roles: ["owner"], capabilities: ["settings.read", "auth.read_metadata"] };
+    options.seen?.push(path);
+    if (path === "/admin/auth/status") data = { authenticated: true, enforced: true, user: { id: 1, name: "Operator", username: "operator", access_level: "owner" }, roles: ["owner"], capabilities: options.capabilities ?? ["settings.read", "auth.read_metadata"] };
     else if (path === "/admin/setup/status") data = { setup_complete: true, next_actions: [], checks: [], wizard: { completed_at: now } };
     else if (path === "/admin/ws/info") data = options.updates ? { enabled: true, url: "ws://127.0.0.1:4173/dashboard-usage-ws" } : { enabled: false };
     else if (path === "/admin/theme") data = { theme: "auto" };
     else if (path === "/admin/overview") data = { totals: { hosts: 3 }, last_refresh: now, versions: {},
       version_distribution: { codex: [], claude: [], grok: [], engine_counts: { codex: 1, claude: 1, grok: 1, kimi: 1 }, install: { both: 0, codex_only: 1, claude_only: 1, neither: 1 } } };
-    else if (path === "/admin/runner") data = { runner: { configured: false, ready: false, detail: "Not configured" } };
+    else if (path === "/admin/runner") data = { runner: options.runner !== undefined ? options.runner : { configured: false, ready: false, detail: "Not configured" } };
     else if (path === "/admin/engines/state") {
       if (options.engineWait) await options.engineWait;
       if (options.engineFail) return route.fulfill({ status: 503, json: { status: "error", error: { message: "Engine state unavailable" } } });
@@ -71,7 +72,7 @@ test("four engines share one quota table in light/dark desktop, tablet and mobil
   await fixtures(page, providers());
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [1000, "light"], [390, "light"], [390, "dark"]] as const) {
+  for (const [width, scheme] of [[1440, "light"], [1440, "dark"], [1000, "light"], [768, "light"], [390, "light"], [390, "dark"], [320, "light"]] as const) {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("/admin/dashboard");
@@ -99,6 +100,8 @@ test("four engines share one quota table in light/dark desktop, tablet and mobil
     const heights = await quota(page).getByRole("meter").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
     expect(new Set(heights).size).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // Below 1280 px the rows stack: the table's own region never scrolls sideways either, so no column (Pace) is cut off.
+    expect(await quota(page).evaluate(table => table.parentElement!.scrollWidth <= table.parentElement!.clientWidth)).toBe(true);
     const findings = await new AxeBuilder({ page }).include("section#usage").include("[data-testid=fleet-health]").analyze();
     expect(findings.violations.filter(v => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
     await page.locator("section#usage").screenshot({ path: info.outputPath(`providers-${width}-${scheme}.png`) });
@@ -293,6 +296,70 @@ test("all engines disabled has one management path and no operational rows", asy
   await expect(section.getByRole("link", { name: "Configure engines", exact: true })).toHaveAttribute("href", "/admin/engines");
   await section.screenshot({ path: info.outputPath("all-disabled.png") });
   await info.attach("all-disabled-accessibility", { body: await section.ariaSnapshot(), contentType: "text/plain" });
+});
+
+test("the fleet band asks only for what the operator may read", async ({ page }) => {
+  const seen: string[] = [];
+  await fixtures(page, providers(), { seen });
+  await page.goto("/admin/dashboard");
+  await expect(accountsFigure(page)).toHaveText("4");
+  // No `hosts.read`, `agent_portal.read` or `admin.read`: those cells are absent and their lists are not requested (a 403 on a real server).
+  for (const cell of ["health-hosts", "health-agents", "health-runner"]) await expect(page.getByTestId(cell)).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Fleet at a glance" }).getByRole("listitem")).toHaveCount(1);
+  expect(seen.filter((path) => path === "/admin/hosts" || path === "/admin/agent-sessions")).toEqual([]);
+});
+
+test("a runner that cannot verify is named by its consequence, coloured by what it is, and never shown as a figure", async ({ page }) => {
+  const capabilities = ["settings.read", "auth.read_metadata", "admin.read"];
+  const options: { capabilities: string[]; runner: unknown } = { capabilities, runner: { configured: false, ready: false, url: null, detail: "AUTH_RUNNER_URL is not set" } };
+  await fixtures(page, providers(), options);
+  const cell = page.getByTestId("health-runner");
+  const strip = page.locator("section#runner").getByTestId("runner-state");
+
+  // Not configured is how the installation is set up: a warning, in words, with the consequence. Needs you stays calm.
+  await page.goto("/admin/dashboard");
+  await expect(cell.getByTestId("state-word")).toHaveText("Not configured");
+  await expect(cell.getByTestId("figure")).toHaveCount(0);
+  await expect(cell.getByTestId("health-attention")).toHaveText("New logins cannot be stored");
+  await expect(cell.getByTestId("health-attention")).toHaveClass(/text-warning/);
+  await expect(strip).toContainText("Not configured");
+  await expect(strip).toContainText("New logins cannot be stored; verified logins keep serving. AUTH_RUNNER_URL is not set.");
+  await expect(page.locator("section#runner .bg-destructive")).toHaveCount(0);
+  await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you", level: 2 }) })).not.toContainText("login verification");
+
+  // Configured but unable to run is a failure, under one word in the band and the section.
+  options.runner = { configured: true, ready: false, url: "http://runner/verify", detail: "AUTH_RUNNER_SHARED_SECRET missing" };
+  await page.reload();
+  await expect(cell.getByTestId("state-word")).toHaveText("Unavailable");
+  await expect(cell.getByTestId("health-attention")).toHaveClass(/text-destructive/);
+  await expect(strip).toContainText("Unavailable");
+  await expect(strip).toContainText("AUTH_RUNNER_SHARED_SECRET missing");
+
+  // No runner status is unknown: neither "Not configured" nor a count.
+  options.runner = null;
+  await page.reload();
+  await expect(cell.getByTestId("state-word")).toHaveText("No status reported");
+  await expect(cell).not.toContainText("Not configured");
+  await expect(cell.getByTestId("health-attention")).toHaveCount(0);
+  await expect(page.locator("section#runner")).toContainText("No runner status reported");
+
+  // Ready: the band carries the summary, so the section has no status strip and a healthy line repeats nothing.
+  const checked = new Date(Date.now() - 15 * 60_000).toISOString();
+  const ok = { state: "ok", last_check: checked, last_ok: checked };
+  options.runner = { configured: true, ready: true, url: "http://runner/verify", detail: "configured", engines: {
+    codex: ok, claude: ok, grok: ok, kimi: { state: "fail", last_check: checked, last_ok: new Date(Date.now() - 2 * 86400_000).toISOString(), last_error: "Kimi runner failed" },
+  } };
+  await page.reload();
+  await expect(cell.getByTestId("figure")).toHaveText("3 of 4");
+  await expect(cell.getByTestId("health-attention")).toHaveText("1 engine fails");
+  await expect(strip).toHaveCount(0);
+  const lines = page.getByRole("list", { name: "Verification by engine" }).getByRole("listitem");
+  await expect(lines.filter({ hasText: "Codex" })).toContainText("Checked 15 min ago");
+  await expect(lines.filter({ hasText: "Codex" }).getByText("OK", { exact: true })).toBeVisible();
+  await expect(lines.filter({ hasText: "Codex" })).not.toContainText("last success");
+  await expect(lines.filter({ hasText: "Kimi Code" })).toContainText("Failed");
+  await expect(lines.filter({ hasText: "Kimi Code" })).toContainText("Checked 15 min ago · last success 48 h ago");
+  await expect(lines.filter({ hasText: "Kimi Code" })).toContainText("Kimi runner failed");
 });
 
 test("links from the former tabs land on their section", async ({ page }) => {

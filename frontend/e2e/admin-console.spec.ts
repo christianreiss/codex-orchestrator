@@ -1491,7 +1491,7 @@ test("control dashboard is accessible with both engines at desktop and mobile si
     await expect(engines.getByRole("row", { name: /Claude/ })).toContainText("8 of 12");
     await expect(engines.getByRole("row", { name: /Grok/ })).toContainText("No data");
     await expect(page.getByText("No CLI version reported by 1 host.", { exact: false })).toBeVisible();
-    // The fleet band says one of the switched-on engines fails, and links to the section that says why.
+    // The fleet band says one of the switched-on engines fails; its heading leads to the section that says why.
     await expect(page.getByTestId("health-runner")).toContainText("1 engine fails");
     const claudeRunner = page.getByRole("list", { name: "Verification by engine" }).getByRole("listitem").filter({ hasText: "Claude" });
     await expect(claudeRunner).toContainText("Canonical credentials need verification");

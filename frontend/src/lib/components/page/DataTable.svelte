@@ -37,8 +37,9 @@
      * Under 640 px each row becomes a stacked card (header hidden, cells one per line)
      * instead of a table that scrolls sideways, so the key value stays in view. The row
      * lays itself out; mark a cell `max-sm:absolute` to pin it to the card's corner.
+     * `"xl"` stacks below 1280 px instead, for a table too wide for the space beside the sidebar.
      */
-    reflow?: boolean;
+    reflow?: boolean | "xl";
     /** Header stays in view inside a height-capped scroll region (default). Off for tables whose rows expand in place. */
     sticky?: boolean;
   };
@@ -67,7 +68,7 @@
 {:else if !denial && items?.length}
   {#if loading}<p role="status" class="text-body-sm text-muted-foreground">Refreshing… Previously loaded data remains visible.</p>{/if}
   <div class="min-w-0 max-w-full rounded-md border" aria-busy={loading}>
-    <Table.Root regionLabel={caption ?? emptyTitle} stickyHeader={sticky} class={reflow ? "max-sm:[&_thead]:sr-only max-sm:[&_tbody_tr]:relative max-sm:[&_tbody_tr]:block max-sm:[&_tbody_tr]:py-2 max-sm:[&_tbody_td]:block max-sm:[&_tbody_td]:border-0 max-sm:[&_tbody_td]:py-1" : undefined}>
+    <Table.Root regionLabel={caption ?? emptyTitle} stickyHeader={sticky} class={reflow === "xl" ? "max-xl:[&_thead]:sr-only max-xl:[&_tbody_tr]:relative max-xl:[&_tbody_tr]:block max-xl:[&_tbody_tr]:py-2 max-xl:[&_tbody_td]:block max-xl:[&_tbody_td]:border-0 max-xl:[&_tbody_td]:py-1" : reflow ? "max-sm:[&_thead]:sr-only max-sm:[&_tbody_tr]:relative max-sm:[&_tbody_tr]:block max-sm:[&_tbody_tr]:py-2 max-sm:[&_tbody_td]:block max-sm:[&_tbody_td]:border-0 max-sm:[&_tbody_td]:py-1" : undefined}>
       {#if caption}<Table.Caption class="sr-only">{caption}</Table.Caption>{/if}
       <Table.Header><Table.Row>{@render head()}</Table.Row></Table.Header>
       <Table.Body>

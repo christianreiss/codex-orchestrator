@@ -11,6 +11,7 @@ import {
   createQuery,
   createMutation,
   type QueryClient,
+  type QueryFunctionContext,
   type QueryKey,
 } from "@tanstack/svelte-query";
 import { api, ApiError } from "./client";
@@ -51,17 +52,21 @@ export function withPresenceReceipt<T extends HostListItem>(host: T, previous?: 
   return { ...host, presence_received_at: repeated ? previous?.presence_received_at ?? received : received };
 }
 
-export function hostsListQuery() {
-  return createQuery<HostsListResponse>({
+/** The host list's query options, for a caller that also needs `enabled`. */
+export function hostsListQueryOptions() {
+  return {
     queryKey: hostsKeys.list(),
-    queryFn: async ({ client, queryKey }) => {
+    queryFn: async ({ client, queryKey }: QueryFunctionContext): Promise<HostsListResponse> => {
       const previous = client.getQueryData<HostsListResponse>(queryKey);
       const response = await api.get<HostsListResponse>("/admin/hosts");
       const received = Date.now();
       return { ...response, hosts: response.hosts.map(host => withPresenceReceipt(host, previous?.hosts.find(h => h.id === host.id), received)) };
     },
+  };
+}
 
-  });
+export function hostsListQuery() {
+  return createQuery<HostsListResponse>(hostsListQueryOptions());
 }
 
 export function hostDetailQuery(

@@ -25,10 +25,12 @@
      * the reading has no consequence yet (another account of the pool still has room).
      */
     tone?: "level" | "calm";
+    /** Width of the inline value column; `w-10` fits a bare "100%" and leaves the bar more room. */
+    valueClass?: string;
     class?: string;
   };
 
-  let { usedPercent, cachedPercent = null, label, ariaLabel, ariaValueText, valueLabel, inline = false, elapsedPercent = null, tone = "level", class: className }: Props = $props();
+  let { usedPercent, cachedPercent = null, label, ariaLabel, ariaValueText, valueLabel, inline = false, elapsedPercent = null, tone = "level", valueClass = "w-16", class: className }: Props = $props();
 
   const clamped = $derived(Math.max(0, Math.min(110, Number.isFinite(usedPercent) ? usedPercent : 0)));
   const cached = $derived(
@@ -81,7 +83,7 @@
   <div class={cn("flex items-center gap-2 text-body-sm", className)}>
     {#if label}<span class="w-28 shrink-0 truncate text-muted-foreground">{label}</span>{/if}
     <div class="min-w-16 flex-1">{@render bar()}</div>
-    {#if valueLabel}<span class={cn("w-16 shrink-0 text-right tabular-nums", overLimit && "text-destructive")}>{valueLabel}</span>{/if}
+    {#if valueLabel}<span class={cn("shrink-0 text-right tabular-nums", valueClass, overLimit && "text-destructive")}>{valueLabel}</span>{/if}
   </div>
 {:else}
   <div class={cn("flex flex-col gap-1.5", className)}>

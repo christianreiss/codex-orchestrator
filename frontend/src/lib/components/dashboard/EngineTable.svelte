@@ -1,12 +1,16 @@
 <script lang="ts">
-  /** Per switched-on engine: how many hosts report its CLI and the latest upstream release. Switches live on Engines. */
+  /**
+   * Per switched-on engine: how many hosts report its CLI and the latest upstream release. Switches
+   * live on Engines. The release lookups run together, so their age is said once under the table
+   * (the oldest one); a row names its own check only when that lookup is failing ("stale").
+   */
   import * as Table from "$lib/components/ui/table";
   import { ENGINE_META, type Engine } from "$lib/constants/engines";
   import { engineInstallCounts, type OverviewResponse } from "$lib/api/overview";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
   import { Skeleton } from "$lib/components/ui/skeleton";
-  import { StateBlock } from "$lib/components/page";
-  import { checkedHint } from "./engine-releases";
+  import { StateBlock, Timestamp } from "$lib/components/page";
+  import { releaseCheck } from "./engine-releases";
 
   let { overview, loading = false }: { overview: OverviewResponse | undefined; loading?: boolean } = $props();
   const fleet = useFleetEngines();
@@ -21,14 +25,16 @@
       : counts?.grok == null && counts?.kimi == null ? distribution?.install?.neither : undefined,
   );
 
-  function latest(engine: Engine): { version: string | null; checked: string | null } {
+  function latest(engine: Engine): { version: string | null; checked: ReturnType<typeof releaseCheck> } {
     const v = overview?.versions;
     const prefix = engine === "codex" ? "cdx" : engine;
     return {
       version: (v?.[`${prefix}_version_available`] as string | null | undefined) ?? null,
-      checked: checkedHint(v?.[`${prefix}_version_checked_at`] as string | null | undefined, Boolean(v?.[`${prefix}_version_stale`])),
+      checked: releaseCheck(v?.[`${prefix}_version_checked_at`] as string | null | undefined, Boolean(v?.[`${prefix}_version_stale`])),
     };
   }
+  /** The oldest release lookup among the shown engines: the table is only as current as that. */
+  const oldestCheck = $derived($fleet.enabled.map((engine) => latest(engine).checked?.at).filter((at): at is string => Boolean(at)).sort()[0] ?? null);
 </script>
 
 {#if $fleet.enabled.length === 0}
@@ -56,7 +62,7 @@
           {@const count = counts?.[engine]}
           <Table.Row>
             <Table.Cell>
-              <span class="flex items-center gap-2 font-medium">
+              <span class="flex items-center gap-2 whitespace-nowrap font-medium">
                 <span class="h-2 w-2 rounded-full {ENGINE_META[engine].color}" aria-hidden="true"></span>{ENGINE_META[engine].label}
               </span>
             </Table.Cell>
@@ -68,7 +74,7 @@
             </Table.Cell>
             <Table.Cell>
               <span class="font-mono">{release.version ?? "—"}</span>
-              {#if release.checked}<span class="ml-2 text-body-sm text-muted-foreground">{release.checked}</span>{/if}
+              {#if release.checked?.stale}<span class="whitespace-nowrap text-body-sm text-muted-foreground max-sm:block sm:ml-2">stale, checked <Timestamp value={release.checked.at} compact /></span>{/if}
             </Table.Cell>
           </Table.Row>
         {/each}
@@ -76,6 +82,6 @@
     </Table.Root>
   </div>
   <p class="mt-1 text-body-sm text-muted-foreground">
-    Hosts with several engines count towards each.{#if noVersion != null}{" "}No CLI version reported by <span class="tabular-nums">{noVersion}</span> {noVersion === 1 ? "host" : "hosts"}.{/if}
+    Hosts with several engines count towards each.{#if oldestCheck}{" "}Releases checked <Timestamp value={oldestCheck} compact />.{/if}{#if noVersion != null}{" "}No CLI version reported by <span class="tabular-nums">{noVersion}</span> {noVersion === 1 ? "host" : "hosts"}.{/if}
   </p>
 {/if}

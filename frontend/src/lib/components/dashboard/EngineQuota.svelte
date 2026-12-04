@@ -66,9 +66,11 @@
     });
   });
 
+  // Colour by consequence: only a pool running dry warns. Quota that expires unused is information
+  // (the detail line says how much), so "Room to spare" reads like "On course".
   const VERDICT_TONE: Record<PaceVerdict, string> = {
     hot: "text-warning",
-    room: "text-info",
+    room: "text-foreground",
     on_course: "text-foreground",
     unknown: "text-muted-foreground",
   };
@@ -80,7 +82,7 @@
 
 <!-- Every engine suspended is the page's own state: this table is not mounted then. -->
 <DataTable
-  reflow
+  reflow="xl"
   sticky={false}
   items={rows}
   {loading}
@@ -95,8 +97,8 @@
   {#snippet head()}
     <Table.Head>Engine</Table.Head>
     <Table.Head>Logins</Table.Head>
-    <Table.Head class="w-56">5-hour</Table.Head>
-    <Table.Head class="w-56">Weekly</Table.Head>
+    <Table.Head class="w-52">5-hour</Table.Head>
+    <Table.Head class="w-52">Weekly</Table.Head>
     <Table.Head>Next reset</Table.Head>
     <Table.Head>Pace</Table.Head>
   {/snippet}
@@ -126,15 +128,15 @@
   {#if window}
     {@const word = window.short !== column ? window.short : ""}
     {@const coverage = coverageText(window)}
-    <span class="text-caption text-muted-foreground sm:hidden">{window.short}</span>
-    <UsageMeter inline ariaLabel={`${engineLabel(engine)} ${window.short}`} usedPercent={window.value} valueLabel={`${Math.round(window.value)}%`} ariaValueText={`${Math.round(window.value)}% used`} elapsedPercent={elapsed(window)} tone={calm ? "calm" : "level"} />
+    <span class="text-caption text-muted-foreground xl:hidden">{window.short}</span>
+    <UsageMeter inline ariaLabel={`${engineLabel(engine)} ${window.short}`} usedPercent={window.value} valueLabel={`${Math.round(window.value)}%`} ariaValueText={`${Math.round(window.value)}% used`} elapsedPercent={elapsed(window)} tone={calm ? "calm" : "level"} valueClass="w-10" />
     {#if word || coverage}
       <!-- A window other than the column's own word (Grok's billing period) is named; on a phone the label above names it. -->
-      <p class="mt-0.5 text-caption text-muted-foreground">{#if word}<span class="max-sm:hidden">{word}{#if coverage}{" · "}{/if}</span>{/if}{coverage}</p>
+      <p class="mt-0.5 text-caption text-muted-foreground">{#if word}<span class="max-xl:hidden">{word}{#if coverage}{" · "}{/if}</span>{/if}{coverage}</p>
     {/if}
     {#if extra}<p class="text-caption text-muted-foreground" data-testid="extra-windows">{extra}</p>{/if}
   {:else if fallback === "—"}
-    <span class="text-body-sm text-muted-foreground max-sm:hidden" aria-label="No reading">—</span>
+    <span class="text-body-sm text-muted-foreground max-xl:hidden" aria-label="No reading">—</span>
   {:else}
     <span class="text-body-sm text-muted-foreground">{fallback}</span>
   {/if}
@@ -144,24 +146,25 @@
   {@const meta = ENGINE_META[entry.engine]}
   {@const pool = entry.pool}
   {@const p = paced.get(entry.engine)}
-  <!-- Phone: the row is a block; the two bars sit side by side as on Accounts. -->
-  <Table.Row data-testid="engine-quota" data-engine={entry.engine} class="max-sm:!grid max-sm:grid-cols-2 max-sm:gap-x-4">
+  <!-- Below 1280 px six columns do not fit beside the sidebar: the row is a block of two columns
+       (engine | logins, the two bars, next reset | pace); on a phone only the bars share a line. -->
+  <Table.Row data-testid="engine-quota" data-engine={entry.engine} class="max-xl:!grid max-xl:grid-cols-2 max-xl:gap-x-4">
     <Table.Cell class="align-top max-sm:col-span-2">
       <a href={`${base}/accounts?engine=${entry.engine}`} class="inline-flex items-center gap-2 font-medium hover:underline">
         <span class={cn("h-2 w-2 shrink-0 rounded-full", meta.color)} aria-hidden="true"></span>{meta.label}
       </a>
-      <p class="mt-0.5 text-body-sm text-muted-foreground" data-testid="engine-accounts">
+      <p class="mt-0.5 text-body-sm text-muted-foreground xl:whitespace-nowrap" data-testid="engine-accounts">
         {#if pool}{plural(pool.accounts.length, "account", "accounts")}{#if engineSessions(pool) > 0}{" · "}{plural(engineSessions(pool), "session", "sessions")}{/if}{:else}No account{/if}
       </p>
     </Table.Cell>
     <Table.Cell class="align-top max-sm:col-span-2" data-testid="engine-logins">
       {#if pool}
         {@const logins = engineLogins(pool)}
-        <span class="text-caption text-muted-foreground sm:hidden">Logins: </span>
+        <span class="text-caption text-muted-foreground xl:hidden">Logins: </span>
         {#if logins.problem}
           <Badge variant={logins.tone === "danger" ? "danger" : "warning"} class="whitespace-nowrap">{logins.text}</Badge>
         {:else}
-          <span class="text-body">{logins.text}</span>
+          <span class="whitespace-nowrap text-body">{logins.text}</span>
         {/if}
       {:else}
         <a href={`${base}/accounts?engine=${entry.engine}`} class="whitespace-nowrap text-body-sm text-primary underline-offset-2 hover:underline">Add an account<span class="sr-only"> for {meta.label}</span></a>
@@ -172,7 +175,8 @@
       {@const reading = engineReading(pool)}
       {@const calm = !pool.nearQuota}
       {@const none = !windows.short && !windows.long ? noUsageText(pool) : "—"}
-      <Table.Cell class="align-top" data-testid="engine-short">
+      <!-- Phone: an engine with only a long window (Grok) starts it in the first slot instead of leaving a gap. -->
+      <Table.Cell class={cn("align-top", !windows.short && windows.long && "max-sm:!hidden")} data-testid="engine-short">
         {@render bar(entry.engine, windows.short, "5-hour", calm, "", windows.long ? "—" : none)}
       </Table.Cell>
       <Table.Cell class="align-top" data-testid="engine-long">
@@ -187,29 +191,29 @@
       <Table.Cell class="align-top max-sm:col-span-2" data-testid="engine-reset">
         {@const reset = engineNextReset(pool, windows)}
         {#if reset}
-          <span class="text-caption text-muted-foreground sm:hidden">Next reset: </span>
+          <span class="text-caption text-muted-foreground xl:hidden">Next reset: </span>
           <Timestamp value={reset.at} compact class="text-body" />
           <p class="mt-0.5 text-caption text-muted-foreground" data-testid="reset-account">{[reset.window === "5-hour" ? "5-hour window" : "", reset.account ?? ""].filter(Boolean).join(": ") || `${reset.window} window`}</p>
         {:else}
-          <span class="text-body-sm text-muted-foreground max-sm:hidden" aria-label="No reset time known">—</span>
+          <span class="text-body-sm text-muted-foreground max-xl:hidden" aria-label="No reset time known">—</span>
         {/if}
       </Table.Cell>
     {:else}
-      <Table.Cell class="align-top max-sm:hidden"><span class="text-muted-foreground" aria-label="No reading">—</span></Table.Cell>
-      <Table.Cell class="align-top max-sm:hidden"><span class="text-muted-foreground" aria-label="No reading">—</span></Table.Cell>
-      <Table.Cell class="align-top max-sm:hidden"><span class="text-muted-foreground" aria-label="No reset time known">—</span></Table.Cell>
+      <Table.Cell class="align-top max-xl:!hidden"><span class="text-muted-foreground" aria-label="No reading">—</span></Table.Cell>
+      <Table.Cell class="align-top max-xl:!hidden"><span class="text-muted-foreground" aria-label="No reading">—</span></Table.Cell>
+      <Table.Cell class="align-top max-xl:!hidden"><span class="text-muted-foreground" aria-label="No reset time known">—</span></Table.Cell>
     {/if}
     <Table.Cell class="align-top max-sm:col-span-2" data-testid="engine-pace">
       {#if p}
         {@const verdict = VERDICTS[p.verdict] ?? VERDICTS.unknown}
         {@const detail = paceDetail(p, verdict.label)}
-        <span class="text-caption text-muted-foreground sm:hidden">Pace: </span>
+        <span class="text-caption text-muted-foreground xl:hidden">Pace: </span>
         <a href={`${base}/accounts?engine=${entry.engine}#pace-${entry.engine}`} class={cn("text-body font-medium underline-offset-2 hover:underline", VERDICT_TONE[p.verdict] ?? VERDICT_TONE.unknown)}>{verdict.label}<span class="sr-only">, quota pace details for {meta.label} in Accounts</span></a>
         {#if detail}<p class="mt-0.5 text-caption text-muted-foreground">{detail}</p>{/if}
       {:else if $pace.isPending && pool}
         <Skeleton class="h-4 w-20" />
       {:else}
-        <span class="text-body-sm text-muted-foreground max-sm:hidden" aria-label="No pace for this engine">—</span>
+        <span class="text-body-sm text-muted-foreground max-xl:hidden" aria-label="No pace for this engine">—</span>
       {/if}
     </Table.Cell>
   </Table.Row>
