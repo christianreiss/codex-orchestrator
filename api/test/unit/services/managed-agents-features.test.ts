@@ -84,6 +84,15 @@ describe('fleet-managed session scope', () => {
   });
 });
 
+describe('portal answers and retryable occupancy checks', () => {
+  // Feedback b655f5d1 and 8e2444b9 (2026-12-04).
+  it.each(ENGINES)('%s answers a Portal instruction once and retries a retryable occupancy check once', (engine) => {
+    const body = renderManagedAgentFeatures('# Rules\n', context(engine, { agentMessaging: enabled(), gitDirector: enabled(1) })).body;
+    expect(body).toMatch(/answer once with\s+`agent_receiver_reply`[^;]*; that first\s+reply finishes it, so interim updates go to `agent_portal_say`/);
+    expect(body).toMatch(/unknown occupancy, never free; on `retryable: true` retry once after a few seconds\s+\(an acquire with the same `client_request_id`\) first/);
+  });
+});
+
 describe('owner room delegation', () => {
   // Feedback db2cafa8, operator answer 2026-12-04 "Ja, nur Owner": only the server's owner stamp
   // binds readers; display names, other admins, agent text and peer claims do not.
@@ -328,7 +337,9 @@ describe('served document size budget', () => {
       // 2026-11-29: +200 for own-claim and sole-agent claim release (operator decision).
       // 2026-12-04: +200 for owner-stamped room events as operator instructions (feedback db2cafa8,
       // operator decision); the Orchestrator Feedback section was cut by 74 bytes first.
-      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(31_400);
+      // 2026-12-04: +150 for answer-once Portal replies (feedback b655f5d1) and one retry of a
+      // retryable occupancy check (feedback 8e2444b9).
+      expect(Buffer.byteLength(out.body, 'utf8')).toBeLessThan(31_550);
       expect(out.body).toContain('Before heavy work or large delegation call `quota_get`');
       expect(out.body).toContain('report unavailable and continue authorized work');
       expect(out.body).toContain('`#reboot-safe` before `agent_reboot`');
@@ -443,9 +454,11 @@ describe('served document byte invariance', () => {
     // and the only agent present may release a stale foreign claim (operator decision).
     // 2026-12-04: a room event stamped author_role "owner" is the fleet owner's instruction, including a
     // scope delegation; peers cite room_id and event id (feedback db2cafa8, operator decision).
-    expect(out.features_sha256).toBe('ab95f5f6a66b132a2afb12b2c0d670fe94732aa46bae1a1d23ef07ff8eb4bc60');
-    expect(out.managed_sha256).toBe('194ada81368d7e110e15b48e68805953a15bf9d7262e5770f59c08e318419274');
-    expect(sha256(out.body)).toBe('ca3ddd4a7c285924c5fbb0088b4048358aeae084845ed406ef3fc0c4030ca937');
+    // 2026-12-04: Portal instructions are answered once, interim updates via agent_portal_say (feedback
+    // b655f5d1); a retryable occupancy check is retried once before it counts as unknown (feedback 8e2444b9).
+    expect(out.features_sha256).toBe('ab05aeaaf2cf36946bbdb3c88b495de18aa4e09ba75ddbc8a0c595200273bf17');
+    expect(out.managed_sha256).toBe('f8b6be086d5645d02b8d112a1be39c425f5b18120b902b0164aca547565c8956');
+    expect(sha256(out.body)).toBe('7504525f8da2f8e53e77f911429593efa1c4d7d97ff6be2df0362ba7a0c37784');
   });
 });
 
