@@ -2955,6 +2955,8 @@ may read state and users but cannot change rollout or identity state.
 
 ## Provider quota recommendation
 
+Pool scores include each account's quota reserve (*Account quota reserve*); the message names the raw usage and "fleet limit N% (R% reserved for the operator)".
+
 `GET /admin/quota-mode` additionally returns `advice`; `POST /admin/quota-mode`
 accepts the same object alongside the existing enforcement fields. Omission preserves
 stored advice, so older admin clients do not reset it. Invalid input is rejected
@@ -3018,6 +3020,8 @@ percentage means the account has no reading.
 - Single-account engines omit `pool`.
 
 ### Quota pace
+
+With a quota reserve an account counts up to `T - reserve_percent` (*Account quota reserve*); `accounts[].reserve_percent` says how much.
 
 The owner worker `ops/quota-pace-worker.ts` answers, per engine and never across engines: at
 the pool's current burn rate, routed expiring-first, how much quota expires unused at each
@@ -3295,7 +3299,7 @@ Operator-consolidated duplicate account IDs remain same-engine compatibility ali
 
 ChatGPT (`codex`) and Claude (`claude`) have independent account pools. Provider identities identify accounts; access/refresh fingerprints identify credentials and login lineage, not distinct subscriptions. Migrated identities are recovered from their canonical head when `identity_key` is unset. Fresh opaque tokens reuse the sole non-retired engine account or their explicit session/host assignment. A distinct Claude identity can enroll another account automatically on a secure host; this is a deliberate Claude-only delta kept by operator decision (2026-11-28), not a gap. Codex, Grok and Kimi follow the stricter rule of the multi-account plan (2026-11-28): a host sync never enrolls a new identity (secure host 409 `account_enroll_required`, insecure host 403 `account_enroll_insecure_host`; `/sync/bootstrap` then serves the assigned account), only `enroll: true` (`cdx|cgx|ckx accounts add`), `POST /admin/accounts` or a seed command does; the first account of an empty pool still enrolls. A removed identity stays removed for host uploads (409 `account_removed`) until an explicit enrolment. Identity keys: Codex `sha256(codex:<account_id>[:<chatgpt_user_id>])` (one ChatGPT workspace seat; an account still keyed by `account_id` alone is upgraded once on its next upload, never split), Grok `sha256(grok:<user_id>)`, Kimi `sha256(kimi:<oauth_host>:<user_id>)` from `GET {base_url}/me` (bearer only, official region pairs only, 5 s timeout, cached like the Claude profile lookup; while it is unavailable every Kimi login of a non-empty pool, a sole account included, and every enrolment gets the retryable 503 `account_identity_unavailable` with `Retry-After`, audited `refused`, because Kimi hosts upload only logins, never rotations; the server-owned refresh writes its account directly and is unaffected). Unattributable logins in a pool of two or more are refused instead of overwriting an account. A Grok login without `user_id` is refused with 409 `account_identity_missing` (not retryable; nothing is stored) whenever the pool already has an attributed account or the login is an enrolment next to an existing account; it is never filed under the sole account. An operator naming the account (`POST /admin/accounts/:id/credentials`) and a pool of unattributed legacy accounts keep the rules above. Additional opaque accounts require explicit `POST /admin/accounts` or an untargeted seed command. With multiple accounts, an unassigned opaque upload returns HTTP 409 `account_assignment_required` without creating an account. Replacing a known account can explicitly supply `account_id`; known cross-account identity/lineage conflicts remain HTTP 409 `account_identity_mismatch`. Existing runner validation, quarantine, generation/CAS, replay protection and secretbox encryption apply within each account.
 
-- `GET /admin/accounts` — session-gated metadata list: `accounts[]` with `id`, `engine`, `label`, lifecycle state, verification verdict/reason/time, generation, normalized short/weekly quota percentages, reset times, observation time/staleness, and active host sessions. Never returns credential bytes or provider identity fingerprints. The same URL serves the Accounts SPA for HTML navigation. Every row carries `pool: {score, short, weekly, usable, emulation_blocked}`, computed by the same rule as the live-switching pool (`poolPosition` in `account-switch.ts`): `short` and `weekly` are the windows as scored (`null` once their reset has passed or without a reading), `score` is their maximum, `0` for an unlimited account, `100` when an emulated budget blocks it or the provider has refused the account with its usage limit (`exhausted_until`, see *Provider usage-limit refusals and continuing on another account*) and `null` without a reading; `usable` means enabled and verified. The console judges an engine with more than one usable account as a pool: its accounts at 80% or more count as "near quota" (Overview Needs you, Accounts and Engines totals) only when no usable account of that engine is below 80% or still unmeasured. Single-account engines keep the per-account rule. The Overview's Quota by engine shows each engine as one row whose bars average `short`/`weekly` over the usable accounts reporting them; Accounts summarises each engine's pool the same way above its accounts.
+- `GET /admin/accounts` — session-gated metadata list: `accounts[]` with `id`, `engine`, `label`, lifecycle state, verification verdict/reason/time, generation, normalized short/weekly quota percentages, reset times, observation time/staleness, and active host sessions. Never returns credential bytes or provider identity fingerprints. The same URL serves the Accounts SPA for HTML navigation. Every row carries `pool: {score, used, reserve_percent, short, weekly, usable, emulation_blocked}`, computed by the same rule as the live-switching pool (`poolPosition` in `account-switch.ts`): `short` and `weekly` are the windows as scored (`null` once their reset has passed or without a reading), `used` is their maximum and `score` is `used` plus the account's quota reserve (`reserve_percent`, at most 100; see *Account quota reserve* below), so without a reserve both are equal; `0` for an unlimited account, `100` when an emulated budget blocks it or the provider has refused the account with its usage limit (`exhausted_until`, see *Provider usage-limit refusals and continuing on another account*) and `null` without a reading; `usable` means enabled and verified. The console judges an engine with more than one usable account as a pool: its accounts at 80% or more count as "near quota" (Overview Needs you, Accounts and Engines totals) only when no usable account of that engine is below 80% or still unmeasured. Single-account engines keep the per-account rule. The Overview's Quota by engine shows each engine as one row whose bars average `short`/`weekly` over the usable accounts reporting them; Accounts summarises each engine's pool the same way above its accounts.
 
   **Login health (2026-11-29).** Every row also carries, server-derived (`api/src/services/account-login-health.ts`, `account-proof.ts`):
 
@@ -3325,7 +3329,7 @@ ChatGPT (`codex`) and Claude (`claude`) have independent account pools. Provider
   failed one names why: `no_window`, `access_expired`, `no_credentials`,
   `rejected`, `unavailable`).
 - `POST /admin/accounts` — `{engine, payload, label?}`; `payload` is auth JSON text or a Claude API key. Live-validates enrollment and returns account ID and verdict metadata.
-- `PATCH /admin/accounts/:id` — `{label?, state?: "enabled"|"paused"}` → `{status, state, state_changed}`. Paused accounts accept same-account refreshes for existing sessions but receive no new scopes. Every request is audited as `account.updated` (with `actor`); a real state change additionally as `provider_account.state_changed` `{engine, account_id, from, to, actor}` in the same write (a repeat or a rename writes none), and is followed by a policy pass: running scopes on a paused account move to a proven account at once (`unusable`, any policy mode; *Account switch safety*). `DELETE` (state `removing`) does the same.
+- `PATCH /admin/accounts/:id` — `{label?, state?: "enabled"|"paused", reserve_percent?: 0-50}` → `{status, state, state_changed, reserve_percent, reserve_changed}`. A changed `reserve_percent` is audited as `provider_account.reserve_changed` `{engine, account_id, from, to, actor}`, published on `accounts.updated`, followed by a policy pass and recomputes the engine's quota pace. Paused accounts accept same-account refreshes for existing sessions but receive no new scopes. Every request is audited as `account.updated` (with `actor`); a real state change additionally as `provider_account.state_changed` `{engine, account_id, from, to, actor}` in the same write (a repeat or a rename writes none), and is followed by a policy pass: running scopes on a paused account move to a proven account at once (`unusable`, any policy mode; *Account switch safety*). `DELETE` (state `removing`) does the same.
 - `POST /admin/accounts/:id/credentials` — `{payload}`; validates replacement for the specified engine/account. Known different account identities cannot overwrite it.
 - `POST /admin/accounts/:id/verify` — a real live check, answering `{account_id, verification_state, reason, probe, live_check: {ok, code, reason}}`. An enabled account goes through `proveAccountLive` with `allowSpend` (an expired Claude/Codex access token is refreshed only when that is spend-safe, *Refresh spend*), budget 25 s; `live_check.code` is the live-proof code (`proven`, `rejected`, `login_required`, `unverifiable`, `rotated_elsewhere`, `unavailable`, `no_credentials`, `account_unusable`). A paused account or a quarantined candidate gets the runner probe of its head (no spend) and `proven`/`rejected`/`unavailable`. `verification_state` is the head's verdict afterwards. Before 2026-11-29 an expired-access head answered its stored verdict without any check.
 - `DELETE /admin/accounts/:id` — stops new assignments immediately (`removing`); after sessions release (or legacy timed grants expire), clears encrypted payload bodies and auth entries and retains an identity tombstone (`removed`). For Claude the tombstone keeps the account removed: a host that still holds the login gets 409 `account_removed` on `POST /auth` `command=store` (its local credentials stay untouched; nothing is enrolled), and `/sync/bootstrap` rejects the candidate and serves the launch its assigned account as for any rejected candidate. Only an explicit enrollment (`enroll: true` from `clx accounts add`, `POST /admin/accounts`, an untargeted seed command) or an operator replacement on another account releases the tombstone's identity.
@@ -3338,6 +3342,24 @@ Admin mutations require `auth.manage`; listing requires `auth.metadata.read`. Al
 Before a launch reservation, a host's saved account ID is a discovery hint: a recognized login for another provider identity enrolls or refreshes that identity instead of overwriting the saved account. Active session IDs and explicit admin replacement targets remain strict. Opaque Claude refreshes without a different recognized identity retain the saved account.
 
 Selection runs once per native CLI launch. It prefers verified enabled accounts with lower short/weekly utilization below the configured quota threshold; readings within five percentage points share assignments by active session count, then least recent selection. Unknown/reset accounts get bounded trials to obtain usage. Stale utilization stays conservative until its reset; reset windows become unknown rather than fabricated zero usage. Active sessions retain their account, including overlapping launches sharing native files. If all known quotas are exhausted, existing hard-fail/warn and VIP behavior still governs the selected account. There is no cross-engine fallback or manual host pinning.
+
+
+### Account quota reserve (2026-12-04)
+
+Claude and ChatGPT share one subscription quota between the provider's web chat and coding. `provider_accounts.reserve_percent` (0-50, default 0, every engine) is the share of an account's quota the fleet leaves for the operator: it is added to the account's pool score (`reservedScore`/`accountScore` in `account-selection.ts`, the one rule `poolPosition`, the SQL acquire and the owner acquire `ownedPoolPosition` all score with), so every ceiling comparison stops that many points earlier. A reserve of 0 changes nothing. Unlimited (PayG) accounts have no reserve; an unknown score stays unknown.
+
+| Where | Effect |
+| --- | --- |
+| Launch selection (`/auth`, owner and SQL acquire) | Ranks and filters by the reserved score. A soft `accounts use` preference applies only while the preferred account is below its ceiling with the reserve added; an explicit `account_id` pin is not reduced. |
+| `/auth` `quota_limit_percent` | Per account: `max(50, limit - reserve)` for the account the response serves (the same in `account-task.ts` and Chatty inference). Only Codex hard-stops on it (`quota_hard_fail`); the other wrappers use it for warnings. |
+| Live switching (`account_switch`, policy passes) | The policy moves a running scope off an account at its reserve like off one at its ceiling. An agent switch (`reason: agent`) onto an account at its reserve is refused 409 `account_switch_target_reserved` (`extra.reserve_percent`). An operator's explicit switch (admin/host, `account_id`) may spend the reserve; the answer and the `provider_account.switch_requested` audit carry `spends_reserve: true`. |
+| Drains | `drainMaxTarget` and `drainHandover` subtract the reserve (a Claude drain to 100 stops at `100 - reserve`); a drain whose maximum would fall below 50 is refused 409 `account_drain_reserve`. `drain_max_percent` is per row; `drain_ceiling_percent` stays the engine's hand-over ceiling. |
+| Quota pace | Each account counts up to its own target `T - reserve` (capacity, required rate, waste, chart); `accounts[].reserve_percent` is listed. The reserve is neither capacity nor points that expire unused. |
+| Reset recovery | `quotaResumeGate` treats a window at 100 with the reserve added as still blocking, so a resume never spends the reserve. |
+| Emulated gateways and server runner work | A request whose account is at its reserve is refused 429 `quota_reserve` (`rate_limit_error` in each surface's envelope; `extra: {account_id, reserve_percent, resets_at?}`, `Retry-After` when the reset is known) by `assertQuotaReserve` (`account-reserve.ts`), checked in `getAuthSnapshot` and `account-task.ts`. Upstream sources forward with provider keys and are unaffected. |
+| Agent and console text | Usage is always the raw figure (`pool.used`), followed by "fleet limit N% (R% reserved for the operator)" in pool recommendations. The console reads the neutral row word **Reserve** (not Cooldown) when only the reserve puts an account at its ceiling and marks `100 - reserve` on the usage meters. A reserve never creates an Overview Needs-you row. |
+
+Engine parity: the field and the scoring apply to Codex, Claude, Grok and Kimi alike. Deltas: only Codex hard-stops on the lowered `/auth` limit; the lowered limit never goes below the `quota_limit_percent` floor of 50. The Go wrapper's pool view (`cxx accounts`, quota advice) still shows `score`, which with a reserve includes it.
 
 ### Console provider sign-in
 
@@ -3840,6 +3862,8 @@ requests a switch with reason `admin`.
 
 ### Account switch safety
 
+An agent switch onto an account at its quota reserve is refused 409 `account_switch_target_reserved`; an operator switch may spend it and is marked `spends_reserve: true` (*Account quota reserve*).
+
 Moving running work to another provider account is a production decision (operator requirement,
 2026-11-29). A move happens only when the TARGET account's login is **proven** to work on the server
 right now; otherwise nothing moves and the session stays where it is. This holds for Claude, Codex,
@@ -4219,6 +4243,8 @@ Residual risk, by design of the checks: a host that fetched the head long ago an
 falls back to its local copy during an API outage would replay the spent token.
 
 ### Account drain
+
+The drain maximum and the default target are lowered by the account's quota reserve; 409 `account_drain_reserve` when that leaves less than 50 (*Account quota reserve*).
 
 An operator can load one account up to a weekly target and then hand its sessions back to the pool: a
 drain. It is an override on top of the distribution policy, not a strategy, and needs no wrapper change.
@@ -4926,7 +4952,7 @@ Login codes, evaluated in this order (console `accountStatus`; the row status sh
 | `unproven` | Login not recently checked | login OK but `proven: false` |
 | `ok` | Login OK | otherwise |
 
-Usage codes (console `usageState`): `cooldown_refused` (Cooldown, `until` = back), `draining` (Draining, `until` = ends), `drain_waiting` (Draining, `until` = back when known), `drain_queued` (Drain queued), `drain_done` (Drain done, `until` = done), `cooldown_ceiling` (Cooldown at or over `ceiling_percent`, `until` = latest reset over it), `active` (Active). Pool codes (console `poolState`): `logins_attention` ("N logins need attention"), `no_usable`, `logins_unchecked` ("N logins not checked"; an `in_use` login is not counted), `pool_near_quota`, `near_quota`, `ok`.
+Usage codes (console `usageState`): `cooldown_refused` (Cooldown, `until` = back), `draining` (Draining, `until` = ends), `drain_waiting` (Draining, `until` = back when known), `drain_queued` (Drain queued), `drain_done` (Drain done, `until` = done), `cooldown_ceiling` (Cooldown at or over `ceiling_percent`, `until` = latest reset over it), `reserve` (Reserve: only the account's quota reserve puts it at `ceiling_percent`, the raw use is below it; `until` = latest reset over it; added 2026-12-04, older apps show it as unknown), `active` (Active). Rows carry `reserve_percent` (0 without a reserve); the app can mark `100 - reserve_percent` on the provider windows. Pool codes (console `poolState`): `logins_attention` ("N logins need attention"), `no_usable`, `logins_unchecked` ("N logins not checked"; an `in_use` login is not counted), `pool_near_quota`, `near_quota`, `ok`.
 
 ## Agent Wake / Cron schedules
 
@@ -6624,6 +6650,8 @@ Responses include canonical IDs, versions and an authenticated `report_url`; cla
 
 ## Account quota warnings and reset recovery (cxx 0.9.112)
 
+Warnings read the raw window figures; the reset-recovery gate adds the account's quota reserve, so a resume never spends it (*Account quota reserve*).
+
 - `GET /admin/quota-policy/:engine` and `PUT /admin/quota-policy/:engine` read/write engine defaults.
 - `GET /admin/accounts/:id/quota-policy` and `PUT /admin/accounts/:id/quota-policy` read/write a complete account override. PUT accepts `{policy: {...}}`; `policy: null` restores inheritance. GET returns `defaults`, nullable `override` and `effective`.
 - Policy fields: `unlimited` boolean; `short_warn_percent` and `long_warn_percent` (integer 1–100 or null to disable warnings); `short_auto_resume` and `long_auto_resume` booleans. Defaults: false, 85, 85, true, false respectively. PayG is an explicit account setting, not provider detection. Unlimited bypasses warnings, quota startup blocks and quota-triggered resume; provider billing remains separately configured.
@@ -6885,6 +6913,8 @@ Only fresh, proven usage at 100% blocks hard-stop admission. It returns HTTP 429
 `quota_emulation_limit` with `retry_not_before` and `Retry-After`; VIP status does not
 bypass this opt-in rule. Selection does not silently move to a different account to
 avoid it. Missing/stale data allows work and is identified as unavailable/stale.
+An account at its quota reserve answers the same way on the emulated gateways and in
+server runner work: HTTP 429 `quota_reserve` (*Account quota reserve*).
 Warnings use the effective short warning threshold and carry pause/continue advice.
 They never arm provider-error recovery or a new wake by themselves.
 

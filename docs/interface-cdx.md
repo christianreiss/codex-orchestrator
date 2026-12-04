@@ -1459,7 +1459,7 @@ engine-specific binary resolution and login requirements.
 - Auth status `insecure-denied` → "Insecure host approval denied; re-run or open the host window."; exit 1.
 - Auth status `offline` and cached auth older than 24 h (or 7 d on secure hosts) → "API offline and cached auth.json older than allowed window."; exit 1.
 - Host-name mismatch without an explicit override → exit 1 with both host identities, `hostname` / `hostname -f` checks and guidance to correct the machine name or use its registered configuration. Maintenance diagnostics keep the full repair command; the explicit advanced override still exists but is not the normal repair.
-- `quota_hard_fail` + ChatGPT quota over limit → "Quota blocked; refusing to launch unless QUOTA_HARD_FAIL=0."; exit 1.
+- `quota_hard_fail` + ChatGPT quota over limit → "Quota blocked; refusing to launch unless QUOTA_HARD_FAIL=0."; exit 1. Since 2026-12-04 `/auth` sends `quota_limit_percent` per account: the fleet limit less the account's quota reserve (`provider_accounts.reserve_percent`), never below 50, so a ChatGPT account whose web chat shares the quota stops that many points earlier (docs/interface-api.md → *Account quota reserve*). The wrapper needs no change.
 - Headless callers (`--skip-boot`, `--execute`) get the `QuotaWarn` text on stderr even when the boot screen is suppressed.
 
 ## Bare `cxx` launchpad (cxx 0.9.65)

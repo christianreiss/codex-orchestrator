@@ -135,6 +135,12 @@ Open an account's **Quota policy** action to override its engine defaults. Set s
 
 Enable **PayG / unlimited** for an account whose provider billing permits continued use. This disables quota warnings, quota startup blocks and quota-triggered recovery. It does not enable billing at the provider. Use **Use engine defaults** to remove the complete account override. Engine defaults are edited under Providers → Usage limits.
 
+### Keep a reserve for your own use
+
+Claude and ChatGPT share one subscription quota between the provider's web chat and coding. To keep room for yourself, set **Reserve (% of quota)** in the account's **Quota policy** dialog (0 to 50, saved with **Save reserve**; it needs the permission to manage accounts). With a reserve of 20, the fleet treats an account at 75 % as if it were at 95 %: new sessions start on other accounts, running ones hand over, and drains stop 20 points earlier. The last 20 points stay yours. A reserve of 0 keeps none.
+
+The usage meters mark where the reserve begins, and figures always show what is really used. When only the reserve puts an account at its limit, its row reads **Reserve**, not Cooldown; the account is fine and comes back when its usage resets. It is never listed under Needs you. Your own explicit switch to the account may still use the reserve; an agent's request may not. Only Codex refuses to start once its account is at the lowered limit; the other engines warn and move. Gateway requests served by an account at its reserve are refused with a usage-limit error until it resets.
+
 Agents call **quota_get** before heavy work or large delegations. It returns available short/long readings, reset times, observation age and the effective policy. Missing readings are unknown; a displayed zero is an actual reading. Claude measurements come from its native statusline, so a paused client may have stale data.
 
 A warning asks for a checkpoint and does not force a pause. Confirmed quota interruptions can resume the original native session after reset on persistent hosts. For Claude with several accounts in Automatic mode, work continues on another account first and only waits for a reset when the whole pool is full (see *When Claude hits a usage limit mid-turn* above). The Watchdog panel shows the window, next wake, attempts and any failure. Manual stop, task completion, changed identity or a missing transcript prevents further recovery. No replacement session or independent replacement subagent is started.
