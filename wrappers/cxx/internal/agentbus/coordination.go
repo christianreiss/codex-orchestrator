@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
 	"time"
+
+	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/communicator"
 )
 
 var coordinationPaths = map[string]string{
@@ -47,6 +51,13 @@ func callCoordinationTool(ctx context.Context, client *sessionClient, name strin
 	}
 	var out map[string]any
 	err := client.post(ctx, path, args, &out)
+	if name == "resource_claim_acquire" {
+		// The last answer refused the acquire before dispatch, even when the
+		// budget then ran out waiting for the attachment: nothing to reconcile.
+		if refused, ok := notSentFailure(err, stringArg(args, "client_request_id")); ok {
+			return nil, refused
+		}
+	}
 	if name == "resource_claim_acquire" && errors.Is(err, context.DeadlineExceeded) {
 		var serverError *APIError
 		if !errors.As(err, &serverError) {
@@ -60,4 +71,47 @@ func callCoordinationTool(ctx context.Context, client *sessionClient, name strin
 		}
 	}
 	return out, err
+}
+
+// notSentFailure rewrites a refusal that provably happened before dispatch
+// (the owner's 503 communicator_unavailable, the broker's 503
+// native_attachment_unavailable, the server's 429 communicator_busy) as a
+// typed, retryable error in fixed wording with the owner's validated outage
+// fields. ok is false for anything else, which keeps its existing meaning.
+// A non-empty requestID names the acquire to repeat unchanged.
+func notSentFailure(err error, requestID string) (error, bool) {
+	var api *APIError
+	if !errors.As(err, &api) {
+		return err, false
+	}
+	var reason string
+	switch {
+	case api.Status == http.StatusServiceUnavailable && api.Code == "communicator_unavailable":
+		reason = "the CoCo communicator is reconnecting to the orchestrator"
+	case api.Status == http.StatusServiceUnavailable && api.Code == "native_attachment_unavailable":
+		reason = "the native process attachment is reconnecting"
+	case api.Status == http.StatusTooManyRequests && api.Code == "communicator_busy":
+		reason = "the CoCo communicator is busy"
+	default:
+		return err, false
+	}
+	message := "Not sent: " + reason + "."
+	if requestID != "" {
+		message += " Retry the identical acquire with client_request_id " + requestID + " shortly."
+	} else {
+		message += " Retry shortly."
+	}
+	details := map[string]any{"code": api.Code, "retryable": true, "not_sent": true}
+	if api.Code == "communicator_unavailable" {
+		sentence, fields := communicator.OutageDetails(api.Message, api.Details["connection"])
+		if sentence != "" {
+			message += " " + sentence
+		}
+		maps.Copy(details, fields)
+	}
+	if requestID != "" {
+		details["client_request_id"] = requestID
+	}
+	details["message"] = message
+	return &APIError{Status: api.Status, Code: api.Code, Message: message, Path: api.Path, RetryAfter: api.RetryAfter, Details: details}, true
 }

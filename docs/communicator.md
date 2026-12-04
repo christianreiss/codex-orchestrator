@@ -1527,7 +1527,10 @@ completion or resubmitting the work.
 
 The MCP claim client bridges a temporary native-attachment reconnect gap by
 retrying only the private broker's explicit pre-dispatch rejection, for at most
-two minutes. It never bypasses the live proof fence or replays an unknown write.
+two minutes and for acquire within its 25-second call budget. From cxx 0.9.234 an
+acquire still refused when that budget ends, and an `agent_list` refused before
+dispatch, return a typed `retryable`/`not_sent` error with the validated outage
+fields; the broker keeps the owner's `connection` object for it. It never bypasses the live proof fence or replays an unknown write.
 This does not remove API cutover downtime or hot-update running MCP clients.
 See [scope coordination](agent-coordination.md#claim-reconnect-waiting-cxx-09147).
 

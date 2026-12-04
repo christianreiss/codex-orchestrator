@@ -3728,9 +3728,12 @@ Applies equally to Codex, Claude, Grok and Kimi; native resume stays engine-spec
 
 ### Resource claim reconnect waiting (cxx 0.9.147)
 
-The shared MCP client waits up to two minutes for the broker's explicit
-pre-dispatch `503 native_attachment_unavailable` rejection of claim operations,
-retaining request IDs and respecting cancellation. No generic mutation replay
+The shared MCP client waits up to two minutes (acquire: within its 25-second
+call budget) for the broker's explicit pre-dispatch
+`503 native_attachment_unavailable` rejection of claim operations, retaining
+request IDs and respecting cancellation. From cxx 0.9.234 an acquire still refused
+at the deadline returns `retryable: true`, `not_sent: true` and its
+`client_request_id`, not `claim_outcome_unknown`. No generic mutation replay
 is added. Existing MCP processes require an updated client to adopt the change.
 See [claim reconnect waiting](agent-coordination.md#claim-reconnect-waiting-cxx-09147).
 

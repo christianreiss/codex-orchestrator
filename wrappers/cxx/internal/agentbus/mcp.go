@@ -1167,7 +1167,11 @@ func callMCPTool(ctx context.Context, client *sessionClient, channelState *chann
 			body["engine"] = value
 		}
 		copyOptional(args, body, "scope", "name", "role", "fqdn", "limit", "offset")
-		return client.listPeers(ctx, body)
+		out, err := client.listPeers(ctx, body)
+		if refused, ok := notSentFailure(err, ""); ok {
+			return nil, refused
+		}
+		return out, err
 	case "agent_group_list", "agent_group_create", "agent_group_members", "agent_group_delete", "agent_subscribe", "agent_unsubscribe", "agent_subscriptions", "agent_publish":
 		return callPublicationTool(ctx, client, name, args)
 	case "agent_send", "agent_request":

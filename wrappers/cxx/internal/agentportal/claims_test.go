@@ -211,3 +211,13 @@ func TestClaimRefusalKeepsServerErrorDetails(t *testing.T) {
 		})
 	}
 }
+
+// The owner puts its outage object beside the error envelope; the broker must
+// keep it so cxx-agent can report why and since when (feedback 8e2444b9).
+func TestPortalErrorKeepsOwnerOutageBesideNestedError(t *testing.T) {
+	extra := portalErrorExtra([]byte(`{"error":{"code":"communicator_unavailable","message":"m"},"connection":{"cause":"handshake_rejected"}}`))
+	connection, _ := extra["connection"].(map[string]any)
+	if connection["cause"] != "handshake_rejected" {
+		t.Fatalf("outage dropped: %#v", extra)
+	}
+}

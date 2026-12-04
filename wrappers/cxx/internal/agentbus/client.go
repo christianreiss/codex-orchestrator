@@ -44,6 +44,10 @@ func apiErrorDetails(raw []byte, message, code string) map[string]any {
 		return nil
 	}
 	if nested, ok := fields["error"].(map[string]any); ok {
+		// The owner's outage object sits beside its error envelope.
+		if connection, present := fields["connection"]; present {
+			nested["connection"] = connection
+		}
 		fields = nested
 	}
 	extra := false

@@ -6095,7 +6095,11 @@ agent graph, migration 0078 and rollout/rollback contract. cxx 0.9.103 introduce
 `resource_claim_acquire/status/release` on the session-bound cxx-agent MCP server.
 A wrapper-side acquisition deadline returns `claim_outcome_unknown` and the
 original `client_request_id` when the request lacks a receipt. The caller can
-retry with that ID and check the returned claim's current status.
+retry with that ID and check the returned claim's current status. From cxx
+0.9.234 an acquire or `agent_list` the communicator or broker refused before
+dispatch returns its code with `retryable: true` and `not_sent: true` instead
+(acquire adds `client_request_id`); see
+[Claims](agent-coordination.md#claims).
 The feature starts disabled and never grants permission for the reserved action.
 Remote resource claims retain the `fqdn` field name but accept canonical DNS
 hostnames (including a single label), IPv4 and unbracketed IPv6 addresses. DNS
