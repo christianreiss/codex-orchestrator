@@ -22,7 +22,7 @@ export interface NeedsYouInput {
   /** Accounts whose login needs attention; near quota is not counted (owner decision 2026-12-04). */
   accounts: Source<{ attention: number; renew?: number | null }>;
   /** Claude banked resets of switched-on engines: expiring within 10 days (`firstExpiry`: the soonest end), and worth using now. Absent: hidden. */
-  resets?: Source<{ expiring: number; useNow: number; early?: number; earlyEngine?: string | null; firstExpiry?: string | null }>;
+  resets?: Source<{ expiring: number; useNow: number; firstExpiry?: string | null }>;
   stops: Source<number>;
 }
 export type NeedsYouTone = 'danger' | 'warning' | 'info';
@@ -45,7 +45,6 @@ export interface NeedsYouState {
 }
 
 export const NEEDS_YOU_LIMIT = 8;
-const ENGINE_WORDS: Record<string, string> = { codex: 'Codex', claude: 'Claude', grok: 'Grok', kimi: 'Kimi' };
 const ORDER: readonly NeedsYouId[] = ['approvals', 'agents', 'access', 'runner', 'accounts', 'resets', 'stops'];
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: 'access requests',
@@ -104,15 +103,14 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
     case 'resets': {
       const s = input.resets ?? HIDDEN;
       if (s.status !== 'ok') return null;
-      const { expiring, useNow, early = 0, earlyEngine = null, firstExpiry = null } = s.value;
-      if (expiring <= 0 && useNow <= 0 && early <= 0) return null;
+      const { expiring, useNow, firstExpiry = null } = s.value;
+      if (expiring <= 0 && useNow <= 0) return null;
       const soon = expiring > 0 && `${expiring} banked ${plural(expiring, 'reset expires', 'resets expire')} within 10 days`;
       const now = useNow > 0 && `${useNow} banked ${plural(useNow, 'reset is', 'resets are')} worth using now`;
-      const ahead = early > 0 && `${early} ${earlyEngine ? `${ENGINE_WORDS[earlyEngine] ?? earlyEngine} ` : ''}${plural(early, 'account', 'accounts')} got ${plural(early, 'its', 'their')} quota back before the scheduled reset`;
-      const parts = [soon, now, ahead].filter((p): p is string => !!p);
-      const href = soon || now ? '/accounts?engine=claude' : earlyEngine ? `/accounts?engine=${earlyEngine}` : '/accounts';
+      const parts = [soon, now].filter((p): p is string => !!p);
+      const href = '/accounts?engine=claude';
       return {
-        id, count: Math.max(expiring, useNow, early), tone: expiring > 0 ? 'warning' : 'info', href,
+        id, count: Math.max(expiring, useNow), tone: expiring > 0 ? 'warning' : 'info', href,
         text: parts[0]!,
         ...(parts.length > 1 ? { detail: parts.slice(1).join(' · ') } : {}),
         ...(soon && firstExpiry ? { until: firstExpiry, ...(expiring > 1 ? { untilLead: 'the first' } : {}) } : {}),
@@ -169,14 +167,11 @@ export function accountsSignal(rows: readonly unknown[], enabledEngines: readonl
 
 /** A banked reset this close to its end is listed: 10 days (frontend account-state.ts `BANKED_EXPIRY_WARN_MS`). */
 export const BANKED_EXPIRY_WARN_MS = 10 * 86_400_000;
-/** An off-schedule reset is listed this long (quota-reset-early.ts `EARLY_RESET_SHOW_MS`; frontend needs-you-signals.ts). */
-export const EARLY_RESET_SHOW_MS = 24 * 3_600_000;
 /** Claude banked resets over `GET /admin/accounts` rows of switched-on engines (needs-you-signals.ts `resetsSignal`). */
 export function resetsSignal(rows: readonly unknown[], enabledEngines: readonly string[], now: number) {
   let expiring = 0;
   let useNow = 0;
   let first = Infinity;
-  const earlyEngines: string[] = [];
   for (const a of rows.map(obj).filter((a) => enabledEngines.includes(String(a.engine)))) {
     const grants = Array.isArray(obj(a.banked_resets).grants) ? (obj(a.banked_resets).grants as unknown[]).map(obj) : [];
     for (const g of grants) {
@@ -189,13 +184,8 @@ export function resetsSignal(rows: readonly unknown[], enabledEngines: readonly 
       }
       if (obj(g.advice).state === 'use_now') useNow += 1;
     }
-    // A reset before the window's schedule (quota-reset-early.ts), shown for a day.
-    const early = obj(a.early_reset);
-    const at = typeof early.detected_at === 'string' ? Date.parse(early.detected_at) : NaN;
-    if (Number.isFinite(at) && now - at <= EARLY_RESET_SHOW_MS) earlyEngines.push(String(a.engine));
   }
-  const engines = [...new Set(earlyEngines)];
-  return { expiring, useNow, early: earlyEngines.length, earlyEngine: engines.length === 1 ? engines[0]! : null, firstExpiry: Number.isFinite(first) ? new Date(first).toISOString() : null };
+  return { expiring, useNow, firstExpiry: Number.isFinite(first) ? new Date(first).toISOString() : null };
 }
 
 // ── Agents (frontend lib/agents/inbox.ts `countNeedsOperator`) ─────────────

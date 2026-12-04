@@ -1,5 +1,5 @@
 {
-  "description": "One set of raw response rows and the Needs-you rows both the Overview (frontend needs-you-signals.ts + needs-you.ts) and Chatty's starters (api services/chatty/needs-you.ts) must derive from them. Grok is switched off fleet-wide. Accounts: only a login that needs attention is listed (claude 4 rejected, kimi 5 failed); codex 1 at 90 % and claude 3 at 85 % are near quota and deliberately not listed. Banked resets: claude accounts 3 and 4 hold three resets ending within 10 days (in 1 d 20 h, 2 d 23 h and 8 d 20 h), one advised for now; the one ending in March is too far off and Grok's is ignored. Off-schedule resets: codex account 2 got its quota back 2 h ago (listed), codex account 1 30 h ago (too old) and grok's is ignored.",
+  "description": "One set of raw response rows and the Needs-you rows both the Overview (frontend needs-you-signals.ts + needs-you.ts) and Chatty's starters (api services/chatty/needs-you.ts) must derive from them. Grok is switched off fleet-wide. Accounts: only a login that needs attention is listed (claude 4 rejected, kimi 5 failed); codex 1 at 90 % and claude 3 at 85 % are near quota and deliberately not listed. Banked resets: claude accounts 3 and 4 hold three resets ending within 10 days (in 1 d 20 h, 2 d 23 h and 8 d 20 h), one advised for now; the one ending in March is too far off and Grok's is ignored. Off-schedule resets (codex accounts 1 and 2, grok) are never listed: they are news, not an action (owner decision 2026-12-04).",
   "now": "2026-11-29T14:00:00.000Z",
   "enabled_engines": ["codex", "claude", "kimi"],
   "can_login": true,
@@ -46,14 +46,14 @@
     "access": { "windows": 1, "fleetUntil": null },
     "runner": 2,
     "accounts": { "attention": 2, "renew": null },
-    "resets": { "expiring": 3, "useNow": 1, "early": 1, "earlyEngine": "codex", "firstExpiry": "2026-12-01T10:00:00.000Z" },
+    "resets": { "expiring": 3, "useNow": 1, "firstExpiry": "2026-12-01T10:00:00.000Z" },
     "rows": [
       { "id": "approvals", "count": 2, "tone": "warning", "href": "/hosts?insecure=1", "text": "2 hosts are waiting for temporary access approval" },
       { "id": "agents", "count": 4, "tone": "warning", "href": "/agents", "text": "4 agents are waiting for your answer" },
       { "id": "access", "count": 1, "tone": "warning", "href": "/hosts?insecure=1", "text": "1 temporary access window is open" },
       { "id": "runner", "count": 2, "tone": "danger", "href": "/dashboard?tab=runner", "text": "2 engines fail login verification" },
       { "id": "accounts", "count": 2, "tone": "danger", "href": "/accounts", "text": "2 account logins need attention" },
-      { "id": "resets", "count": 3, "tone": "warning", "href": "/accounts?engine=claude", "text": "3 banked resets expire within 10 days", "detail": "1 banked reset is worth using now · 1 Codex account got its quota back before the scheduled reset", "until": "2026-12-01T10:00:00.000Z", "untilLead": "the first" },
+      { "id": "resets", "count": 3, "tone": "warning", "href": "/accounts?engine=claude", "text": "3 banked resets expire within 10 days", "detail": "1 banked reset is worth using now", "until": "2026-12-01T10:00:00.000Z", "untilLead": "the first" },
       { "id": "stops", "count": 1, "tone": "warning", "href": "/accounts#quota-stops", "text": "1 session stopped at a usage limit waits for a resume" }
     ]
   }
