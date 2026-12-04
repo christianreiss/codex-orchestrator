@@ -988,6 +988,30 @@ and a provider `display_name`; 2.8.1 rejects the same file on the two tables
 only. Privacy defaults are unchanged (`auto_session_title`,
 `disable_feedback_survey` and the doctor warning as described above).
 
+Business workspaces (2.9.0). The new `/workspace` command switches between a
+personal and a business workspace through a token grant
+(`urn:kimi:params:oauth:grant-type:workspace_switch`, form `business_id`) that
+needs the refresh token. Managed sessions hold an access-only projection, so
+`/workspace` fails there with "has no refresh_token; re-login required". That
+is the intended result of the server being the only refresher, not a defect;
+a workspace change needs a new enrolment of that login. `/me` now also returns
+`workspace_name`, but the fleet identity stays `<oauth_host>:<user_id>`
+(`kimi-identity.ts`): a personal and a business login of the same user count as
+one identity. Whether quota and `/usages` are scoped per workspace is unknown
+without a business account.
+
+Revoked business membership (open). 2.9.0 maps a refresh answer carrying
+`REASON_BUSINESS_MEMBER_REMOVED` or `REASON_BUSINESS_MEMBER_DISABLED`
+(`packages/oauth/src/business-membership.ts`) to "log in again"; it already
+treated every 401/403 refresh failure as unauthorized in 2.8.1. The server
+refresher (`kimi-auth-owner.ts`) maps only `error = invalid_grant |
+invalid_client` to `login_required`; any other refused refresh becomes
+`uncertain` (`provider_outcome_unknown`). Client source shows which positions
+the CLI tolerates, not what the provider sends, and no revoked-member refresh
+answer has been captured, so the server classification is unchanged. A
+captured payload is needed before such an account can move to
+`login_required` instead of `uncertain`.
+
 Organization-managed policy (new in 2.9.0, `managedPolicyService.ts`). Kimi
 reads a fixed OS scope, `/etc/kimi/code/` on Linux and
 `/Library/Application Support/Kimi/Code/` on macOS, that neither env nor user
