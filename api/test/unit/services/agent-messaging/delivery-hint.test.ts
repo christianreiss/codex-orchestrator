@@ -61,7 +61,7 @@ describe('send receipt delivery hint', () => {
       recipient_claim_gate: 'thread_other',
       recipient_held_work: { held_seconds: 900, same_sender: true, message_id: 'r1' },
     });
-    expect(same.delivery_hint).toContain('holds accepted work from you (r1) since 900s');
+    expect(same.delivery_hint).toContain('holds work from you (r1) for 900s');
     expect(same.delivery_hint).toContain("only after that work's result is stored, with no deadline");
     expect(same.delivery_hint).toContain('agent_send with delivery_class coordination, or agent_reply in an open conversation');
     expect(same.delivery_hint).not.toContain('claim gate');
@@ -114,7 +114,7 @@ describe('send receipt delivery hint', () => {
     const receipt = await recipientSnapshot(db as never, address, env, now, 'after_turn', request);
     expect(receipt).toMatchObject({ recipient_presence: 'listening',
       recipient_held_work: { held_seconds: 60, same_sender: true, message_id: 'held' } });
-    expect(receipt.delivery_hint).toContain('holds accepted work from you (held)');
+    expect(receipt.delivery_hint).toContain('holds work from you (held)');
     const information = await recipientSnapshot(db as never, address, env, now, 'after_turn',
       { ...request, kind: 'message', workKind: null } as schema.AgentBusMessage);
     expect(information).not.toHaveProperty('recipient_held_work');

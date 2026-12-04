@@ -2503,7 +2503,7 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   adds `recipient_held_work: {held_seconds, same_sender, message_id?}`
   (feedback 9af50590); `message_id` names the held work only when it came from
   the same sender. Its hint takes precedence over the gate hint: only one work
-  item runs at a time, so the request is presented after that work's result is
+  item runs at a time, so the request is presented after the held work's result is
   stored, with no deadline, and anything the recipient must see now goes as
   `agent_send` with `delivery_class: "coordination"` or `agent_reply` in an
   open conversation, which are delivered beside held work. Information,

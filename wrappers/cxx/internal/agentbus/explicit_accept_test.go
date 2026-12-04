@@ -140,11 +140,13 @@ func TestExplicitAcceptNamesServerBlocker(t *testing.T) {
 		{"fifo", `{"delivery":null,"blocked":{"code":"earlier_work","blocking":{"message_id":"work-0","kind":"request","work":true,"status":"queued","delivery_class":"information","held_by_this_session":false}}}`,
 			"earlier queued work work-0 (request) comes first", ""},
 		{"backoff", `{"delivery":null,"blocked":{"code":"retry_backoff","until":"2026-12-04T14:00:00Z"}}`, "backoff until 2026-12-04T14:00:00Z; retry the same message_id and claim_id", ""},
-		{"quota", `{"delivery":null,"blocked":{"code":"quota_wait","until":"2026-12-04T15:00:00Z"}}`, "holds this work until 2026-12-04T15:00:00Z", "retry the same"},
+		{"quota", `{"delivery":null,"blocked":{"code":"quota_wait","until":"2026-12-04T15:00:00Z"}}`, "holds this work until 2026-12-04T15:00:00Z; it then resumes as the quota policy allows", "retry the same"},
 		{"accepted", `{"delivery":null,"blocked":{"code":"already_accepted"}}`, "already accepted by this session", "retry"},
 		{"expired", `{"delivery":null,"blocked":{"code":"expired"}}`, "expired before acceptance", "retry"},
 		{"fresh start", `{"delivery":null,"blocked":{"code":"fresh_start_waiting_idle"}}`, "cannot be adopted by a running session", "retry"},
 		{"kind", `{"delivery":null,"blocked":{"code":"ineligible_kind","kind":"schedule"}}`, "this is schedule", "retry"},
+		{"server envelope", `{"status":"ok","data":{"delivery":null,"blocked":{"code":"retry_backoff","until":"T1"}},"delivery":null,"blocked":{"code":"retry_backoff","until":"T1"}}`, "backoff until T1", ""},
+		{"adapter", `{"delivery":null,"blocked":{"code":"adapter_upgrade_required"}}`, "update cxx and restart this session", "retry"},
 		{"incomplete blocker", `{"delivery":null,"blocked":{"code":"held_delivery"}}`, notClaimable, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

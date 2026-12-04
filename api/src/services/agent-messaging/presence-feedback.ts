@@ -34,7 +34,7 @@ export function stuckClaimGate(gate: DeliveryHintContext['claimGate']): { state:
 export function deliveryHint(presence: AgentAddressPresence, context: DeliveryHintContext = {}): string {
   // One work item per recipient is in flight; a new request waits for its result (docs/smart-queue.md).
   const held = presence === 'listening' ? context.heldWork : undefined;
-  if (held) return `Stored by the server; recipient is online but holds accepted work${held.messageId ? ` from you (${held.messageId})` : ''} since ${held.seconds}s, and only one work item runs at a time, so this request is presented only after that work's result is stored, with no deadline. For something the recipient must see now, use agent_send with delivery_class coordination, or agent_reply in an open conversation. Not yet proof of acceptance or reading.`;
+  if (held) return `Stored by the server; recipient is online but already holds work${held.messageId ? ` from you (${held.messageId})` : ''} for ${held.seconds}s, and only one work item runs at a time, so this request is presented only after that work's result is stored, with no deadline. For something the recipient must see now, use agent_send with delivery_class coordination, or agent_reply in an open conversation. Not yet proof of acceptance or reading.`;
   const stuck = presence === 'listening' ? stuckClaimGate(context.claimGate) : null;
   if (stuck) return `Stored by the server; recipient is online, but its local claim gate has been ${stuck.state} for ${stuck.seconds}s, so delivery waits until that gate opens. Not yet proof of acceptance or reading.`;
   if (presence === 'listening') return 'Stored by the server; recipient is online and ready to receive. Not yet proof of acceptance or reading.';

@@ -134,11 +134,11 @@ func (b *explicitClaimBlocker) message() string {
 	case "reboot_handoff_armed":
 		return "agent_accept blocked: a planned reboot handoff is armed for this agent; retry the same message_id and claim_id after it resolves"
 	case "quota_wait":
-		return fmt.Sprintf("agent_accept blocked: quota emulation holds this work until %s; the receiver presents it after that, no agent_accept needed", b.Until)
+		return fmt.Sprintf("agent_accept blocked: quota emulation holds this work until %s; it then resumes as the quota policy allows (automatic or manual resume), not through agent_accept", b.Until)
 	case "fresh_start_waiting_idle":
 		return "agent_accept refused: this work waits for its approved fresh start of an idle agent and cannot be adopted by a running session"
 	case "adapter_upgrade_required":
-		return "agent_accept refused: this work needs a newer receiver (execution contract 2); update cxx and restart this session, it is then presented without agent_accept"
+		return "agent_accept refused: this work needs a newer receiver (execution contract 2); update cxx and restart this session"
 	case "delivery_timing_unsupported":
 		return "agent_accept refused: this receiver does not support immediate delivery timing; update cxx"
 	case "not_found":

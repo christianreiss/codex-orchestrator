@@ -340,7 +340,7 @@ describe('owned send receipt diagnostics', () => {
       const same = receipt('same');
       expect(same.recipient_held_work).toMatchObject({ same_sender: true, message_id: held });
       expect(same.recipient_held_work!.held_seconds).toBeGreaterThanOrEqual(600);
-      expect(same.delivery_hint).toContain(`holds accepted work from you (${held})`);
+      expect(same.delivery_hint).toContain(`holds work from you (${held})`);
       const other = receipt('other');
       expect(other.recipient_held_work).not.toHaveProperty('message_id');
       expect(other.recipient_held_work).toMatchObject({ same_sender: false });
