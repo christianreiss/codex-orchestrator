@@ -968,9 +968,8 @@ binaries):
   **2.9.0** for any table value and delivery to an older or unreported host
   fails with the `ckx update` instruction. 2.9.0 rejects a flat boolean named
   `cli` or `desktop` (`expected record, received boolean`); central validation
-  rejects it too, with its own reason. 2.5.3 to 2.8.1 registered no flag with
-  either name (their flags are `tower`, `notify_user`, `prompt_prediction` and
-  `wait_for`), so such a value never had an effect. Stored settings are
+  rejects it too, with its own reason. 2.8.1 registered no flag with either
+  name, so such a value had no effect there. Stored settings are
   validated again when they are rendered: a stored flat `experimental.cli` or
   `experimental.desktop` now fails that host's render with the same reason
   instead of reaching a 2.9.0 host that would reject it. Remove it in the
@@ -1023,8 +1022,10 @@ Other 2.9.0 changes, source-inspected unless stated:
 - CLI: `--help` of all 34 snapshot scopes is byte-identical to 2.8.1; the only
   new hidden options are `-w`/`--worktree` and `--worktree-base`. `-S` now
   resumes a session of the same project from another directory and switches
-  cwd. New env (`KIMI_CODE_SWARM`, `KIMI_CODE_TUI_FULL_SCREEN`,
-  `KIMI_CODE_EXPERIMENTAL_*`, `OSC7577_TOKEN`) passes through unchanged;
+  cwd. New env `OSC7577_TOKEN` and new per-feature
+  `KIMI_CODE_EXPERIMENTAL_*` flags (for example `CONTEXT_INSPECTOR`,
+  `SESSION_MENTIONS`) pass through unchanged, like the existing
+  `KIMI_CODE_SWARM` and `KIMI_CODE_TUI_FULL_SCREEN`;
   `tui.toml` (fullscreen default) stays native-owned.
 - Unchanged: stream-json meta events, `-p` with `--auto` refused, the
   StopFailure error class names (now in `provider-catalog/errors.ts`), the
