@@ -67,7 +67,6 @@ var (
 	nebCanvas = hexRGB(terminalui.HexCanvas)
 	nebText   = hexRGB(terminalui.HexText)
 	nebBorder = hexRGB(terminalui.HexBorder)
-	nebMuted  = hexRGB(terminalui.HexMuted)
 	nebWarm   = rgb{255, 236, 210} // the white-hot end of the effort glow
 	nebStar   = rgb{200, 212, 240}
 )

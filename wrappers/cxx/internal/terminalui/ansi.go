@@ -216,13 +216,10 @@ const (
 	HexCanvas = "#0B0E14"
 	HexText   = "#E5E9F0"
 	HexBorder = "#485367"
-	HexMuted  = hexMuted
 	HexOrange = hexOrange
 	HexViolet = hexViolet
 	HexGreen  = hexGreen
 	HexAmber  = hexAmber
-	HexYellow = hexYellow
-	HexRed    = hexRed
 )
 
 // RichPalette is the colour table for an output known to render profile p.
