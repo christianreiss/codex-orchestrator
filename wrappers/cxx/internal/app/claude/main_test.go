@@ -1661,3 +1661,10 @@ func TestFormatCronResultReportsFailedSync(t *testing.T) {
 		t.Fatalf("failed sync stayed invisible: %q", failed)
 	}
 }
+
+func TestFormatCronResultNamesThePlatformSkip(t *testing.T) {
+	line := formatCronResult(cron.Result{WrapperVersion: "0.9.234", CodexVersion: "2.1.327", CodexAction: "skipped_external", Reported: true}, true)
+	if !strings.Contains(line, "no Claude Code build for this platform") || !strings.Contains(line, "2.1.327") || strings.Contains(line, "cron: ok") {
+		t.Fatalf("line=%q", line)
+	}
+}

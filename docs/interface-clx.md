@@ -17,6 +17,8 @@ Run `cxx codex|claude|grok|kimi doctor` for full engine diagnostics.
 
 The host installer preflight recognises TrueNAS SCALE / Community Edition (Linux with a `/data/manifest.json` carrying a `version` key) and verifies by an actual write-and-execute test that `BIN_DIR` and `~/.cxx` are writable and not on a read-only or `noexec` mount (`/usr` is read-only and `/home` is `noexec` there), failing early with the fix; it warns that cron and linger state does not survive a TrueNAS upgrade, and it reports TrueNAS CORE (FreeBSD) as unsupported. This is a pilot that has not been run on real TrueNAS hardware; see [TrueNAS SCALE](truenas-scale.md).
 
+**Claude on FreeBSD and pfSense: not available.** Anthropic publishes no FreeBSD build of Claude Code: the npm package and the native release manifest list only darwin, linux, linux-musl and win32. cxx therefore installs and updates no Claude CLI on a platform without an upstream package. The cron tick records `skipped_external` ("Claude update skipped (no Claude Code build for this platform …)") instead of failing every night. `cxx update` shows "skipped: no Claude Code build for this platform". A launch that finds no CLI names this instead of `clx cron run`. A `claude` the operator provides on PATH, or `CLX_CLAUDE_BIN`, still launches as it is, and cxx never replaces it.
+
 From cxx 0.9.175, host bootstrap and shared installers check additional disk
 space and inodes on every write filesystem, try safe existing engine-store
 cleanup on shortage, then recheck. Large writes share a per-user installer lock;

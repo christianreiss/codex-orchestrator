@@ -23,6 +23,34 @@ import (
 // Publishing another cache entry would not change the executable FindCLI uses.
 var ErrClaudeCLIOverride = errors.New("CLX_CLAUDE_BIN selects an operator-managed Claude CLI")
 
+// ErrClaudeExternallyManaged tells maintenance that Anthropic publishes no
+// Claude Code build for this platform (FreeBSD, pfSense), so cxx installs and
+// updates nothing here. A claude the operator put on PATH, or CLX_CLAUDE_BIN,
+// still launches as it is.
+var ErrClaudeExternallyManaged = errors.New("Anthropic publishes no Claude Code build for this platform")
+
+// claudeHostPlatform is the goos/goarch the installer resolves (test seam).
+var claudeHostPlatform = func() (string, string) { return runtime.GOOS, runtime.GOARCH }
+
+// claudeInstallUnavailable wraps ErrClaudeExternallyManaged when no upstream
+// package exists for this platform.
+func claudeInstallUnavailable() error {
+	goos, goarch := claudeHostPlatform()
+	if claudePlatformPackageForOS(goos, goarch, false) != "" {
+		return nil
+	}
+	return fmt.Errorf("%w (%s/%s); cxx cannot install one and launches an operator-provided claude on PATH or CLX_CLAUDE_BIN as it is", ErrClaudeExternallyManaged, goos, goarch)
+}
+
+// MissingCLIHint is the fix a launch that finds no Claude CLI prints.
+func MissingCLIHint() string {
+	if claudeInstallUnavailable() != nil {
+		goos, goarch := claudeHostPlatform()
+		return fmt.Sprintf("Anthropic publishes no Claude Code build for %s/%s, so cxx cannot install one; put an operator-provided claude on PATH or set CLX_CLAUDE_BIN to it", goos, goarch)
+	}
+	return "run `clx cron run` to install or repair it, or set CLX_CLAUDE_BIN to an existing executable"
+}
+
 func managedClaudeRoot() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -78,7 +106,7 @@ func managedClaudeEnv(cli string, env []string) []string {
 // sweep before this installer creates or publishes a stage.
 func EnsureClaudeBackground(ctx context.Context, target string, enforceExact bool, logger *slog.Logger) error {
 	target = strings.TrimSpace(target)
-	if runtime.GOOS != "linux" || strings.TrimSpace(os.Getenv("CLX_CLAUDE_BIN")) != "" {
+	if runtime.GOOS != "linux" || strings.TrimSpace(os.Getenv("CLX_CLAUDE_BIN")) != "" || claudeInstallUnavailable() != nil {
 		return ensureClaudeBackground(ctx, target, enforceExact, logger)
 	}
 	root, err := managedClaudeRoot()
@@ -102,6 +130,11 @@ func ensureClaudeBackground(ctx context.Context, target string, enforceExact boo
 	}
 	if strings.TrimSpace(os.Getenv("CLX_CLAUDE_BIN")) != "" {
 		return ErrClaudeCLIOverride
+	}
+	// Before any lock, directory, npm or registry access: npm "succeeds" with
+	// the launcher stub there and the native fallback has no package.
+	if err := claudeInstallUnavailable(); err != nil {
+		return err
 	}
 	target = strings.TrimSpace(target)
 	if target == "" || versionTokenRE.FindString(target) != target {

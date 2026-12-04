@@ -406,3 +406,37 @@ func TestBackgroundClaudeENOSPCDoesNotTryNativeFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundClaudeRefusesPlatformsWithoutAnUpstreamBuild(t *testing.T) {
+	home, bin := stagedInstallFixture(t)
+	marker := filepath.Join(home, "npm-ran")
+	writeScript(t, filepath.Join(bin, "npm"), "#!/bin/sh\ntouch '"+marker+"'\nexit 1\n")
+	old := claudeHostPlatform
+	claudeHostPlatform = func() (string, string) { return "freebsd", "amd64" }
+	t.Cleanup(func() { claudeHostPlatform = old })
+
+	for _, exact := range []bool{true, false} {
+		err := EnsureClaudeBackground(context.Background(), "2.1.2", exact, nil)
+		if !errors.Is(err, ErrClaudeExternallyManaged) || !strings.Contains(err.Error(), "freebsd/amd64") {
+			t.Fatalf("exact=%t: %v", exact, err)
+		}
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("npm ran on a platform without a Claude Code build")
+	}
+	if _, err := os.Stat(filepath.Join(home, ".cxx", "engines", "claude")); !os.IsNotExist(err) {
+		t.Fatal("managed Claude root created on a platform without a Claude Code build")
+	}
+	if hint := MissingCLIHint(); !strings.Contains(hint, "freebsd/amd64") || strings.Contains(hint, "clx cron run") {
+		t.Fatalf("hint=%q", hint)
+	}
+	// The operator's explicit CLI selection still wins over the platform refusal.
+	t.Setenv("CLX_CLAUDE_BIN", filepath.Join(bin, "claude"))
+	if err := EnsureClaudeBackground(context.Background(), "2.1.2", true, nil); !errors.Is(err, ErrClaudeCLIOverride) {
+		t.Fatalf("override: %v", err)
+	}
+	claudeHostPlatform = func() (string, string) { return "linux", "amd64" }
+	if hint := MissingCLIHint(); !strings.Contains(hint, "clx cron run") {
+		t.Fatalf("supported-platform hint=%q", hint)
+	}
+}
