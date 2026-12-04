@@ -30,7 +30,7 @@ endif
 # Platform matrix kept in sync with .github/workflows/wrappers.yml.
 PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 freebsd/amd64
 
-.PHONY: all build cxx cxx-traced cdx clx cgx ckx terminal-preview test-terminal test test-race test-traced vet windows-check lint clean release publish-release pubkey
+.PHONY: all build cxx cxx-traced cdx clx cgx ckx terminal-preview test-terminal test test-race test-traced vet windows-check darwin-check lint clean release publish-release pubkey
 
 all: cxx
 
@@ -83,6 +83,17 @@ windows-check:
 	@set -e; for arch in $(WINDOWS_CHECK_ARCHES); do \
 		echo "windows/$$arch: go build + go vet"; \
 		(cd cxx && GOOS=windows GOARCH=$$arch CGO_ENABLED=0 $(GO) build ./... && GOOS=windows GOARCH=$$arch CGO_ENABLED=0 $(GO) vet ./...); \
+	done
+
+# darwin is a release platform but CI runs on Linux: compile and vet (tests
+# included) the darwin-only files (launchd, atomic exchange, ...) for both Mac
+# architectures.
+DARWIN_CHECK_ARCHES := amd64 arm64
+
+darwin-check:
+	@set -e; for arch in $(DARWIN_CHECK_ARCHES); do \
+		echo "darwin/$$arch: go build + go vet"; \
+		(cd cxx && GOOS=darwin GOARCH=$$arch CGO_ENABLED=0 $(GO) build ./... && GOOS=darwin GOARCH=$$arch CGO_ENABLED=0 $(GO) vet ./...); \
 	done
 
 clean:
