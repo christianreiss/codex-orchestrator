@@ -1282,6 +1282,16 @@ preflight_checks() {
       PREFLIGHT_FAILED=1
       return
     fi
+    # Before the version and ABI test, so every pfSense release gets this answer.
+    if [ "\${HAS_CLAUDE:-0}" = 1 ]; then
+      if [ "$(cat /etc/product_name 2>/dev/null || true)" = pfSense ]; then
+        ui_fail "cxx" "preflight" "Anthropic publishes no FreeBSD build and pfSense ships no Linux emulation. Run clx on a Linux host or VM and manage this firewall over SSH. Only Codex is supported here (pfSense CE pilot)." "Claude Code is not available on pfSense"
+      else
+        ui_fail "cxx" "preflight" "Anthropic publishes no FreeBSD build of Claude Code. Run clx on a Linux or macOS host or VM." "Claude Code is not available on FreeBSD"
+      fi
+      PREFLIGHT_FAILED=1
+      return
+    fi
     if [ "$WRAPPER_PLATFORM" != freebsd-amd64 ] || [ "$(cat /etc/product_name 2>/dev/null || true)" != pfSense ] || [ "$(cat /etc/version 2>/dev/null || true)" != 2.9.0-RELEASE ] || [ "$(sysctl -n kern.osreldate)" != 1600018 ]; then
       ui_fail "cxx" "preflight" "Tested on pfSense CE 2.9.0 amd64, OSVERSION 1600018" "Unsupported FreeBSD appliance or ABI"
       PREFLIGHT_FAILED=1
@@ -1338,6 +1348,7 @@ ${shellArgumentGuard()}
 
 INSTALL_URL=${shellQuote(opts.installUrl)}
 PFSENSE_CODEX_ONLY=${opts.engine === ENGINE_CODEX && (opts.enginesList ?? []).every((e) => e === ENGINE_CODEX) ? '1' : '0'}
+HAS_CLAUDE=${opts.engine === ENGINE_CLAUDE || (opts.enginesList ?? []).includes(ENGINE_CLAUDE) ? '1' : '0'}
 NAME=${shellQuote(binaryName(opts.engine))}
 CODEX_INSTALL_CURL_INSECURE=\${CODEX_INSTALL_CURL_INSECURE:-${opts.allowInsecure ? '1' : '0'}}
 BIN_DIR=\${BIN_DIR:-/usr/local/bin}

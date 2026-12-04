@@ -49,6 +49,10 @@ interface Options {
   simulateNoexec?: boolean;
   /** Define a ui_warn like the full installer does. */
   withWarn?: boolean;
+  /** Engine variable lines as a generated launcher emits them. */
+  engineVars?: string;
+  /** `sysctl -n kern.osreldate` for the FreeBSD shim. */
+  osreldate?: string;
 }
 
 function run(options: Options): { status: number | null; out: string; failed: string } {
@@ -68,14 +72,15 @@ function run(options: Options): { status: number | null; out: string; failed: st
     ].join('\n'),
   );
   shim('chmod', options.simulateNoexec ? 'case "$2" in *.cxx-probe.*) exit 0 ;; esac\nexec /bin/chmod "$@"' : 'exec /bin/chmod "$@"');
-  shim('sysctl', 'echo 1');
+  shim('sysctl', `case "$2" in kern.osreldate) echo ${options.osreldate ?? 1} ;; *) echo 1 ;; esac`);
   for (const tool of ['python3', 'curl']) shim(tool, 'exit 0');
   const script = join(dir, 'harness.sh');
   writeFileSync(
     script,
     [
       'set -eu',
-      "NAME=cdx; PFSENSE_CODEX_ONLY=1; INSTALL_WITH_SUDO=0; BIN_ROOT=$BIN_DIR",
+      'NAME=cdx; INSTALL_WITH_SUDO=0; BIN_ROOT=$BIN_DIR',
+      options.engineVars ?? 'PFSENSE_CODEX_ONLY=1',
       'ui_fail() { printf "FAIL %s %s | %s | %s\\n" "$1" "$2" "$3" "$4"; }',
       options.withWarn ? 'ui_warn() { printf "WARN %s %s | %s | %s\\n" "$1" "$2" "$3" "$4"; }' : ':',
       'TRUENAS_MANIFEST=${TRUENAS_MANIFEST:-}',
@@ -276,6 +281,64 @@ describe('TrueNAS installer preflight', () => {
       const { bin, home } = freshDirs();
       const result = run({ os: 'FreeBSD', productName: 'pfSense', etcVersion: 'TrueNAS-13.0', binDir: bin, home });
       expect(result.out).not.toContain('TrueNAS CORE');
+    });
+  });
+
+  describe('Claude on FreeBSD and pfSense', () => {
+    // The engine variables come from real launcher output, so these cases also
+    // prove what the builder emits for a direct and a peer Claude assignment.
+    function launcherEngineVars(engine: 'codex' | 'claude' | 'grok', enginesList?: Array<'codex' | 'claude' | 'grok'>): string {
+      const script = buildInstallerLauncherScript({ fqdn: 'h.example', engine, enginesList, installUrl: 'https://o.example/install/v2/tok' });
+      return script
+        .split('\n')
+        .filter((line) => /^(PFSENSE_CODEX_ONLY|HAS_CLAUDE)=/.test(line))
+        .join('\n');
+    }
+    const pfsense = (etcVersion: string, engineVars: string) => {
+      const { bin, home } = freshDirs();
+      return run({ os: 'FreeBSD', productName: 'pfSense', etcVersion, osreldate: '1600018', engineVars, binDir: bin, home });
+    };
+
+    it('emits HAS_CLAUDE for a direct or peer Claude assignment only', () => {
+      expect(launcherEngineVars('claude')).toContain('HAS_CLAUDE=1');
+      expect(launcherEngineVars('codex', ['codex', 'claude'])).toContain('HAS_CLAUDE=1');
+      expect(launcherEngineVars('codex', ['codex'])).toContain('HAS_CLAUDE=0');
+      expect(launcherEngineVars('grok', ['grok'])).toContain('HAS_CLAUDE=0');
+    });
+
+    it('refuses Claude on every pfSense release with the Claude-specific reason', () => {
+      const cases: Array<[string, string]> = [
+        ['2.9.0-RELEASE', launcherEngineVars('claude')],
+        ['2.9.2-RELEASE', launcherEngineVars('codex', ['codex', 'claude'])],
+      ];
+      for (const [etcVersion, vars] of cases) {
+        const result = pfsense(etcVersion, vars);
+        expect(result.failed).toBe('1');
+        expect(result.out).toContain('FAIL cxx preflight | Anthropic publishes no FreeBSD build and pfSense ships no Linux emulation.');
+        expect(result.out).toContain('manage this firewall over SSH');
+        expect(result.out).toContain('| Claude Code is not available on pfSense');
+        expect(result.out).not.toContain('Unsupported FreeBSD appliance');
+        expect(result.out.match(/^FAIL /gm)).toHaveLength(1);
+      }
+    });
+
+    it('keeps the Codex-only pilot passing and the generic engine message for other engines', () => {
+      const codex = pfsense('2.9.0-RELEASE', launcherEngineVars('codex', ['codex']));
+      expect(codex.out).not.toMatch(/^FAIL /m);
+      expect(codex.failed).toBe('0');
+      const grok = pfsense('2.9.0-RELEASE', launcherEngineVars('grok', ['grok']));
+      expect(grok.failed).toBe('1');
+      expect(grok.out).toContain('Unsupported engine assignment on pfSense');
+      expect(grok.out).not.toContain('Claude Code');
+    });
+
+    it('refuses Claude on generic FreeBSD without the pfSense wording', () => {
+      const { bin, home } = freshDirs();
+      const result = run({ os: 'FreeBSD', etcVersion: '14.1-RELEASE', engineVars: launcherEngineVars('claude'), binDir: bin, home });
+      expect(result.failed).toBe('1');
+      expect(result.out).toContain('| Claude Code is not available on FreeBSD');
+      expect(result.out).not.toContain('Linux emulation');
+      expect(result.out).not.toContain('Unsupported FreeBSD appliance');
     });
   });
 });
