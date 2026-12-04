@@ -918,7 +918,7 @@ server bakes effective `CODEX_HOME/config.toml`.
 | `--wrapper-help` | Render the wrapper-owned commands and flags without loading config; never intercepts tokens after `--` |
 | `resume [<session>] [<prompt>]` | Reopen a previous Codex session through the normal startup lifecycle. With no session id, the upstream picker is shown; `--last` continues the most recent |
 | `--resume[=<session>]` | Alias for the `resume` subcommand above — upstream `codex` has no `--resume` flag, so the wrapper re-spells it as `codex resume [session]`; a following option is not consumed as a session id |
-| `execute` / `--execute "<prompt>"` | Headless one-shot via `codex exec`; the boot screen is suppressed but auth + resource sync still run. `--execute` is the spelling that carries the prompt; the bare `execute` token dispatches the same path with an empty prompt and its own trailing arguments appended |
+| `execute` / `--execute "<prompt>"` | Headless one-shot via `codex exec`; the boot screen is suppressed but auth + resource sync still run. `--execute` is the spelling that carries the prompt; the bare `execute` token dispatches the same path with an empty prompt and its own trailing arguments appended. Adds `-c approval_policy="never"` (see [Headless approval for `--execute`](#headless-approval-for---execute-codex-0174)) |
 | `cron [install\|remove\|run]` / `--cron [install\|remove\|run]` | Forward to the host-wide `cxx cron` coordinator. It owns one optional schedule (`# cxx-managed-cron`, system fallback `/etc/cron.d/cxx-managed`), removes both historical persona schedules, validates each signed config's host/engine membership, and runs each enabled engine tick exactly once. Config wrapper metadata may legitimately differ during rolling refresh and is not a coordinator gate. The first upgraded legacy cron tick migrates itself to the one shared schedule. Privileged system install/remove discovers every actual owner represented in the standard cron spools. A strictly validated spool filename remains authoritative when the static wrapper's Go `os/user` lookup cannot resolve an NSS/SSSD-only account; config-owner/sudo/current/root safeguards remain lookup-validated. The coordinator snapshots each crontab, removes only lines ending in an exact cxx/cdx/clx managed marker (keeping one nightly `# cxx-managed-cron` line of another account's own private install: not root, not the host-wide line's cron user, a `<bin> cron run --due` command whose binary is not the reconciling one and is a regular file owned by that account, and an existing config the line points at; legacy persona markers, 15-minute lines and anything unattributable are still removed), and restores every changed crontab if cross-user or legacy-system cleanup fails; install also removes its new system entry. The Codex tick reports the upstream CLI as a normalized semantic version even when `codex --version` prints a label such as `codex-cli 0.130.0`. Explicit minimal mode stays ASCII throughout. The tick's managed sync is content-only: it converges AGENTS.md, config.toml, native Skill entries and the skills fingerprint and never requests, receives, writes or uploads credentials, so an unattended host can never open an insecure-approval request nobody is there to answer (an unsent local login is still preserved through the ungated `/auth` store call before each update). |
 | `--version` / `-V` / `--wrapper-version` / `-W` | Print version + commit + embedded pubkey status |
 | `update` / `--update` | Self-update now (verifies SHA256 before swapping), then re-exec the freshly installed binary into `sync` so managed content is written by the new code rather than the one being replaced. `cdx update` re-execs into `cdx sync`; `cxx update` uses the host update coordinator described below; after a newer wrapper is installed, it resumes the native update and content-sync phases for every currently assigned engine. The restart uses one unit of restart depth and the second pass never re-enters `update`. If the exec itself fails, the new binary is installed but content is unsynced and the wrapper says so and exits 1 |
@@ -2743,6 +2743,51 @@ Read-only and explicit restrictions take precedence; push/deploy are separate.
 This is agent-executed guidance shared by all four engines, adopted on the next
 sync/launch, not wrapper-enforced automation. See
 [Automatic repository delivery](interface-api.md#automatic-repository-delivery).
+
+## Headless approval for `--execute` (Codex 0.174)
+
+Through 0.173, `codex exec` forced `approval_policy = never` itself unless the
+resolved reviewer was `auto_review` (`build_exec_config`, `exec/src/lib.rs`).
+0.174.0 dropped that (#63515): exec now runs with the configured policy, which
+the fleet posture sets to `on-request` at levels 0–3, and still answers every
+approval request itself. Probed with the real 0.174.0 and 0.172.0 binaries, a
+throwaway `CODEX_HOME`, a local mock Responses server and a stub stdio MCP
+server (no credentials):
+
+| Request in a headless exec | 0.172 | 0.174, configured `on-request` | 0.174 + `-c approval_policy="never"` |
+| --- | --- | --- | --- |
+| Sandbox escalation (`require_escalated`) | refused: "you cannot ask for escalated permissions if the approval policy is Never" | refused: "approval request failed" | same as 0.172 |
+| MCP tool without read-only/non-destructive annotations | denied: "requires approval, but approval policy is never" | "cancelled: interactive approval is unavailable in exec mode" | same as 0.172 |
+| MCP tool with `readOnlyHint` | runs | runs | runs |
+| stderr | — | WARNING that exec rejects approval requests | — |
+
+The wrapper's own `--execute` therefore adds `-c approval_policy="never"` after
+`exec`, with or without a terminal and with or without an agent session, so
+0.174 behaves as 0.172 did. It does not touch `sandbox_mode`, and no MCP tool
+that needs approval runs under either policy. It is skipped when the caller
+chose a policy (`-c approval_policy=…`, `-a`,
+`--dangerously-bypass-approvals-and-sandbox`/`--yolo`,
+`--approve-for-me`/`--not-so-yolo`) or when the effective reviewer is
+`auto_review` (explicit `-c approvals_reviewer`, else the selected profile
+sidecar, else root `config.toml`): like 0.172, Guardian then reviews requests
+under the configured policy. When the override is added, the broker's
+unattended granular policy is left out, so a launch carries one
+`approval_policy`. A user-typed `cdx exec …` keeps native 0.174 behaviour, and
+unattended peer deliveries keep the broker's granular policy (on 0.174 it also
+refuses escalations and cancels approval-needing MCP calls).
+
+0.174 saves an explicit `approval_policy` with the thread: a later
+`codex exec resume` of a `--execute` thread inherits `never` (probed). Whether
+an interactive `cdx resume` of such a thread inherits it was not verified; it
+cannot widen the sandbox either way.
+
+The fleet's own MCP servers (`cxx-agent`, the orchestrator `/mcp`) publish no
+tool annotations, so their tools need approval and are refused in any headless
+exec at posture levels 0–3, on 0.172 and 0.174 alike (probed with a stub
+server). Per `mcp_permission_prompt_is_auto_approved` only level 4
+(`danger-full-access` with `never`) runs them unprompted. Changing that is an
+authorization decision (tool annotations or `default_tools_approval_mode`), not
+part of this compatibility fix.
 
 ## Native configuration maintenance (Codex 0.174.0)
 

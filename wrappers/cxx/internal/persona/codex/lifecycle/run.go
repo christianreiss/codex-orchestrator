@@ -55,6 +55,10 @@ type Options struct {
 	// fail closed instead. Distinct from SkipBoot, which only suppresses the
 	// boot banner on an otherwise-interactive `cdx run`.
 	Headless bool
+	// ExecuteOneShot marks the wrapper's own `--execute` (never a user-typed
+	// `cdx exec`): it keeps `codex exec`'s pre-0.174 approval semantics, see
+	// executeApprovalOverride.
+	ExecuteOneShot bool
 	// Resumed labels an interactive resume distinctly in the portal timeline.
 	Resumed bool
 	// AllowConcurrentSync honors the explicit escape hatch: when the run lock
@@ -755,11 +759,11 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 		}
 	}
 	// Native stdio MCP servers need this launch's private broker explicitly.
-	var mcpOverrides []string
+	var broker codexMCPOverrider
 	if connection != nil {
 		ctx = connection.Context()
 		if connection.Session() != nil {
-			mcpOverrides = connection.CodexMCPOverrides(!attendedTerminal())
+			broker = connection
 		}
 		defer func() {
 			status, summaryText := portalExit(exitCode, runErr)
@@ -771,6 +775,8 @@ func Run(ctx context.Context, opts Options) (exitCode int, runErr error) {
 	beforeHash, beforeRefresh := snapshotAuth(authPath)
 
 	started := time.Now()
+	codexHome, _ := codex.CodexHome()
+	mcpOverrides := launchOverrides(broker, opts.ExecuteOneShot, attendedTerminal(), opts.ExtraArgs, codexHome)
 	launchArgs := insertCodexOverrides(launchArgsForAuth(opts.ExtraArgs, authResp), mcpOverrides)
 	launchArgs, identityErr = agentportal.AppendIdentityArgs(config.EngineCodex, launchArgs, identity)
 	if identityErr != nil {
