@@ -1003,9 +1003,11 @@ Other 2.9.0 changes, source-inspected unless stated:
   fleet keeps its plain-text ring and the per-launch identity in `AGENTS.md`.
 - Print-mode `Stop` (measured): `TestKimiNativeHooksCanary` with
   `CXX_KIMI_CANARY_BIN` set to the official 2.9.0 binary failed 20 of 20 runs.
-  2.9.0 runs the `Stop` hook in `-p` mode, but the process exits before the
-  continuation turn (one provider request; the hook saw `stop_hook_active:
-  false`). The same test passed 20 of 20 on 2.8.1 in the same session
+  In `-p` mode the 2.9.0 process exits before any continuation turn (one
+  provider request). In six further manual runs with `SessionStart`,
+  `TurnStarted`, `Stop`, `Interrupt` and `SessionEnd` hooks, `Stop` was
+  invoked in three (with `stop_hook_active: false`) and `SessionEnd` in none,
+  so a headless run cannot rely on either hook for its idle report. The same test passed 20 of 20 on 2.8.1 in the same session
   (earlier 2.8.1 batches: 20/20 and 8/20). A blocking `Stop` in a
   headless run therefore spends that message's Stop ring without the model
   seeing it; the message stays queued in the mailbox for a later prompt or
