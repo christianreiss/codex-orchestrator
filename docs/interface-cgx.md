@@ -407,6 +407,17 @@ From the 2026-10-28 maintenance run (Grok Build 1.0.70) the same boundary covers
   session's private home, which is discarded at exit. Organization managed
   configuration is host-owned (see [native config scopes](NATIVE_CONFIG_SCOPES.md));
   install it with vendor tooling outside managed sessions.
+- `mcp login <NAME>` (Grok 1.0.94+) is refused for the same reason: it stores
+  the MCP server's browser sign-in in `mcp_credentials.json`, which lives in the
+  discarded private home and is never carried into or out of a managed session.
+  The refusal runs before signed config or leasing for native entry and `cgx
+  run`/`cgx mcp …`; `mcp login --help`, `mcp list-tools`, `mcp doctor` and an
+  option value spelled `login` (`mcp add --env login …`) are unchanged. MCP
+  OAuth started inside a session (`/mcps`) has the same pre-existing
+  limitation, and the TUI hint "Please run: grok mcp login <name>" leads here;
+  authenticate such servers with `headers` or `headers_helper`. Carrying
+  `mcp_credentials.json` would need a credential-store ownership review
+  (operator decision, not implemented).
 - Native sign-in requests are refused with `cgx login` guidance: hidden root
   `--force-login` ("show the login screen even when credentials are already
   available"), root `--oauth` (it only selects the native login method) and

@@ -221,6 +221,8 @@ func TestManagedNativeRefusalsPrecedeConfigAndNativeExec(t *testing.T) {
 		{[]string{"--oauth", "hello"}, "cgx login"},
 		{[]string{"agent", "--reauth", "stdio"}, "cgx login"},
 		{[]string{"agent", "----reauthenticate", "stdio"}, "cgx login"},
+		{[]string{"mcp", "login", "server"}, "grok mcp login"},
+		{[]string{"--debug", "mcp", "--debug-file", "log", "login", "server"}, "grok mcp login"},
 	} {
 		for _, entry := range []struct {
 			name string
@@ -241,7 +243,7 @@ func TestManagedNativeRefusalsPrecedeConfigAndNativeExec(t *testing.T) {
 		}
 	}
 	// `cgx install` / `cgx setup` reach the same managed run as native argv.
-	for _, args := range [][]string{{"install"}, {"setup"}} {
+	for _, args := range [][]string{{"install"}, {"setup"}, {"mcp", "login", "x"}} {
 		stubGrokCLI(t)
 		var out, stderr bytes.Buffer
 		if code := Run(args, &out, &stderr); code != 2 {
@@ -251,7 +253,7 @@ func TestManagedNativeRefusalsPrecedeConfigAndNativeExec(t *testing.T) {
 }
 
 func TestManagedNativeRefusalsKeepHelpVersionAndValues(t *testing.T) {
-	for _, args := range [][]string{{"leader", "worker", "--help"}, {"setup", "--help"}, {"--force-login", "--help"}, {"--version", "update"}, {"agent", "--reauth", "stdio", "--help"}} {
+	for _, args := range [][]string{{"leader", "worker", "--help"}, {"setup", "--help"}, {"--force-login", "--help"}, {"--version", "update"}, {"agent", "--reauth", "stdio", "--help"}, {"mcp", "login", "--help"}, {"mcp", "login", "server", "--help"}} {
 		marker := stubGrokCLI(t)
 		var out, stderr bytes.Buffer
 		if code := RunNative(args, &out, &stderr); code != 0 || out.String() != strings.Join(args, "\n")+"\n" {
@@ -261,7 +263,8 @@ func TestManagedNativeRefusalsKeepHelpVersionAndValues(t *testing.T) {
 			t.Fatalf("%q did not reach native help/version", args)
 		}
 	}
-	for _, args := range [][]string{{"--model", "--force-login"}, {"-p=--oauth"}, {"--print=--force-login"}, {"agent", "--model", "--reauth", "stdio"}, {"--add-dir", "setup"}, {"leader", "--debug-file", "worker", "list"}, {"leader", "list"}} {
+	for _, args := range [][]string{{"--model", "--force-login"}, {"-p=--oauth"}, {"--print=--force-login"}, {"agent", "--model", "--reauth", "stdio"}, {"--add-dir", "setup"}, {"leader", "--debug-file", "worker", "list"}, {"leader", "list"},
+		{"mcp", "add", "--env", "login", "server", "--", "tool"}, {"mcp", "--debug-file", "login", "list"}, {"mcp", "list-tools", "login"}, {"mcp", "doctor"}, {"mcp", "remove", "login"}, {"--model", "mcp", "login"}} {
 		if refusal := managedNativeRefusal(args); refusal != "" {
 			t.Fatalf("value %q refused: %s", args, refusal)
 		}
