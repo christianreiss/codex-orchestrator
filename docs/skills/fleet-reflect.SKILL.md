@@ -1,6 +1,6 @@
 ---
 name: fleet-reflect
-description: "Before a final work result, briefly review Codex Orchestrator and fleet-tool experience and submit actionable, deduplicated feedback when warranted. Also use on explicit #fleet-reflect requests."
+description: "Before a final work result, briefly review your experience with the Codex Orchestrator itself (server, console, cxx wrappers, fleet MCP tools, runner, communicator, served guidance) and submit actionable, deduplicated orchestrator feedback when warranted. Also use on explicit #fleet-reflect requests."
 ---
 
 # Fleet Work Reflection
@@ -20,10 +20,12 @@ work to investigate speculative issues. With no fleet experience, finish quietly
 
 Keep findings that would help a maintainer act: an observed bug, concrete usability
 friction, or a feature proposal tied to an actual task need. Distinguish observations
-from suspected causes and intentional configuration or policy restrictions. Ordinary
-project defects belong in the authorized project feedback workflow, outside this
-orchestrator inbox. If no actionable finding remains, finish without tool calls or
-a reflection paragraph.
+from suspected causes and intentional configuration or policy restrictions. Only
+orchestrator findings go to this inbox. Problems in other projects, their Skills,
+hosts or services, and in upstream tools (Codex/Claude/Grok/Kimi CLIs, BrowserOS,
+local hooks) go to that project's `project_feedback_create` or into your report to
+the user, never to `feedback_submit`. If no actionable finding remains, finish
+without tool calls or a reflection paragraph.
 
 ## Report when warranted
 
@@ -51,7 +53,10 @@ For each distinct finding:
 4. Include a concrete title, component, description and task impact; known versions,
    expected and actual behavior, reproduction steps when available, and sanitized
    evidence. Label missing versions, untested reproduction or uncertain causes
-   explicitly. Describe the useful outcome for a proposal. Include only necessary
+   explicitly: name a suspected cause as a hypothesis, not as the finding. When a
+   refusal or wait looks wrong, check whether the documentation calls it intended;
+   if so, report the unclear message or receipt rather than asking to change the
+   policy. Describe the useful outcome for a proposal. Include only necessary
    excerpts; exclude credentials, customer data and private reasoning.
 5. Generate one UUID `client_request_id` for each new report and retain it with the
    exact submitted body. Retry an ambiguous submission with that same UUID/body;
