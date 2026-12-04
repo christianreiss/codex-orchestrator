@@ -174,6 +174,9 @@ func stubServiceProcess(t *testing.T, failFor map[string]error) *[][]string {
 	t.Helper()
 	old := managedServiceProcess
 	t.Cleanup(func() { managedServiceProcess = old })
+	// Pin the caller outside the worker unit: `go test` may itself run in any
+	// cgroup, including cxx-agent.service.
+	stubInsideAgentService(t, false)
 	calls := &[][]string{}
 	managedServiceProcess = func(_ io.Writer, _ io.Writer, name string, args ...string) error {
 		*calls = append(*calls, append([]string{name}, args...))

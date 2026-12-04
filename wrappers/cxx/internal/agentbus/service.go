@@ -303,6 +303,9 @@ func runSystemdAction(action string, stdout, stderr io.Writer) error {
 		}
 		deploymentID := serviceDeploymentID(binaryDigest, unitBody)
 		deployed := serviceDeploymentMatches(deploymentID)
+		if (unitChanged || !deployed) && runningInsideAgentService() {
+			return deferServiceRestart(unitChanged, deployed, stdout, stderr, "systemctl", "--user", "start", unit)
+		}
 		// `systemctl start` is a no-op for an already-active unit, so the daily
 		// cron ensure cannot interrupt an in-flight native delivery.
 		action := "start"
@@ -404,6 +407,11 @@ func runLaunchdAction(action string, stdout, stderr io.Writer) error {
 		}
 		deploymentID := serviceDeploymentID(binaryDigest, plistBody)
 		deployed := serviceDeploymentMatches(deploymentID)
+		if (plistChanged || !deployed) && runningInsideAgentService() {
+			// bootout from inside the job would end this installer with it,
+			// before bootstrap, and leave the worker unloaded.
+			return deferServiceRestart(plistChanged, deployed, stdout, stderr, "launchctl", "kickstart", target)
+		}
 		if plistChanged || !deployed {
 			if stopErr := managedServiceProcess(stdout, stderr, "launchctl", "bootout", target); stopErr != nil {
 				missing, probeErr := launchdUnitMissing(target)
@@ -659,6 +667,64 @@ func recordServiceDeployment(deploymentID string) error {
 		return err
 	}
 	return writeProtectedFile(path, []byte(deploymentID+"\n"))
+}
+
+// runningInsideAgentService reports whether this process runs inside the
+// worker's own service (a native child of a relay delivery, or maintenance it
+// started). Restarting the unit from there stops this caller with it: systemd
+// kills the whole cgroup, the installer included, before the deployment is
+// recorded, so every later delivery repeated the kill (feedback 4ecdca3a).
+// A variable so tests can pin it.
+var runningInsideAgentService = func() bool {
+	switch runtime.GOOS {
+	case "linux":
+		raw, err := os.ReadFile("/proc/self/cgroup")
+		return err == nil && cgroupInsideAgentService(string(raw))
+	case "darwin":
+		// launchd names the job in every process it starts; children inherit it.
+		return os.Getenv("XPC_SERVICE_NAME") == launchLabel
+	}
+	return false
+}
+
+// cgroupInsideAgentService matches /proc/self/cgroup (v1 or v2) against the
+// worker unit by whole path segment.
+func cgroupInsideAgentService(cgroup string) bool {
+	unit := serviceName + ".service"
+	for _, line := range strings.Split(cgroup, "\n") {
+		parts := strings.SplitN(line, ":", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		for _, segment := range strings.Split(parts[2], "/") {
+			if segment == unit {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// deferServiceRestart is install from inside the worker's own service: it only
+// starts the unit (a no-op while it runs) and leaves the deployment unrecorded,
+// so the next install from outside the unit (an interactive launch's
+// maintenance, `cxx update`, the nightly cron line) performs the restart. A
+// changed unit file invalidates a recorded deployment, which would otherwise
+// make that later install skip the restart.
+func deferServiceRestart(changed, deployed bool, stdout, stderr io.Writer, name string, args ...string) error {
+	if changed && deployed {
+		path, err := serviceDeploymentMarkerPath()
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if stderr != nil {
+		fmt.Fprintf(stderr, "cxx agent: running inside %s; its restart waits for the next install outside the worker\n", serviceName)
+	}
+	return managedServiceProcess(stdout, stderr, name, args...)
 }
 
 // systemdUserManagerAvailable reports whether this user's systemd manager bus

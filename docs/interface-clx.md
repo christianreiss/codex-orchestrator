@@ -573,7 +573,9 @@ and the usual `NO_COLOR` / `TERM` / `COLUMNS`
 presentation variables.
 
 `CXX_BACKGROUND_MAINTENANCE=0` disables launch-triggered detached maintenance
-only; scheduled and explicit cron still run.
+only; scheduled and explicit cron still run. The relay delivery path (background
+worker and daemon peer relay) sets it on every native child it starts
+(see `docs/interface-cdx.md`, feedback 4ecdca3a).
 
 The shared cron coordinator sets `CXX_CRON_COORDINATED` and
 `CXX_CRON_ENGINE_ONLY` only on its own persona children to prevent recursive
