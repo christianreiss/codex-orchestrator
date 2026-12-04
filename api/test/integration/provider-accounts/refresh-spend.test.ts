@@ -324,6 +324,53 @@ describe.skipIf(!handle)('Claude/Codex refresh spend on MySQL', () => {
     });
   });
 
+  describe('a captured login whose access token lapsed before its probe (incident 2026-12-04)', () => {
+    const captureThenLapse = async () => {
+      const accountId = await enrollClaude();
+      const base = (await head('claude', accountId))!;
+      probe = { ok: false, status: 'fail', reachable: false, definitive: false, reason: 'usage limit' };
+      expect(await spender()('claude', accountId)).toMatchObject({ code: 'runner_unavailable' });
+      const captured = (await readRefreshSpendIntent(db, accountId))!;
+      await db.update(authPayloads).set({ accessExpiresAt: new Date(Date.now() - MINUTE).toISOString() }).where(eq(authPayloads.id, captured.candidate_payload_id!));
+      // The provider would refuse the lapsed access token; the server must not ask it.
+      probe = { ok: false, status: 'fail', reachable: true, definitive: true, reason: 'API Error: 401 OAuth access token has expired' };
+      return { accountId, base, kept: captured.candidate_payload_id! };
+    };
+
+    it('spends the captured refresh token once more instead of failing the login', async () => {
+      const { accountId, base, kept } = await captureThenLapse();
+      probed = [];
+      refreshImpl = async (input) => { probe = okProbe; return rotatedClaude(input, 'again'); };
+      expect(await spender()('claude', accountId)).toEqual({ ok: true });
+      expect(sent).toHaveLength(2);
+      expect((sent[1]!.claudeAiOauth as Record<string, unknown>).refreshToken).toBe(`sk-ant-ort01-alice-new-r${run}`);
+      expect(probed).toHaveLength(1);
+      expect((probed[0]!.claudeAiOauth as Record<string, unknown>).accessToken).toBe(`sk-ant-oat01-alice-again-r${run}`);
+      const promoted = (await head('claude', accountId))!;
+      expect([promoted.id === base.id, promoted.id === kept, promoted.verificationState]).toEqual([false, false, 'verified']);
+      expect((await payload(kept)).supersededAt).not.toBeNull();
+      expect((await payload(base.id)).verificationState).toBe('verified');
+      expect(await audits('provider_account.live_check_failed')).toEqual([]);
+      expect((await audits('provider_account.refresh_spend')).map((entry) => entry.phase)).toEqual(['started', 'started', 'promoted']);
+    });
+
+    it('fails the login only when the provider refuses that refresh token', async () => {
+      const { accountId, base, kept } = await captureThenLapse();
+      refreshImpl = async () => ({ outcome: 'invalid_grant', consumed: true, reason: 'invalid_grant', error_code: 'invalid_grant' });
+      expect(await spender()('claude', accountId)).toMatchObject({ code: 'login_rejected' });
+      expect((await payload(base.id)).verificationState).toBe('failed');
+      expect((await payload(kept)).verificationState).toBe('failed');
+    });
+
+    it('a provably unsent request keeps the candidate captured for the next attempt', async () => {
+      const { accountId, kept } = await captureThenLapse();
+      refreshImpl = async () => ({ outcome: 'unavailable', consumed: false, reason: 'runner busy' });
+      expect(await spender()('claude', accountId)).toMatchObject({ code: 'runner_unavailable' });
+      expect(await readRefreshSpendIntent(db, accountId)).toMatchObject({ state: 'captured', candidate_payload_id: kept });
+      expect((await payload(kept)).verificationState).toBe('pending');
+    });
+  });
+
   it('a host upload that lands during the spend wins: rotated_elsewhere, no failed mark', async () => {
     const accountId = await enrollClaude();
     refreshImpl = async (input) => {

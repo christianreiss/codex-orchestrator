@@ -4114,7 +4114,7 @@ to `versions` row `account_refresh_spend:<account_id>` (JSON: `engine`, `state`,
 | --- | --- |
 | `refreshing` | The previous owner was lost after sending: becomes `uncertain`, answers `unverifiable`, never re-sends. |
 | `uncertain` | Outcome unknown (runner timeout or reset, refreshed without bytes, candidate store failed): `unverifiable`. |
-| `captured` | The refreshed login is stored as a pending candidate: re-probe and promote it, never re-send. |
+| `captured` | The refreshed login is stored as a pending candidate: re-probe and promote it, never re-send the base token. If the candidate's own access token lapses within 2 min (`CANDIDATE_PROBE_MARGIN_MS`), it is not probed (the provider's "access token has expired" says nothing about the login): the candidate's refresh token, which never left the server, is spent once under the same fence (`refreshing` → new candidate, the old one gets `superseded_at`). `invalid_grant` then fails base and candidate; a provably unsent request stays `captured`. |
 | `rejected` / `rotated` / `done` / `superseded` | Terminal for this head: `login_rejected` / `rotated_elsewhere` / `unverifiable`. |
 | `idle` | The runner proved nothing was consumed (connection never opened, runner 4xx, HTTP 429, a provider 4xx `invalid_scope` / `invalid_client` / `unauthorized_client` / `invalid_request`): a later call may send. A provider 5xx (`server_error`, `temporarily_unavailable`) is outcome-unknown and fences. |
 

@@ -54,6 +54,11 @@ export const HOLDER_SEEN_WINDOW_MS = PROVIDER_LEASE_TTL_MS + DETACHED_LEASE_GRAC
  * one lease TTL more lets that host's upload of the rotated login land.
  */
 export const NATIVE_REFRESH_WINDOW_MS = 5 * 60_000 + PROVIDER_LEASE_TTL_MS;
+/**
+ * A captured candidate whose access token lapses within this margin is not probed:
+ * the provider's 401 would judge the clock, not the login.
+ */
+export const CANDIDATE_PROBE_MARGIN_MS = 2 * 60_000;
 /** How long a second spender waits for the account lock before giving up. */
 const LOCK_WAIT_MS = 60_000;
 const SPEND_LOCK_PENDING = 'oauth_spend_refresh_pending';
@@ -283,7 +288,7 @@ async function spendLocked(
   const intent = await readRefreshSpendIntent(lockDb, accountId);
   const write = (next: RefreshSpendIntent) => writeRefreshSpendIntent(lockDb, accountId, { ...next, updated_at: nowIso() });
 
-  async function probeAndPromote(fence: RefreshSpendIntent, candidateId: number): Promise<SpendRefreshResult> {
+  async function probeAndPromote(fence: RefreshSpendIntent, candidateId: number, mayRespend = false): Promise<SpendRefreshResult> {
     const candidate = (await db.select().from(authPayloads).where(eq(authPayloads.id, candidateId)))[0];
     const parsed = candidate ? validation.validateCanonicalPayload(candidate) : null;
     if (!candidate || !parsed || candidate.accountId !== accountId || candidate.verificationState !== 'pending') {
@@ -295,6 +300,18 @@ async function spendLocked(
       await write({ ...fence, state: 'uncertain', error_code: 'candidate_missing' });
       await audit('provider_account.refresh_spend', { phase: 'uncertain', attempt_id: fence.attempt_id, error_code: 'candidate_missing' });
       return fail('unverifiable', FENCED);
+    }
+    const lapses = candidate.accessExpiresAt ? Date.parse(candidate.accessExpiresAt) : NaN;
+    if (mayRespend && Number.isFinite(lapses) && lapses <= Date.now() + CANDIDATE_PROBE_MARGIN_MS) {
+      // The refreshed access token lapsed while it waited for a conclusive probe (a full
+      // account, an unreachable runner). Probing it now draws "access token has expired",
+      // which says nothing about the login. Its refresh token is the account's live one
+      // and never left the server (a pending candidate is served to no host), so it is
+      // spent once under the same fence instead (incident 2026-12-04, account DLS).
+      const resend: RefreshSpendIntent = { ...fence, state: 'refreshing' };
+      await write(resend);
+      await audit('provider_account.refresh_spend', { phase: 'started', attempt_id: fence.attempt_id, base_payload_id: fence.base_payload_id, payload_id: candidateId, reason: 'captured_login_expired' });
+      return sendAndCapture(resend, parsed.auth, candidateId);
     }
     const verdict = engine === ENGINE_CLAUDE ? await runner.verifyClaude({ authJson: parsed.auth }) : await runner.verify({ authJson: parsed.auth });
     if (verdict.ok) {
@@ -337,7 +354,7 @@ async function spendLocked(
       case 'uncertain':
         return fail('unverifiable', FENCED);
       case 'captured':
-        return intent.candidate_payload_id ? probeAndPromote(intent, intent.candidate_payload_id) : fail('unverifiable', FENCED);
+        return intent.candidate_payload_id ? probeAndPromote(intent, intent.candidate_payload_id, true) : fail('unverifiable', FENCED);
       case 'rejected':
         return fail('login_rejected', 'the provider rejected this login\'s refresh token');
       case 'rotated':
@@ -390,76 +407,90 @@ async function spendLocked(
   await write(fence);
   await audit('provider_account.refresh_spend', { phase: 'started', attempt_id: fence.attempt_id, base_payload_id: head.id });
 
-  let result: RunnerRefreshResult;
-  try {
-    result = await (engine === ENGINE_CLAUDE ? runner.refreshClaude! : runner.refreshCodex!)({ authJson: full.auth });
-  } catch {
-    result = { outcome: 'unavailable', consumed: null, reason: 'runner client failed; outcome unknown' };
-  }
+  return sendAndCapture(fence, full.auth, null);
 
-  switch (result.outcome) {
-    case 'refreshed': {
-      if (!result.updated_auth) {
-        await write({ ...fence, state: 'uncertain', error_code: 'refreshed_without_replacement' });
-        await audit('provider_account.refresh_spend', { phase: 'uncertain', attempt_id: fence.attempt_id, error_code: 'refreshed_without_replacement' });
-        return fail('runner_unavailable', 'runner refreshed the login but returned no replacement');
+  /**
+   * Send `auth`'s refresh token once under `fence` (already written `refreshing`) and
+   * probe the login that comes back. `kept` is a captured candidate whose refresh token
+   * is the one sent: a refusal fails it with the base, a provably unsent request keeps
+   * it captured, and once a newer candidate exists it is retired.
+   */
+  async function sendAndCapture(fence: RefreshSpendIntent, auth: Record<string, unknown>, kept: number | null): Promise<SpendRefreshResult> {
+    const baseDigest = fence.base_digest;
+    let result: RunnerRefreshResult;
+    try {
+      result = await (engine === ENGINE_CLAUDE ? runner.refreshClaude! : runner.refreshCodex!)({ authJson: auth });
+    } catch {
+      result = { outcome: 'unavailable', consumed: null, reason: 'runner client failed; outcome unknown' };
+    }
+
+    switch (result.outcome) {
+      case 'refreshed': {
+        if (!result.updated_auth) {
+          await write({ ...fence, state: 'uncertain', error_code: 'refreshed_without_replacement' });
+          await audit('provider_account.refresh_spend', { phase: 'uncertain', attempt_id: fence.attempt_id, error_code: 'refreshed_without_replacement' });
+          return fail('runner_unavailable', 'runner refreshed the login but returned no replacement');
+        }
+        let candidateId: number;
+        try {
+          const stored = await store.storeCandidate({
+            engine,
+            accountId,
+            auth: result.updated_auth,
+            sourceHostId: null,
+            requireLastRefresh: false,
+            logAction: 'auth.refresh_spend',
+            runnerPending: true,
+            runnerFailureReason: 'refresh spend: awaiting a free probe of the refreshed login',
+            expectedCanonicalDigest: baseDigest,
+            sourceKind: 'runner',
+          });
+          candidateId = stored.pending_payload_id;
+        } catch (err) {
+          await write({ ...fence, state: 'uncertain', error_code: 'candidate_store_failed' });
+          await audit('provider_account.refresh_spend', { phase: 'uncertain', attempt_id: fence.attempt_id, error_code: 'candidate_store_failed' });
+          return fail('runner_unavailable', `refreshed login could not be stored: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300));
+        }
+        const candidate = (await db.select().from(authPayloads).where(eq(authPayloads.id, candidateId)))[0];
+        if (!candidate || candidate.id === fence.base_payload_id || candidate.verificationState !== 'pending' || candidate.accountId !== accountId) {
+          // Store CAS lost: a host upload became the head while the runner refreshed.
+          const reason = 'a host uploaded a newer login while the server refreshed; the host upload wins';
+          await write({ ...fence, state: 'superseded', error_code: 'head_moved' });
+          await liveCheckFailed('rotated_elsewhere', reason, { attempt_id: fence.attempt_id });
+          return fail('rotated_elsewhere', reason);
+        }
+        const captured: RefreshSpendIntent = { ...fence, state: 'captured', candidate_payload_id: candidateId, error_code: null };
+        await write(captured);
+        // Its refresh token is spent: the older candidate can never become the head.
+        if (kept !== null) await patchCanonicalPayload(db, kept, { supersededAt: nowIso() });
+        return probeAndPromote(captured, candidateId);
       }
-      let candidateId: number;
-      try {
-        const stored = await store.storeCandidate({
-          engine,
-          accountId,
-          auth: result.updated_auth,
-          sourceHostId: null,
-          requireLastRefresh: false,
-          logAction: 'auth.refresh_spend',
-          runnerPending: true,
-          runnerFailureReason: 'refresh spend: awaiting a free probe of the refreshed login',
-          expectedCanonicalDigest: head.sha256,
-          sourceKind: 'runner',
-        });
-        candidateId = stored.pending_payload_id;
-      } catch (err) {
-        await write({ ...fence, state: 'uncertain', error_code: 'candidate_store_failed' });
-        await audit('provider_account.refresh_spend', { phase: 'uncertain', attempt_id: fence.attempt_id, error_code: 'candidate_store_failed' });
-        return fail('runner_unavailable', `refreshed login could not be stored: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300));
+      case 'invalid_grant': {
+        const reason = `provider rejected the refresh token: ${result.reason}`.slice(0, 500);
+        await write({ ...fence, state: 'rejected', error_code: result.error_code ?? 'invalid_grant' });
+        if (kept !== null) await patchCanonicalPayload(db, kept, { verificationState: 'failed', verificationCheckedAt: nowIso(), verificationReason: reason });
+        await store.failRefreshSpendHead({ engine, accountId, digest: baseDigest, reason });
+        await liveCheckFailed('login_rejected', reason, { attempt_id: fence.attempt_id, error_code: result.error_code ?? null });
+        return fail('login_rejected', reason);
       }
-      const candidate = (await db.select().from(authPayloads).where(eq(authPayloads.id, candidateId)))[0];
-      if (!candidate || candidate.id === head.id || candidate.verificationState !== 'pending' || candidate.accountId !== accountId) {
-        // Store CAS lost: a host upload became the head while the runner refreshed.
-        const reason = 'a host uploaded a newer login while the server refreshed; the host upload wins';
-        await write({ ...fence, state: 'superseded', error_code: 'head_moved' });
-        await liveCheckFailed('rotated_elsewhere', reason, { attempt_id: fence.attempt_id });
+      case 'rotated_elsewhere': {
+        const reason = `refresh token was already used elsewhere: ${result.reason}`.slice(0, 500);
+        await write({ ...fence, state: 'rotated', error_code: result.error_code ?? 'refresh_token_reused' });
+        await liveCheckFailed('rotated_elsewhere', reason, { attempt_id: fence.attempt_id, error_code: result.error_code ?? null });
         return fail('rotated_elsewhere', reason);
       }
-      const captured: RefreshSpendIntent = { ...fence, state: 'captured', candidate_payload_id: candidateId };
-      await write(captured);
-      return probeAndPromote(captured, candidateId);
-    }
-    case 'invalid_grant': {
-      const reason = `provider rejected the refresh token: ${result.reason}`.slice(0, 500);
-      await write({ ...fence, state: 'rejected', error_code: result.error_code ?? 'invalid_grant' });
-      await store.failRefreshSpendHead({ engine, accountId, digest: head.sha256, reason });
-      await liveCheckFailed('login_rejected', reason, { attempt_id: fence.attempt_id, error_code: result.error_code ?? null });
-      return fail('login_rejected', reason);
-    }
-    case 'rotated_elsewhere': {
-      const reason = `refresh token was already used elsewhere: ${result.reason}`.slice(0, 500);
-      await write({ ...fence, state: 'rotated', error_code: result.error_code ?? 'refresh_token_reused' });
-      await liveCheckFailed('rotated_elsewhere', reason, { attempt_id: fence.attempt_id, error_code: result.error_code ?? null });
-      return fail('rotated_elsewhere', reason);
-    }
-    case 'unavailable':
-    default: {
-      if (result.consumed === false) {
-        // Provably not consumed: lift the fence so a later attempt may send.
-        await write({ ...fence, state: 'idle', error_code: result.error_code ?? 'not_consumed' });
-        await audit('provider_account.refresh_spend', { phase: 'not_sent', attempt_id: fence.attempt_id, reason: result.reason });
-        return fail('runner_unavailable', result.reason);
+      case 'unavailable':
+      default: {
+        if (result.consumed === false) {
+          // Provably not consumed: a fresh spend may send again, a kept candidate stays captured.
+          await write({ ...fence, state: kept === null ? 'idle' : 'captured', error_code: result.error_code ?? 'not_consumed' });
+          await audit('provider_account.refresh_spend', { phase: 'not_sent', attempt_id: fence.attempt_id, reason: result.reason });
+          return fail('runner_unavailable', result.reason);
+        }
+        await write({ ...fence, state: 'uncertain', error_code: result.consumed ? 'spent_without_replacement' : 'outcome_unknown' });
+        await audit('provider_account.refresh_spend', { phase: 'uncertain', attempt_id: fence.attempt_id, reason: result.reason });
+        return fail('runner_unavailable', `${result.reason}; ${FENCED}`.slice(0, 500));
       }
-      await write({ ...fence, state: 'uncertain', error_code: result.consumed ? 'spent_without_replacement' : 'outcome_unknown' });
-      await audit('provider_account.refresh_spend', { phase: 'uncertain', attempt_id: fence.attempt_id, reason: result.reason });
-      return fail('runner_unavailable', `${result.reason}; ${FENCED}`.slice(0, 500));
     }
   }
 }
