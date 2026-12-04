@@ -523,6 +523,7 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `POST /admin/communicators/{id}/disconnect` — admin session, `agent_portal.manage`: close one communicator socket ([spec](interface-api.md#live-topology-endpoints))
 - `POST /admin/communicators/{id}/terminate` — admin session, `agent_portal.manage`: ask a communicator owner process to stop ([spec](interface-api.md#live-topology-endpoints))
 - `GET /admin/communicators` — admin session, `hosts.read`: live communicator connections ([spec](interface-api.md#communicator-transport-endpoints))
+- `GET /admin/communicators/routes` — admin session, `hosts.read`: tunneled communicator requests per route, with a 15-minute rate ([spec](interface-api.md#communicator-transport-endpoints))
 - `GET /admin/hosts/{id}/rtk` — admin session, `hosts.read`: per-engine effective policies, overrides and dated readiness ([spec](interface-api.md#rtk-policy-and-readiness-api))
 - `POST /admin/hosts/{id}/rtk/{engine}` — admin session, `hosts.manage`: save `{enabled:boolean|null}` (hosts.manage) ([spec](interface-api.md#rtk-policy-and-readiness-api))
 

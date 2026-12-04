@@ -417,6 +417,7 @@
       "GET /admin/chatty/status",
       "GET /admin/daemon-sessions/:id",
       "GET /admin/communicators",
+      "GET /admin/communicators/routes",
       "GET /admin/host-daemons",
       "GET /admin/setup/status",
       "GET /admin/setup/wizard",

@@ -74,6 +74,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteGuard>> = {
   'PUT /admin/chatty/settings': cap('chatty.manage'),
 
   'GET /admin/communicators': cap('hosts.read'),
+  'GET /admin/communicators/routes': cap('hosts.read'),
   'GET /admin/topology': cap('hosts.read'),
   // Ends one communicator socket and so interrupts every agent session riding on
   // it. Same blast radius as closing those sessions, so the same (always-enforced)

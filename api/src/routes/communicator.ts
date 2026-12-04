@@ -1,4 +1,5 @@
 import { reconcileHostTransport } from '../services/host-lifecycle.js';
+import { communicatorRouteStats } from '../services/topology/communicator-route-stats.js';
 import { wireUtcDateTime } from '../util/wire-datetime.js';
 import { recordOwnedNativeReceipt } from '../control-plane/streams/native-control.js';
 import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
@@ -204,6 +205,8 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
       guard.host(snapshot);
     });
   });
+  // Tunneled requests per route; the proxy never sees them (see communicator-route-stats.ts).
+  app.get('/admin/communicators/routes', { preHandler: app.requireAdmin }, async () => communicatorRouteStats.snapshot());
   app.get('/admin/communicators', { preHandler: app.requireAdmin }, async () => ({
     enabled: ctx.env.CXX_COMMUNICATOR_ENABLED,
     protocol: 1,
@@ -828,6 +831,7 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
                 /* A non-JSON/error response grants no subscription. */
               }
             }
+            communicatorRouteStats.count(frame.method, frame.path, response.statusCode);
             const view = connections.get(connectionID);
             if (view) view.requests++;
             try {
