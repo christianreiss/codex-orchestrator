@@ -1631,6 +1631,15 @@ All four engine config GET/store routes share the revision contract: `revision` 
   `uncertainty_reason`; present only when non-empty) on `git_join` and on a fresh
   merge verdict. The registration itself keeps its path exclusion until it is
   restored or abandoned.
+  A registration of the requesting worktree's own agent session (same
+  `agent_session_id`, for example the main checkout beside its linked task
+  worktree) is never a peer: its declarations stay out of `peer_overlap`,
+  `overlap` and notice recipients, so an agent never notifies or coordinates
+  with itself. They are reported as `own_overlap` (the `peer_overlap` fields plus
+  `owned_by_you: true`; present only when non-empty) on `git_join` and on a fresh
+  merge verdict, and the reason names them as "another worktree of your own
+  session", never as peer worktrees. Like peer declarations they never make a
+  request wait. Registrations without a recorded session are never own.
   Each listed worktree's `branch` and `head_sha` are the snapshot its agent last
   reported, never a live read; `head_observed_at` (additive, nullable) is when
   that `head_sha` was reported. `git_register` sets both (an omitted `head_sha`
@@ -1668,7 +1677,7 @@ All four engine config GET/store routes share the revision contract: `revision` 
   **Agent notifications.** With Messaging enabled, routine registration, scope,
   and module bookkeeping remains available through audit, WebSocket invalidation
   and `git_list`; it does not broadcast to ordinary native sessions. `git_join`
-  still returns `peer_overlap` (and `stale_peer_overlap`, see above). Scope/branch changes and reported merges notify
+  still returns `peer_overlap` (and `stale_peer_overlap` and `own_overlap`, see above). Scope/branch changes and reported merges notify
   only exactly bound current waiters on affected target branches, including the
   previous branch on a scope change. Merge requests notify overlapping owners and
   the current holder; changed decisions/blockers, releases and expiry preserve

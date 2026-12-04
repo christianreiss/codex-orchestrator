@@ -300,6 +300,15 @@ export interface StalePeerOverlap extends PeerOverlap {
   uncertainty_reason: string | null;
 }
 
+/**
+ * Overlap with another registration of the requesting worktree's own agent
+ * session (a main checkout and its linked task worktree, say). Never a peer:
+ * reported apart so nobody coordinates with itself.
+ */
+export interface OwnOverlap extends PeerOverlap {
+  owned_by_you: true;
+}
+
 interface PeerDeclaration {
   worktree_id: string;
   worktree_path: string;
@@ -310,21 +319,27 @@ interface PeerDeclaration {
   uncertainty_reason: string | null;
   /** Uncertain and nobody attached to continue it: reported, never counted. */
   possibly_stale: boolean;
+  /** Registered by the requesting worktree's own agent session. */
+  own: boolean;
 }
 
 /**
- * {@link peerDeclarationOverlap} split by liveness: `peerOverlap` counts
+ * {@link peerDeclarationOverlap} split by owner and liveness: `ownOverlap`
+ * names the requester's own other registrations, `peerOverlap` counts
  * (active peers, and uncertain ones whose owner is attached), while
  * `stalePeerOverlap` names possibly stale declarations so they stay visible
  * without blocking or isolating anybody.
  */
 function splitPeerDeclarationOverlap(
   changedPaths: readonly string[],
-  peers: readonly PeerDeclaration[],
-): { peerOverlap: PeerOverlap[]; stalePeerOverlap: StalePeerOverlap[] } {
+  declarations: readonly PeerDeclaration[],
+): { peerOverlap: PeerOverlap[]; stalePeerOverlap: StalePeerOverlap[]; ownOverlap: OwnOverlap[] } {
+  const peers = declarations.filter((peer) => !peer.own);
   const stale = peers.filter((peer) => peer.possibly_stale);
   const byId = new Map(stale.map((peer) => [peer.worktree_id, peer]));
   return {
+    ownOverlap: peerDeclarationOverlap(changedPaths, declarations.filter((peer) => peer.own))
+      .map((hit) => ({ ...hit, owned_by_you: true as const })),
     peerOverlap: peerDeclarationOverlap(changedPaths, peers.filter((peer) => !peer.possibly_stale)),
     stalePeerOverlap: peerDeclarationOverlap(changedPaths, stale).map((hit) => ({
       ...hit,
@@ -1368,9 +1383,9 @@ export class GitDirectorService {
       const previousPaths = declaredPaths(worktree.declaredPaths, worktree.worktreePath).sort();
       const nextPaths = [...(paths ?? previousPaths)].sort();
       const nextTarget = targetBranch ?? worktree.targetBranch;
-      const { peerOverlap, stalePeerOverlap } = splitPeerDeclarationOverlap(nextPaths, await this.livePeerDeclarations(tx, clone.id, [worktree.id], nextTarget ?? '', now));
+      const { peerOverlap, stalePeerOverlap, ownOverlap } = splitPeerDeclarationOverlap(nextPaths, await this.livePeerDeclarations(tx, clone.id, [worktree.id], nextTarget ?? '', now, worktree.agentSessionId));
       if (nextTarget !== worktree.targetBranch || JSON.stringify(nextPaths) !== JSON.stringify(previousPaths)) {
-        const previousOverlap = splitPeerDeclarationOverlap(previousPaths, await this.livePeerDeclarations(tx, clone.id, [worktree.id], worktree.targetBranch ?? '', now)).peerOverlap;
+        const previousOverlap = splitPeerDeclarationOverlap(previousPaths, await this.livePeerDeclarations(tx, clone.id, [worktree.id], worktree.targetBranch ?? '', now, worktree.agentSessionId)).peerOverlap;
         await this.notify(tx, { kind: 'work_scope_changed', clone, worktree, targetBranch: nextTarget, previousTargetBranch: worktree.targetBranch, audience: 'repository', detail: { previous_paths: previousPaths, paths: nextPaths, previous_peer_overlap: previousOverlap, peer_overlap: peerOverlap } });
       }
       return {
@@ -1378,6 +1393,7 @@ export class GitDirectorService {
         ...(restored ? { restored_registration: restored } : {}),
         peer_overlap: peerOverlap,
         ...(stalePeerOverlap.length ? { stale_peer_overlap: stalePeerOverlap } : {}),
+        ...(ownOverlap.length ? { own_overlap: ownOverlap } : {}),
         clone: this.cloneWire(clone, host),
         worktree_id: worktree.id,
         task: task ?? worktree.task,
@@ -1767,10 +1783,13 @@ export class GitDirectorService {
       // the reason claimed "no declared paths overlap" over its declarations.
       // Possibly stale peers (uncertain, owner not attached) stay out of the
       // reason, the stored `overlap` and the notice recipients; the fresh
-      // response still names them as `stale_peer_overlap`.
-      const { peerOverlap, stalePeerOverlap } = splitPeerDeclarationOverlap(
+      // response still names them as `stale_peer_overlap`. The requester's own
+      // other registrations are no peers either: only the reason and the fresh
+      // response (`own_overlap`) name them, so an agent never notifies or
+      // coordinates with itself.
+      const { peerOverlap, stalePeerOverlap, ownOverlap } = splitPeerDeclarationOverlap(
         changedPaths,
-        await this.livePeerDeclarations(tx, clone.id, [worktree.id, holderRow?.worktreeId ?? null], targetBranch, now2),
+        await this.livePeerDeclarations(tx, clone.id, [worktree.id, holderRow?.worktreeId ?? null], targetBranch, now2, worktree.agentSessionId),
       );
       const overlap = [...new Set([...holderOverlap, ...peerOverlap.flatMap((peer) => peer.paths)])].sort();
 
@@ -1783,6 +1802,7 @@ export class GitDirectorService {
         holderPresent: Boolean(holderRow),
         overlap: holderOverlap,
         peerOverlap,
+        ownOverlap,
         judged,
         judgeConsulted: Boolean(decision.brief),
       });
@@ -1841,6 +1861,7 @@ export class GitDirectorService {
           queueDepth: queued.length,
           peerOverlap,
           stalePeerOverlap,
+          ownOverlap,
         }, tx);
       }
       try {
@@ -1878,6 +1899,7 @@ export class GitDirectorService {
         queueDepth: queued.length,
         peerOverlap,
         stalePeerOverlap,
+        ownOverlap,
       }, tx);
     });
   }
@@ -2587,6 +2609,8 @@ export class GitDirectorService {
     excludeWorktreeIds: ReadonlyArray<string | null>,
     targetBranch: string,
     now: string,
+    /** The requesting worktree's session: its other registrations are `own`. */
+    ownSessionId: string | null,
   ): Promise<PeerDeclaration[]> {
     const snapshot = this.snapshot(tx);
     const owner = snapshot ? ownerRuntimeFor(this.deps.db) : undefined;
@@ -2616,6 +2640,7 @@ export class GitDirectorService {
         status: row.status,
         uncertainty_reason: row.uncertaintyReason ?? null,
         possibly_stale: possiblyStale(row),
+        own: ownSessionId !== null && row.agentSessionId === ownSessionId,
       }))
       .filter((row) => row.declared_paths.length > 0)
       .sort((a, b) => (a.worktree_path < b.worktree_path ? -1 : 1));
@@ -2844,6 +2869,7 @@ export class GitDirectorService {
       queueDepth?: number;
       peerOverlap?: readonly PeerOverlap[];
       stalePeerOverlap?: readonly StalePeerOverlap[];
+      ownOverlap?: readonly OwnOverlap[];
     },
     revisionDb: GitDirectorDb = this.deps.db,
   ): Promise<Record<string, unknown>> {
@@ -2893,6 +2919,7 @@ export class GitDirectorService {
     // the per-peer breakdown, so a replay omits this rather than inventing it.
     if (extra.peerOverlap) out.peer_overlap = extra.peerOverlap.map((peer) => ({ ...peer }));
     if (extra.stalePeerOverlap?.length) out.stale_peer_overlap = extra.stalePeerOverlap.map((peer) => ({ ...peer }));
+    if (extra.ownOverlap?.length) out.own_overlap = extra.ownOverlap.map((own) => ({ ...own }));
     return out;
   }
 }
@@ -2942,11 +2969,19 @@ export function resolveVerdict(input: {
    * peers that both declared `CHANGELOG.md` would wait on each other forever.
    */
   peerOverlap?: readonly PeerOverlap[];
+  /**
+   * Declarations of the requester's own other registrations (same agent
+   * session). Named in the reason as its own, never as peers; like peer
+   * declarations they never make a request wait.
+   */
+  ownOverlap?: readonly PeerOverlap[];
   judged: JudgeVerdict | null;
   judgeConsulted: boolean;
 }): { verdict: Verdict; decidedBy: DecidedBy; reason: string } {
   const peers = input.peerOverlap ?? [];
-  const peerNote = peers.length > 0 ? ` ${describePeerOverlap(peers)}` : '';
+  const own = input.ownOverlap ?? [];
+  const peerNote = (peers.length > 0 ? ` ${describePeerOverlap(peers)}` : '') +
+    (own.length > 0 ? ` ${describeOwnOverlap(own)}` : '');
   const contended = input.holderPresent || input.overlap.length > 0;
   if (!contended) {
     if (peers.length > 0) {
@@ -2956,6 +2991,15 @@ export function resolveVerdict(input: {
         reason:
           `No lease is held on this branch.${peerNote} A declaration does not hold the branch, so this is ` +
           'allowed; the peer integrates your change when it next merges the target.',
+      };
+    }
+    if (own.length > 0) {
+      return {
+        verdict: 'allow',
+        decidedBy: 'policy',
+        reason:
+          `No lease is held on this branch and no active peer declared these paths.${peerNote} ` +
+          'Your own declarations never hold the branch against you, so this is allowed.',
       };
     }
     return {
@@ -2991,15 +3035,21 @@ export function resolveVerdict(input: {
 
 /** One sentence naming each overlapping peer worktree and the paths it declared. */
 function describePeerOverlap(peers: readonly PeerOverlap[]): string {
-  const total = new Set(peers.flatMap((peer) => peer.paths)).size;
-  const shown = peers.slice(0, 3).map((peer) => {
-    const who = `${peer.username}${peer.branch ? ` on ${peer.branch}` : ''}`;
-    const paths = peer.paths.slice(0, 5).join(', ');
-    return `${peer.worktree_path} (${who}): ${paths}${peer.paths.length > 5 ? ', …' : ''}`;
+  return describeDeclarationOverlap(peers, `${peers.length} active peer worktree${peers.length === 1 ? '' : 's'}`);
+}
+
+/** The same sentence for the requester's own other registrations, never called peers. */
+function describeOwnOverlap(own: readonly PeerOverlap[]): string {
+  return describeDeclarationOverlap(own, `${own.length === 1 ? 'another worktree' : `${own.length} other worktrees`} of your own session`);
+}
+
+function describeDeclarationOverlap(entries: readonly PeerOverlap[], declaredBy: string): string {
+  const total = new Set(entries.flatMap((entry) => entry.paths)).size;
+  const shown = entries.slice(0, 3).map((entry) => {
+    const who = `${entry.username}${entry.branch ? ` on ${entry.branch}` : ''}`;
+    const paths = entry.paths.slice(0, 5).join(', ');
+    return `${entry.worktree_path} (${who}): ${paths}${entry.paths.length > 5 ? ', …' : ''}`;
   });
-  const more = peers.length > 3 ? `; and ${peers.length - 3} more` : '';
-  return (
-    `${total} changed path${total === 1 ? '' : 's'} overlap paths declared by ` +
-    `${peers.length} active peer worktree${peers.length === 1 ? '' : 's'}: ${shown.join('; ')}${more}.`
-  );
+  const more = entries.length > 3 ? `; and ${entries.length - 3} more` : '';
+  return `${total} changed path${total === 1 ? '' : 's'} overlap paths declared by ${declaredBy}: ${shown.join('; ')}${more}.`;
 }

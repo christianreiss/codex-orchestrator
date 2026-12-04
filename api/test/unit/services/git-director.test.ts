@@ -196,6 +196,54 @@ describe('resolveVerdict', () => {
     expect(out.reason.startsWith('Distinct blocks.')).toBe(true);
     expect(out.reason).toContain('/srv/repo-b');
   });
+
+  // Feedback 4cbb1c3d: a second registration of the requester's own session
+  // (main checkout plus its task worktree) was reported as "1 active peer
+  // worktree", so the agent had to cross-check git_list to rule out a peer.
+  const own = { ...peer, worktree_id: 'w-own', worktree_path: '/srv/repo-task', branch: 'task/own', paths: ['docs/a.md'] };
+
+  it('names the requester\'s own declarations as its own, never as a peer', () => {
+    const out = resolveVerdict({
+      holderPresent: false,
+      overlap: [],
+      ownOverlap: [own],
+      judged: null,
+      judgeConsulted: false,
+    });
+    expect(out.verdict).toBe('allow');
+    expect(out.decidedBy).toBe('policy');
+    expect(out.reason).not.toContain('peer worktree');
+    expect(out.reason).not.toContain('the peer integrates');
+    expect(out.reason).toContain('1 changed path overlap paths declared by another worktree of your own session: /srv/repo-task (chris on task/own): docs/a.md.');
+  });
+
+  it('keeps peers and own declarations apart in one reason', () => {
+    const out = resolveVerdict({
+      holderPresent: false,
+      overlap: [],
+      peerOverlap: [peer],
+      ownOverlap: [own, { ...own, worktree_id: 'w-own-2', worktree_path: '/srv/repo-task-2' }],
+      judged: null,
+      judgeConsulted: false,
+    });
+    expect(out.verdict).toBe('allow');
+    expect(out.reason).toContain('declared by 1 active peer worktree: /srv/repo-b');
+    expect(out.reason).toContain('declared by 2 other worktrees of your own session: /srv/repo-task');
+    expect(out.reason).not.toMatch(/peer worktree[^.]*repo-task/);
+  });
+
+  it('adds own declarations to a holder wait without changing the verdict', () => {
+    const out = resolveVerdict({
+      holderPresent: true,
+      overlap: ['api/a.ts'],
+      ownOverlap: [own],
+      judged: null,
+      judgeConsulted: false,
+    });
+    expect(out.verdict).toBe('wait');
+    expect(out.reason).toContain('holds the lease');
+    expect(out.reason).toContain('another worktree of your own session');
+  });
 });
 
 describe('peerDeclarationOverlap', () => {
