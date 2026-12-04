@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -59,6 +60,35 @@ func TestRemoveLocalStateReturnsCredentialRemovalFailure(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), ".credentials.json") {
 		t.Fatalf("credential removal failure was not reported: %q", stderr.String())
+	}
+}
+
+func TestRemoveLocalStateRemovesKeychainLoginAndStandIn(t *testing.T) {
+	home := t.TempDir()
+	standIn := filepath.Join(home, ".cxx", "claude-keychain", "security")
+	if err := os.MkdirAll(filepath.Dir(standIn), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(standIn, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := removeKeychainLogin
+	t.Cleanup(func() { removeKeychainLogin = old })
+	calls := 0
+	removeKeychainLogin = func(context.Context) error { calls++; return nil }
+	var stdout, stderr bytes.Buffer
+	if err := removeLocalState(home, &stdout, &stderr); err != nil || calls != 1 {
+		t.Fatalf("err=%v keychain removals=%d stderr=%q", err, calls, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Dir(standIn)); !os.IsNotExist(err) {
+		t.Fatalf("keychain stand-in survived uninstall: %v", err)
+	}
+
+	removeKeychainLogin = func(context.Context) error { return errors.New(`"Claude Code-credentials": security exit 36`) }
+	stderr.Reset()
+	err := removeLocalState(home, &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "security exit 36") || !strings.Contains(stderr.String(), "Claude Code-credentials") {
+		t.Fatalf("keychain residue: err=%v stderr=%q", err, stderr.String())
 	}
 }
 

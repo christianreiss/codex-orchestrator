@@ -117,8 +117,13 @@ func RunHelpPassthrough(
 		_ = lease.Close()
 		return 1, errors.New("Claude help argv is empty")
 	}
+	childEnv, err := managedClaudeChildEnv(path, env)
+	if err != nil {
+		_ = lease.Close()
+		return 1, err
+	}
 	cmd := exec.CommandContext(ctx, path, argv[1:]...)
-	cmd.Env = managedClaudeEnv(path, env)
+	cmd.Env = childEnv
 	cmd.Stdin = stdin
 	supervisor := nativeprocess.Prepare(ctx, cmd, nativeprocess.Headless(cmd.Stdin))
 	defer supervisor.Close()

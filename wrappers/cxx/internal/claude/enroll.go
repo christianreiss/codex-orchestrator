@@ -13,10 +13,12 @@ import (
 // another fleet account. Every inherited credential or provider selector is
 // removed, exactly as for a managed launch, and CLAUDE_CONFIG_DIR points the
 // native CLI at a private directory so ~/.claude and running sessions are
-// never touched.
-func EnrollmentEnv(configDir string) []string {
+// never touched. On macOS the Keychain stand-in is first on PATH, so the login
+// lands in configDir/.credentials.json instead of a Keychain item keyed to
+// configDir (which EnrollmentUpload could not read and nothing would remove).
+func EnrollmentEnv(configDir string) ([]string, error) {
 	env := filterEnv(os.Environ(), runtimeAuthOverrideEnv)
-	return append(env, "CLAUDE_CONFIG_DIR="+configDir)
+	return keychainEnv(append(env, "CLAUDE_CONFIG_DIR="+configDir))
 }
 
 // EnrollmentUpload reads the credentials a native login wrote into configDir

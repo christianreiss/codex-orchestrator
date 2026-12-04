@@ -326,6 +326,70 @@ func nativeAgentList(args []string) bool {
 // key, when native API-key mode is selected, lives only in a mode-0600 settings
 // file and never in argv. Named files keep this path portable to Windows.
 func prepareRuntimeAuthSettingsForCLI(args []string, cli string) ([]string, func(), error) {
+	args, _, cleanup, err := prepareRuntimeAuthSettingsFile(args, cli)
+	return args, cleanup, err
+}
+
+// prepareRuntimeAuthSettingsFile is prepareRuntimeAuthSettingsForCLI that also
+// names the overlay file it wrote (empty on error).
+func prepareRuntimeAuthSettingsFile(args []string, cli string) ([]string, string, func(), error) {
+	args, cleanup, err := writeRuntimeAuthSettings(args, cli)
+	if err != nil {
+		return args, "", cleanup, err
+	}
+	return args, runtimeAuthSettingsName(args), cleanup, nil
+}
+
+// runtimeAuthSettingsName returns the overlay path injectRuntimeAuthSettings
+// placed in args.
+func runtimeAuthSettingsName(args []string) string {
+	dir, err := runtimeAuthSettingsDir()
+	if err != nil {
+		return ""
+	}
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--settings" && filepath.Dir(args[i+1]) == dir {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+// pinRuntimeSettingsPATH adds env.PATH = path to the runtime overlay. Claude
+// Code applies a settings env PATH to its own process (measured on 2.1.336:
+// its later bare-name spawns resolve through it), so a user, project or local
+// settings PATH would route its `security` lookups past the macOS Keychain
+// stand-in. Flag settings outrank those sources; managed policy still outranks
+// the overlay.
+func pinRuntimeSettingsPATH(overlay, path string) error {
+	if overlay == "" {
+		return fmt.Errorf("pin Claude PATH: runtime settings overlay not found")
+	}
+	raw, err := os.ReadFile(overlay)
+	if err != nil {
+		return fmt.Errorf("pin Claude PATH: %w", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("pin Claude PATH: %w", err)
+	}
+	env, _ := doc["env"].(map[string]any)
+	if env == nil {
+		env = map[string]any{}
+	}
+	env["PATH"] = path
+	doc["env"] = env
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return fmt.Errorf("pin Claude PATH: %w", err)
+	}
+	if err := os.WriteFile(overlay, out, 0o600); err != nil {
+		return fmt.Errorf("pin Claude PATH: %w", err)
+	}
+	return nil
+}
+
+func writeRuntimeAuthSettings(args []string, cli string) ([]string, func(), error) {
 	if command := UnsupportedNativeService(args); command != "" {
 		switch command {
 		case "--cloud", "--remote", "--environment":

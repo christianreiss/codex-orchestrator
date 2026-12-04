@@ -22,9 +22,13 @@ func versionFromCLI(ctx context.Context, cli string) string {
 	if isWrapperSelf(cli) {
 		return "unknown"
 	}
+	env, err := managedClaudeChildEnv(cli, nil)
+	if err != nil {
+		return "unknown"
+	}
 	for _, flag := range []string{"--version", "-V"} {
 		cmd := exec.CommandContext(ctx, cli, flag)
-		cmd.Env = managedClaudeEnv(cli, nil)
+		cmd.Env = env
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		cmd.Stderr = &out
