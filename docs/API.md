@@ -544,6 +544,11 @@ Default spec section: [Admin (admin session cookie)](interface-api.md#admin-admi
 - `POST /admin/provider-keys/order` — admin session, `keys.manage`: set a provider's complete failover order ([spec](interface-api.md#provider-api-key-admin))
 - `POST /admin/provider-keys/{id}/current` — admin session, `keys.manage`: make a key its provider's key in use (sticky round robin) ([spec](interface-api.md#provider-api-key-admin))
 - `DELETE /admin/provider-keys/{id}` — admin session, `keys.manage`: delete a provider key ([spec](interface-api.md#provider-api-key-admin))
+- `GET /admin/provider-billing` — admin session, `auth.read_metadata`: billing orgs with their Admin API spend against the credit budget ([spec](interface-api.md#provider-billing-api-credit))
+- `POST /admin/provider-billing` — admin session, `keys.manage`: add a billing org with an optional admin key (write-only), budget and cycle day ([spec](interface-api.md#provider-billing-api-credit))
+- `PATCH /admin/provider-billing/{id}` — admin session, `keys.manage`: change a billing org's label, admin key, budget or cycle day ([spec](interface-api.md#provider-billing-api-credit))
+- `POST /admin/provider-billing/{id}/refresh` — admin session, `keys.manage`: read a billing org's spend now ([spec](interface-api.md#provider-billing-api-credit))
+- `DELETE /admin/provider-billing/{id}` — admin session, `keys.manage`: delete a billing org ([spec](interface-api.md#provider-billing-api-credit))
 - `GET /admin/engines/active` — admin session, `admin.read`: engines currently active fleet-wide (needs `admin.read`) ([spec](interface-api.md#engine-master-switches))
 - `GET /admin/engines/state` — admin session, `settings.read`: fleet-wide engine master switches
 - `POST /admin/engines/{engine}/state` — admin session, `settings.manage`: switch one engine on or off fleet-wide ([spec](interface-api.md#engine-master-switches))

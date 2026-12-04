@@ -98,6 +98,9 @@ function grantView(row: BankedResetRow, state: BankedResetGrantState): BankedRes
   };
 }
 
+/** The ineligible reason with which Anthropic answers for an account that holds no grant. */
+export const NO_GRANT = 'no_grant';
+
 /** Pure: one view per requested account, from all stored grants of the engine's pool. */
 export function buildBankedResetViews(
   accountIds: readonly number[],
@@ -122,6 +125,10 @@ export function buildBankedResetViews(
     const expiries = live.map((g) => g.ends_at).filter((e): e is string => !!e && Number.isFinite(ms(e))).sort();
     const known = new Set(grants.map((g) => g.label));
     const since = read?.eligible_at ?? null;
+    // `no_grant` is Anthropic saying the account holds no grant: a definitive check,
+    // unlike `surface`/`cli_version`, which say only that this caller may not see them.
+    const noGrantAt = read && !read.eligible && read.ineligible_reason === NO_GRANT ? read.checked_at : null;
+    const checkedSince = since && noGrantAt ? (since > noGrantAt ? since : noGrantAt) : (since ?? noGrantAt);
     const likely = rows
       .filter(
         (r) =>
@@ -129,7 +136,7 @@ export function buildBankedResetViews(
           r.resetsLeft > 0 &&
           !(ms(r.endsAt) <= now) &&
           !known.has(r.label) &&
-          (since === null || (r.firstSeenAt > since && (r.startsAt === null || r.startsAt > since))),
+          (checkedSince === null || (r.firstSeenAt > checkedSince && (r.startsAt === null || r.startsAt > checkedSince))),
       )
       .sort((a, b) => b.firstSeenAt.localeCompare(a.firstSeenAt) || a.accountId - b.accountId)[0];
     out.set(id, {

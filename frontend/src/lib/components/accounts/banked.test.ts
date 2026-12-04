@@ -50,6 +50,9 @@ describe("banked resets", () => {
     assert.match(bankedSummary(account(6, null)), /^Not checked yet/);
     assert.equal(bankedSummary(account(7, banked({ grants: [grant({ kind: "fable" }), grant({ state: "used_up", resets_left: 0 })], used: 3 }))), "Holds 1 Fable reset; 3 used.");
     assert.equal(bankedSummary(account(8, banked({}))), "No reset to use.");
+    // Anthropic answering no_grant is a check that found none, not an unreadable account.
+    assert.equal(bankedSummary(account(9, banked({ eligible: false, eligible_at: null, ineligible_reason: "no_grant" }))), "No reset offered: Anthropic lists none for this account.");
+    assert.match(bankedSummary(account(10, banked({ eligible: false, eligible_at: null, ineligible_reason: "cli_version" }))), /^Not readable yet \(cli_version\)/);
     assert.equal(heldText([grant({ kind: "weekly" }), grant({ kind: "fable", resets_left: 2 })]), "1 weekly reset, 2 Fable resets");
   });
 

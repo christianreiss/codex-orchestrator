@@ -61,6 +61,7 @@ async function fixture(page: Page, options: { disabledEngine?: string; failSetti
     if (path === '/admin/engines/state') return json({ engines: ['codex', 'claude', 'grok', 'kimi'].map(engine => ({ engine, label: engine === 'codex' ? 'Codex' : engine === 'claude' ? 'Claude' : engine === 'grok' ? 'Grok' : 'Kimi Code', enabled: options.disabledEngine !== engine })) });
     if (path === '/admin/api/state') return json({ disabled: false });
     if (path === '/admin/provider-keys') return json(PROVIDER_KEYS_FIXTURE);
+    if (path === '/admin/provider-billing') return json({ orgs: [] });
     const keyMatch = /^\/admin\/(openai|claude|grok|kimi)\/keys\/(\d+)$/.exec(path);
     if (keyMatch && req.method() === 'PATCH') {
       const body = req.postDataJSON(); writes.push({ method: 'PATCH', path, body });

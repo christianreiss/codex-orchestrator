@@ -1002,6 +1002,8 @@ export function bankedBadge(account: Pick<ProviderAccount, "banked_resets">, now
 export function bankedSummary(account: Pick<ProviderAccount, "banked_resets">): string {
   const banked = account.banked_resets;
   if (!banked || !banked.checked_at) return "Not checked yet: read when a session runs on this account.";
+  if (banked.eligible === false && banked.ineligible_reason === "no_grant" && !liveGrants(banked).length)
+    return "No reset offered: Anthropic lists none for this account.";
   if (banked.eligible === false && !banked.eligible_at)
     return `Not readable yet (${banked.ineligible_reason ?? "unknown reason"}).`;
   const live = liveGrants(banked);

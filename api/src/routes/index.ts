@@ -38,6 +38,7 @@ import { registerKimiCompatRoutes } from './kimi-v1/index.js';
 import { registerGrokCompatRoutes } from './grok-v1/index.js';
 import { createGatewayWiring } from '../services/gateway-backends.js';
 import { registerAdminProviderKeyRoutes } from './admin/provider-keys/index.js';
+import { registerAdminProviderBillingRoutes } from './admin/provider-billing/index.js';
 
 import { registerAdminAuthAndUsersRoutes } from './admin-auth-users/index.js';
 import { registerAdminHostsRoutes } from './admin/hosts/index.js';
@@ -119,6 +120,7 @@ export async function registerAllRoutes(app: FastifyInstance, ctx: RouteContext)
   await registerKimiCompatRoutes(app, ctx, { gateway });
   // Provider keys share the forward's service and guarded agent (verification).
   await registerAdminProviderKeyRoutes(app, ctx, { upstream: gateway.upstream });
+  await registerAdminProviderBillingRoutes(app, ctx);
 
   // Admin surface
   await registerAdminAuthAndUsersRoutes(app, ctx);

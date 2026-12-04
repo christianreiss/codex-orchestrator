@@ -510,7 +510,12 @@
       "POST /admin/provider-keys/:id/current",
       "POST /admin/provider-keys/:id/state",
       "POST /admin/provider-keys/:id/verify",
-      "POST /admin/provider-keys/order"
+      "POST /admin/provider-keys/order",
+      "DELETE /admin/provider-billing/:id",
+      "GET /admin/provider-billing",
+      "PATCH /admin/provider-billing/:id",
+      "POST /admin/provider-billing",
+      "POST /admin/provider-billing/:id/refresh"
     ]
   }
 }

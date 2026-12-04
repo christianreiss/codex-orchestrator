@@ -255,6 +255,7 @@ export function fixture(pathname: string): Record<string, unknown> {
       backends: [{ engine: "codex", label: "Codex" }, { engine: "claude", label: "Claude" }, { engine: "grok", label: "Grok" }, { engine: "kimi", label: "Kimi Code" }],
     };
     case "/admin/provider-keys": return PROVIDER_KEYS_FIXTURE;
+    case "/admin/provider-billing": return { orgs: [] };
     case "/admin/auth/status":
       return { authenticated: true, enforced: true, user, roles: ["owner"], capabilities: [...CAPABILITIES] };
     case "/admin/setup/status":

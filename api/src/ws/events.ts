@@ -122,6 +122,7 @@ export const WS_EVENT_TYPES = [
   // Provider API keys (gateway upstream source): any create, edit, state,
   // order, verification or background invalidation. Payload {id, provider, action}.
   'provider_key.changed',
+  'provider_billing.changed',
 
   // Fleet secrets. `secret.revealed` is deliberately absent: it is recorded
   // with `broadcast: false`, because a human reading a credential is an audit

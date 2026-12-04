@@ -584,7 +584,7 @@ either source (`openai_api_keys.source`). An `upstream` route may carry the fall
 (`api_surface_fallback_*`, `openai_api_keys.fallback`; the console calls it "Provider API key, then
 subscription"): when no provider key could take the request, the subscription backend answers and
 spends subscription quota. It never falls back once the provider answered; see
-[the upstream source](interface-api.md). The upstream mode records no token usage. Provider keys are never leased to hosts and never leave the server.
+[the upstream source](interface-api.md). The upstream mode records no token usage. Provider keys are never leased to hosts and never leave the server. Spend against a plan's monthly API credit is read separately through the OpenAI or Anthropic Admin API per billing org ([Provider billing](interface-api.md#provider-billing-api-credit)); it covers the whole organisation, not only this traffic.
 See [Upstream source](interface-api.md#upstream-source-provider-api-keys).
 The emulated `/anthropic/v1` path refuses client tools, with one exception: a request whose only
 tool is Anthropic's `web_search` server tool runs on the Claude backend as a CLI WebSearch turn

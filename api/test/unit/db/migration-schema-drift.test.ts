@@ -294,6 +294,7 @@ describe('migrations against the test baseline', () => {
       'agent_quota_stops',
       'chatty_conversations',
       'provider_banked_resets',
+      'provider_billing_orgs',
     ]);
     expect(additions.filter((a) => a.column !== undefined).map((a) => `${a.table}.${a.column}`)).toEqual([
       'auth_payloads.generation',

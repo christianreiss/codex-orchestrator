@@ -16,6 +16,7 @@
   import HiddenEngineNote from "$lib/components/engines/HiddenEngineNote.svelte";
   import ProviderKeyTable from "./ProviderKeyTable.svelte";
   import ProviderKeyDialog from "./ProviderKeyDialog.svelte";
+  import ProviderBillingSection from "./ProviderBillingSection.svelte";
   import { failoverOrder, isUsable, keyErrorText, moveIds, removalConsequence, VERIFICATION } from "./provider-key-model";
   import { providerKeysApi, providerKeysQuery, providerKeysQueryKey } from "$lib/api/provider-keys";
   import { apiSurfacesQueryKey } from "$lib/api/settings";
@@ -273,6 +274,8 @@
         onUse={(key) => $useMutation.mutate(key)}
       />
     {/each}
+    <!-- After the keys load: one loading state for the tab, and the same read capability. -->
+    <ProviderBillingSection {canManage} />
   {/if}
 </div>
 

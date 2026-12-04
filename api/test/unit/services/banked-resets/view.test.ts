@@ -80,4 +80,21 @@ describe('banked reset views', () => {
     expect(views.get(4)!.likely_new_grant).toMatchObject({ seen_on_account_id: 1 });
     expect(views.get(5)!.likely_new_grant).toMatchObject({ seen_on_account_id: 1 });
   });
+
+  it('treats a no_grant answer as a check, not as an unchecked account', () => {
+    const campaign = { label: 'One full limit reset (November 2026)', startsAt: iso(-10), firstSeenAt: iso(-5), lastSeenAt: iso(-5) };
+    const rows = [row(1, 'n', campaign)];
+    const reads = new Map([
+      // Never eligible, but Anthropic answered after the grant appeared: the account has none.
+      [2, read({ eligible_at: null, checked_at: iso(-1), eligible: false, ineligible_reason: 'no_grant' })],
+      // A caller-side refusal says nothing about the account's grants.
+      [3, read({ eligible_at: null, checked_at: iso(-1), eligible: false, ineligible_reason: 'cli_version' })],
+      // no_grant before the grant appeared: still unknown for it.
+      [4, read({ eligible_at: null, checked_at: iso(-30), eligible: false, ineligible_reason: 'no_grant' })],
+    ]);
+    const views = buildBankedResetViews([2, 3, 4], rows, reads, NOW);
+    expect(views.get(2)!.likely_new_grant).toBeNull();
+    expect(views.get(3)!.likely_new_grant).toMatchObject({ seen_on_account_id: 1 });
+    expect(views.get(4)!.likely_new_grant).toMatchObject({ seen_on_account_id: 1 });
+  });
 });

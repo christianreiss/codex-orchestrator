@@ -246,5 +246,18 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   const guardColumn = /ALTER TABLE hosts ADD COLUMN (transport_prune_guard) VARCHAR\(100\) NULL/.exec(hostRecovery);
   if (!guardColumn) throw new Error('Migration 0173 must add the nullable host transport recovery guard');
   tables.get('hosts')!.add(guardColumn[1]!);
+  // Migration 0175 adds the provider billing orgs (Admin API spend against a credit budget).
+  const billing = splitSqlStatements(
+    readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0175_provider_billing_orgs.sql'), 'utf8'),
+  );
+  const billingCreate = billing.find((s) => /^CREATE TABLE IF NOT EXISTS provider_billing_orgs/i.test(s.trim()));
+  if (!billingCreate) throw new Error('Migration 0175 must create provider_billing_orgs');
+  const billingColumns = [...billingCreate.matchAll(/^\s+([a-z_]+)\s+(?:bigint|varchar|longtext|char|int|text)\b/gm)].map((m) => m[1]!);
+  if (
+    billingColumns.join() !==
+    'id,provider,label,admin_key_enc,admin_key_hash,admin_key_hint,budget_cents,cycle_day,verification_state,verification_checked_at,verification_reason,period_start,period_end,spent_micros,daily_json,checked_at,next_due_at,error_reason,created_by_admin_user_id,created_at,updated_at'
+  )
+    throw new Error('Migration 0175 provider billing inventory changed; cannot project the bootstrap schema');
+  tables.set('provider_billing_orgs', new Set(billingColumns));
   return tables;
 }

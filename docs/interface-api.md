@@ -633,6 +633,87 @@ provider body.
   for `reordered`). Use-and-error telemetry publishes nothing; it is flushed
   every 30 s.
 
+#### Provider billing (API credit)
+
+Admin session routes (`api/src/routes/admin/provider-billing/index.ts`,
+service `api/src/services/provider-billing/`). A billing org is an OpenAI or
+Anthropic organisation whose spend is read through the provider's **Admin
+API** and compared with a monthly credit budget the operator enters: the API
+credits that come with ChatGPT Pro / Business and Claude Max / Team. Several
+orgs per provider are allowed (one per subscription that brings credits).
+
+- OpenAI: `GET https://api.openai.com/v1/organization/costs?start_time&end_time&bucket_width=1d&limit=31`
+  with an organisation admin key (`sk-admin-…`, `Authorization: Bearer`),
+  paged by `next_page`; the sum of `results[].amount.value` (USD) per day.
+  OpenAI does not document whether this amount is before or after credits.
+- Anthropic: `GET https://api.anthropic.com/v1/organizations/analytics/cost?starting_at&ending_at&time_bucket_width=1d&order_by=time&order=asc&limit=1000`
+  with an Admin API key (`sk-ant-admin…`, `x-api-key`), `anthropic-version:
+  2026-10-21` and `anthropic-beta: analytics-usage-cost-2026-08-24`, paged by
+  `next_page`; `cost.amount` is a decimal string in cents, after discounts and
+  before credits. Anthropic offers Admin API keys only to Console
+  organisations (not to an individual Console account, not on the claude.ai
+  Team plan).
+
+Both report the **whole organisation**, not only this orchestrator's traffic,
+and the provider reports no remaining credit, so `remaining_usd` (budget minus
+the spend of the current cycle) is an estimate: usage the credits do not cover
+is counted too. The base URLs are fixed (no admin-chosen URL). The admin key
+is never an inference candidate (separate table from `provider_api_keys`),
+never leased and never leaves the server: no response, audit row, log line,
+owner mutation payload or WS event carries it, its hash or its envelope. The
+billing read is not gated by an engine master switch: it is a provider
+matter and an admin key serves no inference.
+
+A billing cycle starts at 00:00 UTC on `cycle_day` (1–31) of a month; a day
+past a month's end is clamped to that month's last day. The owner worker
+`provider-billing` (`api/src/ops/provider-billing-worker.ts`) reads every org
+with a key that is not `invalid` hourly; a rate limit, timeout, unreachable
+provider or 5xx retries after 30 min, a 4xx other than 401/403/429 or an
+unreadable answer after 6 h. 401/403 marks the key `invalid` and stops
+reading it until the key changes. A failed reading keeps the last spend of
+the same cycle. A new key or cycle day clears the reading and the org is read
+again at once.
+
+A billing org record (`BillingOrg`) is
+`{id, provider, label, key_configured, admin_key_hint, verification_state,
+verification_reason, verification_checked_at, budget_usd, cycle_day,
+period_start, period_end, spent_usd, remaining_usd, used_percent,
+daily:[{date, usd}], checked_at, next_due_at, error_reason,
+created_by_admin_user_id, created_at, updated_at}`. `period_*` is the current
+cycle (start inclusive, end exclusive). `spent_usd`, `remaining_usd`,
+`used_percent` and `daily` are null/empty until a reading of the current cycle
+exists; `remaining_usd` and `used_percent` also need a budget.
+`verification_state` is `unverified|valid|invalid|error`; `error_reason` is
+one of `unauthorized|forbidden|rate_limited|upstream_error|bad_request|timeout|unreachable|bad_response`
+and `verification_reason` is `<reason> (HTTP <status>)`, never a provider body.
+
+- `GET /admin/provider-billing` (`auth.read_metadata`) → `{orgs:[BillingOrg]}`,
+  OpenAI first, then by id.
+- `POST /admin/provider-billing` (`keys.manage`) with
+  `{provider: "openai"|"anthropic", label, admin_key?, budget_usd?, cycle_day?}`
+  → `BillingOrg`. `budget_usd` is 0–1 000 000 or null (default null),
+  `cycle_day` 1–31 (default 1). With a key, the org is read at once and the
+  answer carries the verdict. Errors: `400 invalid_request` (`param` names the
+  field); `400 admin_key_required` when the key does not have the provider's
+  admin prefix (an ordinary API key); `409 provider_billing_duplicate` when the
+  same admin key is stored for this provider.
+- `PATCH /admin/provider-billing/{id}` (`keys.manage`) with at least one of
+  `{label, admin_key, budget_usd, cycle_day}` → `BillingOrg`. `admin_key: null`
+  removes the stored key. A new key or cycle day resets the reading and reads
+  again at once. An unknown id is `404 provider_billing_not_found`.
+- `POST /admin/provider-billing/{id}/refresh` (`keys.manage`) → `BillingOrg`
+  after a reading. `429 rate_limited` within 30 s of the last reading;
+  `409 provider_billing_key_missing` without a key.
+- `DELETE /admin/provider-billing/{id}` (`keys.manage`) → `{id, message}`.
+- Audit (`admin_events`): `provider_billing.created {org_id, provider, label,
+  key_configured}`, `provider_billing.updated {org_id, provider, fields}`,
+  `provider_billing.deleted {org_id, provider, label}`,
+  `provider_billing.read {org_id, provider, ok, reason}` for an admin reading
+  and for a worker reading that found the key refused (principal
+  `system:provider-billing`).
+- WS: `provider_billing.changed {id, action}`, `action` one of
+  `created|updated|deleted|read`.
+
 The API keys page (`/admin/api-keys`) has three tabs selected by `?tab=`: Gateway keys (the default, no parameter), `routing` (exposed APIs with who answers each, the subscription engines' gateway defaults and the global API control) and `provider-keys` (the provider API keys; the retired `/admin/provider-keys` redirects there and keeps a `#provider-…` hash). Existing anchors (`#configuration`, `#service-availability`, `#exposed-apis`, `#claude-proxy`, `#grok-proxy`, `#kimi-proxy`, including inner engine anchors) open the Routing tab at their control. `?dialog=new&engine=openai|claude|grok|kimi` opens key creation and selects that API's key filter; key namespaces are independent of the selected backend. "Answered by" offers Subscription (`emulated`), Provider API key (`upstream`) and Provider API key, then subscription (`upstream` with `fallback: "emulated"`), plus "API default" on a key. The creation dialog requires an explicit engine choice independently of API format, except under a Provider API key pin, which sends no engine. Its responsive connection summary shows the assigned engine, expiry, availability, copyable key, SDK base URL, models and generation URLs, plus a curl example with a model placeholder. The key list shows each key's effective answer, marks a pinned one, and its **Change routing…** action sends `PATCH …/keys/{id}` with only the changed fields (source and fallback together). Routing changes the default only for keys that follow it; API switches apply to all keys.
 
 ## Engine master switches

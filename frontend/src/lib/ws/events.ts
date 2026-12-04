@@ -60,6 +60,7 @@ export function ownerStateInvalidations(payload: unknown): QueryKey[] {
     else if (name==="secrets") events=["secret.updated"];
     else if (name==="openaiApiKeys") events=["api-key.changed"];
     else if (name==="providerApiKeys") events=["provider_key.changed"];
+    else if (name==="providerBillingOrgs") events=["provider_billing.changed"];
     else if (name.startsWith("wrapper")) events=["version.wrapper_rollout"];
     else if (["controlPlaneOutbox","installTokens","authSeedTokens","mcpSessionTokens","schemaMigrations","agentTransfers"].includes(name)) events=[];
     else return [[]];
@@ -195,6 +196,8 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   ],
   // Provider API keys (the upstream source). The surfaces table counts usable keys per provider.
   "provider_key.changed": [["provider-keys"], ["settings", "api-surfaces"]],
+  // Provider billing orgs: Admin API spend against a monthly credit budget.
+  "provider_billing.changed": [["provider-billing"]],
 
   // Fleet secrets. The module card shows a live count, so every mutation
   // refreshes the state key as well as the listing. `secret.revealed` is
