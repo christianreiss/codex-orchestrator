@@ -323,7 +323,9 @@ func mcpFailure(request mcpRequest, status int, header http.Header, body []byte)
 	} else if code == "" {
 		code = "communicator_request_failed"
 	}
-	message := "CoCo communicator unavailable or request rejected"
+	// Name the validated status and code: native clients show only the
+	// message, so a fixed sentence hid whether a retry could help.
+	message := fmt.Sprintf("CoCo request rejected (HTTP %d, %s).", status, code)
 	// The dispatcher applies this limit after the route has returned. Its
 	// effects may already be committed even though no usable reply fits.
 	unknown := code == "communicator_outcome_unknown" || code == "communicator_response_too_large"
@@ -337,15 +339,21 @@ func mcpFailure(request mcpRequest, status int, header http.Header, body []byte)
 	gatewayFailure := status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
 	// Use the existing MCP content-read allowlist. In a mixed batch the
 	// retry hint applies only to this read, never to the entire batch.
-	retryRead := !unknown && gatewayFailure && cacheCandidate(frame{Method: http.MethodPost, Path: "/mcp", Body: request.raw})
+	// The native broker renews an expired bridge credential for the next
+	// call. /mcp checks it before dispatch, but a mutation's response proof
+	// can fail after commit, so only an allowlisted read may be repeated.
+	bridgeExpired := status == http.StatusUnauthorized && code == "agent_bridge_expired"
+	retryRead := !unknown && (gatewayFailure || bridgeExpired) && cacheCandidate(frame{Method: http.MethodPost, Path: "/mcp", Body: request.raw})
 	if unknown {
 		message = "Request outcome unknown; it may already have completed. Verify its result before retrying and retain the original idempotency or claim identifiers."
 	} else if notSent {
 		message = "CoCo communicator is reconnecting to the orchestrator; the request was not sent and may be retried shortly."
 	} else if busy {
 		message = "CoCo communicator is busy (HTTP 429, communicator_busy); the request was not sent and may be retried shortly."
+	} else if retryRead && bridgeExpired {
+		message = "CoCo native session credential expired and is being renewed (HTTP 401, agent_bridge_expired); retry this read individually."
 	} else if retryRead {
-		message = "CoCo gateway unavailable; retry this read individually shortly."
+		message = fmt.Sprintf("CoCo gateway unavailable (HTTP %d, %s); retry this read individually shortly.", status, code)
 	}
 	data := map[string]any{"code": code, "http_status": status, "outcome_unknown": unknown, "retryable": notSent || busy || retryRead}
 	if busy {

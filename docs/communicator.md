@@ -1052,6 +1052,15 @@ there too, without timing. An outage it cannot classify keeps the plain sentence
 A gateway failure (HTTP 502, 503 or 504) also sets it for the existing MCP
 content-read allowlist, including `skill_list`, `skill_retrieve` and `skill://`
 resource reads. For a mixed batch, this hint applies to the individual read.
+From cxx 0.9.234 the same read hint covers HTTP 401 `agent_bridge_expired`: in a
+receiver session the native broker renews the expired bridge credential for the
+next call, so exactly one call fails while its neighbours succeed. A write keeps
+`retryable: false`, because the bridge proof is also checked after a mutation
+committed. Every other refusal now names the validated status and code in the
+message, for example "CoCo request rejected (HTTP 403, communicator_request_failed)."
+(`communicator_request_failed` means the upstream sent no valid code), instead of
+the fixed "CoCo communicator unavailable or request rejected": native clients show
+only the message, not `error.data` (feedback 1d99901b). The read hint names them too.
 Every tool takes the same `POST /mcp` path, so a short redial window can fail one
 call while neighbouring calls succeed. The caller decides whether to retry.
 The server serves at most 128 request frames at once per control connection and
