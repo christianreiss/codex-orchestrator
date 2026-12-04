@@ -30,6 +30,7 @@
   import { runnerEngineStatus, runnerToken } from "./runner-state";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
   import { cn } from "$lib/utils/cn";
+  import { formatDateTime } from "$lib/utils/format";
 
   type BadgeVariant = "danger" | "warning" | "secondary";
 
@@ -160,12 +161,14 @@
             {pending(engine) ? "Verifying…" : "Run verification"}
           </Button>
           {#if status?.last_error && token === "fail"}
-            <p class="w-full break-words text-body-sm text-destructive max-sm:order-last">{status.last_error}</p>
+            <p class="w-full break-words text-body-sm text-destructive max-sm:order-last">
+              {#if status.last_fail}{ENGINE_META[engine].label} runner failed {formatDateTime(status.last_fail)}{:else}{status.last_error}{/if}
+            </p>
           {/if}
           {#if expiry?.state === "expired" || expiry?.state === "expiring"}
             <p class={cn("w-full text-body-sm max-sm:order-last", expiry.state === "expired" ? "text-destructive" : "text-warning")}>
               {expiry.state === "expired" ? "Claude login expired" : `Claude login expires in ${expiry.days_remaining} ${expiry.days_remaining === 1 ? "day" : "days"}`}
-              {#if expiry.expires_at}(<time datetime={expiry.expires_at}>{expiry.expires_at}</time>){/if}.
+              {#if expiry.expires_at}(<time datetime={expiry.expires_at}>{formatDateTime(expiry.expires_at)}</time>){/if}.
               Run <code>/login</code> in Claude launched through <code>clx</code>.
             </p>
           {:else if expiry?.state === "unknown"}
