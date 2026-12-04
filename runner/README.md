@@ -25,13 +25,13 @@ The image bundles:
 - Kimi Code 2.8.1 from the official versioned binary manifest, with SHA-256 verification and a version assertion (`install-kimi.sh`, amd64/arm64).
 - Grok Build 1.0.92 from the official `@xai-official/grok-linux-{x64,arm64}` native package, installed by `install-grok.mjs` using Node's built-in Brotli decoder.
 
-- The Codex CLI (default `rust-v0.172.0`, musl builds; see `CODEX_TAG` in `runner/Dockerfile`). The pin has to stay in step with the fleet's codex target so probes and gateway requests run the same model catalog as real hosts. Confirmed on 2026-10-15: 0.154.0 rejects `gpt-6.1-sol` with ChatGPT credentials; 0.162.1 completes the same prompt with the same refresh-stripped credentials. Override via build args `CODEX_TAG`, `CODEX_VERSION`, `CODEX_ASSET_AMD64`, `CODEX_ASSET_ARM64`, `CODEX_SHA256_AMD64`, `CODEX_SHA256_ARM64`. Supported `TARGETARCH` values are `amd64` and `arm64`.
+- The Codex CLI (default `rust-v0.174.0`, musl builds; see `CODEX_TAG` in `runner/Dockerfile`). The pin has to stay in step with the fleet's codex target so probes and gateway requests run the same model catalog as real hosts. Confirmed on 2026-10-15: 0.154.0 rejects `gpt-6.1-sol` with ChatGPT credentials; 0.162.1 completes the same prompt with the same refresh-stripped credentials. Override via build args `CODEX_TAG`, `CODEX_VERSION`, `CODEX_ASSET_AMD64`, `CODEX_ASSET_ARM64`, `CODEX_SHA256_AMD64`, `CODEX_SHA256_ARM64`. Supported `TARGETARCH` values are `amd64` and `arm64`.
 - Node.js 22.14.0 plus `@anthropic-ai/claude-code@2.1.332` (installed globally), so `/verify-claude` and the Claude `exec` path work without extra setup.
 
 Codex and Node archives are checked against pinned SHA256 digests. The official Grok native package is pinned to 1.0.92 with separate Linux amd64/arm64 sha512 integrity digests, verified against the exact
 platform dependencies of `@xai-official/grok@1.0.92` on 2026-11-20, and only `package/bin/grok.br` is decoded; npm lifecycle scripts are never run. All four CLIs must report the expected version after installation; a missing, unreadable, or mismatched binary fails the build. There is no `|| true`. The base image is pinned by multi-arch index digest — `scripts/update-base-images.sh` refreshes that pin and the Node/Codex checksums together.
 
-These are runner execution pins, separate from host minimum-version and private-install fallback policies. Verified 2026-11-28: Codex 0.172.0 (latest GitHub release, tag commit `3d86e43b075adeba2193ec5c22ac92f55afd82e6`; the two musl release asset digests in `runner/Dockerfile` were verified by hashing the real downloads); on 2026-11-28 Claude 2.1.332 is npm `latest` (main package integrity `sha512-tvSh6bLvEbd97APD31AnojOrRC3AmcRj5R8sF8QIQitu3x2ucOb1kKmTkGDw41kjva+CGJfpkt+wYouk6yv56Q==`; the install is by version only, not integrity-pinned); on 2026-11-21 Grok 1.0.92 is npm `latest` and the `x.ai/cli/stable` pointer (verified against `@xai-official/grok@1.0.92`). Local channel labels do not change the distributed version.
+These are runner execution pins, separate from host minimum-version and private-install fallback policies. Verified 2026-12-04: Codex 0.174.0 (latest GitHub release, published 2026-12-04T02:05Z, tag commit `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`; the two musl release asset digests in `runner/Dockerfile` were verified by hashing the real downloads; 0.173.0 is the fallback pin if 0.174.0 has to be held back: amd64 `9f2e6e3cc1979d74c262aab702db9c1140d3c7480594e7bc02955544ccd24619`, arm64 `a85c2cbc13783d191e1828c2474e86099a6d9350dddff42aa5fd88b6d07c39cc`); on 2026-11-28 Claude 2.1.332 is npm `latest` (main package integrity `sha512-tvSh6bLvEbd97APD31AnojOrRC3AmcRj5R8sF8QIQitu3x2ucOb1kKmTkGDw41kjva+CGJfpkt+wYouk6yv56Q==`; the install is by version only, not integrity-pinned); on 2026-11-21 Grok 1.0.92 is npm `latest` and the `x.ai/cli/stable` pointer (verified against `@xai-official/grok@1.0.92`). Local channel labels do not change the distributed version.
 
 Kimi 2.8.1 uses the verified versioned manifest and Linux binaries. Verified 2026-11-28: `code.kimi.com/kimi-code/latest` reports 2.8.1, whose CDN manifest (SHA-256 `eab30efe5e66657ff402bfa3c09af2c2676c50e562a48d8652224f4a7d71c31d`) lists the linux-x64 binary SHA-256 `88a9a7788fa4a6d6959b253de118446ec55ce9f106093a318a61bd369d242ad4` and linux-arm64 `7a467c3d7c765eda2d3277f7d156ca801fe35c0d44ea07b1f7d0e6f576145f16` (the installer verifies against the manifest checksum; no digest is pinned in the repository). The 2.8.1 stream-json shape was compared with 2.8.1 against a mock provider using the runner's own argv shape; it was not proven against a real account. Neither the vendor discovery endpoint nor global recovery minimums are changed by this image pin.
 
@@ -100,8 +100,8 @@ Returns what the image actually carries, probed once at import:
     "codex": {
       "available": true,
       "binary": "/usr/local/bin/codex",
-      "version": "0.172.0",
-      "expected_version": "0.172.0",
+      "version": "0.174.0",
+      "expected_version": "0.174.0",
       "version_matches": true,
       "detail": "ready"
     },
@@ -620,7 +620,7 @@ The only runner endpoints that spend a refresh token. Body: `auth_json`
 `timeout_seconds` (default 15). They write no `$HOME`, run no CLI and send
 exactly one request to the provider token endpoint, shaped like the pinned CLI's
 own (Claude Code 2.1.332: `https://platform.claude.com/v1/oauth/token`, its
-client id, the stored `scopes`; Codex 0.172.0: `https://auth.openai.com/oauth/token`,
+client id, the stored `scopes`; Codex 0.174.0: `https://auth.openai.com/oauth/token`,
 client id `app_EMoamEEZ73f0CkXaXp7hrann`, scope `openid profile email`), with
 redirects disabled. `runner/oauth_refresh.py` records why: neither CLI can be held
 to one send (Claude Code retries an `invalid_scope` refresh with the same token)

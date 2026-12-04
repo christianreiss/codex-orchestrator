@@ -1425,7 +1425,11 @@ def _parse_codex_json_result(stdout: str) -> Optional[dict]:
 def _build_codex_exec_cmd(
     prompt: str, model: Optional[str], image_paths: Optional[list[str]] = None, *, json_output: bool = False,
 ) -> list[str]:
-    cmd = ["/usr/local/bin/codex", "exec"]
+    # Codex 0.174 exec honours the configured approval policy instead of forcing
+    # `never` as 0.172 did, and then rejects every approval request it raises
+    # (plus a stderr WARNING that would prefix failure messages). Pin the
+    # pre-0.174 headless semantics; the read-only sandbox below is unchanged.
+    cmd = ["/usr/local/bin/codex", "exec", "-c", 'approval_policy="never"']
     if json_output:
         cmd.append("--json")
     if isinstance(model, str) and model.strip():

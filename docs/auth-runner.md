@@ -6,7 +6,7 @@ The runner also pins Claude Code 2.1.332 (npm `latest`, verified on
 2026-11-28) and Grok Build
 1.0.92 (npm `latest` and the `x.ai/cli/stable` pointer, verified on 2026-11-21) and Kimi Code 2.8.1. These image pins do not change host minimum-version policy.
 
-The bundled Codex CLI is pinned to 0.172.0 (verified 2026-11-28; `codex exec --json` events unchanged from 0.171.0 against a mock provider), matching the fleet catalog. Older
+The bundled Codex CLI is pinned to 0.174.0 (verified 2026-12-04; `codex exec --json` event sequence and shapes unchanged from 0.172.0 against a mock provider, `exec_events.rs` and `event_processor_with_jsonl_output.rs` byte-identical; the runner pins `-c approval_policy="never"`, see the probe step), matching the fleet catalog. Older
 0.154.0 runners reject `gpt-6.1-sol` with ChatGPT credentials even while
 `/health` and the gateway's `/v1/models` return success. A runner update requires
 rebuilding and recreating the `auth-runner` service; restarting the API alone
@@ -165,7 +165,7 @@ Verification probes retain their separate lifecycle below.
 2. Resolve the same credential native Codex will execute. Explicit `auth_mode:"apikey"` selects only top-level `OPENAI_API_KEY`; explicit `chatgpt` / `chatgptAuthTokens` selects only `tokens.access_token`. Without a mode, native inference selects personal-access-token/Bedrock first (unsupported by this runner), then a present top-level `OPENAI_API_KEY`, otherwise ChatGPT tokens. Unknown/unsupported modes or a missing selected credential return HTTP 400. Legacy nested/auths-only keys are normalized by the API to native `apikey` shape before this call, not reinterpreted by the runner.
 3. Create a temp `$HOME` under `RUNNER_HOME_PARENT` (the bundled runner image sets this to `/dev/shm`), point `TMPDIR` / `TMP` / `TEMP` at a writable subdirectory inside that home, write `~/.codex/auth.json` with `tokens.refresh_token` **blanked to the empty string**, chmod 0600, and clean up the temp home after the probe. The key must stay present — codex's `TokenData` refuses to parse a ChatGPT token block without it (verified live: a deleted key makes codex send no auth header at all) — but an empty value leaves the probe nothing to spend, so it can never rotate the fleet's shared grant. A failed proactive refresh is non-fatal upstream: codex logs the error and proceeds on the still-valid access token.
 4. Env for the probe: `CODEX_SYNC_BASE_URL` from runner env when set (otherwise `http://api`), plus `CODEX_SYNC_OPTIONAL=1` and `CODEX_SYNC_BAKED=0`.
-5. Run `/usr/local/bin/codex exec --model <probe model> -s read-only --skip-git-repo-check -- "Reply Banana if this works."` with timeout `timeout_seconds` (or `8.0` when unset/falsey). The probe model comes from `RUNNER_CODEX_PROBE_MODEL` (default `gpt-6-astra`) and `--` keeps a prompt starting with `-` from being parsed as a flag. The probe passes no images; `/exec` builds its command with the same helper and inserts one `--image <file>` per image right after `--model`.
+5. Run `/usr/local/bin/codex exec -c approval_policy="never" --model <probe model> -s read-only --skip-git-repo-check -- "Reply Banana if this works."` with timeout `timeout_seconds` (or `8.0` when unset/falsey). The probe model comes from `RUNNER_CODEX_PROBE_MODEL` (default `gpt-6-astra`) and `--` keeps a prompt starting with `-` from being parsed as a flag. `approval_policy="never"` keeps the headless semantics Codex exec applied itself through 0.173 (0.174 runs exec with the configured policy and rejects every approval request it raises); the sandbox stays read-only. The probe passes no images; `/exec` builds its command with the same helper and inserts one `--image <file>` per image right after `--model`.
 6. Report `auth_readback:"unchanged"` unconditionally: with the refresh token blanked, the CLI cannot rotate the credential, so any rewrite of the temp file carries no lineage and is never returned as `updated_auth`.
 7. Compute `codex_version` from `/usr/local/bin/codex --version`; if that command fails, `codex_version` is `unknown`.
 
@@ -472,7 +472,7 @@ Commands (CLI pins from `runner/Dockerfile`):
   `save_failed` failure (2026-11-29). The
   credential is `.credentials.json`'s `claudeAiOauth`; the email, when
   present, comes from its `tokenAccount.emailAddress`.
-- Codex 0.172.0: `codex login --device-auth -c
+- Codex 0.174.0: `codex login --device-auth -c
   cli_auth_credentials_store="file"`. It prints
   `https://auth.openai.com/codex/device` and a one-time code; stdin is
   closed. The credential is `auth.json` as written; the email comes from

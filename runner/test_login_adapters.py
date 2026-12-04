@@ -1,7 +1,7 @@
 """The auth-login sidecar against recorded CLI transcripts.
 
 `fixtures/login/` holds the genuine pre-authentication output of the pinned
-CLIs (`claude` 2.1.332, `codex` 0.172.0), recorded up to the point where each
+CLIs (`claude` 2.1.332, `codex` 0.174.0), recorded up to the point where each
 waits for the operator and then killed; no login was completed. Files named
 `*.synth.*` are post-authentication lines taken from strings in the same
 binaries, because recording them would have meant finishing a real login.
@@ -160,31 +160,31 @@ class CodexTranscriptTests(unittest.TestCase):
 
     def test_recorded_prompt_yields_link_code_and_expiry_through_ansi(self):
         # The recorded stderr was empty (the sidecar's home is not under /tmp).
-        sign_in = self.adapter.recognise(fixture("codex-0.172.0-device-auth.stdout"), "")
+        sign_in = self.adapter.recognise(fixture("codex-0.174.0-device-auth.stdout"), "")
         self.assertEqual(sign_in.url, "https://auth.openai.com/codex/device")
         self.assertEqual(sign_in.user_code, "QX7P-K2M9D")
         self.assertFalse(sign_in.needs_code)
         self.assertEqual(sign_in.code_expires_in, 900)
 
     def test_a_code_split_across_reads_is_not_yet_a_prompt(self):
-        text = fixture("codex-0.172.0-device-auth.stdout")
+        text = fixture("codex-0.174.0-device-auth.stdout")
         cut = text.index("QX7P") + 3
         self.assertIsNone(self.adapter.recognise(text[:cut], ""))
         self.assertIsNone(self.adapter.recognise(text[: text.index("2. Enter")], ""))
 
     def test_an_unexpected_code_shape_fails_closed(self):
-        text = fixture("codex-0.172.0-device-auth.stdout").replace("QX7P-K2M9D", "qx7p k2m9d")
+        text = fixture("codex-0.174.0-device-auth.stdout").replace("QX7P-K2M9D", "qx7p k2m9d")
         with self.assertRaises(UnrecognizedPrompt):
             self.adapter.recognise(text, "")
 
     def test_a_device_link_off_the_allowlist_fails_closed(self):
-        text = fixture("codex-0.172.0-device-auth.stdout").replace("auth.openai.com/codex/device", "auth.openai.com.evil.example/codex/device")
+        text = fixture("codex-0.174.0-device-auth.stdout").replace("auth.openai.com/codex/device", "auth.openai.com.evil.example/codex/device")
         with self.assertRaises(UnrecognizedPrompt):
             self.adapter.recognise(text, "")
 
     def test_device_login_disabled_surfaces_the_provider_message(self):
         # The binary's text is lower-case behind "Error logging in: ".
-        stderr = fixture("codex-0.172.0-device-disabled.synth.stderr")
+        stderr = fixture("codex-0.174.0-device-disabled.synth.stderr")
         self.assertTrue(stderr.startswith("Error logging in: device code login is not enabled"))
         outcome = self.adapter.fatal_before_prompt("", stderr)
         self.assertEqual((outcome.state, outcome.code), ("failed", "provider_error"))
@@ -192,7 +192,7 @@ class CodexTranscriptTests(unittest.TestCase):
 
     def test_the_cli_own_device_timeout_is_expired(self):
         with tempfile.TemporaryDirectory() as home:
-            outcome = self.adapter.classify_exit(1, fixture("codex-0.172.0-device-auth.stdout"), fixture("codex-0.172.0-device-timeout.synth.stderr"), home)
+            outcome = self.adapter.classify_exit(1, fixture("codex-0.174.0-device-auth.stdout"), fixture("codex-0.174.0-device-timeout.synth.stderr"), home)
         self.assertEqual((outcome.state, outcome.code), ("expired", "expired"))
 
     def test_collect_returns_auth_json_as_is(self):
@@ -323,7 +323,7 @@ class SidecarTests(unittest.TestCase):
                 unsaved=fixture("claude-2.1.332-save-failed.synth.stderr"),
             )), create=True),
             mock.patch.object(ADAPTERS["codex"], "binary", self.fake("codex", FAKE_CODEX.format(
-                fixture=os.path.join(FIXTURES, "codex-0.172.0-device-auth.stdout"), delay=0.3,
+                fixture=os.path.join(FIXTURES, "codex-0.174.0-device-auth.stdout"), delay=0.3,
             )), create=True),
         ]
         for patch in patches:
@@ -457,7 +457,7 @@ class SidecarTests(unittest.TestCase):
         self.assertEqual(body["auth"]["last_refresh"], "2026-11-28T00:00:00Z")
 
     def test_codex_device_login_disabled_before_any_prompt_is_provider_error(self):
-        fake = self.fake("codex-disabled", FAKE_STDERR_EXIT.format(fixture=os.path.join(FIXTURES, "codex-0.172.0-device-disabled.synth.stderr")))
+        fake = self.fake("codex-disabled", FAKE_STDERR_EXIT.format(fixture=os.path.join(FIXTURES, "codex-0.174.0-device-disabled.synth.stderr")))
         with mock.patch.object(ADAPTERS["codex"], "binary", fake):
             attempt_id = "8" * 32
             self.start(engine="codex", attempt_id=attempt_id)
