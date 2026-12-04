@@ -12,24 +12,25 @@ import (
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/posix"
 )
 
+// processGOOS selects the /proc scan (Linux) or the ps listing (BSD, macOS).
+// Tests force the ps branch on Linux, whose procps accepts the same arguments.
+var processGOOS = runtime.GOOS
+
+// psArgs lists uid, pid and full command of every process. Each keyword gets
+// its own -o: BSD ps (FreeBSD, pfSense, macOS) treats everything after the
+// first '=' as that column's header, so "-o uid=,pid=,command=" prints the uid
+// column alone. -ww keeps long commands untruncated. procps accepts both.
+var psArgs = []string{"-ax", "-ww", "-o", "uid=", "-o", "pid=", "-o", "command="}
+
+var psOutput = func() ([]byte, error) { return exec.Command("ps", psArgs...).Output() }
+
 func nativeBusy(engine string) (bool, error) {
-	if runtime.GOOS != "linux" {
-		raw, err := exec.Command("ps", "-axo", "uid=,pid=,command=").Output()
+	if processGOOS != "linux" {
+		raw, err := psOutput()
 		if err != nil {
 			return false, err
 		}
-		for _, line := range strings.Split(string(raw), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) < 3 {
-				continue
-			}
-			uid, _ := strconv.Atoi(fields[0])
-			pid, _ := strconv.Atoi(fields[1])
-			if uid == os.Getuid() && pid != os.Getpid() && nativeCommand(engine, strings.Join(fields[2:], " ")) {
-				return true, nil
-			}
-		}
-		return false, nil
+		return psNativeBusy(engine, raw, os.Getuid(), os.Getpid())
 	}
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -68,6 +69,33 @@ func nativeBusy(engine string) (bool, error) {
 	}
 	return false, nil
 }
+
+// psNativeBusy reads psArgs output. A line that does not start with a numeric
+// uid and pid means ps ignored the requested format; that is an error, never a
+// silent "idle", so housekeeping removes nothing it cannot account for.
+func psNativeBusy(engine string, raw []byte, uid, self int) (bool, error) {
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		owner, pid, ok := -1, -1, len(fields) >= 2
+		if ok {
+			var uidErr, pidErr error
+			owner, uidErr = strconv.Atoi(fields[0])
+			pid, pidErr = strconv.Atoi(fields[1])
+			ok = uidErr == nil && pidErr == nil
+		}
+		if !ok {
+			return false, fmt.Errorf("unrecognised ps output %q; cannot tell whether a native session is running", strings.TrimSpace(line))
+		}
+		if len(fields) > 2 && owner == uid && pid != self && nativeCommand(engine, strings.Join(fields[2:], " ")) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func nativeCommand(engine, cmd string) bool {
 	// ps lacks argv boundaries. Preserve a native executable path containing
 	// spaces when possible; otherwise conservatively inspect its words.
