@@ -355,6 +355,23 @@ still passes through. `usage [SESSION_ID]` became optional (no option change);
 root options are unchanged. The `NATIVE_GROK_ORACLE` run of the 84 pinned
 command paths passes against 1.0.77.
 
+Grok Build 1.0.100 (verified 2026-12-04; help tree pinned as the 86-path
+`testdata/grok-1.0.100-help.json`, beside the 84-path 1.0.70 corpus):
+`--system-prompt <PROMPT_OR_PATH>` is its own option since 1.0.97 (a file's text,
+or the value itself) and no longer an alias of `--system-prompt-override
+<PROMPT>`; both require one opaque value. `plugin marketplace add --git-ref
+<ref>` (1.0.97) and `plugin marketplace list --format <format>` (1.0.98) require
+values only below those subcommands. The subcommand tree now knows `mcp
+enable|disable|doctor|list-tools|login`, `plugin update|enable|disable|details|validate|tag`,
+`plugin marketplace update`, `worktree db rebuild|stats|path`, `doctor fix`
+and `memory clear`; the nonexistent `mcp get` was dropped. Native login/logout
+grammar accepts root `--system-prompt <VALUE>` and the hidden root booleans
+`--show-thinking` and `--stream-partial-output`. The `NATIVE_GROK_ORACLE` run
+picks the newest pinned corpus not newer than the binary and passes against
+1.0.92 (84 paths) and 1.0.100 (86 paths). Hidden Cursor-compatibility root
+options that native accepts and ignores (`--min-version <VERSION>`,
+`--statsig-overrides <…>`) are not modelled (open point).
+
 Before central auth routing removes root session options, native login/logout
 checks structural option names/value boundaries and the command's trailing
 arguments. Unknown leading flags and unsupported logout arguments are refused,

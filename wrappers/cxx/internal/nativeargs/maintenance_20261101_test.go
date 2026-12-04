@@ -17,20 +17,67 @@ type grokHelpCorpus struct {
 	} `json:"commands"`
 }
 
-func grokCorpus(t *testing.T) grokHelpCorpus {
+// grokCorpora are the pinned complete native help trees, oldest first. 1.0.100
+// adds `mcp list-tools` and `mcp login` (1.0.94) to the 84 paths of 1.0.70.
+func grokCorpora(t *testing.T) []grokHelpCorpus {
 	t.Helper()
-	data, err := os.ReadFile("testdata/grok-1.0.70-help.json")
-	if err != nil {
-		t.Fatal(err)
+	var corpora []grokHelpCorpus
+	for _, pin := range []struct {
+		version string
+		paths   int
+	}{{"1.0.70", 84}, {"1.0.100", 86}} {
+		data, err := os.ReadFile("testdata/grok-" + pin.version + "-help.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var corpus grokHelpCorpus
+		if err := json.Unmarshal(data, &corpus); err != nil {
+			t.Fatal(err)
+		}
+		if corpus.Version != pin.version || len(corpus.Commands) != pin.paths {
+			t.Fatalf("incomplete pinned native help corpus %s", pin.version)
+		}
+		corpora = append(corpora, corpus)
 	}
-	var corpus grokHelpCorpus
-	if err := json.Unmarshal(data, &corpus); err != nil {
-		t.Fatal(err)
+	return corpora
+}
+
+// grokCorpusFor picks the newest pinned corpus whose release is not newer
+// than the native version, so an oracle never asks a binary for a command
+// it predates.
+func grokCorpusFor(t *testing.T, native string) grokHelpCorpus {
+	t.Helper()
+	corpora := grokCorpora(t)
+	selected := corpora[0]
+	for _, corpus := range corpora[1:] {
+		if grokVersionAtLeast(native, corpus.Version) {
+			selected = corpus
+		}
 	}
-	if corpus.Version != "1.0.70" || len(corpus.Commands) != 84 {
-		t.Fatal("incomplete pinned native help corpus")
+	return selected
+}
+
+func grokVersionAtLeast(version, minimum string) bool {
+	parse := func(value string) (out [3]int) {
+		for i, part := range strings.SplitN(value, ".", 3) {
+			n := 0
+			for _, r := range part {
+				if r < '0' || r > '9' {
+					break
+				}
+				n = n*10 + int(r-'0')
+			}
+			out[i] = n
+		}
+		return out
 	}
-	return corpus
+	a, b := parse(version), parse(minimum)
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return true
 }
 
 var grokValueHelp = regexp.MustCompile(`^\s*(?:(-[A-Za-z]), )?(--[A-Za-z][A-Za-z0-9_-]*) (\[?)<[^>]+>\]?`)
@@ -91,9 +138,11 @@ func assertGrokHelpValues(t *testing.T, path []string, help string) {
 	}
 }
 
-func TestGrok170CompleteValueOptionCorpus(t *testing.T) {
-	for _, command := range grokCorpus(t).Commands {
-		assertGrokHelpValues(t, command.Path, command.Help)
+func TestGrokCompleteValueOptionCorpus(t *testing.T) {
+	for _, corpus := range grokCorpora(t) {
+		for _, command := range corpus.Commands {
+			assertGrokHelpValues(t, command.Path, command.Help)
+		}
 	}
 }
 
@@ -163,7 +212,15 @@ func TestGrokValueOptionHelpOracle(t *testing.T) {
 	if binary == "" {
 		t.Skip("native help oracle not configured")
 	}
-	for _, command := range grokCorpus(t).Commands {
+	versionHome := t.TempDir()
+	probe := exec.Command(binary, "--version")
+	probe.Env = []string{"HOME=" + versionHome, "GROK_HOME=" + versionHome, "GROK_DISABLE_AUTOUPDATER=1", "PATH=" + os.Getenv("PATH")}
+	raw, err := probe.Output()
+	fields := strings.Fields(string(raw))
+	if err != nil || len(fields) < 2 || fields[0] != "grok" {
+		t.Fatalf("native version: %v %q", err, raw)
+	}
+	for _, command := range grokCorpusFor(t, fields[1]).Commands {
 		home := t.TempDir()
 		run := exec.Command(binary, append(append([]string{}, command.Path...), "--help")...)
 		run.Env = []string{"HOME=" + home, "GROK_HOME=" + home, "GROK_DISABLE_AUTOUPDATER=1", "PATH=" + os.Getenv("PATH")}

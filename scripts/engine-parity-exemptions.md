@@ -107,7 +107,7 @@ python3 scripts/check-engine-parity.py
 | `api/test/unit/services/grok-192-settings.test.ts` | Native Grok TOML round trips and removal rules depend on the 1.0.90–1.0.92 settings contract. Kimi uses a separate native configuration schema. |
 | `frontend/scripts/readme-shots/cgx.ansi` | Captured Grok terminal illustration, not an engine enumeration. |
 
-### Grok provider implementations, installers and tests (104)
+### Grok provider implementations, installers and tests (106)
 
 | Path | Reason |
 |---|---|
@@ -214,7 +214,9 @@ python3 scripts/check-engine-parity.py
 | `wrappers/cxx/internal/nativeargs/maintenance_20261101_test.go` | Grok-only test/fixture for maintenance 20261101 test; Kimi has its own provider path. |
 | `wrappers/cxx/internal/nativeargs/maintenance_20261106_grok_test.go` | Grok-only test/fixture for maintenance 20261106 grok test; Kimi has its own provider path. |
 | `wrappers/cxx/internal/nativeargs/maintenance_20261120_grok_test.go` | Grok-only native grammar test; Kimi's grammar is covered by maintenance_20261120_kimi_test.go. |
+| `wrappers/cxx/internal/nativeargs/maintenance_20261204_grok_test.go` | Grok-only native grammar test for Grok Build 1.0.100; Kimi has its own provider path. |
 | `wrappers/cxx/internal/nativeargs/testdata/grok-1.0.70-help.json` | Grok-only test/fixture for grok 1.0.70 help; Kimi has its own provider path. |
+| `wrappers/cxx/internal/nativeargs/testdata/grok-1.0.100-help.json` | Grok-only test/fixture for grok 1.0.100 help; Kimi has its own provider path. |
 
 ### Historical database migrations and fixtures (16)
 
