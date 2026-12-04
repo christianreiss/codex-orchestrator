@@ -227,8 +227,10 @@ var (
 )
 
 // kimiResumeDropped are the options a resumed launch must not repeat: the
-// session choice (replaced by -S <id>) and an initial prompt.
-var kimiResumeDropped = map[string]bool{"--session": true, "--continue": true, "--prompt": true}
+// session choice (replaced by -S <id>), an initial prompt, and Kimi 2.9.0's
+// worktree creation, which native refuses beside -S. A session started with
+// -w resumes inside its worktree: -S switches to the session's directory.
+var kimiResumeDropped = map[string]bool{"--session": true, "--continue": true, "--prompt": true, "--worktree": true, "--worktree-base": true}
 
 // resumeArgs is args for resuming native session id: every option kept
 // except the session choice and the initial prompt, positional prompt words

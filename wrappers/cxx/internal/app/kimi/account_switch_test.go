@@ -34,6 +34,11 @@ func TestResumeArgsKeepOptionsAndReplaceTheSession(t *testing.T) {
 		{[]string{"-yc"}, []string{"-y", "-S", switchTestID}},
 		{[]string{"-ym", "k3"}, []string{"-ym", "k3", "-S", switchTestID}},
 		{[]string{"--yolo", "--", "-p", "data"}, []string{"--yolo", "-S", switchTestID}},
+		// Kimi 2.9.0 refuses -w/--worktree(-base) together with -S.
+		{[]string{"-w", "fix", "--yolo"}, []string{"--yolo", "-S", switchTestID}},
+		{[]string{"--worktree-base", "rc", "-w", "-m", "k3"}, []string{"-m", "k3", "-S", switchTestID}},
+		{[]string{"--worktree=server", "-y"}, []string{"-y", "-S", switchTestID}},
+		{[]string{"-yw", "fix"}, []string{"-y", "-S", switchTestID}},
 	} {
 		if got := resumeArgs(tc.in, switchTestID); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%q: got %q want %q", tc.in, got, tc.want)

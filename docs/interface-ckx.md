@@ -306,7 +306,10 @@ names a worktree `server` and `kimi --worktree-base rc -w` uses `rc` as the base
 ref; neither is refused as the `server`/`rc` service, as the official 2.9.0
 binary confirmed. A following flag is not the optional `-w` value
 (`kimi -w -p server`). Native refuses `-w` with `-S`/`-c`/`--environment` and
-`--worktree-base` without `-w`.
+`--worktree-base` without `-w`. An account-switch restart therefore drops both
+options with the initial prompt and session choice: `-S <id>` alone resumes
+the session and switches into its worktree (2.9.0 prints "Switched to
+<worktree> to resume this session").
 
 The checked-in help snapshot records actual 2.9.0 output (binary SHA-256
 `1ff0f4d4f4b335de88739e0c5e83ea139f4da813cc76e784f7d764dad350b39f`, source
@@ -578,7 +581,7 @@ is still the way to verify it.
   `account_id`, `binding_generation`). Details: `docs/interface-clx.md` → *Failure reports survive a
   failed upload*.
 - **Quota producer.** The `StopFailure` hook runs `agent watchdog-event`. The
-  Kimi dialect reads `error_type`/`error_message` (kimi-code 2.5.3 and 2.8.1:
+  Kimi dialect reads `error_type`/`error_message` (kimi-code 2.5.3 through 2.9.0:
   hook payload `errorType: error.name`, converted to snake_case).
   `APIProviderQuotaExhaustedError` (HTTP 429 with code or type
   `exceeded_current_quota_error`) reports `failure: capacity` plus
