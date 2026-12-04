@@ -9,6 +9,12 @@
     - Colour marks a consequence (too hot, no account has room, failures), not a state. An unconfigured runner reads as setup, not failure.
   - **Needs you:** no longer lists unclaimed feedback reports, accounts near quota or accounts that got their quota back early (Accounts keeps its "reset early" caption). Near quota stays visible in Quota by engine and on Accounts.
   - **Banked resets:** Claude banked resets are listed in Needs you from 10 days before they expire (was 72 hours), with the time of the first expiry. The Accounts warning uses the same window.
+- Accounts: every provider account can keep a **quota reserve** (0–50 %), for example for the Claude or ChatGPT web chat that shares the subscription (migration 0178):
+  - **Fleet:** launches elsewhere, hands over and stops drains that many points earlier. A reserve of 20 % with the 95 % fleet limit stops the fleet at 75 %.
+  - **Wrappers:** `/auth` lowers the account's `quota_limit_percent` by the reserve, never below 50. Codex enforces it as a hard stop; Claude, Grok and Kimi warn and move.
+  - **Agents:** see the real usage plus "fleet limit N % (R % reserved for the operator)". An agent switch onto an account at its reserve is refused with 409 `account_switch_target_reserved`. An operator switch may spend the reserve and says so.
+  - **Gateway and server tasks:** emulated gateway and server tasks on an account at its reserve get 429 `quota_reserve`.
+  - **Console:** the meters mark where the reserve begins, and the row reads "Reserve" instead of "Cooldown" when only the reserve holds the account back. Set it in the account's quota policy dialog; the reserve never adds a Needs-you row.
 - Accounts: the expanded account row is redesigned:
   - **Short facts instead of sentences:** Login, Now, Plan and Tokens each read as a state word plus short facts.
   - **Banked resets:** grants are grouped per kind ("3 × Fable reset"). Each group shows its expiry, the server's advice as one word (Use now, Use, Keep …) and the recommended hours, drawn on a small line from now to expiry.
