@@ -59,11 +59,16 @@ change locking and modes. No WSL detection exists in the repo.
 
 ## Claude on pfSense CE
 
-Anthropic ships no FreeBSD build (issue closed "not planned", 2026-08-19). The only
+Anthropic ships no FreeBSD build. Corrected 2026-12-04: anthropics/claude-code#30640
+("Native installer doesn't work on FreeBSD") closed as completed on 2026-04-10 with a
+staff pointer to the Linuxulator; #51698 closed "not planned" on 2026-06-30; #81704
+("Ship a FreeBSD native binary") is open with no staff reply. The only
 route is FreeBSD's `misc/claude-code` port: JS extracted from the Linux Bun binary,
 a Bun polyfill, and a third-party GPLv3 shim, running on Node 24. About 26 packages,
 51 MiB, installed into `~/.cxx/engines/claude` like the Codex pilot. Linux emulation
-is rejected by Netgate and reportedly hangs on Claude Code 2.1.282+.
+is not available on pfSense: the kernel packages 2.8.1, 2.9.0 and 2.9.2 contain no
+`linux.ko`/`linux64.ko` (checked 2026-12-04), and the Linuxulator route reportedly
+hangs on Claude Code 2.1.282+ (#99331, open).
 
 **Not implemented.** It needs an operator decision: the port is a third-party
 extraction of Anthropic's proprietary client with a user-agent patch that the
