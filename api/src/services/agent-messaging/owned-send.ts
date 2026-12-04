@@ -307,7 +307,7 @@ export async function sendOwnedMessage(
     ...result,
     ...deliveryTimingReceipt(String(result.message.delivery_timing ?? 'after_turn'), !!target?.currentSessionId &&
       receiverState(current.sessions.get(target.currentSessionId)?.receiver)?.delivery_timing_v1 === true),
-    ...deliveryReceiptFields(presence, target ? ownedDeliveryHintContext(runtime, current, target, presence) : {}),
+    ...deliveryReceiptFields(presence, target ? ownedDeliveryHintContext(runtime, current, target, presence, message) : {}),
     observed_at: nowIso(),
   };
 }

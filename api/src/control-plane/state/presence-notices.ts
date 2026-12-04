@@ -1,6 +1,6 @@
 import { legacyDrainFor } from '../legacy-drain.js';
 import { randomUUID } from 'node:crypto';
-import { agentBusConversations, type AgentBusAddress } from '../../db/schema.js';
+import { agentBusConversations, type AgentBusAddress, type AgentBusMessage } from '../../db/schema.js';
 import { ApiError } from '../../http/errors.js';
 import type { Keyring } from '../../security/keyring.js';
 import { encrypt } from '../../security/secret-box.js';
@@ -9,6 +9,7 @@ import { receiverState } from '../../services/agent-receiver-state.js';
 import { newQueuedMessage } from '../../services/agent-messaging/views.js';
 import { jsonRecord } from '../../services/agent-messaging/normalize.js';
 import type { DeliveryHintContext } from '../../services/agent-messaging/presence-feedback.js';
+import { heldWorkEvidence } from '../../services/agent-messaging/held-work.js';
 import { ownedReceiverView } from '../streams/receiver.js';
 import { ownerPresence } from '../presence.js';
 import { ownedAddress, requireOwnedMessaging } from './messaging.js';
@@ -72,11 +73,17 @@ export function ownedDeliveryHintContext(
   snapshot: OwnerStateSnapshot,
   address: AgentBusAddress,
   presence: AgentAddressPresence,
+  message?: Pick<AgentBusMessage, 'id' | 'kind' | 'workKind' | 'status' | 'senderAddressId'>,
 ): DeliveryHintContext {
   if (presence === 'listening') {
     const session = address.currentSessionId ? snapshot.sessions.get(address.currentSessionId) : undefined,
-      view = session ? ownedReceiverView(runtime, session) : null;
-    return view?.claim_gate ? { claimGate: { state: view.claim_gate, seconds: view.claim_gate_seconds ?? 0 } } : {};
+      view = session ? ownedReceiverView(runtime, session) : null,
+      // A new work message waits behind work the recipient holds (feedback 9af50590).
+      heldWork = heldWorkEvidence(snapshot.messages.by('targetAddressId', address.id), message);
+    return {
+      ...(view?.claim_gate ? { claimGate: { state: view.claim_gate, seconds: view.claim_gate_seconds ?? 0 } } : {}),
+      ...(heldWork ? { heldWork } : {}),
+    };
   }
   if ((presence === 'offline' || presence === 'resumable') && snapshot.table('hostDaemonSessions').by('addressId', address.id).length)
     return { daemonRelay: ownedDaemonRelayConnected(runtime, snapshot, address.hostId) ? 'connected' : 'missing' };

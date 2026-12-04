@@ -2498,6 +2498,16 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   (`connected|missing`): with `missing` no `<user>:daemon` relay of that host is
   attached, so nothing can resume the helper and the hint says so rather than
   promising a background worker. Both fields are absent when they do not apply.
+  A queued work message (`request`, `task`, `schedule`) to a `listening`
+  recipient that already holds other work leased, accepted or in reboot hold
+  adds `recipient_held_work: {held_seconds, same_sender, message_id?}`
+  (feedback 9af50590); `message_id` names the held work only when it came from
+  the same sender. Its hint takes precedence over the gate hint: only one work
+  item runs at a time, so the request is presented after that work's result is
+  stored, with no deadline, and anything the recipient must see now goes as
+  `agent_send` with `delivery_class: "coordination"` or `agent_reply` in an
+  open conversation, which are delivered beside held work. Information,
+  non-listening recipients and messages no longer queued never carry it.
   Local messaging tools show operation/error code without internal session
   paths. Uncertain transport/server errors and HTTP 408/429 retain the same-UUID
   retry hint; permanent 4xx rejections require correcting the request instead.

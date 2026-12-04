@@ -28,3 +28,29 @@ export function heldWorkRow<T extends GateRow & { acceptedAt?: string | null; pr
 export function heldSince(row: { acceptedAt?: string | null; presentedAt?: string | null; updatedAt: string }): string {
   return row.acceptedAt ?? row.presentedAt ?? row.updatedAt;
 }
+
+/** Receipt evidence that a new work message queues behind work its recipient already holds (feedback 9af50590). */
+export interface HeldWorkEvidence {
+  seconds: number;
+  sameSender: boolean;
+  /** Only the sender's own held message is ever named. */
+  messageId?: string;
+}
+
+export function heldWorkEvidence<
+  T extends GateRow & { senderAddressId: string; acceptedAt?: string | null; presentedAt?: string | null; updatedAt: string },
+>(
+  rows: readonly T[],
+  message: GateRow & { senderAddressId: string } | undefined,
+  nowMs = Date.now(),
+): HeldWorkEvidence | undefined {
+  if (!message || message.status !== 'queued' || !isWorkMessage(message)) return undefined;
+  const held = heldWorkRow(rows, message.id);
+  if (!held) return undefined;
+  const sameSender = held.senderAddressId === message.senderAddressId;
+  return {
+    seconds: Math.max(0, Math.floor((nowMs - Date.parse(heldSince(held))) / 1000)),
+    sameSender,
+    ...(sameSender ? { messageId: held.id } : {}),
+  };
+}

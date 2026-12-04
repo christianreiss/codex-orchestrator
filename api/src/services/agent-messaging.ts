@@ -380,7 +380,7 @@ export class AgentMessagingService {
 
   private async sendReceipt(result: { created: boolean; message: AgentBusMessage; content: string; sender: AgentBusAddress; target: AgentBusAddress }) {
     const [target] = await this.db.select().from(agentBusAddresses).where(eq(agentBusAddresses.id, result.target.id)).limit(1);
-    const snapshot = await recipientSnapshot(this.db, target ?? result.target, this.env, new Date(), result.message.deliveryTiming);
+    const snapshot = await recipientSnapshot(this.db, target ?? result.target, this.env, new Date(), result.message.deliveryTiming, result.message);
     if (result.message.status !== 'queued' && result.message.status !== 'leased') {
       snapshot.delivery_hint = `Stored receipt; message status is ${result.message.status}. Recipient presence is ${snapshot.recipient_presence}. This is not proof of reading.`;
     }

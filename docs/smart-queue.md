@@ -24,7 +24,10 @@ must finish with a task result, which is reported back as coordination; a "no
 reply needed" message creates no such obligation (feedback 98abb657). Calls, conferences, explicit task results and operator portal
 messages retain full text. Each sender retains ordering within its delivery lane.
 An accepted work claim can coexist with one informational/coordination delivery;
-no second work request starts until the existing work ends. Native queues still
+no second work request starts until the existing work ends. A send receipt for
+new work to a recipient in that state says so (`recipient_held_work`, see
+[interface-api.md](interface-api.md)), so the sender can use a coordination
+message or a reply in an open conversation for anything that cannot wait. Native queues still
 wait for an idle turn. Claude retains its existing channel/turn-boundary handling.
 
 ## Sender interface
