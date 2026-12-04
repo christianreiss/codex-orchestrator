@@ -427,6 +427,14 @@ light transitions, segmented effort controls and cached weekly bars. Small
 terminals use a compact viewport. `CXX_REDUCED_MOTION=1` keeps the interface
 still; ASCII/minimal and `NO_COLOR` output remain available.
 
+From cxx 0.9.233 the compass shows no cursor: each engine carries the arrow
+that opens it and only the `enter` target carries `↵`. Truecolor terminals of
+at least 76×23 show the nebula presentation: borderless engine clouds around a
+centre star, a faint model tree below each engine, and a camera pan in the
+arrow's direction into the engine's page, where the model tree and the effort
+bars sit side by side. Other terminals keep the cards, which gained the same
+key caps, model tree and effort bars.
+
 Each engine’s model list is sorted by capability tier, strongest first, preserving
 catalog order within each tier and the previous selection.
 

@@ -1435,10 +1435,17 @@ Everywhere else (pipes, scripts, CI, no installed engine config) it keeps the ol
 behaviour: usage on stderr, exit 2.
 
 - **Obsidian presentation (cxx 0.9.70).** Unicode terminals at 76 columns by
-  23 rows or larger show dark engine cards, directional connecting paths and
-  a marked active engine. Model cards keep the selected row visible and window
-  effort segments around the selected value, under `MODEL` and `EFFORT` section
-  labels. One centred footer follows the cards: key chips (`enter`, `c`, `r`,
+  23 rows or larger show dark engine cards and directional connecting paths.
+  From cxx 0.9.233 the compass draws no cursor: every card carries the key that
+  opens it (`←`, `→`, `↓`, `↑`; words in ASCII), and only the engine that
+  `enter`, `c` and `r` start carries `↵` (dimmed when that engine cannot
+  start). With at most two engines and enough height, each card hangs a faint
+  tree of its models below it (`★` on the fleet default, `+N more` when cut).
+  Model cards keep the selected row visible and window effort segments around
+  the selected value, under `MODEL` and `EFFORT` section rules: the models form
+  a tree whose trunk is lit down to the chosen model (`▸`), and effort bars rise
+  with the level above the strip, lit up to the selected effort and flat beyond,
+  so the choice reads without colour. One centred footer follows the cards: key chips (`enter`, `c`, `r`,
   `d` in a grid, `q`), then the navigation keys, then the current notice; keys
   that cannot act for the focused engine are dimmed. Smaller terminals and
   ASCII/minimal output use a compact viewport with the same keys; its key row
@@ -1453,9 +1460,37 @@ behaviour: usage on stderr, exit 2.
   launch and cancellation, is handled immediately. `CXX_REDUCED_MOTION=1`
   disables all selector animation without changing the layout. This variable is
   local to the selector and is not part of the signed config or launch arguments.
+- **Nebula presentation (cxx 0.9.233).** When the colour profile Bubble Tea
+  detects is truecolor (24-bit; inside tmux only with its RGB/`Tc` feature) and
+  the terminal has at least 76 by 23 cells, the picker draws no boxes. Each
+  engine is a soft cloud in its colour, painted in half-block pixels over the
+  dark canvas; light filaments run from a centre star to each engine block; a
+  sparse star field fills the sky. The compass is literal here: Codex left,
+  Claude right, Grok below, Kimi Code above. Engine blocks show the same key
+  caps, `↵` target, choice, weekly bar and fleet default as the cards, and with
+  at most two engines the faint model tree below. Opening an engine pans the
+  camera in the arrow's direction (12 frames, about 400 ms, eased): the compass
+  slides out and fades, the chosen block and its cloud travel to the head of
+  the page, and the page slides in from the arrow's side. Every engine page has
+  one left-to-right layout: the `MODEL` tree with a lit trunk and a glowing band
+  under the chosen model, a filament to the `EFFORT` cloud on the right, whose
+  bars charge up after each change and whose glow grows hotter and brighter
+  with the level. `esc` pans back; input during a pan acts at once, so `enter`
+  launches mid-flight and `esc` reverses the flight. Idle motion is time-based:
+  the mist drifts and breathes in half-second steps, stars twinkle, light
+  pulses run along the filaments, the effort glow flickers (at most 6 Hz), and
+  after 30 seconds without a key the sky grows denser and the odd shooting star
+  crosses it; the next key ends this and still acts. Frames tick at 30 fps
+  while something moves and 12 fps otherwise; between idle frames about 2-3 %
+  of the cells change on average. Stars and streaks never draw over or beside
+  words. Title and footer stay in place throughout. 256- and 16-colour
+  terminals, `NO_COLOR`, minimal/ASCII output and smaller terminals keep the
+  cards or the compact viewport; `CXX_REDUCED_MOTION=1` keeps the nebula as a
+  still image and opens pages without a pan.
 - **Engines.** An engine appears when its own signed config verifies and assigns
   it. They sit on a compass in fixed order: Codex left (`←`), Claude right (`→`),
-  Grok below (`↓`), filtered to the engines present, so two engines use left and
+  Grok below (`↓`), Kimi Code `↑` (above the centre in the nebula, lower right
+  on the cards), filtered to the engines present, so two engines use left and
   right. With one engine the compass is skipped. A fleet-suspended engine is not
   part of the fleet and is left out entirely (invoking its persona directly still
   explains the suspension); a Codex/Claude engine whose native CLI is missing is
@@ -1473,7 +1508,8 @@ behaviour: usage on stderr, exit 2.
   timestamps only. A new account lease may select a different account at launch;
   this notice is advisory and leaves existing quota enforcement unchanged.
 - **Model and effort.** Picking an engine animates a path into that engine's
-  grid. From wrapper 0.9.68, it grows outward in the selected compass direction:
+  grid (the nebula pans instead, see above). From wrapper 0.9.68, the card grid
+  grows outward in the selected compass direction:
   the left grid and its effort branch extend left, the right grid extends right,
   and the bottom grid opens below a vertical stem. Labels remain readable and
   the centre stays anchored where space permits. `↑`/`↓` (or `k`/`j`) choose the
@@ -1484,7 +1520,8 @@ behaviour: usage on stderr, exit 2.
 - **Start.** `enter` starts a new chat, `c` continues the most recent session in
   this directory, and `r` opens the native resume picker. Grok has no picker,
   because its bare `--resume` takes the latest session, so `r` is not offered for
-  Grok. On the compass, `enter`/`c`/`r` start the engine highlighted last.
+  Grok. On the compass, `enter`/`c`/`r` start the engine marked `↵`: the one
+  launched or opened last.
 - **Cursor.** The cursor starts on the previous launchpad choice for that engine
   (`~/.cxx/launchpad.json`, a per-user convenience file), then the per-host
   override, then the native settings (`config.toml`, `settings.json`, Grok
@@ -1526,8 +1563,9 @@ behaviour: usage on stderr, exit 2.
 After the picker closes, one receipt line stays in scrollback (for example
 `Claude → claude-opus-5-5 · high · new`), and then the engine takes over the
 terminal. `go run ./cmd/terminal-preview -scene launchpad [-engines codex,claude]
-[-minimal]` runs the same picker over sample menus and prints the argv instead of
-launching anything.
+[-last claude] [-minimal]` runs the same picker over sample menus and prints the
+argv instead of launching anything; `-last` names the engine of the previous
+launch, which carries `↵`.
 
 ## Adding a new config field
 

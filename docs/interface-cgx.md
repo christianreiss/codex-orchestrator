@@ -422,9 +422,12 @@ before launching. The binary comes from `CGX_GROK_BIN`, the read-only
 From 0.9.183, `d` saves the selected Grok model and reasoning effort as its central fleet default and stays in the selector. The existing Grok context-window setting is preserved. Any active Grok-assigned host may save; host overrides retain precedence. See `docs/interface-cdx.md` for save states and offline behavior.
 
 From cxx 0.9.70 the shared picker uses the Obsidian compass with dark cards,
-segmented effort controls and responsive small-terminal layouts. The same
-`CXX_REDUCED_MOTION=1`, `NO_COLOR` and minimal-output behavior applies to all
-engines; see the presentation contract in `docs/interface-cdx.md`.
+segmented effort controls and responsive small-terminal layouts. From cxx
+0.9.233 truecolor terminals get the nebula presentation instead (engine clouds,
+a camera pan into each engine's page, model tree beside effort bars); other
+terminals keep the cards. The same `CXX_REDUCED_MOTION=1`, `NO_COLOR` and
+minimal-output behavior applies to all engines; see the presentation contract
+in `docs/interface-cdx.md`.
 
 On an attended terminal, `cxx` with no arguments opens the engine/model/effort
 picker described in `docs/interface-cdx.md` ("Bare `cxx` launchpad"). Grok sits

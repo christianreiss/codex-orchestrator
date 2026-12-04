@@ -173,7 +173,7 @@ func (p *picker) shootingStar(cv *canvas, f *field, t float64) {
 	for i := 0; i < 10; i++ {
 		x := int(math.Round(hx - dir*float64(i)))
 		y := int(math.Round(hy - float64(i)*0.22))
-		if x < 0 || y < 0 || x >= cv.w || y >= cv.h {
+		if x < 0 || y < 0 || x >= cv.w || y >= cv.h || cv.nearText(x, y, 1) {
 			continue
 		}
 		glyph := "─"
