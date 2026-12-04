@@ -78,6 +78,10 @@ func managedClaudeChildEnv(cli string, env []string) ([]string, error) {
 // keychainEnv applies the macOS Keychain stand-in; tests replace it.
 var keychainEnv = claudekeychain.Env
 
+// keychainPinsPath reports whether the launch PATH must also be pinned in the
+// runtime settings overlay (darwin); tests replace it.
+var keychainPinsPath = claudekeychain.Enabled
+
 // EnsureClaudeBackground installs only inside a fresh private npm prefix (or,
 // on a host without npm, a private stage holding the registry's native CLI). It
 // never invokes a system package manager, sudo, or a global npm install. Cache

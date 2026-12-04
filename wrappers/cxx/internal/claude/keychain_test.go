@@ -240,3 +240,54 @@ func TestExplicitLogoutCommandRemovesKeychainLogin(t *testing.T) {
 		t.Fatalf("failed logout exit=%d removals=%d", exit, *calls)
 	}
 }
+
+func TestDarwinLaunchPinsPathInSettingsOverlay(t *testing.T) {
+	for _, pin := range []bool{true, false} {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		useFakeKeychainEnv(t, false)
+		old := keychainPinsPath
+		keychainPinsPath = func() bool { return pin }
+		t.Cleanup(func() { keychainPinsPath = old })
+		captured := filepath.Join(home, "overlay.json")
+		pathFile := filepath.Join(home, "path")
+		t.Setenv("CLX_TEST_CAPTURE", captured)
+		t.Setenv("CLX_TEST_PATH", pathFile)
+		bin := filepath.Join(t.TempDir(), "claude")
+		script := `#!/bin/sh
+printf '%s' "$PATH" > "$CLX_TEST_PATH"
+while [ $# -gt 0 ]; do
+	if [ "$1" = --settings ]; then cp "$2" "$CLX_TEST_CAPTURE"; fi
+	shift
+done
+`
+		if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("CLX_CLAUDE_BIN", bin)
+		if _, _, err := RunCapture(context.Background(), &config.Config{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(captured)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var overlay struct {
+			Env map[string]string `json:"env"`
+		}
+		if err := json.Unmarshal(raw, &overlay); err != nil {
+			t.Fatal(err)
+		}
+		childPath, _ := os.ReadFile(pathFile)
+		got, present := overlay.Env["PATH"]
+		if pin && (got != string(childPath) || !strings.HasPrefix(got, fakeStandIn+":")) {
+			t.Fatalf("darwin overlay PATH = %q, child PATH = %q", got, childPath)
+		}
+		if !pin && present {
+			t.Fatalf("overlay pins PATH off darwin: %q", got)
+		}
+		if overlay.Env["DISABLE_AUTOUPDATER"] != "1" {
+			t.Fatalf("overlay lost its other env: %v", overlay.Env)
+		}
+	}
+}

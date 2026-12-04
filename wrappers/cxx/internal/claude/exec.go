@@ -259,7 +259,7 @@ func runCaptureWithHeldAuthLeaseUsing(
 		env = append(env, "PROMPT_TOOLKIT_NO_CPR=1")
 	}
 
-	args, cleanupRuntimeAuth, err := prepareRuntimeAuthSettingsForCLI(args, cli)
+	args, runtimeSettings, cleanupRuntimeAuth, err := prepareRuntimeAuthSettingsFile(args, cli)
 	if err != nil {
 		if closeChildLease {
 			_ = childLease.Close()
@@ -281,6 +281,16 @@ func runCaptureWithHeldAuthLeaseUsing(
 	}
 	defer rtkSession.Close()
 	args, env = rtkSession.Args, rtkSession.Env
+	if keychainPinsPath() {
+		// The final PATH (stand-in first, RTK's directory included) must also
+		// win over any settings env PATH; see pinRuntimeSettingsPATH.
+		if err := pinRuntimeSettingsPATH(runtimeSettings, envValue(env, "PATH")); err != nil {
+			if closeChildLease {
+				_ = childLease.Close()
+			}
+			return 1, nil, err
+		}
+	}
 	cmd := exec.CommandContext(ctx, cli, args...)
 	rtkSession.Attach(cmd)
 	cmd.Env = env

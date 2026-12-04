@@ -142,3 +142,14 @@ func filterEnv(env, names []string) []string {
 	}
 	return out
 }
+
+// envValue returns name's value in env, last entry winning as in os/exec.
+func envValue(env []string, name string) string {
+	value := ""
+	for _, item := range env {
+		if v, ok := strings.CutPrefix(item, name+"="); ok {
+			value = v
+		}
+	}
+	return value
+}

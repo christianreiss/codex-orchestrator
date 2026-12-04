@@ -176,6 +176,13 @@ The latter creates a private leader and local auth/receiver stubs, sends one
 fixed-text provider prompt, and tests native external renewal without spending a
 refresh grant. Normal test runs skip both network checks.
 
+Claude's macOS Keychain stand-in has one optional check as well. Run
+`CLX_KEYCHAIN_CANARY=1 go test -run TestClaudeKeychainProtocolCanary -v ./internal/claude`
+whenever the fleet's Claude Code pin moves. It downloads both darwin builds of
+`claudekeychain.VerifiedClaudeVersion`, checks their integrity, never executes
+them, and asserts the Keychain protocol the stand-in relies on
+(docs/interface-clx.md, "macOS credential store").
+
 OpenTelemetry is behind the `cxx_otel` build tag, and `all`, `release` and the CI
 build/release jobs stay untagged on purpose: the SDK adds ~7.2 MB (+79%) to an
 artifact every host re-downloads on each wrapper update. **A binary built without
