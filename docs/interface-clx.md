@@ -2521,7 +2521,7 @@ the model a token it could not have seen earlier:
 | Does an explicit `timeout` above 30 hold `UserPromptSubmit`? | Yes (35 s held with `timeout: 60`). |
 | How does a turn continue after a Stop hook answers `block`? | With another model request and no `UserPromptSubmit`. A held `Stop` delays it. |
 | Does a finished background task start its turn through `UserPromptSubmit`? | Yes. |
-| Does Esc fire a hook? | No (2.1.332). The transcript gets a user entry `[Request interrupted by user]`. From 2.1.335 the binary carries a native `Interrupt` event (read from the 2.1.336 package source, not measured; see below); the wrapper does not register it and every fallback here is unchanged. |
+| Does Esc fire a hook? | No (2.1.332). The transcript gets a user entry `[Request interrupted by user]`. From 2.1.335 the binary carries a native `Interrupt` event (read from the 2.1.336 package source, not measured; see the settings-registry paragraph on `Interrupt` above); the wrapper does not register it and every fallback here is unchanged. |
 | Does a rewritten `.credentials.json` reach the next request of a running turn? (cxx 0.9.222) | Yes. See *Mid-turn switch* below. |
 | Not measured | `PreCompact` before compaction, a channel-delivered peer message arriving in an idle session, a scheduled wakeup. |
 
