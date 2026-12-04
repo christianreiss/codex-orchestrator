@@ -70,4 +70,24 @@ describe('owner history candidates', () => {
       all.mockRestore();
     }
   });
+  it('offers released claims of ended sessions once they are past the history window', () => {
+    const [ended, live] = [randomUUID(), randomUUID()];
+    const claim = (sessionId: string, state: string, updatedAt: string) => ({ id: randomUUID(), sessionId, state, updatedAt });
+    const due = claim(ended, 'released', old);
+    const state = snapshot({
+      agentSessions: [
+        { id: ended, endedAt: old, expiresAt: now, heartbeatAt: old, agentBusAddressId: null, bindingGeneration: 1 },
+        { id: live, endedAt: null, expiresAt: null, heartbeatAt: now, agentBusAddressId: null, bindingGeneration: 1 },
+      ],
+      agentResourceClaims: [
+        due,
+        claim(ended, 'released', now),
+        claim(ended, 'uncertain', old),
+        claim(live, 'released', old),
+      ],
+    });
+    expect(ownerHistoryCandidates(state, cutoff, now).claims().map((c) => c.id)).toEqual([due.id]);
+    expect(hasOwnerHistoryWork(state, 'portal', cutoff, now)).toBe(true);
+  });
 });
+

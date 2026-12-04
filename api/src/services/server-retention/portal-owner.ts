@@ -73,15 +73,15 @@ async function purgePortalFamily(runtime: OwnerRuntime, env: Env, family: 'porta
             (!s.portalAcceptedAt || s.portalAcceptedAt <= turnCutoff),
         )
         .slice(0, 100);
-      const portal =
-        family === 'portal'
-          ? ownerHistoryCandidates(context.snapshot, cutoff, now, ownerPresence(runtime)).portal()
-          : [];
+      const candidates =
+        family === 'portal' ? ownerHistoryCandidates(context.snapshot, cutoff, now, ownerPresence(runtime)) : undefined;
+      const portal = candidates?.portal() ?? [];
+      const releasedClaims = candidates?.claims() ?? [];
       const readClock = () =>
         family === 'portal'
           ? readOwnerRetentionClock(context.draft.view(), 'portal', Date.parse(now), hours)
           : turnClock(context.draft.view(), Date.parse(now), env.AGENT_PORTAL_RELAY_FRESH_SECONDS * 10000);
-      if (!(family === 'portal' ? portal : turns).length) {
+      if (!(family === 'portal' ? portal.length + releasedClaims.length : turns.length)) {
         clock = readClock();
         stageRetentionSweep(context, family, 0);
         return { changed: 0 };
@@ -100,6 +100,18 @@ async function purgePortalFamily(runtime: OwnerRuntime, env: Env, family: 'porta
             changed++;
           }
         } else {
+          if (releasedClaims.length) {
+            const claimIds = releasedClaims.map((row) => row.id),
+              gone = new Set(claimIds);
+            await tx.execute(
+              sql`DELETE FROM agent_resource_claims WHERE state = 'released' AND id IN (${sql.join(
+                claimIds.map((id) => sql`${id}`),
+                sql`,`,
+              )})`,
+            );
+            projection.removeWhere('agentResourceClaims', (row) => gone.has(row.id));
+            changed += claimIds.length;
+          }
           const ids = portal.map((row) => row.id);
           if (ids.length) {
             const list = sql.join(
@@ -179,7 +191,7 @@ async function purgePortalFamily(runtime: OwnerRuntime, env: Env, family: 'porta
             projection.removeWhere('agentPrompts', (row) => removed.has(row.sessionId));
             projection.removeWhere('agentChatNotices', (row) => removed.has(row.sessionId));
             projection.removeWhere('agentSessions', (row) => removed.has(row.id));
-            changed = ids.length;
+            changed += ids.length;
           }
         }
         clock = readClock();

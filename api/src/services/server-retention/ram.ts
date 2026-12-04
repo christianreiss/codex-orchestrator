@@ -255,7 +255,20 @@ export function ownerHistoryCandidates(
       .all()
       .filter((c) => c.updatedAt <= chattyCutoff)
       .slice(0, limit);
-  return { facts, portal, relays, conversations, daemons, chatty, chattyHistory, addresses };
+  // A released claim decides nothing once its session ended: acquire replays and
+  // collisions are matched within a live session. These would leave with their
+  // session, but a session whose address keeps an ambiguous delivery stays for
+  // good and used to keep every claim it ever released in owner memory.
+  const claims = () =>
+    take(
+      state.claims.all(),
+      (claim) =>
+        claim.state === 'released' &&
+        claim.updatedAt <= cutoff &&
+        !!state.sessions.get(claim.sessionId)?.endedAt,
+      limit,
+    );
+  return { facts, portal, claims, relays, conversations, daemons, chatty, chattyHistory, addresses };
 }
 export function hasOwnerHistoryWork(
   state: OwnerStateSnapshot,
@@ -287,6 +300,7 @@ export function hasOwnerHistoryWork(
   )
     return (
       candidates[family]().length > 0 ||
+      (family === 'portal' && candidates.claims().length > 0) ||
       (family === 'chatty' && candidates.chattyHistory().length > 0) ||
       (family === 'addresses' &&
         state

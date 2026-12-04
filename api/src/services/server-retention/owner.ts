@@ -181,6 +181,7 @@ export function bindOwnerRetention(
       { field: 'adjournedAt', family: 'rooms', delay: day },
     ],
     agentChatNotices: [{ field: 'createdAt', family: 'portal', delay: day }],
+    agentResourceClaims: [{ field: 'updatedAt', family: 'portal', delay: day }],
     // Chatty history: a literal 90-day window, not the history_hours sentinel.
     chattySessions: [{ field: 'updatedAt', family: 'chatty', delay: CHATTY_HISTORY_MS }],
     chattyRuns: [

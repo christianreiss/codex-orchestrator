@@ -48,6 +48,8 @@ export const RETENTION_CLOCKS = {
   portal: [
     { table: 'agent_sessions', column: 'expires_at', delay: 0 },
     { table: 'agent_chat_notices', column: 'created_at', delay: DAY },
+    // Released claims of ended sessions leave before their session does.
+    { table: 'agent_resource_claims', column: 'updated_at', delay: DAY },
   ],
   attachments: [{ table: 'agent_chat_attachments', column: 'updated_at', delay: DAY + 1 }],
 } as const;
