@@ -138,3 +138,27 @@ func TestRelatedWorkIDSchemaNamesRecipientScope(t *testing.T) {
 		t.Fatalf("tools missing: %v", seen)
 	}
 }
+
+// A message id is readable only by its two participants; the tool must say so
+// before an agent hands a bare id to a third peer (feedback 8625abd9).
+func TestMessageGetDescriptionNamesParticipantScope(t *testing.T) {
+	var catalog []struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}
+	if err := json.Unmarshal(toolCatalogJSON(), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range catalog {
+		if tool.Name != "agent_message_get" {
+			continue
+		}
+		for _, want := range []string{"two participants", "agent_messaging_message_not_found", "full text"} {
+			if !strings.Contains(tool.Description, want) {
+				t.Fatalf("agent_message_get description lost %q: %q", want, tool.Description)
+			}
+		}
+		return
+	}
+	t.Fatal("agent_message_get missing")
+}

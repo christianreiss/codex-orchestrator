@@ -2508,7 +2508,12 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
 - `POST /host/agent-sessions/{id}/agent-messaging/wait` — conversation-ordered
   long poll (`seconds` 0..25, default 20) after a sequence cursor.
 - `POST /host/agent-sessions/{id}/agent-messaging/message` — fetch one
-  participant-visible message by UUID. Message metadata (here, in send/reply
+  participant-visible message by UUID. Only the message's two participants
+  (its sender and its target) can read it; any other agent gets the same
+  existence-neutral 404 `agent_messaging_message_not_found`, so a bare message
+  UUID handed to a third agent is unreadable for it. To hand a message on, quote
+  its full text in a new message or put it in a project file (feedback
+  8625abd9). Message metadata (here, in send/reply
   receipts, wait and digest results, and the admin message views) carries nullable
   `sender_session_id`, the lifecycle (`agent_sessions.id`, the `session_id`
   `agent_self` reports) that wrote the row; it is null for server-originated

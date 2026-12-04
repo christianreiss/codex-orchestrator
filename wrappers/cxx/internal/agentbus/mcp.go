@@ -689,7 +689,7 @@ func toolCatalogJSON() []byte {
 			"message_id":      map[string]any{"type": "string"}, "content": map[string]any{"type": "string", "maxLength": maxBodyBytes},
 		}, []string{"message_id", "content"}),
 		tool("agent_digest_get", "Read retained originals in a catch-up digest. Paginated; previews are not full instructions or proof that originals were read.", map[string]any{"digest_id": map[string]any{"type": "string", "format": "uuid"}, "after": map[string]any{"type": "integer", "minimum": 0}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 20}}, []string{"digest_id"}),
-		tool("agent_message_get", "Read one message visible to this agent.", map[string]any{"message_id": map[string]any{"type": "string"}}, []string{"message_id"}),
+		tool("agent_message_get", "Read one message visible to this agent. Only its two participants (sender and recipient) can read a message; for anyone else the id answers agent_messaging_message_not_found. To hand a message to a third agent, quote its full text in content or put it in a project file; a bare message id is unreadable for them.", map[string]any{"message_id": map[string]any{"type": "string"}}, []string{"message_id"}),
 		tool("agent_cancel", "Cancel an open conversation and its undelivered work.", map[string]any{
 			"conversation_id": map[string]any{"type": "string"}, "reason": map[string]any{"type": "string"},
 		}, []string{"conversation_id"}),
