@@ -73,7 +73,8 @@ pipeline with:
    host/engine membership and ticks each enabled persona once. It does not gate
    on per-config wrapper targets, which may differ during rolling refresh. The
    first upgraded legacy cron tick installs `# cxx-managed-cron` (system
-   fallback `/etc/cron.d/cxx-managed`) and removes both old persona schedules.
+   fallback `/etc/cron.d/cxx-managed` on Linux; FreeBSD and macOS always use
+   the caller's crontab) and removes both old persona schedules.
    Privileged reconciliation discovers every actual crontab owner represented
    under `/var/spool/cron`, `/var/spool/cron/crontabs`, `/var/at/tabs`,
    `/var/cron/tabs`, or `/usr/lib/cron/tabs`, then adds resolved config-home

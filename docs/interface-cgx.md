@@ -231,7 +231,7 @@ Root in another user's home (cxx 0.9.224): when the effective user is root and
 user or use sudo -H" before writing anything; only help and version output
 remain. `cxx cron run` in that situation writes no maintenance state, configs or
 engine content into the home and only reconciles the schedule, which rewrites a
-legacy line to run as the home's owner (on FreeBSD, whose schedule lives in the
+legacy line to run as the home's owner (on FreeBSD and macOS, whose schedule lives in the
 caller's crontab, it only refuses). Root paths that handle other accounts on
 purpose are unchanged: `daemon` (including `sudo env HOME=… cxx daemon
 install`), `agent service status`, `communicator`, `reboot`, `native-entry`,

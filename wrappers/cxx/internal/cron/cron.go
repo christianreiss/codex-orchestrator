@@ -102,9 +102,9 @@ var (
 // schedule's log file in that home is created owned by the home's owner.
 func foreignHomeRun(ctx context.Context, seed *config.Config, homeErr error) error {
 	errs := []error{homeErr}
-	if runtime.GOOS == "freebsd" {
-		// FreeBSD keeps the schedule in the caller's crontab and its log under
-		// HOME; reconciling it as root here would recreate the very line.
+	if callerCrontabOnly() {
+		// FreeBSD and macOS keep the schedule in the caller's crontab and its
+		// log under HOME; reconciling it as root here would recreate the line.
 		return homeErr
 	}
 	if seed == nil {
@@ -700,6 +700,16 @@ func installUserCron(bin string, minute, hour int) error {
 	return writeCrontab(body)
 }
 
+// cronGOOS is runtime.GOOS; tests select the platform's schedule location.
+var cronGOOS = runtime.GOOS
+
+// callerCrontabOnly reports platforms whose schedule always lives in the
+// calling account's crontab, root's included (under sudo, SUDO_USER's), never
+// in /etc/cron.d. pfSense regenerates its system crontab, while FreeBSD cron
+// keeps per-user spools across appliance config reloads. macOS cron reads no
+// /etc/cron.d at all, so a root-owned cxx there would get no schedule.
+func callerCrontabOnly() bool { return cronGOOS == "freebsd" || cronGOOS == "darwin" }
+
 // reconcileSchedule installs the nightly maintenance line on an auto-update
 // host and removes every managed maintenance line otherwise: a normal host runs
 // nothing on its own (docs/host-runtime-policy.md).
@@ -712,9 +722,7 @@ func reconcileSchedule(ctx context.Context, canonical string, nightly bool) erro
 	return layout.WithTargetLock(ctx, canonical, func() error {
 		host, _ := os.Hostname()
 		minute, hour := deterministicTime(host)
-		// pfSense regenerates its system crontab. FreeBSD cron also runs
-		// per-user spools, including root's, across appliance config reloads.
-		if runtime.GOOS == "freebsd" {
+		if callerCrontabOnly() {
 			return installUserCron(canonical, minute, hour)
 		}
 		if os.Geteuid() != 0 && canWriteBinary(canonical) {
