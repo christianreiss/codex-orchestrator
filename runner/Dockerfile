@@ -68,14 +68,30 @@ RUN set -euo pipefail; \
     npm --version
 
 # --- Claude Code CLI (exact latest-normal release, verified) ---
-# Latest normal release as of 2026-11-21; vendor conservative stable is 2.1.323.
+# npm `latest` as of 2026-12-04 (published 2026-12-03); vendor `stable` is 2.1.332.
 # No `|| true`. The previous form installed whatever npm served that minute and
 # swallowed the failure, so a registry hiccup produced an image that claimed
 # dual-engine readiness with no `claude` on PATH at all.
-ARG CLAUDE_CODE_VERSION=2.1.332
+#
+# The SHA256s are the native binaries of the glibc platform packages
+# (@anthropic-ai/claude-code-linux-x64 / -linux-arm64) for exactly this
+# version; npm's postinstall hard-links or copies that binary to the `claude`
+# entry unchanged. The check runs after npm, so it detects a substituted
+# binary and fails the build; it does not stop the postinstall from running.
+ARG CLAUDE_CODE_VERSION=2.1.336
+ARG CLAUDE_CODE_SHA256_AMD64=5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da
+ARG CLAUDE_CODE_SHA256_ARM64=5b207a0c4799f8bc968e43015ea783449df6467bd5b4e44b565d199afaad1267
 RUN set -euo pipefail; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) sha="$CLAUDE_CODE_SHA256_AMD64" ;; \
+      arm64) sha="$CLAUDE_CODE_SHA256_ARM64" ;; \
+      *) echo "Unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
     npm install -g --no-audit --no-fund "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"; \
     command -v claude >/dev/null || { echo "claude not on PATH after install" >&2; exit 1; }; \
+    binary="$(readlink -f "$(command -v claude)")"; \
+    actual="$(sha256sum "$binary" | cut -d' ' -f1)"; \
+    [ "$actual" = "$sha" ] || { echo "claude binary sha256 $actual, expected $sha" >&2; exit 1; }; \
     installed="$(claude --version)"; \
     case "$installed" in \
       "$CLAUDE_CODE_VERSION (Claude Code)") ;; \

@@ -238,9 +238,11 @@ refused before auth/config work; its native help remains available.
 Claude maintenance commands, including `clx purge --dry-run`, preserve native
 arguments and use managed auth without creating an interactive fleet session.
 Managed Claude starts currently refuse `daemon`, `remote-control` (and its
-`rc`, `remote`, `bridge` and native `sync` aliases), and `self-hosted-runner`:
-these services require their own auth and child-session lifecycle integration.
-The root flags `--cloud`, `--remote` and `--environment` (Anthropic-hosted cloud sessions) are refused as well. Their native `--help` remains available, and fleet `clx sync` still synchronizes
+`rc`, `remote`, `bridge` and native `sync` aliases), `remote-control-only-plugins`,
+`self-hosted-runner` and `self-hosted-agent-proxy`, and background starts
+(`--bg`, `--background`, `--routine`): these services require their own auth and
+child-session lifecycle integration.
+The root flags `--cloud`, `--remote` and `--environment` (Anthropic-hosted cloud sessions) and `--desktop` (hands the session to Claude Desktop) are refused as well. Native `--help` remains available (background flags refuse even with `--help`), and fleet `clx sync` still synchronizes
 managed content. See [the Claude interface](interface-clx.md#native-command-maintenance-cxx-0966)
 for the verified compatibility boundary.
 

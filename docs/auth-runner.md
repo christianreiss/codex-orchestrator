@@ -2,8 +2,8 @@
 
 The auth runner is a FastAPI sidecar (`auth-runner` in `docker-compose.yml`) that sanity-checks auth payloads, generates short skill/memory summaries, drafts new skill manifests, revises skill and project drafts from a conversation, and executes one-shot prompts by running `/usr/local/bin/codex` (or the selected Claude, Grok or Kimi CLI) in an isolated temp `$HOME`.
 
-The runner also pins Claude Code 2.1.332 (npm `latest`, verified on
-2026-11-28) and Grok Build
+The runner also pins Claude Code 2.1.336 (npm `latest`, verified on
+2026-12-04) and Grok Build
 1.0.92 (npm `latest` and the `x.ai/cli/stable` pointer, verified on 2026-11-21) and Kimi Code 2.8.1. These image pins do not change host minimum-version policy.
 
 The bundled Codex CLI is pinned to 0.172.0 (verified 2026-11-28; `codex exec --json` events unchanged from 0.171.0 against a mock provider), matching the fleet catalog. Older
@@ -460,7 +460,7 @@ SIGKILL to the group and remove the home. Startup removes every
 
 Commands (CLI pins from `runner/Dockerfile`):
 
-- Claude 2.1.332: `claude auth login --claudeai [--email <hint>]`. It
+- Claude 2.1.336: `claude auth login --claudeai [--email <hint>]`. It
   prints `https://claude.ai/oauth/authorize?z-…` and reads `code#state`
   from a non-TTY stdin line. A malformed line gets a complaint and the CLI
   keeps waiting (`input_problem`); a refused code exits 1

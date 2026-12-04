@@ -350,8 +350,12 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 		ui.Say(stderr, "claude", ui.ToneFail, "update", "Claude installation is fleet-managed; use clx update to install the pinned version")
 		return 2
 	}
-	if command := unsupportedNativeService(args); command != "" && (native || command == "--bg" || command == "--background" || command == "--cloud" || command == "--remote" || command == "--environment") {
-		ui.Say(stderr, "clx", ui.ToneFail, command, "this Claude service or cloud session cannot inherit managed authentication/settings; service lifecycle integration is required (cloud sessions run outside the managed account and settings). Native --help remains available")
+	if command := unsupportedNativeService(args); command != "" && (native || command == "--bg" || command == "--background" || command == "--routine" || command == "--cloud" || command == "--remote" || command == "--environment" || command == "--desktop") {
+		message := "this Claude service or cloud session cannot inherit managed authentication/settings; service lifecycle integration is required (cloud sessions run outside the managed account and settings). Native --help remains available"
+		if command == "--desktop" {
+			message = claude.DesktopRefusal
+		}
+		ui.Say(stderr, "clx", ui.ToneFail, command, message)
 		return 2
 	}
 	f, positional, passthrough := invocationFlags(args, native)

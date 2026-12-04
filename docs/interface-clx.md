@@ -296,7 +296,10 @@ session identity arguments. Login/logout still use the auth journal. Native
 install/update commands remain fleet-owned, including when preceded by options.
 
 Required values (including advisor, prompt-file, subagent-prompt and turn-limit
-flags), optional values, and variadic lists are parsed separately. A command name
+flags), optional values, and variadic lists are parsed separately. The root
+value tables were re-checked against Claude Code 2.1.336 on 2026-12-04; the
+hidden required-value options `--launch-model-request <request>` and
+`--instruction-dirs <json>` (new in 2.1.333) are part of them. A command name
 inside a prompt, channel list or resume value stays a value; auth settings are
 inserted before the actual native subcommand. Model/effort and help detection use
 the same consumption rules. A launch using `--append-system-prompt-file` reads
@@ -328,6 +331,20 @@ everything after `--` stay opaque, and native `--help` remains available.
 `--teleport [session]`, `--remote-control [name]` and `--rc` stay allowed: they
 run a local, process-owned session. The `cxx native claude` entry uses the same
 guard.
+From 2026-12-04 (checked against Claude Code 2.1.336) three more escapes are
+refused the same way. `--routine <name>` / `--routine=<name>` starts a
+background session through the native `--bg` path, so it is scanned like
+`--bg` (anywhere before `--`, values stay opaque, help does not bypass it).
+The hidden commands `remote-control-only-plugins` (2.1.335, the long-lived
+plugin server behind `remote-control --only-plugins`) and
+`self-hosted-agent-proxy` (runs a pinned proxy in place of the process) join
+the refused services; their `--help` stays available. `--desktop` (Linux too
+from 2.1.335) opens Claude Desktop and, with `--continue`/`--resume`, hands
+the session to it, outside the overlay, account lease and session identity:
+it is refused at the root like the cloud flags, with native `--help` still
+available because native handles `--desktop` in the launch action, after help.
+Open Claude Desktop directly instead. Allowing it later only needs the
+refusal removed; nothing else depends on it.
 Command-looking and flag-looking option values remain opaque, including
 `--cwd --json` (a directory value, not permission to open the agent view). Claude rejects
 `--settings` before Remote Control because it cannot carry those settings into
@@ -1417,8 +1434,15 @@ OpenAI totals include both cache buckets and remain null when counts are
 missing. Thinking tokens are reported only when the native result supplies them.
 
 The registry follows the [official settings reference](https://code.claude.com/docs/en/settings-reference),
-checked against Claude Code 2.1.332 on 2026-11-28. `enforceAnthropicSignIn`
-and `disableDirectMcpSkills` require native managed settings. Fleet user settings reject them with a scope-specific diagnostic.
+checked against Claude Code 2.1.336 on 2026-12-04. `enforceAnthropicSignIn`,
+`disableDirectMcpSkills`, `attributionProjectPolicy`, `disableWindowsBashCommandSplit`
+and `allowedAdminConsoleOrgUUIDs` (announced as a managed setting in 2.1.336)
+require native managed settings. Fleet user settings reject them with a scope-specific diagnostic.
+Since 2026-12-04 the user-scope string `attributionProject` (the claude.ai Project
+that usage reports group a session under) is accepted. Naming it requires an
+observed CLI of 2.1.305, or 2.1.318 when the value is a `chan_` Project ID; it
+only takes effect for a claude.ai sign-in against the Anthropic API itself.
+`disableLocalMcpServers` (internal, undocumented) stays unknown.
 Since 2026-11-28 the hook event `PreSkillShellCommand` (Claude Code 2.1.332; runs
 before the shell commands a skill or command injects) is accepted with `command`,
 `http` and `mcp_tool` handlers and with `matcher`/`if` (it is a tool event);
@@ -1426,7 +1450,26 @@ before the shell commands a skill or command injects) is accepted with `command`
 every matching command. Naming the event, even with an empty array, requires an
 observed CLI of 2.1.332: older CLIs open an "Unknown hook event" start-up dialog in
 every interactive session, so the host render fails with the usual
-`settings.native_settings` version error instead. `downloadsMirrorUrl`,
+`settings.native_settings` version error instead.
+Since 2026-12-04 the hook event `Interrupt` (Claude Code 2.1.335; "when the main
+conversation's turn is interrupted") is accepted the same way, gated at an observed
+2.1.335 for any `hooks.Interrupt` key, an empty array included. Read from the 2.1.336
+package source, not measured live: its stdin carries `source` (`user`, `session` or
+`system`, also the `matcher` value), `reason` (`stop` for Esc/Ctrl+C/an interrupt
+request, `permission_denied`, `rewind` or `other`) and, where known, `via`
+(`terminal` or `client`); hook output and exit codes are ignored. It fires only for
+the main conversation, never for a subagent, not when settings turn hooks off, not
+for shutdown/background aborts, and only while the upstream flag
+`tengu_jolly_tulip` (default on) is on. Its dispatch at turn end is not awaited, so
+its order against the next turn's hooks is not guaranteed. `command`, `http` and
+`mcp_tool` handlers are accepted: native runs them through the common hook executor,
+skips `http` only on `SessionStart`/`Setup`, and lists `Interrupt` beside
+`StopFailure` among the events whose `mcp_tool` hooks do not hold a server open.
+`prompt`/`agent` handlers and `if` are refused (not a model or tool event).
+The wrapper's receiver, account gate and sibling-turn marker do **not** use
+`Interrupt` yet: an unawaited, flag-gated event cannot replace the existing
+staleness fallbacks, and its ordering against a following `UserPromptSubmit` needs
+a live measurement first (engine maintenance 2026-12-04, CLX-06, open). `downloadsMirrorUrl`,
 `modelCatalogUrl` and `modelCatalogPublicKey` stay unknown (managed-only or internal,
 not in the settings reference). Validation rejects unknown
 root keys and fields in fixed nested objects, invalid types/enums, malformed
@@ -2505,7 +2548,7 @@ the model a token it could not have seen earlier:
 | Does an explicit `timeout` above 30 hold `UserPromptSubmit`? | Yes (35 s held with `timeout: 60`). |
 | How does a turn continue after a Stop hook answers `block`? | With another model request and no `UserPromptSubmit`. A held `Stop` delays it. |
 | Does a finished background task start its turn through `UserPromptSubmit`? | Yes. |
-| Does Esc fire a hook? | No. The transcript gets a user entry `[Request interrupted by user]`. |
+| Does Esc fire a hook? | No (2.1.332). The transcript gets a user entry `[Request interrupted by user]`. From 2.1.335 the binary carries a native `Interrupt` event (read from the 2.1.336 package source, not measured; see the settings-registry paragraph on `Interrupt` above); the wrapper does not register it and every fallback here is unchanged. |
 | Does a rewritten `.credentials.json` reach the next request of a running turn? (cxx 0.9.222) | Yes. See *Mid-turn switch* below. |
 | Not measured | `PreCompact` before compaction, a channel-delivered peer message arriving in an idle session, a scheduled wakeup. |
 
