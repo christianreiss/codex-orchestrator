@@ -1660,7 +1660,8 @@ The worker has no listener and persists only opaque instance/deployment ids in
 `~/.cxx/agent`. Linux uses a systemd user unit and macOS a LaunchAgent. Routine
 cron reconciliation is idempotent and does not restart an unchanged active
 worker; a changed binary/unit is restarted deliberately. An install that runs
-inside the worker's own service (its cgroup ends in `cxx-agent.service`; on macOS
+inside the worker's own service (its cgroup path contains the segment
+`cxx-agent.service`; on macOS
 `XPC_SERVICE_NAME` names the LaunchAgent) never restarts or boots out that service:
 it only starts it, leaves `~/.cxx/agent/service-deployment` unrecorded (and drops a
 recorded one when it rewrote the unit), and prints a note, so the next install from
@@ -1668,10 +1669,13 @@ outside the worker (an interactive launch's maintenance, `cxx update`, the night
 cron line) performs the restart. Before this, a delivery's own maintenance restarted
 the unit, systemd killed the whole cgroup and the installer with it before the
 marker was written, and every later delivery repeated the kill (feedback 4ecdca3a).
-The worker therefore starts its native children with `CXX_BACKGROUND_MAINTENANCE=0`
-(all four engines), and sends a delivery's terminal ack even after SIGTERM has
-cancelled its context (bounded to 5 s), so a stopped worker no longer leaves the
-message `accepted` for its successor to wait out. A confirmed last-engine
+The relay delivery path (per-user worker and the host daemon's peer relay) therefore
+starts its native children with `CXX_BACKGROUND_MAINTENANCE=0` (all four engines),
+and sends a delivery's terminal ack even after SIGTERM has cancelled its context
+(bounded to 5 s), so a stopped worker no longer leaves the message `accepted` for its
+successor to wait out. A worker keeps running its old image until such an outside
+install; with auto-update off and no launch by that user outside the worker, that
+lasts until `cxx agent service restart` or the next `cxx update`. A confirmed last-engine
 uninstall removes the shared service, while partial or unconfirmed uninstall
 leaves it intact. `CDX_CONFIG_PATH` and `CLX_CONFIG_PATH` are copied into the
 managed service definition when set so non-default signed config paths survive

@@ -70,10 +70,16 @@ func TestSystemdInstallInsideWorkerNeverRestartsItsOwnUnit(t *testing.T) {
 		t.Fatalf("outside install did not record the deployment: %v", err)
 	}
 
-	// A unit change written from inside the worker on an otherwise recorded
-	// deployment must not be forgotten: the marker is invalidated so the next
-	// outside install still restarts.
-	t.Setenv("CDX_CONFIG_PATH", filepath.Join(root, "moved", "cdx.json"))
+	// A unit file altered out of band on a recorded deployment is rewritten
+	// from inside the worker. That rewrite must not be forgotten: the marker is
+	// invalidated so the next outside install still restarts.
+	unitPath, err := servicePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unitPath, []byte("[Unit]\nDescription=edited\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	stubInsideAgentService(t, true)
 	*calls = nil
 	if err := runSystemdAction("install", io.Discard, io.Discard); err != nil {
@@ -81,6 +87,9 @@ func TestSystemdInstallInsideWorkerNeverRestartsItsOwnUnit(t *testing.T) {
 	}
 	if !reflect.DeepEqual(*calls, wantDeferred) {
 		t.Fatalf("changed unit inside worker calls = %v, want %v", *calls, wantDeferred)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unit rewritten inside worker kept the recorded deployment: %v", err)
 	}
 	stubInsideAgentService(t, false)
 	*calls = nil

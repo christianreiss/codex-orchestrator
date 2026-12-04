@@ -366,7 +366,9 @@ auto-update leaves scheduled content/auth sync and future policy checks active.
 
 Inspect `~/.cxx/maintenance.json` for outcome and retry time, and
 `~/.cxx/cron.log` for detached output. `CXX_BACKGROUND_MAINTENANCE=0` disables only
-launch-triggered jobs. `cxx cron install` repairs the schedule; missing native
+launch-triggered jobs; the background worker sets it on the agents it resumes, and
+it never restarts its own service: a new cxx is picked up by the next launch,
+`cxx update` or nightly run outside the worker. `cxx cron install` repairs the schedule; missing native
 CLIs fail with a direct repair command instead of installing before a session.
 
 `cdx --cron ...` and `clx --cron ...` are compatibility entrypoints into
