@@ -94,8 +94,11 @@ type Runtime struct {
 }
 
 // Native home assets carried into the private KIMI_CODE_HOME, decided against the
-// Kimi Code 2.5.3 home contract (docs/interface-ckx.md).
-var runtimeLinkedAssets = []string{"sessions", "skills", "agents", "store", "blobs", "cache"}
+// Kimi Code 2.5.3 home contract (docs/interface-ckx.md). Kimi 2.9.0 added
+// worktrees/<repo-key>/<name>: git checkouts that `kimi -w` and /worktree keep
+// after the session. They must outlive the reaped private home; Kimi realpaths
+// the parent before `git worktree add`, so git records the durable path.
+var runtimeLinkedAssets = []string{"sessions", "skills", "agents", "store", "blobs", "cache", "worktrees"}
 var runtimeCopiedAssets = []string{"AGENTS.md", "SYSTEM.md", "config.toml", "tui.toml", "mcp.json", "projects.json"}
 
 var deviceIDPattern = regexp.MustCompile(`(?i)^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$`)

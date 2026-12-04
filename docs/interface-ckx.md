@@ -172,6 +172,20 @@ digests and license are recorded in `api/test/fixtures/kimi-native-2.6/`.
 | `skills/` | wrapper (`skillstore`) | native fleet Skills (`kimi_skills` bundle field, `/skills?engine=kimi`) |
 | `mcp.json` | wrapper | `{"mcpServers":{…}}` with the fleet MCP and `cxx-agent` |
 
+The private home is removed after the launch. Native data that must outlive it
+is a symlink into the durable base home (`~/.kimi-code`, or the user's own
+`KIMI_CODE_HOME`): `sessions/`, `skills/`, `agents/`, `store/`, `blobs/`,
+`cache/` and `worktrees/` (linked since the Kimi 2.9.0 review). Kimi 2.9.0 creates the git
+worktrees of `kimi -w [name]`, TUI `/worktree` and "Move current" under
+`$KIMI_CODE_HOME/worktrees/<repo-key>/<name>` and keeps them after the session
+by default. Kimi realpaths that parent before `git worktree add`, so git
+records the base-home path. Verified on 2026-12-04 with the official 2.9.0
+binary, a loopback provider and a symlinked private home: the checkout and an
+uncommitted file survived removal of the private home, and `git worktree list
+--porcelain` showed the base-home path, not prunable. cxx 0.9.233 and older kept the
+directory inside the private home, so such worktrees and their uncommitted
+changes were deleted with it.
+
 Process environment for every managed start: `KIMI_CODE_HOME=<private home>`,
 `KIMI_DISABLE_TELEMETRY=1`, `KIMI_CODE_NO_AUTO_UPDATE=1`.
 

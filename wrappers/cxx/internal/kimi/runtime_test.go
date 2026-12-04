@@ -106,6 +106,18 @@ func TestPrivateHomeKeepsDurableSessionsAndDropsCredentials(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(r.Home, "sessions", "session-evidence"), []byte("history"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	// Kimi 2.9.0 creates managed git worktrees below $KIMI_CODE_HOME/worktrees
+	// (with MkdirAll, through the link); uncommitted work must survive the reaper.
+	checkout := filepath.Join(r.Home, "worktrees", "wd_repo_0123456789ab", "t1")
+	if err := os.MkdirAll(checkout, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(checkout, "uncommitted.txt"), []byte("work"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(filepath.Join(r.Home, "worktrees")); err != nil || target != filepath.Join(base, "worktrees") {
+		t.Fatalf("worktrees not linked to the durable home: %q %v", target, err)
+	}
 	dir := r.Dir
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
@@ -115,6 +127,9 @@ func TestPrivateHomeKeepsDurableSessionsAndDropsCredentials(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(base, "sessions", "session-evidence")); err != nil {
 		t.Fatal("durable transcript lost", err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "worktrees", "wd_repo_0123456789ab", "t1", "uncommitted.txt")); err != nil {
+		t.Fatal("managed worktree lost with the private home", err)
 	}
 	if _, err := os.Stat(filepath.Join(base, "credentials")); !os.IsNotExist(err) {
 		t.Fatal("credentials leaked to durable home")
