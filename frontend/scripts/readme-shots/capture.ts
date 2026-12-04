@@ -66,7 +66,7 @@ const SHOTS: Shot[] = [
   { name: "account-rollover", title: "Accounts · Running sessions and distribution policy", path: "/accounts?engine=claude", prepare: async (page) => {
     await page.getByRole("button", { name: "Change policy" }).click();
     await page.getByText("To Reviews", { exact: true }).waitFor();
-    await page.getByRole("heading", { name: "Active Claude scopes" }).evaluate((heading) => {
+    await page.getByRole("heading", { name: "Where Claude sessions run" }).evaluate((heading) => {
       window.scrollTo(0, 0);
       const main = heading.closest("main")!;
       main.scrollTop += heading.getBoundingClientRect().top - main.getBoundingClientRect().top - 16;

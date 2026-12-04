@@ -842,7 +842,7 @@ Start with the [documentation index](docs/README.md) for current guides, contrac
 
 The console also ships its own operator manual under **Manual**.
 
-**About the screenshots.** The December 3, 2026 captures show the console in
+**About the screenshots.** The December 4, 2026 captures show the console in
 Chromium with a fictional four-engine fleet. The account forecast, pending
 switch, chat and workflow report use local example data. The terminal cards
 use the Go wrapper renderer and sample inputs.
