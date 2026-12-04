@@ -5,7 +5,14 @@ import { RETENTION_CLOCKS } from './deadlines.js';
 import { CHATTY_HISTORY_MS } from '../chatty/contracts.js';
 import { OWNED_TABLE_NAMES, stateTableName, type OwnedTableName } from '../../control-plane/state/catalog.js';
 
-const busPending = new Set(['queued', 'leased', 'accepted', 'reboot_hold', 'batched', 'ambiguous']);
+// Bus work that can still move. `ambiguous` and an `unknown` task result are
+// settled: nothing can complete them, only a redrive or a fresh-start grant
+// acts on the message itself, never on older sessions of its addresses.
+const liveBusPending = new Set(['queued', 'leased', 'accepted', 'reboot_hold', 'batched']);
+const settledUncertain = (m: { status: string; taskResultStatus: string | null }) =>
+  m.status === 'ambiguous' || m.taskResultStatus === 'unknown';
+const heldBusMessage = (m: { status: string; taskResultStatus: string | null }) =>
+  liveBusPending.has(m.status) || settledUncertain(m);
 const portalPending = new Set(['queued', 'leased', 'accepted', 'reboot_hold', 'ambiguous']);
 const liveWatchdogs = new Set(['watching', 'recovering', 'capacity_wait']);
 const liveReboots = new Set(['prepared', 'armed', 'resuming']);
@@ -34,11 +41,17 @@ const tablesBySqlName = new Map(OWNED_TABLE_NAMES.map((name) => [stateTableName(
 
 /** A derived decision from current owner facts, not a second source of truth. */
 export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presence?: ConnectionPresence) {
+  // protectedAddresses keeps an address and its conversations; only a live
+  // hold (sessionPinningAddresses) also keeps every session on that address.
   const protectedAddresses = new Set<string>(),
+    sessionPinningAddresses = new Set<string>(),
     activeAddresses = new Set<string>(),
     protectedSessions = new Set<string>();
   const add = (value: string | null | undefined) => {
-    if (value) protectedAddresses.add(value);
+    if (value) {
+      protectedAddresses.add(value);
+      sessionPinningAddresses.add(value);
+    }
   };
   for (const job of state.table('agentSchedules').all()) if (!job.deletedAt) add(job.targetAddressId);
   for (const job of state.table('agentWatchdogs').all())
@@ -57,9 +70,15 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
       add(row.reviewerAddressId);
     }
   for (const row of state.messages.all())
-    if (busPending.has(row.status) || row.taskResultStatus === 'unknown') {
+    if (liveBusPending.has(row.status)) {
       add(row.senderAddressId);
       add(row.targetAddressId);
+    } else if (settledUncertain(row)) {
+      // The message, its results and grants live in its conversation, which the
+      // address hold keeps. Of the sessions only the one that took the delivery
+      // is evidence for it; unrelated ended sessions of both addresses are not.
+      for (const id of [row.senderAddressId, row.targetAddressId]) if (id) protectedAddresses.add(id);
+      if (row.deliverySessionId) protectedSessions.add(row.deliverySessionId);
     }
   for (const row of state.addresses.all()) if (row.lastSeenAt > cutoff) activeAddresses.add(row.id);
   for (const session of state.sessions.all()) {
@@ -70,7 +89,7 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
         presence?.hasSession(session.id, session.bindingGeneration))
     )
       activeAddresses.add(session.agentBusAddressId);
-    if (session.agentBusAddressId && protectedAddresses.has(session.agentBusAddressId))
+    if (session.agentBusAddressId && sessionPinningAddresses.has(session.agentBusAddressId))
       protectedSessions.add(session.id);
     if (presence?.hasSession(session.id, session.bindingGeneration)) protectedSessions.add(session.id);
   }
@@ -87,7 +106,7 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
         session.heartbeatAt > cutoff ||
         (session.agentBusAddressId &&
           (activeAddresses.has(session.agentBusAddressId) ||
-            protectedAddresses.has(session.agentBusAddressId)))))
+            sessionPinningAddresses.has(session.agentBusAddressId)))))
     )
       protectedScopes.add(member.scopeId);
   }
@@ -107,7 +126,7 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
       if (blockedGroupTopics.has(`group:${group.slug}`)) protectedRooms.add(group.id);
   for (const delivery of state.table('agentRoomDeliveries').all()) {
     const message = delivery.messageId ? state.messages.get(delivery.messageId) : undefined;
-    if (message && (busPending.has(message.status) || message.taskResultStatus === 'unknown')) {
+    if (message && heldBusMessage(message)) {
       const event = state.table('agentRoomEvents').get(delivery.eventId);
       if (event) protectedRooms.add(event.roomId);
     }
@@ -257,8 +276,8 @@ export function ownerHistoryCandidates(
       .slice(0, limit);
   // A released claim decides nothing once its session ended: acquire replays and
   // collisions are matched within a live session. These would leave with their
-  // session, but a session whose address keeps an ambiguous delivery stays for
-  // good and used to keep every claim it ever released in owner memory.
+  // session, but a session that took an ambiguous delivery, or one on an
+  // address with live work, can stay much longer than its released claims.
   const claims = () =>
     take(
       state.claims.all(),
