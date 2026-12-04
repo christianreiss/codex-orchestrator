@@ -22,6 +22,8 @@ func TestClaimStatusRetriesOnlyTransientSafeReads(t *testing.T) {
 		{"claims/status", "communicator_unavailable", 502, false, 3},
 		{"claims/status", "communicator_unavailable", 503, false, 3},
 		{"claims/status", "api_disabled", 503, false, 1},
+		{"claims/status", "communicator_busy", 429, false, 3},
+		{"claims/status", "rate_limited", 429, false, 1},
 		{"claims/status", "forbidden", 403, false, 1},
 		{"claims/status", "communicator_unavailable", 502, true, 1},
 		{"claims/acquire", "communicator_unavailable", 502, false, 1},
@@ -182,5 +184,81 @@ func TestAcquireToolReturnsReconciliationIDBeforeMCPTimeout(t *testing.T) {
 	}
 	if calls != 1 || budget <= 0 || budget >= 35*time.Second {
 		t.Fatalf("unexpected replay or timeout budget: calls=%d, budget=%s", calls, budget)
+	}
+}
+
+// The budget can run out while the broker still refuses the acquire before
+// dispatch. That is a definitive "not sent", not an unknown outcome
+// (feedback 8e2444b9): the caller gets the request ID and may retry at once.
+func TestAcquireDeadlineDuringAttachmentWaitIsNotSent(t *testing.T) {
+	const id = "0c2f5a43-5d6e-4f0b-9a57-7d1a3c0c6e11"
+	calls := 0
+	client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(`{"status":"error","code":"native_attachment_unavailable","message":"Native process attachment is reconnecting"}`)), Header: http.Header{}}, nil
+	})}}
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	_, err := callMCPTool(ctx, client, nil, "resource_claim_acquire", map[string]any{"client_request_id": id})
+	var failure *APIError
+	if !errors.As(err, &failure) || failure.Code != "native_attachment_unavailable" || failure.Details["not_sent"] != true || failure.Details["retryable"] != true || failure.Details["client_request_id"] != id {
+		t.Fatalf("not-sent acquire lost its structure: %v %#v", err, failure)
+	}
+	if !strings.Contains(err.Error(), "Retry the identical acquire with client_request_id "+id) || errors.Is(err, context.DeadlineExceeded) || calls < 2 {
+		t.Fatalf("not-sent acquire hint: calls=%d err=%v", calls, err)
+	}
+}
+
+// Once the attachment is back, a retry that times out in flight may have been
+// dispatched: it stays claim_outcome_unknown despite the earlier refusal.
+func TestAcquireDeadlineAfterAttachmentRecoveryStaysUnknown(t *testing.T) {
+	const id = "8d4e1a0b-2c3f-4a5b-8c6d-7e8f9a0b1c2d"
+	calls := 0
+	client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(`{"code":"native_attachment_unavailable"}`)), Header: http.Header{}}, nil
+		}
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	})}}
+	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+	defer cancel()
+	_, err := callMCPTool(ctx, client, nil, "resource_claim_acquire", map[string]any{"client_request_id": id})
+	var failure *APIError
+	if !errors.As(err, &failure) || failure.Code != "claim_outcome_unknown" || failure.Details["not_sent"] != nil || calls != 2 {
+		t.Fatalf("dispatched acquire reported as not sent: calls=%d err=%v", calls, err)
+	}
+}
+
+// agent_list during an outage: the owner's typed outage reaches the model,
+// validated, beside retryable and not_sent; the owner's free text does not.
+func TestAgentListReportsNotSentOutage(t *testing.T) {
+	body := `{"status":"error","code":"communicator_unavailable","message":"communicator_unavailable: communicator handshake rejected: HTTP 502","cause":"secret owner text","connection":{"cause":"handshake_rejected","handshake_http_status":502,"disconnected_since":"2026-12-03T14:52:20Z","failed_attempts":4,"extra":"secret"}}`
+	client := &sessionClient{id: "session", http: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+	})}}
+	_, err := callMCPTool(context.Background(), client, nil, "agent_list", map[string]any{"scope": "checkout", "online": true})
+	var failure *APIError
+	if !errors.As(err, &failure) {
+		t.Fatalf("untyped list failure: %v", err)
+	}
+	d := failure.Details
+	if d["retryable"] != true || d["not_sent"] != true || d["code"] != "communicator_unavailable" || d["cause"] != "handshake_rejected" || d["handshake_http_status"] != 502 || d["disconnected_since"] != "2026-12-03T14:52:20Z" || d["failed_attempts"] != 4 || d["client_request_id"] != nil {
+		t.Fatalf("outage details lost: %#v", d)
+	}
+	raw, _ := json.Marshal(mcpToolError(err))
+	if strings.Contains(string(raw), "secret") || !strings.Contains(err.Error(), "Not sent") || !strings.Contains(err.Error(), "HTTP 502") {
+		t.Fatalf("list failure text: %s", raw)
+	}
+	// Anything else keeps its plain meaning.
+	for _, other := range []string{`{"code":"forbidden","message":"Forbidden"}`} {
+		client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(other)), Header: http.Header{}}, nil
+		})
+		_, err := callMCPTool(context.Background(), client, nil, "agent_list", map[string]any{})
+		if !errors.As(err, &failure) || failure.Details != nil {
+			t.Fatalf("rejection turned retryable: %v", err)
+		}
 	}
 }

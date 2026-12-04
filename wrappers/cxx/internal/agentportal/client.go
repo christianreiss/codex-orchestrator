@@ -195,6 +195,10 @@ func portalErrorExtra(raw []byte) map[string]any {
 		return nil
 	}
 	if nested, ok := fields["error"].(map[string]any); ok {
+		// The owner's outage object sits beside its error envelope.
+		if connection, present := fields["connection"]; present {
+			nested["connection"] = connection
+		}
 		fields = nested
 	}
 	for _, key := range []string{"status", "message", "code", "type", "error"} {

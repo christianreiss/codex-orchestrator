@@ -377,13 +377,35 @@ func (c *connection) request(ctx context.Context, f frame) (frame, bool, error) 
 	}
 	select {
 	case result := <-ch:
-		return result, false, nil
+		return busyReply(result), false, nil
 	case <-c.done:
 		return frame{}, true, errors.New("communicator connection lost")
 	case <-ctx.Done():
 		return frame{}, true, ctx.Err()
 	}
 }
+
+// busyReply gives a refusal by the server's per-connection in-flight cap the
+// body and Retry-After the server sends since cxx 0.9.234. Older servers put
+// communicator_busy only in the frame's error field, which no HTTP consumer
+// sees, so the refusal read as a bare 429. The request was never dispatched.
+func busyReply(f frame) frame {
+	if f.Status != http.StatusTooManyRequests || f.Error != "communicator_busy" || len(f.Body) > 0 {
+		return f
+	}
+	headers := map[string]string{}
+	for key, value := range f.Headers {
+		headers[key] = value
+	}
+	headers["content-type"] = "application/json"
+	if headers["retry-after"] == "" {
+		headers["retry-after"] = "1"
+	}
+	f.Headers = headers
+	f.Body = []byte(`{"code":"communicator_busy","message":"communicator_busy"}`)
+	return f
+}
+
 func (f frame) apiLevels() APILevels {
 	return APILevels{Server: ParseAPILevel(f.APIVersion), Min: ParseAPILevel(f.MinAPI)}
 }

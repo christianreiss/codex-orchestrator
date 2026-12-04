@@ -32,7 +32,7 @@ type notSentReply struct {
 
 func decodeNotSent(t *testing.T, status int, body string) (notSentReply, string) {
 	t.Helper()
-	raw := mcpFailure(mcpRequest{id: json.RawMessage(`7`)}, status, []byte(body))
+	raw := mcpFailure(mcpRequest{id: json.RawMessage(`7`)}, status, nil, []byte(body))
 	var reply notSentReply
 	if err := json.Unmarshal(raw, &reply); err != nil {
 		t.Fatal(err)

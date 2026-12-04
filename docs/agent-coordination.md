@@ -150,7 +150,20 @@ manual groups, conferences, direct requests and task results are unchanged.
 1–64 resources. The MCP wrapper budgets 25 seconds for acquisition. If it times
 out without a receipt, `claim_outcome_unknown` carries the original
 `client_request_id`. Retry the identical request with that ID, then check
-`resource_claim_status` before using the resource. All resources are acquired atomically:
+`resource_claim_status` before using the resource. From cxx 0.9.234 an acquire
+the communicator or broker refused before dispatch (`503 communicator_unavailable`,
+`503 native_attachment_unavailable`, also when the budget ran out while waiting
+for the attachment, or `429 communicator_busy`) instead keeps that code and
+returns `retryable: true`, `not_sent: true` and the `client_request_id` in its
+error details, with "Retry the identical acquire with client_request_id …" in
+the message. It is not `claim_outcome_unknown`: the refused attempt was never dispatched.
+`agent_list` answers the same refusals the same way, without a request ID. For
+`communicator_unavailable` both carry the owner's validated outage fields
+(`cause`, `handshake_http_status`, `disconnected_since`, `last_attempt_at`,
+`failed_attempts`) and a sentence in fixed wording; the owner's own text is not
+forwarded.
+
+All resources are acquired atomically:
 
 - `{kind:"path", host_id, path}` reserves a canonical absolute path and descendants.
 - `{kind:"git", host_id, common_dir, branch?}` reserves shared Git metadata or a target branch.
@@ -372,9 +385,13 @@ these diagnostics bypasses a registration, claim or merge exclusion.
 
 ## Claim reconnect waiting (cxx 0.9.147)
 
-The shared Codex, Claude, Grok and Kimi MCP client waits up to two minutes after a
+The shared Codex, Claude, Grok and Kimi MCP client keeps retrying after a
 `503 native_attachment_unavailable` response from the private session broker on
-claim acquire, status or release. The broker rejects this request before
+claim acquire, status or release. The wait itself is bounded at two minutes, but
+acquire runs inside its 25-second call budget (cxx 0.9.224), so an acquire waits
+at most about 25 seconds and then returns the typed not-sent error described
+under [Claims](#claims); status and release are bounded by the caller's own
+deadline, in practice the native client's tool-call timeout. The broker rejects this request before
 upstream dispatch while the exact native process attachment reconnects. Retries
 retain the original operation body, request UUID and claim ID, with delays from
 250 ms to two seconds. Every attempt must pass the broker's live proof check;

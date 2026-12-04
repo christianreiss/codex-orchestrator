@@ -45,3 +45,20 @@ func testManagedMCPBrokerIdentity(t *testing.T, engine string) {
 		t.Fatalf("bad response: %d", response.Code)
 	}
 }
+
+func TestManagedMCPBrokerKeepsBusyRetryAfter(t *testing.T) {
+	for _, tt := range []struct{ sent, want string }{{"2", "2"}, {"soon", ""}, {"-1", ""}, {"99999", ""}} {
+		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", tt.sent)
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"code":"communicator_busy"}`)
+		}))
+		b := &Broker{ctx: context.Background(), session: &Session{ID: "s", BridgeToken: "t", BaseURL: remote.URL, Engine: "claude", http: remote.Client()}}
+		response := httptest.NewRecorder()
+		b.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "http://local/_mcp", strings.NewReader(`{}`)))
+		remote.Close()
+		if response.Code != http.StatusTooManyRequests || response.Header().Get("Retry-After") != tt.want || !strings.Contains(response.Body.String(), "communicator_busy") {
+			t.Fatalf("Retry-After %q: got %d %q %s", tt.sent, response.Code, response.Header().Get("Retry-After"), response.Body.String())
+		}
+	}
+}

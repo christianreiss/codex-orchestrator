@@ -1052,8 +1052,30 @@ there too, without timing. An outage it cannot classify keeps the plain sentence
 A gateway failure (HTTP 502, 503 or 504) also sets it for the existing MCP
 content-read allowlist, including `skill_list`, `skill_retrieve` and `skill://`
 resource reads. For a mixed batch, this hint applies to the individual read.
+From cxx 0.9.234 the same read hint covers HTTP 401 `agent_bridge_expired`: in a
+receiver session the native broker renews the expired bridge credential for the
+next call, so exactly one call fails while its neighbours succeed. A write keeps
+`retryable: false`, because the bridge proof is also checked after a mutation
+committed. Every other refusal now names the validated status and code in the
+message, for example "CoCo request rejected (HTTP 403, communicator_request_failed)."
+(`communicator_request_failed` means the upstream sent no valid code), instead of
+the fixed "CoCo communicator unavailable or request rejected": native clients show
+only the message, not `error.data` (feedback 1d99901b). The read hint names them too.
 Every tool takes the same `POST /mcp` path, so a short redial window can fail one
 call while neighbouring calls succeed. The caller decides whether to retry.
+The server serves at most 128 request frames at once per control connection and
+refuses one more with HTTP 429 `communicator_busy` before authorization and
+dispatch. That happens mostly right after a reconnect, when every request that
+waited for the connection is sent at once beside the receivers' delivery
+long-polls. From cxx 0.9.234 the refusal carries a JSON body with that code and
+`Retry-After: 1`. An owner rebuilds both from the frame's `error` field when an
+older server sent an empty body, so every local consumer sees the code. The
+adapter then sets `retryable: true` for any request, read or write, keeps
+`outcome_unknown: false`, says the request was not sent, and adds
+`retry_after_seconds` (the server's delta-seconds `Retry-After`, bounded to
+1–60, default 1). The native session broker passes that one header through.
+A 429 without that code keeps `retryable: false`. Bounded `claims/status`
+renewal retries also cover the busy refusal (feedback 13757944).
 Error conversion omits upstream bodies and credentials. The adapter performs no
 automatic replay.
 An oversized reply rejected after dispatch also carries `outcome_unknown: true`:
@@ -1505,7 +1527,10 @@ completion or resubmitting the work.
 
 The MCP claim client bridges a temporary native-attachment reconnect gap by
 retrying only the private broker's explicit pre-dispatch rejection, for at most
-two minutes. It never bypasses the live proof fence or replays an unknown write.
+two minutes and for acquire within its 25-second call budget. From cxx 0.9.234 an
+acquire still refused when that budget ends, and an `agent_list` refused before
+dispatch, return a typed `retryable`/`not_sent` error with the validated outage
+fields; the broker keeps the owner's `connection` object for it. It never bypasses the live proof fence or replays an unknown write.
 This does not remove API cutover downtime or hot-update running MCP clients.
 See [scope coordination](agent-coordination.md#claim-reconnect-waiting-cxx-09147).
 

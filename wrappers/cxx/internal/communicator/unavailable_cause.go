@@ -268,3 +268,15 @@ func (o connectionOutage) data(data map[string]any) {
 		data["failed_attempts"] = o.FailedAttempts
 	}
 }
+
+// OutageDetails validates a not-sent refusal's outage the way the MCP adapter
+// does, for callers that hold the owner's message and its connection object
+// separately (cxx-agent, behind the native broker). It returns the sentence in
+// fixed wording, or "", and the typed fields; owner text is never returned.
+func OutageDetails(message string, connection any) (string, map[string]any) {
+	raw, _ := json.Marshal(map[string]any{"message": message, "connection": connection})
+	outage := outageFromUnavailable(raw)
+	fields := map[string]any{}
+	outage.data(fields)
+	return outage.sentence(), fields
+}
