@@ -4486,9 +4486,8 @@ detection the account's exhaustion marker ends (`provider_account.quota_exhausti
 audit action `provider_account.quota_reset_early` records the windows with before/after figures and the
 scheduled and new resets; and `versions` `account_quota_reset_early_<id>` keeps the last detection for
 24 h. `GET /admin/accounts` rows carry it as `early_reset` (null otherwise), the Accounts row shows a
-"Reset early" badge, Needs you's `resets` row counts it ("1 Codex account got its quota back before the
-scheduled reset", linking to that engine's tab), and the phone gets one `quota_reset` push per
-detection (see [Pushes](#pushes)).
+"Reset early" badge (Needs you does not list it since 2026-12-04: news, not an action), and the phone
+gets one `quota_reset` push per detection (see [Pushes](#pushes)).
 
 Where the comparison runs: Codex on every stored `/wham/usage` poll of an account
 (`chatgpt-usage.ts`, server polls on its normal cadence, so a free reset shows within one poll);

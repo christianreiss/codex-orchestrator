@@ -7,7 +7,7 @@
     - The Provider/Engines/Runner tabs are gone; old `?tab=` links scroll to the matching section.
     - Per-account usage, plans and pace details now live on Accounts only.
     - Colour marks a consequence (too hot, no account has room, failures), not a state. An unconfigured runner reads as setup, not failure.
-  - **Needs you:** no longer lists unclaimed feedback reports or accounts near quota. Near quota stays visible in Quota by engine and on Accounts.
+  - **Needs you:** no longer lists unclaimed feedback reports, accounts near quota or accounts that got their quota back early (Accounts keeps its "reset early" caption). Near quota stays visible in Quota by engine and on Accounts.
   - **Banked resets:** Claude banked resets are listed in Needs you from 10 days before they expire (was 72 hours), with the time of the first expiry. The Accounts warning uses the same window.
 - Feedback sweep and engine maintenance (cxx 0.9.234). Messaging and coordination:
   - Communicator: requests refused because a connection is busy (HTTP 429) or before they were sent are now reported as retryable, with a retry delay; MCP errors name the HTTP status and code; `agent_list` and `resource_claim_acquire` outage errors say "not sent", with the outage details and the request ID to retry. Served guidance tells agents to retry such a call once before treating checkout occupancy as unknown.

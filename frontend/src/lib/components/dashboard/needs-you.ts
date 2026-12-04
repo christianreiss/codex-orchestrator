@@ -42,9 +42,9 @@ export interface NeedsYouInput {
   accounts: Source<{ attention: number; renew?: number | null }>;
   /**
    * Claude banked resets of switched-on engines: expiring within 10 days (`firstExpiry`: the soonest
-   * of those ends), and worth using now; plus accounts that got their quota back early. Absent: hidden.
+   * of those ends), and worth using now. Absent: hidden.
    */
-  resets?: Source<{ expiring: number; useNow: number; early?: number; earlyEngine?: string | null; firstExpiry?: string | null }>;
+  resets?: Source<{ expiring: number; useNow: number; firstExpiry?: string | null }>;
   /** Sessions stopped at a usage limit that wait for a resume or "Mark handled" (open quota stops). Absent: hidden. */
   stops?: Source<number>;
 }
@@ -80,7 +80,6 @@ export interface NeedsYouState {
 export const NEEDS_YOU_LIMIT = 8;
 
 /** Rows appear in this order: what expires or blocks someone first. */
-const ENGINE_WORDS: Record<string, string> = { codex: "Codex", claude: "Claude", grok: "Grok", kimi: "Kimi" };
 const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "access", "runner", "accounts", "resets", "stops"];
 
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
@@ -143,15 +142,14 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
     case "resets": {
       const source = input.resets ?? HIDDEN;
       if (source.status !== "ok") return null;
-      const { expiring, useNow, early = 0, earlyEngine = null, firstExpiry = null } = source.value;
-      if (expiring <= 0 && useNow <= 0 && early <= 0) return null;
+      const { expiring, useNow, firstExpiry = null } = source.value;
+      if (expiring <= 0 && useNow <= 0) return null;
       const soon = expiring > 0 && `${expiring} banked ${plural(expiring, "reset expires", "resets expire")} within 10 days`;
       const now = useNow > 0 && `${useNow} banked ${plural(useNow, "reset is", "resets are")} worth using now`;
-      const ahead = early > 0 && `${early} ${earlyEngine ? `${ENGINE_WORDS[earlyEngine] ?? earlyEngine} ` : ""}${plural(early, "account", "accounts")} got ${plural(early, "its", "their")} quota back before the scheduled reset`;
-      const parts = [soon, now, ahead].filter((p): p is string => !!p);
-      const href = soon || now ? "/accounts?engine=claude" : earlyEngine ? `/accounts?engine=${earlyEngine}` : "/accounts";
+      const parts = [soon, now].filter((p): p is string => !!p);
+      const href = "/accounts?engine=claude";
       return {
-        id, count: Math.max(expiring, useNow, early), tone: expiring > 0 ? "warning" : "info", href,
+        id, count: Math.max(expiring, useNow), tone: expiring > 0 ? "warning" : "info", href,
         text: parts[0]!,
         ...(parts.length > 1 ? { detail: parts.slice(1).join(" · ") } : {}),
         ...(soon && firstExpiry ? { until: firstExpiry, ...(expiring > 1 ? { untilLead: "the first" } : {}) } : {}),
