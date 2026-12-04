@@ -51,13 +51,14 @@ function runtime(seed: unknown = {}) {
   const persistence = {
     receipt: vi.fn(async (p: string, id: string) => receipts.get(p + ':' + id)),
     reserve: vi.fn(async (_tx: PersistenceTransaction, r: CommandReceipt) => {
-      if (receipts.has(r.principal + ':' + r.id)) throw new ReceiptAlreadyExistsError();
+      if (r.replayClass !== 'internal' && receipts.has(r.principal + ':' + r.id)) throw new ReceiptAlreadyExistsError();
     }),
     transaction: vi.fn(async (run: (tx: PersistenceTransaction) => Promise<void>) =>
       run({} as PersistenceTransaction),
     ),
     record: vi.fn(async (_tx: PersistenceTransaction, r: CommandReceipt) => {
-      receipts.set(r.principal + ':' + r.id, structuredClone(r));
+      // Like persistence.ts: an internal command stores no caller-addressable receipt.
+      if (r.replayClass !== 'internal') receipts.set(r.principal + ':' + r.id, structuredClone(r));
     }),
   };
   const committed = vi.fn(),
@@ -287,6 +288,47 @@ describe('quiet owner runtime', () => {
         },
       }),
     ).rejects.toMatchObject({ code: 'command_id_conflict' });
+  });
+  it('keeps a refusal that took nothing out of the replay identity; a success stays idempotent', async () => {
+    const f = runtime(),
+      write = vi.fn();
+    let outcome: 'refuse' | 'refuse-with-bookkeeping' | 'take' = 'refuse';
+    const claim = () =>
+      mutateOwnerState(f.owner, {
+        id: 'claim-1',
+        kind: 'fixture.claim',
+        payload: {},
+        refusalNotReplayed: true,
+        prepare(c) {
+          if (outcome === 'take') {
+            c.draft.upsert('versions', { name: 'taken', version: '1', updatedAt: new Date().toISOString() });
+            c.write(async () => write('take'));
+            return { taken: true };
+          }
+          if (outcome === 'refuse-with-bookkeeping') c.write(async () => write('bookkeeping'));
+          return null;
+        },
+      });
+    // A bare refusal is volatile: no SQL, no receipt, no revision.
+    for (let attempt = 0; attempt < 3; attempt++) expect(await claim()).toBeNull();
+    expect(f.persistence.transaction).not.toHaveBeenCalled();
+    expect(f.owner.state.revision().sequence).toBe(0n);
+    // Refusal bookkeeping commits, as an internal command without a receipt.
+    outcome = 'refuse-with-bookkeeping';
+    expect(await claim()).toBeNull();
+    expect(write).toHaveBeenCalledWith('bookkeeping');
+    expect(f.persistence.record).toHaveBeenLastCalledWith(expect.anything(),
+      expect.objectContaining({ id: 'claim-1', replayClass: 'internal', result: null }), []);
+    expect(f.receipts.size).toBe(0);
+    // The same id still takes once the blocker clears, and then replays that answer.
+    outcome = 'take';
+    expect(await claim()).toEqual({ taken: true });
+    outcome = 'refuse-with-bookkeeping';
+    expect(await claim()).toBeNull();
+    outcome = 'take';
+    expect(await claim()).toEqual({ taken: true });
+    expect(write.mock.calls.filter(([what]) => what === 'take')).toHaveLength(1);
+    expect([...f.receipts.values()]).toEqual([expect.objectContaining({ id: 'claim-1', replayClass: 'external', result: { taken: true } })]);
   });
   it('does not open a SQL snapshot for a protected owner RAM read', async () => {
     const transaction = vi.fn(() => {

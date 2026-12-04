@@ -357,6 +357,10 @@ export async function claimOwnedDelivery(
     kind: 'messaging.claim',
     principal: options.leaseOwner,
     id: options.claimId,
+    // Only a lease is the claim's final answer. A refusal (a skipped candidate:
+    // quota wait, fresh start, adapter upgrade, ...) keeps its bookkeeping but
+    // must not replay `null` to every retry of this claim_id.
+    refusalNotReplayed: true,
     payload: JSON.parse(JSON.stringify(request)) as Json,
     authorize(snapshot) {
       authorizeClaim(runtime, snapshot, options);

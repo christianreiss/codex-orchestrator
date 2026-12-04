@@ -164,3 +164,31 @@ func TestExplicitAcceptNamesServerBlocker(t *testing.T) {
 		})
 	}
 }
+
+// A refusal leaves the claim identity reusable: once the server re-evaluates,
+// the same message_id and claim_id accept without minting a replacement claim.
+func TestExplicitAcceptRetriesSamePairAfterBlocker(t *testing.T) {
+	claims := 0
+	client, state, ctx := explicitFixture(t, func(req *http.Request) (*http.Response, error) {
+		var body map[string]any
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		if !strings.HasSuffix(req.URL.Path, "/deliveries/claim") {
+			return explicitResponse(`{"message":{"status":"accepted"}}`)
+		}
+		claims++
+		if body["message_id"] != explicitMessage || body["claim_id"] != explicitClaim {
+			t.Fatalf("retry changed the claim identity: %v", body)
+		}
+		if claims == 1 {
+			return explicitResponse(`{"delivery":null,"blocked":{"code":"adapter_upgrade_required"}}`)
+		}
+		return explicitResponse(`{"delivery":{"message_id":"` + explicitMessage + `","work_kind":"request","content":"authorized work"}}`)
+	})
+	if out, err := agentAccept(ctx, client, state, explicitArgs()); err == nil || out != nil {
+		t.Fatalf("blocked claim accepted: %v", out)
+	}
+	out, err := agentAccept(ctx, client, state, explicitArgs())
+	if err != nil || out["status"] != "accepted" || claims != 2 {
+		t.Fatalf("same-pair retry failed: %v %v claims=%d", out, err, claims)
+	}
+}
