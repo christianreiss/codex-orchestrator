@@ -329,6 +329,20 @@ everything after `--` stay opaque, and native `--help` remains available.
 `--teleport [session]`, `--remote-control [name]` and `--rc` stay allowed: they
 run a local, process-owned session. The `cxx native claude` entry uses the same
 guard.
+From 2026-12-04 (checked against Claude Code 2.1.336) three more escapes are
+refused the same way. `--routine <name>` / `--routine=<name>` starts a
+background session through the native `--bg` path, so it is scanned like
+`--bg` (anywhere before `--`, values stay opaque, help does not bypass it).
+The hidden commands `remote-control-only-plugins` (2.1.335, the long-lived
+plugin server behind `remote-control --only-plugins`) and
+`self-hosted-agent-proxy` (runs a pinned proxy in place of the process) join
+the refused services; their `--help` stays available. `--desktop` (Linux too
+from 2.1.335) opens Claude Desktop and, with `--continue`/`--resume`, hands
+the session to it, outside the overlay, account lease and session identity:
+it is refused at the root like the cloud flags, with native `--help` still
+available because native handles `--desktop` in the launch action, after help.
+Open Claude Desktop directly instead. Allowing it later only needs the
+refusal removed; nothing else depends on it.
 Command-looking and flag-looking option values remain opaque, including
 `--cwd --json` (a directory value, not permission to open the agent view). Claude rejects
 `--settings` before Remote Control because it cannot carry those settings into

@@ -125,6 +125,7 @@ var claudeGlobalOptionsWithValue = map[string]struct{}{
 	"--resume-drops-turn":                  {},
 	"--resume-session-at":                  {},
 	"--rewind-files":                       {},
+	"--routine":                            {},
 	"--runner-declares":                    {},
 	"--sdk-url":                            {},
 	"--session-began-as-copy":              {},
@@ -198,8 +199,10 @@ func NativeOptionValueEnd(args []string, at int) int {
 }
 
 // UnsupportedNativeService identifies independent services, background starts
-// and Anthropic-hosted cloud-session flags whose lifetime cannot inherit the managed settings/auth overlay. Required and
-// optional option values remain opaque; native help is the only general bypass.
+// (--bg, --background, --routine) and root flags that move the session out of
+// this process (Anthropic-hosted cloud sessions, Claude Desktop) whose lifetime
+// cannot inherit the managed settings/auth overlay. Required and optional
+// option values remain opaque; native help is the only general bypass.
 func UnsupportedNativeService(args []string) string {
 	background := ""
 	help := false
@@ -212,6 +215,12 @@ func UnsupportedNativeService(args []string) string {
 		}
 		if args[i] == "--bg" || args[i] == "--background" {
 			background = args[i]
+		}
+		// --routine <name> starts a background session through the same
+		// native path as --bg (Claude Code 2.1.336 checks --routine and
+		// --routine=<name> beside --bg/--background).
+		if name, _, _ := strings.Cut(args[i], "="); name == "--routine" {
+			background = name
 		}
 		i = NativeOptionValueEnd(args, i)
 	}
@@ -234,7 +243,12 @@ func UnsupportedNativeService(args []string) string {
 		}
 		if !strings.HasPrefix(arg, "-") {
 			switch arg {
-			case "daemon", "remote-control", "rc", "remote", "bridge", "sync", "self-hosted-runner", "gateway", "respawn", "attach":
+			// remote-control-only-plugins (hidden, 2.1.335) is the long-lived
+			// plugin server behind remote-control --only-plugins;
+			// self-hosted-agent-proxy (hidden) runs a pinned proxy in place of
+			// the process. Native lists both with the background services.
+			case "daemon", "remote-control", "rc", "remote", "bridge", "sync", "self-hosted-runner", "gateway", "respawn", "attach",
+				"remote-control-only-plugins", "self-hosted-agent-proxy":
 				return arg
 			case "agents":
 				if !nativeAgentList(args[i+1:]) {
@@ -248,10 +262,16 @@ func UnsupportedNativeService(args []string) string {
 	return ""
 }
 
+// DesktopRefusal explains why a managed launch refuses --desktop.
+const DesktopRefusal = "--desktop hands the session to the Claude Desktop app, which cannot inherit managed authentication/settings, the account lease or the session identity; open Claude Desktop directly (native --help remains available)"
+
 // nativeCloudSessionFlag finds root flags that start or feed an Anthropic-hosted
-// cloud session (--cloud, its deprecated alias --remote, --environment). Such a
-// session runs outside this host, so the managed settings overlay, account
-// lease and session identity cannot govern it. Only root arguments are scanned:
+// cloud session (--cloud, its deprecated alias --remote, --environment) or hand
+// the session to the Claude Desktop app (--desktop, Linux too from 2.1.335).
+// Such a session runs outside this process, so the managed settings overlay,
+// account lease and session identity cannot govern it. --desktop is a plain
+// root option handled in the native action, after help, so help still
+// bypasses it. Only root arguments are scanned:
 // after a real subcommand the same spelling belongs to that command
 // (for example "plugin tag --remote origin"). Option values stay opaque.
 func nativeCloudSessionFlag(args []string) string {
@@ -269,7 +289,7 @@ func nativeCloudSessionFlag(args []string) string {
 			continue
 		}
 		switch name, _, _ := strings.Cut(arg, "="); name {
-		case "--cloud", "--remote", "--environment":
+		case "--cloud", "--remote", "--environment", "--desktop":
 			return name
 		}
 		i = NativeOptionValueEnd(args, i)
@@ -310,6 +330,8 @@ func prepareRuntimeAuthSettingsForCLI(args []string, cli string) ([]string, func
 		switch command {
 		case "--cloud", "--remote", "--environment":
 			return args, func() {}, fmt.Errorf("%s starts a cloud session on Anthropic infrastructure, outside the managed authentication/settings, account lease and session identity; it is not supported (native --help remains available)", command)
+		case "--desktop":
+			return args, func() {}, fmt.Errorf("%s", DesktopRefusal)
 		}
 		return args, func() {}, fmt.Errorf("%s cannot inherit managed authentication/settings; service lifecycle integration is required (native --help remains available)", command)
 	}

@@ -136,14 +136,15 @@ func TestNativeRequiredFlagValuesAreNotSessionFlags(t *testing.T) {
 }
 
 func TestNativeServicesRefuseUnsupportedManagedLifecycleBeforeConfig(t *testing.T) {
-	for _, command := range []string{"daemon", "remote-control", "rc", "remote", "bridge", "self-hosted-runner", "gateway", "agents", "respawn", "attach", "--bg", "--background"} {
+	for _, command := range []string{"daemon", "remote-control", "rc", "remote", "bridge", "self-hosted-runner", "gateway", "agents", "respawn", "attach", "--bg", "--background",
+		"--routine", "remote-control-only-plugins", "self-hosted-agent-proxy", "--desktop"} {
 		for _, run := range []func([]string, io.Writer, io.Writer) int{RunNative, Run} {
 			var out, errOut bytes.Buffer
 			if exit := run([]string{command}, &out, &errOut); exit != 2 || !strings.Contains(errOut.String(), "cannot inherit managed authentication/settings") {
 				t.Fatalf("%s: exit=%d out=%s err=%s", command, exit, out.String(), errOut.String())
 			}
 		}
-		if command != "--bg" && command != "--background" && (unsupportedNativeService([]string{command, "--help"}) != "" || !isHelpPassthrough([]string{command, "--help"})) {
+		if command != "--bg" && command != "--background" && command != "--routine" && (unsupportedNativeService([]string{command, "--help"}) != "" || !isHelpPassthrough([]string{command, "--help"})) {
 			t.Fatalf("help incorrectly refused: %s", command)
 		}
 	}
@@ -185,7 +186,7 @@ func TestNativeSyncAliasIsNotWrapperSync(t *testing.T) {
 func TestBackgroundHelpCannotBypassEarlyServiceGuard(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	for _, run := range []func([]string, io.Writer, io.Writer) int{RunNative, Run} {
-		for _, flag := range []string{"--bg", "--background"} {
+		for _, flag := range []string{"--bg", "--background", "--routine"} {
 			var out, stderr bytes.Buffer
 			if code := run([]string{flag, "--help"}, &out, &stderr); code != 2 || !strings.Contains(stderr.String(), "cannot inherit managed authentication/settings") {
 				t.Fatalf("%s help bypass: %d %s", flag, code, stderr.String())
