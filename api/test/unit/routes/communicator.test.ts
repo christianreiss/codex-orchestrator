@@ -690,6 +690,44 @@ describe('communicator transfer routes stay off the control socket', () => {
       expect(communicatorPathAllowed(path), path).toBe(true);
   });
 
+  it('refuses a frame over the in-flight cap before dispatch with a retryable busy body', async () => {
+    await setup();
+    const ws = await open();
+    let held = 0;
+    const releases: Array<() => void> = [];
+    const real = app.inject.bind(app) as (...args: unknown[]) => Promise<unknown>;
+    const spy = vi.spyOn(app, 'inject').mockImplementation(((...args: unknown[]) => {
+      const options = args[0] as { url?: string };
+      if (options.url === '/host/echo') {
+        held++;
+        return new Promise((resolve) => releases.push(() => resolve(real(...args))));
+      }
+      return real(...args);
+    }) as never);
+    const replies: Array<{ id: string; status: number; headers: Record<string, string>; body: string; error?: string }> = [];
+    ws.on('message', (data: unknown) => replies.push(JSON.parse(String(data))));
+    for (let i = 0; i < 128; i++)
+      ws.send(JSON.stringify({ id: randomUUID(), type: 'request', method: 'POST', path: '/host/echo', headers: {}, body: '' }));
+    await vi.waitFor(() => expect(held).toBe(128));
+    const refused = randomUUID();
+    ws.send(JSON.stringify({ id: refused, type: 'request', method: 'POST', path: '/host/echo', headers: {}, body: '' }));
+    await vi.waitFor(() => expect(replies.some((r) => r.id === refused)).toBe(true));
+    const busy = replies.find((r) => r.id === refused)!;
+    expect(held).toBe(128);
+    expect(busy.status).toBe(429);
+    expect(busy.error).toBe('communicator_busy');
+    expect(busy.headers['retry-after']).toBe('1');
+    expect(busy.headers['content-type']).toBe('application/json');
+    expect(JSON.parse(Buffer.from(busy.body, 'base64').toString())).toMatchObject({ code: 'communicator_busy' });
+    for (const release of releases) release();
+    await vi.waitFor(() => expect(replies.filter((r) => r.status === 200)).toHaveLength(128));
+    spy.mockRestore();
+    const followUp = randomUUID();
+    ws.send(JSON.stringify({ id: followUp, type: 'request', method: 'POST', path: '/host/echo', headers: {}, body: '' }));
+    await vi.waitFor(() => expect(replies.find((r) => r.id === followUp)?.status).toBe(200));
+    ws.close();
+  });
+
   it('never dispatches a transfer route, and the socket keeps serving after many refusals', async () => {
     await setup();
     transferHits.count = 0;

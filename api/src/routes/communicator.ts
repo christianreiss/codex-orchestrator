@@ -763,7 +763,18 @@ export async function registerCommunicatorRoutes(app: FastifyInstance, ctx: Rout
           }
           const frame = requestSchema.parse(parsed);
           if (inFlight >= 128) {
-            send({ id: frame.id, status: 429, headers: {}, body: '', error: 'communicator_busy' });
+            // Refused before authorization and dispatch, so any request may be
+            // sent again. Owners before cxx 0.9.234 read only `error`; newer ones
+            // pass the body and Retry-After on to the caller.
+            send({
+              id: frame.id,
+              status: 429,
+              headers: { 'content-type': 'application/json', 'retry-after': '1' },
+              body: Buffer.from(
+                JSON.stringify({ code: 'communicator_busy', message: 'Too many requests in flight on this connection; not dispatched' }),
+              ).toString('base64'),
+              error: 'communicator_busy',
+            });
             return;
           }
           inFlight++;

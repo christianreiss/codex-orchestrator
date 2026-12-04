@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -767,6 +768,11 @@ func (b *Broker) forwardManagedMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	// A busy refusal's delay is the one response header the adapter uses.
+	// Pass only a bounded delta-seconds value.
+	if seconds, err := strconv.Atoi(res.Header.Get("Retry-After")); res.StatusCode == http.StatusTooManyRequests && err == nil && seconds >= 1 && seconds <= 3600 {
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	}
 	w.WriteHeader(res.StatusCode)
 	_, _ = io.Copy(w, io.LimitReader(response, 16*1024*1024))
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -57,9 +58,13 @@ func TestMCPFailuresPreserveUnknownWriteOutcomes(t *testing.T) {
 		{"unavailable code on an upstream 500", 500, `{"error":{"code":"communicator_unavailable"}}`, "communicator_unavailable", false, false},
 		{"host mismatch", 401, `{"code":"communicator_mcp_host_mismatch"}`, "communicator_mcp_host_mismatch", false, false},
 		{"untrusted message", 403, `{"code":"secret upstream body"}`, "communicator_request_failed", false, false},
+		// Refused by the server's in-flight cap before dispatch: never executed.
+		{"busy", 429, `{"code":"communicator_busy"}`, "communicator_busy", false, true},
+		{"busy code on another status", 503, `{"code":"communicator_busy"}`, "communicator_busy", false, false},
+		{"bare 429", 429, ``, "communicator_request_failed", false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			raw := mcpFailure(mcpRequest{id: json.RawMessage(`"original-request"`)}, test.status, []byte(test.body))
+			raw := mcpFailure(mcpRequest{id: json.RawMessage(`"original-request"`)}, test.status, nil, []byte(test.body))
 			var result struct {
 				ID    string
 				Error struct {
@@ -89,6 +94,48 @@ func TestMCPFailuresPreserveUnknownWriteOutcomes(t *testing.T) {
 				t.Fatalf("upstream body exposed: %s", raw)
 			}
 		})
+	}
+}
+
+func TestMCPBusyRefusalCarriesBoundedRetryAfter(t *testing.T) {
+	write := mcpRequest{id: json.RawMessage(`7`), raw: json.RawMessage(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"skill_store"}}`)}
+	for _, tt := range []struct {
+		header string
+		want   float64
+	}{{"", 1}, {"3", 3}, {"0", 1}, {"600", 60}, {"soon", 1}, {"Wed, 21 Oct 2026 07:28:00 GMT", 1}} {
+		header := http.Header{}
+		if tt.header != "" {
+			header.Set("Retry-After", tt.header)
+		}
+		var result struct {
+			Error struct {
+				Message string
+				Data    map[string]any
+			}
+		}
+		if err := json.Unmarshal(mcpFailure(write, 429, header, []byte(`{"code":"communicator_busy"}`)), &result); err != nil {
+			t.Fatal(err)
+		}
+		data := result.Error.Data
+		if data["retryable"] != true || data["outcome_unknown"] != false || data["retry_after_seconds"] != tt.want || !strings.Contains(result.Error.Message, "busy") {
+			t.Fatalf("Retry-After %q: %+v", tt.header, result.Error)
+		}
+	}
+}
+
+func TestBusyFrameGainsBodyForEveryConsumer(t *testing.T) {
+	old := busyReply(frame{Status: 429, Error: "communicator_busy", Headers: map[string]string{}})
+	if upstreamErrorCode(old.Body) != "communicator_busy" || old.Headers["retry-after"] != "1" || old.Headers["content-type"] != "application/json" {
+		t.Fatalf("pre-0.9.234 server busy frame not reconstructed: %+v", old)
+	}
+	current := frame{Status: 429, Error: "communicator_busy", Headers: map[string]string{"retry-after": "2"}, Body: []byte(`{"code":"communicator_busy"}`)}
+	if got := busyReply(current); got.Headers["retry-after"] != "2" || string(got.Body) != string(current.Body) {
+		t.Fatalf("server busy body or Retry-After replaced: %+v", got)
+	}
+	for _, other := range []frame{{Status: 429}, {Status: 500, Error: "communicator_busy"}} {
+		if got := busyReply(other); len(got.Body) != 0 {
+			t.Fatalf("non-busy frame changed: %+v", got)
+		}
 	}
 }
 

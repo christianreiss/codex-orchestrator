@@ -1054,6 +1054,19 @@ content-read allowlist, including `skill_list`, `skill_retrieve` and `skill://`
 resource reads. For a mixed batch, this hint applies to the individual read.
 Every tool takes the same `POST /mcp` path, so a short redial window can fail one
 call while neighbouring calls succeed. The caller decides whether to retry.
+The server serves at most 128 request frames at once per control connection and
+refuses one more with HTTP 429 `communicator_busy` before authorization and
+dispatch. That happens mostly right after a reconnect, when every request that
+waited for the connection is sent at once beside the receivers' delivery
+long-polls. From cxx 0.9.234 the refusal carries a JSON body with that code and
+`Retry-After: 1`. An owner rebuilds both from the frame's `error` field when an
+older server sent an empty body, so every local consumer sees the code. The
+adapter then sets `retryable: true` for any request, read or write, keeps
+`outcome_unknown: false`, says the request was not sent, and adds
+`retry_after_seconds` (the server's delta-seconds `Retry-After`, bounded to
+1–60, default 1). The native session broker passes that one header through.
+A 429 without that code keeps `retryable: false`. Bounded `claims/status`
+renewal retries also cover the busy refusal (feedback 13757944).
 Error conversion omits upstream bodies and credentials. The adapter performs no
 automatic replay.
 An oversized reply rejected after dispatch also carries `outcome_unknown: true`:

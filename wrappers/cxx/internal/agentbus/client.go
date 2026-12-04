@@ -132,7 +132,8 @@ func (c *sessionClient) post(ctx context.Context, suffix string, body any, out a
 	for _, delay := range []time.Duration{250 * time.Millisecond, time.Second} {
 		var api *APIError
 		if !errors.As(err, &api) || !(api.Status == 502 || api.Status == 504 ||
-			api.Status == 503 && (api.Code == "communicator_unavailable" || api.Code == "broker_upstream_unavailable" || api.Code == "")) {
+			api.Status == 503 && (api.Code == "communicator_unavailable" || api.Code == "broker_upstream_unavailable" || api.Code == "") ||
+			api.Status == 429 && api.Code == "communicator_busy") {
 			return err
 		}
 		select {

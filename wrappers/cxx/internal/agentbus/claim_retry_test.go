@@ -22,6 +22,8 @@ func TestClaimStatusRetriesOnlyTransientSafeReads(t *testing.T) {
 		{"claims/status", "communicator_unavailable", 502, false, 3},
 		{"claims/status", "communicator_unavailable", 503, false, 3},
 		{"claims/status", "api_disabled", 503, false, 1},
+		{"claims/status", "communicator_busy", 429, false, 3},
+		{"claims/status", "rate_limited", 429, false, 1},
 		{"claims/status", "forbidden", 403, false, 1},
 		{"claims/status", "communicator_unavailable", 502, true, 1},
 		{"claims/acquire", "communicator_unavailable", 502, false, 1},

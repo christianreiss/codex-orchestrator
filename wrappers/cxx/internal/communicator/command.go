@@ -110,7 +110,7 @@ func mcp(ctx context.Context, engine string, in io.Reader, out io.Writer) error 
 			writes.Unlock()
 		}
 	}
-	forward := func(raw []byte) (int, []byte, error) {
+	forward := func(raw []byte) (int, http.Header, []byte, error) {
 		req, _ := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(cfg.Orchestrator.BaseURL, "/")+"/mcp", bytes.NewReader(raw))
 		req.Header.Set("Authorization", "Bearer "+bearer)
 		req.Header.Set("X-Engine", engine)
@@ -125,14 +125,14 @@ func mcp(ctx context.Context, engine string, in io.Reader, out io.Writer) error 
 		}
 		res, err := requestClient.Do(req)
 		if err != nil {
-			return 0, nil, err
+			return 0, nil, nil, err
 		}
 		body, err := httpguard.ReadLimit(res.Body, 16*1024*1024)
 		res.Body.Close()
 		if err == nil && res.StatusCode >= 400 {
 			err = fmt.Errorf("CoCo MCP HTTP %d", res.StatusCode)
 		}
-		return res.StatusCode, body, err
+		return res.StatusCode, res.Header, body, err
 	}
 	// The native client may keep stdin open after SIGTERM, so reading must not
 	// hold the process: on cancellation stop accepting input, let in-flight
@@ -200,7 +200,7 @@ func mcp(ctx context.Context, engine string, in io.Reader, out io.Writer) error 
 		work.Add(1)
 		go func() {
 			defer work.Done()
-			status, body, err := forward(raw)
+			status, header, body, err := forward(raw)
 			if len(requests) == 0 {
 				// Nothing awaits a reply, but the API still answers invalid
 				// members and malformed objects with id null. Pass only
@@ -220,9 +220,9 @@ func mcp(ctx context.Context, engine string, in io.Reader, out io.Writer) error 
 			}
 			if !batch {
 				if err != nil {
-					body = mcpFailure(requests[0], status, body)
+					body = mcpFailure(requests[0], status, header, body)
 				} else if !mcpResponseValid(requests[0].id, body) {
-					body = mcpFailure(requests[0], status, nil)
+					body = mcpFailure(requests[0], status, nil, nil)
 				}
 				write(body)
 				return
@@ -230,7 +230,7 @@ func mcp(ctx context.Context, engine string, in io.Reader, out io.Writer) error 
 			if err != nil {
 				failures := make([]json.RawMessage, 0, len(requests))
 				for _, request := range requests {
-					failures = append(failures, mcpFailure(request, status, body))
+					failures = append(failures, mcpFailure(request, status, header, body))
 				}
 				body, _ = json.Marshal(failures)
 			} else {
@@ -307,7 +307,7 @@ func mcpBatchReplies(requests []mcpRequest, status int, body []byte) []json.RawM
 	}
 	for i, request := range requests {
 		if !answered[i] {
-			kept = append(kept, mcpFailure(request, status, nil))
+			kept = append(kept, mcpFailure(request, status, nil, nil))
 		}
 	}
 	return kept
@@ -316,7 +316,7 @@ func mcpBatchReplies(requests []mcpRequest, status int, body []byte) []json.RawM
 // Preserve an ambiguous write's meaning at the model-facing boundary. A generic
 // tool failure invites a fresh retry even when the server already committed it.
 // Forward only a bounded machine code, never an upstream body or credentials.
-func mcpFailure(request mcpRequest, status int, body []byte) []byte {
+func mcpFailure(request mcpRequest, status int, header http.Header, body []byte) []byte {
 	code := upstreamErrorCode(body)
 	if status < 400 {
 		code = "communicator_outcome_unknown"
@@ -331,6 +331,9 @@ func mcpFailure(request mcpRequest, status int, body []byte) []byte {
 	// provably never reached the control channel (the connection was down or
 	// ended before the frame was written), so any tool may be called again.
 	notSent := status == http.StatusServiceUnavailable && code == "communicator_unavailable"
+	// The server's in-flight cap refuses a frame before authorization and
+	// dispatch, so this request, read or write, never ran.
+	busy := status == http.StatusTooManyRequests && code == "communicator_busy"
 	gatewayFailure := status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
 	// Use the existing MCP content-read allowlist. In a mixed batch the
 	// retry hint applies only to this read, never to the entire batch.
@@ -339,10 +342,15 @@ func mcpFailure(request mcpRequest, status int, body []byte) []byte {
 		message = "Request outcome unknown; it may already have completed. Verify its result before retrying and retain the original idempotency or claim identifiers."
 	} else if notSent {
 		message = "CoCo communicator is reconnecting to the orchestrator; the request was not sent and may be retried shortly."
+	} else if busy {
+		message = "CoCo communicator is busy (HTTP 429, communicator_busy); the request was not sent and may be retried shortly."
 	} else if retryRead {
 		message = "CoCo gateway unavailable; retry this read individually shortly."
 	}
-	data := map[string]any{"code": code, "http_status": status, "outcome_unknown": unknown, "retryable": notSent || retryRead}
+	data := map[string]any{"code": code, "http_status": status, "outcome_unknown": unknown, "retryable": notSent || busy || retryRead}
+	if busy {
+		data["retry_after_seconds"] = busyRetryAfter(header)
+	}
 	if notSent {
 		// Say why and since when, so a caller can tell a deploy's 502 from a
 		// lasting outage (feedback 34e0c74b). Only validated typed values and
@@ -357,6 +365,16 @@ func mcpFailure(request mcpRequest, status int, body []byte) []byte {
 		"code": -32000, "message": message, "data": data,
 	}})
 	return raw
+}
+
+// busyRetryAfter reads the delta-seconds Retry-After of a busy refusal,
+// bounded to 1..60 seconds. A missing, malformed or HTTP-date value means 1.
+func busyRetryAfter(header http.Header) int {
+	seconds, err := strconv.Atoi(strings.TrimSpace(header.Get("Retry-After")))
+	if err != nil || seconds < 1 {
+		return 1
+	}
+	return min(seconds, 60)
 }
 
 func mcpResponseValid(id json.RawMessage, body []byte) bool {
