@@ -111,7 +111,9 @@ for states, collaboration, module draining and recovery.
 Native receivers negotiate an opt-in catch-up digest and a coordination lane
 while accepted work remains held. Send/reply accept explicit `delivery_class`,
 `coalesce_key`, and `related_work_id`; `agent_digest_get` retrieves paginated
-originals. Calls, conferences, task results and operator messages remain full.
+originals. `related_work_id` must name work previously sent to the recipient of
+this message (otherwise 404 `agent_messaging_message_not_found`); name third-party
+work in `content` instead. Calls, conferences, task results and operator messages remain full.
 Work IDs and auth/admission fences are preserved. The server flag defaults off;
 see [Smart queue](smart-queue.md) for limits, canary setup and rollback.
 

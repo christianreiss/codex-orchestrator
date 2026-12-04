@@ -107,3 +107,34 @@ func TestResourceClaimSchemaNamesPerKindHostSelector(t *testing.T) {
 	}
 	t.Fatal("resource_claim_acquire missing")
 }
+
+// related_work_id is checked against the recipient of the send or reply; the
+// schema must say so, and how to name third-party work instead (feedback
+// 66d31f39).
+func TestRelatedWorkIDSchemaNamesRecipientScope(t *testing.T) {
+	var catalog []struct {
+		Name   string `json:"name"`
+		Schema struct {
+			Properties map[string]map[string]any `json:"properties"`
+		} `json:"inputSchema"`
+	}
+	if err := json.Unmarshal(toolCatalogJSON(), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, tool := range catalog {
+		if tool.Name != "agent_send" && tool.Name != "agent_reply" {
+			continue
+		}
+		seen[tool.Name] = true
+		d, _ := tool.Schema.Properties["related_work_id"]["description"].(string)
+		for _, want := range []string{"Optional", "TO THE RECIPIENT of this message", "agent_messaging_message_not_found", "omit this field"} {
+			if !strings.Contains(d, want) {
+				t.Fatalf("%s related_work_id description lost %q: %q", tool.Name, want, d)
+			}
+		}
+	}
+	if !seen["agent_send"] || !seen["agent_reply"] {
+		t.Fatalf("tools missing: %v", seen)
+	}
+}

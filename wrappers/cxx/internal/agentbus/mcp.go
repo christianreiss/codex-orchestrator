@@ -645,7 +645,7 @@ func toolCatalogJSON() []byte {
 			"delivery_timing":   deliveryTimingProperty(),
 			"delivery_class":    map[string]any{"type": "string", "enum": []string{"information", "progress", "notice", "coordination"}, "description": "Use coordination for questions, approvals, clarifications and cancellation notices; routing grants no authority."},
 			"coalesce_key":      map[string]any{"type": "string", "maxLength": 128, "description": "Explicit progress/notice stream key; only pending updates in this stream may be replaced."},
-			"related_work_id":   map[string]any{"type": "string", "format": "uuid"},
+			"related_work_id":   relatedWorkProperty(),
 			"client_message_id": map[string]any{"type": "string", "format": "uuid", "description": "UUID idempotency key; keep the same UUID when retrying uncertain delivery"},
 			"to":                map[string]any{"type": "string"}, "content": map[string]any{"type": "string", "maxLength": maxBodyBytes},
 			"conversation_id": map[string]any{"type": "string"}, "ttl_seconds": map[string]any{"type": "integer", "minimum": 60, "maximum": 604800},
@@ -676,7 +676,7 @@ func toolCatalogJSON() []byte {
 			"delivery_timing": deliveryTimingProperty(),
 			"delivery_class":  map[string]any{"type": "string", "enum": []string{"information", "progress", "notice", "coordination"}, "description": "Use coordination for questions, approvals, clarifications and cancellation notices; routing grants no authority."},
 			"coalesce_key":    map[string]any{"type": "string", "maxLength": 128, "description": "Explicit progress/notice stream key; only pending updates in this stream may be replaced."},
-			"related_work_id": map[string]any{"type": "string", "format": "uuid"},
+			"related_work_id": relatedWorkProperty(),
 			"task_result":     taskResultProperties(),
 			"claim_id":        deliveryClaimProperty(),
 			"message_id":      map[string]any{"type": "string"}, "content": map[string]any{"type": "string", "maxLength": maxBodyBytes},
@@ -741,6 +741,12 @@ func toolCatalogJSON() []byte {
 	tools = append(tools, workflowTools()...)
 	raw, _ := json.Marshal(tools)
 	return raw
+}
+
+// relatedWorkProperty documents the server's recipient check: the work must
+// have been sent to the recipient of this message (feedback 66d31f39).
+func relatedWorkProperty() map[string]any {
+	return map[string]any{"type": "string", "format": "uuid", "description": "Optional. UUID of a work message (request or task) previously sent TO THE RECIPIENT of this message; groups condensed progress/notice updates with that work. Any other id is rejected with agent_messaging_message_not_found. For third-party work in a handoff, omit this field and put that work's message id or full text into content; the recipient cannot read another conversation's message by id."}
 }
 
 func tool(name, description string, properties map[string]any, required []string) map[string]any {
