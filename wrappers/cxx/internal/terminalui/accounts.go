@@ -29,6 +29,9 @@ func accountMarker(caps Caps, a QuotaAccount) string {
 	case a.Bound && ascii:
 		return "*"
 	case a.Bound:
+		if neb := newNebula(caps); neb != nil {
+			return paintBold(neb.hot, "●")
+		}
 		return "●"
 	case a.Target && ascii:
 		return ">"

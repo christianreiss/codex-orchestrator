@@ -88,6 +88,7 @@ func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, now time.Time, poolH
 				projected := ui.ProjectUsage(*used, windowSeconds, observedRemaining)
 				if projected > *used {
 					row.Projection = fmt.Sprintf("~%d%% at reset", projected)
+					row.Projected = projected
 					row.ProjectionTone = ui.ToneDim
 					if projected >= limit && !poolHeadroom {
 						row.ProjectionTone = ui.ToneWarn

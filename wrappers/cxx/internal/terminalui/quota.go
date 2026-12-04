@@ -23,6 +23,7 @@ type QuotaRow struct {
 	Note           string        // free-form trailing dim text
 	Projection     string        // pre-rendered " ~100% in ~2d 5h, before reset" (red) when set
 	ProjectionTone Tone          // dim for benign projections, warn/fail when thresholds are crossed
+	Projected      int           // forecast % at reset behind Projection; 0 = none (draws the nebula forecast ghost)
 	WarnAtPct      int           // default 80
 	BlockAtPct     int           // default 95
 }
@@ -82,7 +83,13 @@ func formatQuotaLines(caps Caps, row QuotaRow, width int) []string {
 	}
 	barWidth := min(42, max(1, width-labelWidth-VisibleWidth(pct)-VisibleWidth(resetTxt)-4))
 	var bar string
-	if elapsed, ok := row.elapsedFraction(); ok {
+	if neb := newNebula(caps); neb != nil {
+		spec := nebulaBarSpec{Used: row.Used, Width: barWidth, Elapsed: -1, Projected: row.Projected, Tone: row.ProjectionTone, AtLimit: tone == ToneFail, Stale: row.Stale}
+		if elapsed, ok := row.elapsedFraction(); ok {
+			spec.Elapsed = elapsed
+		}
+		bar = neb.bar(spec)
+	} else if elapsed, ok := row.elapsedFraction(); ok {
 		bar = buildPacedBar(caps, row.Used, barWidth, elapsed, tone == ToneFail)
 	} else {
 		bar = buildBar(caps, row.Used, barWidth, row.WarnAtPct, row.BlockAtPct)

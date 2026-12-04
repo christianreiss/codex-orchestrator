@@ -89,27 +89,27 @@ func (p *picker) paintSky(cv *canvas, f *field, pills []pill, t float64, hubOff 
 			}
 			top, _ := f.atF(float64(x)+0.5, float64(y)+0.25)
 			bottom, density := f.atF(float64(x)+0.5, float64(y)+0.75)
-			bg := top.mix(bottom, 0.5)
+			bg := top.Mix(bottom, 0.5)
 			for _, pl := range pills {
 				if y == pl.y && x >= pl.x && x < pl.x+pl.w {
-					bg = bg.mix(pl.tint, pl.gain)
+					bg = bg.Mix(pl.tint, pl.gain)
 				}
 			}
 			if cell.Style.Bg == nil {
-				cell.Style.Bg = bg.rgba()
+				cell.Style.Bg = bg.RGBA()
 			}
 			if d := cv.dim[y*cv.w+x]; d > 0 {
 				ink := nebText
 				if cell.Style.Fg != nil {
 					ink = rgbOf(cell.Style.Fg)
 				}
-				cell.Style.Fg = ink.mix(rgbOf(cell.Style.Bg), d).rgba()
+				cell.Style.Fg = ink.Mix(rgbOf(cell.Style.Bg), d).RGBA()
 			}
 			i := y*cv.w + x
 			if cv.solid[i] || (cell.Content != " " && cell.Content != "") {
 				continue
 			}
-			if tc, bc := top.rgba(), bottom.rgba(); tc != bc {
+			if tc, bc := top.RGBA(), bottom.RGBA(); tc != bc {
 				// An empty cell paints the mist as two square pixels: ▀ in the
 				// upper half's light over the lower half's.
 				*cell = uv.Cell{Content: "▀", Width: 1, Style: uv.Style{Fg: tc, Bg: bc}}
@@ -147,7 +147,7 @@ func (p *picker) paintSky(cv *canvas, f *field, pills []pill, t float64, hubOff 
 				continue
 			}
 			b *= 1 - math.Min(0.6, density*1.5)
-			*cell = uv.Cell{Content: glyph, Width: 1, Style: uv.Style{Fg: bg.mix(nebStar, b).rgba(), Bg: bg.rgba()}}
+			*cell = uv.Cell{Content: glyph, Width: 1, Style: uv.Style{Fg: bg.Mix(nebStar, b).RGBA(), Bg: bg.RGBA()}}
 			if star {
 				lastStar = x
 			}
@@ -188,9 +188,9 @@ func (p *picker) shootingStar(cv *canvas, f *field, t float64) {
 			glyph = "✦"
 		}
 		bg, _ := f.at(x, y)
-		cv.glyph(x, y, glyph, bg.mix(rgb{255, 250, 240}, fade*(1-float64(i)/10)), i == 0)
+		cv.glyph(x, y, glyph, bg.Mix(rgb{R: 255, G: 250, B: 240}, fade*(1-float64(i)/10)), i == 0)
 		if cell := cv.buf.CellAt(x, y); cell != nil && !cv.text[y*cv.w+x] {
-			cell.Style.Bg = bg.rgba()
+			cell.Style.Bg = bg.RGBA()
 		}
 	}
 }

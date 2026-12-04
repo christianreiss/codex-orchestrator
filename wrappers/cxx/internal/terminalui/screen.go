@@ -51,6 +51,9 @@ type ScreenInput struct {
 	ResultLabel string
 	ResultTone  Tone
 	Theme       string
+	// Animate asks for the warp-in entrance. Only interactive launches set
+	// it; it still needs the nebula skin, a terminal on stdin and no opt-out.
+	Animate bool
 
 	Launch LaunchInfo
 }
@@ -130,10 +133,14 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 	if resultTone == "" {
 		resultTone = ToneOK
 	}
-	c := newFrame(w, caps)
+	c := newNebulaFrame(w, caps)
+	c.animate = in.Animate
 	accent := caps.BannerColor()
 	reset := caps.Palette.Reset
 	brand := accent + strings.ToUpper(in.Prefix) + reset + caps.Palette.Dim + "  /  " + reset + caps.Palette.Bold + strings.ToUpper(in.EngineName) + reset
+	if c.neb != nil {
+		brand = paintBold(c.neb.hot, strings.ToUpper(in.Prefix)) + paint(c.neb.accent.Mix(c.neb.muted, 0.4), "  /  ") + paintBold(c.neb.text, strings.ToUpper(in.EngineName))
+	}
 	outcome := strings.ToUpper(toneWord(resultTone))
 	if in.BypassPermissions && resultTone != ToneFail {
 		resultTone = ToneWarn
@@ -148,8 +155,22 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 	c.top()
 	c.line(joinSides(brand, outcome, c.inner, caps))
 	subtitle := caps.Palette.Dim + "CODEX ORCHESTRATOR" + reset
+	sessionText := ""
 	if session := CleanInline(in.Launch.Session); session != "" {
-		c.line(joinSides(subtitle, caps.Palette.Dim+"session "+reset+caps.Palette.Bold+session+reset, c.inner, caps))
+		sessionText = caps.Palette.Dim + "session " + reset + caps.Palette.Bold + session + reset
+		if c.neb != nil {
+			sessionText = paint(c.neb.muted, "session ") + paintBold(c.neb.hot, session)
+		}
+	}
+	if c.neb != nil {
+		// Spaced when it fits beside the session, plain otherwise.
+		subtitle = c.neb.title("CODEX ORCHESTRATOR", false)
+		if 35+2+VisibleWidth(sessionText) <= c.inner {
+			subtitle = c.neb.title("CODEX ORCHESTRATOR", true)
+		}
+	}
+	if sessionText != "" {
+		c.line(joinSides(subtitle, sessionText, c.inner, caps))
 	} else {
 		c.line(subtitle)
 	}
@@ -163,6 +184,9 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 		policy := policyNote(in)
 		for i, line := range lines {
 			text := caps.Palette.Bold + line + reset
+			if c.neb != nil {
+				text = c.neb.model(line)
+			}
 			if i == len(lines)-1 && policy != "" && VisibleWidth(line)+2+VisibleWidth(policy) <= c.inner {
 				text += "  " + caps.Palette.Dim + policy + reset
 				policy = ""
@@ -183,6 +207,10 @@ func printBootScreen(w io.Writer, in ScreenInput, caps Caps) {
 	}
 	for _, line := range packSeparatedPieces(meta, c.inner, richSeparator(caps)) {
 		for _, wrapped := range WrapText(line, c.inner) {
+			if c.neb != nil {
+				c.line(c.neb.meta(wrapped))
+				continue
+			}
 			c.line(caps.Palette.Dim + wrapped + reset)
 		}
 	}
@@ -384,6 +412,10 @@ func renderToneTextLimited(c card, tone Tone, text string, maxLines int) {
 	if text == "" {
 		return
 	}
+	if c.neb != nil && (tone == ToneWarn || tone == ToneFail) {
+		renderNebulaAlert(c, tone, text, maxLines)
+		return
+	}
 	symbol := toneSymbol(c.caps, tone, false)
 	prefix := symbol + " "
 	available := c.inner - VisibleWidth(prefix)
@@ -397,6 +429,28 @@ func renderToneTextLimited(c card, tone Tone, text string, maxLines int) {
 		} else {
 			c.line(strings.Repeat(" ", VisibleWidth(prefix)) + styleTone(c.caps, tone, line))
 		}
+	}
+}
+
+// renderNebulaAlert draws a warning or failure behind a glowing side stripe:
+// "▌ ! text", continuation lines keep the stripe. The tone symbol stays, so
+// colour is never the only signal.
+func renderNebulaAlert(c card, tone Tone, text string, maxLines int) {
+	n := c.neb
+	stripe, ink := n.amber, n.warm.Mix(n.amber, 0.45)
+	if tone == ToneFail {
+		stripe, ink = n.red, n.white.Mix(n.red, 0.55)
+	}
+	symbol := toneSymbol(c.caps, tone, false)
+	prefixWidth := 2 + VisibleWidth(symbol) + 1
+	available := max(1, c.inner-prefixWidth)
+	lines := limitWrappedLines(WrapText(text, available), maxLines, available, c.caps)
+	for i, line := range lines {
+		lead := paint(stripe, "▌") + " " + paintBold(stripe, symbol) + " "
+		if i > 0 {
+			lead = paint(stripe, "▌") + strings.Repeat(" ", prefixWidth-1)
+		}
+		c.line(lead + paint(ink, line))
 	}
 }
 
