@@ -124,6 +124,12 @@ export interface RoomEvent {
   attachments: string[];
   reply_to?: string;
   kind: string;
+  /**
+   * Server stamp (2026-12-04): `owner` when an operator (`admin:<id>`) chat event was posted by an
+   * account whose access level was `owner` at send time. Agents treat only these as the fleet
+   * owner's instruction; `name` is display text and proves nothing.
+   */
+  author_role?: 'owner';
   deliveries?: {
     address_id: string;
     status: string;
@@ -134,4 +140,21 @@ export interface RoomEvent {
   }[];
   /** Operator reads only (0119): emoji in order of first use, `mine` for the reading operator. */
   reactions?: { emoji: string; count: number; mine: boolean }[];
+}
+
+/** Send side: the owner stamp for an operator chat event, from the author's stored access level. */
+export function roomAuthorRole(actorKey: string, accessLevel: string | null | undefined): Pick<RoomEvent, 'author_role'> {
+  return actorKey.startsWith('admin:') && accessLevel === 'owner' ? { author_role: 'owner' } : {};
+}
+
+/** Read side: only an operator-authored event may carry the owner stamp, whatever the stored body says. */
+export function roomEventFromRow(body: Record<string, unknown>, row: { id: string; actor: string; createdAt: string }): RoomEvent {
+  const { author_role, ...rest } = body;
+  return {
+    ...(rest as Omit<RoomEvent, 'id' | 'actor' | 'created_at'>),
+    ...(author_role === 'owner' && row.actor.startsWith('admin:') ? { author_role: 'owner' as const } : {}),
+    id: row.id,
+    actor: row.actor,
+    created_at: row.createdAt,
+  };
 }

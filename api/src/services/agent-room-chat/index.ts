@@ -25,6 +25,7 @@ import {
   agentScopeMembers,
   agentScopes,
   agentSessions,
+  adminUsers,
   versions,
   type AgentSession,
 } from '../../db/schema.js';
@@ -69,6 +70,8 @@ import {
   roomSendSchema,
   roomSendDigestBody,
   roomMemberTiming,
+  roomAuthorRole,
+  roomEventFromRow,
   type Room,
   type RoomEvent,
   type RoomMember,
@@ -389,12 +392,7 @@ export class AgentRoomChat {
     });
   }
   private decode(row: typeof agentRoomEvents.$inferSelect): RoomEvent {
-    return {
-      ...JSON.parse(decrypt(row.bodyEnc, this.keyring)),
-      id: row.id,
-      actor: row.actor,
-      created_at: row.createdAt,
-    };
+    return roomEventFromRow(JSON.parse(decrypt(row.bodyEnc, this.keyring)), row);
   }
   /** Operator read position and unread count of one room (both storage modes). */
   private async readState(tx: AgentMessagingDb, actor: RoomActor, session: AgentSession | null, roomId: string) {
@@ -1058,6 +1056,10 @@ export class AgentRoomChat {
         throw new ConflictError('Message rate limit reached. Try again in a minute.');
       const now = nowIso(),
         id = randomUUID();
+      const [authorAccount] =
+        !session && actor.adminId !== undefined
+          ? await tx.select({ accessLevel: adminUsers.accessLevel }).from(adminUsers).where(eq(adminUsers.id, actor.adminId))
+          : [];
       const event: RoomEvent = {
         id,
         actor: author,
@@ -1067,6 +1069,7 @@ export class AgentRoomChat {
         attachments: body.attachments,
         reply_to: body.reply_to,
         kind: 'chat',
+        ...roomAuthorRole(author, authorAccount?.accessLevel),
       };
       await tx.insert(agentRoomEvents).values({
         id,

@@ -47,6 +47,8 @@ import {
   roomSendSchema,
   roomSendDigestBody,
   roomMemberTiming,
+  roomAuthorRole,
+  roomEventFromRow,
   type Room,
   type RoomMember,
   type RoomListView,
@@ -720,12 +722,7 @@ export class OwnedRoomChat {
         );
       if (existing) {
         if (existing.payloadHash !== digest) throw new ConflictError('Retry payload differs');
-        return {
-          ...JSON.parse(decrypt(existing.bodyEnc, this.core.keyring)),
-          id: existing.id,
-          actor: existing.actor,
-          created_at: existing.createdAt,
-        } as RoomEvent;
+        return roomEventFromRow(JSON.parse(decrypt(existing.bodyEnc, this.core.keyring)), existing);
       }
       if (room.status !== 'open' && !(session && room.status === 'adjourning' && body.reply_to))
         throw new ConflictError('This conversation is closed or disabled');
@@ -832,6 +829,10 @@ export class OwnedRoomChat {
           attachments: body.attachments,
           reply_to: body.reply_to,
           kind: 'chat',
+          ...roomAuthorRole(
+            author,
+            session || actor.adminId === undefined ? null : ctx.draft.table('adminUsers').get(actor.adminId)?.accessLevel,
+          ),
         };
       stageRoomEvent(ctx, {
         id,

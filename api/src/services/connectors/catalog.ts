@@ -147,7 +147,7 @@ export class ConnectorCatalog {
         capability: 'feedback.manage',
         write: true,
         global: true,
-        description: 'Submit an attributed orchestrator feedback report.',
+        description: 'Submit an attributed feedback report about the orchestrator itself; other projects and upstream tools go to their own project feedback.',
         schema: z.object({
           client_request_id: z.guid(),
           title: z.string().max(255),

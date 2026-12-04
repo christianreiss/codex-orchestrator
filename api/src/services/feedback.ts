@@ -12,6 +12,7 @@ import { FeedbackPipelineStore, pipelineView } from './feedback/store.js';
 import { buildIdentity } from './feedback/build-identity.js';
 import { FeedbackGithub, sensitiveText } from './feedback/github.js';
 import { searchTerms } from './feedback/worker.js';
+import { feedbackScopeHint } from './feedback/scope-hint.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../http/errors.js';
 import type { Keyring } from '../security/keyring.js';
 import { encrypt, decrypt } from '../security/secret-box.js';
@@ -115,11 +116,13 @@ export class FeedbackService {
     await this.available(actor);
     const args = parseFeedback(z.object({ title: z.string().trim().min(3).max(255), component: z.string().trim().min(1).max(100).default('other') }).strict(), input);
     if (sensitiveText(args.title) || sensitiveText(args.component)) throw new ValidationError('Redact private data from title/component before searching GitHub');
+    const scopeHint = feedbackScopeHint(args);
     const configuration = new FeedbackConfiguration(this.db, this.keyring);
     const github = new FeedbackGithub(await configuration.token());
     const [head, results] = await Promise.all([github.head(), Promise.all(searchTerms(args).map((q) => github.search(q)))]);
     return { installed: buildIdentity(), upstream_commit: head, repository: 'christianreiss/codex-orchestrator',
-      issues: [...new Map(results.flat().map((issue) => [issue.number, { number: issue.number, title: issue.title, state: issue.state, url: issue.html_url }])).values()] };
+      issues: [...new Map(results.flat().map((issue) => [issue.number, { number: issue.number, title: issue.title, state: issue.state, url: issue.html_url }])).values()],
+      ...(scopeHint ? { scope_hint: scopeHint } : {}) };
   }
 
   private async withPipeline<T extends { id: string }>(items: T[]) {
@@ -195,7 +198,9 @@ export class FeedbackService {
       return { feedback: feedbackView(row), replayed: row.id !== id };
     });
     if (!result.replayed) this.publish(result.feedback.id);
-    return { ...result, feedback: (await this.withPipeline([result.feedback]))[0]! };
+    // Advisory only: derived from the draft, never stored or part of the request digest.
+    const scopeHint = feedbackScopeHint(report);
+    return { ...result, feedback: (await this.withPipeline([result.feedback]))[0]!, ...(scopeHint ? { scope_hint: scopeHint } : {}) };
   }
 
   /**

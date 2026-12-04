@@ -70,6 +70,7 @@ const NON_TOOL_TOKENS: Record<string, string> = {
   claim_connection_required: 'Native ownership denial error code described in recovery guidance, not a callable tool.',
   reply_to: 'Shared room message field identifying the parent event UUID, not a tool.',
   room_id: 'Shared room and attachment context field, not a tool.',
+  author_role: 'agent_chat_read event field the server stamps "owner" for the fleet owner, not a tool.',
   tier_check: 'advisor_ask kind value, not a tool.',
   delivery_class: 'Explicit queue routing argument.',
   include_core: 'agent_role_current argument that returns the pinned role instructions, not a tool.',
