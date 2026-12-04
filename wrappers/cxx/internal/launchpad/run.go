@@ -90,18 +90,5 @@ var (
 // 24-bit colour collapses into the 256-colour cube: the nebula's gradients
 // would turn into grey steps. So inside tmux, truecolor also needs tmux's word.
 func terminalProfile(out io.Writer, env []string) colorprofile.Profile {
-	profile := detectProfile(out, env)
-	if profile == colorprofile.TrueColor && inTmux(env) && tmuxProfile(env) != colorprofile.TrueColor {
-		return colorprofile.ANSI256
-	}
-	return profile
-}
-
-func inTmux(env []string) bool {
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "TMUX="); ok && v != "" {
-			return true
-		}
-	}
-	return false
+	return terminalui.TmuxTrueColorGuard(detectProfile(out, env), env, tmuxProfile)
 }

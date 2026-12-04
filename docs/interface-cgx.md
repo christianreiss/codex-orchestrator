@@ -2629,3 +2629,7 @@ or reconnect does not reset the immediate-delivery budget.
 `cgx` follows the unified boot card described in `docs/interface-cdx.md`:
 provider account, confirmed session name, model-policy rewrite, host daemon and
 communicator state render inside the card instead of as separate startup lines.
+
+From cxx 0.9.234 a truecolor terminal shows this card in the launchpad's nebula
+skin, and an interactive launch plays a short warp-in; both are described in
+`docs/interface-cdx.md`, other terminals keep the plain card. Grok reports no quota bars, so the skin shows only frame, header and sections.

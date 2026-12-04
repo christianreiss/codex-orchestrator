@@ -15,6 +15,7 @@ func engineCaps(caps Caps, engine string) Caps {
 	}
 	if !caps.IsTTY || caps.Dumb || caps.NoColor {
 		caps.Palette = Palette{}
+		caps.TrueColor = false
 	}
 	return caps
 }

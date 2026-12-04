@@ -39,6 +39,7 @@ type ScreenInput struct {
 	ResultLabel string
 	ResultTone  Tone
 	Theme       string
+	Animate     bool // warp-in on interactive launches
 
 	Launch LaunchInfo
 }
@@ -72,6 +73,7 @@ func sharedScreen(in ScreenInput) terminalui.ScreenInput {
 		ResultLabel:       in.ResultLabel,
 		ResultTone:        in.ResultTone,
 		Theme:             in.Theme,
+		Animate:           in.Animate,
 		Launch:            in.Launch,
 	}
 }

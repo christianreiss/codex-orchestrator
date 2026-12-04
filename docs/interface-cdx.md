@@ -1023,6 +1023,25 @@ output and the communicator attachment matrix below the card; skip-boot and
 headless launches keep the policy line on stderr and print daemon problems as a
 `daemon` notice.
 
+From **cxx 0.9.234**, on a truecolor terminal (inside tmux only with its
+RGB/`Tc` feature, the launchpad's rule) the boot and status card wears the
+launchpad's nebula skin on every engine: the frame glows from the engine
+colour into the border and back along a diagonal, section rules start with
+`▪` and fade out, the title is a spaced gradient, and quota bars are heat
+graded (teal → green → yellow → orange → red) with eighth-block precision,
+a bright `┃` pace marker, the stretch ahead of the pace tinted hot and the
+forecast at reset as a faint `░` ghost up to the projected percentage (a red
+`▸` at the end when it passes 100 %). Warnings carry a coloured `▌` stripe and
+keep their `!`/`x` symbol. Visible widths, line counts and text are identical
+to the plain card; 256/16 colours, tmux without RGB, `NO_COLOR`, ASCII, `dumb`,
+redirects and `--minimal` keep the plain card. An interactive launch (not
+`status`) whose stdin and stderr are terminals, with a card shorter than the
+terminal, plays a ~250 ms warp-in: the
+card appears on its own lines, lit by a diagonal sweep, and ends byte-identical
+to the static card (cursor hidden meanwhile, `Ctrl-C` skips to the end and
+still reaches the launcher). `CXX_REDUCED_MOTION=1`, `NO_COLOR` or `CI` turn
+the warp-in off.
+
 Suppressed boot screens skip the native CLI version subprocess used solely for
 presentation. Auth, quota, config, skills, and update policy still run; visible
 status/boot reports continue to inspect the installed version.

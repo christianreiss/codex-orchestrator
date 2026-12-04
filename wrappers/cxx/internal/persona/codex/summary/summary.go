@@ -565,6 +565,7 @@ func buildQuotaFor(auth *orchestrator.AuthRetrieveResponse, poolHeadroom bool) (
 		if row.Projection != "" {
 			row.ProjectionTone = ui.ToneDim
 			projected := ui.ProjectUsage(*used, limSec, resetSec)
+			row.Projected = projected
 			switch {
 			case poolHeadroom:
 				// The next launch moves to an account with headroom: the

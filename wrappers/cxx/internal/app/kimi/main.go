@@ -1000,6 +1000,7 @@ func run(ctx context.Context, cfg *config.Config, client *orchestrator.Client, o
 		screen.Launch.Account, screen.Launch.Session, screen.Launch.PolicyFrom = lease.AccountLabel, identity.Name, policyFrom
 		launchcard.AddDaemon(&screen.Launch, daemonStatus)
 		launchcard.AddCommunicator(&screen.Launch, commStats)
+		screen.Animate = true
 		terminalui.PrintBootScreen(stderr, screen)
 		if o.debug {
 			caps := terminalui.DetectCapsFor(stderr, stringValue(cfg.EngineOptions.AdminThemeHint))

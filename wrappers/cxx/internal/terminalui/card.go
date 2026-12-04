@@ -17,6 +17,11 @@ type card struct {
 	caps   Caps
 	width  int
 	inner  int
+	// neb carries the truecolor skin; rows then buffers every content line
+	// so the frame can be shaded once the card's height is known.
+	neb     *nebula
+	rows    *[]string
+	animate bool
 }
 
 // Frames are assembled in memory and emitted with one write, preventing a
@@ -26,6 +31,17 @@ func newFrame(w io.Writer, caps Caps) card {
 	c := newCard(buf, caps)
 	buf.Grow(c.width * 32)
 	c.target = w
+	return c
+}
+
+// newNebulaFrame is newFrame wearing the truecolor skin when caps allow it.
+// Only the startup/status card uses it; doctor, help, footers and approval
+// boxes keep the plain frame.
+func newNebulaFrame(w io.Writer, caps Caps) card {
+	c := newFrame(w, caps)
+	if c.neb = newNebula(caps); c.neb != nil {
+		c.rows = &[]string{}
+	}
 	return c
 }
 
@@ -40,12 +56,39 @@ func newCard(w io.Writer, caps Caps) card {
 	return card{w: w, caps: caps, width: width, inner: width - 4}
 }
 
-func (c card) top() { c.edge(c.caps.BannerSym.BoxTL, c.caps.BannerSym.BoxTR) }
-func (c card) bottom() {
-	c.edge(c.caps.BannerSym.BoxBL, c.caps.BannerSym.BoxBR)
-	if c.target != nil {
-		_, _ = io.WriteString(c.target, c.w.(*strings.Builder).String())
+func (c card) top() {
+	if c.neb != nil {
+		return // drawn by bottom, which knows the height
 	}
+	c.edge(c.caps.BannerSym.BoxTL, c.caps.BannerSym.BoxTR)
+}
+
+func (c card) bottom() {
+	if c.neb != nil {
+		c.shadeFrame()
+	} else {
+		c.edge(c.caps.BannerSym.BoxBL, c.caps.BannerSym.BoxBR)
+	}
+	if c.target != nil {
+		frame := c.w.(*strings.Builder).String()
+		if c.animate && c.neb != nil && warpAllowed() {
+			playWarp(c.target, frame, c.width)
+			return
+		}
+		_, _ = io.WriteString(c.target, frame)
+	}
+}
+
+// shadeFrame writes the buffered rows inside a glowing frame.
+func (c card) shadeFrame() {
+	g := c.caps.BannerSym
+	fmt.Fprintln(c.w, c.neb.edge(g.BoxTL, g.BoxH, g.BoxTR, c.width, true))
+	rows := *c.rows
+	for y, content := range rows {
+		left, right := c.neb.sides(y, len(rows))
+		fmt.Fprintln(c.w, paint(left, g.BoxV)+" "+content+" "+paint(right, g.BoxV))
+	}
+	fmt.Fprintln(c.w, c.neb.edge(g.BoxBL, g.BoxH, g.BoxBR, c.width, false))
 }
 
 func (c card) edge(left, right string) {
@@ -60,6 +103,10 @@ func (c card) edge(left, right string) {
 
 func (c card) divider(label string) {
 	c.line("")
+	if c.neb != nil && strings.TrimSpace(label) != "" {
+		c.line(c.neb.divider(label, c.inner, c.caps))
+		return
+	}
 	if strings.TrimSpace(label) != "" {
 		// A labelled rule: the section name, then a quiet line to the edge.
 		label = TruncateText(strings.ToUpper(CleanInline(label)), c.inner-2, c.caps)
@@ -74,6 +121,10 @@ func (c card) divider(label string) {
 
 func (c card) line(content string) {
 	content = fitStyled(content, c.inner, c.caps)
+	if c.rows != nil {
+		*c.rows = append(*c.rows, content)
+		return
+	}
 	p := c.caps.Palette.Dim
 	r := c.caps.Palette.Reset
 	fmt.Fprintln(c.w, p+c.caps.BannerSym.BoxV+r+" "+content+" "+p+c.caps.BannerSym.BoxV+r)

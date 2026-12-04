@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"unicode"
 
@@ -59,10 +60,13 @@ type Palette struct {
 
 // Caps describes terminal capabilities relevant to rendering.
 type Caps struct {
-	IsTTY     bool
-	NoColor   bool
-	Dumb      bool
-	UTF8      bool
+	IsTTY   bool
+	NoColor bool
+	Dumb    bool
+	UTF8    bool
+	// TrueColor reports a 24-bit colour terminal (tmux only with RGB): the
+	// card then wears the nebula skin. Never set without a palette.
+	TrueColor bool
 	Columns   int
 	Theme     Theme
 	Palette   Palette
@@ -127,6 +131,7 @@ func MinimalCaps(caps Caps) Caps {
 	caps.NoColor = true
 	caps.Dumb = true
 	caps.UTF8 = false
+	caps.TrueColor = false
 	caps.Palette = Palette{}
 	return caps
 }
@@ -162,8 +167,11 @@ func detectTerminalCaps(fd int, adminTheme string) Caps {
 	}
 
 	pal := Palette{}
+	trueColor := false
 	if isTTY && !noColor && !dumb {
-		pal = richPalette(colourProfile())
+		profile := colourProfile()
+		pal = richPalette(profile)
+		trueColor = profile == colorprofile.TrueColor
 	}
 
 	theme := resolveTheme(adminTheme)
@@ -188,7 +196,7 @@ func detectTerminalCaps(fd int, adminTheme string) Caps {
 	}
 
 	return Caps{
-		IsTTY: isTTY, NoColor: noColor, Dumb: dumb, UTF8: utf8,
+		IsTTY: isTTY, NoColor: noColor, Dumb: dumb, UTF8: utf8, TrueColor: trueColor,
 		Columns: cols, Theme: theme, Palette: pal, BannerSym: g,
 	}
 }
@@ -222,6 +230,19 @@ const (
 	HexAmber  = hexAmber
 )
 
+// tmuxProfile asks tmux whether it forwards RGB; replaceable in tests. It
+// runs `tmux info`, so a process asks once (caps are detected many times).
+var (
+	tmuxProfile     = colorprofile.Tmux
+	tmuxProfileOnce sync.Once
+	tmuxProfileMemo colorprofile.Profile
+)
+
+func memoTmuxProfile(env []string) colorprofile.Profile {
+	tmuxProfileOnce.Do(func() { tmuxProfileMemo = tmuxProfile(env) })
+	return tmuxProfileMemo
+}
+
 // RichPalette is the colour table for an output known to render profile p.
 // The launchpad learns the profile from Bubble Tea, which also asks terminfo
 // and tmux, so it can be deeper than the environment check behind DetectCaps.
@@ -231,7 +252,8 @@ func RichPalette(p colorprofile.Profile) Palette { return richPalette(p) }
 // decided by detectCaps (TTY, TERM, NO_COLOR, --minimal) and never delegated,
 // so the wrapper and the prompt library cannot disagree about plain output.
 func colourProfile() colorprofile.Profile {
-	p := colorprofile.Env(os.Environ())
+	env := os.Environ()
+	p := TmuxTrueColorGuard(colorprofile.Env(env), env, memoTmuxProfile)
 	if p < colorprofile.ANSI {
 		p = colorprofile.ANSI
 	}

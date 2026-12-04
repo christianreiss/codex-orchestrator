@@ -3,7 +3,6 @@ package launchpad
 import (
 	"image/color"
 	"math"
-	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/colorprofile"
@@ -28,47 +27,27 @@ func (p *picker) nebula() bool {
 		p.width-2 >= 74 && p.height >= 23
 }
 
-type rgb struct{ r, g, b float64 }
+type rgb = terminalui.RGB
 
-func hexRGB(h string) rgb {
-	h = strings.TrimPrefix(h, "#")
-	var v [3]float64
-	for i := range v {
-		n, _ := strconv.ParseUint(h[2*i:2*i+2], 16, 8)
-		v[i] = float64(n)
-	}
-	return rgb{v[0], v[1], v[2]}
-}
+func hexRGB(h string) rgb { return terminalui.HexRGB(h) }
 
-func clamp01(t float64) float64 { return math.Max(0, math.Min(1, t)) }
+func clamp01(t float64) float64 { return terminalui.Clamp01(t) }
 
-func (c rgb) mix(o rgb, t float64) rgb {
-	t = clamp01(t)
-	return rgb{c.r + (o.r-c.r)*t, c.g + (o.g-c.g)*t, c.b + (o.b-c.b)*t}
-}
-
-// rgba rounds each channel to an even value: a slow drift then changes
-// fewer cells per frame, and Bubble Tea sends only the cells that changed.
 // rgbOf reads a cell colour back.
 func rgbOf(c color.Color) rgb {
 	r, g, b, _ := c.RGBA()
-	return rgb{float64(r >> 8), float64(g >> 8), float64(b >> 8)}
-}
-
-func (c rgb) rgba() color.RGBA {
-	q := func(v float64) uint8 { return uint8(max(0, min(254, int(math.Round(v/2))*2))) }
-	return color.RGBA{q(c.r), q(c.g), q(c.b), 255}
+	return rgb{R: float64(r >> 8), G: float64(g >> 8), B: float64(b >> 8)}
 }
 
 // fg is c as a foreground escape for the shared text builders.
-func fg(c rgb) string { return ansi.Style{}.ForegroundColor(c.rgba()).String() }
+func fg(c rgb) string { return c.FG() }
 
 var (
 	nebCanvas = hexRGB(terminalui.HexCanvas)
 	nebText   = hexRGB(terminalui.HexText)
 	nebBorder = hexRGB(terminalui.HexBorder)
-	nebWarm   = rgb{255, 236, 210} // the white-hot end of the effort glow
-	nebStar   = rgb{200, 212, 240}
+	nebWarm   = rgb{R: 255, G: 236, B: 210} // the white-hot end of the effort glow
+	nebStar   = rgb{R: 200, G: 212, B: 240}
 )
 
 func engineRGB(engine string) rgb {
@@ -165,7 +144,7 @@ func (f *field) atF(fx, fy float64) (rgb, float64) {
 			n = fbm(fx*0.07+f.drift*0.9, fy*0.14-f.drift*0.55)
 		}
 		if a := cl.at(fx, fy, n); a > 0 {
-			c = c.mix(cl.tint, a)
+			c = c.Mix(cl.tint, a)
 			total += a
 		}
 	}
@@ -272,7 +251,7 @@ func (c *canvas) glyph(x, y int, s string, col rgb, bold bool) {
 	if x < 0 || y < 0 || x >= c.w || y >= c.h || c.text[y*c.w+x] {
 		return
 	}
-	style := uv.Style{Fg: col.rgba()}
+	style := uv.Style{Fg: col.RGBA()}
 	if bold {
 		style.Attrs = uv.AttrBold
 	}
@@ -365,7 +344,7 @@ func (p *picker) renderNebula() string {
 		f.clouds = append(f.clouds, halo)
 		sx, sy := st.x0+hub.star.x+hubOff.x, st.y0+hub.star.y+hubOff.y
 		if sy >= cv.clipTop && sy < cv.clipBottom && cv.layer(hubAlpha) {
-			cv.glyph(sx, sy, "●", nebText.mix(rgb{255, 255, 255}, 0.4), true)
+			cv.glyph(sx, sy, "●", nebText.Mix(rgb{R: 255, G: 255, B: 255}, 0.4), true)
 			cv.mark(sx, sy)
 		}
 	}
@@ -410,7 +389,7 @@ func (p *picker) renderNebula() string {
 		}
 		cv.block(block{x: st.x0 + x, y: st.y0 + y, lines: lines}, 0, 0)
 		a, b := hub.clouds[slot], page.clouds[0]
-		c := cloud{x: lerp(a.x, b.x, cam), y: lerp(a.y, b.y, cam), rx: lerp(a.rx, b.rx, cam), ry: lerp(a.ry, b.ry, cam), tint: a.tint.mix(b.tint, cam), gain: lerp(a.gain, b.gain, cam), wisp: 1}
+		c := cloud{x: lerp(a.x, b.x, cam), y: lerp(a.y, b.y, cam), rx: lerp(a.rx, b.rx, cam), ry: lerp(a.ry, b.ry, cam), tint: a.tint.Mix(b.tint, cam), gain: lerp(a.gain, b.gain, cam), wisp: 1}
 		if slot < 2 {
 			c.rx *= 1 + 0.7*p.panSpeed()
 		} else {
@@ -464,12 +443,12 @@ func (p *picker) nebulaTitle(t float64) string {
 			b.WriteByte(' ')
 			continue
 		}
-		col := gradient(accents, float64(li)/float64(letters-1)).mix(nebText, 0.25)
+		col := gradient(accents, float64(li)/float64(letters-1)).Mix(nebText, 0.25)
 		if p.animate {
 			// Now and then a glint runs along the title.
 			glint := math.Mod(t, 9)/1.6*float64(letters+4) - 2
 			d := float64(li) - glint
-			col = col.mix(rgb{255, 255, 255}, 0.75*math.Exp(-d*d/1.5))
+			col = col.Mix(rgb{R: 255, G: 255, B: 255}, 0.75*math.Exp(-d*d/1.5))
 		}
 		b.WriteString(p.paint(fg(col), string(r)))
 		li++
@@ -477,14 +456,7 @@ func (p *picker) nebulaTitle(t float64) string {
 	return b.String()
 }
 
-func gradient(stops []rgb, t float64) rgb {
-	if len(stops) == 1 {
-		return stops[0]
-	}
-	t = clamp01(t) * float64(len(stops)-1)
-	i := min(len(stops)-2, int(t))
-	return stops[i].mix(stops[i+1], t-float64(i))
-}
+func gradient(stops []rgb, t float64) rgb { return terminalui.Gradient(stops, t) }
 
 // drawThread lights a filament: dim, shading from its source colour to its
 // target's, with a pulse of light running outward now and then.
@@ -495,13 +467,13 @@ func (p *picker) drawThread(cv *canvas, th thread, t float64) {
 		pos = math.Mod(t+th.phase*3.2, 3.2)*30 - 2
 	}
 	for k, c := range th.cells {
-		col := th.from.mix(th.to, float64(k)/float64(max(1, n-1)))
+		col := th.from.Mix(th.to, float64(k)/float64(max(1, n-1)))
 		d := float64(k) - pos
 		boost := math.Exp(-d * d / 2)
 		glyph := c.glyph
 		if boost > 0.55 && (glyph == "─" || glyph == "│") {
 			glyph = map[string]string{"─": "━", "│": "┃"}[glyph]
 		}
-		cv.glyph(c.x, c.y, glyph, nebCanvas.mix(col.mix(rgb{255, 255, 255}, 0.6*boost), 0.55+0.45*boost), false)
+		cv.glyph(c.x, c.y, glyph, nebCanvas.Mix(col.Mix(rgb{R: 255, G: 255, B: 255}, 0.6*boost), 0.55+0.45*boost), false)
 	}
 }

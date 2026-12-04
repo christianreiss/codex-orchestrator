@@ -129,7 +129,7 @@ func (p *picker) hubScene(st nebStage) hubScene {
 				cw = max(cw, 1+ansi.StringWidth(line))
 			}
 		}
-		s.clouds[i] = cloud{x: float64(b.x) + float64(cw)/2, y: float64(b.y) + float64(depth)/2, rx: float64(cw)/2 + 10, ry: float64(depth)/2 + 3, tint: tint.mix(rgb{255, 255, 255}, 0.08), gain: gain, wisp: 1}
+		s.clouds[i] = cloud{x: float64(b.x) + float64(cw)/2, y: float64(b.y) + float64(depth)/2, rx: float64(cw)/2 + 10, ry: float64(depth)/2 + 3, tint: tint.Mix(rgb{R: 255, G: 255, B: 255}, 0.08), gain: gain, wisp: 1}
 		s.pills = append(s.pills, pill{x: b.x, y: b.y, w: 3, tint: tint, gain: 0.5, owner: i})
 		if i == p.focus && n > 1 {
 			glow, g := nebText, 0.3
@@ -231,7 +231,7 @@ func (p *picker) pageScene(st nebStage) pageScene {
 		if !on {
 			return p.caps.Palette.Border
 		}
-		return fg(accent.mix(nebWarm, 0.6*float64(i+1)/float64(max(1, len(efforts)))))
+		return fg(accent.Mix(nebWarm, 0.6*float64(i+1)/float64(max(1, len(efforts)))))
 	}
 	head2 := p.dim("EFFORT")
 	if len(efforts) > 0 {
@@ -263,10 +263,10 @@ func (p *picker) pageScene(st nebStage) pageScene {
 	from := top + 5 + max(0, min(rows-1, p.bandFrom-c.offset))
 	bandY := float64(from) + (float64(s.sel)-float64(from))*ease(float64(p.band)/bandFrames)
 	s.clouds = []cloud{
-		{x: 2 + float64(lw)/2, y: float64(top) + float64(5+rows)/2, rx: float64(lw)/2 + 10, ry: float64(5+rows)/2 + 3, tint: accent.mix(rgb{255, 255, 255}, 0.08), gain: 0.22, wisp: 1},
+		{x: 2 + float64(lw)/2, y: float64(top) + float64(5+rows)/2, rx: float64(lw)/2 + 10, ry: float64(5+rows)/2 + 3, tint: accent.Mix(rgb{R: 255, G: 255, B: 255}, 0.08), gain: 0.22, wisp: 1},
 		{x: 1 + float64(nameEnd)/2, y: bandY + 0.5, rx: float64(nameEnd)/2 + 4, ry: 0.95, tint: accent, gain: 0.34},
-		{x: float64(ex) + float64(ew)/2, y: float64(barsY) - 0.5, rx: float64(ew)/2 + 8, ry: 3.6 + 1.8*heat, tint: accent.mix(nebWarm, 0.12+0.45*heat), gain: 0.16 + 0.2*heat, wisp: 0.8, flame: true},
-		{x: hot, y: float64(barsY) - 0.5, rx: 5 + 3*heat, ry: 1.6 + heat, tint: accent.mix(nebWarm, 0.3+0.5*heat), gain: 0.12 + 0.22*heat, flame: true},
+		{x: float64(ex) + float64(ew)/2, y: float64(barsY) - 0.5, rx: float64(ew)/2 + 8, ry: 3.6 + 1.8*heat, tint: accent.Mix(nebWarm, 0.12+0.45*heat), gain: 0.16 + 0.2*heat, wisp: 0.8, flame: true},
+		{x: hot, y: float64(barsY) - 0.5, rx: 5 + 3*heat, ry: 1.6 + heat, tint: accent.Mix(nebWarm, 0.3+0.5*heat), gain: 0.12 + 0.22*heat, flame: true},
 	}
 	return s
 }
@@ -274,7 +274,7 @@ func (p *picker) pageScene(st nebStage) pageScene {
 // routeThread runs a filament from (x0, y0) to (x1, y1): across, down or up
 // through a corner column just short of the target, and across again.
 func (p *picker) routeThread(x0, y0, x1, y1 int, tint rgb) thread {
-	th := thread{from: tint.mix(nebText, 0.35), to: tint.mix(nebWarm, 0.4), phase: 0.4}
+	th := thread{from: tint.Mix(nebText, 0.35), to: tint.Mix(nebWarm, 0.4), phase: 0.4}
 	xm := max(x0+1, x1-3)
 	if y0 == y1 || xm >= x1 {
 		for x := x0; x < x1; x++ {
