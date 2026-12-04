@@ -74,6 +74,8 @@ const NON_API_VARS: Record<string, string> = {
   CKX_CONFIG_PATH: 'wrappers/cxx/cmd/cxx/main.go (ckx signed config path override)',
   CKX_KIMI_BIN: 'wrappers/cxx/cmd/cxx/update.go (explicit Kimi Code binary)',
   GROK_SEED_AUTH_PATH: 'api/src/services/install-token.ts (generated Grok seed script)',
+  GROK_LOGIN_DPOP: 'wrappers/cxx/internal/grok/native.go and api/src/services/install-token.ts (set to 0 for native Grok runs)',
+  GROK_LOGIN_DPOP_UPGRADE: 'wrappers/cxx/internal/grok/native.go and api/src/services/install-token.ts (set to 0 for native Grok runs)',
   NO_COLOR: 'wrappers/cxx/internal/terminalui/ansi.go (wrapper colour opt-out)',
   OPENAI_API_KEY: 'wrappers/cxx/internal/codex/env.go (exported into the Codex process)',
   PASSWORD_MIN_LENGTH: 'api/src/services/admin-auth.ts (a constant behind passwordMinLength(), not an env var)',
