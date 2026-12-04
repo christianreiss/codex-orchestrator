@@ -293,6 +293,26 @@ describe.skipIf(!handle)('git director against a real database', () => {
     expect(String(out['reason'])).toContain('CHANGELOG.md');
   });
 
+  it('reports a declaration of the requester\'s own session as own_overlap, not as a peer', async () => {
+    // Feedback 4cbb1c3d: the main checkout and the task worktree belonged to one
+    // agent session, yet the reason said "1 active peer worktree".
+    await register(MAIN_WT);
+    await register(LINKED_WT);
+    await svc.join({ worktree_path: LINKED_WT, target_branch: 'main', paths: ['docs/a.md'] }, host);
+    const session = randomUUID();
+    await exec(`UPDATE git_worktrees SET agent_session_id = '${session}' WHERE host_id = ${host.id}`);
+    const out = (await requestMerge(MAIN_WT, ['docs/a.md', 'api/x.ts'])) as Record<string, unknown>;
+    expect(out['verdict']).toBe('allow');
+    expect(out['decided_by']).toBe('policy');
+    expect(out['peer_overlap']).toEqual([]);
+    expect(out['overlap']).toEqual([]);
+    expect(out['own_overlap']).toEqual([
+      expect.objectContaining({ owned_by_you: true, worktree_path: LINKED_WT, paths: ['docs/a.md'] }),
+    ]);
+    expect(String(out['reason'])).not.toContain('peer worktree');
+    expect(String(out['reason'])).toContain('another worktree of your own session');
+  });
+
   it('ignores peer declarations aimed at a different target branch', async () => {
     await register(MAIN_WT);
     await register(LINKED_WT);

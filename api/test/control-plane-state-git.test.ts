@@ -943,6 +943,50 @@ describe('peer declarations of registrations whose owner is not attached', () =>
     expect(detached.stale_peer_overlap).toEqual([expect.objectContaining({ worktree_id: peer, uncertainty_reason: 'disconnected' })]);
   });
 
+  it('reports the requester\'s own other registration as own_overlap, never as a peer', async () => {
+    // Feedback 4cbb1c3d: one session held the main checkout and a linked task
+    // worktree; the merge reason called its own registration "1 active peer
+    // worktree", listed it in peer_overlap and notified it as an owner.
+    const h = setup();
+    const ownMain = await declare(h);
+    const b = await joiner(h);
+    await b.join();
+    const as = <T>(run: () => Promise<T>) => withNativePrincipal({ sessionId: h.sessionId, bridgeToken: h.token }, run);
+    // A same-session linked worktree needs the bound checkout's clone, its own
+    // path and task-branch claims; the main-branch claim covers the merge below.
+    await mutateOwnerState(h.owner, { kind: 'test.workspace', payload: {}, prepare(ctx) {
+      ctx.draft.upsert('agentSessions', { ...ctx.snapshot.sessions.get(h.sessionId)!, workspace: {
+        cwd: '/repo', git_status: 'repository', git_root: '/repo', git_common_dir: '/repo/.git', branch: 'work', head_sha: null, repository_key: null,
+      } });
+      return null;
+    } });
+    await h.service.claims.acquire(h.sessionId, h.token, { client_request_id: randomUUID(), purpose: 'own task worktree', resources: [{ kind: 'path', host_id: 1, path: '/repo-c' }, { kind: 'git', host_id: 1, common_dir: '/repo/.git', branch: 'task-c' }, { kind: 'git', host_id: 1, common_dir: '/repo/.git', branch: 'main' }] });
+    const task = await as(() => h.git.register({ worktree_path: '/repo-c', clone_dir: '/repo/.git', repo_root: '/repo-c', engine: 'codex', username: 'root', branch: 'task-c' }, h.host));
+    const joined = await as(() => h.git.join({ worktree_path: '/repo-c', target_branch: 'main', paths: ['src/x.ts'] }, h.host));
+    expect(joined.own_overlap).toEqual([
+      { owned_by_you: true, worktree_id: ownMain, worktree_path: '/repo', username: 'root', branch: 'work', paths: ['src/x.ts'] },
+    ]);
+    expect(joined.peer_overlap).toEqual([expect.objectContaining({ worktree_path: '/repo-b', paths: ['src/x.ts'] })]);
+    expect(joined.stale_peer_overlap).toBeUndefined();
+
+    const merge = await as(() => h.git.requestMerge({ worktree_path: '/repo-c', target_branch: 'main', client_request_id: randomUUID(), changed_paths: ['src/x.ts'] }, h.host));
+    expect(merge).toMatchObject({ verdict: 'allow', decided_by: 'policy', overlap: ['src/x.ts'] });
+    expect(merge.peer_overlap).toEqual([expect.objectContaining({ worktree_path: '/repo-b', paths: ['src/x.ts'] })]);
+    expect(merge.own_overlap).toEqual([expect.objectContaining({ owned_by_you: true, worktree_id: ownMain, paths: ['src/x.ts'] })]);
+    expect(String(merge.reason)).toContain('declared by 1 active peer worktree: /repo-b');
+    expect(String(merge.reason)).toContain('declared by another worktree of your own session: /repo (root on work): src/x.ts.');
+    await as(() => h.git.release({ worktree_path: '/repo-c' }, h.host));
+
+    // Without the foreign peer, nothing in the answer suggests anybody else.
+    await b.as(() => h.git.release({ worktree_path: '/repo-b', deregister: true }, h.host));
+    const alone = await as(() => h.git.requestMerge({ worktree_path: '/repo-c', target_branch: 'main', client_request_id: randomUUID(), changed_paths: ['src/x.ts'] }, h.host));
+    expect(alone).toMatchObject({ verdict: 'allow', decided_by: 'policy', overlap: [], peer_overlap: [] });
+    expect(alone.own_overlap).toEqual([expect.objectContaining({ worktree_id: ownMain, owned_by_you: true })]);
+    expect(String(alone.reason)).not.toContain('peer worktree');
+    expect(String(alone.reason)).toContain('Your own declarations never hold the branch against you');
+    expect(String(task.worktree_id)).not.toBe(ownMain);
+  });
+
   it('keeps an attached active peer counting', async () => {
     const h = setup();
     const peer = await declare(h);
