@@ -13,6 +13,7 @@ import type { Engine } from '../util/engine.js';
 import type { CanonicalPayloadRow, RunnerValidationService } from './runner-validation.js';
 import { writeRunnerTelemetry } from './runner-telemetry.js';
 import { nowIso } from '../util/timestamp.js';
+import { assertQuotaReserve } from './account-reserve.js';
 
 export interface AuthTrafficVerifier {
   /**
@@ -32,6 +33,12 @@ export interface AuthTrafficVerifierDeps {
   snapshotProvider?: () => Promise<{ row: CanonicalPayloadRow; auth: Record<string, unknown> }>;
   /** Minimum gap between touches; default one minute. */
   minIntervalMs?: number;
+  /**
+   * Refuses the served account when new work would spend its quota reserve
+   * (default `assertQuotaReserve`: 429 `quota_reserve`). The canonical head
+   * is served with no ceiling otherwise.
+   */
+  reserveGuard?: (accountId: number | null | undefined) => Promise<void>;
   now?: () => string;
   nowMs?: () => number;
   log?: { debug?: (obj: unknown, msg: string) => void };
@@ -52,6 +59,8 @@ export function createAuthTrafficVerifier(deps: AuthTrafficVerifierDeps): AuthTr
       const row = provided?.row ?? (await runnerValidation.resolveCanonicalPayload(engine));
       const auth = provided?.auth ?? (row ? runnerValidation.canonicalAuthFromPayload(row) : null);
       if (auth === null || row === null) return null;
+      // The head account keeps a quota reserve and is at its fleet limit: refuse before any work runs.
+      await (deps.reserveGuard ?? ((accountId) => assertQuotaReserve(db, engine, accountId)))(row.accountId);
       // Give every request a distinct identity, even if a provider caches its
       // decoded object. Weak keys retain no credential after the request ends.
       const snapshot = { ...auth };

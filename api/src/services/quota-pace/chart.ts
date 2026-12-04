@@ -23,6 +23,7 @@ import {
   PACE_RESET_SLACK_MS,
   withoutStrays,
   paceSimAccounts,
+  accountTarget,
   rateText,
   simulatePool,
   spanText,
@@ -312,7 +313,9 @@ export function buildPaceChart(input: PaceInput, pace: EnginePace): PaceChart {
     const long = source?.long ?? null;
     const lengthMs = long ? windowLengthMs(long) : null;
     let measured: Measured = { points: [], resets: [] };
-    if (long && long.history) measured = measuredSeries(long.history, { from, now, lengthMs, target: T });
+    // The account's own target (pool target less its quota reserve), as the pace counts it.
+    const target = source ? accountTarget(T, source) : T;
+    if (long && long.history) measured = measuredSeries(long.history, { from, now, lengthMs, target });
     else if (long && long.used_percent !== null) {
       // No history kept: the newest reading alone, and the start of its window.
       const observed = parse(long.observed_at);
@@ -339,7 +342,7 @@ export function buildPaceChart(input: PaceInput, pace: EnginePace): PaceChart {
         const prev = path[i - 1];
         if (prev && Math.abs(prev.t - p.t) <= EPS && p.capacity > prev.capacity + EPS) refilled = true;
         // Before the first reset the reading itself, plus what the pool spends here.
-        forecast.push(point(p.t, refilled ? T - p.capacity : u0 + (cap0 - p.capacity)));
+        forecast.push(point(p.t, refilled ? target - p.capacity : u0 + (cap0 - p.capacity)));
       }
       if (forecast.length && Date.parse(forecast[forecast.length - 1]!.at) < until) {
         const lastValue = forecast[forecast.length - 1]!.used;

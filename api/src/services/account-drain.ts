@@ -2,7 +2,7 @@ import type { Database } from '../db/client.js';
 import { ConflictError, ValidationError } from '../http/errors.js';
 import type { Engine } from '../util/engine.js';
 import { wsPublisher } from '../ws/publisher.js';
-import { quotaWindowScore, weeklyDeadline } from './account-selection.js';
+import { quotaWindowScore, reservedScore, reservePercentOf, weeklyDeadline } from './account-selection.js';
 import { appendAuditLog } from './audit-log.js';
 import { nowIso } from '../util/timestamp.js';
 import {
@@ -65,6 +65,8 @@ export interface DrainAccount {
   exhausted_until?: string | null;
   /** The login is proven to work right now (`PoolAccount.proven`); a new drain needs it. */
   proven?: boolean;
+  /** The account's quota reserve (`PoolAccount.reserve_percent`; absent: 0). `score` already carries it. */
+  reserve_percent?: number;
 }
 
 
@@ -108,16 +110,18 @@ export const weeklyScore = (account: Pick<DrainAccount, 'weekly_used_percent' | 
  * The highest target an engine's drain may have: 100 where a refused session
  * goes on by itself (`fullDrainAllowed`: Claude under the `auto` policy; the
  * target is then the account's own ceiling), else the hand-over ceiling, for
- * Codex also the fleet quota limit (Codex refuses launches there).
+ * Codex also the fleet quota limit (Codex refuses launches there). The
+ * account's quota reserve comes off either: a drain never spends it, also not
+ * one past the ceiling.
  */
-export function drainMaxTarget(engine: Engine, policy: AccountPolicy, limitPercent: number): number {
-  return fullDrainAllowed(engine, policy) ? 100 : drainHandover(engine, policy, limitPercent);
+export function drainMaxTarget(engine: Engine, policy: AccountPolicy, limitPercent: number, reserve: unknown = 0): number {
+  return fullDrainAllowed(engine, policy) ? 100 - reservePercentOf(reserve) : drainHandover(engine, policy, limitPercent, reserve);
 }
 
-/** The highest target that stays within the hand-over ceiling: the default's bound, and the maximum where a drain cannot pass the ceiling. */
-export function drainHandover(engine: Engine, policy: AccountPolicy, limitPercent: number): number {
+/** The highest target that stays within the hand-over ceiling, less the account's reserve: the default's bound, and the maximum where a drain cannot pass the ceiling. */
+export function drainHandover(engine: Engine, policy: AccountPolicy, limitPercent: number, reserve: unknown = 0): number {
   const ceiling = policyCeiling(policy, limitPercent);
-  return engine === 'codex' ? Math.min(ceiling, limitPercent) : ceiling;
+  return (engine === 'codex' ? Math.min(ceiling, limitPercent) : ceiling) - reservePercentOf(reserve);
 }
 
 /**
@@ -135,7 +139,8 @@ export function drainView(drain: StoredDrain, account: DrainAccount | undefined,
   if (drain.state === 'active' && account) {
     const score = account.score ?? 0;
     const exhausted = account.exhausted_until && Date.parse(account.exhausted_until) > now ? account.exhausted_until : null;
-    const short = quotaWindowScore(account.short_used_percent, account.short_resets_at, now);
+    // The score carries the reserve; the 5-hour window holds the account at its ceiling with it added too.
+    const short = reservedScore(quotaWindowScore(account.short_used_percent, account.short_resets_at, now), account.reserve_percent);
     if (weekly === null) reason = 'no_reading';
     else if (weekly >= drain.target_percent) phase = 'returning';
     else if (score < ceiling) {
@@ -242,7 +247,9 @@ export async function settleDrains(db: Database, engine: Engine, pool: DrainAcco
     }
     if (drain.state !== 'active') continue;
     const weekly = weeklyScore(account!, now);
-    let reason: DrainEndReason | null = weekly !== null && weekly >= Math.min(drain.target_percent, maxTarget) ? 'target_reached' : null;
+    // The engine's maximum less the account's reserve: a raised reserve ends the drain where the reserve begins.
+    const reach = Math.min(drain.target_percent, maxTarget - reservePercentOf(account!.reserve_percent));
+    let reason: DrainEndReason | null = weekly !== null && weekly >= reach ? 'target_reached' : null;
     if (!reason) {
       // A refusal at the weekly limit is the account being done. One of the 5-hour
       // window passes with it, and so does one whose window is unknown: the pool
@@ -294,14 +301,16 @@ export async function startAccountDrain(
   if (engine === 'grok') throw new ConflictError('Account drains are not available for Grok', 'account_drain_unsupported_engine');
   if (!account || account.state !== 'enabled' || !account.verified || account.unlimited)
     throw new ConflictError('Only an enabled, verified account with a usage limit can be drained', 'account_drain_unavailable');
-  const max = drainMaxTarget(engine, input.policy, input.limitPercent);
+  const max = drainMaxTarget(engine, input.policy, input.limitPercent, account.reserve_percent);
+  if (max < DRAIN_MIN_TARGET)
+    throw new ConflictError(`The account keeps ${reservePercentOf(account.reserve_percent)}% of its quota in reserve, which leaves no drain target from ${DRAIN_MIN_TARGET}%`, 'account_drain_reserve', { max });
   const existing = await readStoredDrain(db, input.accountId);
   const editing = existing?.state === 'active';
   // Past the ceiling only when asked for: the default stays within it. A change
   // that names no target keeps the running one, within what the policy allows
   // now (a drain to 100 started under `auto` stays editable under `manual`).
   const target =
-    input.target_percent ?? (editing ? Math.min(existing.target_percent, max) : Math.min(DRAIN_DEFAULT_TARGET, drainHandover(engine, input.policy, input.limitPercent)));
+    input.target_percent ?? (editing ? Math.min(existing.target_percent, max) : Math.min(DRAIN_DEFAULT_TARGET, drainHandover(engine, input.policy, input.limitPercent, account.reserve_percent)));
   if (!Number.isInteger(target) || target < DRAIN_MIN_TARGET || target > max)
     throw new ValidationError(`target_percent must be a whole number from ${DRAIN_MIN_TARGET} to ${max}`, { param: 'target_percent', extra: { min: DRAIN_MIN_TARGET, max } });
   const weekly = weeklyScore(account, now);
@@ -410,7 +419,8 @@ export function autoDrainCandidate<T extends DrainAccount>(accounts: T[], drains
     const reset = weeklyDeadline(account.weekly_resets_at, now);
     if (reset === null || reset - now <= RESET_HORIZON_MS || reset - now >= AUTO_DRAIN_WINDOW_MS) continue;
     const weekly = weeklyScore(account, now);
-    if (weekly === null || weekly > 100 - AUTO_DRAIN_ROOM_POINTS) continue;
+    // Room below 100, less the account's reserve (the drain stops where the reserve begins).
+    if (weekly === null || weekly > 100 - reservePercentOf(account.reserve_percent) - AUTO_DRAIN_ROOM_POINTS) continue;
     const stopped = drains.some(
       (d) => d.account_id === account.id && d.ended_reason === 'stopped' && Math.abs(Date.parse(d.long_resets_at) - reset) <= SAME_RESET_MS,
     );
@@ -438,7 +448,7 @@ export async function startAutoDrain(
   if (!fullDrainAllowed(engine, policy) || !(await readAutoDrain(db, engine))) return null;
   const account = autoDrainCandidate(input.pool, await readStoredDrains(db, engine), now);
   if (!account) return null;
-  const target = Math.min(100, drainMaxTarget(engine, policy, input.limitPercent));
+  const target = Math.min(100, drainMaxTarget(engine, policy, input.limitPercent, account.reserve_percent));
   let drain: StoredDrain;
   try {
     ({ drain } = await startAccountDrain(db, {

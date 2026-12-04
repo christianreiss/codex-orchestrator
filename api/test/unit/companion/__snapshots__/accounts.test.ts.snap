@@ -45,9 +45,11 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
       "pool": {
         "emulation_blocked": false,
         "exhausted_until": null,
+        "reserve_percent": 0,
         "score": 64,
         "short": 30,
         "usable": true,
+        "used": 64,
         "weekly": 64,
       },
       "proof_gap": null,
@@ -89,6 +91,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
           "short_warn_percent": 85,
           "unlimited": false,
         },
+        "reserve_percent": 0,
         "server_time": "2026-11-29T08:00:00.000Z",
         "short": {
           "kind": "short",
@@ -123,6 +126,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         ],
       },
       "refresh_expires_at": null,
+      "reserve_percent": 0,
       "sessions": [
         {
           "binding_generation": 3,
@@ -179,9 +183,11 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
       "pool": {
         "emulation_blocked": false,
         "exhausted_until": null,
+        "reserve_percent": 0,
         "score": 88,
         "short": 12,
         "usable": true,
+        "used": 88,
         "weekly": 88,
       },
       "proof_gap": null,
@@ -223,6 +229,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
           "short_warn_percent": 85,
           "unlimited": false,
         },
+        "reserve_percent": 0,
         "server_time": "2026-11-29T08:00:00.000Z",
         "short": {
           "kind": "short",
@@ -257,6 +264,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         ],
       },
       "refresh_expires_at": null,
+      "reserve_percent": 0,
       "sessions": [
         {
           "binding_generation": 1,
@@ -331,9 +339,11 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
       "pool": {
         "emulation_blocked": false,
         "exhausted_until": null,
+        "reserve_percent": 0,
         "score": null,
         "short": null,
         "usable": true,
+        "used": null,
         "weekly": null,
       },
       "proof_gap": null,
@@ -367,6 +377,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
           "short_warn_percent": 85,
           "unlimited": false,
         },
+        "reserve_percent": 0,
         "server_time": "2026-11-29T08:00:00.000Z",
         "short": null,
         "status": "unavailable",
@@ -374,6 +385,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         "windows": [],
       },
       "refresh_expires_at": null,
+      "reserve_percent": 0,
       "sessions": [],
       "state": "enabled",
       "updated_at": "2026-11-01T00:00:00Z",
@@ -438,9 +450,11 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         "pool": {
           "emulation_blocked": false,
           "exhausted_until": null,
+          "reserve_percent": 0,
           "score": 64,
           "short": 30,
           "usable": true,
+          "used": 64,
           "weekly": 64,
         },
         "proof_gap": null,
@@ -482,6 +496,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
             "short_warn_percent": 85,
             "unlimited": false,
           },
+          "reserve_percent": 0,
           "server_time": "2026-11-29T08:00:00.000Z",
           "short": {
             "kind": "short",
@@ -516,6 +531,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
           ],
         },
         "refresh_expires_at": null,
+        "reserve_percent": 0,
         "sessions": [
           {
             "binding_generation": 3,
@@ -572,9 +588,11 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         "pool": {
           "emulation_blocked": false,
           "exhausted_until": null,
+          "reserve_percent": 0,
           "score": 88,
           "short": 12,
           "usable": true,
+          "used": 88,
           "weekly": 88,
         },
         "proof_gap": null,
@@ -616,6 +634,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
             "short_warn_percent": 85,
             "unlimited": false,
           },
+          "reserve_percent": 0,
           "server_time": "2026-11-29T08:00:00.000Z",
           "short": {
             "kind": "short",
@@ -650,6 +669,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
           ],
         },
         "refresh_expires_at": null,
+        "reserve_percent": 0,
         "sessions": [
           {
             "binding_generation": 1,
@@ -724,9 +744,11 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
         "pool": {
           "emulation_blocked": false,
           "exhausted_until": null,
+          "reserve_percent": 0,
           "score": null,
           "short": null,
           "usable": true,
+          "used": null,
           "weekly": null,
         },
         "proof_gap": null,
@@ -760,6 +782,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
             "short_warn_percent": 85,
             "unlimited": false,
           },
+          "reserve_percent": 0,
           "server_time": "2026-11-29T08:00:00.000Z",
           "short": null,
           "status": "unavailable",
@@ -767,6 +790,7 @@ exports[`console GET /admin/accounts > keeps its full output (the default listin
           "windows": [],
         },
         "refresh_expires_at": null,
+        "reserve_percent": 0,
         "sessions": [],
         "state": "enabled",
         "updated_at": "2026-11-01T00:00:00Z",

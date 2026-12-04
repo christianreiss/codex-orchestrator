@@ -276,5 +276,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
     throw new Error('Migration 0177 provider key credit inventory changed; cannot project the bootstrap schema');
   for (const column of creditColumns) tables.get('provider_api_keys')!.add(column);
   tables.delete('provider_billing_orgs');
+  // Migration 0178 gives each provider account its quota reserve.
+  const reserve = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0178_provider_account_reserve.sql'), 'utf8');
+  if (!/'ALTER TABLE provider_accounts ADD COLUMN reserve_percent TINYINT UNSIGNED NOT NULL DEFAULT 0'/.test(reserve))
+    throw new Error('Migration 0178 provider account reserve inventory changed; cannot project the bootstrap schema');
+  tables.get('provider_accounts')!.add('reserve_percent');
   return tables;
 }

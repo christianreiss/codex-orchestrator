@@ -82,7 +82,8 @@ export interface AccountRow {
   quota_policy?: { unlimited?: boolean } | null;
   quota_exhausted?: { until: string } | null;
   sessions: ReadonlyArray<{ host_id: number }>;
-  pool?: { score: number | null; short?: number | null; weekly?: number | null; usable: boolean };
+  /** `score` carries the quota reserve; `used` is the raw figure (absent on older servers: `score`). */
+  pool?: { score: number | null; used?: number | null; reserve_percent?: number; short?: number | null; weekly?: number | null; usable: boolean };
   drain?: DrainRow | null;
   drain_ceiling_percent?: number | null;
 }
@@ -119,10 +120,19 @@ export const isNearQuota = (account: AccountRow): boolean =>
 export const isUsable = (account: AccountRow): boolean =>
   account.pool?.usable ?? (account.state === 'enabled' && account.verification_state === 'verified');
 
-/** The server's pool score, or the highest window when it is absent. */
+/** The server's pool score as used (raw, without the quota reserve), or the highest window when it is absent. */
 export function poolScore(account: AccountRow): number | null {
-  if (account.pool) return account.pool.score;
+  if (account.pool) return account.pool.used !== undefined ? account.pool.used : account.pool.score;
   return account.quota_policy?.unlimited ? 0 : peakUsage(account);
+}
+
+/** The account's quota reserve (0 without one or from an older server). */
+export const reservePercent = (account: AccountRow): number => account.pool?.reserve_percent ?? 0;
+
+/** The pool score the rules compare: what is used plus the quota reserve (console `reservedScore`). */
+export function reservedScore(account: AccountRow): number | null {
+  if (account.pool) return account.pool.score;
+  return poolScore(account);
 }
 
 /**
@@ -249,7 +259,7 @@ export function accountStatus(account: AccountRow, engineOn: boolean, now: numbe
 // ---------------------------------------------------------------------------
 // Usage half of the row status
 
-export type UsageCode = 'active' | 'cooldown_refused' | 'cooldown_ceiling' | 'draining' | 'drain_waiting' | 'drain_queued' | 'drain_done';
+export type UsageCode = 'active' | 'cooldown_refused' | 'cooldown_ceiling' | 'reserve' | 'draining' | 'drain_waiting' | 'drain_queued' | 'drain_done';
 
 export interface UsageState {
   code: UsageCode;
@@ -274,7 +284,9 @@ export function drainBadge(account: AccountRow): UsageState | null {
 /**
  * What the account is doing (console `usageState`): a provider refusal, then a
  * drain, then the hand-over ceiling (`drain_ceiling_percent`, 100 where the
- * server names none) until the windows over it reset, then live sessions.
+ * server names none) until the windows over it reset, then the quota reserve
+ * (`reserve`: below the ceiling as used, at it with the reserve added), then
+ * live sessions.
  */
 export function usageState(account: AccountRow, now: number): UsageState | null {
   const exhausted = quotaExhausted(account, now);
@@ -282,16 +294,22 @@ export function usageState(account: AccountRow, now: number): UsageState | null 
   const drain = drainBadge(account);
   if (drain) return drain;
   const score = poolScore(account);
+  const reserved = reservedScore(account);
+  const reserve = reservePercent(account);
   const ceiling = account.drain_ceiling_percent ?? 100;
-  if (!account.quota_policy?.unlimited && score !== null && score >= ceiling) {
+  // Raw readings: the resets of the windows over the ceiling (with `extra` points added).
+  const resetsOver = (extra: number) => {
     const cells = usageCells(account);
-    // Raw readings: the resets of the windows over the ceiling.
     const resets = [cells.short, cells.long]
-      .filter((cell): cell is UsageCell => !!cell && typeof cell.used === 'number' && cell.used >= ceiling && !!cell.reset && Date.parse(cell.reset) > now)
+      .filter((cell): cell is UsageCell => !!cell && typeof cell.used === 'number' && cell.used + extra >= ceiling && !!cell.reset && Date.parse(cell.reset) > now)
       .map((cell) => cell.reset as string)
       .sort();
-    return { code: 'cooldown_ceiling', until: resets[resets.length - 1] ?? null, target_percent: null, weekly_percent: null, waiting_reason: null };
-  }
+    return resets[resets.length - 1] ?? null;
+  };
+  if (!account.quota_policy?.unlimited && score !== null && score >= ceiling)
+    return { code: 'cooldown_ceiling', until: resetsOver(0), target_percent: null, weekly_percent: null, waiting_reason: null };
+  if (!account.quota_policy?.unlimited && reserve > 0 && reserved !== null && reserved >= ceiling)
+    return { code: 'reserve', until: resetsOver(reserve), target_percent: null, weekly_percent: null, waiting_reason: null };
   if (account.sessions.length) return { code: 'active', until: null, target_percent: null, weekly_percent: null, waiting_reason: null };
   return null;
 }
@@ -313,12 +331,23 @@ export interface UsageCell {
   hours: number | null;
   used: number | null;
   reset: string | null;
+  /** The account's quota reserve on a provider window (absent: none): the console marks 100 - reserve. */
+  reserve?: number;
 }
 
 export type UsageNote = 'unsupported' | 'no_reading' | 'waiting';
 
 /** The two fixed usage columns of a row (console `usageCells`); Kimi's month totals are `extraWindows`. */
 export function usageCells(account: AccountRow): { short: UsageCell | null; long: UsageCell | null; note: UsageNote | null } {
+  const cells = providerCells(account);
+  const reserve = account.quota_policy?.unlimited ? 0 : reservePercent(account);
+  if (!reserve) return cells;
+  // The reserve is part of the provider's quota: on its windows, never on an emulated budget (console `usageCells`).
+  const mark = (cell: UsageCell | null) => (cell && cell.kind !== 'emulated' ? { ...cell, reserve } : cell);
+  return { ...cells, short: mark(cells.short), long: mark(cells.long) };
+}
+
+function providerCells(account: AccountRow): { short: UsageCell | null; long: UsageCell | null; note: UsageNote | null } {
   const usage = account.usage;
   const emulated = account.quota_snapshot?.short?.source === 'emulated' ? account.quota_snapshot.short : null;
   const short: UsageCell | null = emulated

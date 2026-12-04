@@ -5,6 +5,7 @@ import type { Database } from '../db/client.js';
 import { providerAccounts, chatgptUsageSnapshots, claudeUsageSnapshots, grokUsageSnapshots, kimiUsageSnapshots, quotaEmulationStates } from '../db/schema.js';
 import { isEngine, type Engine } from '../util/engine.js';
 import { readQuotaPolicy } from './quota-policy.js';
+import { reservedScore, reservePercentOf } from './account-selection.js';
 
 export interface QuotaRecovery {
   account_id: number; window: 'short' | 'long'; native_session_id: string;
@@ -86,6 +87,8 @@ export async function quotaSnapshot(db: Pick<Database, 'select'>, accountId: num
   const emulation_status = !emulation.enabled ? 'off' : policy.effective.unlimited ? 'unlimited' : short?.source === 'emulated' ? short.status : short ? 'native' : 'unavailable';
   return { emulation, emulation_status, account_id: account.id, account_label: account.label, account_state: account.state, engine,
     unlimited: policy.effective.unlimited, policy: policy.effective,
+    // Quota reserve (0-50): points kept for the operator; the fleet treats the account as that much fuller.
+    reserve_percent: policy.effective.unlimited ? 0 : reservePercentOf(account.reservePercent),
     status: policy.effective.unlimited ? 'unlimited' : !windows.length ? 'unavailable' : windows.some(w => w.status === 'stale') ? 'stale' : 'fresh',
     windows, short: windows.find(w => w.kind === 'short') ?? null, long: windows.find(w => w.kind === 'long') ?? null,
     server_time: new Date(now).toISOString(),
@@ -110,7 +113,9 @@ export function quotaInterruption(snapshot: QuotaSnapshot, explicit: boolean, re
 export function quotaResumeGate(snapshot: QuotaSnapshot, kind: string | null, resetAt: string | null, attempts: number, attemptAt: string | null, now: number, override = false) {
   if (!snapshot || snapshot.unlimited || snapshot.account_state !== 'enabled') return { stop: 'quota_policy_disabled' };
   if (!override && !(kind === 'short' ? snapshot.policy.short_auto_resume : snapshot.policy.long_auto_resume)) return { stop: 'quota_auto_resume_disabled' };
-  const blockers = snapshot.windows.filter(w => (w.source !== 'emulated' || w.action === 'hard_stop') && w.used_percent >= 100 && (w.status === 'fresh' || Date.parse(w.resets_at ?? '') > now));
+  // With the quota reserve added (`reservedScore`): a resume never spends the operator's reserve.
+  const reserve = snapshot.reserve_percent ?? 0;
+  const blockers = snapshot.windows.filter(w => (w.source !== 'emulated' || w.action === 'hard_stop') && (reservedScore(w.used_percent, reserve) ?? 0) >= 100 && (w.status === 'fresh' || Date.parse(w.resets_at ?? '') > now));
   if (!override && blockers.some(w => w.kind === 'long' && !snapshot.policy.long_auto_resume)) return { stop: 'long_quota_limit' };
   const resets = [resetAt, ...blockers.map(w => w.resets_at)].map(v => Date.parse(v ?? '')).filter(Number.isFinite);
   const due = resets.length ? Math.max(...resets) + 60000 : 0;

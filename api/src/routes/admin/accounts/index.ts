@@ -12,6 +12,8 @@ import { accountProverFor } from '../../../services/account-live-proof.js';
 import { readAccountPolicy, readLiveSwitch, writeAccountPolicy, writeLiveSwitch } from '../../../services/account-policy.js';
 import { registerAdminAccountDrainRoutes, withAccountDrains } from './drain.js';
 import { isEngine } from '../../../util/engine.js';
+import { RESERVE_MAX_PERCENT } from '../../../services/account-selection.js';
+import { forgetEnginePace } from '../../../services/quota-pace/cache.js';
 import { LOGIN_CHECK_GRACE_MS } from '../../../services/account-login-health.js';
 import { createLoginRunnerClient } from '../../../services/login-runner-client.js';
 import { ProviderLoginService, type LoginActor } from '../../../services/provider-login.js';
@@ -29,6 +31,8 @@ const update = z
   .object({
     label: z.string().trim().min(1).max(191).optional(),
     state: z.enum(['enabled', 'paused']).optional(),
+    // Quota reserve: points of the subscription the fleet leaves for the operator (0-50).
+    reserve_percent: z.number().int().min(0).max(RESERVE_MAX_PERCENT).optional(),
   })
   .strict();
 const loginHint = z.string().trim().min(3).max(254).optional();
@@ -182,7 +186,7 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
       reason: 'admin',
       actor: req.admin?.user.email ?? null,
     });
-    return { binding_generation: result.binding_generation, account_switch: result.account_switch };
+    return { binding_generation: result.binding_generation, account_switch: result.account_switch, ...(result.spends_reserve ? { spends_reserve: true } : {}) };
   });
   app.post('/admin/accounts', { preHandler: app.requireAdmin }, async (req) => {
     const input = parse(create, req.body);
@@ -209,8 +213,14 @@ export async function registerAdminAccountsRoutes(app: FastifyInstance, ctx: Rou
       // to a proven account now (an `unusable` move, any policy mode). A
       // resumed one may take scopes back under the automatic policy.
       await switches.evaluate(result.engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
+    } else if (result.reserve_changed) {
+      // A raised reserve may put the account at its ceiling: the policy moves
+      // its running scopes now; a lowered one may take scopes back.
+      await switches.evaluate(result.engine).catch((err) => req.log.warn({ err }, 'account policy evaluation failed'));
     }
-    return { status: 'ok', state: result.to, state_changed: result.state_changed };
+    // The pace counts each account up to its own target (ceiling minus reserve): recompute it.
+    if (result.reserve_changed) forgetEnginePace(result.engine);
+    return { status: 'ok', state: result.to, state_changed: result.state_changed, reserve_percent: result.reserve_percent, reserve_changed: result.reserve_changed };
   });
   app.delete('/admin/accounts/:id', { preHandler: app.requireAdmin }, async (req) => {
     const id = idOf((req.params as { id: string }).id);

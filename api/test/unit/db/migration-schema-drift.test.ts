@@ -488,6 +488,7 @@ describe('migrations against the test baseline', () => {
       'provider_api_keys.credit_unpriced_model',
       'provider_api_keys.credit_exhausted_at',
       'provider_api_keys.credit_adjusted_at',
+      'provider_accounts.reserve_percent',
     ]);
   });
 

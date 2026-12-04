@@ -13,6 +13,7 @@ import { recordQuotaExhaustion } from '../../../src/services/quota-exhaustion.js
 import { poolContinuePossible, poolHeadroom, poolQuotaState } from '../../../src/services/quota-pool.js';
 import { readQuotaControls } from '../../../src/routes/auth/index.js';
 import type { RouteContext } from '../../../src/routes/index.js';
+import { assertQuotaReserve } from '../../../src/services/account-reserve.js';
 
 const HOST = 94251;
 const A = 1;
@@ -28,7 +29,7 @@ afterEach(() => {
 interface Reading { short: number; weekly: number; weeklyReset?: string }
 
 /** Two Claude (or Codex) accounts, one scope of the fixture host bound to A six hours ago. */
-function pool(options: { engine?: 'claude' | 'codex' | 'grok' | 'kimi'; a?: Reading; b?: Reading; mode?: 'auto' | 'manual'; strategy?: 'balanced' | 'exhaust' | 'reset_aware'; extraVersions?: { name: string; version: string }[] } = {}) {
+function pool(options: { engine?: 'claude' | 'codex' | 'grok' | 'kimi'; a?: Reading; b?: Reading; mode?: 'auto' | 'manual'; strategy?: 'balanced' | 'exhaust' | 'reset_aware'; extraVersions?: { name: string; version: string }[]; reserveB?: number } = {}) {
   const engine = options.engine ?? 'claude';
   const now = new Date().toISOString();
   const weeklyReset = at(72 * HOUR);
@@ -55,7 +56,7 @@ function pool(options: { engine?: 'claude' | 'codex' | 'grok' | 'kimi'; a?: Read
     ],
     providerAccounts: [A, B].map((id) => ({
       id, engine, label: id === A ? 'alpha@example.test' : 'beta@example.test', identityKey: `identity-${id}`, mergedIntoAccountId: null,
-      state: 'enabled', payloadId: 10 + id, generation: 1, lastSelectedAt: null, createdAt: now, updatedAt: now,
+      state: 'enabled', payloadId: 10 + id, generation: 1, lastSelectedAt: null, reservePercent: id === B ? options.reserveB ?? 0 : 0, createdAt: now, updatedAt: now,
     })),
     authPayloads: [A, B].map((id) => ({ id: 10 + id, accountId: id, engine, verificationState: 'verified', verificationReason: null, verificationCheckedAt: now, createdAt: now })),
     providerAccountSessions: [{
@@ -140,6 +141,17 @@ describe('starting and stopping an account drain', () => {
     const lowCeiling = { name: 'account_policy_claude', version: JSON.stringify({ ...DEFAULT_ACCOUNT_POLICY, strategy: 'reset_aware', soft_ceiling: 80, hard_ceiling: 90 }) };
     expect(await start(pool({ extraVersions: [lowCeiling] }))).toMatchObject({ target_percent: 90 });
     expect(await start(pool({ extraVersions: [lowCeiling] }), { target_percent: 100 })).toMatchObject({ target_percent: 100 });
+  });
+
+  it('lowers the drain maximum and the default target by the account\'s quota reserve', async () => {
+    // Claude under auto may drain to 100; with a 20-point reserve to 80.
+    await expect(start(pool({ reserveB: 20 }), { target_percent: 81 })).rejects.toMatchObject({ status: 422, extra: { max: 80 } });
+    // The default stays at the hand-over ceiling (95), less the reserve: going past it is a choice.
+    expect(await start(pool({ reserveB: 20 }))).toMatchObject({ target_percent: 75 });
+    // Manual: the 95 ceiling less 20.
+    await expect(start(pool({ mode: 'manual', reserveB: 20 }), { target_percent: 76 })).rejects.toMatchObject({ status: 422, extra: { max: 75 } });
+    // Without a reserve nothing changes.
+    expect(await start(pool({ reserveB: 0 }))).toMatchObject({ target_percent: 95 });
   });
 
   it('stops a drain and hands its scopes back, idempotently', async () => {
@@ -740,5 +752,35 @@ describe('auto-drain before the weekly reset', () => {
     const codex = pool({ engine: 'codex' });
     expect((await readAccountPolicy(codex.db, 'codex')).auto_drain).toBe(false);
     await expect(writeAccountPolicy(codex.db, 'codex', { auto_drain: true })).rejects.toMatchObject({ status: 422, param: 'auto_drain' });
+  });
+});
+
+describe('quota reserve on the account a scope or request would use', () => {
+  it('lowers the /auth quota limit by the reserve, never below 50', async () => {
+    const f = pool({ engine: 'codex', reserveB: 30 });
+    const ctx = { db: f.db } as unknown as RouteContext;
+    const base = (await readQuotaControls(ctx, false, 'codex', A)).quota_limit_percent;
+    expect((await readQuotaControls(ctx, false, 'codex', B)).quota_limit_percent).toBe(Math.max(50, base - 30));
+    const wide = pool({ engine: 'codex', reserveB: 50 });
+    expect((await readQuotaControls({ db: wide.db } as unknown as RouteContext, false, 'codex', B)).quota_limit_percent).toBe(50);
+  });
+
+  it('refuses server-side work on an account at its reserve with 429 quota_reserve, and nothing without one', async () => {
+    const f = pool({ b: { short: 10, weekly: 70 }, reserveB: 30 });
+    await expect(assertQuotaReserve(f.db, 'claude', B)).rejects.toMatchObject({ status: 429, code: 'quota_reserve', extra: { account_id: B, reserve_percent: 30 } });
+    await expect(assertQuotaReserve(f.db, 'claude', A)).resolves.toBeUndefined();
+    const plain = pool({ b: { short: 10, weekly: 70 } });
+    await expect(assertQuotaReserve(plain.db, 'claude', B)).resolves.toBeUndefined();
+  });
+
+  it('refuses an agent switch onto an account at its reserve, and lets an operator spend it, saying so', async () => {
+    const f = pool({ b: { short: 10, weekly: 70 }, reserveB: 30 });
+    const switches = new AccountSwitchService(f.db, f.keyring);
+    await expect(switches.requestSwitch({ hostId: HOST, engine: 'claude', scopeId: 'scope-1', target: B, reason: 'agent' })).rejects.toMatchObject({ code: 'account_switch_target_reserved', extra: { reserve_percent: 30 } });
+    const pinned = await switches.requestSwitch({ hostId: HOST, engine: 'claude', scopeId: 'scope-1', target: B, reason: 'admin', actor: 'operator@example.test' });
+    expect(pinned.spends_reserve).toBe(true);
+    const audit = audits(f, 'provider_account.switch_requested').at(-1)!.values as { details?: string | Record<string, unknown> };
+    const details = typeof audit.details === 'string' ? JSON.parse(audit.details) : audit.details;
+    expect(details).toMatchObject({ spends_reserve: true });
   });
 });

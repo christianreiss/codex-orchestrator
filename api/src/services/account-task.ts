@@ -6,6 +6,7 @@ import type { RunnerValidationService } from './runner-validation.js';
 import { SettingsService } from './settings.js';
 import type { Database } from '../db/client.js';
 import { assertFleetEngineEnabledForAdmin } from './engine-switch.js';
+import { assertQuotaReserve } from './account-reserve.js';
 
 /** Reserve and release internal runner work using the same selection policy. */
 export async function withAccountTask<T>(
@@ -29,6 +30,9 @@ export async function withAccountTask<T>(
   }, 30_000);
   timer.unref();
   try {
+    // The selection never picks an account at its reserve while another has
+    // room; with the whole pool there, runner work does not spend it either.
+    if (db) await assertQuotaReserve(db, engine, lease.account.id);
     const row = await validation.resolveCanonicalPayload(engine, lease.account.id);
     const auth = row ? validation.canonicalAuthFromPayload(row) : null;
     if (!auth)

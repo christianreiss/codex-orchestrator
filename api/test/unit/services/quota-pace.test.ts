@@ -534,3 +534,23 @@ describe('quota pace: simulation against the closed form', () => {
     ]);
   });
 });
+
+describe('quota pace: per-account quota reserve', () => {
+  it('counts an account up to its target less the reserve, in capacity, required rate and expected use', () => {
+    const plain = buildEnginePace(workedPool(), null);
+    const input = workedPool();
+    input.accounts = input.accounts.map((a) => (a.id === 3 ? { ...a, reserve_percent: 20 } : a));
+    const reserved = buildEnginePace(input, null);
+    const dls = (p: typeof plain) => p.accounts.find((a) => a.label === 'DLS')!;
+    // DLS at 15 %: 95 - 15 = 80 points without the reserve, 75 - 15 = 60 with it.
+    expect(dls(plain).required_per_hour).toBeCloseTo(80 / 120, 6);
+    expect(dls(reserved).required_per_hour).toBeCloseTo(60 / 120, 6);
+    expect(dls(reserved).reserve_percent).toBe(20);
+    expect(dls(plain).reserve_percent).toBe(0);
+    // Fewer points left to use: less expires unused.
+    expect(reserved.waste.total).toBeLessThan(plain.waste.total);
+    // The other accounts are unchanged.
+    const ics = (p: typeof plain) => p.accounts.find((a) => a.label === 'ICS')!;
+    expect(ics(reserved).required_per_hour).toBeCloseTo(ics(plain).required_per_hour!, 9);
+  });
+});

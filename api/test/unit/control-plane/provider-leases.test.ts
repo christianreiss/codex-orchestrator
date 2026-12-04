@@ -14,9 +14,13 @@ import type { PersistenceTransaction } from '../../../src/control-plane/persiste
 import {
   acquireOwnedProvider,
   drainOwnedProviders,
+  ownedPoolPosition,
   ownedProviderSession,
   releaseOwnedProvider,
 } from '../../../src/control-plane/streams/provider-leases.js';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { poolPosition } from '../../../src/services/account-switch.js';
 import { createDbFake } from '../../helpers/db-fake.js';
 import { bindOwnerRuntime } from '../../../src/control-plane/state/runtime.js';
 import { patchCanonicalPayload } from '../../../src/control-plane/streams/canonical-state.js';
@@ -174,5 +178,71 @@ describe('durable provider ownership', () => {
       const lease = await acquireOwnedProvider(h.owner, 1, 'claude', scope, randomUUID().replace(/-/g, ''), 100);
       expect(lease.account.id).toBe(2);
     }
+  });
+});
+
+describe('quota reserve in owner launch selection', () => {
+  const reset = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  /** Two Claude accounts: #1 at 70 % with a 20-point reserve, #2 at 80 % without one. */
+  function pool(reserve1 = 20) {
+    const now = new Date().toISOString();
+    return harness({
+      providerAccounts: [1, 2].map((id) => ({ id, engine: 'claude', state: 'enabled', payloadId: id, lastSelectedAt: null, mergedIntoAccountId: null, reservePercent: id === 1 ? reserve1 : 0, createdAt: now, updatedAt: now })),
+      authPayloads: [1, 2].map((id) => ({ id, engine: 'claude', accountId: id, verificationState: 'verified' })),
+      claudeUsageSnapshots: [
+        { id: 1, accountId: 1, fetchedAt: now, fiveHourUsedPercent: 10, fiveHourResetsAt: reset(2), sevenDayUsedPercent: 70, sevenDayResetsAt: reset(72) },
+        { id: 2, accountId: 2, fetchedAt: now, fiveHourUsedPercent: 10, fiveHourResetsAt: reset(2), sevenDayUsedPercent: 80, sevenDayResetsAt: reset(72) },
+      ],
+    });
+  }
+
+  it('scores an account like poolPosition, the reserve included (the three scoring sites agree)', () => {
+    const h = pool();
+    const snapshot = h.state.snapshot();
+    for (const id of [1, 2]) {
+      const usage = snapshot.table('claudeUsageSnapshots').get(id)!;
+      const listed = poolPosition(
+        {
+          state: 'enabled',
+          verification_state: 'verified',
+          reserve_percent: snapshot.accounts.get(id)!.reservePercent,
+          usage: { short_used_percent: usage.fiveHourUsedPercent, short_resets_at: usage.fiveHourResetsAt, weekly_used_percent: usage.sevenDayUsedPercent, weekly_resets_at: usage.sevenDayResetsAt },
+        },
+        Date.now(),
+      );
+      expect(ownedPoolPosition(snapshot, 'claude', id).score).toBe(listed.score);
+    }
+    expect(ownedPoolPosition(snapshot, 'claude', 1)).toMatchObject({ score: 90, reserve: 20 });
+    expect(ownedPoolPosition(snapshot, 'claude', 2)).toMatchObject({ score: 80, reserve: 0 });
+    // The SQL acquire and both of these score through the one rule (`accountScore`);
+    // a fourth copy of the arithmetic would let them drift apart.
+    const src = (file: string) => readFileSync(resolve(import.meta.dirname, '../../../src', file), 'utf8');
+    for (const file of ['services/account-switch.ts', 'services/provider-accounts.ts', 'control-plane/streams/provider-leases.ts'])
+      expect(src(file), file).toMatch(/accountScore\(\{/);
+  });
+
+  it('launches on the account below its ceiling once the reserve is added', async () => {
+    const h = pool();
+    // 70 % + 20 reserve = 90 is at the 85 % limit; 80 % without a reserve is below it.
+    const lease = await acquireOwnedProvider(h.owner, 1, 'claude', 'scope', randomUUID().replace(/-/g, ''), 85);
+    expect(lease.account.id).toBe(2);
+    // Without the reserve the less used account wins as before.
+    const plain = pool(0);
+    expect((await acquireOwnedProvider(plain.owner, 1, 'claude', 'scope', randomUUID().replace(/-/g, ''), 85)).account.id).toBe(1);
+  });
+
+  it('honours a soft preference only below the reserved ceiling', async () => {
+    const h = pool();
+    const into = async (prefer: number) =>
+      (await acquireOwnedProvider(h.owner, 1, 'claude', randomUUID(), randomUUID().replace(/-/g, ''), 95, undefined, 'connection', { prefer })).account.id;
+    // 70 + 20 = 90 is below 95: the preference holds.
+    expect(await into(1)).toBe(1);
+    const tight = pool();
+    const intoTight = async (prefer: number) =>
+      (await acquireOwnedProvider(tight.owner, 1, 'claude', randomUUID(), randomUUID().replace(/-/g, ''), 85, undefined, 'connection', { prefer })).account.id;
+    // At its reserve: the policy chooses instead.
+    expect(await intoTight(1)).toBe(2);
+    // An account without a reserve keeps the old rule (the preference wins whatever its usage).
+    expect(await intoTight(2)).toBe(2);
   });
 });

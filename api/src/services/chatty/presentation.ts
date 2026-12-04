@@ -558,18 +558,25 @@ const PRESENTERS: Record<string, Presenter> = {
   },
   account_update(args, before, target) {
     const name = target?.name ?? `account ${String(args.id)}`;
-    const { rows, trimmed } = genericRows({ label: args.label, state: args.state }, before);
-    const changes = rows.map((r) => (r.field === 'state' ? { ...r, before: stateLabel(r.before), after: stateLabel(r.after) } : r));
+    const { rows, trimmed } = genericRows({ label: args.label, state: args.state, reserve_percent: args.reserve_percent }, before);
+    const percent = (v: string) => (/^\d+$/.test(v) ? `${v} %` : v);
+    const changes = rows.map((r) =>
+      r.field === 'state' ? { ...r, before: stateLabel(r.before), after: stateLabel(r.after) } : r.field === 'reserve_percent' ? { ...r, label: 'Quota reserve', before: percent(r.before), after: percent(r.after) } : r,
+    );
     const paused = args.state === 'paused' && lookup(before, 'state').value !== 'paused';
     const enabled = args.state === 'enabled' && lookup(before, 'state').value !== 'enabled';
     const renamed = changes.some((c) => c.field === 'label');
-    const title = paused ? `Pause account ${name}` : enabled ? `Enable account ${name}` : renamed ? `Rename account ${name}` : `Update account ${name}`;
+    const reserved = changes.some((c) => c.field === 'reserve_percent');
+    const title = paused ? `Pause account ${name}` : enabled ? `Enable account ${name}` : renamed ? `Rename account ${name}` : reserved ? `Set the quota reserve of account ${name}` : `Update account ${name}`;
     return {
       title,
       changes,
       consequences: [
         ...(paused ? ['New sessions stop using this account; running sessions keep their lease.'] : []),
         ...(enabled ? ['New sessions may use this account again.'] : []),
+        ...(reserved
+          ? [`Sessions hand over and new ones start elsewhere ${String(args.reserve_percent)} points before this account's limit; that share stays for your own use, such as the provider's web chat.`]
+          : []),
         ...(!changes.length ? [`No field changes; account ${name} already matches.`] : []),
       ],
       risk: 'confirm',

@@ -63,6 +63,7 @@ describe.skipIf(!config)('internal provider tasks after owner restart', () => {
                     payloadId: null,
                     generation: null,
                     lastSelectedAt: null,
+                    reservePercent: 0,
                   };
                   accounts.push(account);
                   draft.upsert('providerAccounts', account);

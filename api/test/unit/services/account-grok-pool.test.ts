@@ -17,7 +17,7 @@ const grok = (window: Record<string, unknown> | null, patch: Record<string, unkn
 describe('Grok billing window in the pool (multi-account phase 2)', () => {
   it('scores the billing window as the long window and labels only a weekly one weekly', () => {
     const monthly = { used_percent: 62, period: 'monthly', resets_at: '2026-12-01T00:00:00Z', shared: false };
-    expect(poolPosition(grok(monthly), now)).toEqual({ score: 62, short: null, weekly: null, usable: true, emulation_blocked: false, exhausted_until: null });
+    expect(poolPosition(grok(monthly), now)).toEqual({ score: 62, used: 62, reserve_percent: 0, short: null, weekly: null, usable: true, emulation_blocked: false, exhausted_until: null });
     expect(poolPosition(grok({ ...monthly, period: 'weekly' }), now)).toMatchObject({ score: 62, weekly: 62 });
     expect(grokPoolWindow({ ...monthly, period: 'weekly' }, now)).toEqual({ score: 62, weekly: 62, weekly_resets_at: '2026-12-01T00:00:00Z' });
     expect(grokPoolWindow({ ...monthly, period: null }, now)).toEqual({ score: 62, weekly: null, weekly_resets_at: null });

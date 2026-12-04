@@ -331,13 +331,17 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: RouteContext
     // live scope keeps the scope's account (the policy moves the whole scope),
     // and a transient failure (runner down, timeout) is answered as before.
     const exclude: number[] = [];
+    // The fleet-wide launch threshold: `quota` is re-read per account below,
+    // and that limit is lowered by the account's reserve, which the pool
+    // scores already carry (a retry must not count the reserve twice).
+    const threshold = quota.quota_limit_percent;
     for (let attempt = 0; ; attempt += 1) {
       const lease = await accounts.acquire(
         host.id,
         engine,
         scope,
         sessionId,
-        quota.quota_limit_percent,
+        threshold,
         preferred,
         ownershipMode,
         { switchModes: payload.switch_modes, switchModesPending: payload.switch_modes_pending, prefer: exclude.length ? undefined : prefer, exclude },
@@ -2168,11 +2172,18 @@ export async function readQuotaControls(
   // A drained Codex account is meant to use its week now: the daily share
   // of the week partition would stop the drain on its first day.
   const drained = engine === 'codex' && accountId !== undefined && (await drainActive(ctx.db, accountId));
+  const snapshot = engine && accountId ? await quotaSnapshot(ctx.db, accountId, engine) : null;
+  const limit = Math.max(50, Math.min(100, await settings.getInt('quota_limit_percent', 95)));
+  // Per account: the account's quota reserve lowers the limit its launch runs
+  // under (never below 50, the floor both wrapper personas clamp to), so a
+  // wrapper that gates (Codex) stops before the operator's share. The
+  // fleet-wide launch threshold (no account yet) stays the plain limit.
+  const reserve = unlimited ? 0 : (snapshot?.reserve_percent ?? 0);
   return {
     quota_unlimited: unlimited,
-    quota_snapshot: engine && accountId ? await quotaSnapshot(ctx.db, accountId, engine) : null,
+    quota_snapshot: snapshot,
     quota_hard_fail: vip || unlimited ? false : await settings.getFlag('quota_hard_fail', true),
-    quota_limit_percent: Math.max(50, Math.min(100, await settings.getInt('quota_limit_percent', 95))),
+    quota_limit_percent: reserve ? Math.max(50, limit - reserve) : limit,
     quota_week_partition: drained ? 0 : rawPartition === '5' ? 5 : rawPartition === '7' ? 7 : 0,
   };
 }

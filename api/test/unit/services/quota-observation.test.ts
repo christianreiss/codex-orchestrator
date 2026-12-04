@@ -63,6 +63,19 @@ describe('account quota observation and recovery policy', () => {
     q!.policy.long_auto_resume = true;
     expect(quotaResumeGate(q, 'short', iso(300), 0, null, now)).toEqual({ wait_until: iso(86460) });
   });
+  it('keeps a session off the quota reserve: resumes only once the window has room above it', async () => {
+    const db = fixture();
+    // 80 % weekly: no block without a reserve, a block with 20 reserved.
+    const plain = await quotaSnapshot(db as never, 1, 'claude', now);
+    expect(plain!.reserve_percent).toBe(0);
+    plain!.policy.long_auto_resume = true;
+    expect(quotaResumeGate(plain!, 'short', iso(300), 0, null, now)).toEqual({ wait_until: iso(360) });
+    db.tables.get(providerAccounts)![0]!.reservePercent = 20;
+    const q = await quotaSnapshot(db as never, 1, 'claude', now);
+    expect(q!.reserve_percent).toBe(20);
+    q!.policy.long_auto_resume = true;
+    expect(quotaResumeGate(q!, 'short', iso(300), 0, null, now)).toEqual({ wait_until: iso(86460) });
+  });
   it('permits bounded reset probes with stale data and stops unlimited retry loops', async () => {
     const db = fixture(); const q = await quotaSnapshot(db as never, 1, 'claude', now + 1000000);
     expect(quotaResumeGate(q, 'short', iso(300), 0, null, now + 1000000)).toEqual({ ready: true });

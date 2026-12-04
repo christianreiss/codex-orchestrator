@@ -6,7 +6,10 @@ import type { Engine } from '../util/engine.js';
 import { SettingsService } from './settings.js';
 import { appendAuditLog } from './audit-log.js';
 import { nowIso } from '../util/timestamp.js';
-import { selectAccount, selectionOrder, trialDue, weeklyDeadline, type AccountChoice } from './account-selection.js';
+import { reservePercentOf, selectAccount, selectionOrder, trialDue, weeklyDeadline, type AccountChoice } from './account-selection.js';
+import { eq, inArray } from 'drizzle-orm';
+import { providerAccounts } from '../db/schema.js';
+import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
 import { readStoredDrains, type StoredDrain } from './account-drain/store.js';
 
 /**
@@ -94,6 +97,12 @@ export interface PolicyDrain {
    * so a turn the provider refuses continues on another account.
    */
   past_ceiling?: boolean;
+  /**
+   * The drained account's quota reserve. The target is a raw weekly reading
+   * and the score carries the reserve, so a drain past the ceiling raises its
+   * account's ceiling to target + reserve (`drainCeiling`), never past 100.
+   */
+  reserve?: number;
 }
 
 /**
@@ -111,18 +120,22 @@ export function fullDrainAllowed(engine: Engine, policy: Pick<AccountPolicy, 'mo
 }
 
 /** The steering part of stored drains: ended ones have no effect. */
-export function policyDrains(stored: StoredDrain[], policy?: Pick<AccountPolicy, 'mode'>): PolicyDrain[] {
+export function policyDrains(stored: StoredDrain[], policy?: Pick<AccountPolicy, 'mode'>, reserveOf?: (accountId: number) => number): PolicyDrain[] {
   return stored
     .filter((d) => d.state === 'active' || d.state === 'returning')
-    .map((d) => ({
-      account_id: d.account_id,
-      target_percent: d.target_percent,
-      pull: true,
-      state: d.state as 'active' | 'returning',
-      started_at: d.started_at,
-      changed_at: d.changed_at,
-      ...(policy && fullDrainAllowed(d.engine, policy) ? { past_ceiling: true } : {}),
-    }));
+    .map((d) => {
+      const reserve = reserveOf ? reservePercentOf(reserveOf(d.account_id)) : 0;
+      return {
+        account_id: d.account_id,
+        target_percent: d.target_percent,
+        pull: true,
+        state: d.state as 'active' | 'returning',
+        started_at: d.started_at,
+        changed_at: d.changed_at,
+        ...(policy && fullDrainAllowed(d.engine, policy) ? { past_ceiling: true } : {}),
+        ...(reserve ? { reserve } : {}),
+      };
+    });
 }
 
 /** Stopped drains whose hand-back still applies: on record (24 h) with `hand_back_until`. */
@@ -133,8 +146,8 @@ export function policyHandBacks(stored: StoredDrain[]): PolicyHandBack[] {
 }
 
 /** The policy with the engine's drains attached (owner snapshot readers parse the policy themselves). */
-export function withDrains(policy: AccountPolicy, stored: StoredDrain[]): AccountPolicy {
-  const drains = policyDrains(stored, policy);
+export function withDrains(policy: AccountPolicy, stored: StoredDrain[], reserveOf?: (accountId: number) => number): AccountPolicy {
+  const drains = policyDrains(stored, policy, reserveOf);
   const handBacks = policyHandBacks(stored);
   return drains.length || handBacks.length
     ? { ...policy, ...(drains.length ? { drains } : {}), ...(handBacks.length ? { hand_backs: handBacks } : {}) }
@@ -419,8 +432,27 @@ export function parseStoredPolicy(raw: string | null | undefined): AccountPolicy
 }
 
 export async function readAccountPolicy(db: PersistenceTransaction, engine: Engine): Promise<AccountPolicy> {
-  const policy = withDrains(parseStoredPolicy(await new SettingsService(db).getString(accountPolicyKey(engine))), await readStoredDrains(db, engine));
+  const stored = await readStoredDrains(db, engine);
+  const reserves = await drainReserves(db, stored);
+  const policy = withDrains(parseStoredPolicy(await new SettingsService(db).getString(accountPolicyKey(engine))), stored, (id) => reserves.get(id) ?? 0);
   return { ...policy, auto_drain: await readAutoDrain(db, engine) };
+}
+
+/** The quota reserves of the drained accounts (`PolicyDrain.reserve`); none without a running drain. */
+async function drainReserves(db: PersistenceTransaction, stored: StoredDrain[]): Promise<Map<number, number>> {
+  const ids = stored.filter((d) => d.state === 'active' || d.state === 'returning').map((d) => d.account_id);
+  if (!ids.length) return new Map();
+  const owner = ownerRuntimeFor(db);
+  if (owner) {
+    const accounts = owner.state.snapshot().accounts;
+    return new Map(ids.map((id) => [id, reservePercentOf(accounts.get(id)?.reservePercent)]));
+  }
+  if (typeof (db as { select?: unknown }).select !== 'function') return new Map();
+  const rows = await db
+    .select({ id: providerAccounts.id, reserve: providerAccounts.reservePercent })
+    .from(providerAccounts)
+    .where(ids.length === 1 ? eq(providerAccounts.id, ids[0]!) : inArray(providerAccounts.id, ids));
+  return new Map(rows.map((r) => [r.id, reservePercentOf(r.reserve)]));
 }
 
 /**
@@ -489,6 +521,8 @@ export interface PolicyCandidate extends AccountChoice {
   score: number | null;
   /** The weekly window as scored (null: no current reading). Only drains read it. */
   weekly?: number | null;
+  /** The account's quota reserve (already added to `score`); absent: none. Only the soft preference reads it. */
+  reserve?: number;
 }
 
 const effective = (score: number | null) => score ?? 0;
@@ -573,10 +607,13 @@ export function drainOf(policy: AccountPolicy, accountId: number): PolicyDrain |
 
 /**
  * The ceiling of a drained account: the pool ceiling, or the drain's target
- * when it runs past the ceiling (`past_ceiling`, a target above it).
+ * when it runs past the ceiling (`past_ceiling`, a target above it). The
+ * target is a raw reading and the score carries the account's quota reserve,
+ * so the raised ceiling is target + reserve (at most 100): the drain stops at
+ * its target, which `drainMaxTarget` keeps below 100 - reserve.
  */
 export function drainCeiling(drain: PolicyDrain | undefined, ceiling: number): number {
-  return drain?.past_ceiling && drain.state === 'active' ? Math.max(ceiling, drain.target_percent) : ceiling;
+  return drain?.past_ceiling && drain.state === 'active' ? Math.max(ceiling, Math.min(100, drain.target_percent + (drain.reserve ?? 0))) : ceiling;
 }
 
 /** The ceiling that applies to `accountId`: the pool ceiling unless its drain runs past it. */
@@ -710,6 +747,20 @@ export function selectForLaunch(
   if (exhausts(policy)) return exhaustTarget(policy, candidates);
   if (resetAware(policy)) return resetAwareLaunch(policy, candidates, threshold, now);
   return selectAccount(candidates, threshold, now) as PolicyCandidate | null;
+}
+
+/**
+ * The account a soft launch preference (`prefer_account_id`, `<engine> accounts
+ * use`) names, when it may take the launch: it is in the pool and, when it
+ * keeps a quota reserve, its score with the reserve added is below its ceiling
+ * (a soft choice never spends the operator's reserve). Undefined: the policy
+ * chooses as if nothing had been asked. Without a reserve the preference wins
+ * as before, whatever the account's usage.
+ */
+export function softPreference<T extends PolicyCandidate>(policy: AccountPolicy, pool: readonly T[], soft: number, threshold: number): T | undefined {
+  const account = pool.find((a) => a.id === soft);
+  if (!account || !(account.reserve ?? 0)) return account;
+  return effective(account.score) < accountCeiling(policy, account.id, policyCeiling(policy, threshold)) ? account : undefined;
 }
 
 /** The usage ceiling an account may reach before it must hand over. */
@@ -900,7 +951,12 @@ function strategyTarget(
 export interface PoolAccountView {
   id: number;
   label: string;
+  /** The pool score with the quota reserve added: what the rules compare. */
   score: number | null;
+  /** The raw pool score, what messages say is used (absent: `score`). */
+  used?: number | null;
+  /** The account's quota reserve (absent: 0). */
+  reserve_percent?: number;
   usable: boolean;
   /** Weekly reset of the newest reading (see `AccountChoice.weeklyResetsAt`). */
   weeklyResetsAt?: string | null;
@@ -967,6 +1023,14 @@ export function poolRecommendation(
   plannedTarget: number | null,
 ): PoolRecommendation {
   const pct = (score: number | null) => (score === null ? 'no reading' : `${Math.round(score)}%`);
+  // What is used (raw), and for an account with a quota reserve where the fleet stops on it.
+  const usage = (a: PoolAccountView) => {
+    const shown = pct(a.used !== undefined ? a.used : a.score);
+    const reserve = a.reserve_percent ?? 0;
+    if (!reserve) return shown;
+    const limit = Math.max(0, accountCeiling(policy, a.id, policyCeiling(policy, limitPercent)) - reserve);
+    return `${shown} (fleet limit ${limit}%, ${reserve}% reserved for the operator)`;
+  };
   const others = accounts.filter((a) => a.usable && a.id !== bound?.id);
   const boundScore = bound ? effective(bound.score) : 0;
   // A drained account is high on purpose: no warning, and no advice to move.
@@ -996,11 +1060,11 @@ export function poolRecommendation(
     return {
       action: 'continue',
       account_id: null,
-      message: `${bound.score === null ? `Account ${bound.label} has no usage reading yet` : `Account ${bound.label} is at ${pct(bound.score)}`}. The pool policy moves this session to ${early.label} while it runs: ${earlyReason}; keep working.`,
+      message: `${bound.score === null ? `Account ${bound.label} has no usage reading yet` : `Account ${bound.label} is at ${usage(bound)}`}. The pool policy moves this session to ${early.label} while it runs: ${earlyReason}; keep working.`,
     };
   const pool = accounts
     .filter((a) => a.id !== bound?.id)
-    .map((a) => `${a.label} ${pct(a.score)}`)
+    .map((a) => `${a.label} ${usage(a)}`)
     .join(', ');
   if (!bound || boundScore < warnPercent)
     return {
@@ -1010,16 +1074,16 @@ export function poolRecommendation(
         ? 'No account is bound.'
         : bound.score === null
           ? `Account ${bound.label} has no usage reading yet.`
-          : `Account ${bound.label} is at ${pct(bound.score)}.`,
+          : `Account ${bound.label} is at ${usage(bound)}.`,
     };
   const best = poolHeadroomTarget(policy, accounts, bound.id, limitPercent);
   if (!best)
     return {
       action: 'pause',
       account_id: null,
-      message: `Account ${bound.label} is at ${pct(bound.score)}; every account in the pool is at its limit${pool ? ` (${pool})` : ''}.`,
+      message: `Account ${bound.label} is at ${usage(bound)}; every account in the pool is at its limit${pool ? ` (${pool})` : ''}.`,
     };
-  const head = `Account ${bound.label} is at ${pct(bound.score)}; pool: ${pool}.`;
+  const head = `Account ${bound.label} is at ${usage(bound)}; pool: ${pool}.`;
   if (!liveSwitch)
     return { action: 'continue', account_id: best.id, message: `${head} Keep working; the next launch uses the pool policy.` };
   if (policy.mode === 'auto') {

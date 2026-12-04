@@ -242,6 +242,7 @@ export async function collectPaceInput(db: Database, keyring: Keyring, engine: E
       plan: a.plan?.name ?? null,
       sessions: a.sessions.length,
       exhausted_until: a.quota_exhausted?.until ?? null,
+      reserve_percent: a.reserve_percent,
       long,
       short,
     });

@@ -364,3 +364,19 @@ describe('quota pace chart: a reading filed under the wrong account', () => {
     expect(dls.resets.filter((r) => r.when === 'past')).toEqual([]);
   });
 });
+
+describe('quota pace chart: an account quota reserve', () => {
+  it('agrees with the pace on what expires when an account keeps a reserve', () => {
+    const input = production();
+    input.accounts = input.accounts.map((a) => ({ ...a, reserve_percent: 20 }));
+    const { chart, pace } = chartOf(input);
+    const plain = chartOf(production());
+    expect(pace.accounts.every((a) => a.reserve_percent === 20)).toBe(true);
+    // The reserve is not capacity: less can expire unused.
+    expect(pace.waste.total).toBeLessThanOrEqual(plain.pace.waste.total);
+    for (const w of pace.waste.by_account) {
+      const reset = chart.accounts.find((a) => a.account_id === w.account_id)!.resets.find((r) => r.when === 'future' && r.at === w.at)!;
+      expect(reset.expiring_points).toBeCloseTo(w.points, 1);
+    }
+  });
+});

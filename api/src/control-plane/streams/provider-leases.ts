@@ -13,8 +13,8 @@ import { mutateOwnerState } from '../state/runtime.js';
 import { ownerPresence } from '../presence.js';
 import type { OwnerStateSnapshot } from '../state/store.js';
 import { ConflictError, NotFoundError, ServiceUnavailableError } from '../../http/errors.js';
-import { quotaWindowScore } from '../../services/account-selection.js';
-import { accountPolicyKey, encodeLeaseModes, parseStoredPolicy, selectForLaunch, withDrains, type AcquireOptions } from '../../services/account-policy.js';
+import { accountScore, quotaWindowScore, reservePercentOf } from '../../services/account-selection.js';
+import { accountPolicyKey, encodeLeaseModes, parseStoredPolicy, selectForLaunch, softPreference, withDrains, type AcquireOptions } from '../../services/account-policy.js';
 import { ownedDrains } from '../../services/account-drain/store.js';
 import { DEFAULT_QUOTA_POLICY, quotaPolicySchema } from '../../services/quota-policy.js';
 import { ownedQuotaExhaustion } from '../../services/quota-exhaustion.js';
@@ -219,10 +219,16 @@ function unlimited(s: OwnerStateSnapshot, engine: Engine, id: number) {
     return false;
   }
 }
-/** Quota position of an account for selection: the score, the weekly window as scored (drains) and the weekly reset the policy may race. */
-function position(s: OwnerStateSnapshot, engine: Engine, id: number): { score: number | null; weekly: number | null; weeklyResetsAt: string | null } {
+/**
+ * Quota position of an account for selection: the score (`accountScore`, the
+ * quota reserve included, as `poolPosition`), the weekly window as scored
+ * (drains) and the weekly reset the policy may race. Exported for the
+ * agreement test with `poolPosition` and the SQL acquire.
+ */
+export function ownedPoolPosition(s: OwnerStateSnapshot, engine: Engine, id: number): { score: number | null; weekly: number | null; weeklyResetsAt: string | null; reserve: number } {
+  const reserve = reservePercentOf(s.accounts.get(id)?.reservePercent);
   // Unlimited quota never expires, so it has no reset to race.
-  if (unlimited(s, engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null };
+  if (unlimited(s, engine, id)) return { score: 0, weekly: null, weeklyResetsAt: null, reserve };
   const now = Date.now();
   // The provider refused a turn on this account with its usage limit: a new
   // launch goes elsewhere while any other account has room.
@@ -268,8 +274,8 @@ function position(s: OwnerStateSnapshot, engine: Engine, id: number): { score: n
     ];
     weeklyResetsAt = weekly?.reset ?? null;
   }
-  const present = values.filter((x): x is number => x !== null);
-  return { score: exhausted ? 100 : present.length ? Math.max(...present) : null, weekly: grokWeekly !== undefined ? grokWeekly : (values[1] ?? null), weeklyResetsAt };
+  const { score } = accountScore({ windows: values, unlimited: false, full: exhausted, reserve });
+  return { score, weekly: grokWeekly !== undefined ? grokWeekly : (values[1] ?? null), weeklyResetsAt, reserve };
 }
 export async function acquireOwnedProvider(
   owner: OwnerRuntime,
@@ -313,7 +319,7 @@ export async function acquireOwnedProvider(
         const proven = new Set(usable.filter((a) => ownedAccountProof(s, a, nowMs).proven).map((a) => a.id));
         const candidates = usable.map((a) => ({
           id: a.id,
-          ...position(s, engine, a.id),
+          ...ownedPoolPosition(s, engine, a.id),
           active: sessions.filter((r) => r.accountId === a.id).length,
           lastSelectedAt: a.lastSelectedAt,
         }));
@@ -327,7 +333,7 @@ export async function acquireOwnedProvider(
             return false;
           }
         });
-        const policy = withDrains(parseStoredPolicy(s.setting(accountPolicyKey(engine))), ownedDrains(s, engine));
+        const policy = withDrains(parseStoredPolicy(s.setting(accountPolicyKey(engine))), ownedDrains(s, engine), (id) => reservePercentOf(s.accounts.get(id)?.reservePercent));
         // A soft preference (`prefer_account_id`, an account chosen for the
         // next launch) wins when that account can take the launch at all;
         // otherwise the policy chooses as if nothing had been asked.
@@ -340,7 +346,7 @@ export async function acquireOwnedProvider(
         const soft = options.prefer === undefined ? undefined : (ownedAccount(s, options.prefer, engine)?.id ?? options.prefer);
         const selected =
           preferred === undefined
-            ? (soft !== undefined ? pool.find((a) => a.id === soft) : undefined) ?? selectForLaunch(policy, pool, threshold, Date.now())
+            ? (soft !== undefined ? softPreference(policy, pool, soft, threshold) : undefined) ?? selectForLaunch(policy, pool, threshold, Date.now())
             : candidates.find((a) => a.id === (ownedAccount(s, preferred, engine)?.id ?? preferred));
         account = accounts.find((a) => a.id === selected?.id);
       }

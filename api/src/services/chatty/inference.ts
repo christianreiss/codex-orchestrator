@@ -20,6 +20,7 @@ import {
   type ChattySettings,
 } from './contracts.js';
 import type { Engine } from '../../util/engine.js';
+import { reservePercentOf } from '../account-selection.js';
 
 export interface EngineAvailability {
   engine: Engine;
@@ -177,7 +178,9 @@ export class ChattyInference {
         leased = true;
         const usage = await accounts.usage(lease.account.id, engine);
         const hardFail = await new SettingsService(this.ctx.db).getFlag('quota_hard_fail', false);
-        if (hardFail && quotaExhausted(usage, threshold))
+        // Per account, as on /auth: the account's quota reserve lowers its limit (never below 50).
+        const reserve = reservePercentOf(lease.account.reservePercent);
+        if (hardFail && quotaExhausted(usage, reserve ? Math.max(50, threshold - reserve) : threshold))
           throw new ServiceUnavailableError('Selected account quota is exhausted', 'quota_exhausted');
         if (!ownerRuntimeFor(this.ctx.db)) timer = setInterval(() => {
           void accounts.heartbeat(0, engine, leaseId).catch(() => {});

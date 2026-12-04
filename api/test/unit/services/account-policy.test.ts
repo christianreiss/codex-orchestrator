@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { accountScore, reservedScore, reservePercentOf } from '../../../src/services/account-selection.js';
 import {
   DEFAULT_ACCOUNT_POLICY,
   accountCeiling,
+  drainCeiling,
   fullDrainAllowed,
   parseStoredPolicy,
   poolHeadroomTarget,
@@ -10,6 +12,7 @@ import {
   rebalanceTarget,
   resetAwareOrder,
   selectForLaunch,
+  softPreference,
   withDrains,
   type AccountPolicy,
   type PolicyCandidate,
@@ -634,5 +637,50 @@ describe('account drains in the distribution policy', () => {
     const done = poolRecommendation(drained({}, [drain(1, { target_percent: 80 })]), view(1, 81, 81), [view(1, 81, 81), view(2, 10, 10)], 85, 95, true, 2);
     expect(done).toMatchObject({ action: 'switch', account_id: 2 });
     expect(done.message).toContain('reached its drain target');
+  });
+});
+
+describe('quota reserve', () => {
+  it('adds the reserve to a known score, capped at 100, and leaves unknown and unlimited alone', () => {
+    expect(reservedScore(70, 20)).toBe(90);
+    expect(reservedScore(90, 20)).toBe(100);
+    expect(reservedScore(null, 20)).toBeNull();
+    expect(reservedScore(0, 20, true)).toBe(0);
+    expect(reservedScore(70, 0)).toBe(70);
+    expect([reservePercentOf(-3), reservePercentOf(51), reservePercentOf('x'), reservePercentOf(12.6)]).toEqual([0, 50, 0, 13]);
+    expect(accountScore({ windows: [20, 70], unlimited: false, full: false, reserve: 20 })).toEqual({ used: 70, score: 90 });
+    expect(accountScore({ windows: [20, 70], unlimited: false, full: true, reserve: 20 })).toEqual({ used: 100, score: 100 });
+    expect(accountScore({ windows: [20, 70], unlimited: true, full: false, reserve: 20 })).toEqual({ used: 0, score: 0 });
+    expect(accountScore({ windows: [null, null], unlimited: false, full: false, reserve: 20 })).toEqual({ used: null, score: null });
+  });
+
+  it('launches on the account below its ceiling once its reserve is added', () => {
+    // #1 at 70 with 20 reserved scores 90 (over 85); #2 at 80 without one stays below.
+    const pool: PolicyCandidate[] = [{ ...acct(1, 90), reserve: 20 }, acct(2, 80)];
+    expect(selectForLaunch(policy(), pool, 85, now)?.id).toBe(2);
+  });
+
+  it('honours a soft preference only below the reserved ceiling, and always without a reserve', () => {
+    const pool: PolicyCandidate[] = [{ ...acct(1, 90), reserve: 20 }, acct(2, 95)];
+    expect(softPreference(policy(), pool, 1, 85)).toBeUndefined();
+    expect(softPreference(policy(), pool, 1, 95)?.id).toBe(1);
+    expect(softPreference(policy(), pool, 2, 85)?.id).toBe(2);
+    expect(softPreference(policy(), pool, 9, 85)).toBeUndefined();
+  });
+
+  it('raises a past-ceiling drain to its target plus the reserve, so a reserved score still reaches the target', () => {
+    const drain: PolicyDrain = { account_id: 1, target_percent: 80, pull: true, state: 'active', started_at: longAgo, changed_at: longAgo, past_ceiling: true, reserve: 20 };
+    expect(drainCeiling(drain, 75)).toBe(100);
+    expect(drainCeiling({ ...drain, reserve: 0 }, 75)).toBe(80);
+    expect(drainCeiling({ ...drain, past_ceiling: false }, 75)).toBe(75);
+  });
+
+  it('tells the agent the raw usage and the reserve, never the reserved score', () => {
+    const view = (id: number, used: number, reserve = 0) => ({ id, label: `acct${id}`, score: Math.min(100, used + reserve), used, reserve_percent: reserve, usable: true });
+    const accounts = [view(1, 78, 20), view(2, 90)];
+    const r = poolRecommendation(policy({ mode: 'manual' }), accounts[0]!, accounts, 85, 95, true, null);
+    expect(r.message).toContain('78%');
+    expect(r.message).toContain('20% reserved for the operator');
+    expect(r.message).not.toContain('98%');
   });
 });

@@ -14,7 +14,7 @@ import {
   type AccountPolicy,
 } from './account-policy.js';
 import { readGrokUsage } from './grok-usage.js';
-import { quotaWindowScore } from './account-selection.js';
+import { quotaWindowScore, reservedScore } from './account-selection.js';
 import { poolPosition } from './account-switch.js';
 import { quotaAttemptGate, quotaRecoveryAllowed, quotaResumeGate, quotaSnapshot, type QuotaRecovery } from './quota-observation.js';
 import { readQuotaExhaustion, type QuotaExhaustion } from './quota-exhaustion.js';
@@ -46,8 +46,12 @@ export interface PoolQuotaAccount {
   usable: boolean;
   /** Its login is proven to work right now: only then may a running session be moved onto it. */
   proven: boolean;
-  /** The pool score (`poolPosition`): 100 for a marked or blocked account. */
+  /** The pool score (`poolPosition`, the quota reserve added): 100 for a marked or blocked account. */
   score: number | null;
+  /** The raw pool score without the reserve (`PoolPosition.used`). */
+  used: number | null;
+  /** The account's quota reserve (0-50). */
+  reserve_percent: number;
   exhausted: QuotaExhaustion | null;
   /** When a full account has room again; null while that is unknown (or it is not full). */
   available_at: number | null;
@@ -113,6 +117,7 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
         quota_snapshot: snapshot,
         quota_exhausted: exhausted,
         refresh_state: refresh,
+        reserve_percent: row.reservePercent,
       },
       now,
     );
@@ -120,7 +125,8 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
     if (exhausted) blockers.push({ at: Date.parse(exhausted.until), kind: exhausted.window ?? 'short' });
     for (const w of measured) {
       const at = Date.parse(w.resets_at ?? '');
-      if (Number.isFinite(at) && (quotaWindowScore(w.used_percent, w.resets_at, now) ?? 0) >= accountCeiling(policy, row.id, ceiling)) blockers.push({ at, kind: w.kind });
+      // A window that keeps the account at its ceiling only with the reserve added still blocks it until its reset.
+      if (Number.isFinite(at) && (reservedScore(quotaWindowScore(w.used_percent, w.resets_at, now), position.reserve_percent, snapshot.unlimited) ?? 0) >= accountCeiling(policy, row.id, ceiling)) blockers.push({ at, kind: w.kind });
     }
     const emulated = Date.parse(snapshot.short?.resets_at ?? '');
     if (position.emulation_blocked && Number.isFinite(emulated)) blockers.push({ at: emulated, kind: 'short' });
@@ -130,6 +136,8 @@ export async function poolQuotaState(db: PersistenceTransaction, engine: Engine,
       usable: position.usable,
       proven: position.usable && accountProof(proofInput(row.state, payload, refresh), now).proven,
       score: position.score,
+      used: position.used,
+      reserve_percent: position.reserve_percent,
       exhausted,
       available_at: blockers.length ? Math.max(...blockers.map((b) => b.at)) : null,
       wait_kind: blockers.some((b) => b.kind === 'long') ? 'long' : 'short',

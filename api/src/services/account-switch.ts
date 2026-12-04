@@ -10,7 +10,7 @@ import { ownedAccount, ownedAccountUsable } from '../control-plane/streams/provi
 import { stageUpdate } from '../control-plane/state/rows.js';
 import { appendAuditLog, persistAuditLog } from './audit-log.js';
 import { wsPublisher } from '../ws/publisher.js';
-import { quotaWindowScore } from './account-selection.js';
+import { accountScore, quotaWindowScore, reservePercentOf } from './account-selection.js';
 import { emulationBlocks } from './quota-emulation.js';
 import { grokPoolWindow, type GrokUsageWindow } from './grok-usage.js';
 import { ProviderAccountsService } from './provider-accounts.js';
@@ -126,7 +126,12 @@ export interface PoolAccount {
   weekly_resets_at: string | null;
   /** When the newest usage reading of the account was taken (null: never). */
   fetched_at: string | null;
+  /** The pool score with the quota reserve added (`PoolPosition.score`): what every ceiling compares. */
   score: number | null;
+  /** The raw pool score (`PoolPosition.used`): what agents and people are told is used (absent: `score`). */
+  used?: number | null;
+  /** The account's quota reserve, 0-50 (`provider_accounts.reserve_percent`; absent: 0). */
+  reserve_percent?: number;
   emulation_blocked: boolean;
   /** Unlimited by quota policy: no window to save, so no reset to order by. */
   unlimited: boolean;
@@ -174,8 +179,15 @@ export function accountSwitchNoticeContent(
 
 /** Where one listed account stands in its engine's pool (`/admin/accounts` `pool`). */
 export interface PoolPosition {
-  /** max(short, weekly) used percent; a passed reset is no reading, unlimited is 0, an emulated block or a provider refusal is 100. */
+  /**
+   * The score every ceiling compares: `used` plus the account's quota reserve
+   * (`reservedScore`, at most 100). Equal to `used` without a reserve.
+   */
   score: number | null;
+  /** max(short, weekly) used percent; a passed reset is no reading, unlimited is 0, an emulated block or a provider refusal is 100. What people read. */
+  used: number | null;
+  /** The account's quota reserve (0-50): points kept for the operator's own use. */
+  reserve_percent: number;
   /** The short and weekly window as scored (null without a current reading), for pool averages. */
   short: number | null;
   weekly: number | null;
@@ -199,6 +211,8 @@ export interface PoolPositionInput {
   quota_exhausted?: { until: string } | null;
   /** Grok/Kimi central refresh state; `login_required` makes the account unusable. */
   refresh_state?: string | null;
+  /** The account's quota reserve (`provider_accounts.reserve_percent`); absent: none. */
+  reserve_percent?: number | null;
 }
 
 /**
@@ -218,13 +232,16 @@ export function poolPosition(account: PoolPositionInput, now: number): PoolPosit
   // weekly period counts as the weekly one, a monthly one scores unlabelled.
   const billing = account.engine === 'grok' ? grokPoolWindow(usage.current_window as GrokUsageWindow | null | undefined, now) : null;
   const weekly = billing ? billing.weekly : quotaWindowScore(num(usage.weekly_used_percent), str(usage.weekly_resets_at), now);
-  const scores = [short, billing ? billing.score : weekly].filter((x): x is number => x !== null);
   // The provider refused a turn on this account with its usage limit. That
   // outranks every reading, which only repeats the last successful response.
   const until = account.quota_exhausted?.until;
   const exhausted = !unlimited && !!until && Date.parse(until) > now;
+  const reserve = reservePercentOf(account.reserve_percent);
+  const { used, score } = accountScore({ windows: [short, billing ? billing.score : weekly], unlimited, full: blocked || exhausted, reserve });
   return {
-    score: unlimited ? 0 : blocked || exhausted ? 100 : scores.length ? Math.max(...scores) : null,
+    score,
+    used,
+    reserve_percent: reserve,
     short,
     weekly,
     usable: accountUsable({ state: account.state, verificationState: account.verification_state, refreshState: account.refresh_state ?? null }),
@@ -460,6 +477,8 @@ export class AccountSwitchService {
           weekly_resets_at: billing ? billing.weekly_resets_at : str(usage.weekly_resets_at),
           fetched_at: str(usage.fetched_at),
           score: position.score,
+          used: position.used,
+          reserve_percent: position.reserve_percent,
           emulation_blocked: position.emulation_blocked,
           unlimited: a.quota_policy?.unlimited === true,
           active_sessions: a.sessions.length,
@@ -895,7 +914,7 @@ export class AccountSwitchService {
     actor?: string | null;
     /** Why a pending request is being cleared (audit only). */
     withdrawn?: 'requested' | 'readings' | 'expired' | 'target_unavailable' | 'target_unproven' | 'manual';
-  }): Promise<{ bound_account_id: number; binding_generation: number; account_switch: SwitchDirective | null }> {
+  }): Promise<{ bound_account_id: number; binding_generation: number; account_switch: SwitchDirective | null; spends_reserve?: true }> {
     const { hostId, engine, scopeId, reason } = input;
     if (!(await readLiveSwitch(this.db, engine))) throw unsupported();
     const rows = await this.leases({ hostId, engine, scopeId });
@@ -936,6 +955,16 @@ export class AccountSwitchService {
       throw new ConflictError('The target account is not enabled and verified', 'account_switch_target_unavailable');
     if (target !== first.accountId && !this.targetAllowed(engine, first.accountId, target, modes, pool))
       throw new ConflictError('The target account cannot take over this running session', 'account_switch_target_unavailable');
+    // A target at its quota reserve: an agent never moves onto it; an
+    // operator's explicit choice (console or host) may, and the audit says so.
+    const reserved = target !== first.accountId ? await this.atReserve(engine, pool.find((a) => a.id === target)) : null;
+    if (reserved && reason === 'agent')
+      throw new ConflictError(
+        `The target account keeps ${reserved.reserve_percent}% of its quota for the operator and is at its fleet limit; choose another account or "auto"`,
+        'account_switch_target_reserved',
+        { reserve_percent: reserved.reserve_percent },
+      );
+    const spendsReserve = !!reserved && EXPLICIT_REASONS.has(reason);
     // Moving running work is a production decision: the target's login must
     // be proven to work now (docs/interface-api.md → Account switch safety).
     if (target !== first.accountId && !liveProven && !this.proven(pool, target)) {
@@ -965,12 +994,14 @@ export class AccountSwitchService {
       { desiredAccountId: target, desiredReason: reason, desiredAt: requestedAt },
       {
         action: 'provider_account.switch_requested',
-        details: { engine, scope_id: scopeId, from_account_id: first.accountId, to_account_id: target, reason, actor: input.actor ?? null },
+        details: { engine, scope_id: scopeId, from_account_id: first.accountId, to_account_id: target, reason, actor: input.actor ?? null, ...(spendsReserve ? { spends_reserve: true } : {}) },
       },
     );
     return {
       bound_account_id: first.accountId,
       binding_generation: generation,
+      // The operator's explicit choice runs on the account's reserve.
+      ...(spendsReserve ? { spends_reserve: true as const } : {}),
       account_switch: {
         account_id: target,
         account_label: (await this.identity(engine, target)).label,
@@ -983,6 +1014,19 @@ export class AccountSwitchService {
         ...(engine === 'claude' || !modes.length ? {} : { mode: modes.includes('live') ? ('live' as const) : ('restart' as const) }),
       },
     };
+  }
+
+  /**
+   * The target's reserve when it holds the account back: it keeps a quota
+   * reserve and its score with the reserve added is at or above its ceiling.
+   * Null without a reserve (a reserve of 0 changes nothing).
+   */
+  private async atReserve(engine: Engine, account: PoolAccount | undefined): Promise<{ reserve_percent: number } | null> {
+    const reserve = account?.reserve_percent ?? 0;
+    if (!account || !reserve || account.unlimited) return null;
+    const policy = await readAccountPolicy(this.db, engine);
+    const ceiling = accountCeiling(policy, account.id, policyCeiling(policy, await this.limitPercent()));
+    return (account.score ?? 0) >= ceiling ? { reserve_percent: reserve } : null;
   }
 
   /** Audit row for a pending request that ends without a switch. */
@@ -1453,6 +1497,8 @@ export class AccountSwitchService {
       id: a.id,
       label: a.label,
       score: a.score,
+      used: a.used ?? a.score,
+      reserve_percent: a.reserve_percent ?? 0,
       usable: a.id === bound?.id ? this.usable(pool, a.id) : bound ? this.proven(pool, a.id) : launchable.has(a.id),
       weeklyResetsAt: a.unlimited ? null : a.weekly_resets_at,
       weekly: a.unlimited ? null : weeklyScore(a, now),

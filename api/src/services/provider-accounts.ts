@@ -28,11 +28,11 @@ import { selectGrokCredential } from './grok-auth.js';
 import { credentialMetadata, inspectCredential } from './auth-generation.js';
 import { HOST_LOGIN_REJECTION_REASON, hostLoginRejectionHost, isHostLoginRejection } from './host-login-rejection.js';
 import { loginHealth } from './account-login-health.js';
-import { quotaWindowScore } from './account-selection.js';
+import { accountScore, quotaWindowScore, reservePercentOf } from './account-selection.js';
 import { readClaudeUsageReadState } from './claude-usage-read.js';
 import { bankedResetViews, withBankedAdvice } from './banked-resets/view.js';
 import { readEnginePace } from './quota-pace/cache.js';
-import { encodeLeaseModes, readAccountPolicy, selectForLaunch, type AcquireOptions } from './account-policy.js';
+import { encodeLeaseModes, readAccountPolicy, selectForLaunch, softPreference, type AcquireOptions } from './account-policy.js';
 import { accountProof, accountUsable, proofInput } from './account-proof.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { decrypt } from '../security/secret-box.js';
@@ -667,7 +667,7 @@ export class ProviderAccountsService {
     const result=await mutateOwnerState(owner,{kind:'provider.account.enroll',payload:{engine,identityKey,payloadId,generation,label},prepare({snapshot,draft,write}){
       const duplicate=snapshot.accounts.by('engine',engine).find(a=>identityKey?a.identityKey===identityKey:!a.mergedIntoAccountId);
       if(duplicate){if(['removed','removing'].includes(duplicate.state))throw new ConflictError('Account is retired','account_removed');return {id:duplicate.id};}
-      const now=nowIso();const values={engine,label,identityKey,providerEmail,mergedIntoAccountId:null,state:'enabled',payloadId,generation,lastSelectedAt:null,createdAt:now,updatedAt:now};
+      const now=nowIso();const values={engine,label,identityKey,providerEmail,mergedIntoAccountId:null,state:'enabled',payloadId,generation,lastSelectedAt:null,reservePercent:0,createdAt:now,updatedAt:now};
       let id=0;write(async tx=>{
         const inserted=await tx.insert(providerAccounts).values(values).$returningId();id=Number(inserted[0]?.id);if(!id)throw new Error('Account insert returned no identity');draft.upsert('providerAccounts',{...values,id});
         if(payloadId!==null){
@@ -805,6 +805,8 @@ export class ProviderAccountsService {
             created_at: a.createdAt,
             updated_at: a.updatedAt,
             last_selected_at: a.lastSelectedAt,
+            /** Quota reserve (0-50 %): points of the subscription kept for the operator (`reservedScore`). */
+            reserve_percent: reservePercentOf(a.reservePercent),
             usage,
             quota_snapshot: await quotaSnapshot(this.db, a.id, a.engine as Engine),
             quota_policy: (await readQuotaPolicy(this.db, a.engine as Engine, a.id)).effective,
@@ -978,13 +980,20 @@ export class ProviderAccountsService {
           const exhausted = !unlimited && !!(await readQuotaExhaustion(tx, a.id));
           // Grok scores its billing window as the long window (operator decision 6).
           const billing = 'current_window' in usage ? grokPoolWindow(usage.current_window, Date.now()) : null;
-          const scores = [
-            quotaWindowScore(usage.short_used_percent, usage.short_resets_at, Date.now()),
-            billing ? billing.score : quotaWindowScore(usage.weekly_used_percent, usage.weekly_resets_at, Date.now()),
-          ].filter((x): x is number => x !== null);
+          // The same rule as `poolPosition`, the quota reserve included (`accountScore`).
+          const { score } = accountScore({
+            windows: [
+              quotaWindowScore(usage.short_used_percent, usage.short_resets_at, Date.now()),
+              billing ? billing.score : quotaWindowScore(usage.weekly_used_percent, usage.weekly_resets_at, Date.now()),
+            ],
+            unlimited,
+            full: exhausted,
+            reserve: a.reservePercent,
+          });
           candidates.push({
             id: a.id,
-            score: unlimited ? 0 : exhausted ? 100 : scores.length ? Math.max(...scores) : null,
+            score,
+            reserve: reservePercentOf(a.reservePercent),
             weekly: unlimited ? null : quotaWindowScore(usage.weekly_used_percent, usage.weekly_resets_at, Date.now()),
             active: sessions.filter((s) => s.accountId === a.id).length,
             lastSelectedAt: a.lastSelectedAt,
@@ -1008,7 +1017,7 @@ export class ProviderAccountsService {
         const chosen =
           preferred !== undefined
             ? candidates.find((a) => a.id === preferred)
-            : (soft !== undefined ? pool.find((a) => a.id === soft) : undefined) ?? selectForLaunch(policy, pool, threshold, Date.now());
+            : (soft !== undefined ? softPreference(policy, pool, soft, threshold) : undefined) ?? selectForLaunch(policy, pool, threshold, Date.now());
         account = accounts.find((a) => a.id === chosen?.id);
       }
       if (!account)
@@ -1102,53 +1111,74 @@ export class ProviderAccountsService {
   }
 
   /**
-   * Renames an account or changes its state. A state change is audited as
-   * `provider_account.state_changed` {engine, account_id, from, to, actor} in
-   * the same write as the change (a no-op or label-only change writes none of
-   * it); `account.updated` keeps recording every request. Returns what changed
-   * so the caller can let the policy move scopes off a paused account.
+   * Renames an account, changes its state or its quota reserve. A state change
+   * is audited as `provider_account.state_changed` {engine, account_id, from,
+   * to, actor} and a reserve change as `provider_account.reserve_changed`
+   * {engine, account_id, from, to, actor}, each in the same write as the
+   * change (a no-op or label-only change writes neither); `account.updated`
+   * keeps recording every request. Returns what changed so the caller can let
+   * the policy move scopes off a paused account or off a raised reserve.
    */
   async update(
     id: number,
-    changes: { label?: string; state?: 'enabled' | 'paused' | 'removing' },
+    changes: { label?: string; state?: 'enabled' | 'paused' | 'removing'; reserve_percent?: number },
     actor: string | null = null,
-  ): Promise<{ engine: Engine; from: string; to: string; state_changed: boolean }> {
+  ): Promise<{ engine: Engine; from: string; to: string; state_changed: boolean; reserve_changed: boolean; reserve_percent: number }> {
+    const { reserve_percent: reserveInput, ...rest } = changes;
+    const reserve = reserveInput === undefined ? undefined : reservePercentOf(reserveInput);
+    // The column is `reservePercent`; the audit keeps the API's field name.
+    const columns = { ...rest, ...(reserve === undefined ? {} : { reservePercent: reserve }) };
+    const audited = { ...rest, ...(reserve === undefined ? {} : { reserve_percent: reserve }) };
     const stateAudit = (account: { id: number; engine: string; state: string }, now: string) =>
       changes.state !== undefined && changes.state !== account.state
         ? { action: 'provider_account.state_changed', details: JSON.stringify({ engine: account.engine, account_id: account.id, from: account.state, to: changes.state, actor }), createdAt: now }
         : null;
+    const reserveAudit = (account: { id: number; engine: string; reservePercent?: number | null }, now: string) =>
+      reserve !== undefined && reserve !== reservePercentOf(account.reservePercent)
+        ? { action: 'provider_account.reserve_changed', details: JSON.stringify({ engine: account.engine, account_id: account.id, from: reservePercentOf(account.reservePercent), to: reserve, actor }), createdAt: now }
+        : null;
+    type Outcome = { engine: Engine; from: string; to: string; state_changed: boolean; reserve_changed: boolean; reserve_percent: number };
     const owner=ownerRuntimeFor(this.db);
     if(owner){
-      const outcome = (await mutateOwnerState(owner,{kind:'provider.account.update',payload:{id,...changes,actor},prepare({snapshot,draft,write}){
+      const outcome = (await mutateOwnerState(owner,{kind:'provider.account.update',payload:{id,...audited,actor},prepare({snapshot,draft,write}){
         const account=ownedAccount(snapshot,id);if(!account)throw new NotFoundError('Provider account not found');
         if(account.state==='removed'||account.state==='removing')throw new ConflictError('Account is being removed');
-        const now=nowIso();draft.upsert('providerAccounts',{...account,...changes,updatedAt:now});
-        const changed=stateAudit(account,now);
-        write(async tx=>{await tx.update(providerAccounts).set({...changes,updatedAt:now}).where(eq(providerAccounts.id,account.id));await persistAuditLog(tx, {action:'account.updated',details:JSON.stringify({account_id:account.id,...changes,actor}),createdAt:now});if(changed)await persistAuditLog(tx,changed);});
-        return {engine:account.engine,from:account.state,to:changes.state??account.state,state_changed:!!changed} as never;
-      }})) as unknown as { engine: Engine; from: string; to: string; state_changed: boolean };
-      await this.drainRemoved();wsPublisher.publish('accounts.updated',{account_id:id,...(outcome.state_changed?{state:outcome.to}:{})});return outcome;
+        const now=nowIso();draft.upsert('providerAccounts',{...account,...columns,updatedAt:now});
+        const changed=stateAudit(account,now);const reserved=reserveAudit(account,now);
+        write(async tx=>{await tx.update(providerAccounts).set({...columns,updatedAt:now}).where(eq(providerAccounts.id,account.id));await persistAuditLog(tx, {action:'account.updated',details:JSON.stringify({account_id:account.id,...audited,actor}),createdAt:now});if(changed)await persistAuditLog(tx,changed);if(reserved)await persistAuditLog(tx,reserved);});
+        return {engine:account.engine,from:account.state,to:changes.state??account.state,state_changed:!!changed,reserve_changed:!!reserved,reserve_percent:reserve??reservePercentOf(account.reservePercent)} as never;
+      }})) as unknown as Outcome;
+      await this.drainRemoved();wsPublisher.publish('accounts.updated',{account_id:id,...(outcome.state_changed?{state:outcome.to}:{}),...(outcome.reserve_changed?{reserve_percent:outcome.reserve_percent}:{})});return outcome;
     }
     const account = await this.get(id);
     if (account.state === 'removed' || account.state === 'removing')
       throw new ConflictError('Account is being removed');
     const now = nowIso();
     const changed = stateAudit(account, now);
+    const reserved = reserveAudit(account, now);
     await this.db.transaction(async (tx) => {
       await tx
         .update(providerAccounts)
-        .set({ ...changes, updatedAt: now })
+        .set({ ...columns, updatedAt: now })
         .where(eq(providerAccounts.id, id));
       await persistAuditLog(tx, {
         action: 'account.updated',
-        details: JSON.stringify({ account_id: id, ...changes, actor }),
+        details: JSON.stringify({ account_id: id, ...audited, actor }),
         createdAt: now,
       });
       if (changed) await persistAuditLog(tx, changed);
+      if (reserved) await persistAuditLog(tx, reserved);
     });
     await this.drainRemoved();
-    wsPublisher.publish('accounts.updated', { account_id: id, ...(changed ? { state: changes.state } : {}) });
-    return { engine: account.engine as Engine, from: account.state, to: changes.state ?? account.state, state_changed: !!changed };
+    wsPublisher.publish('accounts.updated', { account_id: id, ...(changed ? { state: changes.state } : {}), ...(reserved ? { reserve_percent: reserve } : {}) });
+    return {
+      engine: account.engine as Engine,
+      from: account.state,
+      to: changes.state ?? account.state,
+      state_changed: !!changed,
+      reserve_changed: !!reserved,
+      reserve_percent: reserve ?? reservePercentOf(account.reservePercent),
+    };
   }
 
   async drainRemoved() {

@@ -33,14 +33,13 @@ type ListedAccount = Awaited<ReturnType<ProviderAccountsService['list']>>[number
 
 export async function withAccountDrains<T extends ListedAccount>(db: Database, rows: T[], now: number) {
   const limit = await limitPercent(db);
-  const perEngine = new Map<string, { policy: AccountPolicy; ceiling: number; max: number; handover: number; drains: Awaited<ReturnType<typeof readStoredDrains>> }>();
+  const perEngine = new Map<string, { policy: AccountPolicy; ceiling: number; handover: number; drains: Awaited<ReturnType<typeof readStoredDrains>> }>();
   for (const engine of ENGINES) {
     if (!rows.some((r) => r.engine === engine)) continue;
     const policy = await readAccountPolicy(db, engine);
     perEngine.set(engine, {
       policy,
       ceiling: policyCeiling(policy, limit),
-      max: drainMaxTarget(engine, policy, limit),
       handover: drainHandover(engine, policy, limit),
       drains: await readStoredDrains(db, engine),
     });
@@ -60,6 +59,7 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
       weekly_used_percent: num(usage.weekly_used_percent),
       weekly_resets_at: str(usage.weekly_resets_at),
       exhausted_until: row.quota_exhausted?.until ?? null,
+      reserve_percent: row.pool.reserve_percent,
     };
   };
   // An engine's drains are viewed together: an open drain behind another one is `queued`.
@@ -83,8 +83,10 @@ export async function withAccountDrains<T extends ListedAccount>(db: Database, r
       ...row,
       drain: views.get(row.engine)?.get(row.id) ?? null,
       // Grok is unscored in selection; Codex and Kimi drains move running sessions only with live switching on.
-      drain_max_percent: engine && row.engine !== 'grok' ? engine.max : null,
+      // The account's quota reserve comes off the maximum (a raw weekly target).
+      drain_max_percent: engine && row.engine !== 'grok' ? drainMaxTarget(row.engine as Engine, engine.policy, limit, row.pool.reserve_percent) : null,
       // A target above this runs the account past the hand-over ceiling (a drain to 100, Claude under auto).
+      // It is the engine's ceiling, compared with the pool score that already carries the reserve.
       drain_ceiling_percent: engine && row.engine !== 'grok' ? engine.handover : null,
     };
   });

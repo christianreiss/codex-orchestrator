@@ -227,6 +227,12 @@ export const providerAccounts = mysqlTable(
     payloadId: bigint('payload_id', { mode: 'number', unsigned: true }),
     generation: bigint('generation', { mode: 'number', unsigned: true }),
     lastSelectedAt: varchar('last_selected_at', { length: 100 }),
+    /**
+     * Quota reserve (0-50 %, migration 0178): the share of the subscription the
+     * fleet leaves for the operator's own use (web chat). Added to the pool
+     * score (`reservedScore`), so the fleet hands over that much earlier.
+     */
+    reservePercent: tinyint('reserve_percent', { unsigned: true }).notNull().default(0),
     createdAt: varchar('created_at', { length: 100 }).notNull(),
     updatedAt: varchar('updated_at', { length: 100 }).notNull(),
   },

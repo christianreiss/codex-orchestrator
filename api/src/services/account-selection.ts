@@ -55,6 +55,52 @@ export function quotaWindowScore(used: number | null, resetsAt: string | null, n
   return Number.isFinite(reset) && reset <= now ? null : Math.max(0, Math.min(100, used));
 }
 
+/**
+ * The largest quota reserve an account may keep. Both wrapper personas clamp
+ * `quota_limit_percent` to at least 50, so a larger reserve could not be
+ * enforced by the Codex wrapper's hard gate anyway.
+ */
+export const RESERVE_MAX_PERCENT = 50;
+
+/** A stored or submitted reserve as a whole number 0..RESERVE_MAX_PERCENT; anything else is 0. */
+export function reservePercentOf(value: unknown): number {
+  const n = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 0;
+  return Math.max(0, Math.min(RESERVE_MAX_PERCENT, n));
+}
+
+/**
+ * The pool score with the account's quota reserve added: the fleet treats an
+ * account as `reserve` points fuller than it is, so every ceiling comparison
+ * (launch threshold, hand-over, drains, headroom) stops that much earlier and
+ * the rest stays free for the operator's own use. No reading stays null (a
+ * passed reset is no reading), unlimited stays as scored, and full (100) stays
+ * 100.
+ */
+export function reservedScore(score: number | null, reserve: unknown, unlimited = false): number | null {
+  if (score === null || unlimited) return score;
+  const r = reservePercentOf(reserve);
+  return r ? Math.min(100, score + r) : score;
+}
+
+/**
+ * The single scoring rule of the pool, used by `poolPosition`, the SQL launch
+ * selection (`ProviderAccountsService.acquire`) and the owner's launch
+ * selection (`control-plane/streams/provider-leases.ts`), so the three never
+ * disagree. `windows` are the windows as scored (`quotaWindowScore`, null: no
+ * current reading); `full` is a provider refusal or an emulated block.
+ * `used` is the raw figure people read; `score` adds the reserve.
+ */
+export function accountScore(input: {
+  windows: ReadonlyArray<number | null>;
+  unlimited: boolean;
+  full: boolean;
+  reserve?: unknown;
+}): { used: number | null; score: number | null } {
+  const present = input.windows.filter((x): x is number => x !== null);
+  const used = input.unlimited ? 0 : input.full ? 100 : present.length ? Math.max(...present) : null;
+  return { used, score: reservedScore(used, input.reserve, input.unlimited) };
+}
+
 export function selectAccount(
   accounts: AccountChoice[],
   threshold: number,

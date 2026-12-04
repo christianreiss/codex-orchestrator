@@ -144,6 +144,18 @@ describe('Chatty change previews', () => {
     }
   });
 
+  it('shows a quota reserve change in percent with what it does', () => {
+    const before = { id: 3, label: 'Work', state: 'enabled', reservePercent: 0 };
+    const shown = present(tool('account_update'), { id: 3, reserve_percent: 20 }, before);
+    expect(shown.preview).toMatchObject({
+      title: 'Set the quota reserve of account Work',
+      changes: [{ field: 'reserve_percent', label: 'Quota reserve', before: '0 %', after: '20 %' }],
+      risk: 'confirm',
+    });
+    expect(shown.preview.consequences.join(' ')).toContain('20 points before');
+    expect(shown.before).toEqual({ reserve_percent: 0 });
+  });
+
   it('names the engine removed from a host and keeps only that field', () => {
     const before = { id: 8, fqdn: 'web01.example.org', engines: 'codex,claude', secure: 1, vip: 0, agentsExtra: 'long text' };
     const shown = present(tool('host_engines'), { id: 8, engines: ['claude'] }, before);

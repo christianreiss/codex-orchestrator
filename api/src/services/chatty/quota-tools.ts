@@ -6,6 +6,7 @@ import { stageDelete } from '../../control-plane/state/rows.js';
 import { adminAudit } from '../../control-plane/state/admin.js';
 import { SettingsService } from '../settings.js';
 import { ProviderAccountsService } from '../provider-accounts.js';
+import { reservePercentOf } from '../account-selection.js';
 import { quotaPolicySchema, quotaPolicyKey, readQuotaPolicy, DEFAULT_QUOTA_POLICY } from '../quota-policy.js';
 import { readQuotaAdvice, parseQuotaAdvice, QUOTA_ADVICE_KEY } from '../quota-advice.js';
 import { wsPublisher } from '../../ws/publisher.js';
@@ -145,12 +146,12 @@ export function quotaTools(): ChattyTool[] {
     ),
     define(
       'account_quota_policy_read',
-      'Read an account quota override and its inherited engine policy.',
+      'Read an account quota override, its inherited engine policy and its quota reserve (percent kept for the operator; set it with account_update).',
       'auth.read_metadata',
       { id },
       async (c, a) => {
         const row = await account(c, a.id);
-        return readQuotaPolicy(c.db, row.engine as Engine, a.id);
+        return { ...(await readQuotaPolicy(c.db, row.engine as Engine, a.id)), reserve_percent: reservePercentOf(row.reservePercent) };
       },
     ),
     define(

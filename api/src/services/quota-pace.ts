@@ -14,6 +14,7 @@
 import type { PaceBankedAdvice } from './banked-resets/pace.js';
 import type { Engine } from '../util/engine.js';
 import type { PaceChart } from './quota-pace/chart.js';
+import { reservePercentOf } from './account-selection.js';
 
 export type PaceVerdict = 'room' | 'on_course' | 'hot' | 'unknown';
 export type PaceFreshness = 'fresh' | 'aged' | 'reset_passed' | 'assumed_reset' | 'unavailable';
@@ -181,9 +182,17 @@ export interface PaceAccountInput {
   sessions: number;
   /** Provider usage-limit refusal on record (`quota-exhaustion.ts`). */
   exhausted_until: string | null;
+  /**
+   * The account's quota reserve (0-50; absent: 0). Its target is T - reserve:
+   * the reserve is neither capacity nor points that expire unused.
+   */
+  reserve_percent?: number;
   long: PaceWindowInput | null;
   short: PaceWindowInput | null;
 }
+
+/** An account's own pace target: the pool target less its quota reserve. */
+export const accountTarget = (T: number, a: Pick<PaceAccountInput, 'reserve_percent'>): number => Math.max(0, T - reservePercentOf(a.reserve_percent));
 
 export interface PaceInput {
   engine: Engine;
@@ -239,6 +248,8 @@ export interface PaceAccount {
   /** Points that expire unused at this account's current reset, at the pool rate. */
   expiring_points: number;
   required_per_hour: number | null;
+  /** The account's quota reserve; its target is `target_percent` less this. */
+  reserve_percent: number;
 }
 
 export interface PaceBand {
@@ -726,12 +737,14 @@ export function paceSimAccounts(
     // A refusal that holds to the reset says the window is spent, whatever the
     // last reading showed; a shorter one only blocks until it ends.
     const spent = until !== null && until >= reset - PACE_RESET_SLACK_MS;
+    // The account's own target: its quota reserve is no capacity, and refills without it.
+    const target = accountTarget(T, c.input);
     return {
       id: c.input.id,
-      capacity: spent ? 0 : Math.max(0, T - c.long.used_percent),
+      capacity: spent ? 0 : Math.max(0, target - c.long.used_percent),
       resetAt: reset,
       lengthMs: length,
-      refill: T,
+      refill: target,
       blockedUntil: !spent && until !== null && until > now ? until : null,
     };
   });
@@ -756,12 +769,13 @@ export function buildEnginePace(input: PaceInput, previous: PreviousVerdict | nu
       continue;
     }
     if (reset) assumed.add(account.id);
-    const computed = windowPace(account.long!, T, now, rateBasis.lookback_ms, rateBasis.half_life_ms);
+    const target = accountTarget(T, account);
+    const computed = windowPace(account.long!, target, now, rateBasis.lookback_ms, rateBasis.half_life_ms);
     const long: WindowPace = reset ? { ...computed, freshness: 'assumed_reset' } : computed;
     const shortFresh = windowFreshness(account.short, now);
     const short =
       account.short && (shortFresh === 'fresh' || shortFresh === 'aged')
-        ? windowPace(account.short, T, now, SHORT_LOOKBACK_MS)
+        ? windowPace(account.short, target, now, SHORT_LOOKBACK_MS)
         : null;
     counted.push({ input: account, long, short });
   }
@@ -839,13 +853,14 @@ export function buildEnginePace(input: PaceInput, previous: PreviousVerdict | nu
       mark_text: markText(base, now),
       cell: cellText(base),
       required_per_hour: c.long.required_per_hour,
+      reserve_percent: reservePercentOf(c.input.reserve_percent),
     };
   });
 
   // Right now (5 h): counted accounts with both windows below the target.
-  const withRoom = counted.filter((c) => c.long.used_percent < T && (!c.short || c.short.used_percent < T));
+  const withRoom = counted.filter((c) => c.long.used_percent < accountTarget(T, c.input) && (!c.short || c.short.used_percent < accountTarget(T, c.input)));
   const blockedShort = counted
-    .filter((c) => c.short && c.short.used_percent >= T)
+    .filter((c) => c.short && c.short.used_percent >= accountTarget(T, c.input))
     .map((c) => parse(c.short!.resets_at))
     .filter((x): x is number => x !== null && x > now);
   const nextShortReset = blockedShort.length ? Math.min(...blockedShort) : null;
@@ -980,7 +995,7 @@ export function paceText(p: Omit<EnginePace, 'text'>, ctx: TextContext): PaceTex
   const shortNone: string[] = [];
   for (const a of p.accounts) {
     if (!a.short) shortNone.push(a.label);
-    else if (a.short.used_percent < p.target_percent) shortRoom.push(`${a.label} ${Math.round(a.short.used_percent)} %`);
+    else if (a.short.used_percent < p.target_percent - (a.reserve_percent ?? 0)) shortRoom.push(`${a.label} ${Math.round(a.short.used_percent)} %`);
     else shortFull.push(`${a.label} ${Math.round(a.short.used_percent)} %`);
   }
   const nowParts: string[] = [];

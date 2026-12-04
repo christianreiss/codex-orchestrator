@@ -1,5 +1,7 @@
 import { visibleHost } from '../internal-hosts.js';
 import { z } from 'zod';
+import { RESERVE_MAX_PERCENT } from '../account-selection.js';
+import { forgetEnginePace } from '../quota-pace/cache.js';
 import { define } from './tool-definition.js';
 import { handoffTool } from './handoff-tools.js';
 import { actorAccess, linksCheckTool } from './elements.js';
@@ -222,11 +224,18 @@ export function administrationTools(): ChattyTool[] {
     ),
     define(
       'account_update',
-      'Rename, pause or enable a provider account.',
+      'Rename, pause or enable a provider account, or set its quota reserve: the percent of its subscription kept for the operator\'s own use (0-50; the fleet stops that many points earlier).',
       'auth.manage',
-      { id, label: z.string().min(1).max(191).optional(), state: z.enum(['enabled', 'paused']).optional() },
+      {
+        id,
+        label: z.string().min(1).max(191).optional(),
+        state: z.enum(['enabled', 'paused']).optional(),
+        reserve_percent: z.number().int().min(0).max(RESERVE_MAX_PERCENT).optional(),
+      },
       async (c, a) => {
-        await account(c).update(a.id, { label: a.label, state: a.state });
+        const result = await account(c).update(a.id, { label: a.label, state: a.state, reserve_percent: a.reserve_percent });
+        // The pace counts each account up to its own target; running scopes follow at the next policy pass.
+        if (result.reserve_changed) forgetEnginePace(result.engine);
         return modelSafe(await account(c).get(a.id));
       },
       { confirm: true, snapshot: accountSnapshot, href: () => '/admin/accounts' },

@@ -87,6 +87,14 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     expect(resetsSignal(grant('2026-12-09T14:00:00.001Z'), ['claude'], now)).toMatchObject({ expiring: 0, firstExpiry: null });
   });
 
+  it('never lists an account for its quota reserve', () => {
+    // At 75 % with a 20-point reserve: the pool score (95) is at the ceiling, the account only kept for the operator.
+    const reserved = { ...fixture.accounts[0], pool: { ...(fixture.accounts[0] as { pool?: object }).pool, score: 95, used: 75, reserve_percent: 20 }, reserve_percent: 20 };
+    const signal = accountsSignal([reserved], ['codex'], true, now);
+    expect(signal).toEqual({ attention: 0, renew: null });
+    expect(needsYou({ ...emptyInput(), accounts: ok(signal) }).rows).toEqual([]);
+  });
+
   it('offers page starters by context kind and page', () => {
     expect(pageStarters('hosts', 'host').map((s) => s.label)).toContain("Explain this host's current state");
     expect(pageStarters('workflows', 'workflow_run').length).toBeGreaterThan(0);

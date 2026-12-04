@@ -59,6 +59,7 @@ const USAGE_LABEL: Record<UsageCode, { kind: string; label: string; time: string
   active: { kind: 'active', label: 'Active', time: null },
   cooldown_refused: { kind: 'cooldown', label: 'Cooldown', time: 'Resets' },
   cooldown_ceiling: { kind: 'cooldown', label: 'Cooldown', time: 'Resets' },
+  reserve: { kind: 'reserve', label: 'Reserve', time: 'Resets' },
   draining: { kind: 'draining', label: 'Draining', time: 'Ends' },
   drain_waiting: { kind: 'draining', label: 'Draining', time: 'Back' },
   drain_queued: { kind: 'draining', label: 'Drain queued', time: null },
@@ -125,6 +126,10 @@ const usage = (short: number | null, weekly: number | null, extra: Partial<Accou
 const scored = (short: number | null, weekly: number | null, more: Partial<Row> = {}): Partial<Row> => ({
   usage: usage(short, weekly), pool: { score: short === null && weekly === null ? null : Math.max(short ?? 0, weekly ?? 0), short, weekly, usable: true }, ...more,
 });
+/** A reading with a quota reserve: the pool score carries it, `used` is the raw figure. */
+const reserved = (short: number, weekly: number, reserve: number, more: Partial<Row> = {}): Partial<Row> => ({
+  usage: usage(short, weekly), pool: { score: Math.min(100, Math.max(short, weekly) + reserve), used: Math.max(short, weekly), reserve_percent: reserve, short, weekly, usable: true }, ...more,
+});
 const drain = (patch: Partial<view.DrainRow>): view.DrainRow => ({
   state: 'active', phase: 'open', target_percent: 95, weekly_percent: 71, until: at(4000), ended_at: null, waiting_until: null, ...patch,
 });
@@ -180,6 +185,10 @@ const fixtures: Row[] = [
   row({ ...scored(97, 40), drain_ceiling_percent: 90 }),
   row({ ...scored(97, 40), drain_ceiling_percent: null }),
   row({ ...scored(88, 99), drain_ceiling_percent: 90, usage: { ...usage(88, 99), weekly_resets_at: at(-5) } }),
+  // Quota reserve: at the ceiling only with it added (Reserve), below it, and over it as used (Cooldown)
+  row({ ...reserved(40, 75, 20), drain_ceiling_percent: 90, sessions: [session(3)] }),
+  row({ ...reserved(40, 50, 20), drain_ceiling_percent: 90 }),
+  row({ ...reserved(92, 50, 20), drain_ceiling_percent: 90 }),
   row({ drain: drain({}), ...scored(30, 88) }),
   row({ drain: drain({ phase: 'waiting', waiting_until: at(90), waiting_reason: 'short_window' }) }),
   row({ drain: drain({ phase: 'waiting', waiting_reason: 'no_reading' }) }),
@@ -307,7 +316,7 @@ describe('account view parity with the console', () => {
     for (const account of fixtures) {
       const mine = view.usageCells(account);
       const theirs = web.usageCells(account);
-      const cell = (c: view.UsageCell | null) => (c ? { label: cellLabel(c), used: c.used, reset: c.reset } : null);
+      const cell = (c: view.UsageCell | null) => (c ? { label: cellLabel(c), used: c.used, reset: c.reset, ...(c.reserve ? { reserve: c.reserve } : {}) } : null);
       expect({ short: cell(mine.short), long: cell(mine.long), note: mine.note ? NOTE_TEXT[mine.note] : null }, `#${account.id}`).toEqual(theirs);
       if (mine.note) notes.add(mine.note);
       expect(view.isNearQuota(account), `#${account.id} near quota`).toBe(web.isNearQuota(account));
