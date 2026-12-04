@@ -41,10 +41,29 @@ func TestHelpChildLeasesBlockMutationsAndServicePendingPurge(t *testing.T) {
 		removed bool
 		err     error
 	}
+	// The child holds its leases until the test releases it: a fixed sleep let
+	// a loaded host finish the child before the assertions below had run.
+	release := filepath.Join(dir, "release")
 	result := make(chan helpResult, 1)
 	t.Setenv("CDX_HELP_LEASE_READY", ready)
+	t.Setenv("CDX_HELP_LEASE_RELEASE", release)
+	releaseChild := func() {
+		if f, err := os.OpenFile(release, os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+			_ = f.Close()
+		}
+	}
+	collected := false
+	t.Cleanup(func() {
+		releaseChild()
+		if !collected {
+			select {
+			case <-result:
+			case <-time.After(30 * time.Second):
+			}
+		}
+	})
 	go func() {
-		exit, removed, err := runHelpChild(context.Background(), "/bin/sh", []string{"-c", `touch "$CDX_HELP_LEASE_READY"; sleep 0.4`}, io.Discard, io.Discard)
+		exit, removed, err := runHelpChild(context.Background(), "/bin/sh", []string{"-c", `touch "$CDX_HELP_LEASE_READY"; i=0; while [ ! -e "$CDX_HELP_LEASE_RELEASE" ] && [ "$i" -lt 3000 ]; do sleep 0.01; i=$((i+1)); done`}, io.Discard, io.Discard)
 		result <- helpResult{exit: exit, removed: removed, err: err}
 	}()
 	deadline := time.Now().Add(2 * time.Second)
@@ -80,7 +99,9 @@ func TestHelpChildLeasesBlockMutationsAndServicePendingPurge(t *testing.T) {
 	if _, err := os.Stat(authPath); err != nil {
 		t.Fatalf("auth purged while help child could still use it: %v", err)
 	}
+	releaseChild()
 	got := <-result
+	collected = true
 	if got.exit != 0 || !got.removed || got.err != nil {
 		t.Fatalf("help result = exit=%d removed=%v err=%v", got.exit, got.removed, got.err)
 	}

@@ -9,7 +9,8 @@ package communicator
 // in-process stub API in an isolated HOME/XDG/runtime root, and reports where a
 // launch's wall time goes: gate wait + worker spawn, API frames (count, bytes,
 // injected latency) and local apply. Content is generated to match the managed
-// fleet set measured on biest (46 skills / 125 files / ~318 KB by default).
+// fleet set measured on biest (46 skills / 125 files / ~318 KB by default; the
+// functional rig tests in this package use a small set unless the knobs say otherwise).
 //
 // Knobs: CXX_STARTUP_PROFILE_LATENCY_MS (per API frame, default 0),
 // _SKILLS/_FILES/_BYTES (content shape), _RUNS (warm repetitions),
@@ -433,7 +434,15 @@ func newProfRig(t *testing.T, comm bool, adjust ...func(*config.Config)) *profRi
 		}
 	}
 	api.connect = time.Duration(envInt("CXX_STARTUP_PROFILE_CONNECT_MS", 0)) * time.Millisecond
-	api.skills = profContent(envInt("CXX_STARTUP_PROFILE_SKILLS", 46), envInt("CXX_STARTUP_PROFILE_FILES", 125), envInt("CXX_STARTUP_PROFILE_BYTES", 318000))
+	// Only the opt-in profile needs the fleet-sized content. The functional rig
+	// tests need some content, not 125 files: every applied file costs several
+	// fsyncs, and on a loaded host the full set made each cold launch take 20-30 s
+	// and pushed this package past go test's default ten-minute timeout.
+	skills, files, size := 3, 6, 12000
+	if os.Getenv("CXX_STARTUP_PROFILE") == "1" {
+		skills, files, size = 46, 125, 318000
+	}
+	api.skills = profContent(envInt("CXX_STARTUP_PROFILE_SKILLS", skills), envInt("CXX_STARTUP_PROFILE_FILES", files), envInt("CXX_STARTUP_PROFILE_BYTES", size))
 	api.agents = "# managed CLAUDE.md\n" + strings.Repeat("fleet policy line\n", 1700)
 	srv := api.server()
 	t.Cleanup(srv.Close)
