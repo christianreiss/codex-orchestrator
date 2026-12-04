@@ -99,8 +99,9 @@ var (
 	// sandbox requires real files, so a link would neither persist nor start.
 	// Trust, grants and policy decided in a private session are never written
 	// back to the operator's store; auth, credentials and account-bound sync
-	// caches are never carried.
-	runtimeCopiedAssets = []string{"AGENTS.md", "CLAUDE.md", "Claude.md", "claude.md", "GROK.md", "config.toml", "pager.toml", "lsp.json",
+	// caches are never carried. keybindings.toml (1.0.93 `features.keybindings`,
+	// read at launch) is user-authored like pager.toml.
+	runtimeCopiedAssets = []string{"AGENTS.md", "CLAUDE.md", "Claude.md", "claude.md", "GROK.md", "config.toml", "pager.toml", "keybindings.toml", "lsp.json",
 		"requirements.toml", "managed_config.toml", "managed_config.sig.json", "managed_identity.sig.json",
 		"sandbox.toml", "sandbox_grants.toml", "trusted_folders.toml", "trusted-plugins", "trusted-hook-projects", "hooks-paths", "disabled-hooks"}
 )
