@@ -115,11 +115,16 @@ func (p *picker) paintSky(cv *canvas, f *field, pills []pill, t float64, hubOff 
 				*cell = uv.Cell{Content: "▀", Width: 1, Style: uv.Style{Fg: tc, Bg: bc}}
 			}
 			// Stars keep to open sky: never in a line of text, never within two
-			// cells of one, never two side by side.
-			if cv.nearText(x, y, 2) || lastStar == x-1 {
+			// cells of one, and two stars never stand side by side (a streak
+			// may run up to its star).
+			if cv.nearText(x, y, 2) {
 				continue
 			}
 			glyph, b, phase, rate, ok := starAt(x+sx, y+sy, standby)
+			if ok && lastStar == x-1 {
+				ok = false
+			}
+			star := ok
 			if !ok && trail > 0 {
 				for k := 1; k <= trail && !ok; k++ {
 					if _, sb, _, _, found := starAt(x+sx+k*dx, y+sy+k*dy, standby); found {
@@ -143,7 +148,9 @@ func (p *picker) paintSky(cv *canvas, f *field, pills []pill, t float64, hubOff 
 			}
 			b *= 1 - math.Min(0.6, density*1.5)
 			*cell = uv.Cell{Content: glyph, Width: 1, Style: uv.Style{Fg: bg.mix(nebStar, b).rgba(), Bg: bg.rgba()}}
-			lastStar = x
+			if star {
+				lastStar = x
+			}
 		}
 	}
 	if standby {

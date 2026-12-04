@@ -2,6 +2,7 @@ package launchpad
 
 import (
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"testing"
@@ -333,5 +334,59 @@ func TestNebulaReducedMotionIsStill(t *testing.T) {
 	press(t, p, "left")
 	if p.moving() || !strings.Contains(ansi.Strip(p.render()), "EFFORT") {
 		t.Fatal("reduced motion did not open the page at once")
+	}
+}
+
+// Inside tmux, truecolor from the environment alone is not enough: tmux
+// itself must pass 24-bit colour on, or the picker stays with the cards.
+func TestTmuxNeedsItsOwnTrueColor(t *testing.T) {
+	detect, probe := detectProfile, tmuxProfile
+	t.Cleanup(func() { detectProfile, tmuxProfile = detect, probe })
+	detectProfile = func(io.Writer, []string) colorprofile.Profile { return colorprofile.TrueColor }
+	const sock = "TMUX=/tmp/tmux-1000/default,1234,0"
+	for _, tc := range []struct {
+		env  []string
+		tmux colorprofile.Profile
+		want colorprofile.Profile
+	}{
+		{[]string{"COLORTERM=truecolor"}, colorprofile.NoTTY, colorprofile.TrueColor},
+		{[]string{"COLORTERM=truecolor", sock}, colorprofile.TrueColor, colorprofile.TrueColor},
+		{[]string{"COLORTERM=truecolor", sock}, colorprofile.ANSI256, colorprofile.ANSI256},
+		{[]string{"COLORTERM=truecolor", "TMUX="}, colorprofile.ANSI256, colorprofile.TrueColor},
+	} {
+		tmuxProfile = func([]string) colorprofile.Profile { return tc.tmux }
+		if got := terminalProfile(io.Discard, tc.env); got != tc.want {
+			t.Errorf("env %v, tmux %v: profile %v, want %v", tc.env, tc.tmux, got, tc.want)
+		}
+	}
+	detectProfile = func(io.Writer, []string) colorprofile.Profile { return colorprofile.ANSI256 }
+	tmuxProfile = func([]string) colorprofile.Profile {
+		t.Fatal("tmux probed without a truecolor claim")
+		return colorprofile.Unknown
+	}
+	if got := terminalProfile(io.Discard, []string{sock}); got != colorprofile.ANSI256 {
+		t.Fatalf("256-colour terminal in tmux became %v", got)
+	}
+}
+
+// With fleet defaults on, every engine block is one row taller; the hub
+// must still show each engine's name and current model in full, down to the
+// smallest nebula.
+func TestNebulaHubShowsEveryEngineWithDefaults(t *testing.T) {
+	t.Setenv("CXX_REDUCED_MOTION", "")
+	sets := [][]Engine{{codexEngine(), claudeEngine()}, {codexEngine(), claudeEngine(), grokEngine()}, allEngines()}
+	for _, size := range [][2]int{{76, 23}, {80, 24}, {100, 30}, {132, 36}} {
+		for _, engines := range sets {
+			p, _ := nebulaPicker(t, engines, size[0], size[1])
+			p.defaults = &defaultsFake{value: FleetDefault{Engine: "codex", Model: "gpt-6.1-sol", Effort: "high"}}
+			frames(p)
+			out := ansi.Strip(p.render())
+			for i, e := range engines {
+				model := modelName(e.Models[p.cursors[i].model].ID)
+				if !strings.Contains(out, e.Label()) || !strings.Contains(out, model) {
+					t.Fatalf("%dx%d, %d engines: %s or %s missing:\n%s", size[0], size[1], len(engines), e.Label(), model, out)
+				}
+			}
+		}
 	}
 }
