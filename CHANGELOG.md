@@ -2,6 +2,7 @@
 
 - A full account's login verifies again. Re-authenticating a Claude account at its weekly limit used to fail with "Verification is unavailable", because the runner's test turn cannot run on a full account. A usage-limit answer from the Claude or Codex CLI now proves the login (the provider checks the limit only after accepting it). For Claude, a check the runner leaves inconclusive is settled by Anthropic's OAuth profile endpoint, which uses no quota. The account still waits for its reset before the pool uses it. A rejected login stays rejected. The same applies to uploads, refresh spending and the periodic re-checks of full accounts.
 - When the runner answered but could not decide, the sign-in dialog now says "Verification was inconclusive" and shows the runner's reason; the reason is also kept in the `provider_account.login_failed` audit entry.
+- The server's history cleanup builds its lookups for agent addresses, relays, conversations and group subscriptions once per check. Previously it scanned every conversation for each address and every message for each relay, which cost about a quarter of the API's busy time in production (1,750 addresses × 12,650 conversations). Which records are kept or removed does not change.
 
 # 2026-12-03
 

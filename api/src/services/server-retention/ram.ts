@@ -9,6 +9,27 @@ const busPending = new Set(['queued', 'leased', 'accepted', 'reboot_hold', 'batc
 const portalPending = new Set(['queued', 'leased', 'accepted', 'reboot_hold', 'ambiguous']);
 const liveWatchdogs = new Set(['watching', 'recovering', 'capacity_wait']);
 const liveReboots = new Set(['prepared', 'armed', 'resuming']);
+const heldByRelay = new Set(['leased', 'accepted', 'reboot_hold']);
+
+function memo<T>(build: () => T): () => T {
+  let value: T | undefined, built = false;
+  return () => {
+    if (!built) {
+      value = build();
+      built = true;
+    }
+    return value as T;
+  };
+}
+/** The first `limit` rows that match, in order, without testing the rest. */
+function take<T>(rows: readonly T[], match: (row: T) => boolean, limit: number): T[] {
+  const out: T[] = [];
+  for (const row of rows) {
+    if (out.length >= limit) break;
+    if (match(row)) out.push(row);
+  }
+  return out;
+}
 const tablesBySqlName = new Map(OWNED_TABLE_NAMES.map((name) => [stateTableName(name), name]));
 
 /** A derived decision from current owner facts, not a second source of truth. */
@@ -77,14 +98,13 @@ export function retentionFacts(state: OwnerStateSnapshot, cutoff: string, presen
     if (row.createdAt > cutoff) protectedRooms.add(row.roomId);
   for (const member of state.table('agentBusConferenceMembers').all())
     if (blockedAddress(member.addressId)) protectedRooms.add(member.conferenceId);
-  for (const group of state.table('agentBusGroups').all())
-    if (
-      state
-        .table('agentBusSubscriptions')
-        .all()
-        .some((sub) => sub.topic === `group:${group.slug}` && blockedAddress(sub.subscriberAddressId))
-    )
-      protectedRooms.add(group.id);
+  // One pass over subscriptions, not one per group.
+  const blockedGroupTopics = new Set<string>();
+  for (const sub of state.table('agentBusSubscriptions').all())
+    if (sub.topic.startsWith('group:') && blockedAddress(sub.subscriberAddressId)) blockedGroupTopics.add(sub.topic);
+  if (blockedGroupTopics.size)
+    for (const group of state.table('agentBusGroups').all())
+      if (blockedGroupTopics.has(`group:${group.slug}`)) protectedRooms.add(group.id);
   for (const delivery of state.table('agentRoomDeliveries').all()) {
     const message = delivery.messageId ? state.messages.get(delivery.messageId) : undefined;
     if (message && (busPending.has(message.status) || message.taskResultStatus === 'unknown')) {
@@ -132,24 +152,41 @@ export function ownerHistoryCandidates(
       )
       .sort((a, b) => a.expiresAt!.localeCompare(b.expiresAt!))
       .slice(0, limit);
+  // Reference sets are built once per candidate read, on first use, so every
+  // per-row test below is a lookup instead of a scan of another table.
+  const relaysHoldingWork = memo(() => {
+    const ids = new Set<string>();
+    for (const m of state.messages.all())
+      if (m.leaseOwner?.startsWith('relay:') && heldByRelay.has(m.status)) ids.add(m.leaseOwner.split(':')[1]!);
+    return ids;
+  });
+  const conversationsInUse = memo(() => {
+    const ids = new Set<string>();
+    for (const v of state.table('advisorSessions').all()) if (v.status === 'open' && v.conversationId) ids.add(v.conversationId);
+    for (const m of state.table('agentBusConferenceMembers').all())
+      if (m.conversationId && state.table('agentBusConferences').get(m.conferenceId)?.status !== 'adjourned')
+        ids.add(m.conversationId);
+    return ids;
+  });
+  const addressesReferenced = memo(() => {
+    const ids = new Set<string>();
+    for (const c of state.table('agentBusConversations').all()) {
+      ids.add(c.addressAId);
+      ids.add(c.addressBId);
+    }
+    for (const c of state.table('agentBusConferences').all()) if (c.ownerAddressId) ids.add(c.ownerAddressId);
+    return ids;
+  });
   const relays = () =>
-    state
-      .table('agentBusRelays')
-      .all()
-      .filter(
-        (r) =>
-          r.heartbeatAt <= cutoff &&
-          (!r.tokenExpiresAt || r.tokenExpiresAt <= now) &&
-          !presence?.hasRelay(r.id) &&
-          !state.messages
-            .all()
-            .some(
-              (m) =>
-                m.leaseOwner?.startsWith(`relay:${r.id}:`) &&
-                ['leased', 'accepted', 'reboot_hold'].includes(m.status),
-            ),
-      )
-      .slice(0, limit);
+    take(
+      state.table('agentBusRelays').all(),
+      (r) =>
+        r.heartbeatAt <= cutoff &&
+        (!r.tokenExpiresAt || r.tokenExpiresAt <= now) &&
+        !presence?.hasRelay(r.id) &&
+        !relaysHoldingWork().has(r.id),
+      limit,
+    );
   const conversations = () =>
     state
       .table('agentBusConversations')
@@ -159,18 +196,7 @@ export function ownerHistoryCandidates(
           c.lastActivityAt <= cutoff &&
           !facts.blockedAddress(c.addressAId) &&
           !facts.blockedAddress(c.addressBId) &&
-          !state
-            .table('advisorSessions')
-            .all()
-            .some((v) => v.conversationId === c.id && v.status === 'open') &&
-          !state
-            .table('agentBusConferenceMembers')
-            .all()
-            .some(
-              (m) =>
-                m.conversationId === c.id &&
-                state.table('agentBusConferences').get(m.conferenceId)?.status !== 'adjourned',
-            ),
+          !conversationsInUse().has(c.id),
       )
       .sort((a, b) => a.lastActivityAt.localeCompare(b.lastActivityAt))
       .slice(0, batch ? 1 : Infinity);
@@ -210,26 +236,18 @@ export function ownerHistoryCandidates(
       )
       .slice(0, limit);
   const addresses = () =>
-    state.addresses
-      .all()
-      .filter(
-        (a) =>
-          a.lastSeenAt <= cutoff &&
-          !facts.blockedAddress(a.id) &&
-          !state.hosts.get(a.hostId)?.internalRole &&
-          !state.sessions.by('agentBusAddressId', a.id).length &&
-          !state
-            .table('agentBusConversations')
-            .all()
-            .some((c) => c.addressAId === a.id || c.addressBId === a.id) &&
-          !state
-            .table('agentBusConferences')
-            .all()
-            .some((c) => c.ownerAddressId === a.id) &&
-          !state.table('agentBusConferenceMembers').by('addressId', a.id).length &&
-          !state.table('hostDaemonSessions').by('addressId', a.id).length,
-      )
-      .slice(0, limit);
+    take(
+      state.addresses.all(),
+      (a) =>
+        a.lastSeenAt <= cutoff &&
+        !facts.blockedAddress(a.id) &&
+        !state.hosts.get(a.hostId)?.internalRole &&
+        !state.sessions.by('agentBusAddressId', a.id).length &&
+        !addressesReferenced().has(a.id) &&
+        !state.table('agentBusConferenceMembers').by('addressId', a.id).length &&
+        !state.table('hostDaemonSessions').by('addressId', a.id).length,
+      limit,
+    );
   /** Archived conversations past the history window. */
   const chattyHistory = () =>
     state
