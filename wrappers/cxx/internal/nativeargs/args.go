@@ -18,7 +18,7 @@ type spec struct {
 	arity arity
 }
 
-// Sources: Codex rust-v0.171.0 SharedCliOptions/TuiCli/exec cli.rs (help snapshot testdata/codex-0.171-value-options.json) and Grok Build 1.0.70
+// Sources: Codex rust-v0.174.0 SharedCliOptions/TuiCli/exec cli.rs (help snapshot testdata/codex-0.174-value-options.json) and Grok Build 1.0.70
 // help/PagerArgs (worker options re-checked against 1.0.77). Comma-delimited vectors take one argv value unless num_args
 // explicitly says otherwise. An attached/equal value ends a variadic occurrence.
 var codex = map[string]spec{}
@@ -353,6 +353,14 @@ func UnsupportedService(engine string, args []string) string {
 		}
 		if Has(engine, args, "--remote") {
 			return "--remote"
+		}
+		// Codex 0.174 Cloud chats (root, resume, fork) run on a Cloud target
+		// that refuses the wrapper's -c overrides and its private --remote
+		// app-server, and would bypass the receiver and broker anyway. --env
+		// is not a key here: `mcp add --env` shares the spelling, and native
+		// already rejects --env without --cloud.
+		if Has(engine, args, "--cloud") {
+			return "--cloud"
 		}
 	} else if engine == "grok" {
 		if command == "agent" {

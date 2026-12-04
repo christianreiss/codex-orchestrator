@@ -356,6 +356,19 @@ argv guard can catch. This
 does not affect the wrapper-owned private app-server used by normal managed
 interactive launches; help acceptance alone is not remote lifecycle support.
 
+Codex 0.174 Cloud chats (`--cloud`, with optional `--env <ENV_ID>`, on the root,
+`resume` and `fork` scopes) are refused the same way, through `cdx` and the
+native `codex` shim alike: a Cloud session runs on a Cloud target outside the
+managed auth/session lifecycle, and native refuses the wrapper's own `-c`
+overrides there ("--cloud cannot enforce the local config override …") as well
+as its private `--remote` app-server. `--cloud --help` stays native, an option
+value or prompt spelled `--cloud` stays data, and `--env` alone is not a key
+(native already rejects it without `--cloud`; `mcp add --env` shares the
+spelling). Use the Codex app or an unmanaged `codex` for Cloud chats. The
+value-option help snapshot is restamped to 0.174.0
+(`testdata/codex-0.174-value-options.json`); 0.171→0.174 only added
+`--env <ENV_ID>` to the root, `resume`, `fork` and `agents` scopes.
+
 From cxx 0.9.151, `queue`, `archive`, `unarchive` and `delete` are also
 refused before signed config, auth, account leasing or session setup. Codex
 0.166.0 routes all four through `start_app_server_for_session_command`, which

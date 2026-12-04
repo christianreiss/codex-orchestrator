@@ -9,10 +9,12 @@ import (
 	"testing"
 )
 
-// Captured from every public native 0.171.0 help scope (74), including nested
+// Captured from every public native help scope (74), including nested
 // utility/refused services; no account or running native session was used.
-func TestCodex0171AllHelpValueOptions(t *testing.T) {
-	raw, err := os.ReadFile("testdata/codex-0.171-value-options.json")
+// Restamped to 0.174.0 on 2026-12-04 (0.171 to 0.174 only added `--env <ENV_ID>`
+// to the root, resume, fork and agents scopes).
+func TestCodexAllHelpValueOptions(t *testing.T) {
+	raw, err := os.ReadFile("testdata/codex-0.174-value-options.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +22,7 @@ func TestCodex0171AllHelpValueOptions(t *testing.T) {
 		Version  string              `json:"version"`
 		Commands map[string][]string `json:"commands"`
 	}
-	if err := json.Unmarshal(raw, &snapshot); err != nil || snapshot.Version != "0.171.0" {
+	if err := json.Unmarshal(raw, &snapshot); err != nil || snapshot.Version != "0.174.0" {
 		t.Fatalf("invalid native snapshot: %v", err)
 	}
 	for scope, options := range snapshot.Commands {
