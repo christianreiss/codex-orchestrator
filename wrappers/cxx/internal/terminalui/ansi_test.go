@@ -2,7 +2,10 @@ package terminalui
 
 import (
 	"bytes"
+	"strings"
 	"testing"
+
+	"github.com/charmbracelet/colorprofile"
 )
 
 // StripANSI is the terminal-injection guard every dynamic server value passes
@@ -258,6 +261,21 @@ func assertBannerGlyphs(t *testing.T, g BannerGlyphs, wantASCII bool) {
 		}
 		if ascii != wantASCII {
 			t.Errorf("glyph %q is ascii=%v want %v", glyph, ascii, wantASCII)
+		}
+	}
+}
+
+// RichPalette resolves the shared colour tokens for the profile it is given:
+// 24-bit for truecolor, the 256-colour cube otherwise.
+func TestRichPaletteFollowsTheProfile(t *testing.T) {
+	tc := RichPalette(colorprofile.TrueColor)
+	if tc.Reset == "" || !strings.Contains(tc.Canvas, "48;2;11;14;20") || !strings.Contains(tc.Text, "38;2;") {
+		t.Fatalf("truecolor palette = %q / %q", tc.Canvas, tc.Text)
+	}
+	cube := RichPalette(colorprofile.ANSI256)
+	for name, sgr := range map[string]string{"canvas": cube.Canvas, "text": cube.Text, "border": cube.Border} {
+		if strings.Contains(sgr, ";2;") || !strings.Contains(sgr, ";5;") {
+			t.Fatalf("256-colour %s = %q", name, sgr)
 		}
 	}
 }

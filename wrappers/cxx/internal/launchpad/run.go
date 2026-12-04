@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/config"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
@@ -29,7 +31,12 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, engines []Engine, las
 	if len(defaults) > 0 {
 		p.defaults = defaults[0]
 	}
-	final, err := tea.NewProgram(p, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out)).Run()
+	// Detect the colour depth once, exactly as Bubble Tea would, and hand the
+	// same value to both: the picker draws the nebula only where the
+	// renderer really emits truecolor, and the first sized frame is right.
+	profile := colorprofile.Detect(out, os.Environ())
+	p.useProfile(profile)
+	final, err := tea.NewProgram(p, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithColorProfile(profile)).Run()
 	if err != nil {
 		return Selection{}, err
 	}

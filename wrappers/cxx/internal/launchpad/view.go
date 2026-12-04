@@ -69,6 +69,9 @@ func (p *picker) View() tea.View {
 func (p *picker) render() string {
 	p.legend = false
 	if p.width > 0 && p.height > 0 {
+		if p.nebula() {
+			return p.renderNebula()
+		}
 		return p.renderObsidian()
 	}
 	var lines []string

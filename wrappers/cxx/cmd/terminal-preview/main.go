@@ -29,6 +29,7 @@ func main() {
 	minimal := flag.Bool("minimal", false, "portable ASCII output")
 	engines := flag.String("engines", "codex,claude,grok,kimi", "launchpad scene: comma-separated engines on the compass")
 	defaultsState := flag.String("defaults-state", "ok", "launchpad defaults fixture: ok, offline, reject-once, lost-reply, or slow")
+	last := flag.String("last", "", "launchpad scene: engine of the previous launch, the one enter starts")
 	flag.Parse()
 	if (*engine != "codex" && *engine != "claude" && *engine != "grok" && *engine != "kimi") || flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "terminal-preview: use -engine codex, -engine claude, or -engine grok")
@@ -40,7 +41,7 @@ func main() {
 		os.Exit(2)
 	}
 	if *scene == "launchpad" {
-		previewLaunchpad(*engines, *minimal, *defaultsState)
+		previewLaunchpad(*engines, *minimal, *defaultsState, *last)
 		return
 	}
 	preview(*engine, *scene, *minimal)
@@ -51,7 +52,7 @@ func main() {
 // samples, not the fleet catalog: real menus come from the signed
 // model_catalog, which the server derives from api/src/services/model-registry.
 // Do not keep these ids in step with the registry.
-func previewLaunchpad(list string, minimal bool, defaultsState string) {
+func previewLaunchpad(list string, minimal bool, defaultsState, last string) {
 	efforts := []string{"low", "medium", "high", "xhigh"}
 	samples := map[string]launchpad.Engine{
 		"codex": {Name: "codex", Model: "gpt-6-astra", Effort: "medium", Models: []launchpad.Model{
@@ -87,7 +88,11 @@ func previewLaunchpad(list string, minimal bool, defaultsState string) {
 	if minimal {
 		caps = terminalui.MinimalCaps(caps)
 	}
-	selection, err := launchpad.Run(context.Background(), os.Stdin, os.Stderr, chosen, nil, caps, defaults)
+	var previous *launchpad.Selection
+	if last != "" {
+		previous = &launchpad.Selection{Engine: last}
+	}
+	selection, err := launchpad.Run(context.Background(), os.Stdin, os.Stderr, chosen, previous, caps, defaults)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "terminal-preview:", err)
 		os.Exit(1)

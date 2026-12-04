@@ -210,6 +210,26 @@ const (
 	hexMuted   = "#8B90A5"
 )
 
+// Exported design tokens for renderers that blend colours per cell, such as
+// the launchpad's nebula. richPalette draws from the same values.
+const (
+	HexCanvas = "#0B0E14"
+	HexText   = "#E5E9F0"
+	HexBorder = "#485367"
+	HexMuted  = hexMuted
+	HexOrange = hexOrange
+	HexViolet = hexViolet
+	HexGreen  = hexGreen
+	HexAmber  = hexAmber
+	HexYellow = hexYellow
+	HexRed    = hexRed
+)
+
+// RichPalette is the colour table for an output known to render profile p.
+// The launchpad learns the profile from Bubble Tea, which also asks terminfo
+// and tmux, so it can be deeper than the environment check behind DetectCaps.
+func RichPalette(p colorprofile.Profile) Palette { return richPalette(p) }
+
 // colourProfile resolves colour depth only. Whether colour is used at all is
 // decided by detectCaps (TTY, TERM, NO_COLOR, --minimal) and never delegated,
 // so the wrapper and the prompt library cannot disagree about plain output.
@@ -225,9 +245,9 @@ func richPalette(p colorprofile.Profile) Palette {
 	fg := func(hex string) string { return sgrForeground(p, lipgloss.Color(hex)) }
 	bg := func(hex string) string { return ansi.Style{}.BackgroundColor(p.Convert(lipgloss.Color(hex))).String() }
 	return Palette{
-		Canvas: bg("#0B0E14"), Shadow: fg("#05070B"),
+		Canvas: bg(HexCanvas), Shadow: fg("#05070B"),
 		Surface: bg("#141820"), SurfaceActive: bg("#252B38"),
-		Text: fg("#E5E9F0"), Border: fg("#485367"),
+		Text: fg(HexText), Border: fg(HexBorder),
 		Bold:      "\033[1m",
 		Dim:       fg(hexMuted),
 		Reset:     "\033[0m",

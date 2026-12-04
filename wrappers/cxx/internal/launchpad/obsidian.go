@@ -125,7 +125,7 @@ func (p *picker) renderObsidian() string {
 			x = mid + 7
 			p.path(body, mid+1, x, nodeRow, true, p.focus)
 		}
-		p.placeCard(body, x, y, p.modelCard(w, len(body)-y-1))
+		p.placeCard(body, x, y, p.modelCard(w, len(body)-y-1), false)
 	}
 	footer := p.footerLines(width) // after the cards: they decide p.legend
 	indent := max(0, (p.width-width)/2)
@@ -164,16 +164,29 @@ func (p *picker) renderObsidian() string {
 }
 
 // hubCards lays out the compass: two cards beside the origin and, for three
-// or four engines, a second row below it joined by a stem.
+// or four engines, a second row below it joined by a stem. The cards are
+// equals: arrows open them directly, so none is drawn as if it had a cursor.
+// With one row of cards, each card's models hang below it as a faint tree.
 func (p *picker) hubCards(body scene, mid, panelWidth, nodeRow int) {
 	cards := make([][]string, len(p.engines))
+	trees := make([][]string, len(p.engines))
 	for i := range p.engines {
 		cards[i] = p.engineCard(i, panelWidth)
+		if len(p.engines) < 3 {
+			trees[i] = p.ghostTree(i, panelWidth-4, len(body)-len(cards[i])-1)
+		}
 	}
-	p.placeCard(body, 0, 0, cards[0])
+	x := []int{0, mid + 7}
+	for i := 0; i < min(2, len(p.engines)); i++ {
+		if len(trees[i]) > 0 {
+			// The tree's stem leaves the card under its key cap.
+			cards[i][len(cards[i])-1] = p.paint(p.caps.Palette.Border, "╰──┬"+strings.Repeat("─", panelWidth-5)+"╯")
+		}
+		p.placeCard(body, x[i], 0, cards[i], len(trees[i]) > 0)
+		body.panel(x[i]+3, len(cards[i])+1, trees[i])
+	}
 	p.path(body, panelWidth, mid, nodeRow, false, 0)
 	if len(p.engines) > 1 {
-		p.placeCard(body, mid+7, 0, cards[1])
 		p.path(body, mid+1, mid+7, nodeRow, true, 1)
 	}
 	if len(p.engines) < 3 {
@@ -181,9 +194,6 @@ func (p *picker) hubCards(body scene, mid, panelWidth, nodeRow int) {
 	}
 	row := len(cards[0]) + 1 // below the first row's shadow
 	stem := p.caps.Palette.Border
-	if p.focus >= 2 {
-		stem = p.accent(p.current().Name)
-	}
 	end := row
 	if len(p.engines) > 3 {
 		end = row + 1
@@ -192,21 +202,32 @@ func (p *picker) hubCards(body scene, mid, panelWidth, nodeRow int) {
 		body.put(mid, y, p.paint(stem, "│"))
 	}
 	if len(p.engines) == 3 {
-		p.placeCard(body, mid-panelWidth/2, row, cards[2])
+		p.placeCard(body, mid-panelWidth/2, row, cards[2], false)
 		return
 	}
 	// Four engines: the stem meets a second crossbar on the lower headings.
-	p.placeCard(body, 0, row, cards[2])
-	p.placeCard(body, mid+7, row, cards[3])
+	p.placeCard(body, 0, row, cards[2], false)
+	p.placeCard(body, mid+7, row, cards[3], false)
 	p.path(body, panelWidth, mid, row+1, false, 2)
 	body.put(mid, row+1, p.paint(stem, "┴"))
 	p.path(body, mid+1, mid+7, row+1, true, 3)
 }
 
-func (p *picker) placeCard(body scene, x, y int, lines []string) {
+// placeCard draws a card with its shadow row; stem keeps the shadow open
+// where a ghost tree leaves the card.
+func (p *picker) placeCard(body scene, x, y int, lines []string, stem bool) {
 	body.panel(x, y, lines)
-	if p.caps.Palette.Shadow != "" && len(lines) > 0 {
-		body.put(x+1, y+len(lines), p.paint(p.caps.Palette.Shadow, strings.Repeat("▀", ansi.StringWidth(lines[0])-1)))
+	if len(lines) == 0 {
+		return
+	}
+	pal, row, w := p.caps.Palette, y+len(lines), ansi.StringWidth(lines[0])
+	switch {
+	case pal.Shadow != "" && stem:
+		body.put(x+1, row, p.paint(pal.Shadow, "▀▀")+p.paint(pal.Border, "│")+p.paint(pal.Shadow, strings.Repeat("▀", max(0, w-4))))
+	case pal.Shadow != "":
+		body.put(x+1, row, p.paint(pal.Shadow, strings.Repeat("▀", w-1)))
+	case stem:
+		body.put(x+3, row, p.paint(pal.Border, "│"))
 	}
 }
 
@@ -215,7 +236,9 @@ func (p *picker) path(s scene, from, to, y int, right bool, engine int) {
 	if n <= 0 {
 		return
 	}
-	active := engine == p.focus
+	// The compass paths stay neutral: an arrow opens its engine directly, so
+	// no path pretends to be selected. Only an open grid lights its own path.
+	active := engine == p.focus && p.stage == stageGrid
 	var b strings.Builder
 	for i := 0; i < n; i++ {
 		color := p.caps.Palette.Border
@@ -223,7 +246,7 @@ func (p *picker) path(s scene, from, to, y int, right bool, engine int) {
 		if !right {
 			step = n - 1 - i
 		}
-		if active && (p.stage == stageHub || step*6 < n*p.transition) {
+		if active && step*6 < n*p.transition {
 			color = p.accent(p.engines[engine].Name)
 		}
 		glyph := "─"
@@ -235,34 +258,26 @@ func (p *picker) path(s scene, from, to, y int, right bool, engine int) {
 	s.put(from, y, b.String())
 }
 
-// engineCard is one compass card: engine, the choice enter would launch,
-// weekly usage and, once known, the engine's fleet default.
+// engineCard is one compass card: its key, the engine, the choice it opens
+// with, weekly usage and, once known, the engine's fleet default. The engine
+// enter starts carries ↵; nothing else sets it apart.
 func (p *picker) engineCard(i, width int) []string {
-	e := p.engines[i]
 	inner := width - 4
-	selected := i == p.focus
-	marker := "  "
-	if selected {
-		marker = "◆ "
+	content := append([]string{p.engineHeading(i, inner, p.chip)}, p.engineLines(i, inner)...)
+	return p.card(content, nil, width, false, p.engines[i].Name)
+}
+
+// chip draws a key the way the action row does: a raised cap, or brackets
+// when there is no colour to raise it with. A dead key is dimmed.
+func (p *picker) chip(key string, live bool) string {
+	pal := p.caps.Palette
+	switch {
+	case pal.SurfaceActive == "":
+		return "[" + key + "]"
+	case !live:
+		return p.paint(pal.Border, " "+key+" ")
 	}
-	arrow := p.dim([]string{"←", "→", "↓", "↑"}[i])
-	heading := p.paint(p.accent(e.Name), p.bold(marker+e.Label())) + "  " + arrow
-	detail := ansi.Strip(p.summary(i))
-	if !selected {
-		detail = p.dim(detail)
-	}
-	quota := p.quotaBar(i, inner)
-	if e.Disabled != "" {
-		heading = p.dim(marker+e.Label()) + "  " + arrow
-		detail = p.paint(p.caps.Palette.Yellow, e.Disabled)
-		quota = ""
-	}
-	content := []string{heading, detail, quota}
-	if p.defaults != nil {
-		// Reserved even while unknown, so every card keeps one height.
-		content = append(content, p.hubDefault(i, inner, true))
-	}
-	return p.card(content, width, selected, e.Name)
+	return pal.SurfaceActive + pal.Text + pal.Bold + " " + key + " " + pal.Reset
 }
 
 // hubDefault names engine i's fleet default on its compass card. When the
@@ -313,7 +328,10 @@ func (p *picker) starredPair(engine, pair string, width int, narrow bool) string
 	return p.starred(engine, pair)
 }
 
-func (p *picker) card(content []string, width int, active bool, engine string) []string {
+// cardRule turns a content row into a section divider: ├─ MODEL ──── 2 / 9 ─┤.
+type cardRule struct{ title, right string }
+
+func (p *picker) card(content []string, rules map[int]cardRule, width int, active bool, engine string) []string {
 	inner := max(1, width-4)
 	color := p.caps.Palette.Border
 	if active {
@@ -338,15 +356,29 @@ func (p *picker) card(content []string, width int, active bool, engine string) [
 	}
 	lines := []string{p.paint(color, "╭") + edge.String() + p.paint(color, "╮")}
 	for i, line := range content {
-		text := padRight(p.fit(line, inner), inner)
 		edgeColor := color
 		if active && p.transition < 6 && i*6 > len(content)*p.transition {
 			edgeColor = p.caps.Palette.Border
 		}
+		if r, ok := rules[i]; ok {
+			lines = append(lines, p.ruleLine(r, width, edgeColor))
+			continue
+		}
+		text := padRight(p.fit(line, inner), inner)
 		lines = append(lines, p.paint(edgeColor, "│")+p.surface(" "+text+" ", false)+p.paint(edgeColor, "│"))
 	}
 	lines = append(lines, p.paint(color, "╰"+strings.Repeat("─", width-2)+"╯"))
 	return lines
+}
+
+func (p *picker) ruleLine(r cardRule, width int, color string) string {
+	right := ""
+	if r.right != "" {
+		right = p.dim(" "+r.right+" ") + p.paint(color, "─")
+	}
+	title := p.dim(" " + r.title + " ")
+	fill := max(0, width-3-ansi.StringWidth(title)-ansi.StringWidth(right))
+	return p.paint(color, "├─") + title + p.paint(color, strings.Repeat("─", fill)) + right + p.paint(color, "┤")
 }
 
 func (p *picker) quotaBar(i, width int) string {
@@ -374,16 +406,17 @@ func (p *picker) quotaBar(i, width int) string {
 	return p.paint(color, strings.Repeat("━", fill)) + p.dim(strings.Repeat("─", n-fill)) + "  " + p.paint(color, text)
 }
 
-// modelCard is the grid: header, the MODEL list and the EFFORT strip, laid out
-// like the boot card's labelled sections. ★ marks the fleet-default model and,
-// on that model, its effort.
+// modelCard is the grid: header, then two sections divided by rules: the
+// MODEL tree, whose lit trunk leads to the chosen model, and the EFFORT
+// meter, bars standing on the windowed strip. ★ marks the fleet-default model
+// and, on that model, its effort.
 func (p *picker) modelCard(width, height int) []string {
 	e := p.current()
 	inner := width - 4
 	accent := p.accent(e.Name)
 	title := p.bold(p.paint(accent, e.Label()))
 	if len(e.Models) == 0 {
-		return p.card(append([]string{title, ""}, p.emptyState()...), width, true, e.Name)
+		return p.card(append([]string{title, ""}, p.emptyState()...), nil, width, true, e.Name)
 	}
 	if e.Disabled != "" {
 		title += "  " + p.paint(p.caps.Palette.Yellow, e.Disabled)
@@ -393,28 +426,26 @@ func (p *picker) modelCard(width, height int) []string {
 	if p.defaults != nil && e.Disabled == "" {
 		content = append(content, p.gridDefault(inner, true))
 	}
-	rows := min(len(e.Models), max(1, height-7-len(content)))
+	// Borders, two rules, the bar row and the strip.
+	rows := min(len(e.Models), max(1, height-6-len(content)))
 	p.scroll(rows)
-	label := p.dim("MODEL")
+	right := ""
 	if len(e.Models) > rows {
-		label = joinSides(label, p.dim(fmt.Sprintf("%d / %d  more", c.model+1, len(e.Models))), inner)
+		right = fmt.Sprintf("%d / %d", c.model+1, len(e.Models))
 	}
-	content = append(content, "", label)
-	starRow := p.defaultRow(p.focus)
-	for i := c.offset; i < min(len(e.Models), c.offset+rows); i++ {
-		mark := ""
-		if i == starRow {
-			mark = " " + p.paint(accent, p.glyphs().star)
+	rules := map[int]cardRule{len(content): {"MODEL", right}}
+	content = append(append(content, ""), p.modelTree(inner, rows)...)
+	rules[len(content)] = cardRule{"EFFORT", ""}
+	content = append(content, "")
+	hi := func(s string) string { return p.surface(s, true) }
+	color := func(_ int, on bool) string {
+		if on {
+			return accent
 		}
-		name := p.fit(modelName(e.Models[i].ID), inner-2-ansi.StringWidth(mark))
-		if i == c.model {
-			content = append(content, p.surface(padRight(p.bold(p.paint(accent, "▸ "+name))+mark, inner), true))
-			continue
-		}
-		content = append(content, "  "+p.dim(name)+mark)
+		return p.caps.Palette.Border
 	}
-	content = append(content, "", p.dim("EFFORT"), p.effortSegments(inner))
-	return p.card(content, width, true, e.Name)
+	content = append(content, p.effortRows(inner, 1, c.effort+1, hi, color)...)
+	return p.card(content, rules, width, true, e.Name)
 }
 
 // emptyState explains an engine without a menu, once, with where to fix it.
@@ -441,59 +472,18 @@ func (p *picker) scroll(rows int) {
 	c.offset = max(0, min(c.offset, max(0, len(p.current().Models)-rows)))
 }
 
-// Window the effort strip around the selected segment. The selected value is
-// always rendered, even while transitioning or when the full strip won't fit.
+// effortSegments is the windowed effort strip on its own, for the compact
+// layouts. The selected value is always rendered.
 func (p *picker) effortSegments(width int) string {
 	c := p.cursors[p.focus]
 	if len(p.current().Models) == 0 {
 		return p.dim(noModelsReason)
 	}
-	efforts := p.current().Models[c.model].Efforts
-	if len(efforts) == 0 {
+	if len(p.current().Models[c.model].Efforts) == 0 {
 		return p.dim("no effort setting")
 	}
-	accent := p.accent(p.current().Name)
-	starred := p.defaultEffort(p.focus, c.model)
-	star := p.paint(accent, p.glyphs().star)
-	segment := func(i int) string {
-		if i == c.effort {
-			s := p.surface(p.bold(p.paint(accent, "["+efforts[i]+"]")), true)
-			if efforts[i] == starred {
-				s += star
-			}
-			return s
-		}
-		if efforts[i] == starred {
-			return p.dim(" "+efforts[i]) + star
-		}
-		return p.dim(" " + efforts[i] + " ")
-	}
-	start, end := c.effort, c.effort+1
-	out := segment(c.effort)
-	for {
-		changed := false
-		if start > 0 && ansi.StringWidth(out)+ansi.StringWidth(segment(start-1))+1 <= width-4 {
-			start--
-			out = segment(start) + " " + out
-			changed = true
-		}
-		if end < len(efforts) && ansi.StringWidth(out)+ansi.StringWidth(segment(end))+1 <= width-4 {
-			out += " " + segment(end)
-			end++
-			changed = true
-		}
-		if !changed {
-			break
-		}
-	}
-	left, right := "  ", "  "
-	if start > 0 {
-		left = "< "
-	}
-	if end < len(efforts) {
-		right = " >"
-	}
-	return p.fit(left+out+right, width)
+	line, _ := p.effortWindow(width, func(s string) string { return p.surface(s, true) })
+	return line
 }
 
 // keyAction is one entry of the actions row. live=false dims the key: it is
@@ -511,7 +501,11 @@ func (p *picker) keyActions() []keyAction {
 	}
 	e := p.current()
 	launch := e.Disabled == "" && len(e.Models) > 0
-	keys := []keyAction{{"enter", "new", "new", launch}, {"c", "continue", "continue", launch}}
+	newLabel := "new"
+	if p.stage == stageHub {
+		newLabel = "new " + e.Label() // the ↵ engine, said in words
+	}
+	keys := []keyAction{{"enter", newLabel, "new", launch}, {"c", "continue", "continue", launch}}
 	if e.CanPick() {
 		keys = append(keys, keyAction{"r", "resume", "resume", launch})
 	}
@@ -577,11 +571,17 @@ func (p *picker) navLine() string {
 		legend = "   " + p.glyphs().star + " fleet default"
 	}
 	if p.stage == stageHub {
-		return p.dim(p.slotHint() + legend)
+		// Each key next to the engine it opens: these keys act at once.
+		keys := make([]string, len(p.engines))
+		for i, e := range p.engines {
+			keys[i] = p.slotKey(i) + " " + e.Label()
+		}
+		return p.dim(strings.Join(keys, "   ") + legend)
 	}
 	var nav []string
 	if len(p.current().Models) > 0 {
-		nav = append(nav, "↑↓ model", "←→ effort")
+		// Spaced pairs: some fonts fuse ←→ into one arrow.
+		nav = append(nav, "↑ ↓ model", "← → effort")
 		if !p.richCards() {
 			nav = []string{"up/down model", "left/right effort"}
 		}
@@ -655,19 +655,18 @@ func (p *picker) compactHub(width, avail int) []string {
 	labels := make([]string, len(p.engines))
 	labelWidth := 0
 	for i, e := range p.engines {
-		labels[i] = e.Label() + " (" + []string{"left", "right", "down", "up"}[i] + ")"
+		key := slotWords[i]
+		if i == p.focus {
+			key += ", enter" // the engine enter, c and r start
+		}
+		labels[i] = e.Label() + " (" + key + ")"
 		labelWidth = max(labelWidth, ansi.StringWidth(labels[i]))
 	}
 	var main, extra []string
 	for i, e := range p.engines {
-		marker, label := "  ", padRight(labels[i], labelWidth)
-		if i == p.focus {
-			marker, label = p.bold(p.paint(p.accent(e.Name), "> ")), p.bold(p.paint(p.accent(e.Name), label))
-		}
-		detail := p.summary(i)
-		if i == p.focus {
-			detail = ansi.Strip(detail)
-		}
+		// No row is marked as selected: each key opens its engine at once.
+		marker, label := "  ", p.paint(p.accent(e.Name), padRight(labels[i], labelWidth))
+		detail := ansi.Strip(p.summary(i))
 		if e.Disabled != "" {
 			detail = p.paint(p.caps.Palette.Yellow, e.Disabled)
 		}

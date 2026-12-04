@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/accountpool"
 	"github.com/christianreiss/codex-orchestrator/wrappers/cxx/internal/terminalui"
@@ -297,9 +298,10 @@ func TestHubCardsShowKnownFleetDefaults(t *testing.T) {
 			if !strings.Contains(view, tc.codex) || strings.Count(view, star+" fleet default") < 1 {
 				t.Fatalf("hub defaults missing:\n%s", view)
 			}
-			legend := false
+			// The navigation row pairs each key with its engine: "← Codex".
+			legend, nav := false, p.slotKey(0)+" Codex"
 			for _, line := range strings.Split(view, "\n") {
-				legend = legend || (strings.Contains(line, "engine") && strings.Contains(line, star+" fleet default"))
+				legend = legend || (strings.Contains(line, nav) && strings.Contains(line, star+" fleet default"))
 			}
 			if legend != tc.needLegend {
 				t.Fatalf("legend=%v, want %v:\n%s", legend, tc.needLegend, view)
@@ -331,5 +333,92 @@ func TestMinimalLaunchpadStaysASCII(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The card hub shows no cursor: every engine carries the key that opens it,
+// and only the engine enter starts carries ↵, dimmed when it cannot start.
+// With room, the cards hang their model tree below them.
+func TestHubCardsMarkOnlyTheEnterTarget(t *testing.T) {
+	pal := terminalui.RichPalette(colorprofile.ANSI256)
+	caps := terminalui.Caps{IsTTY: true, UTF8: true, Palette: pal}
+	off := claudeEngine()
+	off.Disabled = "auth missing"
+	for _, tc := range []struct {
+		name    string
+		engines []Engine
+		live    bool
+		tree    bool
+	}{
+		{"two", []Engine{codexEngine(), claudeEngine()}, true, true},
+		{"four", allEngines(), true, false},
+		{"disabled target", []Engine{codexEngine(), off}, false, true},
+	} {
+		p := newPicker(tc.engines, &Selection{Engine: "claude"}, caps)
+		p.useProfile(colorprofile.ANSI256)
+		p.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+		raw := p.render()
+		out := ansi.Strip(raw)
+		if p.nebula() || strings.Contains(raw, "48;2;") {
+			t.Fatalf("%s: 256 colours rendered the nebula", tc.name)
+		}
+		if strings.Contains(out, "◆") {
+			t.Fatalf("%s: hub still draws a focus marker:\n%s", tc.name, out)
+		}
+		for i, e := range tc.engines {
+			if !strings.Contains(out, slotArrows[i]+"  "+e.Label()) {
+				t.Fatalf("%s: %s lacks its key cap %s:\n%s", tc.name, e.Label(), slotArrows[i], out)
+			}
+		}
+		if n := strings.Count(out, "↵"); n != 1 {
+			t.Fatalf("%s: ↵ shown %d times:\n%s", tc.name, n, out)
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if strings.Contains(line, "↵") && !strings.Contains(line, "Claude") {
+				t.Fatalf("%s: ↵ off the enter target: %q", tc.name, line)
+			}
+		}
+		if dead := strings.Contains(raw, pal.Border+" ↵ "); dead == tc.live {
+			t.Fatalf("%s: ↵ dimmed = %v, want %v", tc.name, dead, !tc.live)
+		}
+		if got := strings.Contains(out, "├┄") || strings.Contains(out, "└┄"); got != tc.tree {
+			t.Fatalf("%s: model tree shown = %v, want %v:\n%s", tc.name, got, tc.tree, out)
+		}
+	}
+}
+
+// The card grid parts MODEL from EFFORT, and the effort bars mark the choice
+// by their glyphs alone.
+func TestCardGridSeparatesModelAndEffort(t *testing.T) {
+	pal := terminalui.RichPalette(colorprofile.ANSI256)
+	p := newPicker([]Engine{codexEngine(), claudeEngine()}, nil, terminalui.Caps{IsTTY: true, UTF8: true, Palette: pal})
+	p.useProfile(colorprofile.ANSI256)
+	p.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	press(t, p, "left")
+	frames(p)
+	out := ansi.Strip(p.render())
+	model := modelName(p.current().Models[p.cursors[p.focus].model].ID)
+	for _, want := range []string{"MODEL", "EFFORT", "▸ " + model} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("card grid lacks %q:\n%s", want, out)
+		}
+	}
+
+	plain := newPicker([]Engine{codexEngine()}, nil, terminalui.Caps{IsTTY: true, UTF8: true, NoColor: true})
+	plain.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	lit := func() int {
+		n := 0
+		for _, r := range ansi.Strip(plain.render()) {
+			if strings.ContainsRune("▂▃▄▅▆▇█", r) {
+				n++
+			}
+		}
+		return n
+	}
+	press(t, plain, "left", "left", "left", "left", "left")
+	low := lit()
+	press(t, plain, "right")
+	if high := lit(); high <= low || low == 0 {
+		t.Fatalf("lit bar cells %d -> %d: bars do not follow the effort without colour", low, high)
 	}
 }
