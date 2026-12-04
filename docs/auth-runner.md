@@ -4,7 +4,7 @@ The auth runner is a FastAPI sidecar (`auth-runner` in `docker-compose.yml`) tha
 
 The runner also pins Claude Code 2.1.332 (npm `latest`, verified on
 2026-11-28) and Grok Build
-1.0.92 (npm `latest` and the `x.ai/cli/stable` pointer, verified on 2026-11-21) and Kimi Code 2.8.1. These image pins do not change host minimum-version policy.
+1.0.92 (npm `latest` and the `x.ai/cli/stable` pointer, verified on 2026-11-21) and Kimi Code 2.9.0. These image pins do not change host minimum-version policy.
 
 The bundled Codex CLI is pinned to 0.172.0 (verified 2026-11-28; `codex exec --json` events unchanged from 0.171.0 against a mock provider), matching the fleet catalog. Older
 0.154.0 runners reject `gpt-6.1-sol` with ChatGPT credentials even while
@@ -396,7 +396,7 @@ This is completed-step transport, not provider token streaming.
 
 ## Kimi execution isolation
 
-Kimi Code 2.8.1 is installed from its versioned binary manifest with SHA-256
+Kimi Code 2.9.0 is installed from its versioned binary manifest with SHA-256
 verification and exact version assertion for Linux amd64/arm64. The image
 requires `codex,claude,grok,kimi` and records `RUNNER_KIMI_VERSION` for readiness.
 Each request has a private `KIMI_CODE_HOME`, canonical `device_id`, provider/model
@@ -405,11 +405,11 @@ zero expiry fields). Canonical expiry must exceed timeout plus 300 seconds.
 Telemetry and auto-update are disabled. Native tools are removed through
 `--agent-file` with `tools: []`; `permission.rules` deny `*` alone does **not**
 block Bash in `-p` mode. `system` is written to private `SYSTEM.md` and an explicit agent profile with `tools: []`. Kimi rejects images, sampling controls, stop
-sequences and output caps. Its 2.8.1 stream-json supplies assistant/tool/meta
+sequences and output caps. Its 2.9.0 stream-json supplies assistant/tool/meta
 messages, no usage or stop reason: `usage_known: false`, `finish_reason: null`.
 Private homes are removed on success, error, timeout and cancellation.
 
-Kimi 2.8.1 rejects `-p` together with `--auto`; runner invocations never combine
+Kimi 2.9.0 rejects `-p` together with `--auto`; runner invocations never combine
 `-p` with `--auto` or `--yolo`. Print mode already uses Never Ask permissions.
 
 The API's OpenAI and Anthropic gateway adapters send `engine: "kimi"` to the
@@ -425,14 +425,14 @@ private CLI credential projection. No refresh token is sent to `/exec`.
 Kimi usage/finish metadata stays unknown: OpenAI uses null usage and finish
 reason; Anthropic uses required zero usage integers and a null stop reason.
 
-For non-default subscription environments (including `.ai`), native Kimi 2.8.1
+For non-default subscription environments (including `.ai`), native Kimi 2.9.0
 requires a scoped OAuth slot: `oauth/kimi-code-env-<digest>`, where `digest` is
 the first 16 hex characters of SHA-256 of compact JSON `{oauthHost,baseUrl}`
 in that order. The runner retains `credentials/kimi-code.json` and writes an
 identical access-only scoped alias; config references that slot and OAuth host.
 Neither file contains a spendable refresh token.
 
-The runner image pins Kimi 2.8.1, verified on 2026-11-28: the vendor `latest` endpoint reports 2.8.1 and its CDN manifest (SHA-256 `eab30efe5e66657ff402bfa3c09af2c2676c50e562a48d8652224f4a7d71c31d`) lists the linux-x64 binary SHA-256 `88a9a7788fa4a6d6959b253de118446ec55ce9f106093a318a61bd369d242ad4` and linux-arm64 `7a467c3d7c765eda2d3277f7d156ca801fe35c0d44ea07b1f7d0e6f576145f16`. The 2.8.1 stream-json shape matched 2.7.2 against a mock provider using the runner's argv, and `-p` with `--auto` is still rejected; neither was proven against a real account. Host discovery and global recovery minimums are separate policies.
+The runner image pins Kimi 2.9.0, verified on 2026-12-04: the vendor `latest` endpoint reports 2.9.0 and its CDN manifest (SHA-256 `934e7a7899e465d1bf908127b227768facd1722b7c8f6ff92cb840847d9ee2b6`) lists the linux-x64 binary SHA-256 `1ff0f4d4f4b335de88739e0c5e83ea139f4da813cc76e784f7d764dad350b39f` and linux-arm64 `756d39a48277665f0aa2ec09e424eab5147168624f6850ac839bfb298a4e3f70`. Against a mock provider with the runner's argv (`-p`, `--output-format stream-json`, `-m`, `--agent-file` with `tools: []`), 2.8.1 and 2.9.0 emitted the same event sequence (`system.version`, assistant, `session.resume_hint`) and sent no tools; `-p` with `--auto` is still rejected and the scoped OAuth slot derivation is unchanged. None of this was proven against a real account. Host discovery and global recovery minimums are separate policies.
 
 ## Auth-login sidecar
 

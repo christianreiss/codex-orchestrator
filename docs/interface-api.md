@@ -3299,7 +3299,7 @@ always-enforced list (`api/src/security/authorization-mode.ts`), so
     "codex":  { "available": true,  "reason": null, "cli_version": "0.172.0" },
     "claude": { "available": true,  "reason": null, "cli_version": "2.1.332" },
     "grok":   { "available": false, "reason": "not_available_yet", "cli_version": "1.0.92" },
-    "kimi":   { "available": false, "reason": "not_available_yet", "cli_version": "2.8.1" }
+    "kimi":   { "available": false, "reason": "not_available_yet", "cli_version": "2.9.0" }
   },
   "limits": { "max_open_attempts": 4 },
   "attempts": [

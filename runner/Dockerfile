@@ -95,7 +95,7 @@ RUN set -eu; GROK_VERSION="${GROK_VERSION}" node /tmp/install-grok.mjs "${TARGET
 
 # Kimi Code native binary, pinned manifest and SHA-256 verified.
 COPY install-kimi.sh /tmp/install-kimi.sh
-ARG KIMI_VERSION=2.8.1
+ARG KIMI_VERSION=2.9.0
 RUN KIMI_VERSION="${KIMI_VERSION}" sh /tmp/install-kimi.sh "${TARGETARCH:-amd64}" \
     && rm /tmp/install-kimi.sh
 
