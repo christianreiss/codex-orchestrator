@@ -25,6 +25,27 @@ export function peerBatchTimingEligible(
       Date.parse(row.createdAt) <= now - PEER_BATCH_STALE_MS);
 }
 
+export type NewerQueued = { count: number; highest_sequence: number } | null;
+
+/** Advisory snapshot for one presentation entry: queued, unexpired messages to
+ * the same target in its conversation with a higher sequence that the
+ * presentation does not own. They keep individual delivery (work, results,
+ * attempted or fresh immediate rows), so the reader learns that newer
+ * coordination exists before acting on the older entry. */
+export function newerQueued(
+  entry: { conversationId: string; sequence: number },
+  outside: ReadonlyArray<{ conversationId: string; sequence: number }>,
+): NewerQueued {
+  let count = 0,
+    highest = 0;
+  for (const row of outside)
+    if (row.conversationId === entry.conversationId && row.sequence > entry.sequence) {
+      count++;
+      highest = Math.max(highest, row.sequence);
+    }
+  return count ? { count, highest_sequence: highest } : null;
+}
+
 /** Retain the first original at the presentation's priority class and FIFO position without rewriting history. */
 export function presentationOrder(id: SQL, kind: SQL, order: SQL, deliveryClass: SQL): SQL {
   return sql`CASE WHEN ${kind} = 'digest' THEN COALESCE((SELECT MIN(member.dispatch_order)
@@ -82,6 +103,31 @@ export async function preparePeerBatch(tx: AgentMessagingDb, target: AgentBusAdd
     })
     .from(agentBusMessages)
     .where(pending);
+  // Materialize IDs before UPDATE: MySQL rejects a correlated self-read in
+  // an UPDATE predicate. Keep update packets bounded even for a large backlog.
+  const members = await tx
+    .select({ id: agentBusMessages.id })
+    .from(agentBusMessages)
+    .where(pending)
+    .for('update');
+  const memberIds = new Set(members.map((m) => m.id));
+  const outside = (
+    await tx
+      .select({
+        id: agentBusMessages.id,
+        conversationId: agentBusMessages.conversationId,
+        sequence: agentBusMessages.sequence,
+      })
+      .from(agentBusMessages)
+      .where(
+        and(
+          eq(agentBusMessages.targetAddressId, target.id),
+          eq(agentBusMessages.status, 'queued'),
+          gt(agentBusMessages.expiresAt, now),
+          inArray(agentBusMessages.conversationId, [...new Set(originals.map((m) => m.conversationId))]),
+        ),
+      )
+  ).filter((m) => !memberIds.has(m.id));
   const entries: Array<Record<string, unknown>> = [];
   const selected: typeof originals = [];
   const id = randomUUID();
@@ -98,6 +144,7 @@ export async function preparePeerBatch(tx: AgentMessagingDb, target: AgentBusAdd
       delivery_timing: m.deliveryTiming,
       related_work_id: m.relatedWorkId,
       event_count: m.eventCount,
+      newer_queued: newerQueued(m, outside),
       content: decrypt(m.contentEnc, core.keyring),
     };
     if (
@@ -148,13 +195,6 @@ export async function preparePeerBatch(tx: AgentMessagingDb, target: AgentBusAdd
       now,
     }),
   );
-  // Materialize IDs before UPDATE: MySQL rejects a correlated self-read in
-  // an UPDATE predicate. Keep update packets bounded even for a large backlog.
-  const members = await tx
-    .select({ id: agentBusMessages.id })
-    .from(agentBusMessages)
-    .where(pending)
-    .for('update');
   for (let offset = 0; offset < members.length; offset += 500) {
     await tx
       .update(agentBusMessages)
