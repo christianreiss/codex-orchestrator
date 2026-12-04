@@ -249,6 +249,7 @@ python3 scripts/check-engine-parity.py
 | Path | Reason |
 |---|---|
 | `api/src/services/companion/accounts.ts` | Only Grok readings skip the stale caption, as the console row does; Kimi and the other engines are handled engine-neutrally through `account-view.ts`. |
+| `frontend/src/lib/components/accounts/AccountRow.svelte` | Only Grok readings skip the stale caption (its billing-period reading is held, not aged); Kimi's engine-specific lines moved to the engine-neutral `AccountDetail.svelte` in the 2026-12-04 detail redesign. |
 | `api/src/services/companion/quota-push.ts` | Only Grok has a monthly long-window label; other engines, including Kimi, use the generic short/weekly windows. |
 | `api/src/services/connectors/oauth.ts` | Published OAuth metadata allow-list identifies hosted ChatGPT/Claude/Grok connector clients; Kimi Code is not a hosted connector provider. |
 | `api/src/services/managed-skill-manager.ts` | Built-in creator examples name Codex skill-creator and Grok /create-skill; shared canonical Skill guidance already says all four engines. |
