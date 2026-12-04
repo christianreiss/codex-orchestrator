@@ -327,7 +327,7 @@ func TestManagedGrokLegacyMCPDefinitionUsesAutomaticReceiver(t *testing.T) {
 			}
 			expected := "automatic receiver unavailable"
 			if tc.automatic {
-				expected = "portal delivery is not owned by this receiver"
+				expected = "no pending Portal instruction fixture in this session"
 			}
 			if !strings.Contains(line, expected) {
 				t.Fatal(line)

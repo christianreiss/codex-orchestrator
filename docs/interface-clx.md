@@ -1983,7 +1983,8 @@ acknowledgement completes through `agent_listen` once and yield, without another
 peer message. Never acknowledge an acknowledgement. This is model guidance,
 not server-side content filtering; running receiver processes require a wrapper
 update and session restart. Operator requests use
-`agent_receiver_reply(message_id, content, summary?)`. Supply one plain sentence in
+`agent_receiver_reply(message_id, content, summary?)`; the first successful reply
+finishes the instruction, so interim acknowledgements go to `agent_portal_say`. Supply one plain sentence in
 the response language, at most 160 characters, naming the latest result or needed
 decision for mobile cards and push. `cxx portal say` and `ask` also accept
 `--summary TEXT`; older callers may omit it. Durable acceptance precedes native
@@ -3257,7 +3258,9 @@ and occupied/max slots. Engine readiness dots retain their separate meaning.
 owned operator delivery: `read` confirms reading, `working` confirms handling has
 started. The injected instruction requests this before handling. Transport acceptance
 alone does not mark a message read. Status calls use stable event IDs, can be retried,
-and do not release the delivery; `agent_receiver_reply` sends the correlated answer.
+and do not release the delivery; `agent_receiver_reply` sends the correlated answer
+and finishes the instruction. A second reply or status call on an answered
+instruction is refused as already answered; see [Agent chat](agent-chat.md#finishing-an-instruction).
 Web Chat and Android distinguish queued, delivered, read, working and replied.
 Ongoing work requires a fresh matching active turn; older wrappers still show delivery
 and correlated replies without inventing read receipts.

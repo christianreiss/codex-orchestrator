@@ -42,6 +42,10 @@ An authorized unattended reboot continuation restores the original Portal reply/
 
 Upload a local file with `agent_attachment_upload` (`upload_id`, `path`, `mime_type`), then pass returned IDs in `agent_receiver_reply.attachments` or a question. Incoming instructions include `metadata.attachments` and optional `reply_to`. `agent_attachment_get` takes an attachment UUID and optional `original`, `transcript.json` or `frame-NN.jpg`, returning metadata, preparation state and a local path for the engine's own file/image tools. Preparation is asynchronous: recheck queued results or inspect the original. No automatic execution or authority is inferred from files.
 
+## Finishing an instruction
+
+The first successful `agent_receiver_reply` finishes an operator instruction: the reply is recorded on the instruction and its delivery is released, so the next instruction can arrive. Send interim acknowledgements and progress with `agent_portal_say`, then reply once with the result. A later `agent_receiver_reply` or `agent_receiver_status` on the same `message_id` is refused with `Portal instruction <id> was already answered at <time> (event <n>)`, which names `agent_portal_say` with `reply_to=<n>` for follow-ups. A byte-identical retry of the reply that succeeded (its receipt was lost) returns the original receipt without posting again. The wrapper remembers the last 32 answered instructions in memory. Any other `message_id` without a pending delivery here (released, delivered to another session, or answered before a wrapper restart) is refused with `no pending Portal instruction <id> in this session`.
+
 ## Rollout and rollback
 
 Build/check the API and WebUI, build/vet/test cxx, and build/lint/test Android. `scripts/deploy.sh --no-cleanup` publishes cxx 0.9.57, applies idempotent migration 0057 and rebuilds/restarts the Compose stack including the worker. For rollback stop the worker and deploy the previous commit; the added nullable/default columns and tables can remain. Do not drop them while rich messages exist. Android 0.4.13 is a signed APK; physical Pixel installation is deferred.
