@@ -947,12 +947,11 @@ func peerPrompt(delivery *relayDelivery) string {
 		"sender":          stringArg(delivery.Sender, "address"),
 		"content":         delivery.Content,
 	}
-	forwarded := ""
 	if delivery.ForwardedMessageID != "" {
 		fields["forwarded_message_id"] = delivery.ForwardedMessageID
 		fields["forwarded"] = delivery.Forwarded
-		forwarded = forwardedGuidance(fields)
 	}
+	forwarded := forwardedGuidance(fields)
 	payload, _ := json.Marshal(fields)
 	response := "Return a concise final response for the sender; the relay will correlate it automatically."
 	if delivery.Kind == "reply" || delivery.Kind == "publication" {

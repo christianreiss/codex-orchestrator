@@ -34,6 +34,7 @@ import {
 import { normalizeMessageBody, normalizeMessageTtl, normalizeUuid } from './normalize.js';
 import { forwardedView, messageForParticipant, newQueuedMessage } from './views.js';
 import { AGENT_MESSAGING_MAX_BODY_BYTES } from './constants.js';
+import { SERVER_ADDRESS_ID } from './groups.js';
 import type { ForwardedSnapshot } from './types.js';
 
 export interface OwnedSendInput {
@@ -49,7 +50,7 @@ export interface OwnedSendInput {
   /** A message the sender took part in, copied to the recipient as quoted context. */
   forwardMessageId?: string | null;
 }
-/** Kinds a participant may forward; server-originated kinds never leave their recipient. */
+/** Kinds a participant may forward; server-originated rows (by kind or by the server sender) never leave their recipient. */
 const FORWARDABLE_KINDS = ['message', 'request', 'reply', 'task'];
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 export function resolveOwnedRecipient(
@@ -107,7 +108,9 @@ export async function sendOwnedMessage(
       ttlSeconds,
       kind: input.kind ?? 'message',
       queue: input.queue ?? null,
-      forwardMessageId: forwardId,
+      // Only when set: the payload digest of every ordinary send stays as it
+      // was, so a retry across the deploy still matches its stored receipt.
+      ...(forwardId ? { forwardMessageId: forwardId } : {}),
     }),
     authorize(snapshot) {
       if(input.connector && !connectorWorkAllowed(snapshot,input.connector)) throw new ValidationError('Connector work authority changed');
@@ -205,7 +208,11 @@ export async function sendOwnedMessage(
           .limit(1);
         if (!original || ![original.senderAddressId, original.targetAddressId].includes(sender.id))
           throw new NotFoundError('Message not found', 'agent_messaging_message_not_found');
-        if (!FORWARDABLE_KINDS.includes(original.kind) || original.connectorGrantId)
+        if (
+          !FORWARDABLE_KINDS.includes(original.kind) ||
+          original.connectorGrantId ||
+          original.senderAddressId === SERVER_ADDRESS_ID
+        )
           throw new ValidationError('This message cannot be forwarded', { param: 'forward_message_id' });
         // The original's own body only; a nested forward is never copied on.
         const quoted = decrypt(original.contentEnc, keyring);

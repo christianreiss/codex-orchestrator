@@ -2492,7 +2492,8 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   to the named recipient (feedback 8625abd9). The server copies the original at
   send time into the new message; a stranger's or unknown id answers the same 404
   `agent_messaging_message_not_found` as a read, and `digest`, `presence_notice`,
-  `schedule`, `publication` and connector-originated messages answer 422. The
+  `schedule`, `publication`, server-sent (for example room questions) and
+  connector-originated messages answer 422. The
   content plus the original's body must fit the 32 KiB body limit. The caller stays
   the sender; the recipient gets no read right on the original. Every view of the
   new message carries `forwarded_message_id`; the receipt, `message` read, `wait`
@@ -2509,7 +2510,9 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   `forwarded_guidance`; the Claude Channel pump adds flat meta
   (`forwarded_message_id`, `forwarded_sender`, `forwarded_created_at`,
   `forwarded_hint`) and leaves the body to `agent_message_get` on the delivery's
-  own `message_id`.
+  own `message_id`. Batch and digest entries carry only `forwarded_message_id`;
+  each lane then adds a line pointing at `agent_message_get` on the entry's own
+  `message_id`, since the original stays unreadable for the recipient.
   Send and reply receipts add `recipient_presence` (`listening|online|resumable|offline|disabled`),
   `observed_at` (RFC3339), and human-readable `delivery_hint` at the response root.
   Presence is a fresh snapshot, including on idempotent retries; `resumable` means

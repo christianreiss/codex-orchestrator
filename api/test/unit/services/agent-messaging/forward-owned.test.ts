@@ -17,6 +17,7 @@ import { sendOwnedMessage } from '../../../../src/services/agent-messaging/owned
 import { getOwnedMessage } from '../../../../src/services/agent-messaging/owned-read.js';
 import { claimOwnedDelivery } from '../../../../src/services/agent-messaging/owned-claim.js';
 import { newQueuedMessage } from '../../../../src/services/agent-messaging/views.js';
+import { SERVER_ADDRESS_ID } from '../../../../src/services/agent-messaging/groups.js';
 import { encrypt } from '../../../../src/security/secret-box.js';
 import { sha256 } from '../../../../src/security/hash.js';
 import { createDbFake } from '../../../helpers/db-fake.js';
@@ -90,7 +91,8 @@ function fixture(engine: string) {
   });
   const original = message(a, b, 'request', 'several-kilobyte specification'),
     foreign = message(a, d, 'message', 'not yours'),
-    notice = message(a, b, 'presence_notice', 'server notice');
+    notice = message(a, b, 'presence_notice', 'server notice'),
+    roomQuestion = message({ ...a, id: SERVER_ADDRESS_ID } as schema.AgentBusAddress, b, 'message', 'room question');
   const seed = {
     hosts: [
       { id: 1, apiKey: hostKey, apiKeyHash: null, status: 'active', secure: 1, engines: engine, expiresAt: null },
@@ -101,12 +103,12 @@ function fixture(engine: string) {
       session(sessionC, c, { generation, heartbeat_at: now, probes: { peer: {} } }),
     ],
     agentBusAddresses: [a, b, c, d],
-    agentBusMessages: [original, foreign, notice],
+    agentBusMessages: [original, foreign, notice, roomQuestion],
     agentNativeControls: [{ sessionId: sessionC, instanceId: instance, bindingGeneration: 1, status: 'ready' }],
   } as unknown as StateSeed;
   const state = new OwnerStateStore(new OwnerStateSnapshot({ epoch: randomUUID(), sequence: 0n }, seed));
   const fake = createDbFake(
-    new Map<unknown, Record<string, unknown>[]>([[schema.agentBusMessages, structuredClone([original, foreign, notice])]]),
+    new Map<unknown, Record<string, unknown>[]>([[schema.agentBusMessages, structuredClone([original, foreign, notice, roomQuestion])]]),
   );
   const insert = fake.insert.bind(fake);
   vi.spyOn(fake, 'insert').mockImplementation((table) => {
@@ -143,11 +145,15 @@ function fixture(engine: string) {
   const deadlines = new DeadlineQueue((error) => {
     throw error;
   });
+  const payloads: unknown[] = [];
   const runtime = {
     state,
     deadlines,
     assertOwner() {},
-    execute: (command) => executor.execute(command),
+    execute: (command) => {
+      payloads.push((command as { payload?: unknown }).payload);
+      return executor.execute(command);
+    },
   } as OwnerRuntime;
   const presence = new ConnectionPresence((error) => {
     throw error;
@@ -182,6 +188,8 @@ function fixture(engine: string) {
     original,
     foreign,
     notice,
+    roomQuestion,
+    payloads,
     send,
     read,
     sessionB,
@@ -268,12 +276,28 @@ describe.each(['codex', 'claude', 'grok', 'kimi'])('%s participant forward', (en
     const f = fixture(engine);
     try {
       await expect(f.send({ forwardMessageId: f.notice.id })).rejects.toMatchObject({ code: 'validation_failed' });
+      // A server room question is kind message but never the participant's to hand on.
+      await expect(f.send({ forwardMessageId: f.roomQuestion.id })).rejects.toMatchObject({
+        code: 'validation_failed',
+      });
       await expect(f.send({ forwardMessageId: f.original.id, kind: 'request' })).rejects.toMatchObject({
         code: 'validation_failed',
       });
       await expect(
         f.send({ forwardMessageId: f.original.id, queue: { delivery_class: 'progress', coalesce_key: 'k' } }),
       ).rejects.toMatchObject({ code: 'validation_failed' });
+    } finally {
+      await f.close();
+    }
+  });
+
+  it('keeps the command payload of an ordinary send unchanged', async () => {
+    const f = fixture(engine);
+    try {
+      await f.send({});
+      await f.send({ forwardMessageId: f.original.id });
+      expect(f.payloads[0]).not.toHaveProperty('forwardMessageId');
+      expect(f.payloads[1]).toMatchObject({ forwardMessageId: f.original.id });
     } finally {
       await f.close();
     }

@@ -156,3 +156,20 @@ func TestForwardedDeliveryIsQuotedContextInEveryLane(t *testing.T) {
 		t.Fatalf("channel content mixed the forwarded body into free text: %s", notification.String())
 	}
 }
+
+// Batch and digest entries carry only the original's id, which the recipient
+// cannot read; every lane must point at the entry's own message instead.
+func TestForwardedDigestEntryPointsAtItsOwnMessage(t *testing.T) {
+	entries, _ := json.Marshal(map[string]any{"presentation": "peer_batch_v1", "digest_id": "77777777-7777-4777-8777-777777777777", "entries": []map[string]any{{
+		"message_id": "11111111-1111-4111-8111-111111111111", "content": "see forwarded", "forwarded_message_id": forwardedOriginalID,
+	}}})
+	digest := map[string]any{"message_id": "77777777-7777-4777-8777-777777777777", "conversation_id": "22222222-2222-4222-8222-222222222222", "kind": "digest", "content": string(entries), "sender": map[string]any{"address": "agent:server"}}
+	if prompt := nativePeerPrompt(digest); !strings.Contains(prompt, "agent_message_get on that entry's own message_id") {
+		t.Fatalf("digest prompt lacks the pointer: %s", prompt)
+	}
+	plain, _ := json.Marshal(map[string]any{"presentation": "peer_batch_v1", "entries": []map[string]any{{"message_id": "x", "content": "y"}}})
+	digest["content"] = string(plain)
+	if prompt := nativePeerPrompt(digest); strings.Contains(prompt, "entry's own message_id") {
+		t.Fatalf("plain digest prompt mentions a forward: %s", prompt)
+	}
+}
