@@ -1100,9 +1100,38 @@ export interface ProviderKey {
   last_error_at: string | null;
   last_error_status: number | null;
   last_error_reason: string | null;
+  /** OpenAI and Anthropic keys can carry a monthly credit; absent from older servers. */
+  credit_supported?: boolean;
+  /** The key's monthly API credit as of now; null without one, absent from older servers. */
+  credit?: ProviderKeyCredit | null;
   created_by_admin_user_id: number | null;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * A provider key's monthly API credit (`ProviderKey.credit`). Spent and
+ * remaining are this server's estimate from the usage of the answers it
+ * forwarded, not a provider reading.
+ */
+export interface ProviderKeyCredit {
+  amount_cents: number;
+  /** UTC day of the month the credit renews (1–31, clamped to the month). */
+  reset_day: number;
+  period_start: string;
+  next_reset_at: string;
+  spent_cents: number;
+  /** Never below 0; `exhausted` says when it is used up. */
+  remaining_cents: number;
+  exhausted: boolean;
+  /** The provider refused a request for a used-up credit this cycle. */
+  provider_refused_at: string | null;
+  /** Answers this cycle whose usage could not be read: the spend is a lower bound. */
+  unmetered_requests: number;
+  /** Last model priced at the provider's most expensive rate because the table lacks it. */
+  unpriced_model: string | null;
+  /** Last manual correction or credit change. */
+  adjusted_at: string | null;
 }
 
 /** One provider row of `GET /admin/provider-keys`, in surface order. */
@@ -1118,11 +1147,14 @@ export interface ProviderKeyProvider {
   /** The surface default fallback; absent from older servers, meaning none. */
   fallback?: ApiFallback;
   counts: { total: number; active: number; usable: number };
+  credit_supported?: boolean;
   /**
-   * The key the next request starts with (sticky round robin): the key that last
-   * answered while it is usable, otherwise the first usable key in failover order;
-   * null without a usable key.
+   * Usable key ids in the order the next request tries them, ignoring cooldowns:
+   * credit left by soonest reset, then keys without a credit from the key in use
+   * on (sticky round robin), then used-up credits. Absent from older servers.
    */
+  key_order?: number[];
+  /** The key the next request starts with: the first of `key_order`; null without a usable key. */
   current_key_id: number | null;
 }
 
@@ -1136,14 +1168,22 @@ export interface CreateProviderKeyPayload {
   label: string;
   key: string;
   base_url?: string;
+  /** Monthly credit in US cents; needs `credit_reset_day`. */
+  credit_cents?: number;
+  credit_reset_day?: number;
 }
 
-/** At least one field; `base_url: ""` returns to the provider default. */
+/** At least one field; `base_url: ""` returns to the provider default, `credit_cents: null` removes the credit. */
 export interface UpdateProviderKeyPayload {
   label?: string;
   key?: string;
   base_url?: string;
+  credit_cents?: number | null;
+  credit_reset_day?: number;
 }
+
+/** Exactly one: what was spent this cycle, or what is left of the credit. */
+export type ProviderKeyCreditCorrection = { spent_cents: number } | { remaining_cents: number };
 
 /** Engine id of a fleet-wide master switch. */
 export type FleetEngineId = "codex" | "claude" | "grok" | "kimi";

@@ -1,14 +1,20 @@
 <script lang="ts">
   /**
-   * One provider's keys in failover order: the order is the table order, and the
-   * arrows are the non-drag way to change it. Keys are used sticky round robin:
-   * requests go to the key in use, marked "In use", and a key that fails hands
-   * over to the next one, which then stays in use. Every row action is a
-   * separate control (INT-1); without `keys.manage` the table is read-only.
+   * One provider's keys. The row says only what decides traffic: name (with
+   * the key in use), status, the monthly credit bar with its reset date, and
+   * last use; the endpoint, verification reason, last error, order and credit
+   * details sit in the row's detail (the Accounts row pattern). Keys with
+   * credit left are tried first, soonest reset first; then keys without a
+   * credit, sticky round robin from the key in use; used-up credits last. The
+   * summary above the table names that order from the server's `key_order`.
+   * Every row action is a separate labelled control (INT-1); without
+   * `keys.manage` the table is read-only.
    */
   import { base } from "$app/paths";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import CircleDollarSign from "@lucide/svelte/icons/circle-dollar-sign";
   import KeySquare from "@lucide/svelte/icons/key-square";
   import Pause from "@lucide/svelte/icons/pause";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -22,13 +28,15 @@
   import { Button } from "$lib/components/ui/button";
   import { DataTable, Section, Timestamp } from "$lib/components/page";
   import RowActions from "$lib/components/data-table/RowActions.svelte";
+  import { cn } from "$lib/utils/cn";
   import type { ProviderKey, ProviderKeyProvider } from "$lib/api/types";
-  import { isUsable, VERIFICATION } from "./provider-key-model";
+  import CreditCell from "./CreditCell.svelte";
+  import { displayOrder, formatCents, isUsable, ordinal, tryOrder, VERIFICATION } from "./provider-key-model";
   import { answerOf, answeredByLabel } from "$lib/components/api-keys/gateway-model";
 
   type Props = {
     provider: ProviderKeyProvider;
-    /** This provider's keys, already in failover order. */
+    /** This provider's keys, in any order. */
     keys: readonly ProviderKey[];
     canManage: boolean;
     /** Ids whose verification is in flight. */
@@ -42,16 +50,40 @@
     onVerify: (key: ProviderKey) => void;
     onToggle: (key: ProviderKey) => void;
     onDelete: (key: ProviderKey) => void;
+    /** Move a key without a credit among the keys without a credit. */
     onMove: (key: ProviderKey, delta: -1 | 1) => void;
     onUse: (key: ProviderKey) => void;
+    onCorrectCredit: (key: ProviderKey) => void;
   };
-  let { provider, keys, canManage, verifying, busy, error = null, onAdd, onEdit, onVerify, onToggle, onDelete, onMove, onUse }: Props = $props();
+  let { provider, keys, canManage, verifying, busy, error = null, onAdd, onEdit, onVerify, onToggle, onDelete, onMove, onUse, onCorrectCredit }: Props = $props();
 
+  const rows = $derived(displayOrder(keys));
   const usable = $derived(keys.filter(isUsable).length);
   const upstream = $derived(provider.source === "upstream");
   const answer = $derived(answerOf(provider.source, provider.fallback));
   const api = $derived(provider.base_path ?? "its API");
+  const order = $derived(tryOrder(keys, provider));
   const inUse = $derived(keys.find((k) => k.id === provider.current_key_id) ?? null);
+  const creditColumn = $derived(provider.credit_supported ?? false);
+  const anyCredit = $derived(keys.some((k) => k.credit));
+  /** Keys without a credit, in manual order: the ones Move up/down reorders. */
+  const plain = $derived(rows.filter((k) => !k.credit));
+  const columns = $derived(4 + (creditColumn ? 1 : 0) + (canManage ? 1 : 0));
+
+  let expanded = $state<Set<number>>(new Set());
+  function toggleDetail(id: number): void {
+    const next = new Set(expanded);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    expanded = next;
+  }
+
+  const orderSummary = $derived.by(() => {
+    if (order.length === 0) return "";
+    const names = order.slice(0, 4).map((k) => k.label);
+    const more = order.length > 4 ? `, and ${order.length - 4} more` : "";
+    return names.length === 1 ? `Requests go to ${names[0]}.` : `Requests go to ${names[0]}, then ${names.slice(1).join(", then ")}${more}.`;
+  });
 </script>
 
 <Section id={`provider-${provider.provider}`} title={provider.label} description={`Spent by ${api} while a provider API key answers it, billed to your ${provider.label} account.`}>
@@ -63,9 +95,16 @@
     </p>
     {#if keys.length > 0}
       <p class="text-body-sm text-muted-foreground">
-        {usable} of {keys.length} {keys.length === 1 ? "key" : "keys"} usable.
-        {#if inUse}Requests go to {inUse.label}, the key in use. When the provider refuses it (401, 403, 429) or cannot be reached, the next key in this order takes over and stays in use; after the last key it starts again at the top.{/if}
+        {usable} of {keys.length} {keys.length === 1 ? "key" : "keys"} usable. {orderSummary}
+        {#if creditColumn}
+          Keys with monthly credit left go first, the one that resets soonest first; then keys without a credit, staying on the key that last answered; a used-up credit is tried last.
+        {:else if inUse}
+          When the provider refuses a key (401, 403, 429) or cannot be reached, the next key takes over and stays in use.
+        {/if}
       </p>
+    {/if}
+    {#if creditColumn && anyCredit}
+      <p class="text-body-sm text-muted-foreground">Credit left is this server's estimate from the usage of the answers it forwarded; correct it from a key's actions when the provider console shows otherwise.</p>
     {/if}
     {#if upstream && usable === 0}
       <p role="status" class="text-body-sm text-warning">
@@ -80,49 +119,54 @@
 
     <DataTable
       reflow
-      items={[...keys]}
+      items={rows}
       key={(k) => k.id}
       caption={`${provider.label} keys`}
       emptyIcon={KeySquare}
       emptyTitle={`No ${provider.label} keys`}
-      emptyDescription={`One key is in use at a time: when the provider refuses it (401, 403, 429) or cannot be reached, the next key in order takes over and stays in use. ${api} needs one before a provider API key can answer it.`}
+      emptyDescription={`${api} needs a key before a provider API key can answer it.${creditColumn ? " A key can carry your plan's monthly API credit; keys with credit left are used first." : ""}`}
     >
       {#snippet emptyAction()}
         {#if canManage}<Button variant="outline" onclick={onAdd}><Plus class="h-4 w-4" />Add {provider.label} key</Button>{/if}
       {/snippet}
       {#snippet head()}
-        <Table.Head class="w-24">Order</Table.Head>
         <Table.Head>Name</Table.Head>
-        <Table.Head>Key</Table.Head>
-        <Table.Head>Endpoint</Table.Head>
         <Table.Head>Status</Table.Head>
+        {#if creditColumn}<Table.Head>Monthly credit</Table.Head>{/if}
         <Table.Head>Last used</Table.Head>
-        <Table.Head>Last error</Table.Head>
         {#if canManage}<Table.Head class="w-12"><span class="sr-only">Actions</span></Table.Head>{/if}
       {/snippet}
-      {#snippet row(entry, index)}
+      {#snippet row(entry)}
         {@const verdict = VERIFICATION[entry.verification_state]}
         {@const checking = verifying.has(entry.id)}
-        <Table.Row data-key-id={entry.id}>
-          <Table.Cell class="whitespace-nowrap">
-            <div class="flex items-center gap-1">
-              <span class="min-w-6 tabular-nums text-body-sm"><span class="text-muted-foreground sm:hidden">Order&nbsp;</span>{index + 1}</span>
-              {#if canManage && keys.length > 1}
-                <Button variant="ghost" size="icon" class="h-8 w-8" aria-label={`Move ${entry.label} up`} disabled={busy || index === 0} onclick={() => onMove(entry, -1)}><ArrowUp class="h-4 w-4" /></Button>
-                <Button variant="ghost" size="icon" class="h-8 w-8" aria-label={`Move ${entry.label} down`} disabled={busy || index === keys.length - 1} onclick={() => onMove(entry, 1)}><ArrowDown class="h-4 w-4" /></Button>
-              {/if}
+        {@const open = expanded.has(entry.id)}
+        {@const position = order.findIndex((k) => k.id === entry.id)}
+        {@const plainIndex = plain.findIndex((k) => k.id === entry.id)}
+        {@const detailId = `provider-key-detail-${entry.id}`}
+        <Table.Row data-key-id={entry.id} class={cn(entry.id === provider.current_key_id && "bg-primary/[0.05] hover:bg-primary/[0.09] dark:bg-primary/[0.09] dark:hover:bg-primary/[0.13]")}>
+          <Table.Cell class={cn("min-w-40", canManage && "max-sm:pr-12")}>
+            <div class="flex items-start gap-1">
+              <div class="min-w-0">
+                <div class="break-words font-medium [overflow-wrap:anywhere]">
+                  {entry.label}
+                  {#if entry.id === provider.current_key_id}<Badge class="ml-1 align-middle">In use</Badge>{/if}
+                </div>
+                <code class="whitespace-nowrap font-mono text-caption text-muted-foreground">{entry.key_hint}</code>
+              </div>
+              <!-- After the name in the DOM, so the row's accessible name starts with the key; shown first. -->
+              <button
+                type="button"
+                class="order-first -ml-1 mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-expanded={open}
+                aria-controls={open ? detailId : undefined}
+                aria-label={`Details for ${entry.label}`}
+                onclick={() => toggleDetail(entry.id)}
+              >
+                <ChevronRight class={cn("h-4 w-4 transition-transform", open && "rotate-90")} aria-hidden="true" />
+              </button>
             </div>
           </Table.Cell>
-          <Table.Cell class="min-w-32 break-words font-medium [overflow-wrap:anywhere]">
-            {entry.label}
-            {#if entry.id === provider.current_key_id}<Badge class="ml-1 align-middle">In use</Badge>{/if}
-          </Table.Cell>
-          <Table.Cell><code class="whitespace-nowrap font-mono text-caption">{entry.key_hint}</code></Table.Cell>
-          <Table.Cell class="min-w-60">
-            <code class="block font-mono text-caption [overflow-wrap:anywhere]">{entry.effective_base_url ?? provider.default_base_url}</code>
-            <span class="text-caption text-muted-foreground">{entry.base_url ? "Custom base URL" : "Provider default"}</span>
-          </Table.Cell>
-          <Table.Cell class="min-w-36">
+          <Table.Cell class="min-w-32">
             <div class="flex flex-wrap items-center gap-1">
               <Badge variant={entry.state === "active" ? "secondary" : "outline"}>{entry.state === "active" ? "Active" : "Paused"}</Badge>
               {#if checking}
@@ -131,34 +175,33 @@
                 <Badge variant={verdict.tone}>{verdict.label}</Badge>
               {/if}
             </div>
-            {#if !checking}
-              <div class="mt-0.5 text-caption text-muted-foreground">
-                {#if entry.verification_reason}<span>{entry.verification_reason}</span>{/if}
-                {#if entry.verification_checked_at}{#if entry.verification_reason}<span aria-hidden="true" class="mx-1">·</span>{/if}<span>checked <Timestamp value={entry.verification_checked_at} /></span>{/if}
-                {#if entry.verification_state === "invalid"}<div>Skipped in failover</div>{:else if entry.state === "paused"}<div>Not tried while paused</div>{/if}
-              </div>
+            {#if !checking && entry.state === "paused"}
+              <div class="mt-0.5 text-caption text-muted-foreground">Not tried while paused</div>
+            {:else if !checking && entry.verification_state === "invalid"}
+              <div class="mt-0.5 text-caption text-muted-foreground">Skipped in failover</div>
             {/if}
           </Table.Cell>
+          {#if creditColumn}
+            <Table.Cell><CreditCell credit={entry.credit} keyName={entry.label} /></Table.Cell>
+          {/if}
           <Table.Cell class="whitespace-nowrap text-body-sm">
             <span class="text-muted-foreground sm:hidden">Last used:&nbsp;</span><Timestamp value={entry.last_used_at} fallback="Never" />
-          </Table.Cell>
-          <Table.Cell class="min-w-32 text-body-sm">
-            <span class="text-muted-foreground sm:hidden">Last error:&nbsp;</span>
-            {#if entry.last_error_at}
-              <Timestamp value={entry.last_error_at} />
-              <div class="text-caption text-muted-foreground">{entry.last_error_reason ?? (entry.last_error_status ? `HTTP ${entry.last_error_status}` : "Unknown error")}</div>
-            {:else}
-              <span class="text-muted-foreground">None</span>
-            {/if}
           </Table.Cell>
           {#if canManage}
             <Table.Cell class="w-12 text-right max-sm:absolute max-sm:right-1 max-sm:top-1 max-sm:w-auto">
               <RowActions
                 label={`Actions for ${entry.label}`}
                 actions={[
-                  ...(isUsable(entry) && entry.id !== provider.current_key_id
+                  ...(isUsable(entry) && !entry.credit && entry.id !== provider.current_key_id
                     ? [{ label: "Use this key now", icon: LocateFixed, disabled: busy, onClick: () => onUse(entry) }]
                     : []),
+                  ...(!entry.credit && plain.length > 1
+                    ? [
+                        { label: "Move up", icon: ArrowUp, disabled: busy || plainIndex <= 0, onClick: () => onMove(entry, -1) },
+                        { label: "Move down", icon: ArrowDown, disabled: busy || plainIndex === plain.length - 1, onClick: () => onMove(entry, 1) },
+                      ]
+                    : []),
+                  ...(entry.credit ? [{ label: "Correct credit left…", icon: CircleDollarSign, onClick: () => onCorrectCredit(entry) }] : []),
                   { label: "Verify key", icon: ShieldCheck, disabled: checking, onClick: () => onVerify(entry) },
                   entry.state === "active"
                     ? { label: "Pause key", icon: Pause, disabled: busy, onClick: () => onToggle(entry) }
@@ -170,6 +213,57 @@
             </Table.Cell>
           {/if}
         </Table.Row>
+        {#if open}
+          <Table.Row id={detailId} class="bg-muted/20 hover:bg-muted/20" data-testid="provider-key-detail">
+            <Table.Cell colspan={columns} class="py-3">
+              <dl class="grid gap-x-8 gap-y-2 whitespace-normal text-body-sm sm:pl-6 lg:grid-cols-2">
+                <div>
+                  <dt class="text-muted-foreground">Order</dt>
+                  <dd>
+                    {#if position >= 0}Tried {ordinal(position + 1)} by the next request.{:else if entry.state === "paused"}Not tried while paused.{:else}Not tried: the provider rejected it.{/if}
+                    {#if entry.credit}Keys with a credit go by reset date.{:else if plain.length > 1}Position {plainIndex + 1} of {plain.length} keys without a credit.{/if}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="text-muted-foreground">Endpoint</dt>
+                  <dd><code class="font-mono text-caption [overflow-wrap:anywhere]">{entry.effective_base_url ?? provider.default_base_url}</code> <span class="text-muted-foreground">({entry.base_url ? "custom base URL" : "provider default"})</span></dd>
+                </div>
+                <div>
+                  <dt class="text-muted-foreground">Verification</dt>
+                  <dd>
+                    {verdict.label}{#if entry.verification_reason}: {entry.verification_reason}{/if}.
+                    {#if entry.verification_checked_at}Checked <Timestamp value={entry.verification_checked_at} />.{:else}Not checked yet.{/if}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="text-muted-foreground">Last error</dt>
+                  <dd>
+                    {#if entry.last_error_at}
+                      {entry.last_error_reason ?? (entry.last_error_status ? `HTTP ${entry.last_error_status}` : "Unknown error")}, <Timestamp value={entry.last_error_at} />.
+                    {:else}None.{/if}
+                  </dd>
+                </div>
+                {#if entry.credit}
+                  {@const credit = entry.credit}
+                  <div>
+                    <dt class="text-muted-foreground">Credit cycle</dt>
+                    <dd>{formatCents(credit.amount_cents)} a month, renewing on day {credit.reset_day} at 00:00 UTC. This cycle: <Timestamp value={credit.period_start} absolute /> to <Timestamp value={credit.next_reset_at} absolute />.</dd>
+                  </div>
+                  <div>
+                    <dt class="text-muted-foreground">Spent (estimate)</dt>
+                    <dd>
+                      {formatCents(credit.spent_cents)} of {formatCents(credit.amount_cents)}, from the usage of the answers this server forwarded.
+                      {#if credit.unmetered_requests > 0}{credit.unmetered_requests} {credit.unmetered_requests === 1 ? "answer" : "answers"} without readable usage, so at least this.{/if}
+                      {#if credit.unpriced_model}{credit.unpriced_model} is not in the price table and was priced at the provider's most expensive rate.{/if}
+                      {#if credit.provider_refused_at}The provider refused a request for a used-up credit <Timestamp value={credit.provider_refused_at} />.{/if}
+                      {#if credit.adjusted_at}Last corrected or changed <Timestamp value={credit.adjusted_at} />.{/if}
+                    </dd>
+                  </div>
+                {/if}
+              </dl>
+            </Table.Cell>
+          </Table.Row>
+        {/if}
       {/snippet}
     </DataTable>
   </div>

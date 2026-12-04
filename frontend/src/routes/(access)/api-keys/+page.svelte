@@ -1,9 +1,11 @@
 <script lang="ts">
   /**
    * API keys: one page for the gateway APIs. Gateway keys (who may call), Routing
-   * (who answers each API) and Provider keys (the provider accounts a provider
-   * answer spends), one tab each. The tab lives in `?tab=` so a link, reload or
-   * Back lands on it; a hash from an older link picks the tab that holds it.
+   * (who answers each API) and one tab per provider (the provider accounts a
+   * provider answer spends; OpenAI and Anthropic never share a table). The tab
+   * lives in `?tab=` so a link, reload or Back lands on it; a hash from an older
+   * link picks the tab that holds it, and the retired `?tab=provider-keys` opens
+   * its provider tab. A provider whose engine is switched off has no tab (INT-1).
    */
   import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
@@ -15,13 +17,35 @@
   import GatewayKeysPanel from "$lib/components/api-keys/GatewayKeysPanel.svelte";
   import RoutingPanel from "$lib/components/api-keys/RoutingPanel.svelte";
   import ProviderKeysPanel from "$lib/components/provider-keys/ProviderKeysPanel.svelte";
-  import { API_KEYS_TABS, API_KEYS_TAB_LABEL, apiKeysTabForHash, apiKeysTabSearch, isApiKeysTab, type ApiKeysTab } from "$lib/components/api-keys/tabs";
+  import { useFleetEngines } from "$lib/engines/fleet-engines";
+  import {
+    API_KEYS_TAB_LABEL,
+    LEGACY_PROVIDER_TAB,
+    PROVIDER_TABS,
+    PROVIDER_TAB_ENGINE,
+    apiKeysTabForHash,
+    apiKeysTabSearch,
+    isApiKeysTab,
+    resolveApiKeysTab,
+    type ApiKeysTab,
+  } from "$lib/components/api-keys/tabs";
 
+  const fleet = useFleetEngines();
+  const shownProviders = $derived(PROVIDER_TABS.filter((tab) => $fleet.isEnabled(PROVIDER_TAB_ENGINE[tab])));
   const requested = $derived(page.url.searchParams.get("tab") ?? "");
-  const current = $derived<ApiKeysTab>(isApiKeysTab(requested) ? requested : "keys");
+  const current = $derived<ApiKeysTab>(resolveApiKeysTab(requested, page.url.hash, shownProviders));
+  // A provider tab opened by link while its engine is off stays visible, so the page says why.
+  const tabs = $derived<ApiKeysTab[]>(["keys", "routing", ...PROVIDER_TABS.filter((tab) => shownProviders.includes(tab) || tab === current)]);
+
+  // The retired single Provider keys tab: rewrite the URL to the provider tab it opened.
+  $effect(() => {
+    if (requested !== LEGACY_PROVIDER_TAB) return;
+    const target = current;
+    untrack(() => void goto(tabHref(target, page.url.hash), { replaceState: true, noScroll: true, keepFocus: true }));
+  });
 
   // A tab mounts on first visit and then stays, so a draft or filter in one tab survives a look at
-  // another, and a direct link to Provider keys never waits on the Routing queries (`settings.read`).
+  // another, and a direct link to a provider tab never waits on the Routing queries (`settings.read`).
   let visited = $state<Set<ApiKeysTab>>(new Set());
   $effect(() => { if (!visited.has(current)) visited = new Set([...visited, current]); });
 
@@ -74,7 +98,7 @@
     <!-- At 320 px the tabs scroll inside this strip, never the page. -->
     <div class="-m-1 max-w-full overflow-x-auto p-1">
       <Tabs.List class="w-max justify-start" aria-label="API keys sections">
-        {#each API_KEYS_TABS as tab (tab)}
+        {#each tabs as tab (tab)}
           <Tabs.Trigger value={tab} class="shrink-0">{API_KEYS_TAB_LABEL[tab]}</Tabs.Trigger>
         {/each}
       </Tabs.List>
@@ -82,6 +106,8 @@
 
     <Tabs.Content value="keys">{#if visited.has("keys") || current === "keys"}<GatewayKeysPanel bind:vendor />{/if}</Tabs.Content>
     <Tabs.Content value="routing">{#if visited.has("routing") || current === "routing"}<RoutingPanel onShowKeys={showKeys} />{/if}</Tabs.Content>
-    <Tabs.Content value="provider-keys">{#if visited.has("provider-keys") || current === "provider-keys"}<ProviderKeysPanel />{/if}</Tabs.Content>
+    {#each PROVIDER_TABS as tab (tab)}
+      <Tabs.Content value={tab}>{#if visited.has(tab) || current === tab}<ProviderKeysPanel provider={tab} />{/if}</Tabs.Content>
+    {/each}
   </Tabs.Root>
 </PageShell>

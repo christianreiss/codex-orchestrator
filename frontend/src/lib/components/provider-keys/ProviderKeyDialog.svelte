@@ -7,6 +7,10 @@
    * after a save that stored a new key or base URL and shows its verdict here.
    * A saved key is never re-submitted: a retry would only hit
    * `provider_key_duplicate`, so after a save the one retry is "Verify again".
+   *
+   * OpenAI and Anthropic keys can carry the plan's monthly API credit: an
+   * amount in dollars and the day of the month it renews. Clearing the amount
+   * of a stored key removes its credit.
    */
   import { untrack } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
@@ -23,7 +27,7 @@
   import { apiSurfacesQueryKey } from "$lib/api/settings";
   import type { ProviderId, ProviderKey, ProviderKeyProvider, ProviderKeysValue, UpdateProviderKeyPayload } from "$lib/api/types";
   import { engineLabel } from "$lib/constants/engines";
-  import { errorField, keyErrorText, validateKeyValue, VERIFICATION, type KeyError, type KeyField } from "./provider-key-model";
+  import { errorField, keyErrorText, parseDollars, validateKeyValue, VERIFICATION, type KeyError, type KeyField } from "./provider-key-model";
 
   type Props = {
     open: boolean;
@@ -40,6 +44,8 @@
   let label = $state("");
   let keyValue = $state("");
   let baseUrl = $state("");
+  let creditAmount = $state("");
+  let creditDay = $state("");
   let initial = $state("");
   let phase = $state<"form" | "saving" | "verifying" | "done">("form");
   let errors = $state<Partial<Record<KeyField, string>>>({});
@@ -52,7 +58,8 @@
   const providerName = $derived(current?.label ?? "provider");
   const engineName = $derived(current ? engineLabel(current.engine) : "Its engine");
   const options = $derived(providers.map((p) => ({ value: p.provider, label: p.label })));
-  const snapshot = () => JSON.stringify([provider, label, keyValue !== "", baseUrl]);
+  const creditSupported = $derived(current?.credit_supported ?? false);
+  const snapshot = () => JSON.stringify([provider, label, keyValue !== "", baseUrl, creditAmount, creditDay]);
   const dirty = $derived(open && phase === "form" && snapshot() !== initial);
   const busy = $derived(phase === "saving" || phase === "verifying");
 
@@ -64,6 +71,8 @@
       label = editing?.label ?? "";
       keyValue = "";
       baseUrl = editing?.base_url ?? "";
+      creditAmount = editing?.credit ? (editing.credit.amount_cents / 100).toString() : "";
+      creditDay = editing?.credit ? String(editing.credit.reset_day) : "";
       errors = {};
       formError = null;
       saved = null;
@@ -128,6 +137,15 @@
     }
     const url = baseUrl.trim();
     if (url && !/^https?:\/\//i.test(url)) next.base_url = "Enter a full URL that starts with https://.";
+    if (creditSupported && creditAmount.trim()) {
+      const cents = parseDollars(creditAmount);
+      if (cents === null || cents < 1) next.credit_cents = "Enter the monthly credit in US dollars, for example 200.";
+      const day = Number(creditDay.trim());
+      if (!creditDay.trim()) next.credit_reset_day = "Enter the day of the month the credit renews, as on your plan's billing page.";
+      else if (!Number.isInteger(day) || day < 1 || day > 31) next.credit_reset_day = "A day of the month from 1 to 31.";
+    } else if (creditSupported && creditDay.trim() && !editing?.credit) {
+      next.credit_cents = "Enter the credit amount too, or leave both empty.";
+    }
     errors = next;
     return Object.keys(next).length === 0;
   }
@@ -152,6 +170,12 @@
         if (label.trim() !== editing.label) patch.label = label.trim();
         if (keyValue !== "") patch.key = keyValue.trim();
         if (baseUrl.trim() !== (editing.base_url ?? "")) patch.base_url = baseUrl.trim();
+        if (creditSupported) {
+          const cents = creditAmount.trim() ? parseDollars(creditAmount) : null;
+          const day = cents === null ? null : Number(creditDay.trim());
+          if (cents !== (editing.credit?.amount_cents ?? null)) patch.credit_cents = cents;
+          if (cents !== null && day !== (editing.credit?.reset_day ?? null)) patch.credit_reset_day = day!;
+        }
         checkAfterSave = patch.key !== undefined || patch.base_url !== undefined;
         record = await providerKeysApi.update(editing.id, patch);
       } else {
@@ -160,6 +184,7 @@
           label: label.trim(),
           key: keyValue.trim(),
           ...(baseUrl.trim() ? { base_url: baseUrl.trim() } : {}),
+          ...(creditSupported && creditAmount.trim() ? { credit_cents: parseDollars(creditAmount)!, credit_reset_day: Number(creditDay.trim()) } : {}),
         });
       }
       keyValue = "";
@@ -227,10 +252,13 @@
         </div>
       {:else}
         <fieldset disabled={busy} class="grid min-w-0 gap-4">
-          {#if editing}
+          {#if editing || providers.length === 1}
             <div class="space-y-1.5">
               <p class="text-body-sm font-semibold">Provider</p>
-              <p class="text-body">{providerName} <span class="text-muted-foreground">· the provider of a stored key cannot change</span></p>
+              <p class="text-body">
+                {providerName}
+                <span class="text-muted-foreground">· {editing ? "the provider of a stored key cannot change" : current?.base_path ? `its key answers ${current.base_path}` : "added on this provider's tab"}</span>
+              </p>
             </div>
           {:else}
             <div class="space-y-1.5">
@@ -291,6 +319,25 @@
               />
             {/snippet}
           </FormField>
+          {#if creditSupported}
+            <div class="grid gap-4 sm:grid-cols-[1fr_10rem]">
+              <FormField
+                id="provider-key-credit"
+                label="Monthly API credit (optional)"
+                error={errors.credit_cents}
+                hint={`In US dollars, as your ${providerName} plan includes it (for example 200). Keys with credit left are used first, the one that renews soonest first. ${editing?.credit ? "Leave empty to remove the credit." : ""}`}
+              >
+                {#snippet children(f)}
+                  <Input id="provider-key-credit" inputmode="decimal" autocomplete="off" placeholder="200" bind:value={creditAmount} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
+                {/snippet}
+              </FormField>
+              <FormField id="provider-key-credit-day" label="Renews on day" error={errors.credit_reset_day} hint="1–31, at 00:00 UTC; a short month uses its last day.">
+                {#snippet children(f)}
+                  <Input id="provider-key-credit-day" inputmode="numeric" placeholder="1" autocomplete="off" disabled={!creditAmount.trim()} bind:value={creditDay} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
+                {/snippet}
+              </FormField>
+            </div>
+          {/if}
         </fieldset>
         {#if formError}<p role="alert" class="text-body-sm text-destructive">{formError}</p>{/if}
       {/if}

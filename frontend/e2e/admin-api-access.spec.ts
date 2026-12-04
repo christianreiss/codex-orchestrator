@@ -61,7 +61,6 @@ async function fixture(page: Page, options: { disabledEngine?: string; failSetti
     if (path === '/admin/engines/state') return json({ engines: ['codex', 'claude', 'grok', 'kimi'].map(engine => ({ engine, label: engine === 'codex' ? 'Codex' : engine === 'claude' ? 'Claude' : engine === 'grok' ? 'Grok' : 'Kimi Code', enabled: options.disabledEngine !== engine })) });
     if (path === '/admin/api/state') return json({ disabled: false });
     if (path === '/admin/provider-keys') return json(PROVIDER_KEYS_FIXTURE);
-    if (path === '/admin/provider-billing') return json({ orgs: [] });
     const keyMatch = /^\/admin\/(openai|claude|grok|kimi)\/keys\/(\d+)$/.exec(path);
     if (keyMatch && req.method() === 'PATCH') {
       const body = req.postDataJSON(); writes.push({ method: 'PATCH', path, body });
@@ -294,13 +293,13 @@ test('the page keeps one tab per job in ?tab= and Back walks the tabs', async ({
   await fixture(page, { sources: {}, usable: { openai: 1 } });
   await page.goto('/admin/api-keys?q=ci');
   const tabs = page.getByRole('tablist', { name: 'API keys sections' });
-  await expect(tabs.getByRole('tab')).toHaveText(['Gateway keys', 'Routing', 'Provider keys']);
+  await expect(tabs.getByRole('tab')).toHaveText(['Gateway keys', 'Routing', 'OpenAI keys', 'Anthropic keys', 'xAI keys', 'Moonshot AI keys']);
   await expect(tabs.getByRole('tab', { name: 'Gateway keys' })).toHaveAttribute('aria-selected', 'true');
   await tabs.getByRole('tab', { name: 'Routing' }).click();
   await expect(page).toHaveURL(/\/admin\/api-keys\?q=ci&tab=routing$/);
   await expect(page.getByRole('heading', { name: 'Exposed APIs' })).toBeVisible();
-  await tabs.getByRole('tab', { name: 'Provider keys' }).click();
-  await expect(page).toHaveURL(/\?q=ci&tab=provider-keys$/);
+  await tabs.getByRole('tab', { name: 'OpenAI keys' }).click();
+  await expect(page).toHaveURL(/\?q=ci&tab=openai$/);
   await page.goBack();
   await expect(page).toHaveURL(/\?q=ci&tab=routing$/);
   await expect(tabs.getByRole('tab', { name: 'Routing' })).toHaveAttribute('aria-selected', 'true');
@@ -369,15 +368,15 @@ test('Answered by: the three answers, each provider answer confirmed with its bi
 test('Answered by: no usable key blocks a provider answer and a server refusal stays in the dialog', async ({ page }) => {
   const { writes } = await fixture(page, { sources: { grok: 'upstream' }, usable: { openai: 1 }, sourceError: { status: 409, code: 'provider_key_missing', message: 'No usable provider key' } });
   await page.goto('/admin/api-keys?tab=routing#exposed-apis');
-  // Already upstream without a key: the row says so and links to the fix on the Provider keys tab.
+  // Already upstream without a key: the row says so and links to the fix on the provider's own tab.
   const grok = page.locator('#exposed-apis').getByRole('row').filter({ has: page.getByRole('button', { name: '/grok/v1 answered by', exact: true }) });
-  await expect(grok.getByRole('link', { name: 'No usable xAI key' })).toHaveAttribute('href', '/admin/api-keys?tab=provider-keys#provider-xai');
+  await expect(grok.getByRole('link', { name: 'No usable xAI key' })).toHaveAttribute('href', '/admin/api-keys?tab=xai');
 
   await page.getByRole('button', { name: '/anthropic/v1 answered by', exact: true }).click();
   await page.getByRole('option', { name: 'Provider API key, then subscription', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('No usable Anthropic key is stored, so /anthropic/v1 cannot be answered by one yet.');
-  await expect(dialog.getByRole('link', { name: 'Add one under Provider keys' })).toHaveAttribute('href', '/admin/api-keys?tab=provider-keys#provider-anthropic');
+  await expect(dialog.getByRole('link', { name: 'Add one under Anthropic keys' })).toHaveAttribute('href', '/admin/api-keys?tab=anthropic');
   await expect(dialog.getByRole('button', { name: 'Switch to Provider API key, then subscription', exact: true })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(writes).toEqual([]);
@@ -386,15 +385,15 @@ test('Answered by: no usable key blocks a provider answer and a server refusal s
   await page.getByRole('button', { name: '/v1 answered by', exact: true }).click();
   await page.getByRole('option', { name: 'Provider API key', exact: true }).click();
   await dialog.getByRole('button', { name: 'Switch to Provider API key', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toHaveText('No usable OpenAI key is stored. Add one under Provider keys before answering with a provider API key.');
+  await expect(dialog.getByRole('alert')).toHaveText('No usable OpenAI key is stored. Add one under OpenAI keys before answering with a provider API key.');
   await expect(dialog.getByRole('heading', { name: 'Answer /v1 with OpenAI API keys?' })).toBeVisible();
   expect(writes).toEqual([{ path: '/admin/api/surfaces/openai/source', body: { source: 'upstream', fallback: null } }]);
 
-  // The link to the fix opens the Provider keys tab.
+  // The link to the fix opens the provider's tab.
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await grok.getByRole('link', { name: 'No usable xAI key' }).click();
-  await expect(page).toHaveURL(/\/admin\/api-keys\?tab=provider-keys#provider-xai$/);
-  await expect(page.getByRole('tab', { name: 'Provider keys' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/\/admin\/api-keys\?tab=xai$/);
+  await expect(page.getByRole('tab', { name: 'xAI keys' })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('Routing reflows at 320 px with the Answered by column reachable', async ({ page }) => {
@@ -407,7 +406,7 @@ test('Routing reflows at 320 px with the Answered by column reachable', async ({
   await expect(page.locator('#exposed-apis').getByRole('link', { name: 'No usable xAI key' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await page.locator('#exposed-apis').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  for (const tab of ['Gateway keys', 'Provider keys']) {
+  for (const tab of ['Gateway keys', 'OpenAI keys']) {
     await page.getByRole('tab', { name: tab }).click();
     await expect(page.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

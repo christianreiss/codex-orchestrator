@@ -50,7 +50,7 @@ describe("legacy admin destinations", () => {
   it("moves Provider keys to the API keys tab and keeps a provider's section", () => {
     assert.equal(legacyTarget("/provider-keys", q()), "/api-keys?tab=provider-keys");
     assert.equal(legacyTarget("/provider-keys/", q()), "/api-keys?tab=provider-keys");
-    assert.equal(legacyTarget("/provider-keys", q(), "#provider-xai"), "/api-keys?tab=provider-keys#provider-xai");
+    assert.equal(legacyTarget("/provider-keys", q(), "#provider-xai"), "/api-keys?tab=xai");
     assert.equal(legacyTarget("/provider-keys", q(), "#somewhere"), "/api-keys?tab=provider-keys");
     assert.equal(legacyTarget("/provider-keys/7", q()), null);
   });

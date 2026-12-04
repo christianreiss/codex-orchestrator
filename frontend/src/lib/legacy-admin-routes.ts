@@ -56,10 +56,15 @@ function withQuery(path: string, search: URLSearchParams, extra?: Record<string,
 /** Hashes of the retired "Configure" panel; they live on the API keys page's Routing tab now. */
 const API_KEY_CONFIG_ANCHORS = new Set(["configuration", "service-availability", "api-state", "exposed-apis", "backend-settings", "claude-proxy", "claude-engine", "grok-proxy", "grok-engine", "kimi-proxy", "kimi-engine"]);
 
-/** Provider keys was its own page; it is the Provider keys tab of API keys, `#provider-<id>` per provider. */
+/**
+ * Provider keys was its own page; each provider now has its own tab of API keys
+ * (`?tab=openai|anthropic|xai|moonshot`). A `#provider-<id>` hash picks that tab;
+ * without one the page opens the first provider tab shown.
+ */
 function providerKeysTarget(hash: string): string {
   const section = decodeURIComponent(hash.replace(/^#/, ""));
-  return `/api-keys?tab=provider-keys${/^provider-[a-z]+$/.test(section) ? `#${section}` : ""}`;
+  const provider = /^provider-(openai|anthropic|xai|moonshot)$/.exec(section)?.[1];
+  return provider ? `/api-keys?tab=${provider}` : "/api-keys?tab=provider-keys";
 }
 
 /** `/access` was one page with `#people`, `#api-keys` and `#secrets` sections; each is a page now. */

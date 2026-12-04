@@ -25,6 +25,7 @@
   import { authStore } from "$lib/stores/auth";
   import { missingCapabilityReason } from "$lib/auth/capabilities";
   import { keyErrorText } from "$lib/components/provider-keys/provider-key-model";
+  import { providerKeysPath } from "./tabs";
   import { ANSWER_LABEL, ANSWER_OPTIONS, answerOf, isAnswer, providerEngine, routeOf, surfaceKeys, usesProvider, type Answer } from "./gateway-model";
 
   type Props = { onShowKeys?: (tab: ApiKeyEngine) => void };
@@ -50,7 +51,7 @@
   const answerFor = (row: ApiSurfaceRow): Answer => answerOf(row.source, row.fallback);
   const providerName = (row: ApiSurfaceRow) => row.provider_label ?? "the provider";
   const usableKeys = (row: ApiSurfaceRow) => row.provider_keys?.usable ?? 0;
-  const providerKeysHref = (row: ApiSurfaceRow) => `${base}/api-keys?tab=provider-keys${row.provider ? `#provider-${row.provider}` : ""}`;
+  const providerKeysHref = (row: ApiSurfaceRow) => `${base}${providerKeysPath(row.provider)}`;
 
   let target = $state<{ row: ApiSurfaceRow; answer: Answer } | null>(null);
   let confirmOpen = $state(false);
@@ -240,7 +241,7 @@
       <span class="font-medium text-foreground">Subscription</span>: a subscription account of the default engine answers through the runner, within the model policy. Gateway keys with an assigned engine keep it when the default changes. Limits follow the engine: Grok refuses streaming and images, Codex reports no token usage, and a model id native to the API that the engine does not serve runs on the engine's default model.
     </p>
     <p>
-      <span class="font-medium text-foreground">Provider API key</span>: the request goes unchanged to the API's own provider (OpenAI for /v1, Anthropic for /anthropic/v1, xAI for /grok/v1, Moonshot AI for /kimi/v1) with the key in use under <a class="text-primary underline-offset-2 hover:underline" href={`${base}/api-keys?tab=provider-keys`}>Provider keys</a> (when it fails, the next key takes over and stays in use), and is billed to that provider account. The default engine and the model policy do not apply. The API's own engine switch under Engines still does (Codex for /v1, Claude for /anthropic/v1, and so on); without a usable key the API answers 503.
+      <span class="font-medium text-foreground">Provider API key</span>: the request goes unchanged to the API's own provider (OpenAI for /v1, Anthropic for /anthropic/v1, xAI for /grok/v1, Moonshot AI for /kimi/v1) with that provider's keys under its tab here, such as <a class="text-primary underline-offset-2 hover:underline" href={`${base}${providerKeysPath("openai")}`}>OpenAI keys</a> (keys with monthly credit left first, soonest reset first; when a key fails, the next one takes over), and is billed to that provider account. The default engine and the model policy do not apply. The API's own engine switch under Engines still does (Codex for /v1, Claude for /anthropic/v1, and so on); without a usable key the API answers 503.
     </p>
     <p>
       <span class="font-medium text-foreground">Provider API key, then subscription</span>: like Provider API key, but when no provider key could take the request (none usable, all cooling down after a 429, all refused with 401, 403 or 429, none reachable, or the provider's engine switched off) the subscription answers instead, with the default engine and the model policy, and spends subscription quota. It runs the provider's model where the engine's catalog has it, otherwise the engine's default model, and the response names the model that ran. Nothing falls back once the provider has answered (5xx and 529 included), after a timeout or a lost connection, for embeddings, or when the subscription route would refuse the request (streaming /responses, tools on /anthropic/v1). Where the default engine is the provider's own engine (Codex on /v1), switching that engine off stops both.
@@ -275,11 +276,11 @@
     {#if needsKey}
       <p class="text-body-sm text-warning" role="status">
         No usable {providerName(target.row)} key is stored, so {target.row.base_path} cannot be answered by one yet.
-        <a class="text-primary underline-offset-2 hover:underline" href={providerKeysHref(target.row)}>Add one under Provider keys</a> first.
+        <a class="text-primary underline-offset-2 hover:underline" href={providerKeysHref(target.row)}>Add one under {providerName(target.row)} keys</a> first.
       </p>
     {:else}
       <p class="text-body-sm text-muted-foreground">
-        {usableKeys(target.row)} usable {providerName(target.row)} {usableKeys(target.row) === 1 ? "key" : "keys"}, tried in the order set under <a class="text-primary underline-offset-2 hover:underline" href={providerKeysHref(target.row)}>Provider keys</a>. Gateway keys pinned to Subscription keep it.
+        {usableKeys(target.row)} usable {providerName(target.row)} {usableKeys(target.row) === 1 ? "key" : "keys"}, tried in the order shown under <a class="text-primary underline-offset-2 hover:underline" href={providerKeysHref(target.row)}>{providerName(target.row)} keys</a>. Gateway keys pinned to Subscription keep it.
       </p>
     {/if}
   {/if}
