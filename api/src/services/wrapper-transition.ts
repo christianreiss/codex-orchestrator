@@ -1272,9 +1272,17 @@ preflight_checks() {
     *) ui_fail "cxx" "preflight" "Use an amd64 or arm64 host" "Unsupported architecture: $PLATFORM_ARCH"; PREFLIGHT_FAILED=1 ;;
   esac
   if [ "$PREFLIGHT_FAILED" = "1" ]; then return; fi
+  # A Rosetta (x86_64-translated) shell on Apple Silicon reports x86_64. Install
+  # the native arm64 build: the x64 Claude Code build needs AVX, which Rosetta
+  # does not emulate. sysctl.proc_translated is absent on Intel Macs.
+  if [ "$PLATFORM_OS" = darwin ] && [ "$PLATFORM_ARCH" = amd64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
+    PLATFORM_ARCH=arm64
+  fi
   WRAPPER_PLATFORM="$PLATFORM_OS-$PLATFORM_ARCH"
   PYTHON=python3
   TRUENAS_MANIFEST=\${TRUENAS_MANIFEST:-/data/manifest.json}
+  # Test hook: the macOS python3 that is only an Xcode Command Line Tools stub.
+  MACOS_STUB_PYTHON=\${MACOS_STUB_PYTHON:-/usr/bin/python3}
   detect_truenas
   if [ "$PLATFORM_OS" = freebsd ]; then
     if [ "$TRUENAS_KIND" = core ]; then
@@ -1307,6 +1315,16 @@ preflight_checks() {
   if ! command -v "$PYTHON" >/dev/null 2>&1; then
     ui_fail "cxx" "preflight" "install it: apt-get install python3 | dnf install python3 | apk add python3 | brew install python3" "python3 is required"
     PREFLIGHT_FAILED=1
+  elif [ "$PLATFORM_OS" = darwin ]; then
+    # Without the Command Line Tools /usr/bin/python3 only offers to install
+    # them, so it is not run until xcode-select finds them.
+    if [ "$(command -v "$PYTHON")" = "$MACOS_STUB_PYTHON" ] && ! xcode-select -p >/dev/null 2>&1 </dev/null; then
+      ui_fail "cxx" "preflight" "install the Command Line Tools: xcode-select --install (or brew install python3)" "python3 is only the Xcode Command Line Tools stub"
+      PREFLIGHT_FAILED=1
+    elif ! "$PYTHON" -c 'import sys' >/dev/null 2>&1 </dev/null; then
+      ui_fail "cxx" "preflight" "install a working python3: xcode-select --install | brew install python3" "python3 does not run"
+      PREFLIGHT_FAILED=1
+    fi
   fi
   if ! command -v curl >/dev/null 2>&1; then
     ui_fail "cxx" "preflight" "install it: apt-get install curl | dnf install curl | apk add curl | brew install curl" "curl is required"
