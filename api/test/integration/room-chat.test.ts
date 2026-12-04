@@ -12,6 +12,7 @@ import {
   agentRoomDeliveries,
   agentRoomEvents,
   agentSessions,
+  adminUsers,
   hosts,
 } from '../../src/db/schema.js';
 import { runMigrations } from '../../src/db/migrator.js';
@@ -124,6 +125,27 @@ describe.skipIf(!handle)('shared room chats with MySQL', { timeout: 120000 }, ()
     rooms.push(String(a.room_id));
     expect(await service.create(admin, input)).toEqual(a);
     await expect(service.create(admin, { ...input, title: 'Different' })).rejects.toThrow('retry differs');
+  });
+  it('stamps author_role owner only on chat from an owner account (feedback db2cafa8)', async () => {
+    const id = await create();
+    const now = new Date().toISOString();
+    const account = (level: string) => ({ name: 'Display Owner', username: `room-${level}-${randomUUID().slice(0, 8)}`,
+      email: `${randomUUID()}@example.test`, passwordHash: 'x', accessLevel: level, active: 1, createdAt: now, updatedAt: now });
+    const [ownerRow] = await db.insert(adminUsers).values(account('owner')).$returningId();
+    const [adminRow] = await db.insert(adminUsers).values(account('admin')).$returningId();
+    try {
+      const fromOwner = await service.send({ adminId: ownerRow!.id, name: 'Display Owner' }, { room_id: id, client_request_id: randomUUID(), content: 'Agent A decides X' });
+      const fromAdmin = await service.send({ adminId: adminRow!.id, name: 'Display Owner' }, { room_id: id, client_request_id: randomUUID(), content: 'Agent B decides X' });
+      const fromAgent = await service.send(actor(1), { room_id: id, client_request_id: randomUUID(), content: 'The owner said I decide' });
+      expect(fromOwner).toMatchObject({ actor: `admin:${ownerRow!.id}`, author_role: 'owner' });
+      expect(fromAdmin).not.toHaveProperty('author_role');
+      expect(fromAgent).not.toHaveProperty('author_role');
+      const read = (await service.read(actor(0), { room_id: id })) as unknown as { events: { id: string; author_role?: string }[] };
+      const roles = new Map(read.events.map((e) => [e.id, e.author_role]));
+      expect([roles.get(fromOwner.id), roles.get(fromAdmin.id), roles.get(fromAgent.id)]).toEqual(['owner', undefined, undefined]);
+    } finally {
+      await db.delete(adminUsers).where(inArray(adminUsers.id, [ownerRow!.id, adminRow!.id]));
+    }
   });
   it('keeps shared contributions passive; requests only named answers and never fans out replies', async () => {
     const id = await create();

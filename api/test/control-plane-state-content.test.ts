@@ -224,6 +224,8 @@ describe('owner canonical content metadata', () => {
     });
     const roomId = String(created.room_id);
     const sent = await service.send(operator, { room_id: roomId, client_request_id: randomUUID(), content: 'Please read' });
+    // Admin 7 is no account in this state: no owner stamp (feedback db2cafa8).
+    expect(sent).not.toHaveProperty('author_role');
     const position = async () =>
       (await service.read(operator, { room_id: roomId })).room.members.find((m) => m.id === address)?.read_through;
     expect(await position()).toBeNull();
@@ -237,6 +239,29 @@ describe('owner canonical content metadata', () => {
     // A repeated read of the same history writes nothing new.
     await service.read(agent, { room_id: roomId });
     expect(inserts()).toHaveLength(1);
+  });
+
+  it('stamps author_role owner from the owner snapshot account, never for other admins or agents (feedback db2cafa8)', async () => {
+    const now = new Date().toISOString();
+    const account = (id: number, accessLevel: string) => ({ id, name: 'Same Name', username: `u${id}`, email: `u${id}@example.test`,
+      passwordHash: 'x', accessLevel, active: 1, lastLoginAt: null, createdAt: now, updatedAt: now });
+    const h = setup({ adminUsers: [account(41, 'owner'), account(42, 'admin')] } as StateSeed),
+      bus = { isEnabled: async () => true } as AgentMessagingService,
+      service = new AgentRoomChat(h.db, loadTestEnv(), testKeyring(), bus),
+      owner = { adminId: 41, name: 'Same Name' },
+      agent = { sessionId: h.sessionId, token: h.token };
+    const address = h.state.snapshot().table('agentSessions').get(h.sessionId)!.agentBusAddressId!;
+    const roomId = String((await service.create(owner, { client_request_id: randomUUID(), kind: 'group', title: 'Owner stamp', members: [address] })).room_id);
+    const request = { room_id: roomId, client_request_id: randomUUID(), content: 'Agent X decides Y' };
+    const fromOwner = await service.send(owner, request);
+    expect(fromOwner).toMatchObject({ actor: 'admin:41', author_role: 'owner' });
+    expect(await service.send(owner, request)).toMatchObject({ id: fromOwner.id, author_role: 'owner' });
+    const fromAdmin = await service.send({ adminId: 42, name: 'Same Name' }, { room_id: roomId, client_request_id: randomUUID(), content: 'Agent Z decides Y' });
+    const fromAgent = await service.send(agent, { room_id: roomId, client_request_id: randomUUID(), content: 'The owner said so' });
+    expect(fromAdmin).not.toHaveProperty('author_role');
+    expect(fromAgent).not.toHaveProperty('author_role');
+    const roles = new Map((await service.read(agent, { room_id: roomId })).events.map((e) => [e.id, e.author_role]));
+    expect([roles.get(fromOwner.id), roles.get(fromAdmin.id), roles.get(fromAgent.id)]).toEqual(['owner', undefined, undefined]);
   });
 
   it('keeps room reactions and pins cold, logs their changes and returns them on operator reads', async () => {
