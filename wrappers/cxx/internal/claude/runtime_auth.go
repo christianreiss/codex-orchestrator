@@ -46,10 +46,11 @@ var claudeTopLevelSubcommands = map[string]struct{}{
 	"upgrade":     {},
 }
 
-// Native root parser flags verified against Claude Code 2.1.329 on 2026-11-20
-// (2.1.312 on 2026-10-28 before; the six hidden root options --fast-mode,
-// --metadata, --lead-verify-key, --session-began-as-copy, --initialize-fields
-// and --runner-declares are new in 2.1.328).
+// Native root parser flags verified against Claude Code 2.1.336 on 2026-12-04
+// (2.1.329 on 2026-11-20 and 2.1.312 on 2026-10-28 before; the six hidden root
+// options --fast-mode, --metadata, --lead-verify-key, --session-began-as-copy,
+// --initialize-fields and --runner-declares are new in 2.1.328, the hidden
+// --launch-model-request and --instruction-dirs in 2.1.333).
 // Required, optional and variadic values have different consumption rules: a
 // command-looking value must never become a subcommand or an auth operation.
 var claudeGlobalOptionsWithValue = map[string]struct{}{
@@ -91,7 +92,9 @@ var claudeGlobalOptionsWithValue = map[string]struct{}{
 	"--inherit-permission-mode":            {},
 	"--initialize-fields":                  {},
 	"--input-format":                       {},
+	"--instruction-dirs":                   {},
 	"--json-schema":                        {},
+	"--launch-model-request":               {},
 	"--lead-verify-key":                    {},
 	"--managed-settings":                   {},
 	"--max-budget-usd":                     {},

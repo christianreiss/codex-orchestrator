@@ -294,7 +294,10 @@ session identity arguments. Login/logout still use the auth journal. Native
 install/update commands remain fleet-owned, including when preceded by options.
 
 Required values (including advisor, prompt-file, subagent-prompt and turn-limit
-flags), optional values, and variadic lists are parsed separately. A command name
+flags), optional values, and variadic lists are parsed separately. The root
+value tables were re-checked against Claude Code 2.1.336 on 2026-12-04; the
+hidden required-value options `--launch-model-request <request>` and
+`--instruction-dirs <json>` (new in 2.1.333) are part of them. A command name
 inside a prompt, channel list or resume value stays a value; auth settings are
 inserted before the actual native subcommand. Model/effort and help detection use
 the same consumption rules. A launch using `--append-system-prompt-file` reads
