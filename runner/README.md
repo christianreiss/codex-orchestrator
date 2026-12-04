@@ -49,6 +49,21 @@ The container serves FastAPI via uvicorn on `0.0.0.0:8080`. This standalone
 example exposes `GET /health` at `http://127.0.0.1:18080/health`. In Compose,
 the API reaches the runner on the project network at `auth-runner:8080`.
 
+## Tests
+
+```bash
+cd runner
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+PYTHONNOUSERSITE=1 python -m pytest -q
+ruff check .
+```
+
+`PYTHONNOUSERSITE=1` keeps pytest plugins from the user site out of the run
+(CI has none). A plugin such as `pytest-homeassistant-custom-component` installs
+autouse fixtures that block sockets and event loops, which fails the loopback
+test in `test_advisor_bootstrap.py` and errors most others.
+
 ## Environment variables
 
 - `CODEX_SYNC_BASE_URL` (optional) — passed to the probe process; defaults to `http://api` when unset.
