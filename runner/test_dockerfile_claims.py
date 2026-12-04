@@ -19,9 +19,11 @@ file: unindented `ARG`/`ENV` lines, and one `case "$arch" in` per download
 step.
 """
 
+import hashlib
 import os
 import re
 import subprocess
+import tempfile
 import unittest
 
 RUNNER_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -288,11 +290,30 @@ class RunnerDockerfileFailsClosedTest(unittest.TestCase):
             "CODEX_SHA256_ARM64",
             "NODE_SHA256_AMD64",
             "NODE_SHA256_ARM64",
+            "CLAUDE_CODE_SHA256_AMD64",
+            "CLAUDE_CODE_SHA256_ARM64",
         ):
             with self.subTest(arg=name):
                 value = ARGS.get(name)
                 self.assertIsNotNone(value, f"runner/Dockerfile declares no ARG {name}")
                 self.assertRegex(value, r"^[0-9a-f]{64}$")
+
+    def test_claude_install_checks_the_placed_binary_digest(self):
+        # npm places the platform package's binary behind `claude`; a binary
+        # that is not the pinned one must fail the build after the install.
+        check = re.search(r'binary="\$\(readlink -f "\$\(command -v claude\)"\)";.*?exit 1; \};', self.text, re.DOTALL)
+        self.assertIsNotNone(check)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = os.path.join(tmp, "claude.exe")
+            with open(binary, "wb") as fh:
+                fh.write(b"pinned")
+            os.symlink(binary, os.path.join(tmp, "claude"))
+            pinned = hashlib.sha256(b"pinned").hexdigest()
+            script = check.group().replace("\\\n", "\n")
+            for sha, expected_exit in ((pinned, 0), ("0" * 64, 1)):
+                proc = subprocess.run(["bash", "-eu", "-o", "pipefail", "-c", script], capture_output=True, text=True,
+                                      env={"PATH": f"{tmp}:/usr/bin:/bin", "sha": sha})
+                self.assertEqual(expected_exit, proc.returncode, (sha, proc.stderr))
 
     def test_both_cli_installs_assert_their_version(self):
         for engine, arg in (("codex", "CODEX_VERSION"), ("claude", "CLAUDE_CODE_VERSION")):
