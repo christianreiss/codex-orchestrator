@@ -96,13 +96,20 @@ func definiteRejection(err error) bool {
 }
 
 // A definite rejection lets the caller correct its payload. Ambiguous
-// failures retain the exact body until its receipt is recovered.
+// failures retain the exact body until its receipt is recovered. A 404 on a
+// result ack names a lost claim rather than a correctable payload, so the
+// result stays pinned and agent_listen still reports its rejection.
 func (p *channelPending) clearRejectedBody(err error) {
-	if definiteRejection(err) {
-		p.mu.Lock()
-		p.completionBody, p.replyBody = nil, nil
-		p.mu.Unlock()
+	if !definiteRejection(err) {
+		return
 	}
+	var apiErr *APIError
+	p.mu.Lock()
+	p.replyBody = nil
+	if !errors.As(err, &apiErr) || apiErr.Status != 404 {
+		p.completionBody = nil
+	}
+	p.mu.Unlock()
 }
 func (p *channelPending) completion() map[string]any {
 	p.mu.Lock()

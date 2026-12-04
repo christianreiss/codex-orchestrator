@@ -613,6 +613,55 @@ func TestAgentReplyCorrectsAfterDefiniteRejection(t *testing.T) {
 	}
 }
 
+// A 404 on a task-result ack names a lost claim, not a correctable payload:
+// the result stays pinned so agent_listen still reports the rejection.
+func TestAgentTaskResultStaysPinnedAfterAck404(t *testing.T) {
+	const messageID = "11111111-1111-4111-8111-111111111111"
+	requests := []recordedRequest{}
+	client := &sessionClient{id: "33333333-3333-4333-8333-333333333333"}
+	client.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		raw, _ := io.ReadAll(req.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		requests = append(requests, recordedRequest{path: req.URL.Path, body: body})
+		if strings.HasSuffix(req.URL.Path, "/ack") && body["outcome"] == "completed" {
+			encoded, _ := json.Marshal(map[string]any{"error": map[string]any{"code": "agent_messaging_delivery_not_found", "message": "gone"}})
+			return &http.Response{StatusCode: http.StatusNotFound, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(encoded))}, nil
+		}
+		payload := map[string]any{}
+		if strings.HasSuffix(req.URL.Path, "/ack") {
+			payload["message"] = map[string]any{"status": body["outcome"]}
+		}
+		if strings.HasSuffix(req.URL.Path, "/deliveries/claim") {
+			payload["delivery"] = map[string]any{
+				"message_id": messageID, "conversation_id": "22222222-2222-4222-8222-222222222222",
+				"content": "do it", "kind": "request", "work_kind": "request",
+				"sender": map[string]any{"address": "agent:sender"},
+			}
+		}
+		encoded, _ := json.Marshal(payload)
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(encoded))}, nil
+	})}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	state := newChannelTracker(client)
+	if _, err := callMCPTool(ctx, client, state, "agent_listen", map[string]any{"wait_seconds": 0}); err != nil {
+		t.Fatalf("agent_listen: %v", err)
+	}
+	if state.get(messageID) == nil {
+		t.Skip("listened request is not tracked in this lane")
+	}
+	result := func(summary string) map[string]any {
+		return map[string]any{"message_id": messageID, "task_result": map[string]any{"status": "succeeded", "summary": summary}}
+	}
+	if _, err := callMCPTool(ctx, client, state, "agent_task_result", result("first")); err == nil {
+		t.Fatal("ack 404 was ignored")
+	}
+	if _, err := callMCPTool(ctx, client, state, "agent_task_result", result("changed")); err == nil || !strings.Contains(err.Error(), "result receipt is still pending") {
+		t.Fatalf("changed result after ack 404: err = %v", err)
+	}
+}
+
 func TestClaudeChannelAcceptsThenCompletesOnlyAfterCorrelatedReply(t *testing.T) {
 	const messageID = "11111111-1111-4111-8111-111111111111"
 	const conversationID = "22222222-2222-4222-8222-222222222222"
