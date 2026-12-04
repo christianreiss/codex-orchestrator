@@ -1,4 +1,4 @@
-/** Exact 0.164.0–0.172.0 field paths; map identifiers are never interpreted as paths. */
+/** Exact 0.164.0–0.174.0 field paths; map identifiers are never interpreted as paths. */
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -147,4 +147,30 @@ export function needsCodex172(value: Record<string, unknown>): boolean {
     || Object.values(record(value.apps)).some(app => Object.values(record(record(app).tools))
       .some(tool => Object.hasOwn(record(tool), 'approvals_reviewer')))
     || Object.values(record(value.permissions)).some(profile => Object.hasOwn(record(profile), 'credentials'));
+}
+
+/** New 0.173 field: `onFailure` on any hook handler. 0.172's handler config has no
+ * deny_unknown_fields, so an older host loads the key, ignores it and fails open. */
+export function needsCodex173(value: Record<string, unknown>): boolean {
+  return Object.values(record(value.hooks)).some(groups => Array.isArray(groups) && groups.some(group => {
+    const handlers = record(group).hooks;
+    return Array.isArray(handlers) && handlers.some(handler => Object.hasOwn(record(handler), 'onFailure'));
+  }));
+}
+
+const features174 = ['code_mode_all_tools_schema', 'code_mode_mcp_result_dedup', 'compact_filesystem_context',
+  'defer_image_generation', 'statsig_gates', 'web_search_indexed_default'];
+
+/** New 0.174 fields only (schema diff 0.173 to 0.174). The boolean form of
+ * `send_message_to_user_async` is older; only its new table form gates. */
+export function needsCodex174(value: Record<string, unknown>): boolean {
+  const features = record(value.features), guardian = record(features.guardianv3);
+  const asyncMessages = features.send_message_to_user_async;
+  const servers = Array.isArray(value.mcp_servers) ? value.mcp_servers : Object.values(record(value.mcp_servers));
+  return features174.some(key => Object.hasOwn(features, key))
+    || ['shadow_enabled', 'shadow_board_limit_mib'].some(key => Object.hasOwn(guardian, key))
+    || Object.hasOwn(record(guardian.housekeeper), 'batch_limit')
+    || Object.hasOwn(record(features.multi_agent_v2), 'expose_spawn_agent_service_tier')
+    || (asyncMessages !== null && typeof asyncMessages === 'object' && !Array.isArray(asyncMessages))
+    || servers.some(server => Object.hasOwn(record(server), 'http_headers_helper_env_vars'));
 }

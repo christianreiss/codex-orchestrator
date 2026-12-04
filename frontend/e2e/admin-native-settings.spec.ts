@@ -257,7 +257,7 @@ test("native JSON validates, previews and saves each engine without losing separ
 test("Codex native options preview, save and remove through the existing editor", async ({ page }) => {
   const shared = state(); await fixture(page, shared); await page.goto("/admin/engines"); await openAdvanced(page, ["codex"]);
   const card = page.locator("#codex-native-settings"), editor = card.getByRole("textbox");
-  await expect(card).toContainText("0.172.0");
+  await expect(card).toContainText("0.174.0");
   const native = { features: { plugins: false, rollout_budget: { enforce_limit: false } },
     memories: { consolidation_service_tier: "priority" }, tui: { keymap: { global: { select_transcript: "ctrl-s" } } } };
   await editor.fill(JSON.stringify(native));

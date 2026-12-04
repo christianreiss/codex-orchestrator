@@ -22,9 +22,9 @@ const render = (version: string | null, settings: unknown) => renderTomlForHost(
   host: { clientVersion: version } as never, baseUrl: null, apiKey: null });
 
 describe('Codex 0.167 native configuration', () => {
-  it('uses the latest exact official versioned schema', () => {
+  it('uses the bundled 0.174 schema (upstream plus three retained definitions, see codex-native-174)', () => {
     expect(createHash('sha256').update(readFileSync(new URL('../../../src/services/codex-config-schema.json', import.meta.url))).digest('hex'))
-      .toBe('52fb96b1ff79a51bf9ce31695a4a22d4e80f57591d91bad5747b657f4e612bac');
+      .toBe('378f1f9e5040fb18da22e25d777a5c04edf316767e4d9c80d9a5557656866797');
   });
 
   it('keeps the retired feature list unchanged (0.167 removes no feature keys)', () => {

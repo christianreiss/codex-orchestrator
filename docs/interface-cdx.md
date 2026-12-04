@@ -358,6 +358,19 @@ argv guard can catch. This
 does not affect the wrapper-owned private app-server used by normal managed
 interactive launches; help acceptance alone is not remote lifecycle support.
 
+Codex 0.174 Cloud chats (`--cloud`, with optional `--env <ENV_ID>`, on the root,
+`resume` and `fork` scopes) are refused the same way, through `cdx` and the
+native `codex` shim alike: a Cloud session runs on a Cloud target outside the
+managed auth/session lifecycle, and native refuses the wrapper's own `-c`
+overrides there ("--cloud cannot enforce the local config override …") as well
+as its private `--remote` app-server. `--cloud --help` stays native, an option
+value or prompt spelled `--cloud` stays data, and `--env` alone is not a key
+(native already rejects it without `--cloud`; `mcp add --env` shares the
+spelling). Use the Codex app or an unmanaged `codex` for Cloud chats. The
+value-option help snapshot is restamped to 0.174.0
+(`testdata/codex-0.174-value-options.json`); 0.171→0.174 only added
+`--env <ENV_ID>` to the root, `resume`, `fork` and `agents` scopes.
+
 From cxx 0.9.151, `queue`, `archive`, `unarchive` and `delete` are also
 refused before signed config, auth, account leasing or session setup. Codex
 0.166.0 routes all four through `start_app_server_for_session_command`, which
@@ -920,7 +933,7 @@ server bakes effective `CODEX_HOME/config.toml`.
 | `--wrapper-help` | Render the wrapper-owned commands and flags without loading config; never intercepts tokens after `--` |
 | `resume [<session>] [<prompt>]` | Reopen a previous Codex session through the normal startup lifecycle. With no session id, the upstream picker is shown; `--last` continues the most recent |
 | `--resume[=<session>]` | Alias for the `resume` subcommand above — upstream `codex` has no `--resume` flag, so the wrapper re-spells it as `codex resume [session]`; a following option is not consumed as a session id |
-| `execute` / `--execute "<prompt>"` | Headless one-shot via `codex exec`; the boot screen is suppressed but auth + resource sync still run. `--execute` is the spelling that carries the prompt; the bare `execute` token dispatches the same path with an empty prompt and its own trailing arguments appended |
+| `execute` / `--execute "<prompt>"` | Headless one-shot via `codex exec`; the boot screen is suppressed but auth + resource sync still run. `--execute` is the spelling that carries the prompt; the bare `execute` token dispatches the same path with an empty prompt and its own trailing arguments appended. Adds `-c approval_policy="never"` (see [Headless approval for `--execute`](#headless-approval-for---execute-codex-0174)) |
 | `cron [install\|remove\|run]` / `--cron [install\|remove\|run]` | Forward to the host-wide `cxx cron` coordinator. It owns one optional schedule (`# cxx-managed-cron`, system fallback `/etc/cron.d/cxx-managed`), removes both historical persona schedules, validates each signed config's host/engine membership, and runs each enabled engine tick exactly once. Config wrapper metadata may legitimately differ during rolling refresh and is not a coordinator gate. The first upgraded legacy cron tick migrates itself to the one shared schedule. Privileged system install/remove discovers every actual owner represented in the standard cron spools. A strictly validated spool filename remains authoritative when the static wrapper's Go `os/user` lookup cannot resolve an NSS/SSSD-only account; config-owner/sudo/current/root safeguards remain lookup-validated. The coordinator snapshots each crontab, removes only lines ending in an exact cxx/cdx/clx managed marker (keeping one nightly `# cxx-managed-cron` line of another account's own private install: not root, not the host-wide line's cron user, a `<bin> cron run --due` command whose binary is not the reconciling one and is a regular file owned by that account, and an existing config the line points at; legacy persona markers, 15-minute lines and anything unattributable are still removed), and restores every changed crontab if cross-user or legacy-system cleanup fails; install also removes its new system entry. The Codex tick reports the upstream CLI as a normalized semantic version even when `codex --version` prints a label such as `codex-cli 0.130.0`. Explicit minimal mode stays ASCII throughout. The tick's managed sync is content-only: it converges AGENTS.md, config.toml, native Skill entries and the skills fingerprint and never requests, receives, writes or uploads credentials, so an unattended host can never open an insecure-approval request nobody is there to answer (an unsent local login is still preserved through the ungated `/auth` store call before each update). |
 | `--version` / `-V` / `--wrapper-version` / `-W` | Print version + commit + embedded pubkey status |
 | `update` / `--update` | Self-update now (verifies SHA256 before swapping), then re-exec the freshly installed binary into `sync` so managed content is written by the new code rather than the one being replaced. `cdx update` re-execs into `cdx sync`; `cxx update` uses the host update coordinator described below; after a newer wrapper is installed, it resumes the native update and content-sync phases for every currently assigned engine. The restart uses one unit of restart depth and the second pass never re-enters `update`. If the exec itself fails, the new binary is installed but content is unsynced and the wrapper says so and exits 1 |
@@ -2783,6 +2796,144 @@ This is agent-executed guidance shared by all four engines, adopted on the next
 sync/launch, not wrapper-enforced automation. See
 [Automatic repository delivery](interface-api.md#automatic-repository-delivery).
 
+## Headless approval for `--execute` (Codex 0.174)
+
+Through 0.173, `codex exec` forced `approval_policy = never` itself unless the
+resolved reviewer was `auto_review` (`build_exec_config`, `exec/src/lib.rs`).
+0.174.0 dropped that (#63515): exec now runs with the configured policy, which
+the fleet posture sets to `on-request` at levels 0–3, and still answers every
+approval request itself. Probed with the real 0.174.0 and 0.172.0 binaries, a
+throwaway `CODEX_HOME`, a local mock Responses server and a stub stdio MCP
+server (no credentials):
+
+| Request in a headless exec | 0.172 | 0.174, configured `on-request` | 0.174 + `-c approval_policy="never"` |
+| --- | --- | --- | --- |
+| Sandbox escalation (`require_escalated`) | refused: "you cannot ask for escalated permissions if the approval policy is Never" | refused: "approval request failed" | same as 0.172 |
+| MCP tool without read-only/non-destructive annotations | denied: "requires approval, but approval policy is never" | "cancelled: interactive approval is unavailable in exec mode" | same as 0.172 |
+| MCP tool with `readOnlyHint` | runs | runs | runs |
+| stderr | — | WARNING that exec rejects approval requests | — |
+
+The wrapper's own `--execute` therefore adds `-c approval_policy="never"` after
+`exec`, with or without a terminal and with or without an agent session, so
+0.174 behaves as 0.172 did. It does not touch `sandbox_mode`, and no MCP tool
+that needs approval runs under either policy. It is skipped when the caller
+chose a policy (`-c approval_policy=…`, `-a`,
+`--dangerously-bypass-approvals-and-sandbox`/`--yolo`,
+`--approve-for-me`/`--not-so-yolo`) or when the effective reviewer is
+`auto_review` (explicit `-c approvals_reviewer`, else the selected profile
+sidecar, else root `config.toml`): like 0.172, Guardian then reviews requests
+under the configured policy. When the override is added, the broker's
+unattended granular policy is left out, so a launch carries one
+`approval_policy`. A user-typed `cdx exec …` keeps native 0.174 behaviour, and
+unattended peer deliveries keep the broker's granular policy (on 0.174 it also
+refuses escalations and cancels approval-needing MCP calls).
+
+0.174 saves an explicit `approval_policy` with the thread: a later
+`codex exec resume` of a `--execute` thread inherits `never` (probed). Whether
+an interactive `cdx resume` of such a thread inherits it was not verified; it
+cannot widen the sandbox either way.
+
+The fleet's own MCP servers (`cxx-agent`, the orchestrator `/mcp`) publish no
+tool annotations, so their tools need approval and are refused in any headless
+exec at posture levels 0–3, on 0.172 and 0.174 alike (probed with a stub
+server). Per `mcp_permission_prompt_is_auto_approved` only level 4
+(`danger-full-access` with `never`) runs them unprompted. Changing that is an
+authorization decision (tool annotations or `default_tools_approval_mode`), not
+part of this compatibility fix.
+
+## Native configuration maintenance (Codex 0.174.0)
+
+### Codex 0.173 and 0.174 scope update (2026-12-04)
+
+The Engines native-settings editor now validates the published 0.174.0 schema
+(`rust-v0.174.0`, commit `2d42293d1d32079068f1e4ed8aa70fdbf146ec01`, SHA-256
+`f12be375858cf1f3ec0681e6a3ef3bb651c85169aeafabf4a465f5515e768016`) plus three
+definitions upstream dropped: `realtime.voice` (removed in 0.174),
+`tools.client_search_provider` and `features.hosted_search_policy` (both removed
+in 0.173). Hosts on older releases still honour them, so stored values stay
+valid; unlike earlier removals, upstream did not keep them in its schema. The
+bundled file is therefore no longer byte-identical to upstream (SHA-256
+`378f1f9e5040fb18da22e25d777a5c04edf316767e4d9c80d9a5557656866797`). How the
+render treats these keys for newer hosts is described in the per-host omission
+section below.
+
+New fields require an **observed** host version, in root settings and in every
+profile sidecar, even when false or empty. An older host or one that reports no
+version is refused at render/sync time with the existing error.
+
+- 0.173.0: `onFailure` (`continue` or `block`) on any hook handler,
+  `hooks.<Event>[].hooks[].onFailure`. 0.172's handler config has no
+  `deny_unknown_fields`, so it would load the key, ignore it and fail open.
+- 0.174.0: the feature switches `code_mode_all_tools_schema`,
+  `code_mode_mcp_result_dedup`, `compact_filesystem_context`,
+  `defer_image_generation`, `statsig_gates` and `web_search_indexed_default`; the
+  table form of `features.send_message_to_user_async` (`direct_only`,
+  `root_agent`, `subagents`; the boolean form keeps its floor); Guardian V3
+  `shadow_enabled`, `shadow_board_limit_mib` and `housekeeper.batch_limit`
+  (`{ limit, mode = "tokens" | "messages" }`);
+  `features.multi_agent_v2.expose_spawn_agent_service_tier`; and
+  `mcp_servers.<name>.http_headers_helper_env_vars`.
+
+One native load rule is checked at save and render: a nonempty
+`http_headers_helper_env_vars` needs `url` and an absolute `http_headers_helper`
+in the same entry, and every name must be nonempty without `=` or NUL
+(`validate_http_headers_helper_grants`, `codex-rs/config/src/mcp_header_helper.rs`).
+An empty list only clears an inherited grant and is always accepted.
+
+Refused with a concrete reason in every scope (native root, native profile,
+structured root and profile features), never gated:
+
+- `features.daemon_updates` (0.173, stable, default on). `FeaturesToml::entries()`
+  discards it from user `config.toml`; only admin-managed `requirements.toml` or
+  MDM sets the app-server daemon's self-update policy, and that file stays
+  native-owned.
+- `features.guardian_native_action_framing`. It first appears in the 0.174 schema
+  already at stage *removed* ("native MAv2 reviews frame the pending call
+  automatically"), so no release honoured it. It joins the dropped feature keys.
+- `tui.default_cloud_environments`. Like `tui.default_hosts`, it is keyed by
+  project and local user and written by the TUI itself when a Codex Cloud
+  environment is picked, and `--cloud` is refused under `cdx`.
+
+Native write-back: when a Cloud environment is picked, the TUI writes
+`tui.default_cloud_environments` into `config.toml`. Sync keeps only the user's
+own `[mcp_servers.*]` tables, so the next sync drops it, like
+`[projects] trust_level`. (Where 0.174's `/config` reasoning-summary choice is
+persisted was not verified.) Defaults that changed upstream without a fleet action:
+`mcp_connection_sharing` is on from 0.173; `concurrent_reasoning_summaries`,
+`gateway_setup_wizard`, `gcp_setup_wizard` and `mcp_shared_repl_cwd` are on from
+0.174; and `tui.collapse_turn_details` now defaults to `true`.
+
+### Removed paths omitted per host (Codex 0.173.0 and 0.174.0)
+
+Five paths stop having any effect, while older hosts still honour them. They
+follow the 2026-11-29 `code_mode_host_grpc` decision: input stays accepted, the
+fleet document keeps the value, and only the per-host render omits the path from
+root settings, `native_settings` and every profile (structured `[profiles.*]`
+tables and sidecars) for a host whose **observed** Codex has removed it. A table
+emptied by the omission is dropped; the input is never mutated; literal map names
+are never interpreted; an unreported version omits nothing.
+
+| Path | Omitted from | Upstream state |
+| --- | --- | --- |
+| `features.hosted_search_policy` | 0.173.0 | deleted from the feature registry; only an "unknown feature key" warning |
+| `tools.client_search_provider` | 0.173.0 | field deleted; ignored at load |
+| `features.skill_search` | 0.174.0 | stage Removed (stable, default on through 0.173) |
+| `features.command_sessions_world_state` | 0.174.0 | stage Removed |
+| `realtime.voice` | 0.174.0 | read into an ignored `legacy_voice` field |
+
+`cdx --strict-config` is passed through to Codex, and a 0.174.0 binary refuses
+`features.hosted_search_policy` and `tools.client_search_provider` under it
+("unknown configuration field"); the three 0.174 removals still load strictly.
+Without the omission a strict launch on a 0.173+ host would fail at config load.
+`skill_search = false` on a 0.173 host still renders, because 0.173 honours it.
+No data migration.
+
+Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/config.schema.json),
+[feature registry](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/features/src/lib.rs),
+audited 2026-12-04. The opt-in oracle in `codex-native-174.test.ts`
+(`CODEX_NATIVE_TEST_BIN`) loads the rendered root and profile, the helper-grant
+cases and the retained keys through the real 0.174 loader.
+
 ## Native configuration maintenance (Codex 0.172.0)
 
 ### Codex 0.172 scope update (2026-11-28)
@@ -3063,8 +3214,9 @@ omitted from root `features`, `native_settings.features` and every profile
 (structured `[profiles.*]` tables and sidecars); a table that only held it is
 dropped. Below 0.172.0 it renders unchanged. An unreported version is not proof
 of 0.172, so nothing is omitted, and the existing 0.163 gate refuses that render
-with update guidance, as before. The table of removed features is
-`CODEX_REMOVED_FEATURE_VERSIONS` (`api/src/services/client-config.ts`).
+with update guidance, as before. The table of removed paths is
+`CODEX_REMOVED_PATH_VERSIONS` (`api/src/services/client-config.ts`); the 0.173 and
+0.174 removals use it too (see the Codex 0.174.0 section).
 
 The version-blind retirement drafted on 2026-11-28 (input rejection, stored-read
 strip, data migration 0157) was withdrawn before it reached main: because fleet

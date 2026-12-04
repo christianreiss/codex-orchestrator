@@ -20,7 +20,8 @@ heals. See [the Codex contract](interface-cdx.md#gpt-62-sol-client-floor-and-per
 
 ## Deprecations (2026-11-28)
 
-GPT-5.6 Sol/Terra (retire 2026-12-23, from one account's codex-cli 0.172.0 catalog) and
+GPT-5.6 Sol/Terra (retire 2026-12-23, first from one account's codex-cli 0.172.0 catalog;
+public on learn.chatgpt.com/docs/models since 2026-12-02, read 2026-12-04) and
 Opus 4.5 (retire 2027-01-22, Claude API notice) were removed as entries and listed in
 `upgradesFrom` of `gpt-6.2-sol`, `gpt-6.1-terra` and `claude-opus-5-5`, the repo's
 shape for retired ids. The map applies to stored selections, signed catalogs and the

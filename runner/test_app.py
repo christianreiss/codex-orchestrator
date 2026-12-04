@@ -122,6 +122,8 @@ class RunnerAppTest(unittest.TestCase):
             [
                 "/usr/local/bin/codex",
                 "exec",
+                "-c",
+                'approval_policy="never"',
                 "--model",
                 "gpt-6-astra",
                 "--image",
@@ -143,6 +145,8 @@ class RunnerAppTest(unittest.TestCase):
             [
                 "/usr/local/bin/codex",
                 "exec",
+                "-c",
+                'approval_policy="never"',
                 "--model",
                 "gpt-6-astra",
                 "-s",
@@ -153,6 +157,15 @@ class RunnerAppTest(unittest.TestCase):
             ],
             run.call_args.args[0],
         )
+
+    def test_build_codex_exec_cmd_pins_the_pre_0174_approval_policy(self):
+        for json_output in (False, True):
+            cmd = runner_app._build_codex_exec_cmd("-c approval_policy=on-request", None, json_output=json_output)
+            sentinel = cmd.index("--")
+            self.assertEqual(["-c", 'approval_policy="never"'], cmd[2:4])
+            self.assertEqual(1, cmd[:sentinel].count('approval_policy="never"'))
+            self.assertEqual(["-s", "read-only"], cmd[sentinel - 3:sentinel - 1])
+            self.assertEqual("-c approval_policy=on-request", cmd[-1])
 
     def test_build_claude_exec_cmd_uses_supported_print_flag(self):
         cmd = runner_app._build_claude_exec_cmd("Reply Banana.")

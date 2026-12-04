@@ -494,6 +494,10 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 			fmt.Fprintf(stderr, "cdx: %s uses a native shared daemon and requires a separate managed auth/session lifecycle adapter; it is not supported; native --help remains available\n", service)
 			return 2
 		}
+		if service == "--cloud" {
+			fmt.Fprintln(stderr, "cdx: --cloud (Codex Cloud chats) is not supported under cdx: a Cloud session runs outside the managed auth/session lifecycle and refuses the wrapper's configuration overrides. Use the Codex app or an unmanaged codex; native --help remains available")
+			return 2
+		}
 		if service == "migrate-nfs-db" {
 			fmt.Fprintln(stderr, "cdx: migrate-nfs-db replaces SQLite databases and requires all clients on every host to remain stopped through cutover; coordinated maintenance is not integrated. Native --help remains available")
 			return 2
@@ -686,16 +690,16 @@ func runMode(args []string, stdout, stderr io.Writer, native bool, choices ...*q
 	case "execute":
 		// Headless one-shot via upstream codex exec.
 		//
-		// Sandbox and approval policy are deliberately NOT forced here: they
-		// come from the fleet-baked config.toml, which the orchestrator owns
-		// centrally (`sandbox_mode`, `approval_policy`). Pinning
-		// `--sandbox read-only -a untrusted` locally used to override that, and
-		// it silently disabled the orchestrator's ENTIRE MCP surface for every
-		// headless run — memory, skills and projects alike. Codex requires
-		// approval for an MCP tool call under any active sandbox, and a headless
-		// run has nobody to approve, so every call came back
-		// "user cancelled MCP tool call" while the endpoint itself was healthy.
-		// Fleet policy belongs to the fleet config, not to a wrapper constant.
+		// The sandbox is deliberately NOT forced here: it comes from the
+		// fleet-baked config.toml, which the orchestrator owns centrally
+		// (`sandbox_mode`). Pinning `--sandbox read-only -a untrusted` locally
+		// used to override that. The only approval override is the one
+		// `codex exec` itself applied through 0.173 (`approval_policy =
+		// "never"` unless the reviewer is `auto_review`); 0.174 stopped
+		// applying it, so the lifecycle adds it for this one-shot
+		// (ExecuteOneShot, executeApprovalOverride). An MCP tool without
+		// read-only or non-destructive annotations still needs an approval a
+		// headless run cannot give, under either policy.
 		argv := []string{"exec", "--skip-git-repo-check", f.executePrompt}
 		argv = append(argv, append(subArgs, passthrough...)...)
 		opts := executeLifecycleOptions(f)
@@ -954,6 +958,7 @@ func executeLifecycleOptions(f flags) lifecycle.Options {
 	return lifecycle.Options{
 		SkipBoot:            true,
 		Headless:            true,
+		ExecuteOneShot:      true,
 		Minimal:             f.minimal,
 		AllowConcurrentSync: f.allowConc,
 	}

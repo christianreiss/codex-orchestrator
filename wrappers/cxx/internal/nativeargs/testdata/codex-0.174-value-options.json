@@ -1,7 +1,7 @@
 {
-  "version": "0.171.0",
-  "source_commit": "ccf9be8cc458bd6b8336fe84d68d8893f2691a5e",
-  "binary_sha256": "b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0",
+  "version": "0.174.0",
+  "source_commit": "2d42293d1d32079068f1e4ed8aa70fdbf146ec01",
+  "binary_sha256": "3ad531ae35b6619a9a6545d8d337aefb6efe9a63c7595da813a2c1e837944c1f",
   "commands": {
     "": [
       "-c, --config <key=value>",
@@ -9,6 +9,7 @@
       "--disable <FEATURE>",
       "--remote <ADDR>",
       "--remote-auth-token-env <ENV_VAR>",
+      "--env <ENV_ID>",
       "-i, --image <FILE>...",
       "-m, --model <MODEL>",
       "--local-provider <OSS_PROVIDER>",
@@ -21,8 +22,9 @@
     "agents": [
       "-c, --config <key=value>",
       "--enable <FEATURE>",
-      "--remote <ADDR>",
+      "--env <ENV_ID>",
       "--disable <FEATURE>",
+      "--remote <ADDR>",
       "--remote-auth-token-env <ENV_VAR>",
       "-C, --cd <DIR>"
     ],
@@ -135,6 +137,7 @@
       "--disable <FEATURE>",
       "--remote <ADDR>",
       "--remote-auth-token-env <ENV_VAR>",
+      "--env <ENV_ID>",
       "-i, --image <FILE>...",
       "-m, --model <MODEL>",
       "--local-provider <OSS_PROVIDER>",
@@ -216,6 +219,7 @@
       "--disable <FEATURE>",
       "--remote <ADDR>",
       "--remote-auth-token-env <ENV_VAR>",
+      "--env <ENV_ID>",
       "-i, --image <FILE>...",
       "-m, --model <MODEL>",
       "--local-provider <OSS_PROVIDER>",

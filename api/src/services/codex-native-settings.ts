@@ -1,10 +1,16 @@
 /**
- * Codex 0.172.0 native configuration, audited 2026-11-28.
- * Schema: https://raw.githubusercontent.com/openai/codex/rust-v0.172.0/codex-rs/core/config.schema.json
- * (tag commit 3d86e43b075adeba2193ec5c22ac92f55afd82e6)
- * Original SHA-256: 52fb96b1ff79a51bf9ce31695a4a22d4e80f57591d91bad5747b657f4e612bac.
- * Feature retirement comes from `codex features list`, not the schema: upstream
- * deliberately retains removed keys in that schema for compatibility.
+ * Codex 0.174.0 native configuration, audited 2026-12-04.
+ * Schema: https://raw.githubusercontent.com/openai/codex/rust-v0.174.0/codex-rs/core/config.schema.json
+ * (tag commit 2d42293d1d32079068f1e4ed8aa70fdbf146ec01)
+ * Original SHA-256: f12be375858cf1f3ec0681e6a3ef3bb651c85169aeafabf4a465f5515e768016.
+ * The bundled copy is that file plus three definitions upstream dropped while
+ * older fleet hosts still honour them, so stored values for those hosts stay
+ * valid: `realtime.voice` (RealtimeVoice, from 0.173.0),
+ * `tools.client_search_provider` (WebSearchProvider, from 0.172.0) and
+ * `features.hosted_search_policy` (root and profile features, from 0.172.0).
+ * client-config.ts omits them for hosts that ignore them.
+ * Feature retirement comes from `codex features list` and the feature registry,
+ * not the schema: upstream usually, but not always, retains removed keys there.
  */
 import { Ajv } from 'ajv';
 import { posix, win32 } from 'node:path';
@@ -72,8 +78,19 @@ export const CODEX_RETIRED_FEATURE_KEYS: readonly string[] = [
   "request_permissions",
   "voice_transcription",
   "web_search",
-  "codex_hooks"
+  "codex_hooks",
+  "guardian_native_action_framing"
 ];
+
+/** Concrete reasons for retired keys whose generic "removed or deprecated" hint would not say enough. */
+const CODEX_RETIRED_FEATURE_REASONS: Readonly<Record<string, string>> = {
+  guardian_native_action_framing: 'was removed in Codex 0.174.0 before any release honoured it: native multi-agent v2 Guardian reviews frame the pending call automatically, so the flag has no effect',
+};
+
+/** One message for every authoring path (native, structured, profile). */
+export function codexRetiredFeatureMessage(field: string, key: string): string {
+  return `${field} ${CODEX_RETIRED_FEATURE_REASONS[key] ?? 'is removed or deprecated'}; omit it`;
+}
 
 export type NativeSettings = Record<string, unknown>;
 export type CodexApprovalPolicy = string | { granular: Record<string, boolean> };
@@ -185,9 +202,12 @@ export function normalizeCodexNativeSettings(value: unknown, upgrades?: Readonly
   if (Object.hasOwn(nativeRecord(out.tui), 'default_hosts')) {
     throw new ValidationError('native_settings.tui.default_hosts is a host-local project/host selection preference; configure it on the native host, not as shared fleet user defaults', { param: 'native_settings.tui.default_hosts' });
   }
+  if (Object.hasOwn(nativeRecord(out.tui), 'default_cloud_environments')) {
+    throw new ValidationError('native_settings.tui.default_cloud_environments is a host-local Codex Cloud environment choice, keyed by project and local user, that the native TUI writes itself; Codex Cloud chats (--cloud) are not supported under cdx, so it has no effect as shared fleet user defaults', { param: 'native_settings.tui.default_cloud_environments' });
+  }
   const features = nativeRecord(out.features);
   for (const key of Object.keys(features)) {
-    if (CODEX_RETIRED_FEATURE_KEYS.includes(key)) throw new ValidationError(`native_settings.features.${key} is removed or deprecated; omit it`, { param: `native_settings.features.${key}` });
+    if (CODEX_RETIRED_FEATURE_KEYS.includes(key)) throw new ValidationError(codexRetiredFeatureMessage(`native_settings.features.${key}`, key), { param: `native_settings.features.${key}` });
   }
   validateCodexRetiredGuardianSettings(features, 'native_settings.features');
   // Model ids live in several native scopes, including profile sidecars. Migrate
@@ -228,6 +248,12 @@ export function validateCodexConfigDocument(out: NativeSettings, opts: { partial
     if (!Object.hasOwn(budget, 'reminder_at_remaining_tokens')) {
       throw new ValidationError(`${budgetPath}.reminder_at_remaining_tokens is required when enabled`, { param: `${budgetPath}.reminder_at_remaining_tokens` });
     }
+  }
+  // FeaturesToml::entries() drops it from user config (codex-rs/features, rust-v0.173.0+):
+  // only managed requirements.toml or MDM can set the app-server daemon's update policy.
+  if (Object.hasOwn(nativeRecord(out.features), 'daemon_updates')) {
+    const field = `${path}.features.daemon_updates`;
+    throw new ValidationError(`${field} has no effect in user config.toml: Codex 0.173+ discards it there and reads the app-server daemon's self-update policy only from admin-managed requirements.toml or MDM; configure it through your native device or enterprise policy deployment, or omit it`, { param: field });
   }
   if (!validate(out)) {
     const error = validate.errors?.[0];
@@ -456,6 +482,19 @@ export function validateCodexMcpOAuthSemantics(servers: NativeSettings, path = '
     const server = nativeRecord(value);
     const oauth = nativeRecord(server.oauth);
     const field = `${path}.mcp_servers.${name}`;
+    // validate_http_headers_helper_grants (codex-rs/config/src/mcp_header_helper.rs, rust-v0.174.0)
+    // runs per config layer before merging; an empty list only clears an inherited grant.
+    const helperEnv = server.http_headers_helper_env_vars;
+    if (Array.isArray(helperEnv) && helperEnv.length > 0) {
+      const at = `${field}.http_headers_helper_env_vars`;
+      const helper = typeof server.http_headers_helper === 'string' ? server.http_headers_helper : '';
+      if (typeof server.url !== 'string' || !(posix.isAbsolute(helper) || (win32.isAbsolute(helper) && win32.parse(helper).root.length > 1))) {
+        throw new ValidationError(`${at} requires a URL and an absolute helper path (http_headers_helper) in the same entry; Codex 0.174 refuses to load it otherwise`, { param: at });
+      }
+      if (helperEnv.some(entry => typeof entry !== 'string' || entry === '' || /[=\0]/.test(entry))) {
+        throw new ValidationError(`${at} must be a list of valid environment variable names (nonempty, without "=" or NUL)`, { param: at });
+      }
+    }
     if (Object.hasOwn(server, 'oauth') && !validateOAuth(server.oauth)) {
       throw new ValidationError(`${field}.oauth: invalid native OAuth fields or types`, { param: `${field}.oauth` });
     }

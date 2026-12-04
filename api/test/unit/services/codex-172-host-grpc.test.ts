@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { ClientConfigService, omitCodexRemovedFeatures, renderTomlForHost } from '../../../src/services/client-config.js';
+import { ClientConfigService, omitCodexRemovedPaths, renderTomlForHost } from '../../../src/services/client-config.js';
 import { normalizeCodexNativeSettings } from '../../../src/services/codex-native-settings.js';
 import { normalizeSettings } from '../../../src/services/config-normalizer.js';
 
@@ -58,9 +58,9 @@ describe('Codex code_mode_host_grpc per host (removed in 0.172.0)', () => {
 
   it('drops a features table the omission empties and leaves no-host input untouched', () => {
     const only = { native_settings: { features: { code_mode_host_grpc: false } }, profiles: [{ name: 'p', features: { code_mode_host_grpc: true } }] };
-    expect(omitCodexRemovedFeatures(only, '0.172.0')).toEqual({ native_settings: {}, profiles: [{ name: 'p' }] });
-    expect(omitCodexRemovedFeatures(only, '0.171.0')).toBe(only);
-    expect(omitCodexRemovedFeatures(only, null)).toBe(only);
+    expect(omitCodexRemovedPaths(only, '0.172.0')).toEqual({ native_settings: {}, profiles: [{ name: 'p' }] });
+    expect(omitCodexRemovedPaths(only, '0.171.0')).toBe(only);
+    expect(omitCodexRemovedPaths(only, null)).toBe(only);
     expect(render(only, '0.172.0').content).not.toContain('code_mode_host_grpc');
   });
 
