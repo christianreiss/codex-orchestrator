@@ -57,7 +57,7 @@ const LOGIN_LABEL: Record<LoginCode, string> = {
 const ROW_LOGIN_LABEL: Record<LoginCode, string> = { ...LOGIN_LABEL, ok: 'OK' };
 const USAGE_LABEL: Record<UsageCode, { kind: string; label: string; time: string | null }> = {
   active: { kind: 'active', label: 'Active', time: null },
-  cooldown_refused: { kind: 'cooldown', label: 'Cooldown', time: 'Back' },
+  cooldown_refused: { kind: 'cooldown', label: 'Cooldown', time: 'Resets' },
   cooldown_ceiling: { kind: 'cooldown', label: 'Cooldown', time: 'Resets' },
   draining: { kind: 'draining', label: 'Draining', time: 'Ends' },
   drain_waiting: { kind: 'draining', label: 'Draining', time: 'Back' },
@@ -352,7 +352,7 @@ describe('account view parity with the console', () => {
       expect(ageText(view.readingAge(reading, NOW))).toBe(web.readingAge(reading, NOW));
     // UsageCell.svelte: `used >= <danger> ? "bg-destructive" : used >= <warning> ? "bg-warning"`.
     const source = readFileSync(join(REPO, 'frontend/src/lib/components/accounts/UsageCell.svelte'), 'utf8');
-    const match = /used >= (\d+) \? "bg-destructive" : used !== null && used >= (\d+) \? "bg-warning"/.exec(source);
+    const match = /used >= (\d+) \? "bg-destructive" : (?:used !== null && )?used >= (\d+) \? "bg-warning"/.exec(source);
     expect(match, 'UsageCell.svelte thresholds').not.toBeNull();
     expect([view.USAGE_CRITICAL_PERCENT, view.USAGE_WARN_PERCENT]).toEqual([Number(match![1]), Number(match![2])]);
     expect([79.9, 80, 94.9, 95, null].map(view.usageLevel)).toEqual(['ok', 'warn', 'warn', 'critical', 'none']);
