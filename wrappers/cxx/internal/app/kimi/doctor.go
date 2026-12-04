@@ -96,6 +96,12 @@ func doctorReport(in doctorInput) terminalui.DoctorReport {
 
 	row(instructionsCheck(in.Home))
 	row(skillsCheck())
+	if label, tone, value := managedPolicyCheck(managedPolicyRoot()); tone != terminalui.ToneOK || !strings.HasPrefix(value, "none") {
+		row(label, tone, value)
+		if tone == terminalui.ToneWarn {
+			hints = append(hints, "Kimi's organization policy outranks the fleet config; ask the host administrator to allow the fleet hooks and MCP servers (ckx never writes there).")
+		}
+	}
 
 	authTone, authValue := terminalui.ToneOK, "subscription account available"
 	refusal := launchRefusal(in.Config, in.AuthErr)

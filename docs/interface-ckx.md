@@ -988,6 +988,25 @@ and a provider `display_name`; 2.8.1 rejects the same file on the two tables
 only. Privacy defaults are unchanged (`auto_session_title`,
 `disable_feedback_survey` and the doctor warning as described above).
 
+Organization-managed policy (new in 2.9.0, `managedPolicyService.ts`). Kimi
+reads a fixed OS scope, `/etc/kimi/code/` on Linux and
+`/Library/Application Support/Kimi/Code/` on macOS, that neither env nor user
+config can redirect. It applies only root-owned files that are not group- or
+other-writable. Its `config.toml` and `config.d/*.toml` outrank the user
+`config.toml` and env; `AGENTS.md`, `rules/*.md`, `mcp.json` and `plugins/`
+add managed instructions, servers and plugins. `policy.toml` can restrict the
+fleet: `hooks.allow_managed_only = true` ignores every user hook, so the
+receiver (`kimi-hooks-v1`), session binding and activity reports stop;
+`hooks.disabled` turns off single events; `mcp.allow_managed_only = true`
+drops the user `mcp.json` servers, including the fleet MCP (`ckx`) and
+`cxx-agent`, and `mcp.allowed_servers` / `denied_servers` (exact names or `*`
+patterns) can exclude either. It can also limit models, permission modes,
+tools and plugins. The fleet does not author this scope: it is OS-admin owned
+and would need its own policy deployment contract. `ckx doctor` shows an
+"Org policy" row when the directory exists and warns, without writing
+anything, when `policy.toml` disables a fleet hook event or excludes `ckx` or
+`cxx-agent`.
+
 ### Native hook acceptance (2026-11-21)
 
 The opt-in `TestKimiNativeHooksCanary` ran the official Linux x64 Kimi 2.7.2
