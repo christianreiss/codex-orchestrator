@@ -1,12 +1,13 @@
-/** Grok Build native field registry, audited 2026-11-21.
- * Published npm latest and native stable: 1.0.92. Bundled 26-config-reference.md
- * SHA-256: ff38e8d0ba54e357f58e211a873e57235a8c170829465ccbf872db43eb854387
- * (1.0.89 reference 18eb6e45fd09f381052a257415cc45244d18a0ba2540791221cf8af50733b23e).
+/** Grok Build native field registry, audited 2026-12-04.
+ * Published npm latest and native stable: 1.0.100. Bundled 26-config-reference.md
+ * SHA-256: 6219d0a3ab4c1ba0090b12d015050309f49eae439c01ab556854271b81e5be51
+ * (identical in 1.0.98–1.0.103; 1.0.92 reference
+ * ff38e8d0ba54e357f58e211a873e57235a8c170829465ccbf872db43eb854387).
  * Public source (Apache-2.0; supplemented by the newer bundled reference):
  * https://raw.githubusercontent.com/xai-org/grok-build/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md
  * Supplemented by the bundled 05-configuration.md, 10-hooks.md (1.0.77 handler
  * failClosed) and 25-status-line.md; ui.timestamps also verified against the
- * 1.0.50 release notes and https://docs.x.ai/build/settings/reference.
+ * 1.0.50 release notes and https://docs.grok.com/build/settings/reference.
  * pager.toml fields are separate.
  * Wildcards match one literal map key, including keys containing dots.
  */
@@ -38,6 +39,11 @@ export const GROK_188_MODEL_FIELDS = [
 /** Additions first proven in the published 1.0.89 artifact (1.0.88 flags all four as unrecognized). */
 export const GROK_189_FEATURES = ['auto_title_border', 'dashboard_workspace_mode', 'slow_link_paint_floor'] as const;
 export const GROK_189_CONTEXTUAL_HINTS = ['thinking_collapse'] as const;
+/** First accepted by the 1.0.93 offline inspector (1.0.92 reports them as unrecognized). */
+export const GROK_193_FEATURES = ['keybindings'] as const;
+export const GROK_193_TELEMETRY = ['otel_headers_helper'] as const;
+/** First accepted by the 1.0.94 offline inspector (1.0.93 reports them as unrecognized). */
+export const GROK_194_FEATURES = ['cursor_hook_entries', 'hide_unanswerable_always_allow'] as const;
 
 export const GROK_NATIVE_FIELDS: Record<string, readonly string[]> = {
   "env.*": ["string"],
@@ -173,15 +179,18 @@ export const GROK_NATIVE_FIELDS: Record<string, readonly string[]> = {
   "features.compaction_mode": ["=summary", "=transcript", "=segments"],
   "features.compaction_tool_choice": ["string"],
   "features.compaction_verbatim_input": ["boolean"],
+  "features.cursor_hook_entries": ["boolean"],
   "features.cursor_marketplace": ["boolean"],
   "features.daemon_feedback_drafts": ["boolean"],
   "features.dock": ["boolean"],
   "features.feedback": ["boolean"],
   "features.feedback_trace_card": ["boolean"],
+  "features.hide_unanswerable_always_allow": ["boolean"],
   "features.file_acceleration": ["boolean"],
   "features.image_edit_model_override": ["string"],
   "features.image_gen": ["boolean"],
   "features.image_gen_model_override": ["string"],
+  "features.keybindings": ["boolean"],
   "features.lsp_tools": ["boolean"],
   "features.managed_config": ["boolean"],
   "features.mcp_auto_restart": ["boolean"],
@@ -411,6 +420,7 @@ export const GROK_NATIVE_FIELDS: Record<string, readonly string[]> = {
   "telemetry.otel_client_certificate": ["string"],
   "telemetry.otel_client_key": ["string"],
   "telemetry.otel_enabled": ["boolean"],
+  "telemetry.otel_headers_helper": ["string"],
   "telemetry.otel_endpoint": ["string"],
   "telemetry.otel_log_assistant_responses": ["boolean"],
   "telemetry.otel_log_tool_content": ["boolean"],

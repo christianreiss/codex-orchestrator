@@ -25,7 +25,7 @@
   const references = {
     codex: { version: "0.172.0", url: "https://learn.chatgpt.com/docs/config-file/config-reference" },
     claude: { version: "2.1.332", url: "https://code.claude.com/docs/en/settings-reference" },
-    grok: { version: "1.0.92", url: "https://docs.x.ai/build/settings/reference" },
+    grok: { version: "1.0.100", url: "https://docs.grok.com/build/settings/reference" },
     kimi: { version: "2.8.1", url: "https://moonshotai.github.io/kimi-code/en/configuration/config-files.html" },
   };
   const qc = useQueryClient();

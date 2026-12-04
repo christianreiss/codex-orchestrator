@@ -534,7 +534,7 @@ so switching the default model prunes only the unchanged, previously managed
 window; user-authored sibling fields and subsequent local edits are preserved.
 The default applies to new sessions after the next sync; `/context-window`
 continues to select a session-local size. The native field is documented in
-[xAI's settings reference](https://docs.x.ai/build/settings/reference#modelid);
+[xAI's settings reference](https://docs.grok.com/build/settings/reference#modelid);
 Grok Build 1.0.46's bundled model guide confirms that a `context_window` override
 selects the default from `context_windows`.
 
@@ -556,14 +556,15 @@ subagents, plugins, goals, memory, native command/HTTP hooks, notification hooks
 and built-in or command status lines. Features are configured only when an
 operator supplies them; support does not turn experimental features on.
 
-The field/type registry was checked on 2026-11-21 against the published Grok
-Build **1.0.92**. The verified Linux x64 artifact prints
-`grok 1.0.92 (b06756fd6256)` in an isolated home. Version-specific additions,
+The field/type registry was checked on 2026-12-04 against the published Grok
+Build **1.0.100**. The verified Linux x64 artifact prints
+`grok 1.0.100 (a43f92cc35ed)` in an isolated home. Version-specific additions,
 the reference digest and compatibility decisions are recorded in the
+[stable 1.0.100 section](#grok-10100-stable-2026-12-04) and the earlier
 [stable 1.0.92 section](#grok-1092-stable-2026-11-21).
 The older [public source reference](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md)
 is supplemented by the matching bundled configuration, hooks and status-line guides and
-[current settings reference](https://docs.x.ai/build/settings/reference).
+[current settings reference](https://docs.grok.com/build/settings/reference).
 The existing native floor remains Grok Build 1.0.50, including the
 `ui.timestamps` setting. `pager.toml`, custom
 `sandbox.toml` profiles and enterprise `requirements.toml` are separate files;
@@ -595,7 +596,7 @@ No permission defaults or modes are enabled automatically.
 Verified on 2026-11-10 against Grok Build 1.0.77 `inspect --json`'s actual
 permission loaded/skipped diagnostics, supplemented by the
 [permission value types](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config-types/src/permission.rs)
-and [permissions guide](https://docs.x.ai/build/features/permissions).
+and [permissions guide](https://docs.grok.com/build/features/permissions).
 
 The 2026-11-10 nested-structure audit also validates the following fixed user
 tables, including applicable version layers. Map names remain literal, including
@@ -2129,7 +2130,7 @@ and the [official npm package](https://registry.npmjs.org/@xai-official%2fgrok).
 The bundled config reference has SHA-256
 `ff38e8d0ba54e357f58e211a873e57235a8c170829465ccbf872db43eb854387`.
 Host capabilities depend on the observed CLI version; the installation minimum
-remains 1.0.50. The [public field reference](https://docs.x.ai/build/settings/reference)
+remains 1.0.50. The [public field reference](https://docs.grok.com/build/settings/reference)
 and bundled `26-config-reference.md` describe the following controls.
 
 - From 1.0.90, the native editor accepts `auto_mode.classifier_model`,
@@ -2153,6 +2154,39 @@ and bundled `26-config-reference.md` describe the following controls.
   on both 1.0.89 and 1.0.92 reports the entire `dashboard` table as unknown,
   including the documented `enabled` field. The 1.0.89 dashboard guide
   documents `grouping`; its interactive visual effect remains unverified.
+
+## Grok 1.0.100 stable (2026-12-04)
+
+npm `latest` and [xAI's stable channel](https://x.ai/cli/stable) publish 1.0.100.
+The bundled config reference (identical in 1.0.98–1.0.103) has SHA-256
+`6219d0a3ab4c1ba0090b12d015050309f49eae439c01ab556854271b81e5be51`; the
+[public field reference](https://docs.grok.com/build/settings/reference) moved from
+docs.x.ai to docs.grok.com. Every 1.0.92 field still round-trips. New user fields,
+each gated on the observed CLI version (false and conditional layers included;
+floors proven with each release's offline `inspect --json`):
+
+- From 1.0.93: `features.keybindings` (Boolean; daemon route only, reads
+  `$GROK_HOME/keybindings.toml`, which managed launches copy into the private
+  home) and `telemetry.otel_headers_helper` (string shell command printing a JSON
+  object of collector headers). Validation, preview and render never run the
+  helper; the native client runs it at startup, every 20 minutes and after an
+  export's 401/403.
+- From 1.0.94: `features.cursor_hook_entries` (Boolean; runs Cursor `preToolUse`
+  entries from `~/.cursor/hooks.json`, default off) and
+  `features.hide_unanswerable_always_allow` (Boolean; approval-prompt row only).
+
+Specific refusals, including conditional layers:
+
+- `features.login_dpop` (1.0.94 key-bound sign-in): the central refresher cannot
+  prove a key kept in the host's login file; managed logins pin it off (see
+  *Key-bound (DPoP) sign-in stays off*).
+- `features.unify_team_ask` (1.0.97 team account-unification messaging), like
+  `unify_ask`.
+- `ui.permission_mode = "bypassPermissions"`: 1.0.94 accepts it as an alias of
+  `always-approve`; older hosts refuse it, so the message asks for
+  `always-approve`.
+- The undocumented `features.login_dpop_upgrade` (1.0.96+) and
+  `features.daemon_sandbox` stay unknown settings.
 
 ## Configuration scope and client compatibility
 

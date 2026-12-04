@@ -1,5 +1,5 @@
 import { kimiNativeMinimum } from './kimi-native-settings.js';
-import { GROK_188_FEATURES, GROK_188_UI_FIELDS, GROK_188_MODEL_FIELDS, GROK_189_FEATURES, GROK_189_CONTEXTUAL_HINTS } from './grok-native-fields.js';
+import { GROK_188_FEATURES, GROK_188_UI_FIELDS, GROK_188_MODEL_FIELDS, GROK_189_FEATURES, GROK_189_CONTEXTUAL_HINTS, GROK_193_FEATURES, GROK_193_TELEMETRY, GROK_194_FEATURES } from './grok-native-fields.js';
 import { needsCodex164, needsCodex165, needsCodex166, needsCodex167, needsCodex168, needsCodex169, needsCodex170, needsCodex171, needsCodex172 } from './codex-native-capabilities.js';
 import type { Host } from '../db/schema.js';
 import { ValidationError } from '../http/errors.js';
@@ -86,6 +86,10 @@ function grokNativeMinimum(native: Record<string, unknown>, observed?: string, i
     || GROK_189_CONTEXTUAL_HINTS.some(key => has(record(ui.contextual_hints), key))) require('1.0.89');
   if (['classifier_model', 'classify_timeout_ms', 'prompt_type', 'reasoning_effort'].some(key => has(record(native.auto_mode), key))) require('1.0.90');
   if (has(features, 'wrap_image_relay') || has(record(native.models), 'headless_retry_deadline_secs')) require('1.0.92');
+  // 1.0.93/1.0.94 additions, floors proven with each release's offline inspector.
+  if (GROK_193_FEATURES.some(key => has(features, key))
+    || GROK_193_TELEMETRY.some(key => has(record(native.telemetry), key))) require('1.0.93');
+  if (GROK_194_FEATURES.some(key => has(features, key))) require('1.0.94');
   if (includeOverrides && Array.isArray(native.version_overrides)) for (const layer of native.version_overrides) {
     const patch = record(layer);
     if (observed && !grokLayerApplies(patch, observed)) continue;

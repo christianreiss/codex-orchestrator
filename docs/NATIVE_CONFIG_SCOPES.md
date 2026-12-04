@@ -15,7 +15,7 @@ profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `conf
 editors complement the existing model, effort, posture, MCP and authentication
 controls. This is not a claim that every native file or enterprise policy plane
 can be authored centrally. Coverage was reviewed against Codex 0.172.0
-(2026-11-28), Claude Code 2.1.332 (2026-11-28), Grok Build 1.0.92 (2026-11-28) and Kimi Code 2.8.1 (2026-11-28).
+(2026-11-28), Claude Code 2.1.332 (2026-11-28), Grok Build 1.0.100 (2026-12-04) and Kimi Code 2.8.1 (2026-11-28).
 
 | Engine | Centrally authored | Remains native-owned | Decision and reason |
 | --- | --- | --- | --- |
@@ -77,7 +77,7 @@ Use the official native mechanisms for the separate scopes:
   [managed settings deployment](https://code.claude.com/docs/en/managed-settings).
 - [Kimi configuration and native file scopes](https://github.com/MoonshotAI/kimi-code/blob/6a8493df3e1d796a63f7c7ca0de76c1e690cd943/docs/en/configuration/config-files.md).
 - [Grok complete configuration and precedence reference](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/26-config-reference.md)
-  and [current configuration guide](https://docs.x.ai/build/settings).
+  and [current configuration guide](https://docs.grok.com/build/settings).
 
 Wrong-scope input is not silently accepted as support. Claude reports managed-only
 and global-only keys explicitly; Codex identifies requirements-only root keys and
@@ -175,6 +175,11 @@ and 1.0.92 image relay and headless deadline each require their observed version
 Older dashboard settings can be retained in a conditional layer through 1.0.89.
 Native shared-daemon lifetime remains controlled by the managed session.
 See the [1.0.92 fields and compatibility rules](interface-cgx.md#grok-1092-stable-2026-11-21).
+Grok 1.0.93 adds `features.keybindings` and `telemetry.otel_headers_helper`,
+1.0.94 `features.cursor_hook_entries` and `features.hide_unanswerable_always_allow`;
+each requires its observed version. `features.login_dpop`, `features.unify_team_ask`
+and `ui.permission_mode = "bypassPermissions"` receive specific refusals. See the
+[1.0.100 fields](interface-cgx.md#grok-10100-stable-2026-12-04).
 
 ## Native version compatibility
 
@@ -240,7 +245,8 @@ structured-only settings do not raise either fleet-wide minimum. Grok already
 enforces its 1.0.50 native floor. Grok additions use exact conditional floors:
 1.0.63 for hook args/program status, 1.0.67 for inherited worktree approvals,
 1.0.68 for Vim keys (1.0.71 for `keys.vim = "all"`), 1.0.70 for additions without
-a proven earlier release, and 1.0.71–1.0.77 for the 1.0.77 audit's additions.
+a proven earlier release, 1.0.71–1.0.77 for the 1.0.77 audit's additions, and
+1.0.93/1.0.94 for the 1.0.100 audit's additions.
 Only applicable version overrides contribute to the floor. Native experiments
 and independent Cursor-worker settings are rejected because they require separate
 rollout-state and auth/session-lifecycle ownership. Project Grok configuration
