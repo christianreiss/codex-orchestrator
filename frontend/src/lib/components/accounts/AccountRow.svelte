@@ -4,7 +4,7 @@
    * plus an optional detail row (plan, login times, hosts, drain, pace, banked grants). At most one
    * badge per row: Login is plain "OK" text when the login is proven and a badge only for a problem;
    * Now is one plain word ("Active", "Cooldown", "Draining"; empty when idle); Banked is plain text,
-   * warning-toned only within 72 h of a lapse. Each value's explanation sits in its tooltip and, in
+   * warning-toned only within 10 days of a lapse. Each value's explanation sits in its tooltip and, in
    * full, in the detail row. Below 640 px the row is a block: name and actions on one line, login and
    * now, then the two windows side by side.
    */

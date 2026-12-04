@@ -10,7 +10,6 @@ import { InsecureWindowAdminService } from '../../../services/insecure-window-ad
 import { makeAdminEventsWriter } from '../../../services/admin-events-writer.js';
 import { createAgentPortalService } from '../../../services/agent-portal.js';
 import { listQuotaStops } from '../../../services/quota-stops.js';
-import { FeedbackService } from '../../../services/feedback.js';
 import { RunnerProxyService, createRunnerTelemetryReader, createSeedTokenStore } from '../../../services/runner-proxy.js';
 import { createRunnerValidationService, enabledProviderAccountIds } from '../../../services/runner-validation.js';
 import { createPooledAuthStoreService } from '../../../services/pooled-auth-store.js';
@@ -39,7 +38,6 @@ import {
 export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log'] | undefined) {
   const insecure = new InsecureWindowAdminService({ db: ctx.db, env: ctx.env, events: makeAdminEventsWriter(ctx.db) });
   const portal = createAgentPortalService(ctx.db, ctx.env, ctx.keyring);
-  const feedback = new FeedbackService(ctx.db, ctx.keyring);
   const runnerValidation = createRunnerValidationService({ db: ctx.db, keyring: ctx.keyring });
   const runner = new RunnerProxyService(ctx.env, log, {
     runnerValidation,
@@ -87,7 +85,6 @@ export function createStartersReader(ctx: RouteContext, log: FastifyRequest['log
       accounts: await read(can('auth.read_metadata'), async () => accountsSignal(await consoleAccounts(), enabled, can('auth.login'), now)),
       resets: await read(can('auth.read_metadata'), async () => resetsSignal(await consoleAccounts(), enabled, now)),
       stops: await read(can('agent_messaging.read'), async () => (await listQuotaStops(ctx.db, { all: false })).actionable_count),
-      feedback: await read(can('feedback.read'), async () => (await feedback.summary({ host_id: null, engine: null, admin_user_id: input.userId })).open),
     };
     const state = needsYou(sources);
     return {

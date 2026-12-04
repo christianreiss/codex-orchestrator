@@ -62,9 +62,9 @@ export const BUSY_STARTERS = {
   needs_you: [
     { id: 'approvals', label: '2 hosts are waiting for temporary access approval', prompt: 'Which hosts are waiting for temporary access approval, and what should I check before approving?', count: 2, tone: 'warning' },
     { id: 'runner', label: '1 engine fails login verification', prompt: 'Which engine fails login verification, and how do I fix it?', count: 1, tone: 'danger' },
-    { id: 'accounts', label: '3 accounts need attention or are near quota', detail: '1 near quota', prompt: 'Which accounts need attention or are near quota?', count: 3, tone: 'warning' },
+    { id: 'accounts', label: '3 account logins need attention', prompt: 'Which account logins need attention, and what should I do about it?', count: 3, tone: 'danger' },
   ],
-  failed: ['feedback'], calm: false,
+  failed: ['stopped sessions'], calm: false,
   page: [{ label: 'Which hosts need attention?', prompt: 'Which hosts need attention?' }],
 };
 

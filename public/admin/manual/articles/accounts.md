@@ -2,7 +2,7 @@
 title: Provider accounts
 section: Fleet operations
 verified: 2026-11-29
-sources: api/src/routes/admin/accounts/index.ts, api/src/routes/auth/index.ts, api/src/services/provider-accounts.ts, api/src/services/account-selection.ts, api/src/services/pooled-auth-store.ts, wrappers/cxx/internal/accountpool/context.go, frontend/src/routes/(providers)/accounts/+page.svelte, frontend/src/lib/components/accounts/AccountPolicy.svelte, frontend/src/lib/components/accounts/AccountScopes.svelte, frontend/src/lib/components/accounts/AccountGroupRow.svelte, frontend/src/lib/components/accounts/account-state.ts, frontend/src/lib/components/accounts/AccountRow.svelte, frontend/src/lib/components/accounts/PacePanel.svelte, api/src/services/account-login-health.ts, api/src/services/account-switch.ts, api/src/services/account-switch/pause.ts, wrappers/cxx/internal/accountgate/gate.go
+sources: api/src/routes/admin/accounts/index.ts, api/src/routes/auth/index.ts, api/src/services/provider-accounts.ts, api/src/services/account-selection.ts, api/src/services/pooled-auth-store.ts, wrappers/cxx/internal/accountpool/context.go, frontend/src/routes/(providers)/accounts/+page.svelte, frontend/src/lib/components/accounts/AccountPolicy.svelte, frontend/src/lib/components/accounts/AccountScopes.svelte, frontend/src/lib/components/accounts/AccountSummary.svelte, frontend/src/lib/components/accounts/account-state.ts, frontend/src/lib/components/accounts/AccountRow.svelte, frontend/src/lib/components/accounts/PacePanel.svelte, api/src/services/account-login-health.ts, api/src/services/account-switch.ts, api/src/services/account-switch/pause.ts, wrappers/cxx/internal/accountgate/gate.go
 ---
 
 Grok Build (`cgx`) is supported alongside Codex, Claude and Kimi Code; see [Grok Build](cgx) for
@@ -127,7 +127,7 @@ Migration `0035_provider_accounts.sql` preserves each previous canonical head as
 - frontend/src/routes/(providers)/accounts/+page.svelte
 - frontend/src/lib/components/accounts/AccountPolicy.svelte
 - frontend/src/lib/components/accounts/AccountScopes.svelte
-- frontend/src/lib/components/accounts/AccountGroupRow.svelte, frontend/src/lib/components/accounts/account-state.ts (engine groups, pool state and display names)
+- frontend/src/lib/components/accounts/AccountSummary.svelte, frontend/src/lib/components/accounts/account-state.ts (engine summary line, pool state and display names)
 
 ## Quota warnings, reset recovery and PayG
 

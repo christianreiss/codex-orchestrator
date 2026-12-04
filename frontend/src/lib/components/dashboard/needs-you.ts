@@ -5,12 +5,14 @@
  * with that page's own rule, so the two never disagree.
  *
  * Version drift and stale credentials are deliberately left out: they are
- * maintenance, not something waiting on a person.
+ * maintenance, not something waiting on a person. So are accounts near quota
+ * (Quota by engine and Accounts show them; nothing there waits on a person)
+ * and unclaimed feedback reports (owner decisions 2026-12-04).
  *
  * Pure and import-free at runtime so `node --test` can load it.
  */
 
-export type NeedsYouId = "approvals" | "agents" | "access" | "runner" | "accounts" | "resets" | "stops" | "feedback";
+export type NeedsYouId = "approvals" | "agents" | "access" | "runner" | "accounts" | "resets" | "stops";
 
 /**
  * One signal as the page can read it. `hidden`: this operator may not read
@@ -32,19 +34,19 @@ export interface NeedsYouInput {
   /** Switched-on engines whose login verification is failing. */
   runner: Source<number>;
   /**
-   * Accounts of switched-on engines: needing attention, near quota, and either. Near quota is
-   * pool-aware (`nearQuotaCounted`): an engine with several usable accounts counts only when none
-   * of them has headroom. `renew`: the id of the one listed account whose login needs renewal, when
-   * it is the only one listed and the operator may sign in from the console; the row then opens its
-   * renewal (`/accounts?login=<id>`).
+   * Accounts of switched-on engines whose login needs attention (sign-in needed or login failed).
+   * `renew`: the id of the one listed account whose login needs renewal, when it is the only one
+   * listed and the operator may sign in from the console; the row then opens its renewal
+   * (`/accounts?login=<id>`).
    */
-  accounts: Source<{ attention: number; nearQuota: number; either: number; renew?: number | null }>;
-  /** Claude banked resets of switched-on engines: expiring within 72 h, and worth using now. Absent: hidden. */
-  resets?: Source<{ expiring: number; useNow: number; early?: number; earlyEngine?: string | null }>;
+  accounts: Source<{ attention: number; renew?: number | null }>;
+  /**
+   * Claude banked resets of switched-on engines: expiring within 10 days (`firstExpiry`: the soonest
+   * of those ends), and worth using now; plus accounts that got their quota back early. Absent: hidden.
+   */
+  resets?: Source<{ expiring: number; useNow: number; early?: number; earlyEngine?: string | null; firstExpiry?: string | null }>;
   /** Sessions stopped at a usage limit that wait for a resume or "Mark handled" (open quota stops). Absent: hidden. */
   stops?: Source<number>;
-  /** Open feedback reports nobody has claimed. */
-  feedback: Source<number>;
 }
 
 export type NeedsYouTone = "danger" | "warning" | "info";
@@ -54,8 +56,12 @@ export interface NeedsYouRow {
   count: number;
   /** The row's sentence, also the link's accessible name. */
   text: string;
-  /** Secondary detail, e.g. the split behind a combined count. */
+  /** Secondary detail, e.g. the other parts of a combined row. */
   detail?: string;
+  /** An instant the sentence continues with ("…, the first in 1 d 20 h"): the soonest banked reset to expire. */
+  until?: string;
+  /** Words before that instant: "the first" when several resets expire, absent for a single one ("…, in 8 d 12 h"). */
+  untilLead?: string;
   /** Route inside the console, without the base path. */
   href: string;
   tone: NeedsYouTone;
@@ -75,7 +81,7 @@ export const NEEDS_YOU_LIMIT = 8;
 
 /** Rows appear in this order: what expires or blocks someone first. */
 const ENGINE_WORDS: Record<string, string> = { codex: "Codex", claude: "Claude", grok: "Grok", kimi: "Kimi" };
-const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "access", "runner", "accounts", "resets", "stops", "feedback"];
+const ORDER: readonly NeedsYouId[] = ["approvals", "agents", "access", "runner", "accounts", "resets", "stops"];
 
 const SOURCE_LABEL: Record<NeedsYouId, string> = {
   approvals: "access requests",
@@ -85,7 +91,6 @@ const SOURCE_LABEL: Record<NeedsYouId, string> = {
   accounts: "accounts",
   resets: "banked resets",
   stops: "stopped sessions",
-  feedback: "feedback",
 };
 
 const HIDDEN: Source<never> = { status: "hidden" };
@@ -130,22 +135,17 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
     }
     case "accounts": {
       const source = input.accounts;
-      if (source.status !== "ok" || source.value.either <= 0) return null;
-      const { attention, nearQuota, either, renew } = source.value;
-      const parts = [attention > 0 && `${attention} ${plural(attention, "needs", "need")} attention`, nearQuota > 0 && `${nearQuota} near quota`].filter(Boolean);
-      const single = either === 1 && typeof renew === "number" && Number.isInteger(renew) && renew > 0;
-      return {
-        id, count: either, tone: attention > 0 ? "danger" : "warning", href: single ? `/accounts?login=${renew}` : "/accounts",
-        text: `${either} ${plural(either, "account needs", "accounts need")} attention or ${plural(either, "is", "are")} near quota`,
-        detail: parts.join(" · "),
-      };
+      if (source.status !== "ok" || source.value.attention <= 0) return null;
+      const { attention: n, renew } = source.value;
+      const single = n === 1 && typeof renew === "number" && Number.isInteger(renew) && renew > 0;
+      return { id, count: n, tone: "danger", href: single ? `/accounts?login=${renew}` : "/accounts", text: `${n} account ${plural(n, "login needs", "logins need")} attention` };
     }
     case "resets": {
       const source = input.resets ?? HIDDEN;
       if (source.status !== "ok") return null;
-      const { expiring, useNow, early = 0, earlyEngine = null } = source.value;
+      const { expiring, useNow, early = 0, earlyEngine = null, firstExpiry = null } = source.value;
       if (expiring <= 0 && useNow <= 0 && early <= 0) return null;
-      const soon = expiring > 0 && `${expiring} banked ${plural(expiring, "reset expires", "resets expire")} within 3 days`;
+      const soon = expiring > 0 && `${expiring} banked ${plural(expiring, "reset expires", "resets expire")} within 10 days`;
       const now = useNow > 0 && `${useNow} banked ${plural(useNow, "reset is", "resets are")} worth using now`;
       const ahead = early > 0 && `${early} ${earlyEngine ? `${ENGINE_WORDS[earlyEngine] ?? earlyEngine} ` : ""}${plural(early, "account", "accounts")} got ${plural(early, "its", "their")} quota back before the scheduled reset`;
       const parts = [soon, now, ahead].filter((p): p is string => !!p);
@@ -154,6 +154,7 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
         id, count: Math.max(expiring, useNow, early), tone: expiring > 0 ? "warning" : "info", href,
         text: parts[0]!,
         ...(parts.length > 1 ? { detail: parts.slice(1).join(" · ") } : {}),
+        ...(soon && firstExpiry ? { until: firstExpiry, ...(expiring > 1 ? { untilLead: "the first" } : {}) } : {}),
       };
     }
     case "stops": {
@@ -161,12 +162,6 @@ function row(id: NeedsYouId, input: NeedsYouInput): NeedsYouRow | null {
       if (source.status !== "ok" || source.value <= 0) return null;
       const n = source.value;
       return { id, count: n, tone: "warning", href: "/accounts#quota-stops", text: `${n} ${plural(n, "session stopped", "sessions stopped")} at a usage limit ${plural(n, "waits", "wait")} for a resume` };
-    }
-    case "feedback": {
-      const source = input.feedback;
-      if (source.status !== "ok" || source.value <= 0) return null;
-      const n = source.value;
-      return { id, count: n, tone: "info", href: "/reports", text: `${n} unclaimed feedback ${plural(n, "report", "reports")}` };
     }
   }
 }

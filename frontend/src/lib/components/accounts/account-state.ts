@@ -948,8 +948,12 @@ const STATE_WORDS: Record<BankedResetGrant["state"], string> = {
   gone: "No longer listed",
 };
 
-/** A grant this close to its end is worth a warning tone. */
-export const BANKED_EXPIRY_WARN_MS = 72 * 3_600_000;
+/**
+ * A grant this close to its end is worth a warning tone here and a "Needs you" row on the Overview
+ * (owner decision 2026-12-04: 10 days, was 72 h). The server ports it for Chatty's starters
+ * (api/src/services/chatty/needs-you.ts).
+ */
+export const BANKED_EXPIRY_WARN_MS = 10 * 86_400_000;
 
 /** "1 Fable reset", "2 weekly resets". */
 export function kindCount(kind: BankedResetKind, count: number): string {
@@ -980,7 +984,7 @@ export interface BankedBadge {
 
 /**
  * The row badge: what the account holds and how soon the first one lapses ("1 reset · 3 d 4 h"),
- * warning-toned within 72 h. A never-checked account shows nothing here (its detail row says so);
+ * warning-toned within 10 days. A never-checked account shows nothing here (its detail row says so);
  * one that likely holds a new campaign grant shows an outline "Reset not checked".
  */
 export function bankedBadge(account: Pick<ProviderAccount, "banked_resets">, now = Date.now()): BankedBadge | null {
@@ -1011,7 +1015,7 @@ export const BANKED_EXPIRY_SHOW_MS = 30 * 86_400_000;
 
 /**
  * The Banked column of a Claude row: "4 resets" with "first expires in 6 d 12 h" when that is within
- * 30 days (warning within 72 h), "Not checked" (muted) when a campaign likely reached the account
+ * 30 days (warning within 10 days), "Not checked" (muted) when a campaign likely reached the account
  * after its last check, nothing otherwise.
  */
 export function bankedCell(

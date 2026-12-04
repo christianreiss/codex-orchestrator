@@ -239,7 +239,7 @@ export function agentSessionTools(): ChattyTool[] {
   return [
     define(
       'overview_read',
-      "Read the Overview's Needs-you list (access approvals, agents waiting, temporary access, runner, accounts, quota stops, feedback) with the operator's own read permissions.",
+      "Read the Overview's Needs-you list (access approvals, agents waiting, temporary access, runner, account logins, banked resets, quota stops) with the operator's own read permissions.",
       'admin.read',
       {},
       async (c) => {

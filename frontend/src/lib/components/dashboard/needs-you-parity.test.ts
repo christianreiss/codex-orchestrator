@@ -32,7 +32,7 @@ describe("Needs you parity fixture", () => {
     });
     const state = needsYou({
       approvals: ok(fixture.approvals), agents: ok(agents), access: ok(access), runner: ok(runner),
-      accounts: ok(accounts), resets: ok(resets), stops: ok(fixture.stops), feedback: ok(fixture.feedback),
+      accounts: ok(accounts), resets: ok(resets), stops: ok(fixture.stops),
     });
     assert.deepEqual(state.rows, fixture.expected.rows);
   });

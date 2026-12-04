@@ -134,6 +134,7 @@
       <!-- A window other than the column's own word (Grok's billing period) is named; on a phone the label above names it. -->
       <p class="mt-0.5 text-caption text-muted-foreground">{#if word}<span class="max-xl:hidden">{word}{#if coverage}{" · "}{/if}</span>{/if}{coverage}</p>
     {/if}
+    <!-- Windows beyond the two bars (Kimi Code's two monthly ones) are one caption, so the row keeps its height. -->
     {#if extra}<p class="text-caption text-muted-foreground" data-testid="extra-windows">{extra}</p>{/if}
   {:else if fallback === "—"}
     <span class="text-body-sm text-muted-foreground max-xl:hidden" aria-label="No reading">—</span>

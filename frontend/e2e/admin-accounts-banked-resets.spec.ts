@@ -68,7 +68,7 @@ for (const width of [1280, 320]) {
     await page.goto("/admin/accounts?engine=claude");
     // Banked resets live in their own column only; the summary does not repeat them.
     await expect(page.getByTestId("pool-banked")).toHaveCount(0);
-    // The Banked column is plain text: an expiry within 30 days as a caption, amber within 72 h; no badge.
+    // The Banked column is plain text: an expiry within 30 days as a caption, amber within 10 days; no badge.
     await expect(rowOf(page, "Alpha").getByTestId("account-banked")).toHaveText(/^(Banked:\s*)?1 reset\s*$/);
     await expect(rowOf(page, "Beta").getByTestId("account-banked")).toContainText("first expires in 1 d 6 h");
     await expect(rowOf(page, "Beta").getByTestId("account-banked").locator(".text-warning").first()).toBeVisible();

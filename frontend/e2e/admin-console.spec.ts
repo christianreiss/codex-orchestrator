@@ -526,6 +526,7 @@ test("Overview says calmly when nothing needs you", async ({ page }) => {
 
 test("Overview lists what needs you, counted like the owning pages and linked to them", async ({ page }) => {
   const soon = new Date(Date.now() + 600_000).toISOString();
+  const bankedEnd = new Date(Date.now() + 8 * 86_400_000 + 12.5 * 3_600_000).toISOString();
   const sessions = fixture("/admin/agent-sessions") as { sessions: Record<string, unknown>[] };
   // The count follows the server's S5 needs_operator on a listed (live) agent, not the prompt itself.
   const asking = { ...sessions.sessions[0], liveness: "live", read_only: false,
@@ -550,9 +551,19 @@ test("Overview lists what needs you, counted like the owning pages and linked to
       return { accounts: [
         account(1, "codex", { refresh_state: "login_required" }),
         account(2, "claude", { usage: { fetched_at: null, stale: false, short_used_percent: 92, short_resets_at: null, weekly_used_percent: 40, weekly_resets_at: new Date(Date.now() + 20 * 3600_000).toISOString() } }),
-        account(3, "claude", { sessions: [{ id: "s1", host_id: 2, expires_at: "2099-01-01T00:00:00Z" }], usage: { fetched_at: null, stale: false, short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: new Date(Date.now() + 70 * 3600_000).toISOString() } }),
+        account(3, "claude", { sessions: [{ id: "s1", host_id: 2, expires_at: "2099-01-01T00:00:00Z" }], usage: { fetched_at: null, stale: false, short_used_percent: 10, short_resets_at: null, weekly_used_percent: 10, weekly_resets_at: new Date(Date.now() + 70 * 3600_000).toISOString() },
+          // One banked reset ends in 8 d 12 h (inside the 10-day window), one in 40 days (not listed).
+          banked_resets: { checked_at: new Date().toISOString(), eligible_at: null, source: "host", eligible: true, ineligible_reason: null, cooldown_until: null, available: 2, usable: 2, used: 0, next_expiry_at: bankedEnd, likely_new_grant: null,
+            grants: [
+              { grant_key: "a".repeat(64), label: "One full limit reset", kind: "weekly", state: "usable", resets_total: 1, resets_left: 1, starts_at: null, ends_at: bankedEnd, clears: ["seven_day"], percent_used: {}, paused: false, usable_now: true, use_requires_limit: false, unavailable_reason: null, advice: null },
+              { grant_key: "b".repeat(64), label: "One full limit reset", kind: "weekly", state: "usable", resets_total: 1, resets_left: 1, starts_at: null, ends_at: new Date(Date.now() + 40 * 86_400_000).toISOString(), clears: ["seven_day"], percent_used: {}, paused: false, usable_now: true, use_requires_limit: false, unavailable_reason: null, advice: null },
+            ] } }),
+        // Grok's only account is at 95 %: full, but it waits on its reset, not on the operator.
+        account(4, "grok", { usage: { fetched_at: null, stale: false, short_used_percent: null, short_resets_at: null, weekly_used_percent: null, weekly_resets_at: null,
+          current_window: { used_percent: 95, period: "weekly", starts_at: null, resets_at: new Date(Date.now() + 30 * 3600_000).toISOString(), shared: true } } }),
       ] };
     }
+    // Unclaimed feedback is on the top bar and the Feedback page, not in Needs you.
     if (path === "/admin/feedback/summary") return { open: 3, in_progress: 1, blocked: 0 };
     // The server's pace for this pool: claude-2 and claude-3 lose 4 and 48 points at their resets.
     if (path === "/admin/accounts/pace") return { computed_at: "2026-11-28T12:00:00.000Z", engines: { claude: paceExample("room", { labels: { Private: "claude-1", ICS: "claude-2", DLS: "claude-3" } }) } };
@@ -560,6 +571,8 @@ test("Overview lists what needs you, counted like the owning pages and linked to
   await page.goto("/admin/dashboard");
   const list = page.getByRole("list", { name: "Waiting on you" });
   await expect(list.getByRole("link")).toHaveCount(6);
+  // The soonest end is a live time with its exact instant, not a frozen phrase (INT-6).
+  await expect(list.getByRole("link", { name: /banked reset/ }).locator("time")).toHaveAttribute("datetime", bankedEnd);
   const rows = await list.getByRole("link").evaluateAll((links) =>
     links.map((link) => [link.textContent?.replace(/\s+/g, " ").trim(), link.getAttribute("href")]));
   expect(rows).toEqual([
@@ -567,10 +580,14 @@ test("Overview lists what needs you, counted like the owning pages and linked to
     ["1 agent is waiting for your answer", "/admin/agents"],
     ["1 temporary access window is open", "/admin/hosts?insecure=1"],
     ["1 engine fails login verification", "/admin/dashboard?tab=runner"],
-    // claude-2 is at 92%, but claude-3 in the same pool has headroom: only the broken login waits on the operator.
-    ["1 account needs attention or is near quota 1 needs attention", "/admin/accounts?login=1"], // its login needs renewal
-    ["3 unclaimed feedback reports", "/admin/reports"],
+    // Only the broken login waits on the operator: neither claude-2 at 92 % nor Grok's one account at 95 % is listed.
+    ["1 account login needs attention", "/admin/accounts?login=1"], // its login needs renewal
+    ["1 banked reset expires within 10 days, in 8 d 12 h", "/admin/accounts?engine=claude"],
   ]);
+  await expect(list).not.toContainText("near quota");
+  await expect(list).not.toContainText("feedback");
+  // Near quota stays where quota is read: Grok's row says so in words.
+  await expect(page.getByRole("table", { name: "Quota by engine" }).locator('tr[data-engine="grok"]')).toContainText("Near quota");
   // The rail's Agents hub counts the same agent as the Overview row (one rule, agents/inbox.ts).
   const rail = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(rail.getByTestId("agents-nav-badge")).toHaveText("1");

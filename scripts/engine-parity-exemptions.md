@@ -142,7 +142,6 @@ python3 scripts/check-engine-parity.py
 | `api/test/unit/services/grok-permission-rules.test.ts` | Grok-only test/fixture for grok permission rules.test; Kimi has its own provider path. |
 | `api/test/unit/services/grok-usage.test.ts` | Grok-only test/fixture for grok usage.test; Kimi has its own provider path. |
 | `frontend/src/lib/assets/engines/grok.svg` | Grok-only implementation of grok; Kimi has its own provider path. |
-| `frontend/src/lib/components/dashboard/GrokUsage.svelte` | Grok-only implementation of GrokUsage; Kimi has its own provider path. |
 | `frontend/src/lib/components/settings/GrokEngineSection.svelte` | Grok-only implementation of GrokEngineSection; Kimi has its own provider path. |
 | `runner/grok.py` | Grok-only implementation of grok; Kimi has its own provider path. |
 | `runner/install-grok.mjs` | Grok-only implementation of install grok; Kimi has its own provider path. |

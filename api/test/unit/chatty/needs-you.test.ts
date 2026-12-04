@@ -39,7 +39,6 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
       accounts: ok(accounts),
       resets: ok(resets),
       stops: ok(fixture.stops),
-      feedback: ok(fixture.feedback),
     });
     expect(state.rows).toEqual(fixture.expected.rows);
     // Starters carry the Overview's own sentence and count, plus a prompt; no tool names.
@@ -51,18 +50,18 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
   it('hides zero and unreadable signals, names failed ones and is calm only when everything answered', () => {
     const quiet: NeedsYouInput = {
       approvals: ok(0), agents: ok(0), access: ok({ windows: 0, fleetUntil: null }), runner: ok(0),
-      accounts: ok({ attention: 0, nearQuota: 0, either: 0, renew: null }), stops: ok(0), feedback: ok(0),
+      accounts: ok({ attention: 0, renew: null }), stops: ok(0),
     };
     expect(needsYou(quiet)).toEqual({ rows: [], failed: [], calm: true });
-    const partial = needsYou({ ...quiet, agents: { status: 'hidden' }, feedback: { status: 'error' }, stops: ok(2) });
+    const partial = needsYou({ ...quiet, agents: { status: 'hidden' }, runner: { status: 'error' }, stops: ok(2) });
     expect(partial.rows.map((r) => r.id)).toEqual(['stops']);
-    expect(partial.failed).toEqual([{ id: 'feedback', label: 'feedback' }]);
+    expect(partial.failed).toEqual([{ id: 'runner', label: 'verification runner' }]);
     expect(partial.calm).toBe(false);
   });
 
   it('lets the starters call the list clear only when at least one signal was read', () => {
     const hidden = { status: 'hidden' as const };
-    const none: NeedsYouInput = { approvals: hidden, agents: hidden, access: hidden, runner: hidden, accounts: hidden, stops: hidden, feedback: hidden };
+    const none: NeedsYouInput = { approvals: hidden, agents: hidden, access: hidden, runner: hidden, accounts: hidden, stops: hidden };
     expect(needsYou(none).calm).toBe(true); // the Overview's rule
     expect(startersCalm(needsYou(none), none)).toBe(false);
     const one: NeedsYouInput = { ...none, stops: ok(0) };
@@ -73,9 +72,19 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
     const fleetOpen = accessSignal([], { open: true, until: '2026-11-29T15:00:00.000Z' }, now);
     expect(needsYou({ ...emptyInput(), access: ok(fleetOpen) }).rows[0]).toMatchObject({ id: 'access', count: 1, tone: 'danger', text: 'Fleet-wide temporary access is open' });
     const renew = accountsSignal([fixture.accounts[3]], ['claude'], true, now);
-    expect(renew).toEqual({ attention: 1, nearQuota: 0, either: 1, renew: 4 });
+    expect(renew).toEqual({ attention: 1, renew: 4 });
     expect(needsYou({ ...emptyInput(), accounts: ok(renew) }).rows[0]!.href).toBe('/accounts?login=4');
     expect(accountsSignal([fixture.accounts[3]], ['claude'], false, now).renew).toBeNull();
+  });
+
+  it('does not list an account for being near quota, and lists banked resets from 10 days before they end', () => {
+    // codex 1 is at 90 % and the only codex account: full, but nobody is waited on.
+    const full = accountsSignal([fixture.accounts[0]], ['codex'], true, now);
+    expect(full).toEqual({ attention: 0, renew: null });
+    expect(needsYou({ ...emptyInput(), accounts: ok(full) })).toEqual({ rows: [], failed: [], calm: true });
+    const grant = (ends_at: string) => [{ engine: 'claude', banked_resets: { grants: [{ state: 'usable', resets_left: 1, ends_at }] } }];
+    expect(resetsSignal(grant('2026-12-09T14:00:00.000Z'), ['claude'], now)).toMatchObject({ expiring: 1, firstExpiry: '2026-12-09T14:00:00.000Z' });
+    expect(resetsSignal(grant('2026-12-09T14:00:00.001Z'), ['claude'], now)).toMatchObject({ expiring: 0, firstExpiry: null });
   });
 
   it('offers page starters by context kind and page', () => {
@@ -93,6 +102,6 @@ describe('Chatty starters: the Overview Needs-you rules on the server', () => {
 function emptyInput(): NeedsYouInput {
   return {
     approvals: { status: 'hidden' }, agents: { status: 'hidden' }, access: { status: 'hidden' }, runner: { status: 'hidden' },
-    accounts: { status: 'hidden' }, stops: { status: 'hidden' }, feedback: { status: 'hidden' },
+    accounts: { status: 'hidden' }, stops: { status: 'hidden' },
   };
 }

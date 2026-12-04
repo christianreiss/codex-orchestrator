@@ -31,10 +31,13 @@ function account(id: number, b: BankedResets | null): ProviderAccount {
 }
 
 describe("banked resets", () => {
-  it("badges what is held and how soon it lapses, warning within 72 h", () => {
-    const far = account(1, banked({ grants: [grant({ kind: "fable" })], next_expiry_at: at(200) }));
-    assert.deepEqual([bankedBadge(far, NOW)?.label, bankedBadge(far, NOW)?.tone], ["1 reset · 8 d 8 h", "info"]);
-    assert.match(bankedBadge(far, NOW)!.detail, /Banked: 1 Fable reset\. The first expires in 8 d 8 h\./);
+  it("badges what is held and how soon it lapses, warning within 10 days", () => {
+    const far = account(1, banked({ grants: [grant({ kind: "fable" })], next_expiry_at: at(300) }));
+    assert.deepEqual([bankedBadge(far, NOW)?.label, bankedBadge(far, NOW)?.tone], ["1 reset · 12 d 12 h", "info"]);
+    assert.match(bankedBadge(far, NOW)!.detail, /Banked: 1 Fable reset\. The first expires in 12 d 12 h\./);
+    // The edge is 10 days: the same window that lists the reset under "Needs you" on the Overview.
+    assert.equal(bankedBadge(account(1, banked({ grants: [grant({ kind: "fable" })], next_expiry_at: at(240) })), NOW)?.tone, "warning");
+    assert.equal(bankedBadge(account(1, banked({ grants: [grant({ kind: "fable" })], next_expiry_at: at(241) })), NOW)?.tone, "info");
     const soon = account(2, banked({ grants: [grant({ ends_at: at(30) }), grant({ grant_key: "m".repeat(64), resets_left: 2, ends_at: at(90) })], next_expiry_at: at(30) }));
     assert.deepEqual([bankedBadge(soon, NOW)?.label, bankedBadge(soon, NOW)?.tone], ["3 resets · 1 d 6 h", "warning"]);
   });

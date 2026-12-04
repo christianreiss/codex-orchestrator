@@ -613,7 +613,7 @@ test('starters mirror the Overview: non-zero rows only, one-click questions, and
   const rows = panel.getByRole('list', { name: 'Needs you' }).getByRole('button');
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText('2 hosts are waiting for temporary access approval');
-  await expect(panel.getByText("I couldn't read feedback, so this may not be everything.")).toBeVisible();
+  await expect(panel.getByText("I couldn't read stopped sessions, so this may not be everything.")).toBeVisible();
   // One Needs-you read for every page: the page questions are the panel's own, so a navigation re-reads nothing.
   expect(asked).toEqual(['?page=dashboard']);
   await expect(panel.getByRole('group', { name: 'Questions to start with' }).getByRole('button')).toHaveText(['Which hosts need attention?', 'Which hosts have not checked in lately?']);

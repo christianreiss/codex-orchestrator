@@ -11,14 +11,13 @@
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import Info from "@lucide/svelte/icons/info";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-  import { Section } from "$lib/components/page";
+  import { Section, Timestamp } from "$lib/components/page";
   import { Button } from "$lib/components/ui/button";
   import { reactiveOptions } from "$lib/components/projects/reactive-options.svelte";
   import { authStore } from "$lib/stores/auth";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
   import { insecureApprovalsPendingQuery } from "$lib/api/overview";
   import { insecureSummaryQuery } from "$lib/api/insecure";
-  import { feedbackApi, feedbackKeys } from "$lib/api/feedback";
   import { agentSessionsQueryOptions, type AgentSessionsResponse } from "$lib/api/agentSessions";
   import { accountsQuery } from "$lib/api/accounts";
   import { quotaStopsQuery } from "$lib/api/quota-stops";
@@ -32,7 +31,6 @@
 
   const canReadHosts = $derived(auth.can("hosts.read"));
   const canReadAgents = $derived(auth.can("agent_portal.read"));
-  const canReadFeedback = $derived(auth.can("feedback.read"));
   const canReadStops = $derived(auth.can("agent_messaging.read"));
 
   // Same keys as the rail alert, top bar, Agents, Accounts and Runner views.
@@ -42,9 +40,6 @@
   const runner = createRunnerStateQuery();
   // Same key as the Accounts section; quota.stops.changed keeps it current.
   const stops = quotaStopsQuery(() => canReadStops);
-  const feedback = createQuery(
-    reactiveOptions(() => ({ queryKey: [...feedbackKeys.summary], queryFn: () => feedbackApi.summary(), enabled: canReadFeedback })),
-  );
   const sessions = createQuery<AgentSessionsResponse>(
     reactiveOptions(() => ({ ...agentSessionsQueryOptions(), enabled: canReadAgents })),
   );
@@ -68,7 +63,6 @@
       accounts: read(auth.can("auth.read_metadata"), $accounts, (data) => accountsSignal(data.accounts ?? [], $fleet.isEnabled, auth.can("auth.login"))),
       resets: read(auth.can("auth.read_metadata"), $accounts, (data) => resetsSignal(data.accounts ?? [], $fleet.isEnabled)),
       stops: read(canReadStops, $stops, (data) => data.actionable_count ?? data.open_count ?? 0),
-      feedback: read(canReadFeedback, $feedback, (data) => data.open ?? 0),
     }),
   );
 
@@ -83,7 +77,6 @@
       accounts: () => $accounts.refetch(),
       resets: () => $accounts.refetch(),
       stops: () => $stops.refetch(),
-      feedback: () => $feedback.refetch(),
     };
     for (const entry of list.failed) void refetch[entry.id]();
   }
@@ -105,7 +98,7 @@
               <TriangleAlert class={cn("h-4 w-4 shrink-0", row.tone === "danger" ? "text-destructive" : "text-warning")} aria-hidden="true" />
             {/if}
             <span class="min-w-0 flex-1">
-              <span class="block">{row.text}</span>
+              <span class="block">{row.text}{#if row.until}, {#if row.untilLead}{row.untilLead}{" "}{/if}<Timestamp value={row.until} compact live />{/if}</span>
               {#if row.detail}<span class="block text-body-sm text-muted-foreground">{row.detail}</span>{/if}
             </span>
             <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />

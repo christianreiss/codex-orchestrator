@@ -54,7 +54,7 @@ const scenarios: Record<string, () => ChattyScenario> = {
     : { events: SWITCH_REQUEST.slice(0, 2), active: { id: "run", status: "running", generation: 1, steps: 1, phase: "thinking", started_at: at(2), pending_action_id: null } },
   nearcard: () => ({ events: [{ id: 1, kind: "user", runId: "r", createdAt: at(1), body: { text: "How is the Claude account doing?" } },
     { id: 3, kind: "answer", runId: "r", createdAt: at(2), body: { text: "Close to its limits on both windows.", engine: "claude", model: "claude-test", sources: [], elements: [NEAR_CARD, runCard] } }] }),
-  failedonly: () => ({ events: [], starters: { needs_you: [], failed: ["feedback", "access requests"], calm: false, page: [] } }),
+  failedonly: () => ({ events: [], starters: { needs_you: [], failed: ["stopped sessions", "access requests"], calm: false, page: [] } }),
   empty: () => ({ events: [] }),
   answer: () => ({ events: ANSWER }),
   running: () => ({ events: [...ANSWER, ...SWITCH_REQUEST], active: { id: "run", status: "running", generation: 1, steps: 2, phase: "tool", started_at: at(2), pending_action_id: null } }),
