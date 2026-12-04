@@ -74,6 +74,9 @@ telemetry = false
   event = "StopFailure"
   timeout = 10
 
+[mcp]
+  startup_wait_ms = 5000
+
 [models]
 
   [models."kimi-code/k3"]

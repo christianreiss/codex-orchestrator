@@ -2,9 +2,11 @@ import { z } from 'zod';
 import { ValidationError } from '../http/errors.js';
 import { renderGrokNativeToml } from './grok-native-settings.js';
 
-// Audited against MoonshotAI/kimi-code tag @moonshot-ai/kimi-code@2.8.1
-// (62402f173c5a838a1c1f8fa263b637a22486fa39, re-audited 2026-11-28; no key or
-// provider type changed since 2.7.2), configSection contributions.
+// Audited against MoonshotAI/kimi-code tag @moonshot-ai/kimi-code@2.9.0
+// (914549ff404ade6c8ff5d55ad23c8d9c4fbf3e58, 2026-12-04), configSection
+// contributions. 2.9.0 added [experimental.cli|desktop] flag tables (hard 2.9.0
+// gate), [mcp] startup_wait_ms and provider display_name (older CLIs ignore
+// both, so no gate); 2.8.1 changed no key or provider type since 2.7.2.
 // Fixed schema keys are strict; record names and header/env keys remain literal.
 // Keep the original JSON after validation: parsing must never inject defaults or
 // silently strip an authored setting. Native files/auth/registry state are separate.
@@ -26,6 +28,7 @@ const provider = object({
   custom_headers: stringMap.optional(), default_model: str.optional(), type: str.optional(),
   api_key: str.optional(), api_key_env: str.optional(), oauth: oauth.optional(),
   env: stringMap.optional(), source: z.record(z.string(), tomlValue).optional(),
+  display_name: str.optional(),
 });
 const tuning = {
   max_context_size: int(1).optional(), max_input_size: int(1).optional(), max_output_size: int(1).optional(),
@@ -45,6 +48,19 @@ const task = object({
   bash_task_timeout_s: int().optional(), kill_grace_period_ms: int().optional(),
   print_wait_ceiling_s: int(1).optional(), print_max_turns: int(1).optional(),
   print_background_mode: z.enum(['exit', 'drain', 'steer']).optional(),
+});
+// 2.9.0 reads [experimental.cli] / [experimental.desktop] as per-client flag
+// tables and still migrates flat booleans into both. cli/desktop are reserved
+// bucket names there: a flat boolean with either name fails native validation.
+const experimentalBuckets = ['cli', 'desktop'];
+const experimental = z.record(z.string(), z.union([bool, z.record(z.string(), bool)])).superRefine((entries, ctx) => {
+  for (const [name, value] of Object.entries(entries)) {
+    const bucket = experimentalBuckets.includes(name);
+    if (bucket && typeof value !== 'object')
+      ctx.addIssue({ code: 'custom', path: [name], message: `reserved for the Kimi 2.9 [experimental.${name}] flag table; write [experimental.${name}] <flag> = true` });
+    else if (!bucket && typeof value !== 'boolean')
+      ctx.addIssue({ code: 'custom', path: [name], message: 'Expected boolean; only experimental.cli and experimental.desktop are flag tables' });
+  }
 });
 const service = object({ base_url: str.optional(), api_key: str.optional(), oauth: oauth.optional(), custom_headers: stringMap.optional() });
 const hookEvents = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionResult',
@@ -96,7 +112,8 @@ const schema = object({
   task: task.optional(), background: task.optional(),
   subagent: object({ timeout_ms: int().optional() }).optional(), swarm: object({ timeout_ms: int().optional() }).optional(),
   mcp: object({
-    startup_timeout_ms: int(1).max(2147483647).optional(), tool_timeout_ms: int(1).max(2147483647).optional(), default_deferred: bool.optional(),
+    startup_timeout_ms: int(1).max(2147483647).optional(), startup_wait_ms: int(0).max(2147483647).optional(),
+    tool_timeout_ms: int(1).max(2147483647).optional(), default_deferred: bool.optional(),
     reconnect_initial_delay_ms: int(1).max(2147483647).optional(), reconnect_max_delay_ms: int(1).max(2147483647).optional(),
   }).optional(),
   identity: object({ name: str.optional(), slug: str.optional() }).optional(),
@@ -105,7 +122,7 @@ const schema = object({
   image: object({ max_edge_px: int(1).optional(), read_byte_budget: int(1).optional() }).optional(),
   database: object({ base: bool.optional(), global_search: bool.optional(), search: bool.optional(), search_sync_session_cap: int(1).optional(), search_sync_debounce_ms: int().optional() }).optional(),
   watch: object({ enabled: bool.optional() }).optional(), workspace: object({ require_trust: bool.optional() }).optional(),
-  experimental: z.record(z.string(), bool).optional(),
+  experimental: experimental.optional(),
   services: object({ moonshot_search: service.optional(), moonshot_fetch: service.optional() }).optional(),
   permission: object({
     dangerous_command_guard: bool.optional(),
@@ -172,8 +189,10 @@ export function migrateStoredKimiNativeSettings(value: unknown): unknown {
 }
 
 /** Additions relative to the source-audited 2.5.3 floor; map names are opaque. */
-export function kimiNativeMinimum(value: unknown): '2.5.3' | '2.6.2' | '2.7.0' {
+export function kimiNativeMinimum(value: unknown): '2.5.3' | '2.6.2' | '2.7.0' | '2.9.0' {
   const root = record(value) ?? {};
+  // 2.5.3-2.8.1 reject the whole config when an experimental value is a table.
+  if (Object.values(record(root.experimental) ?? {}).some(flag => record(flag) !== undefined)) return '2.9.0';
   const providers = Object.values(record(root.providers) ?? {}).map(value => record(value) ?? {});
   const pool = record(record(root.secondary_model)?.models) ?? {};
   // 2.7.0 added the Bedrock provider type; older CLIs cannot construct it.

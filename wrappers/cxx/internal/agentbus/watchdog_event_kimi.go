@@ -5,11 +5,12 @@ import "os"
 // Kimi Code's StopFailure hook (kimi-hooks-v1) names the failed turn's error
 // class in `error_type` (the serialized error name, camelCase `errorType`
 // converted to snake_case by the hook matcher) and its text in
-// `error_message`. kimi-code 2.5.3 and 2.8.1 classify an HTTP 429 whose error
-// code is `exceeded_current_quota_error` as APIProviderQuotaExhaustedError
-// (agent-core-v2 llm-adapter/contract/errors.ts, provider/kimi/errors.ts);
-// every other 429 is APIProviderRateLimitError, and an overloaded provider
-// APIProviderOverloadedError.
+// `error_message`. kimi-code 2.5.3 through 2.9.0 classify an HTTP 429 whose
+// error code is `exceeded_current_quota_error` as APIProviderQuotaExhaustedError
+// (core llm/builtin/provider/kimi/errors.ts; the classes live in agent-core-v2
+// llm-adapter/contract/errors.ts up to 2.8.1 and provider-catalog/errors.ts
+// from 2.9.0, names unchanged); every other 429 is APIProviderRateLimitError,
+// and an overloaded provider APIProviderOverloadedError.
 const (
 	kimiQuotaExhaustedError = "APIProviderQuotaExhaustedError"
 	kimiRateLimitError      = "APIProviderRateLimitError"

@@ -80,6 +80,41 @@ func TestKimiStopReportsIdleOnlyWhenTheTurnEnds(t *testing.T) {
 	}
 }
 
+// Kimi 2.9.0 calls Stop after a Stop continuation turn with stop_hook_active
+// true and ignores its block. That Stop must not spend the ring: no output,
+// exit 0, idle reported, and the message still rings at the next real Stop.
+func TestKimiContinuationStopKeepsTheRingAndReportsIdle(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CXX_AGENT_PORTAL_ENGINE", "kimi")
+	t.Setenv(envSessionID, "kimi-stop-continuation")
+	var pending atomic.Value
+	pending.Store(`{"pending":[{"message_id":"peer-pending","kind":"message","from":{"alias":"Peer","engine":"kimi"}}]}`)
+	events := kimiBroker(t, &pending)
+	poll := func(payload string) (int, string, string) {
+		var out, diag bytes.Buffer
+		code := RunCommand([]string{"poll", "--hook", "Stop", "--dialect", "kimi"}, strings.NewReader(payload), &out, &diag, "test")
+		return code, out.String(), diag.String()
+	}
+	continuation := `{"hook_event_name":"Stop","session_id":"` + testKimiID + `","stop_hook_active":true}`
+	if code, out, diag := poll(continuation); code != 0 || out != "" || diag != "" {
+		t.Fatal("continuation Stop rang", code, out, diag)
+	}
+	if got := events(); len(got) != 1 || got[0] != hookEventStop {
+		t.Fatalf("continuation Stop reported %v", got)
+	}
+	// Only a real boolean marks a continuation; anything else rings as before.
+	for _, step := range []struct{ marker, id string }{{`false`, "peer-pending"}, {`"true"`, "peer-next"}} {
+		pending.Store(`{"pending":[{"message_id":"` + step.id + `","kind":"message","from":{"alias":"Peer","engine":"kimi"}}]}`)
+		payload := `{"hook_event_name":"Stop","session_id":"` + testKimiID + `","stop_hook_active":` + step.marker + `}`
+		if code, _, diag := poll(payload); code != 2 || !strings.Contains(diag, step.id) {
+			t.Fatal("Stop did not ring", step.marker, code, diag)
+		}
+	}
+	if got := events(); len(got) != 1 {
+		t.Fatalf("a blocking Stop reported %v", got)
+	}
+}
+
 // The prompt hook carries a switch notice even when the mailbox is empty.
 func TestKimiPromptShowsSwitchNoticeWithEmptyMailbox(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())

@@ -27,6 +27,10 @@ const invalid = [
   { token_counting: { strategy: 'bogus' } }, { model_catalog: { refresh_interval_ms: -1 } },
   { environments: { default: 'missing' } }, { environments: { local: { type: 'ssh', host: 'test' } } },
   { nativeTypo: true },
+  { experimental: { cli: true } }, { experimental: { desktop: false } }, { experimental: { cli: { beta: 'yes' } } },
+  { experimental: { tower: { nested: true } } }, { experimental: { tower: 'yes' } },
+  { mcp: { startup_wait_ms: -1 } }, { mcp: { startup_wait_ms: 2147483648 } }, { mcp: { startup_wait_ms: 1.5 } },
+  { providers: { test: { display_name: 1 } } },
 ];
 
 describe('Kimi native settings schema and retirements', () => {
@@ -55,6 +59,22 @@ describe('Kimi native settings schema and retirements', () => {
     expect(rendered.content).toContain('refresh_on_start = false');
     expect(rendered.content).toContain('remoteBin = "/bin/kimi"');
     expect(input.permission.rules[0]).not.toHaveProperty('scope');
+  });
+  it('accepts the Kimi 2.9 experimental flag tables beside flat flags, startup_wait_ms and provider display_name', () => {
+    const input = {
+      experimental: { tower: true, notify_user: false, cli: { beta: true, 'literal.flag': false }, desktop: {} },
+      mcp: { startup_wait_ms: 0, startup_timeout_ms: 1 },
+      providers: { 'my.provider': { type: 'openai', display_name: 'My provider' } },
+    };
+    expect(normalizeKimiNativeSettings(input)).toEqual(input);
+    expect(normalizeKimiNativeSettings({ mcp: { startup_wait_ms: 2147483647 } })).toEqual({ mcp: { startup_wait_ms: 2147483647 } });
+    const rendered = service.render({ native_settings: input }, 'kimi').content;
+    expect(rendered).toContain('[experimental.cli]');
+    expect(rendered).toContain('"literal.flag" = false');
+    expect(rendered).toContain('startup_wait_ms = 0');
+    expect(rendered).toContain('display_name = "My provider"');
+    expect(() => normalizeKimiNativeSettings({ experimental: { cli: true } })).toThrow(/experimental\.cli: reserved for the Kimi 2\.9 \[experimental\.cli\] flag table/);
+    expect(() => normalizeKimiNativeSettings({ experimental: { tower: { on: true } } })).toThrow(/experimental\.tower: Expected boolean/);
   });
   it('refuses [hosts] with a specific reason while other unknown keys keep the generic one', () => {
     expect(() => normalizeKimiNativeSettings({ hosts: { box: { host: 'example' } } })).toThrow(/native_settings\.hosts: SSH hosts are consumed only by the Kimi web\/desktop server bridge/);
@@ -117,6 +137,24 @@ describe('Kimi native conditional capabilities', () => {
     expect(() => render('Kimi Code 2.6.3', input)).toThrow(/2\.7\.0/);
     expect(() => render('Kimi Code 2.7.0', input)).not.toThrow();
     expect(() => render('2.7.2', input)).not.toThrow();
+  });
+  it.each([{ experimental: { cli: { beta: true } } }, { experimental: { tower: true, desktop: {} } },
+    { experimental: { desktop: { tower: false } }, providers: { aws: { type: 'bedrock' } } },
+  ])('requires 2.9.0 for experimental flag tables, which older CLIs reject: %j', input => {
+    expect(kimiNativeMinimum(input)).toBe('2.9.0');
+    expect(() => render('2.8.1', input)).toThrow(/2\.9\.0.*ckx update/);
+    expect(() => render('2.5.3', input)).toThrow(/2\.9\.0/);
+    expect(() => render(null, input)).toThrow(/2\.9\.0.*unreported/);
+    expect(() => render('Kimi Code 2.9.0', input)).not.toThrow();
+    expect(() => render('2.9.1', input)).not.toThrow();
+  });
+  it('does not gate flat experimental flags, startup_wait_ms or provider display_name, which older CLIs ignore', () => {
+    for (const input of [{ experimental: { tower: true } }, { mcp: { startup_wait_ms: 30000 } },
+      { providers: { example: { type: 'openai', display_name: 'Example' } } }, { experimental: {} },
+    ]) {
+      expect(kimiNativeMinimum(input)).toBe('2.5.3');
+      expect(() => render('2.5.3', input)).not.toThrow();
+    }
   });
   it('does not gate empty, differently typed or literally named providers on 2.7.0', () => {
     for (const input of [{ providers: { bedrock: { type: 'openai' } } }, { providers: { example: { type: '' } } },

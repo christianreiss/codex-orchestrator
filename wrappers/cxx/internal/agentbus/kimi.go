@@ -165,6 +165,10 @@ func runKimiPoll(event string, stdin io.Reader, stdout, stderr io.Writer) error 
 	var input struct {
 		ID    string `json:"session_id"`
 		Event string `json:"hook_event_name"`
+		// Kimi 2.9.0+ runs Stop again after a Stop continuation turn with
+		// stop_hook_active true and discards any block it returns. Older
+		// releases never call Stop for that turn and send no such field.
+		Continuation any `json:"stop_hook_active"`
 	}
 	if json.Unmarshal(raw, &input) != nil || !kimiSessionID(input.ID) || input.Event != event {
 		return nil
@@ -183,6 +187,14 @@ func runKimiPoll(event string, stdin io.Reader, stdout, stderr io.Writer) error 
 	}
 	// A prompt is busy whatever the mailbox holds: report it first.
 	if event != hookEventStop && !report() {
+		return nil
+	}
+	// Kimi ignores a block on a continuation Stop, so the turn ends here.
+	// Ringing now would spend the message's once-only Stop ring and chain
+	// step on a notice the model never sees: leave pending mail for the next
+	// prompt or Stop and report idle for the turn that really ended.
+	if event == hookEventStop && input.Continuation == true {
+		report()
 		return nil
 	}
 	box, err := peekMailbox(5 * time.Second)

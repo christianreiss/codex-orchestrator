@@ -165,12 +165,49 @@ digests and license are recorded in `api/test/fixtures/kimi-native-2.6/`.
 
 | File | Owner | Content |
 |---|---|---|
-| `config.toml` | fleet-owned paths, user keys preserved | `default_model`, `default_permission_mode` (`manual`/`yolo`/`auto`), `telemetry=false`, `auto_session_title=false`, `disable_feedback_survey=true`, `[providers."managed:kimi-code"]` (`type="kimi"`, `base_url`, `oauth={storage="file",key="oauth/kimi-code"}`), `[models."kimi-code/<id>"]`, `[thinking] effort`, `[[hooks]]` for the receiver |
+| `config.toml` | fleet-owned paths, user keys preserved | `default_model`, `default_permission_mode` (`manual`/`yolo`/`auto`), `telemetry=false`, `auto_session_title=false`, `disable_feedback_survey=true`, `[providers."managed:kimi-code"]` (`type="kimi"`, `base_url`, `oauth={storage="file",key="oauth/kimi-code"}`), `[models."kimi-code/<id>"]`, `[thinking] effort`, `[[hooks]]` for the receiver, `[mcp] startup_wait_ms = 5000` when unset (see below) |
 | `credentials/kimi-code.json` (0600) | wrapper | access-only projection above |
 | `device_id` (0600) | wrapper | canonical `device_id` |
 | `AGENTS.md` | wrapper | private per-launch copy of fleet instructions plus the current launch identity (digest in `~/.ckx/state`, the Kimi state dir mirroring Grok's `~/.cgx/state`) |
 | `skills/` | wrapper (`skillstore`) | native fleet Skills (`kimi_skills` bundle field, `/skills?engine=kimi`) |
 | `mcp.json` | wrapper | `{"mcpServers":{…}}` with the fleet MCP and `cxx-agent` |
+
+The private home is removed after the launch. Native data that must outlive it
+is a symlink into the durable base home (`~/.kimi-code`, or the user's own
+`KIMI_CODE_HOME`): `sessions/`, `skills/`, `agents/`, `store/`, `blobs/`,
+`cache/` and `worktrees/` (linked since the Kimi 2.9.0 review). Kimi 2.9.0 creates the git
+worktrees of `kimi -w [name]`, TUI `/worktree` and "Move current" under
+`$KIMI_CODE_HOME/worktrees/<repo-key>/<name>` and keeps them after the session
+by default. Kimi realpaths that parent before `git worktree add`, so git
+records the base-home path. Verified on 2026-12-04 with the official 2.9.0
+binary, a loopback provider and a symlinked private home: the checkout and an
+uncommitted file survived removal of the private home, and `git worktree list
+--porcelain` showed the base-home path, not prunable. cxx 0.9.233 and older kept the
+directory inside the private home, so such worktrees and their uncommitted
+changes were deleted with it.
+
+Kimi 2.9.0 waits at most `[mcp] startup_wait_ms` (default 2000) for the
+initial MCP servers and then fixes a new session's top-level tool list; a
+resumed session restores that list. A model without the
+`dynamically_loaded_tools` capability cannot call the tools of a server that
+connected later for the rest of the session, which would leave a session
+without the fleet MCP or `cxx-agent` (`agent_listen`, `agent_task_result`, ...).
+The fleet renders explicit model capabilities without that capability. The
+wrapper therefore writes `startup_wait_ms = 5000` into the private
+`config.toml` of each launch when the merged config has no such key. An
+authored value, zero included, is kept, and `KIMI_MCP_STARTUP_WAIT_MS` outranks
+both natively. The base-home `config.toml` is not changed. Measured on one
+fast host (biest, 2026-12-04): `cxx agent mcp --auto` answered `tools/list`
+8-15 ms after spawn, the fleet communicator MCP 82-103 ms. A dead user MCP
+server now delays a start by at most 5 s, against its 30 s startup timeout in
+2.8.1. With the official 2.9.0 binary and a loopback model without that
+capability, a stdio MCP server that answers after 3 s was only announced in a
+reminder with the default wait, and was a top-level tool with 5000. Native
+`doctor config` on 2.5.3, 2.8.1 and 2.9.0 accepts the rendered config; the
+older clients ignore the key. Per-server `deferred = false` is not rendered:
+it changes how a model with dynamic tool loading discloses a tool that is
+already in the baseline (`select_tools`), not whether a late server joins it.
+Sessions created before this change keep their restored tool list.
 
 Process environment for every managed start: `KIMI_CODE_HOME=<private home>`,
 `KIMI_DISABLE_TELEMETRY=1`, `KIMI_CODE_NO_AUTO_UPDATE=1`.
@@ -194,7 +231,7 @@ Process environment for every managed start: `KIMI_CODE_HOME=<private home>`,
 `cdn.kimi.com`), verify sha256, install to `~/.cxx/engines/kimi/<version>/kimi`,
 probe `kimi --version`, prune with `enginestore`. Latest pointer:
 `https://code.kimi.com/kimi-code/latest` (plain text); it returned `2.7.2` on
-2026-11-20 and `2.8.1` on 2026-11-28. Unlocked hosts (`client_version_kimi=latest`) resolve the target
+2026-11-20, `2.8.1` on 2026-11-28 and `2.9.0` on 2026-12-04. Unlocked hosts (`client_version_kimi=latest`) resolve the target
 through that pointer (`client-versions.ts`), so they install the current stable
 release on the next `ckx update`. The `2.5.3` constants (`PinnedVersion` in the
 wrapper, `KIMI_MIN_CLIENT_VERSION` in `kimi-auth.ts`) are only the first-launch
@@ -232,7 +269,7 @@ Server-side, per account: `GET {base_url}/usages` with
 window and the 7 d window the long one, so Kimi takes part in quota
 observation, `quota_get`, warnings and hard-fail like Codex and Claude.
 
-### Native argument boundaries (verified against 2.7.2 and 2.8.1)
+### Native argument boundaries (verified against 2.7.2, 2.8.1 and 2.9.0)
 
 The wrapper keeps values opaque at the scope where the native parser reads them,
 including `provider catalog list --filter/--url` and `provider catalog add
@@ -262,10 +299,23 @@ Ordinary native `upgrade`/`update` remains owned by `ckx update`. Kimi Code 2.5.
 and 2.7.2 report bare `setup` and `install` as unknown commands. The wrapper
 passes those words through, including when they are values for `--prompt`.
 
-The checked-in help snapshot records actual 2.8.1 output (binary SHA-256
-`88a9a7788fa4a6d6959b253de118446ec55ce9f106093a318a61bd369d242ad4`, source
-commit `62402f173c5a838a1c1f8fa263b637a22486fa39`; refreshed 2026-11-28 from
-2.7.2, whose help text was byte-identical) plus separately labeled hidden option
+Kimi 2.9.0 added two hidden root options: `-w`/`--worktree [name]` (optional
+value; creates or enters a managed git worktree, see Host files) and
+`--worktree-base <ref>` (required value). Both are tabled, so `kimi -w server`
+names a worktree `server` and `kimi --worktree-base rc -w` uses `rc` as the base
+ref; neither is refused as the `server`/`rc` service, as the official 2.9.0
+binary confirmed. A following flag is not the optional `-w` value
+(`kimi -w -p server`). Native refuses `-w` with `-S`/`-c`/`--environment` and
+`--worktree-base` without `-w`. An account-switch restart therefore drops both
+options with the initial prompt and session choice: `-S <id>` alone resumes
+the session and switches into its worktree (2.9.0 prints "Switched to
+<worktree> to resume this session").
+
+The checked-in help snapshot records actual 2.9.0 output (binary SHA-256
+`1ff0f4d4f4b335de88739e0c5e83ea139f4da813cc76e784f7d764dad350b39f`, source
+commit `914549ff404ade6c8ff5d55ad23c8d9c4fbf3e58`; restamped 2026-12-04 from
+2.8.1, whose help text for all 34 scopes is byte-identical, and before that
+from 2.7.2) plus separately labeled hidden option
 and command evidence (`hidden_source_options`, `hidden_source_commands`).
 The hidden `--socket`/`--managed-by` options of `web`/`server`/`rc` are
 deliberately not tabled: those commands are refused by name before any option
@@ -348,7 +398,21 @@ deliveries prints the continuation text on stderr and exits 2 (block);
 nothing pending, or any error, is an empty exit 0 (Kimi hooks fail open).
 A blocking `Stop` reports no turn activity (the turn goes on, and its
 continuation starts with `TurnStarted`); only a `Stop` that lets the turn end
-reports idle. `UserPromptSubmit` also carries the credential notice (for
+reports idle.
+
+A blocking `Stop` starts one continuation turn. Kimi 2.8.1 and older never
+call `Stop` at the end of that turn, so no idle report followed it and the
+session showed as working until its next prompt. Kimi 2.9.0 calls `Stop` there
+with `stop_hook_active: true` and ignores any block. The `kimi` dialect treats
+that `Stop` (boolean `true` only) as a turn end: it prints nothing, exits 0,
+reports idle and leaves pending mail unrung, so its once-per-message ring and
+Stop chain step stay available for the next prompt or `Stop`. Verified on
+2026-12-04 with the official 2.9.0 binary in an interactive PTY and a loopback
+provider: the block reached the provider as a continuation turn, and the next
+`Stop` carried `stop_hook_active: true`. In `-p` mode, 2.9.0 exited before the
+continuation in 20 of 20 canary runs (see the 2.9.0 baseline below).
+
+`UserPromptSubmit` also carries the credential notice (for
 example "now runs on account …" after an account switch) when the mailbox is
 empty.
 
@@ -517,7 +581,7 @@ is still the way to verify it.
   `account_id`, `binding_generation`). Details: `docs/interface-clx.md` → *Failure reports survive a
   failed upload*.
 - **Quota producer.** The `StopFailure` hook runs `agent watchdog-event`. The
-  Kimi dialect reads `error_type`/`error_message` (kimi-code 2.5.3 and 2.8.1:
+  Kimi dialect reads `error_type`/`error_message` (kimi-code 2.5.3 through 2.9.0:
   hook payload `errorType: error.name`, converted to snake_case).
   `APIProviderQuotaExhaustedError` (HTTP 429 with code or type
   `exceeded_current_quota_error`) reports `failure: capacity` plus
@@ -716,7 +780,8 @@ install or activate its remote environment or credential.
 | `max_ralph_iterations`, `compaction_trigger_ratio`, `compaction_max_attempts` | Integer ≥ −1; number 0.5–0.99; integer ≥ 1 respectively |
 | `task` / legacy `background` | Nonnegative integer timeouts/grace periods; positive `print_wait_ceiling_s` / `print_max_turns`; `print_background_mode = exit|drain|steer` |
 | Subagent/swarm timeouts | Nonnegative integer milliseconds, including zero |
-| MCP timeout/reconnect fields | Integer milliseconds 1–2,147,483,647 |
+| MCP timeout/reconnect fields | Integer milliseconds 1–2,147,483,647; `startup_wait_ms` (2.9.0) 0–2,147,483,647 |
+| `experimental` | Flat flags are booleans; `cli` / `desktop` (2.9.0) are only flag tables of booleans |
 | Model context/input/output and read/image limits | Positive integers, including model `overrides`; identity/routing fields are rejected in model overrides |
 | Permission rules | `allow|deny|ask`, nonempty native pattern, persistent `user|project` scope; transient turn/session scopes are ignored by the user consumer and rejected here |
 | Hooks | Native event enum, nonempty command, optional string matcher, integer timeout 1–600 seconds; unsupported hook fields rejected |
@@ -881,6 +946,143 @@ Open points (unchanged, no code change):
 - Provider names behind the aliases (official model table, 2026-11-28):
   `kimi-for-coding` is K2.8 Preview and `kimi-for-coding-highspeed` is K2.7 Code
   Highspeed. Fleet labels stay alias-neutral because the alias target moves.
+
+### Reviewed baseline moved to 2.9.0 (2026-12-04)
+
+Stable 2.9.0 (tag `@moonshot-ai/kimi-code@2.9.0`, commit
+`914549ff404ade6c8ff5d55ad23c8d9c4fbf3e58`, published 2026-12-03T12:15Z) is
+what `/latest` serves, so unlocked hosts install it on their next update.
+CDN manifest SHA-256 `934e7a7899e465d1bf908127b227768facd1722b7c8f6ff92cb840847d9ee2b6`;
+linux-x64 `1ff0f4d4f4b335de88739e0c5e83ea139f4da813cc76e784f7d764dad350b39f`,
+linux-arm64 `756d39a48277665f0aa2ec09e424eab5147168624f6850ac839bfb298a4e3f70`.
+
+Configuration delta against 2.8.1 (`config-manifest.toml`, configSection
+sources, and native `doctor config` on the official 2.5.3, 2.8.1 and 2.9.0
+binaries):
+
+- `[experimental]` is now a strict object of two flag tables, `cli` and
+  `desktop` (`beta = true` inside one is the Beta master switch). Flat booleans
+  are still read and copied into both tables (`notify_user` into `cli` only).
+  2.5.3 and 2.8.1 reject a config with either table (`experimental.cli:
+  expected boolean, received object`), so `kimiNativeMinimum` returns
+  **2.9.0** for any table value and delivery to an older or unreported host
+  fails with the `ckx update` instruction. 2.9.0 rejects a flat boolean named
+  `cli` or `desktop` (`expected record, received boolean`); central validation
+  rejects it too, with its own reason. 2.8.1 registered no flag with either
+  name, so such a value had no effect there. Stored settings are
+  validated again when they are rendered: a stored flat `experimental.cli` or
+  `experimental.desktop` now fails that host's render with the same reason
+  instead of reaching a 2.9.0 host that would reject it. Remove it in the
+  editor.
+- `[mcp] startup_wait_ms` (integer 0–2,147,483,647, default 2000, env
+  `KIMI_MCP_STARTUP_WAIT_MS`) and `providers.<name>.display_name` (string) are
+  accepted without a version gate: 2.5.3 and 2.8.1 accept and ignore both
+  (doctor OK), and the wrapper writes `startup_wait_ms` into every launch's
+  private config itself (see Host files above).
+- `[mcp] default_deferred` keeps its type, but its default flipped from false
+  to true. `[auto_review]` (removed in the release notes) existed only in 2.9.0
+  canaries, so there is nothing to migrate.
+- Hook schema and the 20-event enum are unchanged.
+
+Native `doctor config` on 2.9.0 accepts a rendered config with flat flags,
+both flag tables (including a dotted literal flag name), `startup_wait_ms = 0`
+and a provider `display_name`; 2.8.1 rejects the same file on the two tables
+only. Privacy defaults are unchanged (`auto_session_title`,
+`disable_feedback_survey` and the doctor warning as described above).
+
+Other 2.9.0 changes, source-inspected unless stated:
+
+- Hooks: `Stop` now carries `response_text`, `transcript_path` and
+  `stop_hook_active` (see Receiver); `UserPromptSubmit` still appends plain
+  stdout and also accepts structured `hookSpecificOutput.additionalContext`;
+  `SessionStart` injects structured `additionalContext` (not plain stdout) and
+  is awaited before the session settles, so `agent native-session` latency
+  adds to startup; `PreToolUse` / `PostToolUse` gained `updatedInput` /
+  `updatedToolOutput`, which the fleet's silent activity hooks never emit. The
+  fleet keeps its plain-text ring and the per-launch identity in `AGENTS.md`.
+- Print-mode `Stop` (measured): `TestKimiNativeHooksCanary` with
+  `CXX_KIMI_CANARY_BIN` set to the official 2.9.0 binary failed 20 of 20 runs.
+  In `-p` mode the 2.9.0 process exits before any continuation turn (one
+  provider request). In six further manual runs with `SessionStart`,
+  `TurnStarted`, `Stop`, `Interrupt` and `SessionEnd` hooks, `Stop` was
+  invoked in three (with `stop_hook_active: false`) and `SessionEnd` in none,
+  so a headless run cannot rely on either hook for its idle report. The same test passed 20 of 20 on 2.8.1 in the same session
+  (earlier 2.8.1 batches: 20/20 and 8/20). A blocking `Stop` in a
+  headless run therefore spends that message's Stop ring without the model
+  seeing it; the message stays queued in the mailbox for a later prompt or
+  `agent_listen`. The interactive TUI runs the continuation (see Receiver).
+- MCP: tool baseline frozen after `[mcp] startup_wait_ms` (see Host files);
+  `[mcp] default_deferred` now defaults to true.
+- Home: new `worktrees/` (linked, see Host files) and an
+  `experimental-migrations.json` marker on the legacy Tower migration path
+  (harmless in the private home). Session buckets `wd_<slug>_<sha12>` are now
+  derived from the project root, so worktrees share the main checkout's
+  bucket; transcript checks glob `sessions/*/<id>/` and are unaffected, and
+  `projects.json` keeps `schema_version = 2`.
+- CLI: `--help` of all 34 snapshot scopes is byte-identical to 2.8.1; the only
+  new hidden options are `-w`/`--worktree` and `--worktree-base`. `-S` now
+  resumes a session of the same project from another directory and switches
+  cwd. New env `OSC7577_TOKEN` and new per-feature
+  `KIMI_CODE_EXPERIMENTAL_*` flags (for example `CONTEXT_INSPECTOR`,
+  `SESSION_MENTIONS`) pass through unchanged, like the existing
+  `KIMI_CODE_SWARM` and `KIMI_CODE_TUI_FULL_SCREEN`;
+  `tui.toml` (fullscreen default) stays native-owned.
+- Unchanged: stream-json meta events, `-p` with `--auto` refused, the
+  StopFailure error class names (now in `provider-catalog/errors.ts`), the
+  scoped OAuth slot derivation, and the access-only projection contract
+  (`oauth-manager.ts` reloads storage per call; an empty refresh token fails
+  before the tombstone path).
+- Models: the official table (2026-12-04) lists the same six ids with no
+  deprecation, so the catalog and tiers are unchanged. Still open for the
+  operator: fleet default efforts versus the provider defaults (K3.x `high`,
+  `kimi-for-coding` `max`); `kimi-for-coding` context 1,048,576 upstream versus
+  262,144 in the fleet; the managed OAuth catalog refresh replacing top-level
+  model fields; and whether rendered capabilities should declare
+  `dynamically_loaded_tools`, which needs the live catalog's
+  `tools.dynamic_load` per model.
+
+Business workspaces (2.9.0). The new `/workspace` command switches between a
+personal and a business workspace through a token grant
+(`urn:kimi:params:oauth:grant-type:workspace_switch`, form `business_id`) that
+needs the refresh token. Managed sessions hold an access-only projection, so
+`/workspace` fails there with "has no refresh_token; re-login required". That
+is the intended result of the server being the only refresher, not a defect;
+a workspace change needs a new enrolment of that login. `/me` now also returns
+`workspace_name`, but the fleet identity stays `<oauth_host>:<user_id>`
+(`kimi-identity.ts`): a personal and a business login of the same user count as
+one identity. Whether quota and `/usages` are scoped per workspace is unknown
+without a business account.
+
+Revoked business membership (open). 2.9.0 maps a refresh answer carrying
+`REASON_BUSINESS_MEMBER_REMOVED` or `REASON_BUSINESS_MEMBER_DISABLED`
+(`packages/oauth/src/business-membership.ts`) to "log in again"; it already
+treated every 401/403 refresh failure as unauthorized in 2.8.1. The server
+refresher (`kimi-auth-owner.ts`) maps only `error = invalid_grant |
+invalid_client` to `login_required`; any other refused refresh becomes
+`uncertain` (`provider_outcome_unknown`). Client source shows which positions
+the CLI tolerates, not what the provider sends, and no revoked-member refresh
+answer has been captured, so the server classification is unchanged. A
+captured payload is needed before such an account can move to
+`login_required` instead of `uncertain`.
+
+Organization-managed policy (new in 2.9.0, `managedPolicyService.ts`). Kimi
+reads a fixed OS scope, `/etc/kimi/code/` on Linux and
+`/Library/Application Support/Kimi/Code/` on macOS, that neither env nor user
+config can redirect. It applies only root-owned files that are not group- or
+other-writable. Its `config.toml` and `config.d/*.toml` outrank the user
+`config.toml` and env; `AGENTS.md`, `rules/*.md`, `mcp.json` and `plugins/`
+add managed instructions, servers and plugins. `policy.toml` can restrict the
+fleet: `hooks.allow_managed_only = true` ignores every user hook, so the
+receiver (`kimi-hooks-v1`), session binding and activity reports stop;
+`hooks.disabled` turns off single events; `mcp.allow_managed_only = true`
+drops the user `mcp.json` servers, including the fleet MCP (`ckx`) and
+`cxx-agent`, and `mcp.allowed_servers` / `denied_servers` (exact names or `*`
+patterns) can exclude either. It can also limit models, permission modes,
+tools and plugins. The fleet does not author this scope: it is OS-admin owned
+and would need its own policy deployment contract. `ckx doctor` shows an
+"Org policy" row when the directory exists and warns, without writing
+anything, when `policy.toml` disables a fleet hook event or excludes `ckx` or
+`cxx-agent`.
 
 ### Native hook acceptance (2026-11-21)
 
