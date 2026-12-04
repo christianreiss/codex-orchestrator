@@ -116,6 +116,31 @@ export function formatDateTime(input: DateInput, options: ZonedFormatOptions = {
   return zoned(input, { year: "numeric", month: "short", day: "numeric" }, options);
 }
 
+/**
+ * A span between two instants on the local clock, the zone named once at the end:
+ * "6 Dec, 08:00 – 10 Dec, 05:00 CET" (both zones when they differ, as across a clock change).
+ * The year is left out: use it for spans in the near future and give each end's `formatDateTime`
+ * as accessible detail. "" when either end is missing.
+ */
+export function formatRange(from: DateInput, until: DateInput, options: ZonedFormatOptions = {}): string {
+  const start = toDate(from);
+  const end = toDate(until);
+  if (!start || !end) return "";
+  const format = new Intl.DateTimeFormat(options.locale, {
+    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
+    ...(options.timeZone ? { timeZone: options.timeZone } : {}),
+  });
+  const split = (date: Date) => {
+    const parts = format.formatToParts(date);
+    const zone = parts.find((part) => part.type === "timeZoneName")?.value ?? "";
+    const text = parts.filter((part) => part.type !== "timeZoneName").map((part) => part.value).join("").replace(/[\s,]+$/, "").trim();
+    return { text, zone };
+  };
+  const a = split(start);
+  const b = split(end);
+  return `${a.text}${a.zone && a.zone !== b.zone ? ` ${a.zone}` : ""} – ${b.text}${b.zone ? ` ${b.zone}` : ""}`;
+}
+
 /** Time of day with its zone, e.g. "21:18 CET", for same-day event rows. "" when missing. */
 export function formatTime(input: DateInput, options: ZonedFormatOptions = {}): string {
   return zoned(input, {}, options);

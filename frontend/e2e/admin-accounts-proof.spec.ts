@@ -112,10 +112,18 @@ test("only a proven login is green, and the detail row names the proof or its ga
   await expect(gamma.getByTestId("account-status")).toContainText("Login not recently checked");
   await expect(gamma.getByTestId("account-status").getByRole("button", { name: /^Login OK/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Details for Claude Gamma", exact: true }).click();
-  await expect(page.getByTestId("account-proof")).toHaveText("Not proven: its last check is older than 30 minutes. Nothing is moved onto it until a check proves it.");
+  // The gap is a short fact, its reason on demand; the sentence of a login that is not OK stays visible.
+  await expect(page.getByTestId("account-proof")).toHaveText(/^Switch target\s*Not proven\s*$/);
+  await expect(page.getByTestId("account-login-detail")).toContainText("Not proven right now: its last check is older than 30 minutes.");
+  await page.getByTestId("account-proof").getByRole("button").focus();
+  await expect(page.getByRole("tooltip")).toHaveText("Not proven: its last check is older than 30 minutes. Nothing is moved onto it until a check proves it.");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Details for Claude Alpha", exact: true }).click();
-  // A proven login says so in its Login line; the Switch target line is only there for a gap.
-  await expect(page.getByTestId("account-login-detail").filter({ hasText: "Proven to work" })).toContainText("running sessions may move here");
+  // A proven login is two facts in its Login line and no sentence: that is the tooltip of the row's OK.
+  const proven = page.getByTestId("account-login-detail").filter({ hasText: "Proven" }).filter({ hasNotText: "Not proven" });
+  await expect(proven).toHaveText(/^OK\s*Switch target\s*Proven\s*Last checked .+ ago\s*$/);
+  await rowOf(page, /^Claude Alpha/).getByRole("button", { name: "Login OK: Claude Alpha" }).focus();
+  await expect(page.getByRole("tooltip").filter({ hasText: "Proven to work; running sessions may move here." })).toBeVisible();
   await expect(page.getByTestId("account-proof")).toHaveCount(1);
   // The summary counts it as not checked, like the row.
   await expect(page.getByTestId("summary-logins")).toContainText("1 not checked");
@@ -138,8 +146,14 @@ test("an unchecked login with sessions on it reads Login in use, neutral, and th
   await expect(status).not.toContainText("Login not checked");
   await expect(page.getByTestId("summary-logins")).not.toContainText("not checked");
   await page.getByRole("button", { name: "Details for Private", exact: true }).click();
-  await expect(page.getByTestId("account-detail")).toContainText(/Login in use\. Its access token expires in \d+ min; the host using it renews it and uploads the new one\./);
-  await expect(page.getByTestId("account-proof")).toContainText("Not proven: its access token has expired or expires within 15 minutes.");
+  const login = page.getByTestId("account-login-detail");
+  await expect(login).toContainText("Login in use");
+  await expect(login).toContainText(/Its access token expires in \d+ min; the host using it renews it and uploads the new one\./);
+  await expect(page.getByTestId("account-proof")).toHaveText(/^Switch target\s*Not proven\s*$/);
+  await page.getByTestId("account-proof").getByRole("button").focus();
+  await expect(page.getByRole("tooltip")).toContainText("Not proven: its access token has expired or expires within 15 minutes.");
+  // Where the sessions run is said once, in the Now line.
+  await expect(page.getByTestId("account-detail").getByText(/1 session on/)).toHaveCount(1);
 });
 
 test("scopes say who asked, when a move is stuck or withdrawn, and a refused switch says why in the dialog", async ({ page }) => {

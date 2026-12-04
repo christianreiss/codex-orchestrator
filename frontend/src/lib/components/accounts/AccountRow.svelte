@@ -1,14 +1,14 @@
 <script lang="ts">
   /**
    * One glanceable account row: Account | Login | Now | 5-hour | Weekly | (Banked, Claude) | Actions,
-   * plus an optional detail row (plan, login times, hosts, drain, pace, banked grants). At most one
+   * plus an optional detail row (`AccountDetail`: login, now, exceptions, banked resets, plan, tokens). At most one
    * badge per row: Login is plain "OK" text when the login is proven and a badge only for a problem;
    * Now is one plain word ("Active", "Cooldown", "Draining"; empty when idle); Banked is plain text,
-   * warning-toned only within 10 days of a lapse. Each value's explanation sits in its tooltip and, in
-   * full, in the detail row. Below 640 px the row is a block: name and actions on one line, login and
-   * now, then the two windows side by side.
+   * warning-toned only within 10 days of a lapse. Each value's explanation sits in its tooltip; the
+   * detail row gives the facts behind it, and the sentence too when the state is not the normal one.
+   * Below 640 px the row is a block: name and actions on one line, login and now, then the two
+   * windows side by side.
    */
-  import { base } from "$app/paths";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import * as Table from "$lib/components/ui/table";
   import RowActions, { type RowAction } from "$lib/components/data-table/RowActions.svelte";
@@ -22,9 +22,10 @@
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   import { cn } from "$lib/utils/cn";
   import UsageCell from "./UsageCell.svelte";
+  import AccountDetail from "./AccountDetail.svelte";
   import {
-    displayName, proofLine, drainEndedNote, drainUnavailable, isDraining, liveDrain, rowStatus, serverReadNote, sessionsText, usageCells, type StatusTime,
-    bankedCell, bankedSummary, earlyResetBadge, earlyResetWindows, kindCount, kindDetail, stateWords,
+    displayName, drainUnavailable, isDraining, liveDrain, rowStatus, serverReadNote, sessionsText, usageCells, type StatusTime,
+    bankedCell, earlyResetBadge, earlyResetWindows,
     isNearQuota,
   } from "./account-state";
   import { accountMark } from "./pace";
@@ -71,7 +72,6 @@
   }: Props = $props();
 
   const pace = paceQuery();
-  const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
   let expanded = $state(false);
 
   const meta = $derived(ENGINE_META[account.engine]);
@@ -80,7 +80,6 @@
   const row = $derived(rowStatus(account, engineOn, hostNames, poolCovered));
   const status = $derived(row.login);
   const usageNow = $derived(row.usage);
-  const ended = $derived(drainEndedNote(account));
   const cells = $derived(usageCells(account));
   const where = $derived(sessionsText(account, hostNames));
   const mark = $derived(accountMark($pace.data, account.engine, account.id));
@@ -91,18 +90,10 @@
       : account.quota_snapshot?.short?.source === "emulated" && account.quota_snapshot.short.status === "stale" ? "Emulated quota stale: work allowed." : null,
   );
   const readNote = $derived(serverReadNote(account));
-  const banked = $derived(account.banked_resets ?? null);
   const bankedTag = $derived(bankedCell(account));
   const earlyTag = $derived(earlyResetBadge(account));
   const earlyWindows = $derived(earlyResetWindows(account));
-  // Only grants that can still do something; spent and expired ones are a count in the summary line.
-  const bankedGrants = $derived((banked?.grants ?? []).filter((grant) => grant.state === "usable" || grant.state === "held" || grant.state === "pending"));
   const nearQuotaNote = $derived(isNearQuota(account) ? (poolCovered ? "Near quota; other accounts of this engine have headroom." : "Near quota.") : "");
-  // The login's times without the access token: that sits in the Tokens line.
-  const loginTimes = $derived(status.times.filter((time) => !time.label.startsWith("Access token")));
-  const otherWindows = $derived(
-    account.engine === "kimi" ? (account.usage.windows ?? []).filter((window) => window.kind === "month_total" || window.kind === "month_code") : [],
-  );
   const badgeVariant = { success: "success", warning: "warning", danger: "danger", neutral: "secondary" } as const;
   const offReason = $derived(engineOn ? undefined : fleetDisabledTitle(meta.label));
   const draining = $derived(isDraining(account));
@@ -110,8 +101,6 @@
   const drainBlocked = $derived(offReason ?? drainUnavailable(account) ?? undefined);
   const BUSY_WORDS = { pause: "Pausing", resume: "Resuming", rename: "Renaming", remove: "Removing", verify: "Checking the login" } as const;
   const busyReason = $derived(busy ? `${busyAction ? BUSY_WORDS[busyAction] : "A change"} of this account is still running` : undefined);
-  const proof = $derived(proofLine(account));
-  const showProof = $derived(!!proof && !proof.proven && !status.signIn);
   const showSignIn = $derived(status.signIn && canManage && engineOn && !!onRenew && !login && account.state !== "removing");
   const actions = $derived<RowAction[]>([
     { label: "Quota policy", onClick: onQuota },
@@ -130,11 +119,7 @@
   const detailId = $derived(`account-detail-${account.id}`);
   // Live sessions (a runner task counts as one) hold this account right now.
   const inUse = $derived(row.sessions > 0);
-  const hostIds = $derived([...new Set(account.sessions.map((s) => s.host_id))].filter((id) => id !== 0));
   const columns = $derived(bankedColumn ? 7 : 6);
-  // Detail list: a label column of fixed width per pair; two pairs per line from 1024 px, stacked below 640 px.
-  const pair = "grid min-w-0 gap-0.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-3";
-  const wide = `${pair} lg:col-span-2`;
 </script>
 
 {#snippet times(list: StatusTime[])}
@@ -148,7 +133,8 @@
   data-in-use={inUse ? "true" : undefined}
 >
   <Table.Cell class={cn("min-w-40 max-sm:order-1 max-sm:min-w-0 max-sm:basis-full", showSignIn ? "max-sm:pr-36" : "max-sm:pr-12")}>
-    <div class="flex items-start gap-1">
+    <!-- Below 640 px the truncated name must not set the table's width: zero intrinsic width, filled to the cell. -->
+    <div class="flex items-start gap-1 max-sm:w-0 max-sm:min-w-full">
       <div class="min-w-0">
         <div class="truncate font-medium" title={name === account.label ? account.label : `Stored name: ${account.label}`}>{name}</div>
         {#if email && email !== name}<div class="truncate text-caption text-muted-foreground" title={email}>{email}</div>{/if}
@@ -183,7 +169,7 @@
   <Table.Cell class="whitespace-nowrap max-sm:order-2 max-sm:!pt-0 max-sm:pl-9" data-testid="account-status">
     <InfoTip label={`${status.label === "OK" ? "Login OK" : status.label}: ${name}`}>
       {#if status.label === "OK"}
-        <span class="text-body-sm" data-testid="account-login-ok"><span class="sm:hidden">Login </span>OK</span>
+        <span class="text-body-sm" data-testid="account-login-ok"><span class="sm:hidden">Login{" "}</span>OK</span>
       {:else}
         <Badge variant={badgeVariant[status.tone]}>{status.label}</Badge>
       {/if}
@@ -244,108 +230,12 @@
 {#if expanded}
   <Table.Row id={detailId} class="bg-muted/20 hover:bg-muted/20" data-testid="account-detail">
     <Table.Cell colspan={columns} class="py-3">
-      <!-- One row per pair, fixed label column: wide pairs never shift the ones after them. -->
-      <!-- What is wrong and what to do first (Login, Now), then exceptions, banked resets, and the plain facts last. -->
-      <dl class="grid gap-x-8 gap-y-2 whitespace-normal text-body-sm sm:pl-6 lg:grid-cols-2">
-        <div class={wide}>
-          <dt class="text-muted-foreground">Login</dt>
-          <dd data-testid="account-login-detail">{status.label === "OK" ? "Login OK" : status.label}. {status.detail}{#each loginTimes as time (time.label)}{" "}{time.label} <Timestamp value={time.at} compact />.{/each}</dd>
-        </div>
-        {#if showProof && proof}
-          <div class={wide}>
-            <dt class="text-muted-foreground">Switch target</dt>
-            <dd data-testid="account-proof">{proof.text}</dd>
-          </div>
-        {/if}
-        <div class={wide}>
-          <dt class="text-muted-foreground">Now</dt>
-          <dd data-testid="account-usage-detail">
-            <!-- Active: the host links below say where; the other states explain themselves. -->
-            {#if usageNow}{usageNow.label}.{#if usageNow.kind !== "active"}{" "}{usageNow.detail}{/if}{#each usageNow.times as time (time.label)}{" "}{time.label} <Timestamp value={time.at} compact />.{/each}{:else}Idle.{/if}
-            {#if nearQuotaNote && !usageNow}{" "}{nearQuotaNote}{/if}
-            {#if mark}{" "}<span data-testid="pace-mark">{mark}</span>.{:else if stale}{" "}Reading taken <Timestamp value={account.usage.fetched_at} compact fallback="at an unknown time" />.{/if}
-            {#if inUse && (hostIds.length || account.sessions.some((s) => s.host_id === 0))}
-              <span class="mt-0.5 flex flex-wrap gap-x-2" data-testid="account-sessions">
-                <span class="text-muted-foreground"><span class="tabular-nums">{row.sessions}</span>{row.sessions === 1 ? " session" : " sessions"} on</span>
-                {#each hostIds as id (id)}<a class="text-primary underline-offset-2 hover:underline" href={`${base}/hosts/${id}`}>{hostNames.get(id) ?? "Unknown host"}</a>{/each}
-                {#if account.sessions.some((s) => s.host_id === 0)}<span class="text-muted-foreground">Runner task</span>{/if}
-              </span>
-            {/if}
-          </dd>
-        </div>
-        {#if earlyTag}
-          <div class={wide}>
-            <dt class="text-muted-foreground">Reset early</dt>
-            <dd data-testid="account-early-reset">{earlyTag.lines.join(" ")} Seen <Timestamp value={earlyTag.detectedAt} compact />.</dd>
-          </div>
-        {/if}
-        {#if ended}
-          <div class={wide}>
-            <dt class="text-muted-foreground">Drain</dt>
-            <dd>{ended.text}{#if ended.at}{" "}<Timestamp value={ended.at} compact />{/if}</dd>
-          </div>
-        {/if}
-        {#if account.identity_known === false || !email}
-          <div class={wide}>
-            <dt class="text-muted-foreground">Identity</dt>
-            <dd>{#if account.identity_known === false}Unknown: a later login cannot be matched to this account automatically. Use Replace credentials to record it.{:else}E-mail not known yet; recorded at the next login upload.{/if}</dd>
-          </div>
-        {/if}
-        {#if readNote}
-          <div class={wide}>
-            <dt class="text-muted-foreground">Server read</dt>
-            <dd data-testid="server-read">{readNote}</dd>
-          </div>
-        {/if}
-        {#if emulatedNote}
-          <div class={wide}>
-            <dt class="text-muted-foreground">Emulated quota</dt>
-            <dd>{emulatedNote}</dd>
-          </div>
-        {/if}
-        {#each otherWindows as window (window.kind)}
-          <div class={pair}>
-            <dt class="text-muted-foreground">{window.kind === "month_total" ? "Monthly total" : "Monthly code"}</dt>
-            <dd>{window.used_percent}%</dd>
-          </div>
-        {/each}
-        {#if account.engine === "claude"}
-          <div class={wide}>
-            <dt class="text-muted-foreground">Banked resets</dt>
-            <dd data-testid="account-banked-detail">
-              {#if bankedGrants.length !== 1}<p>{bankedSummary(account)}{#if banked?.checked_at}{" "}Checked <Timestamp value={banked.checked_at} compact />{banked.source === "server_read" ? " by the server" : ""}.{/if}</p>{/if}
-              {#if banked?.likely_new_grant}
-                <p class="text-muted-foreground">Another account received “{banked.likely_new_grant.label}” after this one was last checked; it likely has it too.</p>
-              {/if}
-              {#if bankedGrants.length}
-                <ul class="grid gap-1">
-                  {#each bankedGrants as grant (grant.grant_key)}
-                    <li data-testid="banked-grant" data-state={grant.state}>
-                      <span class="font-medium">{kindCount(grant.kind, grant.resets_left)}</span>
-                      ({kindDetail(grant.kind)}): {lowerFirst(stateWords(grant.state))}{#if grant.resets_total > 1}, {grant.resets_left} of {grant.resets_total} left{/if}{#if grant.state === "pending" && grant.starts_at}, starts <Timestamp value={grant.starts_at} compact />{/if}{#if grant.ends_at}, expires <Timestamp value={grant.ends_at} compact />{/if}.
-                      {#if grant.advice?.text}<span data-testid="banked-advice" data-advice={grant.advice.state}> {grant.advice.text}{#if grant.advice.from && grant.advice.until}{" "}(<Timestamp value={grant.advice.from} absolute /> to <Timestamp value={grant.advice.until} absolute />){/if}</span>{/if}
-                      <span class="text-muted-foreground">“{grant.label}”</span>{#if bankedGrants.length === 1 && banked?.checked_at}<span class="text-muted-foreground">{" · "}{banked.used ? `${banked.used} used · ` : ""}checked <Timestamp value={banked.checked_at} compact />.</span>{/if}
-                    </li>
-                  {/each}
-                </ul>
-                <p class="mt-1 text-muted-foreground">Spend one on claude.ai (Settings → Usage) or with /limit-reset in Claude Code.</p>
-              {/if}
-            </dd>
-          </div>
-        {/if}
-        {#if account.plan?.name || account.quota_policy?.unlimited}
-          <div class={pair}>
-            <dt class="text-muted-foreground">Plan</dt>
-            <dd class="text-muted-foreground">{[account.plan?.name, account.quota_policy?.unlimited ? "PayG / unlimited" : ""].filter(Boolean).join(" · ")}</dd>
-          </div>
-        {/if}
-        <div class={pair}>
-          <dt class="text-muted-foreground">Tokens</dt>
-          <dd class="text-muted-foreground" data-testid="account-tokens">
-            {#if account.access_expires_at}Access {Date.parse(account.access_expires_at) <= Date.now() ? "expired" : "expires"} <Timestamp value={account.access_expires_at} compact />{:else}Access expiry not reported{/if}{#if account.refresh_expires_at}{" · "}refresh {Date.parse(account.refresh_expires_at) <= Date.now() ? "expired" : "expires"} <Timestamp value={account.refresh_expires_at} compact />{/if}{#if account.last_refresh}{" · "}refreshed <Timestamp value={account.last_refresh} compact />{/if}
-          </dd>
-        </div>
-      </dl>
+      <!-- As wide as the table's visible region (the page's size container), not as the table: when the
+           columns need more room than the region has, the detail stays in view and wraps instead of
+           running off to the right with them. Below 640 px the rows stack and the table fits anyway. -->
+      <div class="sm:sticky sm:left-3 sm:w-[calc(100cqw-1.5rem-2px)] sm:max-w-full">
+        <AccountDetail {account} {name} {email} {row} {hostNames} {mark} {stale} {nearQuotaNote} {readNote} {emulatedNote} />
+      </div>
     </Table.Cell>
   </Table.Row>
 {/if}

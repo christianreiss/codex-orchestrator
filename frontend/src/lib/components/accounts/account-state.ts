@@ -8,7 +8,7 @@
  * judge an engine with several usable accounts as a pool: its high accounts
  * count only when no usable account has headroom (`nearQuotaCounted`).
  */
-import type { BankedResetGrant, BankedResetKind, BankedResets, ProviderAccount } from "../../api/accounts";
+import type { BankedResetAdvice, BankedResetGrant, BankedResetKind, BankedResets, ProviderAccount } from "../../api/accounts";
 import type { Engine } from "../../constants/engines";
 
 export const NEAR_QUOTA_PERCENT = 80;
@@ -1074,6 +1074,210 @@ export function poolBankedText(
     in: until,
     account: first.account,
   };
+}
+
+// ── The expanded detail of an account row ────────────────────────────────────
+// Short facts instead of sentences (owner feedback 2026-12-04: "a wall of text"). The sentences stay
+// in `accountStatus` / `usageState` for the row's tooltips and for a state that is not the normal one.
+
+/** One short fact: a muted lead-in and a value, or an instant shown through `Timestamp`. */
+export interface DetailFact {
+  key: string;
+  /** Muted lead-in ("Target", "Ends", "Back"); "" when the value reads on its own. */
+  label: string;
+  value?: string;
+  /** An instant, shown after the lead-in. */
+  at?: string | null;
+}
+
+const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * A live drain as the facts of the Now line: the weekly reading against its target, why it waits and
+ * until when. `note` is the one sentence no figure carries (queued behind another drain, no room to
+ * pull, sessions going back). Null without a live drain; an ended one is `drainEndedNote`.
+ */
+export function drainFacts(account: Pick<ProviderAccount, "drain">): { facts: DetailFact[]; note: string | null } | null {
+  const drain = liveDrain(account);
+  if (!drain) return null;
+  if (drain.state === "returning")
+    return {
+      facts: [{ key: "reason", label: "", value: capitalised(drainEndText(drain.ended_reason)) }, ...(drain.ended_at ? [{ key: "done", label: "Done", at: drain.ended_at }] : [])],
+      note: "Sessions go back to the pool.",
+    };
+  const target: DetailFact = { key: "target", label: "Target", value: `${drain.target_percent}% weekly` };
+  if (drain.phase === "queued") return { facts: [target], note: "Another drain of this engine goes first." };
+  const end: DetailFact = { key: "ends", label: isAutoDrain(drain) ? "Resets" : "Ends", at: drain.until };
+  if (drain.phase === "waiting")
+    return {
+      facts: [target, { key: "waiting", label: "", value: capitalised(drainWaitingText(drain)) }, ...(drain.waiting_until ? [{ key: "back", label: "Back", at: drain.waiting_until }] : []), ...(isAutoDrain(drain) ? [end] : [])],
+      note: null,
+    };
+  const reading = drain.weekly_percent === null ? "no reading" : `${Math.round(drain.weekly_percent)}%`;
+  return {
+    facts: [{ key: "weekly", label: "Weekly", value: `${reading} → ${drain.target_percent}%` }, end],
+    note: drain.pull_room === false ? "No room left to move running sessions here." : null,
+  };
+}
+
+/** An off-schedule reset per window as figures: "Weekly 88% → 3%", "2 d 23 h before schedule". */
+export function earlyResetFacts(account: Pick<ProviderAccount, "early_reset">, now = Date.now()): { windows: Array<{ window: string; change: string; early: string }>; detectedAt: string } | null {
+  if (!earlyResetBadge(account, now)) return null;
+  const record = account.early_reset!;
+  const observed = Date.parse(record.observed_at);
+  return {
+    detectedAt: record.detected_at,
+    windows: record.resets.map((r) => {
+      const scheduled = Date.parse(r.scheduled_reset_at);
+      return {
+        window: r.window === "short" ? "5-hour" : "Weekly",
+        change: `${r.before}% → ${r.after}%`,
+        early: Number.isFinite(scheduled) && Number.isFinite(observed) && scheduled > observed ? `${untilPrecise(scheduled, observed)} before schedule` : "",
+      };
+    }),
+  };
+}
+
+/** Live grants that read the same, shown as one item ("3 × Fable reset"). */
+export interface BankedGroup {
+  key: string;
+  kind: BankedResetKind;
+  state: BankedResetGrant["state"];
+  /** Resets left over the whole group, and how many its grants started with. */
+  count: number;
+  total: number;
+  grants: BankedResetGrant[];
+  /** The group's first end and, for a grant that has not started, its start. */
+  endsAt: string | null;
+  startsAt: string | null;
+  advice: BankedResetAdvice | null;
+  /** The provider's titles of the grants, each once. */
+  labels: string[];
+}
+
+const GROUP_SPAN_MS = 3_600_000;
+const near = (a: string | null, b: string | null): boolean => (a === null || b === null ? a === b : Math.abs(Date.parse(a) - Date.parse(b)) < GROUP_SPAN_MS);
+
+/**
+ * The live grants of an account as items. Grants of one kind and state that end within the same hour
+ * and carry the same advice sentence are one item with their resets added up, so three identical
+ * campaign grants are not printed three times. The server's order (soonest end first) is kept.
+ */
+export function bankedGroups(banked: BankedResets | null | undefined): BankedGroup[] {
+  const groups: BankedGroup[] = [];
+  for (const grant of liveGrants(banked)) {
+    const advice = grant.advice ?? null;
+    const group = groups.find((g) =>
+      g.kind === grant.kind && g.state === grant.state && near(g.endsAt, grant.ends_at) && (grant.state !== "pending" || near(g.startsAt, grant.starts_at))
+      && (g.advice?.state ?? null) === (advice?.state ?? null) && (g.advice?.text ?? "") === (advice?.text ?? "")
+      && g.grants[0]!.use_requires_limit === grant.use_requires_limit);
+    if (group) {
+      group.count += grant.resets_left;
+      group.total += grant.resets_total;
+      group.grants.push(grant);
+      if (!group.labels.includes(grant.label)) group.labels.push(grant.label);
+    } else {
+      groups.push({
+        key: grant.grant_key, kind: grant.kind, state: grant.state, count: grant.resets_left, total: grant.resets_total, grants: [grant],
+        endsAt: grant.ends_at, startsAt: grant.starts_at, advice, labels: [grant.label],
+      });
+    }
+  }
+  return groups;
+}
+
+/** "3 × Fable reset": the count as a figure, the kind in the singular. */
+export const kindName = (kind: BankedResetKind): string => capitalised(KIND_WORDS[kind]);
+
+/** "35 h", "45 min": the dry time a reset avoids. */
+function gainSpan(hours: number): string {
+  return hours >= 1 ? `${Math.round(hours)} h` : `${Math.max(1, Math.round(hours * 60))} min`;
+}
+
+/** What to do with a banked item, as a word and at most one short reason. */
+export interface BankedVerdict {
+  /** "Use now", "Use", "Keep", "Keep until needed", "Not needed by the pool", "Not usable", or the grant's state without advice. */
+  word: string;
+  /** The operator has something to do with it now or in the corridor. */
+  act: boolean;
+  /**
+   * The hours the server recommends spending it in, written after the word and drawn on the track.
+   * Only for a real corridor of a weekly or full reset; `from`/`until` of other advice mean something else.
+   */
+  corridor: { from: string; until: string } | null;
+  /** `expires_unused`: where it would give back the most, should it be spent anyway. Never drawn. */
+  best: { from: string; until: string } | null;
+  /** A figure-based reason ("saves about 35 h without capacity"); "" when only the server's sentence says why. */
+  reason: string;
+}
+
+/**
+ * The verdict of one item from the server's advice (`advice.state`); the console never decides it.
+ * `from`/`until` are a spending corridor only for `window` and for `use_now` of a weekly or full
+ * reset; for a 5-hour or Fable reset `until` is the window's own reset, and for `expires_unused`
+ * they name where the reset gives back the most, which is not a recommendation to use it.
+ */
+export function bankedVerdict(item: Pick<BankedResetGrant, "kind" | "state" | "use_requires_limit" | "percent_used"> & { advice?: BankedResetAdvice | null }): BankedVerdict {
+  const advice = item.advice ?? null;
+  const none = { act: false, corridor: null, best: null, reason: "" };
+  if (!advice) return { ...none, word: STATE_WORDS[item.state] };
+  const span = advice.from && advice.until ? { from: advice.from, until: advice.until } : null;
+  const pooled = item.kind === "weekly" || item.kind === "full";
+  const fable = item.kind === "fable" && typeof item.percent_used?.seven_day_overage_included === "number"
+    ? `Fable used ${item.percent_used.seven_day_overage_included}% of the weekly limit` : "";
+  const gain = pooled && typeof advice.gain_hours === "number" && advice.gain_hours > 0 ? `saves about ${gainSpan(advice.gain_hours)} without capacity` : "";
+  switch (advice.state) {
+    case "use_now":
+      return { word: "Use now", act: true, corridor: pooled ? span : null, best: null, reason: gain || fable };
+    case "window":
+      return { word: "Use", act: true, corridor: span, best: null, reason: [item.use_requires_limit ? "once it hits its limit" : "", gain].filter(Boolean).join(" · ") };
+    case "hold":
+      return { ...none, word: "Keep", reason: fable };
+    case "on_demand":
+      return { ...none, word: "Keep until needed" };
+    case "expires_unused":
+      return { ...none, word: "Not needed by the pool", best: span };
+    case "not_usable":
+      return { ...none, word: item.state === "pending" ? STATE_WORDS.pending : "Not usable" };
+    default:
+      return { ...none, word: STATE_WORDS[item.state] };
+  }
+}
+
+/**
+ * Where a spending corridor sits on a line from now to the item's end, in percent of that line.
+ * Null when it cannot be drawn truthfully: no end, an end in the past, or a corridor outside the line.
+ */
+export function corridorTrack(corridor: { from: string; until: string } | null, endsAt: string | null, now = Date.now()): { left: number; width: number } | null {
+  const end = endsAt ? Date.parse(endsAt) : NaN;
+  if (!corridor || !Number.isFinite(end) || end <= now) return null;
+  const from = Math.max(now, Date.parse(corridor.from));
+  const until = Math.min(end, Date.parse(corridor.until));
+  if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from) return null;
+  const left = ((from - now) / (end - now)) * 100;
+  const width = ((until - from) / (end - now)) * 100;
+  return { left: Math.round(left * 10) / 10, width: Math.round(width * 10) / 10 };
+}
+
+/**
+ * The Banked resets line of an account that lists nothing to use: unknown is never none (INT-6).
+ * `text` is the state in two or three words, `hint` what it means.
+ */
+export function bankedEmpty(account: Pick<ProviderAccount, "banked_resets">): { text: string; hint: string } {
+  const banked = account.banked_resets;
+  if (!banked || !banked.checked_at) return { text: "Not checked yet", hint: "Read when a session runs on this account." };
+  if (banked.eligible === false && banked.ineligible_reason === "no_grant") return { text: "None offered", hint: "Anthropic lists none for this account." };
+  if (banked.eligible === false && !banked.eligible_at) return { text: "Not readable yet", hint: `Anthropic's answer: ${banked.ineligible_reason ?? "unknown reason"}.` };
+  return { text: "None to use", hint: "" };
+}
+
+/**
+ * The last check could not list the grants (Anthropic answered `surface` or `cli_version`), so the
+ * ones shown are from the earlier reading `eligible_at`. Null when the list is the last check's.
+ */
+export function bankedStaleRead(banked: BankedResets | null | undefined): { listedAt: string; reason: string } | null {
+  if (!banked || banked.eligible !== false || !banked.eligible_at || banked.ineligible_reason === "no_grant") return null;
+  return { listedAt: banked.eligible_at, reason: banked.ineligible_reason ?? "unknown reason" };
 }
 
 // ── Off-schedule resets (server quota-reset-early.ts) ────────────────────────
