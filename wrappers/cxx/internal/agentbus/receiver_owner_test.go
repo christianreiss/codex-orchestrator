@@ -54,7 +54,7 @@ func TestSharedReceiverRoutesFollowerPortalReplyAndListen(t *testing.T) {
 	owner.tracker.receiver.pendingPortal = map[string]any{"message_id": "portal"}
 	// Baseline: the answering process cannot own a delivery admitted by its
 	// sibling, even though both have the same launch identity and broker.
-	if _, err := follower.tracker.receiver.reply(ctx, map[string]any{"message_id": "portal", "content": "handled"}); err == nil || !strings.Contains(err.Error(), "not owned") {
+	if _, err := follower.tracker.receiver.reply(ctx, map[string]any{"message_id": "portal", "content": "handled"}); err == nil || !strings.Contains(err.Error(), "no pending Portal instruction portal") {
 		t.Fatal("fixture did not reproduce the observed ownership failure", err)
 	}
 	if follower.tracker.receiver.health()["state"] != "unavailable" {

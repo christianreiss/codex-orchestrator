@@ -648,11 +648,11 @@ func toolCatalogJSON() []byte {
 			"conversation_id": map[string]any{"type": "string"}, "after": map[string]any{"type": "integer", "minimum": 0},
 			"seconds": map[string]any{"type": "integer", "minimum": 0, "maximum": 25, "description": "Long-poll duration in seconds, 0 to 25 inclusive (default 25)"},
 		}, []string{"conversation_id"}),
-		tool("agent_receiver_status", "Confirm that you read an operator Portal message or started working on it. Use status read when acknowledging reading, working before handling it. These are explicit AI reports, never automatic transport receipts. Does not release the delivery; finish with agent_receiver_reply.", map[string]any{
+		tool("agent_receiver_status", "Confirm that you read an operator Portal message or started working on it. Use status read when acknowledging reading, working before handling it. These are explicit AI reports, never automatic transport receipts. Does not release the delivery; finish with one agent_receiver_reply.", map[string]any{
 			"message_id": map[string]any{"type": "string"},
 			"status":     map[string]any{"type": "string", "enum": []string{"read", "working"}},
 		}, []string{"message_id", "status"}),
-		tool("agent_receiver_reply", "Reply normally to an operator Portal delivery; omit severity and notice_id for routine results. Set important=true to mark the reply red in the conversation. For proactive updates use agent_portal_say; for peer messages use agent_reply. Include summary: one plain sentence in the response language, at most 160 characters, giving the latest result or decision needed for mobile tiles and push notifications.", map[string]any{
+		tool("agent_receiver_reply", "Reply normally to an operator Portal delivery. The first successful reply finishes the instruction and releases it, so send interim acknowledgements and progress with agent_portal_say and reply here once with the result; a later reply on the same message_id is refused as already answered. Omit severity and notice_id for routine results. Set important=true to mark the reply red in the conversation. For proactive updates use agent_portal_say; for peer messages use agent_reply. Include summary: one plain sentence in the response language, at most 160 characters, giving the latest result or decision needed for mobile tiles and push notifications.", map[string]any{
 			"important":  map[string]any{"type": "boolean"},
 			"message_id": map[string]any{"type": "string"}, "content": map[string]any{"type": "string", "maxLength": maxBodyBytes},
 			"summary":     map[string]any{"type": "string", "maxLength": 160},

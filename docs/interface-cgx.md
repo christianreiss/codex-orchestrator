@@ -1340,7 +1340,9 @@ informational by default, and scheduled wakes retain the schedule creator's
 existing authorization. Server-feed publications are identified as an authenticated
 fleet source. Host authentication and allowed-window checks are unchanged.
 
-Operator replies use `agent_receiver_reply(message_id, content, summary?)`.
+Operator replies use `agent_receiver_reply(message_id, content, summary?)`; the first
+successful reply finishes the instruction, so interim acknowledgements go to
+`agent_portal_say`.
 From cxx 0.9.19, shared native peer-delivery guidance treats a received reply as
 informational by default. Answer questions, requested work and substantive active
 call turns with `agent_reply`; complete closing acknowledgements through
@@ -1770,7 +1772,9 @@ and occupied/max slots. Engine readiness dots retain their separate meaning.
 owned operator delivery: `read` confirms reading, `working` confirms handling has
 started. The injected instruction requests this before handling. Transport acceptance
 alone does not mark a message read. Status calls use stable event IDs, can be retried,
-and do not release the delivery; `agent_receiver_reply` sends the correlated answer.
+and do not release the delivery; `agent_receiver_reply` sends the correlated answer
+and finishes the instruction. A second reply or status call on an answered
+instruction is refused as already answered; see [Agent chat](agent-chat.md#finishing-an-instruction).
 Web Chat and Android distinguish queued, delivered, read, working and replied.
 Ongoing work requires a fresh matching active turn; older wrappers still show delivery
 and correlated replies without inventing read receipts.
