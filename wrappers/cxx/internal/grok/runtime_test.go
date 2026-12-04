@@ -260,6 +260,20 @@ func TestRuntimeDisablesVendorMCPImportsAndPreservesNativeConfiguration(t *testi
 			if err := r.Configure("/fixture/cxx", &config.Config{}, portal); err != nil {
 				t.Fatal(err)
 			}
+			for _, envKey := range []string{"GROK_LOGIN_DPOP", "GROK_LOGIN_DPOP_UPGRADE"} {
+				count := 0
+				for _, entry := range r.Environment([]string{envKey + "=1", envKey + "=true"}) {
+					if strings.HasPrefix(entry, envKey+"=") {
+						count++
+						if entry != envKey+"=0" {
+							t.Fatalf("key-bound sign-in override survived: %s", entry)
+						}
+					}
+				}
+				if count != 1 {
+					t.Fatalf("%s has %d managed environment values", envKey, count)
+				}
+			}
 			for _, envKey := range []string{"GROK_CLAUDE_MCPS_ENABLED", "GROK_CURSOR_MCPS_ENABLED"} {
 				count := 0
 				for _, entry := range r.Environment([]string{envKey + "=true", envKey + "=1", "GROK_CLAUDE_SKILLS_ENABLED=true"}) {

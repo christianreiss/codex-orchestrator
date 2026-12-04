@@ -1045,6 +1045,43 @@ whichever refreshes second receives `invalid_grant`, and if that is the server
 the account enters `login_required` fleet-wide. Only upload a login nothing else
 will use.
 
+### Key-bound (DPoP) sign-in stays off (2026-12-04)
+
+Grok Build 1.0.94 added key-bound sign-in (`features.login_dpop`,
+`GROK_LOGIN_DPOP`): the login file keeps a proof key and "a login already tied
+to a key keeps it". When the cell is unset, `grok login` asks the remote gate
+`grok_build_login_dpop_sign_in`, so a provider-side flip could change the login
+without a CLI update. The central owner refreshes with a plain refresh grant and
+hosts receive access-only projections, so a key-bound login can be neither
+renewed nor projected. Therefore:
+
+- Every managed native process gets `GROK_LOGIN_DPOP=0` and
+  `GROK_LOGIN_DPOP_UPGRADE=0` (the latter is the undocumented 1.0.96+ upgrade of
+  an existing login) through the wrapper's native environment: `cgx login`,
+  `cgx login retry`, `cgx accounts add`, managed runs, and help/version
+  passthrough. An inherited value is overwritten. The admin seed script sets
+  both for its dedicated login. The `=0` form follows the bundled docs
+  (`GROK_ASK_LOCAL_READS=0`); no attended key-bound login has been observed.
+- `cgx login` refuses a fresh login in which any field whose name contains
+  `dpop` (any depth, any scope) has a non-empty value, or which has
+  `token_type: "DPoP"`, before upload: "key-bound (DPoP) Grok logins are not
+  supported by central refresh; run cgx login again". An empty placeholder
+  (`null`, `""`, `false`, `{}`, `[]`) is not binding and stays accepted. The
+  seed path with `GROK_SEED_AUTH_PATH` cannot be pinned by environment; there
+  the server refusal is the guard.
+- Every server write of a Grok canonical (host, admin and seed upload,
+  enrolment, refresh successor) refuses the same marker in the selected scope
+  or as a root entry of the scope map with `422` and that message.
+- `projectGrokAuth` removes every `dpop`-named field at any depth, root entries
+  included, so even a canonical stored before this refusal never sends
+  proof-key material to a host or runner.
+- The owner refuses to refresh a stored key-bound canonical before anything is
+  sent: the account moves to `login_required` with error code
+  `key_bound_login`, and a new `cgx login` replaces it.
+
+`GROK_SIGN_IN_CHOOSER` is deliberately not pinned: off opens Cursor's link, and
+its interplay with `--device-auth` is unverified.
+
 The standalone seed script requires Python 3 before starting login. A detached
 cleanup helper is ready before private credentials are created and waits until
 login/upload users exit, including after the launching process is killed. The

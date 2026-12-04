@@ -127,7 +127,39 @@ func validateLogin(candidate json.RawMessage) error {
 	if c.Mode != "oidc" || c.Key == "" || c.Refresh == "" || !c.Expires.After(time.Now()) || (c.Issuer != "" && c.Issuer != "https://auth.x.ai") || (c.ClientID != "" && c.ClientID != native.OfficialClientID) {
 		return errors.New("fresh Grok subscription OAuth login required")
 	}
+	var raw struct {
+		GrokAuth map[string]any `json:"grok_auth"`
+	}
+	if json.Unmarshal(candidate, &raw) != nil || keyBound(raw.GrokAuth) {
+		return errors.New("key-bound (DPoP) Grok logins are not supported by central refresh; run cgx login again")
+	}
 	return nil
+}
+
+// keyBound reports a key-bound (DPoP) login anywhere in the credential map:
+// a field whose name contains "dpop" with a non-empty value, or a DPoP token
+// type. The on-disk shape of such a login is unobserved, so the match is
+// broad, but an empty placeholder (null, "", false, {}, []) is not binding;
+// the server applies the same rule.
+func keyBound(value any) bool {
+	switch v := value.(type) {
+	case map[string]any:
+		if t, ok := v["token_type"].(string); ok && strings.EqualFold(strings.TrimSpace(t), "dpop") {
+			return true
+		}
+		for key, item := range v {
+			if (strings.Contains(strings.ToLower(key), "dpop") && keyMaterial(item)) || keyBound(item) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range v {
+			if keyBound(item) {
+				return true
+			}
+		}
+	}
+	return false
 }
 func login(ctx context.Context, cfg *config.Config, client *orchestrator.Client, args []string, stdout, stderr io.Writer) error {
 	return runLogin(ctx, cfg, client, args, stdout, stderr, nil)
@@ -261,4 +293,20 @@ func runLogin(ctx context.Context, cfg *config.Config, client *orchestrator.Clie
 		return errors.New("Grok login accepted; pending credential cleanup failed")
 	}
 	return nil
+}
+
+func keyMaterial(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return false
+	case bool:
+		return v
+	case string:
+		return v != ""
+	case map[string]any:
+		return len(v) > 0
+	case []any:
+		return len(v) > 0
+	}
+	return true
 }

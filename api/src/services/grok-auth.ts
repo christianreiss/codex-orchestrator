@@ -21,6 +21,46 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/**
+ * Key-bound (DPoP) sign-in, Grok Build 1.0.94+ `features.login_dpop` /
+ * `GROK_LOGIN_DPOP`: the native login file keeps a proof key (`dpop_key`) and
+ * "a login already tied to a key keeps it". The central owner refreshes with a
+ * plain refresh grant and hosts get an access-only projection, so such a login
+ * can be neither renewed nor projected. The exact on-disk shape is unobserved:
+ * a field whose name contains `dpop` (at any depth) with a non-empty value, or a
+ * DPoP token type, marks it. An empty placeholder (`null`, `""`, `false`, `{}`,
+ * `[]`) does not, so a plain login that merely names the field stays accepted.
+ */
+export function grokKeyBound(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(grokKeyBound);
+  if (!record(value)) return false;
+  if (typeof value.token_type === 'string' && value.token_type.trim().toLowerCase() === 'dpop') return true;
+  return Object.entries(value).some(([key, item]) => (/dpop/i.test(key) && keyMaterial(item)) || grokKeyBound(item));
+}
+
+function keyMaterial(value: unknown): boolean {
+  if (value === null || value === undefined || value === false || value === '') return false;
+  if (Array.isArray(value)) return value.length > 0;
+  if (record(value)) return Object.keys(value).length > 0;
+  return true;
+}
+
+/** The selected login, or a root entry of the native scope map, carries key binding. */
+export function grokLoginKeyBound(auth: Record<string, unknown>, selected: Record<string, unknown>): boolean {
+  return grokKeyBound(selected) || Object.entries(grokNativeAuth(auth)).some(([key, item]) => /dpop/i.test(key) && keyMaterial(item));
+}
+
+function stripKeyBinding(value: unknown): void {
+  if (Array.isArray(value)) { value.forEach(stripKeyBinding); return; }
+  if (!record(value)) return;
+  for (const [key, item] of Object.entries(value)) {
+    if (/dpop/i.test(key)) delete value[key];
+    else stripKeyBinding(item);
+  }
+}
+
+export const GROK_KEY_BOUND_MESSAGE = 'Key-bound (DPoP) Grok logins are not supported by central refresh; run cgx login again';
+
 export function grokNativeAuth(auth: Record<string, unknown>): Record<string, unknown> {
   return record(auth.grok_auth) ? auth.grok_auth : auth;
 }
@@ -52,6 +92,10 @@ export function normalizeGrokAuth(auth: Record<string, unknown>, requireRefresh 
   const selected = selectGrokCredential(auth);
   if (!selected) throw new ValidationError('Grok requires a modern xAI OAuth subscription login; legacy web login and runtime projections must be replaced with a new login', { param: 'auth' });
   if (requireRefresh && !selected.refresh) throw new ValidationError('Grok subscription login is missing its refresh token; log in again', { param: 'auth' });
+  // Every write (host/admin/seed upload, enrolment, refresh successor) asks for
+  // the refresh token; reads of an older row stay readable and are stripped on
+  // projection, and the owner refuses to refresh them.
+  if (requireRefresh && grokLoginKeyBound(auth, selected.native)) throw new ValidationError(GROK_KEY_BOUND_MESSAGE, { param: 'auth' });
   const lastRefresh = typeof auth.last_refresh === 'string' && isRfc3339(auth.last_refresh) ? auth.last_refresh : selected.issuedAt;
   return {
     last_refresh: lastRefresh,
@@ -61,11 +105,14 @@ export function normalizeGrokAuth(auth: Record<string, unknown>, requireRefresh 
   };
 }
 
-/** No scope, including an unselected scope, may leak refresh material to a host/runner. */
+/** No scope, including an unselected scope, may leak refresh or proof-key material to a host/runner. */
 export function projectGrokAuth(auth: Record<string, unknown>): Record<string, unknown> {
   const selected = selectGrokCredential(auth, true);
   if (!selected) throw new ValidationError('Grok canonical credential is invalid', { param: 'auth' });
   const native = structuredClone(grokNativeAuth(auth));
+  // Canonicals stored before the key-bound refusal may still carry a DPoP
+  // proof key, in a scope or as a root entry; it never leaves the server.
+  stripKeyBinding(native);
   for (const [scope, value] of Object.entries(native)) {
     if (!record(value)) continue;
     delete value.refresh_token;

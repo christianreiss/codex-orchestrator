@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GROK_AUTH_SCOPE, GROK_OIDC_ISSUER, grokProjectionMetadata, normalizeGrokAuth, projectGrokAuth, selectGrokCredential } from '../../../src/services/grok-auth.js';
+import { GROK_AUTH_SCOPE, GROK_OIDC_ISSUER, grokKeyBound, grokProjectionMetadata, normalizeGrokAuth, projectGrokAuth, selectGrokCredential } from '../../../src/services/grok-auth.js';
 import { ClientConfigService, renderTomlForHost } from '../../../src/services/client-config.js';
 import { modelDefaultsCatalog } from '../../../src/services/model-defaults.js';
 import { presetLevels } from '../../../src/services/agent-security-levels.js';
@@ -49,6 +49,42 @@ describe('Grok canonical and runtime contracts', () => {
   it.each(['web_login', 'grok', 'api_key', 'external'])('rejects %s canonical modes', mode => {
     const map = native(); map[GROK_AUTH_SCOPE].auth_mode = mode;
     expect(() => normalizeGrokAuth(map, true)).toThrow('modern xAI OAuth');
+  });
+  it.each([
+    ['dpop_key', (cred: Record<string, unknown>) => { cred.dpop_key = { kty: 'EC', d: 'fixture-private-key' }; }],
+    ['a nested DPoP field', (cred: Record<string, unknown>) => { cred.binding = { DPoP_JKT: 'fixture-thumbprint' }; }],
+    ['a DPoP token type', (cred: Record<string, unknown>) => { cred.token_type = 'DPoP'; }],
+  ])('refuses a key-bound login carrying %s on every write', (_name, mutate) => {
+    const map = native() as Record<string, Record<string, unknown>>;
+    mutate(map[GROK_AUTH_SCOPE]!);
+    expect(grokKeyBound(map[GROK_AUTH_SCOPE])).toBe(true);
+    expect(() => normalizeGrokAuth(map, true)).toThrow('Key-bound (DPoP) Grok logins are not supported by central refresh; run cgx login again');
+  });
+  it.each([null, '', false, {}, []])('keeps accepting a plain login whose dpop field is the empty placeholder %j', placeholder => {
+    const map = native() as Record<string, Record<string, unknown>>;
+    map[GROK_AUTH_SCOPE]!.dpop_key = placeholder;
+    expect(grokKeyBound(map[GROK_AUTH_SCOPE])).toBe(false);
+    expect(() => normalizeGrokAuth(map, true)).not.toThrow();
+    expect(JSON.stringify(projectGrokAuth(normalizeGrokAuth(map, true)))).not.toMatch(/dpop/i);
+  });
+  it('refuses and strips a proof key stored as a root entry of the scope map', () => {
+    const map = { ...native(), dpop_key: { kty: 'EC', d: 'fixture-root-private-key' } } as Record<string, unknown>;
+    expect(() => normalizeGrokAuth(map, true)).toThrow('Key-bound (DPoP)');
+    const projection = projectGrokAuth(normalizeGrokAuth(map));
+    expect(JSON.stringify(projection)).not.toMatch(/dpop|fixture-root-private-key/i);
+  });
+  it('never projects proof-key material, even from a canonical stored before the refusal', () => {
+    const map = native() as Record<string, Record<string, unknown>>;
+    map[GROK_AUTH_SCOPE]!.dpop_key = { kty: 'EC', d: 'fixture-private-key' };
+    map[GROK_AUTH_SCOPE]!.binding = { dpop_jkt: 'fixture-thumbprint', kept: 1 };
+    map['https://other.example::another']!.DPoP_Key = 'fixture-other-private-key';
+    const legacy = normalizeGrokAuth(map);
+    const projection = projectGrokAuth(legacy);
+    expect(JSON.stringify(projection)).not.toMatch(/dpop|fixture-private-key|fixture-thumbprint|fixture-other-private-key/i);
+    expect((projection.grok_auth as Record<string, Record<string, unknown>>)[GROK_AUTH_SCOPE]).toMatchObject({ auth_mode: 'external', binding: { kept: 1 } });
+    // The canonical keeps its bytes; only the projection is stripped.
+    expect(JSON.stringify(legacy)).toContain('fixture-private-key');
+    expect(grokKeyBound(native()[GROK_AUTH_SCOPE])).toBe(false);
   });
   it('requires the explicit modern OAuth expiry and refresh token for canonical enrollment', () => {
     const map = native() as Record<string, Record<string, unknown>>;

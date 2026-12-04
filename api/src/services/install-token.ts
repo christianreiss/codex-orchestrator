@@ -334,7 +334,8 @@ try:
         env = dict(os.environ)
         for key in ('GROK_API_KEY', 'XAI_API_KEY', 'GROK_AUTH', 'GROK_AUTH_PROVIDER_COMMAND'):
             env.pop(key, None)
-        env.update(GROK_HOME=private, GROK_AUTH_PATH=private + '/auth.json', GROK_DISABLE_API_KEY_AUTH='1')
+        # Key-bound (DPoP) sign-in stays off: the central refresher cannot prove its key.
+        env.update(GROK_HOME=private, GROK_AUTH_PATH=private + '/auth.json', GROK_DISABLE_API_KEY_AUTH='1', GROK_LOGIN_DPOP='0', GROK_LOGIN_DPOP_UPGRADE='0')
         print('>> Starting a dedicated Grok subscription login; the orchestrator will own its refresh', flush=True)
         try:
             login_in = open('/dev/tty', 'rb')

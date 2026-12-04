@@ -152,7 +152,7 @@ describe('install-token: shell builders', () => {
       const log = join(dir, 'log');
       // Stub native login: writes the scope map where GROK_AUTH_PATH points.
       writeFileSync(join(bin, 'grok'), `#!/bin/sh
-echo "grok $* home=$GROK_HOME auth=$GROK_AUTH_PATH apikey=\${GROK_API_KEY:-unset}" >> ${log}
+echo "grok $* home=$GROK_HOME auth=$GROK_AUTH_PATH apikey=\${GROK_API_KEY:-unset} dpop=\${GROK_LOGIN_DPOP:-unset} upgrade=\${GROK_LOGIN_DPOP_UPGRADE:-unset}" >> ${log}
 printf '{"scope":{"auth_mode":"oidc"}}' > "$GROK_AUTH_PATH"
 `);
       // Stub curl: records the uploaded file and its body, then answers.
@@ -167,13 +167,14 @@ printf 200
       chmodSync(join(bin, 'curl'), 0o755);
       const script = join(dir, 'seed.sh');
       writeFileSync(script, buildSeedAuthScript({ baseUrl: 'https://o.example.com', token: 'tok', engine: 'grok' }));
-      const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, GROK_API_KEY: 'must-not-leak' };
+      const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, GROK_API_KEY: 'must-not-leak', GROK_LOGIN_DPOP: '1' };
       const out = execFileSync('sh', [script], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
       expect(out).toContain('Upload accepted (HTTP 200).');
       const lines = readFileSync(log, 'utf8');
       const seedHome = /home=(\S+) /.exec(lines)?.[1] ?? '';
       expect(lines).toContain('grok login --device-auth');
       expect(lines).toContain('apikey=unset');
+      expect(lines).toContain('dpop=0 upgrade=0');
       expect(lines).toContain(`auth=${seedHome}/auth.json`);
       expect(lines).toContain(`upload @${seedHome}/auth.json {"scope":{"auth_mode":"oidc"}}`);
       expect(lines).toContain('url https://o.example.com/seed/v2/auth/tok');
