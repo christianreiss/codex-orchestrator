@@ -6,7 +6,7 @@ import {
   OwnerStateStore,
   type PreparedOwnerState,
 } from '../../../../src/control-plane/state/store.js';
-import { CommandExecutor } from '../../../../src/control-plane/commands.js';
+import { CommandExecutor, ReceiptAlreadyExistsError, type CommandReceipt } from '../../../../src/control-plane/commands.js';
 import { DeadlineQueue } from '../../../../src/control-plane/deadlines.js';
 import { ConnectionPresence, bindOwnerPresence } from '../../../../src/control-plane/presence.js';
 import type { OwnerRuntime } from '../../../../src/control-plane/state/runtime.js';
@@ -27,7 +27,8 @@ vi.mock('../../../../src/control-plane/state/receiver-turn-proof.js', async (ori
   ownedClaudeTurnBusy: () => turn.busy,
 }));
 
-function fixture(engine: string, count = 2) {
+/** `receipts` stores command receipts like production (reserve, then record in one transaction). */
+function fixture(engine: string, count = 2, receipts?: Map<string, CommandReceipt>) {
   const sessionId = randomUUID(),
     instance = randomUUID(),
     generation = randomUUID();
@@ -104,7 +105,32 @@ function fixture(engine: string, count = 2) {
       throw error;
     },
     committed() {},
-    persistence: {
+    persistence: receipts ? (() => {
+      // Mirrors persistence.ts: internal commands store no receipt; a duplicate
+      // reservation rolls the transaction back; staged rows commit with it.
+      let staged: Map<string, CommandReceipt> | undefined;
+      const key = (principal: string, id: string) => `${principal}\u0000${id}`;
+      return {
+        async receipt(principal: string, id: string) {
+          return structuredClone(receipts.get(key(principal, id)));
+        },
+        async reserve(_tx: PersistenceTransaction, receipt: CommandReceipt) {
+          if (receipt.replayClass === 'internal') return;
+          if (receipts.has(key(receipt.principal, receipt.id))) throw new ReceiptAlreadyExistsError();
+          staged!.set(key(receipt.principal, receipt.id), structuredClone(receipt));
+        },
+        async record(_tx: PersistenceTransaction, receipt: CommandReceipt) {
+          if (receipt.replayClass !== 'internal') staged!.set(key(receipt.principal, receipt.id), structuredClone(receipt));
+        },
+        async transaction(run: (tx: PersistenceTransaction) => Promise<void>) {
+          staged = new Map();
+          try {
+            await run(db as unknown as PersistenceTransaction);
+            for (const [k, v] of staged) receipts.set(k, v);
+          } finally { staged = undefined; }
+        },
+      };
+    })() : {
       async receipt() {
         return undefined;
       },
@@ -378,6 +404,79 @@ describe.each(['codex', 'claude', 'grok', 'kimi'])('%s explicit acceptance block
       const options = { ...f.options, ...explicit };
       expect(explicitClaimBlocker(f.state.snapshot(), { ...options, explicitMessageId: f.messages[0]!.id })).toBeNull();
       expect(explicitClaimBlocker(f.state.snapshot(), options)).toBeNull();
+    } finally { await f.close(); }
+  });
+});
+
+describe.each(['codex', 'claude', 'grok', 'kimi'])('%s claim identity after a refusal', (engine) => {
+  const explicit = { immediateOnly: false, informationalOnly: false };
+  function upsert(f: ReturnType<typeof fixture>, table: 'agentBusMessages' | 'agentBusAddresses', rows: Record<string, unknown>[]) {
+    const draft = f.state.begin();
+    for (const row of rows) draft.upsert(table, row as never);
+    f.state.publish(draft.seal({ ...f.state.revision(), sequence: f.state.revision().sequence + 1n }));
+  }
+  /** One request that passes the candidate filter but the claim step skips until the adapter upgrades. */
+  function upgradeBlocked(f: ReturnType<typeof fixture>) {
+    upsert(f, 'agentBusMessages', f.state.snapshot().messages.all().map(row => ({
+      ...row, kind: 'request', workKind: 'request', deliveryTiming: 'after_turn', executionContractVersion: 2 })));
+    return f.state.snapshot().messages.all()[0]!;
+  }
+  function upgradeAdapter(f: ReturnType<typeof fixture>, target: string) {
+    upsert(f, 'agentBusAddresses', [{ ...f.state.snapshot().addresses.get(target)!,
+      adapterCapabilities: { execution_contract_version: 2 } }]);
+  }
+
+  it('re-evaluates the same explicit claim_id once a post-filter blocker clears', async () => {
+    const receipts = new Map<string, CommandReceipt>();
+    const f = fixture(engine, 1, receipts);
+    const message = upgradeBlocked(f);
+    try {
+      const claimId = randomUUID(), options = { ...explicit, explicitMessageId: message.id };
+      expect(await f.claim(claimId, options)).toBeNull();
+      // The refusal's bookkeeping still commits, but no final result for this claim_id.
+      expect(f.state.snapshot().messages.get(message.id)?.lastErrorCode).toBe('adapter_upgrade_required');
+      expect(explicitClaimBlocker(f.state.snapshot(), { ...f.options, ...options, claimId })).toEqual({ code: 'adapter_upgrade_required' });
+      expect([...receipts.values()].filter(r => r.id === claimId)).toEqual([]);
+      // A repeated refusal with nothing new to record commits nothing (the route polls every 400 ms).
+      const revision = f.state.revision();
+      expect(await f.claim(claimId, options)).toBeNull();
+      expect(f.state.revision()).toEqual(revision);
+      upgradeAdapter(f, message.targetAddressId);
+      const delivery = await f.claim(claimId, options);
+      expect(delivery).toMatchObject({ message_id: message.id, claim_id: claimId });
+      // A retry after a lost answer replays the same lease; it never claims twice.
+      expect(await f.claim(claimId, options)).toEqual(delivery);
+      expect(f.state.snapshot().messages.get(message.id)).toMatchObject({ status: 'leased', claimId, attempts: 1 });
+      expect([...receipts.values()].filter(r => r.id === claimId)).toHaveLength(1);
+    } finally { await f.close(); }
+  });
+  it('replays a successful explicit claim from its receipt after the lease is gone', async () => {
+    const receipts = new Map<string, CommandReceipt>();
+    const f = fixture(engine, 1, receipts);
+    upsert(f, 'agentBusMessages', f.state.snapshot().messages.all().map(row => ({
+      ...row, kind: 'request', workKind: 'request', deliveryTiming: 'after_turn' })));
+    const message = f.state.snapshot().messages.all()[0]!;
+    try {
+      const claimId = randomUUID(), options = { ...explicit, explicitMessageId: message.id };
+      expect(await f.claim(claimId, options)).toMatchObject({ message_id: message.id, claim_id: claimId });
+      // The lease returned to the queue: the old claim_id must not lease it again.
+      upsert(f, 'agentBusMessages', [{ ...f.state.snapshot().messages.get(message.id)!, status: 'queued',
+        leaseOwner: null, claimId: null, ownerInstanceId: null }]);
+      expect(await f.claim(claimId, options)).toBeNull();
+      expect(f.state.snapshot().messages.get(message.id)).toMatchObject({ status: 'queued', attempts: 1 });
+    } finally { await f.close(); }
+  });
+  it('lets a receiver claim_id that skipped a candidate claim later in the same long poll', async () => {
+    const receipts = new Map<string, CommandReceipt>();
+    const f = fixture(engine, 1, receipts);
+    const message = upgradeBlocked(f);
+    try {
+      const claimId = randomUUID();
+      expect(await f.claim(claimId, explicit)).toBeNull();
+      expect(f.state.snapshot().messages.get(message.id)?.lastErrorCode).toBe('adapter_upgrade_required');
+      upgradeAdapter(f, message.targetAddressId);
+      expect(await f.claim(claimId, explicit)).toMatchObject({ message_id: message.id, claim_id: claimId });
+      expect(f.state.snapshot().messages.get(message.id)).toMatchObject({ status: 'leased', claimId, attempts: 1 });
     } finally { await f.close(); }
   });
 });

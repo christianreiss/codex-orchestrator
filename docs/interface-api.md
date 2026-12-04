@@ -2640,6 +2640,13 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   receive-capability state.
 - `POST /host/agent-sessions/{id}/agent-messaging/deliveries/claim` — claim one
   delivery with an idempotent UUID and optional 0..25 second long poll.
+  Only a lease is the claim UUID's final answer: a retry after a lost response
+  returns the same delivery and never leases twice. A claim that leased nothing
+  stores no answer under its UUID (its skip bookkeeping such as
+  `quota_emulation_wait` or `adapter_upgrade_required` still commits), so the
+  same UUID claims once something becomes eligible, within one long poll or on
+  a later retry. The relay claim and the receiver's portal claim follow the
+  same rule.
   Optional `informational_only: true` leaves work queued without spending a
   delivery attempt or bypassing FIFO; one-shot CLI readers use this mode.
   A current native receiver may provide `message_id` and `receiver_generation`
@@ -2663,10 +2670,10 @@ metadata; omitted metadata preserves the existing value. Old sessions remain val
   and `adapter_upgrade_required`. `already_accepted`, `held_delivery` and
   `earlier_*` add `blocking: {message_id, kind, work, status, delivery_class,
   held_by_this_session}`; it only ever names mail addressed to this agent.
-  Diagnosis is advisory and changes no claim rule. Only `held_delivery`,
-  `earlier_*`, `retry_backoff` and `reboot_handoff_armed` clear for a retry with
-  the same claim UUID; `agent_accept` renders each code as one concrete next
-  step (for example `agent_listen` once for held information of this session,
+  Diagnosis is advisory and changes no claim rule. A blocker that clears can
+  be retried with the same claim UUID; `agent_accept` says so for
+  `held_delivery`, `earlier_*`, `retry_backoff` and `reboot_handoff_armed` and
+  renders each code as one concrete next step (for example `agent_listen` once for held information of this session,
   `agent_task_result` for held work).
 - `POST /host/agent-sessions/{id}/agent-messaging/deliveries/{messageId}/renew`
   — validate the exact owned claim; connection-owned grants need no durable heartbeat renewal. Legacy timed grants extend their 60-second lease.

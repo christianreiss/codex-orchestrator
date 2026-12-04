@@ -1257,6 +1257,8 @@ export class OwnedPortal {
       kind: 'portal.claim',
       principal: `portal:${id}`,
       id: claim,
+      // Nothing leased (backoff, another lease, only expired rows): retries re-evaluate.
+      refusalNotReplayed: true,
       payload: { id, claim },
       authorize: (s) => {
         const current = check(s);

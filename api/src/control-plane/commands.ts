@@ -33,6 +33,8 @@ export interface CommandPersistence<Tx> {
 }
 export interface PreparedCommand<Tx, Prepared> {
   persistence?: 'volatile' | 'durable';
+  /** `internal`: commit staged rows without a caller-addressable receipt, so a retry re-evaluates. */
+  replayClass?: 'internal';
   state?: Prepared;
   result: Json | (() => Json);
   /** May finalize generated database IDs, but must return validated state before COMMIT. */
@@ -259,7 +261,7 @@ export class CommandExecutor<Snapshot, Tx, Prepared> {
       digest,
       revision,
       result: null,
-      replayClass: command.replayClass ?? 'external',
+      replayClass: prepared.replayClass ?? command.replayClass ?? 'external',
       resultState: 'available',
       createdAt: new Date().toISOString(),
     };

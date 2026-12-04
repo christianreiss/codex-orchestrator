@@ -222,6 +222,12 @@ export interface OwnerMutation {
   readonly id?: string;
   /** Only explicit domain action results, never audit observations or renewal. */
   readonly responseAuthorization?: 'commit';
+  /**
+   * A `null` result is a refusal that took nothing (a claim that leased nothing):
+   * it stores no receipt under `id`, so a retry with the same id re-evaluates
+   * instead of replaying the refusal. Bookkeeping it staged still commits.
+   */
+  readonly refusalNotReplayed?: true;
   authorize?(snapshot: OwnerStateSnapshot): void;
   /** Cold immutable history/content may be read here using a separate read connection. */
   prepare(context: OwnerMutationContext): Json | (() => Json) | Promise<Json | (() => Json)>;
@@ -329,9 +335,10 @@ export async function mutateOwnerState(runtime: OwnerRuntime, mutation: OwnerMut
         };
         const result = await mutation.prepare(context);
         action?.afterPrepare?.(context, () => (typeof result === 'function' ? result() : result));
+        const refusal = !action && mutation.refusalNotReplayed === true && result === null;
         if (
           mutation.persistence === 'volatile' ||
-          (!action && !mutation.id && writes.length === 0 && outbox.length === 0)
+          ((refusal || (!action && !mutation.id)) && writes.length === 0 && outbox.length === 0)
         ) {
           accepting = false;
           return {
@@ -346,6 +353,7 @@ export async function mutateOwnerState(runtime: OwnerRuntime, mutation: OwnerMut
         return {
           result,
           outbox,
+          ...(refusal ? { replayClass: 'internal' as const } : {}),
           async persist(tx) {
             try {
               bindOwnerRuntime(tx, runtime);
