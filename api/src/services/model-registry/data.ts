@@ -17,11 +17,15 @@ const CODEX_NO_ULTRA = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
  * CLI's `models_cache.json`. `gpt-reserve` and `codex-auto-review` are hidden and
  * stay out. A catalog `upgrade` block without a `retirement_at` is only a
  * nudge, not a deprecation. GPT-5.6 Sol and Terra carry one WITH a date and a
- * named successor (`gpt-6.2-sol`, `gpt-6.1-terra`, retirement 2026-12-23T20:00Z,
- * codex-cli 0.172.0 account catalog fetched 2026-11-27T21:38Z; one account's
- * catalog, not yet on the public models page): officially deprecated, so they
- * left the catalog and heal to the successor (precedent: Sonnet 4.5). GPT-5.6
- * Luna has no upgrade block and stays. Efforts and defaults
+ * named successor (`gpt-6.2-sol`, `gpt-6.1-terra`, retirement 2026-12-23T20:00Z;
+ * first seen in the codex-cli 0.172.0 account catalog fetched 2026-11-27T21:38Z,
+ * unchanged in the 0.173.0 account catalog fetched 2026-12-04T06:11Z). Public
+ * since: https://learn.chatgpt.com/docs/models (read 2026-12-04) says Codex
+ * removed both from the picker on 2026-12-02 and switches affected threads
+ * from 2026-12-23. Officially deprecated, so they left the catalog and heal to
+ * the successor (precedent: Sonnet 4.5). GPT-5.6 Luna has no upgrade block and
+ * stays. The bundled catalog (models-manager/models.json, sha256 d50b6749…) is
+ * identical in 0.172.0, 0.173.0 and 0.174.0. Efforts and defaults
  * verified against codex-cli 0.164.0's account catalog, 2026-10-26, and the
  * bundled 0.165.0 catalog, 2026-10-28. Not filtered on `supported_in_api`: the
  * gateway serves through `codex exec` under ChatGPT auth.
@@ -45,6 +49,8 @@ export const CODEX_MODELS = [
   // fetched 2026-10-29T06:47Z and the 0.165.0 binary do not list it. Efforts and
   // default copy GPT-6 Luna; no CLI floor is invented. Gated until an account
   // catalog shows it: then drop `liveCatalogRequired` and confirm the efforts.
+  // Still absent on 2026-12-04 (0.173.0 account catalog, bundled 0.174.0
+  // catalog, public models page).
   { id: 'gpt-6.1-luna', label: 'GPT-6.1 Luna', family: 'luna', tier: 1, status: 'active', efforts: CODEX_NO_ULTRA, defaultEffort: 'medium', liveCatalogRequired: true },
   // https://learn.chatgpt.com/docs/models and codex-cli 0.169.0's live account
   // catalog, fetched 2026-11-18T06:34:51Z: public/list, native default low,
