@@ -606,9 +606,15 @@ export function createCanonicalAuthStoreService(deps: CanonicalAuthStoreDeps, ow
               { param: 'auth' },
             );
           }
+          // Keep the runner's own words: a reachable runner whose probe was
+          // merely inconclusive is otherwise indistinguishable from an outage.
+          const runnerReason = typeof verdict.reason === 'string' ? verdict.reason.slice(0, 200) : undefined;
           throw new ServiceUnavailableError(
-            'Auth runner unavailable; canonical store is gated',
+            verdict.reachable === true && runnerReason
+              ? `Auth runner verification was inconclusive; canonical store is gated: ${runnerReason}`
+              : 'Auth runner unavailable; canonical store is gated',
             'runner_unreachable',
+            { runner_reachable: verdict.reachable === true, ...(runnerReason ? { runner_reason: runnerReason } : {}) },
           );
         }
         // The native CLI changed its credential file before its final verdict.

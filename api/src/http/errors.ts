@@ -81,7 +81,7 @@ export class LockedError extends ApiError {
 }
 
 export class ServiceUnavailableError extends ApiError {
-  constructor(message = 'Service unavailable', code = 'unavailable') {
-    super(message, { status: 503, code, type: 'service_unavailable' });
+  constructor(message = 'Service unavailable', code = 'unavailable', extra?: Record<string, unknown>) {
+    super(message, { status: 503, code, type: 'service_unavailable', ...(extra ? { extra } : {}) });
   }
 }

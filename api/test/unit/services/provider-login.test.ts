@@ -286,6 +286,26 @@ describe('ProviderLoginService', () => {
     expect((await service.overview(ME)).attempts).toEqual([]);
   });
 
+  it('says an inconclusive runner check apart from an outage and keeps its reason in the audit', async () => {
+    const { db, sidecar, service } = setup({
+      store: async () => {
+        throw new ServiceUnavailableError('Auth runner verification was inconclusive', 'runner_unreachable', {
+          runner_reachable: true,
+          runner_reason: 'provider overloaded; retry later',
+        });
+      },
+    });
+    const started = await service.start({ mode: 'renew', accountId: 3 }, ME);
+    sidecar.set(started.attempt_id, { state: 'ready', retention_deadline_at: new Date(Date.now() + 60_000).toISOString() });
+    const failed = await until(() => service.view(started.attempt_id, ME), (v) => v.state === 'failed');
+    expect(failed.failure).toMatchObject({ code: 'runner_unreachable', retryable: true, runner_reachable: true });
+    expect(failed.failure?.message).toContain('inconclusive: provider overloaded; retry later');
+    const row = ((db.tables.get(logs) ?? []) as Array<{ action: string; details: string }>).find(
+      (r) => r.action === 'provider_account.login_failed',
+    );
+    expect(JSON.parse(row!.details)).toMatchObject({ code: 'runner_unreachable', reason: 'provider overloaded; retry later' });
+  });
+
   it('retries a retryable store from the retained credential without a second sign-in', async () => {
     let calls = 0;
     const { sidecar, service } = setup({
@@ -298,7 +318,8 @@ describe('ProviderLoginService', () => {
     const started = await service.start({ mode: 'renew', accountId: 3 }, ME);
     sidecar.set(started.attempt_id, { state: 'ready', retention_deadline_at: new Date(Date.now() + 60_000).toISOString() });
     const failed = await until(() => service.view(started.attempt_id, ME), (v) => v.state === 'failed');
-    expect(failed.failure).toMatchObject({ code: 'runner_unreachable', retryable: true, signed_in_as: 'signed@example.com' });
+    expect(failed.failure).toMatchObject({ code: 'runner_unreachable', retryable: true, signed_in_as: 'signed@example.com', runner_reachable: false });
+    expect(failed.failure?.message).toBe('The auth runner could not verify the credential right now.');
     expect(failed.retry_until).not.toBeNull();
     expect(sidecar.removed).toEqual([]);
     await expect(service.start({ mode: 'renew', accountId: 3 }, ME)).rejects.toMatchObject({ code: 'login_in_progress' });

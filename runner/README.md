@@ -302,7 +302,12 @@ Behavior details:
   while returning that error, the API routes the host into canonical repair or
   interactive login instead of treating the empty file as an unsafe rotation.
 - `status` is `ok` only when the API/CLI response contains `banana`
-  (case-insensitive).
+  (case-insensitive), or when the CLI exits non-zero with a subscription usage
+  limit ("You've hit your weekly limit · resets …", "usage limit
+  reached|<epoch>"): the provider checks the limit only after authenticating
+  the login, so a full account answers `ok`, `definitive: true`,
+  `auth_limited: true`. Credential-rejection wording wins over limit wording.
+  The Codex `/verify` probe treats "You’ve hit your usage limit" the same way.
 - `claude_version` comes from `/usr/local/bin/claude --version`, or
   `"unavailable"` when the CLI is not installed.
 

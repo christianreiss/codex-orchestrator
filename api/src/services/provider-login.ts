@@ -87,6 +87,11 @@ export interface LoginFailure {
   retryable: boolean;
   /** Best-effort address the provider reported for the signed-in account. */
   signed_in_as?: string | null;
+  /**
+   * `runner_unreachable` only: true when the runner answered but its check
+   * was inconclusive (the message then carries the runner's reason).
+   */
+  runner_reachable?: boolean;
 }
 
 export interface LoginResult {
@@ -448,7 +453,10 @@ export class ProviderLoginService {
         });
       } catch (err) {
         const failure = mapStoreError(err);
-        await this.fail(attempt, failure.code, failure.message, failure.retryable, signedInAs);
+        await this.fail(attempt, failure.code, failure.message, failure.retryable, signedInAs, {
+          ...(failure.runnerReachable !== undefined ? { runner_reachable: failure.runnerReachable } : {}),
+          ...(failure.reason ? { reason: failure.reason } : {}),
+        });
         return;
       }
       if (result.status === 'updated' && result.candidate_result === 'accepted' && result.verification_state === 'verified') {
@@ -517,8 +525,21 @@ export class ProviderLoginService {
     if (publish) this.publish(attempt);
   }
 
-  private async fail(attempt: Attempt, code: LoginFailureCode, message: string, retryable: boolean, signedInAs?: string | null): Promise<void> {
-    const failure: LoginFailure = { code, message, retryable, ...(signedInAs ? { signed_in_as: signedInAs } : {}) };
+  private async fail(
+    attempt: Attempt,
+    code: LoginFailureCode,
+    message: string,
+    retryable: boolean,
+    signedInAs?: string | null,
+    detail: { runner_reachable?: boolean; reason?: string } = {},
+  ): Promise<void> {
+    const failure: LoginFailure = {
+      code,
+      message,
+      retryable,
+      ...(signedInAs ? { signed_in_as: signedInAs } : {}),
+      ...(detail.runner_reachable !== undefined ? { runner_reachable: detail.runner_reachable } : {}),
+    };
     if (retryable) {
       // The credential stays in the sidecar until the retry window ends;
       // after that the attempt expires on its own.
@@ -538,7 +559,11 @@ export class ProviderLoginService {
     } else {
       this.finish(attempt, code === 'interrupted' ? 'interrupted' : 'failed', failure);
     }
-    await this.audit('provider_account.login_failed', attempt, actorOf(attempt), { code, retryable });
+    await this.audit('provider_account.login_failed', attempt, actorOf(attempt), {
+      code,
+      retryable,
+      ...(detail.reason ? { reason: detail.reason } : {}),
+    });
   }
 
   /** A final state: release the sidecar attempt (kill, wipe) and forget it later. */
@@ -745,15 +770,40 @@ function mapSidecarFailure(next: SidecarAttemptView): { code: LoginFailureCode; 
   return { code: 'prompt_unrecognized', message };
 }
 
-function mapStoreError(err: unknown): { code: LoginFailureCode; message: string; retryable: boolean } {
+function mapStoreError(err: unknown): {
+  code: LoginFailureCode;
+  message: string;
+  retryable: boolean;
+  /** The runner's own reason, for the audit row (never the credential). */
+  reason?: string;
+  runnerReachable?: boolean;
+} {
   const code = err instanceof ApiError ? err.code : null;
   switch (code) {
     case 'account_identity_mismatch':
       return { code: 'account_identity_mismatch', message: 'You signed in to a different provider account than this one. Nothing was changed.', retryable: false };
     case 'account_identity_unavailable':
       return { code: 'account_identity_unavailable', message: 'The provider could not confirm which account this is right now.', retryable: true };
-    case 'runner_unreachable':
-      return { code: 'runner_unreachable', message: 'The auth runner could not verify the credential right now.', retryable: true };
+    case 'runner_unreachable': {
+      const extra = err instanceof ApiError ? err.extra : undefined;
+      const reason = typeof extra?.runner_reason === 'string' && extra.runner_reason ? extra.runner_reason : undefined;
+      if (extra?.runner_reachable === true) {
+        return {
+          code: 'runner_unreachable',
+          message: `The auth runner reached the provider, but its check was inconclusive${reason ? `: ${reason}` : '.'}`,
+          retryable: true,
+          runnerReachable: true,
+          ...(reason ? { reason } : {}),
+        };
+      }
+      return {
+        code: 'runner_unreachable',
+        message: 'The auth runner could not verify the credential right now.',
+        retryable: true,
+        runnerReachable: false,
+        ...(reason ? { reason } : {}),
+      };
+    }
     case 'canonical_timestamp_exhausted':
       return { code: 'verification_failed', message: 'The current credential is stamped ahead of the clock; retry in a few minutes.', retryable: true };
     case 'canonical_generation_conflict':

@@ -1,3 +1,8 @@
+# 2026-12-04
+
+- A full account's login verifies again. Re-authenticating a Claude account at its weekly limit used to fail with "Verification is unavailable", because the runner's test turn cannot run on a full account. A usage-limit answer from the Claude or Codex CLI now proves the login (the provider checks the limit only after accepting it). For Claude, a check the runner leaves inconclusive is settled by Anthropic's OAuth profile endpoint, which uses no quota. The account still waits for its reset before the pool uses it. A rejected login stays rejected. The same applies to uploads, refresh spending and the periodic re-checks of full accounts.
+- When the runner answered but could not decide, the sign-in dialog now says "Verification was inconclusive" and shows the runner's reason; the reason is also kept in the `provider_account.login_failed` audit entry.
+
 # 2026-12-03
 
 - Expiring a peer conversation looks up conference members by the retired message IDs. This avoids scanning the entire roster for each conversation.

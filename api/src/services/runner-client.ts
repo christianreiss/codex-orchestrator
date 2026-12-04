@@ -2,6 +2,7 @@ import type { Env } from '../env.js';
 import type { Engine } from '../util/engine.js';
 import { projectGrokAuth } from './grok-auth.js';
 import { projectKimiRunnerAuth } from './kimi-auth.js';
+import { claudeAccessToken, lookupClaudeIdentity, type ClaudeIdentityLookup } from './claude-identity.js';
 
 /**
  * Port of RunnerVerifier.php. POSTs canonical auth payloads to the runner's
@@ -128,6 +129,42 @@ function transportErrorCode(err: unknown): string | undefined {
 export interface RunnerClientDeps {
   env: Env;
   fetchImpl?: typeof fetch;
+  /** Quota-free Anthropic OAuth profile lookup (tests inject a fake). */
+  claudeProfileLookup?: (accessToken: string | null) => Promise<ClaudeIdentityLookup>;
+}
+
+/**
+ * A reachable runner whose Claude CLI probe failed without an authentication
+ * rejection says nothing about the login: a full account (the normal case in
+ * a pool), a retired probe model or a provider hiccup all end that way. Ask
+ * Anthropic's OAuth profile endpoint instead; it authenticates the token but
+ * runs no inference, so it answers for a full account too. Only its 200 turns
+ * the verdict into `ok` + `auth_limited`; a 401/403 or an outage there leaves
+ * the runner's verdict as it was, and an unreachable runner is never upgraded.
+ */
+async function withClaudeProfileFallback(
+  verdict: RunnerVerifyResult,
+  authJson: Record<string, unknown>,
+  lookup: (accessToken: string | null) => Promise<ClaudeIdentityLookup>,
+): Promise<RunnerVerifyResult> {
+  if (verdict.ok || verdict.definitive || verdict.reachable !== true || verdict.status !== 'fail') return verdict;
+  let profile: ClaudeIdentityLookup;
+  try {
+    profile = await lookup(claudeAccessToken(authJson));
+  } catch {
+    return verdict;
+  }
+  if (profile.status !== 'resolved') return verdict;
+  return {
+    ...verdict,
+    ok: true,
+    status: 'ok',
+    definitive: true,
+    auth_limited: true,
+    verified_by: 'oauth_profile',
+    runner_reason: verdict.reason,
+    reason: 'Anthropic authenticated the login (OAuth profile); the CLI probe could not run a turn',
+  };
 }
 
 // The runner owns the provider/CLI probe deadline.  Its HTTP response still
@@ -142,6 +179,7 @@ const REFRESH_TIMEOUT_SECONDS = 15;
 export function createRunnerClient(deps: RunnerClientDeps): RunnerClient {
   const env = deps.env;
   const fetchImpl = deps.fetchImpl ?? fetch;
+  const claudeProfileLookup = deps.claudeProfileLookup ?? lookupClaudeIdentity;
   const url = env.AUTH_RUNNER_URL ?? '';
   const secret = env.AUTH_RUNNER_SHARED_SECRET ?? '';
   const defaultTimeout = (env.AUTH_RUNNER_TIMEOUT ?? 8) * 1000;
@@ -355,11 +393,12 @@ export function createRunnerClient(deps: RunnerClientDeps): RunnerClient {
     },
     async verifyClaude(input) {
       const timeout = (input.timeoutSeconds ?? env.AUTH_RUNNER_TIMEOUT ?? 8) * 1000;
-      return send(
+      const verdict = await send(
         deriveClaudeUrl(url),
         { auth_json: input.authJson, timeout_seconds: timeout / 1000 },
         (timeout || defaultTimeout) + VERIFY_RESPONSE_GRACE_MS,
       );
+      return withClaudeProfileFallback(verdict, input.authJson, claudeProfileLookup);
     },
     async verifyGrok(input) {
       const timeout = (input.timeoutSeconds ?? env.AUTH_RUNNER_TIMEOUT ?? 8) * 1000;

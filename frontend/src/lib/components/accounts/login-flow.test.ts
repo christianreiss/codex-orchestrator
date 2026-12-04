@@ -94,6 +94,8 @@ describe("failures and final states", () => {
 
   it("offers a retry only for retryable failures, and the output for unrecognised ones", () => {
     assert.equal(failureView({ code: "runner_unreachable", message: "m", retryable: true }, context).retry, true);
+    assert.equal(failureView({ code: "runner_unreachable", message: "m", retryable: true }, context).title, "Verification is unavailable");
+    assert.equal(failureView({ code: "runner_unreachable", message: "m", retryable: true, runner_reachable: true }, context).title, "Verification was inconclusive");
     assert.equal(failureView({ code: "verification_failed", message: "m", retryable: false }, context).retry, false);
     assert.equal(failureView({ code: "prompt_unrecognized", message: "m", retryable: false }, context).transcript, true);
     assert.match(failureView({ code: "provider_error", message: "device code login is not enabled", retryable: false }, context).body, /Upload stays available/);

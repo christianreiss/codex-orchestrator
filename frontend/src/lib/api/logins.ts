@@ -60,6 +60,8 @@ export interface LoginFailure {
   retryable: boolean;
   /** The address the provider reported for the signed-in account, when known. */
   signed_in_as?: string | null;
+  /** `runner_unreachable` only: the runner answered, but its check was inconclusive. */
+  runner_reachable?: boolean;
 }
 
 export interface LoginAttempt {

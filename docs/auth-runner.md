@@ -66,7 +66,14 @@ new route has to be documented here before it can ship.
   when the output explicitly identifies credential rejection; provider
   outages, quota/model errors, timeouts, and generic CLI failures remain
   retryable. Anthropic `rate_limit_error` proves the key and returns `ok` with
-  `auth_limited:true`.
+  `auth_limited:true`. The same holds for an OAuth/CLI probe (Claude
+  `/verify-claude` and Codex `/verify`) whose non-zero exit prints a
+  subscription usage limit ("You've hit your weekly limit · resets …",
+  "You’ve hit your usage limit", the older "usage limit reached|<epoch>"): the
+  provider checks a limit only after it authenticated the login, so the result
+  is `ok`, `definitive:true`, `auth_limited:true`. Full accounts are the normal
+  case in a pool. Explicit credential-rejection wording wins over limit
+  wording; a bare "rate limit" or an organisation's spend limit is not a proof.
 - `GET /skills/generate`,
   `GET /skills/assist`, `GET /projects/assist`, and `GET /exec` each return
   `{"status": "ok"}` so API-side readiness probing can hit the same route used
@@ -231,7 +238,8 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
   - Every candidate that could update canonical auth requires a configured
     runner and a positive live verdict. With no runner, the request fails 503
     and no canonical pointer or served-host state changes.
-  - If the runner is unreachable or returns a non-definitive failure without changing credentials, the update returns HTTP 503 and canonical state is unchanged.
+  - Claude only: when a reachable runner returns a non-definitive failure, `verifyClaude` asks Anthropic's OAuth profile endpoint (`claude-identity.ts`, cached per token digest, no inference, no refresh) with the candidate's access token. A 200 turns the verdict into `ok`, `definitive:true`, `auth_limited:true`, `verified_by:"oauth_profile"` (the runner's text stays in `runner_reason`), so a full account or a retired probe model never blocks a login, upload, refresh spend or served re-verification. A 401/403 or an outage there leaves the runner verdict unchanged; an unreachable runner is never upgraded. Codex has no such quota-free check in this path.
+  - If the runner is unreachable or returns a non-definitive failure without changing credentials, the update returns HTTP 503 `runner_unreachable` and canonical state is unchanged. The error carries `runner_reachable` and, when the runner gave one, `runner_reason` (at most 200 characters); a reachable runner's message says the check was inconclusive.
   - If a timeout/non-definitive probe changed the credential file, replacement bytes may be retained as a quarantined `pending` lineage before the request fails with the wrapper-recognized unsafe-refresh code `runner_updated_auth_invalid`. If a probe changed credentials before a definitive rejection, the replacement is retained as quarantined `failed` history and the same unsafe-refresh 503 is returned. Neither state advances `auth_canonical_heads`, appears in an `auth` response, or feeds a compatible API gateway. Missing, unreadable, malformed, older, wrong-engine, credential-kind-changing, or refresh-token-losing replacement bytes fail closed and mark an already-selected old lineage unsafe where applicable.
     When an upload probe for the selected credential lineage changes the file
     before any non-OK final verdict, the transaction also marks that exact head

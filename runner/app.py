@@ -378,6 +378,56 @@ def _is_definitive_auth_rejection(message: str) -> bool:
     return re.search(r"\b(?:api error|http|status|error)\s*[:=]?\s*401\b", text) is not None
 
 
+_USAGE_LIMIT_PHRASE_WINDOW = 32
+
+
+def _is_usage_limit_message(message: str) -> bool:
+    """Recognise a subscription usage limit in native CLI output.
+
+    The provider checks the limit only after it authenticated the request, so
+    this wording proves the credential works; the account is merely full. Full
+    accounts are the normal case in a pool, so their logins must still verify.
+    Mirrors `usageLimitText` in wrappers/cxx/internal/agentbus/watchdog_event.go:
+    "You've hit your weekly limit · resets …", "You’ve hit your usage limit.",
+    the older "Claude AI usage limit reached|<epoch>". A bare "rate limit" or an
+    organisation's "spend limit" is not matched.
+    """
+    text = (message or "").lower().replace("’", "'")
+    if not text or "spend limit" in text:
+        return False
+    if "usage limit reached" in text:
+        return True
+    rest = text
+    while True:
+        at = rest.find("hit your ")
+        if at < 0:
+            return False
+        rest = rest[at + len("hit your "):]
+        phrase = rest[:_USAGE_LIMIT_PHRASE_WINDOW]
+        ends = [i for i in (phrase.find("."), phrase.find("\n"), phrase.find("·")) if i >= 0]
+        if ends:
+            phrase = phrase[: min(ends)]
+        if "limit" in phrase:
+            return True
+
+
+def _usage_limited_probe_result(result: dict, message: str) -> Optional[dict]:
+    """Turn a failed native probe into `ok` + `auth_limited` on a usage limit.
+
+    A definitive authentication rejection always wins over limit wording.
+    """
+    if _is_definitive_auth_rejection(message) or not _is_usage_limit_message(message):
+        return None
+    return {
+        **result,
+        "status": "ok",
+        "definitive": True,
+        "auth_limited": True,
+        "reason": "the provider accepted the credential but the account is at its usage limit: "
+        + message[-200:],
+    }
+
+
 def _anthropic_auth_headers(token: str) -> dict:
     if token.startswith("sk-ant-oat"):
         return {"Authorization": f"Bearer {token}"}
@@ -531,6 +581,9 @@ def _run_claude_probe(payload) -> dict:
                 "auth_readback": "unchanged",
             }
             if not ok:
+                limited = _usage_limited_probe_result(result, message) if proc.returncode != 0 else None
+                if limited is not None:
+                    return limited
                 result["reason"] = message[:400] if message else "probe failed"
             return result
         finally:
@@ -814,6 +867,9 @@ def _run_probe(payload: VerifyRequest) -> dict:
             "auth_readback": "unchanged",
         }
         if not ok:
+            limited = _usage_limited_probe_result(result, message) if proc.returncode != 0 else None
+            if limited is not None:
+                return limited
             # Native CLI banners can exceed this whole field. Preserve the
             # actual provider/model failure at the end instead of hiding it
             # behind the version, prompt and sandbox preamble.

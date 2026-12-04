@@ -865,6 +865,74 @@ class RunnerAppTest(unittest.TestCase):
         self.assertEqual("fail", result["status"])
         self.assertFalse(result["definitive"])
 
+    def _claude_oauth_probe_with_output(self, stdout, stderr="", returncode=1):
+        payload = runner_app.VerifyRequest(
+            auth_json={"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}},
+            timeout_seconds=2,
+        )
+        proc = subprocess.CompletedProcess([], returncode, stdout=stdout, stderr=stderr)
+        with patch.object(runner_app, "_run_claude_exec", return_value=(proc, 100)), \
+             patch.object(runner_app, "_claude_version", return_value="1.0.0"):
+            return runner_app._run_claude_probe(payload)
+
+    def test_claude_oauth_usage_limit_proves_the_credential(self):
+        # A full account is the normal case; the provider checks the limit
+        # only after it authenticated the login, so the login is valid.
+        for text in (
+            "You’ve hit your weekly limit · resets Dec 4, 12pm (Europe/Berlin)",
+            "You've hit your session limit · resets 3pm (Europe/Berlin)",
+            "You've hit your limit · resets Jan 2, 2027, 9am (UTC)",
+            "Claude AI usage limit reached|1764342000",
+        ):
+            with self.subTest(text=text):
+                result = self._claude_oauth_probe_with_output(text)
+                self.assertEqual("ok", result["status"])
+                self.assertTrue(result["definitive"])
+                self.assertTrue(result["auth_limited"])
+                self.assertTrue(result["reachable"])
+                self.assertEqual("unchanged", result["auth_readback"])
+                self.assertIn("usage limit", result["reason"])
+
+    def test_claude_oauth_auth_rejection_wins_over_limit_wording(self):
+        result = self._claude_oauth_probe_with_output(
+            "You've hit your weekly limit\nAPI Error: 401 OAuth access token has expired."
+        )
+        self.assertEqual("fail", result["status"])
+        self.assertTrue(result["definitive"])
+        self.assertNotIn("auth_limited", result)
+
+    def test_claude_oauth_non_limit_failures_stay_non_definitive(self):
+        for text in (
+            "API Error: 429 rate limit exceeded, retry later",
+            "Your organization has hit its monthly spend limit",
+            "You've hit your org's monthly spend limit.",
+            "provider overloaded; retry later",
+        ):
+            with self.subTest(text=text):
+                result = self._claude_oauth_probe_with_output(text)
+                self.assertEqual("fail", result["status"])
+                self.assertFalse(result["definitive"])
+                self.assertNotIn("auth_limited", result)
+
+    def test_claude_oauth_limit_wording_with_exit_zero_is_not_a_proof(self):
+        result = self._claude_oauth_probe_with_output("You've hit your weekly limit", returncode=0)
+        self.assertEqual("fail", result["status"])
+        self.assertNotIn("auth_limited", result)
+
+    def test_codex_probe_usage_limit_proves_the_credential(self):
+        payload = runner_app.VerifyRequest(
+            auth_json={"tokens": {"access_token": "test-token"}}, timeout_seconds=2,
+        )
+        proc = subprocess.CompletedProcess(
+            [], 1, stdout="", stderr="CLI banner\n" * 5 + "ERROR: You’ve hit your usage limit. Upgrade or try again later."
+        )
+        with patch.object(runner_app, "_run_codex_exec", return_value=(proc, 100)), \
+             patch.object(runner_app, "_codex_version", return_value="1.0.0"):
+            result = runner_app._run_probe(payload)
+        self.assertEqual("ok", result["status"])
+        self.assertTrue(result["definitive"])
+        self.assertTrue(result["auth_limited"])
+
 
 def _request_body_model(endpoint):
     """Return the Pydantic body model a handler declares, or None."""

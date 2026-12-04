@@ -106,6 +106,96 @@ describe('runner-client', () => {
     });
   });
 
+  describe('Claude OAuth profile fallback (full accounts)', () => {
+    const env = { ...baseEnv, AUTH_RUNNER_URL: 'https://runner/verify' };
+    const auth = { claudeAiOauth: { accessToken: 'sk-ant-oat01-full-account' } };
+    const runnerSays = (body: Record<string, unknown>, status = 200) =>
+      (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+    const resolved = { status: 'resolved' as const, identity: { accountUuid: 'a', organizationUuid: 'o', email: null, organizationName: null } };
+
+    it('turns an inconclusive CLI failure into ok + auth_limited when Anthropic authenticates the token', async () => {
+      const lookup = vi.fn(async () => resolved);
+      const c = createRunnerClient({
+        env,
+        fetchImpl: runnerSays({ status: 'fail', reachable: true, reason: "You've hit your weekly limit" }),
+        claudeProfileLookup: lookup,
+      });
+      const res = await c.verifyClaude({ authJson: auth });
+      expect(lookup).toHaveBeenCalledWith('sk-ant-oat01-full-account');
+      expect(res).toMatchObject({
+        ok: true,
+        status: 'ok',
+        definitive: true,
+        reachable: true,
+        auth_limited: true,
+        verified_by: 'oauth_profile',
+        runner_reason: "You've hit your weekly limit",
+      });
+    });
+
+    it.each([
+      ['unidentifiable', { status: 'unidentifiable' as const }],
+      ['unavailable', { status: 'unavailable' as const, reason: 'timeout' }],
+      ['skipped', { status: 'skipped' as const }],
+    ])('keeps the runner verdict when the profile lookup is %s', async (_label, outcome) => {
+      const c = createRunnerClient({
+        env,
+        fetchImpl: runnerSays({ status: 'fail', reason: 'provider overloaded' }),
+        claudeProfileLookup: async () => outcome,
+      });
+      const res = await c.verifyClaude({ authJson: auth });
+      expect(res).toMatchObject({ ok: false, status: 'fail', definitive: false, reason: 'provider overloaded' });
+      expect(res.auth_limited).toBeUndefined();
+    });
+
+    it('keeps the runner verdict when the profile lookup throws', async () => {
+      const c = createRunnerClient({
+        env,
+        fetchImpl: runnerSays({ status: 'fail', reason: 'provider overloaded' }),
+        claudeProfileLookup: async () => {
+          throw new Error('boom');
+        },
+      });
+      const res = await c.verifyClaude({ authJson: auth });
+      expect(res.ok).toBe(false);
+    });
+
+    it('never asks the profile for a definitive rejection, an ok verdict or an unreachable runner', async () => {
+      const lookup = vi.fn(async () => resolved);
+      for (const body of [
+        { status: 'fail', definitive: true, reason: 'OAuth token has expired' },
+        { status: 'ok' },
+        { status: 'fail', reachable: false, reason: 'Claude CLI probe timed out' },
+      ]) {
+        const c = createRunnerClient({ env, fetchImpl: runnerSays(body), claudeProfileLookup: lookup });
+        await c.verifyClaude({ authJson: auth });
+      }
+      const down = createRunnerClient({
+        env,
+        fetchImpl: (async () => {
+          throw Object.assign(new Error('refused'), { code: 'ECONNREFUSED' });
+        }) as unknown as typeof fetch,
+        claudeProfileLookup: lookup,
+      });
+      const res = await down.verifyClaude({ authJson: auth });
+      expect(res.reachable).toBe(false);
+      expect(res.ok).toBe(false);
+      expect(lookup).not.toHaveBeenCalled();
+    });
+
+    it('does not apply to Codex verification', async () => {
+      const lookup = vi.fn(async () => resolved);
+      const c = createRunnerClient({
+        env,
+        fetchImpl: runnerSays({ status: 'fail', reason: 'model unavailable' }),
+        claudeProfileLookup: lookup,
+      });
+      const res = await c.verify({ authJson: { tokens: { access_token: 'x' } } });
+      expect(res.ok).toBe(false);
+      expect(lookup).not.toHaveBeenCalled();
+    });
+  });
+
   it('maps FastAPI HTTPException {detail} envelope to reason', async () => {
     const env = { ...baseEnv, AUTH_RUNNER_URL: 'https://runner/verify' };
     const fakeFetch = (async () =>

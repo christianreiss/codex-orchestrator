@@ -1293,7 +1293,11 @@ describe('CanonicalAuthStoreService', () => {
         requireLastRefresh: true,
         logAction: 'auth.store',
       }),
-    ).rejects.toThrow(/Auth runner unavailable/);
+    ).rejects.toMatchObject({
+      code: 'runner_unreachable',
+      message: expect.stringMatching(/inconclusive.*invalid runner response \(status 502\)/),
+      extra: { runner_reachable: true, runner_reason: 'invalid runner response (status 502)' },
+    });
     expect(db.tables.get(authPayloads)).toHaveLength(0);
   });
 

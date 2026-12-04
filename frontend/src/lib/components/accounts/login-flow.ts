@@ -122,7 +122,7 @@ export function failureView(failure: LoginFailure | null, context: LoginContext)
     case "account_identity_unavailable":
       return { ...base, tone: "warning", title: `${context.provider} could not confirm the account`, body: `${message} Nothing was changed yet; the signed-in credential is held, so you can try storing it again.` };
     case "runner_unreachable":
-      return { ...base, tone: "warning", title: "Verification is unavailable", body: `${message} Nothing was changed yet; the signed-in credential is held, so you can try storing it again.` };
+      return { ...base, tone: "warning", title: failure.runner_reachable ? "Verification was inconclusive" : "Verification is unavailable", body: `${message} Nothing was changed yet; the signed-in credential is held, so you can try storing it again.` };
     case "login_service_unreachable":
       return { ...base, title: "The sign-in service stopped answering", body: retry ? `${message} The signed-in credential is held; try storing it again.` : `${message} Nothing was changed. Upload and the one-time command still work.` };
     case "code_rejected":
