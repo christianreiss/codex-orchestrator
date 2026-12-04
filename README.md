@@ -18,7 +18,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/overview.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/img/overview-light.png">
-    <img src="docs/img/overview.png" alt="Overview showing an agent awaiting an answer, an open host access window and usage for accounts on all four engines">
+    <img src="docs/img/overview.png" alt="Overview showing what needs you, the fleet at a glance, and quota with pace for all four engines">
   </picture>
 </p>
 
