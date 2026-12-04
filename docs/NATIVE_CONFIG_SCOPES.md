@@ -15,7 +15,7 @@ profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `conf
 editors complement the existing model, effort, posture, MCP and authentication
 controls. This is not a claim that every native file or enterprise policy plane
 can be authored centrally. Coverage was reviewed against Codex 0.172.0
-(2026-11-28), Claude Code 2.1.332 (2026-11-28), Grok Build 1.0.92 (2026-11-28) and Kimi Code 2.8.1 (2026-11-28).
+(2026-11-28), Claude Code 2.1.336 (2026-12-04), Grok Build 1.0.92 (2026-11-28) and Kimi Code 2.8.1 (2026-11-28).
 
 | Engine | Centrally authored | Remains native-owned | Decision and reason |
 | --- | --- | --- | --- |
@@ -227,6 +227,8 @@ present, including `false`. It is supported in native user/managed settings and
 `--settings`, not project/local files. True denies calls that would wait on an
 approval prompt; false does not override another scope's true. It remains unset
 unless authored, and removal withdraws only that owned permission leaf.
+`native_settings.attributionProject` requires 2.1.305 whenever present, or
+2.1.318 when its value starts with `chan_` (the newer Project IDs).
 Claude Desktop 3.6556.0+ owns `sshHostCommands`; CLI defaults reject it with a scope explanation.
 `disableRemotePreviewScripts` belongs exclusively to Desktop managed settings on
 the Desktop machine, not to CLI user settings or the connected SSH/WSL target.

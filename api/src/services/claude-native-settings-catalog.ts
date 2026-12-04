@@ -1,4 +1,4 @@
-/** Public user-scope settings, verified against Claude Code 2.1.332 on 2026-11-28.
+/** Public user-scope settings, verified against Claude Code 2.1.336 on 2026-12-04.
  * Sources: https://code.claude.com/docs/en/settings-reference
  * https://github.com/anthropics/claude-code/releases/tag/v2.1.314 (write boundary).
  * Only key names, JSON types and fixed enum values are recorded here. Native
@@ -89,6 +89,7 @@ export const CLAUDE_NATIVE_SETTING_RULES: Readonly<Record<string, ClaudeNativeSe
   "voiceEnabled": {"type": "boolean"},
   "wheelScrollAccelerationEnabled": {"type": "boolean"},
   "attribution": {"type": ["object", "boolean"]},
+  "attributionProject": {"type": "string"},
   "includeCoAuthoredBy": {"type": "boolean"},
   "includeGitInstructions": {"type": "boolean"},
   "prUrlTemplate": {"type": "string"},
@@ -187,7 +188,10 @@ export const CLAUDE_MANAGED_ONLY_SETTINGS: readonly string[] = [
   "managedSourcesBehavior",
   "parentSettingsBehavior",
   "policyHelper",
-  "wslInheritsWindowsSettings"
+  "wslInheritsWindowsSettings",
+  "attributionProjectPolicy",
+  "disableWindowsBashCommandSplit",
+  "allowedAdminConsoleOrgUUIDs"
 ];
 
 export const CLAUDE_GLOBAL_ONLY_SETTINGS: readonly string[] = [

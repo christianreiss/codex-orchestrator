@@ -118,6 +118,16 @@ function claudeMcpHookHasOnFailure(hooks: unknown): boolean {
   }));
 }
 
+/**
+ * `attributionProject` needs Claude Code 2.1.305; a `chan_` Project ID (the
+ * new Project addresses) needs 2.1.318 (settings reference, 2026-12-04).
+ */
+function claudeAttributionProjectMinimum(native: Record<string, unknown>): string | null {
+  if (!Object.hasOwn(native, 'attributionProject')) return null;
+  const value = native.attributionProject;
+  return typeof value === 'string' && value.startsWith('chan_') ? '2.1.318' : '2.1.305';
+}
+
 /** `PreSkillShellCommand` needs Claude Code 2.1.332; older CLIs open an "Unknown hook event" dialog on every start. */
 function claudeHasSkillShellHook(hooks: unknown): boolean {
   return Object.hasOwn(record(hooks), 'PreSkillShellCommand');
@@ -179,7 +189,8 @@ export function assertNativeConfigSupport(settings: unknown, host: Host | null, 
     && Object.hasOwn(record(record(value.native_settings).permissions), 'denyInsteadOfPrompting');
   const claudeMcpHookOnFailure = engine === 'claude' && claudeMcpHookHasOnFailure(record(value.native_settings).hooks);
   const claudeSkillShellHook = engine === 'claude' && claudeHasSkillShellHook(record(value.native_settings).hooks);
-  const minimum = codex172 ? '0.172.0' : codex171 ? '0.171.0' : codex170 ? '0.170.0' : codex169 ? '0.169.0' : codex168 ? '0.168.0' : codex167 ? '0.167.0' : codex166 ? '0.166.0' : codex165 ? '0.165.0' : codex164 ? '0.164.0' : codex163 ? '0.163.0' : claudeSkillShellHook ? '2.1.332' : claudeMcpHookOnFailure ? '2.1.328' : claudeDenyPrompts ? '2.1.319' : claudeWriteBoundary ? '2.1.314' : claudeNestedNamespaces ? '2.1.305' : NATIVE_CONFIG_MIN_VERSIONS[engine];
+  const claudeAttributionProject = engine === 'claude' ? claudeAttributionProjectMinimum(record(value.native_settings)) : null;
+  const minimum = codex172 ? '0.172.0' : codex171 ? '0.171.0' : codex170 ? '0.170.0' : codex169 ? '0.169.0' : codex168 ? '0.168.0' : codex167 ? '0.167.0' : codex166 ? '0.166.0' : codex165 ? '0.165.0' : codex164 ? '0.164.0' : codex163 ? '0.163.0' : claudeSkillShellHook ? '2.1.332' : claudeMcpHookOnFailure ? '2.1.328' : claudeDenyPrompts ? '2.1.319' : claudeAttributionProject === '2.1.318' ? '2.1.318' : claudeWriteBoundary ? '2.1.314' : claudeNestedNamespaces || claudeAttributionProject ? '2.1.305' : NATIVE_CONFIG_MIN_VERSIONS[engine];
   if (!observed || versionCompare(observed, minimum) < 0) {
     throw new ValidationError(`${engine} native settings require CLI ${minimum} or newer; observed ${observed ?? 'unreported'}. Run ${engine === 'codex' ? 'cdx' : 'clx'} update (or cron run to report an already installed version), then retry sync.`, {
       param: root ? 'settings.native_settings' : profile ? 'settings.profiles' : 'settings',

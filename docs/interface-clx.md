@@ -1430,8 +1430,15 @@ OpenAI totals include both cache buckets and remain null when counts are
 missing. Thinking tokens are reported only when the native result supplies them.
 
 The registry follows the [official settings reference](https://code.claude.com/docs/en/settings-reference),
-checked against Claude Code 2.1.332 on 2026-11-28. `enforceAnthropicSignIn`
-and `disableDirectMcpSkills` require native managed settings. Fleet user settings reject them with a scope-specific diagnostic.
+checked against Claude Code 2.1.336 on 2026-12-04. `enforceAnthropicSignIn`,
+`disableDirectMcpSkills`, `attributionProjectPolicy`, `disableWindowsBashCommandSplit`
+and `allowedAdminConsoleOrgUUIDs` (announced as a managed setting in 2.1.336)
+require native managed settings. Fleet user settings reject them with a scope-specific diagnostic.
+Since 2026-12-04 the user-scope string `attributionProject` (the claude.ai Project
+that usage reports group a session under) is accepted. Naming it requires an
+observed CLI of 2.1.305, or 2.1.318 when the value is a `chan_` Project ID; it
+only takes effect for a claude.ai sign-in against the Anthropic API itself.
+`disableLocalMcpServers` (internal, undocumented) stays unknown.
 Since 2026-11-28 the hook event `PreSkillShellCommand` (Claude Code 2.1.332; runs
 before the shell commands a skill or command injects) is accepted with `command`,
 `http` and `mcp_tool` handlers and with `matcher`/`if` (it is a tool event);
