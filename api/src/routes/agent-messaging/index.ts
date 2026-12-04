@@ -21,6 +21,7 @@ import {
 import { createHostAuthService } from '../../services/host-auth.js';
 import { createInsecureWindowService } from '../../services/insecure-window.js';
 import { parseEngine } from '../../util/engine.js';
+import type { ExplicitClaimBlocker } from '../../services/agent-messaging/owned-claim.js';
 import { adminSpaHtmlPreHandler } from '../admin/pages/static.js';
 import type { RouteContext } from '../index.js';
 import { registerAgentGroupRoutes } from './groups.js';
@@ -484,8 +485,10 @@ export async function registerAgentMessagingRoutes(
     const body = z.object({ claim_id: z.guid(), wait_seconds: z.number().int().min(0).max(25).optional(), informational_only: z.boolean().optional(), immediate_only: z.boolean().optional(), message_id: z.guid().optional(), receiver_generation: z.guid().optional() }).strict().parse(req.body ?? {});
     const deadline = Date.now() + (body.wait_seconds ?? 20) * 1000;
     while (true) {
-      const delivery = await messaging.claimForSession(id, token, body.claim_id, body.receiver_generation, body.informational_only || body.immediate_only, body.immediate_only, body.message_id);
-      if (delivery || Date.now() >= deadline || clientGone(reply)) return { delivery };
+      // An explicit agent_accept claim also names its blocker when one is known (feedback c7efe03e).
+      let blocked: ExplicitClaimBlocker | null = null;
+      const delivery = await messaging.claimForSession(id, token, body.claim_id, body.receiver_generation, body.informational_only || body.immediate_only, body.immediate_only, body.message_id, (reason) => { blocked = reason; });
+      if (delivery || Date.now() >= deadline || clientGone(reply)) return delivery || !blocked ? { delivery } : { delivery, blocked };
       await delay(400);
     }
   });

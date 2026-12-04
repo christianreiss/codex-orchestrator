@@ -11,7 +11,7 @@ import type { MessagingHost } from './agent-messaging/types.js';
 import { queueOwnedPresenceNotices } from '../control-plane/state/presence-notices.js';
 import { sendOwnedMessage } from './agent-messaging/owned-send.js';
 import { acknowledgeOwnedDelivery, renewOwnedDelivery } from './agent-messaging/owned-delivery.js';
-import { claimOwnedDelivery } from './agent-messaging/owned-claim.js';
+import { claimOwnedDelivery, explicitClaimBlocker, type ExplicitClaimBlocker, type OwnedClaimOptions } from './agent-messaging/owned-claim.js';
 import { replyOwnedMessage, TASK_RESULT_CLAIM_REQUIRED, TASK_RESULT_NOT_WORK } from './agent-messaging/owned-reply.js';
 import { getOwnedMessage, peekOwnedMailbox, waitOwnedMessages } from './agent-messaging/owned-read.js';
 import { maintainOwnedMessaging } from './agent-messaging/owned-maintenance.js';
@@ -848,14 +848,19 @@ export class AgentMessagingService {
     return result;
   }
 
-  async claimForSession(sessionId: string, bridgeToken: string, claimId: string, receiverGeneration?: string, informationalOnly = false, immediateOnly = false, explicitMessageId?: string): Promise<MessageDelivery | null> {
+  /** `onBlocked` receives why an explicit (`message_id`) claim found nothing, when that can be named. */
+  async claimForSession(sessionId: string, bridgeToken: string, claimId: string, receiverGeneration?: string, informationalOnly = false, immediateOnly = false, explicitMessageId?: string, onBlocked?: (blocked: ExplicitClaimBlocker) => void): Promise<MessageDelivery | null> {
     const authenticated = await this.authenticateBridge(sessionId, bridgeToken);
     const addressId = authenticated.session.agentBusAddressId;
     if (!addressId) throw new ConflictError('Agent session has no messaging address', 'agent_messaging_address_missing');
     const owner = ownerRuntimeFor(this.db);
     if (explicitMessageId) {
       if (!owner) throw new ConflictError('Explicit acceptance requires the native owner runtime', 'agent_accept_receiver_required');
-      return claimOwnedDelivery(this.db, owner, this.keyring, { targetAddressIds: [addressId], leaseOwner: `session:${sessionId}`, claimId, relayGeneration: null, skipReceiveCapable: false, receiverGeneration, informationalOnly, immediateOnly, deliveryTimingEnabled: receiverState(authenticated.session.receiver)?.delivery_timing_v1 === true, smartQueue: smartQueueAllowed(this.env, authenticated.host.id, authenticated.session.receiver), peerBatch: peerBatchAllowed(this.env, authenticated.session.receiver), explicitMessageId });
+      const options: OwnedClaimOptions = { targetAddressIds: [addressId], leaseOwner: `session:${sessionId}`, claimId, relayGeneration: null, skipReceiveCapable: false, receiverGeneration, informationalOnly, immediateOnly, deliveryTimingEnabled: receiverState(authenticated.session.receiver)?.delivery_timing_v1 === true, smartQueue: smartQueueAllowed(this.env, authenticated.host.id, authenticated.session.receiver), peerBatch: peerBatchAllowed(this.env, authenticated.session.receiver), explicitMessageId };
+      const delivery = await claimOwnedDelivery(this.db, owner, this.keyring, options);
+      const blocked = delivery || !onBlocked ? null : explicitClaimBlocker(owner.state.snapshot(), options);
+      if (blocked) onBlocked!(blocked);
+      return delivery;
     }
     if (owner) return this.claimDelivery([addressId], `session:${sessionId}`, claimId, null, false, receiverGeneration, informationalOnly, smartQueueAllowed(this.env, authenticated.host.id, authenticated.session.receiver), peerBatchAllowed(this.env, authenticated.session.receiver), immediateOnly, receiverState(authenticated.session.receiver)?.delivery_timing_v1 === true);
     if (!authenticated.session.receiveHeartbeatAt) {

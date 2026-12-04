@@ -1767,6 +1767,11 @@ tool `cxx agent mcp` serves (including `agent_accept`, `agent_git_remote` and th
 subscriptions route publications only; private traffic is never copied.
 Informational deliveries finish without an acknowledgement reply. API and
 retry contracts: [Scoped publications](interface-api.md#scoped-publications-migration-0041-cxx-0920).
+`agent_accept` on a target that is not claimable names the server-reported
+blocker and the step that clears it (for example `agent_listen` once for a held
+informational delivery, `agent_task_result` for held work); see
+[interface-cdx.md](interface-cdx.md) and the `deliveries/claim` `blocked` field
+in [interface-api.md](interface-api.md).
 
 Agent Messaging is a separate, default-off bridge between Codex, Claude, Grok and Kimi. It
 requires the global switch — the only switch — an active host, and the target

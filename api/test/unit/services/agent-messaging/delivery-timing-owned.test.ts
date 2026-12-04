@@ -15,7 +15,7 @@ import type { StateSeed } from '../../../../src/control-plane/state/catalog.js';
 import { prepareOwnedPresentations } from '../../../../src/services/agent-messaging/owned-presentations.js';
 import { peerBatchTimingEligible } from '../../../../src/services/agent-messaging/peer-batch.js';
 import { SERVER_ADDRESS_ID } from '../../../../src/services/agent-messaging/groups.js';
-import { claimOwnedDelivery, type OwnedClaimOptions } from '../../../../src/services/agent-messaging/owned-claim.js';
+import { claimOwnedDelivery, explicitClaimBlocker, type OwnedClaimOptions } from '../../../../src/services/agent-messaging/owned-claim.js';
 import { newQueuedMessage } from '../../../../src/services/agent-messaging/views.js';
 import { decrypt, encrypt } from '../../../../src/security/secret-box.js';
 import { createDbFake } from '../../../helpers/db-fake.js';
@@ -166,6 +166,7 @@ function fixture(engine: string, count = 2) {
     db,
     keyring,
     messages: [...messages],
+    options,
     claim,
     receiver,
     close: async () => {
@@ -272,6 +273,113 @@ describe.each(['codex', 'claude', 'grok', 'kimi'])('%s explicit work acceptance'
       } finally { await f.close(); }
     },
   );
+});
+
+describe.each(['codex', 'claude', 'grok', 'kimi'])('%s explicit acceptance blocker (feedback c7efe03e)', (engine) => {
+  const explicit = { immediateOnly: false, informationalOnly: false };
+  function upsert(f: ReturnType<typeof fixture>, table: 'agentBusMessages' | 'agentFreshStartGrants' | 'agentRebootHandoffs', rows: Record<string, unknown>[]) {
+    const draft = f.state.begin();
+    for (const row of rows) draft.upsert(table, row as never);
+    f.state.publish(draft.seal({ ...f.state.revision(), sequence: f.state.revision().sequence + 1n }));
+  }
+  function work(f: ReturnType<typeof fixture>, changes: Record<string, unknown>[] = []) {
+    upsert(f, 'agentBusMessages', f.state.snapshot().messages.all().map((row, i) => ({
+      ...row, kind: 'request', workKind: 'request', deliveryTiming: 'after_turn', ...changes[i],
+    })));
+  }
+  /** The claim finds nothing, and the blocker names why from the state it left behind. */
+  async function blocked(f: ReturnType<typeof fixture>, target: string, overrides: Partial<OwnedClaimOptions> = {}, claimId = randomUUID()) {
+    const options = { ...f.options, ...explicit, ...overrides, explicitMessageId: target, claimId };
+    expect(await claimOwnedDelivery(f.db as never, f.runtime, f.keyring, options)).toBeNull();
+    return explicitClaimBlocker(f.state.snapshot(), options);
+  }
+
+  it('names a held informational delivery of this session and its release step', async () => {
+    const f = fixture(engine);
+    work(f, [{ kind: 'digest', workKind: null, status: 'leased', leaseOwner: f.options.leaseOwner }]);
+    try {
+      expect(await blocked(f, f.messages[1]!.id, { smartQueue: true })).toEqual({ code: 'held_delivery', blocking: {
+        message_id: f.messages[0]!.id, kind: 'digest', work: false, status: 'leased',
+        delivery_class: 'information', held_by_this_session: true } });
+    } finally { await f.close(); }
+  });
+  it('names accepted work in progress before held information', async () => {
+    const f = fixture(engine, 3);
+    work(f, [
+      { kind: 'message', workKind: null, status: 'leased', leaseOwner: f.options.leaseOwner },
+      { status: 'accepted', leaseOwner: f.options.leaseOwner },
+    ]);
+    try {
+      expect(await blocked(f, f.messages[2]!.id, { smartQueue: true })).toMatchObject({ code: 'held_delivery',
+        blocking: { message_id: f.messages[1]!.id, work: true, status: 'accepted', held_by_this_session: true } });
+    } finally { await f.close(); }
+  });
+  it('names earlier queued work (FIFO) and, without smart queue, an earlier plain delivery', async () => {
+    const f = fixture(engine);
+    work(f);
+    try {
+      expect(await blocked(f, f.messages[1]!.id, { smartQueue: true })).toMatchObject({ code: 'earlier_work',
+        blocking: { message_id: f.messages[0]!.id, work: true, status: 'queued', held_by_this_session: false } });
+      upsert(f, 'agentBusMessages', [{ ...f.state.snapshot().messages.get(f.messages[0]!.id)!, kind: 'message', workKind: null }]);
+      expect(await blocked(f, f.messages[1]!.id, { smartQueue: false })).toMatchObject({ code: 'earlier_delivery',
+        blocking: { message_id: f.messages[0]!.id, work: false } });
+      // Smart queue lets work pass queued information, so nothing blocks it there.
+      expect(await f.claim(randomUUID(), { ...explicit, smartQueue: true, explicitMessageId: f.messages[1]!.id })).not.toBeNull();
+    } finally { await f.close(); }
+  });
+  it('reports an already accepted claim instead of a retryable miss', async () => {
+    const f = fixture(engine, 1);
+    work(f);
+    try {
+      const claimId = randomUUID(), target = f.messages[0]!.id;
+      expect(await f.claim(claimId, { ...explicit, explicitMessageId: target })).not.toBeNull();
+      upsert(f, 'agentBusMessages', [{ ...f.state.snapshot().messages.get(target)!, status: 'accepted' }]);
+      expect(await blocked(f, target, {}, claimId)).toMatchObject({ code: 'already_accepted',
+        blocking: { message_id: target, work: true, status: 'accepted', held_by_this_session: true } });
+    } finally { await f.close(); }
+  });
+  it.each([
+    ['not_found', { targetAddressId: randomUUID() }, { code: 'not_found' }],
+    ['not_queued', { status: 'completed' }, { code: 'not_queued', status: 'completed', held_by_this_session: false }],
+    ['expired', { expiresAt: '2000-01-01T00:00:00Z' }, { code: 'expired' }],
+    ['canceled', { cancelRequestedAt: new Date().toISOString() }, { code: 'canceled' }],
+    ['ineligible_kind', { kind: 'schedule', workKind: 'schedule' }, { code: 'ineligible_kind', kind: 'schedule' }],
+    ['retry_backoff', { nextAttemptAt: '2099-01-01T00:00:00.000Z', deliverySessionId: 'SESSION' },
+      { code: 'retry_backoff', until: '2099-01-01T00:00:00.000Z' }],
+    ['quota_wait', { nextAttemptAt: '2099-01-01T00:00:00.000Z', deliverySessionId: 'SESSION',
+      quotaEmulationWait: { account_id: 1, native_session_id: null, reset_at: '2099-01-01T00:00:00.000Z' } },
+      { code: 'quota_wait', until: '2099-01-01T00:00:00.000Z' }],
+    ['delivery_timing_unsupported', { deliveryTiming: 'immediate' }, { code: 'delivery_timing_unsupported' }],
+    ['adapter_upgrade_required', { executionContractVersion: 2 }, { code: 'adapter_upgrade_required' }],
+  ] as const)('names %s', async (_code, changes, expected) => {
+    const f = fixture(engine, 1);
+    work(f, [Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v === 'SESSION' ? f.sessionId : v]))]);
+    try {
+      expect(await blocked(f, f.messages[0]!.id, { deliveryTimingEnabled: false })).toEqual(expected);
+    } finally { await f.close(); }
+  });
+  it('names an armed reboot handoff and a fresh start that waits for an idle agent', async () => {
+    const f = fixture(engine, 1);
+    work(f);
+    const target = f.state.snapshot().messages.get(f.messages[0]!.id)!;
+    try {
+      upsert(f, 'agentFreshStartGrants', [{ messageId: target.id, targetAddressId: target.targetAddressId,
+        bindingGeneration: 1, executionVersion: target.executionVersion, reason: 'test', approvedBy: 'operator',
+        consumedClaimId: null, createdAt: new Date().toISOString(), consumedAt: null }]);
+      expect(await blocked(f, target.id)).toEqual({ code: 'fresh_start_waiting_idle' });
+      upsert(f, 'agentRebootHandoffs', [{ id: randomUUID(), hostId: 1, addressId: target.targetAddressId, status: 'armed' }]);
+      expect(await blocked(f, target.id)).toEqual({ code: 'reboot_handoff_armed' });
+    } finally { await f.close(); }
+  });
+  it('names nothing for a claimable target or an ordinary claim', async () => {
+    const f = fixture(engine, 1);
+    work(f);
+    try {
+      const options = { ...f.options, ...explicit };
+      expect(explicitClaimBlocker(f.state.snapshot(), { ...options, explicitMessageId: f.messages[0]!.id })).toBeNull();
+      expect(explicitClaimBlocker(f.state.snapshot(), options)).toBeNull();
+    } finally { await f.close(); }
+  });
 });
 
 it.each([59_999, 60_000, 60_001])('uses the exact stale threshold at %i milliseconds', age => {

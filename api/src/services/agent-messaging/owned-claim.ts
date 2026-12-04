@@ -32,6 +32,7 @@ import {
 import { isImmediateInformation } from './smart-queue.js';
 import { prepareOwnedPresentations } from './owned-presentations.js';
 import { ownedConferenceAdmissionOpen } from './conference-protocol.js';
+import { isInFlightMessage, isWorkMessage } from './held-work.js';
 
 export interface OwnedClaimOptions {
   targetAddressIds: string[];
@@ -47,14 +48,22 @@ export interface OwnedClaimOptions {
   peerBatch: boolean;
   explicitMessageId?: string;
 }
-const isWork = (row: OwnedMessage) => !!row.workKind || ['request', 'task', 'schedule'].includes(row.kind);
-const inFlight = (row: OwnedMessage) => ['leased', 'accepted', 'reboot_hold'].includes(row.status);
+const isWork = isWorkMessage;
+const inFlight = isInFlightMessage;
 function presentationOrder(snapshot: OwnerStateSnapshot, row: OwnedMessage): number {
   if (row.kind !== 'digest') return row.dispatchOrder;
   const members = snapshot.messages
     .by('digestId', row.id)
     .filter((member) => row.deliveryClass !== 'coordination' || member.deliveryClass === 'coordination');
   return members.length ? Math.min(...members.map((member) => member.dispatchOrder)) : row.dispatchOrder;
+}
+/** The rows a claim decision sees, and the subset that occupies or precedes in the peer gate. */
+function gateRows(snapshot: OwnerStateSnapshot, options: OwnedClaimOptions, now: string) {
+  const relevant = options.targetAddressIds.flatMap((id) => snapshot.messages.by('targetAddressId', id)).filter(row=>row.status!=='queued' || connectorMessageAllowed(snapshot,row.id,row.connectorGrantId));
+  const live = relevant.filter((row) => (row.status !== 'queued' || row.deliveryTiming !== 'immediate' || options.deliveryTimingEnabled === true) && (
+    ['accepted', 'reboot_hold'].includes(row.status) ||
+    (['queued', 'leased'].includes(row.status) && row.expiresAt > now && ownedConferenceAdmissionOpen(snapshot, row, now))));
+  return { relevant, live };
 }
 /** Shared pure decision for claims and advisory mailbox/relay projections. */
 export function ownedClaimCandidates(
@@ -67,10 +76,7 @@ export function ownedClaimCandidates(
     receiverState(snapshot.sessions.get(sessionId)?.receiver)?.immediate_claim_notice_v1 === true;
   const immediate = (row: OwnedMessage) =>
     isImmediateInformation(row, claimNotice && row.targetSessionId === sessionId);
-  const relevant = options.targetAddressIds.flatMap((id) => snapshot.messages.by('targetAddressId', id)).filter(row=>row.status!=='queued' || connectorMessageAllowed(snapshot,row.id,row.connectorGrantId));
-  const live = relevant.filter((row) => (row.status !== 'queued' || row.deliveryTiming !== 'immediate' || options.deliveryTimingEnabled === true) && (
-    ['accepted', 'reboot_hold'].includes(row.status) ||
-    (['queued', 'leased'].includes(row.status) && row.expiresAt > now && ownedConferenceAdmissionOpen(snapshot, row, now))));
+  const { relevant, live } = gateRows(snapshot, options, now);
   return relevant
     .filter((row) => {
       if (
@@ -129,6 +135,108 @@ export function ownedClaimCandidates(
         ? rank(a) - rank(b) || presentationOrder(snapshot, a) - presentationOrder(snapshot, b)
         : a.dispatchOrder - b.dispatchOrder;
     });
+}
+export type ExplicitClaimBlockCode =
+  | 'already_accepted'
+  | 'not_found'
+  | 'not_queued'
+  | 'expired'
+  | 'canceled'
+  | 'connector_authority_revoked'
+  | 'ineligible_kind'
+  | 'quota_wait'
+  | 'retry_backoff'
+  | 'delivery_timing_unsupported'
+  | 'reboot_handoff_armed'
+  | 'held_delivery'
+  | 'earlier_work'
+  | 'earlier_delivery'
+  | 'fresh_start_waiting_idle'
+  | 'adapter_upgrade_required';
+/** Another delivery addressed to the caller's own address; never another recipient's mail. */
+export interface ExplicitClaimBlocking {
+  message_id: string;
+  kind: string;
+  work: boolean;
+  status: string;
+  delivery_class: string;
+  held_by_this_session: boolean;
+}
+export interface ExplicitClaimBlocker {
+  code: ExplicitClaimBlockCode;
+  /** When the target becomes eligible again (`retry_backoff`, `quota_wait`). */
+  until?: string;
+  /** The target's own status (`not_queued`) or kind (`ineligible_kind`). */
+  status?: string;
+  kind?: string;
+  held_by_this_session?: boolean;
+  blocking?: ExplicitClaimBlocking;
+}
+/**
+ * Why an explicit `agent_accept` claim found nothing (feedback c7efe03e). Pure
+ * and advisory: it mirrors `ownedClaimCandidates` and the prepare loop of
+ * `claimOwnedDelivery` in their order, changes no claim policy, and returns
+ * null when it cannot name a blocker (the caller then reports no reason).
+ */
+export function explicitClaimBlocker(
+  snapshot: OwnerStateSnapshot,
+  options: OwnedClaimOptions,
+  now = new Date().toISOString(),
+): ExplicitClaimBlocker | null {
+  if (!options.explicitMessageId) return null;
+  const messageId = options.explicitMessageId.toLowerCase(),
+    claimId = options.claimId.toLowerCase(),
+    sessionId = options.relayGeneration === null ? options.leaseOwner.slice(8) : null;
+  const addressed = (row: OwnedMessage) => options.targetAddressIds.includes(row.targetAddressId);
+  const blocking = (row: OwnedMessage): ExplicitClaimBlocking => ({
+    message_id: row.id,
+    kind: row.kind,
+    work: isWork(row),
+    status: row.status,
+    delivery_class: row.deliveryClass,
+    held_by_this_session: row.leaseOwner === options.leaseOwner,
+  });
+  const accepted = snapshot.messages
+    .by('claimId', claimId)
+    .find((row) => addressed(row) && row.leaseOwner === options.leaseOwner && row.status === 'accepted');
+  if (accepted) return { code: 'already_accepted', blocking: blocking(accepted) };
+  const row = snapshot.messages.get(messageId);
+  // Mail addressed elsewhere is indistinguishable from mail that does not exist.
+  if (!row || !addressed(row)) return { code: 'not_found' };
+  if (row.status !== 'queued')
+    return { code: 'not_queued', status: row.status, held_by_this_session: row.leaseOwner === options.leaseOwner };
+  if (row.cancelRequestedAt) return { code: 'canceled' };
+  if (row.expiresAt <= now || !ownedConferenceAdmissionOpen(snapshot, row, now)) return { code: 'expired' };
+  if (!connectorMessageAllowed(snapshot, row.id, row.connectorGrantId)) return { code: 'connector_authority_revoked' };
+  if (!['request', 'task'].includes(row.kind)) return { code: 'ineligible_kind', kind: row.kind };
+  const quota = row.quotaEmulationWait;
+  if (quota && Date.parse(quota.reset_at) > Date.parse(now)) return { code: 'quota_wait', until: quota.reset_at };
+  if (row.nextAttemptAt > now && (!sessionId || row.deliverySessionId === sessionId))
+    return { code: 'retry_backoff', until: row.nextAttemptAt };
+  if (row.deliveryTiming === 'immediate' && options.deliveryTimingEnabled !== true)
+    return { code: 'delivery_timing_unsupported' };
+  if (snapshot.table('agentRebootHandoffs').by('addressId', row.targetAddressId).some((h) => h.status === 'armed'))
+    return { code: 'reboot_handoff_armed' };
+  const peers = gateRows(snapshot, options, now).live.filter(
+    (other) => other.targetAddressId === row.targetAddressId && other.id !== row.id,
+  );
+  // Held work outranks held information: agent_listen alone does not free it.
+  const held = peers
+    .filter(inFlight)
+    .sort((a, b) =>
+      Number(isWork(b)) - Number(isWork(a)) ||
+      Number(b.leaseOwner === options.leaseOwner) - Number(a.leaseOwner === options.leaseOwner) ||
+      a.dispatchOrder - b.dispatchOrder)[0];
+  if (held) return { code: 'held_delivery', blocking: blocking(held) };
+  const earlier = peers
+    .filter((other) => other.dispatchOrder < row.dispatchOrder && (!options.smartQueue || isWork(other)))
+    .sort((a, b) => Number(isWork(b)) - Number(isWork(a)) || a.dispatchOrder - b.dispatchOrder)[0];
+  if (earlier) return { code: isWork(earlier) ? 'earlier_work' : 'earlier_delivery', blocking: blocking(earlier) };
+  if (!options.skipReceiveCapable && ownedFreshStartAllowed(snapshot, row)) return { code: 'fresh_start_waiting_idle' };
+  const capabilities = jsonRecord(snapshot.addresses.get(row.targetAddressId)?.adapterCapabilities) ?? {};
+  if (row.executionContractVersion >= 2 && capabilities.execution_contract_version !== 2)
+    return { code: 'adapter_upgrade_required' };
+  return null;
 }
 function afterTurnReady(runtime: OwnerRuntime, snapshot: OwnerStateSnapshot, options: OwnedClaimOptions): boolean {
   // Explicit acceptance originates in the current native turn, not a background
