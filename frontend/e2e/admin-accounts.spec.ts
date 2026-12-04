@@ -282,6 +282,42 @@ for (const mobile of [false, true]) {
   });
 }
 
+test("sets an account's quota reserve and marks it on the meters", async ({ page }) => {
+  const kept = { ...account(4, "claude", "Claude Delta", 75), reserve_percent: 20, drain_ceiling_percent: 90,
+    pool: { score: 95, used: 75, reserve_percent: 20, short: 75, weekly: 75, usable: true, emulation_blocked: false } };
+  const writes = await fixtures(page, true, [kept as ReturnType<typeof account>]);
+  await page.route("**/admin/accounts/*/quota-policy", async route => {
+    const defaults = { unlimited: false, short_warn_percent: 85, long_warn_percent: 85, short_auto_resume: true, long_auto_resume: false };
+    await route.fulfill({ json: { status: "ok", data: { defaults, override: null, effective: defaults } } });
+  });
+  await page.goto("/admin/accounts?open=claude");
+  const row = rowOf(page, /Claude Delta/);
+  // Only the reserve puts it at its limit: the neutral word, not Cooldown, and the raw figure.
+  await expect(row.getByText("Reserve", { exact: true })).toBeVisible();
+  await expect(row.getByText("Cooldown", { exact: true })).toHaveCount(0);
+  const ticks = row.getByTestId("usage-reserve-tick");
+  await expect(ticks.first()).toHaveAttribute("style", /left: 80%/);
+  await expect(row.getByLabel(/usage of Claude Delta: 75%.*20% reserved for your own use from 80%/).first()).toBeVisible();
+  // An account without a reserve has no tick.
+  await expect(rowOf(page, /Claude Alpha/).getByTestId("usage-reserve-tick")).toHaveCount(0);
+
+  await choose(page, row, "Claude Delta", "Quota policy");
+  const dialog = page.getByRole("dialog");
+  const field = dialog.getByLabel("Reserve (% of quota)");
+  await expect(field).toHaveValue("20");
+  await expect(dialog.getByRole("button", { name: "Save reserve" })).toBeDisabled();
+  await field.fill("60");
+  await expect(dialog.getByText("A whole number from 0 to 50.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Save reserve" })).toBeDisabled();
+  await field.fill("30");
+  await dialog.getByRole("button", { name: "Save reserve" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Reserve saved: 30%");
+  expect(writes).toContainEqual({ method: "PATCH", path: "/admin/accounts/4", body: { reserve_percent: 30 } });
+  const { default: AxeBuilder } = await import("@axe-core/playwright");
+  const axe = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+  expect(axe.violations).toEqual([]);
+});
+
 for (const engine of ["codex", "claude", "grok", "kimi"] as const) {
   for (const theme of ["light", "dark"] as const) {
     test(`provider credential layout ${engine} ${theme}`, async ({ page }, testInfo) => {

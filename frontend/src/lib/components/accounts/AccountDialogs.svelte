@@ -19,9 +19,10 @@
   import { FormField } from "$lib/components/ui/form-field";
   import Timestamp from "$lib/components/page/Timestamp.svelte";
   import { derived, toStore } from "svelte/store";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { accountsApi, accountsKeys } from "$lib/api/accounts";
-  import { displayName, drainMovesRunning, isDraining, runningDrainElsewhere, signInName } from "./account-state";
+  import { authStore } from "$lib/stores/auth";
+  import { displayName, drainMovesRunning, isDraining, reservePercent, runningDrainElsewhere, signInName } from "./account-state";
 
   type Props = {
     dialog: AccountDialog | null;
@@ -71,7 +72,31 @@
     const current = dialog.account.drain;
     const handover = dialog.account.drain_ceiling_percent ?? dialog.account.drain_max_percent ?? 100;
     const max = dialog.account.drain_max_percent ?? 100;
-    drainTarget = current && isDraining(dialog.account) ? Math.min(current.target_percent, max) : Math.min(95, handover);
+    // The maximum carries the account's quota reserve, which can put it below the hand-over ceiling.
+    drainTarget = current && isDraining(dialog.account) ? Math.min(current.target_percent, max) : Math.min(95, handover, max);
+  });
+
+  // Quota reserve: points of the subscription the fleet leaves for the operator's own use (web chat).
+  // Saved on its own through PATCH /admin/accounts/:id, with the capability that guards it.
+  const RESERVE_MAX = 50;
+  const qc = useQueryClient();
+  const canManage = $derived($authStore.can("auth.manage"));
+  const quotaAccount = $derived(dialog?.kind === "quota" ? dialog.account : null);
+  let reserveDraft = $state(0);
+  let reserveSaved = $state<number | null>(null);
+  $effect(() => {
+    if (!quotaAccount) return;
+    reserveDraft = reservePercent(quotaAccount);
+    reserveSaved = null;
+  });
+  const reserveCurrent = $derived(reserveSaved ?? (quotaAccount ? reservePercent(quotaAccount) : 0));
+  const reserveIssue = $derived(!Number.isInteger(reserveDraft) || reserveDraft < 0 || reserveDraft > RESERVE_MAX ? `A whole number from 0 to ${RESERVE_MAX}.` : "");
+  const reserveSave = createMutation({
+    mutationFn: (input: { id: number; reserve_percent: number }) => accountsApi.update(input.id, { reserve_percent: input.reserve_percent }),
+    onSuccess: async (_result: unknown, input: { id: number; reserve_percent: number }) => {
+      reserveSaved = input.reserve_percent;
+      await qc.invalidateQueries({ queryKey: accountsKeys.all() });
+    },
   });
   const usageLine = (account: ProviderAccount) => {
     const weekly = account.pool?.weekly ?? account.usage.weekly_used_percent;
@@ -167,9 +192,31 @@
 
 <Dialog.Root open={dialog?.kind === "quota"} onOpenChange={(open) => { if (!open) onClose(); }}>
   <Dialog.Content size="lg" class="max-h-[90vh] overflow-y-auto">
-    <Dialog.Header><Dialog.Title>{target?.label} quota policy</Dialog.Title><Dialog.Description>Account overrides for warnings, reset recovery and PayG.</Dialog.Description></Dialog.Header>
+    <Dialog.Header><Dialog.Title>{target?.label} quota policy</Dialog.Title><Dialog.Description>Account overrides for warnings, reset recovery and PayG, and the share of its quota kept for your own use.</Dialog.Description></Dialog.Header>
     {#if dialog?.kind === "quota"}
       {#key dialog.account.id}<QuotaPolicyEditor engine={dialog.account.engine} accountId={dialog.account.id} />{/key}
+      <form
+        class="grid gap-3 border-t pt-4"
+        data-testid="account-reserve-form"
+        onsubmit={(event) => { event.preventDefault(); if (quotaAccount && !reserveIssue && canManage) $reserveSave.mutate({ id: quotaAccount.id, reserve_percent: reserveDraft }); }}
+      >
+        <FormField
+          id="account-reserve"
+          label="Reserve (% of quota)"
+          hint={`From 0 to ${RESERVE_MAX}. Kept for your own use, such as the provider's web chat, which shares this quota: sessions hand over to other accounts and new ones start elsewhere that many points earlier. 0 keeps no reserve.`}
+          error={reserveIssue || undefined}
+        >
+          {#snippet children(f)}
+            <Input id="account-reserve" class="sm:max-w-32" type="number" min={0} max={RESERVE_MAX} step={1} required disabled={!canManage || $reserveSave.isPending} value={reserveDraft} oninput={(e) => (reserveDraft = e.currentTarget.valueAsNumber)} aria-describedby={f.describedBy} aria-invalid={f.invalid} />
+          {/snippet}
+        </FormField>
+        <div class="flex flex-wrap items-center gap-3">
+          <Button type="submit" size="sm" disabled={!canManage || !!reserveIssue || $reserveSave.isPending || reserveDraft === reserveCurrent}>Save reserve</Button>
+          {#if !canManage}<p class="text-body-sm text-muted-foreground">Changing the reserve needs the auth.manage permission.</p>{/if}
+          {#if $reserveSave.isPending}<p role="status" class="text-body-sm">Saving…</p>{:else if reserveSaved !== null && reserveDraft === reserveSaved}<p role="status" class="text-body-sm">Reserve saved: {reserveSaved}%.</p>{/if}
+          {#if $reserveSave.isError}<p role="alert" class="text-body-sm text-destructive">{$reserveSave.error.message}</p>{/if}
+        </div>
+      </form>
     {/if}
   </Dialog.Content>
 </Dialog.Root>

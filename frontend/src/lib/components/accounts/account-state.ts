@@ -119,10 +119,23 @@ export const isNearQuota = (account: ProviderAccount): boolean => !account.quota
 export const isUsable = (account: ProviderAccount): boolean =>
   account.pool?.usable ?? (account.state === "enabled" && account.verification_state === "verified");
 
-/** The server's pool score (same rule as live switching), or the highest window when it is absent. */
+/**
+ * The server's pool score as used (same rule as live switching, without the quota reserve), or the
+ * highest window when it is absent. What is shown as used; `reservedScore` is what the rules compare.
+ */
 export function poolScore(account: ProviderAccount): number | null {
-  if (account.pool) return account.pool.score;
+  if (account.pool) return account.pool.used !== undefined ? account.pool.used : account.pool.score;
   return account.quota_policy?.unlimited ? 0 : peakUsage(account);
+}
+
+/** The account's quota reserve: points kept for the operator's own use (0 without one or from an older server). */
+export const reservePercent = (account: Pick<ProviderAccount, "pool" | "reserve_percent">): number =>
+  account.pool?.reserve_percent ?? account.reserve_percent ?? 0;
+
+/** The pool score the rules compare: what is used plus the quota reserve (at most 100). */
+export function reservedScore(account: ProviderAccount): number | null {
+  if (account.pool) return account.pool.score;
+  return poolScore(account);
 }
 
 /** A pool score in words: "87%", or "no reading yet" (never shown as 0%). */
@@ -743,8 +756,8 @@ export function readingAge(at: string | null | undefined, now = Date.now()): str
 
 /** The usage half of a row status: what the account is doing now. Null: idle. */
 export interface UsageState {
-  kind: "active" | "cooldown" | "draining";
-  /** "Active", "Cooldown", "Draining", "Drain queued" or "Drain done". */
+  kind: "active" | "cooldown" | "reserve" | "draining";
+  /** "Active", "Cooldown", "Reserve", "Draining", "Drain queued" or "Drain done". */
   label: string;
   /** Full sentences for the tooltip and the detail row, including where its sessions run. */
   detail: string;
@@ -775,7 +788,8 @@ export function sessionsText(account: ProviderAccount, hostNames: ReadonlyMap<nu
  * What the account is doing, in one word: Cooldown while the provider's refusal holds or while its
  * pool score is at or over the engine's hand-over ceiling (`drain_ceiling_percent`, 100 where the
  * server names none), until the windows over it reset; Draining (or Drain queued / Drain done)
- * while a drain steers it; Active with live sessions; otherwise idle (null). A provider refusal
+ * while a drain steers it; Reserve when only its quota reserve takes it to the ceiling (the rest is
+ * kept for the operator); Active with live sessions; otherwise idle (null). A provider refusal
  * outranks a drain; a drain outranks the ceiling, because a drain may run past it on purpose.
  */
 export function usageState(account: ProviderAccount, hostNames: ReadonlyMap<number, string> = new Map(), now = Date.now()): UsageState | null {
@@ -791,17 +805,31 @@ export function usageState(account: ProviderAccount, hostNames: ReadonlyMap<numb
   const drain = drainBadge(account, now);
   if (drain) return { kind: "draining", label: drain.label, detail: `${drain.detail}${tail}`, times: drain.times };
   const score = poolScore(account);
+  const reserved = reservedScore(account);
+  const reserve = reservePercent(account);
   const ceiling = account.drain_ceiling_percent ?? 100;
-  if (!account.quota_policy?.unlimited && score !== null && score >= ceiling) {
+  // The latest reset of the windows at the ceiling, with `extra` points (the reserve) added.
+  const resetOver = (extra: number): string | undefined => {
     const cells = usageCells(account);
     const resets = [cells.short, cells.long]
-      .filter((cell): cell is UsageCell => !!cell && typeof cell.used === "number" && cell.used >= ceiling && !!cell.reset && Date.parse(cell.reset) > now)
+      .filter((cell): cell is UsageCell => !!cell && typeof cell.used === "number" && cell.used + extra >= ceiling && !!cell.reset && Date.parse(cell.reset) > now)
       .map((cell) => cell.reset as string)
       .sort();
-    const until = resets[resets.length - 1];
+    return resets[resets.length - 1];
+  };
+  if (!account.quota_policy?.unlimited && score !== null && score >= ceiling) {
+    const until = resetOver(0);
     return {
       kind: "cooldown", label: "Cooldown",
       detail: `At ${Math.round(score)}%, at or over the ${ceiling}% hand-over limit: running sessions move to other accounts and new ones start elsewhere until it resets.${tail}`,
+      times: until ? [{ label: "Resets", at: until }] : [],
+    };
+  }
+  if (!account.quota_policy?.unlimited && reserve > 0 && reserved !== null && reserved >= ceiling) {
+    const until = resetOver(reserve);
+    return {
+      kind: "reserve", label: "Reserve",
+      detail: `${reserve}% kept for your own use; sessions move to other accounts until it resets.${score === null ? "" : ` At ${Math.round(score)}% used.`}${tail}`,
       times: until ? [{ label: "Resets", at: until }] : [],
     };
   }
@@ -855,6 +883,8 @@ export interface UsageCell {
   label: string | null;
   used: number | null;
   reset: string | null;
+  /** The account's quota reserve on a provider window (absent: none): the meter marks 100 - reserve. */
+  reserve?: number;
 }
 
 /**
@@ -862,6 +892,15 @@ export interface UsageCell {
  * long column with its own name; Kimi's monthly totals are not shown here (the detail row has them).
  */
 export function usageCells(account: ProviderAccount): { short: UsageCell | null; long: UsageCell | null; note: string | null } {
+  const cells = providerCells(account);
+  const reserve = account.quota_policy?.unlimited ? 0 : reservePercent(account);
+  if (!reserve) return cells;
+  // The reserve is part of the provider's quota: marked on its windows, never on an emulated budget.
+  const mark = (cell: UsageCell | null) => (cell && !cell.label?.startsWith("Emulated") ? { ...cell, reserve } : cell);
+  return { ...cells, short: mark(cells.short), long: mark(cells.long) };
+}
+
+function providerCells(account: ProviderAccount): { short: UsageCell | null; long: UsageCell | null; note: string | null } {
   const usage = account.usage;
   const emulated = account.quota_snapshot?.short?.source === "emulated" ? account.quota_snapshot.short : null;
   const emulatedLabel = emulated ? `Emulated ${Math.round((emulated.limit_seconds ?? 18000) / 3600)}h` : null;

@@ -1463,3 +1463,13 @@ This supersedes the Needs-you statements of the dated notes above (the navigatio
 Left as is, for the owner: the `resets` row also lists "N accounts got their quota back before the scheduled reset" (`info`) for a day. It is news with nothing to do, the same kind of row as near quota was; it stays because only near quota was named. `stops` (sessions stopped at a usage limit) offers Resume or Mark handled and is an action.
 
 Rules checked: VIS-4, INT-6, INT-7. Checked: `npm run check`, `api` `tsc --noEmit` and `vitest run test/unit`, the Playwright specs that open the Overview or Chatty's starters through the scratch config.
+
+### Account quota reserve (2026-12-04)
+
+Owner request: Claude and ChatGPT share one quota between the web chat and coding, so each account can keep a reserve (0-50 %) for the operator. Three surfaces change; nothing else on Accounts moves:
+
+- **Quota policy dialog** (`AccountDialogs`): a **Reserve (% of quota)** number field below `QuotaPolicyEditor`, in its own form with its own **Save reserve** (`PATCH /admin/accounts/:id`), because the shared policy editor saves a different document. Hint text says what it does and that 0 keeps none; out-of-range input is a named field error (`FormField`), the button is disabled while unchanged, invalid or saving; `Saving…`/`Reserve saved: N%` are `role="status"`, a failure `role="alert"`. Gated by `auth.manage`, like the dialog's action.
+- **Usage meters** (`UsageCell`): a thin tick in `foreground/70` at `100 - reserve` on the provider's windows (never on an emulated budget). The tick is `aria-hidden`; the cell's accessible name and its tooltip say "R% reserved for your own use from X%". Bar colour and figure stay the raw reading.
+- **Row usage word** (`usageState`): **Reserve**, neutral, when only the reserve puts the account at its hand-over ceiling (reserved score at or over it, raw below it), with "R% kept for your own use; sessions move to other accounts until it resets." and the reset time. Raw at or over the ceiling stays **Cooldown**. A reserve never raises Needs you.
+
+Rules checked: VIS-4 (the reserve is a state in words and a non-colour mark, not a warning colour; neutral because nothing is wrong), INT-6 (figures are the raw use with their unit; the reserve is stated as a share and where it begins; the reset time uses `Timestamp`), INT-7 (saving, saved, field error and request failure states), ACC-1 (the field is labelled with hint and error wired through `aria-describedby`/`aria-invalid`; axe on the dialog is clean). Checked: `npm run check`, node test `account-state.test.ts`, Playwright Accounts specs including the new reserve case. Not run: other browsers, screen-reader checks and screenshots in both themes.

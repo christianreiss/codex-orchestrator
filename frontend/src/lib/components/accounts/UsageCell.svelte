@@ -6,7 +6,8 @@
    * account with room is the pool working (`calm`, primary); warning from 80 % and danger from 95 %
    * only when nothing covers it. A stale reading keeps that colour (greying it read as "broken");
    * its age is in the caption. The reading's time, the pace mark (weekly), an off-schedule reset
-   * and any emulation note sit in the cell's tooltip, and the detail row repeats them.
+   * and any emulation note sit in the cell's tooltip, and the detail row repeats them. An account
+   * with a quota reserve gets a tick at 100 - reserve: from there on the quota is the operator's.
    */
   import { readingAge, untilPrecise, type UsageCell } from "./account-state";
   import { InfoTip } from "$lib/components/ui/tooltip";
@@ -38,6 +39,9 @@
   // The figure sits inside the bar; over the fill it takes the fill's own foreground colour.
   const onFill = $derived(tone === "bg-destructive" ? "text-destructive-foreground" : tone === "bg-warning" ? "text-warning-foreground" : "text-primary-foreground");
   const figure = $derived(used === null ? "" : `${Math.round(used)}%`);
+  // Quota reserve: the share kept for the operator's own use, marked where it begins.
+  const reserve = $derived(cell?.reserve && cell.reserve > 0 ? Math.min(100, cell.reserve) : 0);
+  const reserveText = $derived(reserve ? `${reserve}% reserved for your own use from ${100 - reserve}%` : "");
   const reset = $derived.by(() => {
     if (cell && cell.used !== null && !cell.reset) return "reset time unavailable";
     const at = cell?.reset ? Date.parse(cell.reset) : NaN;
@@ -48,8 +52,8 @@
   const age = $derived(stale && used !== null ? readingAge(staleSince) : "");
   const caption = $derived([cell?.label, early ? "reset early" : "", reset].filter(Boolean).join(" · "));
   const staleCaption = $derived(stale && used !== null ? (age ? `read ${age}` : "last known") : "");
-  const tip = $derived(stale || notes.length > 0);
-  const name = $derived(`${column}${cell?.label ? ` (${cell.label})` : ""} usage of ${accountName}: ${used === null ? "no reading" : `${Math.round(used)}%`}${reset ? `, ${reset}` : ""}${stale ? ", last known reading" : ""}`);
+  const tip = $derived(stale || notes.length > 0 || reserve > 0);
+  const name = $derived(`${column}${cell?.label ? ` (${cell.label})` : ""} usage of ${accountName}: ${used === null ? "no reading" : `${Math.round(used)}%`}${reset ? `, ${reset}` : ""}${stale ? ", last known reading" : ""}${reserveText ? `, ${reserveText}` : ""}`);
 </script>
 
 {#snippet body()}
@@ -61,13 +65,17 @@
       {:else}
         <!-- The track is visible on its own (also 0 % on a tinted row); the figure is drawn twice, the
              copy over the fill clipped to it and written as CSS content so it is not a second text node. -->
-        <span class="relative h-5 min-w-0 flex-1 overflow-hidden rounded bg-muted-foreground/15" role={tip ? undefined : "meter"} aria-label={tip ? undefined : `${cell?.label ?? column} usage`} aria-valuemin={tip ? undefined : 0} aria-valuemax={tip ? undefined : 100} aria-valuenow={tip ? undefined : clamped} aria-valuetext={tip ? undefined : `${used}%`}>
+        <span class="relative h-5 min-w-0 flex-1 overflow-hidden rounded bg-muted-foreground/15" role={tip ? undefined : "meter"} aria-label={tip ? undefined : `${cell?.label ?? column} usage`} aria-valuemin={tip ? undefined : 0} aria-valuemax={tip ? undefined : 100} aria-valuenow={tip ? undefined : clamped} aria-valuetext={tip ? undefined : `${used}%${reserveText ? `, ${reserveText}` : ""}`}>
           <span class={cn("absolute inset-y-0 left-0", tone)} style="width: {clamped}%"></span>
           <span class="relative flex h-full items-center px-1.5 text-caption font-semibold tabular-nums text-foreground">{figure}</span>
           {#if clamped > 0}
             <span class="absolute inset-y-0 left-0 overflow-hidden" style="width: {clamped}%" aria-hidden="true">
               <span class={cn("flex h-full items-center px-1.5 text-caption font-semibold tabular-nums before:content-[attr(data-figure)]", onFill)} style="width: {10000 / clamped}%" data-figure={figure}></span>
             </span>
+          {/if}
+          {#if reserve}
+            <!-- Where the operator's reserve begins; named in the meter's value text and the cell's label. -->
+            <span class="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-foreground/70" style="left: {100 - reserve}%" aria-hidden="true" data-testid="usage-reserve-tick"></span>
           {/if}
         </span>
       {/if}
@@ -86,6 +94,7 @@
         <div class="grid gap-1">
           {#if stale}<p>Last known reading{#if staleSince}, taken <Timestamp value={staleSince} />{/if}; it may be out of date.</p>{/if}
           {#each notes as note (note)}<p>{note}</p>{/each}
+          {#if reserve}<p>Reserve: {reserve}% kept for your own use, from {100 - reserve}%; sessions move to other accounts before it.</p>{/if}
         </div>
       {/snippet}
     </InfoTip>

@@ -140,12 +140,15 @@ export interface ProviderAccount {
   };
   sessions: Array<{ id: string; host_id: number; expires_at: string; scope_id?: string; binding_generation?: number; account_switch?: AccountSwitchDirective | null }>;
   /**
-   * Position in the engine's account pool, scored like live switching: `score` is max(short, weekly)
-   * used percent (a passed reset is no reading, unlimited 0, an emulated block 100); `short` and
-   * `weekly` are the windows as scored (null without a current reading); `usable` means enabled and
-   * verified.
+   * Position in the engine's account pool, scored like live switching: `used` is max(short, weekly)
+   * used percent (a passed reset is no reading, unlimited 0, an emulated block 100); `score` is `used`
+   * plus the account's quota reserve (at most 100), what every ceiling compares; `short` and `weekly`
+   * are the windows as scored (null without a current reading); `usable` means enabled and verified.
+   * Older servers send `score` alone (then it is `used`).
    */
-  pool?: { score: number | null; short?: number | null; weekly?: number | null; usable: boolean; emulation_blocked: boolean };
+  pool?: { score: number | null; used?: number | null; reserve_percent?: number; short?: number | null; weekly?: number | null; usable: boolean; emulation_blocked: boolean };
+  /** Quota reserve (0-50 %): points of the subscription kept for the operator's own use. */
+  reserve_percent?: number;
   /** The provider refused a turn at its usage limit: the account scores 100 until `until`. */
   quota_exhausted?: { at: string; until: string; window: "short" | "long" | null; source: string } | null;
   /** Claude: banked usage-limit resets (`cedar_ember`); absent on other engines. */
@@ -307,7 +310,7 @@ export const accountsKeys = {
 };
 export const accountsApi = {
   list: () => api.get<{ accounts: ProviderAccount[] }>("/admin/accounts"),
-  update: (id: number, changes: { label?: string; state?: "enabled" | "paused" }) => api.patch(`/admin/accounts/${id}`, changes),
+  update: (id: number, changes: { label?: string; state?: "enabled" | "paused"; reserve_percent?: number }) => api.patch(`/admin/accounts/${id}`, changes),
   remove: (id: number) => api.delete(`/admin/accounts/${id}`),
   policy: (engine: AuthEngine) => api.get<AccountPolicy>(`/admin/accounts/policy/${engine}`),
   setPolicy: (engine: AuthEngine, changes: AccountPolicyChanges) => api.post<AccountPolicy>(`/admin/accounts/policy/${engine}`, changes),

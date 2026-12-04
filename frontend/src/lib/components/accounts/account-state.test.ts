@@ -459,6 +459,27 @@ describe("two-part row status", () => {
     // Unlimited accounts never cool down on a reading.
     assert.equal(usageState({ ...hot, quota_policy: { unlimited: true } as ProviderAccount["quota_policy"] }, hosts, now), null);
   });
+  it("reads Reserve, not Cooldown, when only the quota reserve puts the account at its limit", () => {
+    // 75 % used + 20 reserved = 95, over the 90 % hand-over limit; the raw figure is below it.
+    const kept = account({ id: 9, ...proven, drain_ceiling_percent: 90, reserve_percent: 20,
+      pool: { score: 95, used: 75, reserve_percent: 20, usable: true, emulation_blocked: false },
+      usage: { fetched_at: null, stale: false, short_used_percent: 30, short_resets_at: later, weekly_used_percent: 75, weekly_resets_at: "2026-12-03T00:00:00Z" } });
+    const state = usageState(kept, hosts, now)!;
+    assert.deepEqual([state.kind, state.label], ["reserve", "Reserve"]);
+    assert.match(state.detail, /20% kept for your own use; sessions move to other accounts until it resets\. At 75% used\./);
+    assert.deepEqual(state.times, [{ label: "Resets", at: "2026-12-03T00:00:00Z" }]);
+    // Usage text and the score shown are the raw figure, never the reserved score.
+    assert.equal(scoreText(kept), "75%");
+    // Over the limit as used it is a cooldown again.
+    const hot = { ...kept, pool: { score: 100, used: 92, reserve_percent: 20, usable: true, emulation_blocked: false } };
+    assert.equal(usageState(hot, hosts, now)!.kind, "cooldown");
+    // Below the limit with the reserve added: nothing to say.
+    assert.equal(usageState({ ...kept, pool: { score: 80, used: 60, reserve_percent: 20, usable: true, emulation_blocked: false } }, hosts, now), null);
+    // The meters mark the reserve on the provider's windows only.
+    const cells = usageCells(kept);
+    assert.equal(cells.long?.reserve, 20);
+    assert.equal(usageCells(account({ id: 10 })).long?.reserve, undefined);
+  });
   it("reads Draining while a drain steers the account, and keeps problems as the login part", () => {
     const drain = { state: "active", phase: "running", target_percent: 95, weekly_percent: 88, until: later, pull_room: true } as unknown as ProviderAccount["drain"];
     const row = rowStatus(account({ id: 5, ...proven, drain, pool: { score: 97, usable: true, emulation_blocked: false }, drain_ceiling_percent: 90 }), true, hosts, false, now);
