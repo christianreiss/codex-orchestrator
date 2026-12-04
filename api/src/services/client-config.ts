@@ -250,38 +250,52 @@ export function codexUsesProfileFiles(clientVersion: string | null | undefined):
 }
 
 /**
- * Features a Codex release removed: from that version on it loads any
- * configured value and ignores it, while older releases still honour it.
- * `code_mode_host_grpc` was stable (default on) in 0.163-0.171 and is removed
- * in 0.172.0 (operator decision 2026-11-29: the retirement applies only to
- * hosts on 0.172 or newer). Fleet documents keep the authored value.
+ * Paths a Codex release removed: from that version on it loads any configured
+ * value and ignores it, while older releases still honour it. Fleet documents
+ * keep the authored value (operator decision 2026-11-29, first applied to
+ * `code_mode_host_grpc`). Sources, per upstream tag:
+ * - `features.code_mode_host_grpc`: stable (default on) in 0.163-0.171, removed in 0.172.0.
+ * - `features.hosted_search_policy`: under development in 0.168-0.172, deleted
+ *   from the 0.173.0 registry (an unknown-key warning only).
+ * - `tools.client_search_provider`: 0.168-0.172; 0.173.0's ToolsToml has no such
+ *   field and ignores it.
+ * - `features.skill_search` (stable, default on) and
+ *   `features.command_sessions_world_state`: stage Removed in 0.174.0.
+ * - `realtime.voice`: 0.174.0 reads it into an ignored `legacy_voice` field.
  */
-export const CODEX_REMOVED_FEATURE_VERSIONS: Readonly<Record<string, string>> = {
-  code_mode_host_grpc: '0.172.0',
+export const CODEX_REMOVED_PATH_VERSIONS: Readonly<Record<string, string>> = {
+  'features.code_mode_host_grpc': '0.172.0',
+  'features.hosted_search_policy': '0.173.0',
+  'tools.client_search_provider': '0.173.0',
+  'features.skill_search': '0.174.0',
+  'features.command_sessions_world_state': '0.174.0',
+  'realtime.voice': '0.174.0',
 };
 
 /**
- * Omit removed features from root/native and profile/native `features` for a
- * host whose observed Codex has removed them. An unreported version is not
- * proven to be new, so nothing is omitted; any such feature is 0.163-gated and
- * `assertNativeConfigSupport` refuses an unreported host as before. Never
- * mutates its input; a table emptied by the omission is dropped.
+ * Omit removed paths from root/native and profile/native settings for a host
+ * whose observed Codex has removed them. An unreported version is not proven
+ * to be new, so nothing is omitted. Never mutates its input; a table emptied
+ * by the omission is dropped. Paths are `<table>.<key>`; map identifiers
+ * elsewhere (MCP server names, provider ids) are never interpreted.
  */
-export function omitCodexRemovedFeatures(settings: unknown, clientVersion: string | null | undefined): unknown {
+export function omitCodexRemovedPaths(settings: unknown, clientVersion: string | null | undefined): unknown {
   const observed = typeof clientVersion === 'string' ? clientVersion.match(/\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b/)?.[0] : undefined;
   if (!observed || !settings || typeof settings !== 'object' || Array.isArray(settings)) return settings;
-  const removed = Object.entries(CODEX_REMOVED_FEATURE_VERSIONS)
+  const removed = Object.entries(CODEX_REMOVED_PATH_VERSIONS)
     .filter(([, version]) => versionCompare(observed, version) >= 0)
-    .map(([key]) => key);
+    .map(([path]) => path.split('.') as [string, string]);
   if (removed.length === 0) return settings;
   const withoutRemoved = (scope: Record<string, unknown>): Record<string, unknown> => {
-    const features = scope.features;
-    if (!features || typeof features !== 'object' || Array.isArray(features)
-      || !removed.some((key) => Object.hasOwn(features, key))) return scope;
-    const kept = { ...(features as Record<string, unknown>) };
-    for (const key of removed) delete kept[key];
-    const out = { ...scope, features: kept };
-    if (Object.keys(kept).length === 0) delete (out as Record<string, unknown>).features;
+    let out = scope;
+    for (const [table, key] of removed) {
+      const current = out[table];
+      if (!current || typeof current !== 'object' || Array.isArray(current) || !Object.hasOwn(current, key)) continue;
+      const kept = { ...(current as Record<string, unknown>) };
+      delete kept[key];
+      out = { ...out, [table]: kept };
+      if (Object.keys(kept).length === 0) delete out[table];
+    }
     return out;
   };
   const layer = (scope: Record<string, unknown>): Record<string, unknown> => {
@@ -722,7 +736,7 @@ export function renderTomlForHost(opts: HostRenderOptions): RenderResult {
   // successor's floor keeps the stored id (codexModelUpgradesForHost).
   const codexUpgrades = engine === ENGINE_CODEX ? codexModelUpgradesForHost(opts.host) : undefined;
   // Root, native and profile layers at once, so sidecars inherit the omission.
-  const settings = engine === ENGINE_CODEX ? omitCodexRemovedFeatures(opts.settings, opts.host?.clientVersion) : opts.settings;
+  const settings = engine === ENGINE_CODEX ? omitCodexRemovedPaths(opts.settings, opts.host?.clientVersion) : opts.settings;
   assertNativeConfigSupport(settings, opts.host, engine);
   const settingsWithOverrides = applyPostureToSettings(
     applyHostModelOverrides(asRecord(settings), opts.host, engine),

@@ -2806,6 +2806,31 @@ persisted was not verified.) Defaults that changed upstream without a fleet acti
 `gateway_setup_wizard`, `gcp_setup_wizard` and `mcp_shared_repl_cwd` are on from
 0.174; and `tui.collapse_turn_details` now defaults to `true`.
 
+### Removed paths omitted per host (Codex 0.173.0 and 0.174.0)
+
+Five paths stop having any effect, while older hosts still honour them. They
+follow the 2026-11-29 `code_mode_host_grpc` decision: input stays accepted, the
+fleet document keeps the value, and only the per-host render omits the path from
+root settings, `native_settings` and every profile (structured `[profiles.*]`
+tables and sidecars) for a host whose **observed** Codex has removed it. A table
+emptied by the omission is dropped; the input is never mutated; literal map names
+are never interpreted; an unreported version omits nothing.
+
+| Path | Omitted from | Upstream state |
+| --- | --- | --- |
+| `features.hosted_search_policy` | 0.173.0 | deleted from the feature registry; only an "unknown feature key" warning |
+| `tools.client_search_provider` | 0.173.0 | field deleted; ignored at load |
+| `features.skill_search` | 0.174.0 | stage Removed (stable, default on through 0.173) |
+| `features.command_sessions_world_state` | 0.174.0 | stage Removed |
+| `realtime.voice` | 0.174.0 | read into an ignored `legacy_voice` field |
+
+`cdx --strict-config` is passed through to Codex, and a 0.174.0 binary refuses
+`features.hosted_search_policy` and `tools.client_search_provider` under it
+("unknown configuration field"); the three 0.174 removals still load strictly.
+Without the omission a strict launch on a 0.173+ host would fail at config load.
+`skill_search = false` on a 0.173 host still renders, because 0.173 honours it.
+No data migration.
+
 Source: [versioned schema](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/config.schema.json),
 [feature registry](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/features/src/lib.rs),
 audited 2026-12-04. The opt-in oracle in `codex-native-174.test.ts`
@@ -3092,8 +3117,9 @@ omitted from root `features`, `native_settings.features` and every profile
 (structured `[profiles.*]` tables and sidecars); a table that only held it is
 dropped. Below 0.172.0 it renders unchanged. An unreported version is not proof
 of 0.172, so nothing is omitted, and the existing 0.163 gate refuses that render
-with update guidance, as before. The table of removed features is
-`CODEX_REMOVED_FEATURE_VERSIONS` (`api/src/services/client-config.ts`).
+with update guidance, as before. The table of removed paths is
+`CODEX_REMOVED_PATH_VERSIONS` (`api/src/services/client-config.ts`); the 0.173 and
+0.174 removals use it too (see the Codex 0.174.0 section).
 
 The version-blind retirement drafted on 2026-11-28 (input rejection, stored-read
 strip, data migration 0157) was withdrawn before it reached main: because fleet

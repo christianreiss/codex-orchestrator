@@ -8,7 +8,10 @@ literal map names and historical TOML/hash snapshots. Codex 0.172 removes
 `features.code_mode_host_grpc` (it ignores any value) while 0.163–0.171 still
 honour it, so since 2026-11-29 it is retired per host: input is accepted and
 stored, and the render omits it from root and profile sidecars only for a host
-observed on 0.172.0 or newer.
+observed on 0.172.0 or newer. The same per-host omission covers
+`features.hosted_search_policy` and `tools.client_search_provider` from 0.173.0,
+and `features.skill_search`, `features.command_sessions_world_state` and
+`realtime.voice` from 0.174.0 (2026-12-04).
 
 The Engines page authors fleet **user defaults**: Codex `config.toml` and named
 profile sidecars, Claude `settings.json`, Grok `config.toml` and Kimi Code `config.toml`. The generic
