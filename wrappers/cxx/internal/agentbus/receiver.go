@@ -941,8 +941,7 @@ func (r *autoReceiver) reply(ctx context.Context, args map[string]any) (map[stri
 	r.mu.Unlock()
 	var out map[string]any
 	if err := r.client.sessionPost(ctx, "events", body, &out); err != nil {
-		var apiErr *APIError
-		if errors.As(err, &apiErr) && (apiErr.Status == 400 || apiErr.Status == 422) {
+		if definiteRejection(err) {
 			r.mu.Lock()
 			r.portalReplyBody = nil
 			r.mu.Unlock()

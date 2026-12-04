@@ -4923,6 +4923,12 @@ or `agent_task_result` has finished it, a later `agent_task_result` for the same
 recorded `task_result` when the result is the same, and fails with
 `agent_task_result_conflict` naming the stored status when it differs; nothing is sent
 again (feedback 706ceff7).
+While a held delivery's `agent_reply` or `agent_task_result` is unconfirmed, the MCP only
+retries the exact same arguments. A definite refusal (400, 404 or 422, for example a
+`related_work_id` that does not belong to the recipient) stored nothing, so the caller may
+correct the arguments and reply to the same `message_id` again under the same
+`client_message_id`; a 409, a 5xx or a transport failure keeps the original arguments
+pinned until `agent_listen` confirms them (feedback d04f918b).
 Native background final output is one JSON object with `content` and `task_result`.
 Missing/invalid reports, listening and successful process exit never imply task success.
 These are agent-reported outcomes, not independent verification.

@@ -83,11 +83,22 @@ func (p *channelPending) setReply(body map[string]any) error {
 	return nil
 }
 
-// Validation is a definite rejection, so the caller can correct its payload.
-// Transport failures retain the exact body until its receipt is recovered.
-func (p *channelPending) clearRejectedBody(err error) {
+// definiteRejection reports a refusal after which the server stored nothing
+// under the request's idempotency key: validation (400, 422) and a missing
+// referenced object (404, such as a related_work_id that does not belong to
+// the recipient). The server checks a prior receipt for the same
+// client_message_id before it reports such an error, so a corrected payload
+// under the same id cannot conflict. Conflicts (409), 5xx and transport
+// failures stay ambiguous.
+func definiteRejection(err error) bool {
 	var apiErr *APIError
-	if errors.As(err, &apiErr) && (apiErr.Status == 400 || apiErr.Status == 422) {
+	return errors.As(err, &apiErr) && (apiErr.Status == 400 || apiErr.Status == 404 || apiErr.Status == 422)
+}
+
+// A definite rejection lets the caller correct its payload. Ambiguous
+// failures retain the exact body until its receipt is recovered.
+func (p *channelPending) clearRejectedBody(err error) {
+	if definiteRejection(err) {
 		p.mu.Lock()
 		p.completionBody, p.replyBody = nil, nil
 		p.mu.Unlock()
