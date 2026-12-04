@@ -30,7 +30,6 @@ import { startSlopJobsWorker } from './services/slop-jobs.js';
 import { startAgentMessagingWorker } from './ops/agent-messaging-worker.js';
 import { startGrokUsageWorker } from './ops/grok-usage-worker.js';
 import { startKimiUsageWorker } from './ops/kimi-usage-worker.js';
-import { startProviderBillingWorker } from './ops/provider-billing-worker.js';
 import { startClaudeUsageReadWorker } from './ops/claude-usage-read-worker.js';
 import { attachShutdown } from './ops/shutdown.js';
 import { initTracing, shutdownTracing } from './observability/tracing.js';
@@ -164,7 +163,6 @@ export async function buildServer() {
   startSlopJobsWorker(app, { db, env, keyring });
   startGrokUsageWorker(app, db, env, keyring);
   startKimiUsageWorker(app, db, env, keyring);
-  startProviderBillingWorker(app, db, keyring);
   startChatGptUsageWorker(app, db, env);
   startClaudeUsageReadWorker(app, db);
   startFeedbackWorker(app, { db, env, keyring });

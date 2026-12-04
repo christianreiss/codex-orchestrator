@@ -493,24 +493,37 @@ provider API key stored server-side in `provider_api_keys` (see
   server/CDN identification) are stripped.
 - **Response.** Status and body bytes are the provider's, unchanged and
   undecompressed; redirects are not followed. Provider error bodies keep the
-  provider's own shape, not this gateway's envelope. Usage is not recorded and no
-  body is logged; a key keeps `last_used_at` and `last_error_at/status/reason`.
-- **Keys and failover (sticky round robin).** Candidates are the provider's
-  `active` keys that are not `verification_state=invalid`, ordered by
+  provider's own shape, not this gateway's envelope. No body is logged; a key
+  keeps `last_used_at` and `last_error_at/status/reason`, and a key with a
+  monthly credit also its estimated spend (see *Monthly API credit* below).
+- **Keys and failover.** Candidates are the provider's `active` keys that are
+  not `verification_state=invalid`, in three tiers: (1) keys with monthly credit
+  left, soonest next reset first, then `sort_order`, then id, so the credit that
+  lapses first is used up first; (2) keys without a credit, sticky round robin
+  as below; (3) keys whose credit is used up, by this server's estimate or
+  because the provider refused for it this cycle, in `sort_order` (still a
+  fallback, so a wrong estimate never locks a working key out). Keys cooling
+  down then move last. Without any credit configured the order is exactly the
+  sticky round robin. In tier 2 keys are ordered by
   `sort_order`, then id, and rotated so the provider's **current key** comes
-  first, followed by the keys after it, wrapping around to the top; keys cooling
-  down then move last. The current key is the `versions` row
+  first, followed by the keys after it, wrapping around to the top. The current key is the `versions` row
   `provider_key_current_<provider>` (a key id); while it is missing or names a key
   that is no longer a candidate (deleted, paused, invalid), the order starts at
-  the top. The key whose answer is committed becomes the current key, so the
+  the top of the tier. A key of tier 2 whose answer is committed becomes the current key, so the
   gateway stays on a key that took over until that key fails in turn; a key that
   recovers is not switched back to. The switch is written in the background
   (system principal, audit `provider_key.current` with `reason:"failover"`) and
   only while the stored value still equals the one the request started with, so a
   slow request cannot move it back. A passed-through 401/403/429 of the last
   candidate leaves it unchanged. Before the first byte reaches the client a failure to connect,
-  `401`, `403` or `429` moves to the next key; the last key's answer is passed
-  through. Only a failure to open the connection (refused, DNS, TLS, blocked
+  `401`, `403`, `429` or Anthropic's refusal of a used-up credit moves to the
+  next key; the last key's answer is passed through, byte for byte. The credit
+  refusal is recognised by reading at most 64 KiB of an Anthropic 4xx error body
+  (not 401/404/429) for "credit balance is too low"; the text is never stored or
+  returned, and the key gets `last_error_reason` `credit_exhausted (HTTP …)`, a
+  300 s cooldown and, with a credit configured, `credit.provider_refused_at` for
+  the rest of the cycle. Anthropic documents the message but not the status;
+  this path has not been seen against a real exhausted key. Only a failure to open the connection (refused, DNS, TLS, blocked
   address, connect timeout) counts as a connection failure; any later transport
   error (reset, close, unparsable answer) may follow a request the provider
   already acted on and is never repeated on another key. A `429` cools the key for
@@ -549,24 +562,30 @@ A provider key record (`ProviderKey`) is
 `{id, provider, label, key_hint, base_url, effective_base_url, sort_order,
 state, verification_state, verification_reason, verification_checked_at,
 last_used_at, last_error_at, last_error_status, last_error_reason,
-created_by_admin_user_id, created_at, updated_at}`. `key_hint` is the key's
+credit_supported, credit, created_by_admin_user_id, created_at, updated_at}`. `key_hint` is the key's
 type prefix and last four characters (`sk-proj-…a1b2`). `base_url` is null for
 the provider default, which `effective_base_url` then shows. `state` is
 `active|paused`, `verification_state` is `unverified|valid|invalid|error`, and
 both reasons are `<reason> (HTTP <status>)` from a fixed vocabulary, never a
-provider body.
+provider body. `credit_supported` is true for OpenAI and Anthropic keys.
+`credit` is null without a monthly credit, otherwise
+`{amount_cents, reset_day, period_start, next_reset_at, spent_cents,
+remaining_cents, exhausted, provider_refused_at, unmetered_requests,
+unpriced_model, adjusted_at}` (see *Monthly API credit*).
 
 - `GET /admin/provider-keys` (`auth.read_metadata`) →
   `{providers:[{provider, label, engine, engine_enabled, default_base_url,
-  surface, base_path, source, fallback, counts:{total, active, usable}, current_key_id}],
-  keys:[ProviderKey]}`. `source` and `fallback` are the provider's surface
-  defaults (see `GET /admin/api/surfaces`).
+  surface, base_path, source, fallback, counts:{total, active, usable},
+  credit_supported, key_order, current_key_id}], keys:[ProviderKey]}`. `source`
+  and `fallback` are the provider's surface defaults (see
+  `GET /admin/api/surfaces`).
   There is one provider row per provider, in surface order. Keys are sorted by
-  provider, then failover order. `current_key_id` is the key the next request
-  starts with, ignoring cooldowns: the stored current key while it is usable,
-  otherwise the first usable key in failover order; null without a usable key.
+  provider, then `sort_order`. `key_order` lists the provider's usable key ids
+  in the order the next request tries them, ignoring cooldowns (the three tiers
+  above); `current_key_id` is its first entry, null without a usable key.
 - `POST /admin/provider-keys` (`keys.manage`) with
-  `{provider: "openai"|"anthropic"|"xai"|"moonshot", label, key, base_url?}` →
+  `{provider: "openai"|"anthropic"|"xai"|"moonshot", label, key, base_url?,
+  credit_cents?, credit_reset_day?}` →
   `ProviderKey`. The new key is `active` and `unverified`, and goes last in
   the failover order. The label is required (at most 255 characters). The key
   must be 16–1024 characters without whitespace. Errors: `400 invalid_request`
@@ -574,11 +593,17 @@ provider body.
   of this orchestrator's own gateway keys (by shape or by stored hash);
   `400 invalid_base_url`; `409 provider_key_duplicate` when the same key is
   already stored for this provider; `409 engine_disabled` while the
-  provider's engine is suspended fleet-wide.
+  provider's engine is suspended fleet-wide. A credit needs both
+  `credit_cents` (whole US cents, 1–100 000 000) and `credit_reset_day`
+  (1–31); `400 invalid_request` names the missing or invalid one, and
+  `400 credit_not_supported` refuses a credit on an xAI or Moonshot key.
 - `PATCH /admin/provider-keys/{id}` (`keys.manage`) with at least one of
-  `{label, key, base_url}` → `ProviderKey`. Send `base_url` as null or `""` to
-  return to the provider default. Changing the key or the base URL resets
-  verification to `unverified`. Rotating the key (`key` present) is
+  `{label, key, base_url, credit_cents, credit_reset_day}` → `ProviderKey`.
+  Send `base_url` as null or `""` to return to the provider default. Changing
+  the key or the base URL resets verification to `unverified`.
+  `credit_cents: null` removes the credit and its cycle. A first credit needs
+  `credit_reset_day` too and starts a fresh cycle; a new reset day moves the
+  cycle and keeps what was spent in it; a new amount alone keeps the cycle. Rotating the key (`key` present) is
   `409 engine_disabled` while the provider's engine is suspended; label and
   base URL changes, state, order and delete always work. An unknown id is
   `404 provider_key_not_found`.
@@ -603,11 +628,22 @@ provider body.
   different set of ids is `409 provider_key_order_mismatch`.
 - `POST /admin/provider-keys/{id}/current` (`keys.manage`, empty body) →
   `{provider, current_key_id}`: makes the key its provider's current key, so the
-  next request starts with it (audit `provider_key.current` with
+  next request starts with it after any key with credit left (audit `provider_key.current` with
   `reason:"admin"`, WS `provider_key.changed` with `action:"current"`). A paused
-  or invalid key is `409 provider_key_not_usable`; an unknown id is
+  or invalid key is `409 provider_key_not_usable`; a key with a monthly credit
+  is `409 provider_key_credit_ordered` (it is used in reset order); an unknown id is
   `404 provider_key_not_found`. It makes no provider call and works while the
   provider's engine is suspended. Reordering keeps the current key.
+- `POST /admin/provider-keys/{id}/credit` (`keys.manage`) with exactly one of
+  `{spent_cents}` or `{remaining_cents}` (whole cents, 0–100 000 000) →
+  `ProviderKey`: replaces this cycle's estimate with a reading from the
+  provider console or usage outside this gateway. It clears
+  `unmetered_requests`, `unpriced_model` and `provider_refused_at`, drops spend
+  still buffered from before, sets `adjusted_at`, and is audited as
+  `provider_key.credit_adjusted {key_id, provider, period_start,
+  previous_spent_micros, spent_micros}` (WS action `credit`). A key without a
+  credit is `409 provider_key_no_credit`; both or neither field is
+  `400 invalid_request`. No provider call; works while the engine is suspended.
 - `DELETE /admin/provider-keys/{id}` (`keys.manage`) → `{id, message}`.
 - `POST /admin/api/surfaces/{surface}/source` (`keys.manage`) with
   `{source: "emulated"|"upstream", fallback?: "emulated"|null}` → the surface's
@@ -622,8 +658,10 @@ provider body.
   `api_surface_fallback_<surface>` (`emulated` or `none`), the audit row
   `admin.api.surface_source {surface, source, previous, fallback, previous_fallback}`
   and the `settings.changed` event.
-- Audit (`admin_events`): `provider_key.created {key_id, provider, label}`,
-  `provider_key.updated {key_id, provider, fields}`,
+- Audit (`admin_events`): `provider_key.created {key_id, provider, label,
+  credit_cents?, credit_reset_day?}`, `provider_key.updated {key_id, provider,
+  fields}` (plus `credit_cents`, `credit_reset_day` and their `previous_*`
+  values when `fields` contains `credit`), `provider_key.credit_adjusted`,
   `provider_key.state {key_id, provider, state}`,
   `provider_key.reordered {provider, ids}`,
   `provider_key.deleted {key_id, provider, label}`,
@@ -631,92 +669,55 @@ provider body.
   `{key_id, provider, verification_state, reason}`. The request path's
   invalidation runs as principal `system:provider-key-verify`.
 - WS: `provider_key.changed {id, provider, action}`, where `action` is one of
-  `created|updated|state|reordered|deleted|verified|invalidated` (`id` is null
-  for `reordered`). Use-and-error telemetry publishes nothing; it is flushed
-  every 30 s.
+  `created|updated|state|credit|reordered|deleted|verified|invalidated` (`id` is
+  null for `reordered`). Use, error and spend telemetry publishes nothing; it is
+  flushed every 30 s, and `GET /admin/provider-keys` folds the unflushed part in.
 
-#### Provider billing (API credit)
+#### Monthly API credit
 
-Admin session routes (`api/src/routes/admin/provider-billing/index.ts`,
-service `api/src/services/provider-billing/`). A billing org is an OpenAI or
-Anthropic organisation whose spend is read through the provider's **Admin
-API** and compared with a monthly credit budget the operator enters: the API
-credits that come with ChatGPT Pro / Business and Claude Max / Team. Several
-orgs per provider are allowed (one per subscription that brings credits).
+ChatGPT Pro / Business and Claude Max / Ultra / Team plans include a monthly
+API credit; the provider API key of that organisation spends it. An admin
+enters the credit on the key (`credit_cents`, `credit_reset_day`; OpenAI and
+Anthropic keys only, the providers with a price table). The gateway then
+estimates the spend itself (`api/src/services/provider-credit/`,
+`api/src/services/gateway-upstream/meter.ts`):
 
-- OpenAI: `GET https://api.openai.com/v1/organization/costs?start_time&end_time&bucket_width=1d&limit=31`
-  with an organisation admin key (`sk-admin-…`, `Authorization: Bearer`),
-  paged by `next_page`; the sum of `results[].amount.value` (USD) per day.
-  OpenAI does not document whether this amount is before or after credits.
-- Anthropic: `GET https://api.anthropic.com/v1/organizations/analytics/cost?starting_at&ending_at&time_bucket_width=1d&order_by=time&order=asc&limit=1000`
-  with an Admin API key (`sk-ant-admin…`, `x-api-key`), `anthropic-version:
-  2026-10-21` and `anthropic-beta: analytics-usage-cost-2026-08-24`, paged by
-  `next_page`; `cost.amount` is a decimal string in cents, after discounts and
-  before credits. Anthropic offers Admin API keys only to Console
-  organisations (not to an individual Console account, not on the claude.ai
-  Team plan).
+- **Cycle.** A cycle starts at 00:00 UTC on `reset_day` (1–31; a day past a
+  month's end is clamped to its last day) and ends at the next one
+  (`next_reset_at`). A row whose stored cycle is not the current one reads as
+  nothing spent, so nothing runs at the boundary.
+- **Metering.** Every answer the forward commits for a key with a credit
+  passes a tap that copies the bytes (decompressing gzip, deflate or br on the
+  side) to a usage reader and the unchanged bytes to the client. Metered are
+  POST requests to the paths `messages` (Anthropic) and `chat/completions`,
+  `responses`, `completions`, `embeddings` (OpenAI) below the surface prefix;
+  a 2xx answer there whose usage cannot
+  be read counts in `unmetered_requests`, so the spend is then a lower bound.
+  Usage comes from a JSON body (read up to 16 MiB) or from server-sent events
+  (Anthropic `message_start` and `message_delta`, OpenAI's final chunk, which
+  Chat Completions sends only with `stream_options.include_usage`, and
+  Responses' `response.completed`). A client that disconnects is charged what
+  was read until then.
+- **Price.** Tokens (input, cache reads, short and long cache writes, output)
+  times the dated table in `api/src/services/provider-credit/pricing.ts`
+  (sources and retrieval date in the file), with Anthropic's long-prompt tier
+  for Haiku 5.5, fast mode ×2, US-only inference ×1.1 and web search $10 per
+  1,000, and OpenAI's long-context tier above 272K input tokens, Priority/Fast
+  ×2 and Flex ×0.5. Dated model ids (`…-20250929`, `…-2024-08-06`) match their
+  base id. A model the table lacks is priced at the provider's most expensive
+  model and shown in `unpriced_model`, never at 0. Batch discounts and requests
+  outside this gateway are not seen; correct them with
+  `POST /admin/provider-keys/{id}/credit`.
+- **Storage.** Spend accumulates in memory and is flushed every 30 s with the
+  key telemetry into `provider_api_keys.credit_*`.
+- **Order.** See *Keys and failover* above: credit left by soonest reset,
+  then keys without a credit, then used-up credits as a fallback.
 
-Both report the **whole organisation**, not only this orchestrator's traffic,
-and the provider reports no remaining credit, so `remaining_usd` (budget minus
-the spend of the current cycle) is an estimate: usage the credits do not cover
-is counted too. The base URLs are fixed (no admin-chosen URL). The admin key
-is never an inference candidate (separate table from `provider_api_keys`),
-never leased and never leaves the server: no response, audit row, log line,
-owner mutation payload or WS event carries it, its hash or its envelope. The
-billing read is not gated by an engine master switch: it is a provider
-matter and an admin key serves no inference.
+Credits belong to a provider organisation, not to one key: two keys of the
+same organisation share one balance, so give the credit to one of them. The
+bar on the Provider keys tab is this server's estimate, not a provider reading.
 
-A billing cycle starts at 00:00 UTC on `cycle_day` (1–31) of a month; a day
-past a month's end is clamped to that month's last day. The owner worker
-`provider-billing` (`api/src/ops/provider-billing-worker.ts`) reads every org
-with a key that is not `invalid` hourly; a rate limit, timeout, unreachable
-provider or 5xx retries after 30 min, a 4xx other than 401/403/429 or an
-unreadable answer after 6 h. 401/403 marks the key `invalid` and stops
-reading it until the key changes. A failed reading keeps the last spend of
-the same cycle. A new key or cycle day clears the reading and the org is read
-again at once.
-
-A billing org record (`BillingOrg`) is
-`{id, provider, label, key_configured, admin_key_hint, verification_state,
-verification_reason, verification_checked_at, budget_usd, cycle_day,
-period_start, period_end, spent_usd, remaining_usd, used_percent,
-daily:[{date, usd}], checked_at, next_due_at, error_reason,
-created_by_admin_user_id, created_at, updated_at}`. `period_*` is the current
-cycle (start inclusive, end exclusive). `spent_usd`, `remaining_usd`,
-`used_percent` and `daily` are null/empty until a reading of the current cycle
-exists; `remaining_usd` and `used_percent` also need a budget.
-`verification_state` is `unverified|valid|invalid|error`; `error_reason` is
-one of `unauthorized|forbidden|rate_limited|upstream_error|bad_request|timeout|unreachable|bad_response`
-and `verification_reason` is `<reason> (HTTP <status>)`, never a provider body.
-
-- `GET /admin/provider-billing` (`auth.read_metadata`) → `{orgs:[BillingOrg]}`,
-  OpenAI first, then by id.
-- `POST /admin/provider-billing` (`keys.manage`) with
-  `{provider: "openai"|"anthropic", label, admin_key?, budget_usd?, cycle_day?}`
-  → `BillingOrg`. `budget_usd` is 0–1 000 000 or null (default null),
-  `cycle_day` 1–31 (default 1). With a key, the org is read at once and the
-  answer carries the verdict. Errors: `400 invalid_request` (`param` names the
-  field); `400 admin_key_required` when the key does not have the provider's
-  admin prefix (an ordinary API key); `409 provider_billing_duplicate` when the
-  same admin key is stored for this provider.
-- `PATCH /admin/provider-billing/{id}` (`keys.manage`) with at least one of
-  `{label, admin_key, budget_usd, cycle_day}` → `BillingOrg`. `admin_key: null`
-  removes the stored key. A new key or cycle day resets the reading and reads
-  again at once. An unknown id is `404 provider_billing_not_found`.
-- `POST /admin/provider-billing/{id}/refresh` (`keys.manage`) → `BillingOrg`
-  after a reading. `429 rate_limited` within 30 s of the last reading;
-  `409 provider_billing_key_missing` without a key.
-- `DELETE /admin/provider-billing/{id}` (`keys.manage`) → `{id, message}`.
-- Audit (`admin_events`): `provider_billing.created {org_id, provider, label,
-  key_configured}`, `provider_billing.updated {org_id, provider, fields}`,
-  `provider_billing.deleted {org_id, provider, label}`,
-  `provider_billing.read {org_id, provider, ok, reason}` for an admin reading
-  and for a worker reading that found the key refused (principal
-  `system:provider-billing`).
-- WS: `provider_billing.changed {id, action}`, `action` one of
-  `created|updated|deleted|read`.
-
-The API keys page (`/admin/api-keys`) has three tabs selected by `?tab=`: Gateway keys (the default, no parameter), `routing` (exposed APIs with who answers each, the subscription engines' gateway defaults and the global API control) and `provider-keys` (the provider API keys; the retired `/admin/provider-keys` redirects there and keeps a `#provider-…` hash). Existing anchors (`#configuration`, `#service-availability`, `#exposed-apis`, `#claude-proxy`, `#grok-proxy`, `#kimi-proxy`, including inner engine anchors) open the Routing tab at their control. `?dialog=new&engine=openai|claude|grok|kimi` opens key creation and selects that API's key filter; key namespaces are independent of the selected backend. "Answered by" offers Subscription (`emulated`), Provider API key (`upstream`) and Provider API key, then subscription (`upstream` with `fallback: "emulated"`), plus "API default" on a key. The creation dialog requires an explicit engine choice independently of API format, except under a Provider API key pin, which sends no engine. Its responsive connection summary shows the assigned engine, expiry, availability, copyable key, SDK base URL, models and generation URLs, plus a curl example with a model placeholder. The key list shows each key's effective answer, marks a pinned one, and its **Change routing…** action sends `PATCH …/keys/{id}` with only the changed fields (source and fallback together). Routing changes the default only for keys that follow it; API switches apply to all keys.
+The API keys page (`/admin/api-keys`) has tabs selected by `?tab=`: Gateway keys (the default, no parameter), `routing` (exposed APIs with who answers each, the subscription engines' gateway defaults and the global API control), and one tab per provider whose engine is on: `openai`, `anthropic`, `xai`, `moonshot` (that provider's API keys only; the retired `?tab=provider-keys` opens the first of them, `#provider-<id>` opens that provider's tab, and the retired `/admin/provider-keys` redirects there). Existing anchors (`#configuration`, `#service-availability`, `#exposed-apis`, `#claude-proxy`, `#grok-proxy`, `#kimi-proxy`, including inner engine anchors) open the Routing tab at their control. `?dialog=new&engine=openai|claude|grok|kimi` opens key creation and selects that API's key filter; key namespaces are independent of the selected backend. "Answered by" offers Subscription (`emulated`), Provider API key (`upstream`) and Provider API key, then subscription (`upstream` with `fallback: "emulated"`), plus "API default" on a key. The creation dialog requires an explicit engine choice independently of API format, except under a Provider API key pin, which sends no engine. Its responsive connection summary shows the assigned engine, expiry, availability, copyable key, SDK base URL, models and generation URLs, plus a curl example with a model placeholder. The key list shows each key's effective answer, marks a pinned one, and its **Change routing…** action sends `PATCH …/keys/{id}` with only the changed fields (source and fallback together). Routing changes the default only for keys that follow it; API switches apply to all keys.
 
 ## Engine master switches
 

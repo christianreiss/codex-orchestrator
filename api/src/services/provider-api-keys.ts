@@ -8,6 +8,11 @@
  * API shows `key_hint`. Nothing here puts the key, its envelope or its hash
  * into an error, a log line, an audit payload or an owner command payload.
  *
+ * A key may carry a monthly API credit (`credit_cents`, `credit_reset_day`,
+ * OpenAI and Anthropic only, the providers with a price table): the forward
+ * meters its answers (`provider-credit/`), and keys with credit left are tried
+ * first, soonest reset first (`gateway-upstream/failover.ts`).
+ *
  * Writes run through owner commands (`mutateOwnerState`) with an admin audit
  * row each. Each provider's current key (sticky round robin, see
  * `gateway-upstream/failover.ts`) is the `versions` row
@@ -35,6 +40,16 @@ import { wsPublisher } from '../ws/publisher.js';
 import { InvalidBaseUrlError, parseBaseUrl, type UpstreamNetworkPolicy } from './gateway-upstream/base-url.js';
 import { PROVIDERS, PROVIDER_IDS, isProviderId, type ProviderId } from './gateway-upstream/providers.js';
 import { pendingProviderKeyTelemetry } from './gateway-upstream/telemetry.js';
+import { isCreditProvider } from './provider-credit/pricing.js';
+import { billingPeriod, isCycleDay } from './provider-credit/period.js';
+import {
+  CREDIT_MAX_CENTS,
+  MICROS_PER_CENT,
+  creditRank,
+  creditView,
+  type CreditRank,
+  type CreditView,
+} from './provider-credit/state.js';
 import type { VerificationResult } from './gateway-upstream/verify.js';
 
 export type ProviderKeyState = 'active' | 'paused';
@@ -44,6 +59,9 @@ export const PROVIDER_KEY_STATES: readonly ProviderKeyState[] = ['active', 'paus
 /** Everything about a key except its value, envelope and hash. */
 export type ProviderKeyMeta = Omit<ProviderApiKey, 'keyEnc' | 'keyHash'>;
 
+/** A listed key: its metadata plus its credit as of now, pending spend included. */
+export type ProviderKeyView = ProviderKeyMeta & { credit: CreditView | null };
+
 /** A decrypted forward candidate. Lives only for the request that asked for it. */
 export interface ProviderKeyCandidate {
   id: number;
@@ -52,6 +70,8 @@ export interface ProviderKeyCandidate {
   baseUrl: string;
   key: string;
   keyHash: string;
+  /** The key's monthly credit for the order; null without one. */
+  credit: CreditRank | null;
 }
 
 const LABEL_MAX = 255;
@@ -86,6 +106,39 @@ function parseCurrentKeyId(raw: string | null | undefined): number | null {
   const text = raw?.trim() ?? '';
   const id = /^\d+$/.test(text) ? Number(text) : NaN;
   return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/** A monthly credit in US cents, or null to clear it. */
+function parseCreditCents(value: unknown): number | null {
+  if (value === null) return null;
+  if (!Number.isSafeInteger(value) || (value as number) < 1 || (value as number) > CREDIT_MAX_CENTS)
+    throw invalid(`credit_cents must be a whole number of cents from 1 to ${CREDIT_MAX_CENTS}, or null`, 'credit_cents');
+  return value as number;
+}
+
+function parseResetDay(value: unknown): number {
+  if (!isCycleDay(value)) throw invalid('credit_reset_day must be a day of the month from 1 to 31', 'credit_reset_day');
+  return value;
+}
+
+function nonNegativeCents(value: unknown, param: string): number {
+  if (!Number.isSafeInteger(value) || (value as number) < 0 || (value as number) > CREDIT_MAX_CENTS)
+    throw invalid(`${param} must be a whole number of cents from 0 to ${CREDIT_MAX_CENTS}`, param);
+  return value as number;
+}
+
+/** The credit columns of a fresh cycle (nothing spent, nothing flagged), or of no credit at all. */
+function freshCredit(cents: number | null, day: number | null, now: Date) {
+  return {
+    creditCents: cents,
+    creditResetDay: cents === null ? null : day,
+    creditPeriodStart: cents === null || day === null ? null : billingPeriod(now, day).start,
+    creditSpentMicros: 0,
+    creditUnmetered: 0,
+    creditUnpricedModel: null,
+    creditExhaustedAt: null,
+    creditAdjustedAt: now.toISOString(),
+  };
 }
 
 /** `failover`: the forward moved on to a key that answered. `admin`: chosen on the Provider keys page. */
@@ -127,6 +180,8 @@ export interface CreateProviderKeyInput {
   label: unknown;
   key: unknown;
   base_url?: unknown;
+  credit_cents?: unknown;
+  credit_reset_day?: unknown;
   adminUserId?: number | null;
 }
 
@@ -134,6 +189,15 @@ export interface UpdateProviderKeyInput {
   label?: unknown;
   key?: unknown;
   base_url?: unknown;
+  /** Monthly credit in US cents; null removes it. */
+  credit_cents?: unknown;
+  credit_reset_day?: unknown;
+}
+
+/** Exactly one of them: what was spent this cycle, or what is left of the credit. */
+export interface CreditSpentInput {
+  spent_cents?: unknown;
+  remaining_cents?: unknown;
 }
 
 export interface ProviderApiKeyServiceDeps {
@@ -155,8 +219,8 @@ export class ProviderApiKeyService {
     }
   }
 
-  /** Every key, in provider order then failover order, with pending telemetry folded in. */
-  async list(): Promise<ProviderKeyMeta[]> {
+  /** Every key, in provider order then failover order, with pending telemetry and spend folded in. */
+  async list(now = new Date()): Promise<ProviderKeyView[]> {
     const owner = ownerRuntimeFor(this.deps.db);
     if (owner) {
       owner.assertOwner();
@@ -166,7 +230,7 @@ export class ProviderApiKeyService {
         .all()
         .map((row) => {
           const pending = pendingProviderKeyTelemetry(owner, row.id);
-          const view = meta(row);
+          const view = { ...meta(row), credit: creditView(row, pending?.spend, now) };
           if (!pending) return view;
           return {
             ...view,
@@ -179,21 +243,32 @@ export class ProviderApiKeyService {
         .sort(byOrder);
     }
     const rows = await this.deps.db.select().from(providerApiKeys);
-    return rows.map(meta).sort(byOrder);
+    return rows.map((row) => ({ ...meta(row), credit: creditView(row, null, now) })).sort(byOrder);
   }
 
-  async get(id: number): Promise<ProviderKeyMeta | null> {
+  async get(id: number): Promise<ProviderKeyView | null> {
     return (await this.list()).find((row) => row.id === id) ?? null;
   }
 
   /** Keys the forward may use: `active` and not `invalid`, decrypted, with the effective base URL. */
-  async candidates(provider: ProviderId): Promise<ProviderKeyCandidate[]> {
+  async candidates(provider: ProviderId, now = new Date()): Promise<ProviderKeyCandidate[]> {
     const rows = await this.secretRows((row) => row.provider === provider && row.state === 'active' && row.verificationState !== 'invalid');
+    const owner = ownerRuntimeFor(this.deps.db);
     return rows
       .flatMap(({ row, key }) =>
         key === null
           ? []
-          : [{ id: row.id, sortOrder: row.sortOrder, provider, baseUrl: row.baseUrl ?? PROVIDERS[provider].defaultBaseUrl, key, keyHash: row.keyHash }],
+          : [
+              {
+                id: row.id,
+                sortOrder: row.sortOrder,
+                provider,
+                baseUrl: row.baseUrl ?? PROVIDERS[provider].defaultBaseUrl,
+                key,
+                keyHash: row.keyHash,
+                credit: creditRank(creditView(row, owner ? pendingProviderKeyTelemetry(owner, row.id)?.spend : null, now)),
+              },
+            ],
       )
       .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
   }
@@ -260,6 +335,14 @@ export class ProviderApiKeyService {
             if (failover) return null;
             throw new ConflictError('Only an active key that is not invalid can be the current key', 'provider_key_not_usable');
           }
+          // Keys with a monthly credit are used in reset order; the pointer only orders keys without one.
+          if (current.creditCents !== null && current.creditCents !== undefined) {
+            if (failover) return null;
+            throw new ConflictError(
+              'A key with a monthly credit is used in reset order (soonest reset first); the key in use applies to keys without a credit',
+              'provider_key_credit_ordered',
+            );
+          }
           const name = currentKeySetting(provider);
           const previous = parseCurrentKeyId(ctx.snapshot.setting(name));
           if (previous === id) return null;
@@ -291,6 +374,7 @@ export class ProviderApiKeyService {
       baseUrl: found.row.baseUrl ?? PROVIDERS[provider].defaultBaseUrl,
       key: found.key,
       keyHash: found.row.keyHash,
+      credit: null,
     };
   }
 
@@ -319,6 +403,7 @@ export class ProviderApiKeyService {
     const label = parseLabel(input.label);
     const key = parseKeyValue(input.key);
     const baseUrl = this.parseBaseUrlField(input.base_url);
+    const credit = this.parseCreditInput(provider, input.credit_cents, input.credit_reset_day, null, null);
     const keyHash = sha256(key);
     const keyEnc = encryptSecret(key, this.deps.keyring);
     const hint = keyHint(key);
@@ -353,6 +438,8 @@ export class ProviderApiKeyService {
           lastErrorAt: null,
           lastErrorStatus: null,
           lastErrorReason: null,
+          ...freshCredit(credit?.cents ?? null, credit?.day ?? null, new Date(now)),
+          creditAdjustedAt: null,
           createdByAdminUserId: input.adminUserId ?? null,
           createdAt: now,
           updatedAt: now,
@@ -363,7 +450,12 @@ export class ProviderApiKeyService {
           ctx.draft.upsert('providerApiKeys', next);
           saved = meta(next);
         });
-        adminAudit(ctx, 'provider_key.created', () => ({ key_id: saved?.id ?? null, provider, label }));
+        adminAudit(ctx, 'provider_key.created', () => ({
+          key_id: saved?.id ?? null,
+          provider,
+          label,
+          ...(credit ? { credit_cents: credit.cents, credit_reset_day: credit.day } : {}),
+        }));
         return () => saved as unknown as Json;
       },
     });
@@ -391,7 +483,9 @@ export class ProviderApiKeyService {
       patch.keyHint = keyHint(key);
       fields.push('key');
     }
-    if (!fields.length) throw invalid('Nothing to update: send label, base_url or key');
+    const creditChange = input.credit_cents !== undefined || input.credit_reset_day !== undefined;
+    if (creditChange) fields.push('credit');
+    if (!fields.length) throw invalid('Nothing to update: send label, base_url, key, credit_cents or credit_reset_day');
     const owner = requireOwnerRuntime(this.deps.db);
     let saved: ProviderKeyMeta | undefined;
     let provider: ProviderId | undefined;
@@ -411,17 +505,131 @@ export class ProviderApiKeyService {
         const credentialChanged =
           (keyHash !== undefined && keyHash !== current.keyHash) ||
           (patch.baseUrl !== undefined && patch.baseUrl !== current.baseUrl);
+        const credit = creditChange ? this.creditPatch(current, input) : null;
         const next = stageUpdate(ctx, 'providerApiKeys', id, {
           ...patch,
           ...(credentialChanged ? { verificationState: 'unverified', verificationCheckedAt: null, verificationReason: null } : {}),
+          ...(credit?.patch ?? {}),
           updatedAt: nowIso(),
         });
         saved = meta(next);
-        adminAudit(ctx, 'provider_key.updated', { key_id: id, provider: current.provider, fields });
+        adminAudit(ctx, 'provider_key.updated', {
+          key_id: id,
+          provider: current.provider,
+          fields,
+          ...(credit ? { credit_cents: next.creditCents ?? null, credit_reset_day: next.creditResetDay ?? null, previous_credit_cents: current.creditCents ?? null, previous_credit_reset_day: current.creditResetDay ?? null } : {}),
+        });
         return saved as unknown as Json;
       },
     });
     this.changed(id, provider!, 'updated');
+    return saved!;
+  }
+
+  /** A credit in a create: both fields or neither, on a provider with a price table. */
+  private parseCreditInput(
+    provider: ProviderId,
+    centsValue: unknown,
+    dayValue: unknown,
+    currentCents: number | null,
+    currentDay: number | null,
+  ): { cents: number; day: number } | null {
+    const cents = centsValue === undefined ? currentCents : parseCreditCents(centsValue);
+    if (cents === null) {
+      if (dayValue !== undefined && dayValue !== null && centsValue === undefined && currentCents === null)
+        throw invalid('credit_reset_day needs a credit: send credit_cents too', 'credit_reset_day');
+      return null;
+    }
+    if (!isCreditProvider(provider))
+      throw invalid(
+        `A monthly credit can be tracked for OpenAI and Anthropic keys only; there is no price table for ${PROVIDERS[provider].label}`,
+        'credit_cents',
+        'credit_not_supported',
+      );
+    const day = dayValue === undefined ? currentDay : parseResetDay(dayValue);
+    if (day === null) throw invalid('credit_reset_day is required with a credit: the day of the month the credit renews', 'credit_reset_day');
+    return { cents, day };
+  }
+
+  /**
+   * The credit columns after an edit. A new credit starts a fresh cycle; a
+   * new reset day moves the cycle and keeps what was spent in it; removing the
+   * credit clears everything. A changed amount alone keeps the cycle and its
+   * buffered spend. The first two count as a correction (`credit_adjusted_at`).
+   */
+  private creditPatch(current: ProviderApiKey | Omit<ProviderApiKey, 'keyEnc'>, input: UpdateProviderKeyInput): { patch: Partial<ProviderApiKey> } {
+    const provider = current.provider as ProviderId;
+    const next = this.parseCreditInput(provider, input.credit_cents, input.credit_reset_day, current.creditCents ?? null, current.creditResetDay ?? null);
+    const now = new Date();
+    if (!next) return { patch: current.creditCents === null ? {} : freshCredit(null, null, now) };
+    if (current.creditCents === null || current.creditCents === undefined) return { patch: freshCredit(next.cents, next.day, now) };
+    if (next.day === current.creditResetDay) return { patch: { creditCents: next.cents } };
+    const before = creditView(current, null, now);
+    return {
+      patch: {
+        creditCents: next.cents,
+        creditResetDay: next.day,
+        creditPeriodStart: billingPeriod(now, next.day).start,
+        creditSpentMicros: before?.spentMicros ?? 0,
+        creditUnmetered: before?.unmetered ?? 0,
+        creditUnpricedModel: before?.unpricedModel ?? null,
+        creditExhaustedAt: null,
+        creditAdjustedAt: now.toISOString(),
+      },
+    };
+  }
+
+  /**
+   * Correct this cycle's spend by hand (usage outside this server, a reading
+   * from the provider console): `spent_cents` or `remaining_cents`. Replaces
+   * the estimate, clears the unread/fallback-price flags and a provider
+   * refusal, and drops spend still buffered from before. Audited as
+   * `provider_key.credit_adjusted`.
+   */
+  async setCreditSpent(id: number, input: CreditSpentInput): Promise<ProviderKeyMeta> {
+    const spentGiven = input.spent_cents !== undefined && input.spent_cents !== null;
+    const remainingGiven = input.remaining_cents !== undefined && input.remaining_cents !== null;
+    if (spentGiven === remainingGiven) throw invalid('Send exactly one of spent_cents and remaining_cents');
+    const owner = requireOwnerRuntime(this.deps.db);
+    let saved: ProviderKeyMeta | undefined;
+    let provider: ProviderId | undefined;
+    await mutateOwnerState(owner, {
+      kind: 'provider_key.credit_adjust',
+      payload: { id, ...(spentGiven ? { spent_cents: input.spent_cents as Json } : { remaining_cents: input.remaining_cents as Json }) },
+      prepare: (ctx) => {
+        const current = ctx.snapshot.table('providerApiKeys').get(id);
+        if (!current) throw new NotFoundError('Provider key not found', 'provider_key_not_found');
+        provider = current.provider as ProviderId;
+        if (current.creditCents === null || current.creditCents === undefined)
+          throw new ConflictError('This key has no monthly credit: set credit_cents and credit_reset_day first', 'provider_key_no_credit');
+        const credit = current.creditCents;
+        const cents = spentGiven
+          ? nonNegativeCents(input.spent_cents, 'spent_cents')
+          : credit - Math.min(credit, nonNegativeCents(input.remaining_cents, 'remaining_cents'));
+        const now = new Date();
+        const before = creditView(current, null, now);
+        const period = billingPeriod(now, current.creditResetDay ?? 1);
+        const next = stageUpdate(ctx, 'providerApiKeys', id, {
+          creditPeriodStart: period.start,
+          creditSpentMicros: cents * MICROS_PER_CENT,
+          creditUnmetered: 0,
+          creditUnpricedModel: null,
+          creditExhaustedAt: null,
+          creditAdjustedAt: now.toISOString(),
+          updatedAt: now.toISOString(),
+        });
+        saved = meta(next);
+        adminAudit(ctx, 'provider_key.credit_adjusted', {
+          key_id: id,
+          provider: current.provider,
+          period_start: period.start,
+          previous_spent_micros: before?.spentMicros ?? 0,
+          spent_micros: cents * MICROS_PER_CENT,
+        });
+        return saved as unknown as Json;
+      },
+    });
+    this.changed(id, provider!, 'credit');
     return saved!;
   }
 

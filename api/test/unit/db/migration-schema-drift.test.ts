@@ -162,6 +162,7 @@ describe('migrations against the test baseline', () => {
       'ip_rate_limits',
       'mcp_access_logs_retired',
       'openai_api_keys.rate_limit_rpm',
+      'provider_billing_orgs',
       'secrets.engine',
       'token_usage_ingests',
       'token_usages',
@@ -479,6 +480,14 @@ describe('migrations against the test baseline', () => {
       'hosts.transport_prune_guard',
       'agent_bus_messages.forwarded_message_id',
       'agent_bus_messages.forwarded_enc',
+      'provider_api_keys.credit_cents',
+      'provider_api_keys.credit_reset_day',
+      'provider_api_keys.credit_period_start',
+      'provider_api_keys.credit_spent_micros',
+      'provider_api_keys.credit_unmetered',
+      'provider_api_keys.credit_unpriced_model',
+      'provider_api_keys.credit_exhausted_at',
+      'provider_api_keys.credit_adjusted_at',
     ]);
   });
 

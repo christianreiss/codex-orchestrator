@@ -4,10 +4,15 @@
  * after the ones before it failed becomes the new current key, so the gateway
  * stays on it until it fails in turn (see `orderCandidates`).
  *
+ * Keys with a monthly credit come first, soonest reset first; see
+ * `requestOrder` for the three tiers.
+ *
  * Failover happens only before the first response byte reaches the client, and
  * only for answers that say "this key, not this request": a connection failure,
- * 401, 403 or 429. The last key's 401/403/429 is passed through unchanged and
- * leaves the current key alone, unless the route has the emulated fallback
+ * 401, 403, 429, or the provider's refusal of a used-up credit (Anthropic's
+ * "credit balance is too low", recognised from a small error body; see
+ * `mayBeCreditRefusal`). The last key's refusal is passed through unchanged
+ * and leaves the current key alone, unless the route has the emulated fallback
  * (`exhaustible` in `index.ts`): then it is recorded the same way and the
  * fallback answers instead. Every other status (including 5xx and Anthropic's
  * 529) is committed as the answer.
@@ -18,8 +23,9 @@
  * background re-verification; only that verification marks it invalid.
  */
 import type { IncomingHttpHeaders } from 'node:http';
+import type { CreditRank } from '../provider-credit/state.js';
 
-export type StatusClass = 'unauthorized' | 'forbidden' | 'rate_limited' | 'commit';
+export type StatusClass = 'unauthorized' | 'forbidden' | 'rate_limited' | 'credit_exhausted' | 'commit';
 
 export function classifyStatus(status: number): StatusClass {
   if (status === 401) return 'unauthorized';
@@ -28,11 +34,22 @@ export function classifyStatus(status: number): StatusClass {
   return 'commit';
 }
 
+/**
+ * Whether an answer may be the provider's refusal of a used-up credit, so its
+ * small error body is worth reading. Anthropic documents the message but not
+ * the status; 401 and 429 already fail over on their own.
+ */
+export function mayBeCreditRefusal(provider: string, status: number): boolean {
+  return provider === 'anthropic' && status >= 400 && status < 500 && status !== 401 && status !== 404 && status !== 429;
+}
+
 export const RETRY_AFTER_DEFAULT_S = 30;
 export const RETRY_AFTER_MIN_S = 1;
 export const RETRY_AFTER_MAX_S = 300;
 /** After a 401 the key waits this long while its re-verification runs. */
 export const UNAUTHORIZED_COOLDOWN_S = 60;
+/** After the provider refused for a used-up credit; the key also moves to the exhausted tier. */
+export const CREDIT_EXHAUSTED_COOLDOWN_S = RETRY_AFTER_MAX_S;
 
 function header(headers: IncomingHttpHeaders | Record<string, string | string[] | undefined>, name: string): string | undefined {
   const value = headers[name];
@@ -82,26 +99,52 @@ export class KeyCooldowns {
   }
 }
 
+/** A key as the order sees it: its manual position and its monthly credit, if any. */
+export interface OrderedKey {
+  id: number;
+  sortOrder: number;
+  /** Null: no credit configured. */
+  credit?: CreditRank | null;
+}
+
+const bySortOrder = (a: OrderedKey, b: OrderedKey) => a.sortOrder - b.sortOrder || a.id - b.id;
+
 /**
- * Candidate order is sticky round robin: `sort_order`, then id, rotated so the
- * provider's current key (the one that last answered) comes first and the
- * keys after it follow, wrapping around to the top. A current key that is no
- * longer a candidate (deleted, paused, invalid) or none at all starts at the
- * top. Keys in cooldown then move to the end (earliest-ready first) but stay
- * candidates, so a single key in cooldown is still tried rather than refusing
- * the request.
+ * The order a request tries a provider's usable keys in, ignoring cooldowns.
+ * Three tiers:
+ *
+ *  1. Keys with credit left, soonest reset first (the credit that lapses
+ *     first is used up first), then `sort_order`, then id.
+ *  2. Keys without a credit: sticky round robin as before, `sort_order` then
+ *     id rotated so the provider's current key (the one that last answered)
+ *     comes first; a current key that is not in this tier starts at the top.
+ *  3. Keys whose credit is used up (by this server's estimate, or because the
+ *     provider refused for it this cycle): still a fallback, in `sort_order`.
  */
-export function orderCandidates<T extends { id: number; sortOrder: number }>(
+export function requestOrder<T extends OrderedKey>(keys: readonly T[], currentId: number | null = null): T[] {
+  const credit = keys
+    .filter((key) => key.credit && !key.credit.exhausted)
+    .sort((a, b) => a.credit!.resetAt - b.credit!.resetAt || bySortOrder(a, b));
+  const plain = keys.filter((key) => !key.credit).sort(bySortOrder);
+  const start = Math.max(0, plain.findIndex((key) => key.id === currentId));
+  const exhausted = keys.filter((key) => key.credit?.exhausted).sort(bySortOrder);
+  return [...credit, ...plain.slice(start), ...plain.slice(0, start), ...exhausted];
+}
+
+/**
+ * Candidate order of one request: `requestOrder`, then keys in cooldown move
+ * to the end (earliest-ready first) but stay candidates, so a single key in
+ * cooldown is still tried rather than refusing the request.
+ */
+export function orderCandidates<T extends OrderedKey>(
   keys: readonly T[],
   cooldowns: KeyCooldowns,
   now = Date.now(),
   currentId: number | null = null,
 ): T[] {
-  const sorted = [...keys].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
-  const start = Math.max(0, sorted.findIndex((key) => key.id === currentId));
-  const rotated = [...sorted.slice(start), ...sorted.slice(0, start)];
-  const ready = rotated.filter((key) => cooldowns.coolingUntil(key.id, now) === null);
-  const cooling = rotated
+  const ordered = requestOrder(keys, currentId);
+  const ready = ordered.filter((key) => cooldowns.coolingUntil(key.id, now) === null);
+  const cooling = ordered
     .filter((key) => cooldowns.coolingUntil(key.id, now) !== null)
     .sort((a, b) => cooldowns.coolingUntil(a.id, now)! - cooldowns.coolingUntil(b.id, now)!);
   return [...ready, ...cooling];

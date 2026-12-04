@@ -22,8 +22,6 @@ export const CORE_CONTENT_FIELDS: Partial<Record<OwnedTableName, readonly string
   // Provider API keys are decrypted only by the gateway upstream path; the
   // admin API never returns the envelope or the value.
   providerApiKeys: ['keyEnc'],
-  // Provider billing admin keys: decrypted only by the billing reader.
-  providerBillingOrgs: ['adminKeyEnc'],
 };
 
 export type CoreContents = ReadonlyMap<string, string | null>;

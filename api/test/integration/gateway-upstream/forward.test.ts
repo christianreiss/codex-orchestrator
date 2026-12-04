@@ -4,6 +4,7 @@
  * `node:http` fake provider on 127.0.0.1 (listed as a private host).
  */
 import http from 'node:http';
+import zlib from 'node:zlib';
 import net, { type AddressInfo } from 'node:net';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -812,5 +813,136 @@ describe('gateway upstream source', () => {
       expect(provider.seen.at(-1)).toMatchObject({ url: '/v1/chat/completions' });
       expect(keyOf(provider.seen.at(-1)!)).toBe(provider_key);
     }
+  });
+});
+
+describe('monthly credit on provider keys', () => {
+  const ANT_A = 'sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA';
+  const ANT_B = 'sk-ant-api03-BBBBBBBBBBBBBBBBBBBBBBBB';
+  const REFUSAL = '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}';
+  const creditKey = (h: Harness, provider: ProviderId, key: string, base: string, day: number) =>
+    h.upstream.keys.create({ provider, label: 'credit', key, base_url: base, credit_cents: 20_000, credit_reset_day: day }).then((row) => row.id);
+  const creditOf = async (h: Harness, id: number) => (await h.upstream.keys.list()).find((row) => row.id === id)!.credit!;
+  const sendAnthropic = (h: Harness) =>
+    h.app.inject({
+      method: 'POST',
+      url: '/anthropic/v1/messages',
+      headers: { 'x-api-key': GW_ANT, 'content-type': 'application/json' },
+      payload: '{"model":"claude-sonnet-4-5","max_tokens":1,"messages":[]}',
+    });
+
+  it('meters a JSON answer of a credit key and leaves the bytes unchanged', async () => {
+    const answer =
+      '{"type":"message","model":"claude-sonnet-4-5-20250929","usage":{"input_tokens":1000,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0,"output_tokens":500}}';
+    const provider = await fakeProvider(ok(answer));
+    const h = await harness();
+    const id = await creditKey(h, 'anthropic', ANT_A, provider.base, 12);
+    const r = await sendAnthropic(h);
+    expect(r.payload).toBe(answer);
+    // 1000 × $3 + 2000 × $0.30 + 500 × $15 per MTok = 11,100 micro-USD.
+    await vi.waitFor(async () => expect((await creditOf(h, id)).spentMicros).toBe(11_100));
+    expect((await creditOf(h, id)).unpricedModel).toBeNull();
+  });
+
+  it('meters a gzip-compressed SSE stream from its final usage chunk', async () => {
+    const events = [
+      'data: {"id":"c1","model":"gpt-4o-2024-08-06","choices":[{"delta":{"content":"hi"}}],"usage":null}\n\n',
+      'data: {"id":"c1","model":"gpt-4o-2024-08-06","choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":100,"prompt_tokens_details":{"cached_tokens":200}}}\n\n',
+      'data: [DONE]\n\n',
+    ].join('');
+    const compressed = zlib.gzipSync(Buffer.from(events));
+    const provider = await fakeProvider((_seen, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'content-encoding': 'gzip' });
+      res.write(compressed.subarray(0, 20));
+      res.end(compressed.subarray(20));
+    });
+    const h = await harness();
+    const id = await creditKey(h, 'openai', KEY_A, provider.base, 1);
+    const r = await h.app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { authorization: `Bearer ${GW_UP}`, 'content-type': 'application/json', 'accept-encoding': 'gzip' },
+      payload: '{"model":"gpt-4o","stream":true,"stream_options":{"include_usage":true}}',
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.rawPayload.equals(compressed)).toBe(true);
+    // 800 × $2.50 + 200 × $1.25 + 100 × $10 per MTok = 3,250 micro-USD.
+    await vi.waitFor(async () => expect((await creditOf(h, id)).spentMicros).toBe(3_250));
+  });
+
+  it('prices an unknown model at the provider maximum and counts unreadable answers', async () => {
+    let body = '{"model":"gpt-99-hyper","usage":{"prompt_tokens":1000,"completion_tokens":0}}';
+    const provider = await fakeProvider((seen, res) => ok(body)(seen, res));
+    const h = await harness();
+    const id = await creditKey(h, 'openai', KEY_A, provider.base, 1);
+    const send = () =>
+      h.app.inject({ method: 'POST', url: '/v1/responses', headers: { authorization: `Bearer ${GW_UP}`, 'content-type': 'application/json' }, payload: '{}' });
+    await send();
+    await vi.waitFor(async () => expect((await creditOf(h, id)).unpricedModel).toBe('gpt-99-hyper'));
+    // Never 0: the most expensive OpenAI input rate in the table ($30 per MTok, gpt-5.5-pro).
+    expect((await creditOf(h, id)).spentMicros).toBe(30_000);
+    body = '{"ok":true}';
+    await send();
+    await vi.waitFor(async () => expect((await creditOf(h, id)).unmetered).toBe(1));
+  });
+
+  it('tries the key with credit left first and keeps the pointer for keys without a credit', async () => {
+    const provider = await fakeProvider((seen, res) => ok(`{"from":"${keyOf(seen)?.slice(8, 9)}"}`)(seen, res));
+    const h = await harness();
+    const plain = await h.addKey('openai', KEY_A, provider.base);
+    await h.upstream.keys.setCurrent(plain, { reason: 'admin' });
+    const credit = await creditKey(h, 'openai', KEY_B, provider.base, 1);
+    const r = await h.app.inject({ method: 'POST', url: '/v1/responses', headers: { authorization: `Bearer ${GW_UP}`, 'content-type': 'application/json' }, payload: '{}' });
+    expect(r.payload).toBe('{"from":"B"}');
+    expect(provider.seen.map(keyOf)).toEqual([KEY_B]);
+    expect(await h.upstream.keys.currentKeyId('openai')).toBe(plain);
+    // Used up by the estimate: the key without a credit goes first, the used-up one stays a fallback.
+    await h.upstream.keys.setCreditSpent(credit, { remaining_cents: 0 });
+    provider.seen.length = 0;
+    const next = await h.app.inject({ method: 'POST', url: '/v1/responses', headers: { authorization: `Bearer ${GW_UP}`, 'content-type': 'application/json' }, payload: '{}' });
+    expect(next.payload).toBe('{"from":"A"}');
+  });
+
+  it("fails over on Anthropic's used-up credit refusal and passes it through unchanged from the last key", async () => {
+    const refusing = new Set([ANT_A]);
+    const provider = await fakeProvider((seen, res) => {
+      if (refusing.has(keyOf(seen) ?? '')) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(REFUSAL);
+        return;
+      }
+      ok('{"type":"message","model":"claude-sonnet-4-5","usage":{"input_tokens":1,"output_tokens":1}}')(seen, res);
+    });
+    const h = await harness();
+    const a = await creditKey(h, 'anthropic', ANT_A, provider.base, 5);
+    const b = await creditKey(h, 'anthropic', ANT_B, provider.base, 28);
+    const r = await sendAnthropic(h);
+    expect(r.statusCode).toBe(200);
+    expect(provider.seen.map(keyOf)).toEqual([ANT_A, ANT_B]);
+    await vi.waitFor(async () => expect((await creditOf(h, a)).exhausted).toBe(true));
+    const row = (await h.upstream.keys.list()).find((key) => key.id === a)!;
+    expect(row.lastErrorReason).toBe('credit_exhausted (HTTP 400)');
+    expect(JSON.stringify(row)).not.toContain('credit balance');
+
+    // Both refuse: the last refusal reaches the client byte for byte.
+    refusing.add(ANT_B);
+    const last = await sendAnthropic(h);
+    expect(last.statusCode).toBe(400);
+    expect(last.payload).toBe(REFUSAL);
+    await vi.waitFor(async () => expect((await creditOf(h, b)).exhausted).toBe(true));
+  });
+
+  it('commits any other Anthropic 400 without failover', async () => {
+    const provider = await fakeProvider((_seen, res) => {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end('{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: field required"}}');
+    });
+    const h = await harness();
+    await h.addKey('anthropic', ANT_A, provider.base);
+    await h.addKey('anthropic', ANT_B, provider.base);
+    const r = await sendAnthropic(h);
+    expect(r.statusCode).toBe(400);
+    expect(r.payload).toContain('max_tokens: field required');
+    expect(provider.seen).toHaveLength(1);
   });
 });

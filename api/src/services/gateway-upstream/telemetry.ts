@@ -9,9 +9,15 @@
  * Writes are coalesced for 30 seconds per owner (the `gateway-key-usage.ts`
  * pattern) and flushed under `withOwnerBackgroundScope`, so a gateway request's
  * principal never authorises them and a flush never cuts a client's stream.
- * No request or token accounting is recorded here.
+ *
+ * The same buffer carries the monthly credit spend of keys that have a credit
+ * (`recordProviderKeySpend`): USD micros, unreadable answers, the last
+ * fallback-priced model and the provider's own "credit used up" refusal, per
+ * key and cycle. A flush adds them to the stored cycle (or starts the new
+ * cycle); spend buffered before a manual correction is dropped. No request
+ * body, token text or provider answer is ever recorded.
  */
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
   mutateOwnerState,
   ownerRuntimeFor,
@@ -20,13 +26,16 @@ import {
 } from '../../control-plane/state/runtime.js';
 import { stageUpdate } from '../../control-plane/state/rows.js';
 import type { Database } from '../../db/client.js';
-import { providerApiKeys } from '../../db/schema.js';
+import { providerApiKeys, type ProviderApiKey } from '../../db/schema.js';
+import { billingPeriod } from '../provider-credit/period.js';
+import type { PendingSpend } from '../provider-credit/state.js';
 
 export type UpstreamReason =
   | 'ok'
   | 'unauthorized'
   | 'forbidden'
   | 'rate_limited'
+  | 'credit_exhausted'
   | 'restricted'
   | 'upstream_error'
   | 'unexpected_status'
@@ -40,6 +49,7 @@ export const UPSTREAM_REASONS: readonly UpstreamReason[] = [
   'unauthorized',
   'forbidden',
   'rate_limited',
+  'credit_exhausted',
   'restricted',
   'upstream_error',
   'unexpected_status',
@@ -78,6 +88,7 @@ interface PendingTelemetry {
   errorAt?: string;
   errorStatus?: number | null;
   errorReason?: string;
+  spend?: PendingSpend;
 }
 
 const buffers = new WeakMap<OwnerRuntime, Map<number, PendingTelemetry>>();
@@ -133,6 +144,68 @@ export function recordProviderKeyError(
   }
 }
 
+/** One metered answer (or the provider's credit refusal) of a key that has a monthly credit. */
+export interface SpendObservation {
+  micros: number;
+  /** The answer's usage could not be read. */
+  unmetered?: boolean;
+  /** A model priced with the fallback rate. */
+  unpricedModel?: string | null;
+  /** The provider refused for a used-up credit. */
+  exhausted?: boolean;
+  at?: Date;
+}
+
+/**
+ * Add spend to a key's current credit cycle. Ignored for a key without a
+ * credit. Cheap: one in-memory update; the write happens at the next flush.
+ */
+export function recordProviderKeySpend(db: Database, id: number, observed: SpendObservation): void {
+  const at = observed.at ?? new Date();
+  const owner = ownerRuntimeFor(db);
+  if (!owner) {
+    void legacySpend(db, id, observed, at);
+    return;
+  }
+  const row = owner.state.snapshot().table('providerApiKeys').get(id);
+  if (!row || row.creditCents === null || row.creditCents === undefined) return;
+  const periodStart = billingPeriod(at, row.creditResetDay ?? 1).start;
+  const adjustedAt = row.creditAdjustedAt ?? null;
+  const entry = pending(owner, id);
+  if (!entry) return;
+  // A new cycle or a manual correction starts over; the old cycle's remainder no longer matters.
+  if (!entry.spend || entry.spend.periodStart !== periodStart || entry.spend.adjustedAt !== adjustedAt) {
+    entry.spend = { periodStart, adjustedAt, micros: 0, unmetered: 0, unpricedModel: null, exhaustedAt: null };
+  }
+  entry.spend.micros += Math.max(0, Math.ceil(observed.micros));
+  if (observed.unmetered) entry.spend.unmetered += 1;
+  if (observed.unpricedModel) entry.spend.unpricedModel = observed.unpricedModel.slice(0, 128);
+  if (observed.exhausted) entry.spend.exhaustedAt ??= at.toISOString();
+}
+
+/** Owner-less databases (fixture tests): one atomic SQL update per observation. */
+async function legacySpend(db: Database, id: number, observed: SpendObservation, at: Date): Promise<void> {
+  try {
+    const [row] = await db.select().from(providerApiKeys).where(eq(providerApiKeys.id, id));
+    if (!row || row.creditCents === null) return;
+    const periodStart = billingPeriod(at, row.creditResetDay ?? 1).start;
+    const micros = Math.max(0, Math.ceil(observed.micros));
+    const same = sql`${providerApiKeys.creditPeriodStart} = ${periodStart}`;
+    await db
+      .update(providerApiKeys)
+      .set({
+        creditSpentMicros: sql`CASE WHEN ${same} THEN ${providerApiKeys.creditSpentMicros} + ${micros} ELSE ${micros} END`,
+        creditUnmetered: sql`CASE WHEN ${same} THEN ${providerApiKeys.creditUnmetered} + ${observed.unmetered ? 1 : 0} ELSE ${observed.unmetered ? 1 : 0} END`,
+        ...(observed.unpricedModel ? { creditUnpricedModel: observed.unpricedModel.slice(0, 128) } : {}),
+        ...(observed.exhausted ? { creditExhaustedAt: at.toISOString() } : {}),
+        creditPeriodStart: periodStart,
+      })
+      .where(eq(providerApiKeys.id, id));
+  } catch {
+    /* best-effort metering */
+  }
+}
+
 async function legacyUpdate(db: Database, id: number, patch: Partial<typeof providerApiKeys.$inferInsert>): Promise<void> {
   try {
     await db.update(providerApiKeys).set(patch).where(eq(providerApiKeys.id, id));
@@ -163,6 +236,9 @@ export async function flushProviderKeyTelemetry(owner: OwnerRuntime): Promise<vo
             error_at: row.errorAt ?? null,
             error_status: row.errorStatus ?? null,
             error_reason: row.errorReason ?? null,
+            ...(row.spend
+              ? { spend: { period_start: row.spend.periodStart, micros: row.spend.micros, unmetered: row.spend.unmetered, exhausted: row.spend.exhaustedAt !== null } }
+              : {}),
           })),
         },
         prepare(ctx) {
@@ -176,6 +252,7 @@ export async function flushProviderKeyTelemetry(owner: OwnerRuntime): Promise<vo
               patch.lastErrorStatus = row.errorStatus ?? null;
               patch.lastErrorReason = row.errorReason ?? null;
             }
+            Object.assign(patch, spendPatch(current, row.spend));
             if (Object.keys(patch).length) stageUpdate(ctx, 'providerApiKeys', id, patch);
           }
           return null;
@@ -191,9 +268,49 @@ export async function flushProviderKeyTelemetry(owner: OwnerRuntime): Promise<vo
         ...(newer.errorAt && (!row.errorAt || newer.errorAt >= row.errorAt)
           ? { errorAt: newer.errorAt, errorStatus: newer.errorStatus, errorReason: newer.errorReason }
           : { errorAt: row.errorAt, errorStatus: row.errorStatus, errorReason: row.errorReason }),
+        ...((newer.spend ?? row.spend) ? { spend: mergeSpend(row.spend, newer.spend) } : {}),
       });
     }
     owner.deadlines.schedule(DEADLINE, Date.now() + FLUSH_MS, () => flushProviderKeyTelemetry(owner));
     throw error;
   }
+}
+
+/** The row patch that adds buffered spend to the stored cycle, or starts the new one. */
+function spendPatch(current: Omit<ProviderApiKey, 'keyEnc'>, spend: PendingSpend | undefined): Partial<ProviderApiKey> {
+  if (!spend || current.creditCents === null || current.creditCents === undefined) return {};
+  // A manual correction after this spend began replaces it.
+  if ((current.creditAdjustedAt ?? null) !== spend.adjustedAt) return {};
+  const stored = current.creditPeriodStart;
+  if (stored === spend.periodStart) {
+    return {
+      creditSpentMicros: current.creditSpentMicros + spend.micros,
+      creditUnmetered: current.creditUnmetered + spend.unmetered,
+      ...(spend.unpricedModel ? { creditUnpricedModel: spend.unpricedModel } : {}),
+      ...(spend.exhaustedAt && !current.creditExhaustedAt ? { creditExhaustedAt: spend.exhaustedAt } : {}),
+    };
+  }
+  // An older cycle's leftovers are moot once the stored cycle moved on.
+  if (stored && stored > spend.periodStart) return {};
+  return {
+    creditPeriodStart: spend.periodStart,
+    creditSpentMicros: spend.micros,
+    creditUnmetered: spend.unmetered,
+    creditUnpricedModel: spend.unpricedModel,
+    creditExhaustedAt: spend.exhaustedAt,
+  };
+}
+
+/** A failed flush's spend back into the buffer: same cycle and correction add up, otherwise the newer wins. */
+function mergeSpend(failed: PendingSpend | undefined, newer: PendingSpend | undefined): PendingSpend {
+  if (!failed) return newer!;
+  if (!newer) return failed;
+  if (failed.periodStart !== newer.periodStart || failed.adjustedAt !== newer.adjustedAt) return newer;
+  return {
+    ...newer,
+    micros: failed.micros + newer.micros,
+    unmetered: failed.unmetered + newer.unmetered,
+    unpricedModel: newer.unpricedModel ?? failed.unpricedModel,
+    exhaustedAt: failed.exhaustedAt ?? newer.exhaustedAt,
+  };
 }

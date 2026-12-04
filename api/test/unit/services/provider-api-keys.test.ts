@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../src/db/schema.js';
 import { ProviderApiKeyService } from '../../../src/services/provider-api-keys.js';
+import { flushProviderKeyTelemetry, recordProviderKeySpend } from '../../../src/services/gateway-upstream/telemetry.js';
 import { sha256 } from '../../../src/security/hash.js';
 import { decrypt } from '../../../src/security/secret-box.js';
 import { memoryOwner, persisted, type MemoryOwner } from '../../helpers/memory-owner.js';
@@ -181,5 +182,54 @@ describe('ProviderApiKeyService', () => {
     expect(await t.service.delete(a.id)).toBe(false);
     expect(t.state.snapshot().content('providerApiKeys', a.id, 'keyEnc')).toBeUndefined();
     expect(persisted(t.fake, schema.providerApiKeys)).toEqual([]);
+  });
+});
+
+describe('provider key credit spend', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('accumulates spend in memory, flushes it into the cycle and starts a new cycle at the reset day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T12:00:00Z'));
+    const t = setup();
+    const key = await t.service.create({ provider: 'anthropic', label: 'a', key: 'sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWX', credit_cents: 20_000, credit_reset_day: 12 });
+    recordProviderKeySpend(t.db, key.id, { micros: 1_500_000 });
+    recordProviderKeySpend(t.db, key.id, { micros: 500_000, unpricedModel: 'claude-next' });
+    recordProviderKeySpend(t.db, key.id, { micros: 0, unmetered: true });
+    expect((await t.service.get(key.id))!.credit).toMatchObject({ spentMicros: 2_000_000, unmetered: 1, unpricedModel: 'claude-next' });
+    await flushProviderKeyTelemetry(t.owner);
+    const stored = t.state.snapshot().table('providerApiKeys').get(key.id)!;
+    expect(stored).toMatchObject({ creditPeriodStart: '2026-11-12T00:00:00.000Z', creditSpentMicros: 2_000_000, creditUnmetered: 1, creditUnpricedModel: 'claude-next' });
+
+    // The next cycle starts over without any job touching the row first.
+    vi.setSystemTime(new Date('2026-12-12T00:00:01Z'));
+    expect((await t.service.get(key.id))!.credit).toMatchObject({ spentMicros: 0, unmetered: 0, unpricedModel: null });
+    recordProviderKeySpend(t.db, key.id, { micros: 300 });
+    await flushProviderKeyTelemetry(t.owner);
+    expect(t.state.snapshot().table('providerApiKeys').get(key.id)).toMatchObject({
+      creditPeriodStart: '2026-12-12T00:00:00.000Z',
+      creditSpentMicros: 300,
+      creditUnmetered: 0,
+      creditUnpricedModel: null,
+    });
+  });
+
+  it('drops spend buffered before a manual correction and audits the correction', async () => {
+    const t = setup();
+    const key = await t.service.create({ provider: 'openai', label: 'o', key: OPENAI_KEY, credit_cents: 20_000, credit_reset_day: 1 });
+    recordProviderKeySpend(t.db, key.id, { micros: 9_000_000 });
+    await t.service.setCreditSpent(key.id, { spent_cents: 100 });
+    await flushProviderKeyTelemetry(t.owner);
+    expect((await t.service.get(key.id))!.credit).toMatchObject({ spentMicros: 1_000_000 });
+    const events = persisted(t.fake, schema.adminEvents).filter((e) => e.type === 'provider_key.credit_adjusted');
+    expect(events).toHaveLength(1);
+    expect(JSON.stringify(events)).not.toContain(OPENAI_KEY);
+  });
+
+  it('ignores spend for a key without a credit', async () => {
+    const t = setup();
+    const key = await t.service.create({ provider: 'openai', label: 'o', key: OPENAI_KEY });
+    recordProviderKeySpend(t.db, key.id, { micros: 9_000_000 });
+    expect((await t.service.get(key.id))!.credit).toBeNull();
   });
 });

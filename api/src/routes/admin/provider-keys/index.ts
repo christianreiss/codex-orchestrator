@@ -3,18 +3,25 @@
  * of each gateway surface's default source.
  *
  *   GET    /admin/provider-keys                  providers + every key (metadata only)
- *   POST   /admin/provider-keys                  store a key {provider, label, key, base_url?}
- *   PATCH  /admin/provider-keys/:id              {label?, key?, base_url?}
+ *   POST   /admin/provider-keys                  store a key {provider, label, key, base_url?, credit_cents?, credit_reset_day?}
+ *   PATCH  /admin/provider-keys/:id              {label?, key?, base_url?, credit_cents?, credit_reset_day?}
+ *   POST   /admin/provider-keys/:id/credit       {spent_cents} or {remaining_cents}: correct this cycle's spend
  *   POST   /admin/provider-keys/:id/state        {state: "active"|"paused"}
  *   POST   /admin/provider-keys/:id/verify       GET {base_url}/models with the key, record the verdict
  *   POST   /admin/provider-keys/order            {provider, ids}: the provider's complete failover order
- *   POST   /admin/provider-keys/:id/current      make this key its provider's current key (sticky round robin)
+ *   POST   /admin/provider-keys/:id/current      make this key without a credit its provider's current key (sticky round robin)
  *   DELETE /admin/provider-keys/:id
  *   POST   /admin/api/surfaces/:surface/source   {source: "emulated"|"upstream", fallback?: "emulated"|null}
  *
  * A key value is write-only: no response, audit row, log line or WS payload
  * carries it, its hash or its envelope; records show `key_hint` only. The
  * verification call uses the forward's guarded agent (same network policy).
+ *
+ * A key's monthly API credit (OpenAI and Anthropic) is part of its record:
+ * `credit` carries the amount, the cycle, this server's spend estimate and
+ * what is left. Each provider row carries `key_order`, the order the next
+ * request tries its usable keys in (cooldowns aside), and `current_key_id`,
+ * the first of them.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { RouteContext } from '../../index.js';
@@ -35,7 +42,10 @@ import { adminSpaHtmlPreHandler } from '../pages/static.js';
 import { assertFleetEngineEnabledForAdmin, readFleetEngineState } from '../../../services/engine-switch.js';
 import { createGatewayUpstream, type GatewayUpstream } from '../../../services/gateway-upstream/index.js';
 import { PROVIDERS, PROVIDER_IDS, isProviderId, type ProviderId } from '../../../services/gateway-upstream/providers.js';
-import type { ProviderKeyMeta } from '../../../services/provider-api-keys.js';
+import { requestOrder } from '../../../services/gateway-upstream/failover.js';
+import type { ProviderKeyMeta, ProviderKeyView } from '../../../services/provider-api-keys.js';
+import { isCreditProvider } from '../../../services/provider-credit/pricing.js';
+import { creditRank, creditView, type CreditView } from '../../../services/provider-credit/state.js';
 import { SettingsService } from '../../../services/settings.js';
 import { nowIso } from '../../../util/timestamp.js';
 
@@ -56,9 +66,30 @@ function parseId(params: unknown): number {
   return id;
 }
 
+/** Micros → whole cents, rounded toward the side that does not overstate what is left. */
+const centsSpent = (micros: number) => Math.ceil(micros / 10_000);
+
+function toAdminCredit(view: CreditView) {
+  const spentCents = centsSpent(view.spentMicros);
+  return {
+    amount_cents: view.amountCents,
+    reset_day: view.resetDay,
+    period_start: view.periodStart,
+    next_reset_at: view.periodEnd,
+    spent_cents: spentCents,
+    remaining_cents: Math.max(0, view.amountCents - spentCents),
+    exhausted: view.exhausted,
+    provider_refused_at: view.exhaustedAt,
+    unmetered_requests: view.unmetered,
+    unpriced_model: view.unpricedModel,
+    adjusted_at: view.adjustedAt,
+  };
+}
+
 /** The wire record of one stored key: metadata only. */
-export function toAdminProviderKey(row: ProviderKeyMeta) {
+export function toAdminProviderKey(row: ProviderKeyMeta | ProviderKeyView) {
   const provider = isProviderId(row.provider) ? row.provider : null;
+  const credit = 'credit' in row ? row.credit : creditView(row, null);
   return {
     id: row.id,
     provider: row.provider,
@@ -75,6 +106,8 @@ export function toAdminProviderKey(row: ProviderKeyMeta) {
     last_error_at: row.lastErrorAt ?? null,
     last_error_status: row.lastErrorStatus ?? null,
     last_error_reason: row.lastErrorReason ?? null,
+    credit_supported: isCreditProvider(row.provider),
+    credit: credit ? toAdminCredit(credit) : null,
     created_by_admin_user_id: row.createdByAdminUserId ?? null,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
@@ -82,15 +115,21 @@ export function toAdminProviderKey(row: ProviderKeyMeta) {
 }
 
 /**
- * The key the next request starts with, ignoring cooldowns: the stored current
- * key while it is usable (active, not invalid), otherwise the first usable key
- * in failover order; null without a usable key.
+ * The provider's usable keys (active, not invalid) in the order the next
+ * request tries them, ignoring cooldowns (`requestOrder`): credit left by
+ * soonest reset, then keys without a credit from the stored current key on,
+ * then used-up credits. The first is the key the next request starts with.
  */
-export function effectiveCurrentKeyId(rows: readonly ProviderKeyMeta[], provider: ProviderId, stored: number | null): number | null {
+export function providerKeyOrder(rows: readonly (ProviderKeyMeta | ProviderKeyView)[], provider: ProviderId, stored: number | null, now = new Date()): number[] {
   const usable = rows
     .filter((row) => row.provider === provider && row.state === 'active' && row.verificationState !== 'invalid')
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
-  return (usable.find((row) => row.id === stored) ?? usable[0])?.id ?? null;
+    .map((row) => ({ id: row.id, sortOrder: row.sortOrder, credit: creditRank('credit' in row ? row.credit : creditView(row, null, now)) }));
+  return requestOrder(usable, stored).map((key) => key.id);
+}
+
+/** The key the next request starts with, ignoring cooldowns; null without a usable key. */
+export function effectiveCurrentKeyId(rows: readonly (ProviderKeyMeta | ProviderKeyView)[], provider: ProviderId, stored: number | null): number | null {
+  return providerKeyOrder(rows, provider, stored)[0] ?? null;
 }
 
 async function recordLog(ctx: RouteContext, action: string, details: Record<string, unknown>): Promise<void> {
@@ -130,6 +169,7 @@ export async function registerAdminProviderKeyRoutes(
       providers: PROVIDER_IDS.map((id) => {
         const provider = PROVIDERS[id];
         const surface = surfaces.find((row) => row.provider === id);
+        const order = providerKeyOrder(rows, id, current[id]);
         return {
           provider: id,
           label: provider.label,
@@ -141,7 +181,9 @@ export async function registerAdminProviderKeyRoutes(
           source: surface?.source ?? 'emulated',
           fallback: surface?.fallback ?? null,
           counts: counts[id],
-          current_key_id: effectiveCurrentKeyId(rows, id, current[id]),
+          credit_supported: isCreditProvider(id),
+          key_order: order,
+          current_key_id: order[0] ?? null,
         };
       }),
       keys: rows.map(toAdminProviderKey),
@@ -162,9 +204,11 @@ export async function registerAdminProviderKeyRoutes(
       label: body.label,
       key: body.key,
       base_url: body.base_url,
+      credit_cents: body.credit_cents,
+      credit_reset_day: body.credit_reset_day,
       adminUserId: req.admin?.user.id ?? null,
     });
-    return ok(toAdminProviderKey(saved));
+    return ok(await record(saved.id));
   });
 
   app.patch('/admin/provider-keys/:id', { preHandler: app.requireAdmin }, async (req: FastifyRequest) => {
@@ -175,13 +219,29 @@ export async function registerAdminProviderKeyRoutes(
       if (!current) throw new NotFoundError('Provider key not found', 'provider_key_not_found');
       await assertEngineEnabled(current.provider);
     }
-    const saved = await keys.update(id, { label: body.label, key: body.key, base_url: body.base_url });
-    return ok(toAdminProviderKey(saved));
+    const saved = await keys.update(id, {
+      label: body.label,
+      key: body.key,
+      base_url: body.base_url,
+      credit_cents: body.credit_cents,
+      credit_reset_day: body.credit_reset_day,
+    });
+    return ok(await record(saved.id));
+  });
+
+  // A manual correction of this cycle's spend (a reading from the provider
+  // console, usage outside this server). Audited as provider_key.credit_adjusted.
+  app.post('/admin/provider-keys/:id/credit', { preHandler: app.requireAdmin }, async (req: FastifyRequest) => {
+    const id = parseId(req.params);
+    const body = objectBody(req.body);
+    const saved = await keys.setCreditSpent(id, { spent_cents: body.spent_cents, remaining_cents: body.remaining_cents });
+    return ok(await record(saved.id));
   });
 
   app.post('/admin/provider-keys/:id/state', { preHandler: app.requireAdmin }, async (req: FastifyRequest) => {
     const id = parseId(req.params);
-    return ok(toAdminProviderKey(await keys.setState(id, objectBody(req.body).state)));
+    const saved = await keys.setState(id, objectBody(req.body).state);
+    return ok(await record(saved.id));
   });
 
   app.post('/admin/provider-keys/:id/verify', { preHandler: app.requireAdmin }, async (req: FastifyRequest) => {
