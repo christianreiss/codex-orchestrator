@@ -360,7 +360,10 @@ so a change applies without a restart.
   account's access-only projection from their owner (`ensureFresh` with the
   account). Only when no account is left does the request fail, with the last
   refusal (429 `quota_reserve`, 503 `quota_exhausted`) or 503
-  `account_unavailable`. An engine without any leasable account keeps the
+  `account_unavailable`. The pool's own refusal 429 `quota_emulation_limit`
+  (opt-in quota emulation) also applies. Head-mode gateways never saw
+  `quota_exhausted` or `quota_emulation_limit`; with `quota_hard_fail` off
+  and emulation off (the defaults) neither occurs. An engine without any leasable account keeps the
   canonical head. The same choice serves Chatty, AI assist drafts and the
   server's Claude judges (Git Director, roles). Before 2026-12-05 the gateway
   always used the canonical head and refused at its reserve even when another

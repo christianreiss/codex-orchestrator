@@ -1433,6 +1433,10 @@ request 1:1 to `https://api.x.ai/v1` with xAI API keys stored on the server (pro
 `/admin/provider-keys`); the subscription login, runner and CLI are not involved, and the Grok engine
 master switch still gates it. See `docs/interface-api.md` → *Upstream source (provider API keys)*.
 `grok_api_disabled` is the independent administrative gateway switch. The shared `AUTH_RUNNER_URL` must point to the four-engine runner; the gateway and static credential probe use the same configured runner.
+With several Grok subscriptions each emulated request leases one account from the pool under the launch
+rules and gets that account's access-only projection from the central owner (`ensureFresh` with the
+account); an account whose login must be renewed is skipped (`docs/interface-api.md` → account choice,
+`server-account-lease.ts`).
 
 Supported endpoints are chat completions, responses, legacy completions, and
 model list/retrieve. Embeddings are unsupported. The CLI transport accepts text,

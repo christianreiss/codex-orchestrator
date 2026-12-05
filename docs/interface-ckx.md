@@ -664,7 +664,10 @@ every request 1:1 to `https://api.moonshot.ai/v1` with Moonshot API keys stored 
 (provider `moonshot` in `/admin/provider-keys`, a per-key base URL for other Moonshot regions); the
 subscription projection and runner are not involved. A stored Moonshot key never enables the surface
 by itself: `kimi_api_disabled` and the Kimi engine master switch still gate it. See
-`docs/interface-api.md` → *Upstream source (provider API keys)*. The runner writes a dedicated inference-only agent file
+`docs/interface-api.md` → *Upstream source (provider API keys)*. The emulated source leases one Kimi
+account per request from the pool under the launch rules and passes that account's access-only
+projection (expiry as epoch seconds) to the runner; an account whose login must be renewed is skipped
+(`server-account-lease.ts`). The runner writes a dedicated inference-only agent file
 with `tools: []` and the supplied system text, then starts `-p` with
 `--agent-file`; gateway calls do not resume an existing session. Native
 stream-json provides no usage or stop reason: adapters preserve unknown usage
