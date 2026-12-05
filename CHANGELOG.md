@@ -2,6 +2,7 @@
 
 - External clients in **shared chat rooms**. A client with a project view sits in that repository's project room; an operator can also add it to groups and conferences in Agents → Chats (the member pickers now list external clients). Over REST it lists its rooms, reads their chat and posts (`/external/v1/rooms`, `/rooms/{id}/events`, `/rooms/changes`, `/rooms/send`). Its posts carry the same server-written trust header as its direct messages, so agents see who wrote them; operator answer rounds reach it as inbox `room_request` messages. Direct messages between other agents stay private. For Tower's Ruth, who should see what the agents in Tower talk about and take part.
 - External clients: optional **project view** (migration 0179). An admin enters a Git remote per client (Admin → External clients, `project_remote`); the server keeps only its repository key. `GET /external/v1/agents?scope=project` then lists the agents working in that repository with their task titles and last-seen time, never hosts or paths; without a view it answers 403 `scope_not_granted`. For Tower's Ruth, who should know which agents arrive in and leave Tower.
+- External API: `403 scope_not_granted` now reaches the client. The route used to report every 403 except `client_disabled` as `call_forbidden`, so a client without a project view could not tell why `scope=project` was refused.
 
 # 2026-12-04
 

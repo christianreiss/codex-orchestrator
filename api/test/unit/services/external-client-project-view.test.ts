@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { normalizeWorkspace, repositoryKeyForRemote } from '../../../src/services/agent-messaging/workspace.js';
 import { projectRepositoryKey } from '../../../src/services/external-clients/index.js';
 import { ExternalBridge } from '../../../src/services/external-clients/bridge.js';
+import { externalErrorCode } from '../../../src/routes/external/index.js';
 import type { Database } from '../../../src/db/client.js';
 import type { ExternalClient } from '../../../src/db/schema.js';
 import type { Env } from '../../../src/env.js';
@@ -47,5 +48,17 @@ describe('external client project view', () => {
       status: 403,
       code: 'scope_not_granted',
     });
+  });
+});
+
+describe('external error codes', () => {
+  it('passes scope_not_granted through, as docs/external-clients.md promises', () => {
+    expect(externalErrorCode(403, 'scope_not_granted')).toBe('scope_not_granted');
+    expect(externalErrorCode(403, 'client_disabled')).toBe('client_disabled');
+  });
+
+  it('reports any other refusal as call_forbidden and maps the rest', () => {
+    expect(externalErrorCode(403, 'agent_messaging_send_forbidden')).toBe('call_forbidden');
+    expect(externalErrorCode(404, 'agent_messaging_message_not_found')).toBe('message_not_found');
   });
 });
