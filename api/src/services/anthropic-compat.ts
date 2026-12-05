@@ -497,8 +497,14 @@ export function assertMessagesRequestForApiVersion(
 
 /**
  * Validate the final (post system-hoist) conversation the way the real
- * Messages API does: non-empty and only `user`/`assistant` roles. Throws
- * ApiError(400) on the first violation.
+ * Messages API does: at least one `user`/`assistant` turn, roles limited to
+ * `user`, `assistant` and `system`. Throws ApiError(400) on the first violation.
+ *
+ * `system` stays legal here because the Messages API accepts mid-conversation
+ * system messages (`SystemMessageParam`, `{role:'system', content}`). They are
+ * only hoisted into `system` when the request has no top-level `system`; with
+ * one, they keep their position and reach the runner as a `system:` transcript
+ * line. Rejecting them broke clients that the upstream API serves.
  *
  * Note: consecutive same-role turns are NOT rejected. The real Messages API
  * documents that "consecutive user or assistant turns in your request will be
@@ -507,8 +513,8 @@ export function assertMessagesRequestForApiVersion(
  * spuriously rejects requests the upstream API accepts.
  */
 export function validateMessageSequence(messages: ClaudeMessage[]): void {
-  if (messages.length === 0) {
-    throw new ApiError('messages: at least one message is required', {
+  if (!messages.some((message) => message.role === 'user' || message.role === 'assistant')) {
+    throw new ApiError('messages: at least one user or assistant message is required', {
       status: 400,
       code: 'empty_messages',
       type: 'invalid_request_error',
@@ -517,9 +523,9 @@ export function validateMessageSequence(messages: ClaudeMessage[]): void {
   }
   for (let i = 0; i < messages.length; i++) {
     const role = messages[i]!.role;
-    if (role !== 'user' && role !== 'assistant') {
+    if (role !== 'user' && role !== 'assistant' && role !== 'system') {
       throw new ApiError(
-        `messages.${i}.role: Input should be 'user' or 'assistant'`,
+        `messages.${i}.role: Input should be 'user', 'assistant' or 'system'`,
         {
           status: 400,
           code: 'invalid_message_role',

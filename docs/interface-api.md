@@ -1939,7 +1939,7 @@ Anthropic-compatible Messages API.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `messages` | array | yes | Array of `{role, content}` objects (`content` is a string or a content-block array). `role` must be `user` or `assistant`, alternating (a `system`-role entry is hoisted into `system` instead — see below); an empty conversation, a non-`user`/`assistant` role, or two consecutive same-role messages return 400 (`empty_messages` / `invalid_message_role` / `invalid_message_role_sequence`). |
+| `messages` | array | yes | Array of `{role, content}` objects (`content` is a string or a content-block array). `role` is `user`, `assistant` or `system` (a mid-conversation system message, Anthropic SDK `SystemMessageParam` — see below). Consecutive same-role turns are combined into one turn, as upstream does. A conversation without any `user`/`assistant` turn returns 400 `empty_messages`; any other role returns 400 `invalid_message_role`. |
 | `model` | string | no | Model id; must be one of the supported models returned by `GET /anthropic/v1/models`. Defaults to the proxy's `default_model` (`/admin/claude/settings`, `claude-sonnet-5` out of the box). An unknown model returns 404 `not_found_error`; an admin-disabled one returns 403 `permission_error`. |
 | `system` | string \| array | no | System prompt. Accepts a plain string or an Anthropic block array (`[{type:"text", text:"..."}]`); block arrays are flattened by joining with a blank line. Per-block `cache_control` is accepted and ignored — this gateway has no prompt cache. |
 | `max_tokens` | integer | **yes** | Maximum tokens to generate, matching upstream. Missing → 400 `missing_max_tokens`; present but not an integer ≥ 1 → 400 `invalid_max_tokens`. Validated but **not enforced**: the Claude Code CLI this backend shells out to has no output-length flag, so an accepted value is not forwarded or bounded. |
@@ -1955,7 +1955,7 @@ Anthropic-compatible Messages API.
 - `{type: "image", source: {type: "base64", media_type: "image/png", data: "..."}}` for base64 images
 - `{type: "image", source: {type: "url", url: "https://..."}}` for URL images
 
-OpenAI-format image parts (`image_url`, `input_image`) are automatically converted to Anthropic `image` blocks. System messages in the `messages` array are extracted and concatenated into a single system prompt per Anthropic convention.
+OpenAI-format image parts (`image_url`, `input_image`) are automatically converted to Anthropic `image` blocks. System messages in the `messages` array: without a top-level `system` they are extracted and concatenated into the system prompt; with one, they keep their position and reach the backend as a `system:` line of the transcript (the CLI runner has no native mid-conversation system slot).
 
 **Response (non-streaming):**
 ```json

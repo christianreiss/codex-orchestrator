@@ -451,6 +451,34 @@ describe('POST /anthropic/v1/messages', () => {
     expect(adapter.lastCall?.messages).toEqual([{ role: 'user', content: 'hi' }]);
   });
 
+  it('keeps mid-conversation role:system messages in place when a top-level system is set', async () => {
+    // Anthropic SDK `SystemMessageParam`: upstream accepts this shape, so the
+    // emulated surface must not 400 it (`invalid_message_role` broke Tower).
+    const r = await app.inject({
+      method: 'POST',
+      url: '/anthropic/v1/messages',
+      headers: { authorization: `Bearer ${VALID_KEY}`, ...AV },
+      payload: {
+        max_tokens: 64,
+        system: [{ type: 'text', text: 'base rules', cache_control: { type: 'ephemeral' } }],
+        messages: [
+          { role: 'user', content: [{ type: 'text', text: 'hi' }] },
+          { role: 'system', content: 'context update' },
+          { role: 'assistant', content: 'ok' },
+          { role: 'user', content: 'next' },
+        ],
+      },
+    });
+    expect(r.statusCode).toBe(200);
+    expect(adapter.lastCall?.params).toMatchObject({ system: 'base rules' });
+    expect(adapter.lastCall?.messages).toEqual([
+      { role: 'user', content: 'hi' },
+      { role: 'system', content: 'context update' },
+      { role: 'assistant', content: 'ok' },
+      { role: 'user', content: 'next' },
+    ]);
+  });
+
   it('streams Anthropic SSE events when stream:true', async () => {
     const r = await app.inject({
       method: 'POST',
