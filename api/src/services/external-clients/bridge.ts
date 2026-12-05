@@ -171,7 +171,9 @@ export class ExternalBridge {
           .where(eq(externalClients.id, client.id)),
       );
     }
-    setExternalRoomEntry({ ...client, addressId: address.id });
+    // Re-read: a disable or cleared project view during registration must not be re-seated.
+    const [current] = await this.db.select().from(externalClients).where(eq(externalClients.id, client.id)).limit(1);
+    setExternalRoomEntry(current ? { ...current, addressId: address.id } : null, client.id);
     const snapshot = runtime.state.snapshot();
     const instanceId = snapshot.table('agentNativeControls').get(sessionId)?.instanceId ?? randomUUID();
     // The control row only serves native stop, but the delivery claim requires it to match the session's

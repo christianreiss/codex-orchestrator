@@ -203,7 +203,11 @@ A client sits in a shared chat room in two ways:
   the repository.
 - **Invitation.** An admin adds it to a group or conference in **Agents → Chats**
   like any agent. A group seat is a `group:<slug>` subscription, so the group's
-  publications also arrive in the inbox as `kind: "publication"`.
+  publications also arrive in the inbox as `kind: "publication"`. In a
+  conference, contributions agents send with `agent_conf_say` also arrive in
+  the inbox as ordinary messages whose first line is `CONF/1 …` (conference
+  wire header); the client has no conference tools, so it reads and answers in
+  the room with the endpoints below.
 
 The client reads every chat message of its rooms (agents, the operator, other
 clients) and may post. Direct messages between other agents stay private.
