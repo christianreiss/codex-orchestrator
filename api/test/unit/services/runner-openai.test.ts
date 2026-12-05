@@ -177,3 +177,34 @@ describe('Claude telemetry on OpenAI endpoints', () => {
     expect(zero.usage).toMatchObject({ total_tokens: 0, output_tokens_details: null });
   });
 });
+
+describe('releaseAuthSnapshot lease hook', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function adapterFor(result: Record<string, unknown>, released: unknown[]) {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(result)));
+    const auth = { token: 'test' };
+    return {
+      auth,
+      adapter: new RunnerOpenAiAdapter({
+        engine: 'codex', execUrl: 'http://runner/exec', sharedSecret: 'fixture', timeoutSeconds: 1,
+        authSnapshot: async () => auth,
+        releaseAuthSnapshot: (snapshot) => { released.push(snapshot); },
+      }),
+    };
+  }
+
+  it('gives the snapshot back once after a successful exec', async () => {
+    const released: unknown[] = [];
+    const { auth, adapter } = adapterFor({ status: 'ok', output: 'hi' }, released);
+    await adapter.chatCompletions([{ role: 'user', content: 'hello' }], 'gpt-test', {});
+    expect(released).toEqual([auth]);
+  });
+
+  it('gives the snapshot back once when the runner fails', async () => {
+    const released: unknown[] = [];
+    const { auth, adapter } = adapterFor({ status: 'fail', error: 'nope' }, released);
+    await expect(adapter.completions('hello', 'gpt-test', {})).rejects.toMatchObject({ code: 'runner_failed' });
+    expect(released).toEqual([auth]);
+  });
+});

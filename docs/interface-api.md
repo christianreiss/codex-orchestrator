@@ -345,9 +345,26 @@ so a change applies without a restart.
   edit that changes nothing writes neither. A changed route also ends the key's
   open responses (the request principal is revalidated on every chunk).
 - Validation and responses: all four key surfaces (`/admin/{openai,claude,grok,kimi}/keys`) share one implementation (`api/src/routes/admin/keys/gateway-keys.ts`). `name` is a required non-blank string of at most 255 characters; `expires_at` is optional (`null` or blank means never), otherwise RFC3339; toggle needs a boolean `active` (`true`/`false`, `1`/`0` and their strings are accepted); `:id` must be a positive integer. Any violation, or a body that is not a JSON object, is `400 invalid_request`; an id from another surface's namespace is `404 not_found`. Records carry the same fields on every surface (`admin_user_id` included). Toggle returns `{id, active, message}`, delete `{id, message}`; each mutation writes a `<surface>.key.create|update|toggle|delete` audit row and an `apikey.*` WS event.
-- The backend supplies the canonical credential snapshot, the runner `engine`,
-  the capability table and the model catalog. Each engine's backend exists once
-  per API process, so Grok and Kimi each share their central refresher across surfaces.
+- The backend supplies the credential snapshot, the runner `engine`, the
+  capability table and the model catalog. Each engine's backend exists once per
+  API process, so Grok and Kimi each share their central refresher across surfaces.
+- Account choice (2026-12-05, `server-account-lease.ts`): every emulated request
+  leases one account from the backend engine's pool (an internal host-0
+  reservation) under the same rules as a host launch: policy, ceiling,
+  `quota_limit_percent`, quota reserve, exhaustion and balancing. The lease
+  ends with the runner exec on every path (success, failure, timeout, client
+  abort). An account that cannot serve right now is skipped and the pool asked
+  again: its quota reserve, `quota_hard_fail` over its reserve-lowered limit,
+  no verified credential, expired Codex/Claude access (the server never
+  refreshes those), or a Grok/Kimi login to renew. Grok and Kimi take the
+  account's access-only projection from their owner (`ensureFresh` with the
+  account). Only when no account is left does the request fail, with the last
+  refusal (429 `quota_reserve`, 503 `quota_exhausted`) or 503
+  `account_unavailable`. An engine without any leasable account keeps the
+  canonical head. The same choice serves Chatty, AI assist drafts and the
+  server's Claude judges (Git Director, roles). Before 2026-12-05 the gateway
+  always used the canonical head and refused at its reserve even when another
+  account had room.
 - Controls follow the backend: a control it cannot honour fails with
   `400 unsupported_generation_control` before credentials are read. On the
   Anthropic wire, Codex receives `system` as a leading `system:` transcript line
@@ -3351,12 +3368,12 @@ Claude and ChatGPT share one subscription quota between the provider's web chat 
 | Where | Effect |
 | --- | --- |
 | Launch selection (`/auth`, owner and SQL acquire) | Ranks and filters by the reserved score. A soft `accounts use` preference applies only while the preferred account is below its ceiling with the reserve added; an explicit `account_id` pin is not reduced. |
-| `/auth` `quota_limit_percent` | Per account: `max(50, limit - reserve)` for the account the response serves (the same in `account-task.ts` and Chatty inference). Only Codex hard-stops on it (`quota_hard_fail`); the other wrappers use it for warnings. |
+| `/auth` `quota_limit_percent` | Per account: `max(50, limit - reserve)` for the account the response serves (the same for every server-side run, `server-account-lease.ts`, under `quota_hard_fail`). Only Codex hard-stops on it (`quota_hard_fail`); the other wrappers use it for warnings. |
 | Live switching (`account_switch`, policy passes) | The policy moves a running scope off an account at its reserve like off one at its ceiling. An agent switch (`reason: agent`) onto an account at its reserve is refused 409 `account_switch_target_reserved` (`extra.reserve_percent`). An operator's explicit switch (admin/host, `account_id`) may spend the reserve; the answer and the `provider_account.switch_requested` audit carry `spends_reserve: true`. |
 | Drains | `drainMaxTarget` and `drainHandover` subtract the reserve (a Claude drain to 100 stops at `100 - reserve`); a drain whose maximum would fall below 50 is refused 409 `account_drain_reserve`. `drain_max_percent` is per row; `drain_ceiling_percent` stays the engine's hand-over ceiling. |
 | Quota pace | Each account counts up to its own target `T - reserve` (capacity, required rate, waste, chart); `accounts[].reserve_percent` is listed. The reserve is neither capacity nor points that expire unused. |
 | Reset recovery | `quotaResumeGate` treats a window at 100 with the reserve added as still blocking, so a resume never spends the reserve. |
-| Emulated gateways and server runner work | A request whose account is at its reserve is refused 429 `quota_reserve` (`rate_limit_error` in each surface's envelope; `extra: {account_id, reserve_percent, resets_at?}`, `Retry-After` when the reset is known) by `assertQuotaReserve` (`account-reserve.ts`), checked in `getAuthSnapshot` and `account-task.ts`. Upstream sources forward with provider keys and are unaffected. |
+| Emulated gateways and server runner work | The run leases an account from the pool (`server-account-lease.ts`), which skips an account at its reserve. Only when every account is at its reserve is the request refused 429 `quota_reserve` (`rate_limit_error` in each surface's envelope; `extra: {account_id, reserve_percent, resets_at?}`, `Retry-After` when the reset is known) by `assertQuotaReserve` (`account-reserve.ts`). Upstream sources forward with provider keys and are unaffected. |
 | Agent and console text | Usage is always the raw figure (`pool.used`), followed by "fleet limit N% (R% reserved for the operator)" in pool recommendations. The console reads the neutral row word **Reserve** (not Cooldown) when only the reserve puts an account at its ceiling and marks `100 - reserve` on the usage meters. A reserve never creates an Overview Needs-you row. |
 
 Engine parity: the field and the scoring apply to Codex, Claude, Grok and Kimi alike. Deltas: only Codex hard-stops on the lowered `/auth` limit; the lowered limit never goes below the `quota_limit_percent` floor of 50. The Go wrapper's pool view (`cxx accounts`, doctor, quota advice) still shows `score`, which with a reserve includes it, and its doctor compares that score with the per-account lowered `quota_limit_percent`, counting the reserve twice in that one warning (display only; open).
@@ -6912,8 +6929,9 @@ Only fresh, proven usage at 100% blocks hard-stop admission. It returns HTTP 429
 `quota_emulation_limit` with `retry_not_before` and `Retry-After`; VIP status does not
 bypass this opt-in rule. Selection does not silently move to a different account to
 avoid it. Missing/stale data allows work and is identified as unavailable/stale.
-An account at its quota reserve answers the same way on the emulated gateways and in
-server runner work: HTTP 429 `quota_reserve` (*Account quota reserve*).
+On the emulated gateways and in server runner work the pool skips an account at its
+quota reserve; only when every account is there does the run answer HTTP 429
+`quota_reserve` (*Account quota reserve*).
 Warnings use the effective short warning threshold and carry pause/continue advice.
 They never arm provider-error recovery or a new wake by themselves.
 

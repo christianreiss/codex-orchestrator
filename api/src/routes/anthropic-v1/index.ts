@@ -155,6 +155,8 @@ async function mountAnthropicCompatRoutes(
         engine: backend.engine,
         getAuthSnapshot: (backend.engine === identity ? options.getAuthSnapshot : undefined) ?? backend.authSnapshot,
         onExecSuccess: backend.onExecSuccess,
+        // Gives back the per-request account lease; a no-op for snapshots the backend did not serve.
+        ...(backend.releaseAuth ? { releaseAuthSnapshot: (snapshot: unknown) => backend.releaseAuth!(snapshot) } : {}),
       }));
     }
     return adapters.get(backend.engine) ?? null;

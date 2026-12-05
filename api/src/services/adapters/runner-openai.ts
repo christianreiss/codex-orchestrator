@@ -137,6 +137,12 @@ export interface RunnerOpenAiConfig {
    * so overlapping requests can count as verification of their own generation.
    */
   onExecSuccess?: (authSnapshot: unknown) => void;
+  /**
+   * Called once the exec that used a `authSnapshot` snapshot is over, on
+   * every path (success, runner failure, timeout, client abort), so a
+   * per-request account lease is given back. Errors are ignored.
+   */
+  releaseAuthSnapshot?: (authSnapshot: unknown) => Promise<void> | void;
 }
 
 export function makeRunnerConfig(env: Env, engine: Engine = ENGINE_CODEX): RunnerOpenAiConfig | null {
@@ -267,83 +273,88 @@ export class RunnerOpenAiAdapter {
     );
 
     const authPayload = this.config.authSnapshot ? await this.config.authSnapshot() : null;
-    signal?.throwIfAborted();
-    if (this.config.authSnapshot && authPayload === null) {
-      throw new ApiError(
-        'No auth credentials available. Upload auth.json first.',
-        { status: 502, code: 'no_auth_snapshot', type: 'api_error' },
-      );
+    try {
+      signal?.throwIfAborted();
+      if (this.config.authSnapshot && authPayload === null) {
+        throw new ApiError(
+          'No auth credentials available. Upload auth.json first.',
+          { status: 502, code: 'no_auth_snapshot', type: 'api_error' },
+        );
+      }
+
+      const body: Record<string, unknown> = {
+        auth_json: authPayload,
+        prompt,
+        images,
+        model,
+        engine: this.config.engine ?? ENGINE_CODEX,
+        timeout_seconds: this.config.timeoutSeconds,
+      };
+      // `max_tokens` is `accepted-unenforceable`: it is forwarded because callers
+      // and the protocol expect to be able to send it, and nothing downstream
+      // reports a `max_tokens` finish reason on this transport as a result.
+      if (params.max_tokens !== undefined) body.max_tokens = params.max_tokens;
+      if (params.system !== undefined) body.system = params.system;
+
+      const headers: Record<string, string> = { 'content-type': 'application/json' };
+      if (this.config.sharedSecret.trim()) {
+        headers['x-runner-auth'] = this.config.sharedSecret.trim();
+      }
+
+      return await withRunnerCancellation((this.config.timeoutSeconds + 5) * 1000, signal, async (activeSignal) => {
+        let res: Response;
+        try {
+          res = await fetch(this.config.execUrl, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+            signal: activeSignal,
+          });
+        } catch (err) {
+          activeSignal.throwIfAborted();
+          const message = err instanceof Error ? err.message : 'Runner request failed';
+          throw new ApiError(message, { status: 502, code: 'runner_unreachable', type: 'api_error' });
+        }
+        activeSignal.throwIfAborted();
+
+        let decoded: unknown;
+        try {
+          decoded = await res.json();
+        } catch {
+          activeSignal.throwIfAborted();
+          throw new ApiError('Invalid runner response', {
+            status: 502,
+            code: 'runner_bad_response',
+            type: 'api_error',
+          });
+        }
+        if (!decoded || typeof decoded !== 'object') {
+          throw new ApiError('Invalid runner response', {
+            status: 502,
+            code: 'runner_bad_response',
+            type: 'api_error',
+          });
+        }
+        const obj = decoded as RunnerResponse & { error?: unknown; reason?: unknown; detail?: unknown };
+        if (obj.status === 'ok') {
+          activeSignal.throwIfAborted();
+          this.config.onExecSuccess?.(authPayload);
+          return obj;
+        }
+        const errorMsg =
+          typeof obj.error === 'string'
+            ? obj.error
+            : typeof obj.reason === 'string'
+              ? obj.reason
+              : typeof obj.detail === 'string'
+                ? obj.detail
+                : 'Runner execution failed';
+        throw new ApiError(errorMsg, { status: 502, code: 'runner_failed', type: 'api_error' });
+      });
+    } finally {
+      if (authPayload !== null && authPayload !== undefined)
+        await Promise.resolve(this.config.releaseAuthSnapshot?.(authPayload)).catch(() => {});
     }
-
-    const body: Record<string, unknown> = {
-      auth_json: authPayload,
-      prompt,
-      images,
-      model,
-      engine: this.config.engine ?? ENGINE_CODEX,
-      timeout_seconds: this.config.timeoutSeconds,
-    };
-    // `max_tokens` is `accepted-unenforceable`: it is forwarded because callers
-    // and the protocol expect to be able to send it, and nothing downstream
-    // reports a `max_tokens` finish reason on this transport as a result.
-    if (params.max_tokens !== undefined) body.max_tokens = params.max_tokens;
-    if (params.system !== undefined) body.system = params.system;
-
-    const headers: Record<string, string> = { 'content-type': 'application/json' };
-    if (this.config.sharedSecret.trim()) {
-      headers['x-runner-auth'] = this.config.sharedSecret.trim();
-    }
-
-    return withRunnerCancellation((this.config.timeoutSeconds + 5) * 1000, signal, async (activeSignal) => {
-      let res: Response;
-      try {
-        res = await fetch(this.config.execUrl, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(body),
-          signal: activeSignal,
-        });
-      } catch (err) {
-        activeSignal.throwIfAborted();
-        const message = err instanceof Error ? err.message : 'Runner request failed';
-        throw new ApiError(message, { status: 502, code: 'runner_unreachable', type: 'api_error' });
-      }
-      activeSignal.throwIfAborted();
-
-      let decoded: unknown;
-      try {
-        decoded = await res.json();
-      } catch {
-        activeSignal.throwIfAborted();
-        throw new ApiError('Invalid runner response', {
-          status: 502,
-          code: 'runner_bad_response',
-          type: 'api_error',
-        });
-      }
-      if (!decoded || typeof decoded !== 'object') {
-        throw new ApiError('Invalid runner response', {
-          status: 502,
-          code: 'runner_bad_response',
-          type: 'api_error',
-        });
-      }
-      const obj = decoded as RunnerResponse & { error?: unknown; reason?: unknown; detail?: unknown };
-      if (obj.status === 'ok') {
-        activeSignal.throwIfAborted();
-        this.config.onExecSuccess?.(authPayload);
-        return obj;
-      }
-      const errorMsg =
-        typeof obj.error === 'string'
-          ? obj.error
-          : typeof obj.reason === 'string'
-            ? obj.reason
-            : typeof obj.detail === 'string'
-              ? obj.detail
-              : 'Runner execution failed';
-      throw new ApiError(errorMsg, { status: 502, code: 'runner_failed', type: 'api_error' });
-    });
   }
 }
 

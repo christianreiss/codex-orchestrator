@@ -116,6 +116,8 @@ async function mountOpenAiCompatRoutes(
         const own = backend.engine === identity;
         runnerConfig.authSnapshot = (own ? overrides.authSnapshot : undefined) ?? backend.authSnapshot;
         runnerConfig.onExecSuccess = (own ? overrides.onExecSuccess : undefined) ?? backend.onExecSuccess;
+        // Gives back the per-request account lease; a no-op for snapshots the backend did not serve.
+        if (backend.releaseAuth) runnerConfig.releaseAuthSnapshot = (snapshot) => backend.releaseAuth!(snapshot);
       }
       adapters.set(backend.engine, runnerConfig ? new RunnerOpenAiAdapter(runnerConfig) : null);
     }

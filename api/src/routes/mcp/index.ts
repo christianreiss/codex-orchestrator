@@ -47,6 +47,7 @@ import { AgentTransfersService } from '../../services/agent-transfers.js';
 import { createRunnerGitDirectorJudge } from '../../services/git-director-judge.js';
 import { createRunnerClaudeAdapter } from '../../services/adapters/runner-claude.js';
 import { createRunnerValidationService } from '../../services/runner-validation.js';
+import { ProviderAccountsService } from '../../services/provider-accounts.js';
 import { createAuthTrafficVerifier } from '../../services/auth-traffic-verification.js';
 import { SettingsService } from '../../services/settings.js';
 import { FeedbackService } from '../../services/feedback.js';
@@ -97,6 +98,8 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
     runnerValidation,
     engine: ENGINE_CLAUDE,
     log: app.log,
+    // Same account choice as every other server-side run (`server-account-lease.ts`).
+    pool: { accounts: new ProviderAccountsService(ctx.db, ctx.keyring) },
   });
   const taskMessaging = createAgentMessagingService(ctx.db, ctx.env, ctx.keyring);
   const gitDirector = new GitDirectorService({
@@ -110,6 +113,7 @@ export async function registerMcpRoutes(app: FastifyInstance, ctx: RouteContext)
         env: ctx.env,
         getAuthSnapshot: gitDirectorTraffic.getAuthSnapshot,
         onExecSuccess: gitDirectorTraffic.recordExecSuccess,
+        releaseAuthSnapshot: gitDirectorTraffic.releaseSnapshot,
       }),
     }),
   });

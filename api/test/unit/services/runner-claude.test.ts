@@ -246,3 +246,60 @@ describe('Claude native telemetry on Anthropic endpoints', () => {
       .messages(request, 'claude', {})).rejects.toMatchObject({ status: 502, code: 'runner_failed' });
   });
 });
+
+describe('releaseAuthSnapshot lease hook', () => {
+  const env = { ...baseEnv, AUTH_RUNNER_URL: 'https://runner.example' };
+  const run = (fetcher: typeof fetch, signal?: AbortSignal) => {
+    const auth = { token: 't' };
+    const released: unknown[] = [];
+    const adapter = createRunnerClaudeAdapter({
+      env,
+      getAuthSnapshot: async () => auth,
+      releaseAuthSnapshot: (snapshot) => {
+        released.push(snapshot);
+      },
+      fetcher,
+    });
+    if (!adapter) throw new Error('adapter should be configured');
+    return { auth, released, result: adapter.messages([{ role: 'user', content: 'ping' }], 'claude-test', {}, signal) };
+  };
+
+  it('gives the snapshot back once after a successful exec', async () => {
+    const { auth, released, result } = run((async () => Response.json({ status: 'ok', output: 'pong' })) as unknown as typeof fetch);
+    await result;
+    expect(released).toEqual([auth]);
+  });
+
+  it('gives the snapshot back once when the runner fails', async () => {
+    const { auth, released, result } = run((async () => Response.json({ status: 'fail', error: 'nope' })) as unknown as typeof fetch);
+    await expect(result).rejects.toMatchObject({ code: 'runner_failed' });
+    expect(released).toEqual([auth]);
+  });
+
+  it('gives the snapshot back once when the caller aborts mid-exec', async () => {
+    const controller = new AbortController();
+    const hanging = ((_url: unknown, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        setTimeout(() => controller.abort(new Error('client gone')), 0);
+      })) as unknown as typeof fetch;
+    const { auth, released, result } = run(hanging, controller.signal);
+    await expect(result).rejects.toThrow('client gone');
+    expect(released).toEqual([auth]);
+  });
+
+  it('does not let a failing release mask the answer', async () => {
+    const adapter = createRunnerClaudeAdapter({
+      env,
+      getAuthSnapshot: async () => ({ token: 't' }),
+      releaseAuthSnapshot: async () => {
+        throw new Error('release failed');
+      },
+      fetcher: (async () => Response.json({ status: 'ok', output: 'pong' })) as unknown as typeof fetch,
+    });
+    if (!adapter) throw new Error('adapter should be configured');
+    await expect(adapter.messages([{ role: 'user', content: 'ping' }], 'claude-test', {})).resolves.toMatchObject({
+      content: [{ type: 'text', text: 'pong' }],
+    });
+  });
+});

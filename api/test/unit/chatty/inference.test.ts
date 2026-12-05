@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChattyInference } from '../../../src/services/chatty/inference.js';
 import { DEFAULT_SETTINGS } from '../../../src/services/chatty/contracts.js';
+import { ServiceUnavailableError } from '../../../src/http/errors.js';
 
 const f = vi.hoisted(() => ({
   release: vi.fn(),
@@ -31,8 +32,10 @@ vi.mock('../../../src/services/provider-accounts.js', () => ({
     acquire = f.acquire;
     release = f.release;
     heartbeat = async () => {};
+    countLeasable = async () => 1;
   },
 }));
+vi.mock('../../../src/services/account-reserve.js', () => ({ assertQuotaReserve: async () => {} }));
 vi.mock('../../../src/services/settings.js', () => ({
   SettingsService: class {
     getFlag = f.flag;
@@ -122,6 +125,10 @@ describe('Chatty provider protocol and selection', () => {
       .mockResolvedValueOnce({})
       .mockResolvedValueOnce({})
       .mockResolvedValue({ weekly_used_percent: 99 });
+    // The exhausted account is excluded and the pool asked again; with none left, the quota refusal stands.
+    f.acquire
+      .mockResolvedValueOnce({ account: { id: 1 } })
+      .mockRejectedValueOnce(new ServiceUnavailableError('No verified provider account available', 'account_unavailable'));
     const { inference, request } = setup([answer()]);
     await expect(
       inference.run('hello', { engine: 'codex', model: null }, DEFAULT_SETTINGS, signal()),

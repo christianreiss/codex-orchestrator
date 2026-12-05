@@ -6,6 +6,7 @@ import type { AgentMessagingService } from '../../services/agent-messaging.js';
 import { createRunnerClaudeAdapter } from '../../services/adapters/runner-claude.js';
 import { createAuthTrafficVerifier } from '../../services/auth-traffic-verification.js';
 import { createRunnerValidationService } from '../../services/runner-validation.js';
+import { ProviderAccountsService } from '../../services/provider-accounts.js';
 import { RolesService } from '../../services/roles.js';
 import { createRunnerRoleJudge } from '../../services/roles/judge.js';
 import { SettingsService } from '../../services/settings.js';
@@ -19,12 +20,16 @@ import { ENGINE_CLAUDE } from '../../util/engine.js';
  */
 export function createRolesService(ctx: RouteContext, messaging: AgentMessagingService, log: FastifyBaseLogger): RolesService {
   const runnerValidation = createRunnerValidationService({ db: ctx.db, keyring: ctx.keyring });
-  const traffic = createAuthTrafficVerifier({ db: ctx.db, runnerValidation, engine: ENGINE_CLAUDE, log });
+  // Same account choice as every other server-side run (`server-account-lease.ts`).
+  const traffic = createAuthTrafficVerifier({
+    db: ctx.db, runnerValidation, engine: ENGINE_CLAUDE, log,
+    pool: { accounts: new ProviderAccountsService(ctx.db, ctx.keyring) },
+  });
   return new RolesService({
     db: ctx.db,
     settings: new SettingsService(ctx.db),
     judge: createRunnerRoleJudge({
-      adapter: createRunnerClaudeAdapter({ env: ctx.env, getAuthSnapshot: traffic.getAuthSnapshot, onExecSuccess: traffic.recordExecSuccess }),
+      adapter: createRunnerClaudeAdapter({ env: ctx.env, getAuthSnapshot: traffic.getAuthSnapshot, onExecSuccess: traffic.recordExecSuccess, releaseAuthSnapshot: traffic.releaseSnapshot }),
     }),
     authenticateBridge: (sessionId, token) => messaging.authenticateBridge(sessionId, token),
     notifyOwned: async (command, addressIds, body) => { await messaging.noticeAddressesOwned(command, addressIds, body); },

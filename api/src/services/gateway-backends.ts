@@ -1,7 +1,8 @@
 /**
  * Backend engines for the inference gateways (`/v1`, `/anthropic/v1`,
  * `/grok/v1`, `/kimi/v1`). A backend is everything engine-specific about answering a
- * request: the canonical credential snapshot handed to the runner, the
+ * request: the credential snapshot handed to the runner (one account leased
+ * from the engine's pool per request, `server-account-lease.ts`), the
  * verification bookkeeping after a successful exec, and the model catalog.
  * Wire shape is the surface's business (see `api-surfaces.ts`); nothing here
  * knows about OpenAI or Anthropic JSON beyond the two model renderers.
@@ -18,6 +19,7 @@ import type { Keyring } from '../security/keyring.js';
 import { ENGINE_CLAUDE, ENGINE_CODEX, ENGINE_GROK, ENGINE_KIMI, ENGINE_LABELS, isEngine, type Engine } from '../util/engine.js';
 import { createAuthTrafficVerifier, type AuthTrafficVerifier } from './auth-traffic-verification.js';
 import { createRunnerValidationService } from './runner-validation.js';
+import { ProviderAccountsService } from './provider-accounts.js';
 import { createRunnerClient } from './runner-client.js';
 import { createKimiAuthOwner } from './kimi-auth-owner.js';
 import { createKimiModelsService, KIMI_DEFAULT_MODEL, KIMI_MODEL_CONTEXT_WINDOWS, type KimiModel } from './kimi-models.js';
@@ -63,10 +65,15 @@ export interface GatewayBackendModels {
 export interface GatewayBackend {
   readonly engine: Engine;
   readonly models: GatewayBackendModels;
-  /** Canonical credential snapshot for the runner, or null when none exists. */
+  /**
+   * Credential snapshot for the runner, or null when none exists. With an
+   * account pool each call leases one account; give it back with `releaseAuth`.
+   */
   authSnapshot(): Promise<unknown | null>;
   /** Called with the exact snapshot of each successful exec. */
   onExecSuccess(snapshot: unknown): void;
+  /** Called once the exec that used a snapshot is over, on every path. */
+  releaseAuth?(snapshot: unknown): Promise<void>;
 }
 
 export interface GatewayBackends {
@@ -165,8 +172,9 @@ export function createGatewayBackends(
   const validation = () => (runnerValidation ??= createRunnerValidationService({ db: ctx.db, keyring: ctx.keyring }));
 
   function traffic(engine: Engine): AuthTrafficVerifier {
+    const accounts = new ProviderAccountsService(ctx.db, ctx.keyring);
     if (engine !== ENGINE_GROK && engine !== ENGINE_KIMI) {
-      return createAuthTrafficVerifier({ db: ctx.db, runnerValidation: validation(), engine, log });
+      return createAuthTrafficVerifier({ db: ctx.db, runnerValidation: validation(), engine, log, pool: { accounts } });
     }
     const owner = (engine === ENGINE_KIMI ? createKimiAuthOwner : createGrokAuthOwner)({ db: ctx.db, keyring: ctx.keyring, runner: createRunnerClient({ env: ctx.env }) });
     const minValiditySeconds = Math.min(600, ctx.env.AUTH_RUNNER_EXEC_TIMEOUT ?? 600) + 300;
@@ -175,6 +183,8 @@ export function createGatewayBackends(
       engine,
       log,
       runnerValidation: validation(),
+      pool: { accounts, owner, minValiditySeconds, kimiExpiresAt: true },
+      // Head mode (no account pool) keeps the owner's canonical head.
       snapshotProvider: async () => {
         const snapshot = await owner.ensureFresh({ minValiditySeconds });
         if (engine !== ENGINE_KIMI) return snapshot;
@@ -197,6 +207,7 @@ export function createGatewayBackends(
       models: override.models ?? modelsFor(engine, ctx),
       authSnapshot: override.authSnapshot ?? (() => ensureVerifier().getAuthSnapshot()),
       onExecSuccess: override.onExecSuccess ?? ((snapshot) => ensureVerifier().recordExecSuccess(snapshot)),
+      releaseAuth: override.releaseAuth ?? ((snapshot) => ensureVerifier().releaseSnapshot(snapshot)),
     };
   }
 

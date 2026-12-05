@@ -5,10 +5,11 @@
  * reserve is added to the account's pool score (`reservedScore` in
  * account-selection.ts), so every ceiling comparison stops that much earlier.
  *
- * This module holds the refusal for server-side work that uses an account
- * without a launch selection in front of it: the emulated gateway backends
- * and the server's own runner work, which serve the canonical head or a
- * leased account whatever its usage.
+ * This module holds the refusal for server-side work: the emulated gateway
+ * backends and the server's own runner work lease an account from the pool
+ * (`server-account-lease.ts`), which skips one at its reserve and answers this
+ * refusal only when every account is there. An engine without a pool still
+ * serves its canonical head, refused here at the head's reserve.
  */
 import { eq } from 'drizzle-orm';
 import type { PersistenceTransaction } from '../control-plane/persistence.js';

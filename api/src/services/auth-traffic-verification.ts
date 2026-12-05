@@ -14,6 +14,7 @@ import type { CanonicalPayloadRow, RunnerValidationService } from './runner-vali
 import { writeRunnerTelemetry } from './runner-telemetry.js';
 import { nowIso } from '../util/timestamp.js';
 import { assertQuotaReserve } from './account-reserve.js';
+import { acquireServerAccount, type ServerAccountDeps, type ServerAccountOptions } from './server-account-lease.js';
 
 export interface AuthTrafficVerifier {
   /**
@@ -23,20 +24,33 @@ export interface AuthTrafficVerifier {
   getAuthSnapshot(): Promise<unknown | null>;
   /** Fire-and-forget, rate-limited; pass the exact snapshot used by the exec. */
   recordExecSuccess(snapshot: unknown): void;
+  /**
+   * Gives back the account lease behind a snapshot (pool mode). Call it once
+   * the exec that used the snapshot is over, on every path; repeat calls and
+   * unknown snapshots are no-ops. Never throws.
+   */
+  releaseSnapshot(snapshot: unknown): Promise<void>;
 }
 
 export interface AuthTrafficVerifierDeps {
   db: Database;
   runnerValidation: RunnerValidationService;
   engine: Engine;
-  /** A renewal owner may provide an access-only projection of its exact account head. */
+  /**
+   * Pick the account per request from the engine's pool (`server-account-lease.ts`),
+   * the same rules a host launch follows. Without it every request is served
+   * by the canonical head.
+   */
+  pool?: Omit<ServerAccountDeps, 'db' | 'validation'> & ServerAccountOptions;
+  /** Head mode only: a renewal owner may provide an access-only projection of its exact account head. */
   snapshotProvider?: () => Promise<{ row: CanonicalPayloadRow; auth: Record<string, unknown> }>;
   /** Minimum gap between touches; default one minute. */
   minIntervalMs?: number;
   /**
    * Refuses the served account when new work would spend its quota reserve
-   * (default `assertQuotaReserve`: 429 `quota_reserve`). The canonical head
-   * is served with no ceiling otherwise.
+   * (default `assertQuotaReserve`: 429 `quota_reserve`). Head mode only: the
+   * canonical head is served with no ceiling otherwise. Pool mode applies the
+   * reserve while it picks the account.
    */
   reserveGuard?: (accountId: number | null | undefined) => Promise<void>;
   now?: () => string;
@@ -49,12 +63,21 @@ export function createAuthTrafficVerifier(deps: AuthTrafficVerifierDeps): AuthTr
   const minIntervalMs = deps.minIntervalMs ?? 60_000;
   const now = deps.now ?? nowIso;
   const nowMs = deps.nowMs ?? Date.now;
-  const servedRows = new WeakMap<object, { id: number; accountId?: number | null }>();
+  const servedRows = new WeakMap<object, { id: number; accountId?: number | null; release?: () => Promise<void> }>();
   let lastTouchRowId: number | null = null;
   let lastTouchMs = -Infinity;
 
   return {
     async getAuthSnapshot(): Promise<unknown | null> {
+      // A test double without a query builder has no account pool: it keeps the canonical head.
+      const pool = typeof (db as { select?: unknown }).select === 'function' ? deps.pool : undefined;
+      if (pool) {
+        const lease = await acquireServerAccount({ ...pool, db, validation: runnerValidation }, engine, pool);
+        if (!lease) return null;
+        const snapshot = { ...lease.auth };
+        servedRows.set(snapshot, { id: lease.row.id, accountId: lease.row.accountId, release: lease.release });
+        return snapshot;
+      }
       const provided = deps.snapshotProvider ? await deps.snapshotProvider() : null;
       const row = provided?.row ?? (await runnerValidation.resolveCanonicalPayload(engine));
       const auth = provided?.auth ?? (row ? runnerValidation.canonicalAuthFromPayload(row) : null);
@@ -66,6 +89,15 @@ export function createAuthTrafficVerifier(deps: AuthTrafficVerifierDeps): AuthTr
       const snapshot = { ...auth };
       servedRows.set(snapshot, { id: row.id, accountId: row.accountId });
       return snapshot;
+    },
+
+    async releaseSnapshot(snapshot: unknown): Promise<void> {
+      if (snapshot === null || typeof snapshot !== 'object') return;
+      const served = servedRows.get(snapshot);
+      const release = served?.release;
+      if (!served || !release) return;
+      served.release = undefined;
+      await release().catch(() => {});
     },
 
     recordExecSuccess(snapshot: unknown): void {

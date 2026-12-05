@@ -277,8 +277,8 @@ aliases, nested `tokens` API-key aliases, then the derived `auths` entry.
   proven good, clamped between `AUTH_RUNNER_VERIFY_TTL_SECONDS` (default
   `900`, the minimum) and `AUTH_RUNNER_VERIFY_MAX_INTERVAL_SECONDS` (default
   `21600`) — a factor-2 ladder (15 m → 30 m → 1 h → … → 6 h). A successful
-  gateway exec with the canonical credential counts as proof and advances the
-  same clock (see the compat gateways), so probes only fire when the fleet is
+  gateway exec counts as proof for the account credential it ran with (the
+  gateway leases one pool account per request) and advances the same clock (see the compat gateways), so probes only fire when the fleet is
   idle. Pending quarantine rows and attempts that end without a persisted
   verdict (runner outage) retry on the same ladder instead of every tick, and
   a credential whose access token has expired while its refresh token is live

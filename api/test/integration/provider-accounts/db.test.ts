@@ -20,6 +20,7 @@ import { AccountSwitchService } from '../../../src/services/account-switch.js';
 import { ClaudeUsageService } from '../../../src/services/claude-usage.js';
 import { pruneSupersededAuth } from '../../../src/services/auth-generation-retention.js';
 import { withAccountTask } from '../../../src/services/account-task.js';
+import { createAuthTrafficVerifier } from '../../../src/services/auth-traffic-verification.js';
 import type { RunnerClient } from '../../../src/services/runner-client.js';
 import { encrypt } from '../../../src/security/secret-box.js';
 import { sha256 } from '../../../src/security/hash.js';
@@ -408,6 +409,34 @@ describe.skipIf(!handle)('provider accounts on MySQL', () => {
     ).rejects.toThrow('runner failed');
     expect((await accounts.list())[0]!.sessions).toHaveLength(0);
     expect((await accounts.get(id)).state).toBe('enabled');
+  });
+
+  it('serves gateway traffic from the pool: past the head at its reserve, one lease per request, released after', async () => {
+    // The production case of 2026-12-05: the head at 95 % with 10 % reserved, another account at 34 %.
+    const [head, spare] = [await enroll('claude', 'gw-head'), await enroll('claude', 'gw-spare')];
+    expect((await validation.resolveCanonicalPayload('claude'))?.accountId).toBe(head);
+    const reset = new Date(Date.now() + 3600_000).toISOString();
+    for (const [id, used] of [[head, 95], [spare, 34]] as const)
+      await new ClaudeUsageService(db, id).store({ hostId: null, accountId: id, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: used, sevenDayResetsAt: reset });
+    await accounts.update(head, { reserve_percent: 10 });
+
+    // The canonical-head behaviour before: refused although the spare account has room.
+    const headOnly = createAuthTrafficVerifier({ db, runnerValidation: validation, engine: 'claude' });
+    await expect(headOnly.getAuthSnapshot()).rejects.toMatchObject({ code: 'quota_reserve' });
+
+    const traffic = createAuthTrafficVerifier({ db, runnerValidation: validation, engine: 'claude', pool: { accounts } });
+    const snapshot = (await traffic.getAuthSnapshot()) as { claudeAiOauth: { accessToken: string } };
+    expect(snapshot.claudeAiOauth.accessToken).toBe('sk-ant-oat01-gw-spare');
+    const held = await db.select().from(providerAccountSessions);
+    expect(held).toEqual([expect.objectContaining({ hostId: 0, engine: 'claude', accountId: spare })]);
+    await traffic.releaseSnapshot(snapshot);
+    expect(await db.select().from(providerAccountSessions)).toHaveLength(0);
+
+    // Every account at its reserve: only then the 429, and no lease is left behind.
+    await new ClaudeUsageService(db, spare).store({ hostId: null, accountId: spare, fiveHourUsedPercent: 10, fiveHourResetsAt: reset, sevenDayUsedPercent: 95, sevenDayResetsAt: reset });
+    await accounts.update(spare, { reserve_percent: 10 });
+    await expect(traffic.getAuthSnapshot()).rejects.toMatchObject({ status: 429, code: 'quota_reserve' });
+    expect(await db.select().from(providerAccountSessions)).toHaveLength(0);
   });
 
   it('prevents a slow successful probe from restoring a concurrently removed account', async () => {

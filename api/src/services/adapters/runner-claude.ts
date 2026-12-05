@@ -130,6 +130,12 @@ export interface RunnerClaudeAdapterDeps {
    * so overlapping requests can count as verification of their own generation.
    */
   onExecSuccess?: (authSnapshot: unknown) => void;
+  /**
+   * Called once the exec that used a `getAuthSnapshot` snapshot is over, on
+   * every path (success, runner failure, timeout, client abort), so a
+   * per-request account lease is given back. Errors are ignored.
+   */
+  releaseAuthSnapshot?: (authSnapshot: unknown) => Promise<void> | void;
   /** Override fetch for tests. */
   fetcher?: typeof fetch;
 }
@@ -196,112 +202,117 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
       );
 
       const auth = await getAuth();
-      signal?.throwIfAborted();
-      if (auth === null || auth === undefined) {
-        throw new ApiError(
-          `No auth credentials available. Upload ${ENGINE_LABELS[engine]} auth first.`,
-          { status: 503, code: 'backend_unavailable', type: 'api_error' },
-        );
-      }
-
-      const payload: Record<string, unknown> = {
-        auth_json: auth,
-        prompt,
-        images,
-        model,
-        engine,
-        timeout_seconds: timeoutSeconds,
-      };
-      if (maxTokens !== undefined && maxTokens !== null) payload.max_tokens = maxTokens;
-      if (system !== undefined && system !== null) payload.system = system;
-      if (webSearch) payload.web_search = webSearch;
-
-      const headers: Record<string, string> = { 'content-type': 'application/json' };
-      if (secret) headers['x-runner-auth'] = secret;
-
-      return withRunnerCancellation(Math.max(1, timeoutSeconds + 5) * 1000, signal, async (activeSignal) => {
-        let res: Response;
-        try {
-          res = await fetcher(execUrl, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(payload),
-            signal: activeSignal,
-          });
-        } catch (err) {
-          activeSignal.throwIfAborted();
-          const msg = err instanceof Error ? err.message : String(err);
-          throw new ApiError(`Runner request failed: ${msg}`, {
-            status: 502,
-            code: 'runner_unavailable',
-            type: 'api_error',
-          });
-        }
-        activeSignal.throwIfAborted();
-
-        let data: unknown;
-        try {
-          data = await res.json();
-        } catch {
-          activeSignal.throwIfAborted();
-          throw new ApiError('Invalid runner response (not JSON)', {
-            status: 502,
-            code: 'runner_bad_response',
-            type: 'api_error',
-          });
-        }
-        if (!data || typeof data !== 'object') {
-          throw new ApiError('Invalid runner response shape', {
-            status: 502,
-            code: 'runner_bad_response',
-            type: 'api_error',
-          });
+      try {
+        signal?.throwIfAborted();
+        if (auth === null || auth === undefined) {
+          throw new ApiError(
+            `No auth credentials available. Upload ${ENGINE_LABELS[engine]} auth first.`,
+            { status: 503, code: 'backend_unavailable', type: 'api_error' },
+          );
         }
 
-        const obj = data as Record<string, unknown>;
-        if (obj.status !== 'ok') {
-          const error =
-            stringOrUndefined(obj.error) ??
-            stringOrUndefined(obj.reason) ??
-            stringOrUndefined(obj.detail) ??
-            'Runner execution failed';
-          throw new ApiError(error, {
-            status: 502,
-            code: 'runner_failed',
-            type: 'api_error',
-          });
-        }
-
-        // A runner without the web search protocol ignores the field and
-        // answers a plain turn: refuse that answer instead of passing it off
-        // as a search turn that happened to search nothing.
-        const transcript = webSearch ? runnerWebSearch(obj.web_search) : null;
-        if (webSearch && !transcript) {
-          throw new ApiError('The runner does not support web search; update the auth runner.', {
-            status: 502,
-            code: 'runner_bad_response',
-            type: 'api_error',
-          });
-        }
-
-        activeSignal.throwIfAborted();
-        deps.onExecSuccess?.(auth);
-
-        const output = typeof obj.output === 'string' ? obj.output : '';
-        const usage = extractUsage(obj, engine);
-        if (transcript) usage.server_tool_use = { web_search_requests: transcript.requests };
-
-        return {
-          id: 'msg_' + randomHex16(),
-          type: 'message',
-          role: 'assistant',
-          content: transcript ? webSearchContent(transcript, output) : [{ type: 'text', text: output }],
+        const payload: Record<string, unknown> = {
+          auth_json: auth,
+          prompt,
+          images,
           model,
-          stop_reason: stopReasonFor(capabilities, engine === ENGINE_KIMI ? null : anthropicStopReason(obj)),
-          stop_sequence: null,
-          usage,
+          engine,
+          timeout_seconds: timeoutSeconds,
         };
-      });
+        if (maxTokens !== undefined && maxTokens !== null) payload.max_tokens = maxTokens;
+        if (system !== undefined && system !== null) payload.system = system;
+        if (webSearch) payload.web_search = webSearch;
+
+        const headers: Record<string, string> = { 'content-type': 'application/json' };
+        if (secret) headers['x-runner-auth'] = secret;
+
+        return await withRunnerCancellation(Math.max(1, timeoutSeconds + 5) * 1000, signal, async (activeSignal) => {
+          let res: Response;
+          try {
+            res = await fetcher(execUrl, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(payload),
+              signal: activeSignal,
+            });
+          } catch (err) {
+            activeSignal.throwIfAborted();
+            const msg = err instanceof Error ? err.message : String(err);
+            throw new ApiError(`Runner request failed: ${msg}`, {
+              status: 502,
+              code: 'runner_unavailable',
+              type: 'api_error',
+            });
+          }
+          activeSignal.throwIfAborted();
+
+          let data: unknown;
+          try {
+            data = await res.json();
+          } catch {
+            activeSignal.throwIfAborted();
+            throw new ApiError('Invalid runner response (not JSON)', {
+              status: 502,
+              code: 'runner_bad_response',
+              type: 'api_error',
+            });
+          }
+          if (!data || typeof data !== 'object') {
+            throw new ApiError('Invalid runner response shape', {
+              status: 502,
+              code: 'runner_bad_response',
+              type: 'api_error',
+            });
+          }
+
+          const obj = data as Record<string, unknown>;
+          if (obj.status !== 'ok') {
+            const error =
+              stringOrUndefined(obj.error) ??
+              stringOrUndefined(obj.reason) ??
+              stringOrUndefined(obj.detail) ??
+              'Runner execution failed';
+            throw new ApiError(error, {
+              status: 502,
+              code: 'runner_failed',
+              type: 'api_error',
+            });
+          }
+
+          // A runner without the web search protocol ignores the field and
+          // answers a plain turn: refuse that answer instead of passing it off
+          // as a search turn that happened to search nothing.
+          const transcript = webSearch ? runnerWebSearch(obj.web_search) : null;
+          if (webSearch && !transcript) {
+            throw new ApiError('The runner does not support web search; update the auth runner.', {
+              status: 502,
+              code: 'runner_bad_response',
+              type: 'api_error',
+            });
+          }
+
+          activeSignal.throwIfAborted();
+          deps.onExecSuccess?.(auth);
+
+          const output = typeof obj.output === 'string' ? obj.output : '';
+          const usage = extractUsage(obj, engine);
+          if (transcript) usage.server_tool_use = { web_search_requests: transcript.requests };
+
+          return {
+            id: 'msg_' + randomHex16(),
+            type: 'message',
+            role: 'assistant',
+            content: transcript ? webSearchContent(transcript, output) : [{ type: 'text', text: output }],
+            model,
+            stop_reason: stopReasonFor(capabilities, engine === ENGINE_KIMI ? null : anthropicStopReason(obj)),
+            stop_sequence: null,
+            usage,
+          };
+        });
+      } finally {
+        if (auth !== null && auth !== undefined)
+          await Promise.resolve(deps.releaseAuthSnapshot?.(auth)).catch(() => {});
+      }
     },
   };
 }
