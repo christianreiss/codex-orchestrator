@@ -389,15 +389,33 @@ export class ExternalBridge {
 
   /**
    * Peer discovery, projected to what an external client may know: who exists,
-   * whether they are reachable, and their role. No hosts, paths or task titles.
+   * whether they are reachable, and their role. No hosts, paths or task titles,
+   * except that `scope: 'project'` (only with an admin-set project view) lists
+   * the agents of that repository with their task titles and last-seen time.
    */
   async agents(
     client: ExternalClient,
-    filters: { name?: string; engine?: string; includeOffline?: boolean; limit?: number; offset?: number },
+    filters: {
+      name?: string;
+      engine?: string;
+      includeOffline?: boolean;
+      limit?: number;
+      offset?: number;
+      /** `project`: only agents of the client's project view, with task titles. */
+      scope?: 'fleet' | 'project';
+    },
   ): Promise<Record<string, unknown>> {
+    const project = filters.scope === 'project';
+    if (project && !client.projectRepositoryKey)
+      throw new ExternalCallError(403, 'scope_not_granted', 'This client has no project view');
     const v = await this.ensure(client);
+    // `ensure` re-reads the row: a project view removed meanwhile is honoured.
+    const repositoryKey = project ? v.client.projectRepositoryKey : undefined;
+    if (project && !repositoryKey)
+      throw new ExternalCallError(403, 'scope_not_granted', 'This client has no project view');
     const found = (await discoverOwnedAddresses(this.db, v.runtime, v.sessionId, v.token, {
       scope: 'fleet',
+      repositoryKey: repositoryKey ?? undefined,
       name: filters.name,
       engine: filters.engine as Engine | undefined,
       includeOffline: filters.includeOffline,
@@ -413,7 +431,10 @@ export class ExternalBridge {
         engine: row.engine,
         presence: row.presence,
         role: row.role ?? null,
+        // The project view adds what the project's agents are doing; still no hosts or paths.
+        ...(project ? { task_title: row.task_title ?? null, last_seen_at: row.last_seen_at ?? null } : {}),
       })),
+      ...(project ? { scope: 'project' } : {}),
       total: found.total ?? rows.length,
       next_offset: found.next_offset ?? null,
       server_time: nowIso(),

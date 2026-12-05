@@ -7,13 +7,14 @@ import { eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { externalClients, type ExternalClient } from '../../db/schema.js';
 import type { Env } from '../../env.js';
-import { ConflictError, NotFoundError } from '../../http/errors.js';
+import { ConflictError, NotFoundError, ValidationError } from '../../http/errors.js';
 import type { Keyring } from '../../security/keyring.js';
 import { safeHashEqual } from '../agent-messaging/internals.js';
 import type { MessageDelivery } from '../agent-messaging/types.js';
 import { nowIso } from '../../util/timestamp.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import { ENGINE_EXTERNAL } from '../../util/engine.js';
+import { repositoryKeyForRemote } from '../agent-messaging/workspace.js';
 import { writeExternalClients } from './write.js';
 import { ExternalBridge, ExternalCallError, ADAPTER_PROTOCOL, stripExternalHeader } from './bridge.js';
 import { EXTERNAL_KEY_PREFIX, hashExternalKey, newExternalKey } from './keys.js';
@@ -34,6 +35,8 @@ export interface ExternalClientView {
   trust: ExternalTrust;
   enabled: boolean;
   key_prefix: string;
+  /** SHA-256 repository key of the project view; null = fleet only. */
+  project_repository_key: string | null;
   address: string | null;
   last_poll_at: string | null;
   created_at: string;
@@ -48,6 +51,7 @@ export function externalClientView(row: ExternalClient): ExternalClientView {
     trust: isExternalTrust(row.trust) ? row.trust : 'untrusted',
     enabled: row.enabled === 1,
     key_prefix: row.keyPrefix,
+    project_repository_key: row.projectRepositoryKey ?? null,
     address: row.addressId ? `agent:${row.addressId}` : null,
     last_poll_at: row.lastPollAt,
     created_at: row.createdAt,
@@ -60,7 +64,25 @@ export interface CreateExternalClientInput {
   description?: unknown;
   trust?: unknown;
   enabled?: unknown;
+  /** Git remote of the project whose agents the client may see; null/'' = none. */
+  projectRemote?: unknown;
   adminId?: number | null;
+}
+
+/**
+ * Admin input → stored project view. The remote text is reduced to the same
+ * repository key agent workspaces carry and never stored. A local or
+ * unparseable remote cannot name a fleet project and is refused.
+ */
+export function projectRepositoryKey(value: unknown): string | null {
+  if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) return null;
+  if (typeof value !== 'string') throw new ValidationError('project_remote must be a string', { param: 'project_remote' });
+  const key = repositoryKeyForRemote(value);
+  if (!key)
+    throw new ValidationError('project_remote must be a network Git remote (ssh, https or scp form)', {
+      param: 'project_remote',
+    });
+  return key;
 }
 
 export class ExternalClientsService {
@@ -109,6 +131,7 @@ export class ExternalClientsService {
         createdAt: now,
         updatedAt: now,
         disabledAt: input.enabled === false ? now : null,
+        projectRepositoryKey: projectRepositoryKey(input.projectRemote),
       }));
     } catch (error) {
       if (isDuplicate(error))
@@ -121,7 +144,7 @@ export class ExternalClientsService {
 
   async update(
     id: string,
-    patch: { name?: unknown; description?: unknown; trust?: unknown; enabled?: unknown },
+    patch: { name?: unknown; description?: unknown; trust?: unknown; enabled?: unknown; projectRemote?: unknown },
   ): Promise<ExternalClientView> {
     const current = await this.row(id);
     const set: Partial<ExternalClient> = { updatedAt: nowIso() };
@@ -132,6 +155,7 @@ export class ExternalClientsService {
     }
     if (patch.description !== undefined) set.description = normalizeExternalDescription(patch.description);
     if (patch.trust !== undefined) set.trust = normalizeExternalTrust(patch.trust);
+    if (patch.projectRemote !== undefined) set.projectRepositoryKey = projectRepositoryKey(patch.projectRemote);
     if (patch.enabled !== undefined) {
       set.enabled = patch.enabled ? 1 : 0;
       set.disabledAt = patch.enabled ? null : nowIso();

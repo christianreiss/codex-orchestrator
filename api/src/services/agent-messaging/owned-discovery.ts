@@ -127,6 +127,7 @@ export async function discoverOwnedAddresses(
     const session = address.currentSessionId ? snapshot.sessions.get(address.currentSessionId) : undefined,
       presence = ownedAddressPresence(runtime, snapshot, address);
     if (filters.includeOffline === false && !isPresent(presence)) return [];
+    if (filters.repositoryKey && readWorkspace(session?.workspace)?.repository_key !== filters.repositoryKey) return [];
     return [
       {
         address,

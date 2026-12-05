@@ -32,15 +32,25 @@ export type AgentWorkspace = Omit<WorkspaceInput, 'origin_url'> & { repository_k
 
 const cleanPath = (value: string) => posix.normalize(value).replace(/\/+$/, '') || '/';
 
-/** Remote text is never persisted or returned; local remotes cannot identify a fleet project. */
-export function normalizeWorkspace(input: WorkspaceInput | undefined, previous?: AgentWorkspace | null): AgentWorkspace | null {
-  if (!input) return null;
-  const value = workspaceInputSchema.parse(input);
-  const origin = value.origin_url?.trim().split(/[?#]/, 1)[0] ?? '';
+/**
+ * The project identity of a Git remote: SHA-256 of the normalised network
+ * remote, or null for a local or empty remote (it cannot identify a fleet
+ * project). Shared by agent workspaces and external-client project views.
+ */
+export function repositoryKeyForRemote(originUrl: string | null | undefined): string | null {
+  const origin = originUrl?.trim().split(/[?#]/, 1)[0] ?? '';
   const networkRemote =
     /^(?:https?|ssh|git):\/\//i.test(origin) ||
     (/^(?:[^/@:]+@)?[^/:]+:[^:]/.test(origin) && !origin.includes('://'));
   const remote = networkRemote ? normalizeRemote(origin) : null;
+  return remote ? sha256(remote) : null;
+}
+
+/** Remote text is never persisted or returned; local remotes cannot identify a fleet project. */
+export function normalizeWorkspace(input: WorkspaceInput | undefined, previous?: AgentWorkspace | null): AgentWorkspace | null {
+  if (!input) return null;
+  const value = workspaceInputSchema.parse(input);
+  const repositoryKey = repositoryKeyForRemote(value.origin_url);
   return {
     cwd: cleanPath(value.cwd),
     git_status: value.git_status,
@@ -48,9 +58,9 @@ export function normalizeWorkspace(input: WorkspaceInput | undefined, previous?:
     git_common_dir: value.git_common_dir ? cleanPath(value.git_common_dir) : null,
     branch: value.branch ?? null,
     head_sha: value.head_sha ?? null,
-    repository_key: remote ? sha256(remote) :
+    repository_key: repositoryKey ?? (
       value.origin_url === undefined && value.git_status === 'repository' &&
-      previous?.git_common_dir === cleanPath(value.git_common_dir!) ? previous.repository_key : null,
+      previous?.git_common_dir === cleanPath(value.git_common_dir!) ? previous.repository_key : null),
   };
 }
 

@@ -6941,9 +6941,9 @@ the REST Communication Interface instead of a `cdx`/`clx`/`cgx`/`ckx` wrapper. T
 authoritative contract is [external-clients.md](external-clients.md); this section
 lists the routes and the behaviour that the rest of the API depends on.
 
-- `GET /admin/external-clients` — `{clients:[…]}` with `id, name, description, trust, enabled, key_prefix, address, last_poll_at, created_at, updated_at`. Requires `external_clients.read`.
-- `POST /admin/external-clients` — `{name, description?, trust?, enabled?}` → `{client, key}`. The key (`cxe_…`) is returned once; only its SHA-256 is stored. Names are unique (case-insensitive) and normalised to one line; trust is one of `untrusted` (default), `peer`, `trusted`, `operator`. Requires `external_clients.manage` (owner and admin).
-- `PATCH /admin/external-clients/:id` — `{name?, description?, trust?, enabled?}`. Disabling drops the client's presence. Requires `external_clients.manage`.
+- `GET /admin/external-clients` — `{clients:[…]}` with `id, name, description, trust, enabled, key_prefix, project_repository_key, address, last_poll_at, created_at, updated_at`. Requires `external_clients.read`.
+- `POST /admin/external-clients` — `{name, description?, trust?, enabled?, project_remote?}` → `{client, key}`. `project_remote` is a network Git remote (ssh, https or scp form); only its repository key is stored (`project_repository_key`), a local remote is `400 validation_failed`. The key (`cxe_…`) is returned once; only its SHA-256 is stored. Names are unique (case-insensitive) and normalised to one line; trust is one of `untrusted` (default), `peer`, `trusted`, `operator`. Requires `external_clients.manage` (owner and admin).
+- `PATCH /admin/external-clients/:id` — `{name?, description?, trust?, enabled?, project_remote?}` (`project_remote: null` removes the project view). Disabling drops the client's presence. Requires `external_clients.manage`.
 - `POST /admin/external-clients/:id/rotate-key` — new key, old one dead immediately. Requires `external_clients.manage`.
 - `DELETE /admin/external-clients/:id` — remove the client. Requires `external_clients.manage`.
 
@@ -6957,7 +6957,7 @@ The client surface is `/external/v1` with the bearer key as the only credential:
 - `POST /external/v1/reply` — `{client_message_id, reply_to, content}`.
 - `POST /external/v1/result` — `{work_id, status, content?}` for a work message the client accepted.
 - `POST /external/v1/heartbeat` — keeps presence alive for 90 seconds.
-- `GET /external/v1/agents` — `{agents:[{address,name,alias,engine,presence,role}], total, next_offset}`.
+- `GET /external/v1/agents` — `{agents:[{address,name,alias,engine,presence,role}], total, next_offset}`. `?scope=project` (only with a project view, else `403 scope_not_granted`): agents of the client's repository, each with `task_title` and `last_seen_at`, and `scope: "project"`; never hosts or paths.
 
 Errors use `{error:{code,message}}`. Only `key_invalid`, `key_revoked` and
 `client_disabled` are terminal; `call_forbidden` fails one call. Non-poll calls

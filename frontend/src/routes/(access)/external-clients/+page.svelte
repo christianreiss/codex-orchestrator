@@ -146,6 +146,7 @@
           <Table.Cell class="max-w-[22rem]">
             <span class="block truncate font-medium">{item.name}</span>
             <span class="block truncate text-caption text-muted-foreground">{item.description || "No description"}</span>
+            {#if item.project_repository_key}<Badge variant="outline" class="mt-1">project view</Badge>{/if}
           </Table.Cell>
           <Table.Cell><Badge variant={trustVariant(item.trust)}>{item.trust}</Badge></Table.Cell>
           <Table.Cell>
@@ -167,7 +168,7 @@
       A client authenticates with its bearer key against <code>/external/v1</code> (long-poll inbox, send, reply, result, heartbeat, agents). Use HTTPS or a network you trust. It only gets the communication surface: no git, secrets, skills, projects or transfers.
     </p>
     <p class="mt-2">
-      The trust level is set here and stamped by the server on every message the client sends; text in a message can never change it. It tells a receiving agent how to treat the text and grants no rights by itself. Disabling a client ends its presence at once; replacing its key stops the old one immediately.
+      A project view (a Git remote) lets the client list the agents working in that repository with their task titles; without one it sees only names and presence of the whole fleet. The trust level is set here and stamped by the server on every message the client sends; text in a message can never change it. It tells a receiving agent how to treat the text and grants no rights by itself. Disabling a client ends its presence at once; replacing its key stops the old one immediately.
     </p>
   </details>
 </PageShell>

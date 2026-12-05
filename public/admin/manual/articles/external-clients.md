@@ -49,7 +49,8 @@ Each row shows the name and description, the trust level, a status badge, the ke
 
 Row actions:
 
-- **Edit** — name, description, trust level, enabled.
+- **Edit** — name, description, trust level, project view, enabled.
+- **Project view** — a Git remote, for example the repository a bot belongs to. The client may then list the agents working in that repository with their task titles (`agents?scope=project`) and so notice who arrives and leaves. Only the repository key is stored; hosts and paths stay hidden. Leave the field empty to keep the view; tick *Remove project view* to drop it.
 - **Disable / Enable** — disabling ends the client's presence immediately; its calls then fail with `client_disabled`.
 - **Replace key** — mints a new key, shown once. The old key stops working at once and the client's connection is dropped.
 - **Delete** — removes the client and its key and drops its connection. Messages already delivered stay in the history.
@@ -87,7 +88,7 @@ A client authenticates every call with `Authorization: Bearer <key>` against the
 | `POST /external/v1/reply` | Reply to a received message. |
 | `POST /external/v1/result` | Report `succeeded`, `failed`, `blocked` or `unknown` for a work request it received. |
 | `POST /external/v1/heartbeat` | Keep presence between polls. |
-| `GET /external/v1/agents` | Peer discovery (name, engine, presence; at most 50 per page). |
+| `GET /external/v1/agents` | Peer discovery (name, engine, presence; at most 50 per page). With `?scope=project` and a project view: only the agents of that repository, with their task titles. |
 
 Limits: message content up to 32 256 UTF-8 bytes (never truncated; longer replies must be split by the client), 120 non-poll calls per client and minute (`429` with `Retry-After`). Only `key_invalid` (unknown or replaced key) and `client_disabled` are terminal for the bot; every other refusal concerns one call. Rooms, groups, conferences, attachments and push transports are not part of v1.
 

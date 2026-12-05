@@ -221,6 +221,49 @@ describe.skipIf(!handle)('external clients over the owned messaging bus', () => 
       const listed = (await service.bridge.agents(client, { includeOffline: true, limit: 50 })) as { agents: Array<{ address: string }> };
       expect(listed.agents.map((a) => a.address)).toContain(`agent:${peerAddress}`);
 
+      // Project view: refused without one; with one, only that repository's agents, with task titles, no paths.
+      await expect(service.bridge.agents(client, { scope: 'project' })).rejects.toMatchObject({ code: 'scope_not_granted' });
+      const projectPeerId = randomUUID();
+      sessionIds.push(projectPeerId);
+      await registerOwnedMessagingSession(
+        runtime,
+        host!,
+        {
+          engine: 'claude',
+          username: 'fixture',
+          cwd: '/fixture-project',
+          invocationKind: 'interactive',
+          sessionId: projectPeerId,
+          bridgeToken: `fixture-project-${randomUUID()}-${randomUUID()}`,
+          upstreamSessionId: randomUUID(),
+          adapterProtocol: 'fixture-v1',
+          adapterCapabilities: { launch_identity_version: 1, control_state_protocol: 1, execution_contract_version: 2 },
+          workspace: {
+            cwd: '/fixture-project',
+            git_status: 'repository',
+            git_root: '/fixture-project',
+            git_common_dir: '/fixture-project/.git',
+            origin_url: `git@example.org:team/project-${suffix}.git`,
+          },
+        },
+        env,
+      );
+      const projectPeerAddress = store.snapshot().sessions.get(projectPeerId)!.agentBusAddressId!;
+      await service.update(client.id, { projectRemote: `ssh://git@example.org/team/project-${suffix}.git` });
+      const viewer = await service.authenticate(created.key);
+      const project = (await service.bridge.agents(viewer, { scope: 'project', includeOffline: true })) as {
+        scope: string;
+        agents: Array<Record<string, unknown>>;
+      };
+      expect(project.scope).toBe('project');
+      expect(project.agents.map((a) => a.address)).toEqual([`agent:${projectPeerAddress}`]);
+      expect(project.agents[0]).toHaveProperty('task_title');
+      expect(JSON.stringify(project)).not.toMatch(/fixture-project|fqdn|cwd/);
+      await service.update(client.id, { projectRemote: null });
+      await expect(
+        service.bridge.agents(await service.authenticate(created.key), { scope: 'project' }),
+      ).rejects.toMatchObject({ code: 'scope_not_granted' });
+
       // Oversized content is refused, never truncated.
       await expect(
         service.bridge.send(client, {

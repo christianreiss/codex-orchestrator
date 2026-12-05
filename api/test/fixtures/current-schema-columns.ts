@@ -281,5 +281,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/'ALTER TABLE provider_accounts ADD COLUMN reserve_percent TINYINT UNSIGNED NOT NULL DEFAULT 0'/.test(reserve))
     throw new Error('Migration 0178 provider account reserve inventory changed; cannot project the bootstrap schema');
   tables.get('provider_accounts')!.add('reserve_percent');
+  // Migration 0179 gives an external client an optional project view.
+  const projectView = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0179_external_client_project_view.sql'), 'utf8');
+  if (!/'ALTER TABLE external_clients ADD COLUMN project_repository_key CHAR\(64\) NULL'/.test(projectView))
+    throw new Error('Migration 0179 external client project view inventory changed; cannot project the bootstrap schema');
+  tables.get('external_clients')!.add('project_repository_key');
   return tables;
 }

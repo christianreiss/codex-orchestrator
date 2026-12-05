@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Create or edit one external client: name, one-line description, trust level, enabled. */
+  /** Create or edit one external client: name, one-line description, trust level, project view, enabled. */
   import * as Dialog from "$lib/components/ui/dialog";
   import { Button } from "$lib/components/ui/button";
   import { FormField } from "$lib/components/ui/form-field";
@@ -26,6 +26,8 @@
   let description = $state("");
   let trust = $state<ExternalTrust>("untrusted");
   let enabled = $state(true);
+  let projectRemote = $state("");
+  let clearProject = $state(false);
 
   // Re-seed whenever the dialog opens for a (different) client.
   $effect(() => {
@@ -34,12 +36,22 @@
     description = client?.description ?? "";
     trust = client?.trust ?? "untrusted";
     enabled = client?.enabled ?? true;
+    projectRemote = "";
+    clearProject = false;
   });
+
+  function input(): ExternalClientInput {
+    const remote = projectRemote.trim();
+    const base: ExternalClientInput = { name, description, trust, enabled };
+    if (remote) return { ...base, project_remote: remote };
+    if (clearProject) return { ...base, project_remote: null };
+    return base;
+  }
 </script>
 
 <Dialog.Root {open} onOpenChange={(next) => { if (!next) onClose(); }}>
   <Dialog.Content>
-    <form class="grid gap-3" onsubmit={(event) => { event.preventDefault(); onSubmit({ name, description, trust, enabled }); }}>
+    <form class="grid gap-3" onsubmit={(event) => { event.preventDefault(); onSubmit(input()); }}>
       <Dialog.Header>
         <Dialog.Title>{client ? `Edit ${client.name}` : "New external client"}</Dialog.Title>
         <Dialog.Description>
@@ -57,6 +69,21 @@
           {#each EXTERNAL_TRUST_LEVELS as level (level)}<option value={level}>{level}</option>{/each}
         </select>
       </FormField>
+      <FormField
+        id="ec-project"
+        label="Project view (Git remote)"
+        hint={client?.project_repository_key
+          ? `Set (${client.project_repository_key.slice(0, 12)}…). A new remote replaces it; empty keeps it.`
+          : "Optional. The client may then list this repository's agents with their task titles (agents?scope=project). Only the repository key is stored."}
+      >
+        <input id="ec-project" class={controlClass} bind:value={projectRemote} maxlength="4096" autocomplete="off" placeholder="ssh://git@git.example.org:2222/team/repo.git" disabled={clearProject} />
+      </FormField>
+      {#if client?.project_repository_key}
+        <label class="flex items-center gap-2 text-body-sm">
+          <input type="checkbox" bind:checked={clearProject} />
+          Remove project view <span class="text-muted-foreground">— the client is fleet-only again</span>
+        </label>
+      {/if}
       <label class="flex items-center gap-2 text-body-sm">
         <input type="checkbox" bind:checked={enabled} />
         Enabled <span class="text-muted-foreground">— a disabled client cannot connect and is shown as offline</span>

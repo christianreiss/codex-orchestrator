@@ -13,6 +13,11 @@ export interface AgentDiscoveryFilters {
   name?: string;
   /** Only addresses currently holding this role slug. */
   role?: string;
+  /**
+   * Only addresses whose current session works in this repository
+   * (`AgentWorkspace.repository_key`). Used for external-client project views.
+   */
+  repositoryKey?: string;
   limit?: number;
   offset?: number;
 }

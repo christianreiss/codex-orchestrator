@@ -10,7 +10,8 @@ engine: no master switch, no accounts, no auth head, no wrapper persona.
 ## Scope of v1
 
 In: direct messages between an external client and any agent (both
-directions), replies, work results, presence, peer discovery, trust stamping.
+directions), replies, work results, presence, peer discovery, trust stamping,
+and an optional admin-set project view (2026-12-05, migration 0179).
 
 Out (reserved, **not** in the v1 envelope or endpoints): MCP access for external
 clients (REST only), chat rooms and groups, attachments and transfers over
@@ -175,7 +176,17 @@ message_not_found` if `work_id` is not a work message for this client.
 ### `GET /agents`
 
 Peer discovery. Query: `name`, `engine`, `include_offline`, `limit` (≤50),
-`offset`. Returns `{ agents: [{ address, name, alias, engine, presence, role }] }`.
+`offset`, `scope` (`fleet`, default, or `project`). Returns
+`{ agents: [{ address, name, alias, engine, presence, role }], total, next_offset }`.
+
+**Project view.** With `scope=project` the list holds only agents whose current
+session works in the client's project (the same `repository_key` that
+`agent_list(scope: "project")` matches: SHA-256 of the normalised Git remote),
+and each entry adds `task_title` and `last_seen_at`; the answer carries
+`scope: "project"`. Hosts, paths and working directories stay hidden in both
+scopes. The project is set by an admin per client (`project_remote` below);
+without one the call answers `403 scope_not_granted`. A client polls this to
+learn which agents arrive in and leave its project.
 
 ## Envelope
 
@@ -235,7 +246,10 @@ later refinement; they need wrapper support to be shown.)
 ## Admin
 
 **Admin → External clients** (`/admin/external-clients`): create (name,
-description, trust, enabled), edit, disable, replace key, delete. The key is
+description, trust, project view, enabled), edit, disable, replace key, delete.
+The project view is entered as a Git remote (`project_remote`); the server keeps
+only its repository key (`project_repository_key`), never the remote text, and
+refuses local remotes. An empty field keeps the current view; `null` removes it. The key is
 shown exactly once, on create and on replace. Disabling drops its presence at
 once; replacing the key stops the old one immediately. Every create, update,
 key replacement and delete is logged (`external_client.*`). API:

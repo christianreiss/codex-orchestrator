@@ -19,6 +19,8 @@ export interface ExternalClient {
   trust: ExternalTrust;
   enabled: boolean;
   key_prefix: string;
+  /** SHA-256 repository key of the project view; null = fleet only. The remote text is never stored. */
+  project_repository_key: string | null;
   address: string | null;
   last_poll_at: string | null;
   created_at: string;
@@ -30,6 +32,8 @@ export interface ExternalClientInput {
   description: string;
   trust: ExternalTrust;
   enabled: boolean;
+  /** Git remote of the project whose agents the client may see; null removes the view, absent keeps it. */
+  project_remote?: string | null;
 }
 
 /** A key is returned exactly once, when it is minted. */

@@ -2982,6 +2982,8 @@ export const externalClients = mysqlTable('external_clients', {
   createdAt: varchar('created_at', { length: 100 }).notNull(),
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
   disabledAt: varchar('disabled_at', { length: 100 }),
+  /** 0179: SHA-256 repository key of the project whose agents the client may see; NULL = fleet only. */
+  projectRepositoryKey: char('project_repository_key', { length: 64 }),
 }, t => ({
   nameUnique: uniqueIndex('uq_external_clients_name').on(t.nameKey),
   keyUnique: uniqueIndex('uq_external_clients_key').on(t.keyHash),

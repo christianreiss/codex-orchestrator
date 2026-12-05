@@ -59,12 +59,14 @@ const createSchema = z.object({
   description: z.string().optional(),
   trust: z.string().optional(),
   enabled: z.boolean().optional(),
+  project_remote: z.string().max(4096).nullable().optional(),
 });
 const patchSchema = z.object({
   name: z.string().optional(),
   description: z.string().optional(),
   trust: z.string().optional(),
   enabled: z.boolean().optional(),
+  project_remote: z.string().max(4096).nullable().optional(),
 });
 
 /** At most this many non-poll calls per client and minute. */
@@ -211,8 +213,18 @@ export async function registerExternalClientRoutes(app: FastifyInstance, ctx: Ro
 
   app.get('/external/v1/agents', async (req, reply) =>
     handle(req, reply, async (client) => {
-      const q = req.query as { name?: string; engine?: string; include_offline?: string; limit?: string; offset?: string };
+      const q = req.query as {
+        name?: string;
+        engine?: string;
+        include_offline?: string;
+        limit?: string;
+        offset?: string;
+        scope?: string;
+      };
+      if (q.scope !== undefined && q.scope !== 'fleet' && q.scope !== 'project')
+        throw new ApiError('scope must be fleet or project', { status: 400, code: 'validation_failed' });
       return service.bridge.agents(client, {
+        scope: q.scope === 'project' ? 'project' : 'fleet',
         name: q.name,
         engine: q.engine,
         includeOffline: q.include_offline === undefined ? undefined : q.include_offline !== 'false',
@@ -231,19 +243,25 @@ export async function registerExternalClientRoutes(app: FastifyInstance, ctx: Ro
   }));
 
   app.post('/admin/external-clients', { preHandler: app.requireAdmin }, async (req) => {
-    const body = parse(createSchema, req.body);
-    const created = await service.create({ ...body, adminId: actor(req) });
+    const { project_remote: projectRemote, ...body } = parse(createSchema, req.body);
+    const created = await service.create({ ...body, projectRemote, adminId: actor(req) });
     await events.record({
       type: 'external_client.created',
-      payload: { id: created.client.id, name: created.client.name, trust: created.client.trust, admin_user_id: actor(req) },
+      payload: {
+        id: created.client.id,
+        name: created.client.name,
+        trust: created.client.trust,
+        project_repository_key: created.client.project_repository_key,
+        admin_user_id: actor(req),
+      },
     });
     return created;
   });
 
   app.patch('/admin/external-clients/:id', { preHandler: app.requireAdmin }, async (req) => {
-    const body = parse(patchSchema, req.body);
+    const { project_remote: projectRemote, ...body } = parse(patchSchema, req.body);
     const before = await service.get(idOf(req));
-    const client = await service.update(idOf(req), body);
+    const client = await service.update(idOf(req), { ...body, projectRemote });
     await events.record({
       type: 'external_client.updated',
       payload: {
@@ -252,6 +270,8 @@ export async function registerExternalClientRoutes(app: FastifyInstance, ctx: Ro
         trust_from: before.trust,
         trust_to: client.trust,
         enabled: client.enabled,
+        project_repository_key_from: before.project_repository_key,
+        project_repository_key_to: client.project_repository_key,
         admin_user_id: actor(req),
       },
     });
