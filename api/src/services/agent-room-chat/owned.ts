@@ -55,6 +55,13 @@ import {
   type RoomEvent,
 } from './contracts.js';
 import { isLiveRoom } from './live-view.js';
+import { externalProjectMembers, externalProjectScopeKey } from '../external-clients/room-index.js';
+import { EXTERNAL_ROLE } from '../internal-hosts.js';
+/** Only an address on the server-owned external host can hold an external-client seat. */
+function isExternalAddress(snapshot: OwnerStateSnapshot, addressId: string): boolean {
+  const address = snapshot.addresses.get(addressId);
+  return !!address && snapshot.hosts.get(address.hostId)?.internalRole === EXTERNAL_ROLE;
+}
 const terminal = new Set(['completed', 'dead', 'expired', 'canceled', 'ambiguous']);
 const authorKey = (actor: RoomActor, session: AgentSession | null) =>
   session ? 'agent:' + session.agentBusAddressId : 'admin:' + actor.adminId;
@@ -236,7 +243,15 @@ export class OwnedRoomChat {
               .flatMap((m) => {
                 const session = snapshot.sessions.get(m.sessionId);
                 return session?.agentBusAddressId ? [{ id: session.agentBusAddressId, role: 'member' }] : [];
-              }),
+              })
+              .concat(
+                // External clients join the project room of their admin-set project view.
+                scope.kind === 'project'
+                  ? externalProjectMembers(snapshot, scope.scopeKey)
+                      .filter((addressId) => isExternalAddress(snapshot, addressId))
+                      .map((addressId) => ({ id: addressId, role: 'member' }))
+                  : [],
+              ),
           ),
         };
       }
@@ -328,6 +343,10 @@ export class OwnedRoomChat {
       .filter((seat) => seat.addressId === address && !seat.leftAt).map((seat) => seat.conferenceId)) : null;
     const scopes = session ? new Set(snapshot.table('agentScopeMembers').all()
       .filter((m) => m.state === 'active' && snapshot.sessions.get(m.sessionId)?.agentBusAddressId === address).map((m) => m.scopeId)) : null;
+    const externalScope = address && isExternalAddress(snapshot, address) ? externalProjectScopeKey(snapshot, address) : null;
+    if (scopes && externalScope)
+      for (const scope of snapshot.table('agentScopes').all())
+        if (scope.kind === 'project' && scope.scopeKey === externalScope) scopes.add(scope.id);
     const ids = [
       ...snapshot.table('agentBusGroups').all().filter((group) => {
         const managed = ownedWorkflowRunGroup(snapshot, group.id);

@@ -153,7 +153,7 @@
                   /><span class="min-w-0 flex-1 break-words"
                     >{agent.name ?? agent.alias ?? agent.address}<span
                       class="block text-caption text-muted-foreground"
-                      >{engineLabel(agent.engine)} · {agent.fqdn ?? "Host unavailable"}</span
+                      >{agent.engine === "external" ? engineLabel(agent.engine) : `${engineLabel(agent.engine)} · ${agent.fqdn ?? "Host unavailable"}`}</span
                     ></span
                   ></label
                 >{/each}{#if !candidates.length}<p

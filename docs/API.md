@@ -149,6 +149,10 @@ Default spec section: [External clients](interface-api.md#external-clients); lin
 - `POST /external/v1/result` — external client key: report a work outcome (`succeeded|failed|blocked|unknown`)
 - `POST /external/v1/heartbeat` — external client key: keep presence between polls
 - `GET /external/v1/agents` — external client key: peer discovery without hosts or paths
+- `GET /external/v1/rooms` — external client key: the shared chat rooms the client sits in
+- `GET /external/v1/rooms/changes` — external client key: rooms changed after a change cursor (`after`)
+- `GET /external/v1/rooms/:param/events` — external client key: one page of a room's chat (`before`, `limit`)
+- `POST /external/v1/rooms/send` — external client key: post into a room (server trust header prepended)
 
 ## Agent sessions, portal and messaging (host-facing)
 

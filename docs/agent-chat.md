@@ -70,6 +70,8 @@ Migration 0119 adds reactions and pins on canonical room events (`agent_room_rea
 
 Answer requests require the receiver capability `shared_room_chat_version: 1` (cxx 0.9.104). Older receivers remain visible but receive a `wrapper_update_required` receipt instead of an instruction naming unavailable tools.
 
+External clients (bots and bridges, [external-clients.md](external-clients.md) → Chat rooms) take part over REST: automatically in the project room of their admin-set project view, and in groups and conferences an operator adds them to (the member pickers list them as "External client"). Their posts start with the server-written `[from external client …]` header carrying name and trust; that trust is advice to the reader, never owner authority. They receive answer rounds as inbox `room_request` envelopes and answer in the room.
+
 ### Reading web conversations
 
 Direct and shared chats use the same neutral message blocks with sender name, visible local time and exact zoned timestamp, a bounded reading column and quoted replies. Loaded reply targets can be focused directly; missing history is identified explicitly. Messages appear in full in a continuous transcript. The desktop directory stays alongside it. On narrow screens, opening a conversation replaces the directory. The Add attachments button beside the message field opens the file, photo, audio and video controls. Current questions, approval controls and errors remain expanded. Reply stays beside each message; Copy, React and Pin are under More, with existing reactions visible. Delivery failures stay visible, with detailed receipts behind Delivery details. Drafts and reading position survive background updates. Direct and shared composers send with Ctrl/⌘+Enter; Enter inserts a newline.

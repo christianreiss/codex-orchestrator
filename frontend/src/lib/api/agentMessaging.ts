@@ -8,7 +8,7 @@ import {
 import { api } from "./client";
 
 export type AgentEngine = "codex" | "claude" | "grok" | "kimi";
-export type AgentActor = AgentEngine | "server";
+export type AgentActor = AgentEngine | "server" | "external";
 export interface AgentDeliveryDirection {
   source_engine: AgentActor;
   target_engine: AgentActor;

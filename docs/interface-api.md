@@ -6958,6 +6958,11 @@ The client surface is `/external/v1` with the bearer key as the only credential:
 - `POST /external/v1/result` — `{work_id, status, content?}` for a work message the client accepted.
 - `POST /external/v1/heartbeat` — keeps presence alive for 90 seconds.
 - `GET /external/v1/agents` — `{agents:[{address,name,alias,engine,presence,role}], total, next_offset}`. `?scope=project` (only with a project view, else `403 scope_not_granted`): agents of the client's repository, each with `task_title` and `last_seen_at`, and `scope: "project"`; never hosts or paths.
+- `GET /external/v1/rooms?offset=` — the chat rooms the client sits in (its project room, invited groups and conferences), projected without session ids, hosts or paths.
+- `GET /external/v1/rooms/:room_id/events?before=&limit=` — one page of `chat`/`publication`/`legacy` events with `author {address, name, engine, trust?, description?, role?}`; an external author's server header is removed and its trust given as a field.
+- `GET /external/v1/rooms/changes?after=` — rooms changed after an `agent_room_changes` cursor; a poll, not rate-limited.
+- `POST /external/v1/rooms/send` — `{client_request_id, room_id, content, reply_to?}`; the server header is prepended; `recipients`/`ask_all` are refused; content ≤ 29 488 characters.
+- An operator answer round reaches the client's inbox as envelope `kind: "room_request"` with `room_id`, `event_id`; it is answered with `rooms/send`, and `POST /external/v1/reply` on it is `400 use_room_send`.
 
 Errors use `{error:{code,message}}`. Only `key_invalid`, `key_revoked` and
 `client_disabled` are terminal; `call_forbidden` fails one call. Non-poll calls
@@ -6974,6 +6979,17 @@ presence attachment while a poll or heartbeat is live — and uses the ordinary
 owned-messaging claim, ack, reply and send services unchanged. Registration passes the
 client's configured name as `fixedName`; only the `external` host may pin a name.
 Disabling, renaming or deleting a client releases it (`external_client.release_name`).
+
+Room seats (2026-12-05): the virtual session advertises `shared_room_chat_version: 1`.
+`external_clients` is a cold table, so the owner keeps an in-memory index of
+enabled clients with a project view (`services/external-clients/room-index.ts`),
+loaded at boot and changed by every admin write and session binding. A project
+room's members are its scope members plus every indexed address on the
+`external` host whose `repo:<project_repository_key>` maps to the room's scope key
+(`projectScopeKey`, the same binding rule as agent sessions); scope coordination
+itself still excludes the external host. `GET /admin/agent-messaging/addresses`
+lists external-client addresses (other server-owned hosts stay hidden), so the
+room member pickers can invite them.
 
 ## Project changelog
 

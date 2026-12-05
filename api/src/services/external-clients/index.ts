@@ -18,6 +18,8 @@ import { repositoryKeyForRemote } from '../agent-messaging/workspace.js';
 import { writeExternalClients } from './write.js';
 import { ExternalBridge, ExternalCallError, ADAPTER_PROTOCOL, stripExternalHeader } from './bridge.js';
 import { EXTERNAL_KEY_PREFIX, hashExternalKey, newExternalKey } from './keys.js';
+import { setExternalRoomEntry } from './room-index.js';
+import { SERVER_ADDRESS_ID } from '../agent-messaging/groups.js';
 import {
   isExternalTrust,
   normalizeExternalDescription,
@@ -171,6 +173,8 @@ export class ExternalClientsService {
     }
     this.bridge.forget(id);
     if (patch.enabled === false) this.bridge.drop(current.id);
+    // Room seats follow the row at once: a cleared view or a disabled client loses them now.
+    setExternalRoomEntry(await this.row(id));
     // The reserved name follows the row: a disabled client frees it, a renamed one
     // takes the new name on its next registration.
     if ((patch.enabled === false && current.enabled === 1) || (set.name !== undefined && set.name !== current.name))
@@ -198,6 +202,7 @@ export class ExternalClientsService {
     const current = await this.row(id);
     this.bridge.drop(id);
     await this.bridge.releaseName(current);
+    setExternalRoomEntry(null, id);
     await writeExternalClients(this.db, 'external_client.delete', { id }, (tx) =>
       tx.delete(externalClients).where(eq(externalClients.id, id)),
     );
@@ -235,8 +240,30 @@ export class ExternalClientsService {
         trust = 'untrusted';
       }
     }
+    const round = sender.id === SERVER_ADDRESS_ID ? parseRoomRequest(delivery.content) : null;
     const work = Boolean(delivery.work_kind) || ['request', 'task'].includes(delivery.kind);
     const kind = delivery.kind === 'reply' ? 'reply' : delivery.kind === 'publication' ? 'publication' : 'message';
+    if (round)
+      // An operator round in a shared room: answered with POST /rooms/send, reply_to=event_id.
+      return {
+        message_id: delivery.message_id,
+        attempt: delivery.attempts,
+        conversation_id: delivery.conversation_id,
+        sequence: delivery.sequence,
+        kind: 'room_request',
+        reply_to: null,
+        work_id: null,
+        expects_reply: false,
+        delivery_class: delivery.delivery_class ?? 'coordination',
+        created_at: (delivery as { created_at?: string }).created_at ?? null,
+        expires_at: delivery.expires_at,
+        server_time: nowIso(),
+        sender: { address: sender.address ?? null, name: oneLineOrNull(name), engine: sender.engine ?? null, description: '', trust: 'peer' },
+        room_id: round.roomId,
+        event_id: round.eventId,
+        author: oneLineOrNull(round.author),
+        content: round.content,
+      };
     return {
       message_id: delivery.message_id,
       attempt: delivery.attempts,
@@ -260,6 +287,31 @@ export class ExternalClientsService {
       content: sender.engine === ENGINE_EXTERNAL ? stripExternalHeader(delivery.content) : delivery.content,
     };
   }
+}
+
+/**
+ * `ROOM_CHAT/1 room_id=… event_id=…` notice (agent-room-chat/owned.ts): first line
+ * names the room and event, last line is the round's JSON (`author`, `content`).
+ * The middle is wrapper guidance about MCP tools an external client does not have.
+ */
+export function parseRoomRequest(
+  content: string,
+): { roomId: string; eventId: string; author: string | null; content: string } | null {
+  const head = /^ROOM_CHAT\/1 room_id=([0-9a-f-]{36}) event_id=([0-9a-f-]{36})\n/i.exec(content);
+  if (!head) return null;
+  const last = content.slice(content.lastIndexOf('\n') + 1);
+  let body: { author?: unknown; content?: unknown } = {};
+  try {
+    body = JSON.parse(last) as typeof body;
+  } catch {
+    /* A malformed tail still names the room and event. */
+  }
+  return {
+    roomId: head[1]!,
+    eventId: head[2]!,
+    author: typeof body.author === 'string' ? body.author : null,
+    content: typeof body.content === 'string' ? body.content : '',
+  };
 }
 
 /** Drizzle wraps the driver error; the duplicate-key code sits on the cause chain. */

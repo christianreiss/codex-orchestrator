@@ -122,6 +122,10 @@ export function repositoryIdentity(session: { hostId: number; cwd: string; works
     ? `repo:${w.repository_key}`
     : `local:${session.hostId}:${sha256(w?.git_common_dir ?? w?.cwd ?? session.cwd)}`;
 }
+/** Project room key of a repository identity: its bound project slug, else the identity itself. */
+export function projectScopeKey(identity: string, binding?: { projectSlug: string } | null): string {
+  return binding ? `project:${binding.projectSlug}` : identity;
+}
 type ContextRoom = { kind: string; id: string; members?: unknown; next_member_offset?: unknown };
 type ContextClaim = { session_id?: unknown; scope_ids?: string[] };
 /**

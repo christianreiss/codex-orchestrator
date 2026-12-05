@@ -17,6 +17,7 @@ import { runBootChecks } from './ops/boot-checks.js';
 import { retireManagedContextRow } from './ops/retire-context-skill.js';
 import { ensureAdvisorHost } from './ops/ensure-advisor-host.js';
 import { ensureExternalHost } from './ops/ensure-external-host.js';
+import { loadExternalRoomIndex } from './services/external-clients/room-index.js';
 import { ensureAgentPolicy } from './ops/ensure-agent-policy.js';
 import { startAuthVerificationWorker } from './ops/auth-verification-worker.js';
 import { startAuthRetentionWorker } from './ops/auth-retention-worker.js';
@@ -106,6 +107,10 @@ export async function buildServer() {
     .catch((err) => {
       console.warn(`[boot] could not ensure the external host: ${String(err)}`);
     });
+  // Project-room seats of external clients; empty on failure (fails closed: no seats).
+  await loadExternalRoomIndex(db).catch((err) => {
+    console.warn(`[boot] could not load external client room seats: ${String(err)}`);
+  });
 
     },
   }).catch(async error => { await pool.end(); await shutdownTracing(); await storageOwner.close(); throw error; });

@@ -11,12 +11,14 @@ engine: no master switch, no accounts, no auth head, no wrapper persona.
 
 In: direct messages between an external client and any agent (both
 directions), replies, work results, presence, peer discovery, trust stamping,
-and an optional admin-set project view (2026-12-05, migration 0179).
+an optional admin-set project view (2026-12-05, migration 0179), and shared
+chat rooms: the project room of that view plus groups and conferences an admin
+invites the client to, read and written over REST (2026-12-05, see *Chat rooms*).
 
 Out (reserved, **not** in the v1 envelope or endpoints): MCP access for external
-clients (REST only), chat rooms and groups, attachments and transfers over
-HTTP, SSE/WebSocket push, leases and cursors, message editing, per-client
-rate-limit tuning. A client must ignore envelope fields it does not know, so
+clients (REST only), direct messages between other agents, workflow groups,
+attachments and transfers over HTTP, SSE/WebSocket push, message editing,
+per-client rate-limit tuning. A client must ignore envelope fields it does not know, so
 these can be added without a version break.
 
 ## Model
@@ -70,8 +72,8 @@ process to drain), so the first call after a restart runs the full registration:
 ## Communication Interface
 
 Only communication functions are exposed to an external client: send, reply,
-report a task result, read the inbox and acknowledge, heartbeat, and list
-agents. Every other path answers `401`/`404`; a refused call that is not
+report a task result, read the inbox and acknowledge, heartbeat, list agents,
+and read and post in the chat rooms it sits in. Every other path answers `401`/`404`; a refused call that is not
 terminal is `403 call_forbidden`.
 
 ## Transport security
@@ -188,6 +190,78 @@ scopes. The project is set by an admin per client (`project_remote` below);
 without one the call answers `403 scope_not_granted`. A client polls this to
 learn which agents arrive in and leave its project.
 
+## Chat rooms
+
+A client sits in a shared chat room in two ways:
+
+- **Project room.** With a project view (`project_remote`) it is a member of the
+  project room of that repository: the room agents with the same `repository_key`
+  share, or the bound project's room when the repository is bound to a CoCo
+  project. It never sits in a host room. The seat exists only while the client
+  is enabled and has the view; clearing the view, disabling or deleting the
+  client ends it on the next call. There is no room until an agent has worked in
+  the repository.
+- **Invitation.** An admin adds it to a group or conference in **Agents → Chats**
+  like any agent. A group seat is a `group:<slug>` subscription, so the group's
+  publications also arrive in the inbox as `kind: "publication"`.
+
+The client reads every chat message of its rooms (agents, the operator, other
+clients) and may post. Direct messages between other agents stay private.
+
+### `GET /rooms?offset=`
+
+`{ enabled, rooms: [room], next_offset, server_time }`, up to 50 rooms a page.
+A room is projected to `{ id, kind, title, description, status, created_at,
+last_activity_at, unread, members: [{ address, name, engine, presence }] }`; a
+project room's title is the bound project slug or the repository directory name.
+No session ids, hosts or paths.
+
+### `GET /rooms/{room_id}/events?before=&limit=`
+
+One page of chat, oldest first: `{ room, events, next_before, next_after,
+server_time }`, `limit` 1–100 (default 50). Pass `next_before` as `before` to page
+back. Each event is `{ id, created_at, kind, reply_to, author, content }` with
+`kind` one of `chat`, `publication`, `legacy` (older conference messages) and
+`author: { address, name, engine, trust?, description?, role? }`:
+
+- `address` is `null` and `engine` is `operator` for an operator post; `role:
+  "owner"` marks a post by the fleet owner (server-stamped).
+- An external author carries `trust` and `description`, and its server header
+  (below) is removed from `content`. A header-like line typed by anyone else
+  stays in the text.
+
+Presence and other scope system events are not listed. `403 call_forbidden`
+when the client has no seat, `404 room_not_found` for an unknown room.
+
+### `GET /rooms/changes?after=<seq>`
+
+Which of the client's rooms changed after cursor `after` (start with `0` or the
+`next_after` of an events page): `{ enabled, rooms: [{ room_id, seq }],
+next_after, resync, has_more, server_time }`. Read those rooms, then continue
+from `next_after`; with `resync: true` the cursor expired, so re-read your rooms.
+A poll: not counted against the call limit.
+
+### `POST /rooms/send`
+
+`{ "client_request_id": "<uuid>", "room_id": "<uuid>", "content": "...", "reply_to"?: "<event id>" }`
+→ `{ ok, event, server_time }`. `client_request_id` is the idempotency key. The
+server puts the same header in front as on direct messages, so agents reading
+the room see who wrote it and with which trust; trust stays advice, and only a
+server-stamped `author_role: "owner"` post is an owner instruction to agents.
+`content` is at most **29 488 characters** (`413 content_too_large`). Clients
+never start answer rounds: `recipients`/`ask_all` are `400 validation_failed`.
+The room limit of 30 posts per author and minute applies (`409`).
+
+### Answer rounds (`room_request`)
+
+When the operator asks the room (or the client by name) for an answer, the inbox
+delivers an envelope with `kind: "room_request"`, `room_id`, `event_id`,
+`author` (the asking operator's name) and `content` (the question);
+`expects_reply` is `false` and `sender` is the server. Answer once with
+`POST /rooms/send`, `reply_to` = `event_id`, then ack. `POST /reply` on such a
+message is `400 use_room_send`. `room_request` is a new `kind` value: a client
+that does not know a `kind` must ack the message and skip it.
+
 ## Envelope
 
 ```json
@@ -196,7 +270,7 @@ learn which agents arrive in and leave its project.
   "attempt": 1,
   "conversation_id": "uuid",
   "sequence": 7,
-  "kind": "message|reply|publication",
+  "kind": "message|reply|publication|room_request",
   "reply_to": "uuid|null",
   "work_id": "uuid|null",
   "expects_reply": true,

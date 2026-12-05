@@ -11,7 +11,8 @@
  * idempotency, task results) stay in `services/agent-messaging/owned-*`.
  */
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { posix } from 'node:path';
+import { eq, inArray } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { externalClients, hosts, type ExternalClient, type Host } from '../../db/schema.js';
 import type { Env } from '../../env.js';
@@ -35,7 +36,14 @@ import { ENGINE_EXTERNAL } from '../../util/engine.js';
 import { EXTERNAL_ROLE } from '../internal-hosts.js';
 import { nowIso } from '../../util/timestamp.js';
 import { bridgeTokenFor } from './keys.js';
-import { oneLine } from './normalize.js';
+import { isExternalTrust, oneLine } from './normalize.js';
+import { setExternalRoomEntry } from './room-index.js';
+import { AgentRoomChat } from '../agent-room-chat/index.js';
+import type { Room, RoomEvent } from '../agent-room-chat/contracts.js';
+import { createAgentMessagingService } from '../agent-messaging.js';
+import { SERVER_ADDRESS_ID } from '../agent-messaging/groups.js';
+import { ownedAddressPresence } from '../../control-plane/state/presence-notices.js';
+import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 
 export const POLL_MAX_WAIT_SECONDS = 25;
 /** An open poll or heartbeat keeps the client "listening" for this long. */
@@ -137,7 +145,8 @@ export class ExternalBridge {
           // The address always carries the configured name; it is reserved against the pool.
           fixedName: client.name,
           adapterProtocol: ADAPTER_PROTOCOL,
-          adapterCapabilities: { execution_contract_version: 2 },
+          // Room chat over REST (docs/external-clients.md → Chat rooms): operator rounds are delivered.
+          adapterCapabilities: { execution_contract_version: 2, shared_room_chat_version: 1 },
         },
         this.env,
       );
@@ -162,6 +171,7 @@ export class ExternalBridge {
           .where(eq(externalClients.id, client.id)),
       );
     }
+    setExternalRoomEntry({ ...client, addressId: address.id });
     const snapshot = runtime.state.snapshot();
     const instanceId = snapshot.table('agentNativeControls').get(sessionId)?.instanceId ?? randomUUID();
     // The control row only serves native stop, but the delivery claim requires it to match the session's
@@ -351,6 +361,9 @@ export class ExternalBridge {
   ): Promise<Record<string, unknown>> {
     this.assertSize(body.content);
     const v = await this.ensure(client);
+    // An operator round (`room_request`) is answered in its room, never privately.
+    if (v.runtime.state.snapshot().messages.get(body.replyTo)?.senderAddressId === SERVER_ADDRESS_ID)
+      throw new ExternalCallError(400, 'use_room_send', 'Answer this room request with POST /rooms/send, reply_to=event_id');
     return replyOwnedMessage(
       this.db,
       v.runtime,
@@ -441,6 +454,166 @@ export class ExternalBridge {
     };
   }
 
+  // ── Shared chat rooms (docs/external-clients.md → Chat rooms) ──────────────
+  private roomChat?: AgentRoomChat;
+  private rooms(): AgentRoomChat {
+    return (this.roomChat ??= new AgentRoomChat(
+      this.db,
+      this.env,
+      this.keyring,
+      createAgentMessagingService(this.db, this.env, this.keyring),
+    ));
+  }
+
+  /** Room-service errors in the external contract: unknown room is 404, no seat is 403. */
+  private async inRoom<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (error) {
+      if (error instanceof NotFoundError && error.code === 'not_found')
+        throw new ExternalCallError(404, 'room_not_found', 'Room not found');
+      if (error instanceof ForbiddenError)
+        throw new ExternalCallError(403, 'call_forbidden', error.message);
+      throw error;
+    }
+  }
+
+  /** The rooms the client sits in: its project room and the rooms an admin invited it to. */
+  async roomList(client: ExternalClient, offset = 0): Promise<Record<string, unknown>> {
+    const v = await this.ensure(client);
+    const result = (await this.inRoom(() =>
+      this.rooms().list({ sessionId: v.sessionId, token: v.token }, offset, 'active'),
+    )) as { enabled: boolean; rooms: Room[]; next_offset: number | null };
+    const snapshot = v.runtime.state.snapshot();
+    return {
+      enabled: result.enabled,
+      rooms: result.rooms.filter((room) => room.kind !== 'host').map((room) => this.roomView(v, snapshot, room)),
+      next_offset: result.next_offset ?? null,
+      server_time: nowIso(),
+    };
+  }
+
+  /** One page of a room's chat, newest last; `before` pages back in history. */
+  async roomEvents(
+    client: ExternalClient,
+    roomId: string,
+    page: { before?: string; limit?: number },
+  ): Promise<Record<string, unknown>> {
+    const v = await this.ensure(client);
+    const result = (await this.inRoom(() =>
+      this.rooms().read(
+        { sessionId: v.sessionId, token: v.token },
+        { room_id: roomId, ...(page.before ? { before: page.before } : {}), limit: page.limit ?? 50 },
+      ),
+    )) as { room: Room; events: RoomEvent[]; next_before: string | null; next_after: number };
+    const snapshot = v.runtime.state.snapshot();
+    return {
+      room: this.roomView(v, snapshot, result.room),
+      events: await this.eventViews(snapshot, result.events.filter((e) => ROOM_EVENT_KINDS.has(e.kind))),
+      next_before: result.next_before,
+      next_after: result.next_after,
+      server_time: nowIso(),
+    };
+  }
+
+  /** Which of the client's rooms changed after `after` (the `agent_room_changes` sequence). */
+  async roomChanges(client: ExternalClient, after: number): Promise<Record<string, unknown>> {
+    const v = await this.ensure(client);
+    const result = await this.inRoom(() => this.rooms().changes({ sessionId: v.sessionId, token: v.token }, after));
+    return { ...result, server_time: nowIso() };
+  }
+
+  /**
+   * Post into a room. The server header goes in front like on direct messages, so
+   * wrapper agents reading the room see who wrote it and with which trust level.
+   * External clients never start answer rounds.
+   */
+  async roomSend(
+    client: ExternalClient,
+    body: { clientRequestId: string; roomId: string; content: string; replyTo?: string },
+  ): Promise<Record<string, unknown>> {
+    if (String(body.content ?? '').length > EXTERNAL_ROOM_CONTENT_MAX_CHARS)
+      throw new ExternalCallError(413, 'content_too_large', `content exceeds ${EXTERNAL_ROOM_CONTENT_MAX_CHARS} characters`);
+    if (!String(body.content ?? '').trim())
+      throw new ExternalCallError(400, 'validation_failed', 'content must not be empty');
+    const v = await this.ensure(client);
+    const event = (await this.inRoom(() =>
+      this.rooms().send(
+        { sessionId: v.sessionId, token: v.token },
+        {
+          room_id: body.roomId,
+          client_request_id: body.clientRequestId,
+          content: stampExternalContent(v.client, body.content),
+          ...(body.replyTo ? { reply_to: body.replyTo } : {}),
+        },
+      ),
+    )) as RoomEvent;
+    const [view] = await this.eventViews(v.runtime.state.snapshot(), [event]);
+    return { ok: true, event: view, server_time: nowIso() };
+  }
+
+  /** Whitelist projection: no session ids, binding generations, hosts or paths. */
+  private roomView(v: Virtual, snapshot: OwnerStateSnapshot, room: Room): Record<string, unknown> {
+    return {
+      id: room.id,
+      kind: room.kind,
+      // A project room's stored title can be the absolute git root of the first agent.
+      title: room.kind === 'project' ? posix.basename(room.title) || room.title : room.title,
+      description: room.description,
+      status: room.status,
+      created_at: room.created_at,
+      last_activity_at: room.last_activity_at ?? null,
+      unread: room.unread ?? null,
+      members: room.members.map((member) => {
+        const address = snapshot.addresses.get(member.id);
+        return {
+          address: `agent:${member.id}`,
+          name: member.name,
+          engine: member.engine,
+          presence: address ? ownedAddressPresence(v.runtime, snapshot, address) : 'offline',
+        };
+      }),
+    };
+  }
+
+  private async eventViews(snapshot: OwnerStateSnapshot, events: RoomEvent[]): Promise<Record<string, unknown>[]> {
+    const external = new Set<string>();
+    for (const event of events) {
+      const id = event.actor.startsWith('agent:') ? event.actor.slice(6) : '';
+      const address = id ? snapshot.addresses.get(id) : undefined;
+      if (address && snapshot.hosts.get(address.hostId)?.internalRole === EXTERNAL_ROLE) external.add(id);
+    }
+    const rows = external.size
+      ? await this.db.select().from(externalClients).where(inArray(externalClients.addressId, [...external]))
+      : [];
+    return events.map((event) => {
+      const id = event.actor.startsWith('agent:') ? event.actor.slice(6) : null;
+      const address = id ? snapshot.addresses.get(id) : undefined;
+      const row = id && external.has(id) ? rows.find((r) => r.addressId === id) : undefined;
+      return {
+        id: event.id,
+        created_at: event.created_at,
+        kind: event.kind,
+        reply_to: event.reply_to ?? null,
+        author: {
+          address: id ? `agent:${id}` : null,
+          name: row?.name ?? event.name,
+          engine: id ? (address?.engine ?? null) : 'operator',
+          ...(id && external.has(id)
+            ? {
+                trust: row && isExternalTrust(row.trust) ? row.trust : 'untrusted',
+                description: row?.description ?? '',
+              }
+            : {}),
+          ...(event.author_role === 'owner' ? { role: 'owner' } : {}),
+        },
+        // Only our own header is removed, and only from an external author's event:
+        // a line another member typed stays visible.
+        content: id && external.has(id) ? stripExternalHeader(event.content) : event.content,
+      };
+    });
+  }
+
   /**
    * Release the client's reserved name (disable, rename, delete). The next
    * `ensure` of an enabled client takes its configured name again.
@@ -483,6 +656,12 @@ export class ExternalBridge {
 export const EXTERNAL_CONTENT_MAX_BYTES = MAX_MESSAGE_BYTES - 512;
 
 export const EXTERNAL_HEADER_PREFIX = '[from external client ';
+
+/** Room content is capped at 30 000 characters; this leaves room for the server header. */
+export const EXTERNAL_ROOM_CONTENT_MAX_CHARS = 30_000 - 512;
+
+/** Room events an external client sees: chat, group publications and old conference messages. */
+const ROOM_EVENT_KINDS = new Set(['chat', 'publication', 'legacy']);
 
 /**
  * Native receivers (cdx/clx/cgx) see only the message text, so the client's

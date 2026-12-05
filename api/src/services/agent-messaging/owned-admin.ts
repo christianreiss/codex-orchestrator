@@ -1,3 +1,4 @@
+import { EXTERNAL_ROLE } from '../internal-hosts.js';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { agentBusMessages, versions } from '../../db/schema.js';
@@ -70,7 +71,9 @@ export class OwnedMessagingAdmin {
           (row) =>
             !row.archivedAt &&
             snapshot.hosts.has(row.hostId) &&
-            !snapshot.hosts.get(row.hostId)?.internalRole,
+            // External clients can be invited into rooms; other server-owned hosts stay hidden.
+            (!snapshot.hosts.get(row.hostId)?.internalRole ||
+              snapshot.hosts.get(row.hostId)?.internalRole === EXTERNAL_ROLE),
         )
         .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt))
         .map((address) => {

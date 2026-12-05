@@ -14,5 +14,7 @@ export function isEngine(value: string): value is Engine {
 }
 
 export function engineLabel(value: string): string {
+  // External clients (bots, bridges) are room members too; they are not an engine.
+  if (value === "external") return "External client";
   return isEngine(value) ? ENGINE_META[value].label : value;
 }

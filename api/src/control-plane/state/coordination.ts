@@ -7,7 +7,7 @@ import { encrypt } from '../../security/secret-box.js';
 import { sha256 } from '../../security/hash.js';
 import { NotFoundError, ForbiddenError, ServiceUnavailableError } from '../../http/errors.js';
 import { readWorkspace, workspaceMatch } from '../../services/agent-messaging/workspace.js';
-import { repositoryIdentity } from '../../services/agent-coordination/model.js';
+import { projectScopeKey, repositoryIdentity } from '../../services/agent-coordination/model.js';
 import { activeHostEngines } from '../../services/host-engine-policy.js';
 import type { Engine } from '../../util/engine.js';
 import { ownerPresence } from '../presence.js';
@@ -247,7 +247,7 @@ export function stageScopeReconciliation(
       desired.push(
         scope(`host:${session.hostId}`, 'host', host!.fqdn),
         scope(
-          binding ? `project:${binding.projectSlug}` : identity,
+          projectScopeKey(identity, binding),
           'project',
           binding?.projectSlug ?? workspace?.git_root ?? workspace?.cwd ?? session.cwd,
         ),

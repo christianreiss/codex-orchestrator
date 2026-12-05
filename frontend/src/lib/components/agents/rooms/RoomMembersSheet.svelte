@@ -80,7 +80,7 @@
             class="mt-1 h-9 w-full rounded border border-input bg-background px-2"
             ><option value="">Choose agent…</option
             >{#each candidates.filter((a) => a.engine !== "server" && !room.members.some((m) => m.id === a.id)) as agent (agent.id)}<option
-                value={agent.id}>{agent.name ?? agent.alias ?? agent.address}</option
+                value={agent.id}>{agent.name ?? agent.alias ?? agent.address}{agent.engine === "external" ? " (External client)" : ""}</option
               >{/each}</select
           ></label
         ><Button

@@ -52,6 +52,14 @@ const resultSchema = z.object({
   status: z.enum(['succeeded', 'failed', 'blocked', 'unknown']),
   content: z.string().max(4096).optional(),
 });
+const roomSendSchema = z
+  .object({
+    client_request_id: uuid,
+    room_id: uuid,
+    content: z.string(),
+    reply_to: uuid.optional(),
+  })
+  .strict();
 const ackSchema = z.object({ message_ids: z.array(uuid).min(1).max(20), claim_id: z.string().optional() });
 const heartbeatSchema = z.object({ claim_id: z.string().optional() }).optional();
 const createSchema = z.object({
@@ -230,6 +238,53 @@ export async function registerExternalClientRoutes(app: FastifyInstance, ctx: Ro
         includeOffline: q.include_offline === undefined ? undefined : q.include_offline !== 'false',
         limit: q.limit ? Math.min(50, Math.max(1, Number(q.limit))) : undefined,
         offset: q.offset ? Math.max(0, Number(q.offset)) : undefined,
+      });
+    }),
+  );
+
+  // Shared chat rooms (docs/external-clients.md → Chat rooms).
+  app.get('/external/v1/rooms', async (req, reply) =>
+    handle(req, reply, async (client) => {
+      const q = req.query as { offset?: string };
+      return service.bridge.roomList(client, q.offset ? Math.max(0, Number(q.offset) || 0) : 0);
+    }),
+  );
+
+  // A poll like /inbox: not counted against the per-minute call limit.
+  app.get('/external/v1/rooms/changes', async (req, reply) =>
+    handle(
+      req,
+      reply,
+      async (client) => {
+        const q = req.query as { after?: string };
+        const after = q.after === undefined ? 0 : Number(q.after);
+        if (!Number.isSafeInteger(after) || after < 0)
+          throw new ApiError('after must be a non-negative integer', { status: 400, code: 'validation_failed' });
+        return service.bridge.roomChanges(client, after);
+      },
+      { limit: false },
+    ),
+  );
+
+  app.get('/external/v1/rooms/:room_id/events', async (req, reply) =>
+    handle(req, reply, async (client) => {
+      const roomId = parse(uuid, (req.params as { room_id?: unknown }).room_id);
+      const q = req.query as { before?: string; limit?: string };
+      const limit = q.limit === undefined ? 50 : Number(q.limit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+        throw new ApiError('limit must be 1-100', { status: 400, code: 'validation_failed' });
+      return service.bridge.roomEvents(client, roomId, { before: q.before, limit });
+    }),
+  );
+
+  app.post('/external/v1/rooms/send', async (req, reply) =>
+    handle(req, reply, async (client) => {
+      const body = parse(roomSendSchema, req.body);
+      return service.bridge.roomSend(client, {
+        clientRequestId: body.client_request_id,
+        roomId: body.room_id,
+        content: body.content,
+        replyTo: body.reply_to,
       });
     }),
   );
