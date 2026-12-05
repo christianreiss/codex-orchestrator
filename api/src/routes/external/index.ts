@@ -27,6 +27,15 @@ const CODE_MAP: Record<string, string> = {
   validation_failed: 'validation_failed',
 };
 
+/** 403 codes the interface documents; every other refusal is reported as `call_forbidden`. */
+const DOCUMENTED_403 = new Set(['client_disabled', 'call_forbidden', 'scope_not_granted']);
+
+/** The error code an external client sees for an internal error code. */
+export function externalErrorCode(status: number, code: string): string {
+  const mapped = CODE_MAP[code] ?? code;
+  return status === 403 && !DOCUMENTED_403.has(mapped) ? 'call_forbidden' : mapped;
+}
+
 const uuid = z.guid();
 const sendSchema = z.object({
   client_message_id: uuid,
@@ -84,11 +93,9 @@ export async function registerExternalClientRoutes(app: FastifyInstance, ctx: Ro
     let headers: Record<string, string> | undefined;
     if (error instanceof ApiError) {
       status = error.status;
-      code = CODE_MAP[error.code] ?? error.code;
+      code = externalErrorCode(status, error.code);
       message = error.message;
       headers = error.headers;
-      // Anything the interface does not expose is a refusal of this one call.
-      if (status === 403 && !['client_disabled', 'call_forbidden'].includes(code)) code = 'call_forbidden';
     } else {
       app.log.error({ err: error }, 'external client route failed');
     }
