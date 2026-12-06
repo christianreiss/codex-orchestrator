@@ -442,9 +442,10 @@ provider API key stored server-side in `provider_api_keys` (see
   sent nothing a provider acted on, and only when the route's emulated handler
   would take the request (the backend engine is on, the runner adapter is wired,
   the backend accepts the controls, the model resolves as below, `/responses` is
-  not streaming, no forced tool call on `/v1`, no `tools` on
-  `/anthropic/v1/messages` except one `web_search` server tool the Claude
-  backend can honor (see [Web search](#web-search-web_search-server-tool)),
+  not streaming, the request's tools are ones the emulated path runs (function
+  tools on `/v1`; custom tools, or one `web_search` server tool on the Claude
+  backend, on `/anthropic/v1/messages`; see
+  [Client tools on the emulated source](#client-tools-on-the-emulated-source-gateway-tool-protocol)),
   a supported `anthropic-version` with its body rules).
   While that readiness check fails, the forward runs exactly as without a
   fallback, so the provider's last 401/403/429 passes through unchanged.
@@ -1079,7 +1080,7 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
   - `POST /v1/responses` — minimal OpenAI-compatible Responses API compatibility adapter for non-streaming clients. Accepts `input` as a string, a bare content-part array, or a message-style array plus optional `instructions`, maps the request onto the backend chat flow, and returns a `response` object with `output[0].content[0].type="output_text"`. Text parts plus `image_url` / `input_image` parts are supported, including base64 `data:` URLs. `stream:true` is currently rejected on this endpoint. `model` uses the same strict allowlist and default-resolution behavior as chat completions. `stream:true` is rejected with `400 unsupported_stream`.
   - `POST /v1/completions` — legacy text completions endpoint. `model` uses the same strict allowlist and default-resolution behavior as chat completions.
   - `POST /v1/embeddings` — placeholder endpoint; returns `501` / `not_implemented` against the current backend.
-  - Forced function selection in Chat Completions and Responses returns `400 tools_not_supported` for text-only backends. Codex Chat Completions reports `finish_reason: "stop"` when the runner observes a successful native turn with an agent reply. Missing stop evidence remains `null`.
+  - Function tools (`tools`, legacy `functions`, every `tool_choice`) work on every backend through the [gateway tool protocol](#client-tools-on-the-emulated-source-gateway-tool-protocol); other tool types return `400 tools_not_supported`. Streaming chat sends `: keepalive` SSE comments every 15 s while the backend works. Codex Chat Completions reports `finish_reason: "stop"` when the runner observes a successful native turn with an agent reply. Missing stop evidence remains `null`.
   - `GET /v1/models` — lists the supported Codex model ids from the shared config/model allowlist used by the OpenAI-compatible API.
   - `GET /v1/models/{model}` — retrieves a single model object. Legacy aliases resolve to their current id; an empty or unknown id returns `404 model_not_found`.
   - `OPTIONS /v1/*` — CORS preflight for every OpenAI-compatible route; returns 204.
@@ -1998,7 +1999,7 @@ Anthropic-compatible Messages API.
 | `top_k` | integer | no | Top-k sampling. Same version rule as `temperature`. |
 | `stop_sequences` | string[] | no | Stop sequences. |
 | `stream` | boolean | no | Enable SSE streaming. |
-| `tools` / `tool_choice` | array / object | no | Only one `web_search` server tool, on the Claude backend — see [Web search](#web-search-web_search-server-tool). Any other tool (client tools, `web_fetch`, code execution, …) returns 400 `tools_not_supported` rather than silently generating a text-only reply. |
+| `tools` / `tool_choice` | array / object | no | Custom (client) tools on every backend — see [Client tools on the emulated source](#client-tools-on-the-emulated-source-gateway-tool-protocol) — or exactly one `web_search` server tool on the Claude backend — see [Web search](#web-search-web_search-server-tool). Other server tools (`web_fetch`, bash, code execution, computer use, MCP, …), or `web_search` next to custom tools, return 400 `tools_not_supported` rather than silently generating a text-only reply. |
 
 `messages[].content` may be a plain string or an array of content blocks:
 - `{type: "text", text: "..."}` for text
@@ -2038,6 +2039,9 @@ OpenAI-format image parts (`image_url`, `input_image`) are automatically convert
 | `message_stop` | Terminal event. |
 
 Currently the full response is emitted in a single `content_block_delta` (not incremental from the runner).
+The headers and an `event: ping` go out at once and a `ping` follows every 15 s
+while the backend works (clients drop a stream that stays silent, Hermes after
+120 s); a failure after that point arrives as the stream's `event: error`.
 
 ### Web search (`web_search` server tool)
 
@@ -2093,11 +2097,63 @@ blocked_domains?}` (`docs/auth-runner.md`) and answers with
 than passing a plain turn off as a search turn.
 
 Engine parity: web search is a feature of the Anthropic surface on the Claude
-backend only. The OpenAI-wire surfaces (`/v1`, `/grok/v1`, `/kimi/v1`) keep
-refusing tools on the emulated source, and `/anthropic/v1` routed to the Codex,
-Grok or Kimi backend answers a `web_search` tool with 400 `tools_not_supported`
-(no fallback); their upstream sources forward whatever the provider supports,
-unchanged.
+backend only. `/anthropic/v1` routed to the Codex, Grok or Kimi backend answers
+a `web_search` tool with 400 `tools_not_supported` (no fallback); upstream
+sources forward whatever the provider supports, unchanged. Client tools are a
+different matter: they run on every surface and backend (next section).
+
+### Client tools on the emulated source (gateway tool protocol)
+
+Operator decision 2026-12-06: any wire on any backend. A client's own tools
+(Anthropic custom tools, OpenAI function tools) work on the emulated source of
+every surface (`/anthropic/v1`, `/v1`, `/grok/v1`, `/kimi/v1`) and every backend
+engine. The client runs its tools exactly as against the provider's API; the
+gateway never executes one. Code: `api/src/services/gateway-tools/`
+(`protocol.ts` wire-neutral, `anthropic.ts` and `openai.ts` per wire).
+
+How: the subscription backends are CLIs that take a text transcript, so the
+tool catalog (name, description, input schema) and a call format go into the
+system instruction, and the model writes a call as
+`<tool_call_NONCE>{"name": …, "input": {…}}</tool_call_NONCE>`. The nonce is
+random per request, so text in the conversation or a tool result can never be
+mistaken for a call; only the model's answer is parsed, and only for that tag.
+Earlier calls and results of the conversation are rendered into the transcript
+in the same format (`<tool_result_NONCE id="…" name="…">…</tool_result_NONCE>`).
+
+| | Anthropic wire (`/anthropic/v1/messages`) | OpenAI wire (`/v1`, `/grok/v1`, `/kimi/v1`) |
+|---|---|---|
+| Tools accepted | Custom tools (`type` absent or `"custom"`; `name`, `description`, `input_schema`; `cache_control`, `strict`, `input_examples`, `eager_input_streaming` accepted and ignored). A custom tool may be named `web_search`: only `type` makes a server tool | Chat: `tools[]` of `type: "function"` (`parameters` optional) or the legacy `functions`. Responses: `tools[]` of `type: "function"` |
+| Choice | `tool_choice` `auto`, `any`, `tool` (named), `none`; `disable_parallel_tool_use` | `tool_choice` `auto`, `none`, `required`, a named function, `allowed_tools` (narrows the catalog; mode `auto`/`required`); legacy `function_call`; `parallel_tool_calls: false` |
+| History | `tool_use` / `tool_result` blocks (string, text, image and `search_result` content; `is_error`); `thinking` / `redacted_thinking` blocks are dropped | Chat: assistant `tool_calls` / `function_call`, `tool` / `function` messages. Responses: `function_call` / `function_call_output` items; `reasoning` items are dropped |
+| Answer | `text` (if any), then one `tool_use` block per call (`id` `toolu_…`), `stop_reason: "tool_use"` | Chat: `message.tool_calls` (`id` `call_…`, `arguments` a JSON string), `content: null` without text, `finish_reason: "tool_calls"`; legacy: `function_call`, `finish_reason: "function_call"`. Responses: a `message` item (if text), then `function_call` items (`id` `fc_…`, `call_id` `call_…`); `tools`, `tool_choice` and `parallel_tool_calls` echoed |
+| Streaming | Synthesized after the turn: a `tool_use` starts with `input: {}` and gets its input as one `input_json_delta`; pings as above | Synthesized after the turn: each call arrives whole in one `tool_calls` delta (index, id, name, full arguments); `: keepalive` comments every 15 s before. Responses streaming stays refused (`unsupported_stream`) |
+| Refused (400 `tools_not_supported`) | Server tools other than a lone `web_search`; `web_search` next to custom tools | Every non-function tool (custom free-form, web search, file search, code interpreter, MCP, computer use) |
+
+Validation: tool names must match `^[a-zA-Z0-9_-]{1,128}$` and be unique; a
+named choice must name a provided tool; a forced choice without tools is 400.
+A call the gateway cannot use (invalid JSON, an unknown tool, an `input` that is
+not an object, a call in a made-up tag, a required call missing, a call under
+`none`) gets one corrected retry: the gateway appends the rejected answer and a
+note saying what was wrong and runs the turn again. If the retry fails too, the
+request fails with **502 `tool_call_invalid`** (`api_error`) instead of handing
+the client a broken call; a streaming request gets it as the stream's error
+event. `usage` of a retried turn is the sum of both attempts.
+
+Backend behaviour: on a tool turn the runner starts Claude with `--tools ""`
+(no built-in tools: no shell, file or web access of its own); Codex, Grok and
+Kimi have no switch for that, so there the instruction alone says that only the
+caller's tools exist. Schemas are given to the model, not enforced: a call is
+checked for a known tool name and an object input, not against the schema
+(the client validates, as it must with the provider's API too). No
+fine-grained tool streaming, no `strict` guarantee, no `pause_turn`. The
+tool catalog makes the system prompt long (a few tools ≈ 1 KB, Hermes'
+19 tools ≈ 40 KB): above 96 KiB the runner hands system prompt and transcript
+to the CLI as a file and stdin instead of command-line arguments
+(`docs/auth-runner.md`).
+
+Fallback: a request whose tools the emulated path runs arms the emulated
+fallback like any other request; one it would refuse (a table row above) never
+does, so the provider's 401/403/429 passes through unchanged.
 
 ### `POST /anthropic/v1/messages/count_tokens`
 
@@ -2229,7 +2285,7 @@ All Anthropic endpoint errors use this envelope (distinct from the OpenAI `{"err
 | 502 | `api_error` | Backend/runner communication failure; `runner_bad_response` also for a runner without the web search protocol |
 | 503 | `api_error` | Backend not configured or API disabled by administrator |
 
-**Known deviations from upstream** (the runner backend shells out to the `claude` CLI rather than calling a raw model endpoint, which is the root constraint behind these): tool use is limited to the `web_search` server tool on the Claude backend (see [Web search](#web-search-web_search-server-tool) for what is synthesized) — any other tool is rejected up front with 400 `tools_not_supported` rather than silently generating a tool-less text reply; `/messages/count_tokens` returns a character-based estimate, not an exact tokenizer count; model objects omit the `capabilities` tree; error bodies carry no top-level `request_id` field (though the `request-id` response header is set); streaming emits the full response as a single `content_block_delta` (the runner has no token-by-token stream). `max_tokens` and `anthropic-version` are now enforced as upstream requires — no longer a deviation.
+**Known deviations from upstream** (the runner backend shells out to the `claude` CLI rather than calling a raw model endpoint, which is the root constraint behind these): client tools run through the [gateway tool protocol](#client-tools-on-the-emulated-source-gateway-tool-protocol) (calls are parsed from the model's text; schemas are not enforced; one corrected retry, then 502 `tool_call_invalid`), server tools are limited to `web_search` on the Claude backend (see [Web search](#web-search-web_search-server-tool) for what is synthesized) — any other server tool is rejected up front with 400 `tools_not_supported` rather than silently generating a tool-less text reply; `/messages/count_tokens` returns a character-based estimate, not an exact tokenizer count; model objects omit the `capabilities` tree; error bodies carry no top-level `request_id` field (though the `request-id` response header is set); streaming emits the full response as a single `content_block_delta` (the runner has no token-by-token stream). `max_tokens` and `anthropic-version` are now enforced as upstream requires — no longer a deviation.
 
 ### CORS Preflight
 

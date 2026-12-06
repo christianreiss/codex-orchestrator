@@ -57,7 +57,7 @@ describe('Kimi subscription gateway', () => {
     } finally { await app.close(); }
   });
 
-  it.each(['max_tokens', 'temperature', 'top_p', 'top_k', 'stop', 'stream', 'tools'])('rejects %s before requesting auth or executing', async control => {
+  it.each(['max_tokens', 'temperature', 'top_p', 'top_k', 'stop', 'stream'])('rejects %s before requesting auth or executing', async control => {
     const { app, snapshot, dispatched } = await harness();
     try {
       const values: Record<string, unknown> = { max_tokens: 10, temperature: 0, top_p: 0.5, top_k: 3, stop: ['END'], stream: true, tools: [{ type: 'function', function: { name: 'call' } }] };
@@ -66,6 +66,20 @@ describe('Kimi subscription gateway', () => {
       expect(reply.json().error.code).toBe('unsupported_generation_control');
       expect(snapshot).not.toHaveBeenCalled();
       expect(dispatched).not.toHaveBeenCalled();
+    } finally { await app.close(); }
+  });
+
+  it('runs function tools through the gateway tool protocol', async () => {
+    const { app, dispatched } = await harness();
+    try {
+      const reply = await app.inject({ method: 'POST', url: '/kimi/v1/chat/completions', headers: { authorization: 'Bearer kimi-key' }, payload: {
+        messages: [{ role: 'user', content: 'hi' }], tools: [{ type: 'function', function: { name: 'call' } }],
+      } });
+      expect(reply.statusCode, reply.body).toBe(200);
+      const body = JSON.parse(dispatched.mock.calls[0]?.[1]?.body as string);
+      expect(body).toMatchObject({ engine: 'kimi', builtin_tools: false });
+      expect(body.system).toContain('# Tools');
+      expect(body.system).toContain('"name": "call"');
     } finally { await app.close(); }
   });
 

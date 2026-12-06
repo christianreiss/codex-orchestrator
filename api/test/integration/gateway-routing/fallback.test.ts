@@ -439,8 +439,8 @@ describe('upstream source with the emulated fallback', () => {
       () => chat(h, GW_UPF, { model: 'davinci-002', messages: [{ role: 'user', content: 'hi' }] }),
       // A forced tool call is refused by the emulated handler.
       () => chat(h, GW_UPF, { model: OPENAI_DEFAULT_MODEL, tool_choice: 'required', messages: [{ role: 'user', content: 'hi' }] }),
-      // Anthropic tools are refused by the emulated handler.
-      () => messages(h, ANT_UPF, { tools: [{ name: 't', input_schema: { type: 'object' } }] }),
+      // A server tool the emulated handler cannot run (custom tools it can).
+      () => messages(h, ANT_UPF, { tools: [{ type: 'bash_20250124', name: 'bash' }] }),
       // Without anthropic-version the emulated route answers 400; the forward sends a default.
       () => messages(h, ANT_UPF, {}, {}),
     ];

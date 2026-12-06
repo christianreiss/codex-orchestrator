@@ -145,7 +145,7 @@ function serverToolStreamEvents(
         { event: 'content_block_start', data: { type: 'content_block_start', index, content_block: { type: 'text', text: '' } } },
         { event: 'content_block_delta', data: { type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text } } },
       );
-    } else if (block.type === 'server_tool_use') {
+    } else if (block.type === 'server_tool_use' || block.type === 'tool_use') {
       events.push(
         { event: 'content_block_start', data: { type: 'content_block_start', index, content_block: { ...block, input: {} } } },
         {
@@ -176,15 +176,21 @@ function serverToolStreamEvents(
   return events;
 }
 
+/** An SSE response that is already committed: headers are out, events follow. */
+export interface SseStream {
+  send(events: AnthropicSseEvent[]): void;
+  /** A keepalive `ping` event, as the Messages API sends while a turn runs. */
+  ping(): void;
+  /** The Messages API's in-stream error event; ends the stream. */
+  fail(err: unknown): void;
+  end(): void;
+}
+
 /**
- * Set the headers + body for a Fastify SSE reply. After this call, the response
- * is complete (Node `res.end()` was invoked); the handler should `return reply`
- * (or `return undefined`).
+ * Commit the SSE headers of a Fastify reply and return the stream. After this
+ * call the handler owns the response (`reply.hijack()`); it must end it.
  */
-export async function writeSseResponse(
-  reply: FastifyReply,
-  events: AnthropicSseEvent[],
-): Promise<void> {
+export function openSseStream(reply: FastifyReply): SseStream {
   reply.envelopeRaw = true;
   reply.header('content-type', 'text/event-stream; charset=utf-8');
   reply.header('cache-control', 'no-cache, no-transform');
@@ -206,12 +212,68 @@ export async function writeSseResponse(
     }
     raw.writeHead(reply.statusCode, headerEntries);
   }
+  const write = (evt: AnthropicSseEvent) => {
+    if (raw.writableEnded || raw.destroyed) return;
+    raw.write(`event: ${evt.event}\ndata: ${JSON.stringify(evt.data)}\n\n`);
+  };
+  return {
+    send: (events) => events.forEach(write),
+    ping: () => write({ event: 'ping', data: { type: 'ping' } }),
+    fail: (err) => {
+      write({ event: 'error', data: streamErrorBody(err) });
+      if (!raw.writableEnded) raw.end();
+    },
+    end: () => {
+      if (!raw.writableEnded) raw.end();
+    },
+  };
+}
 
-  for (const evt of events) {
-    raw.write(`event: ${evt.event}\n`);
-    raw.write(`data: ${JSON.stringify(evt.data)}\n\n`);
+function streamErrorBody(err: unknown): Record<string, unknown> {
+  const e = err && typeof err === 'object' ? (err as { message?: unknown; type?: unknown; status?: unknown }) : {};
+  const message = typeof e.message === 'string' && e.message ? e.message : 'Internal server error';
+  const type = typeof e.type === 'string' && e.type ? e.type : typeof e.status === 'number' && e.status < 500 ? 'invalid_request_error' : 'api_error';
+  return { type: 'error', error: { type, message } };
+}
+
+/** Seconds between keepalive pings while a turn runs (clients drop a stream silent for 120 s). */
+export const SSE_KEEPALIVE_MS = 15_000;
+
+/**
+ * Stream a turn that runs for a while: commit the headers now, ping every
+ * `SSE_KEEPALIVE_MS` while `produce` runs, then send its events. A failure
+ * after the headers is sent as the stream's `error` event.
+ */
+export async function streamWithKeepalive(
+  reply: FastifyReply,
+  produce: () => Promise<AnthropicSseEvent[]>,
+  intervalMs = SSE_KEEPALIVE_MS,
+): Promise<void> {
+  const stream = openSseStream(reply);
+  stream.ping();
+  const timer = setInterval(() => stream.ping(), intervalMs);
+  try {
+    stream.send(await produce());
+    stream.end();
+  } catch (err) {
+    stream.fail(err);
+  } finally {
+    clearInterval(timer);
   }
-  raw.end();
+}
+
+/**
+ * Set the headers + body for a Fastify SSE reply. After this call, the response
+ * is complete (Node `res.end()` was invoked); the handler should `return reply`
+ * (or `return undefined`).
+ */
+export async function writeSseResponse(
+  reply: FastifyReply,
+  events: AnthropicSseEvent[],
+): Promise<void> {
+  const stream = openSseStream(reply);
+  stream.send(events);
+  stream.end();
 }
 
 function randomHex(bytes: number): string {

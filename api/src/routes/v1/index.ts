@@ -17,12 +17,29 @@ import {
   makeRunnerConfig,
   normalizeChatMessages,
   normalizeResponsesInput,
+  responseFromChatCompletion,
+  type ChatCompletionResult,
   type OpenAiGenerationParams,
+  type OpenAiMessage,
+  type ResponsesResult,
 } from '../../services/adapters/runner-openai.js';
 import {
   chatCompletionStreamEvents,
   pipeOpenAiStream,
+  streamOpenAiWithKeepalive,
 } from '../../services/stream/openai-sse.js';
+import {
+  chatToolAnswer,
+  chatTools,
+  responsesToolAnswer,
+  responsesTools,
+  rewriteChatToolHistory,
+  rewriteResponsesToolInput,
+  sumChatUsage,
+  withToolInstructions,
+} from '../../services/gateway-tools/openai.js';
+import { runToolTurn, toolInstructions, type ToolProtocol } from '../../services/gateway-tools/protocol.js';
+import { capabilitiesFor } from '../../services/transport-capabilities.js';
 import { API_SURFACES, type ApiSurfaceId } from '../../services/api-surfaces.js';
 import {
   assertBackendRequestControls,
@@ -132,7 +149,8 @@ async function mountOpenAiCompatRoutes(
       ? overrides.models.resolveRequestedModel(value)
       : resolveGenerationModel(backend, identity, value, { lenient: req.gatewayFallback != null });
   const validateBackendControls = (backend: GatewayBackend, payload: Record<string, unknown>) =>
-    assertBackendRequestControls(backend.engine, { stream: payload.stream, tools: payload.tools ?? payload.functions, top_k: payload.top_k });
+    // Tools are not a CLI control: the gateway tool protocol runs them on every backend.
+    assertBackendRequestControls(backend.engine, { stream: payload.stream, top_k: payload.top_k });
   const lookupModel = (backend: GatewayBackend, id: string): Promise<string> =>
     backend.engine === identity && overrides.models ? overrides.models.resolveRequestedModel(id) : backend.models.resolve(id);
 
@@ -160,7 +178,8 @@ async function mountOpenAiCompatRoutes(
       fallbackReady: emulatedReady(async (req, backend) => {
         const payload = parseBody(req.body);
         validateBackendControls(backend, payload);
-        if (kind !== 'completions') assertToolChoiceSupported(payload);
+        if (kind === 'chat') chatTools(payload);
+        if (kind === 'responses') responsesTools(payload);
         if (kind === 'responses' && payload.stream === true) throw new Error('streaming responses are not emulated');
         // The handler resolves with `lenient` once the request has fallen back.
         await (backend.engine === identity && overrides.models
@@ -195,7 +214,8 @@ async function mountOpenAiCompatRoutes(
       ensureAdapter(adapter);
       const payload = parseBody(req.body);
       validateBackendControls(backend, payload);
-      const messages = normalizeChatMessages(payload.messages);
+      const tools = chatTools(payload);
+      const messages = normalizeChatMessages(tools ? rewriteChatToolHistory(payload.messages, tools.protocol) : payload.messages);
       if (messages === null) {
         throw new ApiError('Missing required parameter: messages', {
           status: 400,
@@ -204,19 +224,24 @@ async function mountOpenAiCompatRoutes(
           param: 'messages',
         });
       }
-      assertToolChoiceSupported(payload);
       const model = await resolveRequested(backend, payload.model, req);
       const params = extractParams(payload, { capKeys: ['max_completion_tokens', 'max_tokens'] });
-      const result = await adapter.chatCompletions(messages, model, params, signal);
+      const turn = async (): Promise<ChatCompletionResult> => {
+        if (!tools) return adapter.chatCompletions(messages, model, params, signal);
+        const { results, turn: parsed } = await runChatToolTurn(adapter, tools.protocol, messages, model, params, signal);
+        return chatToolAnswer(results.at(-1)!, parsed, tools.legacy, sumChatUsage(results.map((r) => r.usage)));
+      };
 
       if (payload.stream === true) {
-        const events = chatCompletionStreamEvents(result as unknown as Record<string, unknown>, {
-          includeUsage: wantsUsageChunk(payload),
-        });
-        await pipeOpenAiStream(reply, asyncIter(events));
+        // Headers and keepalives go out while the backend works: a CLI turn
+        // can outlast a client's idle timeout.
+        await streamOpenAiWithKeepalive(reply, async () =>
+          chatCompletionStreamEvents((await turn()) as unknown as Record<string, unknown>, {
+            includeUsage: wantsUsageChunk(payload),
+          }));
         return reply;
       }
-      return result;
+      return turn();
     }),
   });
 
@@ -228,7 +253,8 @@ async function mountOpenAiCompatRoutes(
       ensureAdapter(adapter);
       const payload = parseBody(req.body);
       validateBackendControls(backend, payload);
-      const messages = normalizeResponsesInput(payload.input, payload.instructions);
+      const protocol = responsesTools(payload);
+      const messages = normalizeResponsesInput(protocol ? rewriteResponsesToolInput(payload.input, protocol) : payload.input, payload.instructions);
       if (messages === null) {
         throw new ApiError('Missing required parameter: input', {
           status: 400,
@@ -237,7 +263,6 @@ async function mountOpenAiCompatRoutes(
           param: 'input',
         });
       }
-      assertToolChoiceSupported(payload);
       const model = await resolveRequested(backend, payload.model, req);
       const params = extractParams(payload, { capKeys: ['max_output_tokens'] });
       if (payload.stream === true) {
@@ -250,7 +275,14 @@ async function mountOpenAiCompatRoutes(
           },
         );
       }
-      return adapter.responses(messages, model, params, signal);
+      if (!protocol) return adapter.responses(messages, model, params, signal);
+      const { results, turn: parsed } = await runChatToolTurn(adapter, protocol, messages, model, params, signal);
+      const completion = { ...results.at(-1)!, usage: sumChatUsage(results.map((r) => r.usage)) };
+      const base: ResponsesResult = responseFromChatCompletion(
+        { ...completion, choices: [{ ...completion.choices[0]!, message: { role: 'assistant', content: parsed.text } }] },
+        capabilitiesFor('runner-cli', backend.engine).reportsStopReason,
+      );
+      return responsesToolAnswer(base, payload, protocol, parsed.calls);
     }),
   });
 
@@ -445,22 +477,32 @@ function wantsUsageChunk(payload: Record<string, unknown>): boolean {
 }
 
 /**
- * Reject a request that forces a tool call the backend can't fulfill:
- * `tool_choice:"required"`, a named `tool_choice:{type:"function"|"tool", ...}`,
- * or a named legacy `function_call`. `auto`/`none`/absent do NOT force a call.
+ * One Chat-shaped turn under the gateway tool protocol (Chat Completions and
+ * Responses share it): the instructions as a system message, the CLI's own
+ * tools off, and one corrected retry (`runToolTurn`).
  */
-function assertToolChoiceSupported(payload: Record<string, unknown>): void {
-  const tc = payload.tool_choice;
-  const choice = tc && typeof tc === 'object' ? tc as Record<string, unknown> : undefined;
-  const fc = payload.function_call;
-  if (tc === 'required' || choice?.type === 'function' || choice?.type === 'tool' ||
-      (choice?.type === 'allowed_tools' && choice.mode === 'required') ||
-      fc === 'required' || (fc && typeof fc === 'object')) {
-    throw new ApiError(
-      'This backend cannot fulfill a forced tool call. Remove tool_choice or set it to "auto".',
-      { status: 400, code: 'tools_not_supported', type: 'invalid_request_error', param: 'tool_choice' },
-    );
-  }
+function runChatToolTurn(
+  adapter: RunnerOpenAiAdapter,
+  protocol: ToolProtocol,
+  messages: OpenAiMessage[],
+  model: string,
+  params: OpenAiGenerationParams,
+  signal: AbortSignal,
+) {
+  const turnMessages = withToolInstructions(messages, toolInstructions(protocol));
+  return runToolTurn(
+    protocol,
+    (retry) => adapter.chatCompletions(
+      retry
+        ? [...turnMessages, { role: 'assistant', content: retry.previous }, { role: 'user', content: retry.note }]
+        : turnMessages,
+      model,
+      params,
+      signal,
+      { toolTurn: true },
+    ),
+    (result) => result.choices[0]?.message.content ?? '',
+  );
 }
 
 async function* asyncIter<T>(items: Iterable<T>): AsyncIterable<T> {

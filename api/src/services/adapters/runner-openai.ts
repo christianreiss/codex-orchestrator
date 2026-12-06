@@ -49,7 +49,13 @@ export interface ChatCompletionResult {
   model: string;
   choices: Array<{
     index: number;
-    message: { role: 'assistant'; content: string };
+    message: {
+      role: 'assistant';
+      /** Null only on a tool-call answer without text, as the OpenAI API sends it. */
+      content: string | null;
+      tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
+      function_call?: { name: string; arguments: string };
+    };
     /** Null when the CLI reported no stop reason. */
     finish_reason: string | null;
   }>;
@@ -81,6 +87,19 @@ export interface CompletionResult {
   } | null;
 }
 
+export interface ResponsesMessageItem {
+  id: string;
+  type: 'message';
+  status: 'completed' | 'incomplete';
+  role: 'assistant';
+  content: Array<{
+    type: 'output_text';
+    text: string;
+    annotations: never[];
+    logprobs: never[];
+  }>;
+}
+
 export interface ResponsesResult {
   id: string;
   object: 'response';
@@ -94,22 +113,19 @@ export interface ResponsesResult {
   incomplete_details: { reason: 'max_output_tokens' | 'content_filter' } | null;
   instructions: string | null;
   metadata: Record<string, never>;
-  tools: never[];
-  tool_choice: 'auto';
+  /** The request's tools, echoed (empty without tools). */
+  tools: unknown[];
+  tool_choice: unknown;
   text: { format: { type: 'text' } };
-  output: Array<{
+  output: Array<ResponsesMessageItem | {
     id: string;
-    type: 'message';
-    status: 'completed' | 'incomplete';
-    role: 'assistant';
-    content: Array<{
-      type: 'output_text';
-      text: string;
-      annotations: never[];
-      logprobs: never[];
-    }>;
+    type: 'function_call';
+    call_id: string;
+    name: string;
+    arguments: string;
+    status: 'completed';
   }>;
-  parallel_tool_calls: false;
+  parallel_tool_calls: boolean;
   usage: {
     input_tokens: number;
     input_tokens_details: { cached_tokens: number } | null;
@@ -117,6 +133,11 @@ export interface ResponsesResult {
     output_tokens_details: { reasoning_tokens: number } | null;
     total_tokens: number;
   } | null;
+}
+
+export interface RunnerTurnOptions {
+  /** A gateway tool protocol turn (`gateway-tools/`): run without the CLI's built-in tools. */
+  toolTurn?: boolean;
 }
 
 export interface RunnerOpenAiConfig {
@@ -175,6 +196,7 @@ export class RunnerOpenAiAdapter {
     model: string,
     params: OpenAiGenerationParams = {},
     signal?: AbortSignal,
+    options: RunnerTurnOptions = {},
   ): Promise<ChatCompletionResult> {
     // A backend that enforces `system` (Grok, Claude) gets system/developer
     // turns as its system instruction; Codex has nowhere to put one, so they
@@ -186,7 +208,7 @@ export class RunnerOpenAiAdapter {
     const { prompt, images } = buildPromptPayload(hoist ? messages.filter(message => !systemMessages.includes(message)) : messages);
     images.push(...systemImages);
     if (system) params = { ...params, system: [params.system, system].filter(Boolean).join('\n') };
-    const result = await this.runPrompt(prompt, model, images, params, signal);
+    const result = await this.runPrompt(prompt, model, images, params, signal, options);
     const usage = runnerOpenAiUsage(result, this.config.engine ?? ENGINE_CODEX);
     return {
       id: `chatcmpl-${randomBytes(12).toString('hex')}`,
@@ -209,7 +231,7 @@ export class RunnerOpenAiAdapter {
     model: string,
     params: OpenAiGenerationParams = {},
     signal?: AbortSignal,
-  ): Promise<ResponsesResult> {
+  ): Promise<ResponsesResult & { output: ResponsesMessageItem[] }> {
     const completion = await this.chatCompletions(messages, model, params, signal);
     return responseFromChatCompletion(completion, this.capabilities.reportsStopReason);
   }
@@ -245,6 +267,7 @@ export class RunnerOpenAiAdapter {
     images: OpenAiMessageImage[],
     params: OpenAiGenerationParams,
     signal?: AbortSignal,
+    options: RunnerTurnOptions = {},
   ): Promise<RunnerResponse> {
     signal?.throwIfAborted();
     assertRunnerPrompt(this.config.engine ?? ENGINE_CODEX, prompt, params.system);
@@ -295,6 +318,8 @@ export class RunnerOpenAiAdapter {
       // reports a `max_tokens` finish reason on this transport as a result.
       if (params.max_tokens !== undefined) body.max_tokens = params.max_tokens;
       if (params.system !== undefined) body.system = params.system;
+      // A gateway tool turn: the client's tools are in the instructions, the CLI's own stay off.
+      if (options.toolTurn) body.builtin_tools = false;
 
       const headers: Record<string, string> = { 'content-type': 'application/json' };
       if (this.config.sharedSecret.trim()) {
@@ -487,7 +512,7 @@ function renderMessageContent(
 export function responseFromChatCompletion(
   completion: ChatCompletionResult,
   nativeTelemetry = false,
-): ResponsesResult {
+): ResponsesResult & { output: ResponsesMessageItem[] } {
   const responseId = deriveId(completion.id, 'resp_');
   const messageId = deriveId(completion.id, 'msg_');
   const content = completion.choices[0]?.message.content ?? '';

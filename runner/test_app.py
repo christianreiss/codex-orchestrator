@@ -66,6 +66,64 @@ class RunnerAppTest(unittest.TestCase):
                 if label == "native failure":
                     self.assertEqual("Native response was interrupted", result["error"])
 
+    def test_claude_exec_moves_large_payloads_off_argv_and_drops_builtin_tools(self):
+        big_prompt = "user: " + "x" * (runner_app.ARGV_SAFE_BYTES + 10)
+        big_system = "# Tools\n" + "y" * (runner_app.ARGV_SAFE_BYTES + 10)
+        seen = {}
+
+        def run(cmd, **kwargs):
+            seen["cmd"] = cmd
+            with open(kwargs["stdin_path"], encoding="utf-8") as handle:
+                seen["stdin"] = handle.read()
+            with open(cmd[cmd.index("--system-prompt-file") + 1], encoding="utf-8") as handle:
+                seen["system"] = handle.read()
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"result": "ok", "usage": {}}), stderr="")
+
+        payload = runner_app.ExecRequest(
+            auth_json={"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token"}}, engine="claude",
+            prompt=big_prompt, system=big_system, builtin_tools=False, timeout_seconds=2,
+        )
+        with patch.object(runner_app, "run_prompt_process", side_effect=run):
+            result = runner_app._exec_prompt(payload)
+        self.assertEqual("ok", result["status"])
+        self.assertEqual(big_prompt, seen["stdin"])
+        self.assertEqual(big_system, seen["system"])
+        self.assertNotIn("--", seen["cmd"])
+        self.assertNotIn("--system-prompt", seen["cmd"])
+        self.assertEqual("", seen["cmd"][seen["cmd"].index("--tools") + 1])
+        self.assertTrue(all(len(arg.encode()) <= runner_app.ARGV_SAFE_BYTES for arg in seen["cmd"]))
+
+    def test_small_claude_and_codex_payloads_keep_argv_and_builtin_tools(self):
+        cmd = runner_app._build_claude_exec_cmd("hi", system="be brief", output_format="json")
+        self.assertEqual(["--", "hi"], cmd[-2:])
+        self.assertIn("--system-prompt", cmd)
+        self.assertNotIn("--tools", cmd)
+
+    def test_codex_exec_reads_a_large_prompt_from_stdin(self):
+        big_prompt = "user: " + "x" * (runner_app.ARGV_SAFE_BYTES + 10)
+        seen = {}
+
+        def run(cmd, **kwargs):
+            seen["cmd"] = cmd
+            with open(kwargs["stdin_path"], encoding="utf-8") as handle:
+                seen["stdin"] = handle.read()
+            done = "\n".join((
+                '{"type":"thread.started","thread_id":"test"}',
+                '{"type":"turn.started"}',
+                '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"ok"}}',
+                '{"type":"turn.completed","usage":{"input_tokens":4,"output_tokens":2}}',
+            ))
+            return subprocess.CompletedProcess(cmd, 0, stdout=done, stderr="")
+
+        payload = runner_app.ExecRequest(
+            auth_json={"tokens": {"access_token": "test-token"}}, prompt=big_prompt, timeout_seconds=2,
+        )
+        with patch.object(runner_app, "run_prompt_process", side_effect=run):
+            result = runner_app._exec_prompt(payload)
+        self.assertEqual("ok", result["status"])
+        self.assertEqual(big_prompt, seen["stdin"])
+        self.assertEqual(["--", "-"], seen["cmd"][-2:])
+
     def test_codex_exec_failure_keeps_provider_error_after_long_banner(self):
         payload = runner_app.ExecRequest(
             auth_json={"tokens": {"access_token": "test-token"}},

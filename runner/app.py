@@ -700,7 +700,16 @@ def _build_claude_exec_cmd(
     system: Optional[str] = None,
     max_tokens: Optional[int] = None,
     output_format: Optional[str] = None,
+    builtin_tools: bool = True,
+    system_file: Optional[str] = None,
+    prompt_via_stdin: bool = False,
 ) -> list[str]:
+    """The `claude --print` command line.
+
+    `system_file` replaces `--system-prompt` with `--system-prompt-file`, and
+    `prompt_via_stdin` leaves the prompt off the command line (the caller feeds
+    it as stdin): both for payloads too large for one argv entry.
+    """
     cmd = [CLAUDE_CLI_PATH, "--print"]
     if isinstance(model, str) and model.strip():
         cmd.extend(["--model", model.strip()])
@@ -708,19 +717,29 @@ def _build_claude_exec_cmd(
     # exits non-zero with "error: unknown option '--max-tokens'"). There is
     # currently no CLI-level way to cap output length on this path, so
     # max_tokens is accepted for wire-format validation but not forwarded.
-    if isinstance(system, str) and system.strip():
+    if system_file:
+        cmd.extend(["--system-prompt-file", system_file])
+    elif isinstance(system, str) and system.strip():
         cmd.extend(["--system-prompt", system.strip()])
+    if not builtin_tools:
+        # The empty list switches every built-in tool off.
+        cmd.extend(["--tools", ""])
     if isinstance(output_format, str) and output_format.strip():
         cmd.extend(["--output-format", output_format.strip()])
-    # Claude Code CLI does not have an --image flag; embed file references in the prompt.
-    effective_prompt = prompt
-    if image_paths:
-        image_notes = "\n".join(f"[Attached image: {p}]" for p in image_paths)
-        effective_prompt = f"{prompt}\n\n{image_notes}"
+    if prompt_via_stdin:
+        return cmd
     # "--" prevents a prompt that begins with "-" from being parsed as a CLI flag.
     cmd.append("--")
-    cmd.append(effective_prompt)
+    cmd.append(_claude_prompt_with_images(prompt, image_paths))
     return cmd
+
+
+def _claude_prompt_with_images(prompt: str, image_paths: Optional[list[str]]) -> str:
+    # Claude Code CLI does not have an --image flag; embed file references in the prompt.
+    if not image_paths:
+        return prompt
+    image_notes = "\n".join(f"[Attached image: {p}]" for p in image_paths)
+    return f"{prompt}\n\n{image_notes}"
 
 
 def _parse_claude_json_result(stdout: str) -> Optional[dict]:
@@ -1320,7 +1339,12 @@ def assist_project(payload: ProjectAssistRequest, request: Request):
 #: bound that exists is the difference between a rejected request and a runner
 #: OOM-killed mid-probe, taking the fleet's credential verification with it.
 MAX_PROMPT_CHARS = 1_000_000
-MAX_SYSTEM_PROMPT_CHARS = 100_000
+#: A gateway tool turn carries the client's tool catalog in the system prompt
+#: (often 40-70 KB), so the system prompt shares the prompt's bound; above
+#: ARGV_SAFE_BYTES both go through a file instead of argv (Linux caps a single
+#: argument at 128 KiB, which a long conversation passes easily).
+MAX_SYSTEM_PROMPT_CHARS = 1_000_000
+ARGV_SAFE_BYTES = 96 * 1024
 MAX_MODEL_CHARS = 200
 MIN_EXEC_TIMEOUT_SECONDS = 1.0
 MAX_EXEC_TIMEOUT_SECONDS = 600.0
@@ -1355,6 +1379,22 @@ class ExecRequest(BaseModel):
             "max_uses / allowed_domains / blocked_domains (see websearch.py)"
         ),
     )
+    builtin_tools: Optional[bool] = Field(
+        None,
+        description=(
+            "False on a gateway tool turn: the client's tools are in the system prompt, so the "
+            "CLI runs without its own built-in tools (Claude: --tools \"\"; other engines ignore it)"
+        ),
+    )
+
+
+def _write_exec_file(home_dir: str, name: str, text: str) -> str:
+    """A private file in the exec HOME (removed with it) for a payload too large for argv."""
+    path = os.path.join(home_dir, name)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    return path
 
 
 def _materialize_exec_images(images: list[ExecImageInput], home_dir: str) -> list[str]:
@@ -1484,7 +1524,14 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
         image_paths = _materialize_exec_images(payload.images or [], home_dir)
         if web_search_policy is not None:
             return _exec_claude_web_search(payload, prompt, env, home_dir, web_search_policy, timeout, cancelled)
+        stdin_path = None
         if engine == "claude":
+            full_prompt = _claude_prompt_with_images(prompt, image_paths)
+            system_file = None
+            if payload.system and len(payload.system.strip().encode("utf-8")) > ARGV_SAFE_BYTES:
+                system_file = _write_exec_file(home_dir, "system-prompt.txt", payload.system.strip())
+            if len(full_prompt.encode("utf-8")) > ARGV_SAFE_BYTES:
+                stdin_path = _write_exec_file(home_dir, "prompt.txt", full_prompt)
             cmd = _build_claude_exec_cmd(
                 prompt,
                 payload.model,
@@ -1492,17 +1539,27 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 system=payload.system,
                 max_tokens=payload.max_tokens,
                 output_format="json",
+                builtin_tools=payload.builtin_tools is not False,
+                system_file=system_file,
+                prompt_via_stdin=stdin_path is not None,
             )
         elif engine in ("grok", "kimi"):
             cmd = (grok if engine == "grok" else kimi).build_command(prompt, home_dir, payload.model, payload.system)
         elif engine == "codex":
-            cmd = _build_codex_exec_cmd(prompt, payload.model, image_paths, json_output=True)
+            if len(prompt.encode("utf-8")) > ARGV_SAFE_BYTES:
+                # `codex exec -` reads the prompt from stdin.
+                stdin_path = _write_exec_file(home_dir, "prompt.txt", prompt)
+                cmd = _build_codex_exec_cmd("-", payload.model, image_paths, json_output=True)
+            else:
+                cmd = _build_codex_exec_cmd(prompt, payload.model, image_paths, json_output=True)
         start = time.perf_counter()
         proc = run_prompt_process(
             cmd,
             env=env,
             timeout=timeout,
             cancelled=cancelled,
+            # Only when used: callers and stubs without the keyword keep working.
+            **({"stdin_path": stdin_path} if stdin_path else {}),
         )
         latency_ms = int((time.perf_counter() - start) * 1000)
         stdout = (proc.stdout or "").strip()

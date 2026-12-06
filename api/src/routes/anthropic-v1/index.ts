@@ -68,7 +68,7 @@ import {
   responseFromMessage,
   validateMessageSequence,
 } from '../../services/anthropic-compat.js';
-import { messageStreamEvents, writeSseResponse } from '../../http/stream/anthropic-sse.js';
+import { messageStreamEvents, streamWithKeepalive, writeSseResponse } from '../../http/stream/anthropic-sse.js';
 import { API_SURFACES } from '../../services/api-surfaces.js';
 import {
   anthropicModelObject,
@@ -81,7 +81,9 @@ import {
   type GatewayWiring,
 } from '../../services/gateway-backends.js';
 import type { Engine } from '../../util/engine.js';
-import { emulatedWebSearch } from '../../services/anthropic-web-search.js';
+import { emulatedTools, rewriteToolHistory, sumUsage, toolUseBlocks } from '../../services/gateway-tools/anthropic.js';
+import type { ClaudeMessageResponse } from '../../services/adapters/runner-claude.js';
+import { runToolTurn, toolInstructions } from '../../services/gateway-tools/protocol.js';
 
 /** The surface's model operations, in the Anthropic Models API shape. */
 interface AnthropicModels {
@@ -239,9 +241,9 @@ async function mountAnthropicCompatRoutes(
   const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
   const messagesHook = fallbackDispatch(async (req, { backend, models }) => {
     const payload = body(req);
-    // The handler's own rule: only the web_search server tool on the Claude
-    // backend; any other tool keeps the provider's answer (no fallback).
-    emulatedWebSearch(payload, backend.engine);
+    // The handler's own rule (custom tools on every backend, the web_search
+    // server tool on Claude); anything else keeps the provider's answer.
+    emulatedTools(payload, backend.engine);
     assertBackendRequestControls(backend.engine, { stream: payload.stream });
     await models.resolveRequestedModel(payload.model, { lenient: true });
   }, { adapter: true, messagesRules: true });
@@ -291,7 +293,10 @@ async function mountAnthropicCompatRoutes(
     handler: async (req, reply) => runGeneration(reply, async (signal) => {
       const { backend, adapter, models } = await deps.backend(req);
       const payload = (req.body ?? {}) as Record<string, unknown>;
-      let messages = normalizeChatMessages(payload.messages);
+      // Custom tools run through the gateway tool protocol on every backend;
+      // the web_search server tool runs natively on Claude (`anthropic-web-search.ts`).
+      const { webSearch, protocol } = emulatedTools(payload, backend.engine);
+      let messages = normalizeChatMessages(protocol ? rewriteToolHistory(payload.messages, protocol) : payload.messages);
       if (!messages) {
         throw new ApiError('Missing required parameter: messages', {
           status: 400,
@@ -300,8 +305,6 @@ async function mountAnthropicCompatRoutes(
           param: 'messages',
         });
       }
-      // Only the web_search server tool is emulated (`anthropic-web-search.ts`).
-      const webSearch = emulatedWebSearch(payload, backend.engine);
       assertBackendRequestControls(backend.engine, { stream: payload.stream });
       const model = await models.resolveRequestedModel(payload.model, lenient(req));
       const params = extractParams(payload, { requireMaxTokens: true });
@@ -320,12 +323,40 @@ async function mountAnthropicCompatRoutes(
       messages = mergeConsecutiveSameRole(messages);
 
       ensureAdapter(adapter);
-      const result = await adapter.messages(messages, model, params, signal, webSearch ? { webSearch } : undefined);
+      const turn = async (): Promise<ClaudeMessageResponse> => {
+        if (protocol) {
+          const turnParams = { ...params, system: [params.system, toolInstructions(protocol)].filter(Boolean).join('\n\n') };
+          const turnMessages = messages;
+          const { results, turn: parsed } = await runToolTurn(
+            protocol,
+            (retry) => adapter.messages(
+              retry ? [...turnMessages, { role: 'assistant', content: retry.previous }, { role: 'user', content: retry.note }] : turnMessages,
+              model,
+              turnParams,
+              signal,
+              { toolTurn: true },
+            ),
+            (r) => r.content.map((block) => (block.type === 'text' ? block.text : '')).join(''),
+          );
+          const last = results[results.length - 1]!;
+          return {
+            ...last,
+            content: [...(parsed.text ? [{ type: 'text' as const, text: parsed.text }] : []), ...toolUseBlocks(parsed.calls)],
+            stop_reason: parsed.calls.length > 0 ? 'tool_use' : last.stop_reason,
+            usage: sumUsage(results.map((r) => r.usage)),
+          };
+        }
+        return adapter.messages(messages, model, params, signal, webSearch ? { webSearch } : undefined);
+      };
 
       if (payload.stream === true) {
-        await writeSseResponse(reply, messageStreamEvents(result));
+        // Headers and pings go out while the backend works: clients drop a
+        // stream that stays silent (Hermes after 120 s), and a CLI turn can
+        // take longer. A failure from here on is the stream's error event.
+        await streamWithKeepalive(reply, async () => messageStreamEvents(await turn()));
         return reply;
       }
+      const result = await turn();
       return { ...result, usage: anthropicWireUsage(result.usage) };
     }),
   });

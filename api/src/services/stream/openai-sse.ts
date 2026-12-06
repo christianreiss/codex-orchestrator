@@ -56,6 +56,57 @@ export async function pipeOpenAiStream(
   }
 }
 
+/** Milliseconds between keepalive comments while a turn runs (clients drop a silent stream). */
+export const OPENAI_SSE_KEEPALIVE_MS = 15_000;
+
+/**
+ * Stream a turn that runs for a while: commit the headers now, write an SSE
+ * comment (`: keepalive`, ignored by every SSE parser) every
+ * `OPENAI_SSE_KEEPALIVE_MS` while `produce` runs, then its chunks and
+ * `[DONE]`. A failure after the headers is sent as an `error` data frame,
+ * as the OpenAI API does mid-stream.
+ */
+export async function streamOpenAiWithKeepalive(
+  reply: FastifyReply,
+  produce: () => Promise<SseEvent[]>,
+  intervalMs = OPENAI_SSE_KEEPALIVE_MS,
+): Promise<void> {
+  setupSseHeaders(reply);
+  reply.hijack();
+  const res = reply.raw;
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-cache',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no',
+  });
+  const write = (frame: string) => {
+    if (!res.writableEnded && !res.destroyed) res.write(frame);
+  };
+  write(': keepalive\n\n');
+  const timer = setInterval(() => write(': keepalive\n\n'), intervalMs);
+  try {
+    const events = await produce();
+    for (const ev of events) write(formatSseFrame(ev));
+    write(SSE_DONE);
+  } catch (err) {
+    const e = err && typeof err === 'object' ? (err as { message?: unknown; type?: unknown; code?: unknown }) : {};
+    write(formatSseFrame({
+      data: {
+        error: {
+          message: typeof e.message === 'string' && e.message ? e.message : 'Internal server error',
+          type: typeof e.type === 'string' ? e.type : 'api_error',
+          code: typeof e.code === 'string' ? e.code : null,
+          param: null,
+        },
+      },
+    }));
+  } finally {
+    clearInterval(timer);
+    if (!res.writableEnded) res.end();
+  }
+}
+
 /**
  * Build the chat.completion.chunk SSE event sequence from a fully-materialized
  * OpenAI chat-completion body. Mirrors `OpenAiCompat::chatCompletionStreamEvents`.
@@ -117,6 +168,21 @@ export function chatCompletionStreamEvents(
     });
   }
 
+  // Tool calls arrive whole: each call's arguments in its first delta, which
+  // SDKs accumulate exactly like a run of fragments.
+  const message = chatCompletionMessage(completion);
+  const toolCalls = Array.isArray(message?.tool_calls) ? (message.tool_calls as Array<Record<string, unknown>>) : [];
+  toolCalls.forEach((call, index) => {
+    events.push({
+      data: { ...base, choices: [{ index: 0, delta: { tool_calls: [{ index, ...call }] }, finish_reason: null }], ...usageField },
+    });
+  });
+  if (message?.function_call && typeof message.function_call === 'object') {
+    events.push({
+      data: { ...base, choices: [{ index: 0, delta: { function_call: message.function_call }, finish_reason: null }], ...usageField },
+    });
+  }
+
   events.push({
     data: {
       ...base,
@@ -153,6 +219,13 @@ function extractChatCompletionFinishReason(completion: Record<string, unknown>):
   if (!Array.isArray(choices)) return null;
   const first = choices[0] as Record<string, unknown> | undefined;
   return typeof first?.finish_reason === 'string' ? first.finish_reason : null;
+}
+
+function chatCompletionMessage(completion: Record<string, unknown>): Record<string, unknown> | undefined {
+  const choices = completion.choices;
+  if (!Array.isArray(choices) || choices.length === 0) return undefined;
+  const message = (choices[0] as Record<string, unknown> | undefined)?.message;
+  return message && typeof message === 'object' ? (message as Record<string, unknown>) : undefined;
 }
 
 function extractChatCompletionContent(completion: Record<string, unknown>): string {

@@ -148,25 +148,23 @@ describe('/v1/responses', () => {
     });
   });
 
-  it.each(['required', { type: 'function', name: 'lookup' }])(
-    'rejects a forced function call (%j) instead of returning ordinary text',
-    async (toolChoice) => {
+  it('refuses non-function tools and a forced call without tools', async () => {
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ tools: [{ type: 'web_search' }] }, 'tools_not_supported'],
+      [{ tools: [{ type: 'file_search', vector_store_ids: ['vs'] }] }, 'tools_not_supported'],
+      [{ tool_choice: 'required' }, 'invalid_request'],
+    ];
+    for (const [extra, code] of cases) {
       const r = await app.inject({
         method: 'POST',
         url: '/v1/responses',
         headers: { authorization: `Bearer ${key}` },
-        payload: {
-          input: 'Look it up.',
-          tools: [{ type: 'function', name: 'lookup', parameters: { type: 'object', properties: {} } }],
-          tool_choice: toolChoice,
-        },
+        payload: { input: 'Look it up.', ...extra },
       });
-      expect(r.statusCode).toBe(400);
-      expect(JSON.parse(r.payload)).toMatchObject({
-        error: { code: 'tools_not_supported', param: 'tool_choice' },
-      });
-    },
-  );
+      expect(r.statusCode, JSON.stringify(extra)).toBe(400);
+      expect(JSON.parse(r.payload).error.code, JSON.stringify(extra)).toBe(code);
+    }
+  });
 
   it('refuses streaming for /v1/responses', async () => {
     const r = await app.inject({

@@ -41,6 +41,7 @@ import {
   type WebSearchPolicy,
   type WebSearchToolResultBlock,
 } from '../anthropic-web-search.js';
+import type { AnthropicToolUseBlock } from '../gateway-tools/anthropic.js';
 
 export interface ClaudeMessage {
   role: 'user' | 'assistant' | 'system';
@@ -76,7 +77,7 @@ export interface ClaudeUsage {
   server_tool_use?: { web_search_requests: number };
 }
 
-export type ClaudeResponseBlock = { type: 'text'; text: string } | ServerToolUseBlock | WebSearchToolResultBlock;
+export type ClaudeResponseBlock = { type: 'text'; text: string } | ServerToolUseBlock | WebSearchToolResultBlock | AnthropicToolUseBlock;
 
 export interface ClaudeMessageResponse {
   id: string;
@@ -99,6 +100,12 @@ export interface ClaudeTurnOptions {
    * (`anthropic-web-search.ts`). Claude backend only; the route validates it.
    */
   webSearch?: WebSearchPolicy;
+  /**
+   * A turn of the gateway tool protocol (`gateway-tools/`): the client's tools
+   * are in the system instruction, so the runner starts the CLI without its
+   * own built-in tools where the CLI allows that (Claude).
+   */
+  toolTurn?: boolean;
 }
 
 export interface RunnerClaudeAdapter {
@@ -222,6 +229,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
         if (maxTokens !== undefined && maxTokens !== null) payload.max_tokens = maxTokens;
         if (system !== undefined && system !== null) payload.system = system;
         if (webSearch) payload.web_search = webSearch;
+        if (options?.toolTurn) payload.builtin_tools = false;
 
         const headers: Record<string, string> = { 'content-type': 'application/json' };
         if (secret) headers['x-runner-auth'] = secret;

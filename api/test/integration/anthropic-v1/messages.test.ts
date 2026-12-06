@@ -371,7 +371,7 @@ describe('POST /anthropic/v1/messages', () => {
     });
   });
 
-  it('400s when tools are supplied (not yet supported by this backend)', async () => {
+  it('400s on a server tool the emulated path cannot run', async () => {
     const r = await app.inject({
       method: 'POST',
       url: '/anthropic/v1/messages',
@@ -379,8 +379,7 @@ describe('POST /anthropic/v1/messages', () => {
       payload: {
         max_tokens: 64,
         messages: [{ role: 'user', content: 'hi' }],
-        tools: [{ name: 'get_weather', input_schema: { type: 'object', properties: {} } }],
-        tool_choice: { type: 'tool', name: 'get_weather' },
+        tools: [{ type: 'bash_20250124', name: 'bash' }],
       },
     });
     expect(r.statusCode).toBe(400);
@@ -1100,5 +1099,173 @@ describe('web_search server tool on the emulated path', () => {
     expect(old.statusCode).toBe(502);
     expect(JSON.parse(old.payload)).toMatchObject({ error: { code: 'runner_bad_response' } });
     await plain.app.close();
+  });
+});
+
+describe('custom tools on the emulated path (gateway tool protocol)', () => {
+  const env = { AUTH_RUNNER_URL: 'http://runner/verify', AUTH_RUNNER_SHARED_SECRET: 's', AUTH_RUNNER_EXEC_TIMEOUT: 60 } as never;
+  const headers = {
+    'content-type': 'application/json', 'x-api-key': VALID_KEY, ...AV,
+    'anthropic-beta': 'interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
+  };
+  const TOOLS = [
+    { name: 'read_file', description: 'Read a file.', input_schema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } },
+    // A custom tool that shares the server tool's name: only `type` makes a server tool.
+    { name: 'web_search', description: 'Search the web.', input_schema: { type: 'object', properties: { query: { type: 'string' } } } },
+  ];
+  /** A Hermes turn: cache breakpoints everywhere, adaptive thinking, a tool round trip in the history. */
+  const hermesTurn = (extra: Record<string, unknown> = {}) => ({
+    model: 'claude-opus-5-5',
+    max_tokens: 128000,
+    system: [
+      { type: 'text', text: 'You are Hermes.', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 'Be precise.' },
+    ],
+    thinking: { type: 'adaptive', display: 'summarized' },
+    output_config: { effort: 'medium' },
+    tools: TOOLS,
+    tool_choice: { type: 'auto' },
+    messages: [
+      { role: 'user', content: 'Read /etc/hostname and tell me what it says.' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: 'I should read the file.', signature: 'sig' },
+          { type: 'tool_use', id: 'toolu_01A', name: 'read_file', input: { path: '/etc/hostname' }, cache_control: { type: 'ephemeral' } },
+        ],
+      },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_01A', content: '{"content":"cnt"}', cache_control: { type: 'ephemeral' } }] },
+    ],
+    ...extra,
+  });
+
+  /** A runner that answers dispatch i with `answers[i]` (then the last one again), `{tag}` replaced by this request's call tag. */
+  async function toolApp(answers: string[], engine?: 'claude' | 'codex') {
+    const dispatched: Array<Record<string, unknown>> = [];
+    const fetcher = (async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      dispatched.push(body);
+      const nonce = /tool_call_([0-9a-f]{8})/.exec(`${body.system ?? ''}${body.prompt ?? ''}`)?.[1] ?? 'none';
+      const output = (answers[Math.min(dispatched.length, answers.length) - 1] ?? '').replaceAll('{tag}', `tool_call_${nonce}`);
+      return new Response(JSON.stringify({ status: 'ok', output, input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, stop_reason: 'end_turn' }));
+    }) as typeof fetch;
+    const adapter = createRunnerClaudeAdapter({ env, fetcher, engine, getAuthSnapshot: async () => ({ claudeAiOauth: { accessToken: 't' } }) });
+    return { app: await buildApp({ adapter }), dispatched };
+  }
+  const post = (app: FastifyInstance, payload: Record<string, unknown>) =>
+    app.inject({ method: 'POST', url: '/anthropic/v1/messages', headers, payload });
+
+  it('answers a Hermes turn with a tool_use block and renders the round trip for the backend', async () => {
+    const { app, dispatched } = await toolApp(['Let me look.\n<{tag}>{"name": "web_search", "input": {"query": "cnt hostname"}}</{tag}>']);
+    const r = await post(app, hermesTurn());
+    expect(r.statusCode, r.payload).toBe(200);
+    const body = JSON.parse(r.payload);
+    expect(body).toMatchObject({ type: 'message', role: 'assistant', stop_reason: 'tool_use' });
+    expect(body.content).toEqual([
+      { type: 'text', text: 'Let me look.' },
+      { type: 'tool_use', id: expect.stringMatching(/^toolu_[A-Za-z0-9]{24}$/), name: 'web_search', input: { query: 'cnt hostname' } },
+    ]);
+    const sent = dispatched[0]!;
+    expect(sent).toMatchObject({ builtin_tools: false, engine: 'claude' });
+    expect(sent).not.toHaveProperty('web_search');
+    const nonce = /tool_call_([0-9a-f]{8})/.exec(String(sent.system))![1];
+    expect(String(sent.system)).toContain('You are Hermes.');
+    expect(String(sent.system)).toContain('"name": "read_file"');
+    expect(String(sent.prompt)).toContain(`<tool_call_${nonce}>{"id":"toolu_01A","name":"read_file","input":{"path":"/etc/hostname"}}</tool_call_${nonce}>`);
+    expect(String(sent.prompt)).toContain(`<tool_result_${nonce} id="toolu_01A" name="read_file">{"content":"cnt"}</tool_result_${nonce}>`);
+    expect(String(sent.prompt)).not.toContain('I should read the file.');
+    await app.close();
+  });
+
+  it('streams pings first, then tool_use with its input as one input_json_delta', async () => {
+    const { app } = await toolApp(['<{tag}>{"name": "read_file", "input": {"path": "/etc/hosts"}}</{tag}>']);
+    const r = await post(app, hermesTurn({ stream: true }));
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toContain('text/event-stream');
+    const events = r.payload.trim().split('\n\n').map((chunk) => JSON.parse(chunk.split('\n')[1]!.slice('data: '.length)));
+    expect(events[0]).toEqual({ type: 'ping' });
+    const types = events.map((e) => e.type).filter((t) => t !== 'ping');
+    expect(types).toEqual(['message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop']);
+    const start = events.find((e) => e.type === 'content_block_start');
+    expect(start.content_block).toMatchObject({ type: 'tool_use', name: 'read_file', input: {} });
+    expect(events.find((e) => e.type === 'content_block_delta').delta).toEqual({ type: 'input_json_delta', partial_json: '{"path":"/etc/hosts"}' });
+    expect(events.find((e) => e.type === 'message_delta').delta.stop_reason).toBe('tool_use');
+    await app.close();
+  });
+
+  it('answers in text when the model calls nothing, and keeps parallel calls in order', async () => {
+    const plain = await toolApp(['The hostname is cnt.']);
+    const text = await post(plain.app, hermesTurn());
+    expect(JSON.parse(text.payload)).toMatchObject({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'The hostname is cnt.' }] });
+    await plain.app.close();
+
+    const two = await toolApp(['<{tag}>{"name":"read_file","input":{"path":"/a"}}</{tag}>\n<{tag}>{"name":"read_file","input":{"path":"/b"}}</{tag}>']);
+    const both = JSON.parse((await post(two.app, hermesTurn())).payload);
+    expect(both.content.map((b: { input: unknown }) => b.input)).toEqual([{ path: '/a' }, { path: '/b' }]);
+    const one = JSON.parse((await post(two.app, hermesTurn({ tool_choice: { type: 'auto', disable_parallel_tool_use: true } }))).payload);
+    expect(one.content.map((b: { input: unknown }) => b.input)).toEqual([{ path: '/a' }]);
+    await two.app.close();
+  });
+
+  it('retries once with a correction, and 502s instead of sending a broken call', async () => {
+    const fixed = await toolApp(['<{tag}>{"name": "read_file", "input": {"path": </{tag}>', '<{tag}>{"name": "read_file", "input": {"path": "/x"}}</{tag}>']);
+    const r = await post(fixed.app, hermesTurn());
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(JSON.parse(r.payload).content[0]).toMatchObject({ type: 'tool_use', input: { path: '/x' } });
+    expect(fixed.dispatched).toHaveLength(2);
+    expect(String(fixed.dispatched[1]!.prompt)).toContain('Your previous reply could not be used: a tool call was not valid JSON.');
+    expect(JSON.parse(r.payload).usage).toMatchObject({ input_tokens: 20, output_tokens: 10 });
+    await fixed.app.close();
+
+    const never = await toolApp(['I will not.', 'Still not.']);
+    const forced = await post(never.app, hermesTurn({ tool_choice: { type: 'tool', name: 'read_file' } }));
+    expect(forced.statusCode).toBe(502);
+    expect(JSON.parse(forced.payload)).toMatchObject({ error: { type: 'api_error', code: 'tool_call_invalid' } });
+    expect(never.dispatched).toHaveLength(2);
+    await never.app.close();
+
+    const made_up = await toolApp(['<tool_call>{"name":"read_file","input":{}}</tool_call>', '<{tag}>{"name":"nope","input":{}}</{tag}>']);
+    const wrong = await post(made_up.app, hermesTurn());
+    expect(wrong.statusCode).toBe(502);
+    expect(JSON.parse(wrong.payload).error.message).toContain('"nope" is not one of the provided tools');
+    expect(String(made_up.dispatched[1]!.prompt)).toContain('must use exactly the tag');
+    await made_up.app.close();
+  });
+
+  it('reports a failure after the stream started as the stream error event', async () => {
+    const never = await toolApp(['no', 'no']);
+    const r = await post(never.app, hermesTurn({ stream: true, tool_choice: { type: 'any' } }));
+    expect(r.statusCode).toBe(200);
+    const events = r.payload.trim().split('\n\n').map((chunk) => JSON.parse(chunk.split('\n')[1]!.slice('data: '.length)));
+    expect(events.at(-1)).toMatchObject({ type: 'error', error: { type: 'api_error', message: expect.stringContaining('must call at least one tool') } });
+    await never.app.close();
+  });
+
+  it('runs on the Codex backend with the instructions folded into the transcript', async () => {
+    const { app, dispatched } = await toolApp(['<{tag}>{"name":"read_file","input":{"path":"/etc/hostname"}}</{tag}>'], 'codex');
+    const r = await post(app, hermesTurn());
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(JSON.parse(r.payload).stop_reason).toBe('tool_use');
+    expect(dispatched[0]).toMatchObject({ engine: 'codex' });
+    expect(String(dispatched[0]!.prompt)).toContain('# Tools');
+    await app.close();
+  });
+
+  it('refuses tool requests it cannot honor before the runner is asked', async () => {
+    const { app, dispatched } = await toolApp([]);
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ tools: [...TOOLS, { type: 'web_search_20260209', name: 'web_search_server' }] }, 'tools_not_supported'],
+      [{ tools: [{ type: 'computer_20250124', name: 'computer', display_width_px: 1, display_height_px: 1 }] }, 'tools_not_supported'],
+      [{ tools: [TOOLS[0], TOOLS[0]] }, 'invalid_request'],
+      [{ tools: [{ name: 'bad name', input_schema: { type: 'object' } }] }, 'invalid_request'],
+      [{ tools: TOOLS, tool_choice: { type: 'tool', name: 'missing' } }, 'invalid_request'],
+    ];
+    for (const [extra, code] of cases) {
+      const r = await post(app, hermesTurn(extra));
+      expect(r.statusCode, JSON.stringify(extra)).toBe(400);
+      expect(JSON.parse(r.payload).error.code, JSON.stringify(extra)).toBe(code);
+    }
+    expect(dispatched).toHaveLength(0);
+    await app.close();
   });
 });

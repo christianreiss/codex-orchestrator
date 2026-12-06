@@ -46,15 +46,21 @@ def _stop(proc):
         signal_group(proc, signal.SIGKILL)
 
 
-def run_prompt_process(cmd, *, env, timeout, cancelled=None, cwd=None):
+def run_prompt_process(cmd, *, env, timeout, cancelled=None, cwd=None, stdin_path=None):
+    """Run a CLI turn. `stdin_path` feeds a file as stdin (a prompt too large for argv)."""
     cancelled = cancelled if cancelled is not None else threading.Event()
     if cancelled.is_set():
         raise ExecCancelled("exec cancelled")
-    proc = subprocess.Popen(
-        cmd, env=env, cwd=cwd, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        start_new_session=True,
-    )
+    stdin = open(stdin_path, "rb") if stdin_path else subprocess.DEVNULL
+    try:
+        proc = subprocess.Popen(
+            cmd, env=env, cwd=cwd, stdin=stdin,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+    finally:
+        if stdin_path:
+            stdin.close()
     deadline = time.monotonic() + timeout
     try:
         captures = [bytearray(), bytearray()]

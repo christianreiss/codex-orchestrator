@@ -388,26 +388,22 @@ describe('/v1/chat/completions', () => {
     await app2.close();
   });
 
-  it('400s when tool_choice forces a call (required)', async () => {
+  it('400s when tool_choice forces a call without tools', async () => {
     const { app: app2, validKey: vk2 } = await buildHarness({ adapter: fakeAdapter() });
-    const r = await app2.inject({
-      method: 'POST',
-      url: '/v1/chat/completions',
-      headers: { authorization: `Bearer ${vk2}` },
-      payload: {
-        messages: [{ role: 'user', content: 'weather?' }],
-        tools: [{ type: 'function', function: { name: 'get_weather', parameters: {} } }],
-        tool_choice: 'required',
-      },
-    });
-    expect(r.statusCode).toBe(400);
-    expect(JSON.parse(r.payload)).toMatchObject({
-      error: { type: 'invalid_request_error', code: 'tools_not_supported', param: 'tool_choice' },
-    });
+    for (const tool_choice of ['required', { type: 'function', function: { name: 'get_weather' } }]) {
+      const r = await app2.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: { authorization: `Bearer ${vk2}` },
+        payload: { messages: [{ role: 'user', content: 'weather?' }], tool_choice },
+      });
+      expect(r.statusCode).toBe(400);
+      expect(JSON.parse(r.payload)).toMatchObject({ error: { type: 'invalid_request_error', param: 'tool_choice' } });
+    }
     await app2.close();
   });
 
-  it('400s when tool_choice names a specific function', async () => {
+  it('400s on a tool type the emulated path cannot run', async () => {
     const { app: app2, validKey: vk2 } = await buildHarness({ adapter: fakeAdapter() });
     const r = await app2.inject({
       method: 'POST',
@@ -415,13 +411,11 @@ describe('/v1/chat/completions', () => {
       headers: { authorization: `Bearer ${vk2}` },
       payload: {
         messages: [{ role: 'user', content: 'weather?' }],
-        tool_choice: { type: 'function', function: { name: 'get_weather' } },
+        tools: [{ type: 'custom', custom: { name: 'grammar' } }],
       },
     });
     expect(r.statusCode).toBe(400);
-    expect(JSON.parse(r.payload)).toMatchObject({
-      error: { code: 'tools_not_supported' },
-    });
+    expect(JSON.parse(r.payload)).toMatchObject({ error: { code: 'tools_not_supported', param: 'tools.0.type' } });
     await app2.close();
   });
 
