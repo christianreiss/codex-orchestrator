@@ -184,6 +184,34 @@ export interface SseStream {
   /** The Messages API's in-stream error event; ends the stream. */
   fail(err: unknown): void;
   end(): void;
+  /**
+   * Re-run the owner response check (the key or its route may have changed
+   * while the turn ran); throws like it does before the headers.
+   */
+  recheck(): void;
+}
+
+/** How long a streamed turn may fail before the headers go out, so early refusals keep their HTTP status. */
+export const SSE_EARLY_FAILURE_MS = 1_500;
+
+/**
+ * Wait up to `ms` for `pending`: its outcome if it settled by then, else
+ * null. The promise keeps running (and is awaited later) either way.
+ */
+export async function settledWithin<T>(
+  pending: Promise<T>,
+  ms: number,
+): Promise<{ ok: true; value: T } | { ok: false; error: unknown } | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms); });
+  try {
+    return await Promise.race([
+      pending.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error })),
+      timeout,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -199,7 +227,9 @@ export function openSseStream(reply: FastifyReply): SseStream {
   reply.status(200);
 
   // Force Fastify to commit headers + own the body.
-  const runtime=reply.server.db?ownerRuntimeFor(reply.server.db):undefined;if(runtime)ownerReadResponseGuard(runtime)();
+  const runtime=reply.server.db?ownerRuntimeFor(reply.server.db):undefined;
+  const guard = runtime ? ownerReadResponseGuard(runtime) : () => {};
+  guard();
   reply.hijack();
   const raw = reply.raw;
   // Headers are written lazily by hijack(); ensure they go out now.
@@ -226,6 +256,7 @@ export function openSseStream(reply: FastifyReply): SseStream {
     end: () => {
       if (!raw.writableEnded) raw.end();
     },
+    recheck: guard,
   };
 }
 
@@ -240,20 +271,34 @@ function streamErrorBody(err: unknown): Record<string, unknown> {
 export const SSE_KEEPALIVE_MS = 15_000;
 
 /**
- * Stream a turn that runs for a while: commit the headers now, ping every
- * `SSE_KEEPALIVE_MS` while `produce` runs, then send its events. A failure
- * after the headers is sent as the stream's `error` event.
+ * Stream a turn that runs for a while. A turn that fails within
+ * `SSE_EARLY_FAILURE_MS` (validation, auth, quota) throws before anything is
+ * written, so the client gets the real HTTP status; one that finishes that
+ * fast is written in one go. Otherwise the headers are committed, a `ping`
+ * goes out every `SSE_KEEPALIVE_MS` while `produce` runs, then its events;
+ * a later failure is the stream's `error` event.
  */
 export async function streamWithKeepalive(
   reply: FastifyReply,
   produce: () => Promise<AnthropicSseEvent[]>,
   intervalMs = SSE_KEEPALIVE_MS,
+  graceMs = SSE_EARLY_FAILURE_MS,
 ): Promise<void> {
+  const pending = produce();
+  const early = await settledWithin(pending, graceMs);
+  if (early && !early.ok) throw early.error;
   const stream = openSseStream(reply);
+  if (early) {
+    stream.send(early.value);
+    stream.end();
+    return;
+  }
   stream.ping();
   const timer = setInterval(() => stream.ping(), intervalMs);
   try {
-    stream.send(await produce());
+    const events = await pending;
+    stream.recheck();
+    stream.send(events);
     stream.end();
   } catch (err) {
     stream.fail(err);

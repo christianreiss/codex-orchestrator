@@ -1,4 +1,6 @@
 import type { FastifyReply } from 'fastify';
+import { ownerReadResponseGuard, ownerRuntimeFor } from '../../control-plane/state/runtime.js';
+import { SSE_EARLY_FAILURE_MS, settledWithin } from '../../http/stream/anthropic-sse.js';
 
 /**
  * Server-Sent Events writer for OpenAI streaming endpoints. Each chunk is
@@ -60,17 +62,26 @@ export async function pipeOpenAiStream(
 export const OPENAI_SSE_KEEPALIVE_MS = 15_000;
 
 /**
- * Stream a turn that runs for a while: commit the headers now, write an SSE
- * comment (`: keepalive`, ignored by every SSE parser) every
- * `OPENAI_SSE_KEEPALIVE_MS` while `produce` runs, then its chunks and
- * `[DONE]`. A failure after the headers is sent as an `error` data frame,
- * as the OpenAI API does mid-stream.
+ * Stream a turn that runs for a while. A turn that fails within
+ * `SSE_EARLY_FAILURE_MS` (validation, auth, quota) throws before anything is
+ * written, so the client gets the real HTTP status. Otherwise the headers
+ * are committed, an SSE comment (`: keepalive`, ignored by every SSE parser)
+ * goes out every `OPENAI_SSE_KEEPALIVE_MS` while `produce` runs, then its
+ * chunks and `[DONE]`. A later failure is sent as an `error` data frame, as
+ * the OpenAI API does mid-stream.
  */
 export async function streamOpenAiWithKeepalive(
   reply: FastifyReply,
   produce: () => Promise<SseEvent[]>,
   intervalMs = OPENAI_SSE_KEEPALIVE_MS,
+  graceMs = SSE_EARLY_FAILURE_MS,
 ): Promise<void> {
+  const pending = produce();
+  const early = await settledWithin(pending, graceMs);
+  if (early && !early.ok) throw early.error;
+  const runtime = reply.server.db ? ownerRuntimeFor(reply.server.db) : undefined;
+  const guard = runtime ? ownerReadResponseGuard(runtime) : () => {};
+  guard();
   setupSseHeaders(reply);
   reply.hijack();
   const res = reply.raw;
@@ -83,10 +94,11 @@ export async function streamOpenAiWithKeepalive(
   const write = (frame: string) => {
     if (!res.writableEnded && !res.destroyed) res.write(frame);
   };
-  write(': keepalive\n\n');
-  const timer = setInterval(() => write(': keepalive\n\n'), intervalMs);
+  if (!early) write(': keepalive\n\n');
+  const timer = early ? undefined : setInterval(() => write(': keepalive\n\n'), intervalMs);
   try {
-    const events = await produce();
+    const events = await pending;
+    if (!early) guard();
     for (const ev of events) write(formatSseFrame(ev));
     write(SSE_DONE);
   } catch (err) {

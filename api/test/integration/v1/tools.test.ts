@@ -84,11 +84,10 @@ describe('/v1/chat/completions with function tools', () => {
     await app.close();
   });
 
-  it('streams keepalive, then the call as one tool_calls delta and finish_reason tool_calls', async () => {
+  it('streams the call as one tool_calls delta and finish_reason tool_calls', async () => {
     const { app } = await harness(['Checking.<{tag}>{"name":"get_weather","input":{"city":"Paris"}}</{tag}>']);
     const r = await post(app, '/v1/chat/completions', { model: 'gpt-6.1-terra', messages: history.slice(0, 2), tools: [WEATHER], stream: true });
     expect(r.statusCode).toBe(200);
-    expect(r.payload.startsWith(': keepalive\n\n')).toBe(true);
     const frames = r.payload.split('\n\n').filter((f) => f.startsWith('data: ') && f !== 'data: [DONE]').map((f) => JSON.parse(f.slice(6)));
     const deltas = frames.map((f) => f.choices[0]?.delta);
     expect(deltas).toContainEqual({ content: 'Checking.' });
@@ -117,7 +116,7 @@ describe('/v1/chat/completions with function tools', () => {
     await app.close();
   });
 
-  it('retries once and answers 502 tool_call_invalid instead of a broken call; streaming sends the error frame', async () => {
+  it('retries once and answers 502 tool_call_invalid instead of a broken call, streaming too', async () => {
     const { app, dispatched } = await harness(['<{tag}>{"name":"get_weather","input":"Berlin"}</{tag}>', 'no call']);
     const r = await post(app, '/v1/chat/completions', { model: 'gpt-6.1-terra', messages: [{ role: 'user', content: 'hi' }], tools: [WEATHER], tool_choice: 'required' });
     expect(r.statusCode).toBe(502);
@@ -126,9 +125,11 @@ describe('/v1/chat/completions with function tools', () => {
     expect(String(dispatched[1]!.prompt)).toContain('the input of "get_weather" must be a JSON object');
 
     const s = await post(app, '/v1/chat/completions', { model: 'gpt-6.1-terra', messages: [{ role: 'user', content: 'hi' }], tools: [WEATHER], tool_choice: 'required', stream: true });
-    expect(s.statusCode).toBe(200);
-    expect(s.payload).toContain('"code":"tool_call_invalid"');
-    expect(s.payload).not.toContain('[DONE]');
+    expect(s.statusCode).toBe(502);
+    expect(JSON.parse(s.payload)).toMatchObject({ error: { code: 'tool_call_invalid' } });
+    const sampling = await post(app, '/v1/chat/completions', { model: 'gpt-6.1-terra', messages: [{ role: 'user', content: 'hi' }], stream: true, temperature: 0 });
+    expect(sampling.statusCode).toBe(400);
+    expect(JSON.parse(sampling.payload)).toMatchObject({ error: { code: 'unsupported_generation_control' } });
     await app.close();
   });
 

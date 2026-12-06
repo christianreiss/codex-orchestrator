@@ -1080,7 +1080,7 @@ Suspending an engine keeps everything; *destroy* removes it from every host.
   - `POST /v1/responses` — minimal OpenAI-compatible Responses API compatibility adapter for non-streaming clients. Accepts `input` as a string, a bare content-part array, or a message-style array plus optional `instructions`, maps the request onto the backend chat flow, and returns a `response` object with `output[0].content[0].type="output_text"`. Text parts plus `image_url` / `input_image` parts are supported, including base64 `data:` URLs. `stream:true` is currently rejected on this endpoint. `model` uses the same strict allowlist and default-resolution behavior as chat completions. `stream:true` is rejected with `400 unsupported_stream`.
   - `POST /v1/completions` — legacy text completions endpoint. `model` uses the same strict allowlist and default-resolution behavior as chat completions.
   - `POST /v1/embeddings` — placeholder endpoint; returns `501` / `not_implemented` against the current backend.
-  - Function tools (`tools`, legacy `functions`, every `tool_choice`) work on every backend through the [gateway tool protocol](#client-tools-on-the-emulated-source-gateway-tool-protocol); other tool types return `400 tools_not_supported`. Streaming chat sends `: keepalive` SSE comments every 15 s while the backend works. Codex Chat Completions reports `finish_reason: "stop"` when the runner observes a successful native turn with an agent reply. Missing stop evidence remains `null`.
+  - Function tools (`tools`, legacy `functions`, every `tool_choice`) work on every backend through the [gateway tool protocol](#client-tools-on-the-emulated-source-gateway-tool-protocol); other tool types return `400 tools_not_supported`. Streaming chat keeps a failure of the first 1.5 s as a normal HTTP error; after that it sends `: keepalive` SSE comments every 15 s while the backend works, and a later failure arrives as an `error` data frame without `[DONE]`. Codex Chat Completions reports `finish_reason: "stop"` when the runner observes a successful native turn with an agent reply. Missing stop evidence remains `null`.
   - `GET /v1/models` — lists the supported Codex model ids from the shared config/model allowlist used by the OpenAI-compatible API.
   - `GET /v1/models/{model}` — retrieves a single model object. Legacy aliases resolve to their current id; an empty or unknown id returns `404 model_not_found`.
   - `OPTIONS /v1/*` — CORS preflight for every OpenAI-compatible route; returns 204.
@@ -2039,9 +2039,13 @@ OpenAI-format image parts (`image_url`, `input_image`) are automatically convert
 | `message_stop` | Terminal event. |
 
 Currently the full response is emitted in a single `content_block_delta` (not incremental from the runner).
-The headers and an `event: ping` go out at once and a `ping` follows every 15 s
-while the backend works (clients drop a stream that stays silent, Hermes after
-120 s); a failure after that point arrives as the stream's `event: error`.
+A request that fails within the first 1.5 s (validation, auth, quota) gets its
+normal HTTP status and error body; a turn that finishes that fast is written in
+one go. Otherwise the headers and an `event: ping` go out after 1.5 s and a
+`ping` follows every 15 s while the backend works (clients drop a stream that
+stays silent, Hermes after 120 s); a failure after that point arrives as the
+stream's `event: error`, and the key's route is checked again before the
+answer is written.
 
 ### Web search (`web_search` server tool)
 

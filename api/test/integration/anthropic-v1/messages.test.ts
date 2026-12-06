@@ -1177,14 +1177,13 @@ describe('custom tools on the emulated path (gateway tool protocol)', () => {
     await app.close();
   });
 
-  it('streams pings first, then tool_use with its input as one input_json_delta', async () => {
+  it('streams tool_use with its input as one input_json_delta', async () => {
     const { app } = await toolApp(['<{tag}>{"name": "read_file", "input": {"path": "/etc/hosts"}}</{tag}>']);
     const r = await post(app, hermesTurn({ stream: true }));
     expect(r.statusCode).toBe(200);
     expect(r.headers['content-type']).toContain('text/event-stream');
     const events = r.payload.trim().split('\n\n').map((chunk) => JSON.parse(chunk.split('\n')[1]!.slice('data: '.length)));
-    expect(events[0]).toEqual({ type: 'ping' });
-    const types = events.map((e) => e.type).filter((t) => t !== 'ping');
+    const types = events.map((e) => e.type);
     expect(types).toEqual(['message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop']);
     const start = events.find((e) => e.type === 'content_block_start');
     expect(start.content_block).toMatchObject({ type: 'tool_use', name: 'read_file', input: {} });
@@ -1232,12 +1231,13 @@ describe('custom tools on the emulated path (gateway tool protocol)', () => {
     await made_up.app.close();
   });
 
-  it('reports a failure after the stream started as the stream error event', async () => {
+  it('keeps the HTTP status of a streamed request that fails before the stream starts', async () => {
     const never = await toolApp(['no', 'no']);
     const r = await post(never.app, hermesTurn({ stream: true, tool_choice: { type: 'any' } }));
-    expect(r.statusCode).toBe(200);
-    const events = r.payload.trim().split('\n\n').map((chunk) => JSON.parse(chunk.split('\n')[1]!.slice('data: '.length)));
-    expect(events.at(-1)).toMatchObject({ type: 'error', error: { type: 'api_error', message: expect.stringContaining('must call at least one tool') } });
+    expect(r.statusCode).toBe(502);
+    expect(JSON.parse(r.payload)).toMatchObject({ error: { code: 'tool_call_invalid', message: expect.stringContaining('must call at least one tool') } });
+    const sampling = await post(never.app, hermesTurn({ stream: true, temperature: 0.2 }));
+    expect(sampling.statusCode).toBe(400);
     await never.app.close();
   });
 
