@@ -488,6 +488,9 @@ def _prepare_claude_env(auth_json: dict) -> tuple[dict, str, str]:
     env["TMPDIR"] = tmp_dir
     env["TMP"] = tmp_dir
     env["TEMP"] = tmp_dir
+    # Never load the account's claude.ai connectors into a runner process
+    # (see _build_claude_exec_cmd's mcp_config).
+    env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
 
     # Store only the refresh-incapable native credentials for CLI execution.
     # Native Claude Code account-login credentials are *not* public Anthropic API
@@ -705,6 +708,7 @@ def _build_claude_exec_cmd(
     system_file: Optional[str] = None,
     prompt_via_stdin: bool = False,
     debug_file: Optional[str] = None,
+    mcp_config: Optional[str] = None,
 ) -> list[str]:
     """The `claude --print` command line.
 
@@ -734,6 +738,14 @@ def _build_claude_exec_cmd(
         cmd.extend(["--add-dir", image_dir])
     if isinstance(output_format, str) and output_format.strip():
         cmd.extend(["--output-format", output_format.strip()])
+    if mcp_config:
+        # Only the MCP servers of this (empty) file: without it the CLI loads
+        # the account's claude.ai connectors, which `--tools ""` does not
+        # remove. A gateway turn then called them natively ("No such tool
+        # available" for the caller's tools, a connector call that hung for
+        # 300 s) and reported invented results (Hermes, 2026-12-06). They are
+        # the subscription owner's private connectors, never the caller's.
+        cmd.extend(["--strict-mcp-config", "--mcp-config", mcp_config])
     if debug_file:
         # The CLI's own trace of its API calls (first byte, stream stalls,
         # retries), read by _log_exec when a run is slow or does not finish.
@@ -1593,6 +1605,7 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
         debug_file = None
         if engine == "claude":
             debug_file = os.path.join(home_dir, "cli-debug.log")
+            mcp_config = _write_exec_file(home_dir, "mcp.json", '{"mcpServers":{}}')
             full_prompt = _claude_prompt_with_images(prompt, image_paths)
             system_file = None
             if payload.system and len(payload.system.strip().encode("utf-8")) > ARGV_SAFE_BYTES:
@@ -1610,6 +1623,7 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 system_file=system_file,
                 prompt_via_stdin=stdin_path is not None,
                 debug_file=debug_file,
+                mcp_config=mcp_config,
             )
         elif engine in ("grok", "kimi"):
             cmd = (grok if engine == "grok" else kimi).build_command(prompt, home_dir, payload.model, payload.system)

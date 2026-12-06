@@ -121,6 +121,10 @@ class RunnerAppTest(unittest.TestCase):
 
         def cancelled_run(cmd, **kwargs):
             seen["cmd"] = cmd
+            # Only the MCP servers of an empty config: no claude.ai connectors.
+            self.assertIn("--strict-mcp-config", cmd)
+            with open(cmd[cmd.index("--mcp-config") + 1], encoding="utf-8") as handle:
+                seen["mcp"] = json.load(handle)
             debug_file = cmd[cmd.index("--debug-file") + 1]
             with open(debug_file, "w", encoding="utf-8") as handle:
                 handle.write("2026-12-06T15:00:53Z [DEBUG] [API REQUEST] /v1/messages x-client-request-id=abc\n")
@@ -136,6 +140,7 @@ class RunnerAppTest(unittest.TestCase):
         text = "\n".join(logs.output)
         self.assertIn("engine=claude", text)
         self.assertIn("outcome=cancelled", text)
+        self.assertEqual({"mcpServers": {}}, seen["mcp"])
         self.assertIn("tool_turn=True", text)
         self.assertIn("[API REQUEST] /v1/messages", text)
         self.assertIn("retrying streaming (1/3)", text)
@@ -862,6 +867,8 @@ class RunnerAppTest(unittest.TestCase):
                 {"claudeAiOauth": {"accessToken": "sk-ant-oat01-test-token", "expiresAt": 456}},
                 written,
             )
+            # The account's claude.ai connectors never load into a runner process.
+            self.assertEqual("false", env["ENABLE_CLAUDEAI_MCP_SERVERS"])
         finally:
             shutil.rmtree(home_dir, ignore_errors=True)
 
@@ -2283,7 +2290,7 @@ class RunnerSubprocessEnvIsolationTest(unittest.TestCase):
         "CODEX_SYNC_OPTIONAL",
         "CODEX_SYNC_BAKED",
     }
-    CLAUDE_OWN_KEYS = {"HOME", "TMPDIR", "TMP", "TEMP", "ANTHROPIC_API_KEY"}
+    CLAUDE_OWN_KEYS = {"HOME", "TMPDIR", "TMP", "TEMP", "ANTHROPIC_API_KEY", "ENABLE_CLAUDEAI_MCP_SERVERS"}
 
     def setUp(self):
         self._home_parent = tempfile.mkdtemp(prefix="runner-env-isolation-")
