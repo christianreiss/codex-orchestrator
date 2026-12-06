@@ -1256,8 +1256,8 @@ describe('custom tools on the emulated path (gateway tool protocol)', () => {
     const first = hermesTurn().messages[0] as Record<string, unknown>;
     // Turn 1: only the opening message, carrying the rolling cache breakpoint.
     await post(app, hermesTurn({ messages: [{ role: 'user', content: [{ type: 'text', text: first.content, cache_control: { type: 'ephemeral' } }] }] }));
-    // Turn 2: the breakpoint moved on to the latest blocks.
-    await post(app, hermesTurn({ messages: [{ role: 'user', content: [{ type: 'text', text: first.content }] }, ...hermesTurn().messages.slice(1)] }));
+    // Turn 2: the breakpoint moved on, and the opening message is a plain string again (what Hermes sends).
+    await post(app, hermesTurn({ messages: [{ role: 'user', content: first.content }, ...hermesTurn().messages.slice(1)] }));
     // Another conversation.
     await post(app, hermesTurn({ messages: [{ role: 'user', content: 'Something else entirely.' }] }));
     expect(dispatched).toHaveLength(3);

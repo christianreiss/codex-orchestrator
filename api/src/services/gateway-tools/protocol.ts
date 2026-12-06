@@ -71,12 +71,25 @@ const NONCE_SECRET = randomBytes(32);
 
 /**
  * The tag nonce of a conversation: a keyed hash of what every turn of it
- * repeats unchanged (system, tool catalog, opening message). `cache_control`
- * markers are left out, because clients move them from turn to turn.
+ * repeats unchanged (system, tool catalog, opening message). Clients re-shape
+ * the same content from turn to turn, so the hash sees it in one canonical
+ * form: `cache_control` markers are left out (a rolling breakpoint moves), and
+ * a list of only text blocks counts as its text (Hermes sends the opening
+ * message as `[{type: "text", text, cache_control}]` while it is the last
+ * message, and as a plain string after that).
  */
 export function conversationNonce(anchor: unknown): string {
-  const text = JSON.stringify(anchor, (key, value: unknown) => (key === 'cache_control' ? undefined : value)) ?? '';
+  const text = JSON.stringify(anchor, (key, value: unknown) => {
+    if (key === 'cache_control') return undefined;
+    return isTextBlockList(value) ? value.map((block) => block.text).join('\n') : value;
+  }) ?? '';
   return createHmac('sha256', NONCE_SECRET).update(text).digest('hex').slice(0, 8);
+}
+
+function isTextBlockList(value: unknown): value is Array<{ text: string }> {
+  return Array.isArray(value) && value.length > 0 && value.every((block) =>
+    !!block && typeof block === 'object' && (block as Record<string, unknown>).type === 'text'
+    && typeof (block as Record<string, unknown>).text === 'string');
 }
 
 const callTag = (p: ToolProtocol) => `tool_call_${p.nonce}`;

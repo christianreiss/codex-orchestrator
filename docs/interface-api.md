@@ -2120,8 +2120,10 @@ tool catalog (name, description, input schema) and a call format go into the
 system instruction, and the model writes a call as
 `<tool_call_NONCE>{"name": …, "input": {…}}</tool_call_NONCE>`. The nonce is a
 keyed hash (a per-process server secret) of what every turn of the
-conversation repeats: system, tool catalog and opening message, without
-`cache_control` markers. The client cannot predict it, so text in the
+conversation repeats: system, tool catalog and opening message, in a canonical
+form (without `cache_control` markers, and a list of only text blocks counts as
+its text, because clients send the opening message as a block list while it
+carries the rolling breakpoint and as a string after that). The client cannot predict it, so text in the
 conversation or a tool result can never be mistaken for a call (only the
 model's answer is parsed, and only for that tag); and it stays the same from
 turn to turn, so the system prompt with the tool catalog is byte-identical and
