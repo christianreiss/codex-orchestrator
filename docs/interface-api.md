@@ -2189,7 +2189,10 @@ answer contains one, and answers with the text before it (`stop_reason`
 pairs): once a call has closed, only whitespace and another call may follow,
 so the answer ends after the last call of a batch as soon as the model writes
 anything else (prose, a thinking block). The model otherwise sometimes runs on
-call after call as if each had been answered.
+call after call as if each had been answered. Every observed run of that kind
+was in Claude's own `<invoke name="…">` format, where nothing separates a batch
+from a chain, so the gateway also sends `end_texts` (the closing `invoke` tags):
+an answer in that format ends right after its first call.
 
 Backend behaviour: on a tool turn the runner starts Claude with `--tools ""`
 (no built-in tools: no shell, file or web access of its own); Codex, Grok and

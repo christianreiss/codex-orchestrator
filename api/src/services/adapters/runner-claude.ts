@@ -114,6 +114,8 @@ export interface ClaudeTurnOptions {
   stopTexts?: string[];
   /** Call tags of a tool turn (`toolCallTags`): the answer also ends after the last call of a batch. */
   callTags?: [string, string][];
+  /** End texts of a tool turn (`toolEndTexts`): the answer ends right after the first one. */
+  endTexts?: string[];
 }
 
 export interface RunnerClaudeAdapter {
@@ -240,6 +242,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
         if (options?.toolTurn) payload.builtin_tools = false;
         if (options?.stopTexts?.length) payload.stop_texts = options.stopTexts;
         if (options?.callTags?.length) payload.call_tags = options.callTags;
+        if (options?.endTexts?.length) payload.end_texts = options.endTexts;
 
         const headers: Record<string, string> = { 'content-type': 'application/json' };
         if (secret) headers['x-runner-auth'] = secret;

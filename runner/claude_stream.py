@@ -14,6 +14,12 @@ opening and closing tag) the answer also ends after the last call of a batch:
 once a call has closed, only whitespace and the opening of another call may
 follow it; anything else (prose, a thinking block, another content block)
 stops the run, and the answer ends with that last closing tag.
+
+Every observed runaway of that kind was in Claude's own `<invoke name=…>`
+format, not the gateway's call tag: there the model acts as in its own
+harness, where each call is answered before the next, and never stops. An
+`end_texts` entry (a native call's closing tag) ends the answer right after
+it: a native answer carries one call.
 """
 
 import json
@@ -23,17 +29,19 @@ from typing import Optional
 class StopWatch:
     """Feed it stdout chunks; `feed` turns True once the answer holds a stop text."""
 
-    def __init__(self, stop_texts: list[str], call_tags: Optional[list[tuple[str, str]]] = None):
+    def __init__(self, stop_texts: list[str], call_tags: Optional[list[tuple[str, str]]] = None,
+                 end_texts: Optional[list[str]] = None):
         self.stops = [text for text in stop_texts if text]
+        self.ends = [text for text in end_texts or [] if text]
         self.calls = [(opening, closing) for opening, closing in call_tags or [] if opening and closing]
-        self.longest = max((len(text) for text in self.stops), default=0)
+        self.longest = max((len(text) for text in self.stops + self.ends), default=0)
         self.pending = b""
         self.text = ""
         self.blocks = 0
         self.cut: Optional[int] = None
 
     def feed(self, chunk: bytes) -> bool:
-        if self.cut is not None or not (self.stops or self.calls):
+        if self.cut is not None or not (self.stops or self.calls or self.ends):
             return self.cut is not None
         self.pending += chunk
         *lines, self.pending = self.pending.split(b"\n")
@@ -77,6 +85,10 @@ class StopWatch:
         hits = [at for at in (self.text.find(stop, start) for stop in self.stops) if at != -1]
         if hits:
             self.cut = min(hits)
+            return True
+        ends = [at + len(text) for at, text in ((self.text.find(text, start), text) for text in self.ends) if at != -1]
+        if ends:
+            self.cut = min(ends)
             return True
         end = self._last_call_end()
         if end is not None:

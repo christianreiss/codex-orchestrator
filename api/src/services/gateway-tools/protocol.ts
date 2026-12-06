@@ -136,6 +136,17 @@ export function toolStopTexts(p: ToolProtocol): string[] {
 }
 
 /**
+ * Where a tool turn's answer ends right after: the close of a call in Claude's
+ * own format. Every observed runaway (call after call for minutes, until the
+ * request limit) was in that format, where the model acts as in its own
+ * harness and expects each call answered before the next; `parseInvokeTurn`
+ * is a recovery path, so one call per such answer is enough.
+ */
+export function toolEndTexts(): string[] {
+  return ['</invoke>', `</${'antml:'}invoke>`];
+}
+
+/**
  * The call tags of a tool turn as [opening, closing] pairs (ours and Claude's
  * own `function_calls`). The runner ends the answer after the last call of a
  * batch: the model sometimes runs on, writing call after call as if each had

@@ -120,3 +120,12 @@ def test_an_open_call_is_not_cut_while_it_streams():
     stream = text_start() + text_delta('<tool_call_ab12>{"name": "a"}</tool_call_ab12>\n<tool_call_ab12>{"name": "b", "inp')
     assert watch.feed(stream.encode()) is False
     assert watch.feed(text_delta('ut": {}}</tool_call_ab12>').encode()) is False
+
+
+def test_a_native_call_ends_the_answer_right_after_it():
+    # The observed runaway: native <invoke> calls chained for minutes.
+    watch = claude_stream.StopWatch([STOP], [CALL], ["</invoke>"])
+    first = '<invoke name="skill_view">\n<parameter name="name">amazon</parameter>\n</invoke>'
+    stream = text_start() + text_delta(first[:40]) + text_delta(first[40:] + '\n<invoke name="read_file">')
+    assert watch.feed(stream.encode()) is True
+    assert watch.answer() == first
