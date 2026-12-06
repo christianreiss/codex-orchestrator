@@ -1251,6 +1251,21 @@ describe('custom tools on the emulated path (gateway tool protocol)', () => {
     await app.close();
   });
 
+  it('sends a byte-identical system prompt on every turn of a conversation, so the backend cache hits', async () => {
+    const { app, dispatched } = await toolApp(['Done.']);
+    const first = hermesTurn().messages[0] as Record<string, unknown>;
+    // Turn 1: only the opening message, carrying the rolling cache breakpoint.
+    await post(app, hermesTurn({ messages: [{ role: 'user', content: [{ type: 'text', text: first.content, cache_control: { type: 'ephemeral' } }] }] }));
+    // Turn 2: the breakpoint moved on to the latest blocks.
+    await post(app, hermesTurn({ messages: [{ role: 'user', content: [{ type: 'text', text: first.content }] }, ...hermesTurn().messages.slice(1)] }));
+    // Another conversation.
+    await post(app, hermesTurn({ messages: [{ role: 'user', content: 'Something else entirely.' }] }));
+    expect(dispatched).toHaveLength(3);
+    expect(dispatched[1]!.system).toBe(dispatched[0]!.system);
+    expect(dispatched[2]!.system).not.toBe(dispatched[0]!.system);
+    await app.close();
+  });
+
   it('refuses tool requests it cannot honor before the runner is asked', async () => {
     const { app, dispatched } = await toolApp([]);
     const cases: Array<[Record<string, unknown>, string]> = [

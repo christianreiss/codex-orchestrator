@@ -21,6 +21,7 @@ import type { Engine } from '../../util/engine.js';
 import type { ClaudeUsage } from '../adapters/runner-claude.js';
 import { emulatedWebSearch, WEB_SEARCH_TOOL_TYPES, type WebSearchPolicy } from '../anthropic-web-search.js';
 import {
+  conversationNonce,
   createToolProtocol,
   renderToolCall,
   renderToolResult,
@@ -84,7 +85,9 @@ export function emulatedTools(payload: Record<string, unknown>, engine: Engine):
     names.add(tool.name);
   });
   const { choice, parallel } = toolChoice(payload.tool_choice, names);
-  return { webSearch: null, protocol: createToolProtocol(specs, choice, parallel) };
+  const first = Array.isArray(payload.messages) ? payload.messages[0] : undefined;
+  const nonce = conversationNonce({ system: payload.system, tools, first });
+  return { webSearch: null, protocol: createToolProtocol(specs, choice, parallel, nonce) };
 }
 
 function customTool(raw: unknown, i: number): GatewayTool {

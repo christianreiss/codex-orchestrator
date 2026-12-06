@@ -11,14 +11,17 @@
  * `tool_calls` (OpenAI). The client runs the tools, exactly as with the
  * provider's API; the gateway never executes one.
  *
- * The call tag carries a per-request nonce, so text the client or a tool
- * result happens to contain can never be mistaken for a call: only the
- * model's own answer is parsed, and only for this request's tag. A call that
+ * The call tag carries a nonce the client cannot predict, so text the client
+ * or a tool result happens to contain can never be mistaken for a call: only
+ * the model's own answer is parsed, and only for this conversation's tag. The
+ * nonce is stable across the turns of one conversation (`conversationNonce`):
+ * it sits in the system prompt, and a prompt that changed on every turn would
+ * defeat the backend's prompt cache for the whole tool catalog. A call that
  * cannot be used (bad JSON, unknown tool, input that is not an object, a
  * forced tool missing) gets one corrected retry; if that fails too the request
  * fails instead of handing the client a broken call (`runToolTurn`).
  */
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { ApiError } from '../../http/errors.js';
 
 export interface GatewayTool {
@@ -54,8 +57,26 @@ export type ParsedToolTurn =
 /** Tool names as the provider APIs accept them. */
 export const TOOL_NAME_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 
-export function createToolProtocol(tools: GatewayTool[], choice: GatewayToolChoice, parallel = true): ToolProtocol {
-  return { nonce: randomBytes(4).toString('hex'), tools, choice, parallel };
+export function createToolProtocol(
+  tools: GatewayTool[],
+  choice: GatewayToolChoice,
+  parallel = true,
+  nonce: string = randomBytes(4).toString('hex'),
+): ToolProtocol {
+  return { nonce, tools, choice, parallel };
+}
+
+/** Per process: a restart changes every conversation's tag once (one cache miss), nothing else. */
+const NONCE_SECRET = randomBytes(32);
+
+/**
+ * The tag nonce of a conversation: a keyed hash of what every turn of it
+ * repeats unchanged (system, tool catalog, opening message). `cache_control`
+ * markers are left out, because clients move them from turn to turn.
+ */
+export function conversationNonce(anchor: unknown): string {
+  const text = JSON.stringify(anchor, (key, value: unknown) => (key === 'cache_control' ? undefined : value)) ?? '';
+  return createHmac('sha256', NONCE_SECRET).update(text).digest('hex').slice(0, 8);
 }
 
 const callTag = (p: ToolProtocol) => `tool_call_${p.nonce}`;

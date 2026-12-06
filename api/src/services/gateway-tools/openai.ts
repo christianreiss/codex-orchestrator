@@ -21,6 +21,7 @@
 import { ApiError } from '../../http/errors.js';
 import type { ChatCompletionResult, OpenAiMessage, ResponsesResult } from '../adapters/runner-openai.js';
 import {
+  conversationNonce,
   createToolProtocol,
   renderToolCall,
   renderToolResult,
@@ -169,7 +170,7 @@ export function chatTools(payload: Record<string, unknown>): ChatToolRequest | n
   }
   // The legacy API returns one function_call per turn.
   const parallel = !legacy && payload.parallel_tool_calls !== false;
-  return { protocol: createToolProtocol(active, choice, parallel), legacy };
+  return { protocol: createToolProtocol(active, choice, parallel, conversationNonce({ tools: specs, opening: openingMessages(payload.messages) })), legacy };
 }
 
 /** The tool request of a Responses body, or null when it has none. */
@@ -194,7 +195,15 @@ export function responsesTools(payload: Record<string, unknown>): ToolProtocol |
   else if (isObject(tc) && tc.type === 'allowed_tools') ({ tools: active, choice } = allowedTools(tc, specs, (entry) => entry.name));
   else if (isObject(tc)) throw notSupported(`tool_choice: The tool choice "${String(tc.type)}" is not supported.`, 'tool_choice');
   else if (tc !== undefined && tc !== null && tc !== 'auto') throw invalid("tool_choice: Input should be 'auto', 'none', 'required' or a named function.", 'tool_choice');
-  return createToolProtocol(active, choice, payload.parallel_tool_calls !== false);
+  const input = Array.isArray(payload.input) ? payload.input[0] : payload.input;
+  return createToolProtocol(active, choice, payload.parallel_tool_calls !== false, conversationNonce({ instructions: payload.instructions, tools: specs, input }));
+}
+
+/** The leading system/developer messages and the first other message: what every turn repeats. */
+function openingMessages(messages: unknown): unknown[] {
+  if (!Array.isArray(messages)) return [];
+  const end = messages.findIndex((m) => !isObject(m) || !['system', 'developer'].includes(String(m.role)));
+  return messages.slice(0, end === -1 ? messages.length : end + 1);
 }
 
 /** Function arguments as the client sent them (a JSON string), as an input object for the transcript. */

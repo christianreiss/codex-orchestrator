@@ -2118,9 +2118,15 @@ gateway never executes one. Code: `api/src/services/gateway-tools/`
 How: the subscription backends are CLIs that take a text transcript, so the
 tool catalog (name, description, input schema) and a call format go into the
 system instruction, and the model writes a call as
-`<tool_call_NONCE>{"name": …, "input": {…}}</tool_call_NONCE>`. The nonce is
-random per request, so text in the conversation or a tool result can never be
-mistaken for a call; only the model's answer is parsed, and only for that tag.
+`<tool_call_NONCE>{"name": …, "input": {…}}</tool_call_NONCE>`. The nonce is a
+keyed hash (a per-process server secret) of what every turn of the
+conversation repeats: system, tool catalog and opening message, without
+`cache_control` markers. The client cannot predict it, so text in the
+conversation or a tool result can never be mistaken for a call (only the
+model's answer is parsed, and only for that tag); and it stays the same from
+turn to turn, so the system prompt with the tool catalog is byte-identical and
+the backend's prompt cache can serve it. The transcript after it is one
+rendered message and is written to the cache anew on each turn.
 Earlier calls and results of the conversation are rendered into the transcript
 in the same format (`<tool_result_NONCE id="…" name="…">…</tool_result_NONCE>`).
 
