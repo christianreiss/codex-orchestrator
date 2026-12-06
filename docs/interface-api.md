@@ -2151,6 +2151,15 @@ request fails with **502 `tool_call_invalid`** (`api_error`) instead of handing
 the client a broken call; a streaming request gets it as the stream's error
 event. `usage` of a retried turn is the sum of both attempts.
 
+Claude's own call format: a long context sometimes pulls the model back to
+`<invoke name="…"><parameter name="…">…</parameter></invoke>` (optionally
+inside `<function_calls>`), although the instruction forbids it. An answer
+without the protocol tag that has such blocks is read as calls when they name
+provided tools (an unknown name or an unclosed block gets the corrected retry).
+Parameter values are text; a property whose schema type is not `string` is
+parsed as JSON when it can be. Text after the first run of blocks is dropped,
+because it can only be results the model made up.
+
 Backend behaviour: on a tool turn the runner starts Claude with `--tools ""`
 (no built-in tools: no shell, file or web access of its own); Codex, Grok and
 Kimi have no switch for that, so there the instruction alone says that only the

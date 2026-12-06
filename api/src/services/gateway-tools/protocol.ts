@@ -116,6 +116,7 @@ export function toolInstructions(p: ToolProtocol): string {
     `<${tag}>{"name": "<tool name>", "input": {<arguments matching the tool's input_schema>}}</${tag}>`,
     '',
     `You may write a short message before the calls. ${p.parallel ? 'Several independent calls may follow each other.' : 'Call at most one tool per reply.'} Never invent a result: wait for it.`,
+    'Use only this tag for tool calls: no <invoke>, <function_calls> or any other format.',
     `Results arrive as <${resultTag(p)} id="…" name="…">…</${resultTag(p)}>; earlier calls in this conversation are shown in the same format you use.`,
   ];
   if (p.choice.mode === 'any') lines.push('', 'In this reply you must call at least one tool.');
@@ -148,6 +149,10 @@ function escapeAttr(value: string): string {
 /** Parse the model's answer into text and calls, or say why it cannot be used. */
 export function parseToolTurn(p: ToolProtocol, output: string): ParsedToolTurn {
   const tag = callTag(p);
+  if (!output.includes(`<${tag}>`)) {
+    const native = parseInvokeTurn(p, output);
+    if (native) return native;
+  }
   const pattern = new RegExp(`<${tag}>([\\s\\S]*?)(?:</${tag}>|$)`, 'g');
   const calls: GatewayToolCall[] = [];
   const text: string[] = [];
@@ -166,13 +171,70 @@ export function parseToolTurn(p: ToolProtocol, output: string): ParsedToolTurn {
   if (/<\/?tool_call\b/i.test(prose)) {
     return { ok: false, problem: `a tool call must use exactly the tag <${tag}>…</${tag}>` };
   }
+  return withChoice(p, prose, calls);
+}
+
+function withChoice(p: ToolProtocol, text: string, calls: GatewayToolCall[]): ParsedToolTurn {
   if (p.choice.mode === 'none' && calls.length > 0) return { ok: false, problem: 'no tool may be called in this reply' };
   if (p.choice.mode === 'any' && calls.length === 0) return { ok: false, problem: 'this reply must call at least one tool' };
   if (p.choice.mode === 'tool') {
     const forced = p.choice.name;
     if (!calls.some((call) => call.name === forced)) return { ok: false, problem: `this reply must call the tool "${forced}"` };
   }
-  return { ok: true, text: prose, calls: p.parallel ? calls : calls.slice(0, 1) };
+  return { ok: true, text, calls: p.parallel ? calls : calls.slice(0, 1) };
+}
+
+const INVOKE_START = /<(?:antml:)?invoke\s+name="/;
+const INVOKE_AT = /<(?:antml:)?invoke\s+name="/y;
+const INVOKE_BLOCK = /<(?:antml:)?invoke\s+name="([^"]*)"\s*>([\s\S]*?)<\/(?:antml:)?invoke>/y;
+const BETWEEN_INVOKES = /(?:\s|<\/?(?:antml:)?function_calls>)*/y;
+const PARAMETER = /<(?:antml:)?parameter\s+name="([^"]*)"\s*>([\s\S]*?)<\/(?:antml:)?parameter>/g;
+
+/**
+ * Claude's own tool call format, which a long context sometimes pulls the
+ * model back to (`<invoke name="…"><parameter name="…">…</parameter></invoke>`,
+ * optionally inside `<function_calls>`). Read as calls when it names the
+ * caller's tools; text after the first run of calls is dropped, because it can
+ * only be results the model made up. Null when the answer has no such call.
+ */
+function parseInvokeTurn(p: ToolProtocol, output: string): ParsedToolTurn | null {
+  const start = output.search(INVOKE_START);
+  if (start === -1) return null;
+  const prose = output.slice(0, start).replace(/<(?:antml:)?function_calls>\s*$/, '').trim();
+  const calls: GatewayToolCall[] = [];
+  let at = start;
+  for (;;) {
+    BETWEEN_INVOKES.lastIndex = at;
+    BETWEEN_INVOKES.exec(output);
+    at = BETWEEN_INVOKES.lastIndex;
+    INVOKE_AT.lastIndex = at;
+    if (!INVOKE_AT.test(output)) break;
+    INVOKE_BLOCK.lastIndex = at;
+    const match = INVOKE_BLOCK.exec(output);
+    if (!match) return { ok: false, problem: 'a tool call was not closed' };
+    at = INVOKE_BLOCK.lastIndex;
+    const name = match[1]!;
+    const tool = p.tools.find((t) => t.name === name);
+    if (!tool) return { ok: false, problem: `"${name}" is not one of the provided tools` };
+    const input: Record<string, unknown> = {};
+    for (const param of match[2]!.matchAll(PARAMETER)) input[param[1]!] = parameterValue(tool, param[1]!, param[2]!);
+    calls.push({ name, input });
+  }
+  return withChoice(p, prose, calls);
+}
+
+/** A native parameter is text; schema types other than string arrive as JSON. */
+function parameterValue(tool: GatewayTool, name: string, raw: string): unknown {
+  const properties = tool.schema.properties;
+  const spec = properties && typeof properties === 'object' ? (properties as Record<string, unknown>)[name] : undefined;
+  const type = spec && typeof spec === 'object' ? (spec as Record<string, unknown>).type : undefined;
+  const types = Array.isArray(type) ? type : [type];
+  if (types.includes('string')) return raw;
+  try {
+    return JSON.parse(raw.trim());
+  } catch {
+    return raw;
+  }
 }
 
 function parseCall(p: ToolProtocol, raw: string): GatewayToolCall | string {
