@@ -15,6 +15,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
+import claude_stream
 import grok
 import kimi
 import oauth_refresh
@@ -742,13 +743,16 @@ def _build_claude_exec_cmd(
             # Every message, not only the result: the result's text is just
             # the last content block (see _claude_answer_text).
             cmd.append("--verbose")
+        elif output_format.strip() == "stream-json":
+            # Text as it is written, for the stop texts (claude_stream.StopWatch).
+            cmd.extend(["--verbose", "--include-partial-messages"])
     if mcp_config:
         # Only the MCP servers of this (empty) file: without it the CLI loads
         # the account's claude.ai connectors, which `--tools ""` does not
-        # remove. A gateway turn then called them natively ("No such tool
-        # available" for the caller's tools, a connector call that hung for
-        # 300 s) and reported invented results (Hermes, 2026-12-06). They are
-        # the subscription owner's private connectors, never the caller's.
+        # remove. A gateway turn then called tools natively ("No such tool
+        # available" for the caller's tools) and reported results it never
+        # got (Hermes, 2026-12-06). They are the subscription owner's
+        # private connectors, never the caller's.
         cmd.extend(["--strict-mcp-config", "--mcp-config", mcp_config])
     if debug_file:
         # The CLI's own trace of its API calls (first byte, stream stalls,
@@ -785,23 +789,27 @@ def _cli_trace(debug_file: Optional[str], limit: int = 40) -> list[str]:
 
 
 def _log_exec(engine: str, payload: "ExecRequest", outcome: str, proc, elapsed_ms: int,
-              debug_file: Optional[str]) -> None:
+              debug_file: Optional[str], watch: Optional["claude_stream.StopWatch"] = None) -> None:
     """One line per exec, never content: how long, how it ended, what the CLI reported."""
     fields = {
         "engine": engine,
         "model": payload.model or "-",
         "tool_turn": payload.builtin_tools is False,
         "images": len(payload.images or []),
-        "outcome": outcome,
+        "outcome": "stopped" if getattr(proc, "stopped_early", False) else outcome,
         "elapsed_ms": elapsed_ms,
     }
+    if watch is not None:
+        # How much answer text the model had written: tells a long invented
+        # answer from a stream that stalled.
+        fields["answer_chars"] = len(watch.text)
     failed = outcome != "exit"
     if proc is not None:
         fields["rc"] = proc.returncode
         failed = failed or proc.returncode != 0
         if engine == "claude":
             try:
-                result = _claude_result_object(json.loads(proc.stdout or ""))
+                result = _claude_result_object(_claude_stdout_messages(proc.stdout or ""))
             except (json.JSONDecodeError, ValueError):
                 result = None
             if isinstance(result, dict):
@@ -821,6 +829,17 @@ def _claude_prompt_with_images(prompt: str, image_paths: Optional[list[str]]) ->
         return prompt
     image_notes = "\n".join(f"[Attached image: {p}]" for p in image_paths)
     return f"{prompt}\n\n{image_notes}"
+
+
+def _claude_stdout_messages(stdout: str) -> object:
+    """`--output-format json` (one value) or stream-json (one object per line) stdout, parsed."""
+    try:
+        return json.loads(stdout)
+    except (json.JSONDecodeError, ValueError):
+        items = claude_stream.messages(stdout)
+        if not items:
+            raise
+        return items
 
 
 def _claude_result_object(parsed: object) -> Optional[dict]:
@@ -869,7 +888,7 @@ def _parse_claude_json_result(stdout: str) -> Optional[dict]:
     Fail closed instead (see call site).
     """
     try:
-        raw = json.loads(stdout)
+        raw = _claude_stdout_messages(stdout)
     except (json.JSONDecodeError, ValueError):
         return None
     parsed = _claude_result_object(raw)
@@ -1504,6 +1523,15 @@ class ExecRequest(BaseModel):
             "CLI runs without its own built-in tools (Claude: --tools \"\"; other engines ignore it)"
         ),
     )
+    stop_texts: Optional[list[str]] = Field(
+        None,
+        max_length=8,
+        description=(
+            "The gateway's own stop markers on a tool turn (the opening of a tool result tag): "
+            "Claude stops as soon as its answer contains one and answers with the text before it. "
+            "Other engines ignore them; the gateway cuts there anyway."
+        ),
+    )
 
 
 def _write_exec_file(home_dir: str, name: str, text: str) -> str:
@@ -1644,6 +1672,7 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
             return _exec_claude_web_search(payload, prompt, env, home_dir, web_search_policy, timeout, cancelled)
         stdin_path = None
         debug_file = None
+        watch = None
         if engine == "claude":
             debug_file = os.path.join(home_dir, "cli-debug.log")
             mcp_config = _write_exec_file(home_dir, "mcp.json", '{"mcpServers":{}}')
@@ -1659,13 +1688,15 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 image_paths=image_paths,
                 system=payload.system,
                 max_tokens=payload.max_tokens,
-                output_format="json",
+                output_format="stream-json" if payload.stop_texts else "json",
                 builtin_tools=payload.builtin_tools is not False,
                 system_file=system_file,
                 prompt_via_stdin=stdin_path is not None,
                 debug_file=debug_file,
                 mcp_config=mcp_config,
             )
+            if payload.stop_texts:
+                watch = claude_stream.StopWatch([text[:200] for text in payload.stop_texts])
         elif engine in ("grok", "kimi"):
             cmd = (grok if engine == "grok" else kimi).build_command(prompt, home_dir, payload.model, payload.system)
         elif engine == "codex":
@@ -1686,6 +1717,7 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 cancelled=cancelled,
                 # Only when used: callers and stubs without the keyword keep working.
                 **({"stdin_path": stdin_path} if stdin_path else {}),
+                **({"stop_when": watch.feed} if watch is not None else {}),
             )
             outcome = "exit"
         except ExecCancelled:
@@ -1695,7 +1727,7 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
             outcome = "timeout"
             raise
         finally:
-            _log_exec(engine, payload, outcome, proc, int((time.perf_counter() - start) * 1000), debug_file)
+            _log_exec(engine, payload, outcome, proc, int((time.perf_counter() - start) * 1000), debug_file, watch)
         latency_ms = int((time.perf_counter() - start) * 1000)
         stdout = (proc.stdout or "").strip()
         stderr = (proc.stderr or "").strip()
@@ -1708,6 +1740,16 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
         # No credential readback: exec HOMEs carry no spendable refresh
         # material, so the CLI cannot rotate the shared grant and any temp-file
         # rewrite carries no lineage worth returning.
+
+        if watch is not None and getattr(proc, "stopped_early", False):
+            # Stopped at a stop text: the answer is what came before it. The
+            # CLI wrote no result, so usage is unknown.
+            result.update(
+                status="ok", output=watch.answer(), native_stop_reason="stop_sequence", finish_reason="stop",
+                usage_known=False, reasoning_tokens=None, input_tokens=None, output_tokens=None,
+                cache_creation_input_tokens=None, cache_read_input_tokens=None,
+            )
+            return result
 
         parsed = (_parse_claude_json_result(stdout) if engine == "claude" else
                   grok.parse_result(stdout) if engine == "grok" else

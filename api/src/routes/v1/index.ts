@@ -38,7 +38,7 @@ import {
   sumChatUsage,
   withToolInstructions,
 } from '../../services/gateway-tools/openai.js';
-import { runToolTurn, toolInstructions, type ToolProtocol } from '../../services/gateway-tools/protocol.js';
+import { runToolTurn, toolInstructions, toolStopTexts, type ToolProtocol } from '../../services/gateway-tools/protocol.js';
 import { capabilitiesFor } from '../../services/transport-capabilities.js';
 import { API_SURFACES, type ApiSurfaceId } from '../../services/api-surfaces.js';
 import {
@@ -498,7 +498,7 @@ function runChatToolTurn(
       model,
       params,
       signal,
-      { toolTurn: true },
+      { toolTurn: true, stopTexts: toolStopTexts(protocol) },
     ),
     (result) => result.choices[0]?.message.content ?? '',
     (problem) => log.warn({ problem, tools: protocol.tools.length }, 'gateway tool turn: corrected retry'),

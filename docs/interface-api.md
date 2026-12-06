@@ -2179,7 +2179,12 @@ Invented results: only the caller sends tool results, so a result tag in the
 model's own answer (`<tool_result_NONCE …>`, or `<function_results>`) is one it
 made up. The answer is cut there: calls before it stand, everything after it
 (which builds on the invented data) is dropped, and an answer with no call
-before the invented result gets the corrected retry.
+before the invented result gets the corrected retry. On the Claude backend
+the runner does not wait for such an answer to end: the gateway sends the
+opening of its result tag (and Claude's own `function_results` tags) as
+`stop_texts`, the runner streams the CLI's output and stops it as soon as the
+answer contains one, and answers with the text before it (`stop_reason`
+`stop_sequence`, usage unknown for that turn).
 
 Backend behaviour: on a tool turn the runner starts Claude with `--tools ""`
 (no built-in tools: no shell, file or web access of its own); Codex, Grok and

@@ -1209,6 +1209,8 @@ describe('custom tools on the emulated path (gateway tool protocol)', () => {
     expect(sent).toMatchObject({ builtin_tools: false, engine: 'claude' });
     expect(sent).not.toHaveProperty('web_search');
     const nonce = /tool_call_([0-9a-f]{8})/.exec(String(sent.system))![1];
+    // The runner stops the CLI where a result the model made up would begin.
+    expect((sent.stop_texts as string[])[0]).toBe(`<tool_result_${nonce}`);
     expect(String(sent.system)).toContain('You are Hermes.');
     expect(String(sent.system)).toContain('"name": "read_file"');
     expect(String(sent.prompt)).toContain(`<tool_call_${nonce}>{"id":"toolu_01A","name":"read_file","input":{"path":"/etc/hostname"}}</tool_call_${nonce}>`);

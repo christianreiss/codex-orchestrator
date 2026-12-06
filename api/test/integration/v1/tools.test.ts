@@ -77,6 +77,8 @@ describe('/v1/chat/completions with function tools', () => {
     const sent = dispatched[0]!;
     expect(sent).toMatchObject({ builtin_tools: false, engine: 'claude' });
     const nonce = /tool_call_([0-9a-f]{8})/.exec(String(sent.system))![1];
+    // The runner stops the CLI where a result the model made up would begin.
+    expect((sent.stop_texts as string[])[0]).toBe(`<tool_result_${nonce}`);
     expect(String(sent.system)).toMatch(/^You are terse\.\n# Tools/);
     expect(String(sent.system)).toContain('"name": "get_weather"');
     expect(String(sent.prompt)).toContain(`<tool_call_${nonce}>{"id":"call_A","name":"get_weather","input":{"city":"Berlin"}}</tool_call_${nonce}>`);

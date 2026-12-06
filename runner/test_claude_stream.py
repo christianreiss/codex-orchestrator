@@ -1,0 +1,86 @@
+"""The stop texts of a gateway tool turn (claude_stream + run_prompt_process)."""
+
+import json
+import sys
+import time
+
+import claude_stream
+import exec_process
+
+
+def event(kind, **fields):
+    return json.dumps({"type": "stream_event", "event": {"type": kind, **fields}}) + "\n"
+
+
+def text_start():
+    return event("content_block_start", index=0, content_block={"type": "text", "text": ""})
+
+
+def text_delta(text):
+    return event("content_block_delta", index=0, delta={"type": "text_delta", "text": text})
+
+
+STOP = "<tool_result_ab12"
+
+
+def test_stops_at_a_stop_text_split_across_deltas_and_chunks():
+    watch = claude_stream.StopWatch([STOP, "<function_results>"])
+    stream = (text_start() + text_delta('<tool_call_ab12>{"name": "a"}</tool_call_ab12>\n<tool_re')
+              + text_delta('sult_ab12 id="1">invented</tool_result_ab12>'))
+    data = stream.encode()
+    fed = [watch.feed(data[i:i + 7]) for i in range(0, len(data), 7)]
+
+    assert fed[-1] is True and fed.count(True) == 1
+    assert watch.answer() == '<tool_call_ab12>{"name": "a"}</tool_call_ab12>\n'
+
+
+def test_joins_text_blocks_and_restarts_after_a_cli_tool_result():
+    watch = claude_stream.StopWatch([STOP])
+    stream = (text_start() + text_delta("before the tool")
+              + json.dumps({"type": "user", "message": {"content": []}}) + "\n"
+              + text_start() + text_delta("first") + event("content_block_start", index=1,
+                                                         content_block={"type": "thinking"})
+              + text_start() + text_delta("second"))
+    assert watch.feed(stream.encode()) is False
+    assert watch.answer() == "first\n\nsecond"
+
+
+def test_ignores_thinking_deltas_and_lines_that_are_not_json():
+    watch = claude_stream.StopWatch([STOP])
+    stream = (event("content_block_delta", index=0, delta={"type": "thinking_delta", "thinking": STOP})
+              + "not json\n" + text_start() + text_delta("plain answer"))
+    assert watch.feed(stream.encode()) is False
+    assert watch.answer() == "plain answer"
+
+
+def test_messages_leaves_out_partial_events():
+    stdout = text_start() + json.dumps({"type": "assistant"}) + "\n" + json.dumps({"type": "result"}) + "\n"
+    assert claude_stream.messages(stdout) == [{"type": "assistant"}, {"type": "result"}]
+    assert claude_stream.messages("{broken\n") is None
+
+
+def test_run_prompt_process_stops_the_process_at_the_stop_text(tmp_path):
+    # A CLI that writes calls, then invents results forever.
+    script = tmp_path / "fake_cli.py"
+    script.write_text(
+        "import json, sys, time\n"
+        f"print({text_start()!r}, end='', flush=True)\n"
+        f"print({text_delta('<tool_call_ab12>{}</tool_call_ab12>')!r}, end='', flush=True)\n"
+        "time.sleep(0.2)\n"
+        f"print({text_delta(STOP + ' id=1>made up')!r}, end='', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    watch = claude_stream.StopWatch([STOP])
+    started = time.monotonic()
+    proc = exec_process.run_prompt_process([sys.executable, str(script)], env=None, timeout=30,
+                                           stop_when=watch.feed)
+
+    assert time.monotonic() - started < 10
+    assert proc.returncode == 0 and proc.stopped_early is True
+    assert watch.answer() == "<tool_call_ab12>{}</tool_call_ab12>"
+
+
+def test_run_prompt_process_without_a_stop_runs_to_the_end(tmp_path):
+    proc = exec_process.run_prompt_process([sys.executable, "-c", "print('done')"], env=None, timeout=30,
+                                           stop_when=lambda chunk: False)
+    assert proc.returncode == 0 and proc.stopped_early is False and proc.stdout == "done\n"

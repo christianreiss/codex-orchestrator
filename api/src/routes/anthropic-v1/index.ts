@@ -83,7 +83,7 @@ import {
 import type { Engine } from '../../util/engine.js';
 import { emulatedTools, rewriteToolHistory, sumUsage, toolUseBlocks } from '../../services/gateway-tools/anthropic.js';
 import type { ClaudeMessageResponse } from '../../services/adapters/runner-claude.js';
-import { runToolTurn, toolInstructions } from '../../services/gateway-tools/protocol.js';
+import { runToolTurn, toolInstructions, toolStopTexts } from '../../services/gateway-tools/protocol.js';
 
 /** The surface's model operations, in the Anthropic Models API shape. */
 interface AnthropicModels {
@@ -333,7 +333,7 @@ async function mountAnthropicCompatRoutes(
               model,
               { ...params, system: [params.system, instructions, correction].filter(Boolean).join('\n\n') },
               signal,
-              { toolTurn: true },
+              { toolTurn: true, stopTexts: toolStopTexts(protocol) },
             ),
             (r) => r.content.map((block) => (block.type === 'text' ? block.text : '')).join(''),
             (problem) => req.log.warn({ problem, tools: protocol.tools.length }, 'gateway tool turn: corrected retry'),

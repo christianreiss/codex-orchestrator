@@ -106,6 +106,12 @@ export interface ClaudeTurnOptions {
    * own built-in tools where the CLI allows that (Claude).
    */
   toolTurn?: boolean;
+  /**
+   * Stop texts of a tool turn (`toolStopTexts`): the runner ends the CLI as
+   * soon as the answer contains one and answers with the text before it
+   * (Claude; other engines ignore them and the parser cuts there anyway).
+   */
+  stopTexts?: string[];
 }
 
 export interface RunnerClaudeAdapter {
@@ -230,6 +236,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
         if (system !== undefined && system !== null) payload.system = system;
         if (webSearch) payload.web_search = webSearch;
         if (options?.toolTurn) payload.builtin_tools = false;
+        if (options?.stopTexts?.length) payload.stop_texts = options.stopTexts;
 
         const headers: Record<string, string> = { 'content-type': 'application/json' };
         if (secret) headers['x-runner-auth'] = secret;

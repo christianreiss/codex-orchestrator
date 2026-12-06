@@ -119,7 +119,7 @@ COPY requirements.txt requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Runtime code belongs to root and must remain readable in a private checkout.
-COPY --chmod=0644 app.py runner_engines.py grok.py kimi.py images.py network_policy.py chatty.py exec_process.py oauth_refresh.py login_app.py login_adapters.py websearch.py /app/
+COPY --chmod=0644 app.py runner_engines.py grok.py kimi.py images.py network_policy.py chatty.py exec_process.py oauth_refresh.py login_app.py login_adapters.py websearch.py claude_stream.py /app/
 COPY --chmod=0755 entrypoint.sh /app/
 
 # The versions the image was built with, so /health can report what it actually

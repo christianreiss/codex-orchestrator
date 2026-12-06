@@ -126,6 +126,15 @@ export function toolInstructions(p: ToolProtocol): string {
   return lines.join('\n');
 }
 
+/**
+ * Where a tool turn's answer must end: the opening of a result, which only the
+ * caller writes (the same markers `parseToolTurn` cuts at). The runner stops
+ * the CLI there instead of letting the model invent results for minutes.
+ */
+export function toolStopTexts(p: ToolProtocol): string[] {
+  return [`<${resultTag(p)}`, '<function_results>', `<${'antml:'}function_results>`];
+}
+
 /** An earlier call, rendered into the transcript as the model would write it. */
 export function renderToolCall(p: ToolProtocol, call: { id?: string; name: string; input: unknown }): string {
   const body = { ...(call.id ? { id: call.id } : {}), name: call.name, input: call.input ?? {} };

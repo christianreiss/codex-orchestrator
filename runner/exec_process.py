@@ -46,8 +46,13 @@ def _stop(proc):
         signal_group(proc, signal.SIGKILL)
 
 
-def run_prompt_process(cmd, *, env, timeout, cancelled=None, cwd=None, stdin_path=None):
-    """Run a CLI turn. `stdin_path` feeds a file as stdin (a prompt too large for argv)."""
+def run_prompt_process(cmd, *, env, timeout, cancelled=None, cwd=None, stdin_path=None, stop_when=None):
+    """Run a CLI turn. `stdin_path` feeds a file as stdin (a prompt too large for argv).
+
+    `stop_when(chunk)` sees every stdout chunk; once it returns True the
+    process is stopped and what it wrote so far is returned with returncode 0
+    and `stopped_early` set.
+    """
     cancelled = cancelled if cancelled is not None else threading.Event()
     if cancelled.is_set():
         raise ExecCancelled("exec cancelled")
@@ -65,10 +70,11 @@ def run_prompt_process(cmd, *, env, timeout, cancelled=None, cwd=None, stdin_pat
     try:
         captures = [bytearray(), bytearray()]
         size = 0
+        stopped = False
         with selectors.DefaultSelector() as selector:
             for pipe, target in zip((proc.stdout, proc.stderr), captures):
                 selector.register(pipe, selectors.EVENT_READ, target)
-            while True:
+            while not stopped:
                 if cancelled.is_set():
                     raise ExecCancelled("exec cancelled")
                 remaining = deadline - time.monotonic()
@@ -91,12 +97,20 @@ def run_prompt_process(cmd, *, env, timeout, cancelled=None, cwd=None, stdin_pat
                     if size > MAX_OUTPUT_BYTES:
                         raise NativeOutputError("native_output_limit_exceeded")
                     key.data.extend(chunk)
+                    if stop_when is not None and key.fileobj is proc.stdout and stop_when(chunk):
+                        stopped = True
+                        break
         if cancelled.is_set():
             raise ExecCancelled("exec cancelled")
         try:
-            stdout, stderr = (data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n") for data in captures)
+            # A stopped run may end inside a character; its answer comes from the watcher.
+            errors = "replace" if stopped else "strict"
+            stdout, stderr = (data.decode("utf-8", errors).replace("\r\n", "\n").replace("\r", "\n")
+                              for data in captures)
         except UnicodeDecodeError:
             raise NativeOutputError("native_output_invalid_utf8") from None
-        return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+        result = subprocess.CompletedProcess(cmd, 0 if stopped else proc.returncode, stdout, stderr)
+        result.stopped_early = stopped
+        return result
     finally:
         _stop(proc)

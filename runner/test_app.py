@@ -2101,6 +2101,51 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
         self.assertEqual(200, response.status_code, response.text)
         return response.json()
 
+    def test_claude_exec_stops_at_a_stop_text_and_answers_with_the_text_before_it(self):
+        seen = {}
+
+        def stopping_run(cmd, *, env, timeout, cancelled=None, stop_when=None):
+            seen["cmd"] = cmd
+            lines = [
+                {"type": "stream_event", "event": {"type": "content_block_start",
+                                                   "content_block": {"type": "text", "text": ""}}},
+                {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {
+                    "type": "text_delta", "text": "<tool_call_x>{}</tool_call_x><tool_result_x>made up"}}},
+            ]
+            stdout = "".join(json.dumps(line) + "\n" for line in lines)
+            self.assertTrue(stop_when(stdout.encode()))
+            proc = subprocess.CompletedProcess(cmd, 0, stdout, "")
+            proc.stopped_early = True
+            return proc
+
+        runner_app.run_prompt_process = stopping_run
+        response = self.client.post(
+            "/exec",
+            json={"auth_json": self.CLAUDE_AUTH, "prompt": "p", "engine": "claude", "timeout_seconds": 2.0,
+                  "builtin_tools": False, "stop_texts": ["<tool_result_x"]},
+            headers={"x-runner-auth": "runner-secret"},
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        result = response.json()
+
+        self.assertIn("--include-partial-messages", seen["cmd"])
+        self.assertEqual("stream-json", seen["cmd"][seen["cmd"].index("--output-format") + 1])
+        self.assertEqual("ok", result["status"])
+        self.assertEqual("<tool_call_x>{}</tool_call_x>", result["output"])
+        self.assertEqual("stop_sequence", result["native_stop_reason"])
+        self.assertFalse(result["usage_known"])
+
+    def test_claude_exec_reads_a_stream_json_run_that_ends_by_itself(self):
+        lines = [
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": "first"}]}},
+            {"type": "stream_event", "event": {"type": "content_block_delta"}},
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": "second"}]}},
+            {**self.CLAUDE_RESULT, "type": "result", "result": "second"},
+        ]
+        parsed = runner_app._parse_claude_json_result("".join(json.dumps(line) + "\n" for line in lines))
+        self.assertEqual("first\n\nsecond", parsed["output"])
+        self.assertTrue(parsed["usage_known"])
+
     def test_parse_claude_json_result_rejects_stdout_that_is_not_json(self):
         for label, stdout in (
             ("empty", ""),
