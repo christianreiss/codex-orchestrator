@@ -265,25 +265,36 @@ function parseCall(p: ToolProtocol, raw: string): GatewayToolCall | string {
   return { name, input: (input as Record<string, unknown> | undefined) ?? {} };
 }
 
-/** The user turn that asks the model to repair an answer the gateway could not use. */
+/**
+ * The note added to the instructions of a corrected retry. The rejected answer
+ * itself is not shown again: a transcript ending in calls without results made
+ * the model report that its tools had returned nothing (Hermes, 2026-12-06).
+ */
 export function correctionNote(p: ToolProtocol, problem: string): string {
-  return `Your previous reply could not be used: ${problem}. Reply again in full, following the tool call format from the instructions exactly.`;
+  return [
+    `# Correction`,
+    '',
+    `A first attempt at this reply was discarded because ${problem}. None of its tool calls were run, so nothing is missing and no result is pending: write this reply anew.`,
+    `Call only these tools, by their exact names: ${p.tools.map((tool) => tool.name).join(', ')}. Use exactly the <${callTag(p)}>…</${callTag(p)}> format from the instructions.`,
+  ].join('\n');
 }
 
 /**
  * Run one turn with the tool protocol: the attempt, and one corrected retry
- * when the answer cannot be used. `attempt` receives null first, then the
- * rejected answer and the note to append to the transcript.
+ * when the answer cannot be used. `attempt` receives null first, then the note
+ * to add to the instructions (the transcript stays as it was).
  */
 export async function runToolTurn<R>(
   p: ToolProtocol,
-  attempt: (retry: { previous: string; note: string } | null) => Promise<R>,
+  attempt: (correction: string | null) => Promise<R>,
   outputOf: (result: R) => string,
+  onRetry?: (problem: string) => void,
 ): Promise<{ results: R[]; turn: { text: string; calls: GatewayToolCall[] } }> {
   const first = await attempt(null);
   const parsed = parseToolTurn(p, outputOf(first));
   if (parsed.ok) return { results: [first], turn: parsed };
-  const second = await attempt({ previous: outputOf(first), note: correctionNote(p, parsed.problem) });
+  onRetry?.(parsed.problem);
+  const second = await attempt(correctionNote(p, parsed.problem));
   const again = parseToolTurn(p, outputOf(second));
   if (again.ok) return { results: [first, second], turn: again };
   throw new ApiError(`The backend did not produce a usable tool call: ${again.problem}.`, {

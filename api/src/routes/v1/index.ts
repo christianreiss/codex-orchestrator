@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest, preHandlerHookHandler } from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance, FastifyRequest, preHandlerHookHandler } from 'fastify';
 import type { RouteContext } from '../index.js';
 import { ApiError } from '../../http/errors.js';
 import { createGatewayLifecycle } from '../../http/gateway-lifecycle.js';
@@ -228,7 +228,7 @@ async function mountOpenAiCompatRoutes(
       const params = extractParams(payload, { capKeys: ['max_completion_tokens', 'max_tokens'] });
       const turn = async (): Promise<ChatCompletionResult> => {
         if (!tools) return adapter.chatCompletions(messages, model, params, signal);
-        const { results, turn: parsed } = await runChatToolTurn(adapter, tools.protocol, messages, model, params, signal);
+        const { results, turn: parsed } = await runChatToolTurn(adapter, tools.protocol, messages, model, params, signal, req.log);
         return chatToolAnswer(results.at(-1)!, parsed, tools.legacy, sumChatUsage(results.map((r) => r.usage)));
       };
 
@@ -276,7 +276,7 @@ async function mountOpenAiCompatRoutes(
         );
       }
       if (!protocol) return adapter.responses(messages, model, params, signal);
-      const { results, turn: parsed } = await runChatToolTurn(adapter, protocol, messages, model, params, signal);
+      const { results, turn: parsed } = await runChatToolTurn(adapter, protocol, messages, model, params, signal, req.log);
       const completion = { ...results.at(-1)!, usage: sumChatUsage(results.map((r) => r.usage)) };
       const base: ResponsesResult = responseFromChatCompletion(
         { ...completion, choices: [{ ...completion.choices[0]!, message: { role: 'assistant', content: parsed.text } }] },
@@ -488,20 +488,20 @@ function runChatToolTurn(
   model: string,
   params: OpenAiGenerationParams,
   signal: AbortSignal,
+  log: FastifyBaseLogger,
 ) {
-  const turnMessages = withToolInstructions(messages, toolInstructions(protocol));
+  const instructions = toolInstructions(protocol);
   return runToolTurn(
     protocol,
-    (retry) => adapter.chatCompletions(
-      retry
-        ? [...turnMessages, { role: 'assistant', content: retry.previous }, { role: 'user', content: retry.note }]
-        : turnMessages,
+    (correction) => adapter.chatCompletions(
+      withToolInstructions(messages, correction ? `${instructions}\n\n${correction}` : instructions),
       model,
       params,
       signal,
       { toolTurn: true },
     ),
     (result) => result.choices[0]?.message.content ?? '',
+    (problem) => log.warn({ problem, tools: protocol.tools.length }, 'gateway tool turn: corrected retry'),
   );
 }
 

@@ -325,18 +325,18 @@ async function mountAnthropicCompatRoutes(
       ensureAdapter(adapter);
       const turn = async (): Promise<ClaudeMessageResponse> => {
         if (protocol) {
-          const turnParams = { ...params, system: [params.system, toolInstructions(protocol)].filter(Boolean).join('\n\n') };
-          const turnMessages = messages;
+          const instructions = toolInstructions(protocol);
           const { results, turn: parsed } = await runToolTurn(
             protocol,
-            (retry) => adapter.messages(
-              retry ? [...turnMessages, { role: 'assistant', content: retry.previous }, { role: 'user', content: retry.note }] : turnMessages,
+            (correction) => adapter.messages(
+              messages,
               model,
-              turnParams,
+              { ...params, system: [params.system, instructions, correction].filter(Boolean).join('\n\n') },
               signal,
               { toolTurn: true },
             ),
             (r) => r.content.map((block) => (block.type === 'text' ? block.text : '')).join(''),
+            (problem) => req.log.warn({ problem, tools: protocol.tools.length }, 'gateway tool turn: corrected retry'),
           );
           const last = results[results.length - 1]!;
           return {

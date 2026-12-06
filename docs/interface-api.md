@@ -2145,8 +2145,12 @@ Validation: tool names must match `^[a-zA-Z0-9_-]{1,128}$` and be unique; a
 named choice must name a provided tool; a forced choice without tools is 400.
 A call the gateway cannot use (invalid JSON, an unknown tool, an `input` that is
 not an object, a call in a made-up tag, a required call missing, a call under
-`none`) gets one corrected retry: the gateway appends the rejected answer and a
-note saying what was wrong and runs the turn again. If the retry fails too, the
+`none`) gets one corrected retry: the gateway runs the turn again on the same
+transcript, with a correction note in the instructions that says what was wrong,
+that none of the rejected calls ran, and which tool names exist. The rejected
+answer is not shown again (a transcript ending in calls without results made the
+model report that its tools had returned nothing). Each retry is logged
+(`gateway tool turn: corrected retry`, with the reason, never the content). If the retry fails too, the
 request fails with **502 `tool_call_invalid`** (`api_error`) instead of handing
 the client a broken call; a streaming request gets it as the stream's error
 event. `usage` of a retried turn is the sum of both attempts.

@@ -1212,7 +1212,11 @@ describe('custom tools on the emulated path (gateway tool protocol)', () => {
     expect(r.statusCode, r.payload).toBe(200);
     expect(JSON.parse(r.payload).content[0]).toMatchObject({ type: 'tool_use', input: { path: '/x' } });
     expect(fixed.dispatched).toHaveLength(2);
-    expect(String(fixed.dispatched[1]!.prompt)).toContain('Your previous reply could not be used: a tool call was not valid JSON.');
+    // The correction goes into the instructions; the rejected answer is not shown again,
+    // so the model does not read its own unanswered calls as tools that returned nothing.
+    expect(String(fixed.dispatched[1]!.system)).toContain('A first attempt at this reply was discarded because a tool call was not valid JSON. None of its tool calls were run');
+    expect(String(fixed.dispatched[1]!.system)).toContain('by their exact names: read_file');
+    expect(fixed.dispatched[1]!.prompt).toBe(fixed.dispatched[0]!.prompt);
     expect(JSON.parse(r.payload).usage).toMatchObject({ input_tokens: 20, output_tokens: 10 });
     await fixed.app.close();
 
@@ -1227,7 +1231,7 @@ describe('custom tools on the emulated path (gateway tool protocol)', () => {
     const wrong = await post(made_up.app, hermesTurn());
     expect(wrong.statusCode).toBe(502);
     expect(JSON.parse(wrong.payload).error.message).toContain('"nope" is not one of the provided tools');
-    expect(String(made_up.dispatched[1]!.prompt)).toContain('must use exactly the tag');
+    expect(String(made_up.dispatched[1]!.system)).toContain('must use exactly the tag');
     await made_up.app.close();
   });
 

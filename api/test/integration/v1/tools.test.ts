@@ -122,7 +122,8 @@ describe('/v1/chat/completions with function tools', () => {
     expect(r.statusCode).toBe(502);
     expect(JSON.parse(r.payload)).toMatchObject({ error: { code: 'tool_call_invalid' } });
     expect(dispatched).toHaveLength(2);
-    expect(String(dispatched[1]!.prompt)).toContain('the input of "get_weather" must be a JSON object');
+    expect(JSON.stringify(dispatched[1])).toContain('discarded because the input of \\"get_weather\\" must be a JSON object');
+    expect(JSON.stringify(dispatched[1])).not.toContain('Berlin');
 
     const s = await post(app, '/v1/chat/completions', { model: 'gpt-6.1-terra', messages: [{ role: 'user', content: 'hi' }], tools: [WEATHER], tool_choice: 'required', stream: true });
     expect(s.statusCode).toBe(502);
