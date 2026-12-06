@@ -18,3 +18,16 @@ export async function withRunnerCancellation<T>(
     clearTimeout(timer);
   }
 }
+
+/**
+ * What a failed runner fetch says about itself: the message, the network
+ * cause code (undici puts it on `cause`, e.g. `UND_ERR_HEADERS_TIMEOUT`) and
+ * how long the request ran. "fetch failed" alone cannot tell a header timeout
+ * from a reset connection.
+ */
+export function runnerFetchFailure(err: unknown, startedAt: number): string {
+  const message = err instanceof Error ? err.message : String(err);
+  const cause = err instanceof Error ? (err.cause as { code?: unknown } | undefined) : undefined;
+  const code = typeof cause?.code === 'string' ? ` (${cause.code})` : '';
+  return `${message}${code} after ${Math.round(performance.now() - startedAt)} ms`;
+}

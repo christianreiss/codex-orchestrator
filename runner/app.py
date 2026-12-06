@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 import re
 import secrets
@@ -703,6 +704,7 @@ def _build_claude_exec_cmd(
     builtin_tools: bool = True,
     system_file: Optional[str] = None,
     prompt_via_stdin: bool = False,
+    debug_file: Optional[str] = None,
 ) -> list[str]:
     """The `claude --print` command line.
 
@@ -732,12 +734,69 @@ def _build_claude_exec_cmd(
         cmd.extend(["--add-dir", image_dir])
     if isinstance(output_format, str) and output_format.strip():
         cmd.extend(["--output-format", output_format.strip()])
+    if debug_file:
+        # The CLI's own trace of its API calls (first byte, stream stalls,
+        # retries), read by _log_exec when a run is slow or does not finish.
+        cmd.extend(["--debug-file", debug_file])
     if prompt_via_stdin:
         return cmd
     # "--" prevents a prompt that begins with "-" from being parsed as a CLI flag.
     cmd.append("--")
     cmd.append(_claude_prompt_with_images(prompt, image_paths))
     return cmd
+
+
+EXEC_LOG = logging.getLogger("uvicorn.error")
+# A run this slow also logs the CLI's API trace, like one that fails.
+SLOW_EXEC_MS = 60_000
+# Lines of the CLI debug file worth keeping: timing, retries, stalls, errors.
+# The file can carry more than that; only these lines leave the exec HOME.
+_DEBUG_TRACE = re.compile(
+    r"\[API:timing\]|\[API REQUEST\] /|retrying|[Ss]tream (idle|watchdog|started)|API error|"
+    r"\b(429|5\d\d)\b|overloaded|timed out|\[engine\] turn"
+)
+
+
+def _cli_trace(debug_file: Optional[str], limit: int = 40) -> list[str]:
+    if not debug_file:
+        return []
+    try:
+        with open(debug_file, encoding="utf-8", errors="replace") as handle:
+            lines = [line.rstrip()[:240] for line in handle if _DEBUG_TRACE.search(line)]
+    except OSError:
+        return []
+    return lines[-limit:]
+
+
+def _log_exec(engine: str, payload: "ExecRequest", outcome: str, proc, elapsed_ms: int,
+              debug_file: Optional[str]) -> None:
+    """One line per exec, never content: how long, how it ended, what the CLI reported."""
+    fields = {
+        "engine": engine,
+        "model": payload.model or "-",
+        "tool_turn": payload.builtin_tools is False,
+        "images": len(payload.images or []),
+        "outcome": outcome,
+        "elapsed_ms": elapsed_ms,
+    }
+    failed = outcome != "exit"
+    if proc is not None:
+        fields["rc"] = proc.returncode
+        failed = failed or proc.returncode != 0
+        if engine == "claude":
+            try:
+                result = json.loads(proc.stdout or "")
+            except (json.JSONDecodeError, ValueError):
+                result = None
+            if isinstance(result, dict):
+                for key in ("duration_ms", "duration_api_ms", "num_turns", "stop_reason", "is_error"):
+                    if key in result:
+                        fields[key] = result[key]
+                failed = failed or bool(result.get("is_error"))
+    EXEC_LOG.info("exec %s", " ".join(f"{key}={value}" for key, value in fields.items()))
+    if failed or elapsed_ms >= SLOW_EXEC_MS:
+        for line in _cli_trace(debug_file):
+            EXEC_LOG.info("exec trace %s", line)
 
 
 def _claude_prompt_with_images(prompt: str, image_paths: Optional[list[str]]) -> str:
@@ -1531,7 +1590,9 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
         if web_search_policy is not None:
             return _exec_claude_web_search(payload, prompt, env, home_dir, web_search_policy, timeout, cancelled)
         stdin_path = None
+        debug_file = None
         if engine == "claude":
+            debug_file = os.path.join(home_dir, "cli-debug.log")
             full_prompt = _claude_prompt_with_images(prompt, image_paths)
             system_file = None
             if payload.system and len(payload.system.strip().encode("utf-8")) > ARGV_SAFE_BYTES:
@@ -1548,6 +1609,7 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 builtin_tools=payload.builtin_tools is not False,
                 system_file=system_file,
                 prompt_via_stdin=stdin_path is not None,
+                debug_file=debug_file,
             )
         elif engine in ("grok", "kimi"):
             cmd = (grok if engine == "grok" else kimi).build_command(prompt, home_dir, payload.model, payload.system)
@@ -1559,14 +1621,26 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
             else:
                 cmd = _build_codex_exec_cmd(prompt, payload.model, image_paths, json_output=True)
         start = time.perf_counter()
-        proc = run_prompt_process(
-            cmd,
-            env=env,
-            timeout=timeout,
-            cancelled=cancelled,
-            # Only when used: callers and stubs without the keyword keep working.
-            **({"stdin_path": stdin_path} if stdin_path else {}),
-        )
+        proc = None
+        outcome = "error"
+        try:
+            proc = run_prompt_process(
+                cmd,
+                env=env,
+                timeout=timeout,
+                cancelled=cancelled,
+                # Only when used: callers and stubs without the keyword keep working.
+                **({"stdin_path": stdin_path} if stdin_path else {}),
+            )
+            outcome = "exit"
+        except ExecCancelled:
+            outcome = "cancelled"
+            raise
+        except subprocess.TimeoutExpired:
+            outcome = "timeout"
+            raise
+        finally:
+            _log_exec(engine, payload, outcome, proc, int((time.perf_counter() - start) * 1000), debug_file)
         latency_ms = int((time.perf_counter() - start) * 1000)
         stdout = (proc.stdout or "").strip()
         stderr = (proc.stderr or "").strip()

@@ -1,5 +1,5 @@
 import { assertRunnerPrompt } from './runner-prompt.js';
-import { withRunnerCancellation } from './runner-cancellation.js';
+import { runnerFetchFailure, withRunnerCancellation } from './runner-cancellation.js';
 /**
  * Runner-backed Anthropic adapter. Mirror of src/Adapters/ClaudeBackendAdapter.php.
  *
@@ -236,6 +236,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
 
         return await withRunnerCancellation(Math.max(1, timeoutSeconds + 5) * 1000, signal, async (activeSignal) => {
           let res: Response;
+          const startedAt = performance.now();
           try {
             res = await fetcher(execUrl, {
               method: 'POST',
@@ -245,8 +246,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
             });
           } catch (err) {
             activeSignal.throwIfAborted();
-            const msg = err instanceof Error ? err.message : String(err);
-            throw new ApiError(`Runner request failed: ${msg}`, {
+            throw new ApiError(`Runner request failed: ${runnerFetchFailure(err, startedAt)}`, {
               status: 502,
               code: 'runner_unavailable',
               type: 'api_error',

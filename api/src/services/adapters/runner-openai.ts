@@ -1,5 +1,5 @@
 import { assertRunnerPrompt } from './runner-prompt.js';
-import { withRunnerCancellation } from './runner-cancellation.js';
+import { runnerFetchFailure, withRunnerCancellation } from './runner-cancellation.js';
 import { randomBytes } from 'node:crypto';
 import { ApiError } from '../../http/errors.js';
 import {
@@ -328,6 +328,7 @@ export class RunnerOpenAiAdapter {
 
       return await withRunnerCancellation((this.config.timeoutSeconds + 5) * 1000, signal, async (activeSignal) => {
         let res: Response;
+        const startedAt = performance.now();
         try {
           res = await fetch(this.config.execUrl, {
             method: 'POST',
@@ -337,8 +338,7 @@ export class RunnerOpenAiAdapter {
           });
         } catch (err) {
           activeSignal.throwIfAborted();
-          const message = err instanceof Error ? err.message : 'Runner request failed';
-          throw new ApiError(message, { status: 502, code: 'runner_unreachable', type: 'api_error' });
+          throw new ApiError(`Runner request failed: ${runnerFetchFailure(err, startedAt)}`, { status: 502, code: 'runner_unreachable', type: 'api_error' });
         }
         activeSignal.throwIfAborted();
 

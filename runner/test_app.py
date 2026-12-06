@@ -112,6 +112,49 @@ class RunnerAppTest(unittest.TestCase):
         self.assertEqual("", no_images[no_images.index("--tools") + 1])
         self.assertNotIn("--add-dir", no_images)
 
+    def test_claude_exec_logs_each_run_and_the_cli_trace_of_a_cancelled_one(self):
+        payload = runner_app.ExecRequest(
+            auth_json={"claudeAiOauth": {"accessToken": "test-token"}}, prompt="user: secret words",
+            engine="claude", builtin_tools=False, timeout_seconds=2,
+        )
+        seen = {}
+
+        def cancelled_run(cmd, **kwargs):
+            seen["cmd"] = cmd
+            debug_file = cmd[cmd.index("--debug-file") + 1]
+            with open(debug_file, "w", encoding="utf-8") as handle:
+                handle.write("2026-12-06T15:00:53Z [DEBUG] [API REQUEST] /v1/messages x-client-request-id=abc\n")
+                handle.write("2026-12-06T15:00:53Z [DEBUG] prompt echo: secret words\n")
+                handle.write("2026-12-06T15:03:53Z [DEBUG] Mid-stream 529 before content \u2014 retrying streaming (1/3)\n")
+            raise runner_app.ExecCancelled("exec cancelled")
+
+        with patch.object(runner_app, "run_prompt_process", side_effect=cancelled_run), \
+                patch.object(runner_app, "_prepare_engine_env", side_effect=lambda auth, engine: ({}, tempfile.mkdtemp(), "")), \
+                self.assertLogs("uvicorn.error", level="INFO") as logs:
+            with self.assertRaises(runner_app.ExecCancelled):
+                runner_app._exec_prompt(payload)
+        text = "\n".join(logs.output)
+        self.assertIn("engine=claude", text)
+        self.assertIn("outcome=cancelled", text)
+        self.assertIn("tool_turn=True", text)
+        self.assertIn("[API REQUEST] /v1/messages", text)
+        self.assertIn("retrying streaming (1/3)", text)
+        self.assertNotIn("secret words", text)
+
+        def quick_run(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({
+                "result": "hi", "is_error": False, "stop_reason": "end_turn",
+                "duration_ms": 4100, "duration_api_ms": 3900, "num_turns": 1,
+            }), stderr="")
+
+        with patch.object(runner_app, "run_prompt_process", side_effect=quick_run), \
+                patch.object(runner_app, "_prepare_engine_env", side_effect=lambda auth, engine: ({}, tempfile.mkdtemp(), "")), \
+                self.assertLogs("uvicorn.error", level="INFO") as logs:
+            self.assertEqual("ok", runner_app._exec_prompt(payload)["status"])
+        self.assertEqual(1, len(logs.output))
+        self.assertIn("outcome=exit", logs.output[0])
+        self.assertIn("duration_api_ms=3900", logs.output[0])
+
     def test_codex_exec_reads_a_large_prompt_from_stdin(self):
         big_prompt = "user: " + "x" * (runner_app.ARGV_SAFE_BYTES + 10)
         seen = {}
