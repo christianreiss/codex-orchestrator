@@ -340,6 +340,8 @@ export interface AdminApiKey {
   source?: ApiSource | null;
   /** Fallback of a pinned `upstream` source; ignored while `source` is NULL. */
   fallback?: ApiFallback | null;
+  /** Provider key tried first beside a pinned `upstream` source; ignored while `source` is NULL. */
+  provider_key_id?: number | null;
   id: number;
   name: string;
   key_prefix: string;
@@ -383,6 +385,8 @@ export interface UpdateApiKeyPayload {
   backend_engine?: ApiBackendEngine | null;
   source?: ApiSource | null;
   fallback?: ApiFallback | null;
+  /** Only beside `source: "upstream"`; an omitted one is kept like `fallback`. */
+  provider_key_id?: number | null;
 }
 
 // authoring feature ↓
@@ -1054,6 +1058,8 @@ export interface ApiSurfaceRow {
   source?: ApiSource;
   /** Default fallback beside `source: "upstream"`; null otherwise or from older servers. */
   fallback?: ApiFallback;
+  /** Default provider key pin beside `source: "upstream"`; null otherwise or from older servers. */
+  provider_key_id?: number | null;
   provider?: ProviderId;
   /** The fleet engine whose master switch gates the provider path. */
   provider_engine?: ApiBackendEngine;
@@ -1107,6 +1113,8 @@ export interface ProviderKey {
   created_by_admin_user_id: number | null;
   created_at: string;
   updated_at: string;
+  /** Where the key is pinned: as its API's default and by how many gateway keys. Absent from older servers. */
+  pinned_by?: { surface: boolean; gateway_keys: number };
 }
 
 /**

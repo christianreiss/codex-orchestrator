@@ -66,10 +66,16 @@ export const providerKeysApi = {
   remove: (id: number) => api.delete<{ id: number; message?: string }>(`/admin/provider-keys/${id}`),
 
   /**
-   * The surface default source and fallback. Lives with the provider keys
-   * because `upstream` spends them. Both are always sent: an omitted fallback
-   * would be kept while the source stays `upstream`.
+   * The surface default source, fallback and provider key pin. Lives with the
+   * provider keys because `upstream` spends them. Source and fallback are
+   * always sent: an omitted fallback would be kept while the source stays
+   * `upstream`. The pin is sent only when given (`undefined` keeps it the same
+   * way; null is any key in failover order).
    */
-  setSurfaceSource: (surface: ApiSurfaceId, source: ApiSource, fallback: ApiFallback) =>
-    api.post<ApiSurfaceRow>(`/admin/api/surfaces/${surface}/source`, { source, fallback }),
+  setSurfaceSource: (surface: ApiSurfaceId, source: ApiSource, fallback: ApiFallback, providerKeyId?: number | null) =>
+    api.post<ApiSurfaceRow>(`/admin/api/surfaces/${surface}/source`, {
+      source,
+      fallback,
+      ...(providerKeyId !== undefined ? { provider_key_id: providerKeyId } : {}),
+    }),
 };

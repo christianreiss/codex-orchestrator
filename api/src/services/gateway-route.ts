@@ -8,6 +8,10 @@
  *    `api_surface_fallback_<surface>`); the key's own `fallback` is ignored.
  *  - The key's `source` is set: it is the primary and the key's own `fallback`
  *    (NULL = none) applies; the surface fallback is ignored.
+ *  - The provider key pin (`provider_key_id`, `api_surface_provider_key_<surface>`)
+ *    travels with the source: a key that pins its source uses its own pin, a
+ *    key that does not takes the surface's. It applies only to an `upstream`
+ *    primary and only reorders the provider's keys (that key first).
  *  - A fallback equal to the primary is none. Only `upstream` → `emulated`
  *    exists, so in practice a fallback needs an `upstream` primary.
  *
@@ -34,6 +38,7 @@ export interface GatewayKeyPins {
   backendEngine: string | null;
   source: string | null;
   fallback: string | null;
+  providerKeyId: number | null;
 }
 
 export interface GatewayRoute {
@@ -41,6 +46,8 @@ export interface GatewayRoute {
   fallback: ApiFallback;
   /** True when the key pins its source (the surface default source does not apply). */
   pinned: boolean;
+  /** The provider key an `upstream` primary tries first; null: the normal failover order. */
+  providerKeyId: number | null;
 }
 
 declare module 'fastify' {
@@ -64,13 +71,18 @@ export function gatewayKeyPins(req: FastifyRequest): GatewayKeyPins | null {
     backendEngine: key.backendEngine ?? null,
     source: key.source ?? null,
     fallback: key.fallback ?? null,
+    providerKeyId: validPin(key.providerKeyId),
   };
+}
+
+function validPin(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
 /** The resolution rule on plain values; `surface` is read only when the key does not pin its source. */
 export async function routeFrom(
-  key: Pick<GatewayKeyPins, 'source' | 'fallback'> | null,
-  surface: { source(): Promise<ApiSource>; fallback(): Promise<ApiFallback> },
+  key: Pick<GatewayKeyPins, 'source' | 'fallback'> & { providerKeyId?: number | null } | null,
+  surface: { source(): Promise<ApiSource>; fallback(): Promise<ApiFallback>; providerKey?(): Promise<number | null> },
 ): Promise<GatewayRoute> {
   const pinned = key?.source ?? null;
   if (pinned != null && !isApiSource(pinned)) {
@@ -80,12 +92,14 @@ export async function routeFrom(
   }
   if (pinned != null) {
     const fallback = storedFallback(key?.fallback);
-    return { primary: pinned, fallback: fallback === pinned ? null : fallback, pinned: true };
+    const providerKeyId = pinned === 'upstream' ? validPin(key?.providerKeyId) : null;
+    return { primary: pinned, fallback: fallback === pinned ? null : fallback, pinned: true, providerKeyId };
   }
   const primary = await surface.source();
-  // Only an upstream primary can fall back; the emulated default never reads the flag.
+  // Only an upstream primary can fall back or use a pin; the emulated default never reads the flags.
   const fallback = primary === 'upstream' ? await surface.fallback() : null;
-  return { primary, fallback: fallback === primary ? null : fallback, pinned: false };
+  const providerKeyId = primary === 'upstream' && surface.providerKey ? validPin(await surface.providerKey()) : null;
+  return { primary, fallback: fallback === primary ? null : fallback, pinned: false, providerKeyId };
 }
 
 /**
@@ -100,6 +114,7 @@ export async function resolveRequestRoute(
   const route = await routeFrom(gatewayKeyPins(req), {
     source: async () => (routing.sourceFor ? routing.sourceFor(surface) : 'emulated'),
     fallback: async () => (routing.fallbackFor ? routing.fallbackFor(surface) : null),
+    providerKey: async () => (routing.providerKeyFor ? routing.providerKeyFor(surface) : null),
   });
   req.gatewayRoute = route;
   return route;

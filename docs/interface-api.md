@@ -326,22 +326,27 @@ so a change applies without a restart.
   null follows the surface default, anything else is `400 invalid_request`)
   and an optional `fallback` (`emulated`|null; non-null requires
   `source:"upstream"`, otherwise `400 invalid_request` with `param:"fallback"`),
-  and records carry nullable `source` and `fallback` (see the upstream source
-  section below).
+  and an optional `provider_key_id` (a provider key id or null; non-null requires
+  `source:"upstream"`, see the PATCH below), and records carry nullable `source`,
+  `fallback` and `provider_key_id` (see the upstream source section below).
 - `PATCH /admin/openai/keys/{id}`, `PATCH /admin/claude/keys/{id}`,
   `PATCH /admin/grok/keys/{id}` and `PATCH /admin/kimi/keys/{id}` (`keys.manage`)
   edit a key in place with `{name?, backend_engine?: "codex"|"claude"|"grok"|"kimi"|null,
-  source?: "emulated"|"upstream"|null, fallback?: "emulated"|null}` (at least one
-  field) and returns the record. Unlike creation, `null` is accepted for
+  source?: "emulated"|"upstream"|null, fallback?: "emulated"|null,
+  provider_key_id?: number|null}` (at least one field) and returns the record. Unlike creation, `null` is accepted for
   `backend_engine`, `source` and `fallback` and means "follow the API default"
   (no fallback for `fallback`). An omitted `fallback` is kept while it stays valid
   for the resulting `source` and cleared otherwise; an explicit `fallback` beside
-  any source but `upstream` is `400 invalid_request` (`param:"fallback"`). Routing
+  any source but `upstream` is `400 invalid_request` (`param:"fallback"`).
+  `provider_key_id` follows the same rule (`param:"provider_key_id"`): it pins
+  the provider key the key's own provider answer starts with. A new pin must
+  name a key of the API's own provider (`400 invalid_request` otherwise) that is
+  active and not rejected (`409 provider_key_not_usable`). Routing
   a key onto a fleet-disabled `backend_engine` is `409 engine_disabled`; keeping
   or clearing such a pin is allowed. An id from another surface's namespace is
   `404 not_found`. A change writes the audit row `<surface>.key.update`
   `{key_id, changes:{<field>:{from,to}}}` (fields `name`, `backend_engine`,
-  `source`, `fallback`) and the WS event `apikey.updated {id, engine, fields}`; an
+  `source`, `fallback`, `provider_key_id`) and the WS event `apikey.updated {id, engine, fields}`; an
   edit that changes nothing writes neither. A changed route also ends the key's
   open responses (the request principal is revalidated on every chunk).
 - Validation and responses: all four key surfaces (`/admin/{openai,claude,grok,kimi}/keys`) share one implementation (`api/src/routes/admin/keys/gateway-keys.ts`). `name` is a required non-blank string of at most 255 characters; `expires_at` is optional (`null` or blank means never), otherwise RFC3339; toggle needs a boolean `active` (`true`/`false`, `1`/`0` and their strings are accepted); `:id` must be a positive integer. Any violation, or a body that is not a JSON object, is `400 invalid_request`; an id from another surface's namespace is `404 not_found`. Records carry the same fields on every surface (`admin_user_id` included). Toggle returns `{id, active, message}`, delete `{id, message}`; each mutation writes a `<surface>.key.create|update|toggle|delete` audit row and an `apikey.*` WS event.
@@ -382,10 +387,12 @@ so a change applies without a restart.
   backend's default model and reports it in the response `model` field. Other
   unknown ids, admin-disabled models and single-model lookups stay strict.
 - `GET /admin/api/surfaces` (`settings.read`) →
-  `{surfaces:[{surface,label,base_path,wire,backend,identity_backend,disabled,key_count,source,fallback,provider,provider_engine,provider_label,provider_keys:{active,usable}}],
+  `{surfaces:[{surface,label,base_path,wire,backend,identity_backend,disabled,key_count,source,fallback,provider_key_id,provider,provider_engine,provider_label,provider_keys:{active,usable}}],
   backends:[{engine,label}]}`; `key_count` counts active gateway keys. `source` is
   the surface default (`emulated`|`upstream`), `fallback` the default fallback
-  (`emulated`, only beside `source:"upstream"`; otherwise null), `provider` its fixed upstream
+  (`emulated`, only beside `source:"upstream"`; otherwise null), `provider_key_id`
+  the provider key the surface's `upstream` default starts with (null: any key
+  in failover order, and always null beside `emulated`), `provider` its fixed upstream
   provider (`openai`|`anthropic`|`xai`|`moonshot`), `provider_engine` the fleet
   engine whose master switch gates that provider, and `provider_keys` counts that
   provider's stored keys that are `active`, and `active` and not `invalid`
@@ -524,7 +531,14 @@ provider API key stored server-side in `provider_api_keys` (see
   because the provider refused for it this cycle, in `sort_order` (still a
   fallback, so a wrong estimate never locks a working key out). Keys cooling
   down then move last. Without any credit configured the order is exactly the
-  sticky round robin. In tier 2 keys are ordered by
+  sticky round robin. A **pinned key** goes first, ahead of the credit tiers:
+  the route's `provider_key_id` (the gateway key's own beside its own `upstream`
+  source, otherwise the surface's `api_surface_provider_key_<surface>`). It is a
+  start, not a limit: on failure the order continues with the remaining keys as
+  above, a cooling pinned key still moves last, and a pinned key that is no
+  longer a candidate (paused, invalid, deleted) is skipped. A pinned request
+  never moves the current key, so one pinned API or gateway key does not
+  reorder the rest of the provider's traffic. In tier 2 keys are ordered by
   `sort_order`, then id, and rotated so the provider's **current key** comes
   first, followed by the keys after it, wrapping around to the top. The current key is the `versions` row
   `provider_key_current_<provider>` (a key id); while it is missing or names a key
@@ -596,9 +610,12 @@ unpriced_model, adjusted_at}` (see *Monthly API credit*).
 - `GET /admin/provider-keys` (`auth.read_metadata`) →
   `{providers:[{provider, label, engine, engine_enabled, default_base_url,
   surface, base_path, source, fallback, counts:{total, active, usable},
-  credit_supported, key_order, current_key_id}], keys:[ProviderKey]}`. `source`
-  and `fallback` are the provider's surface defaults (see
-  `GET /admin/api/surfaces`).
+  credit_supported, key_order, current_key_id}], keys:[ProviderKey &
+  {pinned_by:{surface, gateway_keys}}]}`. `source` and `fallback` are the
+  provider's surface defaults (see `GET /admin/api/surfaces`). `pinned_by` says
+  where a key goes first: `surface` is true while the surface's `upstream`
+  default pins it, `gateway_keys` counts the gateway keys whose own `upstream`
+  source pins it.
   There is one provider row per provider, in surface order. Keys are sorted by
   provider, then `sort_order`. `key_order` lists the provider's usable key ids
   in the order the next request tries them, ignoring cooldowns (the three tiers
@@ -664,19 +681,31 @@ unpriced_model, adjusted_at}` (see *Monthly API credit*).
   previous_spent_micros, spent_micros}` (WS action `credit`). A key without a
   credit is `409 provider_key_no_credit`; both or neither field is
   `400 invalid_request`. No provider call; works while the engine is suspended.
-- `DELETE /admin/provider-keys/{id}` (`keys.manage`) → `{id, message}`.
+- `DELETE /admin/provider-keys/{id}` (`keys.manage`) → `{id, message}`. It
+  clears every pin on the key in the same change (the surface's
+  `api_surface_provider_key_<surface>` becomes `none`, gateway keys get
+  `provider_key_id: null`), so those routes use any key in failover order again.
 - `POST /admin/api/surfaces/{surface}/source` (`keys.manage`) with
-  `{source: "emulated"|"upstream", fallback?: "emulated"|null}` → the surface's
+  `{source: "emulated"|"upstream", fallback?: "emulated"|null,
+  provider_key_id?: number|null}` → the surface's
   `GET /admin/api/surfaces` row. Valid defaults are `emulated`, `upstream` and
   `upstream` with fallback `emulated`; a fallback beside `emulated` (or any other
   value) is `400 invalid_request` (`param:"fallback"`). An omitted `fallback`
   keeps the stored one while the new source is `upstream` and clears it
-  otherwise. Switching to `upstream` needs the provider's engine on fleet-wide
+  otherwise. `provider_key_id` pins the key the `upstream` default starts with
+  (null: any key); non-null beside `emulated` is `400 invalid_request`
+  (`param:"provider_key_id"`), an omitted one is kept while the source stays
+  `upstream` and cleared otherwise, and a new pin must name an active, not
+  rejected key of the surface's provider (`400 invalid_request` for an unknown
+  or foreign id, `409 provider_key_not_usable` for a paused or rejected one).
+  Switching to `upstream` needs the provider's engine on fleet-wide
   (`409 engine_disabled`) and at least one usable key
   (`409 provider_key_missing`). Switching back to `emulated` is always
-  allowed. A change writes `api_surface_source_<surface>` and/or
-  `api_surface_fallback_<surface>` (`emulated` or `none`), the audit row
-  `admin.api.surface_source {surface, source, previous, fallback, previous_fallback}`
+  allowed. A change writes `api_surface_source_<surface>`,
+  `api_surface_fallback_<surface>` (`emulated` or `none`) and
+  `api_surface_provider_key_<surface>` (an id or `none`) as needed, the audit row
+  `admin.api.surface_source {surface, source, previous, fallback, previous_fallback,
+  provider_key_id, previous_provider_key_id}`
   and the `settings.changed` event.
 - Audit (`admin_events`): `provider_key.created {key_id, provider, label,
   credit_cents?, credit_reset_day?}`, `provider_key.updated {key_id, provider,
@@ -684,7 +713,8 @@ unpriced_model, adjusted_at}` (see *Monthly API credit*).
   values when `fields` contains `credit`), `provider_key.credit_adjusted`,
   `provider_key.state {key_id, provider, state}`,
   `provider_key.reordered {provider, ids}`,
-  `provider_key.deleted {key_id, provider, label}`,
+  `provider_key.deleted {key_id, provider, label, cleared_surface_pins,
+  cleared_gateway_key_pins}`,
   `provider_key.verified` and `provider_key.invalidated`
   `{key_id, provider, verification_state, reason}`. The request path's
   invalidation runs as principal `system:provider-key-verify`.

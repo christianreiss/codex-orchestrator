@@ -31,7 +31,7 @@
   import { cn } from "$lib/utils/cn";
   import type { ProviderKey, ProviderKeyProvider } from "$lib/api/types";
   import CreditCell from "./CreditCell.svelte";
-  import { displayOrder, formatCents, isUsable, ordinal, tryOrder, VERIFICATION } from "./provider-key-model";
+  import { displayOrder, formatCents, isUsable, ordinal, pinnedWhere, tryOrder, VERIFICATION } from "./provider-key-model";
   import { answerOf, answeredByLabel } from "$lib/components/api-keys/gateway-model";
 
   type Props = {
@@ -150,6 +150,7 @@
                 <div class="break-words font-medium [overflow-wrap:anywhere]">
                   {entry.label}
                   {#if entry.id === provider.current_key_id}<Badge class="ml-1 align-middle">In use</Badge>{/if}
+                  {#if pinnedWhere(entry, provider.base_path)}<Badge variant="secondary" class="ml-1 align-middle" title={`Tried first for ${pinnedWhere(entry, provider.base_path)}, ahead of the failover order.`}>Pinned</Badge>{/if}
                 </div>
                 <code class="whitespace-nowrap font-mono text-caption text-muted-foreground">{entry.key_hint}</code>
               </div>

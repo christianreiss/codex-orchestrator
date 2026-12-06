@@ -120,29 +120,37 @@ const bySortOrder = (a: OrderedKey, b: OrderedKey) => a.sortOrder - b.sortOrder 
  *     comes first; a current key that is not in this tier starts at the top.
  *  3. Keys whose credit is used up (by this server's estimate, or because the
  *     provider refused for it this cycle): still a fallback, in `sort_order`.
+ *
+ * A pinned key (`pinnedId`, the route's `provider_key_id`) leads ahead of all
+ * three tiers, credit or not; the others keep their order behind it. A pin that
+ * is not among `keys` (paused, rejected, deleted) changes nothing.
  */
-export function requestOrder<T extends OrderedKey>(keys: readonly T[], currentId: number | null = null): T[] {
+export function requestOrder<T extends OrderedKey>(keys: readonly T[], currentId: number | null = null, pinnedId: number | null = null): T[] {
   const credit = keys
     .filter((key) => key.credit && !key.credit.exhausted)
     .sort((a, b) => a.credit!.resetAt - b.credit!.resetAt || bySortOrder(a, b));
   const plain = keys.filter((key) => !key.credit).sort(bySortOrder);
   const start = Math.max(0, plain.findIndex((key) => key.id === currentId));
   const exhausted = keys.filter((key) => key.credit?.exhausted).sort(bySortOrder);
-  return [...credit, ...plain.slice(start), ...plain.slice(0, start), ...exhausted];
+  const ordered = [...credit, ...plain.slice(start), ...plain.slice(0, start), ...exhausted];
+  const pinned = pinnedId === null ? -1 : ordered.findIndex((key) => key.id === pinnedId);
+  return pinned <= 0 ? ordered : [ordered[pinned]!, ...ordered.slice(0, pinned), ...ordered.slice(pinned + 1)];
 }
 
 /**
- * Candidate order of one request: `requestOrder`, then keys in cooldown move
- * to the end (earliest-ready first) but stay candidates, so a single key in
- * cooldown is still tried rather than refusing the request.
+ * Candidate order of one request: `requestOrder` (with the route's pin), then
+ * keys in cooldown move to the end (earliest-ready first) but stay
+ * candidates, so a single key in cooldown is still tried rather than refusing
+ * the request. A pinned key in cooldown therefore waits behind the ready ones.
  */
 export function orderCandidates<T extends OrderedKey>(
   keys: readonly T[],
   cooldowns: KeyCooldowns,
   now = Date.now(),
   currentId: number | null = null,
+  pinnedId: number | null = null,
 ): T[] {
-  const ordered = requestOrder(keys, currentId);
+  const ordered = requestOrder(keys, currentId, pinnedId);
   const ready = ordered.filter((key) => cooldowns.coolingUntil(key.id, now) === null);
   const cooling = ordered
     .filter((key) => cooldowns.coolingUntil(key.id, now) !== null)

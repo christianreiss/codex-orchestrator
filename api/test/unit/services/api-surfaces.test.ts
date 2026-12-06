@@ -7,6 +7,8 @@ import {
   isApiSurfaceId,
   storedBackend,
   storedFallback,
+  storedProviderKey,
+  effectiveSurfaceProviderKey,
 } from '../../../src/services/api-surfaces.js';
 import {
   createGatewayBackends,
@@ -73,6 +75,11 @@ describe('api surfaces', () => {
     expect(storedFallback('emulated')).toBe('emulated');
     expect(storedFallback(' Emulated ')).toBe('emulated');
     for (const raw of [null, undefined, '', 'none', 'upstream', 'yes']) expect(storedFallback(raw)).toBeNull();
+    // A provider key pin is a positive integer id; anything else is no pin, and only upstream uses it.
+    expect(storedProviderKey(' 12 ')).toBe(12);
+    for (const raw of [null, undefined, '', 'none', '0', '-3', '1.5', '01', 'x9']) expect(storedProviderKey(raw)).toBeNull();
+    expect(effectiveSurfaceProviderKey('upstream', '4')).toBe(4);
+    expect(effectiveSurfaceProviderKey('emulated', '4')).toBeNull();
     expect(effectiveSurfaceFallback('upstream', 'emulated')).toBe('emulated');
     expect(effectiveSurfaceFallback('emulated', 'emulated')).toBeNull();
     expect(await identityRouting.fallbackFor!('openai')).toBeNull();

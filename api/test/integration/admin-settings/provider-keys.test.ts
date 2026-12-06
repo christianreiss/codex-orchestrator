@@ -9,6 +9,7 @@ import { createGatewayUpstream } from '../../../src/services/gateway-upstream/in
 import { upstreamConfigFromEnv } from '../../../src/services/gateway-upstream/client.js';
 import { sha256 } from '../../../src/security/hash.js';
 import { SettingsService } from '../../../src/services/settings.js';
+import { OpenAiKeyService } from '../../../src/services/openai-keys.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { buildRouteApp } from '../../helpers/build-route-app.js';
 import { memoryOwner, persisted } from '../../helpers/memory-owner.js';
@@ -95,7 +96,7 @@ describe('/admin/provider-keys', () => {
     const list = await h.app.inject('/admin/provider-keys');
     expect(list.statusCode).toBe(200);
     const body = list.json().data;
-    expect(body.keys).toEqual([record]);
+    expect(body.keys).toEqual([{ ...record, pinned_by: { surface: false, gateway_keys: 0 } }]);
     expect(body.providers).toEqual([
       expect.objectContaining({ provider: 'openai', label: 'OpenAI', engine: 'codex', engine_enabled: true, surface: 'openai', base_path: '/v1', source: 'emulated', default_base_url: 'https://api.openai.com/v1', counts: { total: 1, active: 1, usable: 1 }, credit_supported: true, key_order: [record.id], current_key_id: record.id }),
       expect.objectContaining({ provider: 'anthropic', engine: 'claude', surface: 'anthropic', counts: { total: 0, active: 0, usable: 0 } }),
@@ -267,8 +268,8 @@ describe('/admin/provider-keys', () => {
     expect((await set('openai', 'proxy')).statusCode).toBe(400);
     const actions = persisted(h.fake, schema.logs).map((row) => [row.action, JSON.parse(String(row.details))]);
     expect(actions).toEqual([
-      ['admin.api.surface_source', { surface: 'openai', source: 'upstream', previous: 'emulated', fallback: null, previous_fallback: null }],
-      ['admin.api.surface_source', { surface: 'openai', source: 'emulated', previous: 'upstream', fallback: null, previous_fallback: null }],
+      ['admin.api.surface_source', { surface: 'openai', source: 'upstream', previous: 'emulated', fallback: null, previous_fallback: null, provider_key_id: null, previous_provider_key_id: null }],
+      ['admin.api.surface_source', { surface: 'openai', source: 'emulated', previous: 'upstream', fallback: null, previous_fallback: null, provider_key_id: null, previous_provider_key_id: null }],
     ]);
   });
 
@@ -306,12 +307,63 @@ describe('/admin/provider-keys', () => {
 
     const actions = persisted(h.fake, schema.logs).map((row) => JSON.parse(String(row.details)));
     expect(actions).toEqual([
-      { surface: 'openai', source: 'upstream', previous: 'emulated', fallback: 'emulated', previous_fallback: null },
-      { surface: 'openai', source: 'upstream', previous: 'upstream', fallback: null, previous_fallback: 'emulated' },
-      { surface: 'openai', source: 'upstream', previous: 'upstream', fallback: 'emulated', previous_fallback: null },
-      { surface: 'openai', source: 'emulated', previous: 'upstream', fallback: null, previous_fallback: 'emulated' },
-      { surface: 'openai', source: 'upstream', previous: 'emulated', fallback: null, previous_fallback: null },
+      { surface: 'openai', source: 'upstream', previous: 'emulated', fallback: 'emulated', previous_fallback: null, provider_key_id: null, previous_provider_key_id: null },
+      { surface: 'openai', source: 'upstream', previous: 'upstream', fallback: null, previous_fallback: 'emulated', provider_key_id: null, previous_provider_key_id: null },
+      { surface: 'openai', source: 'upstream', previous: 'upstream', fallback: 'emulated', previous_fallback: null, provider_key_id: null, previous_provider_key_id: null },
+      { surface: 'openai', source: 'emulated', previous: 'upstream', fallback: null, previous_fallback: 'emulated', provider_key_id: null, previous_provider_key_id: null },
+      { surface: 'openai', source: 'upstream', previous: 'emulated', fallback: null, previous_fallback: null, provider_key_id: null, previous_provider_key_id: null },
     ]);
+  });
+
+  it('pins the API to one usable provider key, keeps it while omitted, and a delete clears every pin on it', async () => {
+    const h = await harness();
+    const create = async (provider: string, key: string) =>
+      (await h.app.inject({ method: 'POST', url: '/admin/provider-keys', payload: { provider, label: 'k', key } })).json().data;
+    const a = await create('openai', KEY);
+    const b = await create('openai', KEY_2);
+    const other = await create('anthropic', 'sk-ant-api03-PPPPPPPPPPPPPPPPPPPPPPPP');
+    const post = (payload: Record<string, unknown>) =>
+      h.app.inject({ method: 'POST', url: '/admin/api/surfaces/openai/source', payload });
+    const pin = () => h.state.snapshot().setting('api_surface_provider_key_openai');
+
+    // A pin needs upstream, a key of this API's provider, and a usable key.
+    for (const [payload, status, code] of [
+      [{ source: 'emulated', provider_key_id: a.id }, 400, 'invalid_request'],
+      [{ source: 'upstream', provider_key_id: 'x' }, 400, 'invalid_request'],
+      [{ source: 'upstream', provider_key_id: other.id }, 400, 'invalid_request'],
+      [{ source: 'upstream', provider_key_id: 9999 }, 400, 'invalid_request'],
+    ] as const) {
+      const refused = await post(payload);
+      expect(refused.statusCode, JSON.stringify(payload)).toBe(status);
+      expect(refused.json().code).toBe(code);
+    }
+    await h.app.inject({ method: 'POST', url: `/admin/provider-keys/${a.id}/state`, payload: { state: 'paused' } });
+    const paused = await post({ source: 'upstream', provider_key_id: a.id });
+    expect(paused.statusCode).toBe(409);
+    expect(paused.json().code).toBe('provider_key_not_usable');
+    expect(pin()).toBeNull();
+
+    const pinned = await post({ source: 'upstream', provider_key_id: b.id });
+    expect(pinned.statusCode, pinned.body).toBe(200);
+    expect(pinned.json().data).toMatchObject({ source: 'upstream', provider_key_id: b.id });
+    expect(pin()).toBe(String(b.id));
+    // Omitted keeps it under upstream; emulated clears it.
+    expect((await post({ source: 'upstream', fallback: 'emulated' })).json().data).toMatchObject({ fallback: 'emulated', provider_key_id: b.id });
+    expect((await post({ source: 'emulated' })).json().data).toMatchObject({ source: 'emulated', provider_key_id: null });
+    expect(pin()).toBe('none');
+    await post({ source: 'upstream', provider_key_id: b.id });
+
+    // A gateway key pins the same key; the list says where it is pinned.
+    await new OpenAiKeyService({ db: h.db, keyring: testKeyring() }).update(1, 'codex', { source: 'upstream', providerKeyId: b.id });
+    const listed = (await h.app.inject('/admin/provider-keys')).json().data.keys;
+    expect(listed.find((k: { id: number }) => k.id === b.id).pinned_by).toEqual({ surface: true, gateway_keys: 1 });
+    expect(listed.find((k: { id: number }) => k.id === a.id).pinned_by).toEqual({ surface: false, gateway_keys: 0 });
+
+    expect((await h.app.inject({ method: 'DELETE', url: `/admin/provider-keys/${b.id}` })).statusCode).toBe(200);
+    expect(pin()).toBe('none');
+    expect(h.state.snapshot().table('openaiApiKeys').get(1)).toMatchObject({ source: 'upstream', providerKeyId: null });
+    const surface = (await h.app.inject({ method: 'POST', url: '/admin/api/surfaces/openai/source', payload: { source: 'upstream' } })).json().data;
+    expect(surface.provider_key_id).toBeNull();
   });
 
   describe('monthly credit', () => {

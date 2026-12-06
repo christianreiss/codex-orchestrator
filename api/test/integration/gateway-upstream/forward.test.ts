@@ -26,6 +26,7 @@ import { createGatewayUpstream, type GatewayUpstream } from '../../../src/servic
 import { upstreamConfigFromEnv, type UpstreamConfig } from '../../../src/services/gateway-upstream/client.js';
 import type { ProviderId } from '../../../src/services/gateway-upstream/providers.js';
 import { sha256 } from '../../../src/security/hash.js';
+import { SettingsService } from '../../../src/services/settings.js';
 import { memoryOwner, type MemoryOwner } from '../../helpers/memory-owner.js';
 import { testKeyring } from '../../helpers/test-keyring.js';
 
@@ -396,6 +397,47 @@ describe('gateway upstream source', () => {
     failing.add(KEY_A);
     expect((await send()).statusCode).toBe(403);
     expect(await h.upstream.keys.currentKeyId('openai')).toBe(a);
+  });
+
+  it('starts with the pinned provider key, fails over from it, and never moves the key in use', async () => {
+    const failing = new Set<string>();
+    const provider = await fakeProvider((seen, res) => {
+      if (failing.has(keyOf(seen) ?? '')) {
+        res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '1' });
+        res.end('{"error":{"type":"rate_limited"}}');
+        return;
+      }
+      ok(`{"from":"${keyOf(seen)?.slice(8, 9)}"}`)(seen, res);
+    });
+    const h = await harness({ settings: [['api_surface_source_openai', 'upstream']] });
+    const a = await h.addKey('openai', KEY_A, provider.base);
+    const b = await h.addKey('openai', KEY_B, provider.base);
+    const send = (key: string) =>
+      h.app.inject({ method: 'POST', url: '/v1/responses', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, payload: '{}' });
+
+    // The gateway key pins its own upstream source to key B: B answers, and the provider's key in use stays untouched.
+    await h.gatewayKeys.update(2, 'codex', { providerKeyId: b });
+    expect((await send(GW_UP)).payload).toBe('{"from":"B"}');
+    expect(provider.seen.map(keyOf)).toEqual([KEY_B]);
+    expect(await h.upstream.keys.currentKeyId('openai')).toBeNull();
+
+    // An unpinned key follows the API: the normal order first, then the API's own pin.
+    expect((await send(GW)).payload).toBe('{"from":"A"}');
+    await vi.waitFor(async () => expect(await h.upstream.keys.currentKeyId('openai')).toBe(a));
+    await new SettingsService(h.db).set('api_surface_provider_key_openai', String(b));
+    expect((await send(GW)).payload).toBe('{"from":"B"}');
+    expect(await h.upstream.keys.currentKeyId('openai')).toBe(a);
+
+    // A failing pinned key fails over to the rest, and a paused one is skipped.
+    failing.add(KEY_B);
+    provider.seen.length = 0;
+    expect((await send(GW_UP)).payload).toBe('{"from":"A"}');
+    expect(provider.seen.map(keyOf)).toEqual([KEY_B, KEY_A]);
+    failing.clear();
+    await h.upstream.keys.setState(b, 'paused');
+    provider.seen.length = 0;
+    expect((await send(GW_UP)).payload).toBe('{"from":"A"}');
+    expect(provider.seen.map(keyOf)).toEqual([KEY_A]);
   });
 
   it('moves the pointer only from the value a request started with', async () => {
@@ -914,8 +956,10 @@ describe('monthly credit on provider keys', () => {
       ok('{"type":"message","model":"claude-sonnet-4-5","usage":{"input_tokens":1,"output_tokens":1}}')(seen, res);
     });
     const h = await harness();
-    const a = await creditKey(h, 'anthropic', ANT_A, provider.base, 5);
-    const b = await creditKey(h, 'anthropic', ANT_B, provider.base, 28);
+    // A resets before B on any day of the year: the next two reset days from today (1-28).
+    const dayA = (new Date().getUTCDate() % 28) + 1;
+    const a = await creditKey(h, 'anthropic', ANT_A, provider.base, dayA);
+    const b = await creditKey(h, 'anthropic', ANT_B, provider.base, (dayA % 28) + 1);
     const r = await sendAnthropic(h);
     expect(r.statusCode).toBe(200);
     expect(provider.seen.map(keyOf)).toEqual([ANT_A, ANT_B]);

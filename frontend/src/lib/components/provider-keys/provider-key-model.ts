@@ -201,6 +201,24 @@ export function removalConsequence(
   };
 }
 
+/**
+ * Where a key is pinned to go first: "/v1 and 2 gateway keys". Null when it is
+ * pinned nowhere (or the server predates pins).
+ */
+export function pinnedWhere(key: Pick<ProviderKey, "pinned_by">, basePath: string | null): string | null {
+  const parts: string[] = [];
+  if (key.pinned_by?.surface) parts.push(basePath ?? "its API");
+  const gateway = key.pinned_by?.gateway_keys ?? 0;
+  if (gateway > 0) parts.push(`${gateway} gateway ${gateway === 1 ? "key" : "keys"}`);
+  return parts.length ? parts.join(" and ") : null;
+}
+
+/** The delete dialog's note on the pins a delete clears; null when there are none. */
+export function pinsClearedText(key: Pick<ProviderKey, "pinned_by">, basePath: string | null): string | null {
+  const where = pinnedWhere(key, basePath);
+  return where ? `It is pinned to go first for ${where}. Deleting it clears those pins: they use any key in failover order again.` : null;
+}
+
 /** The subset of `ApiError` the wording needs; duck-typed to stay import-free. */
 export type KeyError = { message?: string; code?: string; status?: number } | null | undefined;
 

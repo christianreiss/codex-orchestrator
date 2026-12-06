@@ -32,6 +32,8 @@ export interface ClaudeApiKeyContext {
   source?: string | null;
   /** Fallback source beside a pinned `source` (`emulated`); null means none. */
   fallback?: string | null;
+  /** Provider key tried first beside a pinned `upstream` source; null means the normal order. */
+  providerKeyId?: number | null;
 }
 
 export interface ClaudeKeyResolver {
@@ -115,6 +117,7 @@ export function createClaudeKeyResolver(
       backendEngine: row.backendEngine ?? null,
       source: row.source ?? null,
       fallback: row.fallback ?? null,
+      providerKeyId: row.providerKeyId ?? null,
     };
   }
 

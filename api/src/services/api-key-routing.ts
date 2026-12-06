@@ -1,5 +1,9 @@
-import { ApiError } from '../http/errors.js';
+import { eq } from 'drizzle-orm';
+import { ApiError, ConflictError } from '../http/errors.js';
 import type { Database } from '../db/client.js';
+import { openaiApiKeys, providerApiKeys } from '../db/schema.js';
+import { ownerRuntimeFor } from '../control-plane/state/runtime.js';
+import type { ProviderId } from './gateway-upstream/providers.js';
 import { isEngine, type Engine } from '../util/engine.js';
 import { assertFleetEngineEnabledForAdmin } from './engine-switch.js';
 import { isApiSource, type ApiFallback, type ApiSource } from './api-surfaces.js';
@@ -38,25 +42,97 @@ export function parseKeyFallback(value: unknown): ApiFallback {
   return value;
 }
 
+/** Omitted is `undefined`; null is no pin; otherwise a positive integer provider key id. */
+export function parseProviderKeyPin(value: unknown): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+    throw new ApiError('provider_key_id must be a provider key id or null', {
+      status: 400, code: 'invalid_request', type: 'invalid_request_error', param: 'provider_key_id',
+    });
+  }
+  return value;
+}
+
+/**
+ * A new pin must name a key of the API's own provider that could answer now:
+ * active and not rejected. A key of another provider or an unknown id is
+ * `400 invalid_request` (`param: provider_key_id`); a paused or rejected one
+ * `409 provider_key_not_usable`. A pin that later stops being usable is kept
+ * and skipped at request time.
+ */
+export async function assertPinnableProviderKey(db: Database, provider: ProviderId, id: number): Promise<void> {
+  const owner = ownerRuntimeFor(db);
+  owner?.assertOwner();
+  const row = owner
+    ? owner.state.snapshot().table('providerApiKeys').get(id)
+    : (
+        await db
+          .select({ provider: providerApiKeys.provider, state: providerApiKeys.state, verificationState: providerApiKeys.verificationState })
+          .from(providerApiKeys)
+          .where(eq(providerApiKeys.id, id))
+          .limit(1)
+      )[0];
+  if (!row || row.provider !== provider) {
+    throw new ApiError(`provider_key_id must name a stored ${provider} provider key`, {
+      status: 400, code: 'invalid_request', type: 'invalid_request_error', param: 'provider_key_id',
+    });
+  }
+  if (row.state !== 'active' || row.verificationState === 'invalid') {
+    throw new ConflictError('Only an active provider key that is not rejected can be pinned', 'provider_key_not_usable');
+  }
+}
+
 /**
  * The route a key ends up with. Valid pairs: (null, null), (emulated, null),
  * (upstream, null), (upstream, emulated). An explicit fallback beside any
  * source but `upstream` is `400 invalid_request` (`param: fallback`); an
  * omitted one (`undefined`) keeps the current fallback while it stays valid
- * for the resulting source and is cleared otherwise.
+ * for the resulting source and is cleared otherwise. `providerKeyId` follows
+ * the same rule (`param: provider_key_id`).
  */
 export function mergeKeyRoute(
-  current: { source: string | null; fallback: string | null },
-  changes: { source?: ApiSource | null; fallback?: ApiFallback },
-): { source: string | null; fallback: ApiFallback } {
+  current: { source: string | null; fallback: string | null; providerKeyId?: number | null },
+  changes: { source?: ApiSource | null; fallback?: ApiFallback; providerKeyId?: number | null },
+): { source: string | null; fallback: ApiFallback; providerKeyId: number | null } {
   const source = changes.source !== undefined ? changes.source : current.source;
+  // The provider key pin follows the same rule as the fallback: it needs `upstream`.
+  let providerKeyId: number | null;
+  if (changes.providerKeyId !== undefined) {
+    if (changes.providerKeyId !== null && source !== 'upstream') {
+      throw new ApiError('provider_key_id requires source "upstream"', {
+        status: 400, code: 'invalid_request', type: 'invalid_request_error', param: 'provider_key_id',
+      });
+    }
+    providerKeyId = changes.providerKeyId;
+  } else {
+    providerKeyId = source === 'upstream' ? current.providerKeyId ?? null : null;
+  }
   if (changes.fallback !== undefined) {
     if (changes.fallback !== null && source !== 'upstream') {
       throw new ApiError('fallback requires source "upstream"', {
         status: 400, code: 'invalid_request', type: 'invalid_request_error', param: 'fallback',
       });
     }
-    return { source, fallback: changes.fallback };
+    return { source, fallback: changes.fallback, providerKeyId };
   }
-  return { source, fallback: source === 'upstream' && current.fallback === 'emulated' ? 'emulated' : null };
+  return { source, fallback: source === 'upstream' && current.fallback === 'emulated' ? 'emulated' : null, providerKeyId };
+}
+
+/**
+ * How many gateway keys pin each provider key. Only a key that pins its own
+ * `upstream` source counts: anywhere else the stored pin does not apply.
+ */
+export async function gatewayKeyPinCounts(db: Database): Promise<Map<number, number>> {
+  const owner = ownerRuntimeFor(db);
+  owner?.assertOwner();
+  const rows = owner
+    ? owner.state.snapshot().table('openaiApiKeys').all()
+    : await db.select({ source: openaiApiKeys.source, providerKeyId: openaiApiKeys.providerKeyId }).from(openaiApiKeys);
+  const counts = new Map<number, number>();
+  for (const row of rows) {
+    if (row.source !== 'upstream' || row.providerKeyId == null) continue;
+    counts.set(row.providerKeyId, (counts.get(row.providerKeyId) ?? 0) + 1);
+  }
+  return counts;
 }

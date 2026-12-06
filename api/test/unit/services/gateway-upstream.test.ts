@@ -25,6 +25,7 @@ import {
   KeyCooldowns,
   classifyStatus,
   orderCandidates,
+  requestOrder,
   retryAfterSeconds,
 } from '../../../src/services/gateway-upstream/failover.js';
 import { describeReason, safeReason } from '../../../src/services/gateway-upstream/telemetry.js';
@@ -347,6 +348,29 @@ describe('failover policy', () => {
     expect(orderCandidates(keys, cooldowns, now, 3).map((k) => k.id)).toEqual([1, 2, 3]);
     cooldowns.set(1, 10, now);
     expect(orderCandidates(keys, cooldowns, now, 2).map((k) => k.id)).toEqual([2, 1, 3]);
+  });
+});
+
+describe('provider key pin', () => {
+  it('leads with the pinned key ahead of every tier and keeps the rest in order', () => {
+    const cooldowns = new KeyCooldowns();
+    const now = 1_000_000;
+    const keys = [
+      { id: 1, sortOrder: 0, credit: { resetAt: 10, exhausted: false } },
+      { id: 2, sortOrder: 1 },
+      { id: 3, sortOrder: 2 },
+      { id: 4, sortOrder: 3, credit: { resetAt: 5, exhausted: true } },
+    ];
+    expect(requestOrder(keys, 3).map((k) => k.id)).toEqual([1, 3, 2, 4]);
+    // A pin outranks the credit tier, and a used-up credit too.
+    expect(requestOrder(keys, 3, 2).map((k) => k.id)).toEqual([2, 1, 3, 4]);
+    expect(requestOrder(keys, null, 4).map((k) => k.id)).toEqual([4, 1, 2, 3]);
+    // A pin that is not a candidate changes nothing.
+    expect(requestOrder(keys, 3, 99).map((k) => k.id)).toEqual([1, 3, 2, 4]);
+    // A cooling pinned key waits behind the ready ones.
+    expect(orderCandidates(keys, cooldowns, now, null, 3).map((k) => k.id)).toEqual([3, 1, 2, 4]);
+    cooldowns.set(3, 30, now);
+    expect(orderCandidates(keys, cooldowns, now, null, 3).map((k) => k.id)).toEqual([1, 2, 4, 3]);
   });
 });
 

@@ -17,7 +17,7 @@
   import ProviderKeyTable from "./ProviderKeyTable.svelte";
   import ProviderKeyDialog from "./ProviderKeyDialog.svelte";
   import CreditCorrectionDialog from "./CreditCorrectionDialog.svelte";
-  import { displayOrder, failoverOrder, isUsable, keyErrorText, moveAmong, removalConsequence, VERIFICATION } from "./provider-key-model";
+  import { displayOrder, failoverOrder, isUsable, keyErrorText, moveAmong, pinsClearedText, removalConsequence, VERIFICATION } from "./provider-key-model";
   import { providerKeysApi, providerKeysQuery, providerKeysQueryKey } from "$lib/api/provider-keys";
   import { apiSurfacesQueryKey } from "$lib/api/settings";
   import { ApiError } from "$lib/api/client";
@@ -310,6 +310,9 @@
 >
   {#if deleteConsequence}
     <p class={deleteConsequence.lastUsable ? "text-body-sm text-warning" : "text-body-sm text-muted-foreground"}>{deleteConsequence.text}</p>
+    {#if deleteTarget && pinsClearedText(deleteTarget, providerOf(deleteTarget.provider)?.base_path ?? null)}
+      <p class="text-body-sm text-muted-foreground">{pinsClearedText(deleteTarget, providerOf(deleteTarget.provider)?.base_path ?? null)}</p>
+    {/if}
   {/if}
 </ConfirmDialog>
 

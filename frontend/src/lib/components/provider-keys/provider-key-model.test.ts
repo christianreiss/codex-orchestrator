@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { ProviderKey } from "../../api/types";
 
 const mod: string = "./provider-key-model.ts";
-const { creditBar, displayOrder, errorField, failoverOrder, formatCents, isUsable, keyErrorText, moveAmong, moveIds, ordinal, parseDollars, removalConsequence, rotationFrom, tryOrder, validateKeyValue, VERIFICATION } =
+const { creditBar, displayOrder, errorField, failoverOrder, formatCents, isUsable, keyErrorText, moveAmong, moveIds, ordinal, parseDollars, pinnedWhere, pinsClearedText, removalConsequence, rotationFrom, tryOrder, validateKeyValue, VERIFICATION } =
   (await import(mod)) as typeof import("./provider-key-model");
 
 const key = (id: number, sort_order: number, patch: Partial<ProviderKey> = {}): ProviderKey => ({
@@ -162,5 +162,16 @@ describe("provider key model", () => {
     assert.equal(ordinal(2), "2nd");
     assert.equal(ordinal(13), "13th");
     assert.equal(ordinal(23), "23rd");
+  });
+});
+
+describe("provider key pins", () => {
+  it("names where a key is pinned and what a delete clears", () => {
+    assert.equal(pinnedWhere({ pinned_by: { surface: true, gateway_keys: 2 } }, "/v1"), "/v1 and 2 gateway keys");
+    assert.equal(pinnedWhere({ pinned_by: { surface: false, gateway_keys: 1 } }, "/v1"), "1 gateway key");
+    assert.equal(pinnedWhere({ pinned_by: { surface: false, gateway_keys: 0 } }, "/v1"), null);
+    assert.equal(pinnedWhere({}, "/v1"), null);
+    assert.match(pinsClearedText({ pinned_by: { surface: true, gateway_keys: 0 } }, "/v1") ?? "", /pinned to go first for \/v1\. Deleting it clears those pins/);
+    assert.equal(pinsClearedText({ pinned_by: { surface: false, gateway_keys: 0 } }, "/v1"), null);
   });
 });

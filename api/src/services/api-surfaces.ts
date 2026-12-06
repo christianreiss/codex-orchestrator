@@ -79,6 +79,11 @@ export interface ApiSurface {
   sourceFlag: string;
   /** `versions` row holding the default fallback source (`emulated` | none). */
   fallbackFlag: string;
+  /**
+   * `versions` row holding the default provider key pin: a `provider_api_keys`
+   * id the forward tries first, or `none`. Only applies beside `upstream`.
+   */
+  providerKeyFlag: string;
 }
 
 export const API_SURFACE_IDS: readonly ApiSurfaceId[] = ['openai', 'anthropic', 'grok', 'kimi'];
@@ -96,6 +101,7 @@ export const API_SURFACES: Record<ApiSurfaceId, ApiSurface> = {
     provider: 'openai',
     sourceFlag: 'api_surface_source_openai',
     fallbackFlag: 'api_surface_fallback_openai',
+    providerKeyFlag: 'api_surface_provider_key_openai',
   },
   anthropic: {
     id: 'anthropic',
@@ -109,6 +115,7 @@ export const API_SURFACES: Record<ApiSurfaceId, ApiSurface> = {
     provider: 'anthropic',
     sourceFlag: 'api_surface_source_anthropic',
     fallbackFlag: 'api_surface_fallback_anthropic',
+    providerKeyFlag: 'api_surface_provider_key_anthropic',
   },
   grok: {
     id: 'grok',
@@ -122,6 +129,7 @@ export const API_SURFACES: Record<ApiSurfaceId, ApiSurface> = {
     provider: 'xai',
     sourceFlag: 'api_surface_source_grok',
     fallbackFlag: 'api_surface_fallback_grok',
+    providerKeyFlag: 'api_surface_provider_key_grok',
   },
   kimi: {
     id: 'kimi', label: 'Kimi Code (OpenAI-compatible)', basePath: '/kimi/v1', wire: 'openai',
@@ -129,6 +137,7 @@ export const API_SURFACES: Record<ApiSurfaceId, ApiSurface> = {
     disabledFlag: 'kimi_api_disabled', backendFlag: 'api_surface_backend_kimi',
     provider: 'moonshot', sourceFlag: 'api_surface_source_kimi',
     fallbackFlag: 'api_surface_fallback_kimi',
+    providerKeyFlag: 'api_surface_provider_key_kimi',
   },
 };
 
@@ -156,6 +165,22 @@ export function storedFallback(raw: string | null | undefined): ApiFallback {
 }
 
 /**
+ * Read a stored provider key pin; only a positive integer id pins. Anything
+ * else (`none`, empty, garbage) is no pin: the normal failover order applies.
+ */
+export function storedProviderKey(raw: string | null | undefined): number | null {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!/^[1-9][0-9]{0,15}$/.test(text)) return null;
+  const id = Number(text);
+  return Number.isSafeInteger(id) ? id : null;
+}
+
+/** The surface default pin as it applies: only `upstream` uses a provider key. */
+export function effectiveSurfaceProviderKey(source: ApiSource, raw: string | null | undefined): number | null {
+  return source === 'upstream' ? storedProviderKey(raw) : null;
+}
+
+/**
  * The surface default fallback as it applies: only `upstream` falls back, so a
  * stored fallback beside an `emulated` default is none.
  */
@@ -175,6 +200,8 @@ export interface SurfaceRouting {
   sourceFor?(surface: ApiSurfaceId): Promise<ApiSource>;
   /** The surface's stored default fallback right now; absent means none. */
   fallbackFor?(surface: ApiSurfaceId): Promise<ApiFallback>;
+  /** The surface's stored default provider key pin right now; absent means none. */
+  providerKeyFor?(surface: ApiSurfaceId): Promise<number | null>;
 }
 
 /** Every surface on its identity backend — the pre-mapping behaviour. */
@@ -182,6 +209,7 @@ export const identityRouting: SurfaceRouting = {
   backendFor: async (surface) => API_SURFACES[surface].identityBackend,
   sourceFor: async () => 'emulated',
   fallbackFor: async () => null,
+  providerKeyFor: async () => null,
 };
 
 /**
@@ -195,7 +223,30 @@ export function createSurfaceRouting(db: Database, ttlMs = 1_000): SurfaceRoutin
   const cache = new Map<ApiSurfaceId, { value: Engine; ts: number }>();
   const sources = new Map<ApiSurfaceId, { value: ApiSource; ts: number }>();
   const fallbacks = new Map<ApiSurfaceId, { value: ApiFallback; ts: number }>();
+  const pins = new Map<ApiSurfaceId, { value: number | null; ts: number }>();
   return {
+    async providerKeyFor(surface) {
+      const owner = ownerRuntimeFor(db);
+      if (owner) {
+        owner.assertOwner();
+        return storedProviderKey(owner.state.snapshot().table('versions').get(API_SURFACES[surface].providerKeyFlag)?.version);
+      }
+      const hit = pins.get(surface);
+      if (hit && Date.now() - hit.ts < ttlMs) return hit.value;
+      try {
+        const rows = await db
+          .select({ version: versions.version })
+          .from(versions)
+          .where(eq(versions.name, API_SURFACES[surface].providerKeyFlag))
+          .limit(1);
+        const value = storedProviderKey(rows[0]?.version);
+        pins.set(surface, { value, ts: Date.now() });
+        return value;
+      } catch {
+        // A pin only reorders keys; a failed read serves the last value, else none.
+        return hit?.value ?? null;
+      }
+    },
     async fallbackFor(surface) {
       const owner = ownerRuntimeFor(db);
       if (owner) {
@@ -282,6 +333,8 @@ export interface ApiSurfaceRow {
   source: ApiSource;
   /** Default fallback of the surface's unpinned keys; only beside `upstream`. */
   fallback: ApiFallback;
+  /** Default provider key pin of the surface's unpinned keys; only beside `upstream`. */
+  provider_key_id: number | null;
   /** The fleet engine whose master switch governs the provider. */
   provider_engine: Engine;
   /** The fixed provider an `upstream` source forwards to. */
@@ -293,7 +346,7 @@ export interface ApiSurfaceRow {
 
 export async function listApiSurfaces(db: Database): Promise<ApiSurfaceRow[]> {
   const surfaces = API_SURFACE_IDS.map((id) => API_SURFACES[id]);
-  const flagNames = surfaces.flatMap((s) => [s.backendFlag, s.disabledFlag, s.sourceFlag, s.fallbackFlag]);
+  const flagNames = surfaces.flatMap((s) => [s.backendFlag, s.disabledFlag, s.sourceFlag, s.fallbackFlag, s.providerKeyFlag]);
   const owner = ownerRuntimeFor(db);
   owner?.assertOwner();
   const snapshot = owner?.state.snapshot();
@@ -338,6 +391,7 @@ export async function listApiSurfaces(db: Database): Promise<ApiSurfaceRow[]> {
     key_count: keys.get(s.keyEngine) ?? 0,
     source: storedSource(flags.get(s.sourceFlag)),
     fallback: effectiveSurfaceFallback(storedSource(flags.get(s.sourceFlag)), flags.get(s.fallbackFlag)),
+    provider_key_id: effectiveSurfaceProviderKey(storedSource(flags.get(s.sourceFlag)), flags.get(s.providerKeyFlag)),
     provider: s.provider,
     provider_engine: PROVIDERS[s.provider].engine,
     provider_label: PROVIDERS[s.provider].label,

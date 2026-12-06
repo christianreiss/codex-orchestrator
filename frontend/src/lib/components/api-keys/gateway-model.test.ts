@@ -6,6 +6,8 @@ const mod: string = "./gateway-model.ts";
 const {
   ANSWER_OPTIONS, GATEWAY_SURFACES, answerOf, answeredByLabel, effectiveRoute, keyAdminPath, keyApiLabel, keySurface,
   routeEngine, routeOf, routingErrorText, surfaceKeys, surfaceStatus,
+  choiceLabel, choiceValue, keyChoice, keyChoicePatch, keyFallbackPatch, menuProviderKeys, parseChoiceValue, startsBilling,
+  surfaceChoice, surfaceChoiceSteps,
 } = (await import(mod)) as typeof import("./gateway-model");
 
 const row = (patch: Partial<ApiSurfaceRow> = {}): ApiSurfaceRow => ({
@@ -49,7 +51,7 @@ describe("gateway model", () => {
   it("resolves a key: unpinned follows the API and ignores its own fallback, pinned ignores the API's", () => {
     const api = row({ source: "upstream", fallback: "emulated", backend: "claude" });
     assert.deepEqual(effectiveRoute({ source: null, fallback: "emulated", backend_engine: null }, row()), {
-      answer: "emulated", source: "emulated", fallback: null, backend: "codex", pinned: false, backendPinned: false,
+      answer: "emulated", source: "emulated", fallback: null, backend: "codex", pinned: false, backendPinned: false, providerKeyId: null,
     });
     assert.equal(effectiveRoute({ source: null, fallback: null, backend_engine: "grok" }, api).answer, "upstream-fallback");
     assert.equal(effectiveRoute({ source: null, fallback: null, backend_engine: "grok" }, api).backend, "grok");
@@ -117,6 +119,81 @@ describe("gateway model", () => {
       const api = row({ source: "emulated" });
       assert.equal(surfaceStatus(api, ctx(on("codex")), { answer: "upstream", backend: null }).label, "Enabled, provider API key");
       assert.equal(surfaceStatus(api, ctx(on("codex")), { answer: "emulated", backend: "grok" }).label, "Default engine off");
+    });
+  });
+
+  describe("Change backend menu", () => {
+    const key = (patch: Record<string, unknown> = {}) => ({ source: null, fallback: null, backend_engine: null, provider_key_id: null, ...patch });
+
+    it("round-trips every choice through its radio value", () => {
+      for (const choice of [{ kind: "default" }, { kind: "engine", engine: "claude" }, { kind: "provider", keyId: null }, { kind: "provider", keyId: 12 }] as const) {
+        assert.deepEqual(parseChoiceValue(choiceValue(choice)), choice);
+      }
+      for (const bad of ["", "engine:gpt", "key:0", "key:-1", "key:x"]) assert.equal(parseChoiceValue(bad), null);
+    });
+
+    it("reads a key's choice: following the API is Default, the pin travels with the source", () => {
+      const api = row({ source: "upstream", fallback: "emulated", provider_key_id: 4 });
+      assert.deepEqual(keyChoice(key(), api), { kind: "default" });
+      assert.equal(effectiveRoute(key(), api).providerKeyId, 4);
+      assert.deepEqual(keyChoice(key({ source: "emulated", backend_engine: "grok" }), api), { kind: "engine", engine: "grok" });
+      // A subscription pin without its own engine shows the engine it gets from the API.
+      assert.deepEqual(keyChoice(key({ source: "emulated" }), row({ backend: "claude" })), { kind: "engine", engine: "claude" });
+      assert.deepEqual(keyChoice(key({ source: "upstream", provider_key_id: 7 }), api), { kind: "provider", keyId: 7 });
+      assert.deepEqual(keyChoice(key({ source: "upstream" }), api), { kind: "provider", keyId: null });
+    });
+
+    it("keeps the effective fallback when a key following the API moves onto a provider key", () => {
+      const api = row({ source: "upstream", fallback: "emulated" });
+      assert.deepEqual(keyChoicePatch({ kind: "provider", keyId: 7 }, key(), api), { source: "upstream", fallback: "emulated", provider_key_id: 7 });
+      assert.deepEqual(keyChoicePatch({ kind: "provider", keyId: null }, key(), row()), { source: "upstream", fallback: null, provider_key_id: null });
+      assert.deepEqual(keyChoicePatch({ kind: "default" }, key({ source: "upstream" }), api), { source: null, fallback: null, backend_engine: null, provider_key_id: null });
+      assert.deepEqual(keyChoicePatch({ kind: "engine", engine: "kimi" }, key(), api), { source: "emulated", fallback: null, backend_engine: "kimi", provider_key_id: null });
+      // A fallback change keeps the key the route starts with.
+      assert.deepEqual(keyFallbackPatch(null, key(), row({ source: "upstream", provider_key_id: 4 })), { source: "upstream", fallback: null, provider_key_id: 4 });
+    });
+
+    it("reads an API's choice and orders its writes engine first", () => {
+      assert.deepEqual(surfaceChoice(row()), { kind: "default" });
+      assert.deepEqual(surfaceChoice(row({ backend: "claude" })), { kind: "engine", engine: "claude" });
+      assert.deepEqual(surfaceChoice(row({ source: "upstream", provider_key_id: 3 })), { kind: "provider", keyId: 3 });
+      const upstream = row({ source: "upstream", fallback: "emulated", backend: "claude" });
+      assert.deepEqual(surfaceChoiceSteps({ kind: "engine", engine: "grok" }, upstream), [
+        { kind: "backend", backend: "grok" },
+        { kind: "source", source: "emulated", fallback: null, providerKeyId: null },
+      ]);
+      assert.deepEqual(surfaceChoiceSteps({ kind: "default" }, upstream), [
+        { kind: "backend", backend: "codex" },
+        { kind: "source", source: "emulated", fallback: null, providerKeyId: null },
+      ]);
+      assert.deepEqual(surfaceChoiceSteps({ kind: "default" }, row()), []);
+      assert.deepEqual(surfaceChoiceSteps({ kind: "provider", keyId: 9 }, upstream), [{ kind: "source", source: "upstream", fallback: "emulated", providerKeyId: 9 }]);
+      assert.deepEqual(surfaceChoiceSteps({ kind: "provider", keyId: null }, row()), [{ kind: "source", source: "upstream", fallback: null, providerKeyId: null }]);
+    });
+
+    it("asks only when billing starts", () => {
+      assert.equal(startsBilling("emulated", { kind: "provider", keyId: 1 }), true);
+      assert.equal(startsBilling("upstream", { kind: "provider", keyId: 1 }), false);
+      assert.equal(startsBilling("upstream-fallback", { kind: "default" }), false);
+      assert.equal(startsBilling("emulated", { kind: "engine", engine: "claude" }), false);
+    });
+
+    it("offers the provider's keys in stored order and says why one cannot be chosen", () => {
+      const base = { key_hint: "…abcd", base_url: null, effective_base_url: null, verification_reason: null, verification_checked_at: null, last_used_at: null, last_error_at: null, last_error_status: null, last_error_reason: null, created_by_admin_user_id: null, created_at: "", updated_at: "" };
+      const keys = [
+        { ...base, id: 2, provider: "openai", label: "Key 2", sort_order: 1, state: "active", verification_state: "invalid" },
+        { ...base, id: 1, provider: "openai", label: "Key 1", sort_order: 0, state: "active", verification_state: "valid" },
+        { ...base, id: 3, provider: "anthropic", label: "Other", sort_order: 0, state: "active", verification_state: "valid" },
+        { ...base, id: 4, provider: "openai", label: "Key 4", sort_order: 2, state: "paused", verification_state: "valid" },
+      ] as const;
+      assert.deepEqual(menuProviderKeys(keys as never, "openai").map((k) => [k.id, k.usable, k.reason]), [
+        [1, true, null], [2, false, "Rejected by the provider"], [4, false, "Paused"],
+      ]);
+      const labels = { defaultLabel: "API default", engineLabel: (e: string) => e.toUpperCase(), providerLabel: "OpenAI", keyLabel: (id: number) => (id === 1 ? "Key 1" : undefined) };
+      assert.equal(choiceLabel({ kind: "provider", keyId: 1 }, labels), "OpenAI · Key 1");
+      assert.equal(choiceLabel({ kind: "provider", keyId: 9 }, labels), "OpenAI · removed key");
+      assert.equal(choiceLabel({ kind: "provider", keyId: null }, labels), "Any OpenAI key");
+      assert.equal(choiceLabel({ kind: "engine", engine: "claude" }, labels), "CLAUDE subscription");
     });
   });
 

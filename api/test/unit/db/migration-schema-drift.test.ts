@@ -490,6 +490,7 @@ describe('migrations against the test baseline', () => {
       'provider_api_keys.credit_adjusted_at',
       'provider_accounts.reserve_percent',
       'external_clients.project_repository_key',
+      'openai_api_keys.provider_key_id',
     ]);
   });
 

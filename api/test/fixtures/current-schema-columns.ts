@@ -286,5 +286,10 @@ export function currentSchemaColumns(): Map<string, Set<string>> {
   if (!/'ALTER TABLE external_clients ADD COLUMN project_repository_key CHAR\(64\) NULL'/.test(projectView))
     throw new Error('Migration 0179 external client project view inventory changed; cannot project the bootstrap schema');
   tables.get('external_clients')!.add('project_repository_key');
+  // Migration 0180 gives a gateway key its provider key pin.
+  const keyPin = readFileSync(resolve(import.meta.dirname, '../../src/db/migrations/0180_gateway_provider_key_pin.sql'), 'utf8');
+  if (!/'ALTER TABLE openai_api_keys ADD COLUMN provider_key_id BIGINT UNSIGNED NULL'/.test(keyPin))
+    throw new Error('Migration 0180 gateway provider key pin inventory changed; cannot project the bootstrap schema');
+  tables.get('openai_api_keys')!.add('provider_key_id');
   return tables;
 }

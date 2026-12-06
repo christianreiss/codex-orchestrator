@@ -1536,6 +1536,13 @@ export const openaiApiKeys = mysqlTable(
      * (the surface defaults, `api_surface_fallback_<surface>`, apply).
      */
     fallback: varchar('fallback', { length: 16 }),
+    /**
+     * Provider key pin (0180): a `provider_api_keys` id the upstream forward
+     * tries first beside `source='upstream'`; NULL means the normal failover
+     * order. Ignored while `source` is NULL (`api_surface_provider_key_<surface>`
+     * applies). No FK: a provider key delete clears it.
+     */
+    providerKeyId: bigint('provider_key_id', { mode: 'number', unsigned: true }),
   },
   (t) => ({
     keyHashUnique: uniqueIndex('key_hash').on(t.keyHash),

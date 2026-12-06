@@ -40,9 +40,9 @@ describe('routeFrom', () => {
         const route = await routeFrom({ source: keySource, fallback: keyFallback }, reads);
         if (keySource === null) {
           // Both from the surface; the key's fallback is not consulted.
-          expect(route).toEqual({ primary: surfaceSource, fallback: surfaceFallback, pinned: false });
+          expect(route).toEqual({ primary: surfaceSource, fallback: surfaceFallback, pinned: false, providerKeyId: null });
         } else {
-          expect(route).toEqual({ primary: keySource, fallback: keyFallback, pinned: true });
+          expect(route).toEqual({ primary: keySource, fallback: keyFallback, pinned: true, providerKeyId: null });
           expect(reads.source).not.toHaveBeenCalled();
           expect(reads.fallback).not.toHaveBeenCalled();
         }
@@ -52,27 +52,53 @@ describe('routeFrom', () => {
 
   it('ignores a key fallback while the key follows the surface source', async () => {
     expect(await routeFrom({ source: null, fallback: 'emulated' }, surface('upstream', null))).toEqual({
-      primary: 'upstream', fallback: null, pinned: false,
+      primary: 'upstream', fallback: null, pinned: false, providerKeyId: null,
     });
   });
 
   it('ignores a fallback equal to the primary', async () => {
     expect(await routeFrom({ source: 'emulated', fallback: 'emulated' }, surface('upstream', 'emulated'))).toEqual({
-      primary: 'emulated', fallback: null, pinned: true,
+      primary: 'emulated', fallback: null, pinned: true, providerKeyId: null,
     });
     // The emulated surface default never reads its fallback row.
     const reads = surface('emulated', 'emulated');
-    expect(await routeFrom(null, reads)).toEqual({ primary: 'emulated', fallback: null, pinned: false });
+    expect(await routeFrom(null, reads)).toEqual({ primary: 'emulated', fallback: null, pinned: false, providerKeyId: null });
     expect(reads.fallback).not.toHaveBeenCalled();
   });
 
   it('treats an unknown stored fallback as none and an unknown stored source as 503', async () => {
     expect(await routeFrom({ source: 'upstream', fallback: 'sometimes' }, surface('emulated', null))).toEqual({
-      primary: 'upstream', fallback: null, pinned: true,
+      primary: 'upstream', fallback: null, pinned: true, providerKeyId: null,
     });
     await expect(routeFrom({ source: 'both', fallback: null }, surface('emulated', null))).rejects.toMatchObject({
       status: 503, code: 'backend_unavailable',
     });
+  });
+});
+
+describe('routeFrom provider key pin', () => {
+  const pinReads = (source: ApiSource, pin: number | null) => ({
+    source: vi.fn(async () => source),
+    fallback: vi.fn(async () => null),
+    providerKey: vi.fn(async () => pin),
+  });
+
+  it('takes the surface pin only for an unpinned key on an upstream default', async () => {
+    expect((await routeFrom({ source: null, fallback: null, providerKeyId: 9 }, pinReads('upstream', 4))).providerKeyId).toBe(4);
+    const emulated = pinReads('emulated', 4);
+    expect((await routeFrom(null, emulated)).providerKeyId).toBeNull();
+    expect(emulated.providerKey).not.toHaveBeenCalled();
+  });
+
+  it("uses the key's own pin beside its own upstream source and never the surface's", async () => {
+    const reads = pinReads('upstream', 4);
+    expect(await routeFrom({ source: 'upstream', fallback: 'emulated', providerKeyId: 7 }, reads)).toEqual({
+      primary: 'upstream', fallback: 'emulated', pinned: true, providerKeyId: 7,
+    });
+    expect(reads.providerKey).not.toHaveBeenCalled();
+    // A pin beside an emulated key source, or an invalid id, is no pin.
+    expect((await routeFrom({ source: 'emulated', fallback: null, providerKeyId: 7 }, reads)).providerKeyId).toBeNull();
+    expect((await routeFrom({ source: 'upstream', fallback: null, providerKeyId: -1 }, reads)).providerKeyId).toBeNull();
   });
 });
 
@@ -85,22 +111,22 @@ describe('resolveRequestRoute', () => {
 
   it('reads either key namespace and resolves once per request', async () => {
     const req = { claudeApiKey: { id: 9, name: 'k', keyPrefix: 'sk-ant-', adminUserId: null, source: 'upstream', fallback: 'emulated' } } as unknown as FastifyRequest;
-    expect(gatewayKeyPins(req)).toEqual({ id: 9, backendEngine: null, source: 'upstream', fallback: 'emulated' });
+    expect(gatewayKeyPins(req)).toEqual({ id: 9, backendEngine: null, source: 'upstream', fallback: 'emulated', providerKeyId: null });
     const r = routing('emulated', null);
-    expect(await resolveRequestRoute(req, r, 'anthropic')).toEqual({ primary: 'upstream', fallback: 'emulated', pinned: true });
+    expect(await resolveRequestRoute(req, r, 'anthropic')).toEqual({ primary: 'upstream', fallback: 'emulated', pinned: true, providerKeyId: null });
     expect(await resolveRequestRoute(req, r, 'anthropic')).toBe(req.gatewayRoute);
 
     const unauthenticated = {} as FastifyRequest;
     expect(gatewayKeyPins(unauthenticated)).toBeNull();
     const surfaceRouting = routing('upstream', 'emulated');
-    expect(await resolveRequestRoute(unauthenticated, surfaceRouting, 'openai')).toEqual({ primary: 'upstream', fallback: 'emulated', pinned: false });
+    expect(await resolveRequestRoute(unauthenticated, surfaceRouting, 'openai')).toEqual({ primary: 'upstream', fallback: 'emulated', pinned: false, providerKeyId: null });
     await resolveRequestRoute(unauthenticated, surfaceRouting, 'openai');
     expect(surfaceRouting.sourceFor).toHaveBeenCalledTimes(1);
   });
 
   it.each(API_SURFACE_IDS)('defaults to emulated without a fallback when the routing has no source (%s)', async (surfaceId) => {
     expect(await resolveRequestRoute({} as FastifyRequest, { backendFor: async () => 'codex' }, surfaceId)).toEqual({
-      primary: 'emulated', fallback: null, pinned: false,
+      primary: 'emulated', fallback: null, pinned: false, providerKeyId: null,
     });
   });
 });

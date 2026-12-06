@@ -50,7 +50,7 @@ import type { Env } from '../../env.js';
 import { ApiError } from '../../http/errors.js';
 import type { Keyring } from '../../security/keyring.js';
 import { ENGINE_LABELS } from '../../util/engine.js';
-import { API_SURFACES, storedSource, surfaceDisabled, type ApiSurfaceId } from '../api-surfaces.js';
+import { API_SURFACES, storedProviderKey, storedSource, surfaceDisabled, type ApiSurfaceId } from '../api-surfaces.js';
 import { ENGINE_DISABLED_FLAGS, readFleetEngineState } from '../engine-switch.js';
 import { isTruthyFlagValue } from '../settings.js';
 import { ProviderApiKeyService, type ProviderKeyCandidate, type ProviderKeyMeta } from '../provider-api-keys.js';
@@ -242,6 +242,9 @@ export function createGatewayUpstream(
       );
     }
     const pinned = req.gatewayRoute?.pinned ?? gatewayKeyPins(req)?.source != null;
+    // The provider key this route starts with; null keeps the provider's normal order.
+    const pinnedKeyId = req.gatewayRoute?.providerKeyId ?? null;
+    const routed = req.gatewayRoute !== undefined;
     // Registered right before an answer is committed: only a committed upstream
     // answer is bound to the provider path's authority.
     const bindUpstreamAuthority = () =>
@@ -252,11 +255,13 @@ export function createGatewayUpstream(
           throw new ApiError(`${provider.label} upstream disabled fleet-wide`, { status: 503, code: 'api_disabled', type: 'api_error' });
         if (!pinned && storedSource(snapshot.setting(surface.sourceFlag)) !== 'upstream')
           throw new ApiError(`${surface.label} API source changed`, { status: 503, code: 'backend_unavailable', type: 'api_error' });
+        if (!pinned && routed && storedProviderKey(snapshot.setting(surface.providerKeyFlag)) !== pinnedKeyId)
+          throw new ApiError(`${surface.label} API provider key changed`, { status: 503, code: 'backend_unavailable', type: 'api_error' });
       });
     const path = upstreamPath(req.raw.url ?? '', surface.basePath);
     const currentId = await keys.currentKeyId(provider.id);
     const now = Date.now();
-    const candidates = orderCandidates(await keys.candidates(provider.id), cooldowns, now, currentId);
+    const candidates = orderCandidates(await keys.candidates(provider.id), cooldowns, now, currentId, pinnedKeyId);
     if (candidates.length === 0) {
       throw new UpstreamNotSentError('upstream_unconfigured', `No usable ${provider.label} API key is configured for the ${surface.label} API`, {
         status: 503,
@@ -337,7 +342,8 @@ export function createGatewayUpstream(
         else recordProviderKeyUse(ctx.db, candidate.id);
         // This key answered: among keys without a credit it becomes the current
         // key (sticky round robin); keys with a credit are ordered by reset.
-        if (!candidate.credit && candidate.id !== currentId) stick(candidate.id, currentId);
+        // A pinned route never moves it: its order is its own, not the provider's.
+        if (pinnedKeyId === null && !candidate.credit && candidate.id !== currentId) stick(candidate.id, currentId);
       }
       if (signal.aborted) {
         answerBody.destroy();

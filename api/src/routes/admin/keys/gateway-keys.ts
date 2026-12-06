@@ -23,7 +23,10 @@ import type { FastifyRequest } from 'fastify';
 import type { RouteContext } from '../../index.js';
 import type { OpenaiApiKey } from '../../../db/schema.js';
 import { ApiError, NotFoundError } from '../../../http/errors.js';
-import { mergeKeyRoute, parseKeyBackend, parseKeyFallback, parseKeySource } from '../../../services/api-key-routing.js';
+import {
+  assertPinnableProviderKey, mergeKeyRoute, parseKeyBackend, parseKeyFallback, parseKeySource, parseProviderKeyPin,
+} from '../../../services/api-key-routing.js';
+import { API_SURFACES, API_SURFACE_IDS } from '../../../services/api-surfaces.js';
 import { assertFleetEngineEnabledForAdmin } from '../../../services/engine-switch.js';
 import type { UpdateKeyChanges } from '../../../services/openai-keys.js';
 import { isEngine } from '../../../util/engine.js';
@@ -95,7 +98,7 @@ export function toAdminApiKey(
     | 'engine'
     | 'createdAt'
     | 'updatedAt'
-  > & { backendEngine?: string | null; source?: string | null; fallback?: string | null },
+  > & { backendEngine?: string | null; source?: string | null; fallback?: string | null; providerKeyId?: number | null },
 ) {
   return {
     id: row.id,
@@ -110,6 +113,7 @@ export function toAdminApiKey(
     backend_engine: row.backendEngine ?? null,
     source: row.source ?? null,
     fallback: row.fallback ?? null,
+    provider_key_id: row.providerKeyId ?? null,
     created_at: row.createdAt ?? null,
     updated_at: row.updatedAt ?? null,
   };
@@ -118,6 +122,8 @@ export function toAdminApiKey(
 export function gatewayKeyHandlers(ctx: Pick<RouteContext, 'db' | 'keyring'>, surface: GatewayKeySurface) {
   const engine = GATEWAY_KEY_SURFACES[surface];
   const keys = new OpenAiKeyService({ db: ctx.db, keyring: ctx.keyring });
+  // The provider a pinned key must belong to: the provider of the API this key namespace serves.
+  const provider = API_SURFACES[API_SURFACE_IDS.find((id) => API_SURFACES[id].keyEngine === engine)!].provider;
 
   async function audit(action: 'create' | 'update' | 'toggle' | 'delete', details: Record<string, unknown>): Promise<void> {
     try {
@@ -143,10 +149,14 @@ export function gatewayKeyHandlers(ctx: Pick<RouteContext, 'db' | 'keyring'>, su
       const expiresAt = parseExpiresAt(body.expires_at);
       const backendEngine = await parseKeyBackend(ctx.db, body.backend_engine);
       const source = parseKeySource(body.source);
-      // Validated as a pair: a fallback needs a pinned upstream source.
-      const fallback = mergeKeyRoute({ source: null, fallback: null }, { source, fallback: parseKeyFallback(body.fallback) }).fallback;
+      // Validated together: a fallback and a provider key pin need a pinned upstream source.
+      const { fallback, providerKeyId } = mergeKeyRoute(
+        { source: null, fallback: null },
+        { source, fallback: parseKeyFallback(body.fallback), providerKeyId: parseProviderKeyPin(body.provider_key_id) },
+      );
+      if (providerKeyId !== null) await assertPinnableProviderKey(ctx.db, provider, providerKeyId);
       const adminUserId = req.admin?.user.id ?? null;
-      const issued = await keys.issue({ name, engine, adminUserId, expiresAt, backendEngine, source, fallback });
+      const issued = await keys.issue({ name, engine, adminUserId, expiresAt, backendEngine, source, fallback, providerKeyId });
       await audit('create', { key_id: issued.record.id, name, admin_user_id: adminUserId });
       wsPublisher.publish('apikey.created', { id: issued.record.id, engine, name });
       return { key: issued.key, record: toAdminApiKey(issued.record) };
@@ -155,9 +165,10 @@ export function gatewayKeyHandlers(ctx: Pick<RouteContext, 'db' | 'keyring'>, su
     /**
      * Change a key's name and routing. Every field is optional but at least
      * one is required; unlike creation, `null` is accepted for
-     * `backend_engine`, `source` and `fallback` and means "follow the API
-     * default" (no fallback for `fallback`). An omitted `fallback` is kept
-     * while it stays valid for the resulting source and cleared otherwise.
+     * `backend_engine`, `source`, `fallback` and `provider_key_id` and means
+     * "follow the API default" (no fallback / no pin). An omitted `fallback`
+     * or `provider_key_id` is kept while it stays valid for the resulting
+     * source and cleared otherwise.
      */
     async update(req: FastifyRequest) {
       const id = parseKeyId(req.params);
@@ -172,14 +183,20 @@ export function gatewayKeyHandlers(ctx: Pick<RouteContext, 'db' | 'keyring'>, su
       }
       if (body.source !== undefined) changes.source = parseKeySource(body.source);
       if (body.fallback !== undefined) changes.fallback = parseKeyFallback(body.fallback);
+      const pin = parseProviderKeyPin(body.provider_key_id);
+      if (pin !== undefined) changes.providerKeyId = pin;
       if (Object.keys(changes).length === 0) {
-        throw invalid('Provide at least one of name, backend_engine, source or fallback');
+        throw invalid('Provide at least one of name, backend_engine, source, fallback or provider_key_id');
       }
       const before = (await keys.listByEngine(engine)).find((row) => row.id === id);
       if (!before) throw new NotFoundError('Key not found');
       // Routing onto a suspended engine is refused; keeping or clearing a pin is not.
       if (changes.backendEngine != null && changes.backendEngine !== (before.backendEngine ?? null)) {
         await assertFleetEngineEnabledForAdmin(ctx.db, changes.backendEngine);
+      }
+      // A new pin must name a usable key of this API's provider; keeping or clearing one is not checked.
+      if (changes.providerKeyId != null && changes.providerKeyId !== (before.providerKeyId ?? null)) {
+        await assertPinnableProviderKey(ctx.db, provider, changes.providerKeyId);
       }
       const updated = await keys.update(id, engine, changes);
       if (!updated) throw new NotFoundError('Key not found');

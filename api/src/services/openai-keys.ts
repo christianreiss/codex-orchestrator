@@ -38,6 +38,8 @@ export interface CreateKeyInput {
   source?: 'emulated' | 'upstream' | null;
   /** Fallback beside a pinned `upstream` source; null/undefined means none. */
   fallback?: 'emulated' | null;
+  /** Provider key tried first beside a pinned `upstream` source; null/undefined means none. */
+  providerKeyId?: number | null;
   prefix?: string;
 }
 
@@ -47,6 +49,7 @@ export interface UpdateKeyChanges {
   backendEngine?: Engine | null;
   source?: 'emulated' | 'upstream' | null;
   fallback?: 'emulated' | null;
+  providerKeyId?: number | null;
 }
 
 type KeyRecord = Omit<OpenaiApiKey, 'keyHash' | 'keyEnc'>;
@@ -54,23 +57,24 @@ type KeyRecord = Omit<OpenaiApiKey, 'keyHash' | 'keyEnc'>;
 export interface UpdatedKey {
   record: OpenaiApiKey;
   /** Only the fields whose stored value changed. */
-  changes: Partial<Record<'name' | 'backend_engine' | 'source' | 'fallback', { from: string | null; to: string | null }>>;
+  changes: Partial<Record<'name' | 'backend_engine' | 'source' | 'fallback' | 'provider_key_id', { from: string | number | null; to: string | number | null }>>;
 }
 
 /** Apply `changes` to `row` with the key route merge rule; throws 400 on an invalid pair. */
-function planUpdate(row: Pick<KeyRecord, 'name' | 'backendEngine' | 'source' | 'fallback'>, changes: UpdateKeyChanges) {
-  const route = mergeKeyRoute({ source: row.source ?? null, fallback: row.fallback ?? null }, changes);
+function planUpdate(row: Pick<KeyRecord, 'name' | 'backendEngine' | 'source' | 'fallback' | 'providerKeyId'>, changes: UpdateKeyChanges) {
+  const route = mergeKeyRoute({ source: row.source ?? null, fallback: row.fallback ?? null, providerKeyId: row.providerKeyId ?? null }, changes);
   const next = {
     name: changes.name ?? row.name,
     backendEngine: changes.backendEngine !== undefined ? changes.backendEngine : row.backendEngine ?? null,
     source: route.source,
     fallback: route.fallback,
+    providerKeyId: route.providerKeyId,
   };
   const diff: UpdatedKey['changes'] = {};
-  const fields = [['name', 'name'], ['backendEngine', 'backend_engine'], ['source', 'source'], ['fallback', 'fallback']] as const;
+  const fields = [['name', 'name'], ['backendEngine', 'backend_engine'], ['source', 'source'], ['fallback', 'fallback'], ['providerKeyId', 'provider_key_id']] as const;
   for (const [field, wire] of fields) {
-    const from = (row[field] ?? null) as string | null;
-    const to = next[field] as string | null;
+    const from = (row[field] ?? null) as string | number | null;
+    const to = (next[field] ?? null) as string | number | null;
     if (from !== to) diff[wire] = { from, to };
   }
   return { next, diff };
@@ -104,8 +108,8 @@ export class OpenAiKeyService {
 
     const owner=ownerRuntimeFor(this.deps.db);
     if(owner){
-      return await mutateOwnerState(owner,{kind:'gateway.key.issue',payload:{name,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,keyHash,expiresAt:input.expiresAt??null},prepare(ctx){
-        let record:OpenaiApiKey;const row={name,keyPrefix:prefix,keyHash,keyEnc,adminUserId:input.adminUserId??null,isActive:1,useCount:0,lastUsedAt:null,expiresAt:input.expiresAt??null,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,createdAt:now,updatedAt:now};
+      return await mutateOwnerState(owner,{kind:'gateway.key.issue',payload:{name,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,providerKeyId:input.providerKeyId??null,keyHash,expiresAt:input.expiresAt??null},prepare(ctx){
+        let record:OpenaiApiKey;const row={name,keyPrefix:prefix,keyHash,keyEnc,adminUserId:input.adminUserId??null,isActive:1,useCount:0,lastUsedAt:null,expiresAt:input.expiresAt??null,engine,backendEngine:input.backendEngine??null,source:input.source??null,fallback:input.fallback??null,providerKeyId:input.providerKeyId??null,createdAt:now,updatedAt:now};
         ctx.write(async tx=>{const [inserted]=await tx.insert(openaiApiKeys).values(row);record={...row,id:Number(inserted.insertId)};ctx.draft.upsert('openaiApiKeys',record);});adminAudit(ctx,'gateway.key.issued',()=>({key_id:record.id,name,engine}));return ()=>({key,record});
       }}) as unknown as IssuedKey;
     }
@@ -122,6 +126,7 @@ export class OpenAiKeyService {
       backendEngine: input.backendEngine ?? null,
       source: input.source ?? null,
       fallback: input.fallback ?? null,
+      providerKeyId: input.providerKeyId ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -170,7 +175,7 @@ export class OpenAiKeyService {
     const hash = sha256(bearerToken);
     const owner=ownerRuntimeFor(this.deps.db);if(owner){owner.assertOwner();const row=owner.state.snapshot().table('openaiApiKeys').by('keyHash',hash).find(row=>row.engine===engine);
       if(!row||row.isActive!==1||row.expiresAt&&Date.parse(row.expiresAt)<=Date.now())return null;
-      setOwnerRequestPrincipal({principal:`gateway-key:${row.id}`,revalidate(snapshot){const key=snapshot.table('openaiApiKeys').get(row.id);if(!key||key.keyHash!==hash||key.engine!==engine||key.backendEngine!==row.backendEngine||(key.source??null)!==(row.source??null)||(key.fallback??null)!==(row.fallback??null)||key.isActive!==1||key.expiresAt&&Date.parse(key.expiresAt)<=Date.now())throw new UnauthorizedError('Gateway key authority changed');}});
+      setOwnerRequestPrincipal({principal:`gateway-key:${row.id}`,revalidate(snapshot){const key=snapshot.table('openaiApiKeys').get(row.id);if(!key||key.keyHash!==hash||key.engine!==engine||key.backendEngine!==row.backendEngine||(key.source??null)!==(row.source??null)||(key.fallback??null)!==(row.fallback??null)||(key.providerKeyId??null)!==(row.providerKeyId??null)||key.isActive!==1||key.expiresAt&&Date.parse(key.expiresAt)<=Date.now())throw new UnauthorizedError('Gateway key authority changed');}});
       return {...row,keyEnc:null};
     }
     const now = nowIso();
@@ -232,6 +237,7 @@ export class OpenAiKeyService {
         backendEngine: openaiApiKeys.backendEngine,
         source: openaiApiKeys.source,
         fallback: openaiApiKeys.fallback,
+        providerKeyId: openaiApiKeys.providerKeyId,
         createdAt: openaiApiKeys.createdAt,
         updatedAt: openaiApiKeys.updatedAt,
       })

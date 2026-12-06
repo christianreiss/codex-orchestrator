@@ -594,7 +594,10 @@ either source (`openai_api_keys.source`). An `upstream` route may carry the fall
 (`api_surface_fallback_*`, `openai_api_keys.fallback`; the console calls it "Provider API key, then
 subscription"): when no provider key could take the request, the subscription backend answers and
 spends subscription quota. It never falls back once the provider answered; see
-[the upstream source](interface-api.md). The upstream mode records no request or answer bodies. Provider keys are never leased to hosts and never leave the server. An OpenAI or Anthropic key can carry the plan's monthly API credit (amount and reset day): the forward then reads the usage of each answer, prices it with a dated price table and keeps the estimate per key and cycle; keys with credit left are tried first, soonest reset first, and a used-up credit stays a last-resort fallback ([Monthly API credit](interface-api.md#monthly-api-credit)). The estimate sees only this gateway's traffic; an admin can correct it.
+[the upstream source](interface-api.md). An `upstream` route can also pin the provider key it starts
+with (`api_surface_provider_key_*`, `openai_api_keys.provider_key_id`), ahead of the credit order and
+failing over to the provider's other keys; the console's **Change backend** menu on the Routing tab
+and on every gateway key switches between the API default, a subscription engine and the provider keys. The upstream mode records no request or answer bodies. Provider keys are never leased to hosts and never leave the server. An OpenAI or Anthropic key can carry the plan's monthly API credit (amount and reset day): the forward then reads the usage of each answer, prices it with a dated price table and keeps the estimate per key and cycle; keys with credit left are tried first, soonest reset first, and a used-up credit stays a last-resort fallback ([Monthly API credit](interface-api.md#monthly-api-credit)). The estimate sees only this gateway's traffic; an admin can correct it.
 See [Upstream source](interface-api.md#upstream-source-provider-api-keys).
 The emulated `/anthropic/v1` path refuses client tools, with one exception: a request whose only
 tool is Anthropic's `web_search` server tool runs on the Claude backend as a CLI WebSearch turn

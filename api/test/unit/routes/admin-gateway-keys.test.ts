@@ -14,7 +14,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { adminEvents, logs, openaiApiKeys, versions } from '../../../src/db/schema.js';
+import { adminEvents, logs, openaiApiKeys, providerApiKeys, versions } from '../../../src/db/schema.js';
 import { wsPublisher } from '../../../src/ws/publisher.js';
 import { registerAdminClaudeKeyRoutes } from '../../../src/routes/admin/keys/claude.js';
 import { registerAdminOpenAiKeyRoutes } from '../../../src/routes/admin/keys/openai.js';
@@ -139,6 +139,7 @@ describe.each(SURFACES)('/admin/$surface/keys', ({ surface, engine, prefix }) =>
       backend_engine: null,
       source: null,
       fallback: null,
+      provider_key_id: null,
       created_at: expect.any(String),
       updated_at: expect.any(String),
     });
@@ -172,6 +173,36 @@ describe.each(SURFACES)('/admin/$surface/keys', ({ surface, engine, prefix }) =>
     expect(reply.json().data.record).toMatchObject({ source: 'upstream', fallback: 'emulated' });
     const plain = await app.inject({ method: 'POST', url: base, payload: { name: 'n', source: 'upstream', fallback: null } });
     expect(plain.json().data.record).toMatchObject({ source: 'upstream', fallback: null });
+  });
+
+  it('pins a provider key of its own API beside upstream and clears it with the source', async () => {
+    const provider = { codex: 'openai', claude: 'anthropic', grok: 'xai', kimi: 'moonshot' }[engine];
+    const { app, db } = await buildApp([keyRow({ id: 1, engine, source: null, fallback: null })]);
+    db.tables.set(providerApiKeys, [
+      { id: 7, provider, state: 'active', verificationState: 'valid' },
+      { id: 8, provider: provider === 'openai' ? 'anthropic' : 'openai', state: 'active', verificationState: 'valid' },
+      { id: 9, provider, state: 'paused', verificationState: 'valid' },
+    ]);
+    const patch = (payload: Row) => app.inject({ method: 'PATCH', url: `${base}/1`, payload });
+
+    for (const [payload, status] of [
+      [{ provider_key_id: 7 }, 400],
+      [{ source: 'emulated', provider_key_id: 7 }, 400],
+      [{ source: 'upstream', provider_key_id: 0 }, 400],
+      [{ source: 'upstream', provider_key_id: 8 }, 400],
+      [{ source: 'upstream', provider_key_id: 9 }, 409],
+    ] as const) {
+      const refused = await patch(payload);
+      expect(refused.statusCode, JSON.stringify(payload)).toBe(status);
+      if (status === 400) {
+        expect(refused.json()).toMatchObject({ code: 'invalid_request' });
+        expect(refused.json().message).toContain('provider_key_id');
+      }
+      else expect(refused.json().code).toBe('provider_key_not_usable');
+    }
+    expect((await patch({ source: 'upstream', provider_key_id: 7 })).json().data).toMatchObject({ source: 'upstream', provider_key_id: 7 });
+    expect((await patch({ name: 'kept' })).json().data).toMatchObject({ provider_key_id: 7 });
+    expect((await patch({ source: 'emulated' })).json().data).toMatchObject({ source: 'emulated', provider_key_id: null });
   });
 
   it('edits name and routing, audits the changed fields and publishes apikey.updated', async () => {

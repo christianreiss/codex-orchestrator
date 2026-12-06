@@ -39,6 +39,7 @@ import { nowIso } from '../util/timestamp.js';
 import { wsPublisher } from '../ws/publisher.js';
 import { InvalidBaseUrlError, parseBaseUrl, type UpstreamNetworkPolicy } from './gateway-upstream/base-url.js';
 import { PROVIDERS, PROVIDER_IDS, isProviderId, type ProviderId } from './gateway-upstream/providers.js';
+import { API_SURFACES, API_SURFACE_IDS, storedProviderKey } from './api-surfaces.js';
 import { pendingProviderKeyTelemetry } from './gateway-upstream/telemetry.js';
 import { isCreditProvider } from './provider-credit/pricing.js';
 import { billingPeriod, isCycleDay } from './provider-credit/period.js';
@@ -697,7 +698,29 @@ export class ProviderApiKeyService {
         if (!current) return false;
         provider = current.provider as ProviderId;
         stageDelete(ctx, 'providerApiKeys', id);
-        adminAudit(ctx, 'provider_key.deleted', { key_id: id, provider: current.provider, label: current.label });
+        // Pins on this key go with it: the API default and every gateway key fall back to the normal order.
+        const now = nowIso();
+        const clearedSurfaces: string[] = [];
+        for (const surface of API_SURFACE_IDS) {
+          const def = API_SURFACES[surface];
+          if (def.provider !== current.provider || storedProviderKey(ctx.snapshot.setting(def.providerKeyFlag)) !== id) continue;
+          const row = { name: def.providerKeyFlag, version: 'none', updatedAt: now };
+          ctx.draft.upsert('versions', row);
+          ctx.write(async (tx) =>
+            tx.insert(versions).values(row).onDuplicateKeyUpdate({ set: { version: row.version, updatedAt: row.updatedAt } }),
+          );
+          clearedSurfaces.push(surface);
+        }
+        const clearedKeys: number[] = [];
+        for (const key of ctx.snapshot.table('openaiApiKeys').all()) {
+          if ((key.providerKeyId ?? null) !== id) continue;
+          stageUpdate(ctx, 'openaiApiKeys', key.id, { providerKeyId: null, updatedAt: now });
+          clearedKeys.push(key.id);
+        }
+        adminAudit(ctx, 'provider_key.deleted', {
+          key_id: id, provider: current.provider, label: current.label,
+          cleared_surface_pins: clearedSurfaces, cleared_gateway_key_pins: clearedKeys,
+        });
         return true;
       },
     })) as boolean;

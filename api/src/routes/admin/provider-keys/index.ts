@@ -34,9 +34,11 @@ import {
   isApiSurfaceId,
   listApiSurfaces,
   storedFallback,
+  storedProviderKey,
   storedSource,
   type ApiFallback,
 } from '../../../services/api-surfaces.js';
+import { assertPinnableProviderKey, gatewayKeyPinCounts, parseProviderKeyPin } from '../../../services/api-key-routing.js';
 import { appendAuditLog } from '../../../services/audit-log.js';
 import { adminSpaHtmlPreHandler } from '../pages/static.js';
 import { assertFleetEngineEnabledForAdmin, readFleetEngineState } from '../../../services/engine-switch.js';
@@ -158,12 +160,13 @@ export async function registerAdminProviderKeyRoutes(
   // `/admin/provider-keys` is also the Provider keys page: a browser navigation
   // (text/html) gets the SPA shell, the client's JSON call keeps this contract.
   app.get('/admin/provider-keys', { preHandler: [adminSpaHtmlPreHandler(ctx), app.requireAdmin] }, async () => {
-    const [rows, counts, engines, surfaces, current] = await Promise.all([
+    const [rows, counts, engines, surfaces, current, keyPins] = await Promise.all([
       keys.list(),
       keys.counts(),
       readFleetEngineState(ctx.db),
       listApiSurfaces(ctx.db),
       keys.currentKeyIds(),
+      gatewayKeyPinCounts(ctx.db),
     ]);
     return ok({
       providers: PROVIDER_IDS.map((id) => {
@@ -186,7 +189,14 @@ export async function registerAdminProviderKeyRoutes(
           current_key_id: order[0] ?? null,
         };
       }),
-      keys: rows.map(toAdminProviderKey),
+      // Where a key is pinned: as its API's default and by how many gateway keys.
+      keys: rows.map((row) => ({
+        ...toAdminProviderKey(row),
+        pinned_by: {
+          surface: surfaces.some((surface) => surface.provider_key_id === row.id),
+          gateway_keys: keyPins.get(row.id) ?? 0,
+        },
+      })),
     });
   });
 
@@ -286,6 +296,8 @@ export async function registerAdminProviderKeyRoutes(
       throw invalid('fallback must be "emulated" or null', 'fallback');
     }
     if (body.fallback === 'emulated' && source !== 'upstream') throw invalid('fallback requires source "upstream"', 'fallback');
+    const requestedPin = parseProviderKeyPin(body.provider_key_id);
+    if (requestedPin != null && source !== 'upstream') throw invalid('provider_key_id requires source "upstream"', 'provider_key_id');
     const def = API_SURFACES[surface];
     const previous = storedSource(await settings.getRaw(def.sourceFlag));
     const storedFallbackValue = storedFallback(await settings.getRaw(def.fallbackFlag));
@@ -293,6 +305,11 @@ export async function registerAdminProviderKeyRoutes(
     // Omitted: keep the stored fallback while it stays valid (it needs `upstream`), else clear it.
     const fallback: ApiFallback =
       body.fallback !== undefined ? (body.fallback as ApiFallback) : source === 'upstream' ? storedFallbackValue : null;
+    // The provider key pin follows the fallback rule: omitted keeps it under `upstream`, else it is cleared.
+    const storedPin = storedProviderKey(await settings.getRaw(def.providerKeyFlag));
+    const previousPin = previous === 'upstream' ? storedPin : null;
+    const pin = requestedPin !== undefined ? requestedPin : source === 'upstream' ? storedPin : null;
+    if (pin !== null && pin !== previousPin) await assertPinnableProviderKey(ctx.db, def.provider, pin);
     if (source === 'upstream' && previous !== 'upstream') {
       const provider = PROVIDERS[def.provider];
       await assertFleetEngineEnabledForAdmin(ctx.db, provider.engine);
@@ -303,11 +320,17 @@ export async function registerAdminProviderKeyRoutes(
         );
       }
     }
-    if (source !== previous || fallback !== storedFallbackValue) {
+    if (source !== previous || fallback !== storedFallbackValue || pin !== storedPin) {
+      // The pin first: while the source is still `emulated` it is inert, and a
+      // move onto `upstream` then starts with the chosen key.
+      if (pin !== storedPin) await settings.set(def.providerKeyFlag, pin === null ? 'none' : String(pin));
       if (source !== previous) await settings.set(def.sourceFlag, source);
       // `none` rather than a deleted row: any value but `emulated` is no fallback.
       if (fallback !== storedFallbackValue) await settings.set(def.fallbackFlag, fallback ?? 'none');
-      await recordLog(ctx, 'admin.api.surface_source', { surface, source, previous, fallback, previous_fallback: previousFallback });
+      await recordLog(ctx, 'admin.api.surface_source', {
+        surface, source, previous, fallback, previous_fallback: previousFallback,
+        provider_key_id: pin, previous_provider_key_id: previousPin,
+      });
     }
     return ok((await listApiSurfaces(ctx.db)).find((row) => row.surface === surface));
   });

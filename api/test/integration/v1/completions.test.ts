@@ -30,6 +30,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; key: string }> {
     backendEngine: null,
     source: null,
     fallback: null,
+    providerKeyId: null,
   };
 
   const adapter = {

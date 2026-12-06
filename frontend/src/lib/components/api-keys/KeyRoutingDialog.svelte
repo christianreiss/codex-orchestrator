@@ -18,11 +18,13 @@
   import { ApiError } from "$lib/api/client";
   import { keysApi, keyQueryKeys } from "$lib/api/keys";
   import { apiSurfacesQueryKey } from "$lib/api/settings";
+  import { providerKeysQuery } from "$lib/api/provider-keys";
   import type { AdminApiKey, ApiBackendEngine, ApiKeyEngine, ApiSurfaceRow, UpdateApiKeyPayload } from "$lib/api/types";
   import { useFleetEngines } from "$lib/engines/fleet-engines";
   import { BACKEND_LABEL } from "./connection";
   import {
-    ANSWER_LABEL, ANSWER_OPTIONS, answerOf, effectiveRoute, isAnswer, keyApiLabel, routeOf, routingErrorText, usesProvider, usesSubscription, type Answer, type RoutingError,
+    ANSWER_LABEL, ANSWER_OPTIONS, answerOf, effectiveRoute, isAnswer, keyApiLabel, menuProviderKeys, routeOf, routingErrorText, usesProvider, usesSubscription,
+    type Answer, type RoutingError,
   } from "./gateway-model";
 
   type KeyRow = AdminApiKey & { format: ApiKeyEngine };
@@ -42,6 +44,8 @@
   let name = $state("");
   let answer = $state<Answer | typeof DEFAULT>(DEFAULT);
   let engine = $state<ApiBackendEngine | typeof DEFAULT>(DEFAULT);
+  // The provider key this key's own provider answer starts with: "any" or a key id.
+  let pin = $state("any");
   let initial = $state("");
   let saving = $state(false);
   let nameError = $state<string | undefined>();
@@ -52,7 +56,23 @@
   const effective = $derived<Answer>(answer === DEFAULT ? apiAnswer : answer);
   const effectiveEngine = $derived<ApiBackendEngine | null>(engine === DEFAULT ? surface?.backend ?? null : engine);
   const provider = $derived(surface?.provider_label ?? "the provider");
-  const snapshot = () => JSON.stringify([name, answer, engine]);
+  const snapshot = () => JSON.stringify([name, answer, engine, pin]);
+  const storedPin = (key: KeyRow | null) => (key?.source === "upstream" && key.provider_key_id ? String(key.provider_key_id) : "any");
+  const keysQuery = providerKeysQuery();
+  // Subscribe now: read first inside the select's portaled content, the list never arrived there.
+  $effect(() => {
+    void $keysQuery.data;
+  });
+  const pinKeys = $derived($keysQuery.data ? menuProviderKeys($keysQuery.data.keys, surface?.provider) : []);
+  // Usable keys, plus the stored pin so the trigger keeps a matching item when it stopped being usable.
+  const pinOptions = $derived([
+    { value: "any", label: `Any ${provider} key (failover order)` },
+    ...pinKeys
+      .filter((key) => key.usable || String(key.id) === storedPin(record))
+      .map((key) => ({ value: String(key.id), label: `${key.label} (${key.hint})${key.reason ? ` · ${key.reason}` : ""}` })),
+  ]);
+  // The pin travels with the key's own source; while it follows the API, the API's pin applies.
+  const ownsPin = $derived(answer !== DEFAULT && usesProvider(answer));
   const dirty = $derived(open && !saving && snapshot() !== initial);
   // Moving onto a provider answer bills the provider account.
   const startsBilling = $derived(usesProvider(effective) && !(record && usesProvider(effectiveRoute(record, surface).answer)));
@@ -96,6 +116,7 @@
       name = record?.name ?? "";
       answer = storedAnswer(record);
       engine = record?.backend_engine ?? DEFAULT;
+      pin = storedPin(record);
       nameError = undefined;
       formError = null;
       saving = false;
@@ -120,6 +141,8 @@
       else Object.assign(patch, routeOf(answer));
     }
     if (engine !== (key.backend_engine ?? DEFAULT)) patch.backend_engine = engine === DEFAULT ? null : engine;
+    // Only a provider answer of the key's own carries a pin; any other source clears it on the server.
+    if (ownsPin && (pin !== storedPin(key) || patch.source !== undefined)) patch.provider_key_id = pin === "any" ? null : Number(pin);
     return patch;
   }
 
@@ -185,6 +208,28 @@
           />
           <p id="key-routing-answer-hint" class="text-body-sm text-muted-foreground">{answerHint}</p>
         </div>
+
+        {#if usesProvider(effective)}
+          <div class="grid gap-1.5">
+            <Label for="key-routing-pin">Provider key</Label>
+            <SimpleSelect
+              id="key-routing-pin"
+              class="w-full"
+              value={ownsPin ? pin : "any"}
+              options={pinOptions}
+              disabled={saving || !ownsPin}
+              aria-describedby="key-routing-pin-hint"
+              onValueChange={(value) => { pin = value; }}
+            />
+            <p id="key-routing-pin-hint" class="text-body-sm text-muted-foreground">
+              {ownsPin
+                ? pin === "any"
+                  ? `Any usable ${provider} key, in failover order.`
+                  : `Tried first, also ahead of keys with monthly credit left; the other ${provider} keys take over when it fails.`
+                : "Follows the API, including the key it tries first."}
+            </p>
+          </div>
+        {/if}
 
         <div class="grid gap-1.5">
           <Label for="key-routing-engine">Engine</Label>
