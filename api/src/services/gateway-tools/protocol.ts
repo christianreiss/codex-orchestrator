@@ -147,8 +147,15 @@ function escapeAttr(value: string): string {
 }
 
 /** Parse the model's answer into text and calls, or say why it cannot be used. */
-export function parseToolTurn(p: ToolProtocol, output: string): ParsedToolTurn {
+export function parseToolTurn(p: ToolProtocol, full: string): ParsedToolTurn {
   const tag = callTag(p);
+  // A result in the model's own answer is one it made up (only the caller
+  // sends results): keep what came before it, drop what was built on it.
+  const invented = full.search(new RegExp(`<${resultTag(p)}\\b|<(?:antml:)?function_results>`));
+  const output = invented === -1 ? full : full.slice(0, invented);
+  if (invented !== -1 && !output.includes(`<${tag}>`) && output.search(INVOKE_START) === -1) {
+    return { ok: false, problem: 'you wrote a tool result yourself; results come only from the caller, so call the tool and end your reply' };
+  }
   if (!output.includes(`<${tag}>`)) {
     const native = parseInvokeTurn(p, output);
     if (native) return native;

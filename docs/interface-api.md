@@ -2160,6 +2160,12 @@ Parameter values are text; a property whose schema type is not `string` is
 parsed as JSON when it can be. Text after the first run of blocks is dropped,
 because it can only be results the model made up.
 
+Invented results: only the caller sends tool results, so a result tag in the
+model's own answer (`<tool_result_NONCE …>`, or `<function_results>`) is one it
+made up. The answer is cut there: calls before it stand, everything after it
+(which builds on the invented data) is dropped, and an answer with no call
+before the invented result gets the corrected retry.
+
 Backend behaviour: on a tool turn the runner starts Claude with `--tools ""`
 (no built-in tools: no shell, file or web access of its own); Codex, Grok and
 Kimi have no switch for that, so there the instruction alone says that only the
