@@ -306,7 +306,7 @@ class RunnerAppTest(unittest.TestCase):
         cmd = runner_app._build_claude_exec_cmd("hi", output_format="json")
 
         self.assertEqual(
-            [runner_app.CLAUDE_CLI_PATH, "--print", "--output-format", "json", "--", "hi"],
+            [runner_app.CLAUDE_CLI_PATH, "--print", "--output-format", "json", "--verbose", "--", "hi"],
             cmd,
         )
 
@@ -2205,6 +2205,37 @@ class RunnerClaudeExecResultTest(unittest.TestCase):
             self.assertFalse(result["usage_known"])
             self.assertIsNone(result["input_tokens"])
             self.assertEqual(0, result["output_tokens"])
+
+    def test_parse_claude_json_result_reads_every_text_block_of_the_final_answer(self):
+        # `--verbose` json: the result's `result` is only the last block's text.
+        # An answer that thinks between two text blocks kept 8 characters
+        # (`[SILENT]`) of a 10k-token answer (Hermes, 2026-12-06 16:00 UTC).
+        def assistant(*blocks):
+            return {"type": "assistant", "message": {"content": list(blocks)}}
+
+        messages = [
+            {"type": "system", "subtype": "init"},
+            assistant({"type": "text", "text": "Earlier turn."}),
+            {"type": "user", "message": {"content": [{"type": "tool_result", "content": "x"}]}},
+            assistant({"type": "thinking", "thinking": "plan"}),
+            assistant({"type": "text", "text": "<tool_call>{\"name\": \"skill_view\"}</tool_call> checking"}),
+            assistant({"type": "thinking", "thinking": "more"}),
+            assistant({"type": "text", "text": "[SILENT]"}),
+            {**self.CLAUDE_RESULT, "type": "result", "result": "[SILENT]"},
+        ]
+        parsed = runner_app._parse_claude_json_result(json.dumps(messages))
+
+        self.assertEqual(
+            '<tool_call>{"name": "skill_view"}</tool_call> checking\n\n[SILENT]', parsed["output"]
+        )
+        self.assertEqual(11, parsed["input_tokens"])
+        # An error result keeps the CLI's error text, and a list without text
+        # blocks falls back to the result.
+        errored = [assistant({"type": "text", "text": "partial"}), {**self.ERRORED_RESULT, "type": "result"}]
+        self.assertEqual("Credit balance is too low", runner_app._parse_claude_json_result(json.dumps(errored))["output"])
+        bare = [{**self.CLAUDE_RESULT, "type": "result"}]
+        self.assertEqual("Banana", runner_app._parse_claude_json_result(json.dumps(bare))["output"])
+        self.assertIsNone(runner_app._parse_claude_json_result(json.dumps([assistant({"type": "text", "text": "x"})])))
 
     def test_parse_claude_json_result_lifts_is_error_out_of_a_result(self):
         parsed = runner_app._parse_claude_json_result(json.dumps(self.ERRORED_RESULT))

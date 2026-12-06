@@ -738,6 +738,10 @@ def _build_claude_exec_cmd(
         cmd.extend(["--add-dir", image_dir])
     if isinstance(output_format, str) and output_format.strip():
         cmd.extend(["--output-format", output_format.strip()])
+        if output_format.strip() == "json":
+            # Every message, not only the result: the result's text is just
+            # the last content block (see _claude_answer_text).
+            cmd.append("--verbose")
     if mcp_config:
         # Only the MCP servers of this (empty) file: without it the CLI loads
         # the account's claude.ai connectors, which `--tools ""` does not
@@ -797,7 +801,7 @@ def _log_exec(engine: str, payload: "ExecRequest", outcome: str, proc, elapsed_m
         failed = failed or proc.returncode != 0
         if engine == "claude":
             try:
-                result = json.loads(proc.stdout or "")
+                result = _claude_result_object(json.loads(proc.stdout or ""))
             except (json.JSONDecodeError, ValueError):
                 result = None
             if isinstance(result, dict):
@@ -819,6 +823,39 @@ def _claude_prompt_with_images(prompt: str, image_paths: Optional[list[str]]) ->
     return f"{prompt}\n\n{image_notes}"
 
 
+def _claude_result_object(parsed: object) -> Optional[dict]:
+    """The `result` object of `--output-format json` stdout, with or without `--verbose`."""
+    if isinstance(parsed, list):
+        parsed = next((item for item in reversed(parsed)
+                       if isinstance(item, dict) and item.get("type") == "result"), None)
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _claude_answer_text(messages: list) -> Optional[str]:
+    """Every text block of the final answer, from `--verbose` json stdout.
+
+    The result's `result` field is only the text of the answer's *last*
+    content block (Claude Code 2.1.336). An answer that thinks between two
+    text blocks loses everything before the last one: Hermes' Amazon cron got
+    8 characters (`[SILENT]`) of a 10,062-token answer, 856 of them thinking,
+    on 2026-12-06 at 16:00 UTC. The answer is every assistant text block
+    after the last user message (tool results included), in order.
+    """
+    texts: list[str] = []
+    for item in messages:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "user":
+            texts = []
+        elif item.get("type") == "assistant":
+            content = (item.get("message") or {}).get("content")
+            for block in content if isinstance(content, list) else []:
+                if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
+                    if block["text"].strip():
+                        texts.append(block["text"])
+    return "\n\n".join(texts) if texts else None
+
+
 def _parse_claude_json_result(stdout: str) -> Optional[dict]:
     """Parse `claude --print --output-format json` stdout into output+usage.
 
@@ -832,11 +869,15 @@ def _parse_claude_json_result(stdout: str) -> Optional[dict]:
     Fail closed instead (see call site).
     """
     try:
-        parsed = json.loads(stdout)
+        raw = json.loads(stdout)
     except (json.JSONDecodeError, ValueError):
         return None
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("result"), str):
+    parsed = _claude_result_object(raw)
+    if parsed is None or not isinstance(parsed.get("result"), str):
         return None
+    output = parsed["result"]
+    if isinstance(raw, list) and not parsed.get("is_error"):
+        output = _claude_answer_text(raw) or output
     usage = parsed.get("usage") if isinstance(parsed.get("usage"), dict) else {}
 
     def count(value: object) -> Optional[int]:
@@ -854,7 +895,7 @@ def _parse_claude_json_result(stdout: str) -> Optional[dict]:
         "model_context_window_exceeded": "length", "refusal": "content_filter",
     }.get(native_reason)
     return {
-        "output": parsed["result"],
+        "output": output,
         "is_error": bool(parsed.get("is_error")),
         "native_stop_reason": native_reason,
         "finish_reason": finish_reason,
