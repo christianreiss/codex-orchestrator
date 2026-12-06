@@ -722,8 +722,14 @@ def _build_claude_exec_cmd(
     elif isinstance(system, str) and system.strip():
         cmd.extend(["--system-prompt", system.strip()])
     if not builtin_tools:
-        # The empty list switches every built-in tool off.
-        cmd.extend(["--tools", ""])
+        # The empty list switches every built-in tool off. With images, Read
+        # stays: it is how the model sees them (the CLI has no image flag).
+        cmd.extend(["--tools", "Read" if image_paths else ""])
+    # The images live in the exec HOME, outside the working directory, and
+    # `--print` cannot ask for permission: without the directory grant the
+    # CLI (2.1.336) refuses the Read and the model never sees the image.
+    for image_dir in dict.fromkeys(os.path.dirname(path) for path in image_paths or []):
+        cmd.extend(["--add-dir", image_dir])
     if isinstance(output_format, str) and output_format.strip():
         cmd.extend(["--output-format", output_format.strip()])
     if prompt_via_stdin:

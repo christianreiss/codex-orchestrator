@@ -99,6 +99,19 @@ class RunnerAppTest(unittest.TestCase):
         self.assertIn("--system-prompt", cmd)
         self.assertNotIn("--tools", cmd)
 
+    def test_claude_exec_grants_the_image_directory_so_print_mode_can_read_it(self):
+        images = ["/h/exec-images/img-0.jpg", "/h/exec-images/img-1.png"]
+        cmd = runner_app._build_claude_exec_cmd("look", image_paths=images, output_format="json")
+        self.assertEqual(1, cmd.count("--add-dir"))
+        self.assertEqual("/h/exec-images", cmd[cmd.index("--add-dir") + 1])
+        self.assertIn("[Attached image: /h/exec-images/img-1.png]", cmd[-1])
+        # A tool turn keeps Read when it carries images, and nothing else.
+        tool_turn = runner_app._build_claude_exec_cmd("look", image_paths=images, builtin_tools=False)
+        self.assertEqual("Read", tool_turn[tool_turn.index("--tools") + 1])
+        no_images = runner_app._build_claude_exec_cmd("look", builtin_tools=False)
+        self.assertEqual("", no_images[no_images.index("--tools") + 1])
+        self.assertNotIn("--add-dir", no_images)
+
     def test_codex_exec_reads_a_large_prompt_from_stdin(self):
         big_prompt = "user: " + "x" * (runner_app.ARGV_SAFE_BYTES + 10)
         seen = {}
