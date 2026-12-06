@@ -135,6 +135,17 @@ export function toolStopTexts(p: ToolProtocol): string[] {
   return [`<${resultTag(p)}`, '<function_results>', `<${'antml:'}function_results>`];
 }
 
+/**
+ * The call tags of a tool turn as [opening, closing] pairs (ours and Claude's
+ * own `function_calls`). The runner ends the answer after the last call of a
+ * batch: the model sometimes runs on, writing call after call as if each had
+ * been answered (~190 calls in 88 s, or until the request limit).
+ */
+export function toolCallTags(p: ToolProtocol): [string, string][] {
+  const native = (prefix: string): [string, string] => [`<${prefix}function_calls>`, `</${prefix}function_calls>`];
+  return [[`<${callTag(p)}>`, `</${callTag(p)}>`], native(''), native('antml:')];
+}
+
 /** An earlier call, rendered into the transcript as the model would write it. */
 export function renderToolCall(p: ToolProtocol, call: { id?: string; name: string; input: unknown }): string {
   const body = { ...(call.id ? { id: call.id } : {}), name: call.name, input: call.input ?? {} };

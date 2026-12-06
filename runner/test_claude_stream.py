@@ -84,3 +84,39 @@ def test_run_prompt_process_without_a_stop_runs_to_the_end(tmp_path):
     proc = exec_process.run_prompt_process([sys.executable, "-c", "print('done')"], env=None, timeout=30,
                                            stop_when=lambda chunk: False)
     assert proc.returncode == 0 and proc.stopped_early is False and proc.stdout == "done\n"
+
+
+CALL = ("<tool_call_ab12>", "</tool_call_ab12>")
+
+
+def test_a_batch_of_calls_ends_at_the_first_thing_that_is_not_another_call():
+    watch = claude_stream.StopWatch([STOP], [CALL])
+    batch = '<tool_call_ab12>{"name": "a"}</tool_call_ab12>\n<tool_call_ab12>{"name": "b"}</tool_call_ab12>'
+    stream = text_start() + text_delta("Checking.\n" + batch[:30]) + text_delta(batch[30:] + "\n<tool_")
+    assert watch.feed(stream.encode()) is False
+    assert watch.feed(text_delta("call_ab12>{}</tool_call_ab12>\nNow that I have the files").encode()) is True
+    assert watch.answer() == "Checking.\n" + batch + "\n<tool_call_ab12>{}</tool_call_ab12>"
+
+
+def test_a_new_block_after_a_finished_call_ends_the_answer():
+    watch = claude_stream.StopWatch([], [CALL])
+    stream = (text_start() + text_delta('<tool_call_ab12>{"name": "a"}</tool_call_ab12>  ')
+              + event("content_block_start", index=1, content_block={"type": "thinking"}))
+    assert watch.feed(stream.encode()) is True
+    assert watch.answer() == '<tool_call_ab12>{"name": "a"}</tool_call_ab12>'
+
+
+def test_an_answer_without_calls_runs_to_its_end():
+    watch = claude_stream.StopWatch([STOP], [CALL, ("<function_calls>", "</function_calls>")])
+    stream = (text_start() + text_delta("A plain answer.")
+              + event("content_block_start", index=1, content_block={"type": "thinking"})
+              + text_start() + text_delta("More."))
+    assert watch.feed(stream.encode()) is False
+    assert watch.answer() == "A plain answer.\n\nMore."
+
+
+def test_an_open_call_is_not_cut_while_it_streams():
+    watch = claude_stream.StopWatch([], [CALL])
+    stream = text_start() + text_delta('<tool_call_ab12>{"name": "a"}</tool_call_ab12>\n<tool_call_ab12>{"name": "b", "inp')
+    assert watch.feed(stream.encode()) is False
+    assert watch.feed(text_delta('ut": {}}</tool_call_ab12>').encode()) is False

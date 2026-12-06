@@ -140,6 +140,8 @@ export interface RunnerTurnOptions {
   toolTurn?: boolean;
   /** Stop texts of a tool turn (`toolStopTexts`); see `RunnerClaudeAdapter`. */
   stopTexts?: string[];
+  /** Call tags of a tool turn (`toolCallTags`); see `RunnerClaudeAdapter`. */
+  callTags?: [string, string][];
 }
 
 export interface RunnerOpenAiConfig {
@@ -323,6 +325,7 @@ export class RunnerOpenAiAdapter {
       // A gateway tool turn: the client's tools are in the instructions, the CLI's own stay off.
       if (options.toolTurn) body.builtin_tools = false;
       if (options.stopTexts?.length) body.stop_texts = options.stopTexts;
+      if (options.callTags?.length) body.call_tags = options.callTags;
 
       const headers: Record<string, string> = { 'content-type': 'application/json' };
       if (this.config.sharedSecret.trim()) {

@@ -1532,6 +1532,15 @@ class ExecRequest(BaseModel):
             "Other engines ignore them; the gateway cuts there anyway."
         ),
     )
+    call_tags: Optional[list[list[str]]] = Field(
+        None,
+        max_length=8,
+        description=(
+            "A tool turn's call tags as [opening, closing] pairs: Claude's answer also ends after the "
+            "last call of a batch, once anything but whitespace or another call follows it "
+            "(claude_stream.StopWatch). Other engines ignore them."
+        ),
+    )
 
 
 def _write_exec_file(home_dir: str, name: str, text: str) -> str:
@@ -1688,15 +1697,16 @@ def _exec_prompt(payload: ExecRequest, cancelled: Optional[threading.Event] = No
                 image_paths=image_paths,
                 system=payload.system,
                 max_tokens=payload.max_tokens,
-                output_format="stream-json" if payload.stop_texts else "json",
+                output_format="stream-json" if payload.stop_texts or payload.call_tags else "json",
                 builtin_tools=payload.builtin_tools is not False,
                 system_file=system_file,
                 prompt_via_stdin=stdin_path is not None,
                 debug_file=debug_file,
                 mcp_config=mcp_config,
             )
-            if payload.stop_texts:
-                watch = claude_stream.StopWatch([text[:200] for text in payload.stop_texts])
+            if payload.stop_texts or payload.call_tags:
+                pairs = [(pair[0][:200], pair[1][:200]) for pair in payload.call_tags or [] if len(pair) == 2]
+                watch = claude_stream.StopWatch([text[:200] for text in payload.stop_texts or []], pairs)
         elif engine in ("grok", "kimi"):
             cmd = (grok if engine == "grok" else kimi).build_command(prompt, home_dir, payload.model, payload.system)
         elif engine == "codex":

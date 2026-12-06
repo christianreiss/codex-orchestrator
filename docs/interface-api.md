@@ -2184,7 +2184,12 @@ the runner does not wait for such an answer to end: the gateway sends the
 opening of its result tag (and Claude's own `function_results` tags) as
 `stop_texts`, the runner streams the CLI's output and stops it as soon as the
 answer contains one, and answers with the text before it (`stop_reason`
-`stop_sequence`, usage unknown for that turn).
+`stop_sequence`, usage unknown for that turn). The gateway also sends its
+`call_tags` (the call tag and Claude's `function_calls`, as opening/closing
+pairs): once a call has closed, only whitespace and another call may follow,
+so the answer ends after the last call of a batch as soon as the model writes
+anything else (prose, a thinking block). The model otherwise sometimes runs on
+call after call as if each had been answered.
 
 Backend behaviour: on a tool turn the runner starts Claude with `--tools ""`
 (no built-in tools: no shell, file or web access of its own); Codex, Grok and

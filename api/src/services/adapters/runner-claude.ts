@@ -112,6 +112,8 @@ export interface ClaudeTurnOptions {
    * (Claude; other engines ignore them and the parser cuts there anyway).
    */
   stopTexts?: string[];
+  /** Call tags of a tool turn (`toolCallTags`): the answer also ends after the last call of a batch. */
+  callTags?: [string, string][];
 }
 
 export interface RunnerClaudeAdapter {
@@ -237,6 +239,7 @@ export function createRunnerClaudeAdapter(deps: RunnerClaudeAdapterDeps): Runner
         if (webSearch) payload.web_search = webSearch;
         if (options?.toolTurn) payload.builtin_tools = false;
         if (options?.stopTexts?.length) payload.stop_texts = options.stopTexts;
+        if (options?.callTags?.length) payload.call_tags = options.callTags;
 
         const headers: Record<string, string> = { 'content-type': 'application/json' };
         if (secret) headers['x-runner-auth'] = secret;

@@ -6,6 +6,14 @@ going for minutes (10,240 output tokens in 92 s, and runs cut off by the
 300 s request limit, Hermes 2026-12-06), so the runner stops the CLI as soon
 as the answer contains one of the gateway's stop texts (the opening of a tool
 result tag) instead of waiting for the whole invented transcript.
+
+The model also runs on without writing results: one call after another, as if
+each had been answered (a replay wrote ~190 calls in 88 s, and a run cut off at
+300 s had 81,585 characters of answer). So with `call_tags` (pairs of a call's
+opening and closing tag) the answer also ends after the last call of a batch:
+once a call has closed, only whitespace and the opening of another call may
+follow it; anything else (prose, a thinking block, another content block)
+stops the run, and the answer ends with that last closing tag.
 """
 
 import json
@@ -15,8 +23,9 @@ from typing import Optional
 class StopWatch:
     """Feed it stdout chunks; `feed` turns True once the answer holds a stop text."""
 
-    def __init__(self, stop_texts: list[str]):
+    def __init__(self, stop_texts: list[str], call_tags: Optional[list[tuple[str, str]]] = None):
         self.stops = [text for text in stop_texts if text]
+        self.calls = [(opening, closing) for opening, closing in call_tags or [] if opening and closing]
         self.longest = max((len(text) for text in self.stops), default=0)
         self.pending = b""
         self.text = ""
@@ -24,7 +33,7 @@ class StopWatch:
         self.cut: Optional[int] = None
 
     def feed(self, chunk: bytes) -> bool:
-        if self.cut is not None or not self.stops:
+        if self.cut is not None or not (self.stops or self.calls):
             return self.cut is not None
         self.pending += chunk
         *lines, self.pending = self.pending.split(b"\n")
@@ -49,6 +58,11 @@ class StopWatch:
         if not isinstance(event, dict):
             return False
         if event.get("type") == "content_block_start":
+            end = self._last_call_end()
+            if end is not None:
+                # A new block (more prose, thinking) after a finished call.
+                self.cut = end
+                return True
             block = event.get("content_block")
             if isinstance(block, dict) and block.get("type") == "text":
                 if self.blocks:
@@ -64,7 +78,25 @@ class StopWatch:
         if hits:
             self.cut = min(hits)
             return True
+        end = self._last_call_end()
+        if end is not None:
+            tail = self.text[end:].lstrip()
+            if tail and not any(opening.startswith(tail) or tail.startswith(opening) for opening, _ in self.calls):
+                self.cut = end
+                return True
         return False
+
+    def _last_call_end(self) -> Optional[int]:
+        """Where the last closed call ends, when no call is open after it."""
+        ends = [at + len(closing) for at, closing in
+                ((self.text.rfind(closing), closing) for _, closing in self.calls) if at != -1]
+        if not ends:
+            return None
+        end = max(ends)
+        tail = self.text[end:]
+        if any(opening in tail for opening, _ in self.calls):
+            return None
+        return end
 
 
 def messages(stdout: str) -> Optional[list]:
