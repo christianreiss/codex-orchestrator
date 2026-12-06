@@ -329,6 +329,46 @@ describe('POST /anthropic/v1/messages', () => {
     ]);
   });
 
+  it('drops the reasoning of earlier assistant turns, so a conversation can move here from the Anthropic API', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/anthropic/v1/messages',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${VALID_KEY}`, ...AV },
+      payload: {
+        max_tokens: 64,
+        thinking: { type: 'adaptive' },
+        messages: [
+          { role: 'user', content: 'hi' },
+          {
+            role: 'assistant',
+            content: [
+              { type: 'thinking', thinking: 'secret reasoning', signature: 'sig-from-the-api' },
+              { type: 'redacted_thinking', data: 'opaque' },
+              { type: 'text', text: 'Hello.' },
+            ],
+          },
+          { role: 'user', content: 'and now?' },
+          { role: 'assistant', content: [{ type: 'thinking', thinking: 'only reasoning', signature: 'sig' }] },
+          { role: 'user', content: 'still there?' },
+        ],
+      },
+    });
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(adapter.lastCall?.messages).toEqual([
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: 'Hello.' },
+      { role: 'user', content: 'and now?\n\nstill there?' },
+    ]);
+    // In a user turn it is still not a valid block.
+    const user = await app.inject({
+      method: 'POST',
+      url: '/anthropic/v1/messages',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${VALID_KEY}`, ...AV },
+      payload: { max_tokens: 64, messages: [{ role: 'user', content: [{ type: 'thinking', thinking: 'x', signature: 's' }] }] },
+    });
+    expect(JSON.parse(user.payload)).toMatchObject({ error: { code: 'unsupported_content_block' } });
+  });
+
   it('400s on an unsupported content block (document/PDF) instead of dropping it', async () => {
     const r = await app.inject({
       method: 'POST',

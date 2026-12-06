@@ -64,6 +64,11 @@ function normalizeContentPart(part: Record<string, unknown>, role: Role): Claude
   // Anthropic API's) continues the conversation as prompt text.
   const history = role === 'assistant' ? webSearchHistoryText({ ...part, type: rawType }) : null;
   if (history !== null) return { type: 'text', text: history };
+  // An earlier assistant turn's reasoning (from the Anthropic API, e.g. before
+  // the key moved to a subscription backend) cannot be continued here: the
+  // backend cannot verify its signature. Drop it like the Messages API drops
+  // a thinking block the current model cannot read.
+  if (role === 'assistant' && (rawType === 'thinking' || rawType === 'redacted_thinking')) return null;
   if (UNSUPPORTED_CONTENT_BLOCK_TYPES.has(rawType)) {
     throw new ApiError(
       `messages: content block of type "${rawType}" is not supported by this backend`,

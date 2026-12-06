@@ -2143,6 +2143,17 @@ in the same format (`<tool_result_NONCE id="…" name="…">…</tool_result_NON
 
 Validation: tool names must match `^[a-zA-Z0-9_-]{1,128}$` and be unique; a
 named choice must name a provided tool; a forced choice without tools is 400.
+
+`thinking` / `redacted_thinking` blocks of earlier **assistant** turns are
+dropped on the emulated `/anthropic/v1` source with or without tools (since
+2026-12-06; before, a request without tools answered 400
+`unsupported_content_block`), so a conversation started on the `upstream`
+source (Anthropic API) continues after its key or the API default moves to a
+subscription backend. The backend cannot verify or continue the provider's
+signed reasoning, and the Messages API itself drops a block the current model
+cannot read. In a `user` turn such a block stays 400
+`unsupported_content_block`. The other direction needs nothing: the emulated
+source returns no thinking blocks, and `upstream` forwards the history 1:1.
 A call the gateway cannot use (invalid JSON, an unknown tool, an `input` that is
 not an object, a call in a made-up tag, a required call missing, a call under
 `none`) gets one corrected retry: the gateway runs the turn again on the same
