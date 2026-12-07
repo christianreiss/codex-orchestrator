@@ -773,9 +773,12 @@ estimates the spend itself (`api/src/services/provider-credit/`,
   `refused_estimate_cents`) and is audited as `provider_key.credit_refused
   {key_id, provider, period_start, refused_at, credit_cents,
   estimated_spent_micros, fully_metered, metered_from, renewed_at}`. A cycle
-  is *fully metered* when this server metered the credit configuration from
-  before the cycle started (`credit_metered_from` ≤ cycle start; a new
-  credit, a new reset day and a manual correction move it to that moment).
+  is *fully metered* when its start is a reset this server saw (a detected
+  renewal set the reset day; a typed reset day clears `credit_renewed_at`, so
+  a guessed boundary never counts) and this server metered the credit
+  configuration from before the cycle started (`credit_metered_from` ≤ cycle
+  start; a new credit, a new reset day and a manual correction move it to
+  that moment).
   Only then is `estimate_error_percent` set: (estimate − credit) / credit in
   percent, negative when the estimate was too low. A cycle the credit was
   entered in, or one with traffic outside this gateway, does not measure it.

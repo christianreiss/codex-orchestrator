@@ -1142,7 +1142,7 @@ export interface ProviderKeyCredit {
   adjusted_at: string | null;
   /** Since when this server meters the current credit configuration; absent from older servers. */
   metered_from?: string | null;
-  /** This server metered the whole cycle, so an estimate at a refusal measures its error. */
+  /** The cycle started at a renewal this server saw and was metered from then, so an estimate at a refusal measures its error. */
   fully_metered?: boolean;
   /** This server's estimate of the cycle's spend when the provider refused; null without a refusal. */
   refused_estimate_cents?: number | null;

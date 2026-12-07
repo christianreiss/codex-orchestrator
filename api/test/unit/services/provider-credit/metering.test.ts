@@ -184,6 +184,7 @@ describe('credit cycle', () => {
       creditExhaustedAt: '2026-12-01T10:00:00.000Z',
       creditRefusedSpentMicros: 186_000_000,
       creditMeteredFrom: '2026-11-01T08:00:00.000Z',
+      creditRenewedAt: '2026-10-12T09:00:00.000Z',
     });
     const view = creditView(refused, null, now)!;
     expect(view).toMatchObject({ fullyMetered: true, refusedSpentMicros: 186_000_000 });
@@ -193,6 +194,10 @@ describe('credit cycle', () => {
     const partial = creditView({ ...refused, creditMeteredFrom: '2026-11-20T08:00:00.000Z' }, null, now)!;
     expect(partial.fullyMetered).toBe(false);
     expect(estimateErrorPercent(partial)).toBeNull();
+    // A typed reset day without a renewal seen: the boundary may be wrong, so nothing is measured.
+    const guessed = creditView({ ...refused, creditRenewedAt: null }, null, now)!;
+    expect(guessed.fullyMetered).toBe(false);
+    expect(estimateErrorPercent(guessed)).toBeNull();
     // An unflushed refusal reads the stored spend plus what was pending at the refusal.
     const pending = creditView(
       row({ creditPeriodStart: '2026-11-12T00:00:00.000Z', creditSpentMicros: 100_000_000, creditAdjustedAt: 'a1' }),

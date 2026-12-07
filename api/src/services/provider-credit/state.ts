@@ -8,10 +8,13 @@
  * that was buffered before a manual correction (`credit_adjusted_at` changed)
  * is not counted: the correction replaces it.
  *
- * Calibration: a cycle is *fully metered* when this server metered the key's
- * credit configuration from before the cycle began (`credit_metered_from` at
- * or before the cycle start). The provider's refusal of a used-up credit is the
- * only provider reading there is, so the estimate at that moment
+ * Calibration: a cycle is *fully metered* when its start is a reset this
+ * server saw (a detected renewal, `credit_renewed_at`, learned the reset day)
+ * and this server metered the key's credit configuration from before the
+ * cycle began (`credit_metered_from` at or before the cycle start). A typed
+ * reset day is not enough: if it is wrong, the cycle boundary is wrong and the
+ * gap says nothing about the estimate. The provider's refusal of a used-up
+ * credit is the only provider reading there is, so the estimate at that moment
  * (`credit_refused_spent_micros`) against the credit is the estimate's error,
  * but only for a fully metered cycle.
  */
@@ -72,7 +75,7 @@ export interface CreditView {
   adjustedAt: string | null;
   /** Since when the current credit configuration is metered; null when unknown. */
   meteredFrom: string | null;
-  /** This server metered the whole cycle: the estimate at a refusal measures its error. */
+  /** The cycle starts at a reset this server saw and was metered from then: the estimate at a refusal measures its error. */
   fullyMetered: boolean;
   /** The estimate of this cycle's spend when the provider first refused; null without a refusal. */
   refusedSpentMicros: number | null;
@@ -115,7 +118,7 @@ export function creditView(row: CreditRow, pending: PendingSpend | null | undefi
     unpricedModel: (pendingCurrent ? pending!.unpricedModel : null) ?? (storedCurrent ? row.creditUnpricedModel : null),
     adjustedAt: row.creditAdjustedAt ?? null,
     meteredFrom,
-    fullyMetered: meteredFrom !== null && Date.parse(meteredFrom) <= Date.parse(period.start),
+    fullyMetered: !!row.creditRenewedAt && meteredFrom !== null && Date.parse(meteredFrom) <= Date.parse(period.start),
     refusedSpentMicros: exhaustedAt ? (storedRefusal ?? pendingRefusal) : null,
     renewedAt: row.creditRenewedAt ?? null,
   };

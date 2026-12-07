@@ -167,7 +167,7 @@ export function creditCalibrationNotes(credit: ProviderKeyCredit): string[] {
             : `The estimate was ${Math.abs(error).toLocaleString("en-US", { maximumFractionDigits: 1 })} % ${error < 0 ? "below" : "above"} the credit.`,
         );
       } else {
-        notes.push("This cycle was not metered from its start, so the gap does not measure the estimate's accuracy.");
+        notes.push("This cycle did not start at a renewal this server saw, so the gap does not measure the estimate's accuracy.");
       }
     }
     notes.push("This server tries the key every 30 minutes; once it works again a new cycle starts and the reset day is taken from that date.");

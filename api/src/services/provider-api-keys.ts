@@ -584,6 +584,8 @@ export class ProviderApiKeyService {
         creditRefusedSpentMicros: null,
         creditAdjustedAt: now.toISOString(),
         creditMeteredFrom: now.toISOString(),
+        // A typed reset day replaces the one a renewal taught: the boundary is no longer observed.
+        creditRenewedAt: null,
       },
     };
   }

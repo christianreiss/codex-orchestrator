@@ -156,7 +156,7 @@ describe("provider key model", () => {
     };
     const partial = creditCalibrationNotes(base);
     assert.equal(partial[0], "When the provider refused, this server had estimated $186 spent.");
-    assert.match(partial[1]!, /not metered from its start/);
+    assert.match(partial[1]!, /did not start at a renewal this server saw/);
     assert.match(partial[2]!, /every 30 minutes/);
     const full = creditCalibrationNotes({ ...base, fully_metered: true, estimate_error_percent: -6.7 });
     assert.equal(full[1], "The estimate was 6.7 % below the credit.");
